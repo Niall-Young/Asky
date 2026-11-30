@@ -261,7 +261,7 @@ struct SettingsBackdrop: View {
             SettingsRegularGlass(scheme: scheme)
                 .overlay(ThemeColor.kBackgroundNeutral.color(for: scheme))
         } else {
-            Color.clear.nativeGlassBackground(in: Rectangle())
+            Color.clear.nativeGlassBackground(in: Rectangle(), windowBackdrop: true)
         }
     }
 }

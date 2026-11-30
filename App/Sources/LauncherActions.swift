@@ -188,9 +188,16 @@ struct LauncherMorphingActions: View {
             } else {
                 ZStack(alignment: .bottomTrailing) {
                     if model.isActionsMenuPresented {
-                        menu.nativeGlassBackground(in: RoundedRectangle(cornerRadius: 18))
+                        menu
+                            .nativeGlassBackground(in: RoundedRectangle(cornerRadius: 18))
+                            .transition(
+                                reduceMotion
+                                    ? .opacity
+                                    : .opacity.combined(with: .scale(scale: 0.88, anchor: .bottomTrailing))
+                            )
                     } else {
                         button
+                            .transition(.opacity)
                     }
                 }
             }

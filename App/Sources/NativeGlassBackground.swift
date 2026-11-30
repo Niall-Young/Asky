@@ -40,6 +40,7 @@ private struct NativeGlassBackground<S: InsettableShape>: ViewModifier {
     var clear: Bool
     var glassOpacity: Double
     var forceOpaque: Bool
+    var windowBackdrop: Bool
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.colorScheme) private var scheme
@@ -71,11 +72,26 @@ private struct NativeGlassBackground<S: InsettableShape>: ViewModifier {
         } else {
             content
                 .background {
-                    ZStack {
-                        if !opaque { LegacyBackdropBlur() }
-                        shape.fill(ThemeColor.kBackground.color(for: scheme, opaque: opaque))
+                    Group {
+                        if opaque {
+                            shape.fill(ThemeColor.kBackground.color(for: scheme, opaque: true))
+                        } else if windowBackdrop {
+                            ZStack {
+                                LegacyBackdropBlur()
+                                shape.fill(ThemeColor.kBackground.color(for: scheme, opaque: false))
+                            }
+                            .clipShape(shape)
+                        } else {
+                            // In-window controls and morphing overlays on macOS < 26 must use pure
+                            // SwiftUI Material rather than nested NSVisualEffectView (.behindWindow),
+                            // which breaks z-order, clipping, and spring transitions on macOS 14/15.
+                            ZStack {
+                                shape.fill(.regularMaterial)
+                                shape.fill(ThemeColor.kBackground.color(for: scheme, opaque: false))
+                            }
+                            .opacity(glassOpacity)
+                        }
                     }
-                    .clipShape(shape)
                     .allowsHitTesting(false)
                     .accessibilityHidden(true)
                 }
@@ -91,8 +107,11 @@ private struct NativeGlassBackground<S: InsettableShape>: ViewModifier {
 
 extension View {
     func nativeGlassBackground<S: InsettableShape>(in shape: S, interactive: Bool = false,
-                                                   clear: Bool = false, glassOpacity: Double = 1, forceOpaque: Bool = false) -> some View {
-        modifier(NativeGlassBackground(shape: shape, interactive: interactive, clear: clear, glassOpacity: glassOpacity, forceOpaque: forceOpaque))
+                                                   clear: Bool = false, glassOpacity: Double = 1,
+                                                   forceOpaque: Bool = false, windowBackdrop: Bool = false) -> some View {
+        modifier(NativeGlassBackground(shape: shape, interactive: interactive, clear: clear,
+                                       glassOpacity: glassOpacity, forceOpaque: forceOpaque,
+                                       windowBackdrop: windowBackdrop))
     }
 }
 
@@ -140,7 +159,7 @@ private struct SettingsVersionBackground: ViewModifier {
         } else {
             content
                 .scrollContentBackground(.hidden)
-                .nativeGlassBackground(in: Rectangle())
+                .nativeGlassBackground(in: Rectangle(), windowBackdrop: true)
         }
     }
 }

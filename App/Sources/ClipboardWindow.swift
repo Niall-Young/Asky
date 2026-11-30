@@ -805,9 +805,16 @@ private struct ClipboardMorphingActions: View {
             } else {
                 ZStack(alignment: .bottomTrailing) {
                     if controller.isActionsMenuPresented {
-                        menu.nativeGlassBackground(in: RoundedRectangle(cornerRadius: 18))
+                        menu
+                            .nativeGlassBackground(in: RoundedRectangle(cornerRadius: 18))
+                            .transition(
+                                reduceMotion
+                                    ? .opacity
+                                    : .opacity.combined(with: .scale(scale: 0.88, anchor: .bottomTrailing))
+                            )
                     } else {
                         button
+                            .transition(.opacity)
                     }
                 }
             }

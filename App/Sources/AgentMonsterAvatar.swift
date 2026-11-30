@@ -208,33 +208,38 @@ struct AgentAvatarPicker: View {
     @Environment(\.colorSchemeContrast) private var contrast
 
     var body: some View {
+        let shape = RoundedRectangle(cornerRadius: 18)
         Group {
             if #available(macOS 26, *), !SurfaceCompatibility.useLegacyMaterial,
                !reduceTransparency, contrast != .increased {
                 GlassEffectContainer {
                     // Keep the same glass surface alive as its frame contracts.
-                    RoundedRectangle(cornerRadius: 18)
+                    shape
                         .fill(.clear)
                         .frame(width: showing ? 260 : 36, height: showing ? 340 : 36)
-                        .glassEffect(showing ? .regular.interactive() : .regular,
-                                     in: RoundedRectangle(cornerRadius: 18))
+                        .glassEffect(showing ? .regular.interactive() : .regular, in: shape)
                         .overlay(alignment: .topLeading) {
                             if showing { menu } else { trigger }
                         }
                         // Mark the overlay as foreground content so the native
                         // glass does not refract the avatar and menu themselves.
                         .glassEffect(.identity)
-                        .glassPointerFeedback(pressed: pressed, in: RoundedRectangle(cornerRadius: 18))
+                        .glassPointerFeedback(pressed: pressed, in: shape)
                 }
             } else {
                 ZStack(alignment: .topLeading) {
                     if showing {
-                        menu.nativeGlassBackground(in: RoundedRectangle(cornerRadius: 18))
+                        menu
+                            .transition(.opacity)
                     } else {
-                        trigger.nativeGlassBackground(in: Circle())
-                            .glassPointerFeedback(pressed: pressed, in: Circle())
+                        trigger
+                            .transition(.opacity)
                     }
                 }
+                .frame(width: showing ? 260 : 36, height: showing ? 340 : 36, alignment: .topLeading)
+                .clipShape(shape)
+                .nativeGlassBackground(in: shape)
+                .glassPointerFeedback(pressed: pressed && !showing, in: shape, illumination: !showing, scales: !showing)
             }
         }
         .frame(width: showing ? 260 : 36, height: showing ? 340 : 36, alignment: .topLeading)

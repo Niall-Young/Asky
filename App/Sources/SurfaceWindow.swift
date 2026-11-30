@@ -214,7 +214,7 @@ private struct WindowSurfaceBackground<S: InsettableShape>: ViewModifier {
     @ViewBuilder
     func body(content: Content) -> some View {
         if WindowSurface.usesNativeGlass { content }
-        else { content.nativeGlassBackground(in: shape) }
+        else { content.nativeGlassBackground(in: shape, windowBackdrop: true) }
     }
 }
 
