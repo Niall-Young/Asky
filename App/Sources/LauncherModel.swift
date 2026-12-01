@@ -155,6 +155,7 @@ final class LauncherModel {
     private(set) var isSearching = false
     private(set) var currencyConversion: CurrencyResult?
     private(set) var currencyConversions: [CurrencyResult] = []
+    private(set) var currencyShowsAll = false
     private(set) var timeZoneConversion: TimeZoneConversionResult?
     private(set) var timeZoneConversions: [TimeZoneConversionResult] = []
     var selection = 0 {
@@ -380,6 +381,22 @@ final class LauncherModel {
         return value
     }
 
+    var explicitCurrencyConversion: (query: CurrencyQuery, value: Double)? {
+        guard !currencyShowsAll, currencyConversions.count == 1,
+              case .converted(let value, _, _, _, let query) = currencyConversion else { return nil }
+        return (query, value)
+    }
+
+    var explicitTimeZoneConversion: TimeZoneConversionResult? {
+        guard timeZoneConversions.count == 1, let conversion = timeZoneConversion,
+              !conversion.showsAllTimeZones else { return nil }
+        return conversion
+    }
+
+    var isCardOnlyConversion: Bool {
+        unitConversion != nil || explicitCurrencyConversion != nil || explicitTimeZoneConversion != nil
+    }
+
     var calculationCompletion: String? { calculation.map { "= " + $0.result } }
 
     var terminalApplication: LauncherTerminalApplication {
@@ -501,6 +518,7 @@ final class LauncherModel {
         }
         currencyConversion = nil
         currencyConversions = []
+        currencyShowsAll = false
         timeZoneConversion = nil
         timeZoneConversions = []
         status = nil
@@ -678,6 +696,7 @@ final class LauncherModel {
                     if case .converted = $0 { return true }
                     return false
                 }
+                self.currencyShowsAll = q.showsAllCurrencies
                 self.currencyConversions = converted
                 self.currencyConversion = converted.first
                 self.direct = converted.compactMap(Self.currencyRow)
@@ -964,8 +983,8 @@ final class LauncherModel {
             actionSelection = min(max(actionSelection + delta, 0), max(0, secondaryActions.count - 1))
             return
         }
-        // Card-only results (unit conversion) have no visible rows to move through.
-        guard unitConversion == nil, !results.isEmpty else { return }
+        // Card-only conversion results have no visible rows to move through.
+        guard !isCardOnlyConversion, !results.isEmpty else { return }
         selection = min(max(selection + delta, 0), results.count - 1)
     }
 

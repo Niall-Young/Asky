@@ -579,17 +579,43 @@ struct LauncherView: View {
                     .frame(height: maxShellHeight - inputHeight - LauncherLayout.dividerHeight - presentation.statusHeight, alignment: .top)
                     .overlay(alignment: .bottom) { LauncherActionBar(model: model) }
             } else if let conversion = model.unitConversion {
-                inputDivider
-                ConversionPairView {
-                    ConversionValueCard(title: conversion.fromSymbol, amount: Calculator.format(conversion.input))
+                conversionPairSection {
+                    ConversionValueCard(title: conversion.fromName,
+                                        subtitle: conversion.fromAbbreviation,
+                                        amount: Calculator.format(conversion.input))
                 } destination: {
-                    ConversionValueCard(title: conversion.toSymbol,
+                    ConversionValueCard(title: conversion.toName,
+                                        subtitle: conversion.toAbbreviation,
                                         amount: conversion.formattedValue)
                 }
-                .frame(height: LauncherLayout.currencyCardHeight)
-                .padding(.bottom, LauncherLayout.actionBarHeight)
-                .frame(height: conversionAreaHeight, alignment: .top)
-                .overlay(alignment: .bottom) { LauncherActionBar(model: model) }
+            } else if let conversion = model.explicitCurrencyConversion {
+                conversionPairSection {
+                    ConversionValueCard(title: CurrencyPresentation.name(for: conversion.query.from),
+                                        subtitle: conversion.query.from,
+                                        flag: CurrencyPresentation.flag(for: conversion.query.from),
+                                        amount: Calculator.format(conversion.query.amount))
+                } destination: {
+                    ConversionValueCard(title: CurrencyPresentation.name(for: conversion.query.to),
+                                        subtitle: conversion.query.to,
+                                        flag: CurrencyPresentation.flag(for: conversion.query.to),
+                                        amount: conversion.value.formatted(.number.precision(.fractionLength(2))))
+                }
+            } else if let conversion = model.explicitTimeZoneConversion {
+                conversionPairSection {
+                    ConversionValueCard(
+                        title: conversion.source.name,
+                        subtitle: conversion.source.offsetText == conversion.source.name ? nil : conversion.source.offsetText,
+                        badge: conversion.source.badgeText,
+                        amount: conversion.source.formattedTime
+                    )
+                } destination: {
+                    ConversionValueCard(
+                        title: conversion.target.name,
+                        subtitle: conversion.target.offsetText == conversion.target.name ? nil : conversion.target.offsetText,
+                        badge: conversion.target.badgeText,
+                        amount: conversion.target.formattedTime
+                    )
+                }
             } else if presentation.hasExpanded || !model.results.isEmpty {
                 inputDivider
                 ResultList(model: model, maxHeight: maxShellHeight
@@ -647,6 +673,19 @@ struct LauncherView: View {
             .padding(.horizontal, 28)
     }
 
+    @ViewBuilder
+    private func conversionPairSection<Source: View, Destination: View>(
+        @ViewBuilder source: () -> Source,
+        @ViewBuilder destination: () -> Destination
+    ) -> some View {
+        inputDivider
+        ConversionPairView(source: source, destination: destination)
+            .frame(height: LauncherLayout.currencyCardHeight)
+            .padding(.bottom, LauncherLayout.actionBarHeight)
+            .frame(height: conversionAreaHeight, alignment: .top)
+            .overlay(alignment: .bottom) { LauncherActionBar(model: model) }
+    }
+
 }
 
 /// The input field owns editing and Return still copies the computed result.
@@ -684,7 +723,7 @@ private struct CalculationView: View {
     }
 }
 
-/// Units and currencies share the same read-only two-card layout.
+/// Units, explicit currencies and explicit time zones share the same read-only two-card layout.
 private struct ConversionPairView<Source: View, Destination: View>: View {
     var bottomPadding: CGFloat = 20
     @ViewBuilder var source: Source
@@ -693,7 +732,8 @@ private struct ConversionPairView<Source: View, Destination: View>: View {
     var body: some View {
         HStack(spacing: 12) {
             source
-            Image(mingCute: "arrow.left.arrow.right", size: 16)
+            Image(mingCute: "arrow.up", size: 16)
+                .rotationEffect(.degrees(90))
                 .foregroundStyle(ThemeColor.kIcon)
                 .accessibilityHidden(true)
             destination

@@ -75,6 +75,26 @@ import Foundation
         #expect(UnitConverter.convert("10 kg km") == nil)
         #expect(UnitConverter.convert("km to mi") == nil)
     }
+
+    @Test func unitDisplayNamesAndAbbreviations() throws {
+        let length = try #require(UnitConverter.convert("1m in"))
+        #expect(length.fromAbbreviation == "m")
+        #expect(length.toAbbreviation == "in")
+        #expect(!length.fromName.isEmpty && length.fromName != "m")
+        #expect(!length.toName.isEmpty && length.toName != "in")
+
+        let temp = try #require(UnitConverter.convert("100 f to c"))
+        #expect(temp.fromAbbreviation == "°F")
+        #expect(temp.toAbbreviation == "°C")
+
+        let volume = try #require(UnitConverter.convert("1 l ml"))
+        #expect(volume.fromAbbreviation == "L")
+        #expect(volume.toAbbreviation == "mL")
+
+        let chineseMass = try #require(UnitConverter.convert("1斤转两"))
+        #expect(chineseMass.fromAbbreviation == nil)
+        #expect(chineseMass.toAbbreviation == nil)
+    }
 }
 
 @Suite struct CurrencyTests {

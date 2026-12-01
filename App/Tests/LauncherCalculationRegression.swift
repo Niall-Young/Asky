@@ -174,6 +174,12 @@ enum LauncherCalculationRegression {
         try require(model.results.first?.target.identifier == "USD", "CNY converts outward")
         try await waitForCurrency("100 USD CNY")
         try require(model.results.filter { $0.source == .currency }.count == 1, "explicit pairs show only requested currency")
+        try require(model.explicitCurrencyConversion?.query.from == "USD" && model.explicitCurrencyConversion?.query.to == "CNY",
+                    "explicit currency pair uses two-card view")
+        try require(model.isCardOnlyConversion, "explicit currency pair is card-only")
+        model.move(1)
+        try require(model.selection == 0, "explicit currency card keeps selection")
+        try capture(panel, "currency-explicit-\(appearance)")
 
         // Configurable default currency
         app.preferences.defaultCurrencyCode = "JPY"
@@ -213,6 +219,11 @@ enum LauncherCalculationRegression {
         setQuery("UTC 8 to Tokyo")
         try await Task.sleep(for: .milliseconds(150))
         try require(model.results.filter { $0.source == .timeZone }.count == 1, "explicit timezone pair shows only requested zone")
+        try require(model.explicitTimeZoneConversion?.target.identifier == "Asia/Tokyo", "explicit timezone pair uses two-card view")
+        try require(model.isCardOnlyConversion, "explicit timezone pair is card-only")
+        model.move(1)
+        try require(model.selection == 0, "explicit timezone card keeps selection")
+        try capture(panel, "timezone-explicit-\(appearance)")
 
         print("\(appearance): deferred currency AI fallback, loading Return, ghost, flags, CNY, reverse conversion, cancellation, explicit pair, timezone and custom defaults passed")
     }
