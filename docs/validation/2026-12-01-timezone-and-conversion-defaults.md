@@ -20,3 +20,10 @@
 
 - `cd Packages/KulaCore && DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer swift test`：通过（全部 16 个测试套件共 91 项测试通过，含新增的 `TimeZoneConverterTests`、`CurrencyCompletionTests.configurableDefaultTargetCurrency` 与 `RouterTests.timeZoneAndCustomDefaults`）。
 - `xcodegen generate && DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer xcodebuild -project Asky.xcodeproj -scheme Asky -configuration Debug build`：通过（`** BUILD SUCCEEDED **`）。
+
+## 后续优化（2026-12-01）
+
+- 扩展自然语言与零记忆触发：支持「时区 / 世界时间 / tz / time in ...」统一入口、中文区域/系统本地化时区名（如「太平洋时间」「东部时间」「Pacific Time」）、东西时区编号（如「东八区」「西八区 9点」「零时区」）以及「太平洋现在几点 / 东京几点」问句形式。
+- 移除时区卡片、列表与设置项中的国旗 emoji，避免地区缺字（如 `🇹🇼` 豆腐块）并保持界面简洁，列表改用单色地球图标。
+- `cd Packages/KulaCore && DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer swift test --filter TimeZoneConverterTests`：8/8 项测试通过。
+- `xcodegen generate && DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer xcodebuild -project Asky.xcodeproj -scheme Asky -configuration Debug build`：通过（`** BUILD SUCCEEDED **`）。

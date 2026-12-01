@@ -102,7 +102,52 @@ import Testing
         #expect(q6.source.identifier == "Asia/Tokyo" && q6.isNow)
     }
 
-    @Test(arguments: ["UTC", "北京", "Tokyo", "8", "UTC 25", "UTC 8:60", "UTC 8 extra", "100 USD", "1+1", "UTC to UTC"])
+    @Test func naturalLanguageAndUniversalTriggers() throws {
+        // Regional & localized timezone names
+        let pacific = try #require(TimeZoneConverter.parse("太平洋时间"))
+        #expect(pacific.source.identifier == "America/Los_Angeles" && pacific.isNow && pacific.showsAllTimeZones)
+
+        let pacificWithTime = try #require(TimeZoneConverter.parse("太平洋时间 8点"))
+        #expect(pacificWithTime.source.identifier == "America/Los_Angeles" && pacificWithTime.hour == 8 && pacificWithTime.minute == 0)
+
+        let eastern = try #require(TimeZoneConverter.parse("东部时间"))
+        #expect(eastern.source.identifier == "America/New_York" && eastern.isNow)
+
+        let englishPacific = try #require(TimeZoneConverter.parse("Pacific Time"))
+        #expect(englishPacific.source.identifier == "America/Los_Angeles" && englishPacific.isNow)
+
+        // Chinese East/West zone numbers
+        let east8 = try #require(TimeZoneConverter.parse("东八区"))
+        #expect(east8.source.fixedOffsetSeconds == 8 * 3600 && east8.isNow)
+
+        let west8 = try #require(TimeZoneConverter.parse("西八区 9点"))
+        #expect(west8.source.fixedOffsetSeconds == -8 * 3600 && west8.hour == 9 && west8.minute == 0)
+
+        let zeroZone = try #require(TimeZoneConverter.parse("零时区"))
+        #expect(zeroZone.source.fixedOffsetSeconds == 0 && zeroZone.isNow)
+
+        // Universal entry keywords & prefixes
+        let entry = try #require(TimeZoneConverter.parse("时区"))
+        #expect(entry.source.identifier == "Asia/Shanghai" && entry.isNow && entry.showsAllTimeZones)
+
+        let tzPrefix = try #require(TimeZoneConverter.parse("时区 太平洋"))
+        #expect(tzPrefix.source.identifier == "America/Los_Angeles" && tzPrefix.isNow)
+
+        let tzTime = try #require(TimeZoneConverter.parse("时区 8:00"))
+        #expect(tzTime.source.identifier == "Asia/Shanghai" && tzTime.hour == 8 && tzTime.minute == 0)
+
+        let timeInLondon = try #require(TimeZoneConverter.parse("time in london"))
+        #expect(timeInLondon.source.identifier == "Europe/London" && timeInLondon.isNow)
+
+        // Natural Chinese question form
+        let askPacific = try #require(TimeZoneConverter.parse("太平洋现在几点"))
+        #expect(askPacific.source.identifier == "America/Los_Angeles" && askPacific.isNow)
+
+        let askTokyo = try #require(TimeZoneConverter.parse("东京几点"))
+        #expect(askTokyo.source.identifier == "Asia/Tokyo" && askTokyo.isNow)
+    }
+
+    @Test(arguments: ["UTC", "北京", "Tokyo", "太平洋", "8", "UTC 25", "UTC 8:60", "UTC 8 extra", "100 USD", "1+1", "UTC to UTC"])
     func nonTimeZoneQueriesStayNil(_ input: String) {
         #expect(TimeZoneConverter.parse(input) == nil)
     }

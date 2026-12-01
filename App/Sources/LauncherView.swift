@@ -722,7 +722,7 @@ private struct TimeZoneConversionView: View {
 
     private func endpointCard(_ endpoint: TimeZoneEndpoint) -> some View {
         ConversionValueCard(title: endpoint.name, subtitle: endpoint.subtitle,
-                            flag: endpoint.flag, amount: endpoint.formattedTime)
+                            amount: endpoint.formattedTime)
     }
 }
 
@@ -1106,12 +1106,7 @@ private struct ResultRow: View {
                 Image(mingCute: Self.symbol(.currency), size: LauncherLayout.rowIconSize).foregroundStyle(ThemeColor.kIcon)
             }
         case .timeZone:
-            if let flag = TimeZonePresentation.flag(for: result.target.identifier) {
-                Text(flag).font(.system(size: LauncherLayout.rowIconSize))
-                    .accessibilityLabel(TimeZonePresentation.name(for: result.target.identifier))
-            } else {
-                Image(mingCute: Self.symbol(.timeZone), size: LauncherLayout.rowIconSize).foregroundStyle(ThemeColor.kIcon)
-            }
+            Image(mingCute: Self.symbol(.timeZone), size: LauncherLayout.rowIconSize).foregroundStyle(ThemeColor.kIcon)
         case .link:
             LauncherFunctionIcon(kind: .link)
         case .calculator:

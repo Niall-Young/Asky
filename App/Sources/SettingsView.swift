@@ -508,8 +508,8 @@ private struct SearchNavigationSettings: View {
             let offset = TimeZoneSpec(identifier: preset.identifier).resolveTimeZone()
                 .map { TimeZonePresentation.offsetText(for: $0, at: now) } ?? ""
             let label = offset.isEmpty || preset.localizedName == offset
-                ? "\(preset.flag) \(preset.localizedName)"
-                : "\(preset.flag) \(preset.localizedName) · \(offset)"
+                ? preset.localizedName
+                : "\(preset.localizedName) · \(offset)"
             return (preset.identifier, label)
         }
     }
