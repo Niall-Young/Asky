@@ -593,8 +593,10 @@ extension AgentReplyRegression {
             let cancelButton = buttons.first { $0.accessibilityIdentifier() == "chat-delete-confirm-cancel" }
             let deleteButton = buttons.first { $0.accessibilityIdentifier() == "chat-delete-confirm-delete" }
             let closeButton = buttons.first { $0.accessibilityIdentifier() == "chat-delete-confirm-close" }
-            precondition(cancelButton != nil && deleteButton != nil && closeButton != nil,
+            precondition(cancelButton != nil && deleteButton != nil,
                          "Delete confirmation dialog buttons must be present in \(name) mode")
+            precondition(closeButton == nil,
+                         "Delete confirmation dialog must not render a top-right close button in \(name) mode")
             let cancelFrame = cancelButton!.convert(cancelButton!.bounds, to: surface)
             let deleteFrame = deleteButton!.convert(deleteButton!.bounds, to: surface)
             let pairMidX = (cancelFrame.minX + deleteFrame.maxX) / 2
@@ -605,20 +607,21 @@ extension AgentReplyRegression {
             try capture(name)
         }
 
-        // Hovering over the top-right close button (sitting above selectable AI text), action buttons,
+        // Hovering over the dialog card header area (sitting above selectable AI text), action buttons,
         // and the covered composer must keep the arrow cursor instead of leaking an I-beam cursor.
         let openSurface = window.contentView!
         let openButtons = descendants(openSurface).compactMap { $0 as? NSButton }
-        let closeBtn = openButtons.first { $0.accessibilityIdentifier() == "chat-delete-confirm-close" }!
         let cancelBtn = openButtons.first { $0.accessibilityIdentifier() == "chat-delete-confirm-cancel" }!
         let deleteBtn = openButtons.first { $0.accessibilityIdentifier() == "chat-delete-confirm-delete" }!
         let composerView = descendants(openSurface).compactMap { $0 as? NSTextView }.first { $0.isEditable }!
         let replyTextView = descendants(openSurface).compactMap { $0 as? ChatSelectableTextView }
             .first { $0.string.contains("时间要对齐") }!
+        let deletePointInWindow = deleteBtn.convert(NSPoint(x: deleteBtn.bounds.midX, y: deleteBtn.bounds.midY), to: nil)
+        let cardHeaderPointInWindow = NSPoint(x: deletePointInWindow.x, y: deletePointInWindow.y + 84)
         let cursorTargets: [(String, NSPoint)] = [
-            ("close button", closeBtn.convert(NSPoint(x: closeBtn.bounds.midX, y: closeBtn.bounds.midY), to: nil)),
+            ("dialog header", cardHeaderPointInWindow),
             ("cancel button", cancelBtn.convert(NSPoint(x: cancelBtn.bounds.midX, y: cancelBtn.bounds.midY), to: nil)),
-            ("delete button", deleteBtn.convert(NSPoint(x: deleteBtn.bounds.midX, y: deleteBtn.bounds.midY), to: nil)),
+            ("delete button", deletePointInWindow),
             ("covered composer", composerView.convert(NSPoint(x: 24, y: composerView.bounds.midY), to: nil)),
         ]
         for (label, pointInWindow) in cursorTargets {

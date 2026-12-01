@@ -1631,8 +1631,9 @@ enum SettingsRegression {
             for _ in 0..<50 {
                 if let overlay = AppDialogPresenter.shared.activeOverlay(in: window),
                    overlay.button(at: 0) != nil,
-                   overlay.button(at: 1) != nil,
-                   overlay.closeButton != nil {
+                   overlay.button(at: 1) != nil {
+                    precondition(overlay.buttonCount == 2,
+                                 "Confirmation dialog must not render a top-right close button (found \(overlay.buttonCount) buttons)")
                     return overlay
                 }
                 try await Task.sleep(for: .milliseconds(30))

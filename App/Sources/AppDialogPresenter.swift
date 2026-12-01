@@ -10,7 +10,7 @@ enum AppDialogLayout {
     static let standardWidth: CGFloat = 360
     static let wideWidth: CGFloat = 400
     static let horizontalPadding: CGFloat = 22
-    static let topPadding: CGFloat = 20
+    static let topPadding: CGFloat = 22
     static let bottomPadding: CGFloat = 22
     static let headerToBodySpacing: CGFloat = 14
     static let bodyToActionsSpacing: CGFloat = 26
@@ -18,7 +18,6 @@ enum AppDialogLayout {
     static let buttonRowSpacing: CGFloat = 12
     static let buttonStackSpacing: CGFloat = 10
     static let buttonHeight: CGFloat = 36
-    static let closeButtonSize: CGFloat = 28
     static let bodyLineSpacing: CGFloat = 5
     static let maxBodyHeight: CGFloat = 240
 }
@@ -45,9 +44,7 @@ struct AppDialogCard: View {
     let message: String
     var width: CGFloat = AppDialogLayout.standardWidth
     let buttons: [AppDialogButtonSpec]
-    let onClose: () -> Void
     var dialogAccessibilityID: String = "app-dialog-card"
-    var closeAccessibilityID: String = "app-dialog-close"
     var usesNativeGlassSurface: Bool = true
 
     private var trimmedMessage: String {
@@ -60,16 +57,12 @@ struct AppDialogCard: View {
 
     var body: some View {
         let cardContent = VStack(alignment: .leading, spacing: 0) {
-            HStack(alignment: .center, spacing: 12) {
-                Text(title)
-                    .font(.system(size: 16, weight: .semibold))
-                    .foregroundStyle(ThemeColor.kText)
-                    .lineLimit(2)
-                    .fixedSize(horizontal: false, vertical: true)
-                Spacer(minLength: 0)
-                AppDialogCloseButton(accessibilityID: closeAccessibilityID, action: onClose)
-            }
-            .frame(minHeight: AppDialogLayout.closeButtonSize)
+            Text(title)
+                .font(.system(size: 16, weight: .semibold))
+                .foregroundStyle(ThemeColor.kText)
+                .lineLimit(2)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
 
             if !trimmedMessage.isEmpty {
                 Group {
@@ -151,57 +144,6 @@ struct AppDialogCard: View {
         )
         .disabled(spec.isDisabled)
         .accessibilityLabel(spec.title)
-    }
-}
-
-struct AppDialogCloseButton: NSViewRepresentable {
-    let accessibilityID: String
-    let action: () -> Void
-    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
-    @Environment(\.colorSchemeContrast) private var contrast
-
-    func makeCoordinator() -> Coordinator { Coordinator(action: action) }
-
-    func makeNSView(context: Context) -> NSButton {
-        let button = NSButton(title: "", target: context.coordinator, action: #selector(Coordinator.press))
-        button.imagePosition = .imageOnly
-        button.imageScaling = .scaleNone
-        button.setAccessibilityIdentifier(accessibilityID)
-        button.setAccessibilityLabel(NSLocalizedString("关闭", comment: ""))
-        return button
-    }
-
-    func updateNSView(_ button: NSButton, context: Context) {
-        context.coordinator.action = action
-        button.image = MingCute.image("xmark", size: 12.5)
-        button.setAccessibilityIdentifier(accessibilityID)
-        button.setAccessibilityLabel(NSLocalizedString("关闭", comment: ""))
-        if #available(macOS 26, *), !SurfaceCompatibility.useLegacyMaterial,
-           !reduceTransparency, contrast != .increased {
-            button.bezelStyle = .glass
-            button.borderShape = .circle
-            button.tintProminence = .none
-            button.isBordered = true
-        } else {
-            button.bezelStyle = .circular
-            if #available(macOS 26, *) {
-                button.borderShape = .circle
-                button.tintProminence = .none
-            }
-            button.isBordered = true
-        }
-        button.controlSize = .regular
-    }
-
-    func sizeThatFits(_ proposal: ProposedViewSize, nsView: NSButton, context: Context) -> CGSize? {
-        CGSize(width: AppDialogLayout.closeButtonSize, height: AppDialogLayout.closeButtonSize)
-    }
-
-    @MainActor
-    final class Coordinator: NSObject {
-        var action: () -> Void
-        init(action: @escaping () -> Void) { self.action = action }
-        @objc func press() { action() }
     }
 }
 
@@ -351,9 +293,7 @@ final class AppDialogOverlay: NSView {
         allButtons.first { $0.accessibilityIdentifier() == "app-dialog-button-\(index)" }
     }
 
-    var closeButton: NSButton? {
-        allButtons.first { $0.accessibilityIdentifier() == "app-dialog-close" }
-    }
+    var buttonCount: Int { allButtons.count }
 
     func moveFocus(backwards: Bool) {
         let controls = keyControls
@@ -415,21 +355,18 @@ final class AppDialogOverlayModel {
     let message: String
     let width: CGFloat
     let buttons: [AppDialogButtonSpec]
-    let onClose: () -> Void
     var isPresented: Bool = false
 
     init(
         title: String,
         message: String,
         width: CGFloat,
-        buttons: [AppDialogButtonSpec],
-        onClose: @escaping () -> Void
+        buttons: [AppDialogButtonSpec]
     ) {
         self.title = title
         self.message = message
         self.width = width
         self.buttons = buttons
-        self.onClose = onClose
     }
 }
 
@@ -471,8 +408,7 @@ struct AppDialogOverlayView: View {
                     title: model.title,
                     message: model.message,
                     width: model.width,
-                    buttons: model.buttons,
-                    onClose: model.onClose
+                    buttons: model.buttons
                 )
                 .background(AppDialogViewReader(box: cardBox).allowsHitTesting(false))
                 .transition(cardTransition)
@@ -573,8 +509,7 @@ final class AppDialogPresenter: AppDialogPresenting {
                     title: title,
                     message: message,
                     width: preferredWidth,
-                    buttons: buttonSpecs,
-                    finish: finish
+                    buttons: buttonSpecs
                 )
             } else {
                 presentStandalone(
@@ -583,8 +518,7 @@ final class AppDialogPresenter: AppDialogPresenting {
                     title: title,
                     message: message,
                     width: preferredWidth,
-                    buttons: buttonSpecs,
-                    finish: finish
+                    buttons: buttonSpecs
                 )
             }
         }
@@ -602,8 +536,7 @@ final class AppDialogPresenter: AppDialogPresenting {
         title: String,
         message: String,
         width: CGFloat,
-        buttons: [AppDialogButtonSpec],
-        finish: @escaping @MainActor (NSApplication.ModalResponse, Bool) -> Void
+        buttons: [AppDialogButtonSpec]
     ) {
         captureAndClearFocus(in: parent, session: session)
 
@@ -612,8 +545,7 @@ final class AppDialogPresenter: AppDialogPresenting {
             title: title,
             message: message,
             width: width,
-            buttons: buttons,
-            onClose: { finish(session.cancelResponse, true) }
+            buttons: buttons
         )
         let overlay = AppDialogOverlay(model: model, cardBox: cardBox)
         overlay.frame = container.bounds
@@ -705,15 +637,13 @@ final class AppDialogPresenter: AppDialogPresenting {
         title: String,
         message: String,
         width: CGFloat,
-        buttons: [AppDialogButtonSpec],
-        finish: @escaping @MainActor (NSApplication.ModalResponse, Bool) -> Void
+        buttons: [AppDialogButtonSpec]
     ) {
         let card = AppDialogCard(
             title: title,
             message: message,
             width: width,
             buttons: buttons,
-            onClose: { finish(session.cancelResponse, false) },
             usesNativeGlassSurface: false
         )
         let size = SurfacePanel.fittingSize(of: card, maxWidth: width)
@@ -843,7 +773,7 @@ final class AppDialogPresenter: AppDialogPresenting {
     ) -> Bool {
         let minWidth = width + 32
         guard container.bounds.width >= minWidth else { return false }
-        let probe = AppDialogCard(title: title, message: message, width: width, buttons: buttons, onClose: {})
+        let probe = AppDialogCard(title: title, message: message, width: width, buttons: buttons)
         let size = SurfacePanel.fittingSize(of: probe, maxWidth: width)
         return container.bounds.height >= size.height + 32
     }

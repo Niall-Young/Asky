@@ -70,9 +70,7 @@ struct ChatDeleteConfirmPresentation: ViewModifier {
                                     action: onCancel
                                 ),
                             ],
-                            onClose: onCancel,
-                            dialogAccessibilityID: "chat-delete-confirm-dialog",
-                            closeAccessibilityID: "chat-delete-confirm-close"
+                            dialogAccessibilityID: "chat-delete-confirm-dialog"
                         )
                         .background(AppDialogViewReader(box: cardBox).allowsHitTesting(false))
                         .transition(cardTransition)
