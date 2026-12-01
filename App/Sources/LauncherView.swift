@@ -956,7 +956,10 @@ private struct ConversionResultRow: View {
     var body: some View {
         let content = content
         HStack(spacing: 12) {
-            icon.frame(width: LauncherLayout.rowIconSize, height: LauncherLayout.rowIconSize)
+            // Time zones read as plain text rows; only currencies carry a flag.
+            if result.source == .currency {
+                icon.frame(width: LauncherLayout.rowIconSize, height: LauncherLayout.rowIconSize)
+            }
             HStack(alignment: .firstTextBaseline, spacing: 6) {
                 Text(content.title)
                     .font(.system(size: 14))
@@ -996,7 +999,7 @@ private struct ConversionResultRow: View {
     }
 
     @ViewBuilder private var icon: some View {
-        if result.source == .currency, let flag = CurrencyPresentation.flag(for: result.target.identifier) {
+        if let flag = CurrencyPresentation.flag(for: result.target.identifier) {
             Text(flag).font(.system(size: 20)).accessibilityHidden(true)
         } else {
             LauncherFunctionIcon(kind: .conversion)
