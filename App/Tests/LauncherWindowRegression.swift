@@ -1,4 +1,5 @@
 import AppKit
+import AVKit
 import Carbon.HIToolbox
 import Contracts
 import Search
@@ -123,6 +124,7 @@ enum LauncherWindowRegression {
         let app = try AppModel(root: root)
         let markdown = root.appending(path: "Preview.MD")
         let image = root.appending(path: "Preview.png")
+        let video = root.appending(path: "Preview.mp4")
         let clipboardImage = root.appending(path: "clipboard.img")
         let other = root.appending(path: "Preview.zip")
         let csv = root.appending(path: "Preview.csv")
@@ -138,6 +140,7 @@ enum LauncherWindowRegression {
         try Data(csvText.utf8).write(to: csv)
         try jsonText.data(using: .utf16)!.write(to: json)
         try Data(sourceText.utf8).write(to: source)
+        try Data([0x00, 0x00, 0x00, 0x18]).write(to: video)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
         let bitmap = NSImage(size: NSSize(width: 320, height: 180), flipped: false) { frame in
             NSGradient(starting: .systemBlue, ending: .systemTeal)?.draw(in: frame, angle: 0)
@@ -240,8 +243,20 @@ enum LauncherWindowRegression {
             try require(false, "the preview displays the original text of \(window.title)")
         }
 
+        func checkVideo(in window: NSWindow) async throws {
+            func playerView(in view: NSView) -> AVPlayerView? {
+                if let player = view as? AVPlayerView { return player }
+                return view.subviews.lazy.compactMap { playerView(in: $0) }.first
+            }
+            for _ in 0..<30 {
+                if let content = window.contentView, let view = playerView(in: content), view.player != nil { return }
+                try await Task.sleep(for: .milliseconds(50))
+            }
+            try require(false, "the preview displays a native video player for \(window.title)")
+        }
+
         func checkLauncherPreview() async throws {
-            let results = [markdown, image, csv, json, source, other, folder].map { url in
+            let results = [markdown, image, video, csv, json, source, other, folder].map { url in
                 SearchResult(source: .file, target: TargetRef(kind: "file", identifier: url.path),
                              title: url.lastPathComponent, actions: [.open, .revealInFinder], score: 100)
             }
@@ -267,7 +282,7 @@ enum LauncherWindowRegression {
                 model.selection = index
             }
 
-            for url in [markdown, image, csv, json, source] {
+            for url in [markdown, image, video, csv, json, source] {
                 try selectLauncherFile(url)
                 try require(model.secondaryActions.first?.title == "快速预览" &&
                             model.secondaryActions.first?.shortcut == "⌃ Space",
@@ -275,6 +290,8 @@ enum LauncherWindowRegression {
                 let preview = try await open(url.lastPathComponent, from: launcherPanel)
                 if let expected = [csv: csvText, json: jsonText, source: sourceText][url] {
                     try await checkText(expected, in: preview, highlighted: url == source)
+                } else if url == video {
+                    try await checkVideo(in: preview)
                 }
                 key(53, [], in: preview)
                 try await Task.sleep(for: .milliseconds(100))
@@ -313,12 +330,14 @@ enum LauncherWindowRegression {
         if !CommandLine.arguments.contains("--clipboard-only") { try await checkLauncherPreview() }
 
         let store = ClipboardStore(app.store)
+        let clipboardText = "Clipboard text\nSecond line"
         let entries = [
             ClipboardItem(kind: .image, filePath: clipboardImage.path, byteSize: png.count, contentHash: "image"),
             ClipboardItem(kind: .file, text: markdown.lastPathComponent, filePaths: [markdown.path], byteSize: 1, contentHash: "markdown"),
             ClipboardItem(kind: .file, text: csv.lastPathComponent, filePaths: [csv.path], byteSize: 1, contentHash: "csv"),
+            ClipboardItem(kind: .file, text: video.lastPathComponent, filePaths: [video.path], byteSize: 4, contentHash: "video"),
+            ClipboardItem(kind: .text, text: clipboardText, byteSize: clipboardText.utf8.count, contentHash: "text"),
             ClipboardItem(kind: .file, text: "Multiple", filePaths: [image.path, markdown.path], byteSize: 1, contentHash: "multi"),
-            ClipboardItem(kind: .text, text: "Clipboard text", byteSize: 14, contentHash: "text"),
             ClipboardItem(kind: .file, text: folder.lastPathComponent, filePaths: [folder.path], byteSize: 1, contentHash: "folder")
         ]
         for item in entries { try store.insert(item) }
@@ -335,24 +354,33 @@ enum LauncherWindowRegression {
             throw NSError(domain: "AskyFilePreview", code: 2,
                           userInfo: [NSLocalizedDescriptionKey: "Clipboard and history fixtures must be visible before testing"])
         }
-        for (item, title) in zip(entries, [entries[0].imageTitle, markdown.lastPathComponent, csv.lastPathComponent]) {
+        let previewable: [(ClipboardItem, String)] = [
+            (entries[0], entries[0].imageTitle),
+            (entries[1], markdown.lastPathComponent),
+            (entries[2], csv.lastPathComponent),
+            (entries[3], video.lastPathComponent),
+            (entries[4], "Clipboard text")
+        ]
+        for (item, title) in previewable {
             clipboard.select(item)
             try require(clipboard.actionKinds == [.preview, .copy, .delete, .clearAll],
                         "supported clipboard entries show Quick Preview first")
             let preview = try await open(title, from: clipboardPanel)
             if item.filePaths == [csv.path] { try await checkText(csvText, in: preview, highlighted: false) }
+            else if item.filePaths == [video.path] { try await checkVideo(in: preview) }
+            else if item.kind == .text { try await checkText(clipboardText, in: preview, highlighted: false) }
             try await previewShortcut(49, .control, in: preview)
             try await Task.sleep(for: .milliseconds(100))
             try require(!preview.isVisible && clipboardPanel.isKeyWindow && clipboard.selectedItem?.id == item.id,
                         "Control-Space closes the preview and restores the clipboard selection")
         }
-        clipboard.select(entries[3])
+        clipboard.select(entries[5])
         key(49, .control, in: clipboardPanel)
         try require(ContentPreviewWindow.quick.window?.isVisible == false, "a batch of files has no single-file preview")
-        for item in entries.dropFirst(3) {
+        for item in entries.dropFirst(5) {
             clipboard.select(item)
             try require(clipboard.actionKinds == [.copy, .delete, .clearAll],
-                        "clipboard multi-file records, text and folders omit Quick Preview")
+                        "clipboard multi-file records and folders omit Quick Preview")
         }
         clipboard.select(entries[0])
         key(40, .command, in: clipboardPanel)

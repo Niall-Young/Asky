@@ -1,4 +1,5 @@
 import AppKit
+import AVKit
 import SwiftUI
 import ToolService
 
@@ -174,15 +175,32 @@ private struct PreviewFileView: View {
     let label: String
     @State private var result: Result<PreviewFile.Content, Error>?
 
+    init(file: PreviewFile, label: String) {
+        self.file = file
+        self.label = label
+        if case .text(let text) = file {
+            _result = State(initialValue: .success(.wrappedText(text)))
+        }
+    }
+
     var body: some View {
         Group {
             switch result {
             case .success(.image(let image)):
                 PreviewImage(image: NSImage(cgImage: image, size: .zero), label: label)
+            case .success(.video(let url)):
+                NativeVideoPreview(url: url, autoPlay: true)
+                    .id(url)
+                    .clipShape(RoundedRectangle(cornerRadius: 12))
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .padding(16).padding(.top, 28)
             case .success(.markdown(let text, let directory)):
                 PreviewMarkdown(text: text, directory: directory)
             case .success(.plainText(let text, let highlights)):
                 PreviewPlainText(text: text, highlights: highlights)
+                    .padding(.top, 34)
+            case .success(.wrappedText(let text)):
+                PreviewWrappedText(text: text)
                     .padding(.top, 34)
             case .failure:
                 Text(NSLocalizedString("无法预览此文件", comment: ""))
@@ -191,6 +209,7 @@ private struct PreviewFileView: View {
             }
         }
         .task {
+            guard result == nil else { return }
             do {
                 let content = try await file.load()
                 if !Task.isCancelled { result = .success(content) }
@@ -345,5 +364,147 @@ struct PreviewMarkdownBlockImage: View {
             guard let url else { return }
             image = await PreviewFile.loadMarkdownImage(at: url, in: directory, maxPixelSize: 1600)
         }
+    }
+}
+
+private struct PreviewWrappedText: NSViewRepresentable {
+    let text: String
+
+    private static let font = NSFont.systemFont(ofSize: 14, weight: .regular)
+    private static let paragraphStyle: NSParagraphStyle = {
+        let style = NSMutableParagraphStyle()
+        style.lineSpacing = 4
+        return style
+    }()
+
+    func makeNSView(context: Context) -> NSScrollView {
+        let scroll = NSTextView.scrollableTextView()
+        scroll.drawsBackground = false
+        scroll.hasHorizontalScroller = false
+        scroll.autohidesScrollers = true
+        let view = scroll.documentView as! NSTextView
+        view.drawsBackground = false
+        view.isEditable = false
+        view.isSelectable = true
+        view.isRichText = false
+        view.font = Self.font
+        view.textColor = .labelColor
+        view.textContainerInset = NSSize(width: 24, height: 14)
+        view.isHorizontallyResizable = false
+        view.isVerticallyResizable = true
+        view.autoresizingMask = [.width]
+        view.textContainer?.widthTracksTextView = true
+        view.textContainer?.containerSize = NSSize(width: 0, height: CGFloat.greatestFiniteMagnitude)
+        return scroll
+    }
+
+    func updateNSView(_ scroll: NSScrollView, context: Context) {
+        guard let view = scroll.documentView as? NSTextView, view.string != text else { return }
+        let styled = NSAttributedString(string: text, attributes: [
+            .font: Self.font,
+            .foregroundColor: NSColor.labelColor,
+            .paragraphStyle: Self.paragraphStyle
+        ])
+        view.textStorage?.setAttributedString(styled)
+        view.scrollToBeginningOfDocument(nil)
+    }
+}
+
+/// AVKit leaves extra space below its movable floating controls by default.
+/// Locate the native glass surface using public AppKit types, and align its
+/// bottom gap with its horizontal gap without replacing the playback controls.
+private final class AlignedPlayerView: AVPlayerView {
+    private var controlsBottom: NSLayoutConstraint?
+    private var controlsLayoutObserver: CFRunLoopObserver?
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        if let controlsLayoutObserver { CFRunLoopObserverInvalidate(controlsLayoutObserver) }
+        controlsLayoutObserver = nil
+        guard window != nil else { return }
+        // AVKit creates its pane asynchronously. Resolve its position at the
+        // end of the event cycle, before the window server receives the frame.
+        let observer = CFRunLoopObserverCreateWithHandler(nil,
+            CFRunLoopActivity.beforeWaiting.rawValue, true, 0) { [weak self] _, _ in
+                MainActor.assumeIsolated { self?.alignFloatingControls() }
+            }
+        controlsLayoutObserver = observer
+        CFRunLoopAddObserver(CFRunLoopGetMain(), observer, .commonModes)
+    }
+
+    override func layout() {
+        super.layout()
+        // AVKit lays out the floating pane below this view in its hierarchy.
+        // Resolve that layout before locating and positioning its glass surface.
+        subviews.forEach { $0.layoutSubtreeIfNeeded() }
+        alignFloatingControls()
+    }
+
+    private func alignFloatingControls() {
+        guard controlsStyle == .floating,
+              let glass = glassSurface(in: self) else { return }
+        var controls: NSView = glass
+        while let parent = controls.superview, parent !== self,
+              abs(parent.bounds.height - controls.frame.height) < 0.5 {
+            controls = parent
+        }
+        guard let container = controls.superview, container !== self,
+              controls.bounds.height > 0, controls.bounds.height < container.bounds.height else { return }
+        let frame = convert(controls.bounds, from: controls)
+        let inset = max(8, (bounds.width - frame.width) / 2)
+        if controlsBottom?.firstItem as? NSView !== controls {
+            controlsBottom?.isActive = false
+            let constraint = controls.bottomAnchor.constraint(equalTo: container.bottomAnchor, constant: -inset)
+            // Override AVKit's low-priority movable position, preserving its
+            // required minimum margins and compact-height fallback.
+            constraint.priority = .defaultHigh
+            constraint.isActive = true
+            controlsBottom = constraint
+        } else if abs((controlsBottom?.constant ?? 0) + inset) > 0.5 {
+            controlsBottom?.constant = -inset
+        }
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = 0
+            context.allowsImplicitAnimation = false
+            container.layoutSubtreeIfNeeded()
+        }
+    }
+
+    private func glassSurface(in view: NSView) -> NSView? {
+        if #available(macOS 26.0, *), view is NSGlassEffectView,
+           view.bounds.width > 100, view.bounds.height >= 40 { return view }
+        return view.subviews.lazy.compactMap { self.glassSurface(in: $0) }.first
+    }
+}
+
+/// Keep playback local to the visible preview and release its asset when removed.
+struct NativeVideoPreview: NSViewRepresentable {
+    let url: URL
+    var autoPlay = false
+
+    func makeNSView(context: Context) -> AVPlayerView {
+        let view = AlignedPlayerView()
+        view.controlsStyle = .floating
+        view.videoGravity = .resizeAspect
+        let player = AVPlayer(url: url)
+        view.player = player
+        if autoPlay { player.play() }
+        return view
+    }
+
+    // The native player's intrinsic height changes when floating controls appear.
+    // Always accept the preview's proposed size so controls cannot shrink the video.
+    func sizeThatFits(_ proposal: ProposedViewSize, nsView: AVPlayerView, context: Context) -> CGSize? {
+        guard let width = proposal.width, let height = proposal.height,
+              width.isFinite, height.isFinite else { return nil }
+        return CGSize(width: width, height: height)
+    }
+
+    func updateNSView(_ view: AVPlayerView, context: Context) {}
+
+    static func dismantleNSView(_ view: AVPlayerView, coordinator: ()) {
+        view.player?.pause()
+        view.player?.replaceCurrentItem(with: nil)
+        view.player = nil
     }
 }

@@ -6,24 +6,40 @@ import UniformTypeIdentifiers
 
 public enum PreviewFile: Sendable {
     case image(URL)
+    case video(URL)
     case markdown(URL)
     case plainText(URL)
+    case text(String)
 
     public enum Content: Sendable {
         case image(CGImage)
+        case video(URL)
         case markdown(String, directory: URL)
         /// Highlights are empty for prose, data files, unknown languages, and files above `SyntaxHighlighter.maxLength`.
         case plainText(String, highlights: [SyntaxHighlight])
+        /// Wrapped plain text for clipboard text entries.
+        case wrappedText(String)
     }
 
-    public var url: URL {
+    public var url: URL? {
         switch self {
-        case .image(let url), .markdown(let url), .plainText(let url): url
+        case .image(let url), .video(let url), .markdown(let url), .plainText(let url): url
+        case .text: nil
+        }
+    }
+
+    public var isAvailable: Bool {
+        switch self {
+        case .image, .video, .markdown, .plainText:
+            isRegularFile
+        case .text(let text):
+            !text.isEmpty
         }
     }
 
     public var isRegularFile: Bool {
-        (try? url.resolvingSymlinksInPath().resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true
+        guard let url else { return false }
+        return (try? url.resolvingSymlinksInPath().resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true
     }
 
     // Cover common formats even when no installed app has registered their type.
@@ -49,6 +65,8 @@ public enum PreviewFile: Sendable {
             self = .markdown(url)
         } else if type?.conforms(to: .image) == true {
             self = .image(url)
+        } else if type?.conforms(to: .movie) == true {
+            self = .video(url)
         } else if Self.textExtensions.contains(ext) || Self.textNames.contains(url.lastPathComponent.lowercased())
                     || type?.conforms(to: .plainText) == true || type?.conforms(to: .sourceCode) == true {
             self = .plainText(url)
@@ -66,13 +84,18 @@ public enum PreviewFile: Sendable {
             guard clipboardItem.filePaths.count == 1, let path = clipboardItem.filePaths.first else { return nil }
             self.init(url: URL(filePath: path))
         case .text:
-            return nil
+            guard let text = clipboardItem.text, !text.isEmpty else { return nil }
+            self = .text(text)
         }
     }
 
     public func load() async throws -> Content {
-        try await Self.read {
-            let url = self.url.resolvingSymlinksInPath()
+        if case .text(let text) = self {
+            return .wrappedText(text)
+        }
+        return try await Self.read {
+            guard let rawURL = self.url else { throw CocoaError(.fileReadUnknown) }
+            let url = rawURL.resolvingSymlinksInPath()
             guard try url.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile == true else {
                 throw CocoaError(.fileReadUnknown)
             }
@@ -82,6 +105,8 @@ public enum PreviewFile: Sendable {
                     throw CocoaError(.fileReadCorruptFile)
                 }
                 return .image(image)
+            case .video:
+                return .video(url)
             case .markdown, .plainText:
                 let limit = 2 * 1024 * 1024
                 let handle = try FileHandle(forReadingFrom: url)
@@ -96,8 +121,10 @@ public enum PreviewFile: Sendable {
                 if case .markdown = self {
                     return .markdown(text, directory: url.deletingLastPathComponent())
                 }
-                let language = SyntaxLanguage(url: self.url, text: text) ?? SyntaxLanguage(url: url, text: text)
+                let language = SyntaxLanguage(url: rawURL, text: text) ?? SyntaxLanguage(url: url, text: text)
                 return .plainText(text, highlights: language.map { SyntaxHighlighter.highlight(text, as: $0) } ?? [])
+            case .text(let text):
+                return .wrappedText(text)
             }
         }
     }

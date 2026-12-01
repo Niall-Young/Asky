@@ -345,7 +345,7 @@ final class ClipboardController {
         guard actions.indices.contains(index) else { return }
         switch actions[index] {
         case .preview:
-            if let file = PreviewFile(clipboardItem: item) { showPreview(file, for: item) }
+            if let file = PreviewFile(clipboardItem: item), file.isAvailable { showPreview(file, for: item) }
         case .copy: copy(item)
         case .pasteKeepingOpen: pasteSelection(keepingOpen: true)
         case .delete: delete(item)
@@ -354,7 +354,7 @@ final class ClipboardController {
     }
 
     private var selectedPreviewFile: PreviewFile? {
-        guard let file = selectedItem.flatMap(PreviewFile.init(clipboardItem:)), file.isRegularFile else { return nil }
+        guard let file = selectedItem.flatMap(PreviewFile.init(clipboardItem:)), file.isAvailable else { return nil }
         return file
     }
 
@@ -365,9 +365,28 @@ final class ClipboardController {
     }
 
     private func showPreview(_ file: PreviewFile, for item: ClipboardItem) {
-        let label = item.kind == .image ? item.imageTitle : file.url.lastPathComponent
+        if case .video = file, let root = panel.contentView {
+            Self.pauseEmbeddedPlayers(in: root)
+        }
+        let label = Self.previewLabel(for: item, file: file)
         ContentPreviewWindow.quick.show(file: file, label: label, from: panel,
             shortcut: app.preferences.shortcut(.clipboardPreview), onBlur: { [weak self] in self?.handleBlur() })
+    }
+
+    private static func pauseEmbeddedPlayers(in view: NSView) {
+        if let playerView = view as? AVPlayerView { playerView.player?.pause() }
+        for subview in view.subviews { pauseEmbeddedPlayers(in: subview) }
+    }
+
+    private static func previewLabel(for item: ClipboardItem, file: PreviewFile) -> String {
+        if item.kind == .image { return item.imageTitle }
+        if let url = file.url { return url.lastPathComponent }
+        let firstLine = (item.text ?? "")
+            .split(whereSeparator: \.isNewline)
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .first { !$0.isEmpty }
+        guard let firstLine else { return NSLocalizedString("文本预览", comment: "") }
+        return firstLine.count > 60 ? String(firstLine.prefix(60)) + "…" : firstLine
     }
 
     func handleActionKey(_ event: NSEvent) -> Bool {
@@ -1059,7 +1078,7 @@ private struct ClipboardListDetail: View {
                         .clipShape(RoundedRectangle(cornerRadius: 16))
                         .padding(.horizontal, 24)
                 } else if let url = ClipboardAccess.videoPreviewURL(for: item) {
-                    ClipboardVideoPreview(url: url).id(url)
+                    NativeVideoPreview(url: url).id(url)
                         .clipShape(RoundedRectangle(cornerRadius: 16))
                         .padding(.horizontal, 24)
                 } else if let value = ClipboardColor(item: item) {
@@ -1138,102 +1157,6 @@ private struct ClipboardInformation: View {
             .foregroundStyle(ThemeColor.kTextSubtlest)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-    }
-}
-
-/// AVKit leaves extra space below its movable floating controls by default.
-/// Locate the native glass surface using public AppKit types, and align its
-/// bottom gap with its horizontal gap without replacing the playback controls.
-private final class ClipboardPlayerView: AVPlayerView {
-    private var controlsBottom: NSLayoutConstraint?
-    private var controlsLayoutObserver: CFRunLoopObserver?
-
-    override func viewDidMoveToWindow() {
-        super.viewDidMoveToWindow()
-        if let controlsLayoutObserver { CFRunLoopObserverInvalidate(controlsLayoutObserver) }
-        controlsLayoutObserver = nil
-        guard window != nil else { return }
-        // AVKit creates its pane asynchronously. Resolve its position at the
-        // end of the event cycle, before the window server receives the frame.
-        let observer = CFRunLoopObserverCreateWithHandler(nil,
-            CFRunLoopActivity.beforeWaiting.rawValue, true, 0) { [weak self] _, _ in
-                MainActor.assumeIsolated { self?.alignFloatingControls() }
-            }
-        controlsLayoutObserver = observer
-        CFRunLoopAddObserver(CFRunLoopGetMain(), observer, .commonModes)
-    }
-
-    override func layout() {
-        super.layout()
-        // AVKit lays out the floating pane below this view in its hierarchy.
-        // Resolve that layout before locating and positioning its glass surface.
-        subviews.forEach { $0.layoutSubtreeIfNeeded() }
-        alignFloatingControls()
-    }
-
-    private func alignFloatingControls() {
-        guard controlsStyle == .floating,
-              let glass = glassSurface(in: self) else { return }
-        var controls: NSView = glass
-        while let parent = controls.superview, parent !== self,
-              abs(parent.bounds.height - controls.frame.height) < 0.5 {
-            controls = parent
-        }
-        guard let container = controls.superview, container !== self,
-              controls.bounds.height > 0, controls.bounds.height < container.bounds.height else { return }
-        let frame = convert(controls.bounds, from: controls)
-        let inset = max(8, (bounds.width - frame.width) / 2)
-        if controlsBottom?.firstItem as? NSView !== controls {
-            controlsBottom?.isActive = false
-            let constraint = controls.bottomAnchor.constraint(equalTo: container.bottomAnchor, constant: -inset)
-            // Override AVKit's low-priority movable position, preserving its
-            // required minimum margins and compact-height fallback.
-            constraint.priority = .defaultHigh
-            constraint.isActive = true
-            controlsBottom = constraint
-        } else if abs((controlsBottom?.constant ?? 0) + inset) > 0.5 {
-            controlsBottom?.constant = -inset
-        }
-        NSAnimationContext.runAnimationGroup { context in
-            context.duration = 0
-            context.allowsImplicitAnimation = false
-            container.layoutSubtreeIfNeeded()
-        }
-    }
-
-    private func glassSurface(in view: NSView) -> NSView? {
-        if #available(macOS 26.0, *), view is NSGlassEffectView,
-           view.bounds.width > 100, view.bounds.height >= 40 { return view }
-        return view.subviews.lazy.compactMap { self.glassSurface(in: $0) }.first
-    }
-}
-
-/// Keep playback local to the visible preview and release its asset when removed.
-private struct ClipboardVideoPreview: NSViewRepresentable {
-    let url: URL
-
-    func makeNSView(context: Context) -> AVPlayerView {
-        let view = ClipboardPlayerView()
-        view.controlsStyle = .floating
-        view.videoGravity = .resizeAspect
-        view.player = AVPlayer(url: url)
-        return view
-    }
-
-    // The native player's intrinsic height changes when floating controls appear.
-    // Always accept the preview's proposed size so controls cannot shrink the video.
-    func sizeThatFits(_ proposal: ProposedViewSize, nsView: AVPlayerView, context: Context) -> CGSize? {
-        guard let width = proposal.width, let height = proposal.height,
-              width.isFinite, height.isFinite else { return nil }
-        return CGSize(width: width, height: height)
-    }
-
-    func updateNSView(_ view: AVPlayerView, context: Context) {}
-
-    static func dismantleNSView(_ view: AVPlayerView, coordinator: ()) {
-        view.player?.pause()
-        view.player?.replaceCurrentItem(with: nil)
-        view.player = nil
     }
 }
 

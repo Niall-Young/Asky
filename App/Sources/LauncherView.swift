@@ -201,7 +201,7 @@ final class LauncherController {
         model.onHide = { [weak self] in self?.hide() }
         model.onPreviewFile = { [weak self] file in
             guard let self else { return }
-            ContentPreviewWindow.quick.show(file: file, label: file.url.lastPathComponent, from: self.panel,
+            ContentPreviewWindow.quick.show(file: file, label: file.url?.lastPathComponent ?? "", from: self.panel,
                 shortcut: self.model.actionPreferences.shortcut(.launcherPreview), onBlur: self.panel.onBlur)
         }
         resultReveal.onStep = { [weak self] height in

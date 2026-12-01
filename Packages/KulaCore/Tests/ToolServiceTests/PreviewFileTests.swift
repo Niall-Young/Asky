@@ -1,4 +1,5 @@
 import Foundation
+import LocalStore
 import Testing
 import ToolService
 
@@ -43,5 +44,43 @@ struct PreviewFileTests {
         }
         #expect(code.first == SyntaxHighlight(.keyword, location: 0, length: 3))
         #expect(prose.isEmpty)
+    }
+
+    @Test(arguments: ["clip.mp4", "screen.mov", "demo.m4v"])
+    func recognizesVideoFiles(_ name: String) {
+        let file = PreviewFile(url: URL(filePath: "/tmp").appending(path: name))
+        guard case .video? = file else {
+            Issue.record("Expected video for \(name)")
+            return
+        }
+    }
+
+    @Test func loadsVideoAndClipboardTextPreviews() async throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: "\(UUID())")
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let movie = root.appending(path: "clip.mp4")
+        try Data([0x00, 0x00, 0x00, 0x18]).write(to: movie)
+        let videoItem = ClipboardItem(kind: .file, text: movie.lastPathComponent, filePaths: [movie.path], byteSize: 4, contentHash: "video")
+        let videoPreview = try #require(PreviewFile(clipboardItem: videoItem))
+        #expect(videoPreview.isAvailable)
+        guard case .video(let resolvedURL) = try await videoPreview.load() else {
+            Issue.record("Expected video preview content")
+            return
+        }
+        #expect(resolvedURL.standardizedFileURL == movie.resolvingSymlinksInPath().standardizedFileURL)
+
+        let textItem = ClipboardItem(kind: .text, text: "# Prompt\nLine 2", byteSize: 15, contentHash: "text")
+        let textPreview = try #require(PreviewFile(clipboardItem: textItem))
+        #expect(textPreview.isAvailable)
+        #expect(textPreview.url == nil)
+        guard case .wrappedText(let text) = try await textPreview.load() else {
+            Issue.record("Expected wrapped text preview content")
+            return
+        }
+        #expect(text == "# Prompt\nLine 2")
+
+        let emptyText = ClipboardItem(kind: .text, text: "", byteSize: 0, contentHash: "empty")
+        #expect(PreviewFile(clipboardItem: emptyText) == nil)
     }
 }
