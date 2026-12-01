@@ -44,4 +44,24 @@ import Testing
         #expect(unavailable.count == 1)
         guard case .unavailable = unavailable[0] else { Issue.record("Missing source must not fabricate values"); return }
     }
+
+    @Test func configurableDefaultTargetCurrency() async throws {
+        let query = try #require(CurrencyQuery.parse("10 EUR", defaultTarget: "USD"))
+        #expect(query.from == "EUR" && query.to == "USD" && query.showsAllCurrencies)
+        #expect(CurrencyPresentation.targetCodes(from: "EUR", preferredTarget: "USD").first == "USD")
+        #expect(CurrencyPresentation.targetCodes(from: "USD", preferredTarget: "USD").first == "CNY")
+
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let cache = root.appendingPathComponent("rates.json")
+        let snapshot = ExchangeRates(date: "2026-10-08", perEUR: ["USD": 1.1, "CNY": 7.7, "JPY": 165], fetchedAt: .distantPast)
+        try JSONEncoder().encode(snapshot).write(to: cache)
+        let service = ExchangeRateService(cacheURL: cache, fetcher: { _ in throw URLError(.notConnectedToInternet) })
+        let results = await service.conversions(query, preferredTarget: "USD")
+        guard case .converted(_, _, _, _, let firstQuery) = results.first else {
+            Issue.record("Expected USD first"); return
+        }
+        #expect(firstQuery.to == "USD")
+    }
 }

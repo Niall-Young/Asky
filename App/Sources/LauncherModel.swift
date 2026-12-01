@@ -154,6 +154,7 @@ final class LauncherModel {
     private(set) var results: [SearchResult] = []
     private(set) var isSearching = false
     private(set) var currencyConversion: CurrencyResult?
+    private(set) var timeZoneConversion: TimeZoneConversionResult?
     var selection = 0 {
         didSet { if selection != oldValue { closeActionsMenu() } }
     }
@@ -342,7 +343,12 @@ final class LauncherModel {
     }
 
     private var router: IntentRouter {
-        IntentRouter(keywords: app.keywords, terminalKeyword: app.settings.terminalCommandKeyword)
+        IntentRouter(
+            keywords: app.keywords,
+            terminalKeyword: app.settings.terminalCommandKeyword,
+            defaultCurrencyCode: app.preferences.defaultCurrencyCode,
+            defaultTimeZoneIdentifier: app.preferences.defaultTimeZoneIdentifier
+        )
     }
 
     var commandInput: (command: KeywordCommand, text: String)? {
@@ -479,6 +485,7 @@ final class LauncherModel {
             inputState.replaceRawQuery(rawQuery, keywords: app.keywords, bookmarksEnabled: false)
         }
         currencyConversion = nil
+        timeZoneConversion = nil
         status = nil
         selection = 0
         searchTask?.cancel()
@@ -625,10 +632,16 @@ final class LauncherModel {
             }
         }
         batches = router.includesSearch(route) ? retainedBatches(for: query) : []
+        if case .timeZone(let q) = route {
+            let conversions = TimeZoneConverter.conversions(q, preferredTarget: app.preferences.defaultTimeZoneIdentifier)
+            timeZoneConversion = conversions.first
+            direct = conversions.map(Self.timeZoneRow)
+        }
         if case .currency(let q) = route {
             isSearching = true
             status = nil
             let exchange = app.exchange
+            let preferredCurrency = app.preferences.defaultCurrencyCode
             currencyTask = Task { [weak self] in
                 let loadingHint = Task { @MainActor [weak self] in
                     do { try await Task.sleep(for: .milliseconds(200)) } catch { return }
@@ -636,7 +649,7 @@ final class LauncherModel {
                 }
                 defer { loadingHint.cancel() }
                 let rows = await withTaskCancellationHandler {
-                    await ToolService.launcherCurrencyResults(q, service: exchange)
+                    await ToolService.launcherCurrencyResults(q, preferredTarget: preferredCurrency, service: exchange)
                 } onCancel: {
                     loadingHint.cancel()
                 }
@@ -859,6 +872,18 @@ final class LauncherModel {
         }
     }
 
+    private static func timeZoneRow(_ r: TimeZoneConversionResult) -> SearchResult {
+        let badge = TimeZonePresentation.dayOffsetText(r.target.dayOffset).map { " (\($0))" } ?? ""
+        return SearchResult(
+            source: .timeZone,
+            target: TargetRef(kind: "tz", identifier: r.target.identifier),
+            title: "\(r.target.formattedTime)\(badge) \(r.target.name) · \(r.target.offsetText)",
+            subtitle: "",
+            actions: [],
+            score: 100
+        )
+    }
+
     private func publish() {
         var merged = direct + ResultMerger.merge(batches, limit: filter.displayLimit)
         if filter == .all, !hasScope, case .search(let text) = router.route(query) {
@@ -886,7 +911,7 @@ final class LauncherModel {
         }
         merged = merged.filter { filter.includes($0.source) &&
             (![.link, .bookmark].contains($0.source) || canSearchBookmarks || (inputState.links && $0.source == .link)) }
-        let order: [SearchSource] = [.app, .link, .bookmark, .file, .chromeTab, .shortcut, .keyword, .calculator, .conversion, .currency, .terminal, .askAI]
+        let order: [SearchSource] = [.app, .link, .bookmark, .file, .chromeTab, .shortcut, .keyword, .calculator, .conversion, .currency, .timeZone, .terminal, .askAI]
         let priority = merged.filter { ($0.target.kind == "keyword-match" || $0.target.kind == "launcher-alias") || $0.source == .shortcut }
         let remaining = merged.filter { $0.target.kind != "keyword-match" && $0.target.kind != "launcher-alias" && $0.source != .shortcut }
         merged = priority.filter { ($0.target.kind == "keyword-match" || $0.target.kind == "launcher-alias") }
@@ -920,13 +945,13 @@ final class LauncherModel {
             actionSelection = min(max(actionSelection + delta, 0), max(0, secondaryActions.count - 1))
             return
         }
-        guard currencyConversion == nil, unitConversion == nil, !results.isEmpty else { return }
+        guard currencyConversion == nil, timeZoneConversion == nil, unitConversion == nil, !results.isEmpty else { return }
         selection = min(max(selection + delta, 0), results.count - 1)
     }
 
     /// ⌥⌘C copies the selected file/app path, like Finder's "Copy as Pathname".
     func copySelectedPath() -> Bool {
-        guard currencyConversion == nil, unitConversion == nil, results.indices.contains(selection),
+        guard currencyConversion == nil, timeZoneConversion == nil, unitConversion == nil, results.indices.contains(selection),
               results[selection].actions.contains(.revealInFinder) else { return false }
         guard ToolService.copyPluginText(results[selection].target.identifier) else { return false }
         showToast(NSLocalizedString("已拷贝路径", comment: ""))
@@ -986,7 +1011,7 @@ final class LauncherModel {
 
     /// ⌘Return reveals the selected file/app in Finder.
     func revealSelectionInFinder() -> Bool {
-        guard currencyConversion == nil, unitConversion == nil, results.indices.contains(selection),
+        guard currencyConversion == nil, timeZoneConversion == nil, unitConversion == nil, results.indices.contains(selection),
               results[selection].actions.contains(.revealInFinder) else { return false }
         execute(results[selection], action: .revealInFinder)
         return true
@@ -1288,7 +1313,7 @@ extension LauncherModel {
     }
 
     var selectedActionResult: SearchResult? {
-        guard currencyConversion == nil, unitConversion == nil, terminal == nil, results.indices.contains(selection) else { return nil }
+        guard currencyConversion == nil, timeZoneConversion == nil, unitConversion == nil, terminal == nil, results.indices.contains(selection) else { return nil }
         return results[selection]
     }
 

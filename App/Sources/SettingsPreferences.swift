@@ -1,5 +1,6 @@
 import AppKit
 import Carbon.HIToolbox
+import DirectActions
 import LocalStore
 import ToolService
 
@@ -7,6 +8,8 @@ enum FolderBackspaceBehavior: String, Codable, Sendable { case parent, exitNavig
 
 struct SettingsPreferences: Codable, Equatable, Sendable {
     var folderBackspaceBehavior: FolderBackspaceBehavior = .parent
+    var defaultCurrencyCode = CurrencyPresentation.defaultCode
+    var defaultTimeZoneIdentifier = TimeZonePresentation.defaultIdentifier
     var agentAvatarColor = "blue"
     var agentAvatarShape = "monster"
     var agentAvatarExpression = "smile"
@@ -60,6 +63,10 @@ struct SettingsPreferences: Codable, Equatable, Sendable {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         let d = SettingsPreferences()
         folderBackspaceBehavior = try c.decodeIfPresent(FolderBackspaceBehavior.self, forKey: .folderBackspaceBehavior) ?? d.folderBackspaceBehavior
+        let savedCurrency = try c.decodeIfPresent(String.self, forKey: .defaultCurrencyCode)
+        defaultCurrencyCode = savedCurrency.map(CurrencyPresentation.normalizedCode) ?? d.defaultCurrencyCode
+        let savedTimeZone = try c.decodeIfPresent(String.self, forKey: .defaultTimeZoneIdentifier)
+        defaultTimeZoneIdentifier = savedTimeZone.map(TimeZonePresentation.normalizedIdentifier) ?? d.defaultTimeZoneIdentifier
         agentAvatarColor = try c.decodeIfPresent(String.self, forKey: .agentAvatarColor) ?? d.agentAvatarColor
         agentAvatarShape = try c.decodeIfPresent(String.self, forKey: .agentAvatarShape) ?? d.agentAvatarShape
         agentAvatarExpression = try c.decodeIfPresent(String.self, forKey: .agentAvatarExpression) ?? d.agentAvatarExpression

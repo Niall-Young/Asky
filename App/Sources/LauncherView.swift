@@ -445,6 +445,7 @@ struct LauncherView: View {
     private var hasContent: Bool {
         !model.results.isEmpty || model.hasScope || model.status != nil || model.terminal != nil
             || model.calculation != nil || model.unitConversion != nil || model.currencyConversion != nil
+            || model.timeZoneConversion != nil
     }
     private var chrome: LauncherChrome {
         LauncherChrome(toast: model.toast)
@@ -584,6 +585,15 @@ struct LauncherView: View {
                                - LauncherLayout.dividerHeight - LauncherLayout.currencyCardHeight - presentation.statusHeight,
                                excludedCurrencyCode: query.to)
                 }
+            } else if let conversion = model.timeZoneConversion {
+                inputDivider
+                TimeZoneConversionView(conversion: conversion)
+                    .frame(height: LauncherLayout.currencyCardHeight)
+                if model.results.contains(where: { $0.source == .timeZone && $0.target.identifier != conversion.target.identifier }) {
+                    ResultList(model: model, maxHeight: maxShellHeight - inputHeight
+                               - LauncherLayout.dividerHeight - LauncherLayout.currencyCardHeight - presentation.statusHeight,
+                               excludedTimeZoneID: conversion.target.identifier)
+                }
             } else if presentation.hasExpanded || !model.results.isEmpty {
                 inputDivider
                 ResultList(model: model, maxHeight: maxShellHeight
@@ -698,6 +708,24 @@ private struct CurrencyConversionView: View {
     }
 }
 
+/// A read-only timezone conversion pair; the input field owns editing.
+private struct TimeZoneConversionView: View {
+    let conversion: TimeZoneConversionResult
+
+    var body: some View {
+        ConversionPairView {
+            endpointCard(conversion.source)
+        } destination: {
+            endpointCard(conversion.target)
+        }
+    }
+
+    private func endpointCard(_ endpoint: TimeZoneEndpoint) -> some View {
+        ConversionValueCard(title: endpoint.name, subtitle: endpoint.subtitle,
+                            flag: endpoint.flag, amount: endpoint.formattedTime)
+    }
+}
+
 /// Units and currencies share the same read-only two-card layout.
 private struct ConversionPairView<Source: View, Destination: View>: View {
     @ViewBuilder var source: Source
@@ -762,13 +790,20 @@ private struct ResultList: View {
     @Bindable var model: LauncherModel
     let maxHeight: CGFloat
     var excludedCurrencyCode: String? = nil
+    var excludedTimeZoneID: String? = nil
     @State private var pointerSelection: Int?
     @State private var lastSelectionPointerLocation = NSEvent.mouseLocation
     @State private var isRevealed = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
+    private func isVisibleResult(_ result: SearchResult) -> Bool {
+        if result.source == .currency, result.target.identifier == excludedCurrencyCode { return false }
+        if result.source == .timeZone, result.target.identifier == excludedTimeZoneID { return false }
+        return true
+    }
+
     private var visibleResults: [SearchResult] {
-        model.results.filter { $0.source != .currency || $0.target.identifier != excludedCurrencyCode }
+        model.results.filter(isVisibleResult)
     }
 
     private enum Row: Identifiable {
@@ -785,9 +820,7 @@ private struct ResultList: View {
 
     /// Flatten sections so even an unrealized row has a scroll target in the lazy stack.
     private var rows: [Row] {
-        let visible = model.results.enumerated().filter {
-            $0.element.source != .currency || $0.element.target.identifier != excludedCurrencyCode
-        }
+        let visible = model.results.enumerated().filter { isVisibleResult($0.element) }
         var order: [String] = []
         var groups: [String: [Row]] = [:]
         for (index, result) in visible {
@@ -819,7 +852,7 @@ private struct ResultList: View {
                                 .padding(.top, 6).padding(.bottom, 4)
                                 .frame(height: LauncherLayout.sectionHeaderHeight)
                         case .result(let i, let r):
-                            if r.source == .currency {
+                            if r.source == .currency || r.source == .timeZone {
                                 ResultRow(result: r, selected: false, keyword: nil)
                                     .accessibilityLabel(r.title)
                                     .padding(.bottom, r.id == visibleResults.last?.id ? bottomPadding : 0)
@@ -922,7 +955,7 @@ private struct ResultList: View {
         case .shortcut: NSLocalizedString("快捷指令", comment: "")
         case .keyword: NSLocalizedString("默认搜索", comment: "")
         case .askAI: "AI"
-        case .calculator, .conversion, .currency: NSLocalizedString("计算与换算", comment: "")
+        case .calculator, .conversion, .currency, .timeZone: NSLocalizedString("计算与换算", comment: "")
         case .terminal: NSLocalizedString("终端命令", comment: "")
         case .clipboard: NSLocalizedString("剪贴板", comment: "")
         }
@@ -1001,7 +1034,7 @@ private struct ResultRow: View {
         }
         .padding(.horizontal, LauncherLayout.rowHorizontalPadding)
         .frame(height: LauncherLayout.rowHeight)
-        .background(result.source == .currency ? AnyShapeStyle(.clear) :
+        .background(result.source == .currency || result.source == .timeZone ? AnyShapeStyle(.clear) :
                         selected ? AnyShapeStyle(ThemeColor.kBackgroundSelected) : AnyShapeStyle(.clear),
                     in: RoundedRectangle(cornerRadius: LauncherLayout.rowCornerRadius))
         .contentShape(RoundedRectangle(cornerRadius: LauncherLayout.rowCornerRadius))
@@ -1033,6 +1066,7 @@ private struct ResultRow: View {
         case .calculator: key = "计算"
         case .conversion: key = "单位换算"
         case .currency: key = "汇率"
+        case .timeZone: key = "时区"
         case .terminal: key = "终端命令"
         case .shortcut: key = "快捷指令"
         case .askAI: return "AI"
@@ -1070,6 +1104,13 @@ private struct ResultRow: View {
                     .accessibilityLabel(CurrencyPresentation.name(for: result.target.identifier))
             } else {
                 Image(mingCute: Self.symbol(.currency), size: LauncherLayout.rowIconSize).foregroundStyle(ThemeColor.kIcon)
+            }
+        case .timeZone:
+            if let flag = TimeZonePresentation.flag(for: result.target.identifier) {
+                Text(flag).font(.system(size: LauncherLayout.rowIconSize))
+                    .accessibilityLabel(TimeZonePresentation.name(for: result.target.identifier))
+            } else {
+                Image(mingCute: Self.symbol(.timeZone), size: LauncherLayout.rowIconSize).foregroundStyle(ThemeColor.kIcon)
             }
         case .link:
             LauncherFunctionIcon(kind: .link)
@@ -1115,6 +1156,7 @@ private struct ResultRow: View {
         case .calculator: "equal.square"
         case .conversion: "arrow.left.arrow.right"
         case .currency: "dollarsign.arrow.circlepath"
+        case .timeZone: "globe"
         case .terminal: "terminal"
         case .shortcut: "square.stack.3d.up"
         case .askAI: "sparkles"

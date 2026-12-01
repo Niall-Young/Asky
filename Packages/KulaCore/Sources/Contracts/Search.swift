@@ -6,7 +6,7 @@ public enum ContractVersion {
 }
 
 public enum SearchSource: String, Sendable, Codable, CaseIterable {
-    case app, file, link, bookmark, chromeTab, clipboard, keyword, calculator, conversion, currency, terminal, shortcut, askAI
+    case app, file, link, bookmark, chromeTab, clipboard, keyword, calculator, conversion, currency, timeZone, terminal, shortcut, askAI
 }
 
 /// Only web URLs may become launcher links; arbitrary schemes are never inferred.

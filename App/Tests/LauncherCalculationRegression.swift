@@ -167,7 +167,38 @@ enum LauncherCalculationRegression {
         try require(model.results.first?.target.identifier == "USD", "CNY converts outward")
         try await waitForCurrency("100 USD CNY")
         try require(model.results.filter { $0.source == .currency }.count == 1, "explicit pairs show only requested currency")
-        print("\(appearance): deferred currency AI fallback, loading Return, ghost, flags, CNY, reverse conversion, cancellation and explicit pair passed")
+
+        // Configurable default currency
+        app.preferences.defaultCurrencyCode = "JPY"
+        try await waitForCurrency("1美元")
+        guard case .converted(_, _, _, _, let customPair) = model.currencyConversion else {
+            throw NSError(domain: "CalculatorRegression", code: 5)
+        }
+        try require(customPair.to == "JPY", "custom default currency should appear in top card")
+        app.preferences.defaultCurrencyCode = CurrencyPresentation.defaultCode
+
+        // Timezone conversion (default Beijing Time + configurable target)
+        setQuery("UTC 8")
+        try await Task.sleep(for: .milliseconds(150))
+        try require(model.timeZoneConversion?.source.formattedTime == "08:00", "UTC 8 source time")
+        try require(model.timeZoneConversion?.target.identifier == "Asia/Shanghai", "UTC 8 defaults to Beijing Time")
+        try require(model.timeZoneConversion?.target.formattedTime == "16:00", "UTC 8 converts to 16:00 Beijing Time")
+        let tzRows = model.results.filter { $0.source == .timeZone }
+        try require(tzRows.count == TimeZonePresentation.presets.count - 1, "other world timezones listed below card")
+        try capture(panel, "timezone-\(appearance)")
+
+        app.preferences.defaultTimeZoneIdentifier = "Asia/Tokyo"
+        setQuery("UTC 8")
+        try await Task.sleep(for: .milliseconds(150))
+        try require(model.timeZoneConversion?.target.identifier == "Asia/Tokyo", "custom default timezone respected")
+        try require(model.timeZoneConversion?.target.formattedTime == "17:00", "UTC 8 converts to 17:00 Tokyo Time")
+        app.preferences.defaultTimeZoneIdentifier = TimeZonePresentation.defaultIdentifier
+
+        setQuery("UTC 8 to Tokyo")
+        try await Task.sleep(for: .milliseconds(150))
+        try require(model.results.filter { $0.source == .timeZone }.count == 1, "explicit timezone pair shows only requested zone")
+
+        print("\(appearance): deferred currency AI fallback, loading Return, ghost, flags, CNY, reverse conversion, cancellation, explicit pair, timezone and custom defaults passed")
     }
 
     static func findField(_ view: NSView) -> CompletionTextField? {

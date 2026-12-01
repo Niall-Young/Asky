@@ -6,7 +6,9 @@ extension ToolService {
     }
 
     /// All launcher exchange-rate network/cache reads pass through ToolService.
-    public static func launcherCurrencyResults(_ query: CurrencyQuery, service: ExchangeRateService) async -> [CurrencyResult] {
-        await service.conversions(query)
+    public static func launcherCurrencyResults(_ query: CurrencyQuery,
+                                               preferredTarget: String? = nil,
+                                               service: ExchangeRateService) async -> [CurrencyResult] {
+        await service.conversions(query, preferredTarget: preferredTarget)
     }
 }

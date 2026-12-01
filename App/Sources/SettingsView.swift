@@ -489,6 +489,37 @@ private struct SearchNavigationSettings: View {
                     ]).fixedSize()
                 }
             }
+            Section(NSLocalizedString("换算默认值", comment: "")) {
+                LabeledContent(NSLocalizedString("默认目标时区", comment: "")) {
+                    SettingsChoice(selection: $app.preferences.defaultTimeZoneIdentifier,
+                                   options: Self.timeZoneOptions).fixedSize()
+                }
+                LabeledContent(NSLocalizedString("默认目标货币", comment: "")) {
+                    SettingsChoice(selection: $app.preferences.defaultCurrencyCode,
+                                   options: Self.currencyOptions).fixedSize()
+                }
+            }
+        }
+    }
+
+    private static var timeZoneOptions: [(String, String)] {
+        let now = Date()
+        return TimeZonePresentation.presets.map { preset in
+            let offset = TimeZoneSpec(identifier: preset.identifier).resolveTimeZone()
+                .map { TimeZonePresentation.offsetText(for: $0, at: now) } ?? ""
+            let label = offset.isEmpty || preset.localizedName == offset
+                ? "\(preset.flag) \(preset.localizedName)"
+                : "\(preset.flag) \(preset.localizedName) · \(offset)"
+            return (preset.identifier, label)
+        }
+    }
+
+    private static var currencyOptions: [(String, String)] {
+        CurrencyPresentation.allCodes.map { code in
+            let flag = CurrencyPresentation.flag(for: code).map { "\($0) " } ?? ""
+            let name = CurrencyPresentation.name(for: code)
+            let label = name == code ? "\(flag)\(code)" : "\(flag)\(name) · \(code)"
+            return (code, label)
         }
     }
 }

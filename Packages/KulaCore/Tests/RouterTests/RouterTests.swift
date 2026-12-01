@@ -56,6 +56,24 @@ import DirectActions
         } else { Issue.record("expected currency") }
     }
 
+    @Test func timeZoneAndCustomDefaults() {
+        if case .timeZone(let q) = router.route("UTC 8") {
+            #expect(q.source.identifier == "UTC" && q.target.identifier == "Asia/Shanghai" && q.hour == 8 && q.minute == 0)
+            #expect(!router.includesSearch(.timeZone(q)))
+            let rows = router.directResults(for: .timeZone(q))
+            #expect(rows.first?.source == .timeZone)
+            #expect(rows.first?.target.identifier == "Asia/Shanghai")
+        } else { Issue.record("expected timezone") }
+
+        let custom = IntentRouter(defaultCurrencyCode: "JPY", defaultTimeZoneIdentifier: "America/New_York")
+        if case .currency(let cq) = custom.route("10 USD") {
+            #expect(cq.to == "JPY")
+        } else { Issue.record("expected currency with custom default") }
+        if case .timeZone(let tz) = custom.route("UTC 8") {
+            #expect(tz.target.identifier == "America/New_York")
+        } else { Issue.record("expected timezone with custom default") }
+    }
+
     @Test func keywordRoute() {
         guard case .keyword(let cmd, let q) = router.route("go swift testing") else {
             Issue.record("expected keyword"); return

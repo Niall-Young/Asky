@@ -73,7 +73,7 @@ public struct CurrencyQuery: Sendable, Equatable {
     }
 
     /// "100 USD CNY", "100 usd to cny", "100美元 人民币".
-    public static func parse(_ input: String) -> CurrencyQuery? {
+    public static func parse(_ input: String, defaultTarget: String = CurrencyPresentation.defaultCode) -> CurrencyQuery? {
         if let (amount, a, b) = QuantityParser.parse(input), amount.isFinite,
            let f = code(a), let t = code(b), f != t {
             return CurrencyQuery(amount: amount, from: f, to: t)
@@ -87,7 +87,8 @@ public struct CurrencyQuery: Sendable, Equatable {
               let currencyRange = Range(match.range(at: 2), in: text),
               let amount = Double(text[numberRange].replacingOccurrences(of: ",", with: "")), amount.isFinite,
               let from = code(String(text[currencyRange])) else { return nil }
-        return CurrencyQuery(amount: amount, from: from, to: from == "CNY" ? "USD" : "CNY", showsAllCurrencies: true)
+        let target = CurrencyPresentation.targetCodes(from: from, preferredTarget: defaultTarget).first ?? (from == "CNY" ? "USD" : "CNY")
+        return CurrencyQuery(amount: amount, from: from, to: target, showsAllCurrencies: true)
     }
 }
 
@@ -166,11 +167,13 @@ public actor ExchangeRateService {
         return (fresh, false)
     }
 
-    public func conversions(_ q: CurrencyQuery, allowNetwork: Bool = true) async -> [CurrencyResult] {
+    public func conversions(_ q: CurrencyQuery, preferredTarget: String? = nil, allowNetwork: Bool = true) async -> [CurrencyResult] {
         guard let (snapshot, fromCache) = await rates(allowNetwork: allowNetwork) else {
             return [.unavailable(reason: CoreLocalization.text("无可用汇率缓存，且无法连接 ECB"))]
         }
-        let targets = q.showsAllCurrencies ? CurrencyPresentation.targetCodes(from: q.from) : [q.to]
+        let targets = q.showsAllCurrencies
+            ? CurrencyPresentation.targetCodes(from: q.from, preferredTarget: preferredTarget ?? q.to)
+            : [q.to]
         let results: [CurrencyResult] = targets.compactMap { target in
             guard let (value, rate) = snapshot.convert(q.amount, from: q.from, to: target),
                   value.isFinite, rate.isFinite else { return nil }

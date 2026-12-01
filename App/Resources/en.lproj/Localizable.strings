@@ -1107,3 +1107,6 @@
 "修改其他设置不会丢失此文本" = "Changing other settings will not erase this text";
 "复制旧文本" = "Copy legacy text";
 "移除旧文本" = "Remove legacy text";
+"换算默认值" = "Conversion Defaults";
+"默认目标时区" = "Default Target Time Zone";
+"默认目标货币" = "Default Target Currency";

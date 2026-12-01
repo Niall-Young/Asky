@@ -8,6 +8,7 @@ public enum Route: Sendable, Equatable {
     case calculation(expression: String, value: Double)
     case conversion(ConversionResult)
     case currency(CurrencyQuery)
+    case timeZone(TimeZoneQuery)
     case keyword(KeywordCommand, query: String)
     case terminal(command: String)
     /// An explicit conversational request; typing only prepares the AI action.
@@ -25,14 +26,20 @@ public enum SubmitKind: Sendable, Equatable {
 public struct IntentRouter: Sendable {
     public var keywords: KeywordRegistry
     public var terminalKeyword: String
+    public var defaultCurrencyCode: String
+    public var defaultTimeZoneIdentifier: String
 
     public init(keywords: KeywordRegistry = KeywordRegistry(),
-                terminalKeyword: String = LauncherInputState.defaultTerminalKeyword) {
+                terminalKeyword: String = LauncherInputState.defaultTerminalKeyword,
+                defaultCurrencyCode: String = CurrencyPresentation.defaultCode,
+                defaultTimeZoneIdentifier: String = TimeZonePresentation.defaultIdentifier) {
         self.keywords = keywords
         self.terminalKeyword = terminalKeyword
+        self.defaultCurrencyCode = defaultCurrencyCode
+        self.defaultTimeZoneIdentifier = defaultTimeZoneIdentifier
     }
 
-    /// Priority: explicit terminal → calculation → unit / currency → keyword → conversation → search.
+    /// Priority: explicit terminal → calculation → unit / currency / timezone → keyword → conversation → search.
     public func route(_ raw: String) -> Route {
         let input = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         if input.isEmpty { return .empty }
@@ -42,7 +49,8 @@ public struct IntentRouter: Sendable {
         }
         if let v = Calculator.evaluate(input) { return .calculation(expression: input, value: v) }
         if let c = UnitConverter.convert(input) { return .conversion(c) }
-        if let q = CurrencyQuery.parse(input) { return .currency(q) }
+        if let q = CurrencyQuery.parse(input, defaultTarget: defaultCurrencyCode) { return .currency(q) }
+        if let tz = TimeZoneConverter.parse(input, defaultTarget: defaultTimeZoneIdentifier) { return .timeZone(tz) }
         if let (cmd, q) = keywords.match(input) { return .keyword(cmd, query: q) }
         if Self.isConversation(input) { return .conversation(prompt: input) }
         return .search(query: input)
@@ -65,7 +73,7 @@ public struct IntentRouter: Sendable {
     public func includesSearch(_ route: Route) -> Bool {
         switch route {
         case .search: true
-        case .empty, .terminal, .calculation, .conversion, .currency, .keyword, .conversation: false
+        case .empty, .terminal, .calculation, .conversion, .currency, .timeZone, .keyword, .conversation: false
         }
     }
 
@@ -99,6 +107,19 @@ public struct IntentRouter: Sendable {
         case .terminal(let cmd):
             return [SearchResult(source: .terminal, target: TargetRef(kind: "terminal", identifier: cmd),
                                  title: CoreLocalization.format("运行：%@", String(describing: cmd)), subtitle: CoreLocalization.text("↩ 在终端中运行"), actions: [.runTerminal(command: cmd)], score: 100)]
+        case .timeZone(let q):
+            let rows = TimeZoneConverter.conversions(q, preferredTarget: defaultTimeZoneIdentifier)
+            return rows.map { row in
+                let badge = TimeZonePresentation.dayOffsetText(row.target.dayOffset).map { " (\($0))" } ?? ""
+                return SearchResult(
+                    source: .timeZone,
+                    target: TargetRef(kind: "tz", identifier: row.target.identifier),
+                    title: "\(row.target.formattedTime)\(badge) \(row.target.name) · \(row.target.offsetText)",
+                    subtitle: "",
+                    actions: [],
+                    score: 100
+                )
+            }
         case .currency, .search, .empty:
             return []
         }
