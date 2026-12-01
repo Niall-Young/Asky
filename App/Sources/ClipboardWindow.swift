@@ -825,15 +825,7 @@ private struct ClipboardActionBar: View {
     }
 
     private func label(_ title: String, shortcut: String) -> some View {
-        HStack(spacing: 8) {
-            Text(NSLocalizedString(title, tableName: "Clipboard", comment: "Clipboard action"))
-                .lineLimit(1)
-            LauncherActionKeyCap(value: shortcut)
-        }
-        .font(.system(size: 12, weight: .medium))
-        .padding(.horizontal, 12)
-        .frame(height: 32)
-        .contentShape(Capsule())
+        LauncherActionLabel(title: title, shortcut: shortcut, tableName: "Clipboard")
     }
 }
 
