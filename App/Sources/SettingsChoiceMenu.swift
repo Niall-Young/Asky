@@ -406,6 +406,8 @@ final class SettingsChoiceOverlayModel {
         }
     }
     private(set) var filteredOptions: [SettingsChoiceOption]
+    private(set) var filteredListRevision: Int = 0
+    @ObservationIgnored private var lastSearchTokens: [String] = []
     @ObservationIgnored var lastHoveredID: Int?
     @ObservationIgnored private let basePlacement: SettingsChoiceMenuPlacement
     @ObservationIgnored private var cachedSelectedIndexForWidth: Int
@@ -513,6 +515,10 @@ final class SettingsChoiceOverlayModel {
                let first = filteredOptions.first {
                 highlightedIndex = first.id
             }
+        }
+        if tokens != lastSearchTokens {
+            lastSearchTokens = tokens
+            filteredListRevision &+= 1
         }
     }
 }
@@ -760,8 +766,16 @@ private struct SettingsChoiceOverlayView: View {
         } else {
             ScrollViewReader { proxy in
                 ScrollView {
-                    LazyVStack(alignment: .leading, spacing: SettingsChoiceLayout.rowSpacing) {
-                        optionRows(model.filteredOptions)
+                    Group {
+                        if model.filteredOptions.count <= 40 {
+                            VStack(alignment: .leading, spacing: SettingsChoiceLayout.rowSpacing) {
+                                optionRows(model.filteredOptions)
+                            }
+                        } else {
+                            LazyVStack(alignment: .leading, spacing: SettingsChoiceLayout.rowSpacing) {
+                                optionRows(model.filteredOptions)
+                            }
+                        }
                     }
                     .padding(.horizontal, SettingsChoiceLayout.menuPadding)
                     .padding(.top, 4)
@@ -771,15 +785,9 @@ private struct SettingsChoiceOverlayView: View {
                 .actionArrowCursor()
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .onAppear {
-                    if model.searchQuery.isEmpty, model.options.indices.contains(model.selectedIndex) {
+                    if model.searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+                       model.options.indices.contains(model.selectedIndex) {
                         proxy.scrollTo(model.selectedIndex, anchor: .center)
-                    }
-                }
-                .onChange(of: model.searchQuery) { _, query in
-                    if query.isEmpty, model.options.indices.contains(model.selectedIndex) {
-                        proxy.scrollTo(model.selectedIndex, anchor: .center)
-                    } else if let firstID = model.filteredOptions.first?.id {
-                        proxy.scrollTo(firstID, anchor: .top)
                     }
                 }
                 .onChange(of: model.highlightedIndex) { _, next in
@@ -788,6 +796,7 @@ private struct SettingsChoiceOverlayView: View {
                     }
                 }
             }
+            .id(model.filteredListRevision)
         }
     }
 

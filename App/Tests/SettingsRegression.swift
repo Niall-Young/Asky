@@ -207,13 +207,51 @@ enum SettingsRegression {
                         precondition(tzOverlay.model.searchable, "Timezone choice menu must be searchable")
                         precondition(tzOverlay.model.filteredOptions.count == TimeZonePresentation.presets.count)
                         try captureWindow("settings-choice-timezone-open-\(appearance)")
+
+                        @MainActor func findScrollView(in view: NSView) -> NSScrollView? {
+                            if let scroll = view as? NSScrollView { return scroll }
+                            for sub in view.subviews {
+                                if let found = findScrollView(in: sub) { return found }
+                            }
+                            return nil
+                        }
+
+                        // Scroll timezone list to bottom, then search "芝加哥"
+                        guard let tzScrollView = findScrollView(in: tzOverlay),
+                              let tzDocView = tzScrollView.documentView else {
+                            fatalError("Timezone searchable menu must contain an NSScrollView")
+                        }
+                        let maxScrollY = max(0, tzDocView.bounds.height - tzScrollView.contentView.bounds.height)
+                        precondition(maxScrollY > 100, "Timezone list must be scrollable to test scroll-then-search")
+                        tzScrollView.contentView.scroll(to: NSPoint(x: 0, y: maxScrollY))
+                        tzScrollView.reflectScrolledClipView(tzScrollView.contentView)
+                        try await Task.sleep(for: .milliseconds(120))
+
+                        let revisionBeforeSearch = tzOverlay.model.filteredListRevision
+                        tzOverlay.model.searchQuery = "芝加哥"
+                        try await Task.sleep(for: .milliseconds(180))
+                        precondition(tzOverlay.model.filteredOptions.count == 1, "Timezone search for 芝加哥 must narrow to Chicago")
+                        precondition(tzOverlay.model.filteredListRevision > revisionBeforeSearch,
+                                     "Changing search query must advance filteredListRevision to reset ScrollView state")
+                        try captureWindow("settings-choice-timezone-scroll-search-\(appearance)")
+                        guard let postSearchScroll = findScrollView(in: tzOverlay),
+                              let postSearchDoc = postSearchScroll.documentView else {
+                            fatalError("Filtered timezone list must contain an NSScrollView")
+                        }
+                        precondition(postSearchScroll !== tzScrollView,
+                                     "Filtering must mount a fresh NSScrollView so stale scroll/LazyVStack state cannot hide rows")
+                        precondition(postSearchScroll.contentView.bounds.origin.y <= 1,
+                                     "Searching after scrolling must reset scroll origin to top (got \(postSearchScroll.contentView.bounds.origin.y))")
+                        precondition(postSearchDoc.bounds.height >= SettingsChoiceLayout.rowHeight,
+                                     "Filtered timezone document must contain at least one row height")
+
                         tzOverlay.model.searchQuery = "tokyo"
                         try await Task.sleep(for: .milliseconds(120))
                         precondition(tzOverlay.model.filteredOptions.count == 1, "Timezone search by English identifier must narrow to Tokyo")
                         tzChoice.closeMenu()
                         try await Task.sleep(for: .milliseconds(320))
 
-                        // Currency searchable menu
+                        // Currency searchable menu (160+ items: scroll to bottom, then filter)
                         currencyChoice.openMenu()
                         try await Task.sleep(for: .milliseconds(360))
                         guard let currencyOverlay = SettingsChoicePresenter.shared.activeOverlay else {
@@ -223,11 +261,38 @@ enum SettingsRegression {
                         precondition(currencyOverlay.model.filteredOptions.count == CurrencyPresentation.allCodes.count)
                         try captureWindow("settings-choice-currency-open-\(appearance)")
 
+                        guard let currencyScroll = findScrollView(in: currencyOverlay),
+                              let currencyDoc = currencyScroll.documentView else {
+                            fatalError("Currency searchable menu must contain an NSScrollView")
+                        }
+                        let currencyMaxY = max(0, currencyDoc.bounds.height - currencyScroll.contentView.bounds.height)
+                        precondition(currencyMaxY > 500, "Currency list must be deeply scrollable")
+                        currencyScroll.contentView.scroll(to: NSPoint(x: 0, y: currencyMaxY))
+                        currencyScroll.reflectScrolledClipView(currencyScroll.contentView)
+                        try await Task.sleep(for: .milliseconds(120))
+
+                        // Broad query (> 40 matches, still uses LazyVStack) after scrolling to bottom
+                        currencyOverlay.model.searchQuery = "a"
+                        try await Task.sleep(for: .milliseconds(150))
+                        try captureWindow("settings-choice-currency-broad-search-\(appearance)")
+                        guard let broadScroll = findScrollView(in: currencyOverlay) else {
+                            fatalError("Broad currency search must contain an NSScrollView")
+                        }
+                        precondition(broadScroll !== currencyScroll,
+                                     "Broad currency search must mount a fresh NSScrollView")
+                        precondition(broadScroll.contentView.bounds.origin.y <= 1,
+                                     "Broad search after scrolling currency list must reset to top")
+
                         currencyOverlay.model.searchQuery = "USD"
                         try await Task.sleep(for: .milliseconds(150))
                         precondition(currencyOverlay.model.filteredOptions.count >= 1)
                         precondition(currencyOverlay.model.filteredOptions.contains(where: { $0.title.contains("USD") }))
                         try captureWindow("settings-choice-currency-search-\(appearance)")
+                        guard let usdScroll = findScrollView(in: currencyOverlay) else {
+                            fatalError("Narrow currency search must contain an NSScrollView")
+                        }
+                        precondition(usdScroll.contentView.bounds.origin.y <= 1,
+                                     "Narrow currency search after scrolling must reset to top")
 
                         currencyOverlay.model.searchQuery = "zzzz-nonexistent-currency"
                         try await Task.sleep(for: .milliseconds(100))
