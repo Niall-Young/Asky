@@ -217,14 +217,14 @@ struct AgentAvatarPicker: View {
                     shape
                         .fill(.clear)
                         .frame(width: showing ? 260 : 36, height: showing ? 340 : 36)
-                        .glassEffect(showing ? .regular.interactive() : .regular, in: shape)
+                        .glassEffect(.regular, in: shape)
                         .overlay(alignment: .topLeading) {
                             if showing { menu } else { trigger }
                         }
                         // Mark the overlay as foreground content so the native
                         // glass does not refract the avatar and menu themselves.
                         .glassEffect(.identity)
-                        .glassPointerFeedback(pressed: pressed, in: shape)
+                        .glassPointerFeedback(pressed: pressed && !showing, in: shape, illumination: !showing, scales: !showing)
                 }
             } else {
                 ZStack(alignment: .topLeading) {
