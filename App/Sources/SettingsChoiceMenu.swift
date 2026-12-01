@@ -15,14 +15,22 @@ enum SettingsChoiceLayout {
     static let iconSpacing: CGFloat = 8
     static let checkmarkSize: CGFloat = 12
     static let minMenuWidth: CGFloat = 136
+    static let searchableMinMenuWidth: CGFloat = 220
     static let maxMenuWidth: CGFloat = 340
     static let maxMenuHeight: CGFloat = 320
+    static let searchBarHeight: CGFloat = 30
+    static let searchHeaderBottomPadding: CGFloat = 4
+    static let searchDividerHeight: CGFloat = 0.5
     static let edgeMargin: CGFloat = 12
     static let openAnimationDuration: TimeInterval = 0.28
     static let closeAnimationDuration: TimeInterval = 0.22
     static let animationDuration: TimeInterval = openAnimationDuration
     static let openFrameDelay: TimeInterval = 0.016
     static let closeTeardownDelay: TimeInterval = closeAnimationDuration + 0.06
+
+    static var searchHeaderTotalHeight: CGFloat {
+        menuPadding + searchBarHeight + searchHeaderBottomPadding + searchDividerHeight
+    }
 
     static var openAnimation: Animation {
         .spring(response: openAnimationDuration, dampingFraction: 0.72)
@@ -37,6 +45,20 @@ struct SettingsChoiceOption: Identifiable {
     let id: Int
     let title: String
     let image: NSImage?
+    let searchKeywords: String
+    private let searchableText: String
+
+    init(id: Int, title: String, image: NSImage? = nil, searchKeywords: String = "") {
+        self.id = id
+        self.title = title
+        self.image = image
+        self.searchKeywords = searchKeywords
+        self.searchableText = searchKeywords.isEmpty ? title : "\(title) \(searchKeywords)"
+    }
+
+    func matches(tokens: [String]) -> Bool {
+        tokens.allSatisfy { searchableText.localizedCaseInsensitiveContains($0) }
+    }
 }
 
 struct SettingsChoiceMenuPlacement: Equatable {
@@ -53,7 +75,8 @@ struct SettingsChoiceMenuPlacement: Equatable {
         options: [SettingsChoiceOption],
         selectedIndex: Int,
         originalTriggerWidth: CGFloat,
-        originalSelectedIndex: Int
+        originalSelectedIndex: Int,
+        searchable: Bool = false
     ) -> SettingsChoiceMenuPlacement {
         let margin = SettingsChoiceLayout.edgeMargin
         let hasAnyImage = options.contains { $0.image != nil }
@@ -71,13 +94,18 @@ struct SettingsChoiceMenuPlacement: Equatable {
             + SettingsChoiceLayout.checkmarkSize
             + 8
 
-        let maxAllowedWidth = max(SettingsChoiceLayout.minMenuWidth, min(SettingsChoiceLayout.maxMenuWidth, containerSize.width - margin * 2))
-        let menuWidth = min(maxAllowedWidth, max(triggerRect.width, max(SettingsChoiceLayout.minMenuWidth, idealWidth)))
+        let effectiveMinWidth = searchable
+            ? max(SettingsChoiceLayout.minMenuWidth, SettingsChoiceLayout.searchableMinMenuWidth)
+            : SettingsChoiceLayout.minMenuWidth
+        let maxAllowedWidth = max(effectiveMinWidth, min(SettingsChoiceLayout.maxMenuWidth, containerSize.width - margin * 2))
+        let menuWidth = min(maxAllowedWidth, max(triggerRect.width, max(effectiveMinWidth, idealWidth)))
 
         let count = max(1, options.count)
-        let naturalHeight = CGFloat(count) * SettingsChoiceLayout.rowHeight
+        let rowsHeight = CGFloat(count) * SettingsChoiceLayout.rowHeight
             + CGFloat(max(0, count - 1)) * SettingsChoiceLayout.rowSpacing
-            + SettingsChoiceLayout.menuPadding * 2
+        let naturalHeight = searchable
+            ? SettingsChoiceLayout.searchHeaderTotalHeight + 4 + rowsHeight + SettingsChoiceLayout.menuPadding
+            : rowsHeight + SettingsChoiceLayout.menuPadding * 2
 
         let topLimit = max(margin, topInset + 8)
         let spaceBelow = max(triggerRect.height, containerSize.height - margin - triggerRect.minY)
@@ -114,18 +142,14 @@ struct SettingsChoiceMenuPlacement: Equatable {
         let rawMinY = expandsUpward ? (triggerRect.maxY - menuHeight) : triggerRect.minY
         let minY = max(topLimit, min(containerSize.height - margin - menuHeight, rawMinY))
 
-        let collapsedWidth: CGFloat
-        if selectedIndex == originalSelectedIndex || !options.indices.contains(selectedIndex) {
-            collapsedWidth = triggerRect.width
-        } else {
-            let naturalOriginal = naturalTriggerWidth(for: options.indices.contains(originalSelectedIndex) ? options[originalSelectedIndex] : nil)
-            let naturalSelected = naturalTriggerWidth(for: options[selectedIndex])
-            if originalTriggerWidth < naturalOriginal - 1 {
-                collapsedWidth = originalTriggerWidth
-            } else {
-                collapsedWidth = min(menuWidth, naturalSelected)
-            }
-        }
+        let collapsedWidth = collapsedTriggerWidth(
+            options: options,
+            selectedIndex: selectedIndex,
+            originalSelectedIndex: originalSelectedIndex,
+            originalTriggerWidth: originalTriggerWidth,
+            triggerRectWidth: triggerRect.width,
+            menuWidth: menuWidth
+        )
 
         return SettingsChoiceMenuPlacement(
             menuRect: CGRect(x: round(minX), y: round(minY), width: ceil(menuWidth), height: ceil(menuHeight)),
@@ -133,6 +157,35 @@ struct SettingsChoiceMenuPlacement: Equatable {
             expandsUpward: expandsUpward,
             isScrollable: isScrollable,
             collapsedTriggerWidth: collapsedWidth
+        )
+    }
+
+    static func collapsedTriggerWidth(
+        options: [SettingsChoiceOption],
+        selectedIndex: Int,
+        originalSelectedIndex: Int,
+        originalTriggerWidth: CGFloat,
+        triggerRectWidth: CGFloat,
+        menuWidth: CGFloat
+    ) -> CGFloat {
+        if selectedIndex == originalSelectedIndex || !options.indices.contains(selectedIndex) {
+            return triggerRectWidth
+        }
+        let naturalOriginal = naturalTriggerWidth(for: options.indices.contains(originalSelectedIndex) ? options[originalSelectedIndex] : nil)
+        let naturalSelected = naturalTriggerWidth(for: options[selectedIndex])
+        if originalTriggerWidth < naturalOriginal - 1 {
+            return originalTriggerWidth
+        }
+        return min(menuWidth, naturalSelected)
+    }
+
+    func withCollapsedTriggerWidth(_ width: CGFloat) -> SettingsChoiceMenuPlacement {
+        SettingsChoiceMenuPlacement(
+            menuRect: menuRect,
+            alignment: alignment,
+            expandsUpward: expandsUpward,
+            isScrollable: isScrollable,
+            collapsedTriggerWidth: width
         )
     }
 
@@ -215,21 +268,22 @@ private struct SettingsChoiceRowButtonStyle: ButtonStyle {
             .frame(maxWidth: .infinity)
             .contentShape(.rect(cornerRadius: cornerRadius))
             .overlay {
-                if useOpaqueHighlight {
-                    shape.fill(opaqueFill)
-                        .allowsHitTesting(false)
-                        .accessibilityHidden(true)
-                } else {
-                    shape.fill(.white.opacity(active ? 0.085 : highlighted ? 0.055 : 0))
-                        .blendMode(.plusLighter)
-                        .allowsHitTesting(false)
-                        .accessibilityHidden(true)
+                if highlighted {
+                    if useOpaqueHighlight {
+                        shape.fill(opaqueFill)
+                            .allowsHitTesting(false)
+                            .accessibilityHidden(true)
+                    } else {
+                        shape.fill(.white.opacity(active ? 0.085 : 0.055))
+                            .blendMode(.plusLighter)
+                            .allowsHitTesting(false)
+                            .accessibilityHidden(true)
+                    }
                 }
             }
             .animation(reduceMotion ? nil : .easeOut(duration: 0.10), value: active)
             .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: highlighted)
             .onHover { hovered = $0 }
-            .actionArrowCursor(enabled: enabled)
     }
 }
 
@@ -322,12 +376,40 @@ final class SettingsChoiceOverlayModel {
     let containerSize: CGSize
     let topInset: CGFloat
     let hasAnyImage: Bool
+    let searchable: Bool
+    let searchPlaceholder: String
     let originalSelectedIndex: Int
-    var selectedIndex: Int
+    var selectedIndex: Int {
+        didSet {
+            if selectedIndex != cachedSelectedIndexForWidth {
+                cachedSelectedIndexForWidth = selectedIndex
+                cachedCollapsedTriggerWidth = SettingsChoiceMenuPlacement.collapsedTriggerWidth(
+                    options: options,
+                    selectedIndex: selectedIndex,
+                    originalSelectedIndex: originalSelectedIndex,
+                    originalTriggerWidth: triggerRect.width,
+                    triggerRectWidth: triggerRect.width,
+                    menuWidth: basePlacement.menuRect.width
+                )
+            }
+        }
+    }
     var highlightedIndex: Int
     var keyboardNavigationActive: Bool = false
     var isExpanded: Bool = false
     var isClosing: Bool = false
+    var searchQuery: String = "" {
+        didSet {
+            if searchQuery != oldValue {
+                refreshFilteredOptions()
+            }
+        }
+    }
+    private(set) var filteredOptions: [SettingsChoiceOption]
+    @ObservationIgnored var lastHoveredID: Int?
+    @ObservationIgnored private let basePlacement: SettingsChoiceMenuPlacement
+    @ObservationIgnored private var cachedSelectedIndexForWidth: Int
+    @ObservationIgnored private var cachedCollapsedTriggerWidth: CGFloat
     let onSelect: (Int) -> Void
     let onRequestClose: () -> Void
 
@@ -338,41 +420,160 @@ final class SettingsChoiceOverlayModel {
         triggerRect: CGRect,
         containerSize: CGSize,
         topInset: CGFloat,
+        searchable: Bool = false,
+        searchPlaceholder: String = NSLocalizedString("搜索…", comment: ""),
         onSelect: @escaping (Int) -> Void,
         onRequestClose: @escaping () -> Void
     ) {
         self.id = id
         self.options = options
+        self.filteredOptions = options
+        self.searchable = searchable
+        self.searchPlaceholder = searchPlaceholder
         self.originalSelectedIndex = selectedIndex
         self.selectedIndex = selectedIndex
-        self.highlightedIndex = options.indices.contains(selectedIndex) ? selectedIndex : 0
+        self.highlightedIndex = options.indices.contains(selectedIndex) ? selectedIndex : (options.first?.id ?? 0)
         self.triggerRect = triggerRect
         self.containerSize = containerSize
         self.topInset = topInset
         self.hasAnyImage = options.contains { $0.image != nil }
-        self.onSelect = onSelect
-        self.onRequestClose = onRequestClose
-    }
-
-    var placement: SettingsChoiceMenuPlacement {
-        SettingsChoiceMenuPlacement.compute(
+        let computed = SettingsChoiceMenuPlacement.compute(
             triggerRect: triggerRect,
             containerSize: containerSize,
             topInset: topInset,
             options: options,
             selectedIndex: selectedIndex,
             originalTriggerWidth: triggerRect.width,
-            originalSelectedIndex: originalSelectedIndex
+            originalSelectedIndex: selectedIndex,
+            searchable: searchable
         )
+        self.basePlacement = computed
+        self.cachedSelectedIndexForWidth = selectedIndex
+        self.cachedCollapsedTriggerWidth = computed.collapsedTriggerWidth
+        self.onSelect = onSelect
+        self.onRequestClose = onRequestClose
+    }
+
+    var placement: SettingsChoiceMenuPlacement {
+        if cachedCollapsedTriggerWidth == basePlacement.collapsedTriggerWidth {
+            return basePlacement
+        }
+        return basePlacement.withCollapsedTriggerWidth(cachedCollapsedTriggerWidth)
     }
 
     var currentOption: SettingsChoiceOption? {
         options.indices.contains(selectedIndex) ? options[selectedIndex] : options.first
     }
+
+    var activeSelectionID: Int? {
+        if filteredOptions.contains(where: { $0.id == highlightedIndex }) {
+            return highlightedIndex
+        }
+        return filteredOptions.first?.id
+    }
+
+    func moveHighlight(delta: Int) {
+        guard !filteredOptions.isEmpty else { return }
+        let anchorID: Int
+        if keyboardNavigationActive {
+            anchorID = highlightedIndex
+        } else if let hovered = lastHoveredID, filteredOptions.contains(where: { $0.id == hovered }) {
+            anchorID = hovered
+        } else if filteredOptions.contains(where: { $0.id == selectedIndex }) {
+            anchorID = selectedIndex
+        } else {
+            anchorID = highlightedIndex
+        }
+
+        let nextPosition: Int
+        if let currentPos = filteredOptions.firstIndex(where: { $0.id == anchorID }) {
+            nextPosition = (currentPos + delta + filteredOptions.count) % filteredOptions.count
+        } else {
+            nextPosition = delta >= 0 ? 0 : filteredOptions.count - 1
+        }
+        keyboardNavigationActive = true
+        highlightedIndex = filteredOptions[nextPosition].id
+    }
+
+    private func refreshFilteredOptions() {
+        let tokens = searchQuery
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .split(whereSeparator: { $0.isWhitespace })
+            .map(String.init)
+        if tokens.isEmpty {
+            filteredOptions = options
+            if options.indices.contains(selectedIndex) {
+                highlightedIndex = selectedIndex
+            } else if let first = options.first {
+                highlightedIndex = first.id
+            }
+        } else {
+            filteredOptions = options.filter { $0.matches(tokens: tokens) }
+            if !filteredOptions.contains(where: { $0.id == highlightedIndex }),
+               let first = filteredOptions.first {
+                highlightedIndex = first.id
+            }
+        }
+    }
+}
+
+private struct SettingsChoiceRowView: View {
+    let option: SettingsChoiceOption
+    let hasAnyImage: Bool
+    let isSelected: Bool
+    let isKeyboardHighlighted: Bool
+    let onSelect: (Int) -> Void
+    let onHover: (Int) -> Void
+
+    var body: some View {
+        Button {
+            onSelect(option.id)
+        } label: {
+            HStack(spacing: 0) {
+                if hasAnyImage {
+                    Group {
+                        if let image = option.image {
+                            Image(nsImage: image)
+                                .resizable()
+                                .interpolation(.high)
+                                .scaledToFit()
+                        } else {
+                            Color.clear
+                        }
+                    }
+                    .frame(width: SettingsChoiceLayout.iconSize, height: SettingsChoiceLayout.iconSize)
+                    .padding(.trailing, SettingsChoiceLayout.iconSpacing)
+                }
+                Text(option.title)
+                    .font(.system(size: 13, weight: .medium))
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                    .layoutPriority(1)
+                Spacer(minLength: 16)
+                Image(mingCute: "checkmark", size: SettingsChoiceLayout.checkmarkSize)
+                    .frame(width: SettingsChoiceLayout.checkmarkSize, height: SettingsChoiceLayout.checkmarkSize)
+                    .opacity(isSelected ? 1 : 0)
+                    .accessibilityHidden(!isSelected)
+            }
+            .foregroundStyle(ThemeColor.kText)
+            .padding(.horizontal, SettingsChoiceLayout.rowHorizontalPadding)
+            .frame(height: SettingsChoiceLayout.rowHeight)
+        }
+        .buttonStyle(SettingsChoiceRowButtonStyle(keyboardHighlighted: isKeyboardHighlighted))
+        .onHover { hovering in
+            if hovering {
+                onHover(option.id)
+            }
+        }
+        .accessibilityLabel(option.title)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
+        .accessibilityIdentifier("settings-choice-option-\(option.id)")
+    }
 }
 
 private struct SettingsChoiceOverlayView: View {
-    let model: SettingsChoiceOverlayModel
+    @Bindable var model: SettingsChoiceOverlayModel
+    @FocusState private var searchFocused: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.colorSchemeContrast) private var contrast
@@ -457,12 +658,35 @@ private struct SettingsChoiceOverlayView: View {
 
     @ViewBuilder
     private func menuContainer(placement: SettingsChoiceMenuPlacement) -> some View {
-        if placement.isScrollable {
+        if model.searchable {
+            VStack(spacing: 0) {
+                searchHeader
+                Rectangle()
+                    .fill(Color.primary.opacity(0.08))
+                    .frame(height: SettingsChoiceLayout.searchDividerHeight)
+                    .accessibilityHidden(true)
+                searchableListContent
+            }
+            .frame(width: placement.menuRect.width, height: placement.menuRect.height, alignment: .top)
+            .onAppear {
+                DispatchQueue.main.async {
+                    if model.isExpanded && !model.isClosing {
+                        searchFocused = true
+                    }
+                }
+            }
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("settings-choice-menu")
+        } else if placement.isScrollable {
             ScrollViewReader { proxy in
                 ScrollView {
-                    menuRows
+                    LazyVStack(alignment: .leading, spacing: SettingsChoiceLayout.rowSpacing) {
+                        optionRows(model.options)
+                    }
+                    .padding(SettingsChoiceLayout.menuPadding)
                 }
                 .scrollIndicators(.hidden)
+                .actionArrowCursor()
                 .frame(width: placement.menuRect.width, height: placement.menuRect.height)
                 .onAppear {
                     if model.options.indices.contains(model.selectedIndex) {
@@ -475,66 +699,116 @@ private struct SettingsChoiceOverlayView: View {
                     }
                 }
             }
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("settings-choice-menu")
         } else {
-            menuRows
-                .frame(width: placement.menuRect.width, height: placement.menuRect.height)
+            VStack(alignment: .leading, spacing: SettingsChoiceLayout.rowSpacing) {
+                optionRows(model.options)
+            }
+            .padding(SettingsChoiceLayout.menuPadding)
+            .actionArrowCursor()
+            .frame(width: placement.menuRect.width, height: placement.menuRect.height)
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("settings-choice-menu")
         }
     }
 
-    private var menuRows: some View {
-        VStack(alignment: .leading, spacing: SettingsChoiceLayout.rowSpacing) {
-            ForEach(model.options) { option in
-                let isSelected = option.id == model.selectedIndex
-                let isKeyboardHighlighted = model.keyboardNavigationActive && option.id == model.highlightedIndex
+    private var searchHeader: some View {
+        HStack(spacing: 6) {
+            Image(mingCute: "magnifyingglass", size: 13)
+                .foregroundStyle(ThemeColor.kIconSubtle)
+                .accessibilityHidden(true)
+            TextField(model.searchPlaceholder, text: $model.searchQuery)
+                .textFieldStyle(.plain)
+                .font(.system(size: 13))
+                .foregroundStyle(ThemeColor.kText)
+                .focused($searchFocused)
+                .accessibilityIdentifier("settings-choice-search")
+            if !model.searchQuery.isEmpty {
                 Button {
-                    model.onSelect(option.id)
+                    model.searchQuery = ""
+                    searchFocused = true
                 } label: {
-                    HStack(spacing: 0) {
-                        if model.hasAnyImage {
-                            Group {
-                                if let image = option.image {
-                                    Image(nsImage: image)
-                                        .resizable()
-                                        .interpolation(.high)
-                                        .scaledToFit()
-                                } else {
-                                    Color.clear
-                                }
-                            }
-                            .frame(width: SettingsChoiceLayout.iconSize, height: SettingsChoiceLayout.iconSize)
-                            .padding(.trailing, SettingsChoiceLayout.iconSpacing)
-                        }
-                        Text(option.title)
-                            .font(.system(size: 13, weight: .medium))
-                            .lineLimit(1)
-                            .truncationMode(.tail)
-                            .layoutPriority(1)
-                        Spacer(minLength: 16)
-                        Image(mingCute: "checkmark", size: SettingsChoiceLayout.checkmarkSize)
-                            .frame(width: SettingsChoiceLayout.checkmarkSize, height: SettingsChoiceLayout.checkmarkSize)
-                            .opacity(isSelected ? 1 : 0)
-                            .accessibilityHidden(!isSelected)
-                    }
-                    .foregroundStyle(ThemeColor.kText)
-                    .padding(.horizontal, SettingsChoiceLayout.rowHorizontalPadding)
-                    .frame(height: SettingsChoiceLayout.rowHeight)
+                    Image(mingCute: "xmark.circle.fill", size: 13)
+                        .foregroundStyle(ThemeColor.kIconSubtle)
                 }
-                .buttonStyle(SettingsChoiceRowButtonStyle(keyboardHighlighted: isKeyboardHighlighted))
-                .onHover { hovering in
-                    if hovering {
-                        model.keyboardNavigationActive = false
-                        model.highlightedIndex = option.id
-                    }
-                }
-                .accessibilityLabel(option.title)
-                .accessibilityAddTraits(isSelected ? .isSelected : [])
-                .accessibilityIdentifier("settings-choice-option-\(option.id)")
-                .id(option.id)
+                .buttonStyle(.plain)
+                .accessibilityLabel(NSLocalizedString("清除搜索", comment: ""))
+                .accessibilityIdentifier("settings-choice-search-clear")
             }
         }
-        .padding(SettingsChoiceLayout.menuPadding)
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("settings-choice-menu")
+        .padding(.horizontal, 9)
+        .frame(height: SettingsChoiceLayout.searchBarHeight)
+        .background(
+            RoundedRectangle(cornerRadius: SettingsChoiceLayout.rowCornerRadius)
+                .fill(Color.primary.opacity(0.06))
+        )
+        .padding(.horizontal, SettingsChoiceLayout.menuPadding)
+        .padding(.top, SettingsChoiceLayout.menuPadding)
+        .padding(.bottom, SettingsChoiceLayout.searchHeaderBottomPadding)
+    }
+
+    @ViewBuilder
+    private var searchableListContent: some View {
+        if model.filteredOptions.isEmpty {
+            Text(NSLocalizedString("无匹配结果", comment: ""))
+                .font(.system(size: 13))
+                .foregroundStyle(ThemeColor.kTextSubtlest)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .actionArrowCursor()
+                .accessibilityIdentifier("settings-choice-empty")
+        } else {
+            ScrollViewReader { proxy in
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: SettingsChoiceLayout.rowSpacing) {
+                        optionRows(model.filteredOptions)
+                    }
+                    .padding(.horizontal, SettingsChoiceLayout.menuPadding)
+                    .padding(.top, 4)
+                    .padding(.bottom, SettingsChoiceLayout.menuPadding)
+                }
+                .scrollIndicators(.hidden)
+                .actionArrowCursor()
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .onAppear {
+                    if model.searchQuery.isEmpty, model.options.indices.contains(model.selectedIndex) {
+                        proxy.scrollTo(model.selectedIndex, anchor: .center)
+                    }
+                }
+                .onChange(of: model.searchQuery) { _, query in
+                    if query.isEmpty, model.options.indices.contains(model.selectedIndex) {
+                        proxy.scrollTo(model.selectedIndex, anchor: .center)
+                    } else if let firstID = model.filteredOptions.first?.id {
+                        proxy.scrollTo(firstID, anchor: .top)
+                    }
+                }
+                .onChange(of: model.highlightedIndex) { _, next in
+                    if model.keyboardNavigationActive {
+                        proxy.scrollTo(next, anchor: .center)
+                    }
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func optionRows(_ items: [SettingsChoiceOption]) -> some View {
+        ForEach(items) { option in
+            SettingsChoiceRowView(
+                option: option,
+                hasAnyImage: model.hasAnyImage,
+                isSelected: option.id == model.selectedIndex,
+                isKeyboardHighlighted: model.keyboardNavigationActive && option.id == model.highlightedIndex,
+                onSelect: model.onSelect,
+                onHover: { id in
+                    model.lastHoveredID = id
+                    if model.keyboardNavigationActive {
+                        model.keyboardNavigationActive = false
+                    }
+                }
+            )
+            .id(option.id)
+        }
     }
 }
 
@@ -623,6 +897,8 @@ final class SettingsChoicePresenter {
         from anchor: SettingsChoiceAnchorView,
         options: [SettingsChoiceOption],
         selectedIndex: Int,
+        searchable: Bool = false,
+        searchPlaceholder: String = NSLocalizedString("搜索…", comment: ""),
         onSelect: @escaping (Int) -> Void,
         onOpenChanged: @escaping (Bool) -> Void
     ) -> UUID? {
@@ -642,6 +918,8 @@ final class SettingsChoicePresenter {
             triggerRect: resolved.rect,
             containerSize: contentView.bounds.size,
             topInset: resolved.topInset,
+            searchable: searchable,
+            searchPlaceholder: searchPlaceholder,
             onSelect: { [weak self] index in
                 self?.choose(index: index, sessionID: sessionID, apply: onSelect)
             },
@@ -769,23 +1047,34 @@ final class SettingsChoicePresenter {
 
                 case .keyDown:
                     guard sameWindow || event.window == nil else { return false }
+                    if current.model.searchable,
+                       let editor = current.window?.firstResponder as? NSTextView,
+                       editor.hasMarkedText() {
+                        return false
+                    }
                     switch event.keyCode {
                     case 53: // Escape
                         self.dismiss(sessionID: sessionID, animated: true)
                         return true
                     case 126: // Up arrow
-                        guard !current.model.options.isEmpty else { return true }
-                        current.model.keyboardNavigationActive = true
-                        current.model.highlightedIndex = (current.model.highlightedIndex - 1 + current.model.options.count) % current.model.options.count
+                        current.model.moveHighlight(delta: -1)
                         return true
                     case 125: // Down arrow
-                        guard !current.model.options.isEmpty else { return true }
-                        current.model.keyboardNavigationActive = true
-                        current.model.highlightedIndex = (current.model.highlightedIndex + 1) % current.model.options.count
+                        current.model.moveHighlight(delta: 1)
                         return true
-                    case 36, 76, 49: // Return, Keypad Enter, Space
-                        if current.model.options.indices.contains(current.model.highlightedIndex) {
-                            self.choose(index: current.model.highlightedIndex, sessionID: sessionID, apply: onSelect)
+                    case 36, 76: // Return, Keypad Enter
+                        if let targetID = current.model.activeSelectionID {
+                            self.choose(index: targetID, sessionID: sessionID, apply: onSelect)
+                        } else {
+                            self.dismiss(sessionID: sessionID, animated: true)
+                        }
+                        return true
+                    case 49: // Space
+                        if current.model.searchable {
+                            return false
+                        }
+                        if let targetID = current.model.activeSelectionID {
+                            self.choose(index: targetID, sessionID: sessionID, apply: onSelect)
                         } else {
                             self.dismiss(sessionID: sessionID, animated: true)
                         }

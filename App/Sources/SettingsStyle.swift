@@ -650,6 +650,9 @@ struct SettingsChoice<Value: Hashable>: View {
     @Binding var selection: Value
     let options: [(Value, String)]
     var images: [Value: NSImage] = [:]
+    var searchable: Bool = false
+    var searchPlaceholder: String = NSLocalizedString("搜索…", comment: "")
+    var searchKeywords: [Value: String] = [:]
     @State private var anchorBox = SettingsChoiceAnchorBox()
     @State private var activeSessionID: UUID?
     @State private var isPresenting = false
@@ -708,12 +711,19 @@ struct SettingsChoice<Value: Hashable>: View {
     private func openMenu() {
         guard enabled, !options.isEmpty, let anchor = anchorBox.view else { return }
         let items = options.enumerated().map { index, option in
-            SettingsChoiceOption(id: index, title: option.1, image: images[option.0])
+            SettingsChoiceOption(
+                id: index,
+                title: option.1,
+                image: images[option.0],
+                searchKeywords: searchKeywords[option.0] ?? ""
+            )
         }
         activeSessionID = SettingsChoicePresenter.shared.present(
             from: anchor,
             options: items,
             selectedIndex: selectedIndex,
+            searchable: searchable,
+            searchPlaceholder: searchPlaceholder,
             onSelect: { index in
                 selectOption(at: index)
             },

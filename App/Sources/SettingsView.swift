@@ -492,11 +492,17 @@ private struct SearchNavigationSettings: View {
             Section(NSLocalizedString("换算默认值", comment: "")) {
                 LabeledContent(NSLocalizedString("默认目标时区", comment: "")) {
                     SettingsChoice(selection: $app.preferences.defaultTimeZoneIdentifier,
-                                   options: Self.timeZoneOptions).fixedSize()
+                                   options: Self.timeZoneOptions,
+                                   searchable: true,
+                                   searchPlaceholder: NSLocalizedString("搜索时区…", comment: ""),
+                                   searchKeywords: Self.timeZoneSearchKeywords).fixedSize()
                 }
                 LabeledContent(NSLocalizedString("默认目标货币", comment: "")) {
                     SettingsChoice(selection: $app.preferences.defaultCurrencyCode,
-                                   options: Self.currencyOptions).fixedSize()
+                                   options: Self.currencyOptions,
+                                   searchable: true,
+                                   searchPlaceholder: NSLocalizedString("搜索货币…", comment: ""),
+                                   searchKeywords: Self.currencySearchKeywords).fixedSize()
                 }
             }
         }
@@ -514,14 +520,41 @@ private struct SearchNavigationSettings: View {
         }
     }
 
-    private static var currencyOptions: [(String, String)] {
-        CurrencyPresentation.allCodes.map { code in
+    private static let timeZoneSearchKeywords: [String: String] = Dictionary(
+        uniqueKeysWithValues: TimeZonePresentation.presets.map { preset in
+            let readableID = preset.identifier.replacingOccurrences(of: "_", with: " ")
+            let extra = preset.identifier == "Asia/Shanghai" ? "Beijing China CST" : ""
+            let keywords = [preset.identifier, readableID, preset.nameKey, extra]
+                .filter { !$0.isEmpty }
+                .joined(separator: " ")
+            return (preset.identifier, keywords)
+        }
+    )
+
+    @MainActor private static var currencyOptionsCache: (localeID: String, options: [(String, String)])?
+
+    @MainActor private static var currencyOptions: [(String, String)] {
+        let localeID = Locale.current.identifier
+        if let cache = currencyOptionsCache, cache.localeID == localeID {
+            return cache.options
+        }
+        let built = CurrencyPresentation.allCodes.map { code in
             let flag = CurrencyPresentation.flag(for: code).map { "\($0) " } ?? ""
             let name = CurrencyPresentation.name(for: code)
             let label = name == code ? "\(flag)\(code)" : "\(flag)\(name) · \(code)"
             return (code, label)
         }
+        currencyOptionsCache = (localeID, built)
+        return built
     }
+
+    private static let currencySearchKeywords: [String: String] = {
+        let enLocale = Locale(identifier: "en")
+        return Dictionary(uniqueKeysWithValues: CurrencyPresentation.allCodes.map { code in
+            let englishName = enLocale.localizedString(forCurrencyCode: code) ?? ""
+            return (code, englishName)
+        })
+    }()
 }
 
 private struct ClipboardSettings: View {

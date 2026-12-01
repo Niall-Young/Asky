@@ -182,6 +182,67 @@ enum SettingsRegression {
                             terminalChoice.closeMenu()
                             try await Task.sleep(for: .milliseconds(300))
                         }
+
+                        // Search & Navigation page (searchable timezone + currency menus)
+                        model.settingsTab = SettingsPage.search.rawValue
+                        try await Task.sleep(for: .milliseconds(450))
+                        @MainActor func allChoices(in view: NSView) -> [SettingsChoiceAnchorView] {
+                            var result: [SettingsChoiceAnchorView] = []
+                            if let anchor = view as? SettingsChoiceAnchorView { result.append(anchor) }
+                            for sub in view.subviews { result.append(contentsOf: allChoices(in: sub)) }
+                            return result
+                        }
+                        let searchChoices = allChoices(in: window.contentView!)
+                        guard let tzChoice = searchChoices.first(where: { $0.itemTitles.count == TimeZonePresentation.presets.count }),
+                              let currencyChoice = searchChoices.first(where: { $0.itemTitles.count == CurrencyPresentation.allCodes.count }) else {
+                            fatalError("Expected timezone and currency SettingsChoice controls on Search & Navigation page")
+                        }
+
+                        // Timezone searchable menu
+                        tzChoice.openMenu()
+                        try await Task.sleep(for: .milliseconds(360))
+                        guard let tzOverlay = SettingsChoicePresenter.shared.activeOverlay else {
+                            fatalError("Opening timezone SettingsChoice must mount overlay")
+                        }
+                        precondition(tzOverlay.model.searchable, "Timezone choice menu must be searchable")
+                        precondition(tzOverlay.model.filteredOptions.count == TimeZonePresentation.presets.count)
+                        try captureWindow("settings-choice-timezone-open-\(appearance)")
+                        tzOverlay.model.searchQuery = "tokyo"
+                        try await Task.sleep(for: .milliseconds(120))
+                        precondition(tzOverlay.model.filteredOptions.count == 1, "Timezone search by English identifier must narrow to Tokyo")
+                        tzChoice.closeMenu()
+                        try await Task.sleep(for: .milliseconds(320))
+
+                        // Currency searchable menu
+                        currencyChoice.openMenu()
+                        try await Task.sleep(for: .milliseconds(360))
+                        guard let currencyOverlay = SettingsChoicePresenter.shared.activeOverlay else {
+                            fatalError("Opening currency SettingsChoice must mount overlay")
+                        }
+                        precondition(currencyOverlay.model.searchable, "Currency choice menu must be searchable")
+                        precondition(currencyOverlay.model.filteredOptions.count == CurrencyPresentation.allCodes.count)
+                        try captureWindow("settings-choice-currency-open-\(appearance)")
+
+                        currencyOverlay.model.searchQuery = "USD"
+                        try await Task.sleep(for: .milliseconds(150))
+                        precondition(currencyOverlay.model.filteredOptions.count >= 1)
+                        precondition(currencyOverlay.model.filteredOptions.contains(where: { $0.title.contains("USD") }))
+                        try captureWindow("settings-choice-currency-search-\(appearance)")
+
+                        currencyOverlay.model.searchQuery = "zzzz-nonexistent-currency"
+                        try await Task.sleep(for: .milliseconds(100))
+                        precondition(currencyOverlay.model.filteredOptions.isEmpty, "Non-matching query must yield empty results")
+
+                        currencyOverlay.model.searchQuery = "JPY"
+                        try await Task.sleep(for: .milliseconds(100))
+                        currencyOverlay.model.moveHighlight(delta: 0)
+                        if let targetID = currencyOverlay.model.activeSelectionID {
+                            currencyOverlay.model.onSelect(targetID)
+                        }
+                        try await Task.sleep(for: .milliseconds(380))
+                        precondition(model.preferences.defaultCurrencyCode == "JPY", "Selecting filtered currency must persist JPY")
+                        precondition(SettingsChoicePresenter.shared.activeOverlay == nil)
+                        model.preferences.defaultCurrencyCode = CurrencyPresentation.defaultCode
                     }
 
                     print("Settings choice menu: morphing glass overlay, zero NSPopUpButton, selection, close and light/dark renders passed")
