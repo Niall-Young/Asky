@@ -114,6 +114,7 @@ final class ClipboardController {
     private var pasteTask: Task<Void, Never>?
     private var keepingOpenForPaste = false
     private let pasteTargetProvider: @MainActor () -> ClipboardPasteTarget
+    private let revealInFinder: @MainActor ([URL]) -> Void
     private(set) var hasPasteTarget = false
     var actionKinds: [ClipboardHistoryAction] { presentedActionKinds ?? availableActionKinds }
 
@@ -182,9 +183,12 @@ final class ClipboardController {
         }
     }
 
-    init(app: AppModel, pasteTargetProvider: @escaping @MainActor () -> ClipboardPasteTarget = ClipboardPasteTarget.capture) {
+    init(app: AppModel,
+         pasteTargetProvider: @escaping @MainActor () -> ClipboardPasteTarget = ClipboardPasteTarget.capture,
+         revealInFinder: @escaping @MainActor ([URL]) -> Void = ToolService.revealInFinder) {
         self.app = app
         self.pasteTargetProvider = pasteTargetProvider
+        self.revealInFinder = revealInFinder
         panel = ClipboardPanel(contentRect: NSRect(x: 0, y: 0, width: WindowMetrics.launcherWidth, height: 560),
                                styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: true)
         for window in [panel] {
@@ -358,6 +362,29 @@ final class ClipboardController {
         return file
     }
 
+    var selectedRevealableFiles: [URL]? {
+        selectedItem.flatMap(ClipboardAccess.revealableFiles(for:))
+    }
+
+    var canRevealSelectedInFinder: Bool {
+        selectedRevealableFiles != nil
+    }
+
+    @discardableResult
+    func revealSelectionInFinder(showUnavailableStatus: Bool = false) -> Bool {
+        guard let urls = selectedRevealableFiles else {
+            if showUnavailableStatus {
+                refresh()
+                status = NSLocalizedString("无法在访达中显示：原始文件已不存在", tableName: "Clipboard", comment: "")
+            }
+            return false
+        }
+        isActionsMenuPresented = false
+        revealInFinder(urls)
+        if !pinned { hide() }
+        return true
+    }
+
     private func previewFile(for event: NSEvent) -> PreviewFile? {
         guard app.preferences.shortcut(.clipboardPreview).matches(event),
               (panel.firstResponder as? NSTextView)?.hasMarkedText() != true else { return nil }
@@ -398,6 +425,11 @@ final class ClipboardController {
                 isActionsMenuPresented = false
                 showPreview(file, for: item)
             }
+            return true
+        }
+        if matches(.reveal) {
+            guard canRevealSelectedInFinder else { return false }
+            if !event.isARepeat { revealSelectionInFinder() }
             return true
         }
         if matches(.clipboardMore) { toggleActionsMenu(); return true }
@@ -772,6 +804,13 @@ private struct ClipboardActionBar: View {
                 }
             }
             .buttonStyle(LauncherActionButtonStyle())
+            if controller.canRevealSelectedInFinder {
+                Button { controller.revealSelectionInFinder(showUnavailableStatus: true) } label: {
+                    label("在访达中显示", shortcut: controller.shortcutPreferences.shortcut(.reveal).label)
+                }
+                .buttonStyle(LauncherActionButtonStyle())
+                .accessibilityIdentifier("clipboard-reveal-button")
+            }
             Spacer(minLength: 12)
             label("更多", shortcut: controller.shortcutPreferences.shortcut(.clipboardMore).label)
                 .fixedSize()

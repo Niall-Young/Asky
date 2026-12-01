@@ -30,7 +30,8 @@ public enum ClipboardAccess {
     }
 
     public nonisolated static func storeImage(_ data: Data, in dir: URL, store: ClipboardStore,
-                                               sourceApp: String?, sourceBundleID: String?, contentHash: String) {
+                                               sourceApp: String?, sourceBundleID: String?, contentHash: String,
+                                               sourceFilePaths: [String] = []) {
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         let id = UUID().uuidString
         let file = dir.appending(path: "\(id).img")
@@ -38,6 +39,7 @@ public enum ClipboardAccess {
         guard (try? data.write(to: file)) != nil else { return }
         let hasThumb = ThumbnailService.writeThumbnail(from: file, to: thumb, maxPixelSize: 160)
         try? store.insert(ClipboardItem(id: id, kind: .image, filePath: file.path, thumbPath: hasThumb ? thumb.path : nil,
+                                        filePaths: sourceFilePaths,
                                         byteSize: data.count, sourceApp: sourceApp, sourceBundleID: sourceBundleID,
                                         contentHash: contentHash))
     }
@@ -63,6 +65,8 @@ public enum ClipboardAccess {
         public let text: String?
         public let image: Data?
         public let fileURLs: [URL]
+        /// Original local file URLs from the pasteboard, including single local image files promoted to `.image`.
+        public let sourceFileURLs: [URL]
         public let sourceName: String?
         public let sourceBundleID: String?
         public let concealed: Bool
@@ -86,6 +90,7 @@ public enum ClipboardAccess {
         return Snapshot(changeCount: pb.changeCount, text: concealed ? nil : pb.string(forType: .string),
                         image: image,
                         fileURLs: image == nil ? urls : [],
+                        sourceFileURLs: urls,
                         sourceName: app?.localizedName, sourceBundleID: app?.bundleIdentifier, concealed: concealed,
                         restoredFromHistory: pb.string(forType: historyRestoreType) != nil)
     }
@@ -134,6 +139,17 @@ public enum ClipboardAccess {
         let urls = item.filePaths.map { URL(filePath: $0) }
         guard !urls.isEmpty, urls.allSatisfy({ FileManager.default.isReadableFile(atPath: $0.path) }) else { return nil }
         return urls
+    }
+
+    /// Original local file URLs that still exist on disk and can be revealed in Finder.
+    /// Never reveals owned clipboard storage files (`item.filePath` for `.image`).
+    nonisolated public static func revealableFiles(for item: ClipboardItem) -> [URL]? {
+        guard item.kind == .file || item.kind == .image else { return nil }
+        let urls = item.filePaths
+            .filter { $0.hasPrefix("/") }
+            .map { URL(filePath: $0) }
+            .filter { FileManager.default.fileExists(atPath: $0.path) }
+        return urls.isEmpty ? nil : urls
     }
 
     private struct ImageAvailability: Sendable {

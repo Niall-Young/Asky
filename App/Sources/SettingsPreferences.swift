@@ -101,7 +101,7 @@ struct SettingsPreferences: Codable, Equatable, Sendable {
            saved.code == 36, [UInt32(256), UInt32(4096)].contains(saved.modifiers) {
             _ = setShortcut(.askAI, LocalShortcutAction.askAI.defaultShortcut)
         }
-        if revealInFinderHotKey.hasSameKeys(as: .init(code: 3, modifiers: 256, label: "")) {
+        if revealInFinderHotKey.hasSameKeys(as: .init(code: UInt32(kVK_Return), modifiers: UInt32(cmdKey), label: "")) {
             _ = setShortcut(.reveal, .revealInFinder)
         }
     }
@@ -113,7 +113,7 @@ struct LauncherActionShortcut: Codable, Equatable, Sendable {
     var modifiers: UInt32
     var label: String
 
-    static let revealInFinder = Self(code: UInt32(kVK_Return), modifiers: UInt32(cmdKey), label: "⌘ ↵")
+    static let revealInFinder = Self(code: UInt32(kVK_ANSI_F), modifiers: UInt32(cmdKey), label: "⌘ F")
     static let copyPath = Self(code: UInt32(kVK_ANSI_C), modifiers: UInt32(optionKey | cmdKey), label: "⌥⌘ C")
 
     var modifierFlags: NSEvent.ModifierFlags {

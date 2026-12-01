@@ -38,9 +38,10 @@ enum LocalShortcutsRegression {
                 precondition(f5Shortcut.modifierFlags == [.command])
                 let unmappedShortcut = LauncherActionShortcut(code: 999, modifiers: 2048, label: "⌥ Key 999")
                 precondition(unmappedShortcut.menuKeyEquivalent.isEmpty)
-                let oldDefaults = Data(#"{"revealInFinderHotKey":{"code":3,"modifiers":256,"label":"⌘ F"},"localShortcuts":{"askAI":{"code":36,"modifiers":256,"label":"⌘ ↵"}}}"#.utf8)
+                let oldDefaults = Data(#"{"revealInFinderHotKey":{"code":36,"modifiers":256,"label":"⌘ ↵"},"localShortcuts":{"askAI":{"code":36,"modifiers":256,"label":"⌘ ↵"}}}"#.utf8)
                 let migrated = try JSONDecoder().decode(SettingsPreferences.self, from: oldDefaults)
                 precondition(migrated.shortcut(.reveal) == .revealInFinder)
+                precondition(migrated.shortcut(.reveal).code == UInt32(kVK_ANSI_F) && migrated.shortcut(.reveal).label == "⌘ F")
                 precondition(migrated.shortcut(.askAI) == LocalShortcutAction.askAI.defaultShortcut)
                 let controlDefault = Data(#"{"localShortcuts":{"askAI":{"code":36,"modifiers":4096,"label":"⌃ ↵"}}}"#.utf8)
                 let controlMigrated = try JSONDecoder().decode(SettingsPreferences.self, from: controlDefault)
@@ -52,8 +53,10 @@ enum LocalShortcutsRegression {
                 precondition(custom.setShortcut(.askAI, .init(code: 38, modifiers: 4096, label: "⌃ J")))
                 let customReloaded = try JSONDecoder().decode(SettingsPreferences.self, from: JSONEncoder().encode(custom))
                 precondition(customReloaded == custom)
+                precondition(migrated.shortcut(.reveal).matches(event(UInt16(kVK_ANSI_F), .command)))
+                precondition(!migrated.shortcut(.reveal).matches(event(UInt16(kVK_ANSI_F), .control)))
                 for code: UInt16 in [36, 76] {
-                    precondition(migrated.shortcut(.reveal).matches(event(code, .command)))
+                    precondition(!migrated.shortcut(.reveal).matches(event(code, .command)))
                     precondition(!migrated.shortcut(.askAI).matches(event(code, .command)))
                     precondition(!migrated.shortcut(.askAI).matches(event(code, .control)))
                     precondition(migrated.shortcut(.askAI).matches(event(code, [.shift, .command])))
@@ -62,6 +65,8 @@ enum LocalShortcutsRegression {
                 // Reject conflicts only where actions can run in the same window.
                 precondition(!app.preferences.setShortcut(.execute, app.preferences.shortcut(.askAI)))
                 precondition(!app.preferences.setShortcut(.clipboardCopy, app.preferences.shortcut(.settings)))
+                precondition(!app.preferences.setShortcut(.reveal, app.preferences.shortcut(.clipboardCopy)))
+                precondition(!app.preferences.setShortcut(.clipboardCopy, app.preferences.shortcut(.reveal)))
                 precondition(app.preferences.setShortcut(.newChat, app.preferences.shortcut(.launcherMore)))
                 app.preferences = SettingsPreferences()
                 // Configurable actions round-trip; two legacy fields retain their existing storage.
@@ -127,7 +132,7 @@ enum LocalShortcutsRegression {
                 var reveals = 0
                 let field = CompletionTextField(frame: .zero)
                 field.revealInFinder = { reveals += 1; return true }
-                precondition(field.performKeyEquivalent(with: event(36, .command)))
+                precondition(field.performKeyEquivalent(with: event(UInt16(kVK_ANSI_F), .command)))
                 precondition(reveals == 1 && prompts.isEmpty)
                 precondition(app.preferences.setShortcut(.askAI, .init(code: 38, modifiers: 4096, label: "⌃ J")))
                 precondition(launcher.handleActionKey(event(38, .control)))

@@ -27,7 +27,12 @@ extension ToolService {
         return NSWorkspace.shared.open(url)
     }
     @MainActor public static func revealInFinder(_ url: URL) {
-        NSWorkspace.shared.activateFileViewerSelecting([url])
+        revealInFinder([url])
+    }
+
+    @MainActor public static func revealInFinder(_ urls: [URL]) {
+        guard !urls.isEmpty else { return }
+        NSWorkspace.shared.activateFileViewerSelecting(urls)
     }
 
     /// Presentation-only system reads stay in the native service boundary.

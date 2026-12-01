@@ -1048,7 +1048,7 @@ final class LauncherModel {
         }
     }
 
-    /// ⌘Return reveals the selected file/app in Finder.
+    /// ⌘F reveals the selected file/app in Finder.
     func revealSelectionInFinder() -> Bool {
         guard currencyConversion == nil, timeZoneConversion == nil, unitConversion == nil, results.indices.contains(selection),
               results[selection].actions.contains(.revealInFinder) else { return false }

@@ -60,6 +60,10 @@ enum ClipboardRegression {
                     try await verifyToastSurfaces()
                     exit(0)
                 }
+                if CommandLine.arguments.contains("--reveal-in-finder") {
+                    try await verifyRevealInFinder()
+                    exit(0)
+                }
                 let root = FileManager.default.temporaryDirectory.appending(path: "Asky-clipboard-\(UUID())")
                 let app = try AppModel(root: root)
                 let store = ClipboardStore(app.store)
@@ -1493,6 +1497,115 @@ enum ClipboardRegression {
                 panel.remove()
             }
         }
+    }
+
+    private static func verifyRevealInFinder() async throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: "Asky-clipboard-reveal-\(UUID())")
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        let doc = root.appending(path: "本地文档.pdf")
+        try Data("pdf".utf8).write(to: doc)
+
+        let bitmap = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 64, pixelsHigh: 64,
+            bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+            colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
+        let png = bitmap.representation(using: .png, properties: [:])!
+        let localImage = root.appending(path: "本地图片.png")
+        try png.write(to: localImage)
+
+        let app = try AppModel(root: root.appending(path: "data"))
+        let store = app.clipboardStore
+        let now = Date()
+        try store.insert(ClipboardItem(kind: .file, text: doc.lastPathComponent, filePath: doc.path,
+                                       filePaths: [doc.path], byteSize: 3, sourceApp: "访达",
+                                       contentHash: "file-doc", createdAt: now.addingTimeInterval(4)))
+        ClipboardAccess.storeImage(png, in: app.store.clipboardDirectory, store: store,
+                                   sourceApp: "访达", sourceBundleID: "com.apple.finder",
+                                   contentHash: "local-img", sourceFilePaths: [localImage.path])
+        ClipboardAccess.storeImage(png, in: app.store.clipboardDirectory, store: store,
+                                   sourceApp: "截屏", sourceBundleID: nil,
+                                   contentHash: "screenshot-img")
+        try store.insert(ClipboardItem(kind: .text, text: "普通文本", byteSize: 12, sourceApp: "备忘录",
+                                       contentHash: "plain-text", createdAt: now.addingTimeInterval(-4)))
+
+        var revealed: [[URL]] = []
+        let controller = ClipboardController(app: app, revealInFinder: { revealed.append($0) })
+        controller.show()
+        try await waitForSearch(controller)
+        precondition(controller.items.count == 4, "expected 4 items, got \(controller.items.count)")
+
+        func keyEvent(_ code: UInt16, _ flags: NSEvent.ModifierFlags) -> NSEvent {
+            NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: flags, timestamp: 0,
+                             windowNumber: 0, context: nil, characters: "f",
+                             charactersIgnoringModifiers: "f", isARepeat: false, keyCode: code)!
+        }
+
+        // 1. Existing local file: revealable, Cmd+F reveals and hides unpinned panel.
+        let docItem = controller.items.first { $0.contentHash == "file-doc" }!
+        controller.select(docItem)
+        precondition(controller.canRevealSelectedInFinder)
+        precondition(controller.handleActionKey(keyEvent(3, .command)))
+        precondition(revealed == [[doc]])
+        precondition(!controller.isVisible, "unpinned panel must hide after revealing in Finder")
+
+        // Reopen and pin to capture UI screenshot & test pinned behavior.
+        controller.show()
+        controller.pinned = true
+        try await waitForSearch(controller)
+        controller.select(controller.items.first { $0.contentHash == "file-doc" }!)
+        try await Task.sleep(for: .milliseconds(300))
+        if let window = NSApplication.shared.windows.first(where: { $0.title == "剪贴板历史" }),
+           let content = window.contentView {
+            for (name, appearance) in [("light", "light"), ("dark", "dark")] {
+                app.preferences.appearance = appearance
+                try await Task.sleep(for: .milliseconds(200))
+                content.layoutSubtreeIfNeeded()
+                let bitmap = content.bitmapImageRepForCachingDisplay(in: content.bounds)!
+                content.cacheDisplay(in: content.bounds, to: bitmap)
+                try bitmap.representation(using: .png, properties: [:])!.write(
+                    to: URL(filePath: "build/clipboard-reveal-\(name).png"))
+            }
+        }
+        precondition(controller.handleActionKey(keyEvent(3, .command)))
+        precondition(revealed.count == 2 && controller.isVisible, "pinned panel must stay open")
+
+        // 2. Local image file: revealable while file exists, not after removal.
+        let localImageItem = controller.items.first { $0.contentHash == "local-img" }!
+        controller.select(localImageItem)
+        precondition(controller.canRevealSelectedInFinder)
+        precondition(controller.handleActionKey(keyEvent(3, .command)))
+        precondition(revealed.last == [localImage])
+        try FileManager.default.removeItem(at: localImage)
+        precondition(!controller.canRevealSelectedInFinder)
+        precondition(!controller.handleActionKey(keyEvent(3, .command)))
+
+        // 3. Screenshot image & plain text: never revealable.
+        let screenshotItem = controller.items.first { $0.contentHash == "screenshot-img" }!
+        controller.select(screenshotItem)
+        precondition(!controller.canRevealSelectedInFinder)
+        precondition(!controller.handleActionKey(keyEvent(3, .command)))
+
+        let textItem = controller.items.first { $0.contentHash == "plain-text" }!
+        controller.select(textItem)
+        precondition(!controller.canRevealSelectedInFinder)
+        precondition(!controller.handleActionKey(keyEvent(3, .command)))
+
+        // 4. Custom unified .reveal shortcut updates clipboard dispatch too.
+        controller.select(controller.items.first { $0.contentHash == "file-doc" }!)
+        precondition(app.preferences.setShortcut(.reveal, .init(code: 3, modifiers: 768, label: "⌘⇧ F")))
+        precondition(!controller.handleActionKey(keyEvent(3, .command)), "old Cmd+F must stop firing after customization")
+        precondition(controller.handleActionKey(keyEvent(3, [.command, .shift])))
+        precondition(revealed.count == 4)
+
+        // 5. Deleting the local file after selection disables reveal and shows unavailable status on button click.
+        try FileManager.default.removeItem(at: doc)
+        precondition(!controller.canRevealSelectedInFinder)
+        precondition(!controller.revealSelectionInFinder(showUnavailableStatus: true))
+        precondition(controller.status != nil)
+
+        controller.hide()
+        print("Clipboard reveal in Finder: local file, local image, deleted file, screenshot, text and custom shortcut passed")
     }
 }
 

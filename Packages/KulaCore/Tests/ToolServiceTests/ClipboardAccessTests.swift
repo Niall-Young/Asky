@@ -241,4 +241,63 @@ struct ClipboardAccessTests {
         #expect(nativeURL.pathExtension == "png")
         #expect(NSBitmapImageRep(data: try Data(contentsOf: nativeURL))?.pixelsWide == 640)
     }
+
+    @Test func revealableFilesRequiresExistingOriginalFiles() throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        let doc = root.appending(path: "notes.md")
+        let folder = root.appending(path: "Folder")
+        try Data("hello".utf8).write(to: doc)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+
+        let fileItem = ClipboardItem(kind: .file, text: "notes.md\nFolder", filePath: doc.path,
+                                     filePaths: [doc.path, folder.path], byteSize: 5, contentHash: "files")
+        #expect(ClipboardAccess.revealableFiles(for: fileItem) == [doc, folder])
+
+        try FileManager.default.removeItem(at: doc)
+        #expect(ClipboardAccess.revealableFiles(for: fileItem) == [folder])
+
+        try FileManager.default.removeItem(at: folder)
+        #expect(ClipboardAccess.revealableFiles(for: fileItem) == nil)
+
+        let textItem = ClipboardItem(kind: .text, text: root.path, filePaths: [root.path], byteSize: 10, contentHash: "text")
+        #expect(ClipboardAccess.revealableFiles(for: textItem) == nil)
+
+        // Single local image file copied from disk retains sourceFileURLs on snapshot and filePaths in storage.
+        let bitmap = try #require(NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 32, pixelsHigh: 32,
+            bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+            colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0))
+        let png = try #require(bitmap.representation(using: .png, properties: [:]))
+        let localImage = root.appending(path: "photo.png")
+        try png.write(to: localImage)
+
+        let pb = NSPasteboard.withUniqueName()
+        defer { pb.releaseGlobally() }
+        pb.writeObjects([localImage as NSURL])
+        let snapshot = ClipboardAccess.snapshot(from: pb)
+        #expect(snapshot.image != nil)
+        #expect(snapshot.fileURLs.isEmpty)
+        #expect(snapshot.sourceFileURLs == [localImage])
+
+        let store = ClipboardStore(try LocalStore(root: root.appending(path: "history")))
+        let imgDir = root.appending(path: "clipboard-images")
+        ClipboardAccess.storeImage(try #require(snapshot.image), in: imgDir, store: store,
+                                   sourceApp: "Finder", sourceBundleID: "com.apple.finder",
+                                   contentHash: "local-image", sourceFilePaths: snapshot.sourceFileURLs.map(\.path))
+        let storedLocalImage = try #require(store.recent(limit: 1).first)
+        #expect(ClipboardAccess.revealableFiles(for: storedLocalImage) == [localImage])
+
+        // Once original local image is deleted, revealableFiles must return nil and never reveal owned .img storage.
+        try FileManager.default.removeItem(at: localImage)
+        #expect(ClipboardAccess.revealableFiles(for: storedLocalImage) == nil)
+
+        // Pure bitmap/screenshot image without sourceFilePaths is never revealable.
+        ClipboardAccess.storeImage(png, in: imgDir, store: store,
+                                   sourceApp: "Screenshot", sourceBundleID: nil,
+                                   contentHash: "screenshot-image")
+        let storedScreenshot = try #require(store.recent(limit: 5).first { $0.contentHash == "screenshot-image" })
+        #expect(ClipboardAccess.revealableFiles(for: storedScreenshot) == nil)
+    }
 }

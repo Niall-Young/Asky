@@ -116,7 +116,15 @@ enum LocalShortcutAction: String, CaseIterable, Identifiable {
         case .agentEscape: .init(code: 53, modifiers: 0, label: "Esc")
         }
     }
-    func overlaps(_ other: Self) -> Bool { scope == "all" || other.scope == "all" || scope == other.scope }
+    var scopes: Set<String> {
+        switch self {
+        case .reveal: ["launcher", "clipboard"]
+        default: [scope]
+        }
+    }
+    func overlaps(_ other: Self) -> Bool {
+        scopes.contains("all") || other.scopes.contains("all") || !scopes.isDisjoint(with: other.scopes)
+    }
 }
 
 extension SettingsPreferences {

@@ -66,9 +66,11 @@ final class ClipboardMonitor {
                                             sourceBundleID: sourceBundleID, contentHash: Self.hash(data)))
         } else if let data = snapshot.image, data.count <= Self.maxImageBytes {
             // Disk I/O and thumbnailing off the main thread.
+            let sourceFilePaths = snapshot.sourceFileURLs.map(\.path)
             Task.detached(priority: .utility) {
                 ClipboardAccess.storeImage(data, in: dir, store: store, sourceApp: sourceApp,
-                    sourceBundleID: sourceBundleID, contentHash: Self.hash(data))
+                    sourceBundleID: sourceBundleID, contentHash: Self.hash(data),
+                    sourceFilePaths: sourceFilePaths)
             }
         }
     }

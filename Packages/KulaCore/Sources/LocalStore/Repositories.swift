@@ -647,8 +647,13 @@ public struct ClipboardStore: Sendable {
     public func insert(_ item: ClipboardItem) throws {
         try db.transaction {
             if let existing = try db.query("SELECT id FROM clipboard WHERE content_hash = ? LIMIT 1", [item.contentHash]).first?.string("id") {
-                try db.run("UPDATE clipboard SET created_at = ?, source_app = ?, source_bundle_id = ? WHERE id = ?",
-                           [item.createdAt, item.sourceApp, item.sourceBundleID, existing])
+                if !item.filePaths.isEmpty {
+                    try db.run("UPDATE clipboard SET created_at = ?, source_app = ?, source_bundle_id = ?, file_paths_json = ? WHERE id = ?",
+                               [item.createdAt, item.sourceApp, item.sourceBundleID, JSONText.encode(item.filePaths), existing])
+                } else {
+                    try db.run("UPDATE clipboard SET created_at = ?, source_app = ?, source_bundle_id = ? WHERE id = ?",
+                               [item.createdAt, item.sourceApp, item.sourceBundleID, existing])
+                }
                 return
             }
             try db.run("""
