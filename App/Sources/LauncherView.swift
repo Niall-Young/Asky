@@ -35,6 +35,9 @@ enum LauncherLayout {
     static let actionBarHeight: CGFloat = 56
     static let actionsMenuWidth: CGFloat = 280
     static let listBottomPadding: CGFloat = 12
+    /// Bottom inset of a conversion pair when a secondary list follows it.
+    static let conversionPairListBottomPadding: CGFloat = 8
+    static let conversionPairListHeight = currencyCardHeight - 20 + conversionPairListBottomPadding
     static let rowHorizontalPadding: CGFloat = 16
     static let rowCornerRadius = CGFloat(Radius.values["radius16"] ?? 16)
 }
@@ -584,32 +587,38 @@ struct LauncherView: View {
                 .frame(height: LauncherLayout.currencyCardHeight)
             } else if case .converted(let value, _, _, _, let query) = model.currencyConversion {
                 inputDivider
-                CurrencyConversionView(query: query, value: value)
-                    .frame(height: LauncherLayout.currencyCardHeight)
                 let secondaryCurrencies = model.currencyConversions.compactMap { entry -> CurrencyConversionEntry? in
                     guard case .converted(let convertedValue, _, _, _, let entryQuery) = entry,
                           entryQuery.to != query.to else { return nil }
                     return CurrencyConversionEntry(code: entryQuery.to, amount: convertedValue)
                 }
+                let pairHeight = secondaryCurrencies.isEmpty
+                    ? LauncherLayout.currencyCardHeight : LauncherLayout.conversionPairListHeight
+                CurrencyConversionView(query: query, value: value,
+                                       bottomPadding: secondaryCurrencies.isEmpty ? 20 : LauncherLayout.conversionPairListBottomPadding)
+                    .frame(height: pairHeight)
                 if !secondaryCurrencies.isEmpty {
                     CurrencyConversionList(
                         entries: secondaryCurrencies,
                         maxHeight: maxShellHeight - inputHeight
-                            - LauncherLayout.dividerHeight - LauncherLayout.currencyCardHeight - presentation.statusHeight
+                            - LauncherLayout.dividerHeight - pairHeight - presentation.statusHeight
                     )
                 }
             } else if let conversion = model.timeZoneConversion {
                 inputDivider
-                TimeZoneConversionView(conversion: conversion)
-                    .frame(height: LauncherLayout.currencyCardHeight)
                 let secondaryTimeZones = model.timeZoneConversions
                     .map(\.target)
                     .filter { $0.identifier != conversion.target.identifier }
+                let pairHeight = secondaryTimeZones.isEmpty
+                    ? LauncherLayout.currencyCardHeight : LauncherLayout.conversionPairListHeight
+                TimeZoneConversionView(conversion: conversion,
+                                       bottomPadding: secondaryTimeZones.isEmpty ? 20 : LauncherLayout.conversionPairListBottomPadding)
+                    .frame(height: pairHeight)
                 if !secondaryTimeZones.isEmpty {
                     TimeZoneConversionList(
                         entries: secondaryTimeZones,
                         maxHeight: maxShellHeight - inputHeight
-                            - LauncherLayout.dividerHeight - LauncherLayout.currencyCardHeight - presentation.statusHeight
+                            - LauncherLayout.dividerHeight - pairHeight - presentation.statusHeight
                     )
                 }
             } else if presentation.hasExpanded || !model.results.isEmpty {
@@ -710,9 +719,10 @@ private struct CalculationView: View {
 private struct CurrencyConversionView: View {
     let query: CurrencyQuery
     let value: Double
+    var bottomPadding: CGFloat = 20
 
     var body: some View {
-        ConversionPairView {
+        ConversionPairView(bottomPadding: bottomPadding) {
             currency(code: query.from, amount: query.amount)
         } destination: {
             currency(code: query.to, amount: value)
@@ -729,9 +739,10 @@ private struct CurrencyConversionView: View {
 /// A read-only timezone conversion pair; the input field owns editing.
 private struct TimeZoneConversionView: View {
     let conversion: TimeZoneConversionResult
+    var bottomPadding: CGFloat = 20
 
     var body: some View {
-        ConversionPairView {
+        ConversionPairView(bottomPadding: bottomPadding) {
             endpointCard(conversion.source)
         } destination: {
             endpointCard(conversion.target)
@@ -762,7 +773,7 @@ private struct CurrencyConversionList: View {
 
     private var listHeight: CGFloat {
         let contentHeight = CGFloat(entries.count) * LauncherLayout.rowHeight + LauncherLayout.listBottomPadding
-        return min(max(0, maxHeight), contentHeight)
+        return min(max(0, maxHeight - LauncherLayout.sectionHeaderHeight), contentHeight)
     }
 
     var body: some View {
@@ -804,7 +815,9 @@ private struct CurrencyConversionList: View {
             .padding(.bottom, LauncherLayout.listBottomPadding)
         }
         .scrollIndicators(.hidden)
+        .mask(ConversionListEdgeFade())
         .frame(height: listHeight)
+        .conversionListHeader(NSLocalizedString("其他货币", comment: ""))
         .opacity(isRevealed ? 1 : 0)
         .onAppear {
             withAnimation(.easeOut(duration: reduceMotion ? 0.10 : 0.18)) {
@@ -822,7 +835,7 @@ private struct TimeZoneConversionList: View {
 
     private var listHeight: CGFloat {
         let contentHeight = CGFloat(entries.count) * LauncherLayout.rowHeight + LauncherLayout.listBottomPadding
-        return min(max(0, maxHeight), contentHeight)
+        return min(max(0, maxHeight - LauncherLayout.sectionHeaderHeight), contentHeight)
     }
 
     var body: some View {
@@ -869,7 +882,9 @@ private struct TimeZoneConversionList: View {
             .padding(.bottom, LauncherLayout.listBottomPadding)
         }
         .scrollIndicators(.hidden)
+        .mask(ConversionListEdgeFade())
         .frame(height: listHeight)
+        .conversionListHeader(NSLocalizedString("其他时区", comment: ""))
         .opacity(isRevealed ? 1 : 0)
         .onAppear {
             withAnimation(.easeOut(duration: reduceMotion ? 0.10 : 0.18)) {
@@ -879,8 +894,39 @@ private struct TimeZoneConversionList: View {
     }
 }
 
+/// Labels the secondary list so it reads as its own section below the pair cards.
+private extension View {
+    func conversionListHeader(_ title: String) -> some View {
+        VStack(spacing: 0) {
+            Text(title)
+                .font(.system(size: 12, weight: .medium))
+                .foregroundStyle(ThemeColor.kTextSubtle)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, LauncherLayout.inputLeadingPadding)
+                .padding(.bottom, 2)
+                .frame(height: LauncherLayout.sectionHeaderHeight, alignment: .bottom)
+                .accessibilityAddTraits(.isHeader)
+            self
+        }
+    }
+}
+
+/// Softens rows scrolling under the header and the window bottom instead of hard-clipping them.
+private struct ConversionListEdgeFade: View {
+    var body: some View {
+        VStack(spacing: 0) {
+            LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom)
+                .frame(height: 8)
+            Rectangle().fill(.black)
+            LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom)
+                .frame(height: LauncherLayout.listBottomPadding)
+        }
+    }
+}
+
 /// Units and currencies share the same read-only two-card layout.
 private struct ConversionPairView<Source: View, Destination: View>: View {
+    var bottomPadding: CGFloat = 20
     @ViewBuilder var source: Source
     @ViewBuilder var destination: Destination
 
@@ -894,7 +940,7 @@ private struct ConversionPairView<Source: View, Destination: View>: View {
         }
         .padding(.horizontal, LauncherLayout.inputLeadingPadding)
         .padding(.top, 16)
-        .padding(.bottom, 20)
+        .padding(.bottom, bottomPadding)
     }
 }
 
