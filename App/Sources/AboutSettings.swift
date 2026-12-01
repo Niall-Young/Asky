@@ -55,10 +55,7 @@ struct AboutSettings: View {
     }
 
     private var currentVersionText: String {
-        ToolService.currentAppBuild.isEmpty
-            ? String(format: NSLocalizedString("当前版本 %@", comment: ""), ToolService.currentAppVersion)
-            : String(format: NSLocalizedString("当前版本 %@（%@）", comment: ""),
-                     ToolService.currentAppVersion, ToolService.currentAppBuild)
+        String(format: NSLocalizedString("当前版本 %@", comment: ""), ToolService.currentAppVersion)
     }
 
     @ViewBuilder private var statusText: some View {
