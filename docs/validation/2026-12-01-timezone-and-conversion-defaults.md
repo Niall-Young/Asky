@@ -27,3 +27,15 @@
 - 移除时区卡片、列表与设置项中的国旗 emoji，避免地区缺字（如 `🇹🇼` 豆腐块）并保持界面简洁，列表改用单色地球图标。
 - `cd Packages/KulaCore && DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer swift test --filter TimeZoneConverterTests`：8/8 项测试通过。
 - `xcodegen generate && DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer xcodebuild -project Asky.xcodeproj -scheme Asky -configuration Debug build`：通过（`** BUILD SUCCEEDED **`）。
+
+## 换算列表视觉重构（2026-12-01）
+
+- 移除时区列表中的重复地球图标与每行右侧重复的「时区」「汇率」类型标签。
+- 移除时区顶卡、时区列表与汇率列表中的所有中点（`·`）拼接：
+  - 时区顶卡跨日偏移（`+1天` / `-1天`）改为卡片右上角胶囊标记，`UTC` 不再重复显示相同副标题。
+  - 时区列表改为左栏「城市名 + 次要偏移（去重）」、右栏「次要跨日偏移 + 等宽右对齐时间」的双栏排版，与顶卡左右边距对齐。
+  - 汇率列表改为左栏「国旗 + 货币名 + 次要货币代码」、右栏「等宽右对齐换算金额」的双栏排版。
+- 实测验证：
+  - `DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer swift test --package-path Packages/KulaCore --filter "TimeZoneConverterTests|CurrencyCompletionTests|CurrencyLoadingTests|RouterTests"`：通过（Router 27/27、DirectActions 15/15）。
+  - `xcodegen generate && DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer xcodebuild -project Asky.xcodeproj -scheme Asky -configuration Debug -derivedDataPath build/DerivedData -skipPackageUpdates build`：通过（`** BUILD SUCCEEDED **`）。
+  - `DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer python3 App/Tests/run-launcher-calculation-regression.py --currency-only`：通过（浅色与深色外观均通过断言，并实查 `build/timezone-pacific-NSAppearanceNameAqua.png`、`build/currency-NSAppearanceNameAqua.png`、`build/currency-NSAppearanceNameDarkAqua.png` 视觉排版）。

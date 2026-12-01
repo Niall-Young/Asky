@@ -153,7 +153,7 @@ public struct TimeZoneEndpoint: Sendable, Equatable {
 
     public var subtitle: String {
         if let badge = TimeZonePresentation.dayOffsetText(dayOffset) {
-            return "\(offsetText) · \(badge)"
+            return "\(offsetText) \(badge)"
         }
         return offsetText
     }

@@ -185,7 +185,16 @@ enum LauncherCalculationRegression {
         try require(model.timeZoneConversion?.target.formattedTime == "16:00", "UTC 8 converts to 16:00 Beijing Time")
         let tzRows = model.results.filter { $0.source == .timeZone }
         try require(tzRows.count == TimeZonePresentation.presets.count - 1, "other world timezones listed below card")
+        try require(tzRows.allSatisfy { !$0.title.contains("·") }, "timezone rows must not use middot separators")
+        try require(rows.allSatisfy { !$0.title.contains("·") }, "currency rows must not use middot separators")
         try capture(panel, "timezone-\(appearance)")
+
+        setQuery("太平洋时间 16:00")
+        try await Task.sleep(for: .milliseconds(200))
+        try require(model.timeZoneConversion?.source.identifier == "America/Los_Angeles", "Pacific time source")
+        try require(model.timeZoneConversion?.target.identifier == "Asia/Shanghai", "Pacific time defaults to Beijing")
+        try require(model.timeZoneConversion?.target.dayOffset == 1, "Pacific 16:00 is next day in Beijing")
+        try capture(panel, "timezone-pacific-\(appearance)")
 
         app.preferences.defaultTimeZoneIdentifier = "Asia/Tokyo"
         setQuery("UTC 8")

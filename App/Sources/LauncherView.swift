@@ -580,19 +580,31 @@ struct LauncherView: View {
                 inputDivider
                 CurrencyConversionView(query: query, value: value)
                     .frame(height: LauncherLayout.currencyCardHeight)
-                if model.results.contains(where: { $0.source == .currency && $0.target.identifier != query.to }) {
-                    ResultList(model: model, maxHeight: maxShellHeight - inputHeight
-                               - LauncherLayout.dividerHeight - LauncherLayout.currencyCardHeight - presentation.statusHeight,
-                               excludedCurrencyCode: query.to)
+                let secondaryCurrencies = model.currencyConversions.compactMap { entry -> CurrencyConversionEntry? in
+                    guard case .converted(let convertedValue, _, _, _, let entryQuery) = entry,
+                          entryQuery.to != query.to else { return nil }
+                    return CurrencyConversionEntry(code: entryQuery.to, amount: convertedValue)
+                }
+                if !secondaryCurrencies.isEmpty {
+                    CurrencyConversionList(
+                        entries: secondaryCurrencies,
+                        maxHeight: maxShellHeight - inputHeight
+                            - LauncherLayout.dividerHeight - LauncherLayout.currencyCardHeight - presentation.statusHeight
+                    )
                 }
             } else if let conversion = model.timeZoneConversion {
                 inputDivider
                 TimeZoneConversionView(conversion: conversion)
                     .frame(height: LauncherLayout.currencyCardHeight)
-                if model.results.contains(where: { $0.source == .timeZone && $0.target.identifier != conversion.target.identifier }) {
-                    ResultList(model: model, maxHeight: maxShellHeight - inputHeight
-                               - LauncherLayout.dividerHeight - LauncherLayout.currencyCardHeight - presentation.statusHeight,
-                               excludedTimeZoneID: conversion.target.identifier)
+                let secondaryTimeZones = model.timeZoneConversions
+                    .map(\.target)
+                    .filter { $0.identifier != conversion.target.identifier }
+                if !secondaryTimeZones.isEmpty {
+                    TimeZoneConversionList(
+                        entries: secondaryTimeZones,
+                        maxHeight: maxShellHeight - inputHeight
+                            - LauncherLayout.dividerHeight - LauncherLayout.currencyCardHeight - presentation.statusHeight
+                    )
                 }
             } else if presentation.hasExpanded || !model.results.isEmpty {
                 inputDivider
@@ -721,8 +733,143 @@ private struct TimeZoneConversionView: View {
     }
 
     private func endpointCard(_ endpoint: TimeZoneEndpoint) -> some View {
-        ConversionValueCard(title: endpoint.name, subtitle: endpoint.subtitle,
-                            amount: endpoint.formattedTime)
+        ConversionValueCard(
+            title: endpoint.name,
+            subtitle: endpoint.offsetText == endpoint.name ? nil : endpoint.offsetText,
+            badge: TimeZonePresentation.dayOffsetText(endpoint.dayOffset),
+            amount: endpoint.formattedTime
+        )
+    }
+}
+
+private struct CurrencyConversionEntry: Identifiable {
+    let code: String
+    let amount: Double
+    var id: String { code }
+}
+
+private struct CurrencyConversionList: View {
+    let entries: [CurrencyConversionEntry]
+    let maxHeight: CGFloat
+    @State private var isRevealed = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private var listHeight: CGFloat {
+        let contentHeight = CGFloat(entries.count) * LauncherLayout.rowHeight + LauncherLayout.listBottomPadding
+        return min(max(0, maxHeight), contentHeight)
+    }
+
+    var body: some View {
+        ScrollView {
+            LazyVStack(spacing: 0) {
+                ForEach(entries) { entry in
+                    let name = CurrencyPresentation.name(for: entry.code)
+                    let formattedAmount = entry.amount.formatted(.number.precision(.fractionLength(2)))
+                    HStack(spacing: 10) {
+                        if let flag = CurrencyPresentation.flag(for: entry.code) {
+                            Text(flag)
+                                .font(.system(size: 20))
+                                .frame(width: 24, height: 24)
+                                .accessibilityHidden(true)
+                        }
+                        HStack(alignment: .firstTextBaseline, spacing: 6) {
+                            Text(name)
+                                .font(.system(size: 14))
+                                .foregroundStyle(ThemeColor.kText)
+                                .lineLimit(1)
+                            Text(entry.code)
+                                .font(.system(size: 12))
+                                .foregroundStyle(ThemeColor.kTextSubtlest)
+                                .lineLimit(1)
+                        }
+                        Spacer(minLength: 12)
+                        Text(formattedAmount)
+                            .font(.system(size: 14, weight: .medium))
+                            .monospacedDigit()
+                            .foregroundStyle(ThemeColor.kText)
+                            .lineLimit(1)
+                    }
+                    .padding(.horizontal, LauncherLayout.inputLeadingPadding)
+                    .frame(height: LauncherLayout.rowHeight)
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel("\(name) \(entry.code) \(formattedAmount)")
+                }
+            }
+            .padding(.bottom, LauncherLayout.listBottomPadding)
+        }
+        .scrollIndicators(.hidden)
+        .frame(height: listHeight)
+        .opacity(isRevealed ? 1 : 0)
+        .onAppear {
+            withAnimation(.easeOut(duration: reduceMotion ? 0.10 : 0.18)) {
+                isRevealed = true
+            }
+        }
+    }
+}
+
+private struct TimeZoneConversionList: View {
+    let entries: [TimeZoneEndpoint]
+    let maxHeight: CGFloat
+    @State private var isRevealed = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private var listHeight: CGFloat {
+        let contentHeight = CGFloat(entries.count) * LauncherLayout.rowHeight + LauncherLayout.listBottomPadding
+        return min(max(0, maxHeight), contentHeight)
+    }
+
+    var body: some View {
+        ScrollView {
+            LazyVStack(spacing: 0) {
+                ForEach(entries, id: \.identifier) { endpoint in
+                    let dayBadge = TimeZonePresentation.dayOffsetText(endpoint.dayOffset)
+                    HStack(spacing: 12) {
+                        HStack(alignment: .firstTextBaseline, spacing: 8) {
+                            Text(endpoint.name)
+                                .font(.system(size: 14))
+                                .foregroundStyle(ThemeColor.kText)
+                                .lineLimit(1)
+                            if endpoint.offsetText != endpoint.name {
+                                Text(endpoint.offsetText)
+                                    .font(.system(size: 12))
+                                    .monospacedDigit()
+                                    .foregroundStyle(ThemeColor.kTextSubtlest)
+                                    .lineLimit(1)
+                            }
+                        }
+                        Spacer(minLength: 12)
+                        HStack(alignment: .firstTextBaseline, spacing: 8) {
+                            if let dayBadge {
+                                Text(dayBadge)
+                                    .font(.system(size: 12))
+                                    .monospacedDigit()
+                                    .foregroundStyle(ThemeColor.kTextSubtle)
+                                    .lineLimit(1)
+                            }
+                            Text(endpoint.formattedTime)
+                                .font(.system(size: 14, weight: .medium))
+                                .monospacedDigit()
+                                .foregroundStyle(ThemeColor.kText)
+                                .lineLimit(1)
+                        }
+                    }
+                    .padding(.horizontal, LauncherLayout.inputLeadingPadding)
+                    .frame(height: LauncherLayout.rowHeight)
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel([endpoint.name, dayBadge, endpoint.formattedTime].compactMap { $0 }.joined(separator: " "))
+                }
+            }
+            .padding(.bottom, LauncherLayout.listBottomPadding)
+        }
+        .scrollIndicators(.hidden)
+        .frame(height: listHeight)
+        .opacity(isRevealed ? 1 : 0)
+        .onAppear {
+            withAnimation(.easeOut(duration: reduceMotion ? 0.10 : 0.18)) {
+                isRevealed = true
+            }
+        }
     }
 }
 
@@ -749,11 +896,12 @@ private struct ConversionValueCard: View {
     let title: String
     var subtitle: String? = nil
     var flag: String? = nil
+    var badge: String? = nil
     let amount: String
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: 8) {
+            HStack(alignment: .top, spacing: 8) {
                 if let flag {
                     Text(flag).font(.system(size: 22)).accessibilityHidden(true)
                 }
@@ -768,8 +916,19 @@ private struct ConversionValueCard: View {
                             .lineLimit(1)
                     }
                 }
+                if let badge {
+                    Spacer(minLength: 4)
+                    Text(badge)
+                        .font(.system(size: 11, weight: .medium))
+                        .monospacedDigit()
+                        .foregroundStyle(ThemeColor.kTextSubtle)
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 2)
+                        .background(ThemeColor.kBorder, in: Capsule())
+                        .lineLimit(1)
+                }
             }
-            .frame(height: 34, alignment: .leading)
+            .frame(height: 34, alignment: .topLeading)
             Text(amount)
                 .font(.system(size: 28, weight: .medium))
                 .monospacedDigit()
@@ -789,21 +948,13 @@ private struct ConversionValueCard: View {
 private struct ResultList: View {
     @Bindable var model: LauncherModel
     let maxHeight: CGFloat
-    var excludedCurrencyCode: String? = nil
-    var excludedTimeZoneID: String? = nil
     @State private var pointerSelection: Int?
     @State private var lastSelectionPointerLocation = NSEvent.mouseLocation
     @State private var isRevealed = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    private func isVisibleResult(_ result: SearchResult) -> Bool {
-        if result.source == .currency, result.target.identifier == excludedCurrencyCode { return false }
-        if result.source == .timeZone, result.target.identifier == excludedTimeZoneID { return false }
-        return true
-    }
-
     private var visibleResults: [SearchResult] {
-        model.results.filter(isVisibleResult)
+        model.results
     }
 
     private enum Row: Identifiable {
@@ -820,7 +971,7 @@ private struct ResultList: View {
 
     /// Flatten sections so even an unrealized row has a scroll target in the lazy stack.
     private var rows: [Row] {
-        let visible = model.results.enumerated().filter { isVisibleResult($0.element) }
+        let visible = Array(model.results.enumerated())
         var order: [String] = []
         var groups: [String: [Row]] = [:]
         for (index, result) in visible {

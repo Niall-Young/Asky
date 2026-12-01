@@ -154,7 +154,9 @@ final class LauncherModel {
     private(set) var results: [SearchResult] = []
     private(set) var isSearching = false
     private(set) var currencyConversion: CurrencyResult?
+    private(set) var currencyConversions: [CurrencyResult] = []
     private(set) var timeZoneConversion: TimeZoneConversionResult?
+    private(set) var timeZoneConversions: [TimeZoneConversionResult] = []
     var selection = 0 {
         didSet { if selection != oldValue { closeActionsMenu() } }
     }
@@ -485,7 +487,9 @@ final class LauncherModel {
             inputState.replaceRawQuery(rawQuery, keywords: app.keywords, bookmarksEnabled: false)
         }
         currencyConversion = nil
+        currencyConversions = []
         timeZoneConversion = nil
+        timeZoneConversions = []
         status = nil
         selection = 0
         searchTask?.cancel()
@@ -634,6 +638,7 @@ final class LauncherModel {
         batches = router.includesSearch(route) ? retainedBatches(for: query) : []
         if case .timeZone(let q) = route {
             let conversions = TimeZoneConverter.conversions(q, preferredTarget: app.preferences.defaultTimeZoneIdentifier)
+            timeZoneConversions = conversions
             timeZoneConversion = conversions.first
             direct = conversions.map(Self.timeZoneRow)
         }
@@ -656,6 +661,7 @@ final class LauncherModel {
                 guard !Task.isCancelled, let self else { return }
                 self.isSearching = false
                 self.status = nil
+                self.currencyConversions = rows
                 self.currencyConversion = rows.first
                 self.direct = rows.map(Self.currencyRow)
                 self.publish()
@@ -863,7 +869,7 @@ final class LauncherModel {
         case .converted(let value, _, _, _, let q):
             let v = String(format: "%.2f", value)
             return SearchResult(source: .currency, target: TargetRef(kind: "fx", identifier: q.to),
-                                title: "\(v) \(CurrencyPresentation.name(for: q.to)) · \(q.to)",
+                                title: "\(CurrencyPresentation.name(for: q.to)) \(q.to) \(v)",
                                 subtitle: "",
                                 actions: [], score: 100)
         case .unavailable(let reason):
@@ -873,11 +879,12 @@ final class LauncherModel {
     }
 
     private static func timeZoneRow(_ r: TimeZoneConversionResult) -> SearchResult {
-        let badge = TimeZonePresentation.dayOffsetText(r.target.dayOffset).map { " (\($0))" } ?? ""
+        let offset = r.target.offsetText == r.target.name ? "" : " \(r.target.offsetText)"
+        let day = TimeZonePresentation.dayOffsetText(r.target.dayOffset).map { " \($0)" } ?? ""
         return SearchResult(
             source: .timeZone,
             target: TargetRef(kind: "tz", identifier: r.target.identifier),
-            title: "\(r.target.formattedTime)\(badge) \(r.target.name) · \(r.target.offsetText)",
+            title: "\(r.target.name)\(offset) \(r.target.formattedTime)\(day)",
             subtitle: "",
             actions: [],
             score: 100
