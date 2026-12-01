@@ -1,17 +1,22 @@
-# 换算副列表选择与复制验证（2026-12-01）
+# 换算结果列表与答案操作验证（2026-12-01）
 
 ## 问题
 
-汇率与时区换算结果中，「其他货币」/「其他时区」分组标题让双卡与副列表之间间距过大，像被切开；副列表只读，无法用键盘向下选中滚动，也无法复制。
+1. 汇率与时区换算的「其他货币」/「其他时区」分组标题让双卡与列表之间间距过大，像被切开；首项用双卡特殊展示，与下方列表割裂。
+2. 汇率、时区、单位换算结果只读，无法用键盘选中滚动或复制；计算器也缺少更多操作。
 
 ## 改动摘要
 
-- `App/Sources/LauncherView.swift`：移除分组标题与 `conversionListHeader`；双卡有副列表时底部留白 8 → 4 pt，列表顶部 4 pt 内边距兼作渐隐带。新增 `ConversionSelectableList`，汇率与时区副列表共用：行选中为 16 pt 圆角 `kBackgroundSelected`，键盘移动滚动跟随，悬停只改选中；目标卡在第 0 项选中时底色为 `kBackgroundSelected`。换算区域固定填满结果区，底部悬浮 `LauncherActionBar`，列表底部预留操作区高度并渐隐。
-- `App/Sources/LauncherModel.swift`：汇率行带 `.copy("%.2f")`、时区行带 `.copy(formattedTime)`；`move` 与 `selectedActionResult` 不再排除汇率/时区，使 `↑` / `↓` 可选、左下显示「复制结果 ↵」，`Return` 复制选中值；新增 `activateConversion(at:)` 供点击卡片或行复制。
-- `App/Resources/{zh-Hans,en}.lproj/Localizable.strings`：删除不再使用的两条分组文案。
+- `App/Sources/LauncherView.swift`：汇率与时区不再显示双卡和分组标题，所有目标交给 `ResultList`，以 `ConversionResultRow` 渲染（行高、圆角选中、悬停、点击与搜索结果一致；国旗/换算图标 + 名称 + 代码或偏移 + 右侧等宽数值，时区附日期偏移）。单位换算结果卡底部加悬浮操作区。删除旧的双卡、副列表及其布局常量。
+- `App/Sources/LauncherModel.swift`：汇率行带 `.copy("%.2f")`、时区行带 `.copy(formattedTime)`；`selectedActionResult` / `submit` 不再排除换算结果。新增 `CalculationAnswer` / `selectedCalculationAnswer`，计算器、单位换算、汇率、时区共用更多操作：「将答案放入搜索栏 ⌘↵」（如 `7.00 CNY`）和「拷贝计算 ⇧⌘↵」（如 `1 USD = 7.00 CNY`）。在这些结果上，这两个固定快捷键优先于「询问 AI」。单位换算只有一张卡，`↑` / `↓` 不移动选中。
+- `App/Sources/LauncherActions.swift`：新增 `fillAnswer`、`copyCalculation` 两种操作类型。
+- `App/Resources/{zh-Hans,en}.lproj`：删除旧的分组文案，新增两条操作文案。
+- `App/Tests/LauncherCalculationRegression.swift`：原来断言「换算只读」，改为断言复制主操作、更多操作标题、答案/算式文本、汇率 `↓` 选中，以及 ⌘↵ 写回搜索栏。
 
 ## 实测验证结果
 
-- `cd Packages/KulaCore && swift test`：91 tests in 16 suites passed。
-- `xcodegen generate` + `DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer xcodebuild -project Asky.xcodeproj -scheme Asky -configuration Debug -destination 'platform=macOS' build`：BUILD SUCCEEDED。
-- 未执行：运行时交互与截图目视检查（键盘选择、滚动跟随、复制内容需用户在应用内确认）。
+- `cd Packages/KulaCore && swift test`：通过（64 + 91 tests）。
+- `xcodegen generate` + `DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer xcodebuild -project Asky.xcodeproj -scheme Asky -configuration Debug -derivedDataPath build/DerivedData build`：BUILD SUCCEEDED。
+- `python3 App/Tests/run-launcher-calculation-regression.py`：连续 3 次通过（亮/暗外观）。此前有一次在「currency answer actions」处失败、未能复现，已在断言信息里加入实际值，便于再次出现时定位。`--currency-only`：通过。
+- 人工查看 `build/currency-selected-NSAppearanceNameAqua.png`：列表首行紧贴分隔线，选中行圆角底色正确，左下为「复制结果 ↵」，右下为「更多 ⌘K」。人工查看 `build/unit-2.0-NSAppearanceNameAqua.png`：单位卡底部显示同样的操作区。
+- 未执行：在真机上按 ⌘↵ / ⇧⌘↵ 的实际按键检查（逻辑已由回归测试经 `performLauncherAction` 覆盖）。

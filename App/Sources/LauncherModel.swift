@@ -883,7 +883,7 @@ final class LauncherModel {
 
     private static func currencyRow(_ r: CurrencyResult) -> SearchResult? {
         guard case .converted(let value, _, _, _, let q) = r else { return nil }
-        let v = String(format: "%.2f", value)
+        let v = currencyAmountText(value)
         return SearchResult(source: .currency, target: TargetRef(kind: "fx", identifier: q.to),
                             title: "\(CurrencyPresentation.name(for: q.to)) \(q.to) \(v)",
                             subtitle: "",
@@ -964,16 +964,9 @@ final class LauncherModel {
             actionSelection = min(max(actionSelection + delta, 0), max(0, secondaryActions.count - 1))
             return
         }
-        // Currency and timezone rows are selectable so ↵ copies the highlighted value.
+        // Card-only results (unit conversion) have no visible rows to move through.
         guard unitConversion == nil, !results.isEmpty else { return }
         selection = min(max(selection + delta, 0), results.count - 1)
-    }
-
-    /// Clicking a currency/timezone card or row selects it and copies its value, like ↵.
-    func activateConversion(at index: Int) {
-        guard currencyConversion != nil || timeZoneConversion != nil, results.indices.contains(index) else { return }
-        selection = index
-        submit(.executeSelection)
     }
 
     /// ⌥⌘C copies the selected file/app path, like Finder's "Copy as Pathname".
@@ -1053,7 +1046,7 @@ final class LauncherModel {
             guard !text.isEmpty else { return }
             onAskAI(text)
         case .executeSelection:
-            guard unitConversion == nil, results.indices.contains(selection) else { return }
+            guard results.indices.contains(selection) else { return }
             execute(results[selection], action: results[selection].primaryAction)
         }
     }
@@ -1323,6 +1316,17 @@ extension LauncherModel {
         if matches(.copyPath), copySelectedPath() { return true }
         if matches(.launcherUp) { move(-1); return true }
         if matches(.launcherDown) { move(1); return true }
+        // Answer shortcuts take precedence over Ask AI on calculation-style results.
+        if !isActionsMenuPresented, let answer = selectedCalculationAnswer {
+            if Self.fillAnswerShortcut.matches(event) {
+                if !event.isARepeat { performLauncherAction(LauncherAction(title: "", icon: "", shortcut: nil, kind: .fillAnswer(answer.answer))) }
+                return true
+            }
+            if Self.copyCalculationShortcut.matches(event) {
+                if !event.isARepeat { performLauncherAction(LauncherAction(title: "", icon: "", shortcut: nil, kind: .copyCalculation(answer.expression))) }
+                return true
+            }
+        }
         if matches(.execute) {
             if !event.isARepeat {
                 if isActionsMenuPresented { performHighlightedAction() }
@@ -1340,7 +1344,7 @@ extension LauncherModel {
     }
 
     var selectedActionResult: SearchResult? {
-        guard unitConversion == nil, terminal == nil, results.indices.contains(selection) else { return nil }
+        guard terminal == nil, results.indices.contains(selection) else { return nil }
         return results[selection]
     }
 
@@ -1387,8 +1391,56 @@ extension LauncherModel {
                               shortcut: actionPreferences.shortcut(.launcherPreview).label, kind: .previewFile)
     }
 
+    /// Calculator, unit, currency and timezone results share the same answer actions.
+    struct CalculationAnswer: Equatable {
+        /// Re-enterable answer for ⌘↵, e.g. `0.04 CNY`.
+        let answer: String
+        /// Whole calculation for ⇧⌘↵, e.g. `1 JPY = 0.04 CNY`.
+        let expression: String
+    }
+
+    static let fillAnswerShortcut = LauncherActionShortcut(code: 36, modifiers: 256, label: "⌘ ↵")
+    static let copyCalculationShortcut = LauncherActionShortcut(code: 36, modifiers: 768, label: "⇧⌘ ↵")
+
+    var selectedCalculationAnswer: CalculationAnswer? {
+        guard let result = selectedActionResult else { return nil }
+        switch result.source {
+        case .calculator:
+            guard result.target.kind == "calc", let calculation else { return nil }
+            return CalculationAnswer(answer: calculation.result,
+                                     expression: "\(calculation.expression) = \(calculation.result)")
+        case .conversion:
+            guard let conversion = unitConversion else { return nil }
+            return CalculationAnswer(answer: "\(conversion.formattedValue) \(conversion.toSymbol)", expression: conversion.display)
+        case .currency:
+            for entry in currencyConversions {
+                guard case .converted(let value, _, _, _, let query) = entry, query.to == result.target.identifier else { continue }
+                let amount = Self.currencyAmountText(value)
+                return CalculationAnswer(answer: "\(amount) \(query.to)",
+                                         expression: "\(Calculator.format(query.amount)) \(query.from) = \(amount) \(query.to)")
+            }
+            return nil
+        case .timeZone:
+            guard let conversion = timeZoneConversions.first(where: { $0.target.identifier == result.target.identifier }) else { return nil }
+            let source = conversion.source, target = conversion.target
+            let badge = target.badgeText.map { " \($0)" } ?? ""
+            return CalculationAnswer(answer: "\(target.name) \(target.formattedTime)",
+                                     expression: "\(source.name) \(source.formattedTime) = \(target.name) \(target.formattedTime)\(badge)")
+        default:
+            return nil
+        }
+    }
+
+    private static func currencyAmountText(_ value: Double) -> String { String(format: "%.2f", value) }
+
     var secondaryActions: [LauncherAction] {
         guard let result = selectedActionResult, result.primaryAction != nil else { return [] }
+        if let answer = selectedCalculationAnswer {
+            return [LauncherAction(title: "将答案放入搜索栏", icon: "text.cursor",
+                                   shortcut: Self.fillAnswerShortcut.label, kind: .fillAnswer(answer.answer)),
+                    LauncherAction(title: "拷贝计算", icon: "doc.on.clipboard",
+                                   shortcut: Self.copyCalculationShortcut.label, kind: .copyCalculation(answer.expression))]
+        }
         if result.target.kind == "application-window" {
             var actions: [LauncherAction] = []
             if windowActionCanMoveDisplay && windowActionFullScreen != true {
@@ -1521,6 +1573,14 @@ extension LauncherModel {
         case .copyPath: _ = copySelectedPath()
         case .copyFileName: _ = copySelectedFileName()
         case .showFileInfo: _ = showSelectedFileInfo()
+        case .fillAnswer(let answer):
+            setFilter(.all, query: answer)
+        case .copyCalculation(let expression):
+            if result?.source == .calculator, result?.target.kind == "calc", let calculation {
+                ToolService.saveCalculatorHistory(expression: calculation.expression, result: calculation.result, in: app.store)
+            }
+            _ = ToolService.copyCalculatorResult(expression)
+            onHide()
         case .result(let value):
             if let result { execute(result, action: value) }
         }

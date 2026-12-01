@@ -35,9 +35,6 @@ enum LauncherLayout {
     static let actionBarHeight: CGFloat = 56
     static let actionsMenuWidth: CGFloat = 280
     static let listBottomPadding: CGFloat = 12
-    /// Bottom inset of a conversion pair when a secondary list follows it.
-    static let conversionPairListBottomPadding: CGFloat = 4
-    static let conversionPairListHeight = currencyCardHeight - 20 + conversionPairListBottomPadding
     static let rowHorizontalPadding: CGFloat = 16
     static let rowCornerRadius = CGFloat(Radius.values["radius16"] ?? 16)
 }
@@ -563,7 +560,7 @@ struct LauncherView: View {
             model.refreshConversionDefaults()
         }
     }
-    /// Space below the divider shared by a conversion pair, its list and the floating action bar.
+    /// Space below the divider shared by a conversion pair and the floating action bar.
     private var conversionAreaHeight: CGFloat {
         max(0, maxShellHeight - inputHeight - LauncherLayout.dividerHeight - presentation.statusHeight)
     }
@@ -590,44 +587,7 @@ struct LauncherView: View {
                                         amount: conversion.formattedValue)
                 }
                 .frame(height: LauncherLayout.currencyCardHeight)
-            } else if case .converted(let value, _, _, _, let query) = model.currencyConversion {
-                inputDivider
-                let secondaryCurrencies = model.currencyConversions.compactMap { entry -> CurrencyConversionEntry? in
-                    guard case .converted(let convertedValue, _, _, _, let entryQuery) = entry,
-                          entryQuery.to != query.to else { return nil }
-                    return CurrencyConversionEntry(code: entryQuery.to, amount: convertedValue)
-                }
-                let pairHeight = secondaryCurrencies.isEmpty
-                    ? LauncherLayout.currencyCardHeight : LauncherLayout.conversionPairListHeight
-                VStack(spacing: 0) {
-                    CurrencyConversionView(query: query, value: value, selected: model.selection == 0,
-                                           bottomPadding: secondaryCurrencies.isEmpty ? 20 : LauncherLayout.conversionPairListBottomPadding)
-                        .frame(height: pairHeight)
-                        .contentShape(Rectangle())
-                        .onTapGesture { model.activateConversion(at: 0) }
-                    if !secondaryCurrencies.isEmpty {
-                        CurrencyConversionList(model: model, entries: secondaryCurrencies)
-                    }
-                }
-                .frame(height: conversionAreaHeight, alignment: .top)
-                .overlay(alignment: .bottom) { LauncherActionBar(model: model) }
-            } else if let conversion = model.timeZoneConversion {
-                inputDivider
-                let secondaryTimeZones = model.timeZoneConversions
-                    .map(\.target)
-                    .filter { $0.identifier != conversion.target.identifier }
-                let pairHeight = secondaryTimeZones.isEmpty
-                    ? LauncherLayout.currencyCardHeight : LauncherLayout.conversionPairListHeight
-                VStack(spacing: 0) {
-                    TimeZoneConversionView(conversion: conversion, selected: model.selection == 0,
-                                           bottomPadding: secondaryTimeZones.isEmpty ? 20 : LauncherLayout.conversionPairListBottomPadding)
-                        .frame(height: pairHeight)
-                        .contentShape(Rectangle())
-                        .onTapGesture { model.activateConversion(at: 0) }
-                    if !secondaryTimeZones.isEmpty {
-                        TimeZoneConversionList(model: model, entries: secondaryTimeZones)
-                    }
-                }
+                .padding(.bottom, LauncherLayout.actionBarHeight)
                 .frame(height: conversionAreaHeight, alignment: .top)
                 .overlay(alignment: .bottom) { LauncherActionBar(model: model) }
             } else if presentation.hasExpanded || !model.results.isEmpty {
@@ -724,241 +684,6 @@ private struct CalculationView: View {
     }
 }
 
-/// A read-only conversion pair; the input field owns editing.
-private struct CurrencyConversionView: View {
-    let query: CurrencyQuery
-    let value: Double
-    var selected = false
-    var bottomPadding: CGFloat = 20
-
-    var body: some View {
-        ConversionPairView(bottomPadding: bottomPadding) {
-            currency(code: query.from, amount: query.amount)
-        } destination: {
-            currency(code: query.to, amount: value, selected: selected)
-        }
-    }
-
-    private func currency(code: String, amount: Double, selected: Bool = false) -> some View {
-        ConversionValueCard(title: code, subtitle: CurrencyPresentation.name(for: code),
-                            flag: CurrencyPresentation.flag(for: code),
-                            amount: amount.formatted(.number.precision(.fractionLength(0...2))),
-                            selected: selected)
-    }
-}
-
-/// A read-only timezone conversion pair; the input field owns editing.
-private struct TimeZoneConversionView: View {
-    let conversion: TimeZoneConversionResult
-    var selected = false
-    var bottomPadding: CGFloat = 20
-
-    var body: some View {
-        ConversionPairView(bottomPadding: bottomPadding) {
-            endpointCard(conversion.source)
-        } destination: {
-            endpointCard(conversion.target, selected: selected)
-        }
-    }
-
-    private func endpointCard(_ endpoint: TimeZoneEndpoint, selected: Bool = false) -> some View {
-        ConversionValueCard(
-            title: endpoint.name,
-            subtitle: endpoint.offsetText == endpoint.name ? nil : endpoint.offsetText,
-            badge: endpoint.badgeText,
-            amount: endpoint.formattedTime,
-            selected: selected
-        )
-    }
-}
-
-private struct CurrencyConversionEntry: Identifiable {
-    let code: String
-    let amount: Double
-    var id: String { code }
-}
-
-private struct CurrencyConversionList: View {
-    @Bindable var model: LauncherModel
-    let entries: [CurrencyConversionEntry]
-
-    var body: some View {
-        ConversionSelectableList(model: model, ids: entries.map(\.code)) { code in
-            if let entry = entries.first(where: { $0.code == code }) {
-                let name = CurrencyPresentation.name(for: entry.code)
-                let formattedAmount = entry.amount.formatted(.number.precision(.fractionLength(2)))
-                HStack(spacing: 10) {
-                    if let flag = CurrencyPresentation.flag(for: entry.code) {
-                        Text(flag)
-                            .font(.system(size: 20))
-                            .frame(width: 24, height: 24)
-                            .accessibilityHidden(true)
-                    }
-                    HStack(alignment: .firstTextBaseline, spacing: 6) {
-                        Text(name)
-                            .font(.system(size: 14))
-                            .foregroundStyle(ThemeColor.kText)
-                            .lineLimit(1)
-                        Text(entry.code)
-                            .font(.system(size: 12))
-                            .foregroundStyle(ThemeColor.kTextSubtlest)
-                            .lineLimit(1)
-                    }
-                    Spacer(minLength: 12)
-                    Text(formattedAmount)
-                        .font(.system(size: 14, weight: .medium))
-                        .monospacedDigit()
-                        .foregroundStyle(ThemeColor.kText)
-                        .lineLimit(1)
-                }
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel("\(name) \(entry.code) \(formattedAmount)")
-            }
-        }
-    }
-}
-
-private struct TimeZoneConversionList: View {
-    @Bindable var model: LauncherModel
-    let entries: [TimeZoneEndpoint]
-
-    var body: some View {
-        ConversionSelectableList(model: model, ids: entries.map(\.identifier)) { identifier in
-            if let endpoint = entries.first(where: { $0.identifier == identifier }) {
-                let dayBadge = TimeZonePresentation.dayOffsetText(endpoint.dayOffset)
-                HStack(spacing: 12) {
-                    HStack(alignment: .firstTextBaseline, spacing: 8) {
-                        Text(endpoint.name)
-                            .font(.system(size: 14))
-                            .foregroundStyle(ThemeColor.kText)
-                            .lineLimit(1)
-                        if endpoint.offsetText != endpoint.name {
-                            Text(endpoint.offsetText)
-                                .font(.system(size: 12))
-                                .monospacedDigit()
-                                .foregroundStyle(ThemeColor.kTextSubtlest)
-                                .lineLimit(1)
-                        }
-                    }
-                    Spacer(minLength: 12)
-                    HStack(alignment: .firstTextBaseline, spacing: 8) {
-                        if let dayBadge {
-                            Text(dayBadge)
-                                .font(.system(size: 12))
-                                .monospacedDigit()
-                                .foregroundStyle(ThemeColor.kTextSubtle)
-                                .lineLimit(1)
-                        }
-                        Text(endpoint.formattedTime)
-                            .font(.system(size: 14, weight: .medium))
-                            .monospacedDigit()
-                            .foregroundStyle(ThemeColor.kText)
-                            .lineLimit(1)
-                    }
-                }
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel([endpoint.name, dayBadge, endpoint.formattedTime].compactMap { $0 }.joined(separator: " "))
-            }
-        }
-    }
-}
-
-/// Secondary conversion rows follow the pair directly, with no section header, and
-/// share the launcher's keyboard selection: ↑↓ moves, ↵ copies the highlighted value.
-private struct ConversionSelectableList<Row: View>: View {
-    @Bindable var model: LauncherModel
-    /// Target identifiers in display order; they match the model's result rows after the pair.
-    let ids: [String]
-    @ViewBuilder let row: (String) -> Row
-    @State private var pointerSelection: Int?
-    @State private var lastPointerLocation = NSEvent.mouseLocation
-    @State private var isRevealed = false
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    private static var topInset: CGFloat { 4 }
-    private var bottomPadding: CGFloat { LauncherLayout.listBottomPadding + LauncherLayout.actionBarHeight }
-
-    private func resultIndex(for id: String) -> Int? {
-        model.results.firstIndex { [.currency, .timeZone].contains($0.source) && $0.target.identifier == id }
-    }
-
-    var body: some View {
-        ScrollViewReader { proxy in
-            ScrollView {
-                LazyVStack(spacing: 0) {
-                    ForEach(ids, id: \.self) { id in
-                        let index = resultIndex(for: id)
-                        let selected = index != nil && index == model.selection
-                        Button {
-                            if let index { model.activateConversion(at: index) }
-                        } label: {
-                            row(id)
-                                .padding(.horizontal, LauncherLayout.inputLeadingPadding - LauncherLayout.listHorizontalPadding)
-                                .frame(height: LauncherLayout.rowHeight)
-                                .background(selected ? AnyShapeStyle(ThemeColor.kBackgroundSelected) : AnyShapeStyle(.clear),
-                                            in: RoundedRectangle(cornerRadius: LauncherLayout.rowCornerRadius))
-                                .contentShape(RoundedRectangle(cornerRadius: LauncherLayout.rowCornerRadius))
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityAddTraits(selected ? .isSelected : [])
-                        .onHover { inside in
-                            guard inside, let index, !model.isActionsMenuPresented else { return }
-                            let location = NSEvent.mouseLocation
-                            guard location != lastPointerLocation else { return }
-                            lastPointerLocation = location
-                            guard model.selection != index else { return }
-                            pointerSelection = index
-                            model.selection = index
-                        }
-                        .id(id)
-                    }
-                }
-                .padding(.horizontal, LauncherLayout.listHorizontalPadding)
-                .padding(.top, Self.topInset)
-                .padding(.bottom, bottomPadding)
-            }
-            .scrollIndicators(.hidden)
-            .mask {
-                GeometryReader { geometry in
-                    let height = max(1, geometry.size.height)
-                    let top = Self.topInset / height
-                    let fade = LauncherLayout.actionBarHeight / height
-                    LinearGradient(stops: [
-                        .init(color: .clear, location: 0),
-                        .init(color: .black, location: top),
-                        .init(color: .black, location: max(top, 1 - fade - 0.06)),
-                        .init(color: .clear, location: max(top, 1 - fade * 0.35)),
-                        .init(color: .clear, location: 1)
-                    ], startPoint: .top, endPoint: .bottom)
-                }
-            }
-            .frame(maxHeight: .infinity)
-            .onChange(of: model.selection) { _, selection in
-                // Hover must select the row without moving it away from the pointer.
-                let fromPointer = pointerSelection == selection
-                pointerSelection = nil
-                if fromPointer { return }
-                guard model.results.indices.contains(selection) else { return }
-                let id = model.results[selection].target.identifier
-                if selection <= 1 || !ids.contains(id) {
-                    if let first = ids.first { proxy.scrollTo(first, anchor: .top) }
-                } else {
-                    proxy.scrollTo(id, anchor: .center)
-                }
-            }
-        }
-        .onChange(of: model.isActionsMenuPresented) { _, _ in
-            lastPointerLocation = NSEvent.mouseLocation
-        }
-        .opacity(isRevealed ? 1 : 0)
-        .onAppear {
-            withAnimation(.easeOut(duration: reduceMotion ? 0.10 : 0.18)) {
-                isRevealed = true
-            }
-        }
-    }
-}
-
 /// Units and currencies share the same read-only two-card layout.
 private struct ConversionPairView<Source: View, Destination: View>: View {
     var bottomPadding: CGFloat = 20
@@ -985,7 +710,6 @@ private struct ConversionValueCard: View {
     var flag: String? = nil
     var badge: String? = nil
     let amount: String
-    var selected = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -1027,10 +751,9 @@ private struct ConversionValueCard: View {
         }
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(selected ? ThemeColor.kBackgroundSelected : ThemeColor.kBackgroundNeutral,
+        .background(ThemeColor.kBackgroundNeutral,
                     in: RoundedRectangle(cornerRadius: LauncherLayout.rowCornerRadius))
         .accessibilityElement(children: .combine)
-        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 }
 
@@ -1092,35 +815,32 @@ private struct ResultList: View {
                                 .padding(.top, 6).padding(.bottom, 4)
                                 .frame(height: LauncherLayout.sectionHeaderHeight)
                         case .result(let i, let r):
-                            if r.source == .currency || r.source == .timeZone {
-                                ResultRow(result: r, selected: false, keyword: nil)
-                                    .accessibilityLabel(r.title)
-                                    .padding(.bottom, r.id == visibleResults.last?.id ? bottomPadding : 0)
-                                    .id(r.id)
-                            } else {
-                                Button {
-                                    model.selection = i
-                                    model.submit(.executeSelection)
-                                } label: {
+                            Button {
+                                model.selection = i
+                                model.submit(.executeSelection)
+                            } label: {
+                                if r.source == .currency || r.source == .timeZone {
+                                    ConversionResultRow(model: model, result: r, selected: i == model.selection)
+                                } else {
                                     ResultRow(result: r, selected: i == model.selection, keyword: model.keyword(for: r),
                                               terminalApplication: model.terminalApplication,
                                               applicationIconPath: model.windowApplicationPath(for: r))
                                 }
-                                .buttonStyle(.plain)
-                                .accessibilityLabel(r.title)
-                                .accessibilityAddTraits(i == model.selection ? .isSelected : [])
-                                .onHover { inside in
-                                    guard inside, !model.isActionsMenuPresented else { return }
-                                    let location = NSEvent.mouseLocation
-                                    guard location != lastSelectionPointerLocation else { return }
-                                    lastSelectionPointerLocation = location
-                                    guard model.selection != i else { return }
-                                    pointerSelection = i
-                                    model.selection = i
-                                }
-                                .padding(.bottom, r.id == visibleResults.last?.id ? bottomPadding : 0)
-                                .id(r.id)
                             }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel(r.title)
+                            .accessibilityAddTraits(i == model.selection ? .isSelected : [])
+                            .onHover { inside in
+                                guard inside, !model.isActionsMenuPresented else { return }
+                                let location = NSEvent.mouseLocation
+                                guard location != lastSelectionPointerLocation else { return }
+                                lastSelectionPointerLocation = location
+                                guard model.selection != i else { return }
+                                pointerSelection = i
+                                model.selection = i
+                            }
+                            .padding(.bottom, r.id == visibleResults.last?.id ? bottomPadding : 0)
+                            .id(r.id)
                         }
                     }
                 }
@@ -1202,6 +922,88 @@ private struct ResultList: View {
     }
 }
 
+/// Currency and timezone conversions use the same row geometry and selection as search results,
+/// with the converted value right-aligned in place of the type label.
+private struct ConversionResultRow: View {
+    let model: LauncherModel
+    let result: SearchResult
+    let selected: Bool
+
+    private struct Content {
+        var title: String
+        var detail: String?
+        var badge: String?
+        var value: String
+    }
+
+    private var content: Content {
+        let id = result.target.identifier
+        if result.source == .currency {
+            for entry in model.currencyConversions {
+                guard case .converted(let value, _, _, _, let query) = entry, query.to == id else { continue }
+                return Content(title: CurrencyPresentation.name(for: id), detail: id,
+                               value: value.formatted(.number.precision(.fractionLength(2))))
+            }
+        } else if let endpoint = model.timeZoneConversions.first(where: { $0.target.identifier == id })?.target {
+            return Content(title: endpoint.name,
+                           detail: endpoint.offsetText == endpoint.name ? nil : endpoint.offsetText,
+                           badge: TimeZonePresentation.dayOffsetText(endpoint.dayOffset),
+                           value: endpoint.formattedTime)
+        }
+        return Content(title: result.title, value: "")
+    }
+
+    var body: some View {
+        let content = content
+        HStack(spacing: 12) {
+            icon.frame(width: LauncherLayout.rowIconSize, height: LauncherLayout.rowIconSize)
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                Text(content.title)
+                    .font(.system(size: 14))
+                    .foregroundStyle(ThemeColor.kText)
+                    .lineLimit(1)
+                if let detail = content.detail {
+                    Text(detail)
+                        .font(.system(size: 12))
+                        .monospacedDigit()
+                        .foregroundStyle(ThemeColor.kTextSubtlest)
+                        .lineLimit(1)
+                }
+            }
+            .layoutPriority(1)
+            Spacer(minLength: 12)
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                if let badge = content.badge {
+                    Text(badge)
+                        .font(.system(size: 12))
+                        .monospacedDigit()
+                        .foregroundStyle(ThemeColor.kTextSubtle)
+                        .lineLimit(1)
+                }
+                Text(content.value)
+                    .font(.system(size: 14, weight: .medium))
+                    .monospacedDigit()
+                    .foregroundStyle(ThemeColor.kText)
+                    .lineLimit(1)
+            }
+            .layoutPriority(2)
+        }
+        .padding(.horizontal, LauncherLayout.rowHorizontalPadding)
+        .frame(height: LauncherLayout.rowHeight)
+        .background(selected ? AnyShapeStyle(ThemeColor.kBackgroundSelected) : AnyShapeStyle(.clear),
+                    in: RoundedRectangle(cornerRadius: LauncherLayout.rowCornerRadius))
+        .contentShape(RoundedRectangle(cornerRadius: LauncherLayout.rowCornerRadius))
+    }
+
+    @ViewBuilder private var icon: some View {
+        if result.source == .currency, let flag = CurrencyPresentation.flag(for: result.target.identifier) {
+            Text(flag).font(.system(size: 20)).accessibilityHidden(true)
+        } else {
+            LauncherFunctionIcon(kind: .conversion)
+        }
+    }
+}
+
 private struct ResultRow: View {
     let result: SearchResult
     let selected: Bool
@@ -1274,8 +1076,7 @@ private struct ResultRow: View {
         }
         .padding(.horizontal, LauncherLayout.rowHorizontalPadding)
         .frame(height: LauncherLayout.rowHeight)
-        .background(result.source == .currency || result.source == .timeZone ? AnyShapeStyle(.clear) :
-                        selected ? AnyShapeStyle(ThemeColor.kBackgroundSelected) : AnyShapeStyle(.clear),
+        .background(selected ? AnyShapeStyle(ThemeColor.kBackgroundSelected) : AnyShapeStyle(.clear),
                     in: RoundedRectangle(cornerRadius: LauncherLayout.rowCornerRadius))
         .contentShape(RoundedRectangle(cornerRadius: LauncherLayout.rowCornerRadius))
         .task(id: artworkRequest) {

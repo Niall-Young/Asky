@@ -82,6 +82,8 @@ enum LauncherCalculationRegression {
         try await Task.sleep(for: .milliseconds(250))
         try require(model.calculationCompletion == "= 2", "calculator completion")
         try require(model.results.first?.primaryAction == .copy("2"), "Return copies the computed value")
+        try require(model.selectedCalculationAnswer == LauncherModel.CalculationAnswer(answer: "2", expression: "1+1 = 2"), "calculator answer actions")
+        try require(model.secondaryActions.map(\.title) == ["将答案放入搜索栏", "拷贝计算"], "calculator more actions")
         field.updateCompletion()
         try require(field.stringValue == "1+1", "ghost must not enter query")
         try require(field.subviews.contains { ($0 as? NSTextField)?.stringValue == "= 2" && !$0.isHidden }, "ghost must be visible")
@@ -131,13 +133,11 @@ enum LauncherCalculationRegression {
             setQuery(query)
             try await Task.sleep(for: .milliseconds(250))
             try require(model.unitConversion.map { abs($0.value - expected) < 0.000001 } == true, "unit card value: \(query)")
-            try require(model.primaryLauncherAction == nil && model.secondaryActions.isEmpty,
-                        "unit cards are read-only like currency cards")
+            try require(model.primaryLauncherAction?.title == "复制结果", "unit Return copies the value")
+            try require(model.secondaryActions.map(\.title) == ["将答案放入搜索栏", "拷贝计算"], "unit more actions")
+            try require(model.selectedCalculationAnswer?.expression == model.unitConversion?.display, "unit copy calculation")
             model.move(1)
-            try require(model.selection == 0, "unit cards have no keyboard selection")
-            let pasteboardChangeCount = NSPasteboard.general.changeCount
-            model.submit(.executeSelection)
-            try require(NSPasteboard.general.changeCount == pasteboardChangeCount, "unit Return must not copy")
+            try require(model.selection == 0, "single unit result keeps selection")
             try capture(panel, "unit-\(expected)-\(appearance)")
         }
         setQuery("1 kg unknown")
@@ -146,7 +146,7 @@ enum LauncherCalculationRegression {
         let rows = model.results.filter { $0.source == .currency }
         try require(rows.count == snapshot.perEUR.count - 1, "all other currencies remain below the card")
         try require(rows.first?.target.identifier == "CNY", "CNY first")
-        try require(rows.allSatisfy { $0.primaryAction == nil }, "currencies have no copy action")
+        try require(rows.allSatisfy { if case .copy = $0.primaryAction { true } else { false } }, "currencies copy their value")
         guard case .converted(let converted, _, _, _, let pair) = model.currencyConversion else {
             throw NSError(domain: "CalculatorRegression", code: 4)
         }
@@ -155,10 +155,17 @@ enum LauncherCalculationRegression {
         try require(rows.allSatisfy { $0.subtitle.isEmpty && CurrencyPresentation.flag(for: $0.target.identifier) != nil }, "value-only rows and flags")
         try await Task.sleep(for: .milliseconds(200))
         try capture(panel, "currency-\(appearance)")
+        try require(model.selectedCalculationAnswer == LauncherModel.CalculationAnswer(answer: "7.00 CNY", expression: "1 USD = 7.00 CNY"),
+                    "currency answer actions: \(String(describing: model.selectedCalculationAnswer)) sel=\(model.selection)")
+        try require(model.secondaryActions.map(\.title) == ["将答案放入搜索栏", "拷贝计算"], "currency more actions")
         model.move(1)
-        try require(model.selection == 0, "currency has no keyboard selection")
+        try require(model.selection == 1, "currency rows are keyboard selectable")
+        try require(model.selectedActionResult?.target.identifier == rows[1].target.identifier, "selection follows rows")
         try await Task.sleep(for: .milliseconds(100))
         try capture(panel, "currency-selected-\(appearance)")
+        model.move(-1)
+        model.performLauncherAction(model.secondaryActions[0])
+        try require(model.query == "7.00 CNY", "⌘↵ puts the answer in the search bar: \(model.query)")
         setQuery("1美元")
         setQuery("Safari")
         try await Task.sleep(for: .milliseconds(400))
