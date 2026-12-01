@@ -598,9 +598,6 @@ struct LauncherView: View {
                             - LauncherLayout.dividerHeight - LauncherLayout.currencyCardHeight - presentation.statusHeight
                     )
                 }
-            } else if case .unavailable(let reason) = model.currencyConversion {
-                inputDivider
-                CurrencyUnavailableView(reason: reason)
             } else if let conversion = model.timeZoneConversion {
                 inputDivider
                 TimeZoneConversionView(conversion: conversion)
@@ -726,38 +723,6 @@ private struct CurrencyConversionView: View {
         ConversionValueCard(title: code, subtitle: CurrencyPresentation.name(for: code),
                             flag: CurrencyPresentation.flag(for: code),
                             amount: amount.formatted(.number.precision(.fractionLength(0...2))))
-    }
-}
-
-/// Read-only unavailable card matching ConversionValueCard surface and LauncherFunctionIcon spec.
-private struct CurrencyUnavailableView: View {
-    let reason: String
-
-    var body: some View {
-        HStack(alignment: .center, spacing: 12) {
-            LauncherFunctionIcon(kind: .conversion)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(NSLocalizedString("汇率不可用", comment: ""))
-                    .font(.system(size: 14, weight: .semibold))
-                    .foregroundStyle(ThemeColor.kText)
-                    .lineLimit(1)
-                if !reason.isEmpty {
-                    Text(reason)
-                        .font(.system(size: 12))
-                        .foregroundStyle(ThemeColor.kTextSubtle)
-                        .lineLimit(2)
-                }
-            }
-            Spacer(minLength: 0)
-        }
-        .padding(16)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(ThemeColor.kBackgroundNeutral,
-                    in: RoundedRectangle(cornerRadius: LauncherLayout.rowCornerRadius))
-        .padding(.horizontal, LauncherLayout.inputLeadingPadding)
-        .padding(.top, 16)
-        .padding(.bottom, 20)
-        .accessibilityElement(children: .combine)
     }
 }
 

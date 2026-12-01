@@ -674,9 +674,13 @@ final class LauncherModel {
                 guard !Task.isCancelled, let self else { return }
                 self.isSearching = false
                 self.status = nil
-                self.currencyConversions = rows
-                self.currencyConversion = rows.first
-                self.direct = rows.map(Self.currencyRow)
+                let converted = rows.filter {
+                    if case .converted = $0 { return true }
+                    return false
+                }
+                self.currencyConversions = converted
+                self.currencyConversion = converted.first
+                self.direct = converted.compactMap(Self.currencyRow)
                 self.publish()
             }
         }
@@ -877,18 +881,13 @@ final class LauncherModel {
         }
     }
 
-    private static func currencyRow(_ r: CurrencyResult) -> SearchResult {
-        switch r {
-        case .converted(let value, _, _, _, let q):
-            let v = String(format: "%.2f", value)
-            return SearchResult(source: .currency, target: TargetRef(kind: "fx", identifier: q.to),
-                                title: "\(CurrencyPresentation.name(for: q.to)) \(q.to) \(v)",
-                                subtitle: "",
-                                actions: [], score: 100)
-        case .unavailable(let reason):
-            return SearchResult(source: .currency, target: TargetRef(kind: "fx", identifier: "na"),
-                                title: NSLocalizedString("汇率不可用", comment: ""), subtitle: reason, actions: [], score: 100)
-        }
+    private static func currencyRow(_ r: CurrencyResult) -> SearchResult? {
+        guard case .converted(let value, _, _, _, let q) = r else { return nil }
+        let v = String(format: "%.2f", value)
+        return SearchResult(source: .currency, target: TargetRef(kind: "fx", identifier: q.to),
+                            title: "\(CurrencyPresentation.name(for: q.to)) \(q.to) \(v)",
+                            subtitle: "",
+                            actions: [], score: 100)
     }
 
     private static func timeZoneRow(_ r: TimeZoneConversionResult) -> SearchResult {
