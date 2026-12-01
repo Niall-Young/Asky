@@ -286,4 +286,30 @@ final class BatchSink {
         #expect(await provider.search("Internal", limit: 5).isEmpty)
     }
 
+    @Test func appsProviderDefaultResultsPreferRecentLaunchesAndCacheInMemory() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let alpha = root.appendingPathComponent("Alpha.app")
+        let beta = root.appendingPathComponent("Beta.app")
+        let gamma = root.appendingPathComponent("Gamma.app")
+        for app in [alpha, beta, gamma] {
+            try FileManager.default.createDirectory(at: app, withIntermediateDirectories: true)
+        }
+        let provider = AppsProvider(roots: [root], extraApps: [])
+        #expect(provider.cachedDefaultResults(limit: 5) == nil)
+        let initial = await provider.defaultResults(limit: 2)
+        #expect(initial.map(\.title) == ["Alpha", "Beta"])
+        #expect(initial.allSatisfy { $0.source == .app && $0.actions == [.open, .revealInFinder] })
+
+        let earlier = Date(timeIntervalSinceNow: -60)
+        let later = Date()
+        provider.recordLaunch(path: beta.path, at: earlier)
+        provider.recordLaunch(path: gamma.path, at: later)
+
+        let cached = provider.cachedDefaultResults(limit: 3)
+        #expect(cached?.map(\.title) == ["Gamma", "Beta", "Alpha"])
+        let refreshed = await provider.defaultResults(limit: 3)
+        #expect(refreshed.map(\.title) == ["Gamma", "Beta", "Alpha"])
+    }
+
 }

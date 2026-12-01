@@ -55,6 +55,8 @@ enum LauncherWindowRegression {
                         try await checkCommandTransition()
                     } else if CommandLine.arguments.contains("--fixed-expanded") || CommandLine.arguments.contains("--result-shrink") {
                         try await checkFixedExpanded()
+                    } else if CommandLine.arguments.contains("--window-mode") {
+                        try await checkWindowMode()
                     } else if CommandLine.arguments.contains("--result-motion") {
                         try await checkResultMotion()
                     } else if CommandLine.arguments.contains("--alias-results") {
@@ -1871,7 +1873,173 @@ enum LauncherWindowRegression {
         panel.onBlur = {}
         try await Task.sleep(for: .milliseconds(400))
         try require(panel.frame.height == LauncherLayout.inputHeight, "hide and reopen must reset to compact")
-        print("PASS: fixed expanded height, single/many/calculation/sw, empty-root collapse, stable editor, compact reopen")
+
+        // Expanded window mode: open directly at expanded height with default list,
+        // keep expanded on empty/cleared input, support keyboard navigation/Cmd+K/Return,
+        // and switch seamlessly to live search results.
+        controller.hide()
+        app.preferences.launcherWindowMode = .expanded
+        controller.show()
+        panel.onBlur = {}
+        panel.makeFirstResponder(field)
+        try require(panel.frame.height == LauncherLayout.expandedHeight,
+                    "expanded mode must open immediately at expandedHeight: height=\(panel.frame.height)")
+        try require(!model.results.isEmpty, "expanded mode must populate default list on empty root")
+        try require(model.results.contains { $0.target.kind == "search-command" },
+                    "expanded mode default list must include enabled built-in commands")
+        let defaultCount = model.results.count
+        if defaultCount > 1 {
+            model.move(1)
+            try require(model.selection == 1, "down arrow must advance selection in default list")
+            model.move(-1)
+            try require(model.selection == 0, "up arrow must move selection back in default list")
+        }
+        if let actionableIndex = model.results.indices.first(where: { index in
+            model.selection = index
+            return !model.secondaryActions.isEmpty
+        }) {
+            model.selection = actionableIndex
+            model.toggleActionsMenu()
+            try require(model.isActionsMenuPresented, "Cmd+K must open more actions menu on default list")
+            model.closeActionsMenu()
+            try require(!model.isActionsMenuPresented, "closing actions menu must dismiss it")
+            model.selection = 0
+        }
+
+        model.inputText = "Safari"
+        try await Task.sleep(for: .milliseconds(450))
+        try require(panel.frame.height == LauncherLayout.expandedHeight,
+                    "typing in expanded mode must retain expanded height")
+        try require(model.results.contains { $0.title.hasPrefix("Safari") },
+                    "typing in expanded mode must switch to live search results")
+
+        model.inputText = ""
+        try await Task.sleep(for: .milliseconds(300))
+        try require(panel.frame.height == LauncherLayout.expandedHeight,
+                    "clearing input in expanded mode must keep window expanded")
+        try require(!model.results.isEmpty && model.results.contains { $0.target.kind == "search-command" },
+                    "clearing input in expanded mode must restore default list")
+
+        model.inputText = "   "
+        try await Task.sleep(for: .milliseconds(300))
+        try require(panel.frame.height == LauncherLayout.expandedHeight && !model.results.isEmpty,
+                    "whitespace-only input in expanded mode must stay expanded with default list")
+
+        model.inputText = ""
+        if let windowsIndex = model.results.firstIndex(where: { $0.target.kind == "search-command" && $0.target.identifier == "windows" }) {
+            model.selection = windowsIndex
+            model.submit(.executeSelection)
+            try require(model.filter == .windows, "Return on default list search command must enter command mode")
+            model.leaveCommand()
+            try await Task.sleep(for: .milliseconds(300))
+            try require(panel.frame.height == LauncherLayout.expandedHeight && !model.results.isEmpty,
+                        "leaving command mode to empty root in expanded mode must stay expanded with default list")
+        }
+
+        controller.hide()
+        try require(model.results.isEmpty, "hiding launcher in expanded mode must clear results")
+        controller.show()
+        panel.onBlur = {}
+        try require(panel.frame.height == LauncherLayout.expandedHeight && !model.results.isEmpty,
+                    "reopening in expanded mode must immediately restore expanded height and default list")
+        print("PASS: fixed expanded height, single/many/calculation/sw, empty-root collapse, stable editor, compact reopen, expanded window mode")
+    }
+
+    private static func checkWindowMode() async throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: "Asky-window-mode-\(UUID())")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let app = try AppModel(root: root)
+        try require(app.preferences.launcherWindowMode == .compact, "default window mode must be compact")
+
+        let model = LauncherModel(app: app, chromeBookmarkAccessAllowed: false)
+        let controller = LauncherController(model: model)
+        controller.show()
+        defer { controller.hide() }
+        guard let panel = NSApp.windows.first(where: { $0 is LauncherPanel && $0.isVisible }) as? LauncherPanel,
+              let content = panel.contentView, let field = searchField(in: content) else {
+            throw NSError(domain: "LauncherWindowRegression", code: 2)
+        }
+        panel.onBlur = {}
+        try require(panel.frame.height == LauncherLayout.inputHeight, "compact mode must open at 52 pt")
+        try require(model.results.isEmpty, "compact mode must not show default results on empty root")
+        try require(panel.hasShadow, "launcher shell must preserve Spotlight system shadow")
+
+        controller.hide()
+        app.preferences.launcherWindowMode = .expanded
+        controller.show()
+        panel.onBlur = {}
+        panel.makeFirstResponder(field)
+
+        let screen = NSScreen.screens.first { $0.frame.contains(NSEvent.mouseLocation) } ?? NSScreen.main
+        let expectedExpandedHeight: CGFloat
+        if let f = screen?.visibleFrame {
+            expectedExpandedHeight = min(LauncherLayout.expandedHeight, floor(f.height * (1 - LauncherLayout.topInsetFraction) - LauncherLayout.bottomClearance))
+        } else {
+            expectedExpandedHeight = LauncherLayout.expandedHeight
+        }
+        try require(abs(panel.frame.height - expectedExpandedHeight) <= 1,
+                    "expanded mode must open directly at availableShellHeight: actual=\(panel.frame.height) expected=\(expectedExpandedHeight)")
+        for _ in 0..<40 where !model.results.contains(where: { $0.source == .app }) {
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        try require(model.results.contains { $0.source == .app },
+                    "expanded mode default list must include recent/common apps")
+        try require(model.results.contains { $0.target.kind == "search-command" },
+                    "expanded mode default list must include enabled built-in commands")
+        try require(model.results.first?.source == .app,
+                    "expanded mode default list must rank apps ahead of built-in search commands")
+
+        if model.results.count > 1 {
+            model.move(1)
+            try require(model.selection == 1, "down arrow must move selection in default list")
+            model.move(-1)
+            try require(model.selection == 0, "up arrow must move selection back in default list")
+        }
+        try require(!model.secondaryActions.isEmpty, "default app item must expose secondary actions for Cmd+K")
+        model.toggleActionsMenu()
+        try require(model.isActionsMenuPresented, "Cmd+K must open actions menu on default list")
+        model.closeActionsMenu()
+        try require(!model.isActionsMenuPresented, "closing actions menu must dismiss it")
+
+        model.inputText = "Finder"
+        for _ in 0..<30 where !model.results.contains(where: { $0.source == .app && $0.target.identifier.hasSuffix("Finder.app") }) {
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        try require(abs(panel.frame.height - expectedExpandedHeight) <= 1,
+                    "typing in expanded mode must keep expanded height")
+        try require(model.results.contains { $0.source == .app && $0.target.identifier.hasSuffix("Finder.app") },
+                    "typing in expanded mode must switch to live search results")
+
+        model.inputText = ""
+        try await Task.sleep(for: .milliseconds(100))
+        try require(abs(panel.frame.height - expectedExpandedHeight) <= 1,
+                    "clearing input in expanded mode must keep expanded height")
+        try require(!model.results.isEmpty && model.results.contains { $0.target.kind == "search-command" },
+                    "clearing input in expanded mode must restore default list")
+
+        model.inputText = "   "
+        try await Task.sleep(for: .milliseconds(100))
+        try require(abs(panel.frame.height - expectedExpandedHeight) <= 1 && !model.results.isEmpty,
+                    "whitespace-only input in expanded mode must stay expanded with default list")
+
+        model.inputText = ""
+        if let windowsIndex = model.results.firstIndex(where: { $0.target.kind == "search-command" && $0.target.identifier == "windows" }) {
+            model.selection = windowsIndex
+            model.submit(.executeSelection)
+            try require(model.filter == .windows, "Return on default list command must enter command mode")
+            model.leaveCommand()
+            try await Task.sleep(for: .milliseconds(100))
+            try require(abs(panel.frame.height - expectedExpandedHeight) <= 1 && !model.results.isEmpty,
+                        "leaving command mode in expanded mode must stay expanded with default list")
+        }
+
+        controller.hide()
+        try require(model.results.isEmpty, "hiding in expanded mode must clear results")
+        controller.show()
+        panel.onBlur = {}
+        try require(abs(panel.frame.height - expectedExpandedHeight) <= 1 && !model.results.isEmpty,
+                    "reopening in expanded mode must immediately restore expanded height and default list")
+        print("PASS: window-mode (compact default, expanded direct open, default list navigation/Cmd+K/Return, search/clear, hide/reopen)")
     }
 
     private static func checkShellLifecycle() async throws {

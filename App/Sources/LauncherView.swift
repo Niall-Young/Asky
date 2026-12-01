@@ -257,12 +257,14 @@ final class LauncherController {
                              y: (f.maxY - f.height * LauncherLayout.topInsetFraction).rounded())
         }
         // Every show is a fresh content session, but keeps the same glass and input.
+        let startsExpanded = model.launcherWindowMode == .expanded
+        model.prepareForPresentation()
         presentation.sessionID = UUID()
         presentation.maxShellHeight = availableShellHeight
-        presentation.hasExpanded = false
+        presentation.hasExpanded = startsExpanded
         presentation.statusHeight = 0
         presentation.isPresented = true
-        shellHeight = LauncherLayout.inputHeight
+        shellHeight = startsExpanded ? availableShellHeight : LauncherLayout.inputHeight
         targetShellHeight = shellHeight
         resultReveal.set(Double(shellHeight))
         // Install first content at its final screen frame, not at the origin.
@@ -438,6 +440,7 @@ struct LauncherView: View {
     }
 
     private var inputHeight: CGFloat { LauncherLayout.inputHeight }
+    private var staysExpanded: Bool { model.launcherWindowMode == .expanded }
     private var isEmptyRoot: Bool {
         !model.hasScope && model.query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             && model.terminal == nil
@@ -480,13 +483,23 @@ struct LauncherView: View {
             }
             .onChange(of: chrome, initial: true) { _, chrome in onChromeChange(sessionID, chrome) }
             .onChange(of: presentation.sessionID) { _, _ in
-                presentation.hasExpanded = presentation.isPresented && hasContent && !isEmptyRoot
+                presentation.hasExpanded = presentation.isPresented && (staysExpanded || (hasContent && !isEmptyRoot))
             }
             .onChange(of: hasContent, initial: true) { _, hasContent in
-                if presentation.isPresented && hasContent && !isEmptyRoot { presentation.hasExpanded = true }
+                if presentation.isPresented && (staysExpanded || (hasContent && !isEmptyRoot)) { presentation.hasExpanded = true }
             }
             .onChange(of: isEmptyRoot, initial: true) { _, empty in
-                if empty { presentation.hasExpanded = false }
+                if empty { presentation.hasExpanded = presentation.isPresented && staysExpanded }
+            }
+            .onChange(of: staysExpanded) { _, expanded in
+                guard presentation.isPresented else { return }
+                if expanded {
+                    presentation.hasExpanded = true
+                    model.refreshForWindowModeChange()
+                } else if isEmptyRoot {
+                    presentation.hasExpanded = false
+                    model.refreshForWindowModeChange()
+                }
             }
     }
 
