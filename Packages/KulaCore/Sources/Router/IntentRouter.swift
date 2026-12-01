@@ -28,15 +28,18 @@ public struct IntentRouter: Sendable {
     public var terminalKeyword: String
     public var defaultCurrencyCode: String
     public var defaultTimeZoneIdentifier: String
+    public var useNumberGroupingSeparator: Bool
 
     public init(keywords: KeywordRegistry = KeywordRegistry(),
                 terminalKeyword: String = LauncherInputState.defaultTerminalKeyword,
                 defaultCurrencyCode: String = CurrencyPresentation.defaultCode,
-                defaultTimeZoneIdentifier: String = TimeZonePresentation.defaultIdentifier) {
+                defaultTimeZoneIdentifier: String = TimeZonePresentation.defaultIdentifier,
+                useNumberGroupingSeparator: Bool = false) {
         self.keywords = keywords
         self.terminalKeyword = terminalKeyword
         self.defaultCurrencyCode = defaultCurrencyCode
         self.defaultTimeZoneIdentifier = defaultTimeZoneIdentifier
+        self.useNumberGroupingSeparator = useNumberGroupingSeparator
     }
 
     /// Priority: explicit terminal → calculation → unit / currency / timezone → keyword → conversation → search.
@@ -92,13 +95,14 @@ public struct IntentRouter: Sendable {
             guard let result = askAIResult(for: prompt) else { return [] }
             return [result]
         case .calculation(let expr, let v):
-            let s = Calculator.format(v)
+            let s = Calculator.format(v, groupingSeparator: useNumberGroupingSeparator)
             return [SearchResult(source: .calculator, target: TargetRef(kind: "calc", identifier: expr),
                                  title: s, subtitle: expr, actions: [.copy(s)], score: 100)]
         case .conversion(let c):
-            let v = c.formattedValue
-            return [SearchResult(source: .conversion, target: TargetRef(kind: "unit", identifier: c.display),
-                                 title: "\(v) \(c.toSymbol)", subtitle: CoreLocalization.format("%@ · ↩ 复制", String(describing: c.display)), actions: [.copy(v)], score: 100)]
+            let v = c.formattedValue(groupingSeparator: useNumberGroupingSeparator)
+            let display = c.display(groupingSeparator: useNumberGroupingSeparator)
+            return [SearchResult(source: .conversion, target: TargetRef(kind: "unit", identifier: display),
+                                 title: "\(v) \(c.toSymbol)", subtitle: CoreLocalization.format("%@ · ↩ 复制", String(describing: display)), actions: [.copy(v)], score: 100)]
         case .keyword(let cmd, let q):
             guard let url = cmd.url(for: q) else { return [] }
             return [SearchResult(source: .keyword, target: TargetRef(kind: "url", identifier: url.absoluteString),

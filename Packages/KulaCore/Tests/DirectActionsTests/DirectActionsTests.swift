@@ -43,6 +43,35 @@ import Foundation
     @Test func formatting() {
         #expect(Calculator.format(3) == "3")
         #expect(Calculator.format(2.5) == "2.5")
+        #expect(Calculator.format(1_234_567) == "1234567")
+        #expect(Calculator.format(1_234_567, groupingSeparator: false) == "1234567")
+        #expect(Calculator.format(1_234_567, groupingSeparator: true) == "1,234,567")
+        #expect(Calculator.format(12_345.6789, groupingSeparator: true) == "12,345.6789")
+        #expect(Calculator.format(-12_345, groupingSeparator: true) == "-12,345")
+        #expect(Calculator.format(-100, groupingSeparator: true) == "-100")
+        #expect(Calculator.format(-0.0, groupingSeparator: true) == "0")
+        #expect(!Calculator.format(1e15, groupingSeparator: true).contains(","))
+        #expect(Calculator.format(10_000.5, fractionDigits: 2, groupingSeparator: false) == "10000.50")
+        #expect(Calculator.format(10_000.5, fractionDigits: 2, groupingSeparator: true) == "10,000.50")
+        #expect(Calculator.format(-10_000.5, fractionDigits: 2, groupingSeparator: true) == "-10,000.50")
+        #expect(Calculator.format(70_000, fractionDigits: 2, groupingSeparator: true) == "70,000.00")
+        #expect(Calculator.format(70_000, fractionDigits: 2, groupingSeparator: false) == "70000.00")
+        #expect(!Calculator.format(1e15, fractionDigits: 2, groupingSeparator: true).contains(","))
+    }
+
+    @Test func conversionGroupingFormatting() throws {
+        let large = try #require(UnitConverter.convert("1000 km in m"))
+        #expect(large.formattedValue == "1000000")
+        #expect(large.display == "1000 km = 1000000 m")
+        #expect(large.formattedValue(groupingSeparator: true) == "1,000,000")
+        #expect(large.display(groupingSeparator: true) == "1,000 km = 1,000,000 m")
+
+        let tiny = try #require(UnitConverter.convert("0.1 mm to km"))
+        #expect(!tiny.formattedValue(groupingSeparator: true).contains(","))
+        #expect(Double(tiny.formattedValue(groupingSeparator: true)) == 1e-7)
+
+        let huge = try #require(UnitConverter.convert("1000000000000000 km to m"))
+        #expect(!huge.formattedValue(groupingSeparator: true).contains(","))
     }
 }
 

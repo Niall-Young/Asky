@@ -1114,3 +1114,5 @@
 "搜索时区…" = "Search time zones…";
 "搜索货币…" = "Search currencies…";
 "无匹配结果" = "No matching results";
+"数字千分位分隔" = "Thousands Separator";
+"为计算与换算结果添加英文千分位逗号（如 1,234,567.89）" = "Format calculation and conversion numbers with commas (e.g. 1,234,567.89)";

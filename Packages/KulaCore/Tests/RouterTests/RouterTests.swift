@@ -26,6 +26,28 @@ import DirectActions
         #expect(!router.includesSearch(router.route("1+2")))
     }
 
+    @Test func numberGroupingSeparatorInDirectResults() throws {
+        let grouped = IntentRouter(useNumberGroupingSeparator: true)
+        let calcRoute = grouped.route("1234567 + 1")
+        let calcRow = try #require(grouped.directResults(for: calcRoute).first)
+        #expect(calcRow.title == "1,234,568")
+        #expect(calcRow.primaryAction == .copy("1,234,568"))
+
+        let ungroupedCalcRow = try #require(router.directResults(for: calcRoute).first)
+        #expect(ungroupedCalcRow.title == "1234568")
+        #expect(ungroupedCalcRow.primaryAction == .copy("1234568"))
+
+        let convRoute = grouped.route("1000 km in m")
+        let convRow = try #require(grouped.directResults(for: convRoute).first)
+        #expect(convRow.title == "1,000,000 m")
+        #expect(convRow.primaryAction == .copy("1,000,000"))
+        #expect(convRow.subtitle.contains("1,000 km = 1,000,000 m"))
+
+        let ungroupedConvRow = try #require(router.directResults(for: convRoute).first)
+        #expect(ungroupedConvRow.title == "1000000 m")
+        #expect(ungroupedConvRow.primaryAction == .copy("1000000"))
+    }
+
     @Test(arguments: ["(12-1)*3", "(12–1)*3", "(12−1)×3", "（１２－１）＊３"])
     func parenthesizedCalculationKeepsOriginalExpression(_ expression: String) throws {
         let route = router.route(expression)

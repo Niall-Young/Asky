@@ -505,6 +505,17 @@ private struct SearchNavigationSettings: View {
                                    searchKeywords: Self.currencySearchKeywords).fixedSize()
                 }
             }
+            Section(NSLocalizedString("计算与换算", comment: "")) {
+                LabeledContent {
+                    Toggle("", isOn: $app.preferences.useNumberGroupingSeparator).labelsHidden()
+                } label: {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(NSLocalizedString("数字千分位分隔", comment: ""))
+                        Text(NSLocalizedString("为计算与换算结果添加英文千分位逗号（如 1,234,567.89）", comment: ""))
+                            .foregroundStyle(.secondary)
+                    }
+                }
+            }
         }
     }
 

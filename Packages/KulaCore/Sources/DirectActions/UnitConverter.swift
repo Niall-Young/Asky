@@ -31,11 +31,17 @@ public struct ConversionResult: Sendable, Equatable {
         self.toAbbreviation = toAbbreviation
     }
 
-    public var formattedValue: String {
+    public func formattedValue(groupingSeparator: Bool) -> String {
         if value != 0, abs(value) < 1e-6 || abs(value) >= 1e15 { return String(format: "%.8g", value) }
-        return Calculator.format((value * 1e6).rounded() / 1e6)
+        return Calculator.format((value * 1e6).rounded() / 1e6, groupingSeparator: groupingSeparator)
     }
-    public var display: String { "\(Calculator.format(input)) \(fromSymbol) = \(formattedValue) \(toSymbol)" }
+
+    public func display(groupingSeparator: Bool) -> String {
+        "\(Calculator.format(input, groupingSeparator: groupingSeparator)) \(fromSymbol) = \(formattedValue(groupingSeparator: groupingSeparator)) \(toSymbol)"
+    }
+
+    public var formattedValue: String { formattedValue(groupingSeparator: false) }
+    public var display: String { display(groupingSeparator: false) }
 }
 
 /// Length, mass, temperature and volume conversion, e.g. "10 km mi", "5 kg to lb", "100 °F in C".

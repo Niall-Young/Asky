@@ -347,6 +347,7 @@ final class LauncherModel {
 
     var defaultCurrencyCode: String { app.preferences.defaultCurrencyCode }
     var defaultTimeZoneIdentifier: String { app.preferences.defaultTimeZoneIdentifier }
+    var useNumberGroupingSeparator: Bool { app.preferences.useNumberGroupingSeparator }
 
     func refreshConversionDefaults() {
         guard !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
@@ -358,12 +359,31 @@ final class LauncherModel {
         }
     }
 
+    func refreshNumberFormatting() {
+        guard !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        switch router.route(query) {
+        case .calculation, .conversion:
+            update()
+        case .currency:
+            if !currencyConversions.isEmpty {
+                let grouping = useNumberGroupingSeparator
+                direct = currencyConversions.compactMap { Self.currencyRow($0, groupingSeparator: grouping) }
+                publish()
+            } else {
+                update()
+            }
+        default:
+            break
+        }
+    }
+
     private var router: IntentRouter {
         IntentRouter(
             keywords: app.keywords,
             terminalKeyword: app.settings.terminalCommandKeyword,
             defaultCurrencyCode: app.preferences.defaultCurrencyCode,
-            defaultTimeZoneIdentifier: app.preferences.defaultTimeZoneIdentifier
+            defaultTimeZoneIdentifier: app.preferences.defaultTimeZoneIdentifier,
+            useNumberGroupingSeparator: app.preferences.useNumberGroupingSeparator
         )
     }
 
@@ -373,7 +393,7 @@ final class LauncherModel {
 
     var calculation: (expression: String, result: String)? {
         guard filter == .all, !hasScope, case .calculation(_, let value) = router.route(query) else { return nil }
-        return (query, Calculator.format(value))
+        return (query, Calculator.format(value, groupingSeparator: useNumberGroupingSeparator))
     }
 
     var unitConversion: ConversionResult? {
@@ -699,7 +719,8 @@ final class LauncherModel {
                 self.currencyShowsAll = q.showsAllCurrencies
                 self.currencyConversions = converted
                 self.currencyConversion = converted.first
-                self.direct = converted.compactMap(Self.currencyRow)
+                let grouping = self.useNumberGroupingSeparator
+                self.direct = converted.compactMap { Self.currencyRow($0, groupingSeparator: grouping) }
                 self.publish()
             }
         }
@@ -900,9 +921,9 @@ final class LauncherModel {
         }
     }
 
-    private static func currencyRow(_ r: CurrencyResult) -> SearchResult? {
+    private static func currencyRow(_ r: CurrencyResult, groupingSeparator: Bool) -> SearchResult? {
         guard case .converted(let value, _, _, _, let q) = r else { return nil }
-        let v = currencyAmountText(value)
+        let v = currencyAmountText(value, groupingSeparator: groupingSeparator)
         return SearchResult(source: .currency, target: TargetRef(kind: "fx", identifier: q.to),
                             title: "\(CurrencyPresentation.name(for: q.to)) \(q.to) \(v)",
                             subtitle: "",
@@ -1430,13 +1451,16 @@ extension LauncherModel {
                                      expression: "\(calculation.expression) = \(calculation.result)")
         case .conversion:
             guard let conversion = unitConversion else { return nil }
-            return CalculationAnswer(answer: "\(conversion.formattedValue) \(conversion.toSymbol)", expression: conversion.display)
+            let grouping = useNumberGroupingSeparator
+            return CalculationAnswer(answer: "\(conversion.formattedValue(groupingSeparator: grouping)) \(conversion.toSymbol)",
+                                     expression: conversion.display(groupingSeparator: grouping))
         case .currency:
+            let grouping = useNumberGroupingSeparator
             for entry in currencyConversions {
                 guard case .converted(let value, _, _, _, let query) = entry, query.to == result.target.identifier else { continue }
-                let amount = Self.currencyAmountText(value)
+                let amount = Self.currencyAmountText(value, groupingSeparator: grouping)
                 return CalculationAnswer(answer: "\(amount) \(query.to)",
-                                         expression: "\(Calculator.format(query.amount)) \(query.from) = \(amount) \(query.to)")
+                                         expression: "\(Calculator.format(query.amount, groupingSeparator: grouping)) \(query.from) = \(amount) \(query.to)")
             }
             return nil
         case .timeZone:
@@ -1450,7 +1474,9 @@ extension LauncherModel {
         }
     }
 
-    private static func currencyAmountText(_ value: Double) -> String { String(format: "%.2f", value) }
+    static func currencyAmountText(_ value: Double, groupingSeparator: Bool = false) -> String {
+        Calculator.format(value, fractionDigits: 2, groupingSeparator: groupingSeparator)
+    }
 
     var secondaryActions: [LauncherAction] {
         guard let result = selectedActionResult, result.primaryAction != nil else { return [] }

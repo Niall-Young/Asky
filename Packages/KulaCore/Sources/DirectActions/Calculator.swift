@@ -34,14 +34,39 @@ public enum Calculator {
         return v
     }
 
-    public static func format(_ value: Double) -> String {
-        if value == value.rounded(), abs(value) < 1e15 { return String(Int64(value)) }
+    public static func format(_ value: Double, groupingSeparator: Bool = false) -> String {
+        let normalized = value == 0 ? 0 : value
+        if !groupingSeparator, normalized == normalized.rounded(), abs(normalized) < 1e15 {
+            return String(Int64(normalized))
+        }
         let f = NumberFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
         f.numberStyle = .decimal
         f.maximumFractionDigits = 10
-        f.usesGroupingSeparator = false
-        f.locale = Locale(identifier: "en_US_POSIX")
-        return f.string(from: NSNumber(value: value)) ?? String(value)
+        f.usesGroupingSeparator = groupingSeparator && abs(normalized) < 1e15
+        f.groupingSeparator = ","
+        f.decimalSeparator = "."
+        f.groupingSize = 3
+        return f.string(from: NSNumber(value: normalized)) ?? String(normalized)
+    }
+
+    public static func format(_ value: Double, fractionDigits: Int, groupingSeparator: Bool = false) -> String {
+        let normalized = value == 0 ? 0 : value
+        let posix = Locale(identifier: "en_US_POSIX")
+        if !normalized.isFinite || abs(normalized) >= 1e15 {
+            return String(format: "%.\(fractionDigits)f", locale: posix, normalized)
+        }
+        let f = NumberFormatter()
+        f.locale = posix
+        f.numberStyle = .decimal
+        f.usesGroupingSeparator = groupingSeparator
+        f.groupingSeparator = ","
+        f.decimalSeparator = "."
+        f.groupingSize = 3
+        f.minimumFractionDigits = fractionDigits
+        f.maximumFractionDigits = fractionDigits
+        return f.string(from: NSNumber(value: normalized))
+            ?? String(format: "%.\(fractionDigits)f", locale: posix, normalized)
     }
 
     struct Parser {
