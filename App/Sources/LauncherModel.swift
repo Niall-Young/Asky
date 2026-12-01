@@ -344,6 +344,19 @@ final class LauncherModel {
         if !query.isEmpty { query = "" }
     }
 
+    var defaultCurrencyCode: String { app.preferences.defaultCurrencyCode }
+    var defaultTimeZoneIdentifier: String { app.preferences.defaultTimeZoneIdentifier }
+
+    func refreshConversionDefaults() {
+        guard !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        switch router.route(query) {
+        case .currency, .timeZone:
+            update()
+        default:
+            break
+        }
+    }
+
     private var router: IntentRouter {
         IntentRouter(
             keywords: app.keywords,

@@ -15,6 +15,16 @@ public struct ExchangeRates: Sendable, Codable, Equatable {
         self.fetchedAt = fetchedAt
     }
 
+    public func supports(_ code: String) -> Bool {
+        let upper = code.uppercased()
+        return upper == "EUR" || perEUR[upper] != nil
+    }
+
+    /// Open ExchangeRate-API covers 160+ ISO 4217 currencies; legacy ECB XML only carries ~30.
+    var hasFullCurrencyCoverage: Bool {
+        perEUR.count >= 100
+    }
+
     public func convert(_ amount: Double, from: String, to: String) -> (value: Double, rate: Double)? {
         func rate(_ c: String) -> Double? { c.uppercased() == "EUR" ? 1 : perEUR[c.uppercased()] }
         guard let f = rate(from), let t = rate(to), f > 0 else { return nil }
@@ -260,8 +270,13 @@ public actor ExchangeRateService {
     }
 
     /// Preload once at launch without holding up app startup.
+    /// Legacy ECB-only caches (<100 currencies) are upgraded eagerly so non-ECB currencies like TWD work immediately.
     public func prefetch() async {
-        if let existing = cachedRates(), Date().timeIntervalSince(existing.fetchedAt) < maxAge { return }
+        if let existing = cachedRates(),
+           existing.hasFullCurrencyCoverage,
+           Date().timeIntervalSince(existing.fetchedAt) < maxAge {
+            return
+        }
         _ = await refresh().value
     }
 
@@ -277,7 +292,15 @@ public actor ExchangeRateService {
             if fresh == nil, let data = try? await fetcher(Self.ecbURL) {
                 fresh = ExchangeRates.parse(data)
             }
-            if let fresh {
+            if var fresh {
+                // Never downgrade a full 160+ currency cache to a 30-currency ECB fallback.
+                if let previous = cached, previous.perEUR.count > fresh.perEUR.count {
+                    var merged = previous.perEUR
+                    for (code, rate) in fresh.perEUR {
+                        merged[code] = rate
+                    }
+                    fresh = ExchangeRates(date: fresh.date, perEUR: merged, fetchedAt: fresh.fetchedAt)
+                }
                 cached = fresh
                 try? FileManager.default.createDirectory(at: cacheURL.deletingLastPathComponent(), withIntermediateDirectories: true)
                 try? JSONEncoder().encode(fresh).write(to: cacheURL, options: .atomic)
@@ -290,8 +313,17 @@ public actor ExchangeRateService {
     }
 
     public func rates(allowNetwork: Bool = true) async -> (ExchangeRates, fromCache: Bool)? {
+        await rates(requiring: [], allowNetwork: allowNetwork)
+    }
+
+    private func rates(requiring requiredCodes: [String], allowNetwork: Bool) async -> (ExchangeRates, fromCache: Bool)? {
         if let existing = cachedRates() {
-            if allowNetwork, Date().timeIntervalSince(existing.fetchedAt) >= maxAge {
+            let missingRequired = requiredCodes.contains { !existing.supports($0) }
+            if allowNetwork, missingRequired {
+                if let fresh = await refresh().value {
+                    return (fresh, false)
+                }
+            } else if allowNetwork, (!existing.hasFullCurrencyCoverage || Date().timeIntervalSince(existing.fetchedAt) >= maxAge) {
                 _ = refresh()
             }
             return (existing, true)
@@ -301,12 +333,13 @@ public actor ExchangeRateService {
     }
 
     public func conversions(_ q: CurrencyQuery, preferredTarget: String? = nil, allowNetwork: Bool = true) async -> [CurrencyResult] {
-        guard let (snapshot, fromCache) = await rates(allowNetwork: allowNetwork) else {
-            return [.unavailable(reason: CoreLocalization.text("无可用汇率缓存，且无法连接汇率服务"))]
-        }
         let targets = q.showsAllCurrencies
             ? CurrencyPresentation.targetCodes(from: q.from, preferredTarget: preferredTarget ?? q.to)
             : [q.to]
+        let required = [q.from, targets.first].compactMap { $0 }
+        guard let (snapshot, fromCache) = await rates(requiring: required, allowNetwork: allowNetwork) else {
+            return [.unavailable(reason: CoreLocalization.text("无可用汇率缓存，且无法连接汇率服务"))]
+        }
         let results: [CurrencyResult] = targets.compactMap { target in
             guard let (value, rate) = snapshot.convert(q.amount, from: q.from, to: target),
                   value.isFinite, rate.isFinite else { return nil }
@@ -317,7 +350,7 @@ public actor ExchangeRateService {
     }
 
     public func convert(_ q: CurrencyQuery, allowNetwork: Bool = true) async -> CurrencyResult {
-        guard let (rates, fromCache) = await rates(allowNetwork: allowNetwork) else {
+        guard let (rates, fromCache) = await rates(requiring: [q.from, q.to], allowNetwork: allowNetwork) else {
             return .unavailable(reason: CoreLocalization.text("无可用汇率缓存，且无法连接汇率服务"))
         }
         guard let (v, r) = rates.convert(q.amount, from: q.from, to: q.to) else {

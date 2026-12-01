@@ -110,4 +110,75 @@ import Testing
         let twdToUsd = try #require(rates.convert(35, from: "TWD", to: "USD"))
         #expect(abs(twdToUsd.value - 1.1) < 1e-9)
     }
+
+    @Test func legacyECBCacheUpgradesWhenMissingRequestedOrPreferredCurrency() async throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let cacheURL = dir.appendingPathComponent("ecb-rates.json")
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        // Seed a fresh legacy ECB-only cache (no TWD).
+        let legacy = ExchangeRates(date: "2026-11-30", perEUR: ["USD": 1.1, "CNY": 7.7], fetchedAt: Date())
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        try JSONEncoder().encode(legacy).write(to: cacheURL)
+
+        let openERJSON = Data("""
+        {"result":"success","base_code":"EUR","time_last_update_unix":1796083200,"rates":{"EUR":1,"USD":1.1,"CNY":7.7,"TWD":35.0}}
+        """.utf8)
+        let service = ExchangeRateService(cacheURL: cacheURL) { url in
+            if url == ExchangeRateService.openERURL { return openERJSON }
+            throw URLError(.badURL)
+        }
+
+        // Preferred target TWD must not be silently dropped because of legacy cache.
+        let usdQuery = try #require(CurrencyQuery.parse("110 USD", defaultTarget: "TWD"))
+        let usdRows = await service.conversions(usdQuery, preferredTarget: "TWD")
+        guard case .converted(let value, _, _, let fromCache, let q) = usdRows.first else {
+            Issue.record("Expected upgraded conversion to TWD, got \(usdRows)")
+            return
+        }
+        #expect(!fromCache)
+        #expect(q.to == "TWD")
+        #expect(abs(value - 3500.0) < 1e-6)
+
+        // Direct TWD query should also succeed now.
+        let twdQuery = try #require(CurrencyQuery.parse("350 TWD", defaultTarget: "CNY"))
+        let twdRows = await service.conversions(twdQuery, preferredTarget: "CNY")
+        guard case .converted(let cnyValue, _, _, _, let twdQ) = twdRows.first else {
+            Issue.record("Expected TWD->CNY conversion, got \(twdRows)")
+            return
+        }
+        #expect(twdQ.from == "TWD" && twdQ.to == "CNY")
+        #expect(abs(cnyValue - 77.0) < 1e-6)
+    }
+
+    @Test func ecbFallbackDoesNotDropNonECBCurrenciesFromExistingCache() async throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let cacheURL = dir.appendingPathComponent("ecb-rates.json")
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        // Seed an expired full cache that includes TWD.
+        let expired = ExchangeRates(
+            date: "2026-11-29",
+            perEUR: ["USD": 1.0, "CNY": 7.0, "TWD": 34.0],
+            fetchedAt: Date().addingTimeInterval(-12 * 3600)
+        )
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        try JSONEncoder().encode(expired).write(to: cacheURL)
+
+        let ecbXML = Data("""
+        <?xml version="1.0" encoding="UTF-8"?>
+        <gesmes:Envelope xmlns:gesmes="http://www.gesmes.org/xml/2002-08-01" xmlns="http://www.ecb.int/vocabulary/2002-08-01/eurofxref">
+            <Cube><Cube time="2026-12-01"><Cube currency="USD" rate="1.1"/><Cube currency="CNY" rate="7.7"/></Cube></Cube>
+        </gesmes:Envelope>
+        """.utf8)
+        let service = ExchangeRateService(cacheURL: cacheURL) { url in
+            if url == ExchangeRateService.ecbURL { return ecbXML }
+            throw URLError(.cannotConnectToHost)
+        }
+
+        await service.prefetch()
+        let cached = try #require(await service.cachedRates())
+        #expect(cached.perEUR["USD"] == 1.1)
+        #expect(cached.perEUR["TWD"] == 34.0)
+    }
 }
