@@ -4,16 +4,20 @@ import Foundation
 public enum CurrencyPresentation {
     public static let defaultCode = "CNY"
 
-    private static let regions: [String: String] = [
-        "CNY": "CN", "USD": "US", "EUR": "EU", "JPY": "JP", "GBP": "GB",
-        "HKD": "HK", "KRW": "KR", "SGD": "SG", "AUD": "AU", "CAD": "CA",
-        "CHF": "CH", "NZD": "NZ", "THB": "TH", "INR": "IN", "MYR": "MY",
-        "CZK": "CZ", "DKK": "DK", "HUF": "HU", "PLN": "PL", "RON": "RO",
-        "SEK": "SE", "ISK": "IS", "NOK": "NO", "TRY": "TR", "BRL": "BR",
-        "IDR": "ID", "ILS": "IL", "MXN": "MX", "PHP": "PH", "ZAR": "ZA",
+    private static let regionOverrides: [String: String] = [
+        "EUR": "EU",
+        "ANG": "CW",
+        "XCG": "CW",
+        "XAF": "CM",
+        "XOF": "SN",
+        "XCD": "AG",
+        "XPF": "PF",
     ]
 
-    private static let preferredOrder = ["CNY", "USD", "EUR", "JPY", "GBP", "HKD", "KRW", "SGD", "AUD", "CAD", "CHF", "NZD"]
+    private static let preferredOrder = [
+        "CNY", "USD", "EUR", "JPY", "GBP", "HKD", "TWD", "KRW", "SGD", "AUD", "CAD", "CHF", "NZD",
+        "THB", "MYR", "VND", "IDR", "INR", "AED", "SAR", "ZAR", "RUB", "BRL", "MXN",
+    ]
 
     public static var allCodes: [String] {
         preferredOrder + CurrencyQuery.known.subtracting(preferredOrder).sorted()
@@ -36,7 +40,18 @@ public enum CurrencyPresentation {
     }
 
     public static func flag(for code: String) -> String? {
-        guard let region = regions[code] else { return nil }
+        let upper = code.uppercased()
+        guard CurrencyQuery.known.contains(upper) else { return nil }
+        if upper == "XDR" { return "🌐" }
+        let region: String
+        if let override = regionOverrides[upper] {
+            region = override
+        } else {
+            region = String(upper.prefix(2))
+        }
+        guard region.count == 2, region.unicodeScalars.allSatisfy({ $0.value >= 65 && $0.value <= 90 }) else {
+            return nil
+        }
         return String(String.UnicodeScalarView(region.unicodeScalars.compactMap { UnicodeScalar(127397 + $0.value) }))
     }
 

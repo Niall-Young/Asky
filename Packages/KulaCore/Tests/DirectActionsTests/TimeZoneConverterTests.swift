@@ -147,7 +147,87 @@ import Testing
         #expect(askTokyo.source.identifier == "Asia/Tokyo" && askTokyo.isNow)
     }
 
-    @Test(arguments: ["UTC", "北京", "Tokyo", "太平洋", "8", "UTC 25", "UTC 8:60", "UTC 8 extra", "100 USD", "1+1", "UTC to UTC"])
+    @Test func globalCountriesCitiesAndAirports() throws {
+        // Countries previously missing (e.g. South Africa, Brazil, Egypt, Vietnam, Turkey, Saudi Arabia)
+        let zaPrefix = try #require(TimeZoneConverter.parse("时区 南非"))
+        #expect(zaPrefix.source.identifier == "Africa/Johannesburg" && zaPrefix.isNow && zaPrefix.showsAllTimeZones)
+
+        let zaAsk = try #require(TimeZoneConverter.parse("南非现在几点"))
+        #expect(zaAsk.source.identifier == "Africa/Johannesburg" && zaAsk.isNow)
+
+        let zaTime = try #require(TimeZoneConverter.parse("南非 8点"))
+        #expect(zaTime.source.identifier == "Africa/Johannesburg" && zaTime.hour == 8 && zaTime.minute == 0)
+        let zaRows = TimeZoneConverter.conversions(zaTime, referenceDate: Self.utcDate())
+        #expect(zaRows.first?.target.identifier == "Asia/Shanghai")
+        #expect(zaRows.first?.target.formattedTime == "14:00")
+
+        let zaEn = try #require(TimeZoneConverter.parse("South Africa 9am"))
+        #expect(zaEn.source.identifier == "Africa/Johannesburg" && zaEn.hour == 9 && zaEn.minute == 0)
+
+        let zaPair = try #require(TimeZoneConverter.parse("Cape Town 10:00 to Beijing"))
+        #expect(zaPair.source.identifier == "Africa/Johannesburg" && zaPair.target.identifier == "Asia/Shanghai")
+        #expect(!zaPair.showsAllTimeZones)
+
+        let brazil = try #require(TimeZoneConverter.parse("时区 巴西"))
+        #expect(brazil.source.identifier == "America/Sao_Paulo")
+
+        let egypt = try #require(TimeZoneConverter.parse("时区 埃及"))
+        #expect(egypt.source.identifier == "Africa/Cairo")
+
+        let vietnam = try #require(TimeZoneConverter.parse("时区 越南"))
+        #expect(vietnam.source.identifier == "Asia/Ho_Chi_Minh")
+
+        let saudi = try #require(TimeZoneConverter.parse("time in saudi arabia"))
+        #expect(saudi.source.identifier == "Asia/Riyadh")
+
+        // IANA cities with diacritics & non-preset cities
+        let zurich = try #require(TimeZoneConverter.parse("时区 Zürich"))
+        #expect(zurich.source.identifier == "Europe/Zurich")
+
+        let saoPaulo = try #require(TimeZoneConverter.parse("时区 São Paulo"))
+        #expect(saoPaulo.source.identifier == "America/Sao_Paulo")
+
+        let reykjavik = try #require(TimeZoneConverter.parse("时区 Reykjavik"))
+        #expect(reykjavik.source.identifier == "Atlantic/Reykjavik")
+
+        // Airport codes & major non-IANA cities
+        let jfk = try #require(TimeZoneConverter.parse("8am lhr to nrt"))
+        #expect(jfk.source.identifier == "Europe/London" && jfk.target.identifier == "Asia/Tokyo")
+
+        let shenzhen = try #require(TimeZoneConverter.parse("深圳 9点"))
+        #expect(shenzhen.source.identifier == "Asia/Shanghai" && shenzhen.hour == 9)
+    }
+
+    @Test func timeDifferenceAndMultiCityWorldClock() throws {
+        let diffPair = try #require(TimeZoneConverter.parse("时差 纽约 东京"))
+        #expect(diffPair.showsDifference && !diffPair.showsAllTimeZones)
+        #expect(diffPair.source.identifier == "America/New_York" && diffPair.target.identifier == "Asia/Tokyo")
+        let diffRows = TimeZoneConverter.conversions(diffPair, referenceDate: Self.utcDate())
+        #expect(diffRows.count == 1)
+        #expect(diffRows[0].target.differenceText == "+14h")
+
+        let diffSingle = try #require(TimeZoneConverter.parse("时差 南非"))
+        #expect(diffSingle.showsDifference && diffSingle.source.identifier == "Asia/Shanghai" && diffSingle.target.identifier == "Africa/Johannesburg")
+        let singleRows = TimeZoneConverter.conversions(diffSingle, referenceDate: Self.utcDate())
+        #expect(singleRows[0].target.differenceText == "-6h")
+
+        let diffEn = try #require(TimeZoneConverter.parse("diff london and tokyo"))
+        #expect(diffEn.showsDifference && diffEn.source.identifier == "Europe/London" && diffEn.target.identifier == "Asia/Tokyo")
+        let enRows = TimeZoneConverter.conversions(diffEn, referenceDate: Self.utcDate())
+        #expect(enRows[0].target.differenceText == "+9h")
+
+        let diffZhBetween = try #require(TimeZoneConverter.parse("北京和纽约时差"))
+        #expect(diffZhBetween.showsDifference && diffZhBetween.source.identifier == "Asia/Shanghai" && diffZhBetween.target.identifier == "America/New_York")
+
+        let multi = try #require(TimeZoneConverter.parse("东京, 纽约, 南非"))
+        #expect(multi.source.identifier == "Asia/Tokyo")
+        #expect(multi.explicitTargets.map(\.identifier) == ["America/New_York", "Africa/Johannesburg"])
+        let multiRows = TimeZoneConverter.conversions(multi, referenceDate: Self.utcDate())
+        #expect(multiRows.count == 2)
+        #expect(multiRows.map(\.target.identifier) == ["America/New_York", "Africa/Johannesburg"])
+    }
+
+    @Test(arguments: ["UTC", "北京", "Tokyo", "太平洋", "南非", "巴西", "South Africa", "8", "UTC 25", "UTC 8:60", "UTC 8 extra", "100 USD", "1,000 USD", "1+1", "UTC to UTC"])
     func nonTimeZoneQueriesStayNil(_ input: String) {
         #expect(TimeZoneConverter.parse(input) == nil)
     }

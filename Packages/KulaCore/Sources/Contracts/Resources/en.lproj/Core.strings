@@ -14,8 +14,8 @@
 "ChatGPT" = "ChatGPT";
 "Chrome 未运行" = "Chrome is not running";
 "DeepSeek" = "DeepSeek";
-"ECB 参考汇率不含 %@ 或 %@" = "The ECB reference rates do not include %@ or %@";
-"ECB 参考汇率不含该币种" = "The ECB reference rates do not include this currency";
+"参考汇率不含 %@ 或 %@" = "The reference exchange rates do not include %@ or %@";
+"参考汇率不含该币种" = "The reference exchange rates do not include this currency";
 "GitHub 上还没有可用的发布版本。" = "No release is available on GitHub yet.";
 "GitHub 仓库链接无效" = "Invalid GitHub repository URL";
 "GitHub 搜索" = "GitHub Search";
@@ -160,7 +160,7 @@
 "新建提醒事项" = "Create a reminder";
 "新建日程（存在冲突时不会直接创建）" = "Create an event (conflicts prevent immediate creation)";
 "无" = "None";
-"无可用汇率缓存，且无法连接 ECB" = "No cached exchange rates are available and ECB could not be reached";
+"无可用汇率缓存，且无法连接汇率服务" = "No cached exchange rates are available and the exchange-rate service could not be reached";
 "无法创建终端命令。" = "Unable to create the terminal command.";
 "无法启动 AI 运行时：%@" = "Unable to start the AI runtime: %@";
 "无法启动命令：%@\n" = "Could not start the command: %@\n";

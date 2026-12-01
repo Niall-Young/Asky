@@ -880,11 +880,11 @@ final class LauncherModel {
 
     private static func timeZoneRow(_ r: TimeZoneConversionResult) -> SearchResult {
         let offset = r.target.offsetText == r.target.name ? "" : " \(r.target.offsetText)"
-        let day = TimeZonePresentation.dayOffsetText(r.target.dayOffset).map { " \($0)" } ?? ""
+        let badge = r.target.badgeText.map { " \($0)" } ?? ""
         return SearchResult(
             source: .timeZone,
             target: TargetRef(kind: "tz", identifier: r.target.identifier),
-            title: "\(r.target.name)\(offset) \(r.target.formattedTime)\(day)",
+            title: "\(r.target.name)\(offset) \(r.target.formattedTime)\(badge)",
             subtitle: "",
             actions: [],
             score: 100

@@ -111,11 +111,11 @@ public struct IntentRouter: Sendable {
             let rows = TimeZoneConverter.conversions(q, preferredTarget: defaultTimeZoneIdentifier)
             return rows.map { row in
                 let offset = row.target.offsetText == row.target.name ? "" : " \(row.target.offsetText)"
-                let day = TimeZonePresentation.dayOffsetText(row.target.dayOffset).map { " \($0)" } ?? ""
+                let badge = row.target.badgeText.map { " \($0)" } ?? ""
                 return SearchResult(
                     source: .timeZone,
                     target: TargetRef(kind: "tz", identifier: row.target.identifier),
-                    title: "\(row.target.name)\(offset) \(row.target.formattedTime)\(day)",
+                    title: "\(row.target.name)\(offset) \(row.target.formattedTime)\(badge)",
                     subtitle: "",
                     actions: [],
                     score: 100

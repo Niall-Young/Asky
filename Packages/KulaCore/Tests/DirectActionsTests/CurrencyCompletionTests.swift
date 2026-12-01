@@ -64,4 +64,49 @@ import Testing
         }
         #expect(firstQuery.to == "USD")
     }
+
+    @Test func globalCurrenciesAndPrefixSymbols() throws {
+        let zar = try #require(CurrencyQuery.parse("100南非兰特"))
+        #expect(zar.from == "ZAR" && zar.amount == 100 && zar.showsAllCurrencies)
+
+        let twd = try #require(CurrencyQuery.parse("500新台币"))
+        #expect(twd.from == "TWD" && twd.amount == 500)
+
+        let vnd = try #require(CurrencyQuery.parse("100000 越南盾 转 人民币"))
+        #expect(vnd.from == "VND" && vnd.to == "CNY" && !vnd.showsAllCurrencies)
+
+        let aed = try #require(CurrencyQuery.parse("50 AED"))
+        #expect(aed.from == "AED" && aed.amount == 50)
+
+        let rub = try #require(CurrencyQuery.parse("1000卢布"))
+        #expect(rub.from == "RUB" && rub.amount == 1000)
+
+        // Prefix currency symbols
+        let usdPrefix = try #require(CurrencyQuery.parse("$100"))
+        #expect(usdPrefix.from == "USD" && usdPrefix.amount == 100 && usdPrefix.showsAllCurrencies)
+
+        let eurPair = try #require(CurrencyQuery.parse("€20 to cny"))
+        #expect(eurPair.from == "EUR" && eurPair.to == "CNY" && eurPair.amount == 20 && !eurPair.showsAllCurrencies)
+
+        let hkdPrefix = try #require(CurrencyQuery.parse("HK$250"))
+        #expect(hkdPrefix.from == "HKD" && hkdPrefix.amount == 250)
+
+        let ntPrefix = try #require(CurrencyQuery.parse("NT$300 转 USD"))
+        #expect(ntPrefix.from == "TWD" && ntPrefix.to == "USD" && ntPrefix.amount == 300)
+
+        let cnyFullWidth = try #require(CurrencyQuery.parse("￥500"))
+        #expect(cnyFullWidth.from == "CNY" && cnyFullWidth.amount == 500)
+    }
+
+    @Test func openERJSONParsingAndFallback() throws {
+        let json = Data("""
+        {"result":"success","base_code":"EUR","time_last_update_unix":1796083200,"rates":{"EUR":1,"USD":1.1,"CNY":7.7,"ZAR":20.0,"TWD":35.0,"VND":27500}}
+        """.utf8)
+        let rates = try #require(ExchangeRates.parse(json))
+        #expect(rates.date == "2026-12-01")
+        let zarToCny = try #require(rates.convert(100, from: "ZAR", to: "CNY"))
+        #expect(abs(zarToCny.value - 38.5) < 1e-9)
+        let twdToUsd = try #require(rates.convert(35, from: "TWD", to: "USD"))
+        #expect(abs(twdToUsd.value - 1.1) < 1e-9)
+    }
 }

@@ -736,7 +736,7 @@ private struct TimeZoneConversionView: View {
         ConversionValueCard(
             title: endpoint.name,
             subtitle: endpoint.offsetText == endpoint.name ? nil : endpoint.offsetText,
-            badge: TimeZonePresentation.dayOffsetText(endpoint.dayOffset),
+            badge: endpoint.badgeText,
             amount: endpoint.formattedTime
         )
     }

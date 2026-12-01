@@ -1,7 +1,7 @@
 import Foundation
 import Contracts
 
-/// Curated world timezones, flags, and display helpers shared by the launcher, settings, and tests.
+/// Curated world timezones and display helpers shared by the launcher, settings, and tests.
 public enum TimeZonePresentation {
     public static let defaultIdentifier = "Asia/Shanghai"
 
@@ -67,6 +67,11 @@ public enum TimeZonePresentation {
     public static func name(for identifier: String) -> String {
         if let preset = presetByIdentifier[identifier] { return preset.localizedName }
         if identifier.hasPrefix("UTC") || identifier.hasPrefix("GMT") { return identifier }
+        if let regionCode = TimeZoneData.regionCodeByTimeZone[identifier],
+           let localizedRegion = Locale.current.localizedString(forRegionCode: regionCode),
+           !localizedRegion.isEmpty {
+            return localizedRegion
+        }
         if let last = identifier.split(separator: "/").last {
             return last.replacingOccurrences(of: "_", with: " ")
         }
@@ -84,6 +89,19 @@ public enum TimeZonePresentation {
             return "UTC\(sign)\(hours)"
         }
         return String(format: "UTC%@%d:%02d", sign, hours, minutes)
+    }
+
+    public static func differenceText(from source: TimeZone, to target: TimeZone, at date: Date = Date()) -> String {
+        let diffMinutes = (target.secondsFromGMT(for: date) - source.secondsFromGMT(for: date)) / 60
+        if diffMinutes == 0 { return "0h" }
+        let sign = diffMinutes > 0 ? "+" : "-"
+        let absMinutes = abs(diffMinutes)
+        let hours = absMinutes / 60
+        let minutes = absMinutes % 60
+        if minutes == 0 {
+            return "\(sign)\(hours)h"
+        }
+        return "\(sign)\(hours)h \(minutes)m"
     }
 
     public static func dayOffsetText(_ dayOffset: Int) -> String? {
@@ -124,13 +142,27 @@ public struct TimeZoneQuery: Sendable, Equatable {
     public var hour: Int?
     public var minute: Int?
     public var showsAllTimeZones: Bool
+    /// Explicit list of targets for multi-city world clock queries (e.g. "东京, 纽约, 南非").
+    public var explicitTargets: [TimeZoneSpec]
+    /// True for time-difference queries (e.g. "时差 纽约 东京", "diff london and tokyo").
+    public var showsDifference: Bool
 
-    public init(source: TimeZoneSpec, target: TimeZoneSpec, hour: Int? = nil, minute: Int? = nil, showsAllTimeZones: Bool = false) {
+    public init(
+        source: TimeZoneSpec,
+        target: TimeZoneSpec,
+        hour: Int? = nil,
+        minute: Int? = nil,
+        showsAllTimeZones: Bool = false,
+        explicitTargets: [TimeZoneSpec] = [],
+        showsDifference: Bool = false
+    ) {
         self.source = source
         self.target = target
         self.hour = hour
         self.minute = minute
         self.showsAllTimeZones = showsAllTimeZones
+        self.explicitTargets = explicitTargets
+        self.showsDifference = showsDifference
     }
 
     public var isNow: Bool { hour == nil }
@@ -142,17 +174,36 @@ public struct TimeZoneEndpoint: Sendable, Equatable {
     public var formattedTime: String
     public var offsetText: String
     public var dayOffset: Int
+    public var differenceText: String?
 
-    public init(identifier: String, name: String, formattedTime: String, offsetText: String, dayOffset: Int = 0) {
+    public init(
+        identifier: String,
+        name: String,
+        formattedTime: String,
+        offsetText: String,
+        dayOffset: Int = 0,
+        differenceText: String? = nil
+    ) {
         self.identifier = identifier
         self.name = name
         self.formattedTime = formattedTime
         self.offsetText = offsetText
         self.dayOffset = dayOffset
+        self.differenceText = differenceText
+    }
+
+    public var badgeText: String? {
+        let day = TimeZonePresentation.dayOffsetText(dayOffset)
+        switch (differenceText, day) {
+        case (let diff?, let d?): return "\(diff) · \(d)"
+        case (let diff?, nil): return diff
+        case (nil, let d?): return d
+        case (nil, nil): return nil
+        }
     }
 
     public var subtitle: String {
-        if let badge = TimeZonePresentation.dayOffsetText(dayOffset) {
+        if let badge = badgeText {
             return "\(offsetText) \(badge)"
         }
         return offsetText
@@ -171,168 +222,90 @@ public struct TimeZoneConversionResult: Sendable, Equatable {
     }
 }
 
-/// Parses and converts timezone expressions such as "UTC 8", "8:30 PST to Beijing", "东京 9点", "UTC+8 14:00".
+/// Parses and converts timezone expressions across all IANA cities, 240+ countries/regions (ZH/EN),
+/// curated aliases, offsets, time differences, and multi-city world clocks.
 public enum TimeZoneConverter {
-    private static let aliases: [String: String] = [
-        // Abbreviations
-        "utc": "UTC",
-        "gmt": "UTC",
-        "bjt": "Asia/Shanghai",
-        "cst": "Asia/Shanghai",
-        "hkt": "Asia/Hong_Kong",
-        "sgt": "Asia/Singapore",
-        "jst": "Asia/Tokyo",
-        "kst": "Asia/Seoul",
-        "ict": "Asia/Bangkok",
-        "gst": "Asia/Dubai",
-        "ist": "Asia/Kolkata",
-        "bst": "Europe/London",
-        "cet": "Europe/Paris",
-        "cest": "Europe/Paris",
-        "est": "America/New_York",
-        "edt": "America/New_York",
-        "et": "America/New_York",
-        "pst": "America/Los_Angeles",
-        "pdt": "America/Los_Angeles",
-        "pt": "America/Los_Angeles",
-        "cdt": "America/Chicago",
-        "ct": "America/Chicago",
-        "mst": "America/Denver",
-        "mdt": "America/Denver",
-        "mt": "America/Denver",
-        "aest": "Australia/Sydney",
-        "aedt": "Australia/Sydney",
-        "nzst": "Pacific/Auckland",
-        "nzdt": "Pacific/Auckland",
+    // MARK: - Four-Tier Lookup Tables
 
-        // English cities & regions (spaces stripped or joined)
-        "beijing": "Asia/Shanghai",
-        "shanghai": "Asia/Shanghai",
-        "china": "Asia/Shanghai",
-        "hongkong": "Asia/Hong_Kong",
-        "taipei": "Asia/Taipei",
-        "taiwan": "Asia/Taipei",
-        "tokyo": "Asia/Tokyo",
-        "japan": "Asia/Tokyo",
-        "seoul": "Asia/Seoul",
-        "korea": "Asia/Seoul",
-        "singapore": "Asia/Singapore",
-        "bangkok": "Asia/Bangkok",
-        "thailand": "Asia/Bangkok",
-        "dubai": "Asia/Dubai",
-        "india": "Asia/Kolkata",
-        "mumbai": "Asia/Kolkata",
-        "delhi": "Asia/Kolkata",
-        "london": "Europe/London",
-        "paris": "Europe/Paris",
-        "france": "Europe/Paris",
-        "berlin": "Europe/Berlin",
-        "frankfurt": "Europe/Berlin",
-        "germany": "Europe/Berlin",
-        "newyork": "America/New_York",
-        "nyc": "America/New_York",
-        "losangeles": "America/Los_Angeles",
-        "sanfrancisco": "America/Los_Angeles",
-        "seattle": "America/Los_Angeles",
-        "chicago": "America/Chicago",
-        "denver": "America/Denver",
-        "toronto": "America/Toronto",
-        "vancouver": "America/Vancouver",
-        "sydney": "Australia/Sydney",
-        "melbourne": "Australia/Sydney",
-        "auckland": "Pacific/Auckland",
-        "pacific": "America/Los_Angeles",
-        "eastern": "America/New_York",
-        "central": "America/Chicago",
-        "mountain": "America/Denver",
-        "europe": "Europe/Paris",
-        "centraleurope": "Europe/Paris",
-        "centraleuropean": "Europe/Paris",
-        "uk": "Europe/London",
-        "britain": "Europe/London",
-        "australia": "Australia/Sydney",
+    private static func fold(_ text: String) -> String {
+        text.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: Locale(identifier: "en_US_POSIX"))
+            .replacingOccurrences(of: "’", with: "'")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+    }
 
-        // Chinese cities & regions
-        "北京": "Asia/Shanghai",
-        "中国": "Asia/Shanghai",
-        "上海": "Asia/Shanghai",
-        "香港": "Asia/Hong_Kong",
-        "台北": "Asia/Taipei",
-        "台湾": "Asia/Taipei",
-        "东京": "Asia/Tokyo",
-        "日本": "Asia/Tokyo",
-        "首尔": "Asia/Seoul",
-        "韩国": "Asia/Seoul",
-        "新加坡": "Asia/Singapore",
-        "曼谷": "Asia/Bangkok",
-        "泰国": "Asia/Bangkok",
-        "迪拜": "Asia/Dubai",
-        "印度": "Asia/Kolkata",
-        "孟买": "Asia/Kolkata",
-        "新德里": "Asia/Kolkata",
-        "伦敦": "Europe/London",
-        "英国": "Europe/London",
-        "巴黎": "Europe/Paris",
-        "法国": "Europe/Paris",
-        "柏林": "Europe/Berlin",
-        "法兰克福": "Europe/Berlin",
-        "德国": "Europe/Berlin",
-        "中欧": "Europe/Paris",
-        "欧洲中部": "Europe/Paris",
-        "欧洲": "Europe/Paris",
-        "纽约": "America/New_York",
-        "美东": "America/New_York",
-        "东部": "America/New_York",
-        "美国东部": "America/New_York",
-        "北美东部": "America/New_York",
-        "洛杉矶": "America/Los_Angeles",
-        "旧金山": "America/Los_Angeles",
-        "硅谷": "America/Los_Angeles",
-        "西雅图": "America/Los_Angeles",
-        "美西": "America/Los_Angeles",
-        "太平洋": "America/Los_Angeles",
-        "美国西部": "America/Los_Angeles",
-        "美国太平洋": "America/Los_Angeles",
-        "北美太平洋": "America/Los_Angeles",
-        "芝加哥": "America/Chicago",
-        "美中": "America/Chicago",
-        "中部": "America/Chicago",
-        "美国中部": "America/Chicago",
-        "北美中部": "America/Chicago",
-        "丹佛": "America/Denver",
-        "山地": "America/Denver",
-        "美国山地": "America/Denver",
-        "北美山地": "America/Denver",
-        "多伦多": "America/Toronto",
-        "温哥华": "America/Vancouver",
-        "悉尼": "Australia/Sydney",
-        "墨尔本": "Australia/Sydney",
-        "澳洲": "Australia/Sydney",
-        "澳大利亚": "Australia/Sydney",
-        "澳东": "Australia/Sydney",
-        "澳大利亚东部": "Australia/Sydney",
-        "澳洲东部": "Australia/Sydney",
-        "奥克兰": "Pacific/Auckland",
-        "新西兰": "Pacific/Auckland",
-        "协调世界时": "UTC",
-        "世界标准": "UTC",
-        "格林尼治": "UTC",
-        "格林威治": "UTC",
-    ]
+    private static func compact(_ folded: String) -> String {
+        folded.replacingOccurrences(of: " ", with: "")
+    }
 
-    /// Dynamic lookup from Foundation's localized timezone names (zh-Hans and en) for all presets.
+    /// Tier 1: Curated aliases (abbreviations, non-IANA cities, airport codes, ZH/EN regions).
+    private static let aliases: [String: String] = {
+        var map: [String: String] = [:]
+        for (tz, names) in TimeZoneData.aliasGroups {
+            for raw in names {
+                let key = fold(raw)
+                map[key] = tz
+                let comp = compact(key)
+                if comp != key { map[comp] = tz }
+            }
+        }
+        return map
+    }()
+
+    /// Tier 2: Foundation's full IANA city database (~440+ cities, never hand-listed).
+    private static let ianaCities: [String: String] = {
+        var map: [String: String] = [:]
+        for identifier in TimeZone.knownTimeZoneIdentifiers {
+            guard let last = identifier.split(separator: "/").last else { continue }
+            let city = fold(last.replacingOccurrences(of: "_", with: " "))
+            guard !city.isEmpty else { continue }
+            if map[city] == nil { map[city] = identifier }
+            let comp = compact(city)
+            if comp != city, map[comp] == nil { map[comp] = identifier }
+        }
+        return map
+    }()
+
+    /// Tier 3: All 240+ ISO 3166-1 countries/regions localized via Foundation in zh-Hans, zh-Hant, and en.
+    private static let countryZones: [String: String] = {
+        var map: [String: String] = [:]
+        let locales = [
+            Locale(identifier: "zh_Hans"),
+            Locale(identifier: "zh_Hant"),
+            Locale(identifier: "en_US_POSIX"),
+        ]
+        for (regionCode, tz) in TimeZoneData.countryPrimaryTimeZones {
+            for locale in locales {
+                guard let name = locale.localizedString(forRegionCode: regionCode), !name.isEmpty else { continue }
+                let key = fold(name)
+                if map[key] == nil { map[key] = tz }
+                let comp = compact(key)
+                if comp != key, map[comp] == nil { map[comp] = tz }
+                // Also register forms without parenthetical qualifiers, e.g. "中国香港特别行政区" / "Congo (DRC)".
+                if let parenIdx = key.firstIndex(of: "(") {
+                    let stripped = key[..<parenIdx].trimmingCharacters(in: .whitespaces)
+                    if !stripped.isEmpty, map[stripped] == nil { map[stripped] = tz }
+                }
+            }
+        }
+        return map
+    }()
+
+    /// Tier 4: Foundation localized timezone names across all IANA identifiers (zh-Hans and en).
     private static let localizedZoneNames: [String: String] = {
         var map: [String: String] = [:]
         let locales = [Locale(identifier: "zh_Hans"), Locale(identifier: "en_US_POSIX")]
         let styles: [TimeZone.NameStyle] = [.generic, .standard, .daylightSaving]
-        for preset in TimeZonePresentation.presets {
-            guard let tz = TimeZoneSpec(identifier: preset.identifier).resolveTimeZone() else { continue }
+        // Seed presets first so canonical preset zones win over obscure aliases sharing a localized name.
+        let orderedIDs = TimeZonePresentation.presets.map(\.identifier) + TimeZone.knownTimeZoneIdentifiers
+        for id in orderedIDs {
+            guard let tz = TimeZoneSpec(identifier: id).resolveTimeZone() else { continue }
             for locale in locales {
                 for style in styles {
-                    if let name = tz.localizedName(for: style, locale: locale)?.lowercased(), !name.isEmpty {
-                        map[name] = preset.identifier
-                        map[name.replacingOccurrences(of: " ", with: "")] = preset.identifier
-                    }
+                    guard let raw = tz.localizedName(for: style, locale: locale), !raw.isEmpty else { continue }
+                    let key = fold(raw)
+                    if map[key] == nil { map[key] = id }
+                    let comp = compact(key)
+                    if comp != key, map[comp] == nil { map[comp] = id }
                 }
             }
         }
@@ -341,18 +314,7 @@ public enum TimeZoneConverter {
 
     private static let explicitZoneSuffixes = [
         "标准时间", "夏令时间", "夏令时", "冬令时", "时间", "时区",
-        "standardtime", "daylighttime", "time",
-    ]
-
-    private static let multiWordPhrases: [(pattern: String, replacement: String)] = [
-        ("new york", "newyork"),
-        ("los angeles", "losangeles"),
-        ("san francisco", "sanfrancisco"),
-        ("hong kong", "hongkong"),
-        ("central european", "centraleuropean"),
-        ("central europe", "centraleurope"),
-        ("standard time", "standardtime"),
-        ("daylight time", "daylighttime"),
+        "standard time", "daylight time", "standardtime", "daylighttime", "time",
     ]
 
     private static let universalEntryKeywords: Set<String> = [
@@ -360,16 +322,18 @@ public enum TimeZoneConverter {
     ]
 
     private static let entryPrefixes = [
-        "时区 ", "世界时间 ", "tz ", "timezone ", "time in ", "time ",
+        "时区 ", "世界时间 ", "世界时钟 ", "tz ", "timezone ", "time in ", "time at ", "time ",
     ]
 
+    // MARK: - Public Entry Points
+
     /// Parses timezone conversion queries.
-    /// Examples: "UTC 8", "太平洋时间", "时区", "东八区 9点", "UTC 8 to Tokyo", "东京现在几点".
+    /// Examples: "UTC 8", "时区 南非", "南非现在几点", "时差 纽约 东京", "东京, 纽约, 南非", "UTC 8 to Tokyo".
     public static func parse(_ input: String, defaultTarget: String = TimeZonePresentation.defaultIdentifier) -> TimeZoneQuery? {
         let trimmed = input.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return nil }
+        guard !trimmed.isEmpty, trimmed.count <= 128 else { return nil }
 
-        // Normalize full-width colons/spaces/signs and common multi-word phrases.
+        // Normalize full-width colons/spaces/signs.
         var normalized = trimmed
             .replacingOccurrences(of: "：", with: ":")
             .replacingOccurrences(of: "＋", with: "+")
@@ -377,7 +341,7 @@ public enum TimeZoneConverter {
             .replacingOccurrences(of: "　", with: " ")
 
         // 1. Universal entry keyword ("时区", "世界时间", "tz", "timezone", "world clock")
-        let compactLower = normalized.lowercased().replacingOccurrences(of: " ", with: "")
+        let compactLower = compact(fold(normalized))
         if universalEntryKeywords.contains(compactLower) {
             let sourceID = TimeZonePresentation.normalizedIdentifier(defaultTarget)
             let targetID = TimeZonePresentation.targetIdentifiers(
@@ -393,10 +357,21 @@ public enum TimeZoneConverter {
             )
         }
 
-        // 2. Entry prefix ("时区 太平洋", "时区 8:00", "tz tokyo", "time in london")
+        // 2. Time difference query ("时差 纽约 东京", "时差 南非", "北京和纽约时差", "diff london and tokyo", "diff paris")
+        if let diffQuery = parseDifference(normalized, defaultTarget: defaultTarget) {
+            return diffQuery
+        }
+
+        // 3. Multi-city world clock ("东京, 纽约, 南非", "tokyo, london, new york")
+        if let multiQuery = parseMultiCity(normalized) {
+            return multiQuery
+        }
+
+        // 4. Entry prefix ("时区 南非", "时区 8:00", "tz tokyo", "time in south africa")
         var hadEntryPrefix = false
+        let loweredNormalized = normalized.lowercased()
         for prefix in entryPrefixes {
-            if normalized.lowercased().hasPrefix(prefix) {
+            if loweredNormalized.hasPrefix(prefix) {
                 let rest = String(normalized.dropFirst(prefix.count)).trimmingCharacters(in: .whitespaces)
                 if !rest.isEmpty {
                     normalized = rest
@@ -429,11 +404,7 @@ public enum TimeZoneConverter {
             )
         }
 
-        for (pattern, replacement) in multiWordPhrases {
-            normalized = normalized.replacingOccurrences(of: pattern, with: replacement, options: .caseInsensitive)
-        }
-
-        // Normalize natural Chinese question suffixes: "太平洋现在几点", "东京几点了" -> "太平洋 现在"
+        // Normalize natural Chinese question suffixes: "南非现在几点", "东京几点了" -> "南非 现在"
         for questionSuffix in ["现在几点了", "现在几点钟", "现在几点", "几点了", "几点钟", "几点"] {
             if normalized.hasSuffix(questionSuffix), normalized.count > questionSuffix.count {
                 let prefix = String(normalized.dropLast(questionSuffix.count)).trimmingCharacters(in: .whitespaces)
@@ -444,13 +415,7 @@ public enum TimeZoneConverter {
             }
         }
 
-        // Normalize "<zone> time" (two tokens) into "<zone>time" so "Pacific Time" / "London time" trigger standalone.
-        let spaceParts = normalized.split(whereSeparator: \.isWhitespace).map(String.init)
-        if spaceParts.count == 2, ["time", "standardtime", "daylighttime"].contains(spaceParts[1].lowercased()) {
-            normalized = spaceParts[0] + spaceParts[1]
-        }
-
-        // Check for explicit target separator: "to", "in", "->", "→", "=", "转", "换成", "换算成", "换算"
+        // 5. Explicit target separator: "to", "in", "->", "→", "=", "转", "换成", "换算成", "换算"
         if let (lhs, rhs) = splitTargetPair(normalized) {
             guard let targetZone = parseZone(rhs),
                   let (sourceZone, parsedTime) = parseSourceAndTime(lhs, allowStandaloneNow: true) else {
@@ -468,7 +433,7 @@ public enum TimeZoneConverter {
             )
         }
 
-        // Single-source query
+        // 6. Single-source query
         guard let (sourceZone, parsedTime) = parseSourceAndTime(normalized, allowStandaloneNow: hadEntryPrefix) else {
             return nil
         }
@@ -507,7 +472,9 @@ public enum TimeZoneConverter {
         )
 
         let targetSpecs: [TimeZoneSpec]
-        if query.showsAllTimeZones {
+        if !query.explicitTargets.isEmpty {
+            targetSpecs = query.explicitTargets
+        } else if query.showsAllTimeZones {
             let primary = preferredTarget ?? query.target.identifier
             targetSpecs = TimeZonePresentation.targetIdentifiers(
                 from: query.source.identifier,
@@ -522,12 +489,16 @@ public enum TimeZoneConverter {
             let targetTime = formatTime(instant, in: targetTZ)
             let targetOffset = TimeZonePresentation.offsetText(for: targetTZ, at: instant)
             let dayOffset = calendarDayOffset(from: sourceDay, instant: instant, targetTimeZone: targetTZ)
+            let diffText = query.showsDifference
+                ? TimeZonePresentation.differenceText(from: sourceTZ, to: targetTZ, at: instant)
+                : nil
             let targetEndpoint = TimeZoneEndpoint(
                 identifier: spec.identifier,
                 name: spec.displayName ?? TimeZonePresentation.name(for: spec.identifier),
                 formattedTime: targetTime,
                 offsetText: targetOffset,
-                dayOffset: dayOffset
+                dayOffset: dayOffset,
+                differenceText: diffText
             )
             return TimeZoneConversionResult(
                 source: sourceEndpoint,
@@ -535,6 +506,103 @@ public enum TimeZoneConverter {
                 showsAllTimeZones: query.showsAllTimeZones
             )
         }
+    }
+
+    // MARK: - Time Difference & Multi-City Parsers
+
+    private static func parseDifference(_ text: String, defaultTarget: String) -> TimeZoneQuery? {
+        let lower = text.lowercased()
+        var body: String?
+
+        for prefix in ["time difference between ", "time difference ", "time diff ", "difference between ", "difference ", "diff ", "时差 ", "时差"] {
+            if lower.hasPrefix(prefix), text.count > prefix.count {
+                body = String(text.dropFirst(prefix.count)).trimmingCharacters(in: .whitespaces)
+                break
+            }
+        }
+        if body == nil, text.hasSuffix("时差"), text.count > 2 {
+            body = String(text.dropLast(2)).trimmingCharacters(in: .whitespaces)
+            if let b = body, b.hasSuffix("的") {
+                body = String(b.dropLast()).trimmingCharacters(in: .whitespaces)
+            }
+        }
+        guard let body, !body.isEmpty else { return nil }
+
+        // Try two-zone pair first ("纽约 东京", "北京和纽约", "london and tokyo", "nyc & sf")
+        if let (first, second) = parseZonePair(body) {
+            return TimeZoneQuery(
+                source: first,
+                target: second,
+                hour: nil,
+                minute: nil,
+                showsAllTimeZones: false,
+                showsDifference: true
+            )
+        }
+
+        // Single zone ("时差 南非", "diff paris"): compare default timezone to target
+        if let target = parseZone(body) {
+            let sourceID = TimeZonePresentation.normalizedIdentifier(defaultTarget)
+            return TimeZoneQuery(
+                source: TimeZoneSpec(identifier: sourceID),
+                target: target,
+                hour: nil,
+                minute: nil,
+                showsAllTimeZones: false,
+                showsDifference: true
+            )
+        }
+        return nil
+    }
+
+    private static func parseZonePair(_ text: String) -> (TimeZoneSpec, TimeZoneSpec)? {
+        for sep in [" and ", " & ", " to ", " 和 ", " 与 ", " 跟 ", "和", "与", "跟", "、", ",", "，"] {
+            if let range = text.range(of: sep, options: .caseInsensitive) {
+                let lhs = String(text[..<range.lowerBound]).trimmingCharacters(in: .whitespaces)
+                let rhs = String(text[range.upperBound...]).trimmingCharacters(in: .whitespaces)
+                if let a = parseZone(lhs), let b = parseZone(rhs) {
+                    return (a, b)
+                }
+            }
+        }
+        let words = text.split(whereSeparator: \.isWhitespace).map(String.init)
+        guard words.count >= 2 else { return nil }
+        for split in 1..<words.count {
+            let lhs = words[..<split].joined(separator: " ")
+            let rhs = words[split...].joined(separator: " ")
+            if let a = parseZone(lhs), let b = parseZone(rhs) {
+                return (a, b)
+            }
+        }
+        return nil
+    }
+
+    private static func parseMultiCity(_ text: String) -> TimeZoneQuery? {
+        guard text.contains(",") || text.contains("，") else { return nil }
+        let parts = text
+            .replacingOccurrences(of: "，", with: ",")
+            .split(separator: ",", omittingEmptySubsequences: false)
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+        guard parts.count >= 2, parts.allSatisfy({ !$0.isEmpty }) else { return nil }
+
+        var zones: [TimeZoneSpec] = []
+        for part in parts {
+            guard let z = parseZone(part) else { return nil }
+            if !zones.contains(where: { $0.identifier == z.identifier && $0.fixedOffsetSeconds == z.fixedOffsetSeconds }) {
+                zones.append(z)
+            }
+        }
+        guard zones.count >= 2 else { return nil }
+        let source = zones[0]
+        let targets = Array(zones.dropFirst())
+        return TimeZoneQuery(
+            source: source,
+            target: targets[0],
+            hour: nil,
+            minute: nil,
+            showsAllTimeZones: false,
+            explicitTargets: targets
+        )
     }
 
     // MARK: - Parsing Helpers
@@ -545,7 +613,6 @@ public enum TimeZoneConverter {
     }
 
     private static func splitTargetPair(_ text: String) -> (String, String)? {
-        // Symbol / Chinese separators (may appear with or without spaces)
         for sep in ["换算成", "换算", "换成", "->", "→", "="] {
             if let range = text.range(of: sep) {
                 let lhs = String(text[..<range.lowerBound]).trimmingCharacters(in: .whitespaces)
@@ -553,13 +620,11 @@ public enum TimeZoneConverter {
                 if !lhs.isEmpty, !rhs.isEmpty { return (lhs, rhs) }
             }
         }
-        // "转" separator
         if let range = text.range(of: "转") {
             let lhs = String(text[..<range.lowerBound]).trimmingCharacters(in: .whitespaces)
             let rhs = String(text[range.upperBound...]).trimmingCharacters(in: .whitespaces)
             if !lhs.isEmpty, !rhs.isEmpty { return (lhs, rhs) }
         }
-        // Word separators " to " / " in "
         let tokens = text.split(whereSeparator: \.isWhitespace).map(String.init)
         for (index, token) in tokens.enumerated() where index > 0 && index < tokens.count - 1 {
             let lower = token.lowercased()
@@ -581,41 +646,35 @@ public enum TimeZoneConverter {
             }
         }
 
-        // Split whitespace tokens, and also handle glued Chinese zone + time like "东京9点" or "北京时间14:00".
-        let rawTokens = tokenize(text)
-        guard !rawTokens.isEmpty else { return nil }
-
-        // Single token:
-        // - In explicit pair ("UTC to Beijing") or with entry prefix ("时区 太平洋"), allow standalone zone as "now"
-        // - Otherwise allow explicit time/zone suffixes ("太平洋时间", "东京时区", "PacificTime"),
-        //   Chinese zone numbers ("东八区", "西八区", "零时区"), or signed offsets ("UTC+8", "GMT-5")
-        if rawTokens.count == 1 {
-            let token = rawTokens[0]
-            if let zone = parseZone(token) {
-                if allowStandaloneNow || hasExplicitZoneSuffix(token) || zone.fixedOffsetSeconds != nil {
-                    return (zone, nil)
-                }
+        // Whole phrase as a standalone zone (supports multi-word zones like "South Africa", "Pacific Time", "Cape Town")
+        if let wholeZone = parseZone(text) {
+            if allowStandaloneNow || hasExplicitZoneSuffix(text) || wholeZone.fixedOffsetSeconds != nil {
+                return (wholeZone, nil)
             }
             return nil
         }
 
-        // Merge "8 am" / "8:30 pm" into a single time token
+        // Split whitespace tokens, or glued Chinese zone + time like "东京9点" / "南非14:00"
+        let rawTokens = tokenize(text)
         let tokens = mergeMeridiemTokens(rawTokens)
-        guard tokens.count == 2 else { return nil }
+        guard tokens.count >= 2 else { return nil }
 
-        let a = tokens[0]
-        let b = tokens[1]
+        // "<multi-word zone> <time|now>"
+        let last = tokens[tokens.count - 1]
+        let leadingPhrase = tokens.dropLast().joined(separator: " ")
+        if let zone = parseZone(leadingPhrase) {
+            if isNowKeyword(last) { return (zone, nil) }
+            if let time = parseTime(last) { return (zone, time) }
+        }
 
-        // "<zone> <time|now>"
-        if let zone = parseZone(a) {
-            if isNowKeyword(b) { return (zone, nil) }
-            if let time = parseTime(b) { return (zone, time) }
+        // "<time|now> <multi-word zone>"
+        let first = tokens[0]
+        let trailingPhrase = tokens.dropFirst().joined(separator: " ")
+        if let zone = parseZone(trailingPhrase) {
+            if isNowKeyword(first) { return (zone, nil) }
+            if let time = parseTime(first) { return (zone, time) }
         }
-        // "<time|now> <zone>"
-        if let zone = parseZone(b) {
-            if isNowKeyword(a) { return (zone, nil) }
-            if let time = parseTime(a) { return (zone, time) }
-        }
+
         return nil
     }
 
@@ -624,10 +683,9 @@ public enum TimeZoneConverter {
         if parts.count > 1 { return parts }
         guard let only = parts.first else { return [] }
 
-        // Do not split if the whole token is already a known zone like "太平洋时间", "东八区", or "UTC+8".
         if parseZone(only) != nil { return [only] }
 
-        // Try splitting at every boundary where one side is a valid zone and the other is a valid time or "now".
+        // Try splitting glued zone+time or time+zone like "东京9点" or "南非8:30"
         for idx in only.indices.dropFirst() {
             let left = String(only[..<idx])
             let right = String(only[idx...])
@@ -671,17 +729,16 @@ public enum TimeZoneConverter {
     }
 
     private static func hasExplicitZoneSuffix(_ token: String) -> Bool {
-        let lower = token.lowercased()
-        if explicitZoneSuffixes.contains(where: { lower.hasSuffix($0) && lower.count > $0.count }) {
+        let folded = fold(token)
+        if explicitZoneSuffixes.contains(where: { folded.hasSuffix($0) && folded.count > $0.count }) {
             return true
         }
-        return localizedZoneNames[lower] != nil
+        return localizedZoneNames[folded] != nil || localizedZoneNames[compact(folded)] != nil
     }
 
     private static func parseZone(_ token: String) -> TimeZoneSpec? {
         let trimmed = token.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return nil }
-        let lower = trimmed.lowercased()
 
         // 1. Fixed offset: UTC+8, UTC-5, UTC+05:30, GMT+8, GMT-4
         if let fixed = parseFixedOffset(trimmed) {
@@ -693,15 +750,19 @@ public enum TimeZoneConverter {
             return zhOffset
         }
 
-        // 3. Direct alias or Foundation localized timezone name
-        if let id = aliases[lower] ?? localizedZoneNames[lower] {
+        let folded = fold(trimmed)
+        let comp = compact(folded)
+
+        // 3. Four-tier lookup: curated aliases > full IANA cities > 240+ localized countries > localized TZ names
+        if let id = lookupIdentifier(folded: folded, compact: comp) {
             return TimeZoneSpec(identifier: id)
         }
 
-        // 4. Strip explicit time/zone suffixes ("太平洋时间" -> "太平洋", "日本标准时间" -> "日本", "PacificTime" -> "pacific")
-        for suffix in explicitZoneSuffixes where lower.hasSuffix(suffix) && lower.count > suffix.count {
-            let stem = String(lower.dropLast(suffix.count)).trimmingCharacters(in: .whitespaces)
-            if let id = aliases[stem] ?? localizedZoneNames[stem] {
+        // 4. Strip explicit time/zone suffixes ("南非时间" -> "南非", "South Africa Time" -> "South Africa")
+        for suffix in explicitZoneSuffixes where folded.hasSuffix(suffix) && folded.count > suffix.count {
+            let stem = String(folded.dropLast(suffix.count)).trimmingCharacters(in: .whitespaces)
+            guard !stem.isEmpty else { continue }
+            if let id = lookupIdentifier(folded: stem, compact: compact(stem)) {
                 return TimeZoneSpec(identifier: id)
             }
             if let fixed = parseFixedOffset(stem) {
@@ -717,6 +778,14 @@ public enum TimeZoneConverter {
             return TimeZoneSpec(identifier: tz.identifier)
         }
 
+        return nil
+    }
+
+    private static func lookupIdentifier(folded: String, compact: String) -> String? {
+        if let id = aliases[folded] ?? aliases[compact] { return id }
+        if let id = ianaCities[folded] ?? ianaCities[compact] { return id }
+        if let id = countryZones[folded] ?? countryZones[compact] { return id }
+        if let id = localizedZoneNames[folded] ?? localizedZoneNames[compact] { return id }
         return nil
     }
 
@@ -776,12 +845,10 @@ public enum TimeZoneConverter {
         let trimmed = token.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return nil }
 
-        // 1. Chinese period + time: 上午8点, 下午3点半, 晚上8点30分, 8点, 8点半, 14点15
         if let zh = parseChineseTime(trimmed) {
             return zh
         }
 
-        // 2. 12-hour or 24-hour ASCII time: 8, 08, 14, 8:30, 08:30, 8am, 8:30pm
         let lower = trimmed.lowercased()
         let pattern = #"^([0-9]{1,2})(?::([0-9]{2}))?(am|pm)?$"#
         guard let regex = try? NSRegularExpression(pattern: pattern),
