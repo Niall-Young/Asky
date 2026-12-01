@@ -17,6 +17,7 @@ import Testing
         #expect(yuan.from == "CNY" && yuan.showsAllCurrencies)
         #expect(!CurrencyPresentation.targetCodes(from: "CNY").contains("CNY"))
         #expect(CurrencyPresentation.flag(for: "CNY") == "🇨🇳")
+        #expect(CurrencyPresentation.flag(for: "TWD") == "🇨🇳")
         #expect(CurrencyQuery.known.allSatisfy { CurrencyPresentation.flag(for: $0) != nil })
     }
 

@@ -6,6 +6,7 @@ public enum CurrencyPresentation {
 
     private static let regionOverrides: [String: String] = [
         "EUR": "EU",
+        "TWD": "CN",
         "ANG": "CW",
         "XCG": "CW",
         "XAF": "CM",
