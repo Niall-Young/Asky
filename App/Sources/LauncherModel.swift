@@ -887,7 +887,7 @@ final class LauncherModel {
         return SearchResult(source: .currency, target: TargetRef(kind: "fx", identifier: q.to),
                             title: "\(CurrencyPresentation.name(for: q.to)) \(q.to) \(v)",
                             subtitle: "",
-                            actions: [], score: 100)
+                            actions: [.copy(v)], score: 100)
     }
 
     private static func timeZoneRow(_ r: TimeZoneConversionResult) -> SearchResult {
@@ -898,7 +898,7 @@ final class LauncherModel {
             target: TargetRef(kind: "tz", identifier: r.target.identifier),
             title: "\(r.target.name)\(offset) \(r.target.formattedTime)\(badge)",
             subtitle: "",
-            actions: [],
+            actions: [.copy(r.target.formattedTime)],
             score: 100
         )
     }
@@ -964,8 +964,16 @@ final class LauncherModel {
             actionSelection = min(max(actionSelection + delta, 0), max(0, secondaryActions.count - 1))
             return
         }
-        guard currencyConversion == nil, timeZoneConversion == nil, unitConversion == nil, !results.isEmpty else { return }
+        // Currency and timezone rows are selectable so ↵ copies the highlighted value.
+        guard unitConversion == nil, !results.isEmpty else { return }
         selection = min(max(selection + delta, 0), results.count - 1)
+    }
+
+    /// Clicking a currency/timezone card or row selects it and copies its value, like ↵.
+    func activateConversion(at index: Int) {
+        guard currencyConversion != nil || timeZoneConversion != nil, results.indices.contains(index) else { return }
+        selection = index
+        submit(.executeSelection)
     }
 
     /// ⌥⌘C copies the selected file/app path, like Finder's "Copy as Pathname".
@@ -1332,7 +1340,7 @@ extension LauncherModel {
     }
 
     var selectedActionResult: SearchResult? {
-        guard currencyConversion == nil, timeZoneConversion == nil, unitConversion == nil, terminal == nil, results.indices.contains(selection) else { return nil }
+        guard unitConversion == nil, terminal == nil, results.indices.contains(selection) else { return nil }
         return results[selection]
     }
 
