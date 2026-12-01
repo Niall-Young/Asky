@@ -63,6 +63,8 @@ enum LauncherWindowRegression {
                         try await checkAliasResults()
                     } else if CommandLine.arguments.contains("--command-actions") {
                         try await checkCommandActions()
+                    } else if CommandLine.arguments.contains("--shortcut-keycaps") {
+                        try checkShortcutKeyCaps()
                     } else if CommandLine.arguments.contains("--action-bar") {
                         try await checkActionBar()
                     } else if CommandLine.arguments.contains("--file-preview") {
@@ -84,6 +86,7 @@ enum LauncherWindowRegression {
                     } else if CommandLine.arguments.contains("--ai-routing") {
                         try await checkAIRouting()
                     } else {
+                        try checkShortcutKeyCaps()
                         try await checkWindow()
                     }
                     print("appearance=\(appearance.rawValue) passed")
@@ -579,7 +582,77 @@ enum LauncherWindowRegression {
         print("command actions: default/custom trigger, negative Disable, settings focus/repeat focus, scoped disable and persistence passed")
     }
 
+    private static func checkShortcutKeyCaps() throws {
+        let cases: [(String, [LauncherShortcutToken])] = [
+            ("", []),
+            ("   ", []),
+            ("↵", [.icon("return")]),
+            ("Return", [.icon("return")]),
+            ("Enter", [.icon("return")]),
+            ("⌫", [.icon("delete.left")]),
+            ("Delete", [.icon("delete.left")]),
+            ("←", [.icon("arrow.left")]),
+            ("→", [.icon("arrow.right")]),
+            ("↑", [.icon("arrow.up")]),
+            ("↓", [.icon("arrow.down")]),
+            ("Tab", [.text("Tab")]),
+            ("Esc", [.text("Esc")]),
+            ("⌘ K", [.icon("command"), .text("K")]),
+            ("⌘K", [.icon("command"), .text("K")]),
+            ("⌘ F", [.icon("command"), .text("F")]),
+            ("⌘ ↵", [.icon("command"), .icon("return")]),
+            ("⌘ Return", [.icon("command"), .icon("return")]),
+            ("⇧⌘ ↵", [.icon("shift"), .icon("command"), .icon("return")]),
+            ("⌥⌘ C", [.icon("option"), .icon("command"), .text("C")]),
+            ("⌃ Space", [.icon("control"), .text("Space")]),
+            ("⌘ ⌫", [.icon("command"), .icon("delete.left")]),
+            ("⌘ Delete", [.icon("command"), .icon("delete.left")]),
+            ("⇧ ←", [.icon("shift"), .icon("arrow.left")]),
+            ("⇧ →", [.icon("shift"), .icon("arrow.right")]),
+            ("⌘ ,", [.icon("command"), .text(",")]),
+            ("⌘⇧ .", [.icon("command"), .icon("shift"), .text(".")]),
+            ("⌃⌥⇧⌘ F12", [.icon("control"), .icon("option"), .icon("shift"), .icon("command"), .text("F12")]),
+            ("⌥ Key 999", [.icon("option"), .text("Key 999")]),
+        ]
+        var seenSymbols: Set<String> = []
+        for (input, expected) in cases {
+            let actual = LauncherActionKeyCap.tokens(for: input)
+            try require(actual == expected, "shortcut tokens mismatch for '\(input)': expected \(expected), got \(actual)")
+            for token in actual {
+                if case .icon(let symbol) = token { seenSymbols.insert(symbol) }
+            }
+        }
+        let defaultLabels = LocalShortcutAction.allCases.map(\.defaultShortcut.label) + [
+            LauncherActionShortcut.revealInFinder.label,
+            LauncherActionShortcut.copyPath.label,
+            LauncherModel.fillAnswerShortcut.label,
+            LauncherModel.copyCalculationShortcut.label,
+        ]
+        for label in defaultLabels {
+            let tokens = LauncherActionKeyCap.tokens(for: label)
+            try require(!tokens.isEmpty, "default shortcut '\(label)' must produce at least one keycap token")
+            for token in tokens {
+                if case .icon(let symbol) = token { seenSymbols.insert(symbol) }
+            }
+        }
+        let requiredSymbols: Set<String> = [
+            "command", "shift", "option", "control", "return", "delete.left",
+            "arrow.left", "arrow.right", "arrow.up", "arrow.down",
+        ]
+        try require(requiredSymbols.isSubset(of: seenSymbols), "shortcut token tests must exercise all icon symbols")
+        for symbol in requiredSymbols {
+            let image = MingCute.image(symbol, size: LauncherActionKeyCap.iconSize)
+            try require(image.isTemplate, "shortcut MingCute icon '\(symbol)' must be a template image")
+            try require(image.size == NSSize(width: LauncherActionKeyCap.iconSize, height: LauncherActionKeyCap.iconSize),
+                        "shortcut MingCute icon '\(symbol)' must match keycap icon size")
+        }
+        try require(LauncherActionKeyCap.tagHeight == 20 && LauncherActionKeyCap.tagMinWidth == 20 &&
+                    LauncherActionKeyCap.tagCornerRadius == 8 && LauncherActionKeyCap.tagSpacing == 4,
+                    "keycap geometry constants must match design system")
+    }
+
     private static func checkActionBar() async throws {
+        try checkShortcutKeyCaps()
         let root = FileManager.default.temporaryDirectory.appending(path: "Asky-actions-\(UUID())")
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: root) }

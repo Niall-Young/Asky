@@ -23,6 +23,14 @@
     "trash": "delete_2",
     "arrow.clockwise": "refresh_1",
     "arrow.up": "arrow_up",
+    "arrow.down": "arrow_down",
+    "arrow.left": "arrow_left",
+    "arrow.right": "arrow_right",
+    "return": "corner_down_left",
+    "delete.left": "delete_back",
+    "shift": "large_arrow_up",
+    "control": "up",
+    "option": "custom/option",
     "arrow.up.right": "arrow_right_up",
     "arrow.up.forward.app": "external_link",
     "arrow.down.to.line": "download",
@@ -107,6 +115,7 @@
     "approval-hand": "App/Artwork/approval-hand.svg",
     "bot-message-square": "App/Artwork/bot-message-square.svg",
     "copy": "App/Artwork/copy.svg",
-    "menu-2-lines": "App/Artwork/menu-2-lines.svg"
+    "menu-2-lines": "App/Artwork/menu-2-lines.svg",
+    "option": "App/Artwork/option.svg"
   }
 }

@@ -74,16 +74,18 @@ struct LauncherActionBar: View {
 struct LauncherActionLabel: View {
     let title: String
     let shortcut: String?
+    var tableName = "Launcher"
 
     var body: some View {
         HStack(spacing: 8) {
-            Text(NSLocalizedString(title, tableName: "Launcher", comment: "Launcher action"))
+            Text(NSLocalizedString(title, tableName: tableName, comment: "Launcher action"))
                 .lineLimit(1)
             if let shortcut { LauncherActionKeyCap(value: shortcut) }
         }
         .font(.system(size: 12, weight: .medium))
         .foregroundStyle(ThemeColor.kText)
-        .padding(.horizontal, 12)
+        .padding(.leading, 12)
+        .padding(.trailing, shortcut == nil ? 12 : 7)
         .frame(height: 32)
         .contentShape(Capsule())
     }
@@ -98,18 +100,107 @@ struct LauncherActionButtonStyle: ButtonStyle {
     }
 }
 
+enum LauncherShortcutToken: Equatable, Sendable {
+    case icon(String)
+    case text(String)
+}
+
 struct LauncherActionKeyCap: View {
+    static let tagHeight: CGFloat = 20
+    static let tagMinWidth: CGFloat = 20
+    static let tagCornerRadius: CGFloat = 8
+    static let tagSpacing: CGFloat = 4
+    static let iconSize: CGFloat = 11
+
     let value: String
+
+    nonisolated static func tokens(for value: String) -> [LauncherShortcutToken] {
+        let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return [] }
+
+        var result: [LauncherShortcutToken] = []
+        var index = trimmed.startIndex
+        while index < trimmed.endIndex {
+            let char = trimmed[index]
+            if char.isWhitespace {
+                index = trimmed.index(after: index)
+                continue
+            }
+            if let symbol = modifierSymbol(for: char) {
+                result.append(.icon(symbol))
+                index = trimmed.index(after: index)
+                continue
+            }
+            break
+        }
+
+        let remainder = trimmed[index...].trimmingCharacters(in: .whitespacesAndNewlines)
+        if !remainder.isEmpty {
+            if let symbol = keySymbol(for: remainder) {
+                result.append(.icon(symbol))
+            } else {
+                result.append(.text(remainder))
+            }
+        }
+        return result
+    }
+
+    nonisolated private static func modifierSymbol(for character: Character) -> String? {
+        switch character {
+        case "⌘": "command"
+        case "⇧": "shift"
+        case "⌥": "option"
+        case "⌃": "control"
+        default: nil
+        }
+    }
+
+    nonisolated private static func keySymbol(for key: String) -> String? {
+        switch key.lowercased() {
+        case "↵", "↩", "⏎", "return", "enter": "return"
+        case "⌫", "delete", "backspace": "delete.left"
+        case "←": "arrow.left"
+        case "→": "arrow.right"
+        case "↑": "arrow.up"
+        case "↓": "arrow.down"
+        case "⌘": "command"
+        case "⇧": "shift"
+        case "⌥": "option"
+        case "⌃": "control"
+        default: nil
+        }
+    }
+
     var body: some View {
-        Text(value)
-            .font(.system(size: 11, weight: .medium))
-            .lineLimit(1)
-            .fixedSize()
-            .foregroundStyle(ThemeColor.kTextSubtle)
-            .padding(.horizontal, 5)
-            .frame(height: 20)
-            .overlay(RoundedRectangle(cornerRadius: 5).strokeBorder(ThemeColor.kBorder, lineWidth: 1))
-            .accessibilityHidden(true)
+        let items = Self.tokens(for: value)
+        HStack(spacing: Self.tagSpacing) {
+            ForEach(Array(items.enumerated()), id: \.offset) { _, token in
+                tagView(for: token)
+            }
+        }
+        .accessibilityHidden(true)
+    }
+
+    @ViewBuilder
+    private func tagView(for token: LauncherShortcutToken) -> some View {
+        let shape = RoundedRectangle(cornerRadius: Self.tagCornerRadius, style: .continuous)
+        Group {
+            switch token {
+            case .icon(let symbol):
+                Image(mingCute: symbol, size: Self.iconSize)
+                    .padding(.horizontal, 4)
+            case .text(let label):
+                Text(label)
+                    .font(.system(size: 11, weight: .medium))
+                    .lineLimit(1)
+                    .fixedSize()
+                    .padding(.horizontal, label.count == 1 ? 4 : 6)
+            }
+        }
+        .foregroundStyle(ThemeColor.kTextSubtle)
+        .frame(minWidth: Self.tagMinWidth, minHeight: Self.tagHeight)
+        .frame(height: Self.tagHeight)
+        .overlay(shape.strokeBorder(ThemeColor.kBorder, lineWidth: 1))
     }
 }
 
