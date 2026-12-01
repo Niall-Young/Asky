@@ -495,7 +495,7 @@ struct LauncherView: View {
             HStack(spacing: LauncherLayout.inputSpacing) {
                 if let folder = model.folderScope {
                     HStack(spacing: 6) {
-                        LauncherSystemArtwork(request: .file(path: folder.path), fallback: "folder")
+                        LauncherSystemArtwork(request: .file(path: folder.path), fallback: .files)
                             .frame(width: 24, height: 24)
                         Text(folder.lastPathComponent)
                             .font(.system(size: 14, weight: .medium))
@@ -647,7 +647,7 @@ struct LauncherView: View {
         } else if model.filter != .all {
             LauncherFunctionIcon(kind: .searchCommand(model.filter.rawValue))
         } else if model.isTerminalScope {
-            LauncherSystemArtwork(request: .application(bundleID: model.terminalApplication.rawValue), fallback: "terminal")
+            LauncherSystemArtwork(request: .application(bundleID: model.terminalApplication.rawValue), fallback: .applications)
         } else if model.isTabScope {
             LauncherFunctionIcon(kind: .tabs)
         } else if model.isBookmarkScope {
@@ -659,7 +659,7 @@ struct LauncherView: View {
         } else if let command = model.commandInput?.command {
             CommandIcon(keyword: KeywordCommand.builtIn.first { $0.urlTemplate == command.urlTemplate }?.keyword ?? command.keyword)
         } else {
-            Image(mingCute: "globe", size: 20).foregroundStyle(ThemeColor.kIcon)
+            LauncherFunctionIcon(kind: .link)
         }
     }
 
@@ -1237,7 +1237,7 @@ private struct ResultRow: View {
         } else if result.target.kind == "search-command" {
             LauncherFunctionIcon(kind: .searchCommand(result.target.identifier))
         } else if result.target.kind == "application-window", let applicationIconPath, !applicationIconPath.isEmpty {
-            systemIcon(fallback: "app.badge")
+            systemIcon(fallback: .windows)
         } else if QuitAskyCommand.isResult(result) {
             LauncherFunctionIcon(kind: .quit)
         } else {
@@ -1248,9 +1248,9 @@ private struct ResultRow: View {
     @ViewBuilder private var sourceIcon: some View {
         switch result.source {
         case .app, .file:
-            systemIcon(fallback: result.source == .file ? "doc" : "app.badge")
+            systemIcon(fallback: result.source == .file ? .files : .applications)
         case .shortcut:
-            systemIcon(fallback: "square.stack.3d.up")
+            systemIcon(fallback: .shortcuts)
         case .chromeTab:
             LauncherFunctionIcon(kind: .tabs)
         case .terminal:
@@ -1263,7 +1263,7 @@ private struct ResultRow: View {
                 LauncherFunctionIcon(kind: .conversion)
             }
         case .timeZone:
-            Image(mingCute: Self.symbol(.timeZone), size: LauncherLayout.rowIconSize).foregroundStyle(ThemeColor.kIcon)
+            LauncherFunctionIcon(kind: .conversion)
         case .link:
             LauncherFunctionIcon(kind: .link)
         case .calculator:
@@ -1276,43 +1276,28 @@ private struct ResultRow: View {
             if result.source == .keyword, let keyword, CommandIcon.Brand(rawValue: keyword) != nil {
                 CommandIcon(keyword: keyword)
             } else if result.target.kind == "launcher-alias", result.primaryAction == .open {
-                systemIcon(fallback: "app.badge")
+                systemIcon(fallback: .applications)
             } else if result.target.kind == "launcher-alias", case .runShortcut = result.primaryAction {
-                systemIcon(fallback: "square.stack.3d.up")
+                systemIcon(fallback: .shortcuts)
             } else if result.target.kind == "search-command" {
                 LauncherFunctionIcon(kind: .searchCommand(result.target.identifier))
             } else if result.target.kind == "bookmark-search" {
                 LauncherFunctionIcon(kind: .bookmark)
             } else if case .openURL = result.primaryAction {
-                systemIcon(fallback: "globe")
+                systemIcon(fallback: result.source == .bookmark ? .bookmark : .link)
             } else {
-                Image(mingCute: "globe", size: LauncherLayout.rowIconSize).foregroundStyle(ThemeColor.kIcon)
+                LauncherFunctionIcon(kind: result.source == .bookmark ? .bookmark : .link)
             }
         default:
-            Image(mingCute: Self.symbol(result.source), size: LauncherLayout.rowIconSize).foregroundStyle(ThemeColor.kIcon)
+            LauncherFunctionIcon(kind: .clipboardText)
         }
     }
 
-    @ViewBuilder private func systemIcon(fallback: String) -> some View {
+    @ViewBuilder private func systemIcon(fallback: LauncherFunctionIcon.Kind) -> some View {
         if let icon = presentation?.icon {
             Image(nsImage: icon).resizable().scaledToFit()
         } else {
-            Image(mingCute: fallback, size: LauncherLayout.rowIconSize).foregroundStyle(ThemeColor.kIcon)
-        }
-    }
-
-    static func symbol(_ s: SearchSource) -> String {
-        switch s {
-        case .chromeTab, .keyword: "globe"
-        case .clipboard: "doc.on.clipboard"
-        case .calculator: "equal.square"
-        case .conversion: "arrow.left.arrow.right"
-        case .currency: "dollarsign.arrow.circlepath"
-        case .timeZone: "globe"
-        case .terminal: "terminal"
-        case .shortcut: "square.stack.3d.up"
-        case .askAI: "sparkles"
-        case .app, .file, .link, .bookmark: "doc"
+            LauncherFunctionIcon(kind: fallback)
         }
     }
 }
@@ -1354,7 +1339,7 @@ private struct TerminalOutputView: View {
 /// Scope artwork follows the same cache-only draw / background-load path as result rows.
 private struct LauncherSystemArtwork: View {
     let request: LauncherArtworkRequest
-    let fallback: String
+    let fallback: LauncherFunctionIcon.Kind
     @State private var loadedRequest: LauncherArtworkRequest?
     @State private var image: NSImage?
 
@@ -1365,7 +1350,7 @@ private struct LauncherSystemArtwork: View {
             if let icon {
                 Image(nsImage: icon).resizable().scaledToFit()
             } else {
-                Image(mingCute: fallback).resizable().scaledToFit()
+                LauncherFunctionIcon(kind: fallback)
             }
         }
         .task(id: request) {

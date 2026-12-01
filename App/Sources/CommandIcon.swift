@@ -32,49 +32,48 @@ struct CommandIcon: View {
 
     static let size: CGFloat = 24
 
-    private let image: Image
-    private let artworkSize: CGFloat
-    private let hasSquareTile: Bool
+    private enum Content {
+        case brand(String)
+        case terminal(NSImage)
+        case fallback(LauncherFunctionIcon.Kind)
+    }
+
+    private let content: Content
 
     init(keyword: String) {
         if let brand = Brand(rawValue: keyword.lowercased()) {
-            // User-supplied square canvases already contain the intended logo spacing.
-            image = Image(brand.asset).renderingMode(.original)
-            artworkSize = LauncherIconTile.size
-            hasSquareTile = true
+            content = .brand(brand.asset)
         } else {
-            image = Image(mingCute: "globe")
-            artworkSize = 18
-            hasSquareTile = false
+            content = .fallback(.link)
         }
     }
 
     init(terminalIcon: NSImage?) {
-        image = terminalIcon.map(Image.init(nsImage:)) ?? Image(mingCute: "terminal")
-        // macOS application artwork also includes an inset around the app tile.
-        artworkSize = terminalIcon == nil ? 18 : Self.size
-        hasSquareTile = false
-    }
-
-    var body: some View {
-        artwork
-            .fixedSize()
-            .frame(width: Self.size, height: Self.size)
-            .fixedSize()
-    }
-
-    @ViewBuilder private var artwork: some View {
-        if hasSquareTile {
-            originalArtwork
-                .launcherIconTile()
+        if let terminalIcon {
+            content = .terminal(terminalIcon)
         } else {
-            originalArtwork
+            content = .fallback(.applications)
         }
     }
 
-    private var originalArtwork: some View {
-        image.resizable().scaledToFit()
-            .frame(width: artworkSize, height: artworkSize)
-            .foregroundStyle(.primary)
+    var body: some View {
+        Group {
+            switch content {
+            case .brand(let asset):
+                // User-supplied square canvases already contain the intended logo spacing.
+                Image(asset).renderingMode(.original).resizable().scaledToFit()
+                    .frame(width: LauncherIconTile.size, height: LauncherIconTile.size)
+                    .launcherIconTile()
+            case .terminal(let nsImage):
+                // macOS application artwork also includes an inset around the app tile.
+                Image(nsImage: nsImage).resizable().scaledToFit()
+                    .frame(width: Self.size, height: Self.size)
+            case .fallback(let kind):
+                LauncherFunctionIcon(kind: kind)
+            }
+        }
+        .fixedSize()
+        .frame(width: Self.size, height: Self.size)
+        .fixedSize()
     }
 }
