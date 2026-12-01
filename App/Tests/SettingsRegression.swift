@@ -68,6 +68,31 @@ enum SettingsRegression {
                     try await assertCommandReset(model, root: root)
                     exit(0)
                 }
+                if CommandLine.arguments.contains("--window-mode") {
+                    defer { try? FileManager.default.removeItem(at: root) }
+                    precondition(SettingsPreferences().launcherWindowMode == .compact)
+                    let legacyEmpty = try JSONDecoder().decode(SettingsPreferences.self, from: Data("{}".utf8))
+                    precondition(legacyEmpty.launcherWindowMode == .compact)
+                    let legacyAppearance = try JSONDecoder().decode(SettingsPreferences.self,
+                        from: Data(#"{"appearance":"dark","liquidGlass":false,"showDockIcon":true}"#.utf8))
+                    precondition(legacyAppearance.launcherWindowMode == .compact)
+                    precondition(legacyAppearance.appearance == "dark" && !legacyAppearance.liquidGlass && legacyAppearance.showDockIcon)
+
+                    model.preferences.launcherWindowMode = .expanded
+                    let reloaded = try AppModel(root: root)
+                    precondition(reloaded.preferences.launcherWindowMode == .expanded)
+
+                    let window = SettingsWindow.make(app: model)
+                    for appearance in ["light", "dark"] {
+                        model.preferences.appearance = appearance
+                        model.settingsTab = SettingsPage.general.rawValue
+                        window.contentView?.layoutSubtreeIfNeeded()
+                        model.preferences.launcherWindowMode = appearance == "light" ? .compact : .expanded
+                        window.contentView?.layoutSubtreeIfNeeded()
+                    }
+                    print("Window mode settings persistence, legacy decode, and General UI layout passed")
+                    exit(0)
+                }
                 if CommandLine.arguments.contains("--app-dialogs") {
                     defer { try? FileManager.default.removeItem(at: root) }
                     try await assertClearHistoryDialog(model)
@@ -765,6 +790,16 @@ enum SettingsRegression {
                 precondition(legacyCommands.disabledBuiltInCommands == defaults)
                 precondition(SettingsPreferences().disabledSearchCommands.isEmpty)
                 precondition(legacyCommands.disabledSearchCommands.isEmpty)
+                precondition(SettingsPreferences().launcherWindowMode == .compact)
+                precondition(legacyCommands.launcherWindowMode == .compact)
+                let legacyAppearance = try JSONDecoder().decode(SettingsPreferences.self,
+                    from: Data(#"{"appearance":"dark","liquidGlass":false,"showDockIcon":true}"#.utf8))
+                precondition(legacyAppearance.launcherWindowMode == .compact)
+                precondition(legacyAppearance.appearance == "dark" && !legacyAppearance.liquidGlass && legacyAppearance.showDockIcon)
+                model.preferences.launcherWindowMode = .expanded
+                let reloadedWindowMode = try AppModel(root: root)
+                precondition(reloadedWindowMode.preferences.launcherWindowMode == .expanded)
+                model.preferences.launcherWindowMode = .compact
                 let disabledTabCommand = try JSONDecoder().decode(SettingsPreferences.self,
                     from: Data(#"{"disabledSearchCommands":["tabs"]}"#.utf8))
                 precondition(disabledTabCommand.disabledSearchCommands == ["tabs"])

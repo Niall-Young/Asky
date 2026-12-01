@@ -107,6 +107,10 @@
 "应用与快捷指令别名" = "Application and Shortcut Aliases";
 "应用主题" = "App theme";
 "液态玻璃" = "Liquid Glass";
+"窗口模式" = "Window mode";
+"选取启动器的打开方式" = "Choose how the launcher opens";
+"简洁" = "Compact";
+"展开" = "Expanded";
 "关闭后使用背景模糊与描边" = "When off, surfaces use a background blur with a border.";
 "应用已移动或无法打开，请更新别名。" = "The app moved or couldn't be opened. Update the alias.";
 "无法打开应用“%@”" = "Unable to open “%@”";

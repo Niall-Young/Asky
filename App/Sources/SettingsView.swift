@@ -430,6 +430,7 @@ private struct GeneralSettings: View {
                         }
                     }
                 }
+                LauncherWindowModeSetting(selection: $app.preferences.launcherWindowMode)
                 LabeledContent {
                     SettingsChoice(selection: $app.preferences.language, options: [
                         (ApplicationLanguage.system, NSLocalizedString("跟随系统", comment: "")),
@@ -462,6 +463,274 @@ private struct GeneralSettings: View {
         let current = ToolService.launchAtLoginStatus
         if current != loginStatus { loginError = nil }
         loginStatus = current
+    }
+}
+
+private struct LauncherWindowModeSetting: View {
+    @Binding var selection: LauncherWindowMode
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 24) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(NSLocalizedString("窗口模式", comment: ""))
+                Text(NSLocalizedString("选取启动器的打开方式", comment: ""))
+                    .foregroundStyle(.secondary)
+            }
+            Spacer(minLength: 16)
+            HStack(spacing: 14) {
+                LauncherWindowModeCard(mode: .compact, selected: selection == .compact) {
+                    selection = .compact
+                }
+                LauncherWindowModeCard(mode: .expanded, selected: selection == .expanded) {
+                    selection = .expanded
+                }
+            }
+        }
+        .padding(.vertical, 2)
+    }
+}
+
+private struct LauncherWindowModeCard: View {
+    let mode: LauncherWindowMode
+    let selected: Bool
+    let action: () -> Void
+    @State private var hovered = false
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private var title: String {
+        switch mode {
+        case .compact: NSLocalizedString("简洁", comment: "")
+        case .expanded: NSLocalizedString("展开", comment: "")
+        }
+    }
+
+    private var borderColor: Color {
+        if selected {
+            return scheme == .dark
+                ? Color.white.opacity(contrast == .increased ? 0.96 : 0.84)
+                : SettingsPalette.monochromeTint(scheme).opacity(contrast == .increased ? 1 : 0.85)
+        }
+        if hovered {
+            return SettingsPalette.focusBorder(scheme, contrast: contrast)
+        }
+        return ThemeColor.kBorder.color(for: scheme)
+    }
+
+    var body: some View {
+        Button(action: action) {
+            VStack(spacing: 7) {
+                previewCanvas
+                    .frame(width: 138, height: 84)
+                    .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    .overlay {
+                        RoundedRectangle(cornerRadius: 10, style: .continuous)
+                            .strokeBorder(borderColor, lineWidth: selected ? (contrast == .increased ? 2 : 1.5) : 1)
+                    }
+                    .shadow(color: Color.black.opacity(scheme == .dark ? 0.24 : 0.08), radius: selected ? 6 : 3, y: 2)
+                Text(title)
+                    .font(.system(size: 13, weight: selected ? .medium : .regular))
+                    .foregroundStyle(selected ? ThemeColor.kText.color(for: scheme) : ThemeColor.kTextSubtle.color(for: scheme))
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { hovered = $0 }
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.16), value: selected)
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: hovered)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(title)
+        .accessibilityAddTraits(selected ? [.isSelected] : [])
+        .accessibilityIdentifier("launcher-window-mode-\(mode.rawValue)")
+    }
+
+    private var previewCanvas: some View {
+        ZStack {
+            backdrop
+            if mode == .compact {
+                compactMiniature
+            } else {
+                expandedMiniature
+            }
+        }
+    }
+
+    private var backdrop: some View {
+        let isDark = scheme == .dark
+        return ZStack {
+            if selected {
+                LinearGradient(
+                    colors: isDark
+                        ? [Color(.sRGB, red: 0.12, green: 0.14, blue: 0.34, opacity: 1),
+                           Color(.sRGB, red: 0.20, green: 0.28, blue: 0.68, opacity: 1),
+                           Color(.sRGB, red: 0.36, green: 0.20, blue: 0.64, opacity: 1)]
+                        : [Color(.sRGB, red: 0.80, green: 0.87, blue: 1.0, opacity: 1),
+                           Color(.sRGB, red: 0.64, green: 0.77, blue: 0.99, opacity: 1),
+                           Color(.sRGB, red: 0.76, green: 0.72, blue: 0.98, opacity: 1)],
+                    startPoint: .topLeading,
+                    endPoint: .bottomTrailing
+                )
+                Ellipse()
+                    .fill(
+                        RadialGradient(
+                            colors: [
+                                (isDark ? ToolIconPalette.cyan : ToolIconPalette.blue).opacity(isDark ? 0.55 : 0.42),
+                                .clear
+                            ],
+                            center: .center, startRadius: 4, endRadius: 72
+                        )
+                    )
+                    .frame(width: 150, height: 64)
+                    .rotationEffect(.degrees(-14))
+                    .offset(x: -18, y: -18)
+                Ellipse()
+                    .fill(
+                        RadialGradient(
+                            colors: [
+                                (isDark ? ToolIconPalette.purple : ToolIconPalette.indigo).opacity(isDark ? 0.65 : 0.35),
+                                .clear
+                            ],
+                            center: .center, startRadius: 4, endRadius: 76
+                        )
+                    )
+                    .frame(width: 150, height: 68)
+                    .rotationEffect(.degrees(16))
+                    .offset(x: 24, y: 20)
+            } else {
+                LinearGradient(
+                    colors: isDark
+                        ? [Color(white: 0.16), Color(white: 0.24), Color(white: 0.13)]
+                        : [Color(white: 0.89), Color(white: 0.95), Color(white: 0.84)],
+                    startPoint: .topLeading,
+                    endPoint: .bottomTrailing
+                )
+                Ellipse()
+                    .fill(
+                        RadialGradient(
+                            colors: [
+                                Color.white.opacity(isDark ? 0.18 : 0.65),
+                                .clear
+                            ],
+                            center: .center, startRadius: 2, endRadius: 68
+                        )
+                    )
+                    .frame(width: 148, height: 56)
+                    .rotationEffect(.degrees(-12))
+                    .offset(x: 12, y: -14)
+                Ellipse()
+                    .fill(
+                        RadialGradient(
+                            colors: [
+                                Color.black.opacity(isDark ? 0.32 : 0.08),
+                                .clear
+                            ],
+                            center: .center, startRadius: 2, endRadius: 66
+                        )
+                    )
+                    .frame(width: 140, height: 54)
+                    .rotationEffect(.degrees(14))
+                    .offset(x: -16, y: 20)
+            }
+        }
+    }
+
+    private var shellFill: Color {
+        scheme == .dark ? Color(white: 0.12).opacity(0.76) : Color.white.opacity(0.84)
+    }
+
+    private var shellStroke: Color {
+        Color.white.opacity(scheme == .dark ? 0.22 : 0.78)
+    }
+
+    private var compactMiniature: some View {
+        let shape = RoundedRectangle(cornerRadius: 7.5, style: .circular)
+        return HStack(spacing: 4) {
+            Capsule()
+                .fill(ThemeColor.kTextSubtlest.color(for: scheme).opacity(0.55))
+                .frame(width: 34, height: 2.5)
+            Spacer()
+            Image(mingCute: "magnifyingglass", size: 6.5)
+                .foregroundStyle(ThemeColor.kIconSubtle.color(for: scheme))
+        }
+        .padding(.leading, 8)
+        .padding(.trailing, 6)
+        .frame(width: 100, height: 15)
+        .background(shellFill, in: shape)
+        .overlay { shape.strokeBorder(shellStroke, lineWidth: 0.5) }
+        .shadow(color: Color.black.opacity(scheme == .dark ? 0.35 : 0.14), radius: 5, y: 2)
+    }
+
+    private var expandedMiniature: some View {
+        let shape = RoundedRectangle(cornerRadius: 7.5, style: .circular)
+        let rowSpecs: [(Color, CGFloat, CGFloat, Bool)] = [
+            (ToolIconPalette.blue, 34, 11, true),
+            (ToolIconPalette.indigo, 28, 10, false),
+            (ToolIconPalette.orange, 38, 12, false)
+        ]
+        return VStack(spacing: 0) {
+            HStack(spacing: 4) {
+                Capsule()
+                    .fill(ThemeColor.kTextSubtlest.color(for: scheme).opacity(0.55))
+                    .frame(width: 30, height: 2.2)
+                Spacer()
+                Image(mingCute: "magnifyingglass", size: 6)
+                    .foregroundStyle(ThemeColor.kIconSubtle.color(for: scheme))
+            }
+            .padding(.leading, 7)
+            .padding(.trailing, 6)
+            .frame(height: 13)
+
+            Rectangle()
+                .fill(ThemeColor.kBorder.color(for: scheme))
+                .frame(height: 0.5)
+                .padding(.horizontal, 6)
+
+            VStack(spacing: 1.5) {
+                ForEach(Array(rowSpecs.enumerated()), id: \.offset) { _, row in
+                    HStack(spacing: 4) {
+                        RoundedRectangle(cornerRadius: 1.5, style: .circular)
+                            .fill(row.0)
+                            .frame(width: 5.5, height: 5.5)
+                        Capsule()
+                            .fill(ThemeColor.kText.color(for: scheme).opacity(row.3 ? 0.65 : 0.36))
+                            .frame(width: row.1, height: 2.2)
+                        Spacer(minLength: 2)
+                        Capsule()
+                            .fill(ThemeColor.kTextSubtlest.color(for: scheme).opacity(0.45))
+                            .frame(width: row.2, height: 2)
+                    }
+                    .padding(.horizontal, 4)
+                    .frame(height: 9.5)
+                    .background(
+                        row.3 ? ThemeColor.kBackgroundSelected.color(for: scheme) : .clear,
+                        in: RoundedRectangle(cornerRadius: 3.5, style: .continuous)
+                    )
+                }
+            }
+            .padding(.horizontal, 4)
+            .padding(.top, 3)
+
+            Spacer(minLength: 2)
+
+            HStack {
+                Capsule()
+                    .fill((scheme == .dark ? Color.white : Color.black).opacity(scheme == .dark ? 0.14 : 0.08))
+                    .overlay { Capsule().strokeBorder(shellStroke.opacity(0.6), lineWidth: 0.5) }
+                    .frame(width: 24, height: 6.5)
+                Spacer()
+                Capsule()
+                    .fill((scheme == .dark ? Color.white : Color.black).opacity(scheme == .dark ? 0.14 : 0.08))
+                    .overlay { Capsule().strokeBorder(shellStroke.opacity(0.6), lineWidth: 0.5) }
+                    .frame(width: 18, height: 6.5)
+            }
+            .padding(.horizontal, 5)
+            .padding(.bottom, 4.5)
+        }
+        .frame(width: 100, height: 66)
+        .background(shellFill, in: shape)
+        .overlay { shape.strokeBorder(shellStroke, lineWidth: 0.5) }
+        .shadow(color: Color.black.opacity(scheme == .dark ? 0.38 : 0.15), radius: 6, y: 2.5)
     }
 }
 

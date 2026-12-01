@@ -71,7 +71,59 @@ public final class AppsProvider: SearchProvider {
     /// Paths of indexed applications, building the index if needed. Blocks; call off the main thread.
     public func applicationPaths() -> [String] { loadIndex().map(\.path) }
 
-    public func recordLaunch(path: String, at date: Date = Date()) { usage.withLock { $0[path] = date } }
+    private static func normalizedLaunchPath(_ path: String) -> String {
+        URL(fileURLWithPath: path).resolvingSymlinksInPath().standardizedFileURL.path
+    }
+
+    public func recordLaunch(path: String, at date: Date = Date()) {
+        let normalized = Self.normalizedLaunchPath(path)
+        usage.withLock {
+            $0[path] = date
+            if normalized != path { $0[normalized] = date }
+        }
+    }
+
+    /// Returns default applications immediately when the index is already warm in memory.
+    public func cachedDefaultResults(limit: Int) -> [SearchResult]? {
+        guard limit > 0, let apps = index.withLock({ $0?.apps }) else { return nil }
+        return rankDefaultResults(from: apps, limit: limit)
+    }
+
+    /// Default applications for expanded empty-input mode: recently launched first, then common installed apps.
+    public func defaultResults(limit: Int) async -> [SearchResult] {
+        guard limit > 0 else { return [] }
+        let apps = loadIndex()
+        if Task.isCancelled { return [] }
+        return rankDefaultResults(from: apps, limit: limit)
+    }
+
+    private func rankDefaultResults(from apps: [IndexedApp], limit: Int) -> [SearchResult] {
+        let recent = usage.withLock { $0 }
+        let homeApps = NSHomeDirectory() + "/Applications/"
+        let ranked = apps.sorted { lhs, rhs in
+            let lDate = recent[lhs.path] ?? recent[Self.normalizedLaunchPath(lhs.path)]
+            let rDate = recent[rhs.path] ?? recent[Self.normalizedLaunchPath(rhs.path)]
+            if let lDate, let rDate, lDate != rDate { return lDate > rDate }
+            if lDate != nil, rDate == nil { return true }
+            if lDate == nil, rDate != nil { return false }
+            let lUser = lhs.path.hasPrefix("/Applications/") || lhs.path.hasPrefix(homeApps)
+            let rUser = rhs.path.hasPrefix("/Applications/") || rhs.path.hasPrefix(homeApps)
+            if lUser != rUser { return lUser }
+            let cmp = lhs.name.localizedStandardCompare(rhs.name)
+            if cmp != .orderedSame { return cmp == .orderedAscending }
+            return lhs.path < rhs.path
+        }
+        return ranked.prefix(limit).enumerated().map { offset, app in
+            SearchResult(
+                source: .app,
+                target: TargetRef(kind: "app", identifier: app.path),
+                title: app.name,
+                subtitle: CoreLocalization.text("应用"),
+                actions: [.open, .revealInFinder],
+                score: max(0.1, 1.0 - Double(offset) * 0.01)
+            )
+        }
+    }
 
     public func search(_ query: String, limit: Int) async -> [SearchResult] {
         let apps = loadIndex()

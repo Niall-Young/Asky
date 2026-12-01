@@ -172,6 +172,7 @@ final class LauncherModel {
     private var toastTask: Task<Void, Never>?
 
     var actionPreferences: SettingsPreferences { app.preferences }
+    var launcherWindowMode: LauncherWindowMode { app.preferences.launcherWindowMode }
     private let app: AppModel
     private let apps: AppsProvider
     private let files: SpotlightProvider
@@ -188,10 +189,12 @@ final class LauncherModel {
     private var batches: [SearchBatch] = []
     private var direct: [SearchResult] = []
     private var builtInCommandIDs: [String: String] = [:]
+    private var isShowingDefaultExpandedResults = false
     private var chromeAccessTask: Task<Void, Never>?
     private let chromeAccessOverride: Bool?
     private(set) var chromeBookmarkAccessAllowed = false
     private var searchTask: Task<Void, Never>?
+    private var defaultAppsTask: Task<Void, Never>?
     private var currencyTask: Task<Void, Never>?
     private var terminalTask: Task<Void, Never>?
     private(set) var isConfirmingQuit = false
@@ -330,10 +333,13 @@ final class LauncherModel {
         bookmarkCoordinator?.cancel()
         tabCoordinator?.cancel()
         searchTask?.cancel()
+        defaultAppsTask?.cancel()
+        defaultAppsTask = nil
         currencyTask?.cancel()
         batches = []
         direct = []
         results = []
+        isShowingDefaultExpandedResults = false
         isSearching = false
         remainingSearchProviders = 0
         status = nil
@@ -342,7 +348,18 @@ final class LauncherModel {
         if terminal?.exitCode != nil || terminal == nil { terminal = nil }
         shortcuts.invalidate()
         chrome.invalidate()
-        if !query.isEmpty { query = "" }
+        inputState.replaceRawQuery("", keywords: app.keywords, bookmarksEnabled: canSearchBookmarks)
+    }
+
+    func prepareForPresentation() {
+        guard launcherWindowMode == .expanded else { return }
+        update()
+    }
+
+    func refreshForWindowModeChange() {
+        guard filter == .all, !hasScope,
+              query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        update()
     }
 
     var defaultCurrencyCode: String { app.preferences.defaultCurrencyCode }
@@ -544,6 +561,9 @@ final class LauncherModel {
         status = nil
         selection = 0
         searchTask?.cancel()
+        defaultAppsTask?.cancel()
+        defaultAppsTask = nil
+        isShowingDefaultExpandedResults = false
         coordinator.cancel()
         bookmarkCoordinator?.cancel()
         tabCoordinator?.cancel()
@@ -595,6 +615,11 @@ final class LauncherModel {
         }
         if inputState.tabs || inputState.bookmarks {
             searchScopedBrowser(inputState.text)
+            return
+        }
+        if filter == .all, !hasScope, query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+           launcherWindowMode == .expanded {
+            populateDefaultExpandedResults()
             return
         }
         let route: Route = filter != .all
@@ -743,6 +768,54 @@ final class LauncherModel {
             coordinator.cancel()
         }
         publish()
+    }
+
+    private static let defaultExpandedAppLimit = 8
+
+    private func defaultBuiltInSearchCommands() -> [SearchResult] {
+        AppModel.searchCommands.compactMap { command in
+            guard app.isSearchCommandEnabled(command.0),
+                  command.0 != "bookmark" || canSearchBookmarks,
+                  command.0 != "tabs" || tabCoordinator != nil else { return nil }
+            return SearchResult(
+                source: .keyword,
+                target: TargetRef(kind: "search-command", identifier: command.0),
+                title: NSLocalizedString(command.1, comment: ""),
+                actions: [.open],
+                score: 50
+            )
+        }
+    }
+
+    private func populateDefaultExpandedResults() {
+        isShowingDefaultExpandedResults = true
+        batches = []
+        isSearching = false
+        remainingSearchProviders = 0
+        let commands = defaultBuiltInSearchCommands()
+        if searchProviders == nil {
+            if let cachedApps = apps.cachedDefaultResults(limit: Self.defaultExpandedAppLimit) {
+                direct = cachedApps + commands
+                publish()
+            } else {
+                direct = commands
+                publish()
+                let appsProvider = apps
+                defaultAppsTask = Task { [weak self] in
+                    let loadedApps = await appsProvider.defaultResults(limit: Self.defaultExpandedAppLimit)
+                    guard !Task.isCancelled, let self,
+                          self.isShowingDefaultExpandedResults,
+                          self.launcherWindowMode == .expanded,
+                          self.filter == .all, !self.hasScope,
+                          self.query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+                    self.direct = loadedApps + self.defaultBuiltInSearchCommands()
+                    self.publish()
+                }
+            }
+        } else {
+            direct = commands
+            publish()
+        }
     }
 
     private func pluginEntry(_ entry: PluginLauncherCommand, kind: String) -> SearchResult {
@@ -986,9 +1059,12 @@ final class LauncherModel {
                     (result.source == .app ? alias.primaryAction == .open : alias.primaryAction == result.primaryAction)
             }
         }
-        // Exact command triggers must remain visible ahead of fuzzy app/shortcut matches.
-        let exactEntries = merged.filter { ["search-command", "plugin-command"].contains($0.target.kind) }
-        merged = exactEntries + merged.filter { !["search-command", "plugin-command"].contains($0.target.kind) }
+        // Exact command triggers must remain visible ahead of fuzzy app/shortcut matches,
+        // except in the expanded empty-input default list where recent/common apps come first.
+        if !isShowingDefaultExpandedResults {
+            let exactEntries = merged.filter { ["search-command", "plugin-command"].contains($0.target.kind) }
+            merged = exactEntries + merged.filter { !["search-command", "plugin-command"].contains($0.target.kind) }
+        }
         merged = merged.filter(QuitAskyCommand.isResult) + merged.filter { !QuitAskyCommand.isResult($0) }
         if isActionsMenuPresented, merged.indices.contains(selection), merged[selection] != actionMenuTarget {
             closeActionsMenu()

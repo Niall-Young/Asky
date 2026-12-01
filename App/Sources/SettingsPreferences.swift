@@ -5,9 +5,11 @@ import LocalStore
 import ToolService
 
 enum FolderBackspaceBehavior: String, Codable, Sendable { case parent, exitNavigation }
+enum LauncherWindowMode: String, Codable, CaseIterable, Sendable { case compact, expanded }
 
 struct SettingsPreferences: Codable, Equatable, Sendable {
     var folderBackspaceBehavior: FolderBackspaceBehavior = .parent
+    var launcherWindowMode: LauncherWindowMode = .compact
     var defaultCurrencyCode = CurrencyPresentation.defaultCode
     var defaultTimeZoneIdentifier = TimeZonePresentation.defaultIdentifier
     var useNumberGroupingSeparator = false
@@ -64,6 +66,7 @@ struct SettingsPreferences: Codable, Equatable, Sendable {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         let d = SettingsPreferences()
         folderBackspaceBehavior = try c.decodeIfPresent(FolderBackspaceBehavior.self, forKey: .folderBackspaceBehavior) ?? d.folderBackspaceBehavior
+        launcherWindowMode = try c.decodeIfPresent(LauncherWindowMode.self, forKey: .launcherWindowMode) ?? d.launcherWindowMode
         let savedCurrency = try c.decodeIfPresent(String.self, forKey: .defaultCurrencyCode)
         defaultCurrencyCode = savedCurrency.map(CurrencyPresentation.normalizedCode) ?? d.defaultCurrencyCode
         let savedTimeZone = try c.decodeIfPresent(String.self, forKey: .defaultTimeZoneIdentifier)
