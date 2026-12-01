@@ -10,6 +10,7 @@ struct SettingsPreferences: Codable, Equatable, Sendable {
     var folderBackspaceBehavior: FolderBackspaceBehavior = .parent
     var defaultCurrencyCode = CurrencyPresentation.defaultCode
     var defaultTimeZoneIdentifier = TimeZonePresentation.defaultIdentifier
+    var useNumberGroupingSeparator = false
     var agentAvatarColor = "blue"
     var agentAvatarShape = "monster"
     var agentAvatarExpression = "smile"
@@ -67,6 +68,7 @@ struct SettingsPreferences: Codable, Equatable, Sendable {
         defaultCurrencyCode = savedCurrency.map(CurrencyPresentation.normalizedCode) ?? d.defaultCurrencyCode
         let savedTimeZone = try c.decodeIfPresent(String.self, forKey: .defaultTimeZoneIdentifier)
         defaultTimeZoneIdentifier = savedTimeZone.map(TimeZonePresentation.normalizedIdentifier) ?? d.defaultTimeZoneIdentifier
+        useNumberGroupingSeparator = try c.decodeIfPresent(Bool.self, forKey: .useNumberGroupingSeparator) ?? d.useNumberGroupingSeparator
         agentAvatarColor = try c.decodeIfPresent(String.self, forKey: .agentAvatarColor) ?? d.agentAvatarColor
         agentAvatarShape = try c.decodeIfPresent(String.self, forKey: .agentAvatarShape) ?? d.agentAvatarShape
         agentAvatarExpression = try c.decodeIfPresent(String.self, forKey: .agentAvatarExpression) ?? d.agentAvatarExpression

@@ -559,6 +559,9 @@ struct LauncherView: View {
         .onChange(of: model.defaultTimeZoneIdentifier) { _, _ in
             model.refreshConversionDefaults()
         }
+        .onChange(of: model.useNumberGroupingSeparator) { _, _ in
+            model.refreshNumberFormatting()
+        }
     }
     /// Space below the divider shared by a conversion pair and the floating action bar.
     private var conversionAreaHeight: CGFloat {
@@ -582,23 +585,23 @@ struct LauncherView: View {
                 conversionPairSection {
                     ConversionValueCard(title: conversion.fromName,
                                         subtitle: conversion.fromAbbreviation,
-                                        amount: Calculator.format(conversion.input))
+                                        amount: Calculator.format(conversion.input, groupingSeparator: model.useNumberGroupingSeparator))
                 } destination: {
                     ConversionValueCard(title: conversion.toName,
                                         subtitle: conversion.toAbbreviation,
-                                        amount: conversion.formattedValue)
+                                        amount: conversion.formattedValue(groupingSeparator: model.useNumberGroupingSeparator))
                 }
             } else if let conversion = model.explicitCurrencyConversion {
                 conversionPairSection {
                     ConversionValueCard(title: CurrencyPresentation.name(for: conversion.query.from),
                                         subtitle: conversion.query.from,
                                         flag: CurrencyPresentation.flag(for: conversion.query.from),
-                                        amount: Calculator.format(conversion.query.amount))
+                                        amount: Calculator.format(conversion.query.amount, groupingSeparator: model.useNumberGroupingSeparator))
                 } destination: {
                     ConversionValueCard(title: CurrencyPresentation.name(for: conversion.query.to),
                                         subtitle: conversion.query.to,
                                         flag: CurrencyPresentation.flag(for: conversion.query.to),
-                                        amount: conversion.value.formatted(.number.precision(.fractionLength(2))))
+                                        amount: LauncherModel.currencyAmountText(conversion.value, groupingSeparator: model.useNumberGroupingSeparator))
                 }
             } else if let conversion = model.explicitTimeZoneConversion {
                 conversionPairSection {
@@ -982,7 +985,7 @@ private struct ConversionResultRow: View {
             for entry in model.currencyConversions {
                 guard case .converted(let value, _, _, _, let query) = entry, query.to == id else { continue }
                 return Content(title: CurrencyPresentation.name(for: id), detail: id,
-                               value: value.formatted(.number.precision(.fractionLength(2))))
+                               value: LauncherModel.currencyAmountText(value, groupingSeparator: model.useNumberGroupingSeparator))
             }
         } else if let endpoint = model.timeZoneConversions.first(where: { $0.target.identifier == id })?.target {
             return Content(title: endpoint.name,

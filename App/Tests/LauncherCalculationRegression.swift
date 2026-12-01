@@ -190,6 +190,75 @@ enum LauncherCalculationRegression {
         try require(customPair.to == "JPY", "custom default currency should appear in top card")
         app.preferences.defaultCurrencyCode = CurrencyPresentation.defaultCode
 
+        // Number grouping separator: legacy decode default, live toggle, copy/fill, and persistence
+        let legacyDecoded = try JSONDecoder().decode(SettingsPreferences.self, from: Data("{}".utf8))
+        try require(legacyDecoded.useNumberGroupingSeparator == false, "legacy preferences must default grouping separator to false")
+        try require(app.preferences.useNumberGroupingSeparator == false, "fresh preferences must default grouping separator to false")
+
+        setQuery("1234567 + 1")
+        try await Task.sleep(for: .milliseconds(150))
+        try require(model.calculation?.result == "1234568", "ungrouped calculation result")
+        try require(model.calculationCompletion == "= 1234568", "ungrouped calculation completion")
+        try require(model.results.first?.primaryAction == .copy("1234568"), "ungrouped calculation copy")
+
+        app.preferences.useNumberGroupingSeparator = true
+        try await Task.sleep(for: .milliseconds(150))
+        try require(model.calculation?.result == "1,234,568", "grouped calculation result after live toggle")
+        try require(model.calculationCompletion == "= 1,234,568", "grouped calculation completion after live toggle")
+        try require(model.results.first?.primaryAction == .copy("1,234,568"), "grouped calculation copy after live toggle")
+        try require(model.selectedCalculationAnswer == LauncherModel.CalculationAnswer(answer: "1,234,568", expression: "1234567 + 1 = 1,234,568"),
+                    "grouped calculation answer actions")
+        model.performLauncherAction(model.secondaryActions[0])
+        try require(model.query == "1,234,568", "⌘↵ puts grouped answer in search bar")
+        setQuery(model.query + " + 2")
+        try await Task.sleep(for: .milliseconds(150))
+        try require(model.calculation?.result == "1,234,570", "grouped answer remains calculable after ⌘↵")
+
+        setQuery("1000 km in m")
+        try await Task.sleep(for: .milliseconds(150))
+        try require(model.results.first?.primaryAction == .copy("1,000,000"), "grouped unit copy")
+        try require(model.selectedCalculationAnswer == LauncherModel.CalculationAnswer(answer: "1,000,000 m", expression: "1,000 km = 1,000,000 m"),
+                    "grouped unit answer actions")
+
+        try await waitForCurrency("10000 USD CNY")
+        guard let explicitGrouped = model.explicitCurrencyConversion else {
+            throw NSError(domain: "CalculatorRegression", code: 6)
+        }
+        let expectedGroupedCurrency = Calculator.format(explicitGrouped.value, fractionDigits: 2, groupingSeparator: true)
+        let expectedUngroupedCurrency = Calculator.format(explicitGrouped.value, fractionDigits: 2, groupingSeparator: false)
+        try require(expectedGroupedCurrency.contains(",") && !expectedUngroupedCurrency.contains(","),
+                    "10000 USD CNY must produce a >=1000 amount for grouping test: \(expectedGroupedCurrency)")
+        try require(model.results.first?.primaryAction == .copy(expectedGroupedCurrency), "grouped explicit currency copy")
+        try require(model.selectedCalculationAnswer == LauncherModel.CalculationAnswer(
+            answer: "\(expectedGroupedCurrency) CNY",
+            expression: "10,000 USD = \(expectedGroupedCurrency) CNY"
+        ), "grouped explicit currency answer actions")
+
+        try await waitForCurrency("10000美元")
+        guard case .converted(let multiCurrencyValue, _, _, _, _) = model.currencyConversion else {
+            throw NSError(domain: "CalculatorRegression", code: 7)
+        }
+        let expectedMultiGrouped = Calculator.format(multiCurrencyValue, fractionDigits: 2, groupingSeparator: true)
+        let expectedMultiUngrouped = Calculator.format(multiCurrencyValue, fractionDigits: 2, groupingSeparator: false)
+        try require(model.results.first?.primaryAction == .copy(expectedMultiGrouped), "grouped multi-currency list copy")
+        try require(model.results.first?.title.contains(expectedMultiGrouped) == true, "grouped multi-currency list title")
+
+        let persisted = try JSONDecoder().decode(SettingsPreferences.self, from: JSONEncoder().encode(app.preferences))
+        try require(persisted.useNumberGroupingSeparator == true, "enabled grouping separator must persist")
+
+        app.preferences.useNumberGroupingSeparator = false
+        try await Task.sleep(for: .milliseconds(150))
+        try require(model.results.first?.primaryAction == .copy(expectedMultiUngrouped), "disabling grouping live-refreshes currency list copy")
+        try require(model.results.first?.title.contains(expectedMultiUngrouped) == true, "disabling grouping live-refreshes currency list title")
+        try require(model.results.first?.title.contains(",") == false, "disabled currency list must omit commas")
+
+        try await waitForCurrency("10000 USD CNY")
+        try require(model.results.first?.primaryAction == .copy(expectedUngroupedCurrency), "disabled explicit currency copy")
+        try require(model.selectedCalculationAnswer == LauncherModel.CalculationAnswer(
+            answer: "\(expectedUngroupedCurrency) CNY",
+            expression: "10000 USD = \(expectedUngroupedCurrency) CNY"
+        ), "disabled explicit currency answer actions")
+
         // Timezone conversion (default Beijing Time + configurable target)
         setQuery("UTC 8")
         try await Task.sleep(for: .milliseconds(150))
