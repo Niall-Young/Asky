@@ -857,14 +857,15 @@ private struct ClipboardMorphingActions: View {
                     if controller.isActionsMenuPresented {
                         menu
                             .nativeGlassBackground(in: RoundedRectangle(cornerRadius: 18))
+                            .legacyFloatingShadow()
                             .transition(
                                 reduceMotion
                                     ? .opacity
-                                    : .opacity.combined(with: .scale(scale: 0.88, anchor: .bottomTrailing))
+                                    : .opacity.combined(with: .scale(scale: 0.92, anchor: .bottomTrailing))
                             )
                     } else {
                         button
-                            .transition(.opacity)
+                            .transition(.identity)
                     }
                 }
             }

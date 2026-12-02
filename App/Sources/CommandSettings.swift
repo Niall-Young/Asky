@@ -146,6 +146,8 @@ private struct CommandKeywordEditor: View {
         VStack(alignment: .trailing, spacing: 4) {
             HStack(spacing: 6) {
                 TextField(NSLocalizedString("触发指令", comment: ""), text: $draft)
+                    .labelsHidden()
+                    .accessibilityLabel(NSLocalizedString("触发指令", comment: ""))
                     .textFieldStyle(.plain)
                     .font(.system(.body, design: .monospaced))
                     .focused(focus, equals: id)

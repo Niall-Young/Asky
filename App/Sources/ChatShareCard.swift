@@ -2000,9 +2000,11 @@ private struct ChatSharePreviewSheet: View {
         .frame(width: Self.modalWidth, height: Self.modalHeight)
         .coordinateSpace(name: "share-modal-canvas")
         .overlay {
-            RoundedRectangle(cornerRadius: 24, style: .continuous)
-                .strokeBorder(Color.white.opacity(isDark ? 0.16 : 0.45), lineWidth: 0.75)
-                .allowsHitTesting(false)
+            if WindowSurface.usesNativeGlass {
+                RoundedRectangle(cornerRadius: 24, style: .continuous)
+                    .strokeBorder(Color.white.opacity(isDark ? 0.16 : 0.45), lineWidth: 0.75)
+                    .allowsHitTesting(false)
+            }
         }
         .environment(\.colorScheme, appearance.colorScheme)
         .appDialog(
@@ -2194,8 +2196,13 @@ private struct ShareScopeToggle: View {
                         .frame(height: 22)
                         .background {
                             if isSelected {
-                                Capsule()
-                                    .fill(isDark ? Color.white.opacity(0.18) : Color.white.opacity(0.68))
+                                if SurfaceCompatibility.useLegacyMaterial && !isDark {
+                                    Capsule()
+                                        .fill(Color.black.opacity(0.09))
+                                } else {
+                                    Capsule()
+                                        .fill(isDark ? Color.white.opacity(0.18) : Color.white.opacity(0.68))
+                                }
                             }
                         }
                         .contentShape(Capsule())

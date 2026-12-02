@@ -264,7 +264,7 @@ struct PluginSettings: View {
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, 16).padding(.vertical, 12)
-                .background(SettingsPalette.card(scheme), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .settingsCardSurface(cornerRadius: 12, style: .continuous)
                 .accessibilityIdentifier("plugin-repository")
                 if !repositoryError.isEmpty {
                     Text(repositoryError).font(.system(size: 12))
@@ -395,7 +395,7 @@ struct PluginConfigurationEditor: View {
                     .padding(.horizontal, 16).padding(.vertical, 12)
             }
         }
-        .background(SettingsPalette.card(scheme), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .settingsCardSurface(cornerRadius: 12, style: .continuous)
     }
     @ViewBuilder
     private func fieldRow(_ field: PluginConfigurationField) -> some View {

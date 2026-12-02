@@ -246,8 +246,9 @@ final class ChatSelectionMenu {
         let host = FirstMouseHostingView(rootView: content)
         host.sizingOptions = []
         host.frame = NSRect(origin: .zero, size: size)
-        // This compact text menu keeps the glass rim without an extra dark window shadow.
-        panel.hasShadow = false
+        // On macOS 26+ Liquid Glass keeps its specular rim without an extra dark window shadow;
+        // on macOS < 26 / legacy material enable system shadow so the floating pill separates from chat bubbles.
+        panel.hasShadow = !WindowSurface.usesNativeGlass
         panel.setContentSize(size)
         panel.contentView = WindowSurface.glassContentView(host, cornerRadius: size.height / 2)
         if let surface = panel.contentView { WindowSurface.updateCorners(of: surface, radius: size.height / 2, circular: true) }
@@ -301,9 +302,28 @@ private struct ChatSelectionActions: View {
     @State private var copyHovered = false
     @State private var quoteHovered = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.colorScheme) private var scheme
 
     private var leadingLight: Double { copyHovered ? 0.25 : 0 }
     private var trailingLight: Double { quoteHovered ? 0.25 : 0 }
+
+    private var hoverWash: some View {
+        let usesLegacy = !WindowSurface.usesNativeGlass
+        let tint: Color = usesLegacy && scheme == .light ? .black : .white
+        let peak: Double = usesLegacy ? (scheme == .light ? 0.28 : 0.36) : 0.16
+        let mid: Double = usesLegacy ? (scheme == .light ? 0.12 : 0.16) : 0.07
+        let tail: Double = usesLegacy ? 0.02 : 0.01
+        return Capsule()
+            .fill(LinearGradient(stops: [
+                .init(color: tint.opacity(leadingLight * peak), location: 0),
+                .init(color: tint.opacity(leadingLight * mid + trailingLight * tail), location: 0.4),
+                .init(color: tint.opacity(trailingLight * mid + leadingLight * tail), location: 0.6),
+                .init(color: tint.opacity(trailingLight * peak), location: 1)
+            ], startPoint: .leading, endPoint: .trailing))
+            .blendMode(usesLegacy ? .normal : .plusLighter)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+    }
 
     var body: some View {
         HStack(spacing: 2) {
@@ -320,20 +340,18 @@ private struct ChatSelectionActions: View {
         }
         .font(.system(size: 13)).foregroundStyle(ThemeColor.kText)
         .padding(4)
+        // Place hover wash above the legacy backdrop surface (on macOS 26+ windowSurfaceBackground
+        // is a no-op so placing wash before it preserves identical compositing over NSGlassEffectView).
+        .background {
+            if !WindowSurface.usesNativeGlass {
+                hoverWash
+            }
+        }
         .windowSurfaceBackground(in: Capsule())
         .background {
-            // A broad light wash across one continuous surface, matching the supplied recording.
-            // It fades through the middle instead of ending at either button's bounds.
-            Capsule()
-                .fill(LinearGradient(stops: [
-                    .init(color: .white.opacity(leadingLight * 0.16), location: 0),
-                    .init(color: .white.opacity(leadingLight * 0.07 + trailingLight * 0.01), location: 0.4),
-                    .init(color: .white.opacity(trailingLight * 0.07 + leadingLight * 0.01), location: 0.6),
-                    .init(color: .white.opacity(trailingLight * 0.16), location: 1)
-                ], startPoint: .leading, endPoint: .trailing))
-                .blendMode(.plusLighter)
-                .allowsHitTesting(false)
-                .accessibilityHidden(true)
+            if WindowSurface.usesNativeGlass {
+                hoverWash
+            }
         }
         .glassPointerFeedback(pressed: false, in: Capsule(), illumination: false)
         .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: leadingLight)

@@ -642,6 +642,7 @@ private struct SettingsChoiceOverlayView: View {
                     .frame(width: targetWidth, height: targetHeight, alignment: placement.alignment)
                     .clipShape(shape)
                     .nativeGlassBackground(in: shape)
+                    .legacyFloatingShadow()
                     .frame(width: placement.menuRect.width, height: placement.menuRect.height, alignment: placement.alignment)
                 }
             }

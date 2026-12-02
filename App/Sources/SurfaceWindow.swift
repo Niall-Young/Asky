@@ -32,6 +32,11 @@ enum WindowSurface {
         }
         if #available(macOS 26, *), let glass = view as? GlassSurfaceView {
             glass.updateCorners(radius: radius, circular: circular)
+        } else if let legacy = view as? LegacySurfaceContainerView {
+            legacy.updateCorners(radius: radius, circular: circular)
+        }
+        if !usesNativeGlass {
+            view.window?.invalidateShadow()
         }
     }
 
@@ -57,8 +62,40 @@ enum WindowSurface {
             glass.layer?.masksToBounds = true
             return glass
         }
+        let container = LegacySurfaceContainerView(frame: content.frame)
+        container.install(content, cornerRadius: cornerRadius)
+        return container
+    }
+}
+
+/// Container for pre-26 / legacy material surfaces so `window.contentView` is never a bare
+/// `NSHostingView` (keeping modal overlays mounted above dynamic SwiftUI platform subviews).
+final class LegacySurfaceContainerView: NSView {
+    private(set) weak var hostedContent: NSView?
+
+    func install(_ content: NSView, cornerRadius: CGFloat) {
+        autoresizingMask = [.width, .height]
+        wantsLayer = true
+        layer?.cornerRadius = cornerRadius
+        layer?.cornerCurve = .continuous
+        layer?.masksToBounds = true
+        content.frame = bounds
         content.autoresizingMask = [.width, .height]
-        return content
+        addSubview(content)
+        hostedContent = content
+    }
+
+    func updateCorners(radius: CGFloat, circular: Bool) {
+        let curve: CALayerCornerCurve = circular ? .circular : .continuous
+        layer?.cornerRadius = radius
+        layer?.cornerCurve = curve
+        layer?.masksToBounds = true
+        if let hostedContent {
+            hostedContent.wantsLayer = true
+            hostedContent.layer?.cornerRadius = radius
+            hostedContent.layer?.cornerCurve = curve
+            hostedContent.layer?.masksToBounds = true
+        }
     }
 }
 
@@ -272,7 +309,23 @@ final class SurfacePanel: NSPanel {
         let host = FirstMouseHostingView(rootView: view)
         host.sizingOptions = []
         host.frame = NSRect(origin: .zero, size: size)
-        contentView = glass ? WindowSurface.glassContentView(host, cornerRadius: cornerRadius) : host
+        if glass {
+            contentView = WindowSurface.glassContentView(host, cornerRadius: cornerRadius)
+            if !WindowSurface.usesNativeGlass, let surface = contentView {
+                WindowSurface.updateCorners(of: surface, radius: cornerRadius, circular: false)
+            }
+        } else {
+            if cornerRadius > 0 {
+                host.wantsLayer = true
+                host.layer?.cornerRadius = cornerRadius
+                host.layer?.cornerCurve = .continuous
+                host.layer?.masksToBounds = true
+            }
+            contentView = host
+            if !WindowSurface.usesNativeGlass, cornerRadius > 0 {
+                WindowSurface.updateCorners(of: host, radius: cornerRadius, circular: false)
+            }
+        }
         invalidateShadow()
     }
 

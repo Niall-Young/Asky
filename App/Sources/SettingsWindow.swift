@@ -204,8 +204,14 @@ private final class SettingsContainerController: NSViewController {
     override func loadView() {
         view = NSView()
         view.wantsLayer = true
-        view.layer?.cornerRadius = LauncherLayout.shellCornerRadius
-        view.layer?.masksToBounds = true
+        if #available(macOS 26, *), !SurfaceCompatibility.useLegacyMaterial {
+            view.layer?.cornerRadius = LauncherLayout.shellCornerRadius
+            view.layer?.masksToBounds = true
+        } else {
+            // macOS 14/15 titled NSThemeFrame owns its native ~10pt window corner clipping.
+            view.layer?.cornerRadius = 0
+            view.layer?.masksToBounds = false
+        }
         let backdrop = NSHostingView(rootView: SettingsBackdrop().ignoresSafeArea())
         addChild(panes)
         for child in [backdrop, panes.view] {
@@ -258,6 +264,10 @@ private final class SettingsSplitViewController: NSSplitViewController, NSToolba
         sidebarItem.canCollapseFromWindowResize = false
         sidebarItem.holdingPriority = .defaultHigh
         sidebarItem.allowsFullHeightLayout = true
+        if #available(macOS 26, *), !SurfaceCompatibility.useLegacyMaterial {
+        } else {
+            sidebarItem.titlebarSeparatorStyle = .none
+        }
         addSplitViewItem(sidebarItem)
 
         let detail = SettingsDetailViewController(app: app)

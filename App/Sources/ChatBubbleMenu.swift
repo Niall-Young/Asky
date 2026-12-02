@@ -142,6 +142,7 @@ struct ChatBubblePopoverPresentation: ViewModifier {
                                     }
                                 )
                                 .nativeGlassBackground(in: RoundedRectangle(cornerRadius: 18))
+                                .legacyFloatingShadow()
                                 .background(BubblePopoverViewReader(box: expandedPanelView).allowsHitTesting(false))
                                 .fixedSize()
                                 .anchoredOverlayOrigin(panelLayout.origin)
@@ -244,6 +245,7 @@ struct ChatBubblePopoverPresentation: ViewModifier {
                 }
             )
             .nativeGlassBackground(in: Capsule())
+            .legacyFloatingShadow()
         case .assistantMore(let timestamp, let onCopy, let onShare):
             ChatBubbleMoreMenuView(timestamp: timestamp) {
                 ChatBubbleMoreRow(title: NSLocalizedString("复制", comment: "")) {
@@ -263,6 +265,7 @@ struct ChatBubblePopoverPresentation: ViewModifier {
                 .accessibilityIdentifier("bubble-more-share")
             }
             .nativeGlassBackground(in: RoundedRectangle(cornerRadius: 14))
+            .legacyFloatingShadow()
         case .userMore(let timestamp, let canDelete, let onReply, let onDelete):
             ChatBubbleMoreMenuView(timestamp: timestamp) {
                 ChatBubbleMoreRow(title: NSLocalizedString("回复", comment: "")) {
@@ -282,6 +285,7 @@ struct ChatBubblePopoverPresentation: ViewModifier {
                 .accessibilityIdentifier("bubble-more-delete")
             }
             .nativeGlassBackground(in: RoundedRectangle(cornerRadius: 14))
+            .legacyFloatingShadow()
         }
     }
 
@@ -534,10 +538,16 @@ private struct ChatEmojiExpandButton: View {
                     }
                 }
                 .overlay {
-                    Circle()
-                        .fill(.white.opacity(hovered ? 0.12 : 0))
-                        .blendMode(.plusLighter)
-                        .allowsHitTesting(false)
+                    if SurfaceCompatibility.useLegacyMaterial && scheme == .light {
+                        Circle()
+                            .fill(.black.opacity(hovered ? 0.08 : 0))
+                            .allowsHitTesting(false)
+                    } else {
+                        Circle()
+                            .fill(.white.opacity(hovered ? 0.12 : 0))
+                            .blendMode(.plusLighter)
+                            .allowsHitTesting(false)
+                    }
                 }
                 .nativeGlassBackground(in: Circle(), clear: true)
                 .frame(width: 32, height: 32)
@@ -688,10 +698,16 @@ private struct ChatEmojiOptionButton: View {
                     }
                 }
                 .overlay {
-                    Circle()
-                        .fill(.white.opacity(hovered ? 0.12 : 0))
-                        .blendMode(.plusLighter)
-                        .allowsHitTesting(false)
+                    if SurfaceCompatibility.useLegacyMaterial {
+                        Circle()
+                            .fill(Color.primary.opacity(hovered ? 0.08 : 0))
+                            .allowsHitTesting(false)
+                    } else {
+                        Circle()
+                            .fill(.white.opacity(hovered ? 0.12 : 0))
+                            .blendMode(.plusLighter)
+                            .allowsHitTesting(false)
+                    }
                 }
                 .contentShape(Circle())
                 .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: hovered)

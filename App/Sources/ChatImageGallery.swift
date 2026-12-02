@@ -30,7 +30,7 @@ struct ChatImageGallery: View {
                 }
                 .scrollIndicators(.hidden)
                 .onPreferenceChange(ChatGalleryOffsetKey.self) {
-                    if #unavailable(macOS 15) { contentOffset = $0 }
+                    if SurfaceCompatibility.useMacOS14Compatibility { contentOffset = $0 }
                 }
                 .modifier(ChatGalleryScrollOffset(offset: $contentOffset))
                 .overlay(alignment: .leading) {
@@ -57,7 +57,7 @@ struct ChatImageGallery: View {
     private func navigationButton(_ icon: String, label: LocalizedStringKey,
                                   action: @escaping () -> Void) -> some View {
         Button(action: action) { ChatImageActionIcon(name: icon) }
-            .buttonStyle(.plain).help(label).accessibilityLabel(label)
+            .buttonStyle(ChatImageActionButtonStyle()).help(label).accessibilityLabel(label)
     }
 
     private func move(to index: Int, proxy: ScrollViewProxy) {
@@ -70,7 +70,7 @@ struct ChatImageGallery: View {
 private struct ChatGalleryScrollOffset: ViewModifier {
     @Binding var offset: CGFloat
     func body(content: Content) -> some View {
-        if #available(macOS 15, *) {
+        if #available(macOS 15, *), !SurfaceCompatibility.useMacOS14Compatibility {
             content.onScrollGeometryChange(for: CGFloat.self) {
                 -($0.contentOffset.x + $0.contentInsets.leading)
             } action: { _, value in offset = value }
@@ -125,7 +125,7 @@ private struct ChatImageTile: View {
                     Button {
                         sourceError = !ToolService.openLauncherURL(source)
                     } label: { ChatImageActionIcon(name: "link") }
-                        .buttonStyle(.plain)
+                        .buttonStyle(ChatImageActionButtonStyle())
                         .help("图片来源")
                         .accessibilityLabel("图片来源")
                         .padding(8)
@@ -167,6 +167,20 @@ private struct ChatImageActionIcon: View {
     }
 }
 
+/// On macOS 26+, `.glass.interactive()` handles hover/press natively.
+/// On macOS < 26 / legacy material, attach pointer feedback so image buttons remain interactive.
+private struct ChatImageActionButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        if SurfaceCompatibility.useLegacyMaterial {
+            configuration.label
+                .contentShape(.interaction, Circle())
+                .glassPointerFeedback(pressed: configuration.isPressed, in: Circle())
+        } else {
+            configuration.label
+        }
+    }
+}
+
 private struct ChatImageDownloadButton: View {
     let url: URL
     @State private var downloading = false
@@ -187,7 +201,7 @@ private struct ChatImageDownloadButton: View {
         } label: {
             ChatImageActionIcon(name: downloaded ? "checkmark" : "arrow.down.to.line", loading: downloading)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(ChatImageActionButtonStyle())
         .disabled(downloading)
         .help(downloaded ? LocalizedStringKey("已保存到下载文件夹") : LocalizedStringKey("下载图片"))
         .accessibilityLabel(downloaded ? LocalizedStringKey("已保存到下载文件夹") : LocalizedStringKey("下载图片"))

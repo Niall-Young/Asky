@@ -3,10 +3,21 @@ import SwiftUI
 import Theme
 
 enum SettingsPalette {
-    static func card(_ scheme: ColorScheme) -> Color {
+    @MainActor
+    static func card(_ scheme: ColorScheme, opaqueBackdrop: Bool = false) -> Color {
+        if scheme == .dark {
+            return ThemeColor.kBackgroundNeutral.color(for: scheme)
+        }
+        if opaqueBackdrop {
+            return Color(.sRGB, white: 0, opacity: 0.04)
+        }
+        if SurfaceCompatibility.useLegacyMaterial {
+            // Legacy SettingsBackdrop uses 60% white rather than macOS 26's darkened glass tint;
+            // lift cards to 72% white so grouped sections stay clearly delineated.
+            return ThemeColor.kBackground.color(for: scheme, opaque: true).opacity(0.72)
+        }
         // Cards sit on the tinted glass; a strong white fill overwhelms it in light mode.
-        scheme == .dark ? ThemeColor.kBackgroundNeutral.color(for: scheme)
-            : ThemeColor.kBackground.color(for: scheme, opaque: true).opacity(0.18)
+        return ThemeColor.kBackground.color(for: scheme, opaque: true).opacity(0.18)
     }
     static func separator(_ scheme: ColorScheme) -> Color {
         ThemeColor.kBorder.color(for: scheme).opacity(scheme == .light ? 0.5 : 1)
@@ -20,6 +31,15 @@ enum SettingsPalette {
             ? Color(.sRGB, white: 0.96, opacity: 1)
             : Color(.sRGB, red: 0.11, green: 0.115, blue: 0.13, opacity: 1)
     }
+    /// On macOS < 26 dark mode, NSSwitch has a solid white thumb knob; keep a readable dark-neutral
+    /// track instead of 96% white, while preserving the exact monochrome tint on macOS 26+ Liquid Glass.
+    @MainActor
+    static func switchTint(_ scheme: ColorScheme) -> Color {
+        if scheme == .dark, SurfaceCompatibility.useLegacyMaterial {
+            return Color(.sRGB, white: 0.42, opacity: 1)
+        }
+        return monochromeTint(scheme)
+    }
     static func focusBorder(_ scheme: ColorScheme, contrast: ColorSchemeContrast = .standard) -> Color {
         let boost: Double = contrast == .increased ? 0.16 : 0
         let base: Double = scheme == .dark ? 0.34 : 0.28
@@ -31,6 +51,11 @@ enum SettingsPalette {
 struct SettingsForm<Content: View>: View {
     @ViewBuilder var content: Content
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.colorSchemeContrast) private var contrast
+
+    private var opaqueBackdrop: Bool { reduceTransparency || contrast == .increased }
+    private var showsLegacyCardBorder: Bool { SurfaceCompatibility.useLegacyMaterial || opaqueBackdrop }
 
     var body: some View {
         Group {
@@ -71,8 +96,15 @@ struct SettingsForm<Content: View>: View {
                                     .padding(.horizontal, 16).padding(.vertical, 12)
                             }
                         }
-                        .background(SettingsPalette.card(scheme),
+                        .background(SettingsPalette.card(scheme, opaqueBackdrop: opaqueBackdrop),
                                     in: RoundedRectangle(cornerRadius: 12))
+                        .overlay {
+                            if showsLegacyCardBorder {
+                                RoundedRectangle(cornerRadius: 12)
+                                    .strokeBorder(ThemeColor.kBorder.color(for: scheme), lineWidth: 1)
+                                    .allowsHitTesting(false)
+                            }
+                        }
                         if !section.footer.isEmpty {
                             section.footer.font(.system(size: 12)).foregroundStyle(ThemeColor.kTextSubtlest)
                         }
@@ -261,8 +293,46 @@ struct SettingsBackdrop: View {
             SettingsRegularGlass(scheme: scheme)
                 .overlay(ThemeColor.kBackgroundNeutral.color(for: scheme))
         } else {
-            Color.clear.nativeGlassBackground(in: Rectangle(), windowBackdrop: true)
+            // Titled NSWindow already draws its native window frame border on macOS 14/15;
+            // omit NativeGlassBackground's extra 1pt rectangular stroke so corners never clash.
+            ZStack {
+                LegacyBackdropBlur(scheme: scheme)
+                ThemeColor.kBackground.color(for: scheme, opaque: false)
+            }
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
         }
+    }
+}
+
+/// Shared card surface for settings dialogs; keeps macOS 26+ Liquid Glass identical
+/// while adding a subtle 1pt border and readable fill on macOS < 26 / opaque accessibility modes.
+private struct SettingsCardSurface: ViewModifier {
+    var cornerRadius: CGFloat
+    var style: RoundedCornerStyle
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.colorSchemeContrast) private var contrast
+
+    private var opaqueBackdrop: Bool { reduceTransparency || contrast == .increased }
+    private var showsLegacyBorder: Bool { SurfaceCompatibility.useLegacyMaterial || opaqueBackdrop }
+
+    func body(content: Content) -> some View {
+        let shape = RoundedRectangle(cornerRadius: cornerRadius, style: style)
+        content
+            .background(SettingsPalette.card(scheme, opaqueBackdrop: opaqueBackdrop), in: shape)
+            .overlay {
+                if showsLegacyBorder {
+                    shape.strokeBorder(ThemeColor.kBorder.color(for: scheme), lineWidth: 1)
+                        .allowsHitTesting(false)
+                }
+            }
+    }
+}
+
+extension View {
+    func settingsCardSurface(cornerRadius: CGFloat = 12, style: RoundedCornerStyle = .continuous) -> some View {
+        modifier(SettingsCardSurface(cornerRadius: cornerRadius, style: style))
     }
 }
 
@@ -528,8 +598,9 @@ private struct SettingsPushButton: NSViewRepresentable {
             let destructiveColor = NSColor(ThemeColor.kTextNegative.color(for: scheme))
             button.attributedTitle = NSAttributedString(string: text, attributes: [
                 .font: NSFont.systemFont(ofSize: 14),
-                .foregroundColor: role == .destructive ? destructiveColor :
-                    enabled ? NSColor.controlTextColor : NSColor.disabledControlTextColor
+                .foregroundColor: role == .destructive
+                    ? (enabled ? destructiveColor : destructiveColor.withAlphaComponent(0.38))
+                    : enabled ? NSColor.controlTextColor : NSColor.disabledControlTextColor
             ])
         }
         var leadingImage = systemImage.map { MingCute.image($0, size: text.isEmpty ? 12 : 14) }
@@ -605,13 +676,24 @@ private struct SettingsNativeSegmentedControl<Value: Hashable>: NSViewRepresenta
     var identifier: String = ""
     var accessibilityLabel: String = ""
     @Environment(\.isEnabled) private var enabled
+    @Environment(\.colorScheme) private var scheme
+
+    private var legacySelectedColor: NSColor {
+        scheme == .dark
+            ? NSColor(srgbRed: 0.36, green: 0.37, blue: 0.40, alpha: 1)
+            : NSColor(srgbRed: 0.22, green: 0.23, blue: 0.25, alpha: 1)
+    }
 
     func makeCoordinator() -> Coordinator { Coordinator(selection: $selection) }
     func makeNSView(context: Context) -> NSSegmentedControl {
         let control = NSSegmentedControl()
         control.trackingMode = .selectOne
         control.segmentStyle = .capsule
-        control.selectedSegmentBezelColor = .controlColor
+        if #available(macOS 26, *), !SurfaceCompatibility.useLegacyMaterial {
+            control.selectedSegmentBezelColor = .controlColor
+        } else {
+            control.selectedSegmentBezelColor = legacySelectedColor
+        }
         control.target = context.coordinator
         control.action = #selector(Coordinator.select(_:))
         return control
@@ -619,6 +701,11 @@ private struct SettingsNativeSegmentedControl<Value: Hashable>: NSViewRepresenta
     func updateNSView(_ control: NSSegmentedControl, context: Context) {
         context.coordinator.selection = $selection
         context.coordinator.values = options.map(\.0)
+        if #available(macOS 26, *), !SurfaceCompatibility.useLegacyMaterial {
+            control.selectedSegmentBezelColor = .controlColor
+        } else {
+            control.selectedSegmentBezelColor = legacySelectedColor
+        }
         control.controlSize = .large
         control.font = .systemFont(ofSize: 14)
         control.segmentCount = options.count

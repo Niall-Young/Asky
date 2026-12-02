@@ -1,6 +1,7 @@
 import AppKit
 import AVKit
 import SwiftUI
+import Theme
 import ToolService
 
 /// The chat and keyboard previews share the same glass and content views.
@@ -160,13 +161,49 @@ final class ContentPreviewWindow: NSWindowController, NSWindowDelegate {
     }
 
     private func install(_ content: some View, in window: NSWindow) {
-        let host = NSHostingView(rootView: content
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .windowSurfaceBackground(in: RoundedRectangle(cornerRadius: Self.cornerRadius))
-            .ignoresSafeArea())
-        host.sizingOptions = []
-        host.frame = NSRect(origin: .zero, size: window.contentRect(forFrameRect: window.frame).size)
-        window.contentView = WindowSurface.glassContentView(host, cornerRadius: Self.cornerRadius)
+        if WindowSurface.usesNativeGlass {
+            let host = NSHostingView(rootView: content
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .windowSurfaceBackground(in: RoundedRectangle(cornerRadius: Self.cornerRadius))
+                .ignoresSafeArea())
+            host.sizingOptions = []
+            host.frame = NSRect(origin: .zero, size: window.contentRect(forFrameRect: window.frame).size)
+            window.contentView = WindowSurface.glassContentView(host, cornerRadius: Self.cornerRadius)
+        } else {
+            // Titled windows on macOS 14/15 own their native ~10pt NSThemeFrame corner clipping;
+            // do not clip contentView to 16pt or draw an inner rounded border that clashes with corners.
+            let host = NSHostingView(rootView: content
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(LegacyTitledWindowBackdrop())
+                .ignoresSafeArea())
+            host.sizingOptions = []
+            host.frame = NSRect(origin: .zero, size: window.contentRect(forFrameRect: window.frame).size)
+            window.contentView = WindowSurface.glassContentView(host, cornerRadius: 0)
+        }
+    }
+}
+
+/// Full-bleed frosted backdrop for titled windows on macOS < 26 without an extra rounded inner stroke.
+private struct LegacyTitledWindowBackdrop: View {
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.colorSchemeContrast) private var contrast
+
+    private var opaque: Bool { reduceTransparency || contrast == .increased }
+
+    var body: some View {
+        Group {
+            if opaque {
+                ThemeColor.kBackground.color(for: scheme, opaque: true)
+            } else {
+                ZStack {
+                    LegacyBackdropBlur(scheme: scheme)
+                    ThemeColor.kBackground.color(for: scheme, opaque: false)
+                }
+            }
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
     }
 }
 
@@ -422,6 +459,7 @@ private final class AlignedPlayerView: AVPlayerView {
         if let controlsLayoutObserver { CFRunLoopObserverInvalidate(controlsLayoutObserver) }
         controlsLayoutObserver = nil
         guard window != nil else { return }
+        guard #available(macOS 26.0, *), !SurfaceCompatibility.useLegacyMaterial else { return }
         // AVKit creates its pane asynchronously. Resolve its position at the
         // end of the event cycle, before the window server receives the frame.
         let observer = CFRunLoopObserverCreateWithHandler(nil,

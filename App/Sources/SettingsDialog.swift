@@ -80,11 +80,25 @@ struct SettingsDialogActions: View {
     }
 }
 
-private struct SettingsDialogCloseButton: NSViewRepresentable {
+private struct SettingsDialogCloseButton: View {
     static let accessibilityID = "settings-dialog-close"
     let action: () -> Void
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.colorSchemeContrast) private var contrast
+
+    var body: some View {
+        if #available(macOS 26, *), !SurfaceCompatibility.useLegacyMaterial,
+           !reduceTransparency, contrast != .increased {
+            SettingsDialogNativeGlassCloseButton(action: action)
+        } else {
+            SettingsDialogLegacyCloseButton(action: action)
+        }
+    }
+}
+
+@available(macOS 26, *)
+private struct SettingsDialogNativeGlassCloseButton: NSViewRepresentable {
+    let action: () -> Void
 
     func makeCoordinator() -> Coordinator { Coordinator(action: action) }
 
@@ -92,7 +106,7 @@ private struct SettingsDialogCloseButton: NSViewRepresentable {
         let button = NSButton(title: "", target: context.coordinator, action: #selector(Coordinator.press))
         button.imagePosition = .imageOnly
         button.imageScaling = .scaleNone
-        button.setAccessibilityIdentifier(Self.accessibilityID)
+        button.setAccessibilityIdentifier(SettingsDialogCloseButton.accessibilityID)
         button.setAccessibilityLabel(NSLocalizedString("关闭", comment: ""))
         return button
     }
@@ -101,20 +115,10 @@ private struct SettingsDialogCloseButton: NSViewRepresentable {
         context.coordinator.action = action
         button.image = MingCute.image("xmark", size: 12.5)
         button.setAccessibilityLabel(NSLocalizedString("关闭", comment: ""))
-        if #available(macOS 26, *), !SurfaceCompatibility.useLegacyMaterial,
-           !reduceTransparency, contrast != .increased {
-            button.bezelStyle = .glass
-            button.borderShape = .circle
-            button.tintProminence = .none
-            button.isBordered = true
-        } else {
-            button.bezelStyle = .circular
-            if #available(macOS 26, *) {
-                button.borderShape = .circle
-                button.tintProminence = .none
-            }
-            button.isBordered = true
-        }
+        button.bezelStyle = .glass
+        button.borderShape = .circle
+        button.tintProminence = .none
+        button.isBordered = true
         button.controlSize = .regular
     }
 
@@ -130,13 +134,51 @@ private struct SettingsDialogCloseButton: NSViewRepresentable {
     }
 }
 
-private struct SettingsDialogActionButton: NSViewRepresentable {
+private struct SettingsDialogLegacyCloseButton: NSViewRepresentable {
+    let action: () -> Void
+    @Environment(\.colorScheme) private var scheme
+
+    func makeCoordinator() -> Coordinator { Coordinator(action: action) }
+
+    func makeNSView(context: Context) -> LegacyCompatibleButton {
+        let button = LegacyCompatibleButton(title: "", target: context.coordinator, action: #selector(Coordinator.press))
+        button.imagePosition = .imageOnly
+        button.imageScaling = .scaleNone
+        button.isBordered = false
+        button.setAccessibilityIdentifier(SettingsDialogCloseButton.accessibilityID)
+        button.setAccessibilityLabel(NSLocalizedString("关闭", comment: ""))
+        return button
+    }
+
+    func updateNSView(_ button: LegacyCompatibleButton, context: Context) {
+        context.coordinator.action = action
+        let icon = MingCute.image("xmark", size: 12.5)
+        button.image = icon
+        button.setAccessibilityLabel(NSLocalizedString("关闭", comment: ""))
+        button.isBordered = false
+        button.legacyIcon = icon
+        button.legacyScheme = scheme
+        button.legacyRole = .closeCircle
+        button.controlSize = .regular
+    }
+
+    func sizeThatFits(_ proposal: ProposedViewSize, nsView: LegacyCompatibleButton, context: Context) -> CGSize? {
+        CGSize(width: 28, height: 28)
+    }
+
+    @MainActor
+    final class Coordinator: NSObject {
+        var action: () -> Void
+        init(action: @escaping () -> Void) { self.action = action }
+        @objc func press() { action() }
+    }
+}
+
+private struct SettingsDialogActionButton: View {
     let title: String
     let prominent: Bool
     let keyEquivalent: String
     let action: () -> Void
-    @Environment(\.isEnabled) private var enabled
-    @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.colorSchemeContrast) private var contrast
 
@@ -147,12 +189,41 @@ private struct SettingsDialogActionButton: NSViewRepresentable {
         self.action = action
     }
 
+    var body: some View {
+        if #available(macOS 26, *), !SurfaceCompatibility.useLegacyMaterial,
+           !reduceTransparency, contrast != .increased {
+            SettingsDialogNativeGlassActionButton(
+                title: title,
+                prominent: prominent,
+                keyEquivalent: keyEquivalent,
+                action: action
+            )
+        } else {
+            SettingsDialogLegacyActionButton(
+                title: title,
+                prominent: prominent,
+                keyEquivalent: keyEquivalent,
+                action: action
+            )
+        }
+    }
+}
+
+@available(macOS 26, *)
+private struct SettingsDialogNativeGlassActionButton: NSViewRepresentable {
+    let title: String
+    let prominent: Bool
+    let keyEquivalent: String
+    let action: () -> Void
+    @Environment(\.isEnabled) private var enabled
+    @Environment(\.colorScheme) private var scheme
+
     func makeCoordinator() -> Coordinator { Coordinator(action: action) }
 
     func makeNSView(context: Context) -> NSButton {
         let button = NSButton(title: title, target: context.coordinator, action: #selector(Coordinator.press))
         button.font = .systemFont(ofSize: 14, weight: prominent ? .medium : .regular)
-        if #available(macOS 26, *) { button.controlSize = .extraLarge } else { button.controlSize = .large }
+        button.controlSize = .extraLarge
         return button
     }
 
@@ -162,25 +233,60 @@ private struct SettingsDialogActionButton: NSViewRepresentable {
         button.keyEquivalent = keyEquivalent
         button.title = title
         button.font = .systemFont(ofSize: 14, weight: prominent ? .medium : .regular)
-        if #available(macOS 26, *) { button.controlSize = .extraLarge } else { button.controlSize = .large }
+        button.controlSize = .extraLarge
         button.isBordered = true
-
-        if #available(macOS 26, *), !SurfaceCompatibility.useLegacyMaterial,
-           !reduceTransparency, contrast != .increased {
-            button.bezelStyle = .glass
-            button.borderShape = .capsule
-            button.tintProminence = prominent ? .primary : .none
-        } else {
-            button.bezelStyle = .rounded
-            if #available(macOS 26, *) {
-                button.borderShape = .automatic
-                button.tintProminence = prominent ? .primary : .none
-            }
-        }
+        button.bezelStyle = .glass
+        button.borderShape = .capsule
+        button.tintProminence = prominent ? .primary : .none
         button.bezelColor = prominent ? NSColor(SettingsPalette.monochromeTint(scheme)) : nil
     }
 
     func sizeThatFits(_ proposal: ProposedViewSize, nsView: NSButton, context: Context) -> CGSize? {
+        let intrinsic = nsView.intrinsicContentSize
+        let width = proposal.width ?? max(intrinsic.width, 160)
+        return CGSize(width: width, height: 36)
+    }
+
+    @MainActor
+    final class Coordinator: NSObject {
+        var action: () -> Void
+        init(action: @escaping () -> Void) { self.action = action }
+        @objc func press() { action() }
+    }
+}
+
+private struct SettingsDialogLegacyActionButton: NSViewRepresentable {
+    let title: String
+    let prominent: Bool
+    let keyEquivalent: String
+    let action: () -> Void
+    @Environment(\.isEnabled) private var enabled
+    @Environment(\.colorScheme) private var scheme
+
+    func makeCoordinator() -> Coordinator { Coordinator(action: action) }
+
+    func makeNSView(context: Context) -> LegacyCompatibleButton {
+        let button = LegacyCompatibleButton(title: title, target: context.coordinator, action: #selector(Coordinator.press))
+        button.font = .systemFont(ofSize: 14, weight: prominent ? .medium : .regular)
+        button.controlSize = .large
+        button.isBordered = false
+        return button
+    }
+
+    func updateNSView(_ button: LegacyCompatibleButton, context: Context) {
+        context.coordinator.action = action
+        button.isEnabled = enabled
+        button.keyEquivalent = keyEquivalent
+        button.title = title
+        button.font = .systemFont(ofSize: 14, weight: prominent ? .medium : .regular)
+        button.controlSize = .large
+        button.isBordered = false
+        button.bezelColor = nil
+        button.legacyScheme = scheme
+        button.legacyRole = prominent ? .prominent : .neutral
+    }
+
+    func sizeThatFits(_ proposal: ProposedViewSize, nsView: LegacyCompatibleButton, context: Context) -> CGSize? {
         let intrinsic = nsView.intrinsicContentSize
         let width = proposal.width ?? max(intrinsic.width, 160)
         return CGSize(width: width, height: 36)
@@ -206,8 +312,9 @@ private struct SettingsDialogSurface: ViewModifier {
             .frame(width: width)
             .font(.system(size: 14))
             .foregroundStyle(ThemeColor.kText)
-            .tint(SettingsPalette.monochromeTint(scheme))
+            .tint(SettingsPalette.switchTint(scheme))
             .nativeGlassBackground(in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+            .legacyFloatingShadow(radius: 22, y: 10)
     }
 }
 

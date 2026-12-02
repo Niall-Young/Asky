@@ -94,6 +94,7 @@ struct AppDialogCard: View {
             if usesNativeGlassSurface {
                 cardContent
                     .nativeGlassBackground(in: RoundedRectangle(cornerRadius: AppDialogLayout.cornerRadius, style: .continuous))
+                    .legacyFloatingShadow(radius: 22, y: 10)
             } else {
                 cardContent
                     .windowSurfaceBackground(in: RoundedRectangle(cornerRadius: AppDialogLayout.cornerRadius, style: .continuous))
@@ -147,15 +148,13 @@ struct AppDialogCard: View {
     }
 }
 
-struct AppDialogActionButton: NSViewRepresentable {
+struct AppDialogActionButton: View {
     let title: String
     let role: AppDialogButtonSpec.Role
     let keyEquivalent: String
     let accessibilityID: String
     let action: () -> Void
 
-    @Environment(\.isEnabled) private var enabled
-    @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.colorSchemeContrast) private var contrast
 
@@ -173,12 +172,45 @@ struct AppDialogActionButton: NSViewRepresentable {
         self.action = action
     }
 
+    var body: some View {
+        if #available(macOS 26, *), !SurfaceCompatibility.useLegacyMaterial,
+           !reduceTransparency, contrast != .increased {
+            AppDialogNativeGlassActionButton(
+                title: title,
+                role: role,
+                keyEquivalent: keyEquivalent,
+                accessibilityID: accessibilityID,
+                action: action
+            )
+        } else {
+            AppDialogLegacyActionButton(
+                title: title,
+                role: role,
+                keyEquivalent: keyEquivalent,
+                accessibilityID: accessibilityID,
+                action: action
+            )
+        }
+    }
+}
+
+@available(macOS 26, *)
+private struct AppDialogNativeGlassActionButton: NSViewRepresentable {
+    let title: String
+    let role: AppDialogButtonSpec.Role
+    let keyEquivalent: String
+    let accessibilityID: String
+    let action: () -> Void
+
+    @Environment(\.isEnabled) private var enabled
+    @Environment(\.colorScheme) private var scheme
+
     func makeCoordinator() -> Coordinator { Coordinator(action: action) }
 
     func makeNSView(context: Context) -> NSButton {
         let button = NSButton(title: title, target: context.coordinator, action: #selector(Coordinator.press))
         button.font = .systemFont(ofSize: 14, weight: role == .neutral ? .regular : .medium)
-        if #available(macOS 26, *) { button.controlSize = .extraLarge } else { button.controlSize = .large }
+        button.controlSize = .extraLarge
         button.setAccessibilityIdentifier(accessibilityID)
         return button
     }
@@ -191,22 +223,13 @@ struct AppDialogActionButton: NSViewRepresentable {
         button.font = .systemFont(ofSize: 14, weight: role == .neutral ? .regular : .medium)
         button.setAccessibilityIdentifier(accessibilityID)
         button.setAccessibilityLabel(title)
-        if #available(macOS 26, *) { button.controlSize = .extraLarge } else { button.controlSize = .large }
+        button.controlSize = .extraLarge
         button.isBordered = true
 
         let prominent = role != .neutral
-        if #available(macOS 26, *), !SurfaceCompatibility.useLegacyMaterial,
-           !reduceTransparency, contrast != .increased {
-            button.bezelStyle = .glass
-            button.borderShape = .capsule
-            button.tintProminence = prominent ? .primary : .none
-        } else {
-            button.bezelStyle = .rounded
-            if #available(macOS 26, *) {
-                button.borderShape = .automatic
-                button.tintProminence = prominent ? .primary : .none
-            }
-        }
+        button.bezelStyle = .glass
+        button.borderShape = .capsule
+        button.tintProminence = prominent ? .primary : .none
 
         switch role {
         case .destructive:
@@ -219,6 +242,60 @@ struct AppDialogActionButton: NSViewRepresentable {
     }
 
     func sizeThatFits(_ proposal: ProposedViewSize, nsView: NSButton, context: Context) -> CGSize? {
+        let intrinsic = nsView.intrinsicContentSize
+        let width = proposal.width ?? max(intrinsic.width, 120)
+        return CGSize(width: width, height: AppDialogLayout.buttonHeight)
+    }
+
+    @MainActor
+    final class Coordinator: NSObject {
+        var action: () -> Void
+        init(action: @escaping () -> Void) { self.action = action }
+        @objc func press() { action() }
+    }
+}
+
+private struct AppDialogLegacyActionButton: NSViewRepresentable {
+    let title: String
+    let role: AppDialogButtonSpec.Role
+    let keyEquivalent: String
+    let accessibilityID: String
+    let action: () -> Void
+
+    @Environment(\.isEnabled) private var enabled
+    @Environment(\.colorScheme) private var scheme
+
+    func makeCoordinator() -> Coordinator { Coordinator(action: action) }
+
+    func makeNSView(context: Context) -> LegacyCompatibleButton {
+        let button = LegacyCompatibleButton(title: title, target: context.coordinator, action: #selector(Coordinator.press))
+        button.font = .systemFont(ofSize: 14, weight: role == .neutral ? .regular : .medium)
+        button.controlSize = .large
+        button.isBordered = false
+        button.setAccessibilityIdentifier(accessibilityID)
+        return button
+    }
+
+    func updateNSView(_ button: LegacyCompatibleButton, context: Context) {
+        context.coordinator.action = action
+        button.isEnabled = enabled
+        button.keyEquivalent = keyEquivalent
+        button.title = title
+        button.font = .systemFont(ofSize: 14, weight: role == .neutral ? .regular : .medium)
+        button.setAccessibilityIdentifier(accessibilityID)
+        button.setAccessibilityLabel(title)
+        button.controlSize = .large
+        button.isBordered = false
+        button.bezelColor = nil
+        button.legacyScheme = scheme
+        switch role {
+        case .destructive: button.legacyRole = .destructive
+        case .prominent: button.legacyRole = .prominent
+        case .neutral: button.legacyRole = .neutral
+        }
+    }
+
+    func sizeThatFits(_ proposal: ProposedViewSize, nsView: LegacyCompatibleButton, context: Context) -> CGSize? {
         let intrinsic = nsView.intrinsicContentSize
         let width = proposal.width ?? max(intrinsic.width, 120)
         return CGSize(width: width, height: AppDialogLayout.buttonHeight)

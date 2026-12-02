@@ -320,14 +320,22 @@ struct FormPickerOverlayPresentation: ViewModifier {
                     .glassEffect(.identity)
             }
         } else {
-            morphForeground(
+            let fg = morphForeground(
                 triggerSize: triggerSize,
                 currentWidth: currentWidth,
                 currentHeight: currentHeight,
                 isExpanded: isExpanded,
                 shape: shape
             )
-            .nativeGlassBackground(in: shape)
+            if isExpanded {
+                fg
+                    .nativeGlassBackground(in: shape)
+                    .legacyFloatingShadow()
+            } else {
+                // Collapsed trigger snapshot already draws settingsInputSurface; avoid stacking
+                // a second legacy material layer during the initial/closing frame.
+                fg
+            }
         }
     }
 

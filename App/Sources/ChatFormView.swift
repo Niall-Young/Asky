@@ -2159,14 +2159,29 @@ private struct ChatFormSubmitButton: View {
     }
 }
 
-private struct ChatFormSubmitPushButton: NSViewRepresentable {
+private struct ChatFormSubmitPushButton: View {
+    let title: String
+    let action: () -> Void
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.colorSchemeContrast) private var contrast
+
+    var body: some View {
+        if #available(macOS 26, *), !SurfaceCompatibility.useLegacyMaterial,
+           !reduceTransparency, contrast != .increased {
+            ChatFormNativeGlassSubmitButton(title: title, action: action)
+        } else {
+            ChatFormLegacySubmitButton(title: title, action: action)
+        }
+    }
+}
+
+@available(macOS 26, *)
+private struct ChatFormNativeGlassSubmitButton: NSViewRepresentable {
     let title: String
     let action: () -> Void
 
     @Environment(\.isEnabled) private var enabled
     @Environment(\.colorScheme) private var scheme
-    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
-    @Environment(\.colorSchemeContrast) private var contrast
 
     private static let buttonFont = NSFont.systemFont(ofSize: 14, weight: .medium)
 
@@ -2175,7 +2190,7 @@ private struct ChatFormSubmitPushButton: NSViewRepresentable {
     func makeNSView(context: Context) -> NSButton {
         let button = NSButton(title: title, target: context.coordinator, action: #selector(Coordinator.press))
         button.font = Self.buttonFont
-        if #available(macOS 26, *) { button.controlSize = .extraLarge } else { button.controlSize = .large }
+        button.controlSize = .extraLarge
         button.identifier = NSUserInterfaceItemIdentifier("chat-form-submit")
         button.setAccessibilityIdentifier("chat-form-submit")
         return button
@@ -2189,22 +2204,11 @@ private struct ChatFormSubmitPushButton: NSViewRepresentable {
         button.identifier = NSUserInterfaceItemIdentifier("chat-form-submit")
         button.setAccessibilityIdentifier("chat-form-submit")
         button.setAccessibilityLabel(title)
-        let targetControlSize: NSControl.ControlSize = if #available(macOS 26, *) { .extraLarge } else { .large }
-        if button.controlSize != targetControlSize { button.controlSize = targetControlSize }
+        if button.controlSize != .extraLarge { button.controlSize = .extraLarge }
         if !button.isBordered { button.isBordered = true }
-
-        if #available(macOS 26, *), !SurfaceCompatibility.useLegacyMaterial,
-           !reduceTransparency, contrast != .increased {
-            if button.bezelStyle != .glass { button.bezelStyle = .glass }
-            if button.borderShape != .capsule { button.borderShape = .capsule }
-            if button.tintProminence != .primary { button.tintProminence = .primary }
-        } else {
-            if button.bezelStyle != .rounded { button.bezelStyle = .rounded }
-            if #available(macOS 26, *) {
-                if button.borderShape != .automatic { button.borderShape = .automatic }
-                if button.tintProminence != .primary { button.tintProminence = .primary }
-            }
-        }
+        if button.bezelStyle != .glass { button.bezelStyle = .glass }
+        if button.borderShape != .capsule { button.borderShape = .capsule }
+        if button.tintProminence != .primary { button.tintProminence = .primary }
         button.bezelColor = NSColor(SettingsPalette.monochromeTint(scheme))
     }
 
@@ -2213,13 +2217,56 @@ private struct ChatFormSubmitPushButton: NSViewRepresentable {
         // across key/firstResponder transitions (e.g. 25pt vs 37pt), which shifts the form layout
         // vertically by 1pt whenever an input field gains or loses focus. Keep dimensions deterministic.
         let titleWidth = ceil((title as NSString).size(withAttributes: [.font: Self.buttonFont]).width)
-        let height: CGFloat
-        if #available(macOS 26, *) {
-            height = 36
-        } else {
-            height = ChatFormMetrics.controlHeight
-        }
-        return CGSize(width: max(titleWidth + 32, 96), height: height)
+        return CGSize(width: max(titleWidth + 32, 96), height: 36)
+    }
+
+    @MainActor
+    final class Coordinator: NSObject {
+        var action: () -> Void
+        init(action: @escaping () -> Void) { self.action = action }
+        @objc func press() { action() }
+    }
+}
+
+private struct ChatFormLegacySubmitButton: NSViewRepresentable {
+    let title: String
+    let action: () -> Void
+
+    @Environment(\.isEnabled) private var enabled
+    @Environment(\.colorScheme) private var scheme
+
+    private static let buttonFont = NSFont.systemFont(ofSize: 14, weight: .medium)
+
+    func makeCoordinator() -> Coordinator { Coordinator(action: action) }
+
+    func makeNSView(context: Context) -> LegacyCompatibleButton {
+        let button = LegacyCompatibleButton(title: title, target: context.coordinator, action: #selector(Coordinator.press))
+        button.font = Self.buttonFont
+        button.controlSize = .large
+        button.isBordered = false
+        button.identifier = NSUserInterfaceItemIdentifier("chat-form-submit")
+        button.setAccessibilityIdentifier("chat-form-submit")
+        return button
+    }
+
+    func updateNSView(_ button: LegacyCompatibleButton, context: Context) {
+        context.coordinator.action = action
+        if button.isEnabled != enabled { button.isEnabled = enabled }
+        if button.title != title { button.title = title }
+        if button.font != Self.buttonFont { button.font = Self.buttonFont }
+        button.identifier = NSUserInterfaceItemIdentifier("chat-form-submit")
+        button.setAccessibilityIdentifier("chat-form-submit")
+        button.setAccessibilityLabel(title)
+        if button.controlSize != .large { button.controlSize = .large }
+        if button.isBordered { button.isBordered = false }
+        button.bezelColor = nil
+        button.legacyScheme = scheme
+        button.legacyRole = .prominent
+    }
+
+    func sizeThatFits(_ proposal: ProposedViewSize, nsView: LegacyCompatibleButton, context: Context) -> CGSize? {
+        let titleWidth = ceil((title as NSString).size(withAttributes: [.font: Self.buttonFont]).width)
+        return CGSize(width: max(titleWidth + 40, 96), height: ChatFormMetrics.controlHeight)
     }
 
     @MainActor

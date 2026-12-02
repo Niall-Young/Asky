@@ -1925,6 +1925,7 @@ private struct TranscriptPosition: NSViewRepresentable {
     let viewport: TranscriptViewport
     let scrollActivity: TranscriptScrollActivity
     let initialReplyID: String?
+    var detectsScrollWheel = false
     var onChange: (Bool) -> Void
     var onUserScroll: () -> Void
     var onUserScrollEnd: () -> Void = {}
@@ -1940,6 +1941,7 @@ private struct TranscriptPosition: NSViewRepresentable {
         view.viewport = viewport
         view.scrollActivity = scrollActivity
         view.initialReplyID = initialReplyID
+        view.detectsScrollWheel = detectsScrollWheel
         view.attachAndSync(layoutIfNeeded: false)
         view.scheduleUpdate()
     }
@@ -1954,11 +1956,16 @@ private struct TranscriptPosition: NSViewRepresentable {
         var viewport: TranscriptViewport?
         var scrollActivity: TranscriptScrollActivity?
         var initialReplyID: String?
+        var detectsScrollWheel = false
         private weak var observedScroll: NSScrollView?
+        nonisolated(unsafe) private var wheelMonitor: Any?
         private var updateScheduled = false
 
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
+            if window == nil {
+                removeWheelMonitor()
+            }
             attachAndSync(layoutIfNeeded: false)
             scheduleUpdate()
         }
@@ -2029,7 +2036,37 @@ private struct TranscriptPosition: NSViewRepresentable {
                 NotificationCenter.default.addObserver(self, selector: #selector(documentFrameChanged(_:)),
                     name: NSView.frameDidChangeNotification, object: document)
             }
+            updateWheelMonitor(for: scroll)
             syncAlignmentIfFollowing(layoutIfNeeded: layoutIfNeeded)
+        }
+
+        private func updateWheelMonitor(for scroll: NSScrollView) {
+            guard detectsScrollWheel, window != nil else {
+                removeWheelMonitor()
+                return
+            }
+            guard wheelMonitor == nil else { return }
+            // macOS 14 lacks .onScrollPhaseChange and discrete mouse wheels do not post
+            // willStartLiveScrollNotification; detect wheel events over this scroll view
+            // so upward wheel ticks detach bottom-following instead of snapping back.
+            wheelMonitor = NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) { [weak self] event in
+                guard let self, let scroll = self.observedScroll, let win = scroll.window,
+                      event.window === win else { return event }
+                let point = scroll.convert(event.locationInWindow, from: nil)
+                if scroll.bounds.contains(point),
+                   abs(event.scrollingDeltaY) > 0.01 || abs(event.deltaY) > 0.01 {
+                    self.viewport?.handleUserLiveScrollBegan()
+                    self.onUserScroll?()
+                }
+                return event
+            }
+        }
+
+        private func removeWheelMonitor() {
+            if let wheelMonitor {
+                NSEvent.removeMonitor(wheelMonitor)
+                self.wheelMonitor = nil
+            }
         }
 
         private func syncAlignmentIfFollowing(layoutIfNeeded: Bool) {
@@ -2055,7 +2092,10 @@ private struct TranscriptPosition: NSViewRepresentable {
             }
         }
 
-        deinit { NotificationCenter.default.removeObserver(self) }
+        deinit {
+            NotificationCenter.default.removeObserver(self)
+            if let wheelMonitor { NSEvent.removeMonitor(wheelMonitor) }
+        }
     }
 }
 
@@ -2084,6 +2124,7 @@ private struct LegacyTranscriptScroll<Content: View>: View {
             content.background {
                 TranscriptPosition(viewport: viewport, scrollActivity: scrollActivity,
                                    initialReplyID: isWaiting ? nil : completedReplyID,
+                                   detectsScrollWheel: true,
                                    onChange: { [bottomState, composerCompact, hasNewer] atBottom in
                                        let wasAtBottom = bottomState.isAtBottom
                                        bottomState.update(atBottom)
@@ -3244,6 +3285,7 @@ private struct ApprovalMenuPresentation<Menu: View>: ViewModifier {
                             if showing {
                                 menu()
                                     .nativeGlassBackground(in: RoundedRectangle(cornerRadius: 14))
+                                    .legacyFloatingShadow()
                                     .background(ViewReader(box: menuView).allowsHitTesting(false))
                                     .fixedSize()
                                     // Present in the full window, outside the composer's glass/hover bounds.

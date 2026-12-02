@@ -72,6 +72,9 @@ final class PermissionAuthorizationWindow: NSObject, NSWindowDelegate {
         host.frame = NSRect(origin: .zero, size: host.fittingSize)
         hostingView = host
         panel.contentView = WindowSurface.glassContentView(host, cornerRadius: 24)
+        if !WindowSurface.usesNativeGlass, let surface = panel.contentView {
+            WindowSurface.updateCorners(of: surface, radius: 24, circular: false)
+        }
         panel.isReleasedWhenClosed = false
         panel.isOpaque = false
         panel.backgroundColor = .clear
@@ -180,7 +183,10 @@ final class PermissionAuthorizationWindow: NSObject, NSWindowDelegate {
         guard let panel, let content = hostingView else { return }
         content.layoutSubtreeIfNeeded()
         let size = content.fittingSize
-        if size.width > 0, size.height > 0, size != panel.frame.size { panel.setContentSize(size) }
+        if size.width > 0, size.height > 0, size != panel.frame.size {
+            panel.setContentSize(size)
+            if !WindowSurface.usesNativeGlass { panel.invalidateShadow() }
+        }
     }
 
     private func position(beside settingsFrame: CGRect?) {

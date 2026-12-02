@@ -133,7 +133,7 @@ private struct AliasEditor: View {
                             .onSubmit(save)
                     }
                 }
-                .background(SettingsPalette.card(scheme), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .settingsCardSurface(cornerRadius: 12, style: .continuous)
                 if let error = validationError {
                     Text(error).foregroundStyle(ThemeColor.kTextNegative)
                         .font(.system(size: 12)).fixedSize(horizontal: false, vertical: true)

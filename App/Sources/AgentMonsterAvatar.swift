@@ -239,6 +239,7 @@ struct AgentAvatarPicker: View {
                 .frame(width: showing ? 260 : 36, height: showing ? 340 : 36, alignment: .topLeading)
                 .clipShape(shape)
                 .nativeGlassBackground(in: shape)
+                .legacyFloatingShadow(radius: showing ? 18 : 0, y: showing ? 8 : 0)
                 .glassPointerFeedback(pressed: pressed && !showing, in: shape, illumination: !showing, scales: !showing)
             }
         }

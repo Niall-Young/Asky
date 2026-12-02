@@ -570,6 +570,9 @@ final class ChatSourcePopover {
             host.frame = NSRect(origin: .zero, size: size)
             panel.setContentSize(size)
             panel.contentView = WindowSurface.glassContentView(host, cornerRadius: ChatSourcePreview.cornerRadius)
+            if !WindowSurface.usesNativeGlass, let surface = panel.contentView {
+                WindowSurface.updateCorners(of: surface, radius: ChatSourcePreview.cornerRadius, circular: false)
+            }
             self.host = host
         }
         panel.invalidateShadow()

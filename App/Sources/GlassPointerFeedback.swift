@@ -13,6 +13,13 @@ private struct GlassPointerFeedback<S: Shape>: ViewModifier {
     @State private var size = CGSize.zero
     @Environment(\.isEnabled) private var enabled
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.colorScheme) private var scheme
+
+    private var useLegacyHighlight: Bool {
+        SurfaceCompatibility.useLegacyMaterial || reduceTransparency || contrast == .increased
+    }
 
     func body(content: Content) -> some View {
         let active = pressed && enabled
@@ -20,10 +27,20 @@ private struct GlassPointerFeedback<S: Shape>: ViewModifier {
         content
             .overlay {
                 if illumination {
-                    shape.fill(.white.opacity(enabled ? (active ? pressedOpacity : hovered ? 0.055 : 0) : 0))
-                        .blendMode(.plusLighter)
-                        .allowsHitTesting(false)
-                        .accessibilityHidden(true)
+                    if useLegacyHighlight {
+                        let highlightColor: Color = scheme == .light ? .black : .white
+                        let highlightOpacity: Double = !enabled ? 0
+                            : active ? (scheme == .light ? min(pressedOpacity, 0.12) : pressedOpacity)
+                            : hovered ? (scheme == .light ? 0.06 : 0.08) : 0
+                        shape.fill(highlightColor.opacity(highlightOpacity))
+                            .allowsHitTesting(false)
+                            .accessibilityHidden(true)
+                    } else {
+                        shape.fill(.white.opacity(enabled ? (active ? pressedOpacity : hovered ? 0.055 : 0) : 0))
+                            .blendMode(.plusLighter)
+                            .allowsHitTesting(false)
+                            .accessibilityHidden(true)
+                    }
                 }
             }
             // Desktop feedback is deliberately subtler than the touch reference.
@@ -73,25 +90,33 @@ struct GlassCapsuleIllumination: View {
     var pressedIndex: Int?
     var hoveredIndex: Int?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.colorScheme) private var scheme
+
+    private var useLegacyHighlight: Bool {
+        SurfaceCompatibility.useLegacyMaterial || reduceTransparency || contrast == .increased
+    }
 
     var body: some View {
         GeometryReader { geometry in
+            let tint: Color = useLegacyHighlight && scheme == .light ? .black : .white
             ZStack {
                 ForEach(0..<2) { index in
                     Capsule()
                         .fill(RadialGradient(stops: [
-                            .init(color: .white, location: 0),
-                            .init(color: .white.opacity(0.85), location: 0.28),
-                            .init(color: .white.opacity(0.30), location: 0.65),
-                            .init(color: .white.opacity(0), location: 1)
+                            .init(color: tint, location: 0),
+                            .init(color: tint.opacity(0.85), location: 0.28),
+                            .init(color: tint.opacity(0.30), location: 0.65),
+                            .init(color: tint.opacity(0), location: 1)
                         ], center: UnitPoint(x: index == 0 ? 0.25 : 0.75, y: 0.5),
                            startRadius: 0, endRadius: geometry.size.width * 0.70))
-                        .opacity(pressedIndex == index ? 0.20
-                            : pressedIndex == nil && hoveredIndex == index ? 0.065 : 0)
+                        .opacity(pressedIndex == index ? (useLegacyHighlight && scheme == .light ? 0.12 : 0.20)
+                            : pressedIndex == nil && hoveredIndex == index ? (useLegacyHighlight ? 0.08 : 0.065) : 0)
                 }
             }
         }
-        .blendMode(.plusLighter)
+        .blendMode(useLegacyHighlight ? .normal : .plusLighter)
         .allowsHitTesting(false)
         .accessibilityHidden(true)
         .animation(reduceMotion ? nil : .easeOut(duration: 0.10), value: pressedIndex)

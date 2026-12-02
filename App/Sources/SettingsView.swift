@@ -42,7 +42,7 @@ struct SettingsView: View {
             }
         }
         .toggleStyle(.switch)
-        .tint(SettingsPalette.monochromeTint(scheme))
+        .tint(SettingsPalette.switchTint(scheme))
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }
@@ -1113,7 +1113,7 @@ private struct SourceSettings: View {
 
     var body: some View {
         SettingsForm {
-            Section(NSLocalizedString("AI 与工具可使用的来源", comment: "")) {
+            Section {
                 ForEach(Self.labels, id: \.0) { id, label in
                     Toggle(isOn: Binding(
                         get: { app.settings.enabledSources.contains(id) },
@@ -1126,10 +1126,13 @@ private struct SourceSettings: View {
                         }
                     }
                 }
+            } header: {
+                Text(NSLocalizedString("AI 与工具可使用的来源", comment: ""))
+            } footer: {
+                Text(NSLocalizedString("开启 MapKit 后，地点搜索与路线查询会向地图服务发送必要地点；无需 API Key，不会自动获取当前位置", comment: ""))
+                    .font(.system(size: 12))
+                    .foregroundStyle(ThemeColor.kTextSubtlest)
             }
-            Text(NSLocalizedString("开启 MapKit 后，地点搜索与路线查询会向地图服务发送必要地点；无需 API Key，不会自动获取当前位置", comment: ""))
-                .font(.caption)
-                .foregroundStyle(.secondary)
             Section(NSLocalizedString("联网搜索", comment: "")) {
                 Toggle(NSLocalizedString("允许 AI 搜索公开网页", comment: ""), isOn: Binding(
                     get: { app.settings.webSearchEnabled != false },
