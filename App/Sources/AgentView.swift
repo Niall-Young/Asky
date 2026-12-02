@@ -101,6 +101,8 @@ final class AgentWindowController {
             }
             w.center()
             window = w
+        } else if let window {
+            WindowSurface.reconcile(window)
         }
         if model.pendingDeleteMessage == nil {
             window?.requestComposerFocus()
@@ -488,7 +490,6 @@ struct AgentView: View {
         }
         .foregroundStyle(ThemeColor.kText.color(for: colorScheme))
         .windowSurfaceBackground(in: shape)
-        .modifier(FallbackClipShape(active: !WindowSurface.usesNativeGlass, shape: shape))
         .ignoresSafeArea()
         .background {
             Button("") {
@@ -2368,15 +2369,6 @@ private struct ChatTypingBubble: View {
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(NSLocalizedString("思考中…", comment: ""))
-    }
-}
-
-private struct FallbackClipShape<S: Shape>: ViewModifier {
-    let active: Bool
-    let shape: S
-    @ViewBuilder
-    func body(content: Content) -> some View {
-        if active { content.clipShape(shape) } else { content }
     }
 }
 

@@ -4601,6 +4601,10 @@ enum AgentReplyRegression {
         }
         try await formLifecycleRegression(app: app)
         let model = AgentModel(app: app)
+        if CommandLine.arguments.contains("--liquid-glass-toggle") {
+            try await liquidGlassToggleRegression(app: app, model: model, application: application)
+            return
+        }
         if CommandLine.arguments.contains("--bottom-push") {
             try await bottomPushRegression(app: app)
             return
@@ -5710,6 +5714,160 @@ enum AgentReplyRegression {
                      "Expected bubbles to stagger wider in 960pt window: 560=\(stagger560), 960=\(stagger960)")
 
         print("Wide window layout regression passed: composer=\(composer560.width)->\(composer960.width)@midX=\(composer960.midX), assistantForm=\(aForm560.width)->\(aForm960.width)@minX=\(aForm960.minX), userLong=\(uLong560.width)->\(uLong960.width)@maxX=\(uLong960.maxX), stagger=\(stagger560)->\(stagger960)")
+    }
+
+    private static func liquidGlassToggleRegression(
+        app: AppModel,
+        model: AgentModel,
+        application: NSApplication
+    ) async throws {
+        let originalLiquidGlass = app.preferences.liquidGlass
+        defer { app.preferences.liquidGlass = originalLiquidGlass }
+
+        func descendants(_ view: NSView) -> [NSView] {
+            [view] + view.subviews.flatMap { descendants($0) }
+        }
+        func hasBehindWindowBlur(_ view: NSView) -> Bool {
+            descendants(view).contains {
+                ($0 as? NSVisualEffectView)?.blendingMode == .behindWindow
+            }
+        }
+        func assertNativeSurface(_ window: NSWindow, expectedRadius: CGFloat, circular: Bool) {
+            guard #available(macOS 26, *), WindowSurface.usesNativeGlass else { return }
+            guard let glass = window.contentView as? GlassSurfaceView else {
+                fatalError("Expected GlassSurfaceView after enabling Liquid Glass, got \(String(describing: window.contentView))")
+            }
+            precondition(glass.cornerRadius == expectedRadius, "Unexpected glass cornerRadius: \(glass.cornerRadius)")
+            precondition(glass.layer?.cornerRadius == expectedRadius && glass.layer?.masksToBounds == true,
+                         "Glass layer clipping mismatch")
+            let expectedCurve: CALayerCornerCurve = circular ? .circular : .continuous
+            precondition(glass.layer?.cornerCurve == expectedCurve, "Glass cornerCurve mismatch")
+            precondition(!hasBehindWindowBlur(glass),
+                         "Legacy behind-window NSVisualEffectView must be removed when Liquid Glass is enabled")
+        }
+        func assertLegacySurface(_ window: NSWindow, expectedRadius: CGFloat, circular: Bool, expectBlur: Bool = true) {
+            guard let legacy = window.contentView as? LegacySurfaceContainerView else {
+                fatalError("Expected LegacySurfaceContainerView when Liquid Glass is disabled, got \(String(describing: window.contentView))")
+            }
+            precondition(legacy.layer?.cornerRadius == expectedRadius && legacy.layer?.masksToBounds == true,
+                         "Legacy layer clipping mismatch: radius=\(String(describing: legacy.layer?.cornerRadius))")
+            let expectedCurve: CALayerCornerCurve = circular ? .circular : .continuous
+            precondition(legacy.layer?.cornerCurve == expectedCurve, "Legacy cornerCurve mismatch")
+            if expectBlur {
+                precondition(hasBehindWindowBlur(legacy),
+                             "Legacy surface must render behind-window NSVisualEffectView blur")
+            }
+        }
+
+        // Scenario 1: Turn Liquid Glass OFF before creating AI chat window, then turn it back ON.
+        app.preferences.liquidGlass = false
+        let id = try ConversationStore(app.store).create(title: "Liquid Glass toggle regression")
+        try ConversationStore(app.store).append(conversationID: id, role: "user", text: "测试关闭后再开启液态玻璃")
+        try ConversationStore(app.store).append(conversationID: id, role: "assistant", text: "切回液态玻璃后背景外壳应同步恢复。")
+        model.open(id)
+
+        let controller = AgentWindowController(model: model, presentation: WindowPresentation())
+        controller.show()
+        guard let window = application.windows.first(where: { $0.title == "Asky AI" }) else {
+            fatalError("Missing AI chat window")
+        }
+        defer { window.close() }
+        try await Task.sleep(for: .milliseconds(250))
+
+        guard let initialLegacy = window.contentView as? LegacySurfaceContainerView,
+              let originalHost = initialLegacy.hostedContent else {
+            fatalError("AI chat window should start in LegacySurfaceContainerView when Liquid Glass is OFF")
+        }
+        assertLegacySurface(window, expectedRadius: AgentLayout.radius, circular: true)
+
+        // Attach a test overlay to verify overlay subviews survive surface swaps.
+        let testOverlay = NSView(frame: initialLegacy.bounds)
+        testOverlay.autoresizingMask = [.width, .height]
+        initialLegacy.addSubview(testOverlay)
+
+        // Toggle Liquid Glass ON while AI chat window is open.
+        app.preferences.liquidGlass = true
+        try await Task.sleep(for: .milliseconds(250))
+        if #available(macOS 26, *), WindowSurface.usesNativeGlass {
+            assertNativeSurface(window, expectedRadius: AgentLayout.radius, circular: true)
+            let glass = window.contentView as! GlassSurfaceView
+            precondition(glass.hostedContent === originalHost,
+                         "Hosted SwiftUI view must be reparented, not recreated")
+            precondition(testOverlay.superview === glass.overlayContainerView,
+                         "Modal overlay must stay mounted in glass overlay container")
+            precondition(glass.overlayContainerView.subviews.last === testOverlay,
+                         "Modal overlay must remain above hosted content")
+        }
+
+        // Scenario 2: Toggle Liquid Glass OFF while open, then ON again.
+        app.preferences.liquidGlass = false
+        try await Task.sleep(for: .milliseconds(250))
+        assertLegacySurface(window, expectedRadius: AgentLayout.radius, circular: true)
+        precondition((window.contentView as? LegacySurfaceContainerView)?.hostedContent === originalHost,
+                     "Hosted SwiftUI view must survive ON -> OFF transition")
+        precondition(testOverlay.superview === window.contentView,
+                     "Modal overlay must remain mounted after ON -> OFF transition")
+        testOverlay.removeFromSuperview()
+
+        // Scenario 3: Toggle Liquid Glass ON while AI chat window is closed, then reopen.
+        window.close()
+        try await Task.sleep(for: .milliseconds(100))
+        app.preferences.liquidGlass = true
+        try await Task.sleep(for: .milliseconds(150))
+        controller.show()
+        try await Task.sleep(for: .milliseconds(250))
+        if #available(macOS 26, *), WindowSurface.usesNativeGlass {
+            assertNativeSurface(window, expectedRadius: AgentLayout.radius, circular: true)
+            precondition((window.contentView as? GlassSurfaceView)?.hostedContent === originalHost,
+                         "Reopened AI chat window must keep hosted view and use GlassSurfaceView")
+        }
+
+        // Scenario 4: Titled window with distinct legacy corner radius (0 vs 16).
+        let titled = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 320, height: 240),
+            styleMask: [.titled, .closable, .fullSizeContentView],
+            backing: .buffered,
+            defer: false
+        )
+        titled.isReleasedWhenClosed = false
+        let titledHost = NSView(frame: NSRect(x: 0, y: 0, width: 320, height: 240))
+        titled.contentView = WindowSurface.glassContentView(titledHost, cornerRadius: 16, legacyCornerRadius: 0)
+        if #available(macOS 26, *), WindowSurface.usesNativeGlass {
+            assertNativeSurface(titled, expectedRadius: 16, circular: false)
+        }
+        app.preferences.liquidGlass = false
+        try await Task.sleep(for: .milliseconds(100))
+        assertLegacySurface(titled, expectedRadius: 0, circular: false, expectBlur: false)
+        app.preferences.liquidGlass = true
+        try await Task.sleep(for: .milliseconds(100))
+        if #available(macOS 26, *), WindowSurface.usesNativeGlass {
+            assertNativeSurface(titled, expectedRadius: 16, circular: false)
+        }
+        titled.close()
+
+        // Scenario 5: Settings window chrome updates live when Liquid Glass toggles.
+        let settingsController = SettingsWindowController(app: app)
+        let settingsWindow = settingsController.show(presentation: WindowPresentation())
+        defer { settingsController.close() }
+        try await Task.sleep(for: .milliseconds(200))
+        if #available(macOS 26, *), !SurfaceCompatibility.useLegacyMaterial {
+            precondition(settingsWindow.contentView?.layer?.cornerRadius == LauncherLayout.shellCornerRadius,
+                         "Settings root layer should use shell corner radius in Liquid Glass mode")
+        }
+        app.preferences.liquidGlass = false
+        try await Task.sleep(for: .milliseconds(150))
+        precondition(settingsWindow.contentView?.layer?.cornerRadius == 0
+                     && settingsWindow.contentView?.layer?.masksToBounds == false,
+                     "Settings root layer should drop custom corner mask in legacy mode")
+        app.preferences.liquidGlass = true
+        try await Task.sleep(for: .milliseconds(150))
+        if #available(macOS 26, *), !SurfaceCompatibility.useLegacyMaterial {
+            precondition(settingsWindow.contentView?.layer?.cornerRadius == LauncherLayout.shellCornerRadius
+                         && settingsWindow.contentView?.layer?.masksToBounds == true,
+                         "Settings root layer should restore shell corner radius when Liquid Glass turns back on")
+        }
+
+        print("Liquid Glass live toggle regression passed (OFF->ON, ON->OFF->ON, closed->reopen, titled radius, settings chrome)")
     }
 
     private static func runPreview(_ controller: AgentWindowController, application: NSApplication) {

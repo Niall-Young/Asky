@@ -341,6 +341,7 @@ final class LauncherController {
             hosting = view
             LauncherPresentationTrace.record("content-installed", panel: panel)
         } else {
+            WindowSurface.reconcile(panel)
             // Re-resolve the stable canvas when moving between differently sized screens.
             hosting?.frame = NSRect(x: 0, y: shellHeight - availableShellHeight,
                                     width: LauncherLayout.toolbarWidth, height: availableShellHeight)

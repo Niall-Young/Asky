@@ -6,7 +6,12 @@ import Theme
 @MainActor
 enum SurfaceCompatibility {
     @MainActor @Observable final class State {
-        var liquidGlassEnabled = true
+        var liquidGlassEnabled = true {
+            didSet {
+                guard liquidGlassEnabled != oldValue else { return }
+                WindowSurface.reconcileAllWindows()
+            }
+        }
     }
     static let state = State()
 

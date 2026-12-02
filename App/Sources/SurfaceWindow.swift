@@ -1,6 +1,32 @@
 import AppKit
 import QuartzCore
 import SwiftUI
+import Theme
+
+/// Surface geometry and active-tint settings preserved when a window swaps
+/// between native Liquid Glass and the legacy material container at runtime.
+struct WindowSurfaceConfiguration {
+    var nativeCornerRadius: CGFloat
+    var legacyCornerRadius: CGFloat
+    var circular: Bool
+    var matchesActiveAppearance: Bool = false
+
+    func radius(forNativeGlass nativeGlass: Bool) -> CGFloat {
+        nativeGlass ? nativeCornerRadius : legacyCornerRadius
+    }
+
+    mutating func update(radius: CGFloat, circular: Bool, forNativeGlass nativeGlass: Bool) {
+        if nativeCornerRadius == legacyCornerRadius {
+            nativeCornerRadius = radius
+            legacyCornerRadius = radius
+        } else if nativeGlass {
+            nativeCornerRadius = radius
+        } else {
+            legacyCornerRadius = radius
+        }
+        self.circular = circular
+    }
+}
 
 /// Spotlight-style floating surfaces: each window frame is exactly one
 /// surface, AppKit's own glass view fills it and the window server draws the
@@ -8,6 +34,16 @@ import SwiftUI
 /// is no envelope for the shadow to trace and nothing drawn behind the glass.
 @MainActor
 enum WindowSurface {
+    static let materialDidChangeNotification = Notification.Name("AskyWindowSurfaceMaterialDidChange")
+
+    private final class WeakWindow {
+        weak var window: NSWindow?
+        init(_ window: NSWindow) { self.window = window }
+    }
+
+    private static var trackedWindows: [WeakWindow] = []
+    private static var accessibilityObserver: NSObjectProtocol?
+
     /// AppKit hosts the glass on macOS 26 with Liquid Glass on and no
     /// accessibility override; otherwise SwiftUI draws the fallback surface.
     static var usesNativeGlass: Bool {
@@ -15,6 +51,27 @@ enum WindowSurface {
         let workspace = NSWorkspace.shared
         return !workspace.accessibilityDisplayShouldReduceTransparency
             && !workspace.accessibilityDisplayShouldIncreaseContrast
+    }
+
+    static func register(_ window: NSWindow) {
+        installAccessibilityObserverIfNeeded()
+        trackedWindows.removeAll { $0.window == nil }
+        if !trackedWindows.contains(where: { $0.window === window }) {
+            trackedWindows.append(WeakWindow(window))
+        }
+    }
+
+    private static func installAccessibilityObserverIfNeeded() {
+        guard accessibilityObserver == nil else { return }
+        accessibilityObserver = NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification,
+            object: nil,
+            queue: .main
+        ) { _ in
+            MainActor.assumeIsolated {
+                WindowSurface.reconcileAllWindows()
+            }
+        }
     }
 
     static func updateCorners(of view: NSView, radius: CGFloat, circular: Bool) {
@@ -44,27 +101,147 @@ enum WindowSurface {
     /// Both views are clipped to the rounded shape: the glass leaves faint
     /// alpha in the window corners, and the window server derives the shadow
     /// from any nonzero alpha, which shows as a square dark corner.
-    static func glassContentView(_ content: NSView, cornerRadius: CGFloat) -> NSView {
+    static func glassContentView(
+        _ content: NSView,
+        cornerRadius: CGFloat,
+        legacyCornerRadius: CGFloat? = nil
+    ) -> NSView {
+        let config = WindowSurfaceConfiguration(
+            nativeCornerRadius: cornerRadius,
+            legacyCornerRadius: legacyCornerRadius ?? cornerRadius,
+            circular: false
+        )
+        let effectiveRadius = config.radius(forNativeGlass: usesNativeGlass)
         content.wantsLayer = true
-        content.layer?.cornerRadius = cornerRadius
+        content.layer?.cornerRadius = effectiveRadius
         content.layer?.cornerCurve = .continuous
         content.layer?.masksToBounds = true
         if #available(macOS 26, *), usesNativeGlass {
             let glass = GlassSurfaceView(frame: content.frame)
             // All window backgrounds share the search shell's untinted native material.
+            glass.autoresizingMask = [.width, .height]
             glass.style = .regular
             glass.tintColor = nil
-            glass.cornerRadius = cornerRadius
-            glass.install(content, cornerRadius: cornerRadius)
+            glass.cornerRadius = effectiveRadius
+            glass.surfaceConfig = config
+            glass.install(content, cornerRadius: effectiveRadius)
             glass.wantsLayer = true
-            glass.layer?.cornerRadius = cornerRadius
+            glass.layer?.cornerRadius = effectiveRadius
             glass.layer?.cornerCurve = .continuous
             glass.layer?.masksToBounds = true
             return glass
         }
         let container = LegacySurfaceContainerView(frame: content.frame)
-        container.install(content, cornerRadius: cornerRadius)
+        container.surfaceConfig = config
+        container.install(content, cornerRadius: effectiveRadius)
         return container
+    }
+
+    /// Reconciles `window`'s AppKit surface container with the current Liquid Glass /
+    /// accessibility state while preserving the hosted content view, overlays, and focus.
+    static func reconcile(_ window: NSWindow) {
+        guard let current = window.contentView else { return }
+        let wantsNativeGlass: Bool
+        if #available(macOS 26, *) {
+            wantsNativeGlass = usesNativeGlass
+        } else {
+            wantsNativeGlass = false
+        }
+
+        let hostedContent: NSView?
+        let config: WindowSurfaceConfiguration
+        let overlays: [NSView]
+        if #available(macOS 26, *), let glass = current as? GlassSurfaceView {
+            guard !wantsNativeGlass else { return }
+            hostedContent = glass.hostedContent
+            config = glass.surfaceConfig
+            overlays = glass.extraOverlaySubviews
+        } else if let legacy = current as? LegacySurfaceContainerView {
+            guard wantsNativeGlass else { return }
+            hostedContent = legacy.hostedContent
+            config = legacy.surfaceConfig
+            overlays = legacy.extraOverlaySubviews
+        } else {
+            return
+        }
+
+        guard let content = hostedContent else { return }
+        let surfaceSize = current.bounds.size
+        let savedResponder: NSView? = {
+            guard let responderView = window.firstResponder as? NSView else { return nil }
+            if let editor = responderView as? NSTextView, editor.isFieldEditor,
+               let delegateView = editor.delegate as? NSView, delegateView.isDescendant(of: content) {
+                return delegateView
+            }
+            return responderView.isDescendant(of: content) ? responderView : nil
+        }()
+
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        defer { CATransaction.commit() }
+
+        for overlay in overlays {
+            overlay.removeFromSuperview()
+        }
+        content.removeFromSuperview()
+        content.frame = NSRect(origin: .zero, size: surfaceSize)
+
+        let replacement = glassContentView(
+            content,
+            cornerRadius: config.nativeCornerRadius,
+            legacyCornerRadius: config.legacyCornerRadius
+        )
+        replacement.frame = NSRect(origin: .zero, size: surfaceSize)
+        if #available(macOS 26, *), let glass = replacement as? GlassSurfaceView {
+            glass.surfaceConfig = config
+            glass.matchesActiveAppearance = config.matchesActiveAppearance
+            for overlay in overlays {
+                overlay.frame = glass.overlayContainerView.bounds
+                glass.overlayContainerView.addSubview(overlay)
+            }
+        } else if let legacy = replacement as? LegacySurfaceContainerView {
+            legacy.surfaceConfig = config
+            for overlay in overlays {
+                overlay.frame = legacy.bounds
+                legacy.addSubview(overlay)
+            }
+        }
+
+        window.contentView = replacement
+        updateCorners(
+            of: replacement,
+            radius: config.radius(forNativeGlass: wantsNativeGlass),
+            circular: config.circular
+        )
+        window.contentView?.superview?.layoutSubtreeIfNeeded()
+        window.contentView?.layoutSubtreeIfNeeded()
+        if let savedResponder, savedResponder.window === window, window.firstResponder !== savedResponder {
+            window.makeFirstResponder(savedResponder)
+        }
+        window.invalidateShadow()
+        if window.isVisible {
+            window.displayIfNeeded()
+        }
+    }
+
+    static func reconcileAllWindows() {
+        trackedWindows.removeAll { $0.window == nil }
+        var seen = Set<ObjectIdentifier>()
+        var windows: [NSWindow] = []
+        for entry in trackedWindows {
+            if let window = entry.window, seen.insert(ObjectIdentifier(window)).inserted {
+                windows.append(window)
+            }
+        }
+        if let appWindows = NSApp?.windows {
+            for window in appWindows where seen.insert(ObjectIdentifier(window)).inserted {
+                windows.append(window)
+            }
+        }
+        for window in windows {
+            reconcile(window)
+        }
+        NotificationCenter.default.post(name: materialDidChangeNotification, object: nil)
     }
 }
 
@@ -72,6 +249,18 @@ enum WindowSurface {
 /// `NSHostingView` (keeping modal overlays mounted above dynamic SwiftUI platform subviews).
 final class LegacySurfaceContainerView: NSView {
     private(set) weak var hostedContent: NSView?
+    var surfaceConfig = WindowSurfaceConfiguration(nativeCornerRadius: 0, legacyCornerRadius: 0, circular: false)
+
+    var extraOverlaySubviews: [NSView] {
+        subviews.filter { $0 !== hostedContent }
+    }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        if let window {
+            WindowSurface.register(window)
+        }
+    }
 
     func install(_ content: NSView, cornerRadius: CGFloat) {
         autoresizingMask = [.width, .height]
@@ -86,6 +275,7 @@ final class LegacySurfaceContainerView: NSView {
     }
 
     func updateCorners(radius: CGFloat, circular: Bool) {
+        surfaceConfig.update(radius: radius, circular: circular, forNativeGlass: false)
         let curve: CALayerCornerCurve = circular ? .circular : .continuous
         layer?.cornerRadius = radius
         layer?.cornerCurve = curve
@@ -108,15 +298,34 @@ final class LegacySurfaceContainerView: NSView {
 final class GlassSurfaceView: NSGlassEffectView {
     private let inactiveTint = InactiveGlassTintView(frame: .zero)
     private let wrapper = NSView(frame: .zero)
+    private(set) weak var hostedContent: NSView?
+    var surfaceConfig = WindowSurfaceConfiguration(nativeCornerRadius: 0, legacyCornerRadius: 0, circular: false)
+
+    var overlayContainerView: NSView { wrapper }
+
+    var extraOverlaySubviews: [NSView] {
+        wrapper.subviews.filter { $0 !== inactiveTint && $0 !== hostedContent }
+    }
 
     var matchesActiveAppearance = false {
-        didSet { inactiveTint.isHidden = !matchesActiveAppearance }
+        didSet {
+            surfaceConfig.matchesActiveAppearance = matchesActiveAppearance
+            inactiveTint.isHidden = !matchesActiveAppearance
+        }
+    }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        if let window {
+            WindowSurface.register(window)
+        }
     }
 
     func updateCorners(radius: CGFloat, circular: Bool) {
+        surfaceConfig.update(radius: radius, circular: circular, forNativeGlass: true)
         cornerRadius = radius
         let curve: CALayerCornerCurve = circular ? .circular : .continuous
-        let layers: [NSView?] = [self, wrapper, wrapper.subviews.last]
+        let layers: [NSView?] = [self, wrapper, hostedContent]
         for view in layers.compactMap({ $0 }) {
             view.layer?.cornerRadius = radius
             view.layer?.cornerCurve = curve
@@ -134,11 +343,12 @@ final class GlassSurfaceView: NSGlassEffectView {
         inactiveTint.frame = wrapper.bounds
         inactiveTint.autoresizingMask = [.width, .height]
         inactiveTint.cornerRadius = cornerRadius
-        inactiveTint.isHidden = true
+        inactiveTint.isHidden = !matchesActiveAppearance
         wrapper.addSubview(inactiveTint)
         content.frame = wrapper.bounds
         content.autoresizingMask = [.width, .height]
         wrapper.addSubview(content)
+        hostedContent = content
         contentView = wrapper
     }
 }
@@ -247,11 +457,49 @@ private final class InactiveGlassTintView: NSView {
 
 private struct WindowSurfaceBackground<S: InsettableShape>: ViewModifier {
     let shape: S
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.colorScheme) private var scheme
 
-    @ViewBuilder
+    private var usesNativeGlass: Bool {
+        let _ = (reduceTransparency, contrast)
+        return WindowSurface.usesNativeGlass
+    }
+
+    private var opaque: Bool { reduceTransparency || contrast == .increased }
+
     func body(content: Content) -> some View {
-        if WindowSurface.usesNativeGlass { content }
-        else { content.nativeGlassBackground(in: shape, windowBackdrop: true) }
+        // Keep `content`'s structural identity stable across live Liquid Glass /
+        // accessibility toggles so hosted editors and scroll views are never rebuilt.
+        content
+            .background {
+                if !usesNativeGlass {
+                    Group {
+                        if opaque {
+                            shape.fill(ThemeColor.kBackground.color(for: scheme, opaque: true))
+                        } else {
+                            ZStack {
+                                LegacyBackdropBlur(scheme: scheme)
+                                shape.fill(ThemeColor.kBackground.color(for: scheme, opaque: false))
+                            }
+                            .clipShape(shape)
+                        }
+                    }
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+                }
+            }
+            .overlay {
+                if !usesNativeGlass {
+                    shape.strokeBorder(
+                        opaque ? ThemeColor.kText.color(for: scheme).opacity(0.55)
+                               : ThemeColor.kBorder.color(for: scheme),
+                        lineWidth: 1
+                    )
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+                }
+            }
     }
 }
 
@@ -278,11 +526,16 @@ final class SurfacePanel: NSPanel {
             if #available(macOS 26, *), let glass = contentView as? GlassSurfaceView {
                 return glass.matchesActiveAppearance
             }
+            if let legacy = contentView as? LegacySurfaceContainerView {
+                return legacy.surfaceConfig.matchesActiveAppearance
+            }
             return false
         }
         set {
             if #available(macOS 26, *), let glass = contentView as? GlassSurfaceView {
                 glass.matchesActiveAppearance = newValue
+            } else if let legacy = contentView as? LegacySurfaceContainerView {
+                legacy.surfaceConfig.matchesActiveAppearance = newValue
             }
         }
     }

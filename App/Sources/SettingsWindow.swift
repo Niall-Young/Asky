@@ -141,6 +141,7 @@ final class SettingsWindowController {
 
     func refreshAppearanceIfLoaded() {
         guard let controller = window?.contentViewController as? SettingsContainerController else { return }
+        controller.updateSurfaceChrome()
         controller.panes.updateChrome()
     }
 
@@ -176,6 +177,9 @@ final class SettingsWindowController {
         observers.append(center.addObserver(forName: NSWindow.didDeminiaturizeNotification, object: window, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.updateOutsideClickDismissal() }
         })
+        observers.append(center.addObserver(forName: WindowSurface.materialDidChangeNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.refreshAppearanceIfLoaded() }
+        })
     }
 
     private func updateOutsideClickDismissal() {
@@ -204,14 +208,7 @@ private final class SettingsContainerController: NSViewController {
     override func loadView() {
         view = NSView()
         view.wantsLayer = true
-        if #available(macOS 26, *), !SurfaceCompatibility.useLegacyMaterial {
-            view.layer?.cornerRadius = LauncherLayout.shellCornerRadius
-            view.layer?.masksToBounds = true
-        } else {
-            // macOS 14/15 titled NSThemeFrame owns its native ~10pt window corner clipping.
-            view.layer?.cornerRadius = 0
-            view.layer?.masksToBounds = false
-        }
+        updateSurfaceChrome()
         let backdrop = NSHostingView(rootView: SettingsBackdrop().ignoresSafeArea())
         addChild(panes)
         for child in [backdrop, panes.view] {
@@ -223,6 +220,17 @@ private final class SettingsContainerController: NSViewController {
                 child.leadingAnchor.constraint(equalTo: view.leadingAnchor),
                 child.trailingAnchor.constraint(equalTo: view.trailingAnchor),
             ])
+        }
+    }
+
+    func updateSurfaceChrome() {
+        if #available(macOS 26, *), !SurfaceCompatibility.useLegacyMaterial {
+            view.layer?.cornerRadius = LauncherLayout.shellCornerRadius
+            view.layer?.masksToBounds = true
+        } else {
+            // macOS 14/15 titled NSThemeFrame owns its native ~10pt window corner clipping.
+            view.layer?.cornerRadius = 0
+            view.layer?.masksToBounds = false
         }
     }
 }
@@ -241,6 +249,7 @@ private final class SettingsHeadingField: NSTextField {
 private final class SettingsSplitViewController: NSSplitViewController, NSToolbarDelegate {
     private let app: AppModel
     private let heading = SettingsHeadingField(labelWithString: "")
+    private var sidebarItem: NSSplitViewItem?
     private static let separator = NSToolbarItem.Identifier("settingsSeparator")
     private static let title = NSToolbarItem.Identifier("settingsTitle")
 
@@ -264,10 +273,8 @@ private final class SettingsSplitViewController: NSSplitViewController, NSToolba
         sidebarItem.canCollapseFromWindowResize = false
         sidebarItem.holdingPriority = .defaultHigh
         sidebarItem.allowsFullHeightLayout = true
-        if #available(macOS 26, *), !SurfaceCompatibility.useLegacyMaterial {
-        } else {
-            sidebarItem.titlebarSeparatorStyle = .none
-        }
+        self.sidebarItem = sidebarItem
+        updateSidebarSeparatorStyle()
         addSplitViewItem(sidebarItem)
 
         let detail = SettingsDetailViewController(app: app)
@@ -294,6 +301,16 @@ private final class SettingsSplitViewController: NSSplitViewController, NSToolba
         heading.frame.size.width += paragraph.firstLineHeadIndent
         view.window?.title = "\(heading.stringValue) — \(NSLocalizedString("Asky 设置", comment: ""))"
         view.window?.appearance = AppAppearance.windowAppearance(for: app.preferences.appearance)
+        updateSidebarSeparatorStyle()
+    }
+
+    private func updateSidebarSeparatorStyle() {
+        guard let sidebarItem else { return }
+        if #available(macOS 26, *), !SurfaceCompatibility.useLegacyMaterial {
+            sidebarItem.titlebarSeparatorStyle = .automatic
+        } else {
+            sidebarItem.titlebarSeparatorStyle = .none
+        }
     }
 
     func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {

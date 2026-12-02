@@ -161,24 +161,37 @@ final class ContentPreviewWindow: NSWindowController, NSWindowDelegate {
     }
 
     private func install(_ content: some View, in window: NSWindow) {
-        if WindowSurface.usesNativeGlass {
-            let host = NSHostingView(rootView: content
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .windowSurfaceBackground(in: RoundedRectangle(cornerRadius: Self.cornerRadius))
-                .ignoresSafeArea())
-            host.sizingOptions = []
-            host.frame = NSRect(origin: .zero, size: window.contentRect(forFrameRect: window.frame).size)
-            window.contentView = WindowSurface.glassContentView(host, cornerRadius: Self.cornerRadius)
-        } else {
-            // Titled windows on macOS 14/15 own their native ~10pt NSThemeFrame corner clipping;
-            // do not clip contentView to 16pt or draw an inner rounded border that clashes with corners.
-            let host = NSHostingView(rootView: content
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .background(LegacyTitledWindowBackdrop())
-                .ignoresSafeArea())
-            host.sizingOptions = []
-            host.frame = NSRect(origin: .zero, size: window.contentRect(forFrameRect: window.frame).size)
-            window.contentView = WindowSurface.glassContentView(host, cornerRadius: 0)
+        // Keep a single stable SwiftUI hierarchy and toggle only the legacy backdrop so live
+        // Liquid Glass switches preserve preview playback/scroll state while AppKit swaps shells.
+        let host = NSHostingView(rootView: content
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background {
+                PreviewTitledWindowBackdrop()
+            }
+            .ignoresSafeArea())
+        host.sizingOptions = []
+        host.frame = NSRect(origin: .zero, size: window.contentRect(forFrameRect: window.frame).size)
+        window.contentView = WindowSurface.glassContentView(
+            host,
+            cornerRadius: Self.cornerRadius,
+            legacyCornerRadius: 0
+        )
+    }
+}
+
+/// Full-bleed frosted backdrop for titled windows when native Liquid Glass is off.
+private struct PreviewTitledWindowBackdrop: View {
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.colorSchemeContrast) private var contrast
+
+    private var usesNativeGlass: Bool {
+        let _ = (reduceTransparency, contrast)
+        return WindowSurface.usesNativeGlass
+    }
+
+    var body: some View {
+        if !usesNativeGlass {
+            LegacyTitledWindowBackdrop()
         }
     }
 }
