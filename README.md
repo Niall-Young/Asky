@@ -71,6 +71,7 @@ brew install --cask niall-young/asky/asky
 | 功能 | 触发方式 / 快捷键 |
 | --- | --- |
 | 快速搜索 | 菜单栏图标 / 自定义全局快捷键，`Return` 打开结果 |
+| 搜索窗口 | `Ctrl + Shift + W`、菜单栏图标或在启动器输入 `sw`；直接搜索并切换窗口，`Esc` 关闭 |
 | 剪贴板历史 | `Ctrl + Shift + C`；`Return` 粘贴，`⌥ Return` 粘贴并保持窗口开启，`⌘ Return` 仅复制，`⌘ F` 在访达中显示本地文件 |
 | 快速预览 | 在快速搜索或剪贴板历史中选中图片、视频、Markdown、单个文本文件（如 CSV、JSON、配置文件和源码；源码按语言语法高亮）或剪贴板文本，按 `Ctrl + 空格`；再按一次或按 `Esc` 关闭 |
 | AI 对话 | `Ctrl + Shift + A` |
@@ -176,6 +177,7 @@ Search, clipboard, and preview work without a model. Calendar, Reminders, Notes,
 | Feature | Trigger / Shortcut |
 | --- | --- |
 | Quick search | Menu bar icon / custom global hotkey; `Return` to open a result |
+| Search windows | `Ctrl + Shift + W`, menu bar icon, or `sw` in the launcher; searches and switches windows directly, `Esc` to close |
 | Clipboard history | `Ctrl + Shift + C`; `Return` to paste, `⌥ Return` to paste and keep window open, `⌘ Return` to copy, `⌘ F` to reveal local files in Finder |
 | Quick preview | Select an image, video, Markdown document, text file (such as CSV, JSON, configuration, or source code, with syntax highlighting for source code), or clipboard text entry in Quick Search or Clipboard History and press `Ctrl + Space`. Press it again or press `Esc` to close. |
 | AI conversation | `Ctrl + Shift + A` |

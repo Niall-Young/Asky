@@ -448,7 +448,14 @@ final class LauncherModel {
     var isBookmarkScope: Bool { inputState.bookmarks }
     var isLinkScope: Bool { inputState.links }
     var isAIScope: Bool { inputState.ai }
+    var isWindowSearch: Bool { filter == .windows }
     var hasScope: Bool { pluginScope != nil || filter != .all || folderScope != nil || inputState.hasScope }
+    var showsScopeIcon: Bool { hasScope && !isWindowSearch }
+
+    func enterWindowSearch() {
+        reset()
+        setFilter(.windows, query: "")
+    }
 
     var inputText: String {
         get { pluginScope != nil ? pluginText : folderScope != nil ? folderText : filter == .all ? inputState.text : filterText }
@@ -503,6 +510,9 @@ final class LauncherModel {
                 leaveCommand()
             }
             return true
+        }
+        if filter == .windows {
+            return false
         }
         if filter != .all {
             guard inputText.isEmpty else { return false }

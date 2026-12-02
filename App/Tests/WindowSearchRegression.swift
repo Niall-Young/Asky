@@ -37,22 +37,38 @@ private enum WindowSearchRegression {
             throw NSError(domain: "WindowSearch", code: 2)
         }
         model.execute(command, action: command.primaryAction)
-        try require(model.filter == .windows && model.inputText.isEmpty, "Return must enter empty window search")
+        try require(model.filter == .windows && model.isWindowSearch && !model.showsScopeIcon && model.inputText.isEmpty,
+                    "Return must enter dedicated window search without a left scope icon")
         model.inputText = "link readme"
         try require(model.filter == .windows && !model.isLinkScope, "Window query must not switch modes")
         model.inputText = "README"
         model.leaveCommand()
-        try require(model.filter == .all && model.inputText == "README", "Escape must retain query")
+        try require(model.filter == .all && model.inputText == "README", "leaveCommand must still retain query")
         model.reset()
         model.inputText = "sw "
-        try require(model.filter == .windows && model.inputText.isEmpty, "Space must enter window mode")
-        try require(model.backspaceOnEmptyInput() && model.filter == .all, "Backspace must exit")
+        try require(model.filter == .windows && !model.showsScopeIcon && model.inputText.isEmpty, "Space must enter dedicated window mode")
+        try require(!model.backspaceOnEmptyInput() && model.filter == .windows, "Backspace on empty dedicated window search must stay in window search")
+        model.reset()
         app.preferences.commandKeywords["windows"] = "win"
         model.inputText = "win README"
-        try require(model.filter == .windows && model.inputText == "README", "Custom trigger must preserve query")
+        try require(model.filter == .windows && !model.showsScopeIcon && model.inputText == "README", "Custom trigger must preserve query")
         model.reset()
         try await Task.sleep(for: .milliseconds(300))
         try require(model.filter == .all && model.results.isEmpty, "Cancelled search must not repopulate results")
+        try require(app.preferences.windowSearchHotKey.code == 13
+                    && app.preferences.windowSearchHotKey.modifiers == 4608
+                    && app.preferences.windowSearchHotKey.label == "⌃⇧ W",
+                    "default window search global hotkey must be Ctrl+Shift+W")
+        var hotkeyPrefs = app.preferences
+        try require(!hotkeyPrefs.setShortcut(.launcherMore, hotkeyPrefs.windowSearchHotKey),
+                    "local shortcut must not conflict with window search global hotkey")
+        let dedicated = LauncherController(model: model)
+        dedicated.showWindowSearch()
+        try require(dedicated.isVisible && model.isWindowSearch && !model.showsScopeIcon,
+                    "showWindowSearch must present dedicated window search directly")
+        dedicated.toggleWindowSearch()
+        try require(!dedicated.isVisible && model.filter == .all,
+                    "toggleWindowSearch must hide an active dedicated window search")
         try await checkActions(app: app)
         // The native permission branch runs without requesting or changing permissions.
         if !AXIsProcessTrusted() {

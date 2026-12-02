@@ -136,9 +136,11 @@ final class AppModel {
     var settingsTab = SettingsPage.general.rawValue
     let credentialSession = ModelCredentialSession()
     var hotKeyStatus = ""
+    var windowSearchHotKeyStatus = ""
     var clipboardHotKeyStatus = ""
     var agentHotKeyStatus = ""
     @ObservationIgnored var onHotKeyChange: ((UInt32, UInt32) -> Bool)?
+    @ObservationIgnored var onWindowSearchHotKeyChange: ((UInt32, UInt32) -> Bool)?
     @ObservationIgnored var onClipboardHotKeyChange: ((UInt32, UInt32) -> Bool)?
     @ObservationIgnored var onAgentHotKeyChange: ((UInt32, UInt32) -> Bool)?
     @ObservationIgnored var onMenuBarIconVisibilityChange: ((Bool) -> Void)?

@@ -211,6 +211,7 @@
 "组合键已被占用或无法注册，请选择其他快捷键。" = "This shortcut is in use or couldn't be registered. Choose another shortcut.";
 "组合键已被占用，请选择其他快捷键，或从菜单栏打开 AI 对话。" = "This shortcut is in use. Choose another shortcut or open AI Chat from the menu bar.";
 "组合键已被占用，请选择其他快捷键，或从菜单栏打开剪贴板。" = "This shortcut is in use. Choose another shortcut or open Clipboard from the menu bar.";
+"组合键已被占用，请选择其他快捷键，或从菜单栏打开搜索窗口。" = "This shortcut is in use. Choose another shortcut or open Search Windows from the menu bar.";
 "终端" = "Terminal";
 "终端命令" = "Terminal Commands";
 "编辑" = "Edit";
@@ -277,6 +278,7 @@
 "正在运行快捷指令：%@…" = "Running shortcut: %@…";
 "快捷键注册失败：%@。请选择其他快捷键，或从菜单栏打开剪贴板。" = "Shortcut registration failed: %@. Choose another shortcut or open Clipboard from the menu bar.";
 "快捷键注册失败：%@。请选择其他快捷键，或从菜单栏打开 AI 对话。" = "Shortcut registration failed: %@. Choose another shortcut or open AI Chat from the menu bar.";
+"快捷键注册失败：%@。请选择其他快捷键，或从菜单栏打开搜索窗口。" = "Shortcut registration failed: %@. Choose another shortcut or open Search Windows from the menu bar.";
 " · 已确认" = " · Confirmed";
 " · 已固定" = " · Pinned";
 "来源" = "Sources";

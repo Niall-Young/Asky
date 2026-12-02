@@ -137,8 +137,8 @@ extension SettingsPreferences {
 
     mutating func setShortcut(_ action: LocalShortcutAction, _ shortcut: LauncherActionShortcut) -> Bool {
         guard action.isConfigurable else { return false }
-        let global = [(hotKeyCode, hotKeyModifiers), (clipboardHotKeyCode, clipboardHotKeyModifiers),
-                      (agentHotKeyCode, agentHotKeyModifiers)]
+        let global = [(hotKeyCode, hotKeyModifiers), (windowSearchHotKeyCode, windowSearchHotKeyModifiers),
+                      (clipboardHotKeyCode, clipboardHotKeyModifiers), (agentHotKeyCode, agentHotKeyModifiers)]
         guard !global.contains(where: { $0.0 == shortcut.code && $0.1 == shortcut.modifiers }),
               !LocalShortcutAction.allCases.contains(where: {
                   $0 != action && action.overlaps($0) && self.shortcut($0).hasSameKeys(as: shortcut)

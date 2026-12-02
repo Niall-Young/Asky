@@ -164,6 +164,7 @@ final class LauncherController {
         panel.onEscape = { [weak self] in
             guard let self else { return }
             if self.model.isActionsMenuPresented { self.model.closeActionsMenu() }
+            else if self.model.isWindowSearch { self.hide() }
             else if self.model.hasScope { self.model.leaveCommand() }
             else { self.hide() }
         }
@@ -219,7 +220,41 @@ final class LauncherController {
 
     var isVisible: Bool { panel.isVisible }
 
-    func toggle() { isVisible ? hide() : show() }
+    func toggle() {
+        if isVisible {
+            if model.isWindowSearch {
+                hide()
+                show()
+            } else {
+                hide()
+            }
+        } else {
+            show()
+        }
+    }
+
+    func toggleWindowSearch() {
+        if isVisible && model.isWindowSearch {
+            hide()
+        } else {
+            showWindowSearch()
+        }
+    }
+
+    func showWindowSearch(on targetScreen: NSScreen? = nil) {
+        if panel.isVisible {
+            if !model.isWindowSearch {
+                model.enterWindowSearch()
+                presentation.hasExpanded = true
+            }
+            if let searchField, searchField.window === panel {
+                panel.makeFirstResponder(searchField)
+            }
+            panel.makeKeyAndOrderFront(nil)
+            return
+        }
+        show(on: targetScreen, windowSearch: true)
+    }
 
     private func previewAction(for event: NSEvent) -> LauncherAction? {
         guard model.actionPreferences.shortcut(.launcherPreview).matches(event),
@@ -233,7 +268,7 @@ final class LauncherController {
         return true
     }
 
-    func show(on targetScreen: NSScreen? = nil) {
+    func show(on targetScreen: NSScreen? = nil, windowSearch: Bool = false) {
         LauncherPresentationTrace.record("show-request", panel: panel)
         let isFirstOpen = hosting == nil
         WindowDiagnostics.shared.record("launcher-show-start", window: panel, includeEvent: true, extra: [
@@ -245,7 +280,12 @@ final class LauncherController {
             panel.makeKeyAndOrderFront(nil)
             return
         }
-        model.rebuildProviders()
+        let behindOwnWindow = NSApp.keyWindow.flatMap { window -> NSWindow? in
+            guard !(window is LauncherPanel), window.isVisible, window.canBecomeMain, window.isMovable else { return nil }
+            return window
+        }
+        model.recordBehindLauncherTarget(ownWindow: behindOwnWindow, externalPID: ToolService.frontmostExternalApplicationPID())
+        if !windowSearch { model.rebuildProviders() }
         let screen = targetScreen ?? NSScreen.screens.first { $0.frame.contains(NSEvent.mouseLocation) } ?? NSScreen.main
         if let f = screen?.visibleFrame {
             availableShellHeight = min(LauncherLayout.expandedHeight, floor(f.height * (1 - LauncherLayout.topInsetFraction) - LauncherLayout.bottomClearance))
@@ -257,8 +297,9 @@ final class LauncherController {
                              y: (f.maxY - f.height * LauncherLayout.topInsetFraction).rounded())
         }
         // Every show is a fresh content session, but keeps the same glass and input.
-        let startsExpanded = model.launcherWindowMode == .expanded
-        model.prepareForPresentation()
+        let startsExpanded = windowSearch || model.launcherWindowMode == .expanded
+        if windowSearch { model.enterWindowSearch() }
+        else { model.prepareForPresentation() }
         presentation.sessionID = UUID()
         presentation.maxShellHeight = availableShellHeight
         presentation.hasExpanded = startsExpanded
@@ -440,7 +481,7 @@ struct LauncherView: View {
     }
 
     private var inputHeight: CGFloat { LauncherLayout.inputHeight }
-    private var staysExpanded: Bool { model.launcherWindowMode == .expanded }
+    private var staysExpanded: Bool { model.launcherWindowMode == .expanded || model.isWindowSearch }
     private var isEmptyRoot: Bool {
         !model.hasScope && model.query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             && model.terminal == nil
@@ -519,7 +560,7 @@ struct LauncherView: View {
                     .fixedSize(horizontal: true, vertical: false)
                     .help(folder.path)
                     .accessibilityLabel(folder.path)
-                } else if model.hasScope {
+                } else if model.showsScopeIcon {
                     commandIcon
                         .frame(width: 24, height: 24)
                         .accessibilityLabel(model.pluginScope?.command.title ?? (model.filter != .all ? NSLocalizedString(model.filter.title, tableName: "Launcher", comment: "Launcher filter") : model.isTerminalScope ? NSLocalizedString("终端命令", comment: "") : model.isTabScope ? NSLocalizedString("搜索开启的标签页", comment: "") : model.isBookmarkScope ? NSLocalizedString("搜索书签", comment: "") : model.isAIScope ? NSLocalizedString("AI 搜索", comment: "") : model.isLinkScope ? NSLocalizedString("搜索链接", comment: "") : model.commandInput.map { NSLocalizedString($0.command.name, comment: "Built-in website command") } ?? NSLocalizedString("关键词命令", comment: "")))
@@ -528,7 +569,9 @@ struct LauncherView: View {
                     text: Binding(get: { model.inputText }, set: { model.inputText = $0 }),
                     fontSize: 16,
                     textColor: NSColor(ThemeColor.kText.color(for: colorScheme)),
-                    placeholder: NSLocalizedString("搜索或输入你的任务", comment: "Launcher empty input placeholder"),
+                    placeholder: model.isWindowSearch
+                        ? NSLocalizedString("搜索窗口", comment: "Window search empty input placeholder")
+                        : NSLocalizedString("搜索或输入你的任务", comment: "Launcher empty input placeholder"),
                     placeholderColor: NSColor(ThemeColor.kTextSubtlest.color(for: colorScheme)),
                     completion: model.calculationCompletion,
                     backspaceOnEmpty: model.backspaceOnEmptyInput,

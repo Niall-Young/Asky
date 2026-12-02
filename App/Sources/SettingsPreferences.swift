@@ -27,6 +27,9 @@ struct SettingsPreferences: Codable, Equatable, Sendable {
     var hotKeyCode: UInt32 = UInt32(kVK_Space)
     var hotKeyModifiers: UInt32 = UInt32(optionKey)
     var hotKeyLabel = "⌥ Space"
+    var windowSearchHotKeyCode: UInt32 = Self.defaultWindowSearchHotKey.code
+    var windowSearchHotKeyModifiers: UInt32 = Self.defaultWindowSearchHotKey.modifiers
+    var windowSearchHotKeyLabel = Self.defaultWindowSearchHotKey.label
     var clipboardHotKeyCode: UInt32 = Self.defaultClipboardHotKey.code
     var clipboardHotKeyModifiers: UInt32 = Self.defaultClipboardHotKey.modifiers
     var clipboardHotKeyLabel = Self.defaultClipboardHotKey.label
@@ -43,12 +46,17 @@ struct SettingsPreferences: Codable, Equatable, Sendable {
     /// Search commands (screen picker, tabs, categories…) stay enabled by default.
     var disabledSearchCommands: Set<String> = []
     static let key = "app.preferences.v1"
+    static let defaultWindowSearchHotKey = (code: UInt32(kVK_ANSI_W), modifiers: UInt32(controlKey | shiftKey), label: "⌃⇧ W")
     static let defaultClipboardHotKey = (code: UInt32(kVK_ANSI_C), modifiers: UInt32(controlKey | shiftKey), label: "⌃⇧ C")
 
     static let defaultAgentHotKey = (code: UInt32(kVK_ANSI_A), modifiers: UInt32(controlKey | shiftKey), label: "⌃⇧ A")
 
     var launcherHotKey: LauncherActionShortcut {
         .init(code: hotKeyCode, modifiers: hotKeyModifiers, label: hotKeyLabel)
+    }
+
+    var windowSearchHotKey: LauncherActionShortcut {
+        .init(code: windowSearchHotKeyCode, modifiers: windowSearchHotKeyModifiers, label: windowSearchHotKeyLabel)
     }
 
     var clipboardHotKey: LauncherActionShortcut {
@@ -88,6 +96,9 @@ struct SettingsPreferences: Codable, Equatable, Sendable {
         hotKeyCode = try c.decodeIfPresent(UInt32.self, forKey: .hotKeyCode) ?? d.hotKeyCode
         hotKeyModifiers = try c.decodeIfPresent(UInt32.self, forKey: .hotKeyModifiers) ?? d.hotKeyModifiers
         hotKeyLabel = try c.decodeIfPresent(String.self, forKey: .hotKeyLabel) ?? d.hotKeyLabel
+        windowSearchHotKeyCode = try c.decodeIfPresent(UInt32.self, forKey: .windowSearchHotKeyCode) ?? d.windowSearchHotKeyCode
+        windowSearchHotKeyModifiers = try c.decodeIfPresent(UInt32.self, forKey: .windowSearchHotKeyModifiers) ?? d.windowSearchHotKeyModifiers
+        windowSearchHotKeyLabel = try c.decodeIfPresent(String.self, forKey: .windowSearchHotKeyLabel) ?? d.windowSearchHotKeyLabel
         clipboardHotKeyCode = try c.decodeIfPresent(UInt32.self, forKey: .clipboardHotKeyCode) ?? d.clipboardHotKeyCode
         clipboardHotKeyModifiers = try c.decodeIfPresent(UInt32.self, forKey: .clipboardHotKeyModifiers) ?? d.clipboardHotKeyModifiers
         clipboardHotKeyLabel = try c.decodeIfPresent(String.self, forKey: .clipboardHotKeyLabel) ?? d.clipboardHotKeyLabel

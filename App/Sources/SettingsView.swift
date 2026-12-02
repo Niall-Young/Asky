@@ -54,6 +54,11 @@ private struct HotKeySettings: View {
             Section {
                 shortcutRow("唤起启动器", label: app.preferences.hotKeyLabel, status: app.hotKeyStatus,
                             apply: setLauncher) { setLauncher(UInt32(kVK_Space), UInt32(optionKey), "⌥ Space") }
+                shortcutRow("搜索窗口", label: app.preferences.windowSearchHotKeyLabel, status: app.windowSearchHotKeyStatus,
+                            apply: setWindowSearch) {
+                    let d = SettingsPreferences.defaultWindowSearchHotKey
+                    return setWindowSearch(d.code, d.modifiers, d.label)
+                }
                 shortcutRow("打开剪贴板历史", label: app.preferences.clipboardHotKeyLabel, status: app.clipboardHotKeyStatus,
                             apply: setClipboard) {
                     let d = SettingsPreferences.defaultClipboardHotKey
@@ -142,6 +147,14 @@ private struct HotKeySettings: View {
         app.preferences.hotKeyCode = code
         app.preferences.hotKeyModifiers = modifiers
         app.preferences.hotKeyLabel = label
+        return true
+    }
+
+    @discardableResult private func setWindowSearch(_ code: UInt32, _ modifiers: UInt32, _ label: String) -> Bool {
+        guard !conflictsWithLocal(code, modifiers), app.onWindowSearchHotKeyChange?(code, modifiers) == true else { return false }
+        app.preferences.windowSearchHotKeyCode = code
+        app.preferences.windowSearchHotKeyModifiers = modifiers
+        app.preferences.windowSearchHotKeyLabel = label
         return true
     }
 

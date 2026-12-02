@@ -29,6 +29,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var clipboardHotKey: HotKey?
     private var reminders: ProactiveReminders!
     private var hotKey: HotKey?
+    private var windowSearchHotKey: HotKey?
     private var newAgentHotKey: HotKey?
     private var statusItem: NSStatusItem?
     private var settingsWindow: SettingsWindowController!
@@ -158,6 +159,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         NSApp.appearance = model.preferences.appearance == "system" ? nil : NSAppearance(named: model.preferences.appearance == "dark" ? .darkAqua : .aqua)
         model.onHotKeyChange = { [weak self] code, modifiers in self?.registerHotKey(code: code, modifiers: modifiers) ?? false }
         _ = registerHotKey(code: model.preferences.hotKeyCode, modifiers: model.preferences.hotKeyModifiers)
+        model.onWindowSearchHotKeyChange = { [weak self] code, modifiers in self?.registerWindowSearchHotKey(code: code, modifiers: modifiers) ?? false }
+        _ = registerWindowSearchHotKey(code: model.preferences.windowSearchHotKeyCode, modifiers: model.preferences.windowSearchHotKeyModifiers)
 
         clipboardWindow = ClipboardController(app: model)
         model.onClipboardHotKeyChange = { [weak self] code, modifiers in self?.registerClipboardHotKey(code: code, modifiers: modifiers) ?? false }
@@ -269,6 +272,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             clipboardHotKey?.unregister()
             reminders?.stop()
             newAgentHotKey?.unregister()
+            windowSearchHotKey?.unregister()
             hotKey?.unregister()
             model.confirmations.rejectAll()
             // Pi and its process group must be gone before the app exits (no orphans).
@@ -280,6 +284,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let previous = model.preferences
         let action: () -> Void = { [weak self] in
             self?.settingsWindow.close()
+            self?.clipboardWindow.hide()
             self?.launcher.toggle()
         }
         hotKey?.unregister()
@@ -292,6 +297,31 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             hotKey = try? HotKey(keyCode: previous.hotKeyCode, modifiers: previous.hotKeyModifiers, action: action)
             return false
         }
+    }
+
+    private func registerWindowSearchHotKey(code: UInt32, modifiers: UInt32) -> Bool {
+        let previous = model.preferences
+        let action: () -> Void = { [weak self] in
+            self?.settingsWindow.close()
+            self?.clipboardWindow.hide()
+            self?.launcher.toggleWindowSearch()
+        }
+        windowSearchHotKey?.unregister()
+        do {
+            windowSearchHotKey = try HotKey(keyCode: code, modifiers: modifiers, action: action)
+            model.windowSearchHotKeyStatus = NSLocalizedString("已注册", comment: "")
+            return true
+        } catch HotKey.Failure.alreadyInUse {
+            model.windowSearchHotKeyStatus = NSLocalizedString("组合键已被占用，请选择其他快捷键，或从菜单栏打开搜索窗口。", comment: "")
+        } catch {
+            model.windowSearchHotKeyStatus = String(format: NSLocalizedString("快捷键注册失败：%@。请选择其他快捷键，或从菜单栏打开搜索窗口。", comment: ""), String(describing: error))
+        }
+        if code != previous.windowSearchHotKeyCode || modifiers != previous.windowSearchHotKeyModifiers {
+            windowSearchHotKey = try? HotKey(keyCode: previous.windowSearchHotKeyCode, modifiers: previous.windowSearchHotKeyModifiers, action: action)
+        } else {
+            windowSearchHotKey = nil
+        }
+        return false
     }
 
     private func registerClipboardHotKey(code: UInt32, modifiers: UInt32) -> Bool {
@@ -362,6 +392,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         guard menu === statusItem?.menu else { return }
         menu.removeAllItems()
         add(menu, "打开启动器", #selector(openLauncher), shortcut: model.preferences.launcherHotKey)
+        add(menu, "搜索窗口", #selector(openWindowSearch), shortcut: model.preferences.windowSearchHotKey)
         add(menu, "剪贴板历史", #selector(openClipboard), shortcut: model.preferences.clipboardHotKey)
         add(menu, "AI 对话", #selector(openAgent), shortcut: model.preferences.agentHotKey)
         menu.addItem(.separator())
@@ -445,7 +476,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
 
-    @objc private func openLauncher() { settingsWindow.close(); clipboardWindow.hide(); launcher.show() }
+    @objc private func openLauncher() {
+        settingsWindow.close()
+        clipboardWindow.hide()
+        if launcher.isVisible && launcherModel.filter == .windows { launcher.hide() }
+        launcher.show()
+    }
+    @objc private func openWindowSearch() { settingsWindow.close(); clipboardWindow.hide(); launcher.showWindowSearch() }
     @objc private func openClipboard() { settingsWindow.close(); launcher.hide(); clipboardWindow.show() }
     @objc private func openAgent() {
         settingsWindow.close()
