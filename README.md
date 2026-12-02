@@ -13,7 +13,7 @@ Search, clipboard, and AI in one native macOS launcher.
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Release](https://img.shields.io/github/v/release/Niall-Young/Asky?display_name=tag&color=6A1B9A)](https://github.com/Niall-Young/Asky/releases)
 
-[🌐 官方网站 / Website](https://asky.niallspace.workers.dev/) · [📖 使用教程 / Docs](https://asky.niallspace.workers.dev/docs) · [📦 下载 / Releases](https://github.com/Niall-Young/Asky/releases) · [💬 Issues](https://github.com/Niall-Young/Asky/issues)
+[🌐 官方网站 / Website](https://asky.work/) · [📖 中文上手](#安装与配置) · [📖 English Quick Start](#installation-and-setup) · [📦 下载 / Releases](https://github.com/Niall-Young/Asky/releases) · [💬 Issues](https://github.com/Niall-Young/Asky/issues)
 
 **[中文](#中文)** · **[English](#english)**
 
@@ -83,7 +83,7 @@ brew install --cask niall-young/asky/asky
 
 触发词可在“设置 › 指令”中自定义。选中支持预览的项目时，“快速预览”会出现在“更多”（`⌘K`）菜单首项，并显示当前快捷键。
 
-如果 macOS 已将 `Ctrl + 空格` 用于切换输入法，Asky 可在有预览可用时优先处理这组按键；也可在“设置 › 触发快捷键”中分别为“文件与应用”和“剪贴板历史”修改快捷键。更多操作与配置见[使用教程](https://asky.niallspace.workers.dev/docs)。
+如果 macOS 已将 `Ctrl + 空格` 用于切换输入法，Asky 可在有预览可用时优先处理这组按键；也可在“设置 › 触发快捷键”中分别为“文件与应用”和“剪贴板历史”修改快捷键。
 
 ### 开发与构建
 
@@ -189,7 +189,7 @@ Search, clipboard, and preview work without a model. Calendar, Reminders, Notes,
 
 Customize triggers in Settings › Commands. For supported items, Quick Preview and its current shortcut appear at the top of the More menu (`⌘K`).
 
-If macOS uses `Ctrl + Space` to switch input sources, Asky handles the shortcut first when a preview is available. You can also change Quick Preview for Files and Applications and Clipboard History in Settings › Keyboard Shortcuts. See the [User Guide](https://asky.niallspace.workers.dev/docs) for more actions and configuration.
+If macOS uses `Ctrl + Space` to switch input sources, Asky handles the shortcut first when a preview is available. You can also change Quick Preview for Files and Applications and Clipboard History in Settings › Keyboard Shortcuts.
 
 ### Development
 
