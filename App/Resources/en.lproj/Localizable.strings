@@ -1130,3 +1130,6 @@
 "请按下主按键" = "Press a key";
 "按下快捷键" = "Press shortcut";
 "按下快捷键组合" = "Press shortcut combination";
+"按下组合键，或双击修饰键" = "Press a shortcut or double-tap a modifier";
+"按下主按键，或双击 %@" = "Press a key or double-tap %@";
+"再按一次 %@" = "Press %@ again";

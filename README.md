@@ -62,7 +62,7 @@ brew install --cask niall-young/asky/asky
 
 1. 通过菜单栏图标或全局快捷键打开快速搜索、剪贴板历史与 AI 助手。
 2. 按需在“设置 › 权限”中授予辅助功能权限；自动粘贴和窗口搜索需要该权限。
-3. 在“设置 › 触发快捷键”中确认或录制全局快捷键；需要使用 AI 时，在“设置 › 智能配置 › 模型配置”填写 API Key，或配置兼容 OpenAI 的 Base URL 与模型名。
+3. 在“设置 › 触发快捷键”中确认或录制全局快捷键（支持组合键或双击 `⌃`/`⌥`/`⇧`/`⌘`）；需要使用 AI 时，在“设置 › 智能配置 › 模型配置”填写 API Key，或配置兼容 OpenAI 的 Base URL 与模型名。
 
 不配置模型也能使用搜索、剪贴板与预览。日历、提醒事项、备忘录等系统功能会在首次使用时申请授权。Agent 不依赖 Node.js 或 Pi；只有旧版 JavaScript 插件需要本机 Node.js 22+，详见[插件开发](docs/plugins.md)。
 
@@ -168,7 +168,7 @@ Once launched, Asky stays in the menu bar and you can finish initial setup in Se
 
 1. Open Quick Search, Clipboard History, and AI Assistant from the menu bar icon or global shortcuts.
 2. Grant Accessibility access in Settings › Permissions when needed; automatic pasting and window search require it.
-3. Confirm or record global shortcuts in Settings › Keyboard Shortcuts; to use AI, enter your API key in Settings › AI Settings › Model Configuration, or configure an OpenAI-compatible Base URL and model name.
+3. Confirm or record global shortcuts in Settings › Keyboard Shortcuts (supports key combinations or double-tapping `⌃`/`⌥`/`⇧`/`⌘`); to use AI, enter your API key in Settings › AI Settings › Model Configuration, or configure an OpenAI-compatible Base URL and model name.
 
 Search, clipboard, and preview work without a model. Calendar, Reminders, Notes, and other system integrations request authorization on first use. The Agent requires neither Node.js nor Pi; only legacy JavaScript plugins need local Node.js 22+, as described in the [plugin guide](docs/plugins.md).
 

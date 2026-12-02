@@ -1130,3 +1130,6 @@
 "请按下主按键" = "Appuyez sur une touche";
 "按下快捷键" = "Appuyez sur un raccourci";
 "按下快捷键组合" = "Appuyez sur une combinaison";
+"按下组合键，或双击修饰键" = "Appuyez sur un raccourci ou touchez deux fois un modificateur";
+"按下主按键，或双击 %@" = "Appuyez sur une touche ou touchez deux fois %@";
+"再按一次 %@" = "Appuyez encore sur %@";

@@ -1130,3 +1130,6 @@
 "请按下主按键" = "Pressione uma tecla";
 "按下快捷键" = "Pressione um atalho";
 "按下快捷键组合" = "Pressione uma combinação";
+"按下组合键，或双击修饰键" = "Pressione um atalho ou toque duas vezes em um modificador";
+"按下主按键，或双击 %@" = "Pressione uma tecla ou toque duas vezes em %@";
+"再按一次 %@" = "Pressione %@ novamente";

@@ -53,18 +53,22 @@ private struct HotKeySettings: View {
         SettingsForm {
             Section {
                 shortcutRow("唤起启动器", label: app.preferences.hotKeyLabel, status: app.hotKeyStatus,
+                            allowsDoubleTapModifier: true,
                             apply: setLauncher) { setLauncher(UInt32(kVK_Space), UInt32(optionKey), "⌥ Space") }
                 shortcutRow("搜索窗口", label: app.preferences.windowSearchHotKeyLabel, status: app.windowSearchHotKeyStatus,
+                            allowsDoubleTapModifier: true,
                             apply: setWindowSearch) {
                     let d = SettingsPreferences.defaultWindowSearchHotKey
                     return setWindowSearch(d.code, d.modifiers, d.label)
                 }
                 shortcutRow("打开剪贴板历史", label: app.preferences.clipboardHotKeyLabel, status: app.clipboardHotKeyStatus,
+                            allowsDoubleTapModifier: true,
                             apply: setClipboard) {
                     let d = SettingsPreferences.defaultClipboardHotKey
                     return setClipboard(d.code, d.modifiers, d.label)
                 }
                 shortcutRow("打开 AI 对话", label: app.preferences.agentHotKeyLabel, status: app.agentHotKeyStatus,
+                            allowsDoubleTapModifier: true,
                             apply: setAgent) {
                     let d = SettingsPreferences.defaultAgentHotKey
                     return setAgent(d.code, d.modifiers, d.label)
@@ -117,7 +121,8 @@ private struct HotKeySettings: View {
         }
     }
 
-    private func shortcutRow(_ title: String, label: String, status: String = "", allowsPlainKey: Bool = false,
+    private func shortcutRow(_ title: String, label: String, status: String = "",
+                             allowsPlainKey: Bool = false, allowsDoubleTapModifier: Bool = false,
                              apply: @escaping (UInt32, UInt32, String) -> HotKeyApplyResult,
                              reset: @escaping () -> HotKeyApplyResult) -> some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -125,6 +130,7 @@ private struct HotKeySettings: View {
                 Text(NSLocalizedString(title, comment: ""))
                 Spacer()
                 HotKeyRecorder(label: label, allowsPlainKey: allowsPlainKey,
+                               allowsDoubleTapModifier: allowsDoubleTapModifier,
                                onRecordingChange: { app.onHotKeyRecordingChange?($0) },
                                apply: apply).frame(width: 180, height: 33)
                 SettingsButton(NSLocalizedString("恢复默认", comment: "")) { _ = reset() }
@@ -210,11 +216,13 @@ enum HotKeyApplyResult: Equatable {
 struct HotKeyRecorder: View {
     let label: String
     let allowsPlainKey: Bool
+    var allowsDoubleTapModifier: Bool = false
     var onRecordingChange: ((Bool) -> Void)? = nil
     let apply: (UInt32, UInt32, String) -> HotKeyApplyResult
 
     var body: some View {
         HotKeyRecorderControl(label: label, allowsPlainKey: allowsPlainKey,
+                              allowsDoubleTapModifier: allowsDoubleTapModifier,
                               onRecordingChange: onRecordingChange, apply: apply)
     }
 }
@@ -222,11 +230,13 @@ struct HotKeyRecorder: View {
 private struct HotKeyRecorderControl: NSViewRepresentable {
     let label: String
     let allowsPlainKey: Bool
+    let allowsDoubleTapModifier: Bool
     let onRecordingChange: ((Bool) -> Void)?
     let apply: (UInt32, UInt32, String) -> HotKeyApplyResult
 
     func makeNSView(context: Context) -> HotKeyRecorderField {
         HotKeyRecorderField(label: label, allowsPlainKey: allowsPlainKey,
+                            allowsDoubleTapModifier: allowsDoubleTapModifier,
                             onRecordingChange: onRecordingChange, apply: apply)
     }
 
@@ -234,6 +244,7 @@ private struct HotKeyRecorderControl: NSViewRepresentable {
         view.label = label
         view.apply = apply
         view.allowsPlainKey = allowsPlainKey
+        view.allowsDoubleTapModifier = allowsDoubleTapModifier
         view.onRecordingChange = onRecordingChange
         view.setAccessibilityLabel(String(format: NSLocalizedString("快捷键 %@，点击录制", comment: ""), label))
         view.needsDisplay = true
@@ -243,9 +254,12 @@ private struct HotKeyRecorderControl: NSViewRepresentable {
 @MainActor @Observable
 final class HotKeyRecorderPopoverState {
     var liveModifiers: [String] = []
+    var pendingDoubleTapModifier: DoubleTapModifier?
+    var isSecondPress = false
     var rejectedTokens: [String] = []
     var errorMessage: String?
     var allowsPlainKey = false
+    var allowsDoubleTapModifier = false
 }
 
 private struct HotKeyRecorderPopoverView: View {
@@ -261,11 +275,33 @@ private struct HotKeyRecorderPopoverView: View {
 
     private var displayedTokens: [String] {
         if isError, !state.rejectedTokens.isEmpty { return state.rejectedTokens }
-        return state.liveModifiers
+        if state.allowsDoubleTapModifier, state.isSecondPress, let pending = state.pendingDoubleTapModifier {
+            return [pending.symbol, pending.symbol]
+        }
+        if !state.liveModifiers.isEmpty { return state.liveModifiers }
+        if state.allowsDoubleTapModifier, let pending = state.pendingDoubleTapModifier {
+            return [pending.symbol]
+        }
+        return []
     }
 
     private var promptText: String {
         if let error = state.errorMessage { return error }
+        if state.allowsDoubleTapModifier {
+            if state.isSecondPress, let pending = state.pendingDoubleTapModifier {
+                return String(format: NSLocalizedString("再按一次 %@", comment: ""), pending.symbol)
+            }
+            if state.liveModifiers.count == 1, let symbol = state.liveModifiers.first {
+                return String(format: NSLocalizedString("按下主按键，或双击 %@", comment: ""), symbol)
+            }
+            if !state.liveModifiers.isEmpty {
+                return NSLocalizedString("请按下主按键", comment: "")
+            }
+            if let pending = state.pendingDoubleTapModifier {
+                return String(format: NSLocalizedString("再按一次 %@", comment: ""), pending.symbol)
+            }
+            return NSLocalizedString("按下组合键，或双击修饰键", comment: "")
+        }
         if !state.liveModifiers.isEmpty {
             return NSLocalizedString("请按下主按键", comment: "")
         }
@@ -360,6 +396,7 @@ final class HotKeyRecorderField: NSView {
     var label: String
     var apply: (UInt32, UInt32, String) -> HotKeyApplyResult
     var allowsPlainKey: Bool
+    var allowsDoubleTapModifier: Bool
     var onRecordingChange: ((Bool) -> Void)?
     private(set) var recording = false
     private(set) var rejectedMessage: String?
@@ -367,6 +404,8 @@ final class HotKeyRecorderField: NSView {
     private var rejected = false
     private var presentingPopover = false
     private var armedForRecording = false
+    private var doubleTapDetector = ModifierDoubleTapDetector(maxHoldDuration: 0.45, maxInterval: 0.50)
+    private var pendingTapResetWorkItem: DispatchWorkItem?
     private let popoverState = HotKeyRecorderPopoverState()
     private var popover: NSPopover?
 
@@ -374,10 +413,12 @@ final class HotKeyRecorderField: NSView {
     override var isFlipped: Bool { true }
     override var intrinsicContentSize: NSSize { NSSize(width: 172, height: 33) }
 
-    init(label: String, allowsPlainKey: Bool, onRecordingChange: ((Bool) -> Void)? = nil,
+    init(label: String, allowsPlainKey: Bool, allowsDoubleTapModifier: Bool = false,
+         onRecordingChange: ((Bool) -> Void)? = nil,
          apply: @escaping (UInt32, UInt32, String) -> HotKeyApplyResult) {
         self.label = label
         self.allowsPlainKey = allowsPlainKey
+        self.allowsDoubleTapModifier = allowsDoubleTapModifier
         self.onRecordingChange = onRecordingChange
         self.apply = apply
         super.init(frame: .zero)
@@ -417,8 +458,10 @@ final class HotKeyRecorderField: NSView {
         recording = true
         rejected = false
         rejectedMessage = nil
+        clearDoubleTapState()
         liveFlags = NSEvent.modifierFlags.intersection([.control, .option, .shift, .command])
         popoverState.allowsPlainKey = allowsPlainKey
+        popoverState.allowsDoubleTapModifier = allowsDoubleTapModifier
         popoverState.liveModifiers = Self.modifierSymbols(for: liveFlags)
         popoverState.rejectedTokens = []
         popoverState.errorMessage = nil
@@ -442,6 +485,7 @@ final class HotKeyRecorderField: NSView {
         liveFlags = []
         rejected = false
         rejectedMessage = nil
+        clearDoubleTapState()
         popoverState.liveModifiers = []
         popoverState.rejectedTokens = []
         popoverState.errorMessage = nil
@@ -450,6 +494,29 @@ final class HotKeyRecorderField: NSView {
             onRecordingChange?(false)
         }
         needsDisplay = true
+    }
+
+    private func clearDoubleTapState() {
+        pendingTapResetWorkItem?.cancel()
+        pendingTapResetWorkItem = nil
+        doubleTapDetector.cancel()
+        popoverState.pendingDoubleTapModifier = nil
+        popoverState.isSecondPress = false
+    }
+
+    private func schedulePendingTapExpiry() {
+        pendingTapResetWorkItem?.cancel()
+        let item = DispatchWorkItem { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self, self.recording else { return }
+                self.doubleTapDetector.cancel()
+                self.popoverState.pendingDoubleTapModifier = nil
+                self.popoverState.isSecondPress = false
+                self.needsDisplay = true
+            }
+        }
+        pendingTapResetWorkItem = item
+        DispatchQueue.main.asyncAfter(deadline: .now() + doubleTapDetector.maxInterval, execute: item)
     }
 
     private func showPopover() {
@@ -493,6 +560,36 @@ final class HotKeyRecorderField: NSView {
             popoverState.rejectedTokens = []
             popoverState.errorMessage = nil
         }
+
+        if allowsDoubleTapModifier {
+            pendingTapResetWorkItem?.cancel()
+            pendingTapResetWorkItem = nil
+            let timestamp = event.timestamp > 0 ? event.timestamp : ProcessInfo.processInfo.systemUptime
+            if let triggered = doubleTapDetector.handleFlagsChanged(
+                flags: event.modifierFlags,
+                keyCode: event.keyCode,
+                timestamp: timestamp
+            ) {
+                popoverState.liveModifiers = []
+                popoverState.pendingDoubleTapModifier = nil
+                popoverState.isSecondPress = false
+                switch apply(DoubleTapModifier.sentinelKeyCode, triggered.carbonModifier, triggered.label) {
+                case .accepted:
+                    label = triggered.label
+                    window?.makeFirstResponder(nil)
+                case .rejected(let message):
+                    let fallback = NSLocalizedString("组合键已被占用，请换一个", comment: "")
+                    showRejection(tokens: [triggered.symbol, triggered.symbol], message: message.isEmpty ? fallback : message)
+                }
+                return
+            }
+            popoverState.pendingDoubleTapModifier = doubleTapDetector.pendingModifier
+            popoverState.isSecondPress = doubleTapDetector.isInSecondPress
+            if case .firstUp = doubleTapDetector.phase {
+                schedulePendingTapExpiry()
+            }
+        }
+
         popoverState.liveModifiers = Self.modifierSymbols(for: nextFlags)
         needsDisplay = true
     }
@@ -505,6 +602,7 @@ final class HotKeyRecorderField: NSView {
 
     override func keyDown(with event: NSEvent) {
         guard recording else { return }
+        clearDoubleTapState()
         if event.keyCode == 53 {
             window?.makeFirstResponder(nil)
             return
@@ -623,7 +721,10 @@ final class HotKeyRecorderField: NSView {
         }
     }
 
-    private static func parse(_ label: String) -> (flags: NSEvent.ModifierFlags, key: String) {
+    static func parse(_ label: String) -> (flags: NSEvent.ModifierFlags, key: String) {
+        if let doubleTap = DoubleTapModifier(label: label) {
+            return (doubleTap.eventFlag, "×2")
+        }
         var flags: NSEvent.ModifierFlags = []
         if label.contains("⌃") { flags.insert(.control) }
         if label.contains("⌥") { flags.insert(.option) }

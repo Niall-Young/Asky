@@ -164,6 +164,12 @@ extension SettingsPreferences {
 }
 
 extension LauncherActionShortcut {
+    var doubleTapModifier: DoubleTapModifier? {
+        DoubleTapModifier(keyCode: code, modifiers: modifiers)
+    }
+
+    var isDoubleTapModifier: Bool { doubleTapModifier != nil }
+
     func hasSameKeys(as other: Self) -> Bool { code == other.code && modifiers == other.modifiers }
 
     var eventModifiers: SwiftUI.EventModifiers {
@@ -186,6 +192,7 @@ extension LauncherActionShortcut {
     }
 
     var menuKeyEquivalent: String {
+        guard !isDoubleTapModifier else { return "" }
         let special: [UInt32: String] = [
             UInt32(kVK_Return): "\r",
             UInt32(kVK_ANSI_KeypadEnter): "\r",

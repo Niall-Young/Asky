@@ -11,6 +11,12 @@ enum LocalShortcutsRegression {
                          charactersIgnoringModifiers: "j", isARepeat: false, keyCode: code)!
     }
 
+    static func flagsEvent(_ code: UInt16, _ flags: NSEvent.ModifierFlags, timestamp: TimeInterval, window: NSWindow? = nil) -> NSEvent {
+        NSEvent.keyEvent(with: .flagsChanged, location: .zero, modifierFlags: flags, timestamp: timestamp,
+                         windowNumber: window?.windowNumber ?? 0, context: nil, characters: "",
+                         charactersIgnoringModifiers: "", isARepeat: false, keyCode: code)!
+    }
+
     static func main() {
         _ = NSApplication.shared
         NSApp.setActivationPolicy(.accessory)
@@ -100,6 +106,9 @@ enum LocalShortcutsRegression {
                 var recordingStates: [Bool] = []
                 app.onHotKeyRecordingChange = { recordingStates.append($0) }
                 app.onHotKeyChange = { _, _ in true }
+                app.onWindowSearchHotKeyChange = { _, _ in true }
+                app.onClipboardHotKeyChange = { _, _ in true }
+                app.onAgentHotKeyChange = { _, _ in true }
                 let click = NSEvent.mouseEvent(with: .leftMouseDown, location: .zero, modifierFlags: [], timestamp: 0,
                                                windowNumber: window.windowNumber, context: nil, eventNumber: 1,
                                                clickCount: 1, pressure: 1)!
@@ -133,6 +142,73 @@ enum LocalShortcutsRegression {
                 precondition(launcherRecorder.rejectedMessage?.contains(NSLocalizedString("快速预览", comment: "")) == true)
                 window.makeFirstResponder(nil)
                 precondition(recordingStates.last == false, "canceling global recording must restore global hotkeys")
+
+                // Double-tap Option recording on global launcher shortcut persists and displays as ⌥ ×2.
+                let parsedDoubleOpt = HotKeyRecorderField.parse("⌥ ⌥")
+                precondition(parsedDoubleOpt.flags == .option && parsedDoubleOpt.key == "×2",
+                             "double-tap Option must parse to Option flag with ×2 display")
+                launcherRecorder.mouseDown(with: click)
+                precondition(launcherRecorder.recording)
+                // Non-basic modifiers (Caps Lock / Fn) must never trigger double-tap.
+                launcherRecorder.flagsChanged(with: flagsEvent(UInt16(kVK_CapsLock), .capsLock, timestamp: 1.00, window: window))
+                launcherRecorder.flagsChanged(with: flagsEvent(UInt16(kVK_CapsLock), [], timestamp: 1.06, window: window))
+                launcherRecorder.flagsChanged(with: flagsEvent(UInt16(kVK_CapsLock), .capsLock, timestamp: 1.14, window: window))
+                launcherRecorder.flagsChanged(with: flagsEvent(UInt16(kVK_CapsLock), [], timestamp: 1.20, window: window))
+                precondition(launcherRecorder.recording, "Caps Lock double-tap must be ignored")
+                launcherRecorder.flagsChanged(with: flagsEvent(UInt16(kVK_Function), .function, timestamp: 1.30, window: window))
+                launcherRecorder.flagsChanged(with: flagsEvent(UInt16(kVK_Function), [], timestamp: 1.36, window: window))
+                launcherRecorder.flagsChanged(with: flagsEvent(UInt16(kVK_Function), .function, timestamp: 1.44, window: window))
+                launcherRecorder.flagsChanged(with: flagsEvent(UInt16(kVK_Function), [], timestamp: 1.50, window: window))
+                precondition(launcherRecorder.recording, "Fn double-tap must be ignored")
+                // Clean double-tap Option commits and persists.
+                launcherRecorder.flagsChanged(with: flagsEvent(UInt16(kVK_Option), .option, timestamp: 2.00, window: window))
+                launcherRecorder.flagsChanged(with: flagsEvent(UInt16(kVK_Option), [], timestamp: 2.06, window: window))
+                launcherRecorder.flagsChanged(with: flagsEvent(UInt16(kVK_Option), .option, timestamp: 2.16, window: window))
+                launcherRecorder.flagsChanged(with: flagsEvent(UInt16(kVK_Option), [], timestamp: 2.22, window: window))
+                try await Task.sleep(for: .milliseconds(100))
+                precondition(!launcherRecorder.recording, "accepted double-tap Option must finish recording")
+                precondition(app.preferences.hotKeyCode == DoubleTapModifier.sentinelKeyCode)
+                precondition(app.preferences.hotKeyModifiers == UInt32(optionKey))
+                precondition(app.preferences.hotKeyLabel == "⌥ ⌥")
+                precondition(app.preferences.launcherHotKey.isDoubleTapModifier)
+                precondition(app.preferences.launcherHotKey.menuKeyEquivalent.isEmpty,
+                             "double-tap modifier must not produce a broken menu key equivalent")
+                let afterDoubleTap = try AppModel(root: root)
+                precondition(afterDoubleTap.preferences.hotKeyCode == DoubleTapModifier.sentinelKeyCode &&
+                             afterDoubleTap.preferences.hotKeyModifiers == UInt32(optionKey) &&
+                             afterDoubleTap.preferences.hotKeyLabel == "⌥ ⌥")
+
+                // Another global recorder rejects conflicting double-tap Option, but accepts double-tap Shift.
+                guard let agentRecorder = recorders.first(where: { $0.label == "⌃⇧ A" }) else {
+                    fatalError("Agent global hotkey must have a native editable recorder")
+                }
+                agentRecorder.mouseDown(with: click)
+                precondition(agentRecorder.recording)
+                agentRecorder.flagsChanged(with: flagsEvent(UInt16(kVK_Option), .option, timestamp: 3.00, window: window))
+                agentRecorder.flagsChanged(with: flagsEvent(UInt16(kVK_Option), [], timestamp: 3.06, window: window))
+                agentRecorder.flagsChanged(with: flagsEvent(UInt16(kVK_Option), .option, timestamp: 3.16, window: window))
+                agentRecorder.flagsChanged(with: flagsEvent(UInt16(kVK_Option), [], timestamp: 3.22, window: window))
+                precondition(agentRecorder.recording, "conflicting double-tap Option must stay in recording mode")
+                precondition(agentRecorder.rejectedMessage?.contains(NSLocalizedString("唤起启动器", comment: "")) == true,
+                             "conflict message must name the owning global action")
+                agentRecorder.flagsChanged(with: flagsEvent(UInt16(kVK_Shift), .shift, timestamp: 4.00, window: window))
+                agentRecorder.flagsChanged(with: flagsEvent(UInt16(kVK_Shift), [], timestamp: 4.06, window: window))
+                agentRecorder.flagsChanged(with: flagsEvent(UInt16(kVK_Shift), .shift, timestamp: 4.16, window: window))
+                agentRecorder.flagsChanged(with: flagsEvent(UInt16(kVK_Shift), [], timestamp: 4.22, window: window))
+                try await Task.sleep(for: .milliseconds(100))
+                precondition(!agentRecorder.recording && app.preferences.agentHotKeyLabel == "⇧ ⇧",
+                             "double-tap Shift must be accepted for global shortcuts")
+
+                // Local shortcut recorder must NOT accept double-tap modifiers.
+                recorder.mouseDown(with: click)
+                precondition(recorder.recording)
+                recorder.flagsChanged(with: flagsEvent(UInt16(kVK_Command), .command, timestamp: 5.00, window: window))
+                recorder.flagsChanged(with: flagsEvent(UInt16(kVK_Command), [], timestamp: 5.06, window: window))
+                recorder.flagsChanged(with: flagsEvent(UInt16(kVK_Command), .command, timestamp: 5.16, window: window))
+                recorder.flagsChanged(with: flagsEvent(UInt16(kVK_Command), [], timestamp: 5.22, window: window))
+                precondition(recorder.recording && app.preferences.shortcut(.copyFile).code == 38,
+                             "local shortcut recorder must ignore modifier double-tap")
+                window.makeFirstResponder(nil)
                 for appearance in ["light", "dark"] {
                     app.preferences.appearance = appearance
                     try await Task.sleep(for: .milliseconds(200))

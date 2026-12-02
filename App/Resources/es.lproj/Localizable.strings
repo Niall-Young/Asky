@@ -1130,3 +1130,6 @@
 "请按下主按键" = "Pulsa una tecla";
 "按下快捷键" = "Pulsa un atajo";
 "按下快捷键组合" = "Pulsa una combinación";
+"按下组合键，或双击修饰键" = "Pulsa un atajo o toca dos veces una tecla modificadora";
+"按下主按键，或双击 %@" = "Pulsa una tecla o toca dos veces %@";
+"再按一次 %@" = "Pulsa %@ de nuevo";
