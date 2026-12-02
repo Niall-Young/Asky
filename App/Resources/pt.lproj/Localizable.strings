@@ -350,6 +350,7 @@
 "将在你不使用 Asky 时自动完成更新" = "Será instalada automaticamente quando você não estiver usando o Asky";
 "新版本 %@ 已就绪，将在你不使用 Asky 时自动完成更新" = "A versão %@ está pronta e será instalada automaticamente quando você não estiver usando o Asky";
 "下载更新" = "Baixar Atualização";
+"取消下载" = "Cancelar download";
 "立即重启" = "Reiniciar Agora";
 "立即重启以完成更新？" = "Reiniciar agora para concluir a atualização?";
 "Asky 将退出，用新版本替换当前版本，然后重新打开" = "O Asky será encerrado, substituirá a versão atual pela nova e reabrirá em seguida.";

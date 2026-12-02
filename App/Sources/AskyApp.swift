@@ -35,6 +35,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var statusItem: NSStatusItem?
     private var settingsWindow: SettingsWindowController!
     private var pressure: MemoryPressureMonitor?
+    private var appearanceObserver: AppAppearanceObserver?
     private let termination = ApplicationTermination()
     private let dockVisibility = DockVisibilityController()
     private let windowPresentation = WindowPresentation()
@@ -134,6 +135,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         ])
         do { try model.initializeLaunchAtLogin() }
         catch { NSLog("Unable to initialize launch at login: %@", error.localizedDescription) }
+        AppAppearance.apply(model.preferences.appearance)
+        appearanceObserver = AppAppearanceObserver { [weak self] in
+            guard let self else { return }
+            AppAppearance.apply(self.model.preferences.appearance)
+            self.settingsWindow?.refreshAppearanceIfLoaded()
+        }
         model.onOpenSettings = { [weak self] in self?.openSettings() }
         settingsWindow = SettingsWindowController(app: model)
         dockVisibility.showDockIcon = model.preferences.showDockIcon
@@ -157,7 +164,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             self?.agentWindow.show(prompt: prompt)
         }
 
-        NSApp.appearance = model.preferences.appearance == "system" ? nil : NSAppearance(named: model.preferences.appearance == "dark" ? .darkAqua : .aqua)
         model.onHotKeyChange = { [weak self] code, modifiers in self?.registerHotKey(code: code, modifiers: modifiers) ?? false }
         _ = registerHotKey(code: model.preferences.hotKeyCode, modifiers: model.preferences.hotKeyModifiers)
         model.onWindowSearchHotKeyChange = { [weak self] code, modifiers in self?.registerWindowSearchHotKey(code: code, modifiers: modifiers) ?? false }
@@ -269,6 +275,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         guard let model else { return .terminateNow }
         return termination.request { [self] in
             settingsWindow?.close()
+            appearanceObserver?.stop()
+            appearanceObserver = nil
             clipboard?.stop()
             clipboardWindow?.hide()
             clipboardHotKey?.unregister()

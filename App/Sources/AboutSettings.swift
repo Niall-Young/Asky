@@ -123,15 +123,19 @@ struct AboutSettings: View {
     @ViewBuilder private var actionButton: some View {
         switch updater.status {
         case .available(let release):
-            SettingsButton(NSLocalizedString("下载更新", comment: "")) { Task { await updater.download(release) } }
+            SettingsButton(NSLocalizedString("下载更新", comment: "")) { updater.startDownload(release) }
                 .compatibleGlassButtonStyle(prominent: true)
         case .ready:
             SettingsButton(NSLocalizedString("立即重启", comment: "")) { confirmingInstall = true }.compatibleGlassButtonStyle(prominent: true)
-        case .checking, .downloading, .installing:
+        case .checking:
+            SettingsButton(NSLocalizedString("取消", comment: "")) { updater.cancel() }
+        case .downloading:
+            SettingsButton(NSLocalizedString("取消下载", comment: "")) { updater.cancel() }
+        case .installing:
             SettingsButton(NSLocalizedString("检查更新", comment: "")) {}.disabled(true)
         default:
             SettingsButton(NSLocalizedString("检查更新", comment: "")) {
-                Task { await updater.check(stage: app.preferences.automaticUpdates && AppUpdater.isSupported) }
+                updater.startCheck(stage: app.preferences.automaticUpdates && AppUpdater.isSupported)
             }
         }
     }

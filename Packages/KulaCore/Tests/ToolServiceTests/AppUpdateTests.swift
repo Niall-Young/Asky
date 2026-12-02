@@ -1,3 +1,4 @@
+import Contracts
 import Foundation
 import Testing
 @testable import ToolService
@@ -100,5 +101,37 @@ import Testing
         try Data("abc".utf8).write(to: file)
         defer { try? FileManager.default.removeItem(at: file) }
         #expect(try AppUpdate.sha256(of: file) == "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad")
+    }
+
+    @Test func sessionConfigurationUsesBoundedTimeoutsAndNoConnectivityWait() {
+        let lookup = AppUpdate.sessionConfiguration(requestTimeout: 20, resourceTimeout: 30)
+        #expect(lookup.timeoutIntervalForRequest == 20)
+        #expect(lookup.timeoutIntervalForResource == 30)
+        #expect(!lookup.waitsForConnectivity)
+
+        let download = AppUpdate.sessionConfiguration(requestTimeout: 30, resourceTimeout: 600)
+        #expect(download.timeoutIntervalForRequest == 30)
+        #expect(download.timeoutIntervalForResource == 600)
+        #expect(!download.waitsForConnectivity)
+    }
+
+    @Test func downloadProgressFormatsPercentagesAndUnknownTotals() {
+        let base = CoreLocalization.text("正在下载…")
+        #expect(AppUpdate.downloadProgressText(written: 0, expected: -1) == base)
+        #expect(AppUpdate.downloadProgressText(written: 42, expected: 100) == "\(base) 42%")
+        #expect(AppUpdate.downloadProgressText(written: 150, expected: 100) == "\(base) 100%")
+        let unknownTotal = AppUpdate.downloadProgressText(written: 1_500_000, expected: -1)
+        #expect(unknownTotal.hasPrefix("\(base) "))
+        #expect(unknownTotal.count > "\(base) ".count)
+    }
+
+    @Test func cancellationDetectionPreservesCancellationError() async {
+        #expect(AppUpdate.isCancellation(CancellationError()))
+        #expect(AppUpdate.isCancellation(URLError(.cancelled)))
+        #expect(!AppUpdate.isCancellation(URLError(.timedOut)))
+
+        await #expect(throws: CancellationError.self) {
+            try await AppReleaseLookup().latest(fetch: { _ in throw CancellationError() })
+        }
     }
 }

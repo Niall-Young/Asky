@@ -109,13 +109,17 @@ final class AppModel {
     let confirmations: ConfirmationCenter
     let exchange: ExchangeRateService
     let terminal: TerminalRunner
-    let updater = AppUpdater()
+    private(set) var updater = AppUpdater()
     private(set) var agent: AgentHost?
     private(set) var agentUnavailableReason: String?
 
     #if DEBUG
     func replaceAgentForTesting(_ host: AgentHost?) {
         agent = host
+    }
+
+    func replaceUpdaterForTesting(_ updater: AppUpdater) {
+        self.updater = updater
     }
     #endif
     private var mcpServer: MCPLinkServer?
@@ -164,7 +168,9 @@ final class AppModel {
                 ToolService.setApplicationLanguage(preferences.language)
             }
             store.setCodableSetting(SettingsPreferences.key, preferences)
-            NSApp.appearance = preferences.appearance == "system" ? nil : NSAppearance(named: preferences.appearance == "dark" ? .darkAqua : .aqua)
+            if preferences.appearance != oldValue.appearance {
+                AppAppearance.apply(preferences.appearance)
+            }
         }
     }
     let launchLanguage: ApplicationLanguage

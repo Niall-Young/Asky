@@ -10,6 +10,14 @@ public struct AppRelease: Sendable, Equatable {
     public let pageURL: URL
     public let archiveURL: URL
     public let checksumURL: URL?
+
+    public init(version: String, name: String, pageURL: URL, archiveURL: URL, checksumURL: URL?) {
+        self.version = version
+        self.name = name
+        self.pageURL = pageURL
+        self.archiveURL = archiveURL
+        self.checksumURL = checksumURL
+    }
 }
 
 /// A verified release extracted beside the installed app, waiting for the swap helper.
@@ -147,13 +155,66 @@ enum AppUpdate {
             .appending(path: Bundle.main.bundleIdentifier ?? "app.kulahere.KulaHere").appending(path: "Updates")
     }
 
-    static func request(_ url: URL) -> URLRequest {
-        var request = URLRequest(url: url, timeoutInterval: 30)
+    static func request(_ url: URL, timeoutInterval: TimeInterval = 30) -> URLRequest {
+        var request = URLRequest(url: url, timeoutInterval: timeoutInterval)
         if url.host == "api.github.com" {
             request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
         }
         request.setValue("Asky-Updater", forHTTPHeaderField: "User-Agent")
         return request
+    }
+
+    static func sessionConfiguration(requestTimeout: TimeInterval, resourceTimeout: TimeInterval) -> URLSessionConfiguration {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.timeoutIntervalForRequest = requestTimeout
+        configuration.timeoutIntervalForResource = resourceTimeout
+        configuration.waitsForConnectivity = false
+        configuration.requestCachePolicy = .reloadIgnoringLocalCacheData
+        return configuration
+    }
+
+    static func downloadProgressText(written: Int64, expected: Int64) -> String {
+        let base = CoreLocalization.text("正在下载…")
+        if expected > 0 {
+            let percent = Int(min(100, max(0, (written * 100) / expected)))
+            return "\(base) \(percent)%"
+        }
+        if written > 0 {
+            let formatted = ByteCountFormatter.string(fromByteCount: written, countStyle: .file)
+            return "\(base) \(formatted)"
+        }
+        return base
+    }
+
+    static func isCancellation(_ error: Error) -> Bool {
+        if error is CancellationError { return true }
+        if let urlError = error as? URLError, urlError.code == .cancelled { return true }
+        return false
+    }
+
+    static func fetchData(for request: URLRequest, requestTimeout: TimeInterval = 20,
+                          resourceTimeout: TimeInterval = 30) async throws -> (Data, URLResponse) {
+        let session = URLSession(configuration: sessionConfiguration(requestTimeout: requestTimeout,
+                                                                     resourceTimeout: resourceTimeout))
+        defer { session.finishTasksAndInvalidate() }
+        do {
+            return try await session.data(for: request)
+        } catch {
+            if isCancellation(error) { throw CancellationError() }
+            throw error
+        }
+    }
+
+    static func downloadFile(for request: URLRequest, to destination: URL,
+                             requestTimeout: TimeInterval = 30,
+                             resourceTimeout: TimeInterval = 600,
+                             onProgress: @escaping @Sendable (Int64, Int64) -> Void) async throws -> URLResponse {
+        let downloader = AppUpdateDownloader(destination: destination, onProgress: onProgress)
+        let (_, response) = try await downloader.download(
+            request: request,
+            configuration: sessionConfiguration(requestTimeout: requestTimeout, resourceTimeout: resourceTimeout)
+        )
+        return response
     }
 
     static func run(_ executable: String, _ arguments: [String]) throws {
@@ -199,15 +260,158 @@ enum AppUpdate {
     """
 }
 
+private final class StageProgressGate: @unchecked Sendable {
+    private let lock = NSLock()
+    private var active = true
+
+    var isActive: Bool {
+        lock.lock(); defer { lock.unlock() }
+        return active
+    }
+
+    func finish() {
+        lock.lock()
+        active = false
+        lock.unlock()
+    }
+}
+
+/// Dedicated cancellable download delegate with bounded timeouts and throttled byte progress.
+private final class AppUpdateDownloader: NSObject, URLSessionDownloadDelegate, @unchecked Sendable {
+    private let lock = NSLock()
+    private var continuation: CheckedContinuation<(URL, URLResponse), Error>?
+    private var task: URLSessionDownloadTask?
+    private var session: URLSession?
+    private let destination: URL
+    private let onProgress: @Sendable (Int64, Int64) -> Void
+    private var lastReportedPercent = -1
+    private var lastReportedBytes: Int64 = 0
+    private var lastReportedAt = Date.distantPast
+    private var finished = false
+
+    init(destination: URL, onProgress: @escaping @Sendable (Int64, Int64) -> Void) {
+        self.destination = destination
+        self.onProgress = onProgress
+    }
+
+    func download(request: URLRequest, configuration: URLSessionConfiguration) async throws -> (URL, URLResponse) {
+        try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { continuation in
+                lock.lock()
+                if finished {
+                    lock.unlock()
+                    continuation.resume(throwing: CancellationError())
+                    return
+                }
+                self.continuation = continuation
+                let session = URLSession(configuration: configuration, delegate: self, delegateQueue: nil)
+                let task = session.downloadTask(with: request)
+                self.session = session
+                self.task = task
+                lock.unlock()
+                task.resume()
+            }
+        } onCancel: {
+            self.cancel()
+        }
+    }
+
+    func cancel() {
+        lock.lock()
+        let wasFinished = finished
+        finished = true
+        let task = self.task
+        let session = self.session
+        let continuation = self.continuation
+        self.task = nil
+        self.session = nil
+        self.continuation = nil
+        lock.unlock()
+        guard !wasFinished else { return }
+        task?.cancel()
+        session?.invalidateAndCancel()
+        continuation?.resume(throwing: CancellationError())
+    }
+
+    private func finish(with result: Result<(URL, URLResponse), Error>) {
+        lock.lock()
+        let wasFinished = finished
+        finished = true
+        let continuation = self.continuation
+        let session = self.session
+        self.continuation = nil
+        self.task = nil
+        self.session = nil
+        lock.unlock()
+        guard !wasFinished else { return }
+        session?.finishTasksAndInvalidate()
+        continuation?.resume(with: result)
+    }
+
+    func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask,
+                    didWriteData bytesWritten: Int64, totalBytesWritten: Int64,
+                    totalBytesExpectedToWrite: Int64) {
+        let now = Date()
+        var shouldReport = false
+        lock.lock()
+        if !finished {
+            if totalBytesExpectedToWrite > 0 {
+                let percent = Int(min(100, max(0, (totalBytesWritten * 100) / totalBytesExpectedToWrite)))
+                if percent != lastReportedPercent && (percent == 100 || now.timeIntervalSince(lastReportedAt) >= 0.15) {
+                    lastReportedPercent = percent
+                    lastReportedAt = now
+                    shouldReport = true
+                }
+            } else if totalBytesWritten - lastReportedBytes >= 256 * 1024 || now.timeIntervalSince(lastReportedAt) >= 0.35 {
+                lastReportedBytes = totalBytesWritten
+                lastReportedAt = now
+                shouldReport = true
+            }
+        }
+        lock.unlock()
+        if shouldReport {
+            onProgress(totalBytesWritten, totalBytesExpectedToWrite)
+        }
+    }
+
+    func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask,
+                    didFinishDownloadingTo location: URL) {
+        guard let response = downloadTask.response else {
+            finish(with: .failure(AppUpdateError.network("HTTP 0")))
+            return
+        }
+        guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
+            finish(with: .failure(AppUpdateError.network("HTTP \((response as? HTTPURLResponse)?.statusCode ?? 0)")))
+            return
+        }
+        do {
+            try? FileManager.default.removeItem(at: destination)
+            try FileManager.default.moveItem(at: location, to: destination)
+            finish(with: .success((destination, response)))
+        } catch {
+            finish(with: .failure(error))
+        }
+    }
+
+    func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
+        guard let error else { return }
+        if AppUpdate.isCancellation(error) {
+            finish(with: .failure(CancellationError()))
+        } else {
+            finish(with: .failure(AppUpdateError.network(error.localizedDescription)))
+        }
+    }
+}
+
 /// Remember the API cooldown so repeated checks use the public Release page directly.
 actor AppReleaseLookup {
     static let shared = AppReleaseLookup()
     private var apiRetryAt = Date.distantPast
     typealias Fetch = @Sendable (URLRequest) async throws -> (Data, URLResponse)
 
-    func latest(fetch: Fetch = { try await URLSession.shared.data(for: $0) }) async throws -> AppRelease {
+    func latest(fetch: Fetch = { try await AppUpdate.fetchData(for: $0) }) async throws -> AppRelease {
         if Date() >= apiRetryAt {
-            let (data, response) = try await fetch(AppUpdate.request(AppUpdate.latestReleaseURL))
+            let (data, response) = try await fetch(AppUpdate.request(AppUpdate.latestReleaseURL, timeoutInterval: 20))
             let status = (response as? HTTPURLResponse)?.statusCode ?? 0
             if status == 403 || status == 429 {
                 let http = response as? HTTPURLResponse
@@ -220,14 +424,14 @@ actor AppReleaseLookup {
                 return try AppUpdate.parseRelease(data)
             }
         }
-        let (_, pageResponse) = try await fetch(AppUpdate.request(AppUpdate.latestPageURL))
+        let (_, pageResponse) = try await fetch(AppUpdate.request(AppUpdate.latestPageURL, timeoutInterval: 20))
         let status = (pageResponse as? HTTPURLResponse)?.statusCode ?? 0
         if status == 404 { throw AppUpdateError.noRelease }
         guard (200..<300).contains(status) else { throw AppUpdateError.network("HTTP \(status)") }
         guard let pageURL = pageResponse.url else { throw AppUpdateError.noRelease }
         _ = try AppUpdate.releaseTag(from: pageURL)
         let assetsURL = URL(string: pageURL.absoluteString.replacingOccurrences(of: "/releases/tag/", with: "/releases/expanded_assets/"))!
-        let (assets, assetsResponse) = try await fetch(AppUpdate.request(assetsURL))
+        let (assets, assetsResponse) = try await fetch(AppUpdate.request(assetsURL, timeoutInterval: 20))
         let assetsStatus = (assetsResponse as? HTTPURLResponse)?.statusCode ?? 0
         guard (200..<300).contains(assetsStatus) else { throw AppUpdateError.network("HTTP \(assetsStatus)") }
         return try AppUpdate.parseWebRelease(pageURL: pageURL, assetsHTML: assets)
@@ -250,6 +454,7 @@ extension ToolService {
         let release: AppRelease
         do { release = try await AppReleaseLookup.shared.latest() }
         catch let error as AppUpdateError { throw error }
+        catch where AppUpdate.isCancellation(error) { throw CancellationError() }
         catch { throw AppUpdateError.network(error.localizedDescription) }
         return AppUpdate.isNewer(release.version, than: currentAppVersion) ? release : nil
     }
@@ -268,23 +473,42 @@ extension ToolService {
         do {
             await progress(CoreLocalization.text("正在下载…"))
             let archive = work.appending(path: release.archiveURL.lastPathComponent)
+            let progressGate = StageProgressGate()
             do {
-                let (downloaded, response) = try await URLSession.shared.download(for: AppUpdate.request(release.archiveURL))
-                guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
-                    throw AppUpdateError.network("HTTP \((response as? HTTPURLResponse)?.statusCode ?? 0)")
+                _ = try await AppUpdate.downloadFile(for: AppUpdate.request(release.archiveURL), to: archive) { written, expected in
+                    let text = AppUpdate.downloadProgressText(written: written, expected: expected)
+                    Task {
+                        guard progressGate.isActive else { return }
+                        await progress(text)
+                    }
                 }
-                try fileManager.moveItem(at: downloaded, to: archive)
-            } catch let error as AppUpdateError { throw error }
-            catch { throw AppUpdateError.network(error.localizedDescription) }
+                progressGate.finish()
+            } catch let error as AppUpdateError {
+                progressGate.finish()
+                throw error
+            } catch where AppUpdate.isCancellation(error) {
+                progressGate.finish()
+                throw CancellationError()
+            } catch {
+                progressGate.finish()
+                throw AppUpdateError.network(error.localizedDescription)
+            }
 
+            try Task.checkCancellation()
             await progress(CoreLocalization.text("正在校验…"))
             guard let checksumURL = release.checksumURL else { throw AppUpdateError.checksumMismatch }
             do {
-                let (data, _) = try await URLSession.shared.data(for: AppUpdate.request(checksumURL))
+                let (data, response) = try await AppUpdate.fetchData(for: AppUpdate.request(checksumURL, timeoutInterval: 20))
+                guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
+                    throw AppUpdateError.network("HTTP \((response as? HTTPURLResponse)?.statusCode ?? 0)")
+                }
                 guard let expected = AppUpdate.parseChecksum(String(decoding: data, as: UTF8.self)),
                       try AppUpdate.sha256(of: archive) == expected else { throw AppUpdateError.checksumMismatch }
-            }
+            } catch let error as AppUpdateError { throw error }
+            catch where AppUpdate.isCancellation(error) { throw CancellationError() }
+            catch { throw AppUpdateError.network(error.localizedDescription) }
 
+            try Task.checkCancellation()
             await progress(CoreLocalization.text("正在安装…"))
             let extracted = work.appending(path: "extracted")
             try await AppUpdate.runStageCommand("/usr/bin/ditto", ["-x", "-k", archive.path, extracted.path])

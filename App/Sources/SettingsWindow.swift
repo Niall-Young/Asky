@@ -112,6 +112,10 @@ final class SettingsWindowController {
         let target: NSWindow
         if let existing = window {
             target = existing
+            if app.preferences.appearance == "system" {
+                AppAppearance.apply(app.preferences.appearance)
+            }
+            refreshAppearanceIfLoaded()
         } else {
             let made = SettingsWindow.make(app: app)
             made.level = .normal
@@ -133,6 +137,11 @@ final class SettingsWindowController {
         outsideClickDismissal.hide()
         guard let window, window.isVisible || window.isMiniaturized else { return }
         window.close()
+    }
+
+    func refreshAppearanceIfLoaded() {
+        guard let controller = window?.contentViewController as? SettingsContainerController else { return }
+        controller.panes.updateChrome()
     }
 
     func shouldKeepOpen(at point: NSPoint) -> Bool {
@@ -274,11 +283,7 @@ private final class SettingsSplitViewController: NSSplitViewController, NSToolba
         heading.sizeToFit()
         heading.frame.size.width += paragraph.firstLineHeadIndent
         view.window?.title = "\(heading.stringValue) — \(NSLocalizedString("Asky 设置", comment: ""))"
-        switch app.preferences.appearance {
-        case "light": view.window?.appearance = NSAppearance(named: .aqua)
-        case "dark": view.window?.appearance = NSAppearance(named: .darkAqua)
-        default: view.window?.appearance = nil
-        }
+        view.window?.appearance = AppAppearance.windowAppearance(for: app.preferences.appearance)
     }
 
     func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {

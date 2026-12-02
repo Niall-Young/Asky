@@ -17,10 +17,19 @@ final class AppUpdater {
         case failed(String)
     }
 
+    typealias CheckOperation = @Sendable () async throws -> AppRelease?
+    typealias StageOperation = @Sendable (AppRelease, @escaping @Sendable (String) async -> Void) async throws -> StagedAppUpdate
+
     private(set) var status = Status.idle
     /// Set by the app delegate: true only when restarting cannot interrupt anything the user sees.
     @ObservationIgnored var isQuiet: () -> Bool = { false }
+    @ObservationIgnored private let checkOperation: CheckOperation
+    @ObservationIgnored private let stageOperation: StageOperation
     @ObservationIgnored private var loop: Task<Void, Never>?
+    @ObservationIgnored private var activeTask: Task<Void, Never>?
+    @ObservationIgnored private var activeOperationID: UInt64 = 0
+    @ObservationIgnored private var activeIsAutomatic = false
+    @ObservationIgnored private var restingStatus = Status.idle
     @ObservationIgnored private var observers: [(NotificationCenter, NSObjectProtocol)] = []
     @ObservationIgnored private var lastUsed = Date()
     @ObservationIgnored private var screenSaverRunning = false
@@ -32,6 +41,14 @@ final class AppUpdater {
     static let unusedFor: TimeInterval = 30 * 60
     /// …and the Mac saw no input for this long, so a hotkey press is not about to land mid-restart.
     static let inputIdleFor: TimeInterval = 2 * 60
+
+    init(checkOperation: @escaping CheckOperation = { try await ToolService.checkForAppUpdate() },
+         stageOperation: @escaping StageOperation = { release, progress in
+             try await ToolService.stageAppUpdate(release, progress: progress)
+         }) {
+        self.checkOperation = checkOperation
+        self.stageOperation = stageOperation
+    }
 
     /// Source builds run from DerivedData and must never replace themselves.
     static var isSupported: Bool {
@@ -45,11 +62,21 @@ final class AppUpdater {
         }
     }
 
+    var canCancel: Bool {
+        switch status {
+        case .checking, .downloading: true
+        default: false
+        }
+    }
+
     func setAutomatic(_ enabled: Bool) {
         loop?.cancel()
         loop = nil
         observers.forEach { $0.0.removeObserver($0.1) }
         observers = []
+        if !enabled, activeIsAutomatic {
+            cancel()
+        }
         guard enabled, Self.isSupported else { return }
         observe()
         loop = Task { [weak self] in
@@ -58,11 +85,26 @@ final class AppUpdater {
             while !Task.isCancelled, let self {
                 if Date().timeIntervalSince(lastCheck) >= Self.checkInterval {
                     lastCheck = Date()
-                    await self.check(stage: true, silent: true)
+                    await self.runAutomaticCheck()
                 }
                 self.restartIfUnused()
                 try? await Task.sleep(for: Self.idlePoll)
             }
+        }
+    }
+
+    private func runAutomaticCheck() async {
+        guard !isBusy else { return }
+        activeIsAutomatic = true
+        let task = Task { [weak self] in
+            guard let self else { return }
+            await self.check(stage: true, silent: true)
+        }
+        activeTask = task
+        await task.value
+        if activeTask == task {
+            activeTask = nil
+            activeIsAutomatic = false
         }
     }
 
@@ -71,7 +113,8 @@ final class AppUpdater {
         let local = NotificationCenter.default
         let distributed = DistributedNotificationCenter.default()
         let workspace = NSWorkspace.shared.notificationCenter
-        let add = { (center: NotificationCenter, name: Notification.Name, handler: @escaping @MainActor (AppUpdater) -> Void) in
+        let add: (NotificationCenter, Notification.Name, @escaping @MainActor (AppUpdater) -> Void) -> Void = { [weak self] center, name, handler in
+            guard let self else { return }
             let token = center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
                 MainActor.assumeIsolated { if let self { handler(self) } }
             }
@@ -94,40 +137,130 @@ final class AppUpdater {
         if away || unused { restartToInstall() }
     }
 
+    /// Starts a user-initiated check owned by the updater so it can be cancelled from the UI.
+    func startCheck(stage: Bool, silent: Bool = false) {
+        guard !isBusy else { return }
+        activeIsAutomatic = false
+        let task = Task { [weak self] in
+            guard let self else { return }
+            await self.check(stage: stage, silent: silent)
+        }
+        activeTask = task
+    }
+
+    /// Starts a user-initiated download owned by the updater so it can be cancelled from the UI.
+    func startDownload(_ release: AppRelease, silent: Bool = false) {
+        guard !isBusy else { return }
+        activeIsAutomatic = false
+        let task = Task { [weak self] in
+            guard let self else { return }
+            await self.download(release, silent: silent)
+        }
+        activeTask = task
+    }
+
+    /// Cancels an in-flight check or download and restores an actionable state immediately.
+    func cancel() {
+        guard canCancel else { return }
+        activeOperationID &+= 1
+        let task = activeTask
+        activeTask = nil
+        activeIsAutomatic = false
+        task?.cancel()
+        switch status {
+        case .downloading(let release, _):
+            status = .available(release)
+            restingStatus = .available(release)
+        case .checking:
+            status = restingStatus
+        default:
+            break
+        }
+    }
+
     /// `stage` downloads right away; `silent` keeps transient failures out of the UI.
     func check(stage: Bool, silent: Bool = false) async {
         guard !isBusy else { return }
-        let previous = status
+        let previous = status.restingState
+        restingStatus = previous
+        activeOperationID &+= 1
+        let operationID = activeOperationID
         status = .checking
+        defer {
+            if operationID == activeOperationID {
+                activeTask = nil
+                activeIsAutomatic = false
+            }
+        }
         do {
-            guard let release = try await ToolService.checkForAppUpdate() else {
+            guard let release = try await checkOperation() else {
+                guard operationID == activeOperationID else { return }
                 if case .ready(let staged) = previous { ToolService.discardStagedAppUpdate(staged) }
                 status = .upToDate
+                restingStatus = .upToDate
                 return
             }
+            guard operationID == activeOperationID else { return }
             if case .ready(let staged) = previous {
-                if staged.release.version == release.version { status = previous; return }
+                if staged.release.version == release.version {
+                    status = previous
+                    restingStatus = previous
+                    return
+                }
                 ToolService.discardStagedAppUpdate(staged)
             }
             status = .available(release)
-            if stage { await download(release, silent: silent) }
+            restingStatus = .available(release)
+            if stage { await runDownload(release, silent: silent, operationID: operationID) }
         } catch {
-            status = silent ? previous.restingState : .failed(error.localizedDescription)
+            guard operationID == activeOperationID else { return }
+            if Self.isCancellation(error) {
+                status = previous
+            } else {
+                status = silent ? previous : .failed(error.localizedDescription)
+            }
         }
     }
 
     func download(_ release: AppRelease, silent: Bool = false) async {
         if case .downloading = status { return }
+        guard !isBusy else { return }
+        activeOperationID &+= 1
+        let operationID = activeOperationID
+        restingStatus = .available(release)
+        defer {
+            if operationID == activeOperationID {
+                activeTask = nil
+                activeIsAutomatic = false
+            }
+        }
+        await runDownload(release, silent: silent, operationID: operationID)
+    }
+
+    private func runDownload(_ release: AppRelease, silent: Bool, operationID: UInt64) async {
         status = .downloading(release, NSLocalizedString("正在准备…", comment: ""))
         do {
-            let staged = try await ToolService.stageAppUpdate(release) { [weak self] step in
+            let staged = try await stageOperation(release) { [weak self] step in
                 await MainActor.run {
-                    if case .downloading = self?.status { self?.status = .downloading(release, step) }
+                    guard let self, self.activeOperationID == operationID,
+                          case .downloading = self.status else { return }
+                    self.status = .downloading(release, step)
                 }
             }
+            guard operationID == activeOperationID else {
+                ToolService.discardStagedAppUpdate(staged)
+                return
+            }
             status = .ready(staged)
+            restingStatus = .ready(staged)
         } catch {
-            status = silent ? .available(release) : .failed(error.localizedDescription)
+            guard operationID == activeOperationID else { return }
+            if Self.isCancellation(error) {
+                status = .available(release)
+                restingStatus = .available(release)
+            } else {
+                status = silent ? .available(release) : .failed(error.localizedDescription)
+            }
         }
     }
 
@@ -151,6 +284,12 @@ final class AppUpdater {
         if (try? ToolService.installStagedAppUpdate(staged, relaunch: false)) == nil {
             ToolService.discardStagedAppUpdate(staged)
         }
+    }
+
+    private static func isCancellation(_ error: Error) -> Bool {
+        if error is CancellationError { return true }
+        if let urlError = error as? URLError, urlError.code == .cancelled { return true }
+        return false
     }
 
     static var screenIsLocked: Bool {

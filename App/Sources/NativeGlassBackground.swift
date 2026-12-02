@@ -77,7 +77,7 @@ private struct NativeGlassBackground<S: InsettableShape>: ViewModifier {
                             shape.fill(ThemeColor.kBackground.color(for: scheme, opaque: true))
                         } else if windowBackdrop {
                             ZStack {
-                                LegacyBackdropBlur()
+                                LegacyBackdropBlur(scheme: scheme)
                                 shape.fill(ThemeColor.kBackground.color(for: scheme, opaque: false))
                             }
                             .clipShape(shape)
@@ -117,6 +117,8 @@ extension View {
 
 /// AppKit blurs the live content behind the window; its public API owns the radius.
 private struct LegacyBackdropBlur: NSViewRepresentable {
+    let scheme: ColorScheme
+
     func makeNSView(context: Context) -> NSVisualEffectView {
         let view = NSVisualEffectView()
         view.material = .underWindowBackground
@@ -125,7 +127,10 @@ private struct LegacyBackdropBlur: NSViewRepresentable {
         return view
     }
 
-    func updateNSView(_ view: NSVisualEffectView, context: Context) {}
+    func updateNSView(_ view: NSVisualEffectView, context: Context) {
+        _ = scheme
+        view.needsDisplay = true
+    }
 }
 
 private struct CompatibleGlassButtonStyle: ViewModifier {
