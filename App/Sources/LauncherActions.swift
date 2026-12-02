@@ -200,7 +200,7 @@ struct LauncherActionKeyCap: View {
         .foregroundStyle(ThemeColor.kTextSubtle)
         .frame(minWidth: Self.tagMinWidth, minHeight: Self.tagHeight)
         .frame(height: Self.tagHeight)
-        .overlay(shape.strokeBorder(ThemeColor.kBorder, lineWidth: 1))
+        .overlay(shape.strokeBorder(ThemeColor.kBorderPrimary, lineWidth: 1))
     }
 }
 

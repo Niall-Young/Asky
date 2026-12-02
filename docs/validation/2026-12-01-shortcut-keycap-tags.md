@@ -26,3 +26,16 @@
 | `python3 App/Tests/run-clipboard-regression.py` | 通过（exit 0） | 剪贴板列表、操作栏与浅/深色渲染通过，并核查 `build/clipboard-light.png` 与 `build/clipboard-dark.png` 中的独立键帽、MingCute 图标与圆角效果 |
 | `python3 App/Tests/check-localization.py` | 通过（exit 0） | 215 个 Swift 源文件本地化一致性检查通过 |
 | `python3 App/Tests/run-launcher-window-regression.py --action-bar` | 受限（exit 1，环境原因） | `checkShortcutKeyCaps()` 通过，但在无屏幕录制权限的后台终端会话中 `/usr/sbin/screencapture -x -l` 返回 `could not create image from window`；需在已授权桌面会话复核启动器实机窗口截图 |
+
+## 2026-12-02 键帽边框对比度调整
+
+- 原因：原有 `ThemeColor.kBorder`（浅色 `black8` / 深色 `white8`，8% 不透明度）在浅色液态玻璃操作按钮上对比度过低，键帽边框几乎不可见。
+- 变更：
+  - `Packages/KulaCore/Sources/Theme/SwiftUITheme.swift`：新增 `ThemeColor.kBorderPrimary`（映射既有语义色 `borderPrimary`，浅色 `black20` / 深色 `white20`）。
+  - `App/Sources/LauncherActions.swift`：`LauncherActionKeyCap.tagView(for:)` 描边由 `ThemeColor.kBorder` 调整为 `ThemeColor.kBorderPrimary`。
+  - `docs/design-system.md`：同步更新快捷键角标描边说明。
+- 验证：
+  - `(cd Packages/KulaCore && DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer swift test)`：通过（exit 0）。
+  - `xcodegen generate` 与 `DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer xcodebuild -project Asky.xcodeproj -scheme Asky -configuration Debug -derivedDataPath build/DerivedData build`：通过（exit 0）。
+  - `python3 App/Tests/run-launcher-window-regression.py --shortcut-keycaps`：通过（exit 0）。
+  - `python3 App/Tests/run-clipboard-regression.py`：通过（exit 0），实查 `build/clipboard-light.png` 与 `build/clipboard-dark.png` 中浅/深色键帽边框清晰度均正常。
