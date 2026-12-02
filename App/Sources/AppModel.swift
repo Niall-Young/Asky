@@ -143,6 +143,7 @@ final class AppModel {
     @ObservationIgnored var onWindowSearchHotKeyChange: ((UInt32, UInt32) -> Bool)?
     @ObservationIgnored var onClipboardHotKeyChange: ((UInt32, UInt32) -> Bool)?
     @ObservationIgnored var onAgentHotKeyChange: ((UInt32, UInt32) -> Bool)?
+    @ObservationIgnored var onHotKeyRecordingChange: ((Bool) -> Void)?
     @ObservationIgnored var onMenuBarIconVisibilityChange: ((Bool) -> Void)?
     @ObservationIgnored var onDockIconVisibilityChange: ((Bool) -> Void)?
     var preferences: SettingsPreferences {

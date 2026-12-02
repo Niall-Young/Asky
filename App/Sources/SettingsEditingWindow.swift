@@ -19,6 +19,12 @@ extension NSWindow {
 @MainActor
 final class SettingsEditingWindow: NSWindow {
     override func sendEvent(_ event: NSEvent) {
+        if event.type == .keyDown,
+           let recorder = firstResponder as? HotKeyRecorderField,
+           recorder.recording {
+            recorder.keyDown(with: event)
+            return
+        }
         if event.type == .keyDown, event.keyCode == 48,
            event.modifierFlags.intersection([.command, .control, .option]).isEmpty,
            let dialog = contentView?.subviews.compactMap({ $0 as? SettingsDialogOverlay }).first {

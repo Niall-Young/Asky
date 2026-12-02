@@ -97,22 +97,42 @@ enum LocalShortcutsRegression {
                 }
                 precondition(!recorders.contains { ["↑", "↓", "←", "→", "↵", "Tab", "⌫", "Esc", "⇧ ↵"].contains($0.label) },
                              "fixed keyboard operations must not appear as editable shortcuts")
+                var recordingStates: [Bool] = []
+                app.onHotKeyRecordingChange = { recordingStates.append($0) }
+                app.onHotKeyChange = { _, _ in true }
                 let click = NSEvent.mouseEvent(with: .leftMouseDown, location: .zero, modifierFlags: [], timestamp: 0,
                                                windowNumber: window.windowNumber, context: nil, eventNumber: 1,
                                                clickCount: 1, pressure: 1)!
                 recorder.mouseDown(with: click)
                 precondition(window.firstResponder === recorder)
+                precondition(recordingStates == [true], "entering recording must pause global hotkeys")
                 recorder.keyDown(with: event(38, [.command, .shift], window: window))
                 try await Task.sleep(for: .milliseconds(100))
+                precondition(recordingStates == [true, false], "finishing recording must restore global hotkeys")
                 precondition(app.preferences.shortcut(.copyFile).code == 38)
                 precondition(app.preferences.shortcut(.copyFile).modifiers == 768)
                 let afterRecording = try AppModel(root: root)
                 precondition(afterRecording.preferences.shortcut(.copyFile).code == 38)
-                // Same native recorder accepts unmodified navigation keys and rejects occupied ones.
+                // Same native recorder accepts unmodified navigation keys and rejects occupied ones with a reason.
                 recorder.mouseDown(with: click)
                 recorder.keyDown(with: event(36, window: window))
                 precondition(app.preferences.shortcut(.copyFile).code == 38, "occupied Return must be rejected")
+                precondition(recorder.rejectedMessage?.isEmpty == false, "rejection must expose an explanatory message")
                 window.makeFirstResponder(nil)
+                // Global shortcut recorder rejects Shift-only combos and local conflicts with explicit messages.
+                guard let launcherRecorder = recorders.first(where: { $0.label == "⌥ Space" }) else {
+                    fatalError("Launcher global hotkey must have a native editable recorder")
+                }
+                launcherRecorder.mouseDown(with: click)
+                precondition(window.firstResponder === launcherRecorder)
+                launcherRecorder.keyDown(with: event(UInt16(kVK_ANSI_C), .shift, window: window))
+                precondition(launcherRecorder.recording, "rejected Shift+C must stay in recording mode")
+                precondition(launcherRecorder.rejectedMessage == NSLocalizedString("需要包含 ⌘、⌥ 或 ⌃", comment: ""))
+                launcherRecorder.keyDown(with: event(UInt16(kVK_Space), .control, window: window))
+                precondition(launcherRecorder.recording, "rejected Control+Space must stay in recording mode")
+                precondition(launcherRecorder.rejectedMessage?.contains(NSLocalizedString("快速预览", comment: "")) == true)
+                window.makeFirstResponder(nil)
+                precondition(recordingStates.last == false, "canceling global recording must restore global hotkeys")
                 for appearance in ["light", "dark"] {
                     app.preferences.appearance = appearance
                     try await Task.sleep(for: .milliseconds(200))

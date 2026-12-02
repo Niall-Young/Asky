@@ -1124,3 +1124,9 @@
 "数字千分位分隔" = "Separador de Milhares";
 "为计算与换算结果添加英文千分位逗号（如 1,234,567.89）" = "Formatar números de cálculos e conversões com vírgulas de milhares (ex.: 1,234,567.89)";
 "目标屏幕当前处于全屏状态，无法移入" = "A tela de destino está em tela cheia e não pode receber janelas";
+"需要包含 ⌘、⌥ 或 ⌃" = "Inclua ⌘, ⌥ ou ⌃";
+"与「%@」冲突" = "Conflito com \"%@\"";
+"组合键已被占用，请换一个" = "Este atalho já está em uso";
+"请按下主按键" = "Pressione uma tecla";
+"按下快捷键" = "Pressione um atalho";
+"按下快捷键组合" = "Pressione uma combinação";

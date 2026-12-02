@@ -104,21 +104,29 @@ private struct HotKeySettings: View {
         ForEach(actions) { action in
             shortcutRow(action.title, label: app.preferences.shortcut(action).label,
                         allowsPlainKey: true, apply: { code, modifiers, label in
-                app.preferences.setShortcut(action, .init(code: code, modifiers: modifiers, label: label))
+                let shortcut = LauncherActionShortcut(code: code, modifiers: modifiers, label: label)
+                if let conflict = app.preferences.conflictingShortcutTitle(for: action, shortcut: shortcut) {
+                    return .rejected(String(format: NSLocalizedString("与「%@」冲突", comment: ""), conflict))
+                }
+                return app.preferences.setShortcut(action, shortcut)
+                    ? .accepted
+                    : .rejected(NSLocalizedString("组合键已被占用，请换一个", comment: ""))
             }, reset: {
-                app.preferences.setShortcut(action, action.defaultShortcut)
+                app.preferences.setShortcut(action, action.defaultShortcut) ? .accepted : .rejected("")
             })
         }
     }
 
     private func shortcutRow(_ title: String, label: String, status: String = "", allowsPlainKey: Bool = false,
-                             apply: @escaping (UInt32, UInt32, String) -> Bool,
-                             reset: @escaping () -> Bool) -> some View {
+                             apply: @escaping (UInt32, UInt32, String) -> HotKeyApplyResult,
+                             reset: @escaping () -> HotKeyApplyResult) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack {
                 Text(NSLocalizedString(title, comment: ""))
                 Spacer()
-                HotKeyRecorder(label: label, allowsPlainKey: allowsPlainKey, apply: apply).frame(width: 180, height: 33)
+                HotKeyRecorder(label: label, allowsPlainKey: allowsPlainKey,
+                               onRecordingChange: { app.onHotKeyRecordingChange?($0) },
+                               apply: apply).frame(width: 180, height: 33)
                 SettingsButton(NSLocalizedString("恢复默认", comment: "")) { _ = reset() }
             }
             if !status.isEmpty, status != NSLocalizedString("已注册", comment: "") {
@@ -127,90 +135,250 @@ private struct HotKeySettings: View {
         }
     }
 
-    private func conflictsWithLocal(_ code: UInt32, _ modifiers: UInt32) -> Bool {
-        LocalShortcutAction.allCases.contains {
-            let shortcut = app.preferences.shortcut($0)
-            return shortcut.code == code && shortcut.modifiers == modifiers
+    private enum GlobalSlot { case launcher, windowSearch, clipboard, agent }
+
+    private func globalConflictMessage(for slot: GlobalSlot, code: UInt32, modifiers: UInt32) -> String? {
+        let p = app.preferences
+        let others: [(GlobalSlot, UInt32, UInt32, String)] = [
+            (.launcher, p.hotKeyCode, p.hotKeyModifiers, "唤起启动器"),
+            (.windowSearch, p.windowSearchHotKeyCode, p.windowSearchHotKeyModifiers, "搜索窗口"),
+            (.clipboard, p.clipboardHotKeyCode, p.clipboardHotKeyModifiers, "打开剪贴板历史"),
+            (.agent, p.agentHotKeyCode, p.agentHotKeyModifiers, "打开 AI 对话"),
+        ]
+        if let match = others.first(where: { $0.0 != slot && $0.1 == code && $0.2 == modifiers }) {
+            return String(format: NSLocalizedString("与「%@」冲突", comment: ""), NSLocalizedString(match.3, comment: ""))
         }
+        if let local = LocalShortcutAction.allCases.first(where: {
+            let shortcut = p.shortcut($0)
+            return shortcut.code == code && shortcut.modifiers == modifiers
+        }) {
+            return String(format: NSLocalizedString("与「%@」冲突", comment: ""), NSLocalizedString(local.title, comment: ""))
+        }
+        return nil
     }
 
-    @discardableResult private func setAgent(_ code: UInt32, _ modifiers: UInt32, _ label: String) -> Bool {
-        guard !conflictsWithLocal(code, modifiers), app.onAgentHotKeyChange?(code, modifiers) == true else { return false }
+    @discardableResult private func setAgent(_ code: UInt32, _ modifiers: UInt32, _ label: String) -> HotKeyApplyResult {
+        if let conflict = globalConflictMessage(for: .agent, code: code, modifiers: modifiers) { return .rejected(conflict) }
+        guard app.onAgentHotKeyChange?(code, modifiers) == true else {
+            return .rejected(NSLocalizedString("组合键已被占用，请换一个", comment: ""))
+        }
         app.preferences.agentHotKeyCode = code
         app.preferences.agentHotKeyModifiers = modifiers
         app.preferences.agentHotKeyLabel = label
-        return true
+        return .accepted
     }
 
-    @discardableResult private func setLauncher(_ code: UInt32, _ modifiers: UInt32, _ label: String) -> Bool {
-        guard !conflictsWithLocal(code, modifiers), app.onHotKeyChange?(code, modifiers) == true else { return false }
+    @discardableResult private func setLauncher(_ code: UInt32, _ modifiers: UInt32, _ label: String) -> HotKeyApplyResult {
+        if let conflict = globalConflictMessage(for: .launcher, code: code, modifiers: modifiers) { return .rejected(conflict) }
+        guard app.onHotKeyChange?(code, modifiers) == true else {
+            return .rejected(NSLocalizedString("组合键已被占用，请换一个", comment: ""))
+        }
         app.preferences.hotKeyCode = code
         app.preferences.hotKeyModifiers = modifiers
         app.preferences.hotKeyLabel = label
-        return true
+        return .accepted
     }
 
-    @discardableResult private func setWindowSearch(_ code: UInt32, _ modifiers: UInt32, _ label: String) -> Bool {
-        guard !conflictsWithLocal(code, modifiers), app.onWindowSearchHotKeyChange?(code, modifiers) == true else { return false }
+    @discardableResult private func setWindowSearch(_ code: UInt32, _ modifiers: UInt32, _ label: String) -> HotKeyApplyResult {
+        if let conflict = globalConflictMessage(for: .windowSearch, code: code, modifiers: modifiers) { return .rejected(conflict) }
+        guard app.onWindowSearchHotKeyChange?(code, modifiers) == true else {
+            return .rejected(NSLocalizedString("组合键已被占用，请换一个", comment: ""))
+        }
         app.preferences.windowSearchHotKeyCode = code
         app.preferences.windowSearchHotKeyModifiers = modifiers
         app.preferences.windowSearchHotKeyLabel = label
-        return true
+        return .accepted
     }
 
-    @discardableResult private func setClipboard(_ code: UInt32, _ modifiers: UInt32, _ label: String) -> Bool {
-        guard !conflictsWithLocal(code, modifiers), app.onClipboardHotKeyChange?(code, modifiers) == true else { return false }
+    @discardableResult private func setClipboard(_ code: UInt32, _ modifiers: UInt32, _ label: String) -> HotKeyApplyResult {
+        if let conflict = globalConflictMessage(for: .clipboard, code: code, modifiers: modifiers) { return .rejected(conflict) }
+        guard app.onClipboardHotKeyChange?(code, modifiers) == true else {
+            return .rejected(NSLocalizedString("组合键已被占用，请换一个", comment: ""))
+        }
         app.preferences.clipboardHotKeyCode = code
         app.preferences.clipboardHotKeyModifiers = modifiers
         app.preferences.clipboardHotKeyLabel = label
-        return true
+        return .accepted
     }
+}
+
+enum HotKeyApplyResult: Equatable {
+    case accepted
+    case rejected(String)
 }
 
 struct HotKeyRecorder: View {
     let label: String
     let allowsPlainKey: Bool
-    let apply: (UInt32, UInt32, String) -> Bool
+    var onRecordingChange: ((Bool) -> Void)? = nil
+    let apply: (UInt32, UInt32, String) -> HotKeyApplyResult
 
     var body: some View {
-        HotKeyRecorderControl(label: label, allowsPlainKey: allowsPlainKey, apply: apply)
+        HotKeyRecorderControl(label: label, allowsPlainKey: allowsPlainKey,
+                              onRecordingChange: onRecordingChange, apply: apply)
     }
 }
 
 private struct HotKeyRecorderControl: NSViewRepresentable {
     let label: String
     let allowsPlainKey: Bool
-    let apply: (UInt32, UInt32, String) -> Bool
+    let onRecordingChange: ((Bool) -> Void)?
+    let apply: (UInt32, UInt32, String) -> HotKeyApplyResult
 
     func makeNSView(context: Context) -> HotKeyRecorderField {
-        HotKeyRecorderField(label: label, allowsPlainKey: allowsPlainKey, apply: apply)
+        HotKeyRecorderField(label: label, allowsPlainKey: allowsPlainKey,
+                            onRecordingChange: onRecordingChange, apply: apply)
     }
 
     func updateNSView(_ view: HotKeyRecorderField, context: Context) {
         view.label = label
         view.apply = apply
         view.allowsPlainKey = allowsPlainKey
+        view.onRecordingChange = onRecordingChange
         view.setAccessibilityLabel(String(format: NSLocalizedString("快捷键 %@，点击录制", comment: ""), label))
         view.needsDisplay = true
     }
 }
 
-/// Fixed-slot modifier recorder (`⌃ ⌥ ⇧ ⌘  Key`): live modifier highlight, auto-exits on input or outside click.
+@MainActor @Observable
+final class HotKeyRecorderPopoverState {
+    var liveModifiers: [String] = []
+    var rejectedTokens: [String] = []
+    var errorMessage: String?
+    var allowsPlainKey = false
+}
+
+private struct HotKeyRecorderPopoverView: View {
+    static let size = NSSize(width: 260, height: 132)
+    static let keyRowHeight: CGFloat = 40
+    static let messageHeight: CGFloat = 34
+
+    var state: HotKeyRecorderPopoverState
+    let onCancel: () -> Void
+    @Environment(\.colorScheme) private var scheme
+
+    private var isError: Bool { state.errorMessage != nil }
+
+    private var displayedTokens: [String] {
+        if isError, !state.rejectedTokens.isEmpty { return state.rejectedTokens }
+        return state.liveModifiers
+    }
+
+    private var promptText: String {
+        if let error = state.errorMessage { return error }
+        if !state.liveModifiers.isEmpty {
+            return NSLocalizedString("请按下主按键", comment: "")
+        }
+        return state.allowsPlainKey
+            ? NSLocalizedString("按下快捷键", comment: "")
+            : NSLocalizedString("按下快捷键组合", comment: "")
+    }
+
+    var body: some View {
+        let isDark = scheme == .dark
+        let keyFill = isError
+            ? ThemeColor.kTextNegative.color(for: scheme).opacity(isDark ? 0.22 : 0.12)
+            : (isDark ? Color.white.opacity(0.11) : Color.black.opacity(0.06))
+        let keyStroke = isError
+            ? ThemeColor.kTextNegative.color(for: scheme).opacity(isDark ? 0.55 : 0.38)
+            : (isDark ? Color.white.opacity(0.14) : Color.black.opacity(0.08))
+        let keyText = isError
+            ? ThemeColor.kTextNegative.color(for: scheme)
+            : ThemeColor.kText.color(for: scheme)
+
+        VStack(spacing: 0) {
+            HStack {
+                Text("esc")
+                    .font(.system(size: 11.5, weight: .medium))
+                    .foregroundStyle(ThemeColor.kTextSubtle.color(for: scheme))
+                    .padding(.horizontal, 8)
+                    .frame(height: 20)
+                    .background(
+                        RoundedRectangle(cornerRadius: 6, style: .continuous)
+                            .fill(isDark ? Color.white.opacity(0.10) : Color.black.opacity(0.06))
+                    )
+                    .contentShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+                    .onTapGesture(perform: onCancel)
+                Spacer()
+            }
+            .padding(.top, 10)
+            .padding(.horizontal, 12)
+
+            Spacer(minLength: 4)
+
+            HStack(spacing: 7) {
+                if displayedTokens.isEmpty {
+                    ForEach(["⌃", "⌥", "⇧", "⌘"], id: \.self) { symbol in
+                        Text(symbol)
+                            .font(.system(size: 14, weight: .medium))
+                            .foregroundStyle(ThemeColor.kTextSubtlest.color(for: scheme))
+                            .frame(minWidth: 32, minHeight: 32)
+                            .background(
+                                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                    .fill(isDark ? Color.white.opacity(0.06) : Color.black.opacity(0.04))
+                            )
+                    }
+                } else {
+                    ForEach(Array(displayedTokens.enumerated()), id: \.offset) { _, token in
+                        Text(token)
+                            .font(.system(size: token.count > 1 ? 13.5 : 16, weight: .medium))
+                            .foregroundStyle(keyText)
+                            .padding(.horizontal, token.count > 1 ? 10 : 0)
+                            .frame(minWidth: 34, minHeight: 34)
+                            .background(
+                                RoundedRectangle(cornerRadius: 9, style: .continuous)
+                                    .fill(keyFill)
+                            )
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 9, style: .continuous)
+                                    .strokeBorder(keyStroke, lineWidth: isError ? 1 : 0.5)
+                            )
+                    }
+                }
+            }
+            .frame(height: Self.keyRowHeight)
+            .padding(.horizontal, 14)
+
+            Text(promptText)
+                .font(.system(size: 12.5, weight: isError ? .medium : .regular))
+                .foregroundStyle(isError ? ThemeColor.kTextNegative.color(for: scheme) : ThemeColor.kTextSubtle.color(for: scheme))
+                .multilineTextAlignment(.center)
+                .lineLimit(2)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity)
+                .frame(height: Self.messageHeight, alignment: .center)
+                .padding(.horizontal, 14)
+                .padding(.top, 4)
+                .padding(.bottom, 10)
+        }
+        .frame(width: Self.size.width, height: Self.size.height)
+    }
+}
+
+/// Fixed-slot modifier recorder (`⌃ ⌥ ⇧ ⌘  Key`): live modifier highlight, popover feedback, auto-exits on input or outside click.
 final class HotKeyRecorderField: NSView {
     var label: String
-    var apply: (UInt32, UInt32, String) -> Bool
+    var apply: (UInt32, UInt32, String) -> HotKeyApplyResult
     var allowsPlainKey: Bool
+    var onRecordingChange: ((Bool) -> Void)?
     private(set) var recording = false
+    private(set) var rejectedMessage: String?
     private var liveFlags: NSEvent.ModifierFlags = []
     private var rejected = false
+    private var presentingPopover = false
+    private var armedForRecording = false
+    private let popoverState = HotKeyRecorderPopoverState()
+    private var popover: NSPopover?
 
     override var acceptsFirstResponder: Bool { true }
     override var isFlipped: Bool { true }
     override var intrinsicContentSize: NSSize { NSSize(width: 172, height: 33) }
 
-    init(label: String, allowsPlainKey: Bool, apply: @escaping (UInt32, UInt32, String) -> Bool) {
+    init(label: String, allowsPlainKey: Bool, onRecordingChange: ((Bool) -> Void)? = nil,
+         apply: @escaping (UInt32, UInt32, String) -> HotKeyApplyResult) {
         self.label = label
         self.allowsPlainKey = allowsPlainKey
+        self.onRecordingChange = onRecordingChange
         self.apply = apply
         super.init(frame: .zero)
         toolTip = NSLocalizedString("录制快捷键", comment: "")
@@ -220,37 +388,112 @@ final class HotKeyRecorderField: NSView {
 
     required init?(coder: NSCoder) { fatalError() }
 
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        if window == nil, recording {
+            endRecording()
+        }
+    }
+
     override func mouseDown(with event: NSEvent) {
         if recording {
             window?.makeFirstResponder(nil)
         } else {
+            armedForRecording = true
+            defer { armedForRecording = false }
             window?.makeFirstResponder(self)
         }
     }
 
     override func becomeFirstResponder() -> Bool {
-        let accepted = super.becomeFirstResponder()
-        if accepted {
-            recording = true
-            rejected = false
-            liveFlags = NSEvent.modifierFlags.intersection([.control, .option, .shift, .command])
+        if recording {
+            guard super.becomeFirstResponder() else { return false }
             needsDisplay = true
+            return true
         }
-        return accepted
+        guard armedForRecording else { return false }
+        let accepted = super.becomeFirstResponder()
+        guard accepted else { return false }
+        recording = true
+        rejected = false
+        rejectedMessage = nil
+        liveFlags = NSEvent.modifierFlags.intersection([.control, .option, .shift, .command])
+        popoverState.allowsPlainKey = allowsPlainKey
+        popoverState.liveModifiers = Self.modifierSymbols(for: liveFlags)
+        popoverState.rejectedTokens = []
+        popoverState.errorMessage = nil
+        onRecordingChange?(true)
+        showPopover()
+        needsDisplay = true
+        return true
     }
 
     override func resignFirstResponder() -> Bool {
+        if presentingPopover {
+            return super.resignFirstResponder()
+        }
+        endRecording()
+        return super.resignFirstResponder()
+    }
+
+    private func endRecording() {
+        let wasRecording = recording
         recording = false
         liveFlags = []
         rejected = false
+        rejectedMessage = nil
+        popoverState.liveModifiers = []
+        popoverState.rejectedTokens = []
+        popoverState.errorMessage = nil
+        closePopover()
+        if wasRecording {
+            onRecordingChange?(false)
+        }
         needsDisplay = true
-        return super.resignFirstResponder()
+    }
+
+    private func showPopover() {
+        guard let window else { return }
+        closePopover()
+        let pop = NSPopover()
+        pop.behavior = .applicationDefined
+        pop.animates = !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        pop.contentSize = HotKeyRecorderPopoverView.size
+        let controller = NSHostingController(rootView: HotKeyRecorderPopoverView(state: popoverState) { [weak self] in
+            self?.window?.makeFirstResponder(nil)
+        })
+        controller.preferredContentSize = HotKeyRecorderPopoverView.size
+        pop.contentViewController = controller
+        presentingPopover = true
+        defer { presentingPopover = false }
+        pop.show(relativeTo: bounds, of: self, preferredEdge: .minY)
+        popover = pop
+        if !window.isKeyWindow {
+            window.makeKey()
+        }
+        if window.firstResponder !== self {
+            window.makeFirstResponder(self)
+        }
+    }
+
+    private func closePopover() {
+        popover?.close()
+        popover = nil
     }
 
     override func flagsChanged(with event: NSEvent) {
         guard recording else { super.flagsChanged(with: event); return }
-        liveFlags = event.modifierFlags.intersection([.control, .option, .shift, .command])
-        rejected = false
+        let nextFlags = event.modifierFlags.intersection([.control, .option, .shift, .command])
+        liveFlags = nextFlags
+        // Keep the rejection message visible when releasing keys after a rejected combo;
+        // clear it as soon as the user starts pressing a new modifier.
+        if !nextFlags.isEmpty {
+            rejected = false
+            rejectedMessage = nil
+            popoverState.rejectedTokens = []
+            popoverState.errorMessage = nil
+        }
+        popoverState.liveModifiers = Self.modifierSymbols(for: nextFlags)
         needsDisplay = true
     }
 
@@ -267,10 +510,10 @@ final class HotKeyRecorderField: NSView {
             return
         }
         let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+        let keyTitle = Self.keyName(event)
+        let attemptedTokens = Self.modifierSymbols(for: flags) + [keyTitle]
         guard allowsPlainKey || !flags.intersection([.command, .option, .control]).isEmpty else {
-            rejected = true
-            needsDisplay = true
-            NSSound.beep()
+            showRejection(tokens: attemptedTokens, message: NSLocalizedString("需要包含 ⌘、⌥ 或 ⌃", comment: ""))
             return
         }
         var modifiers: UInt32 = 0
@@ -281,15 +524,33 @@ final class HotKeyRecorderField: NSView {
                                        (.command, cmdKey, "⌘")] {
             if flags.contains(flag) { modifiers |= UInt32(carbon); built += symbol }
         }
-        built += (built.isEmpty ? "" : " ") + Self.keyName(event)
-        if apply(event.keyCode == 76 ? 36 : UInt32(event.keyCode), modifiers, built) {
+        built += (built.isEmpty ? "" : " ") + keyTitle
+        switch apply(event.keyCode == 76 ? 36 : UInt32(event.keyCode), modifiers, built) {
+        case .accepted:
             label = built
             window?.makeFirstResponder(nil)
-        } else {
-            rejected = true
-            needsDisplay = true
-            NSSound.beep()
+        case .rejected(let message):
+            let fallback = NSLocalizedString("组合键已被占用，请换一个", comment: "")
+            showRejection(tokens: attemptedTokens, message: message.isEmpty ? fallback : message)
         }
+    }
+
+    private func showRejection(tokens: [String], message: String) {
+        rejected = true
+        rejectedMessage = message
+        popoverState.rejectedTokens = tokens
+        popoverState.errorMessage = message
+        needsDisplay = true
+        NSSound.beep()
+    }
+
+    private static func modifierSymbols(for flags: NSEvent.ModifierFlags) -> [String] {
+        var result: [String] = []
+        if flags.contains(.control) { result.append("⌃") }
+        if flags.contains(.option) { result.append("⌥") }
+        if flags.contains(.shift) { result.append("⇧") }
+        if flags.contains(.command) { result.append("⌘") }
+        return result
     }
 
     override func draw(_ dirtyRect: NSRect) {

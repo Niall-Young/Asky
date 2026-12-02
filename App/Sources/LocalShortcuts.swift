@@ -135,14 +135,27 @@ extension SettingsPreferences {
         return localShortcuts[action.rawValue] ?? action.defaultShortcut
     }
 
+    func conflictingShortcutTitle(for action: LocalShortcutAction, shortcut: LauncherActionShortcut) -> String? {
+        guard action.isConfigurable else { return nil }
+        let globals: [(UInt32, UInt32, String)] = [
+            (hotKeyCode, hotKeyModifiers, "唤起启动器"),
+            (windowSearchHotKeyCode, windowSearchHotKeyModifiers, "搜索窗口"),
+            (clipboardHotKeyCode, clipboardHotKeyModifiers, "打开剪贴板历史"),
+            (agentHotKeyCode, agentHotKeyModifiers, "打开 AI 对话"),
+        ]
+        if let match = globals.first(where: { $0.0 == shortcut.code && $0.1 == shortcut.modifiers }) {
+            return NSLocalizedString(match.2, comment: "")
+        }
+        if let match = LocalShortcutAction.allCases.first(where: {
+            $0 != action && action.overlaps($0) && self.shortcut($0).hasSameKeys(as: shortcut)
+        }) {
+            return NSLocalizedString(match.title, comment: "")
+        }
+        return nil
+    }
+
     mutating func setShortcut(_ action: LocalShortcutAction, _ shortcut: LauncherActionShortcut) -> Bool {
-        guard action.isConfigurable else { return false }
-        let global = [(hotKeyCode, hotKeyModifiers), (windowSearchHotKeyCode, windowSearchHotKeyModifiers),
-                      (clipboardHotKeyCode, clipboardHotKeyModifiers), (agentHotKeyCode, agentHotKeyModifiers)]
-        guard !global.contains(where: { $0.0 == shortcut.code && $0.1 == shortcut.modifiers }),
-              !LocalShortcutAction.allCases.contains(where: {
-                  $0 != action && action.overlaps($0) && self.shortcut($0).hasSameKeys(as: shortcut)
-              }) else { return false }
+        guard action.isConfigurable, conflictingShortcutTitle(for: action, shortcut: shortcut) == nil else { return false }
         if action == .reveal { revealInFinderHotKey = shortcut }
         else if action == .copyPath { copyPathHotKey = shortcut }
         else { localShortcuts[action.rawValue] = shortcut }
