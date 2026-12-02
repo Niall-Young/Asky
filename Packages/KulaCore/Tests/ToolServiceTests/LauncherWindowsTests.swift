@@ -11,6 +11,22 @@ struct LauncherWindowsTests {
         #expect(LauncherWindowSnapshot.isSearchableWindow(subrole: kAXDialogSubrole, title: "", hasCloseButton: false))
         #expect(LauncherWindowSnapshot.isSearchableWindow(subrole: kAXUnknownSubrole, title: "网页", hasCloseButton: false))
         #expect(LauncherWindowSnapshot.isSearchableWindow(subrole: kAXUnknownSubrole, title: "", hasCloseButton: true))
+        #expect(LauncherWindowSnapshot.isSearchableWindow(subrole: kAXUnknownSubrole, title: "", hasCloseButton: false, isMinimized: true, canMinimize: true))
+        #expect(!LauncherWindowSnapshot.isSearchableWindow(subrole: kAXUnknownSubrole, title: "", hasCloseButton: false, isMinimized: true, canMinimize: false))
+    }
+
+    @Test func ordersNonMinimizedByRecencyRankAndMinimizedLast() {
+        let unordered: [LauncherWindowSnapshot.Entry] = [
+            .init(id: "min-recent", title: "Minimized", application: "Alpha", applicationPath: "", isMinimized: true, appRank: 0),
+            .init(id: "back-b", title: "Second", application: "Beta", applicationPath: "", isMinimized: false, appRank: 5),
+            .init(id: "front-1", title: "Front A", application: "Gamma", applicationPath: "", isMinimized: false, appRank: 1),
+            .init(id: "front-2", title: "Front B", application: "Gamma", applicationPath: "", isMinimized: false, appRank: 1),
+            .init(id: "back-a", title: "First", application: "Alpha", applicationPath: "", isMinimized: false, appRank: 5),
+        ]
+        let ordered = LauncherWindowSnapshot.ordered(unordered)
+        #expect(ordered.map(\.id) == ["front-1", "front-2", "back-a", "back-b", "min-recent"])
+        let filtered = LauncherWindowSnapshot.results(from: ordered, query: "Gamma")
+        #expect(filtered.map(\.target.identifier) == ["front-1", "front-2"])
     }
     private let entries: [LauncherWindowSnapshot.Entry] = [
         .init(id: "editor-1", title: "README.md", application: "Editor", applicationPath: "/Applications/Editor.app"),

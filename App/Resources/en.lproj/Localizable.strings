@@ -879,6 +879,7 @@
 
 "切换到上一块屏幕" = "Move to Previous Display";
 "切换到下一块屏幕" = "Move to Next Display";
+"当前仅有一块屏幕，无法切换" = "Only one display is connected";
 
 "请先退出全屏，再切换屏幕" = "Exit full screen before moving to another display";
 

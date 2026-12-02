@@ -319,7 +319,15 @@ final class AppModel {
                         triggerKeywords: preferences.commandKeywords)
     }
 
-    static let searchCommands = [("colorPicker", "屏幕取色", "co"), ("tabs", "搜索开启的标签页", "st"), ("bookmark", "搜索书签", "bm"), ("link", "搜索链接", "link"), ("ai", "AI 搜索", "ai")] + LauncherFilter.commands
+    static let searchCommands = [
+        ("colorPicker", "屏幕取色", "co"),
+        ("windowPreviousDisplay", "切换到上一块屏幕", "prev"),
+        ("windowNextDisplay", "切换到下一块屏幕", "next"),
+        ("tabs", "搜索开启的标签页", "st"),
+        ("bookmark", "搜索书签", "bm"),
+        ("link", "搜索链接", "link"),
+        ("ai", "AI 搜索", "ai"),
+    ] + LauncherFilter.commands
 
     func commandKeyword(_ id: String) -> String {
         preferences.commandKeywords[id]

@@ -996,6 +996,9 @@ private struct ResultList: View {
         if result.target.kind.hasPrefix("plugin-") { return NSLocalizedString("插件", tableName: "Plugins", comment: "") }
         if QuitAskyCommand.isResult(result) { return title(.app) }
         if result.target.kind == "search-command", result.target.identifier == "colorPicker" { return NSLocalizedString("取色", comment: "") }
+        if result.target.kind == "search-command", ["windowPreviousDisplay", "windowNextDisplay"].contains(result.target.identifier) {
+            return NSLocalizedString("窗口", comment: "")
+        }
         if ["search-command", "tab-search"].contains(result.target.kind) { return NSLocalizedString("搜索指令", comment: "") }
         if ["keyword-match", "launcher-alias"].contains(result.target.kind) { return NSLocalizedString("别名匹配", comment: "") }
         switch result.source {

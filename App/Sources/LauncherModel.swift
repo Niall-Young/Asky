@@ -93,8 +93,46 @@ final class LauncherModel {
         }
     }
     private var windowSnapshot: LauncherWindowSnapshot?
+    private var windowTerminationObserver: NSObjectProtocol?
+    private weak var behindLauncherOwnWindow: NSWindow?
+    private var behindLauncherExternalPID: pid_t?
     var windowActionFullScreen: Bool? = false
     var windowActionCanMoveDisplay = ToolService.launcherHasMultipleDisplays
+
+    func recordBehindLauncherTarget(ownWindow: NSWindow?, externalPID: pid_t?) {
+        behindLauncherOwnWindow = ownWindow
+        behindLauncherExternalPID = externalPID
+    }
+
+    private func observeWindowTerminations() {
+        guard windowTerminationObserver == nil else { return }
+        windowTerminationObserver = NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.didTerminateApplicationNotification,
+            object: NSWorkspace.shared,
+            queue: .main
+        ) { [weak self] note in
+            guard let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication else { return }
+            let pid = app.processIdentifier
+            Task { @MainActor [weak self] in
+                guard let self, let snapshot = self.windowSnapshot else { return }
+                let updated = snapshot.removing(processIdentifier: pid)
+                guard updated.entries.count != snapshot.entries.count else { return }
+                self.windowSnapshot = updated
+                if self.filter == .windows {
+                    self.direct = LauncherWindowSnapshot.results(from: updated.entries, query: self.inputText)
+                    self.status = self.direct.isEmpty ? NSLocalizedString("没有匹配的窗口", comment: "") : nil
+                    self.publish()
+                }
+            }
+        }
+    }
+
+    private func stopObservingWindowTerminations() {
+        if let token = windowTerminationObserver {
+            NSWorkspace.shared.notificationCenter.removeObserver(token)
+            windowTerminationObserver = nil
+        }
+    }
     private var folderStack: [(url: URL, previousText: String)] = []
     private var folderText = ""
     var folderScope: URL? { folderStack.last?.url }
@@ -323,6 +361,9 @@ final class LauncherModel {
         pluginScope = nil
         pluginText = ""
         windowSnapshot = nil
+        stopObservingWindowTerminations()
+        behindLauncherOwnWindow = nil
+        behindLauncherExternalPID = nil
         folderStack = []
         folderText = ""
         closeActionsMenu()
@@ -699,7 +740,8 @@ final class LauncherModel {
                 var nameMatches: [SearchResult] = []
                 for command in AppModel.searchCommands where app.isSearchCommandEnabled(command.0) {
                     let exact = app.commandKeyword(command.0).caseInsensitiveCompare(trimmed) == .orderedSame
-                    let categoryName = (LauncherFilter(commandID: command.0) != nil || command.0 == "colorPicker") && !trimmed.isEmpty &&
+                    let categoryName = (LauncherFilter(commandID: command.0) != nil
+                        || ["colorPicker", "windowPreviousDisplay", "windowNextDisplay"].contains(command.0)) && !trimmed.isEmpty &&
                         (command.1.localizedStandardContains(trimmed) ||
                          NSLocalizedString(command.1, comment: "").localizedStandardContains(trimmed))
                     guard exact || categoryName,
@@ -919,6 +961,7 @@ final class LauncherModel {
                 else { snapshot = try await ToolService.launcherWindows() }
                 guard !Task.isCancelled, self.filter == .windows, self.inputText == text else { return }
                 self.windowSnapshot = snapshot
+                self.observeWindowTerminations()
                 self.direct = LauncherWindowSnapshot.results(from: snapshot.entries, query: text)
                 self.status = self.direct.isEmpty ? NSLocalizedString("没有匹配的窗口", comment: "") : nil
             } catch {
@@ -1231,6 +1274,34 @@ final class LauncherModel {
                             alert.addButton(withTitle: NSLocalizedString("好", comment: ""))
                             _ = await AppDialog.present(alert)
                         }
+                    }
+                }
+                return
+            }
+            if r.target.identifier == "windowPreviousDisplay" || r.target.identifier == "windowNextDisplay" {
+                guard ToolService.launcherHasMultipleDisplays else {
+                    status = NSLocalizedString("当前仅有一块屏幕，无法切换", comment: "")
+                    return
+                }
+                let direction = r.target.identifier == "windowPreviousDisplay" ? -1 : 1
+                let ownWindow = behindLauncherOwnWindow
+                let externalPID = behindLauncherExternalPID
+                onHide()
+                Task { @MainActor in
+                    try? await Task.sleep(for: .milliseconds(50))
+                    do {
+                        if let ownWindow, ownWindow.isVisible {
+                            try await ToolService.moveOwnWindowDisplay(direction, window: ownWindow)
+                        } else if let pid = externalPID ?? ToolService.frontmostExternalApplicationPID() {
+                            try await ToolService.moveApplicationWindowDisplay(direction, for: pid)
+                        }
+                    } catch WindowSearchError.accessibility {
+                        let alert = AppDialog.make()
+                        alert.messageText = NSLocalizedString("窗口操作需要辅助功能权限，请在系统设置中允许 Asky", comment: "")
+                        alert.addButton(withTitle: NSLocalizedString("好", comment: ""))
+                        _ = await AppDialog.present(alert)
+                    } catch {
+                        // Ignore when no movable window is available behind the launcher.
                     }
                 }
                 return
@@ -1574,7 +1645,7 @@ extension LauncherModel {
         }
         if result.target.kind == "application-window" {
             var actions: [LauncherAction] = []
-            if windowActionCanMoveDisplay && windowActionFullScreen != true {
+            if windowActionCanMoveDisplay {
                 actions.append(LauncherAction(title: "切换到上一块屏幕", icon: "arrow.left.to.line",
                     shortcut: actionPreferences.shortcut(.windowPreviousDisplay).label, kind: .moveWindowDisplay(-1)))
                 actions.append(LauncherAction(title: "切换到下一块屏幕", icon: "arrow.right.to.line",

@@ -40,4 +40,22 @@ struct LauncherWindowDisplayLayoutTests {
         let oversized = LauncherWindowDisplayLayout.frame(for: source, source: source, destination: target)
         #expect(oversized == target)
     }
+
+    @Test func axGeometryFlipIsAnInvolution() {
+        let geometry = AXDisplayGeometry(anchorHeight: 900)
+        let cocoa = CGRect(x: 120, y: 150, width: 800, height: 500)
+        let ax = geometry.flip(cocoa)
+        #expect(ax == CGRect(x: 120, y: 250, width: 800, height: 500))
+        #expect(geometry.flip(ax) == cocoa)
+    }
+
+    @Test func proportionalFrameScalesRoundsAndClampsToDestination() {
+        let source = CGRect(x: 0, y: 25, width: 1600, height: 1000)
+        let destination = CGRect(x: 1600, y: 25, width: 1200, height: 750)
+        let window = CGRect(x: 400, y: 275, width: 800, height: 500)
+        let moved = LauncherWindowDisplayLayout.proportionalFrame(for: window, source: source, destination: destination)
+        #expect(moved == CGRect(x: 1900, y: 213, width: 600, height: 375))
+        let clamped = LauncherWindowDisplayLayout.clamped(CGRect(x: 2600, y: 700, width: 400, height: 300), into: destination)
+        #expect(clamped == CGRect(x: 2400, y: 475, width: 400, height: 300))
+    }
 }

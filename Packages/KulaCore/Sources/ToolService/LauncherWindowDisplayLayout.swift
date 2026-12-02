@@ -1,4 +1,24 @@
+import AppKit
 import Foundation
+
+/// Single-snapshot Cocoa↔AX coordinate converter anchored to the primary display.
+struct AXDisplayGeometry {
+    let anchorHeight: CGFloat
+
+    @MainActor
+    init(screens: [NSScreen]) {
+        let primary = screens.first { $0.frame.origin == .zero } ?? screens.first
+        anchorHeight = primary?.frame.height ?? 0
+    }
+
+    init(anchorHeight: CGFloat) {
+        self.anchorHeight = anchorHeight
+    }
+
+    func flip(_ rect: CGRect) -> CGRect {
+        CGRect(x: rect.origin.x, y: anchorHeight - rect.maxY, width: rect.width, height: rect.height)
+    }
+}
 
 /// All rectangles use Accessibility coordinates: origin at the primary display's top-left, y down.
 enum LauncherWindowDisplayLayout {
@@ -26,6 +46,45 @@ enum LauncherWindowDisplayLayout {
         return CGRect(x: destination.minX + min(1, max(0, x)) * (destination.width - size.width),
                       y: destination.minY + min(1, max(0, y)) * (destination.height - size.height),
                       width: size.width, height: size.height)
+    }
+
+    /// Maps `window` proportionally from `source` to `destination`, rounded and clamped to `destination`.
+    static func proportionalFrame(for window: CGRect, source: CGRect, destination: CGRect) -> CGRect {
+        guard source.width > 0, source.height > 0 else {
+            return rounded(clamped(window, into: destination))
+        }
+        let relativeX = (window.minX - source.minX) / source.width
+        let relativeY = (window.minY - source.minY) / source.height
+        let scaled = CGRect(
+            x: destination.minX + relativeX * destination.width,
+            y: destination.minY + relativeY * destination.height,
+            width: min(destination.width, window.width / source.width * destination.width),
+            height: min(destination.height, window.height / source.height * destination.height)
+        )
+        return rounded(clamped(scaled, into: destination))
+    }
+
+    static func centered(_ size: CGSize, in slot: CGRect) -> CGRect {
+        CGRect(
+            x: slot.minX + (slot.width - size.width) / 2,
+            y: slot.minY + (slot.height - size.height) / 2,
+            width: size.width,
+            height: size.height
+        )
+    }
+
+    static func rounded(_ rect: CGRect) -> CGRect {
+        let minX = rect.minX.rounded()
+        let minY = rect.minY.rounded()
+        let maxX = rect.maxX.rounded()
+        let maxY = rect.maxY.rounded()
+        return CGRect(x: minX, y: minY, width: max(0, maxX - minX), height: max(0, maxY - minY))
+    }
+
+    static func clamped(_ frame: CGRect, into box: CGRect) -> CGRect {
+        let x = min(max(frame.minX, box.minX), max(box.minX, box.maxX - frame.width))
+        let y = min(max(frame.minY, box.minY), max(box.minY, box.maxY - frame.height))
+        return CGRect(x: x, y: y, width: frame.width, height: frame.height)
     }
 
     static func source(for window: CGRect, displays: [CGRect]) -> Int? {

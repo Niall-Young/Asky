@@ -16,11 +16,13 @@ enum ToolIconPalette {
 /// Built-in tools share a white MingCute glyph and a solid, circular-cornered tile.
 struct LauncherFunctionIcon: View {
     enum Kind {
-        case plugin, colorPicker, clipboardImage, clipboardVideo, clipboardText, bookmark, link, quickLinks, quit, conversion, tabs, windows, ai, calculator, files, applications, shortcuts
+        case plugin, colorPicker, windowPreviousDisplay, windowNextDisplay, clipboardImage, clipboardVideo, clipboardText, bookmark, link, quickLinks, quit, conversion, tabs, windows, ai, calculator, files, applications, shortcuts
 
         static func searchCommand(_ id: String) -> Self {
             switch id {
             case "colorPicker": .colorPicker
+            case "windowPreviousDisplay": .windowPreviousDisplay
+            case "windowNextDisplay": .windowNextDisplay
             case "calculatorHistory": .calculator
             case "windows": .windows
             case "tabs": .tabs
@@ -38,6 +40,8 @@ struct LauncherFunctionIcon: View {
             switch self {
             case .plugin: "tool"
             case .colorPicker: "eyedropper"
+            case .windowPreviousDisplay: "arrow.left.to.line"
+            case .windowNextDisplay: "arrow.right.to.line"
             case .clipboardImage: "photo"
             case .clipboardVideo: "video"
             case .clipboardText: "text.document"
@@ -59,6 +63,7 @@ struct LauncherFunctionIcon: View {
             switch self {
             case .plugin: ToolIconPalette.blue
             case .colorPicker: ToolIconPalette.pink
+            case .windowPreviousDisplay, .windowNextDisplay: ToolIconPalette.indigo
             case .clipboardImage: ToolIconPalette.blue
             case .clipboardVideo: ToolIconPalette.purple
             case .clipboardText: ToolIconPalette.cyan

@@ -2,6 +2,366 @@ import AppKit
 import ApplicationServices
 import Contracts
 
+/// Reads front-to-back app recency from the window server without reading `kCGWindowName`
+/// (which avoids requiring Screen Recording permission).
+enum LauncherWindowZOrder {
+    private static let normalLayer = 0
+
+    static func appRanks() -> [pid_t: Int] {
+        let options: CGWindowListOption = [.optionOnScreenOnly, .excludeDesktopElements]
+        guard let listing = CGWindowListCopyWindowInfo(options, kCGNullWindowID) as? [[String: Any]] else {
+            return [:]
+        }
+        var ranks: [pid_t: Int] = [:]
+        for window in listing {
+            guard window[kCGWindowLayer as String] as? Int == normalLayer,
+                  let pid = window[kCGWindowOwnerPID as String] as? pid_t else { continue }
+            if ranks[pid] == nil { ranks[pid] = ranks.count }
+        }
+        return ranks
+    }
+}
+
+/// Low-level Accessibility helpers modeled after Tinycast's `AXWindowAccess` & `WindowMover`.
+@MainActor
+private enum AXWindowHelper {
+    static let messagingTimeout: Float = 1.0
+    static let sweepTimeout: Float = 0.2
+    static let fullScreenPollMessagingTimeout: Float = 0.5
+    static let clampTolerance: CGFloat = 2
+    static let fullScreenAttribute = "AXFullScreen" as CFString
+    static let fullScreenButtonAttribute = "AXFullScreenButton" as CFString
+    static let enhancedUIAttribute = "AXEnhancedUserInterface" as CFString
+    static let fullScreenSettleDelay = Duration.milliseconds(750)
+    static let fullScreenPollInterval = Duration.milliseconds(100)
+    static let fullScreenTimeout = Duration.seconds(2)
+
+    enum FullScreenRequest { case sent, unconfirmed }
+
+    static func application(for pid: pid_t, timeout: Float = messagingTimeout) -> AXUIElement {
+        let app = AXUIElementCreateApplication(pid)
+        AXUIElementSetMessagingTimeout(app, timeout)
+        return app
+    }
+
+    static func windows(in application: AXUIElement) -> [AXUIElement] {
+        var value: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(application, kAXWindowsAttribute as CFString, &value) == .success,
+              let windows = value as? [AXUIElement] else { return [] }
+        return windows
+    }
+
+    static func targetWindow(in application: AXUIElement) -> AXUIElement? {
+        for attribute in [kAXFocusedWindowAttribute, kAXMainWindowAttribute] {
+            if let window = element(application, attribute), isEligibleMoveTarget(window) { return window }
+        }
+        return windows(in: application).first(where: isEligibleMoveTarget)
+    }
+
+    static func isEligibleMoveTarget(_ window: AXUIElement) -> Bool {
+        guard string(window, kAXRoleAttribute) == (kAXWindowRole as String) else { return false }
+        if bool(window, kAXMinimizedAttribute) == true { return false }
+        return frame(of: window) != nil
+    }
+
+    static func fullScreenState(_ window: AXUIElement) -> Bool? {
+        var value: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(window, fullScreenAttribute, &value) == .success else { return nil }
+        return (value as? Bool) ?? false
+    }
+
+    static func frame(of window: AXUIElement) -> CGRect? {
+        guard let origin = point(window, kAXPositionAttribute),
+              let size = size(window, kAXSizeAttribute) else { return nil }
+        return CGRect(origin: origin, size: size)
+    }
+
+    static func setPosition(_ origin: CGPoint, on window: AXUIElement) -> Bool {
+        var origin = origin
+        guard let value = AXValueCreate(.cgPoint, &origin) else { return false }
+        return AXUIElementSetAttributeValue(window, kAXPositionAttribute as CFString, value) == .success
+    }
+
+    static func setSize(_ size: CGSize, on window: AXUIElement) -> Bool {
+        var size = size
+        guard let value = AXValueCreate(.cgSize, &size) else { return false }
+        return AXUIElementSetAttributeValue(window, kAXSizeAttribute as CFString, value) == .success
+    }
+
+    static func point(_ element: AXUIElement, _ attribute: String) -> CGPoint? {
+        guard let value = axValue(element, attribute, type: .cgPoint) else { return nil }
+        var point = CGPoint.zero
+        guard AXValueGetValue(value, .cgPoint, &point) else { return nil }
+        return point
+    }
+
+    static func size(_ element: AXUIElement, _ attribute: String) -> CGSize? {
+        guard let value = axValue(element, attribute, type: .cgSize) else { return nil }
+        var size = CGSize.zero
+        guard AXValueGetValue(value, .cgSize, &size) else { return nil }
+        return size
+    }
+
+    static func axValue(_ element: AXUIElement, _ attribute: String, type: AXValueType) -> AXValue? {
+        var value: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(element, attribute as CFString, &value) == .success,
+              let value, CFGetTypeID(value) == AXValueGetTypeID() else { return nil }
+        let axValue = value as! AXValue
+        return AXValueGetType(axValue) == type ? axValue : nil
+    }
+
+    static func element(_ element: AXUIElement, _ attribute: String) -> AXUIElement? {
+        var value: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(element, attribute as CFString, &value) == .success,
+              let value, CFGetTypeID(value) == AXUIElementGetTypeID() else { return nil }
+        return (value as! AXUIElement)
+    }
+
+    static func string(_ element: AXUIElement, _ attribute: String) -> String? {
+        var value: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(element, attribute as CFString, &value) == .success else { return nil }
+        return value as? String
+    }
+
+    static func bool(_ element: AXUIElement, _ attribute: String) -> Bool? {
+        var value: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(element, attribute as CFString, &value) == .success else { return nil }
+        return value as? Bool
+    }
+
+    static func isSettable(_ attribute: String, on element: AXUIElement) -> Bool {
+        var settable = DarwinBoolean(false)
+        guard AXUIElementIsAttributeSettable(element, attribute as CFString, &settable) == .success else {
+            return false
+        }
+        return settable.boolValue
+    }
+
+    /// Temporarily clears `AXEnhancedUserInterface` (never while VoiceOver is active) so Chrome/Electron
+    /// apps do not lag or reject cross-display resize/move calls.
+    static func suppressEnhancedUserInterface(on application: AXUIElement) -> () -> Void {
+        guard !NSWorkspace.shared.isVoiceOverEnabled else { return {} }
+        var value: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(application, enhancedUIAttribute, &value) == .success,
+              (value as? Bool) == true else { return {} }
+        AXUIElementSetAttributeValue(application, enhancedUIAttribute, kCFBooleanFalse)
+        return { AXUIElementSetAttributeValue(application, enhancedUIAttribute, kCFBooleanTrue) }
+    }
+
+    /// Tinycast's battle-tested `size → position → size` write sequence with rollback, origin-shift fixup,
+    /// and minimum-size re-seating.
+    static func writeFrame(
+        _ target: CGRect, to window: AXUIElement, current: CGRect,
+        canResize: Bool, destinationBounds: CGRect
+    ) -> CGRect? {
+        guard canResize else {
+            let slot = LauncherWindowDisplayLayout.clamped(
+                LauncherWindowDisplayLayout.centered(current.size, in: target),
+                into: destinationBounds
+            )
+            guard setPosition(LauncherWindowDisplayLayout.rounded(slot).origin, on: window) else { return nil }
+            return frame(of: window) ?? current
+        }
+
+        let roundedTarget = LauncherWindowDisplayLayout.rounded(target)
+        _ = setSize(roundedTarget.size, on: window)
+        guard setPosition(roundedTarget.origin, on: window) else {
+            _ = setSize(current.size, on: window)
+            return nil
+        }
+        _ = setSize(roundedTarget.size, on: window)
+
+        guard var actual = frame(of: window) else { return roundedTarget }
+
+        // A second resize can shift the origin on apps anchored on another corner.
+        if abs(actual.minX - roundedTarget.minX) > clampTolerance
+            || abs(actual.minY - roundedTarget.minY) > clampTolerance
+        {
+            _ = setPosition(roundedTarget.origin, on: window)
+            actual = frame(of: window) ?? actual
+        }
+
+        // If the app enforced a larger minimum size, re-seat once centered and clamped.
+        if actual.width > roundedTarget.width + clampTolerance
+            || actual.height > roundedTarget.height + clampTolerance
+        {
+            let slot = LauncherWindowDisplayLayout.clamped(
+                LauncherWindowDisplayLayout.centered(actual.size, in: roundedTarget),
+                into: destinationBounds
+            )
+            _ = setPosition(LauncherWindowDisplayLayout.rounded(slot).origin, on: window)
+            actual = frame(of: window) ?? actual
+        }
+        return actual
+    }
+
+    static func requestFullScreen(_ wanted: Bool, on window: AXUIElement) -> FullScreenRequest? {
+        if isSettable(fullScreenAttribute as String, on: window) {
+            let result = AXUIElementSetAttributeValue(
+                window, fullScreenAttribute, wanted ? kCFBooleanTrue : kCFBooleanFalse
+            )
+            return result == .success ? .sent : .unconfirmed
+        }
+        guard let button = element(window, fullScreenButtonAttribute as String),
+              AXUIElementPerformAction(button, kAXPressAction as CFString) == .success else { return nil }
+        return .sent
+    }
+
+    static func confirmFullScreen(
+        _ request: FullScreenRequest, on window: AXUIElement, wanted: Bool
+    ) async -> Bool {
+        guard request == .unconfirmed else { return true }
+        AXUIElementSetMessagingTimeout(window, fullScreenPollMessagingTimeout)
+        defer { AXUIElementSetMessagingTimeout(window, messagingTimeout) }
+        let deadline = ContinuousClock.now + fullScreenTimeout
+        while ContinuousClock.now < deadline {
+            if fullScreenState(window) == wanted { return true }
+            do { try await Task.sleep(for: fullScreenPollInterval) } catch { return false }
+        }
+        return false
+    }
+
+    static func moveExternalWindow(
+        _ window: AXUIElement, in application: AXUIElement, direction: Int,
+        revalidate: (() throws -> Void)? = nil
+    ) async throws {
+        guard direction == -1 || direction == 1, NSScreen.screens.count > 1 else {
+            throw WindowSearchError.unavailable
+        }
+        AXUIElementSetMessagingTimeout(window, messagingTimeout)
+        let wasFullScreen = fullScreenState(window) == true
+
+        // Verify a destination exists before touching fullscreen state.
+        func resolveDisplayPlan() throws -> (current: CGRect, displays: [CGRect], source: Int, target: Int, destinationVisible: CGRect, desired: CGRect) {
+            guard let original = frame(of: window) else { throw WindowSearchError.unavailable }
+            let screens = NSScreen.screens
+            guard screens.count > 1 else { throw WindowSearchError.unavailable }
+            let geometry = AXDisplayGeometry(screens: screens)
+            let displays = screens.map { geometry.flip($0.frame) }
+            guard let source = LauncherWindowDisplayLayout.source(for: original, displays: displays),
+                  let target = LauncherWindowDisplayLayout.target(for: original, displays: displays, direction: direction)
+            else { throw WindowSearchError.unavailable }
+            let sourceVisible = geometry.flip(screens[source].visibleFrame)
+            let destinationVisible = geometry.flip(screens[target].visibleFrame)
+            let desired = LauncherWindowDisplayLayout.proportionalFrame(
+                for: original, source: sourceVisible, destination: destinationVisible
+            )
+            return (original, displays, source, target, destinationVisible, desired)
+        }
+
+        _ = try resolveDisplayPlan()
+
+        if wasFullScreen {
+            guard let request = requestFullScreen(false, on: window) else {
+                throw WindowSearchError.fullScreenDisplayMove
+            }
+            guard await confirmFullScreen(request, on: window, wanted: false) else {
+                throw WindowSearchError.fullScreenDisplayMove
+            }
+            try await Task.sleep(for: fullScreenSettleDelay)
+            try revalidate?()
+        }
+
+        let plan = try resolveDisplayPlan()
+        guard isSettable(kAXPositionAttribute, on: window) else { throw WindowSearchError.unavailable }
+        let canResize = isSettable(kAXSizeAttribute, on: window)
+
+        let restoreEnhancedUI = canResize ? suppressEnhancedUserInterface(on: application) : {}
+        let applied: CGRect?
+        do {
+            defer { restoreEnhancedUI() }
+            applied = writeFrame(
+                plan.desired, to: window, current: plan.current,
+                canResize: canResize, destinationBounds: plan.destinationVisible
+            )
+        }
+        guard let applied else { throw WindowSearchError.unavailable }
+
+        // Confirm the window landed on the destination display (without rejecting app min-size/grid snaps).
+        var landed = LauncherWindowDisplayLayout.source(for: applied, displays: plan.displays) == plan.target
+        if !landed {
+            for _ in 0..<8 {
+                try await Task.sleep(for: .milliseconds(80))
+                try revalidate?()
+                if let actual = frame(of: window),
+                   LauncherWindowDisplayLayout.source(for: actual, displays: plan.displays) == plan.target {
+                    landed = true
+                    break
+                }
+            }
+        }
+        guard landed else { throw WindowSearchError.unavailable }
+
+        if wasFullScreen {
+            _ = requestFullScreen(true, on: window)
+        }
+    }
+
+    static func moveOwnWindow(_ window: NSWindow, direction: Int) async throws {
+        guard direction == -1 || direction == 1, window.isVisible, window.isMovable else {
+            throw WindowSearchError.unavailable
+        }
+        let screens = NSScreen.screens
+        guard screens.count > 1 else { throw WindowSearchError.unavailable }
+
+        func resolvePlan() throws -> (geometry: AXDisplayGeometry, targetVisible: CGRect, desired: CGRect) {
+            let liveScreens = NSScreen.screens
+            guard liveScreens.count > 1 else { throw WindowSearchError.unavailable }
+            let geometry = AXDisplayGeometry(screens: liveScreens)
+            let current = geometry.flip(window.frame)
+            let displays = liveScreens.map { geometry.flip($0.frame) }
+            guard let source = LauncherWindowDisplayLayout.source(for: current, displays: displays),
+                  let target = LauncherWindowDisplayLayout.target(for: current, displays: displays, direction: direction)
+            else { throw WindowSearchError.unavailable }
+            let sourceVisible = geometry.flip(liveScreens[source].visibleFrame)
+            let targetVisible = geometry.flip(liveScreens[target].visibleFrame)
+            let desired = LauncherWindowDisplayLayout.proportionalFrame(
+                for: current, source: sourceVisible, destination: targetVisible
+            )
+            return (geometry, targetVisible, desired)
+        }
+
+        _ = try resolvePlan()
+        let wasFullScreen = window.styleMask.contains(.fullScreen)
+        if wasFullScreen {
+            window.toggleFullScreen(nil)
+            let deadline = ContinuousClock.now + fullScreenTimeout
+            while window.styleMask.contains(.fullScreen), ContinuousClock.now < deadline {
+                try await Task.sleep(for: fullScreenPollInterval)
+            }
+            guard !window.styleMask.contains(.fullScreen) else { throw WindowSearchError.fullScreenDisplayMove }
+            try await Task.sleep(for: fullScreenSettleDelay)
+        }
+
+        let plan = try resolvePlan()
+        let canResize = window.styleMask.contains(.resizable)
+        let currentAX = plan.geometry.flip(window.frame)
+        var targetAX = canResize
+            ? plan.desired
+            : LauncherWindowDisplayLayout.clamped(
+                LauncherWindowDisplayLayout.centered(currentAX.size, in: plan.desired),
+                into: plan.targetVisible
+            )
+        targetAX = LauncherWindowDisplayLayout.rounded(targetAX)
+        window.setFrame(plan.geometry.flip(targetAX), display: true)
+
+        let actualAX = plan.geometry.flip(window.frame)
+        if actualAX.width > targetAX.width + clampTolerance
+            || actualAX.height > targetAX.height + clampTolerance
+        {
+            let reseated = LauncherWindowDisplayLayout.clamped(
+                LauncherWindowDisplayLayout.centered(actualAX.size, in: plan.desired),
+                into: plan.targetVisible
+            )
+            window.setFrameOrigin(plan.geometry.flip(LauncherWindowDisplayLayout.rounded(reseated)).origin)
+        }
+
+        if wasFullScreen, window.styleMask.contains(.resizable) {
+            window.toggleFullScreen(nil)
+        }
+    }
+}
+
 /// A panel-scoped snapshot retains exact AX references, including identically titled windows.
 public final class LauncherWindowSnapshot: @unchecked Sendable {
     public struct Entry: Sendable {
@@ -9,12 +369,21 @@ public final class LauncherWindowSnapshot: @unchecked Sendable {
         public let title: String
         public let application: String
         public let applicationPath: String
+        public let isMinimized: Bool
+        public let appRank: Int
+        public let processIdentifier: pid_t
 
-        public init(id: String, title: String, application: String, applicationPath: String) {
+        public init(
+            id: String, title: String, application: String, applicationPath: String,
+            isMinimized: Bool = false, appRank: Int = .max, processIdentifier: pid_t = 0
+        ) {
             self.id = id
             self.title = title
             self.application = application
             self.applicationPath = applicationPath
+            self.isMinimized = isMinimized
+            self.appRank = appRank
+            self.processIdentifier = processIdentifier
         }
     }
     public let entries: [Entry]
@@ -23,6 +392,23 @@ public final class LauncherWindowSnapshot: @unchecked Sendable {
     private init(entries: [Entry], targets: [String: (pid_t, AXUIElement)]) {
         self.entries = entries
         self.targets = targets
+    }
+
+    /// Deterministic switcher order (Tinycast `WindowSwitchOrder`):
+    /// non-minimized first, most recently used app first, app name ascending, original order.
+    public static func ordered(_ entries: [Entry]) -> [Entry] {
+        entries.enumerated().sorted { left, right in
+            if left.element.isMinimized != right.element.isMinimized {
+                return !left.element.isMinimized
+            }
+            if left.element.appRank != right.element.appRank {
+                return left.element.appRank < right.element.appRank
+            }
+            if left.element.application != right.element.application {
+                return left.element.application.localizedCaseInsensitiveCompare(right.element.application) == .orderedAscending
+            }
+            return left.offset < right.offset
+        }.map(\.element)
     }
 
     public static func results(from entries: [Entry], query: String) -> [SearchResult] {
@@ -36,24 +422,43 @@ public final class LauncherWindowSnapshot: @unchecked Sendable {
         }
     }
 
+    public func removing(processIdentifier pid: pid_t) -> LauncherWindowSnapshot {
+        let remainingEntries = entries.filter { $0.processIdentifier != pid }
+        guard remainingEntries.count != entries.count else { return self }
+        let remainingIDs = Set(remainingEntries.map(\.id))
+        let remainingTargets = targets.filter { remainingIDs.contains($0.key) }
+        return LauncherWindowSnapshot(entries: remainingEntries, targets: remainingTargets)
+    }
+
     /// Chrome also exposes untitled AXUnknown helper surfaces as AXWindow objects.
-    /// Keep real untitled windows and dialogs, but do not offer inert helper surfaces.
-    static func isSearchableWindow(subrole: String?, title: String, hasCloseButton: Bool) -> Bool {
+    /// Keep real untitled windows and dialogs (plus minimized windows with a minimize button),
+    /// while excluding inert helper surfaces.
+    static func isSearchableWindow(
+        subrole: String?, title: String, hasCloseButton: Bool,
+        isMinimized: Bool = false, canMinimize: Bool = false
+    ) -> Bool {
         subrole == kAXStandardWindowSubrole || subrole == kAXDialogSubrole
             || !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || hasCloseButton
+            || (isMinimized && canMinimize)
     }
 
     fileprivate static func capture() throws -> LauncherWindowSnapshot {
         guard AXIsProcessTrusted() else { throw WindowSearchError.accessibility }
+        let ranks = LauncherWindowZOrder.appRanks()
+        let ownPID = getpid()
         var entries: [Entry] = []
         var targets: [String: (pid_t, AXUIElement)] = [:]
-        for app in NSWorkspace.shared.runningApplications where app.activationPolicy == .regular && app.processIdentifier != getpid() {
+        for app in NSWorkspace.shared.runningApplications
+        where app.activationPolicy == .regular && !app.isTerminated && app.processIdentifier != ownPID
+        {
             if Task.isCancelled { throw CancellationError() }
-            let element = AXUIElementCreateApplication(app.processIdentifier)
+            let pid = app.processIdentifier
+            let element = AXUIElementCreateApplication(pid)
             AXUIElementSetMessagingTimeout(element, 0.2)
             var value: CFTypeRef?
             guard AXUIElementCopyAttributeValue(element, kAXWindowsAttribute as CFString, &value) == .success,
                   let windows = value as? [AXUIElement] else { continue }
+            let rank = ranks[pid] ?? .max
             for window in windows {
                 AXUIElementSetMessagingTimeout(window, 0.2)
                 var role: CFTypeRef?
@@ -65,27 +470,44 @@ public final class LauncherWindowSnapshot: @unchecked Sendable {
                 AXUIElementCopyAttributeValue(window, kAXSubroleAttribute as CFString, &subrole)
                 var closeButton: CFTypeRef?
                 AXUIElementCopyAttributeValue(window, kAXCloseButtonAttribute as CFString, &closeButton)
-                guard isSearchableWindow(subrole: subrole as? String, title: title as? String ?? "",
-                                         hasCloseButton: closeButton.map { CFGetTypeID($0) == AXUIElementGetTypeID() } ?? false)
-                else { continue }
+                var minimizedRef: CFTypeRef?
+                AXUIElementCopyAttributeValue(window, kAXMinimizedAttribute as CFString, &minimizedRef)
+                let isMinimized = (minimizedRef as? Bool) == true
+                var minimizeButton: CFTypeRef?
+                if isMinimized {
+                    AXUIElementCopyAttributeValue(window, kAXMinimizeButtonAttribute as CFString, &minimizeButton)
+                }
+                guard isSearchableWindow(
+                    subrole: subrole as? String,
+                    title: title as? String ?? "",
+                    hasCloseButton: closeButton.map { CFGetTypeID($0) == AXUIElementGetTypeID() } ?? false,
+                    isMinimized: isMinimized,
+                    canMinimize: minimizeButton.map { CFGetTypeID($0) == AXUIElementGetTypeID() } ?? false
+                ) else { continue }
                 let id = UUID().uuidString
-                entries.append(Entry(id: id, title: title as? String ?? "", application: app.localizedName ?? "",
-                                     applicationPath: app.bundleURL?.path ?? ""))
-                targets[id] = (app.processIdentifier, window)
+                entries.append(Entry(
+                    id: id,
+                    title: title as? String ?? "",
+                    application: app.localizedName ?? "",
+                    applicationPath: app.bundleURL?.path ?? "",
+                    isMinimized: isMinimized,
+                    appRank: rank,
+                    processIdentifier: pid
+                ))
+                targets[id] = (pid, window)
             }
         }
-        return LauncherWindowSnapshot(entries: entries, targets: targets)
+        return LauncherWindowSnapshot(entries: ordered(entries), targets: targets)
     }
 
     @MainActor fileprivate func validatedTarget(_ id: String) throws -> (NSRunningApplication, AXUIElement) {
         guard AXIsProcessTrusted() else { throw WindowSearchError.accessibility }
-        guard let (pid, window) = targets[id], let app = NSRunningApplication(processIdentifier: pid) else {
+        guard let (pid, window) = targets[id], let app = NSRunningApplication(processIdentifier: pid), !app.isTerminated else {
             throw WindowSearchError.unavailable
         }
         // Revalidate by AX identity; never fall back to another window in the same app.
-        var value: CFTypeRef?
-        guard AXUIElementCopyAttributeValue(AXUIElementCreateApplication(pid), kAXWindowsAttribute as CFString, &value) == .success,
-              let windows = value as? [AXUIElement], windows.contains(where: { CFEqual($0, window) }) else {
+        let application = AXWindowHelper.application(for: pid)
+        guard AXWindowHelper.windows(in: application).contains(where: { CFEqual($0, window) }) else {
             throw WindowSearchError.unavailable
         }
         return (app, window)
@@ -93,88 +515,40 @@ public final class LauncherWindowSnapshot: @unchecked Sendable {
 
     @MainActor fileprivate func close(_ id: String) throws {
         let (_, window) = try validatedTarget(id)
-        var value: CFTypeRef?
-        guard AXUIElementCopyAttributeValue(window, kAXCloseButtonAttribute as CFString, &value) == .success,
-              let value, CFGetTypeID(value) == AXUIElementGetTypeID(),
-              AXUIElementPerformAction(value as! AXUIElement, kAXPressAction as CFString) == .success else {
+        guard let button = AXWindowHelper.element(window, kAXCloseButtonAttribute),
+              AXUIElementPerformAction(button, kAXPressAction as CFString) == .success else {
             throw WindowSearchError.unavailable
         }
     }
 
     @MainActor fileprivate func fullScreenState(_ id: String) throws -> Bool {
         let (_, window) = try validatedTarget(id)
-        var value: CFTypeRef?
-        guard AXUIElementCopyAttributeValue(window, "AXFullScreen" as CFString, &value) == .success,
-              let state = value as? Bool else { throw WindowSearchError.unavailable }
+        guard let state = AXWindowHelper.fullScreenState(window) else { throw WindowSearchError.unavailable }
         return state
     }
 
     @MainActor fileprivate func moveDisplay(_ direction: Int, for id: String) async throws {
         guard direction == -1 || direction == 1, NSScreen.screens.count > 1 else { throw WindowSearchError.unavailable }
-        let (_, initialWindow) = try validatedTarget(id)
-        var fullScreen: CFTypeRef?
-        AXUIElementCopyAttributeValue(initialWindow, "AXFullScreen" as CFString, &fullScreen)
-        guard fullScreen as? Bool != true else { throw WindowSearchError.fullScreenDisplayMove }
         try await activate(id)
-        let (_, window) = try validatedTarget(id)
-        func readFrame() throws -> CGRect {
-            var positionValue: CFTypeRef?, sizeValue: CFTypeRef?
-            guard AXUIElementCopyAttributeValue(window, kAXPositionAttribute as CFString, &positionValue) == .success,
-                  AXUIElementCopyAttributeValue(window, kAXSizeAttribute as CFString, &sizeValue) == .success,
-                  let positionValue, let sizeValue,
-                  CFGetTypeID(positionValue) == AXValueGetTypeID(), CFGetTypeID(sizeValue) == AXValueGetTypeID()
-            else { throw WindowSearchError.unavailable }
-            var position = CGPoint.zero, size = CGSize.zero
-            guard AXValueGetValue(positionValue as! AXValue, .cgPoint, &position),
-                  AXValueGetValue(sizeValue as! AXValue, .cgSize, &size) else { throw WindowSearchError.unavailable }
-            return CGRect(origin: position, size: size)
+        let (app, window) = try validatedTarget(id)
+        let application = AXWindowHelper.application(for: app.processIdentifier)
+        try await AXWindowHelper.moveExternalWindow(window, in: application, direction: direction) {
+            _ = try self.validatedTarget(id)
         }
-        let original = try readFrame()
-        let screens = NSScreen.screens
-        guard let primary = screens.first else { throw WindowSearchError.unavailable }
-        func axRect(_ rect: CGRect) -> CGRect {
-            CGRect(x: rect.minX, y: primary.frame.maxY - rect.maxY, width: rect.width, height: rect.height)
-        }
-        let displays = screens.map { axRect($0.frame) }
-        guard let source = LauncherWindowDisplayLayout.source(for: original, displays: displays),
-              let target = LauncherWindowDisplayLayout.target(for: original, displays: displays, direction: direction)
-        else { throw WindowSearchError.unavailable }
-        let destination = axRect(screens[target].visibleFrame)
-        let desired = LauncherWindowDisplayLayout.frame(for: original, source: axRect(screens[source].visibleFrame), destination: destination)
-        var position = desired.origin, size = desired.size
-        var positionSettable = DarwinBoolean(false)
-        guard AXUIElementIsAttributeSettable(window, kAXPositionAttribute as CFString, &positionSettable) == .success,
-              positionSettable.boolValue else { throw WindowSearchError.unavailable }
-        if size != original.size {
-            guard let value = AXValueCreate(.cgSize, &size),
-                  AXUIElementSetAttributeValue(window, kAXSizeAttribute as CFString, value) == .success
-            else { throw WindowSearchError.unavailable }
-        }
-        guard let value = AXValueCreate(.cgPoint, &position),
-              AXUIElementSetAttributeValue(window, kAXPositionAttribute as CFString, value) == .success
-        else { throw WindowSearchError.unavailable }
-        // An AX write may succeed before the application has applied the frame.
-        for _ in 0..<10 {
-            try await Task.sleep(for: .milliseconds(100))
-            _ = try validatedTarget(id)
-            let actual = try readFrame()
-            if LauncherWindowDisplayLayout.source(for: actual, displays: displays) == target,
-               abs(actual.minX - desired.minX) < 3, abs(actual.minY - desired.minY) < 3 { return }
-        }
-        throw WindowSearchError.unavailable
     }
 
     @MainActor fileprivate func activate(_ id: String) async throws {
         let (app, window) = try validatedTarget(id)
         let pid = app.processIdentifier
-        var minimized: CFTypeRef?
-        if AXUIElementCopyAttributeValue(window, kAXMinimizedAttribute as CFString, &minimized) == .success,
-           minimized as? Bool == true {
+        let application = AXWindowHelper.application(for: pid)
+        if AXWindowHelper.bool(window, kAXMinimizedAttribute) == true {
             guard AXUIElementSetAttributeValue(window, kAXMinimizedAttribute as CFString, kCFBooleanFalse) == .success else {
                 throw WindowSearchError.unavailable
             }
         }
         app.unhide()
+        // Belt and braces with `activate()`: an accessory-policy app's request can occasionally be ignored.
+        AXUIElementSetAttributeValue(application, kAXFrontmostAttribute as CFString, kCFBooleanTrue)
         guard app.activate(options: []) else { throw WindowSearchError.unavailable }
         // Restoring a minimized window is animated; AXRaise can temporarily fail until it finishes.
         var raised = false
@@ -187,7 +561,7 @@ public final class LauncherWindowSnapshot: @unchecked Sendable {
             try await Task.sleep(for: .milliseconds(100))
         }
         guard raised else { throw WindowSearchError.unavailable }
-        AXUIElementSetAttributeValue(AXUIElementCreateApplication(pid), kAXFocusedWindowAttribute as CFString, window)
+        AXUIElementSetAttributeValue(application, kAXFocusedWindowAttribute as CFString, window)
     }
 }
 
@@ -196,9 +570,39 @@ public enum WindowSearchError: Error { case accessibility, unavailable, fullScre
 extension ToolService {
     @MainActor public static var launcherHasMultipleDisplays: Bool { NSScreen.screens.count > 1 }
 
+    @MainActor public static func frontmostExternalApplicationPID() -> pid_t? {
+        guard let app = NSWorkspace.shared.frontmostApplication,
+              !app.isTerminated,
+              app.processIdentifier != getpid() else { return nil }
+        return app.processIdentifier
+    }
+
     @MainActor public static func moveLauncherWindowDisplay(_ direction: Int, for id: String,
                                                            in snapshot: LauncherWindowSnapshot) async throws {
         try await snapshot.moveDisplay(direction, for: id)
+    }
+
+    /// Moves the focused/main window of the given external app to the previous (`-1`) or next (`1`) display.
+    @MainActor public static func moveApplicationWindowDisplay(_ direction: Int, for processIdentifier: pid_t) async throws {
+        guard AXIsProcessTrusted() else { throw WindowSearchError.accessibility }
+        guard direction == -1 || direction == 1, NSScreen.screens.count > 1 else {
+            throw WindowSearchError.unavailable
+        }
+        guard processIdentifier != getpid(),
+              let app = NSRunningApplication(processIdentifier: processIdentifier),
+              !app.isTerminated else { throw WindowSearchError.unavailable }
+        let application = AXWindowHelper.application(for: processIdentifier)
+        guard let window = AXWindowHelper.targetWindow(in: application) else {
+            throw WindowSearchError.unavailable
+        }
+        AXUIElementSetAttributeValue(application, kAXFrontmostAttribute as CFString, kCFBooleanTrue)
+        _ = app.activate(options: [])
+        try await AXWindowHelper.moveExternalWindow(window, in: application, direction: direction)
+    }
+
+    /// Moves one of Asky's own visible, movable windows to the previous (`-1`) or next (`1`) display.
+    @MainActor public static func moveOwnWindowDisplay(_ direction: Int, window: NSWindow) async throws {
+        try await AXWindowHelper.moveOwnWindow(window, direction: direction)
     }
 
     public static func launcherWindows() async throws -> LauncherWindowSnapshot {
