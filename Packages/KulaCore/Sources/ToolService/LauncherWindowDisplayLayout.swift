@@ -55,6 +55,27 @@ enum LauncherWindowDisplayLayout {
             && abs(bounds.height - display.height) <= tolerance
     }
 
+    /// Matches on-screen bounds (or the per-app union of layer-0 windows on a display) that could belong
+    /// to a native fullscreen space, including Chrome's split immersive fullscreen windows, notch/menu-bar
+    /// top insets, and Split View tiles. Final confirmation still checks `AXFullScreen == true`.
+    static func isFullScreenCandidate(
+        _ bounds: CGRect, display: CGRect, maxTopInset: CGFloat = 44, tolerance: CGFloat = 2
+    ) -> Bool {
+        guard display.width > 0, display.height > 0, !bounds.isNull, !bounds.isEmpty else { return false }
+        let touchesBottom = abs(bounds.maxY - display.maxY) <= tolerance
+        let topWithinFullScreenRange = bounds.minY >= display.minY - tolerance
+            && bounds.minY <= display.minY + maxTopInset + tolerance
+        guard touchesBottom && topWithinFullScreenRange else { return false }
+
+        let coversWidth = abs(bounds.minX - display.minX) <= tolerance
+            && abs(bounds.maxX - display.maxX) <= tolerance
+        if coversWidth { return true }
+
+        let touchesHorizontalEdge = abs(bounds.minX - display.minX) <= tolerance
+            || abs(bounds.maxX - display.maxX) <= tolerance
+        return touchesHorizontalEdge && bounds.width >= display.width * 0.25
+    }
+
     static func frame(for window: CGRect, source: CGRect, destination: CGRect) -> CGRect {
         let size = CGSize(width: min(window.width, destination.width), height: min(window.height, destination.height))
         let x = (window.minX - source.minX) / max(1, source.width - window.width)

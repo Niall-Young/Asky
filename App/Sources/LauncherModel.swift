@@ -94,6 +94,8 @@ final class LauncherModel {
     }
     private var windowSnapshot: LauncherWindowSnapshot?
     private var windowTerminationObserver: NSObjectProtocol?
+    private var windowSpaceObserver: NSObjectProtocol?
+    private var windowRefreshTask: Task<Void, Never>?
     private weak var behindLauncherOwnWindow: NSWindow?
     private var behindLauncherExternalPID: pid_t?
     var windowActionFullScreen: Bool? = false
@@ -105,32 +107,69 @@ final class LauncherModel {
     }
 
     private func observeWindowTerminations() {
-        guard windowTerminationObserver == nil else { return }
-        windowTerminationObserver = NSWorkspace.shared.notificationCenter.addObserver(
-            forName: NSWorkspace.didTerminateApplicationNotification,
-            object: NSWorkspace.shared,
-            queue: .main
-        ) { [weak self] note in
-            guard let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication else { return }
-            let pid = app.processIdentifier
-            Task { @MainActor [weak self] in
-                guard let self, let snapshot = self.windowSnapshot else { return }
-                let updated = snapshot.removing(processIdentifier: pid)
-                guard updated.entries.count != snapshot.entries.count else { return }
-                self.windowSnapshot = updated
-                if self.filter == .windows {
-                    self.direct = self.windowSearchResults(from: updated.entries, query: self.inputText)
-                    self.status = self.direct.isEmpty ? NSLocalizedString("没有匹配的窗口", comment: "") : nil
-                    self.publish()
+        if windowTerminationObserver == nil {
+            windowTerminationObserver = NSWorkspace.shared.notificationCenter.addObserver(
+                forName: NSWorkspace.didTerminateApplicationNotification,
+                object: NSWorkspace.shared,
+                queue: .main
+            ) { [weak self] note in
+                guard let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication else { return }
+                let pid = app.processIdentifier
+                Task { @MainActor [weak self] in
+                    guard let self, let snapshot = self.windowSnapshot else { return }
+                    let updated = snapshot.removing(processIdentifier: pid)
+                    guard updated.entries.count != snapshot.entries.count else { return }
+                    self.windowSnapshot = updated
+                    if self.filter == .windows {
+                        self.direct = self.windowSearchResults(from: updated.entries, query: self.inputText)
+                        self.status = self.direct.isEmpty ? NSLocalizedString("没有匹配的窗口", comment: "") : nil
+                        self.publish()
+                    }
+                }
+            }
+        }
+        if windowSpaceObserver == nil {
+            windowSpaceObserver = NSWorkspace.shared.notificationCenter.addObserver(
+                forName: NSWorkspace.activeSpaceDidChangeNotification,
+                object: NSWorkspace.shared,
+                queue: .main
+            ) { [weak self] _ in
+                Task { @MainActor [weak self] in
+                    self?.scheduleSilentWindowSnapshotRefresh()
                 }
             }
         }
     }
 
+    private func scheduleSilentWindowSnapshotRefresh(delay: Duration = .milliseconds(150)) {
+        guard filter == .windows else { return }
+        windowRefreshTask?.cancel()
+        windowRefreshTask = Task { @MainActor [weak self] in
+            do { try await Task.sleep(for: delay) } catch { return }
+            guard let self, self.filter == .windows else { return }
+            do {
+                let snapshot = try await ToolService.launcherWindows()
+                guard !Task.isCancelled, self.filter == .windows else { return }
+                self.windowSnapshot = snapshot
+                self.direct = self.windowSearchResults(from: snapshot.entries, query: self.inputText)
+                self.status = self.direct.isEmpty ? NSLocalizedString("没有匹配的窗口", comment: "") : nil
+                self.publish()
+            } catch {
+                // Keep existing list on transient refresh failure.
+            }
+        }
+    }
+
     private func stopObservingWindowTerminations() {
+        windowRefreshTask?.cancel()
+        windowRefreshTask = nil
         if let token = windowTerminationObserver {
             NSWorkspace.shared.notificationCenter.removeObserver(token)
             windowTerminationObserver = nil
+        }
+        if let token = windowSpaceObserver {
+            NSWorkspace.shared.notificationCenter.removeObserver(token)
+            windowSpaceObserver = nil
         }
     }
     private var folderStack: [(url: URL, previousText: String)] = []
@@ -1773,9 +1812,22 @@ extension LauncherModel {
                 do {
                     switch action.kind {
                     case .closeWindow:
-                        try ToolService.closeLauncherWindow(result.target.identifier, in: snapshot)
-                        windowSnapshot = nil
-                        update()
+                        let closedID = result.target.identifier
+                        try ToolService.closeLauncherWindow(closedID, in: snapshot)
+                        let updated = snapshot.removing(id: closedID)
+                        windowSnapshot = updated
+                        if filter == .windows {
+                            direct = windowSearchResults(from: updated.entries, query: inputText)
+                            status = direct.isEmpty ? NSLocalizedString("没有匹配的窗口", comment: "") : nil
+                            publish()
+                        }
+                        Task { @MainActor [weak self] in
+                            let disappeared = await ToolService.waitForLauncherWindowClosed(closedID, in: snapshot)
+                            guard let self, self.filter == .windows else { return }
+                            if !disappeared {
+                                self.scheduleSilentWindowSnapshotRefresh(delay: .zero)
+                            }
+                        }
                     case .moveWindowDisplay(let direction):
                         try await ToolService.moveLauncherWindowDisplay(direction, for: result.target.identifier, in: snapshot)
                         windowSnapshot = nil

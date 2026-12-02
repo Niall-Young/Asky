@@ -83,4 +83,26 @@ struct LauncherWindowDisplayLayoutTests {
         #expect(!LauncherWindowDisplayLayout.coversDisplay(CGRect(x: 1440, y: 25, width: 1920, height: 1055), display: display))
         #expect(!LauncherWindowDisplayLayout.coversDisplay(CGRect(x: 0, y: 0, width: 1440, height: 900), display: display))
     }
+
+    @Test func fullScreenCandidateCoversImmersiveUnionMenuBarInsetAndSplitView() {
+        let display = CGRect(x: -2560, y: -484, width: 2560, height: 1440)
+        // Chrome immersive fullscreen splits toolbar + content into separate layer-0 windows; their union covers display.
+        let chromeToolbar = CGRect(x: -2560, y: -484, width: 2560, height: 158)
+        let chromeContent = CGRect(x: -2560, y: -362, width: 2560, height: 1318)
+        #expect(LauncherWindowDisplayLayout.isFullScreenCandidate(chromeToolbar.union(chromeContent), display: display))
+        // Notch / always-show-menu-bar fullscreen inset at top, touching bottom.
+        let withMenuBar = CGRect(x: -2560, y: -484 + 38, width: 2560, height: 1440 - 38)
+        #expect(LauncherWindowDisplayLayout.isFullScreenCandidate(withMenuBar, display: display))
+        // Split View tiles touching left or right edge and full height.
+        let leftTile = CGRect(x: -2560, y: -484, width: 1276, height: 1440)
+        let rightTile = CGRect(x: -1280, y: -484, width: 1280, height: 1440)
+        #expect(LauncherWindowDisplayLayout.isFullScreenCandidate(leftTile, display: display))
+        #expect(LauncherWindowDisplayLayout.isFullScreenCandidate(rightTile, display: display))
+        // Regular maximized window with Dock gap at bottom is not a fullscreen candidate.
+        let laptopDisplay = CGRect(x: 0, y: 0, width: 1470, height: 956)
+        let maximizedWithDock = CGRect(x: 0, y: 33, width: 1470, height: 821)
+        #expect(!LauncherWindowDisplayLayout.isFullScreenCandidate(maximizedWithDock, display: laptopDisplay))
+        // Small centered window is not a fullscreen candidate.
+        #expect(!LauncherWindowDisplayLayout.isFullScreenCandidate(CGRect(x: -2000, y: -200, width: 800, height: 600), display: display))
+    }
 }

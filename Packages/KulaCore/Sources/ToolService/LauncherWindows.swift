@@ -236,22 +236,37 @@ private enum AXWindowHelper {
             }
         }
 
-        // Narrow candidate PIDs using layer-0 on-screen bounds (no kCGWindowName read).
+        // Narrow candidate PIDs using per-app layer-0 on-screen bounds union per display (no kCGWindowName read).
+        // Aggregating per PID catches Chrome's immersive fullscreen (which splits toolbar and content into
+        // separate layer-0 windows) as well as notch/menu-bar insets and Split View tiles.
         let options: CGWindowListOption = [.optionOnScreenOnly, .excludeDesktopElements]
         guard let listing = CGWindowListCopyWindowInfo(options, kCGNullWindowID) as? [[String: Any]] else {
             return occupied
         }
-        var candidatesByDisplay: [Int: Set<pid_t>] = [:]
+        var unionByDisplayAndPID: [Int: [pid_t: CGRect]] = [:]
         for info in listing {
             guard info[kCGWindowLayer as String] as? Int == 0,
                   let pid = info[kCGWindowOwnerPID as String] as? pid_t,
                   pid != ownPID,
                   let boundsDict = info[kCGWindowBounds as String] as? NSDictionary,
-                  let bounds = CGRect(dictionaryRepresentation: boundsDict) else { continue }
-            for displayIndex in displays.indices where displayIndex != source && !occupied.contains(displayIndex) {
-                if LauncherWindowDisplayLayout.coversDisplay(bounds, display: displays[displayIndex]) {
-                    candidatesByDisplay[displayIndex, default: []].insert(pid)
-                }
+                  let bounds = CGRect(dictionaryRepresentation: boundsDict),
+                  !bounds.isEmpty,
+                  let displayIndex = LauncherWindowDisplayLayout.source(for: bounds, displays: displays),
+                  displayIndex != source,
+                  !occupied.contains(displayIndex) else { continue }
+            var byPID = unionByDisplayAndPID[displayIndex] ?? [:]
+            if let existing = byPID[pid] {
+                byPID[pid] = existing.union(bounds)
+            } else {
+                byPID[pid] = bounds
+            }
+            unionByDisplayAndPID[displayIndex] = byPID
+        }
+        var candidatesByDisplay: [Int: Set<pid_t>] = [:]
+        for (displayIndex, byPID) in unionByDisplayAndPID {
+            let display = displays[displayIndex]
+            for (pid, unionBounds) in byPID where LauncherWindowDisplayLayout.isFullScreenCandidate(unionBounds, display: display) {
+                candidatesByDisplay[displayIndex, default: []].insert(pid)
             }
         }
 
@@ -508,6 +523,14 @@ public final class LauncherWindowSnapshot: @unchecked Sendable {
         return LauncherWindowSnapshot(entries: Self.ordered(updated), targets: targets)
     }
 
+    public func removing(id: String) -> LauncherWindowSnapshot {
+        let remainingEntries = entries.filter { $0.id != id }
+        guard remainingEntries.count != entries.count else { return self }
+        var remainingTargets = targets
+        remainingTargets.removeValue(forKey: id)
+        return LauncherWindowSnapshot(entries: remainingEntries, targets: remainingTargets)
+    }
+
     public func removing(processIdentifier pid: pid_t) -> LauncherWindowSnapshot {
         let remainingEntries = entries.filter { $0.processIdentifier != pid }
         guard remainingEntries.count != entries.count else { return self }
@@ -605,6 +628,15 @@ public final class LauncherWindowSnapshot: @unchecked Sendable {
               AXUIElementPerformAction(button, kAXPressAction as CFString) == .success else {
             throw WindowSearchError.unavailable
         }
+    }
+
+    @MainActor fileprivate func waitUntilClosed(_ id: String, timeout: Duration) async -> Bool {
+        let deadline = ContinuousClock.now + timeout
+        while ContinuousClock.now < deadline {
+            if (try? validatedTarget(id)) == nil { return true }
+            do { try await Task.sleep(for: .milliseconds(100)) } catch { return false }
+        }
+        return (try? validatedTarget(id)) == nil
     }
 
     @MainActor fileprivate func minimize(_ id: String) throws -> LauncherWindowSnapshot {
@@ -742,6 +774,12 @@ extension ToolService {
 extension ToolService {
     @MainActor public static func closeLauncherWindow(_ id: String, in snapshot: LauncherWindowSnapshot) throws {
         try snapshot.close(id)
+    }
+
+    @MainActor public static func waitForLauncherWindowClosed(
+        _ id: String, in snapshot: LauncherWindowSnapshot, timeout: Duration = .seconds(2)
+    ) async -> Bool {
+        await snapshot.waitUntilClosed(id, timeout: timeout)
     }
 
     @MainActor public static func minimizeLauncherWindow(_ id: String, in snapshot: LauncherWindowSnapshot) throws -> LauncherWindowSnapshot {
