@@ -96,15 +96,21 @@ private enum WindowSearchRegression {
             if !model.isSearching && !model.results.isEmpty { break }
             try await Task.sleep(for: .milliseconds(50))
         }
+        let moves = ["切换到上一块屏幕", "切换到下一块屏幕"]
+        let appActions = ["隐藏 App", "关闭窗口", "退出 App"]
+        let windowActions = ["最小化窗口"] + appActions
         model.windowActionCanMoveDisplay = true
-        try require(model.secondaryActions.map(\.title) == ["切换到上一块屏幕", "切换到下一块屏幕", "关闭窗口"], "window menu must expose both actions in order")
-        try require(!model.secondaryActions[0].isNegative && model.secondaryActions[2].isNegative, "only close must be red")
+        try require(model.secondaryActions.map(\.title) == moves + windowActions, "multi-display window menu order")
+        try require(model.secondaryActions.filter(\.isNegative).map(\.title) == ["关闭窗口", "退出 App"],
+                    "only close and quit must be red")
         model.windowActionFullScreen = true
-        try require(model.secondaryActions.map(\.title) == ["切换到上一块屏幕", "切换到下一块屏幕", "关闭窗口"], "full-screen windows support display moves")
+        try require(model.secondaryActions.map(\.title) == moves + appActions,
+                    "full-screen windows support display moves and omit minimize")
         model.windowActionFullScreen = nil
-        try require(model.secondaryActions.map(\.title) == ["切换到上一块屏幕", "切换到下一块屏幕", "关闭窗口"], "unsupported full-screen windows retain display actions")
+        try require(model.secondaryActions.map(\.title) == moves + windowActions,
+                    "windows with unknown full-screen state retain display actions")
         model.windowActionCanMoveDisplay = false
-        try require(model.secondaryActions.map(\.title) == ["关闭窗口"], "single display omits display actions")
+        try require(model.secondaryActions.map(\.title) == windowActions, "single display omits display actions")
         for (trigger, expectedID) in [("prev", "windowPreviousDisplay"), ("next", "windowNextDisplay")] {
             let standalone = LauncherModel(app: app, searchProviders: [], chromeBookmarkAccessAllowed: false)
             standalone.inputText = trigger
@@ -138,7 +144,7 @@ private enum WindowSearchRegression {
             try require(model.handleActionKey(event) && model.isActionsMenuPresented, "Command K must open window menu")
             model.windowActionCanMoveDisplay = true
             model.move(model.secondaryActions.count - 1)
-            try require(model.actionSelection == model.secondaryActions.count - 1, "close remains last in either window state")
+            try require(model.actionSelection == model.secondaryActions.count - 1, "keyboard navigation reaches the last action in either window state")
             try await Task.sleep(for: .milliseconds(350))
             let capture = Process()
             capture.executableURL = URL(filePath: "/usr/sbin/screencapture")
