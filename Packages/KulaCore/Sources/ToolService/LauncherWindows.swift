@@ -221,6 +221,58 @@ private enum AXWindowHelper {
         return false
     }
 
+    static func fullScreenOccupiedDisplays(
+        displays: [CGRect], geometry: AXDisplayGeometry, excluding source: Int
+    ) -> Set<Int> {
+        var occupied: Set<Int> = []
+        let ownPID = getpid()
+
+        // Check Asky's own fullscreen windows first (calling AX on our own process would stall main).
+        for window in NSApp.windows where window.isVisible && window.styleMask.contains(.fullScreen) {
+            let axFrame = geometry.flip(window.frame)
+            if let display = LauncherWindowDisplayLayout.source(for: axFrame, displays: displays),
+               display != source {
+                occupied.insert(display)
+            }
+        }
+
+        // Narrow candidate PIDs using layer-0 on-screen bounds (no kCGWindowName read).
+        let options: CGWindowListOption = [.optionOnScreenOnly, .excludeDesktopElements]
+        guard let listing = CGWindowListCopyWindowInfo(options, kCGNullWindowID) as? [[String: Any]] else {
+            return occupied
+        }
+        var candidatesByDisplay: [Int: Set<pid_t>] = [:]
+        for info in listing {
+            guard info[kCGWindowLayer as String] as? Int == 0,
+                  let pid = info[kCGWindowOwnerPID as String] as? pid_t,
+                  pid != ownPID,
+                  let boundsDict = info[kCGWindowBounds as String] as? NSDictionary,
+                  let bounds = CGRect(dictionaryRepresentation: boundsDict) else { continue }
+            for displayIndex in displays.indices where displayIndex != source && !occupied.contains(displayIndex) {
+                if LauncherWindowDisplayLayout.coversDisplay(bounds, display: displays[displayIndex]) {
+                    candidatesByDisplay[displayIndex, default: []].insert(pid)
+                }
+            }
+        }
+
+        for (displayIndex, pids) in candidatesByDisplay {
+            for pid in pids {
+                let app = application(for: pid, timeout: sweepTimeout)
+                for window in windows(in: app) {
+                    AXUIElementSetMessagingTimeout(window, sweepTimeout)
+                    guard fullScreenState(window) == true,
+                          let windowFrame = frame(of: window),
+                          LauncherWindowDisplayLayout.source(for: windowFrame, displays: displays) == displayIndex
+                    else { continue }
+                    occupied.insert(displayIndex)
+                    break
+                }
+                if occupied.contains(displayIndex) { break }
+            }
+        }
+        return occupied
+    }
+
     static func moveExternalWindow(
         _ window: AXUIElement, in application: AXUIElement, direction: Int,
         revalidate: (() throws -> Void)? = nil
@@ -231,16 +283,22 @@ private enum AXWindowHelper {
         AXUIElementSetMessagingTimeout(window, messagingTimeout)
         let wasFullScreen = fullScreenState(window) == true
 
-        // Verify a destination exists before touching fullscreen state.
+        // Verify a non-fullscreen destination exists before touching fullscreen state.
         func resolveDisplayPlan() throws -> (current: CGRect, displays: [CGRect], source: Int, target: Int, destinationVisible: CGRect, desired: CGRect) {
             guard let original = frame(of: window) else { throw WindowSearchError.unavailable }
             let screens = NSScreen.screens
             guard screens.count > 1 else { throw WindowSearchError.unavailable }
             let geometry = AXDisplayGeometry(screens: screens)
             let displays = screens.map { geometry.flip($0.frame) }
-            guard let source = LauncherWindowDisplayLayout.source(for: original, displays: displays),
-                  let target = LauncherWindowDisplayLayout.target(for: original, displays: displays, direction: direction)
-            else { throw WindowSearchError.unavailable }
+            guard let source = LauncherWindowDisplayLayout.source(for: original, displays: displays) else {
+                throw WindowSearchError.unavailable
+            }
+            let occupied = fullScreenOccupiedDisplays(displays: displays, geometry: geometry, excluding: source)
+            guard let target = LauncherWindowDisplayLayout.target(
+                for: original, displays: displays, direction: direction, excluded: occupied
+            ) else {
+                throw occupied.isEmpty ? WindowSearchError.unavailable : WindowSearchError.targetDisplayFullScreen
+            }
             let sourceVisible = geometry.flip(screens[source].visibleFrame)
             let destinationVisible = geometry.flip(screens[target].visibleFrame)
             let desired = LauncherWindowDisplayLayout.proportionalFrame(
@@ -310,9 +368,15 @@ private enum AXWindowHelper {
             let geometry = AXDisplayGeometry(screens: liveScreens)
             let current = geometry.flip(window.frame)
             let displays = liveScreens.map { geometry.flip($0.frame) }
-            guard let source = LauncherWindowDisplayLayout.source(for: current, displays: displays),
-                  let target = LauncherWindowDisplayLayout.target(for: current, displays: displays, direction: direction)
-            else { throw WindowSearchError.unavailable }
+            guard let source = LauncherWindowDisplayLayout.source(for: current, displays: displays) else {
+                throw WindowSearchError.unavailable
+            }
+            let occupied = fullScreenOccupiedDisplays(displays: displays, geometry: geometry, excluding: source)
+            guard let target = LauncherWindowDisplayLayout.target(
+                for: current, displays: displays, direction: direction, excluded: occupied
+            ) else {
+                throw occupied.isEmpty ? WindowSearchError.unavailable : WindowSearchError.targetDisplayFullScreen
+            }
             let sourceVisible = geometry.flip(liveScreens[source].visibleFrame)
             let targetVisible = geometry.flip(liveScreens[target].visibleFrame)
             let desired = LauncherWindowDisplayLayout.proportionalFrame(
@@ -411,15 +475,37 @@ public final class LauncherWindowSnapshot: @unchecked Sendable {
         }.map(\.element)
     }
 
-    public static func results(from entries: [Entry], query: String) -> [SearchResult] {
+    public static func results(from entries: [Entry], query: String, minimizedLabel: String? = nil) -> [SearchResult] {
         let terms = query.split(whereSeparator: \.isWhitespace).map(String.init)
         return entries.filter { entry in
             terms.allSatisfy { entry.title.localizedStandardContains($0) || entry.application.localizedStandardContains($0) }
         }.map { entry in
-            SearchResult(source: .app, target: TargetRef(kind: "application-window", identifier: entry.id),
-                         title: entry.title.isEmpty ? entry.application : entry.title,
-                         subtitle: entry.application, actions: [.switchTo], score: 100)
+            let subtitle: String
+            if entry.isMinimized, let minimizedLabel, !minimizedLabel.isEmpty {
+                subtitle = entry.application.isEmpty ? minimizedLabel : "\(entry.application) · \(minimizedLabel)"
+            } else {
+                subtitle = entry.application
+            }
+            return SearchResult(source: .app, target: TargetRef(kind: "application-window", identifier: entry.id),
+                                title: entry.title.isEmpty ? entry.application : entry.title,
+                                subtitle: subtitle, actions: [.switchTo], score: 100)
         }
+    }
+
+    public func isMinimized(_ id: String) -> Bool {
+        entries.first { $0.id == id }?.isMinimized == true
+    }
+
+    public func markingMinimized(_ id: String) -> LauncherWindowSnapshot {
+        guard let index = entries.firstIndex(where: { $0.id == id }), !entries[index].isMinimized else { return self }
+        var updated = entries
+        let entry = updated[index]
+        updated[index] = Entry(
+            id: entry.id, title: entry.title, application: entry.application,
+            applicationPath: entry.applicationPath, isMinimized: true,
+            appRank: entry.appRank, processIdentifier: entry.processIdentifier
+        )
+        return LauncherWindowSnapshot(entries: Self.ordered(updated), targets: targets)
     }
 
     public func removing(processIdentifier pid: pid_t) -> LauncherWindowSnapshot {
@@ -521,6 +607,31 @@ public final class LauncherWindowSnapshot: @unchecked Sendable {
         }
     }
 
+    @MainActor fileprivate func minimize(_ id: String) throws -> LauncherWindowSnapshot {
+        let (_, window) = try validatedTarget(id)
+        guard AXWindowHelper.bool(window, kAXMinimizedAttribute) != true,
+              AXWindowHelper.fullScreenState(window) != true,
+              AXUIElementSetAttributeValue(window, kAXMinimizedAttribute as CFString, kCFBooleanTrue) == .success else {
+            throw WindowSearchError.unavailable
+        }
+        return markingMinimized(id)
+    }
+
+    @MainActor fileprivate func hideApplication(_ id: String) throws {
+        let (app, _) = try validatedTarget(id)
+        if !app.hide() {
+            let application = AXWindowHelper.application(for: app.processIdentifier)
+            guard AXUIElementSetAttributeValue(application, kAXHiddenAttribute as CFString, kCFBooleanTrue) == .success else {
+                throw WindowSearchError.unavailable
+            }
+        }
+    }
+
+    @MainActor fileprivate func quitApplication(_ id: String) throws {
+        let (app, _) = try validatedTarget(id)
+        guard app.terminate() else { throw WindowSearchError.unavailable }
+    }
+
     @MainActor fileprivate func fullScreenState(_ id: String) throws -> Bool {
         let (_, window) = try validatedTarget(id)
         guard let state = AXWindowHelper.fullScreenState(window) else { throw WindowSearchError.unavailable }
@@ -529,6 +640,19 @@ public final class LauncherWindowSnapshot: @unchecked Sendable {
 
     @MainActor fileprivate func moveDisplay(_ direction: Int, for id: String) async throws {
         guard direction == -1 || direction == 1, NSScreen.screens.count > 1 else { throw WindowSearchError.unavailable }
+        let (_, preWindow) = try validatedTarget(id)
+        if AXWindowHelper.bool(preWindow, kAXMinimizedAttribute) != true,
+           let frame = AXWindowHelper.frame(of: preWindow) {
+            let screens = NSScreen.screens
+            let geometry = AXDisplayGeometry(screens: screens)
+            let displays = screens.map { geometry.flip($0.frame) }
+            if let source = LauncherWindowDisplayLayout.source(for: frame, displays: displays) {
+                let occupied = AXWindowHelper.fullScreenOccupiedDisplays(displays: displays, geometry: geometry, excluding: source)
+                if LauncherWindowDisplayLayout.target(for: frame, displays: displays, direction: direction, excluded: occupied) == nil {
+                    throw occupied.isEmpty ? WindowSearchError.unavailable : WindowSearchError.targetDisplayFullScreen
+                }
+            }
+        }
         try await activate(id)
         let (app, window) = try validatedTarget(id)
         let application = AXWindowHelper.application(for: app.processIdentifier)
@@ -565,7 +689,7 @@ public final class LauncherWindowSnapshot: @unchecked Sendable {
     }
 }
 
-public enum WindowSearchError: Error { case accessibility, unavailable, fullScreenDisplayMove }
+public enum WindowSearchError: Error { case accessibility, unavailable, fullScreenDisplayMove, targetDisplayFullScreen }
 
 extension ToolService {
     @MainActor public static var launcherHasMultipleDisplays: Bool { NSScreen.screens.count > 1 }
@@ -618,6 +742,18 @@ extension ToolService {
 extension ToolService {
     @MainActor public static func closeLauncherWindow(_ id: String, in snapshot: LauncherWindowSnapshot) throws {
         try snapshot.close(id)
+    }
+
+    @MainActor public static func minimizeLauncherWindow(_ id: String, in snapshot: LauncherWindowSnapshot) throws -> LauncherWindowSnapshot {
+        try snapshot.minimize(id)
+    }
+
+    @MainActor public static func hideLauncherWindowApplication(_ id: String, in snapshot: LauncherWindowSnapshot) throws {
+        try snapshot.hideApplication(id)
+    }
+
+    @MainActor public static func quitLauncherWindowApplication(_ id: String, in snapshot: LauncherWindowSnapshot) throws {
+        try snapshot.quitApplication(id)
     }
 
     @MainActor public static func launcherWindowFullScreenState(_ id: String, in snapshot: LauncherWindowSnapshot) throws -> Bool {

@@ -77,7 +77,7 @@ brew install --cask niall-young/asky/asky
 | AI 对话 | `Ctrl + Shift + A` |
 | 分类检索 | `app ` / `file ` / `ql ` / `sc `（应用 / 文件 / 快捷方式 / 快捷指令） |
 | 文件夹浏览 | 选中文件夹后按 `Tab` |
-| 窗口搜索 / 切换屏幕 / 屏幕取色 / 计算历史 | `sw` / `prev`、`next` / `co` / `calc` 后回车（窗口搜索中支持按最近使用排序、最小化排后及 `⇧ ←` / `⇧ →` 跨屏移动） |
+| 窗口搜索 / 切换屏幕 / 屏幕取色 / 计算历史 | `sw` / `prev`、`next` / `co` / `calc` 后回车（窗口搜索中支持按最近使用排序、最小化排后、`⇧ ←` / `⇧ →` 跨屏移动并跳过全屏屏幕，以及 `⌃⇧ M` 最小化、`⌃⇧ H` 隐藏应用、`⌃⇧ Q` 退出应用） |
 | 网页搜索 / 终端命令 | `go 关键词`、`yt 关键词` / `> pwd` |
 | 操作菜单 / 设置 | `⌘K` / `⌘,`（窗口获焦时） |
 
@@ -183,7 +183,7 @@ Search, clipboard, and preview work without a model. Calendar, Reminders, Notes,
 | AI conversation | `Ctrl + Shift + A` |
 | Category search | `app ` / `file ` / `ql ` / `sc ` (apps / files / quick links / shortcuts) |
 | Folder browsing | Select a folder and press `Tab` |
-| Window search / move display / color picker / calculation history | `sw` / `prev`, `next` / `co` / `calc`, then Return (window search sorts by recency with minimized windows last and supports `⇧ ←` / `⇧ →` display moves) |
+| Window search / move display / color picker / calculation history | `sw` / `prev`, `next` / `co` / `calc`, then Return (window search sorts by recency with minimized windows last, supports `⇧ ←` / `⇧ →` display moves while skipping full-screen displays, and offers `⌃⇧ M` minimize, `⌃⇧ H` hide app, and `⌃⇧ Q` quit app) |
 | Web search / terminal command | `go keyword`, `yt keyword` / `> pwd` |
 | Action menu / Settings | `⌘K` / `⌘,` (when the window is focused) |
 

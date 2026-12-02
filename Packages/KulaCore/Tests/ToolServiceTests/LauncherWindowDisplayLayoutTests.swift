@@ -58,4 +58,29 @@ struct LauncherWindowDisplayLayoutTests {
         let clamped = LauncherWindowDisplayLayout.clamped(CGRect(x: 2600, y: 700, width: 400, height: 300), into: destination)
         #expect(clamped == CGRect(x: 2400, y: 475, width: 400, height: 300))
     }
+
+    @Test func skipsExcludedFullScreenDisplaysAndStopsWhenNoneAvailable() {
+        let screens = [CGRect(x: 0, y: 0, width: 1200, height: 900),
+                       CGRect(x: 1200, y: 0, width: 1200, height: 900),
+                       CGRect(x: 2400, y: 0, width: 1200, height: 900)]
+        let window = CGRect(x: 100, y: 100, width: 600, height: 400)
+        // Middle display (index 1) is fullscreen -> skip to right display (index 2).
+        #expect(LauncherWindowDisplayLayout.target(for: window, displays: screens, direction: 1, excluded: [1]) == 2)
+        // Right display (index 2) is fullscreen -> going backwards wraps past index 2 to index 1.
+        #expect(LauncherWindowDisplayLayout.target(for: window, displays: screens, direction: -1, excluded: [2]) == 1)
+        // Both other displays are fullscreen -> no destination.
+        #expect(LauncherWindowDisplayLayout.target(for: window, displays: screens, direction: 1, excluded: [1, 2]) == nil)
+        // Two displays where the other is fullscreen -> no destination.
+        let twoScreens = Array(screens.prefix(2))
+        #expect(LauncherWindowDisplayLayout.target(for: window, displays: twoScreens, direction: 1, excluded: [1]) == nil)
+        #expect(LauncherWindowDisplayLayout.target(for: window, displays: twoScreens, direction: -1, excluded: [1]) == nil)
+    }
+
+    @Test func coversDisplayMatchesFullScreenBoundsWithinTolerance() {
+        let display = CGRect(x: 1440, y: 0, width: 1920, height: 1080)
+        #expect(LauncherWindowDisplayLayout.coversDisplay(display, display: display))
+        #expect(LauncherWindowDisplayLayout.coversDisplay(CGRect(x: 1441, y: 0, width: 1919, height: 1080), display: display))
+        #expect(!LauncherWindowDisplayLayout.coversDisplay(CGRect(x: 1440, y: 25, width: 1920, height: 1055), display: display))
+        #expect(!LauncherWindowDisplayLayout.coversDisplay(CGRect(x: 0, y: 0, width: 1440, height: 900), display: display))
+    }
 }

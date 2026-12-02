@@ -62,3 +62,7 @@
 "切换到下一块屏幕" = "Move to Next Display";
 "将答案放入搜索栏" = "Put Answer in Search Bar";
 "拷贝计算" = "Copy Calculation";
+"最小化窗口" = "Minimize Window";
+"隐藏 App" = "Hide App";
+"退出 App" = "Quit App";
+"已最小化" = "Minimized";

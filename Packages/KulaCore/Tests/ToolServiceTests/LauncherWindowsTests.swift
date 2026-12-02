@@ -27,6 +27,9 @@ struct LauncherWindowsTests {
         #expect(ordered.map(\.id) == ["front-1", "front-2", "back-a", "back-b", "min-recent"])
         let filtered = LauncherWindowSnapshot.results(from: ordered, query: "Gamma")
         #expect(filtered.map(\.target.identifier) == ["front-1", "front-2"])
+        let badged = LauncherWindowSnapshot.results(from: ordered, query: "", minimizedLabel: "已最小化")
+        #expect(badged.last?.subtitle == "Alpha · 已最小化")
+        #expect(badged.first?.subtitle == "Gamma")
     }
     private let entries: [LauncherWindowSnapshot.Entry] = [
         .init(id: "editor-1", title: "README.md", application: "Editor", applicationPath: "/Applications/Editor.app"),

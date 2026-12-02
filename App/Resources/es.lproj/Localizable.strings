@@ -1123,3 +1123,4 @@
 "无匹配结果" = "No hay resultados coincidentes";
 "数字千分位分隔" = "Separador de miles";
 "为计算与换算结果添加英文千分位逗号（如 1,234,567.89）" = "Formatear los números de cálculos y conversiones con comas de miles (p. ej., 1,234,567.89)";
+"目标屏幕当前处于全屏状态，无法移入" = "La pantalla de destino está en pantalla completa y no puede recibir ventanas";

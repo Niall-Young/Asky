@@ -119,7 +119,7 @@ final class LauncherModel {
                 guard updated.entries.count != snapshot.entries.count else { return }
                 self.windowSnapshot = updated
                 if self.filter == .windows {
-                    self.direct = LauncherWindowSnapshot.results(from: updated.entries, query: self.inputText)
+                    self.direct = self.windowSearchResults(from: updated.entries, query: self.inputText)
                     self.status = self.direct.isEmpty ? NSLocalizedString("没有匹配的窗口", comment: "") : nil
                     self.publish()
                 }
@@ -962,7 +962,7 @@ final class LauncherModel {
                 guard !Task.isCancelled, self.filter == .windows, self.inputText == text else { return }
                 self.windowSnapshot = snapshot
                 self.observeWindowTerminations()
-                self.direct = LauncherWindowSnapshot.results(from: snapshot.entries, query: text)
+                self.direct = self.windowSearchResults(from: snapshot.entries, query: text)
                 self.status = self.direct.isEmpty ? NSLocalizedString("没有匹配的窗口", comment: "") : nil
             } catch {
                 guard let self, !Task.isCancelled, self.filter == .windows else { return }
@@ -1495,14 +1495,33 @@ extension LauncherModel {
             if !event.isARepeat { toggleActionsMenu() }
             return true
         }
-        if let result = selectedActionResult, result.target.kind == "application-window",
-           ToolService.launcherHasMultipleDisplays,
-           matches(.windowPreviousDisplay) || matches(.windowNextDisplay) {
-            if !event.isARepeat {
-                performLauncherAction(LauncherAction(title: "", icon: "", shortcut: nil,
-                    kind: .moveWindowDisplay(matches(.windowPreviousDisplay) ? -1 : 1)))
+        if let result = selectedActionResult, result.target.kind == "application-window" {
+            if ToolService.launcherHasMultipleDisplays,
+               matches(.windowPreviousDisplay) || matches(.windowNextDisplay) {
+                if !event.isARepeat {
+                    performLauncherAction(LauncherAction(title: "", icon: "", shortcut: nil,
+                        kind: .moveWindowDisplay(matches(.windowPreviousDisplay) ? -1 : 1)))
+                }
+                return true
             }
-            return true
+            if Self.minimizeWindowShortcut.matches(event) {
+                if !event.isARepeat {
+                    performLauncherAction(LauncherAction(title: "", icon: "", shortcut: nil, kind: .minimizeWindow))
+                }
+                return true
+            }
+            if Self.hideWindowAppShortcut.matches(event) {
+                if !event.isARepeat {
+                    performLauncherAction(LauncherAction(title: "", icon: "", shortcut: nil, kind: .hideWindowApplication))
+                }
+                return true
+            }
+            if Self.quitWindowAppShortcut.matches(event) {
+                if !event.isARepeat {
+                    performLauncherAction(LauncherAction(title: "", icon: "", shortcut: nil, kind: .quitWindowApplication))
+                }
+                return true
+            }
         }
         if matches(.copyFile),
            ((NSApp.keyWindow?.firstResponder as? NSTextView)?.selectedRange().length ?? 0) == 0,
@@ -1598,6 +1617,17 @@ extension LauncherModel {
 
     static let fillAnswerShortcut = LauncherActionShortcut(code: 36, modifiers: 256, label: "⌘ ↵")
     static let copyCalculationShortcut = LauncherActionShortcut(code: 36, modifiers: 768, label: "⇧⌘ ↵")
+    static let minimizeWindowShortcut = LauncherActionShortcut(code: 46, modifiers: 4608, label: "⌃⇧ M")
+    static let hideWindowAppShortcut = LauncherActionShortcut(code: 4, modifiers: 4608, label: "⌃⇧ H")
+    static let quitWindowAppShortcut = LauncherActionShortcut(code: 12, modifiers: 4608, label: "⌃⇧ Q")
+
+    private func windowSearchResults(from entries: [LauncherWindowSnapshot.Entry], query: String) -> [SearchResult] {
+        LauncherWindowSnapshot.results(
+            from: entries,
+            query: query,
+            minimizedLabel: NSLocalizedString("已最小化", tableName: "Launcher", comment: "Minimized window badge")
+        )
+    }
 
     var selectedCalculationAnswer: CalculationAnswer? {
         guard let result = selectedActionResult else { return nil }
@@ -1651,7 +1681,16 @@ extension LauncherModel {
                 actions.append(LauncherAction(title: "切换到下一块屏幕", icon: "arrow.right.to.line",
                     shortcut: actionPreferences.shortcut(.windowNextDisplay).label, kind: .moveWindowDisplay(1)))
             }
+            let isMinimized = windowSnapshot?.isMinimized(result.target.identifier) == true
+            if !isMinimized && windowActionFullScreen != true {
+                actions.append(LauncherAction(title: "最小化窗口", icon: "minus.rectangle",
+                    shortcut: Self.minimizeWindowShortcut.label, kind: .minimizeWindow))
+            }
+            actions.append(LauncherAction(title: "隐藏 App", icon: "eye.slash",
+                shortcut: Self.hideWindowAppShortcut.label, kind: .hideWindowApplication))
             actions.append(LauncherAction(title: "关闭窗口", icon: "xmark", shortcut: nil, kind: .closeWindow))
+            actions.append(LauncherAction(title: "退出 App", icon: "power",
+                shortcut: Self.quitWindowAppShortcut.label, kind: .quitWindowApplication))
             return actions
         }
         if result.target.kind == "calculator-history" {
@@ -1699,9 +1738,11 @@ extension LauncherModel {
     func toggleActionsMenu() -> Bool {
         if isActionsMenuPresented { closeActionsMenu(); return true }
         windowActionCanMoveDisplay = ToolService.launcherHasMultipleDisplays
-        if windowActionCanMoveDisplay, let result = selectedActionResult,
+        if let result = selectedActionResult,
            result.target.kind == "application-window", let snapshot = windowSnapshot {
             windowActionFullScreen = try? ToolService.launcherWindowFullScreenState(result.target.identifier, in: snapshot)
+        } else {
+            windowActionFullScreen = nil
         }
         guard !secondaryActions.isEmpty else { return false }
         actionSelection = 0
@@ -1726,19 +1767,38 @@ extension LauncherModel {
         let result = selectedActionResult
         closeActionsMenu()
         switch action.kind {
-        case .closeWindow, .moveWindowDisplay:
+        case .closeWindow, .moveWindowDisplay, .minimizeWindow, .hideWindowApplication, .quitWindowApplication:
             guard let result, result.target.kind == "application-window", let snapshot = windowSnapshot else { return }
             Task { @MainActor in
                 do {
-                    if case .closeWindow = action.kind {
+                    switch action.kind {
+                    case .closeWindow:
                         try ToolService.closeLauncherWindow(result.target.identifier, in: snapshot)
                         windowSnapshot = nil
                         update()
-                    } else if case .moveWindowDisplay(let direction) = action.kind {
+                    case .moveWindowDisplay(let direction):
                         try await ToolService.moveLauncherWindowDisplay(direction, for: result.target.identifier, in: snapshot)
                         windowSnapshot = nil
                         onHide()
+                    case .minimizeWindow:
+                        let updated = try ToolService.minimizeLauncherWindow(result.target.identifier, in: snapshot)
+                        windowSnapshot = updated
+                        if filter == .windows {
+                            direct = windowSearchResults(from: updated.entries, query: inputText)
+                            status = direct.isEmpty ? NSLocalizedString("没有匹配的窗口", comment: "") : nil
+                            publish()
+                        }
+                    case .hideWindowApplication:
+                        try ToolService.hideLauncherWindowApplication(result.target.identifier, in: snapshot)
+                        windowSnapshot = nil
+                        onHide()
+                    case .quitWindowApplication:
+                        try ToolService.quitLauncherWindowApplication(result.target.identifier, in: snapshot)
+                    default:
+                        break
                     }
+                } catch WindowSearchError.targetDisplayFullScreen {
+                    status = NSLocalizedString("目标屏幕当前处于全屏状态，无法移入", comment: "")
                 } catch WindowSearchError.fullScreenDisplayMove {
                     status = NSLocalizedString("请先退出全屏，再切换屏幕", comment: "")
                 } catch WindowSearchError.accessibility {

@@ -22,7 +22,9 @@ struct AXDisplayGeometry {
 
 /// All rectangles use Accessibility coordinates: origin at the primary display's top-left, y down.
 enum LauncherWindowDisplayLayout {
-    static func target(for window: CGRect, displays: [CGRect], direction: Int) -> Int? {
+    static func target(
+        for window: CGRect, displays: [CGRect], direction: Int, excluded: Set<Int> = []
+    ) -> Int? {
         guard displays.count > 1, direction == -1 || direction == 1 else { return nil }
         let xs = displays.map(\.midX), ys = displays.map(\.midY)
         let horizontal = xs.max()! - xs.min()! >= ys.max()! - ys.min()!
@@ -36,7 +38,21 @@ enum LauncherWindowDisplayLayout {
         }
         guard let current = source(for: window, displays: displays),
               let index = order.firstIndex(of: current) else { return nil }
-        return order[(index + direction + order.count) % order.count]
+        let count = order.count
+        for step in 1..<count {
+            let offset = (index + direction * step) % count
+            let candidate = order[offset < 0 ? offset + count : offset]
+            if !excluded.contains(candidate) { return candidate }
+        }
+        return nil
+    }
+
+    static func coversDisplay(_ bounds: CGRect, display: CGRect, tolerance: CGFloat = 2) -> Bool {
+        guard display.width > 0, display.height > 0 else { return false }
+        return abs(bounds.minX - display.minX) <= tolerance
+            && abs(bounds.minY - display.minY) <= tolerance
+            && abs(bounds.width - display.width) <= tolerance
+            && abs(bounds.height - display.height) <= tolerance
     }
 
     static func frame(for window: CGRect, source: CGRect, destination: CGRect) -> CGRect {
