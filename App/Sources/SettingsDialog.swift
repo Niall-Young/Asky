@@ -13,7 +13,7 @@ extension View {
     }
 }
 
-/// Shared layout for centered Settings dialogs: circular glass close header, body, and stacked native actions.
+/// Shared layout for centered Settings dialogs: circular glass close header, body, and horizontal native actions.
 struct SettingsDialogScaffold<Content: View>: View {
     let title: String
     let width: CGFloat
@@ -61,7 +61,7 @@ struct SettingsDialogHeader: View {
     }
 }
 
-/// Vertical stack of full-width native dialog actions: prominent primary above neutral secondary.
+/// Horizontal row of equal-width native dialog actions: neutral cancel on the left, prominent primary on the right.
 struct SettingsDialogActions: View {
     let primaryTitle: String
     var primaryDisabled: Bool = false
@@ -70,12 +70,14 @@ struct SettingsDialogActions: View {
     let cancelAction: () -> Void
 
     var body: some View {
-        VStack(spacing: 8) {
+        HStack(spacing: AppDialogLayout.buttonRowSpacing) {
+            SettingsDialogActionButton(cancelTitle, prominent: false, keyEquivalent: "\u{1b}", action: cancelAction)
+                .frame(maxWidth: .infinity)
+                .accessibilityLabel(cancelTitle)
             SettingsDialogActionButton(primaryTitle, prominent: true, keyEquivalent: "\r", action: primaryAction)
+                .frame(maxWidth: .infinity)
                 .disabled(primaryDisabled)
                 .accessibilityLabel(primaryTitle)
-            SettingsDialogActionButton(cancelTitle, prominent: false, keyEquivalent: "\u{1b}", action: cancelAction)
-                .accessibilityLabel(cancelTitle)
         }
     }
 }
@@ -243,8 +245,8 @@ private struct SettingsDialogNativeGlassActionButton: NSViewRepresentable {
 
     func sizeThatFits(_ proposal: ProposedViewSize, nsView: NSButton, context: Context) -> CGSize? {
         let intrinsic = nsView.intrinsicContentSize
-        let width = proposal.width ?? max(intrinsic.width, 160)
-        return CGSize(width: width, height: 36)
+        let width = proposal.width ?? max(intrinsic.width, 120)
+        return CGSize(width: width, height: AppDialogLayout.buttonHeight)
     }
 
     @MainActor
@@ -288,8 +290,8 @@ private struct SettingsDialogLegacyActionButton: NSViewRepresentable {
 
     func sizeThatFits(_ proposal: ProposedViewSize, nsView: LegacyCompatibleButton, context: Context) -> CGSize? {
         let intrinsic = nsView.intrinsicContentSize
-        let width = proposal.width ?? max(intrinsic.width, 160)
-        return CGSize(width: width, height: 36)
+        let width = proposal.width ?? max(intrinsic.width, 120)
+        return CGSize(width: width, height: AppDialogLayout.buttonHeight)
     }
 
     @MainActor

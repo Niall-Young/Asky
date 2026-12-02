@@ -186,12 +186,18 @@ private enum PluginSettingsRegression {
             }
             let primaryFrame = primary.convert(primary.bounds, to: nil)
             let cancelFrame = cancel.convert(cancel.bounds, to: nil)
-            try require(primaryFrame.midY > cancelFrame.midY,
-                        "primary action must stack above cancel")
-            try require(abs(primaryFrame.width - cancelFrame.width) < 1 && primaryFrame.width > card.width - 50,
-                        "stacked dialog buttons must span the dialog content width")
+            try require(abs(primaryFrame.midY - cancelFrame.midY) < 1,
+                        "dialog action buttons must align horizontally")
+            try require(cancelFrame.maxX < primaryFrame.minX,
+                        "cancel button must sit to the left of primary action")
+            try require(abs((primaryFrame.minX - cancelFrame.maxX) - AppDialogLayout.buttonRowSpacing) < 2,
+                        "horizontal dialog buttons must keep 12pt spacing")
+            try require(abs(primaryFrame.width - cancelFrame.width) < 1.5,
+                        "horizontal dialog buttons must share equal width")
+            try require(abs((cancelFrame.width + primaryFrame.width + AppDialogLayout.buttonRowSpacing) - (card.width - 40)) < 4,
+                        "horizontal dialog buttons must span the dialog content width")
             try require(primaryFrame.height >= 35 && cancelFrame.height >= 35,
-                        "stacked dialog buttons must use the larger 36pt height")
+                        "dialog action buttons must use the larger 36pt height")
         }
         try checkDialogCenter()
         try checkDialogChrome(in: overlay, in: window,

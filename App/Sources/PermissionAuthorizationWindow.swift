@@ -264,12 +264,20 @@ private struct PermissionAuthorizationView: View {
             if let message = model.message {
                 Text(message).font(.system(size: 13)).foregroundStyle(ThemeColor.kTextNegative)
                     .fixedSize(horizontal: false, vertical: true)
-                Button(NSLocalizedString("打开系统设置", comment: ""), action: reopenSettings)
-                    .compatibleGlassButtonStyle()
             }
-            if model.needsRelaunch && !model.preparing {
-                Button(NSLocalizedString("重新启动 Asky", comment: ""), action: relaunch)
-                    .compatibleGlassButtonStyle(prominent: true)
+            let showsOpenSettings = model.message != nil
+            let showsRelaunch = model.needsRelaunch && !model.preparing
+            if showsOpenSettings || showsRelaunch {
+                HStack(spacing: AppDialogLayout.buttonRowSpacing) {
+                    if showsOpenSettings {
+                        Button(NSLocalizedString("打开系统设置", comment: ""), action: reopenSettings)
+                            .compatibleGlassButtonStyle()
+                    }
+                    if showsRelaunch {
+                        Button(NSLocalizedString("重新启动 Asky", comment: ""), action: relaunch)
+                            .compatibleGlassButtonStyle(prominent: true)
+                    }
+                }
             }
         }
         .padding(20)
