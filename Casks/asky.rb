@@ -1,6 +1,6 @@
 cask "asky" do
-  version "0.3.14"
-  sha256 "46ba8bc37eaec72964474885441aa8b751d477944a63b29124070e8d9e076178"
+  version "0.3.15"
+  sha256 "762b7fb9b8e6ae34c53c8bd173996670955e556d616a5417b691719d8e39b0af"
 
   url "https://github.com/Niall-Young/Asky/releases/download/v#{version}/Asky-#{version}-macos-arm64.dmg"
   name "Asky"
