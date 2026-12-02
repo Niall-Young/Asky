@@ -26,6 +26,8 @@
     "arrow.down": "arrow_down",
     "arrow.left": "arrow_left",
     "arrow.right": "arrow_right",
+    "arrow.left.to.line": "arrow_to_left",
+    "arrow.right.to.line": "arrow_to_right",
     "return": "corner_down_left",
     "delete.left": "delete_back",
     "shift": "large_arrow_up",

@@ -29,6 +29,8 @@ enum MingCute {
         "arrow.down": "MingCute-arrow_down",
         "arrow.left": "MingCute-arrow_left",
         "arrow.right": "MingCute-arrow_right",
+        "arrow.left.to.line": "MingCute-arrow_to_left",
+        "arrow.right.to.line": "MingCute-arrow_to_right",
         "return": "MingCute-corner_down_left",
         "delete.left": "MingCute-delete_back",
         "shift": "MingCute-large_arrow_up",
