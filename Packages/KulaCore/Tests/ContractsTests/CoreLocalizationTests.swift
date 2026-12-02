@@ -6,14 +6,24 @@ import Contracts
     @Test func sharedBundleContainsAllBundledLanguagesWithoutAnAppBundle() {
         #expect(CoreLocalization.text("未获得日历完全访问权限", language: "en") == "Full calendar access has not been granted")
         #expect(CoreLocalization.text("未获得日历完全访问权限", language: "zh-Hans") == "未获得日历完全访问权限")
+        #expect(CoreLocalization.text("未获得日历完全访问权限", language: "zh-Hant") == "未取得行事曆完整存取權限")
         #expect(CoreLocalization.text("未获得日历完全访问权限", language: "ja") == "カレンダーへのフルアクセス許可がありません")
         #expect(CoreLocalization.text("未获得日历完全访问权限", language: "ko") == "캘린더 전체 접근 권한이 부여되지 않았습니다")
         #expect(CoreLocalization.text("未获得日历完全访问权限", language: "es") == "No se ha concedido acceso completo a Calendario")
+        #expect(CoreLocalization.text("未获得日历完全访问权限", language: "fr") == "L’accès complet à Calendrier n’a pas été accordé")
+        #expect(CoreLocalization.text("未获得日历完全访问权限", language: "pt") == "O acesso total ao Calendário não foi concedido")
         #expect(CoreLocalization.text("尚未在设置中选择允许访问的 Notes 文件夹", language: "en") == "No authorized Notes folders have been selected in Settings")
         #expect(CoreLocalization.text("插件未安装", language: "en") == "The plugin is not installed")
+        #expect(CoreLocalization.text("插件未安装", language: "zh-TW") == "外掛未安裝")
         #expect(CoreLocalization.text("插件未安装", language: "ja-JP") == "プラグインがインストールされていません")
         #expect(CoreLocalization.text("插件未安装", language: "ko-KR") == "플러그인이 설치되지 않았습니다")
         #expect(CoreLocalization.text("插件未安装", language: "es-419") == "El plugin no está instalado")
+        #expect(CoreLocalization.text("插件未安装", language: "fr-CA") == "L’extension n’est pas installée")
+        #expect(CoreLocalization.text("插件未安装", language: "pt-BR") == "O plugin não está instalado")
+        #expect(CoreLocalization.normalizedLanguage("zh-Hant-TW") == "zh-Hant")
+        #expect(CoreLocalization.normalizedLanguage("zh-HK") == "zh-Hant")
+        #expect(CoreLocalization.normalizedLanguage("fr-CA") == "fr")
+        #expect(CoreLocalization.normalizedLanguage("pt-BR") == "pt")
     }
 
     @Test func messageFormattingPreservesNamesPathsAndErrorCodes() {

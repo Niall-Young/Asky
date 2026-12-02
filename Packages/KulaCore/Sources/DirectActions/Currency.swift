@@ -167,6 +167,8 @@ public struct CurrencyQuery: Sendable, Equatable {
             Locale(identifier: "ja"),
             Locale(identifier: "ko"),
             Locale(identifier: "es"),
+            Locale(identifier: "fr"),
+            Locale(identifier: "pt"),
         ]
         for code in known.sorted() {
             for locale in locales {

@@ -16,7 +16,7 @@ def arguments(value):
         slots.append((int(position[1]) if position else index, re.sub(r"%\d+\$", "%", token)))
     return Counter(slots)
 
-languages = ("en", "zh-Hans", "ja", "ko", "es")
+languages = ("en", "zh-Hans", "zh-Hant", "ja", "ko", "es", "fr", "pt")
 catalogs = {}
 errors = []
 for language in languages:
@@ -51,7 +51,7 @@ for table in sorted(common_tables):
             actual = arguments(catalogs[language][table][key])
             if expected != actual:
                 errors.append(f"{language}/{table}: format arguments differ for {key!r}")
-        for language in ("en", "ko", "es"):
+        for language in ("en", "ko", "es", "fr", "pt"):
             if re.search(r'[\u4e00-\u9fff]', catalogs[language][table][key]):
                 errors.append(f"{language}/{table}: untranslated Chinese in {key!r}")
 

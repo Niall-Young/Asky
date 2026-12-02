@@ -1,0 +1,68 @@
+"全部" = "Tout";
+"应用" = "Applications";
+"文件" = "Fichiers";
+"快捷方式" = "Liens rapides";
+"快捷指令" = "Raccourcis";
+"固定窗口" = "Épingler la fenêtre";
+"取消固定" = "Désépingler la fenêtre";
+"筛选搜索" = "Filtrer la recherche";
+"链接" = "Lien";
+"书签" = "Favori";
+"标签页" = "Onglet";
+"剪贴板" = "Presse-papiers";
+"命令" = "Commande";
+"计算" = "Calcul";
+"单位换算" = "Conversion";
+"汇率" = "Devise";
+"时区" = "Fuseau horaire";
+"终端命令" = "Commande Terminal";
+"更多" = "Plus";
+"打开应用" = "Ouvrir l’application";
+"打开" = "Ouvrir";
+"复制" = "Copier";
+"复制结果" = "Copier le résultat";
+"在访达中显示" = "Afficher dans le Finder";
+"切换标签页" = "Basculer vers l’onglet";
+"打开链接" = "Ouvrir le lien";
+"运行命令" = "Exécuter la commande";
+"运行快捷指令" = "Exécuter le raccourci";
+"询问 AI" = "Demander à l’IA";
+"退出 Asky" = "Quitter Asky";
+"复制路径" = "Copier le chemin";
+"搜索书签" = "Rechercher dans les favoris";
+"复制链接" = "Copier le lien";
+
+"拷贝" = "Copier";
+
+"搜索开启的标签页" = "Rechercher dans les onglets ouverts";
+"搜索链接" = "Rechercher des liens";
+"AI 搜索" = "Recherche IA";
+
+"搜索文件夹" = "Rechercher un dossier";
+"复制文件名" = "Copier le nom du fichier";
+"展示文件信息" = "Afficher les informations du fichier";
+"快速预览" = "Aperçu rapide";
+
+"编辑快捷指令" = "Modifier le raccourci";
+"停用" = "Désactiver";
+
+"计算历史" = "Historique des calculs";
+
+"暂无计算记录" = "Aucun historique de calcul";
+
+"基于此继续计算" = "Continuer le calcul";
+
+"删除记录" = "Supprimer l’élément";
+
+"窗口" = "Fenêtres";
+
+"关闭窗口" = "Fermer la fenêtre";
+
+"切换到上一块屏幕" = "Déplacer vers l’écran précédent";
+"切换到下一块屏幕" = "Déplacer vers l’écran suivant";
+"将答案放入搜索栏" = "Placer le résultat dans la barre de recherche";
+"拷贝计算" = "Copier le calcul";
+"最小化窗口" = "Réduire la fenêtre";
+"隐藏 App" = "Masquer l’app";
+"退出 App" = "Quitter l’app";
+"已最小化" = "Réduite";

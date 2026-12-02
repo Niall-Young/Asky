@@ -1,0 +1,1126 @@
+// Application interface strings. Chinese keys preserve the source wording.
+"搜索或输入你的任务" = "Rechercher ou saisir votre tâche";
+"AI 与工具可使用的来源" = "Sources disponibles pour l’IA et les outils";
+"AI 助手" = "Assistant IA";
+"AI 对话" = "Discussion IA";
+"AI 运行时不可用" = "Environnement d’exécution IA indisponible";
+"API Key（留空保留已保存的 Key）" = "Clé API (laisser vide pour conserver la clé enregistrée)";
+"API 地址" = "URL de l’API";
+"APP 应用" = "Applications";
+"Asky 无法打开本地数据" = "Asky n’a pas pu ouvrir les données locales";
+"Asky 设置" = "Réglages d’Asky";
+"Chrome 标签与书签" = "Onglets et favoris Chrome";
+"Chrome 标签页" = "Onglets Chrome";
+"MCP 客户端" = "Clients MCP";
+"Markdown 回复" = "Réponse Markdown";
+"不可用" = "Indisponible";
+"不执行" = "Ne pas exécuter";
+"个人记忆" = "Mémoire personnelle";
+"主动提醒（冲突、出行准备、重要日期）" = "Rappels proactifs (conflits, déplacements, dates importantes)";
+"书签" = "Favoris";
+"仅允许写入，需要完全访问" = "Écriture seule. Un accès complet est requis.";
+"任务中断，涉及写入的结果待核实；请勿假定已完成。" = "La tâche a été interrompue. Les résultats impliquant une écriture doivent être vérifiés ; ne présumez pas qu’ils sont terminés.";
+"供应商" = "Fournisseur";
+"供应商与模型" = "Fournisseur et modèle";
+"保存" = "Enregistrer";
+"保存为纠正" = "Enregistrer comme correction";
+"保存别名" = "Enregistrer l’alias";
+"保存失败，请重试。" = "Échec de l’enregistrement. Veuillez réessayer.";
+"信息（查询与草稿交接）" = "Messages (recherche et transfert de brouillons)";
+"停止" = "Arrêter";
+"停止生成" = "Arrêter la génération";
+"全选" = "Tout sélectionner";
+"关键词" = "Mot-clé";
+"关键词不能为空、不能包含空格，也不能使用 bm 或 >。" = "Les mots-clés ne peuvent pas être vides, contenir d’espaces ni utiliser bm ou >.";
+"关键词命令" = "Commande par mot-clé";
+"关闭对话窗口" = "Fermer la fenêtre de discussion";
+"关闭此类" = "Désactiver ce type";
+"内容" = "Contenu";
+"创建" = "Créer";
+"删除" = "Supprimer";
+"别名" = "Alias";
+"别名不能为空、包含空格，或使用保留命令 bm、%@。" = "Les alias ne peuvent pas être vides, contenir d’espaces ni utiliser les commandes réservées bm ou %@.";
+"别名与快捷指令" = "Alias et raccourcis";
+"别名匹配" = "Correspondance d’alias";
+"刷新快捷指令" = "Actualiser les raccourcis";
+"刷新权限状态" = "Actualiser les autorisations";
+"剪切" = "Couper";
+"剪贴板" = "Presse-papiers";
+"剪贴板历史" = "Historique du presse-papiers";
+"剪贴板完整预览" = "Aperçu du presse-papiers";
+"加载更早的消息" = "Charger les messages plus anciens";
+"原始图片已不可用" = "L’image d’origine n’est plus disponible";
+"发送消息" = "Envoyer le message";
+"取消" = "Annuler";
+"取消固定" = "Désépingler";
+"取消固定窗口" = "Désépingler la fenêtre";
+"取消置顶" = "Désépingler";
+"只读" = "Lecture seule";
+"可用" = "Disponible";
+"名称" = "Nom";
+"后台 AI 判断（默认关闭）" = "Évaluation IA en arrière-plan (désactivée par défaut)";
+"启动" = "Démarrage";
+"启动器" = "Lanceur";
+"启用" = "Activer";
+"唤起启动器" = "Ouvrir le lanceur";
+"固定" = "Épingler";
+"固定窗口" = "Épingler la fenêtre";
+"固定记录" = "Épingler l’élément";
+"图像输入" = "Entrée d’image";
+"图片" = "Image";
+"图片不可用" = "Image indisponible";
+"处理中…" = "En cours…";
+"备忘录" = "Notes";
+"复制" = "Copier";
+"复制文字或图片后会显示在这里" = "Le texte et les images copiés apparaîtront ici";
+"复制消息" = "Copier le message";
+"回复消息" = "Répondre au message";
+"复制配置" = "Copier la configuration";
+"外观" = "Apparence";
+"外部 MCP" = "MCP externe";
+"外部 MCP 客户端" = "Client MCP externe";
+"失败" = "Échec";
+"MCP 实例" = "Instances MCP";
+"实例名称（如 Claude Desktop）" = "Nom de l’instance (ex. Claude Desktop)";
+"尚未请求" = "Non demandé";
+"尚未选择" = "Aucune sélection";
+"尚未配置模型。请在 设置 › 模型 中填写 API 地址、模型名与 Key" = "Aucun modèle n’est configuré. Saisissez l’URL de l’API, le nom du modèle et la clé dans Réglages › Modèle.";
+"屏幕录制" = "Enregistrement de l’écran";
+"工作目录" = "Répertoire de travail";
+"已保存" = "Enregistré";
+"已保存，下次启动生效。" = "Enregistré. Prendra effet au prochain lancement de l’application.";
+"已停止" = "Arrêté";
+"已取消" = "Annulé";
+"已固定" = "Épinglé";
+"已处理" = "Traité";
+"已复制" = "Copié";
+"已复制；未找到输入位置，请手动粘贴" = "Copié ; aucun champ de saisie trouvé. Collez manuellement.";
+"已复制；自动粘贴需要辅助功能权限" = "Copié ; le collage automatique nécessite l’accès Accessibilité.";
+"未能自动粘贴，请使用剪贴板手动粘贴" = "Impossible de coller automatiquement. Collez manuellement depuis le presse-papiers.";
+"已完成" = "Terminé";
+"已授权" = "Autorisé";
+"已注册" = "Enregistré";
+"已置顶" = "Épinglé";
+"已被占用，换一个组合键" = "Déjà utilisé. Essayez un autre raccourci.";
+"已转到“终端”" = "Transféré vers Terminal";
+"应用" = "Application";
+"应用与快捷指令别名" = "Alias d’applications et de raccourcis";
+"应用主题" = "Thème de l’app";
+"液态玻璃" = "Liquid Glass";
+"窗口模式" = "Mode de fenêtre";
+"选取启动器的打开方式" = "Choisir le mode d’ouverture du lanceur";
+"简洁" = "Compact";
+"展开" = "Étendu";
+"关闭后使用背景模糊与描边" = "Lorsque désactivé, les surfaces utilisent un flou d’arrière-plan avec une bordure.";
+"应用已移动或无法打开，请更新别名。" = "L’application a été déplacée ou ne peut pas être ouverte. Mettez à jour l’alias.";
+"无法打开应用“%@”" = "Impossible d’ouvrir « %@ »";
+"应用语言" = "Langue de l’app";
+"建议" = "Suggestion";
+"开启记忆" = "Activer la mémoire";
+"录制快捷键" = "Enregistrer un raccourci";
+"待核实" = "À vérifier";
+"快捷指令" = "Raccourcis";
+"恢复默认" = "Rétablir les réglages par défaut";
+"情境提醒" = "Rappels contextuels";
+"我已保存" = "Je l’ai enregistré";
+"打开 AI 对话" = "Ouvrir la discussion IA";
+"打开剪贴板历史" = "Ouvrir l’historique du presse-papiers";
+"打开启动器" = "Ouvrir le lanceur";
+"打开系统设置" = "Ouvrir Réglages Système";
+"拷贝" = "Copier";
+"按下组合键，Esc 取消" = "Appuyez sur un raccourci ; Échap pour annuler";
+"按目标应用授权，首次使用时请求" = "Autorisé par application cible ; demandé lors de la première utilisation";
+"授权的备忘录文件夹" = "Dossiers Notes autorisés";
+"排除的应用 Bundle ID（逗号分隔）" = "Bundle ID d’applications exclus (séparés par des virgules)";
+"排除的目录名（逗号分隔）" = "Noms de dossiers exclus (séparés par des virgules)";
+"提醒事项" = "Rappels";
+"搜索书签" = "Rechercher dans les favoris";
+"搜索剪贴板内容" = "Rechercher dans le presse-papiers";
+"搜索剪贴板历史" = "Rechercher dans l’historique du presse-papiers";
+"搜索应用、文件、标签页或命令" = "Rechercher des apps, fichiers, onglets ou commandes";
+"撤销" = "Annuler";
+"数据来源" = "Sources de données";
+"文件夹" = "Dossier";
+"文件搜索范围" = "Zone de recherche de fichiers";
+"文件文档" = "Fichiers et documents";
+"文本" = "Texte";
+"新对话" = "Nouvelle conversation";
+"无法删除这条记录" = "Impossible de supprimer cet élément";
+"无法复制：原始内容已不可用" = "Impossible de copier : le contenu d’origine n’est plus disponible";
+"无法打开链接，请检查网址或默认浏览器。" = "Impossible d’ouvrir le lien. Vérifiez l’URL ou votre navigateur par défaut.";
+"无法拖拽：原始内容已不可用" = "Impossible de glisser : le contenu d’origine n’est plus disponible";
+"无法更新固定状态" = "Impossible de mettre à jour l’état d’épinglage";
+"没有记录提醒原因。" = "Aucune raison enregistrée pour ce rappel.";
+"日历" = "Calendrier";
+"暂无别名" = "Aucun alias";
+"暂无剪贴板历史" = "Aucun historique du presse-papiers";
+"暂无快捷指令" = "Aucun raccourci";
+"暂无记忆" = "Aucune mémoire";
+"未固定" = "Non épinglé";
+"未执行" = "Non exécuté";
+"未授权，请到系统设置开启" = "Non autorisé. Activez l’accès dans Réglages Système.";
+"未检查" = "Non vérifié";
+"未监听（无已启用实例）" = "En veille (aucune instance activée)";
+"未知来源" = "Source inconnue";
+"未置顶" = "Non épinglé";
+"本地连接" = "Connexion locale";
+"提醒原因" = "Motif de ce rappel";
+"打开日程" = "Ouvrir l’événement";
+"查看路线" = "Voir l’itinéraire";
+"标签已变化或已关闭，请重新搜索。" = "L’onglet a changé ou a été fermé. Effectuez une nouvelle recherche.";
+"检查中" = "Vérification";
+"检查中…" = "Vérification…";
+"检查完成" = "Vérification terminée";
+"保存并检查" = "Enregistrer et vérifier";
+"重新检查" = "Vérifier à nouveau";
+"保存中…" = "Enregistrement…";
+"模型能力" = "Capacités du modèle";
+"尚未配置模型" = "Aucun modèle configuré";
+"当前配置已生效" = "La configuration actuelle est active";
+"有未保存的更改" = "Modifications non enregistrées";
+"模型名" = "Nom du modèle";
+"智能配置" = "Configuration IA";
+"正在启动…" = "Démarrage…";
+"正在检查…" = "Vérification…";
+"正在请求…" = "Requête en cours…";
+"汇率不可用" = "Taux de change indisponible";
+"没有匹配的内容" = "Aucun contenu correspondant";
+"浅色" = "Clair";
+"消息输入" = "Saisie du message";
+"深色" = "Sombre";
+"添加" = "Ajouter";
+"添加别名" = "Ajouter un alias";
+"添加文件搜索范围" = "Ajouter une zone de recherche de fichiers";
+"清空未固定的剪贴板历史" = "Effacer l’historique non épinglé";
+"登录时启动" = "Ouvrir à l’ouverture de session";
+"在 Dock 栏显示" = "Afficher dans le Dock";
+"显示菜单栏图标" = "Afficher l’icône dans la barre des menus";
+"监听中" = "À l’écoute";
+"确认" = "Confirmer";
+"确认执行" = "Confirmer et exécuter";
+"确认操作" = "Confirmer l’action";
+"移除" = "Supprimer";
+"稍后" = "Plus tard";
+"等待你的回答" = "En attente de votre réponse";
+"等待确认" = "En attente de confirmation";
+"管理权限…" = "Gérer les autorisations…";
+"类型" = "Type";
+"粘贴" = "Coller";
+"系统权限" = "Autorisations système";
+"系统限制，无法请求" = "Restreint par le système. Impossible de demander l’accès.";
+"组合键已被占用或无法注册，请选择其他快捷键。" = "Ce raccourci est déjà utilisé ou ne peut pas être enregistré. Choisissez-en un autre.";
+"组合键已被占用，请选择其他快捷键，或从菜单栏打开 AI 对话。" = "Ce raccourci est déjà utilisé. Choisissez-en un autre ou ouvrez la discussion IA depuis la barre des menus.";
+"组合键已被占用，请选择其他快捷键，或从菜单栏打开剪贴板。" = "Ce raccourci est déjà utilisé. Choisissez-en un autre ou ouvrez le presse-papiers depuis la barre des menus.";
+"组合键已被占用，请选择其他快捷键，或从菜单栏打开搜索窗口。" = "Ce raccourci est déjà utilisé. Choisissez-en un autre ou ouvrez la recherche de fenêtres depuis la barre des menus.";
+"终端" = "Terminal";
+"终端命令" = "Commandes Terminal";
+"编辑" = "Modifier";
+"编辑别名" = "Modifier l’alias";
+"关闭" = "Fermer";
+"网址（如 chatgpt.com）" = "Site web (ex. chatgpt.com)";
+"网页关键词" = "Mots-clés web";
+"置顶窗口" = "Épingler la fenêtre au premier plan";
+"自动化（Chrome、备忘录）" = "Automatisation (Chrome, Notes)";
+"自定义（OpenAI 兼容）" = "Personnalisé (compatible OpenAI)";
+"触发快捷键" = "Raccourcis clavier";
+"计算与换算" = "Calculs et conversions";
+"记录剪贴板历史" = "Enregistrer l’historique du presse-papiers";
+"记忆" = "Mémoire";
+"设置…" = "Réglages…";
+"设置页面" = "Page des réglages";
+"语言" = "Langue";
+"语言更改将在下次启动应用时生效。跟随系统会使用 macOS 的首选语言" = "Les changements de langue prennent effet au prochain lancement. « Suivre le système » utilise la langue préférée de macOS.";
+"请先保存 API Key。" = "Enregistrez d’abord une clé API.";
+"请包含 ⌘、⌥ 或 ⌃" = "Incluez ⌘, ⌥ ou ⌃";
+"请填写 API Key；留空只会保留已保存的 Key。" = "Saisissez une clé API. Laisser vide conserve uniquement la clé existante.";
+"请填写有效的 https 地址与模型名。" = "Saisissez une URL HTTPS valide et un nom de modèle.";
+"请求授权" = "Demander l’accès";
+"请等待当前 AI 任务结束后保存模型设置。" = "Attendez la fin de la tâche IA en cours avant d’enregistrer les réglages du modèle.";
+"请输入有效的网址，例如 chatgpt.com 或 https://example.com。" = "Saisissez un site web valide, tel que chatgpt.com ou https://example.com.";
+"请选择" = "Choisir";
+"账户（如 iCloud）" = "Compte (ex. iCloud)";
+"跟随系统" = "Suivre le système";
+"路线时间（MapKit）" = "Temps de trajet (MapKit)";
+"辅助功能（自动粘贴）" = "Accessibilité (collage automatique)";
+"输入你的任务" = "Saisissez votre tâche";
+"这个关键词已存在，请换一个。" = "Ce mot-clé existe déjà. Choisissez-en un autre.";
+"这个别名已被应用或快捷指令使用。" = "Cet alias est déjà utilisé par une application ou un raccourci.";
+"这个别名或关键词已存在。" = "Cet alias ou ce mot-clé existe déjà.";
+"退出 Asky" = "Quitter Asky";
+"选择…" = "Choisir…";
+"选择文件夹…" = "Choisir un dossier…";
+"添加文件夹…" = "Ajouter un dossier…";
+"尚未添加搜索目录" = "Aucun dossier de recherche ajouté";
+"选择文件或图片" = "Choisir des fichiers ou images";
+"选择要加入文件搜索范围的文件夹。" = "Choisissez un dossier à inclure dans la recherche de fichiers.";
+"通用" = "Général";
+"通知" = "Notifications";
+"通讯录" = "Contacts";
+"重做" = "Rétablir";
+"链接" = "Liens";
+"默认搜索" = "Recherche par défaut";
+"快捷键 %@，点击录制" = "Raccourci %@ ; cliquer pour enregistrer";
+"钥匙串写入失败：%@" = "Échec de l’écriture dans le Trousseau : %@";
+"记忆（%@）" = "Mémoire (%@)";
+"新实例“%@”的配置（凭据只显示这一次）" = "Configuration pour « %@ » (identifiants affichés une seule fois)";
+"%@授权请求失败：%@" = "Échec de la demande d’accès pour %@ : %@";
+"退出码 %@" = "Code de sortie %@";
+"完整输出已保存：%@" = "Sortie complète enregistrée : %@";
+"%@ 请求：%@" = "%@ demande : %@";
+"还有 %@ 项待确认" = "%@ autres éléments en attente de confirmation";
+"删除附件：%@" = "Supprimer la pièce jointe : %@";
+"本地连接启动失败：%@" = "Échec du démarrage de la connexion locale : %@";
+"保存消息失败：%@" = "Échec de l’enregistrement du message : %@";
+"调用 %@…" = "Appel de %@…";
+"AI 运行时已退出（%@）" = "L’environnement d’exécution IA s’est arrêté (%@)";
+"添加附件失败：%@" = "Échec de l’ajout de la pièce jointe : %@";
+"截图失败：%@" = "Échec de la capture d’écran : %@";
+"正在运行快捷指令：%@…" = "Exécution du raccourci : %@…";
+"快捷键注册失败：%@。请选择其他快捷键，或从菜单栏打开剪贴板。" = "Échec de l’enregistrement du raccourci : %@. Choisissez-en un autre ou ouvrez le presse-papiers depuis la barre des menus.";
+"快捷键注册失败：%@。请选择其他快捷键，或从菜单栏打开 AI 对话。" = "Échec de l’enregistrement du raccourci : %@. Choisissez-en un autre ou ouvrez la discussion IA depuis la barre des menus.";
+"快捷键注册失败：%@。请选择其他快捷键，或从菜单栏打开搜索窗口。" = "Échec de l’enregistrement du raccourci : %@. Choisissez-en un autre ou ouvrez la recherche de fenêtres depuis la barre des menus.";
+" · 已确认" = " · Confirmé";
+" · 已固定" = " · Épinglé";
+"来源" = "Sources";
+"请分析这些附件" = "Veuillez analyser ces pièces jointes";
+"对话" = "Conversation";
+" · 缓存" = " · En cache";
+
+"指令" = "Commandes";
+
+"内置指令" = "Commandes intégrées";
+
+"输入指令后按空格，再输入内容。内置指令固定，无需添加或修改。" = "Saisissez une commande, appuyez sur Espace, puis tapez le contenu. Les commandes intégrées sont fixes et ne nécessitent aucune configuration.";
+
+"Google 搜索" = "Recherche Google";
+
+"YouTube 搜索" = "Recherche YouTube";
+
+"抖音搜索" = "Recherche Douyin";
+
+"淘宝搜索" = "Recherche Taobao";
+
+"京东搜索" = "Recherche JD";
+
+"bilibili 搜索" = "Recherche bilibili";
+
+"GitHub 搜索" = "Recherche GitHub";
+"百度搜索" = "Recherche Baidu";
+"花瓣搜索" = "Recherche Huaban";
+"知乎搜索" = "Recherche Zhihu";
+"小红书搜索" = "Recherche Xiaohongshu";
+"微博搜索" = "Recherche Weibo";
+
+"请先填写备忘录中的账户名和已有文件夹名，再点击添加。此处只设置允许访问的范围，不会新建文件夹；系统权限将在使用备忘录时请求。" = "Saisissez le nom du compte et d’un dossier existant dans Notes, puis cliquez sur Ajouter. Cela définit uniquement la portée autorisée sans créer de dossier. L’autorisation système sera demandée lors de l’utilisation de Notes.";
+"此备忘录文件夹已添加。" = "Ce dossier Notes a déjà été ajouté.";
+
+/* Drag-to-add system permissions */
+"请先将 Asky.app 移到“应用程序”文件夹并重新打开，再拖拽授权。" = "Déplacez d’abord Asky.app dans le dossier Applications et rouvrez-le avant de glisser pour autoriser.";
+"拖到系统设置的应用列表" = "Glissez vers la liste d’apps des Réglages Système";
+"Asky 应用授权卡片，拖到系统设置的应用列表" = "Carte d’autorisation Asky, glissez-la vers la liste d’apps des Réglages Système";
+"去授权" = "Accorder l’accès";
+"重新授权" = "Accorder à nouveau";
+"先删除旧条目，再拖入卡片并开启。" = "Supprimez l’ancienne entrée, puis glissez la carte et activez l’accès.";
+"将卡片拖入系统设置，开启 Asky 开关。" = "Glissez la carte dans Réglages Système et activez Asky.";
+"拖拽授权" = "Glisser pour autoriser";
+"关于 Asky" = "À propos d’Asky";
+"版本 %@（%@）" = "Version %@ (%@)";
+"当前版本 %@" = "Version actuelle %@";
+"开源项目" = "Open Source";
+"在 GitHub 查看项目" = "Voir le projet sur GitHub";
+"前往" = "Aller";
+"软件更新" = "Mise à jour de logiciels";
+"从 GitHub Releases 获取最新版本。安装时会下载并校验新版本，退出 Asky 后替换当前应用并删除旧版本，然后自动重新打开。" = "Récupère la dernière version depuis GitHub Releases. L’installation télécharge et vérifie la nouvelle version, remplace l’application actuelle et supprime l’ancienne après la fermeture d’Asky, puis rouvre automatiquement.";
+"安装新版本？" = "Installer la nouvelle version ?";
+"安装并重新打开" = "Installer et relancer";
+"Asky 将退出，用新版本替换并删除当前版本，然后重新打开。" = "Asky va quitter, remplacer et supprimer la version actuelle par la nouvelle, puis se rouvrir.";
+"尚未检查更新" = "Pas encore vérifié";
+"已是最新版本" = "Asky est à jour";
+"发现新版本 %@" = "La version %@ est disponible";
+"查看发布说明" = "Voir les notes de version";
+"安装更新" = "Installer la mise à jour";
+"检查更新" = "Rechercher des mises à jour";
+"正在准备…" = "Préparation…";
+"正在下载…" = "Téléchargement…";
+"正在校验…" = "Vérification…";
+"正在安装…" = "Installation…";
+"自动更新" = "Mises à jour automatiques";
+"在后台下载并校验新版本，在你不使用 Asky 时静默重启完成更新，旧版本会被删除" = "Télécharge et vérifie les nouvelles versions en arrière-plan, puis redémarre silencieusement lorsque vous n’utilisez pas Asky. L’ancienne version est supprimée.";
+"新版本 %@ 已就绪" = "La version %@ est prête";
+"将在你不使用 Asky 时自动完成更新" = "S’installera automatiquement lorsque vous n’utilisez pas Asky";
+"新版本 %@ 已就绪，将在你不使用 Asky 时自动完成更新" = "La version %@ est prête et s’installera automatiquement lorsque vous n’utilisez pas Asky";
+"下载更新" = "Télécharger la mise à jour";
+"立即重启" = "Redémarrer maintenant";
+"立即重启以完成更新？" = "Redémarrer maintenant pour terminer la mise à jour ?";
+"Asky 将退出，用新版本替换当前版本，然后重新打开" = "Asky va quitter, remplacer la version actuelle par la nouvelle, puis se rouvrir.";
+"重启并更新" = "Redémarrer et mettre à jour";
+"无法连接 GitHub：%@" = "Impossible de joindre GitHub : %@";
+"GitHub 上还没有可用的发布版本。" = "Aucune version n’est encore disponible sur GitHub.";
+"最新发布版本中没有适用于 macOS 的安装包。" = "La dernière version ne contient pas de paquet pour macOS.";
+"安装包校验失败，已停止安装。" = "La vérification du paquet a échoué. Installation interrompue.";
+"安装包中没有有效的 Asky.app。" = "Le paquet ne contient pas de fichier Asky.app valide.";
+"请先将 Asky.app 移到“应用程序”文件夹并重新打开，再安装更新。" = "Déplacez Asky.app dans le dossier Applications et rouvrez-le avant d’installer les mises à jour.";
+"没有权限写入 %@，无法替换旧版本。" = "Autorisation d’écriture manquante pour %@ ; impossible de remplacer l’ancienne version.";
+"安装失败：%@" = "Échec de l’installation : %@";
+"版本 %@" = "Version %@";
+
+"安装 Asky" = "Installer Asky";
+"应用程序中已有 Asky，请打开已安装的版本。" = "Asky se trouve déjà dans Applications. Ouvrez la version installée.";
+"打开已安装的版本" = "Ouvrir la version installée";
+"Asky 需要先安装到“应用程序”，才能正常授权和更新。安装后会自动重新打开。" = "Installez Asky dans Applications avant d’accorder des autorisations ou de mettre à jour. L’app se rouvrira automatiquement après l’installation.";
+"无法安装 Asky" = "Impossible d’installer Asky";
+"请在 Finder 中将 Asky.app 拖入“应用程序”，然后从那里重新打开。" = "Glissez Asky.app dans Applications depuis le Finder, puis ouvrez-le depuis cet emplacement.";
+"打开应用程序文件夹" = "Ouvrir le dossier Applications";
+
+"正在准备授权…" = "Préparation de l’accès…";
+"将卡片拖入系统设置，然后重新启动 Asky 使屏幕录制生效。" = "Glissez la carte dans Réglages Système, puis redémarrez Asky pour activer l’enregistrement de l’écran.";
+"仍未生效，请再拖一次。" = "Pas encore actif. Glissez la carte à nouveau.";
+
+"插件" = "Extensions";
+"添加插件" = "Ajouter une extension";
+"安装插件" = "Installer l’extension";
+"仓库链接" = "Dépôt";
+"安装" = "Installer";
+"插件会在本机执行代码。请只安装你信任的仓库。" = "Les extensions exécutent du code sur cet ordinateur. N’installez que des dépôts de confiance.";
+"官方插件" = "Extensions officielles";
+"添加项目，启动指定 Agent 并提交任务" = "Ajoutez des projets, lancez un Agent et soumettez des tâches";
+"已安装" = "Installée";
+"已安装插件" = "Extensions installées";
+"尚未安装插件" = "Aucune extension installée";
+"官方" = "Officielle";
+"自行安装" = "Installée par l’utilisateur";
+"需要配置" = "Configuration requise";
+"配置" = "Configurer";
+"更新" = "Mettre à jour";
+"回退" = "Revenir en arrière";
+"更多操作" = "Plus d’actions";
+"卸载" = "Désinstaller";
+"正在处理插件…" = "Traitement de l’extension…";
+"安装可信插件" = "Installer une extension de confiance";
+"此仓库的插件将能够在本机执行代码。安装表示你信任该来源" = "Cette extension pourra exécuter du code sur cet ordinateur. L’installer signifie que vous faites confiance à sa source.";
+"更新插件" = "Mise à jour de l’extension";
+"回退插件" = "Restauration de l’extension";
+"卸载插件" = "Désinstallation de l’extension";
+"操作完成" = "Opération terminée";
+
+"飞书" = "Lark";
+"通过飞书 CLI 管理文档、日程、任务和消息" = "Gérer les documents, calendriers, tâches et messages avec Lark CLI";
+"关于作者" = "À propos de l’auteur";
+"作者" = "Auteur";
+"欢迎联系我，反馈问题或分享建议。" = "N’hésitez pas à me contacter pour signaler un problème ou partager une suggestion.";
+"联系与反馈" = "Contact et retours";
+"邮箱" = "E-mail";
+"无法打开链接，请检查默认浏览器或邮件应用。" = "Impossible d’ouvrir le lien. Vérifiez votre navigateur ou votre app de messagerie par défaut.";
+"工具调用" = "Appel d’outil";
+"展开错误详情" = "Afficher les détails de l’erreur";
+"收起错误详情" = "Masquer les détails de l’erreur";
+
+"正在加载图片…" = "Chargement de l’image…";
+
+"图片加载失败" = "Échec du chargement de l’image";
+
+"重试" = "Réessayer";
+
+"下载图片" = "Télécharger l’image";
+
+"已保存到下载文件夹" = "Enregistré dans Téléchargements";
+
+"图片下载失败" = "Échec du téléchargement de l’image";
+
+"复制代码" = "Copier le code";
+
+"已复制代码" = "Code copié";
+
+"授权 Chrome 书签" = "Autoriser les favoris Chrome";
+"选择 Chrome 文件夹以允许读取书签。Asky 只读取书签文件，不读取浏览历史。" = "Sélectionnez le dossier Chrome pour autoriser la lecture des favoris. Asky lit uniquement les fichiers de favoris, pas l’historique de navigation.";
+"授权" = "Autoriser";
+
+"Chrome 书签与链接搜索" = "Favoris Chrome et recherche de liens";
+"授权 Chrome 文件夹后启用书签和链接搜索；不读取浏览历史。" = "Autorisez l’accès au dossier Chrome pour activer la recherche de favoris et de liens. L’historique de navigation n’est pas lu.";
+"未授权，请选择 Chrome 书签文件夹" = "Non autorisé. Sélectionnez le dossier des favoris Chrome.";
+"未找到 Chrome 书签目录" = "Dossier des favoris Chrome introuvable.";
+"无法读取 Chrome 书签目录" = "Le dossier des favoris Chrome est inaccessible.";
+
+"请选择 Chrome 或 Chrome 个人资料文件夹" = "Sélectionnez le dossier Chrome ou un dossier de profil Chrome.";
+
+"无法读取所选文件夹中的 Chrome 书签" = "Impossible de lire les favoris Chrome dans le dossier sélectionné";
+"请选择 Chrome 文件夹或它的 Default／Profile 个人资料文件夹，再重新授权。" = "Sélectionnez le dossier Chrome ou son dossier de profil Default / Profile, puis accordez l’accès à nouveau.";
+
+/* Notes folder connection */
+"连接备忘录" = "Connecter Notes";
+"刷新文件夹" = "Actualiser les dossiers";
+"未找到，请取消选择或刷新" = "Introuvable ; désélectionnez ou actualisez";
+"未找到文件夹，请先在 Apple 备忘录中添加账户或创建文件夹，再刷新。" = "Aucun dossier trouvé. Ajoutez un compte ou créez un dossier dans Apple Notes, puis actualisez.";
+"无法读取备忘录文件夹，请重试。" = "Impossible de charger les dossiers Notes. Veuillez réessayer.";
+"打开自动化权限设置…" = "Ouvrir les réglages d’Automatisation…";
+
+"联网搜索" = "Recherche web";
+
+"允许 AI 搜索公开网页" = "Autoriser l’IA à rechercher sur des pages web publiques";
+
+"完全磁盘访问（读取信息）" = "Accès complet au disque (lecture de Messages)";
+"让 AI 读取短信与 iMessage" = "Autoriser l’IA à lire les SMS et iMessage";
+"读取时间范围" = "Plage temporelle";
+"最近 %d 天" = "%d derniers jours";
+"Settings" = "Réglages";
+"Tools" = "Outils";
+"Others" = "Autres";
+
+"短信读取" = "Lecture des messages";
+
+"将通过「%@」插件执行操作。" = "Cette opération sera exécutée via l’extension « %@ ».";
+"允许「%@」执行操作？" = "Autoriser « %@ » à effectuer cette opération ?";
+"操作详情" = "Détails de l’opération";
+"执行这项操作？" = "Effectuer cette opération ?";
+"创建日程？" = "Créer cet événement ?";
+"修改日程？" = "Modifier cet événement ?";
+"删除日程？" = "Supprimer cet événement ?";
+"创建提醒事项？" = "Créer ce rappel ?";
+"创建备忘录？" = "Créer cette note ?";
+"追加备忘录内容？" = "Ajouter à cette note ?";
+"准备信息草稿？" = "Préparer ce brouillon de message ?";
+"运行快捷指令？" = "Exécuter ce raccourci ?";
+"切换浏览器标签页？" = "Basculer vers cet onglet de navigateur ?";
+"保存这条记忆？" = "Enregistrer cette mémoire ?";
+"修改这条记忆？" = "Modifier cette mémoire ?";
+"删除这条记忆？" = "Supprimer cette mémoire ?";
+"删除这一项？" = "Supprimer cet élément ?";
+"标题" = "Titre";
+"正文" = "Corps";
+"路径" = "Chemin";
+
+"通过「%@」%@？" = "%2$@ via « %1$@ » ?";
+"将通过「%@」%@。" = "%2$@ via « %1$@ ».";
+"知识库内容" = "contenu de la base de connaissances";
+"文档" = "document";
+"日程" = "événement";
+"任务" = "tâche";
+"消息" = "message";
+"文件" = "fichier";
+"电子表格" = "feuille de calcul";
+"修改" = "Modifier ";
+"发送" = "Envoyer ";
+"移动" = "Déplacer ";
+
+"%@%@" = "%@ %@";
+
+"外部 MCP 客户端请求执行此操作。" = "Un client MCP externe a demandé cette opération.";
+
+"文档内容" = "contenu du document";
+"日历内容" = "contenu du calendrier";
+"任务内容" = "contenu de la tâche";
+"聊天内容" = "contenu de la discussion";
+"云空间内容" = "contenu Drive";
+"电子表格内容" = "contenu de la feuille de calcul";
+"审批模式" = "Mode d’approbation";
+"自动审批" = "Approbation automatique";
+"完全访问" = "Accès complet";
+"完全访问权限" = "Accès complet";
+
+
+"完全自定义（OpenAI 兼容）" = "Entièrement personnalisé (compatible OpenAI)";
+
+"模型" = "Modèle";
+
+
+"GLM（智谱）" = "GLM (Zhipu)";
+
+"Qwen（通义千问 · 北京）" = "Qwen (Alibaba Cloud · Pékin)";
+
+
+
+"填写 OpenAI 兼容的基础地址，不要包含 /chat/completions；模型名需与服务商提供的名称一致" = "Saisissez une URL de base compatible OpenAI sans /chat/completions ainsi que l’identifiant exact du modèle fourni par votre service.";
+
+"已保存，留空不变" = "Enregistrée — laisser vide pour conserver";
+"输入 API Key" = "Saisir la clé API";
+
+
+"请填写此服务商的 API Key；切换 API 地址后不能沿用原来的 Key。" = "Saisissez la clé API de ce fournisseur. L’ancienne clé ne peut pas être réutilisée après un changement d’URL d’API.";
+
+// Individual exclusion list editor
+"排除的目录名" = "Noms de dossiers exclus";
+"目录名" = "Nom du dossier";
+"排除的应用 Bundle ID" = "Bundle ID d’applications exclus";
+"暂无排除项" = "Aucune exclusion";
+"编辑排除项" = "Modifier l’exclusion";
+"添加排除项" = "Ajouter une exclusion";
+"此排除项已存在" = "Cette exclusion existe déjà";
+"确定" = "OK";
+
+"所选应用没有 Bundle ID，无法添加排除项。" = "L’application sélectionnée n’a pas d’identifiant de paquet (Bundle ID) et ne peut pas être exclue.";
+
+"在访达中显示" = "Afficher dans le Finder";
+"复制文件路径" = "Copier le chemin du fichier";
+"包含的文件夹" = "Dossiers inclus";
+"允许访问的文件夹" = "Dossiers autorisés";
+"刷新" = "Actualiser";
+"连接" = "Connecter";
+"连接备忘录后，选择允许 AI 访问的文件夹" = "Connectez Notes, puis choisissez les dossiers accessibles à l’IA";
+"终端指令" = "Commande Terminal";
+"触发指令" = "Déclencheur";
+"执行命令的终端" = "Terminal pour les commandes";
+"输入 %@ 后按空格，再输入要执行的命令。" = "Tapez %@, appuyez sur Espace, puis saisissez la commande à exécuter.";
+"指令不能为空、包含空格或使用 bm，当前仍使用 %@。" = "Le déclencheur ne peut pas être vide, contenir d’espaces ou être bm ; %@ reste utilisé pour l’instant.";
+"该指令与已有指令或别名重名，输入时将优先进入终端。" = "Ce déclencheur correspond à une commande ou un alias existant ; le terminal aura la priorité.";
+"主动提醒" = "Rappels proactifs";
+"AI 审批模式" = "Mode d’approbation IA";
+"无法更改登录时启动" = "Impossible de modifier l’ouverture à la session";
+"不能包含空格，不区分大小写。" = "Sans espace. Insensible à la casse.";
+"选择应用…" = "Choisir une app…";
+"更换…" = "Modifier…";
+
+"现在" = "Maintenant";
+"稍后提醒" = "Rappeler plus tard";
+"创建日程" = "Créer l’événement";
+"日程已创建" = "Événement créé";
+"日程创建结果" = "Résultat du calendrier";
+"短信未提供结束时间，暂按 1 小时预填，请确认或修改。" = "Le message n’indique pas d’heure de fin. Une durée d’une heure a été préremplie ; veuillez confirmer ou modifier.";
+"短信安排已变化或授权已关闭，请重新检查。" = "Le rendez-vous du message a changé ou l’accès est désactivé. Veuillez vérifier à nouveau.";
+"创建结果待核实，请先检查日历；不会重复创建。" = "Le résultat doit être vérifié. Vérifiez d’abord Calendrier ; aucun doublon ne sera créé.";
+"日程未创建，请重试。" = "L’événement n’a pas été créé. Veuillez réessayer.";
+"开始时间" = "Début";
+"结束时间" = "Fin";
+"须晚于当前时间" = "Doit être dans le futur";
+"须晚于开始时间" = "Doit être après le début";
+"请填写日程标题" = "Saisissez un titre d’événement";
+"地点" = "Lieu";
+"请填写标题和未来的开始时间，结束时间须晚于开始时间。" = "Saisissez un titre et une heure de début future. La fin doit être postérieure au début.";
+"日期" = "Date";
+"时间" = "Heure";
+
+"刚刚" = "À l’instant";
+"%d 分钟前" = "Il y a %d min";
+"%d 小时前" = "Il y a %d h";
+"%d 天前" = "Il y a %d j";
+"展开工具调用" = "Afficher les appels d’outils";
+"收起工具调用" = "Masquer les appels d’outils";
+
+/* Clipboard layout preference */
+
+/* Launcher quit confirmation */
+"关闭 Asky" = "Quitter Asky";
+"关闭 Asky？" = "Quitter Asky ?";
+"关闭后，Asky 将退出。你可以随时重新打开应用。" = "Asky va quitter. Vous pourrez rouvrir l’application à tout moment.";
+
+"无法拷贝文件" = "Impossible de copier le fichier";
+"已拷贝" = "Copié";
+
+/* Command settings search */
+"搜索指令或名称" = "Rechercher des commandes ou noms";
+"未找到匹配的指令" = "Aucune commande correspondante";
+"清除搜索" = "Effacer la recherche";
+
+"搜索指令" = "Commandes de recherche";
+"搜索链接" = "Rechercher des liens";
+"AI 搜索" = "Recherche IA";
+"指令不能为空或包含空格。" = "Les commandes ne peuvent pas être vides ni contenir d’espaces.";
+"该指令与已有指令或别名重名。" = "Cette commande entre en conflit avec une commande ou un alias existant.";
+
+"搜索开启的标签页" = "Rechercher dans les onglets ouverts";
+
+"打开 %@" = "Ouvrir %@";
+"%@：%@" = "%@ : %@";
+"仅打开网页，问题不会传递到网站" = "Ouvre uniquement le site web ; votre question n’y est pas envoyée";
+
+"检查失败" = "Échec de la vérification";
+"记忆文件" = "Fichiers de mémoire";
+"模型服务未返回有效的 HTTP 响应。" = "Le service de modèle n’a pas renvoyé de réponse HTTP valide.";
+"API Key 无效或未通过认证。" = "La clé API est invalide ou l’authentification a échoué.";
+"模型服务账户余额不足，请检查此 API Key 对应的余额或套餐额度。" = "Le solde du compte de modèle est insuffisant. Vérifiez le solde ou le quota associé à cette clé API.";
+"此 API Key 无权访问该模型，请检查模型或套餐权限。" = "Cette clé API n’est pas autorisée à accéder à ce modèle. Vérifiez les autorisations de votre modèle ou forfait.";
+"模型服务限流或额度受限，请稍后重试。" = "Limite de débit ou de quota atteinte pour le service de modèle. Réessayez plus tard.";
+"模型服务拒绝了检查请求。" = "Le service de modèle a refusé la vérification des capacités.";
+"连接失败：%@" = "Échec de la connexion : %@";
+"已点亮 Star，感谢支持！" = "Étoile ajoutée. Merci pour votre soutien !";
+"喜欢 Asky？去 GitHub 点个 Star" = "Vous aimez Asky ? Ajoutez une étoile sur GitHub";
+"你的支持是持续更新的动力" = "Votre soutien aide à faire évoluer Asky";
+"Star 能让更多人发现这个项目" = "Une étoile aide plus de personnes à découvrir ce projet";
+"查看仓库" = "Voir le dépôt";
+"去点 Star" = "Mettre une étoile sur GitHub";
+"好" = "OK";
+"重新启动 Asky" = "Redémarrer Asky";
+"新建日程" = "Nouvel événement";
+"创建结果待核实，请勿重复创建。" = "Le résultat de la création doit être vérifié. Ne le recréez pas.";
+"日程标题" = "Titre de l’événement";
+"修改日期和时间" = "Modifier la date et l’heure";
+"开始" = "Début";
+"结束" = "Fin";
+"小时" = "Heures";
+"分钟" = "Minutes";
+"添加地点" = "Ajouter un lieu";
+"添加备注" = "Ajouter des notes";
+"备注" = "Notes";
+"创建中…" = "Création…";
+"目标日历" = "Calendrier de destination";
+"回到底部" = "Aller en bas";
+"（未安装）" = " (non installé)";
+"正在获取汇率…" = "Récupération des taux de change…";
+"已拷贝路径" = "Chemin copié";
+"没有可写的日历，请先在系统日历中配置。" = "Aucun calendrier modifiable n’est disponible. Configurez-en un d’abord dans Calendrier.";
+"安排已变化或授权已关闭，请重新检查。" = "L’événement a changé ou l’accès a été désactivé. Vérifiez à nouveau.";
+"上一月" = "Mois précédent";
+"下一月" = "Mois suivant";
+"退出" = "Quitter";
+"预览提醒卡片" = "Aperçu des cartes de rappel";
+"预览欢迎页面" = "Aperçu de la page de bienvenue";
+"Work for %ds" = "A travaillé %ds";
+"代码" = "Code";
+"询问 AI：%@" = "Demander à l’IA : %@";
+"运行：%@" = "Exécuter : %@";
+"↩ 在终端中运行" = "↩ Exécuter dans Terminal";
+"%@ · ↩ 复制" = "%@ · ↩ Copier";
+
+"不传入任何内容" = "sans aucune entrée";
+"时间为%@" = "prévu pour %@";
+"时间为%@至%@" = "du %@ au %@";
+"%@将从「%@」改为「%@」" = "modifier %@ de « %@ » à « %@ »";
+"到期时间为%@" = "échéance : %@";
+"追加内容「%@」" = "ajouter « %@ »";
+"添加内容「%@」" = "ajouter « %@ »";
+"改为「%@」" = "remplacer par « %@ »";
+"草稿内容为「%@」" = "brouillon : « %@ »";
+"输入内容为「%@」" = "entrée : « %@ »";
+"%@为「%@」" = "%@ : « %@ »";
+"将在%@中" = "Dans %@, ";
+"将修改%@，" = "Modifier %@ : ";
+"将删除%@，" = "Supprimer %@ : ";
+"将把%@的内容" = "Dans %@, ";
+"将删除%@" = "Supprimer %@";
+"将为%@准备信息草稿，" = "Préparer un brouillon de message pour %@ : ";
+"将运行%@，" = "Exécuter %@, ";
+"将在 Chrome 中" = "Dans Chrome, ";
+"内容为「%@」" = "contenu : « %@ »";
+"新建备忘录「%@」" = "créer la note « %@ »";
+"新建日程「%@」" = "créer l’événement « %@ »";
+"页面地址为「%@」" = "URL de la page : « %@ »";
+"外部应用请求执行这项操作。" = "Une application externe a demandé cette action.";
+"此次只修改重复日程中的这一次" = "Seule cette occurrence de l’événement récurrent sera modifiée";
+"此次只删除重复日程中的这一次" = "Seule cette occurrence de l’événement récurrent sera supprimée";
+"以上时间均按%@显示。" = "Toutes les heures sont affichées en %@. ";
+"另外还有%d项操作需要你确认。" = "%d autres actions attendent votre confirmation.";
+"新建提醒「%@」" = "créer le rappel « %@ »";
+"新建「%@」" = "créer « %@ »";
+"切换到「%@」" = "basculer vers « %@ »";
+"备忘录文件夹" = "dossier Notes";
+"提醒列表" = "liste de rappels";
+"快捷指令可能执行其自身定义的任意操作" = "Le raccourci peut exécuter toute action qu’il définit";
+"只会打开草稿，需要你在 Messages 中手动发送" = "Seul un brouillon sera ouvert. Envoyez-le manuellement dans Messages";
+"到期时间" = "Échéance";
+"改为" = "Remplacer par";
+"草稿" = "Brouillon";
+
+"尚未配置模型，请在设置 › 模型中填写 API 地址、模型名与 Key" = "Aucun modèle n’est configuré. Saisissez l’URL de l’API, le nom du modèle et la clé dans Réglages › Modèle.";
+"模型 API Key 不存在或为空，请在设置 › 模型中重新保存 Key" = "La clé API du modèle est manquante ou vide. Enregistrez-la à nouveau dans Réglages › Modèle.";
+"该会话已有任务在运行。" = "Une tâche est déjà en cours dans cette conversation.";
+"该会话已有任务在运行" = "Une tâche est déjà en cours dans cette conversation";
+"任务已结束" = "La tâche est terminée";
+"已达到自动工具轮数上限，请用户确认后继续" = "La limite de tours d’outils automatiques a été atteinte. Demandez confirmation à l’utilisateur avant de continuer";
+"AI 运行时连接失败：%@" = "Échec de la connexion à l’environnement d’exécution IA : %@";
+"AI 运行时协议版本不匹配：%d" = "Version du protocole d’exécution IA incompatible : %d";
+"AI 运行时启动失败：%@" = "Échec du démarrage de l’environnement d’exécution IA : %@";
+"无法启动 AI 运行时：%@" = "Impossible de démarrer l’environnement d’exécution IA : %@";
+"运行时协议错误：%@" = "Erreur de protocole d’exécution : %@";
+"已达到 %d 轮自动工具上限" = "La limite de %d tours d’outils automatiques a été atteinte";
+"API Key" = "Clé API";
+"打开链接" = "Ouvrir le lien";
+"系统终端" = "Terminal système";
+"%@ 未安装，请在设置 › 指令 › 终端中重新选择。" = "%@ n’est pas installé. Choisissez un autre terminal dans Réglages › Commandes › Terminal.";
+"无法创建终端命令。" = "Impossible de créer la commande Terminal.";
+"请在系统设置 › 隐私与安全性 › 自动化中允许 Asky 控制 %@。" = "Autorisez Asky à contrôler %@ dans Réglages Système › Confidentialité et sécurité › Automatisation.";
+"无法打开终端。" = "Impossible d’ouvrir Terminal.";
+"与 %d 个日程时间重叠" = "Chevauche %d événements";
+
+"快捷指令 %@ 已完成" = "Raccourci %@ terminé";
+"快捷指令 %@：%@" = "Raccourci %@ : %@";
+"快捷指令 %@ 失败：%@" = "Échec du raccourci %@ : %@";
+
+"Asky · 情境提醒" = "Asky · Rappel contextuel";
+"15 分钟后" = "Dans 15 minutes";
+"产品讨论会" = "Réunion produit";
+"14:30 – 15:30 · 3 号会议室\n上次会议约定要带上新版原型，记得提前准备。" = "14:30 – 15:30 · Salle 3\nApportez le prototype mis à jour comme convenu lors de la dernière réunion.";
+"日程：产品讨论会 14:30" = "Événement : Réunion produit à 14:30";
+"记忆：上次会议约定带新版原型" = "Mémoire : Apporter le prototype mis à jour comme convenu";
+"Asky · 出行提醒" = "Asky · Rappel de trajet";
+"该出发了" = "Il est temps de partir";
+"去往望京 SOHO 预计 28 分钟，路况较平时拥堵。" = "Environ 28 minutes pour rejoindre Wangjing SOHO. La circulation est plus dense que d’habitude.";
+"日程：望京 SOHO 拜访 10:30" = "Événement : Visite Wangjing SOHO à 10:30";
+"路况：较平时拥堵" = "Trafic : Plus dense que d’habitude";
+
+"文件夹中没有匹配项目" = "Aucun élément correspondant dans ce dossier";
+
+"无法读取文件夹，请检查访问权限或文件夹是否已移动。" = "Impossible de lire le dossier. Vérifiez les autorisations d’accès ou s’il a été déplacé.";
+
+"搜索与导航" = "Recherche et navigation";
+
+"文件夹导航" = "Navigation dans les dossiers";
+
+"输入框为空时按退格键" = "Retour arrière sur champ vide";
+
+"返回上一层" = "Revenir au dossier parent";
+
+"退出文件夹导航" = "Quitter la navigation dans les dossiers";
+
+"搜索文件" = "Rechercher des fichiers";
+
+"搜索应用" = "Rechercher des applications";
+
+
+"搜索快捷指令" = "Rechercher des raccourcis";
+
+"正在压缩上下文…" = "Compression du contexte…";
+
+"X 搜索" = "Recherche X";
+
+"开启 MapKit 后，地点搜索与路线查询会向地图服务发送必要地点；无需 API Key，不会自动获取当前位置" = "Lorsque MapKit est activé, les recherches de lieux et d’itinéraires envoient les lieux nécessaires au service de cartographie. Aucune clé API n’est requise ; votre position actuelle n’est pas collectée automatiquement.";
+"已复制文件名" = "Nom du fichier copié";
+
+"计算历史" = "Historique des calculs";
+
+"暂无计算记录" = "Aucun historique de calcul";
+
+"基于此继续计算" = "Continuer le calcul";
+
+"删除记录" = "Supprimer l’élément";
+
+"搜索窗口" = "Rechercher des fenêtres";
+
+"窗口" = "Fenêtres";
+
+"切换窗口" = "Basculer vers la fenêtre";
+
+"没有匹配的窗口" = "Aucune fenêtre correspondante";
+
+"请在系统设置中授予 Asky 辅助功能权限后重新搜索窗口" = "Accordez l’accès Accessibilité à Asky dans Réglages Système, puis recherchez à nouveau les fenêtres";
+
+"窗口已关闭或无法切换，请重新搜索" = "La fenêtre a été fermée ou ne peut pas être activée. Effectuez une nouvelle recherche.";
+
+"历史保留时间" = "Durée de conservation";
+
+"8 小时" = "8 heures";
+
+"1 天" = "1 jour";
+
+"3 天" = "3 jours";
+
+"7 天" = "7 jours";
+
+"30 天" = "30 jours";
+
+"屏幕取色" = "Pipette à couleurs";
+"取色" = "Pipette";
+"无法复制所选颜色，请重试。" = "Impossible de copier la couleur sélectionnée. Veuillez réessayer.";
+
+"全局快捷键" = "Raccourcis globaux";
+
+"文件与应用" = "Fichiers et applications";
+
+"执行选中结果" = "Exécuter le résultat sélectionné";
+
+"选择结果或操作" = "Sélectionner un résultat ou une action";
+
+"进入选中文件夹" = "Ouvrir le dossier sélectionné";
+
+"返回上级或退出导航" = "Revenir en arrière ou quitter la navigation";
+
+"关闭菜单、退出导航或隐藏窗口" = "Fermer le menu, quitter la navigation ou masquer la fenêtre";
+
+"打开设置" = "Ouvrir les réglages";
+
+"更多（列表布局）" = "Plus (disposition en liste)";
+
+"选择记录" = "Sélectionner un élément";
+
+"关闭菜单或剪贴板" = "Fermer le menu ou le presse-papiers";
+
+"输入换行" = "Insérer un saut de ligne";
+
+
+"复制文件" = "Copier le fichier";
+
+"复制文件名" = "Copier le nom du fichier";
+
+"展示文件信息" = "Afficher les informations du fichier";
+
+"询问 AI" = "Demander à l’IA";
+
+"更多" = "Plus";
+
+"粘贴到光标位置" = "Coller au curseur";
+
+"复制到剪贴板" = "Copier dans le presse-papiers";
+
+"粘贴并保持窗口开启" = "Coller et garder la fenêtre ouverte";
+
+"选择上一项" = "Sélectionner l’élément précédent";
+
+"选择下一项" = "Sélectionner l’élément suivant";
+
+"选择左侧记录" = "Sélectionner l’élément à gauche";
+
+"选择右侧记录" = "Sélectionner l’élément à droite";
+
+"必填" = "Obligatoire";
+
+
+"表单未生成完整，请在输入框回复。" = "Le formulaire est incomplet. Répondez dans le champ de message.";
+
+"提交回复" = "Envoyer la réponse";
+
+"此表单已结束，可在输入框继续对话。" = "Ce formulaire est terminé. Poursuivez dans le champ de message.";
+
+"时长" = "Durée";
+
+"秒钟" = "Secondes";
+
+"窗口已关闭或无法操作，请重新搜索" = "La fenêtre a été fermée ou ne prend pas en charge cette action. Effectuez une nouvelle recherche.";
+
+"窗口操作需要辅助功能权限，请在系统设置中允许 Asky" = "Les actions sur les fenêtres nécessitent l’accès Accessibilité. Autorisez Asky dans Réglages Système.";
+
+
+"切换到上一块屏幕" = "Déplacer vers l’écran précédent";
+"切换到下一块屏幕" = "Déplacer vers l’écran suivant";
+"当前仅有一块屏幕，无法切换" = "Un seul écran est connecté";
+
+"请先退出全屏，再切换屏幕" = "Quittez le mode plein écran avant de déplacer vers un autre écran";
+
+"搜索插件或命令" = "Rechercher des extensions ou commandes";
+
+"对话历史" = "Historique des conversations";
+
+"保留时间" = "Conservation";
+
+"90 天" = "90 jours";
+
+"永久" = "Toujours";
+
+"对话历史清理失败，将自动重试。" = "Échec du nettoyage de l’historique des conversations. Une nouvelle tentative aura lieu automatiquement.";
+
+"部分对话文件未能清理，将自动重试。" = "Certains fichiers de conversation n’ont pas pu être supprimés. Une nouvelle tentative aura lieu automatiquement.";
+
+"对话仍有任务正在执行，请稍后重试。" = "Une tâche est toujours en cours dans cette conversation. Réessayez dans un instant.";
+
+"思考中…" = "Réflexion…";
+
+
+"信息" = "Messages";
+
+"自己填写" = "Saisir ma propre réponse";
+"输入你的回答" = "Saisissez votre réponse";
+
+"清空对话历史" = "Effacer l’historique des discussions";
+
+"清空对话历史？" = "Effacer l’historique des discussions ?";
+
+"删除全部聊天和附件，保留已保存的长期记忆。" = "Supprime toutes les discussions et pièces jointes. La mémoire à long terme enregistrée est conservée.";
+
+"清空" = "Effacer";
+
+/* Conversation avatar palette */
+"头像颜色" = "Couleur de l’avatar";
+"蓝色" = "Bleu";
+"黄色" = "Jaune";
+"紫色" = "Violet";
+"绿色" = "Vert";
+"粉色" = "Rose";
+
+/* Login item authorization */
+"请在系统设置中允许 Asky 登录时启动。" = "Autorisez Asky à s’ouvrir à la session dans Réglages Système.";
+"打开登录项设置…" = "Ouvrir les réglages d’ouverture…";
+"无法确认登录项状态，请在系统设置中检查。" = "Impossible de vérifier l’état d’ouverture à la session. Vérifiez dans Réglages Système.";
+
+/* Chat selection */
+"添加到对话" = "Ajouter à la discussion";
+"移除引用" = "Supprimer la citation";
+"引用的文本 %d" = "Texte cité %d";
+
+"自定义头像" = "Personnaliser l’avatar";
+"造型" = "Forme";
+"表情" = "Expression";
+"颜色" = "Couleur";
+"软糖" = "Bonbon";
+"幽灵" = "Fantôme";
+"微笑" = "Sourire";
+"墨镜" = "Lunettes de soleil";
+"眨眼" = "Clin d’œil";
+"困困" = "Endormi";
+"小怪物" = "Monstre";
+"正圆" = "Cercle";
+"圆齿" = "Rouage arrondi";
+
+"Asky 回应了 %@" = "Asky a réagi avec %@";
+
+"加载更新的消息" = "Charger les messages plus récents";
+
+"撤销 MCP 授权" = "Révoquer";
+
+"模型配置" = "Configuration du modèle";
+"智能体" = "Agent";
+"个性化" = "Personnalisation";
+"回复风格" = "Style de réponse";
+"亲和" = "Amical";
+"严谨" = "Rigoureux";
+"自然轻松，像靠谱的朋友一样直接聊天" = "Chaleureux et naturel, comme une discussion directe avec un ami fiable";
+"客观克制、条理清晰，注重事实与逻辑" = "Objectif, mesuré et structuré, centré sur les faits et la logique";
+"自定义提示词" = "Instructions personnalisées";
+"补充称呼、回答偏好或背景信息，叠加在所选风格之上" = "Ajoutez votre prénom, vos préférences de réponse ou votre contexte ; appliqué en complément du style choisi";
+"例如：叫我 Alex；技术问题优先给 Swift 示例；回答尽量简短" = "Ex. : Appelle-moi Alex ; privilégie des exemples Swift pour les questions techniques ; sois concis";
+"可选，留空仅使用所选风格" = "Facultatif ; laisser vide pour utiliser uniquement le style choisi";
+"已保存自定义提示词" = "Instructions personnalisées enregistrées";
+
+/* Reply reference navigation */
+"查看原回复" = "Voir la réponse d’origine";
+"原回复已不可用" = "La réponse d’origine n’est plus disponible";
+
+"预览图片" = "Aperçu de l’image";
+
+"图片预览" = "Aperçu d’image";
+"文本预览" = "Aperçu de texte";
+"快速预览" = "Aperçu rapide";
+"无法预览此文件" = "Impossible de prévisualiser ce fichier.";
+
+"图片来源" = "Source de l’image";
+
+"无法打开链接" = "Impossible d’ouvrir le lien";
+
+"上一张图片" = "Image précédente";
+
+"下一张图片" = "Image suivante";
+
+/* Composer inline tags */
+"粘贴文本 · %d 字" = "Collé · %d car.";
+"图片附件" = "Pièce jointe image";
+"文件附件" = "Pièce jointe fichier";
+"粘贴的文本" = "Texte collé";
+"划词引用" = "Extrait cité";
+"%d 字" = "%d car.";
+"展开到输入框" = "Déplier dans le champ de saisie";
+
+/* Onboarding */
+"欢迎使用 Asky" = "Bienvenue dans Asky";
+"欢迎" = "Bienvenue";
+"权限" = "Autorisations";
+"快捷键" = "Raccourcis";
+"搜索、剪贴板与 AI，一个快捷键呼出" = "Recherche, presse-papiers et IA en un seul raccourci";
+"快速搜索" = "Recherche rapide";
+"本地检索应用、文件、窗口、书签与计算，不联网也能用" = "Trouvez apps, fichiers, fenêtres, favoris et calculs hors ligne";
+"自动记录文字、图片与文件，支持搜索、预览与快速粘贴" = "Enregistrez texte, images et fichiers avec recherche, aperçu et collage instantanés";
+"按需唤起的原生助手，自带 API Key 即可对话与调用系统工具" = "Assistant natif à la demande avec votre clé API et les outils système";
+"Asky 常驻顶部菜单栏，随时通过快捷键唤起" = "Asky reste dans votre barre des menus et s’ouvre à tout moment par raccourci";
+"授予常用权限" = "Accorder les autorisations recommandées";
+"只需按需授权，日历、提醒事项和备忘录会在首次使用时再请求" = "N’accordez que ce dont vous avez besoin. Calendrier, Rappels et Notes demanderont lors de la première utilisation.";
+"辅助功能" = "Accessibilité";
+"推荐" = "Recommandé";
+"用于剪贴板自动粘贴与应用窗口搜索" = "Requis pour le collage automatique du presse-papiers et le changement de fenêtre";
+"Chrome 书签与链接" = "Favoris et liens Chrome";
+"可选" = "Facultatif";
+"用于检索 Chrome 本地书签与已知站点，不读取浏览历史" = "Recherchez dans les favoris Chrome locaux et les sites connus sans lire l’historique";
+"权限随时可在「设置 › 系统权限」中调整或撤销" = "Vous pouvez modifier ou révoquer les autorisations à tout moment dans Réglages › Autorisations système.";
+"未授权" = "Non accordé";
+"确认触发快捷键" = "Vérifier les raccourcis globaux";
+"点击按钮即可录制新组合键，或直接保留默认设置" = "Cliquez sur un bouton pour enregistrer un nouveau raccourci, ou conservez les valeurs par défaut.";
+"常用内置指令" = "Commandes intégrées pratiques";
+"分类检索应用或文件" = "Filtrer les apps ou fichiers";
+"切换已打开的应用窗口" = "Basculer entre les fenêtres ouvertes";
+"屏幕取色与计算历史" = "Pipette et historique des calculs";
+"网页搜索与终端命令" = "Recherche web et Terminal";
+"配置 AI 助手（可选）" = "Configurer l’assistant IA (facultatif)";
+"不配置模型也能使用搜索、剪贴板与快速预览；API Key 仅保存在本机钥匙串" = "La recherche, le presse-papiers et l’aperçu fonctionnent sans modèle. Les clés API restent dans le Trousseau.";
+"AI 模型已就绪" = "Le modèle IA est prêt";
+"修改配置" = "Modifier la configuration";
+"获取 API Key" = "Obtenir une clé API";
+"稍后也可随时在「设置 › 模型配置」中填写或更改" = "Vous pourrez configurer ou modifier cela plus tard dans Réglages › Configuration du modèle.";
+"跳过引导" = "Ignorer";
+"上一步" = "Précédent";
+"继续" = "Continuer";
+"开始使用 Asky" = "Commencer à utiliser Asky";
+"开始设置" = "Commencer";
+"跳过" = "Ignorer";
+"开启常用权限" = "Activer les autorisations essentielles";
+"只申请必要能力，日历和备忘录会在首次使用时再询问" = "Uniquement l’essentiel maintenant. Calendrier et Notes demanderont lors de la première utilisation.";
+"必备" = "Essentiel";
+"开机自动在菜单栏就绪" = "Prêt dans la barre des menus à l’ouverture de session";
+"已开启" = "Activé";
+"一切就绪" = "Tout est prêt";
+"随时按快捷键呼出 Asky，AI 助手可在需要时再配置" = "Ouvrez Asky à tout moment par raccourci. Vous pourrez configurer l’IA quand vous le souhaitez.";
+"不配置模型也能畅用搜索、剪贴板与预览" = "Recherche, presse-papiers et aperçu fonctionnent hors ligne sans modèle";
+"现在配置" = "Configurer maintenant";
+"你好，欢迎使用 Asky" = "Bonjour, bienvenue dans Asky";
+"随时呼出 Asky" = "Ouvrez Asky à tout moment";
+"你可以在这里微调快捷键，AI 助手留到需要时再配置" = "Ajustez les raccourcis ici, ou configurez l’IA plus tard.";
+"开始使用" = "Commencer";
+"自动粘贴与窗口切换" = "Collage automatique et changement de fenêtre";
+"Chrome 书签" = "Favoris Chrome";
+"快速搜索本地书签" = "Rechercher dans les favoris locaux";
+"按需开启，随时可在设置中调整" = "Activez selon vos besoins. Modifiable à tout moment dans les Réglages.";
+"随时按快捷键呼出" = "Ouvrez Asky à tout moment par raccourci";
+"设置快捷键" = "Définir les raccourcis";
+"配置 AI 助手" = "Configurer l’assistant IA";
+"应用、文件、窗口、书签与计算，离线也能用" = "Apps, fichiers, fenêtres, favoris et calculs hors ligne";
+"自动记录文字、图片与文件，随时检索粘贴" = "Enregistre texte, images et fichiers avec recherche et collage instantanés";
+"原生 AI 助手" = "Assistant IA natif";
+"按需唤起对话与系统工具，自带 API Key 即用" = "Discussion et outils système à la demande avec votre propre clé API";
+"搜索应用、文件与指令" = "Rechercher apps, fichiers et commandes";
+"浏览并粘贴最近复制的内容" = "Parcourir et coller les éléments récents";
+"随时呼出对话窗口" = "Ouvrir la fenêtre de discussion à tout moment";
+"请填写有效的 https 地址与模型名" = "Saisissez une URL https valide et un nom de modèle";
+"请填写此服务商的 API Key；切换 API 地址后不能沿用原来的 Key" = "Saisissez une clé API pour ce fournisseur ; l’ancienne clé ne peut pas être réutilisée après un changement d’URL";
+"请先保存 API Key" = "Enregistrez d’abord votre clé API";
+"分享回复" = "Partager la réponse";
+"复制图片" = "Copier l’image";
+"已复制图片" = "Image copiée";
+"保存图片" = "Enregistrer l’image";
+"已保存图片" = "Image enregistrée";
+"系统分享" = "Partager";
+"生成分享图片失败" = "Échec de la génération de l’image de partage";
+"分享失败" = "Échec du partage";
+"复制选中内容" = "Copier la sélection";
+"选择时间" = "Choisir l’heure";
+"选择时长" = "Choisir la durée";
+"选择日期" = "Choisir la date";
+"选择日期与时间" = "Choisir la date et l’heure";
+"选择时间段" = "Choisir une plage horaire";
+"选择日期范围" = "Choisir une plage de dates";
+"选择结束时间" = "Choisir l’heure de fin";
+"选择结束日期" = "Choisir la date de fin";
+"请选择结束时间" = "Veuillez choisir une heure de fin";
+"归零" = "Réinitialiser";
+"今天" = "Aujourd’hui";
+"完成" = "Terminé";
+"贴表情" = "Ajouter une réaction";
+"分享" = "Partager";
+"回复" = "Répondre";
+"移除表情" = "Supprimer la réaction";
+"已贴表情 %@" = "Réaction %@ ajoutée";
+"删除这条消息？" = "Supprimer ce message ?";
+"这会永久删除你的消息。此操作无法撤销" = "Votre message sera définitivement supprimé. Cette action est irréversible.";
+"展开全部表情" = "Afficher tous les emojis";
+"收起全部表情" = "Masquer tous les emojis";
+"笑脸和人物" = "Smileys et personnes";
+"手势与动作" = "Gestes et actions";
+"爱心与符号" = "Cœurs et symboles";
+"动物与自然" = "Animaux et nature";
+"食物与饮品" = "Nourriture et boissons";
+"活动与运动" = "Activités";
+"旅行与地点" = "Voyages et lieux";
+"物品与工具" = "Objets";
+"整轮回复" = "Réponse complète";
+"仅此条" = "Cette bulle";
+"至" = "à";
+"AI 服务当前不可用，请稍后重试或重启 Asky" = "Le service IA est actuellement indisponible. Réessayez plus tard ou redémarrez Asky.";
+"保存消息失败，请稍后重试" = "Impossible d’enregistrer le message. Veuillez réessayer plus tard.";
+"AI 服务意外中断，未能完成回复，请重试" = "Le service IA s’est arrêté de manière inattendue avant la fin de la réponse. Veuillez réessayer.";
+"旧版系统提示词" = "Ancien prompt système";
+"已保留升级前保存的文本，不会自动生效。可按需复制部分内容到上方自定义提示词。" = "Conservé depuis avant la mise à niveau et inactif. Copiez les parties souhaitées dans les instructions personnalisées ci-dessus.";
+"修改其他设置不会丢失此文本" = "La modification d’autres réglages n’effacera pas ce texte";
+"复制旧文本" = "Copier l’ancien texte";
+"移除旧文本" = "Supprimer l’ancien texte";
+"换算默认值" = "Conversions par défaut";
+"默认目标时区" = "Fuseau horaire cible par défaut";
+"默认目标货币" = "Devise cible par défaut";
+"搜索…" = "Rechercher…";
+"搜索时区…" = "Rechercher un fuseau horaire…";
+"搜索货币…" = "Rechercher une devise…";
+"无匹配结果" = "Aucun résultat correspondant";
+"数字千分位分隔" = "Séparateur de milliers";
+"为计算与换算结果添加英文千分位逗号（如 1,234,567.89）" = "Formater les résultats de calcul et de conversion avec des séparateurs de milliers (ex. 1,234,567.89)";
+"目标屏幕当前处于全屏状态，无法移入" = "L’écran cible est en plein écran et ne peut pas recevoir de fenêtre";

@@ -4,10 +4,13 @@ import Foundation
 public enum ApplicationLanguage: String, CaseIterable, Codable, Sendable {
     case system
     case simplifiedChinese = "zh-Hans"
+    case traditionalChinese = "zh-Hant"
     case english = "en"
     case japanese = "ja"
     case korean = "ko"
     case spanish = "es"
+    case french = "fr"
+    case portuguese = "pt"
 }
 
 extension ToolService {

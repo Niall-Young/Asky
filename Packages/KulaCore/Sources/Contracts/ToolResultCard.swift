@@ -680,7 +680,11 @@ public struct ToolResultCard: Sendable, Hashable, Codable, Identifiable {
         let lang = CoreLocalization.normalizedLanguage(language)
         if let raw = nonEmpty(groupName) {
             let lower = raw.lowercased()
-            let genericNames: Set<String> = ["日历", "calendar", "日程", "events", "カレンダー", "予定", "캘린더", "일정", "calendario", "eventos"]
+            let genericNames: Set<String> = [
+                "日历", "日曆", "行事曆", "calendar", "日程", "行程", "events",
+                "カレンダー", "予定", "캘린더", "일정",
+                "calendario", "eventos", "calendrier", "événements", "calendário"
+            ]
             if !genericNames.contains(lower) {
                 switch lang {
                 case "en":
@@ -703,6 +707,21 @@ public struct ToolResultCard: Sendable, Hashable, Codable, Identifiable {
                         return raw
                     }
                     return "Calendario \(raw)"
+                case "fr":
+                    if lower.hasPrefix("calendrier ") || lower.hasSuffix("calendrier") || lower.hasSuffix("événements") {
+                        return raw
+                    }
+                    return "Calendrier \(raw)"
+                case "pt":
+                    if lower.hasPrefix("calendário ") || lower.hasSuffix("calendário") || lower.hasSuffix("eventos") {
+                        return raw
+                    }
+                    return "Calendário \(raw)"
+                case "zh-Hant":
+                    if raw.hasSuffix("行程") || raw.hasSuffix("行事曆") || raw.hasSuffix("日程") {
+                        return raw
+                    }
+                    return "\(raw)行程"
                 default:
                     if raw.hasSuffix("日程") {
                         return raw
@@ -740,6 +759,21 @@ public struct ToolResultCard: Sendable, Hashable, Codable, Identifiable {
                     return raw
                 }
                 return "Recordatorios: \(raw)"
+            case "fr":
+                if lower.hasPrefix("rappels") || lower.hasSuffix("rappels") {
+                    return raw
+                }
+                return "Rappels : \(raw)"
+            case "pt":
+                if lower.hasPrefix("lembretes") || lower.hasSuffix("lembretes") {
+                    return raw
+                }
+                return "Lembretes: \(raw)"
+            case "zh-Hant":
+                if raw.hasSuffix("事項提醒") || raw.hasSuffix("提醒事項") || raw.hasSuffix("提醒") {
+                    return raw
+                }
+                return "\(raw)事項提醒"
             default:
                 if raw.hasSuffix("事项提醒") || raw.hasSuffix("提醒事项") || raw.hasSuffix("提醒") {
                     return raw
@@ -752,8 +786,9 @@ public struct ToolResultCard: Sendable, Hashable, Codable, Identifiable {
 
     private static func isDefaultReminderList(_ name: String) -> Bool {
         let normalized = name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        return normalized == "提醒" || normalized == "提醒事项" || normalized == "reminders"
-            || normalized == "リマインダー" || normalized == "미리 알림" || normalized == "recordatorios"
+        return normalized == "提醒" || normalized == "提醒事项" || normalized == "提醒事項"
+            || normalized == "reminders" || normalized == "リマインダー" || normalized == "미리 알림"
+            || normalized == "recordatorios" || normalized == "rappels" || normalized == "lembretes"
     }
 
     private static func isLegacyCountHeadline(_ headline: String, suffixes: [String]) -> Bool {
@@ -820,6 +855,10 @@ public struct ToolResultCard: Sendable, Hashable, Codable, Identifiable {
                 return "\(formatShortDate(start, calendar: calendar, language: language)) – \(eDay)"
             case "es":
                 return "\(s.day ?? 0)–\(eDay) \(spanishShortMonths[s.month ?? 0])"
+            case "fr":
+                return "\(s.day ?? 0)–\(eDay) \(frenchShortMonths[s.month ?? 0])"
+            case "pt":
+                return "\(s.day ?? 0)–\(eDay) \(portugueseShortMonths[s.month ?? 0])"
             case "ko":
                 return "\(formatShortDate(start, calendar: calendar, language: language)) – \(eDay)일"
             default:
@@ -876,6 +915,24 @@ public struct ToolResultCard: Sendable, Hashable, Codable, Identifiable {
         "", "dom", "lun", "mar", "mié", "jue", "vie", "sáb"
     ]
 
+    private static let frenchShortMonths = [
+        "", "janv.", "févr.", "mars", "avr.", "mai", "juin",
+        "juil.", "août", "sept.", "oct.", "nov.", "déc."
+    ]
+
+    private static let frenchShortWeekdays = [
+        "", "dim.", "lun.", "mar.", "mer.", "jeu.", "ven.", "sam."
+    ]
+
+    private static let portugueseShortMonths = [
+        "", "jan.", "fev.", "mar.", "abr.", "mai.", "jun.",
+        "jul.", "ago.", "set.", "out.", "nov.", "dez."
+    ]
+
+    private static let portugueseShortWeekdays = [
+        "", "dom.", "seg.", "ter.", "qua.", "qui.", "sex.", "sáb."
+    ]
+
     private static let japaneseShortWeekdays = [
         "", "日", "月", "火", "水", "木", "金", "土"
     ]
@@ -893,6 +950,10 @@ public struct ToolResultCard: Sendable, Hashable, Codable, Identifiable {
             return "\(englishShortMonths[m]) \(d)"
         case "es" where (1...12).contains(m):
             return "\(d) \(spanishShortMonths[m])"
+        case "fr" where (1...12).contains(m):
+            return "\(d) \(frenchShortMonths[m])"
+        case "pt" where (1...12).contains(m):
+            return "\(d) \(portugueseShortMonths[m])"
         case "ko":
             return "\(m)월 \(d)일"
         default:
@@ -912,12 +973,22 @@ public struct ToolResultCard: Sendable, Hashable, Codable, Identifiable {
         case "es" where (1...12).contains(m):
             let wdLabel = (1...7).contains(wd) ? spanishShortWeekdays[wd] : ""
             return wdLabel.isEmpty ? "\(d) \(spanishShortMonths[m])" : "\(d) \(spanishShortMonths[m]), \(wdLabel)"
+        case "fr" where (1...12).contains(m):
+            let wdLabel = (1...7).contains(wd) ? frenchShortWeekdays[wd] : ""
+            return wdLabel.isEmpty ? "\(d) \(frenchShortMonths[m])" : "\(d) \(frenchShortMonths[m]), \(wdLabel)"
+        case "pt" where (1...12).contains(m):
+            let wdLabel = (1...7).contains(wd) ? portugueseShortWeekdays[wd] : ""
+            return wdLabel.isEmpty ? "\(d) \(portugueseShortMonths[m])" : "\(d) \(portugueseShortMonths[m]), \(wdLabel)"
         case "ja":
             let wdLabel = (1...7).contains(wd) ? "(\(japaneseShortWeekdays[wd]))" : ""
             return "\(m)月\(d)日\(wdLabel)"
         case "ko":
             let wdLabel = (1...7).contains(wd) ? "(\(koreanShortWeekdays[wd]))" : ""
             return "\(m)월 \(d)일 \(wdLabel)".trimmingCharacters(in: .whitespaces)
+        case "zh-Hant":
+            let weekdays = ["", "週日", "週一", "週二", "週三", "週四", "週五", "週六"]
+            let wdLabel = (1...7).contains(wd) ? weekdays[wd] : ""
+            return "\(m)月\(d)日 \(wdLabel)".trimmingCharacters(in: .whitespaces)
         default:
             let weekdays = ["", "周日", "周一", "周二", "周三", "周四", "周五", "周六"]
             let wdLabel = (1...7).contains(wd) ? weekdays[wd] : ""
@@ -930,7 +1001,7 @@ public struct ToolResultCard: Sendable, Hashable, Codable, Identifiable {
         let hours = totalMinutes / 60
         let mins = totalMinutes % 60
         switch CoreLocalization.normalizedLanguage(language) {
-        case "en", "es":
+        case "en", "es", "fr", "pt":
             if hours > 0 && mins > 0 { return "\(hours) h \(mins) min" }
             if hours > 0 { return "\(hours) h" }
             return "\(mins) min"
@@ -942,6 +1013,10 @@ public struct ToolResultCard: Sendable, Hashable, Codable, Identifiable {
             if hours > 0 && mins > 0 { return "\(hours)시간 \(mins)분" }
             if hours > 0 { return "\(hours)시간" }
             return "\(mins)분"
+        case "zh-Hant":
+            if hours > 0 && mins > 0 { return "\(hours) 小時 \(mins) 分鐘" }
+            if hours > 0 { return "\(hours) 小時" }
+            return "\(mins) 分鐘"
         default:
             if hours > 0 && mins > 0 { return "\(hours) 小时 \(mins) 分钟" }
             if hours > 0 { return "\(hours) 小时" }

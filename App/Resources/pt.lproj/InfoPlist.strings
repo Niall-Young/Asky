@@ -1,0 +1,4 @@
+"NSCalendarsFullAccessUsageDescription" = "O Asky lê ou cria eventos do calendário e verifica conflitos quando você solicita explicitamente.";
+"NSRemindersFullAccessUsageDescription" = "O Asky lê ou cria lembretes quando você solicita explicitamente.";
+"NSContactsUsageDescription" = "O Asky identifica contatos para tarefas iniciadas por você.";
+"NSAppleEventsUsageDescription" = "O Asky lista e alterna abas do Chrome, além de pesquisar e adicionar conteúdo em pastas autorizadas do Notas.";

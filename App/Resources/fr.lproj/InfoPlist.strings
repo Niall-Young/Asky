@@ -1,0 +1,4 @@
+"NSCalendarsFullAccessUsageDescription" = "Asky lit ou crée des événements de calendrier et vérifie les conflits uniquement lorsque vous le demandez explicitement.";
+"NSRemindersFullAccessUsageDescription" = "Asky lit ou crée des rappels uniquement lorsque vous le demandez explicitement.";
+"NSContactsUsageDescription" = "Asky identifie les contacts pour les tâches que vous lancez.";
+"NSAppleEventsUsageDescription" = "Asky liste et bascule les onglets Chrome, et recherche ou ajoute du contenu dans les dossiers Notes autorisés.";

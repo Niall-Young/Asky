@@ -35,14 +35,21 @@ final class ConfirmationCenter {
     /// the adapter's field list or raw tool arguments in the alert.
     static func message(for request: ConfirmationRequest, remaining: Int) -> String {
         let preferred = Bundle.main.preferredLocalizations.first ?? "zh-Hans"
-        let isChinese = preferred.hasPrefix("zh")
-        let isJapanese = preferred.hasPrefix("ja")
+        let lowerPreferred = preferred.lowercased()
+        let isTraditionalChinese = lowerPreferred.hasPrefix("zh-hant") || lowerPreferred.hasPrefix("zh_hant")
+            || lowerPreferred.hasPrefix("zh-tw") || lowerPreferred.hasPrefix("zh-hk") || lowerPreferred.hasPrefix("zh-mo")
+        let isChinese = lowerPreferred.hasPrefix("zh")
+        let isSimplifiedChinese = isChinese && !isTraditionalChinese
+        let isJapanese = lowerPreferred.hasPrefix("ja")
         let usesCJKPunctuation = isChinese || isJapanese
         let localeIdentifier: String = switch true {
+        case isTraditionalChinese: "zh_Hant"
         case isChinese: "zh_CN"
         case isJapanese: "ja"
-        case preferred.hasPrefix("ko"): "ko"
-        case preferred.hasPrefix("es"): "es"
+        case lowerPreferred.hasPrefix("ko"): "ko"
+        case lowerPreferred.hasPrefix("es"): "es"
+        case lowerPreferred.hasPrefix("fr"): "fr"
+        case lowerPreferred.hasPrefix("pt"): "pt"
         default: "en"
         }
         func format(_ key: String, _ values: CVarArg...) -> String {
@@ -124,13 +131,13 @@ final class ConfirmationCenter {
         } else if request.tool == "memory_save", target.hasPrefix("记忆 ") {
             target = "记忆文件「" + target.dropFirst("记忆 ".count) + "」"
         }
-        if !isChinese {
+        if !isSimplifiedChinese {
             for (prefix, key) in [("备忘录文件夹「", "备忘录文件夹"), ("备忘录「", "备忘录"),
                                   ("苹果日历的", "日历"), ("日程「", "日程"), ("提醒列表「", "提醒列表"),
                                   ("记忆文件「", "记忆文件"), ("记忆「", "记忆"), ("快捷指令「", "快捷指令")] {
                 if target.hasPrefix(prefix) {
                     let suffix = String(target.dropFirst(prefix.count))
-                    let separator = isJapanese ? "" : " "
+                    let separator = (isJapanese || isTraditionalChinese) ? "" : " "
                     target = NSLocalizedString(key, comment: "Confirmation target type") + separator + (prefix.hasSuffix("「") ? "「" : "") + suffix
                     break
                 }

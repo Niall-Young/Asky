@@ -24,6 +24,14 @@ public enum CoreLocalization {
         if code.hasPrefix("ja") { return "ja" }
         if code.hasPrefix("ko") { return "ko" }
         if code.hasPrefix("es") { return "es" }
+        if code.hasPrefix("fr") { return "fr" }
+        if code.hasPrefix("pt") { return "pt" }
+        if code.hasPrefix("zh-hant") || code.hasPrefix("zh_hant")
+            || code.hasPrefix("zh-tw") || code.hasPrefix("zh_tw")
+            || code.hasPrefix("zh-hk") || code.hasPrefix("zh_hk")
+            || code.hasPrefix("zh-mo") || code.hasPrefix("zh_mo") {
+            return "zh-Hant"
+        }
         return "zh-Hans"
     }
 

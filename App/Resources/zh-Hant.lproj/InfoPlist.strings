@@ -1,0 +1,4 @@
+"NSCalendarsFullAccessUsageDescription" = "Asky 會在你明確要求時讀取或建立行事曆事件，並用於衝突檢查。";
+"NSRemindersFullAccessUsageDescription" = "Asky 會在你明確要求時讀取或建立提醒事項。";
+"NSContactsUsageDescription" = "Asky 用於在你發起的任務中確認聯絡人。";
+"NSAppleEventsUsageDescription" = "Asky 用於列出與切換 Chrome 分頁，以及在已授權的備忘錄資料夾中搜尋與附加內容。";

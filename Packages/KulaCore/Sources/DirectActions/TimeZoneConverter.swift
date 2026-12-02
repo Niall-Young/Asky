@@ -275,6 +275,8 @@ public enum TimeZoneConverter {
             Locale(identifier: "ja"),
             Locale(identifier: "ko"),
             Locale(identifier: "es"),
+            Locale(identifier: "fr"),
+            Locale(identifier: "pt"),
         ]
         for (regionCode, tz) in TimeZoneData.countryPrimaryTimeZones {
             for locale in locales {
@@ -298,10 +300,13 @@ public enum TimeZoneConverter {
         var map: [String: String] = [:]
         let locales = [
             Locale(identifier: "zh_Hans"),
+            Locale(identifier: "zh_Hant"),
             Locale(identifier: "en_US_POSIX"),
             Locale(identifier: "ja"),
             Locale(identifier: "ko"),
             Locale(identifier: "es"),
+            Locale(identifier: "fr"),
+            Locale(identifier: "pt"),
         ]
         let styles: [TimeZone.NameStyle] = [.generic, .standard, .daylightSaving]
         // Seed presets first so canonical preset zones win over obscure aliases sharing a localized name.
