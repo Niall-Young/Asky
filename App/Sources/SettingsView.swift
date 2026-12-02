@@ -448,7 +448,10 @@ private struct GeneralSettings: View {
                     SettingsChoice(selection: $app.preferences.language, options: [
                         (ApplicationLanguage.system, NSLocalizedString("跟随系统", comment: "")),
                         (ApplicationLanguage.simplifiedChinese, "简体中文"),
-                        (ApplicationLanguage.english, "English")
+                        (ApplicationLanguage.english, "English"),
+                        (ApplicationLanguage.japanese, "日本語"),
+                        (ApplicationLanguage.korean, "한국어"),
+                        (ApplicationLanguage.spanish, "Español")
                     ]).fixedSize()
                 } label: {
                     VStack(alignment: .leading, spacing: 4) {

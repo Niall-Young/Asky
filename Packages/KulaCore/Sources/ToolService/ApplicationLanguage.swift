@@ -5,6 +5,9 @@ public enum ApplicationLanguage: String, CaseIterable, Codable, Sendable {
     case system
     case simplifiedChinese = "zh-Hans"
     case english = "en"
+    case japanese = "ja"
+    case korean = "ko"
+    case spanish = "es"
 }
 
 extension ToolService {

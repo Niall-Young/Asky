@@ -265,13 +265,16 @@ public enum TimeZoneConverter {
         return map
     }()
 
-    /// Tier 3: All 240+ ISO 3166-1 countries/regions localized via Foundation in zh-Hans, zh-Hant, and en.
+    /// Tier 3: All 240+ ISO 3166-1 countries/regions localized via Foundation in supported languages.
     private static let countryZones: [String: String] = {
         var map: [String: String] = [:]
         let locales = [
             Locale(identifier: "zh_Hans"),
             Locale(identifier: "zh_Hant"),
             Locale(identifier: "en_US_POSIX"),
+            Locale(identifier: "ja"),
+            Locale(identifier: "ko"),
+            Locale(identifier: "es"),
         ]
         for (regionCode, tz) in TimeZoneData.countryPrimaryTimeZones {
             for locale in locales {
@@ -290,10 +293,16 @@ public enum TimeZoneConverter {
         return map
     }()
 
-    /// Tier 4: Foundation localized timezone names across all IANA identifiers (zh-Hans and en).
+    /// Tier 4: Foundation localized timezone names across all IANA identifiers in supported languages.
     private static let localizedZoneNames: [String: String] = {
         var map: [String: String] = [:]
-        let locales = [Locale(identifier: "zh_Hans"), Locale(identifier: "en_US_POSIX")]
+        let locales = [
+            Locale(identifier: "zh_Hans"),
+            Locale(identifier: "en_US_POSIX"),
+            Locale(identifier: "ja"),
+            Locale(identifier: "ko"),
+            Locale(identifier: "es"),
+        ]
         let styles: [TimeZone.NameStyle] = [.generic, .standard, .daylightSaving]
         // Seed presets first so canonical preset zones win over obscure aliases sharing a localized name.
         let orderedIDs = TimeZonePresentation.presets.map(\.identifier) + TimeZone.knownTimeZoneIdentifiers

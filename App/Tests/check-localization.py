@@ -16,9 +16,10 @@ def arguments(value):
         slots.append((int(position[1]) if position else index, re.sub(r"%\d+\$", "%", token)))
     return Counter(slots)
 
+languages = ("en", "zh-Hans", "ja", "ko", "es")
 catalogs = {}
 errors = []
-for language in ("en", "zh-Hans"):
+for language in languages:
     catalogs[language] = {}
     paths = list((root / "App/Resources" / (language + ".lproj")).glob("*.strings"))
     paths += list((root / "Packages/KulaCore/Sources/Contracts/Resources" / (language + ".lproj")).glob("*.strings"))
@@ -29,21 +30,30 @@ for language in ("en", "zh-Hans"):
             errors.append(f"{path.relative_to(root)}: duplicate keys {duplicate}")
         catalogs[language][path.stem] = dict(pairs)
 
-if catalogs["en"].keys() != catalogs["zh-Hans"].keys():
-    errors.append("Language localization tables differ")
+base_tables = catalogs["zh-Hans"].keys()
+for language in languages:
+    if catalogs[language].keys() != base_tables:
+        errors.append(f"{language}: localization tables differ from zh-Hans: {sorted(catalogs[language].keys() ^ base_tables)}")
 
-for table in sorted(catalogs["en"].keys() & catalogs["zh-Hans"].keys()):
-    english, chinese = catalogs["en"][table], catalogs["zh-Hans"][table]
-    if english.keys() != chinese.keys():
-        errors.append(f"{table}: language keys differ: {sorted(english.keys() ^ chinese.keys())}")
-    for key in english.keys() & chinese.keys():
+common_tables = set.intersection(*(set(catalogs[lang].keys()) for lang in languages))
+for table in sorted(common_tables):
+    chinese = catalogs["zh-Hans"][table]
+    for language in languages:
+        if language == "zh-Hans":
+            continue
+        other = catalogs[language][table]
+        if other.keys() != chinese.keys():
+            errors.append(f"{language}/{table}: language keys differ from zh-Hans: {sorted(other.keys() ^ chinese.keys())}")
+    common_keys = set.intersection(*(set(catalogs[lang][table].keys()) for lang in languages))
+    for key in common_keys:
         expected = arguments(key)
-        for language, values in (("en", english), ("zh-Hans", chinese)):
-            actual = arguments(values[key])
+        for language in languages:
+            actual = arguments(catalogs[language][table][key])
             if expected != actual:
                 errors.append(f"{language}/{table}: format arguments differ for {key!r}")
-        if re.search(r'[\u4e00-\u9fff]', english[key]):
-            errors.append(f"en/{table}: untranslated Chinese in {key!r}")
+        for language in ("en", "ko", "es"):
+            if re.search(r'[\u4e00-\u9fff]', catalogs[language][table][key]):
+                errors.append(f"{language}/{table}: untranslated Chinese in {key!r}")
 
 # Direct literals and ternary literal keys. Dynamic names are checked by native regressions.
 call = re.compile(r'NSLocalizedString\((.*?)\bcomment:\s*"(?:[^"\\]|\\.)*"\s*\)', re.S)

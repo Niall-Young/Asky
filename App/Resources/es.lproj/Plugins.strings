@@ -1,0 +1,13 @@
+"插件" = "Plugins";
+"没有匹配结果" = "No hay resultados coincidentes";
+"操作未完成" = "Operación no completada";
+"复制失败" = "No se pudo copiar";
+"无法打开链接" = "No se pudo abrir el enlace";
+"%d 个命令" = "%d comandos";
+"操作结果尚未核实" = "El resultado de la operación aún no se ha verificado";
+"已完成" = "Completado";
+"AI 插件" = "Plugins de IA";
+"功能插件" = "Plugins de funciones";
+"尚未安装 AI 插件" = "No hay plugins de IA instalados";
+"尚未安装功能插件" = "No hay plugins de funciones instalados";
+"未找到匹配的插件" = "No se encontraron plugins coincidentes";

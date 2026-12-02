@@ -1,0 +1,64 @@
+"全部" = "Todo";
+"应用" = "Aplicaciones";
+"文件" = "Archivos";
+"快捷方式" = "Enlaces rápidos";
+"快捷指令" = "Atajos";
+"固定窗口" = "Fijar ventana";
+"取消固定" = "Desfijar ventana";
+"筛选搜索" = "Filtrar búsqueda";
+"链接" = "Enlace";
+"书签" = "Marcador";
+"标签页" = "Pestaña";
+"剪贴板" = "Portapapeles";
+"命令" = "Comando";
+"计算" = "Cálculo";
+"单位换算" = "Conversión";
+"汇率" = "Divisa";
+"时区" = "Zona horaria";
+"终端命令" = "Comando de terminal";
+"更多" = "Más";
+"打开应用" = "Abrir aplicación";
+"打开" = "Abrir";
+"复制" = "Copiar";
+"复制结果" = "Copiar resultado";
+"在访达中显示" = "Mostrar en el Finder";
+"切换标签页" = "Cambiar a pestaña";
+"打开链接" = "Abrir enlace";
+"运行命令" = "Ejecutar comando";
+"运行快捷指令" = "Ejecutar atajo";
+"询问 AI" = "Preguntar a la IA";
+"退出 Asky" = "Salir de Asky";
+"复制路径" = "Copiar ruta";
+"搜索书签" = "Buscar marcadores";
+"复制链接" = "Copiar enlace";
+
+"拷贝" = "Copiar";
+
+"搜索开启的标签页" = "Buscar pestañas abiertas";
+"搜索链接" = "Buscar enlaces";
+"AI 搜索" = "Búsqueda con IA";
+
+"搜索文件夹" = "Buscar carpeta";
+"复制文件名" = "Copiar nombre de archivo";
+"展示文件信息" = "Mostrar información del archivo";
+"快速预览" = "Vista rápida";
+
+"编辑快捷指令" = "Editar atajo";
+"停用" = "Desactivar";
+
+"计算历史" = "Historial de cálculos";
+
+"暂无计算记录" = "Sin historial de cálculos";
+
+"基于此继续计算" = "Seguir calculando";
+
+"删除记录" = "Eliminar registro";
+
+"窗口" = "Ventanas";
+
+"关闭窗口" = "Cerrar ventana";
+
+"切换到上一块屏幕" = "Mover a la pantalla anterior";
+"切换到下一块屏幕" = "Mover a la pantalla siguiente";
+"将答案放入搜索栏" = "Poner respuesta en la barra de búsqueda";
+"拷贝计算" = "Copiar cálculo";

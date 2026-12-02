@@ -8,7 +8,7 @@ import Testing
         let defaults = try #require(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
         defaults.set("keep", forKey: "unrelated")
-        for language in [ApplicationLanguage.english, .simplifiedChinese] {
+        for language in [ApplicationLanguage.english, .simplifiedChinese, .japanese, .korean, .spanish] {
             ToolService.setApplicationLanguage(language, defaults: defaults)
             #expect(defaults.stringArray(forKey: "AppleLanguages") == [language.rawValue])
         }

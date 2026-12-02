@@ -34,7 +34,17 @@ final class ConfirmationCenter {
     /// Present the resolved target and changes as one paragraph, rather than exposing
     /// the adapter's field list or raw tool arguments in the alert.
     static func message(for request: ConfirmationRequest, remaining: Int) -> String {
-        let english = Bundle.main.preferredLocalizations.first == "en"
+        let preferred = Bundle.main.preferredLocalizations.first ?? "zh-Hans"
+        let isChinese = preferred.hasPrefix("zh")
+        let isJapanese = preferred.hasPrefix("ja")
+        let usesCJKPunctuation = isChinese || isJapanese
+        let localeIdentifier: String = switch true {
+        case isChinese: "zh_CN"
+        case isJapanese: "ja"
+        case preferred.hasPrefix("ko"): "ko"
+        case preferred.hasPrefix("es"): "es"
+        default: "en"
+        }
         func format(_ key: String, _ values: CVarArg...) -> String {
             String(format: NSLocalizedString(key, comment: "Confirmation description"), arguments: values)
         }
@@ -57,10 +67,10 @@ final class ConfirmationCenter {
             guard let parsed else { return value }
             showsDates = true
             let display = DateFormatter()
-            display.locale = Locale(identifier: english ? "en" : "zh_CN")
+            display.locale = Locale(identifier: localeIdentifier)
             display.timeZone = .current
-            if english { display.setLocalizedDateFormatFromTemplate("yMMMd HHmm") }
-            else { display.dateFormat = "yyyy年M月d日 HH:mm" }
+            if usesCJKPunctuation { display.dateFormat = "yyyy年M月d日 HH:mm" }
+            else { display.setLocalizedDateFormatFromTemplate("yMMMd HHmm") }
             return display.string(from: parsed)
         }
         func change(_ value: String) -> String {
@@ -114,13 +124,14 @@ final class ConfirmationCenter {
         } else if request.tool == "memory_save", target.hasPrefix("记忆 ") {
             target = "记忆文件「" + target.dropFirst("记忆 ".count) + "」"
         }
-        if english {
+        if !isChinese {
             for (prefix, key) in [("备忘录文件夹「", "备忘录文件夹"), ("备忘录「", "备忘录"),
                                   ("苹果日历的", "日历"), ("日程「", "日程"), ("提醒列表「", "提醒列表"),
                                   ("记忆文件「", "记忆文件"), ("记忆「", "记忆"), ("快捷指令「", "快捷指令")] {
                 if target.hasPrefix(prefix) {
                     let suffix = String(target.dropFirst(prefix.count))
-                    target = NSLocalizedString(key, comment: "Confirmation target type") + " " + (prefix.hasSuffix("「") ? "「" : "") + suffix
+                    let separator = isJapanese ? "" : " "
+                    target = NSLocalizedString(key, comment: "Confirmation target type") + separator + (prefix.hasSuffix("「") ? "「" : "") + suffix
                     break
                 }
             }
@@ -137,7 +148,7 @@ final class ConfirmationCenter {
         case "messages_prepare_draft": operation = format("将为%@准备信息草稿，", target)
         case "shortcuts_run": operation = format("将运行%@，", target)
         case "chrome_activate_tab": operation = NSLocalizedString("将在 Chrome 中", comment: "")
-        default: operation = target + (request.changes.isEmpty ? "" : english ? ", " : "，")
+        default: operation = target + (request.changes.isEmpty ? "" : usesCJKPunctuation ? (isJapanese ? "、" : "，") : ", ")
         }
         let changes = request.tool == "memory_forget" ? "" : request.changes.enumerated().map { index, value in
             if request.tool == "notes_create" {
@@ -149,9 +160,9 @@ final class ConfirmationCenter {
             }
             if request.tool == "chrome_activate_tab", index > 0 { return format("页面地址为「%@」", text(value)) }
             return change(value)
-        }.joined(separator: english ? "; " : "，")
-        var body = clause(operation + changes) + (english ? ". " : "。")
-        if case .mcp = request.origin { body = NSLocalizedString("外部应用请求执行这项操作。", comment: "") + (english ? " " : "") + body }
+        }.joined(separator: usesCJKPunctuation ? (isJapanese ? "、" : "，") : "; ")
+        var body = clause(operation + changes) + (usesCJKPunctuation ? "。" : ". ")
+        if case .mcp = request.origin { body = NSLocalizedString("外部应用请求执行这项操作。", comment: "") + (usesCJKPunctuation ? "" : " ") + body }
         if let note = request.note, !note.isEmpty {
             let notes = ["重复日程：仅修改本次": "此次只修改重复日程中的这一次",
                          "重复日程：仅删除本次": "此次只删除重复日程中的这一次"]
@@ -162,16 +173,16 @@ final class ConfirmationCenter {
             } else {
                 localizedNote = NSLocalizedString(notes[note] ?? clause(note), comment: "")
             }
-            body += localizedNote + (english ? ". " : "。")
+            body += localizedNote + (usesCJKPunctuation ? "。" : ". ")
         }
         if showsDates {
             let zone = TimeZone.current
-            let name = zone.localizedName(for: .generic, locale: Locale(identifier: english ? "en" : "zh_CN")) ?? zone.identifier
+            let name = zone.localizedName(for: .generic, locale: Locale(identifier: localeIdentifier)) ?? zone.identifier
             body += format("以上时间均按%@显示。", name)
         }
         if remaining > 0 { body += format("另外还有%d项操作需要你确认。", remaining) }
         if body.hasSuffix("。") { body.removeLast() }
-        if english { body = body.trimmingCharacters(in: .whitespaces) }
+        if !usesCJKPunctuation { body = body.trimmingCharacters(in: .whitespaces) }
         return body
     }
 

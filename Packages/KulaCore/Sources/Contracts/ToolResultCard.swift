@@ -677,20 +677,38 @@ public struct ToolResultCard: Sendable, Hashable, Codable, Identifiable {
         fallback: String? = nil,
         language: String? = nil
     ) -> String {
-        let isEn = CoreLocalization.isEnglish(language)
+        let lang = CoreLocalization.normalizedLanguage(language)
         if let raw = nonEmpty(groupName) {
             let lower = raw.lowercased()
-            if lower != "日历" && lower != "calendar" && lower != "日程" && lower != "events" {
-                if isEn {
+            let genericNames: Set<String> = ["日历", "calendar", "日程", "events", "カレンダー", "予定", "캘린더", "일정", "calendario", "eventos"]
+            if !genericNames.contains(lower) {
+                switch lang {
+                case "en":
                     if lower.hasSuffix("calendar") || lower.hasSuffix("schedule") || lower.hasSuffix("events") {
                         return raw
                     }
                     return "\(raw) Calendar"
+                case "ja":
+                    if raw.hasSuffix("カレンダー") || raw.hasSuffix("予定") {
+                        return raw
+                    }
+                    return "\(raw)カレンダー"
+                case "ko":
+                    if raw.hasSuffix("캘린더") || raw.hasSuffix("일정") {
+                        return raw
+                    }
+                    return "\(raw) 캘린더"
+                case "es":
+                    if lower.hasPrefix("calendario ") || lower.hasSuffix("calendario") || lower.hasSuffix("eventos") {
+                        return raw
+                    }
+                    return "Calendario \(raw)"
+                default:
+                    if raw.hasSuffix("日程") {
+                        return raw
+                    }
+                    return "\(raw)日程"
                 }
-                if raw.hasSuffix("日程") {
-                    return raw
-                }
-                return "\(raw)日程"
             }
         }
         if let fallback { return fallback }
@@ -698,19 +716,36 @@ public struct ToolResultCard: Sendable, Hashable, Codable, Identifiable {
     }
 
     private static func reminderCategoryTitle(groupName: String?, language: String? = nil) -> String {
-        let isEn = CoreLocalization.isEnglish(language)
+        let lang = CoreLocalization.normalizedLanguage(language)
         if let raw = nonEmpty(groupName), !isDefaultReminderList(raw) {
             let lower = raw.lowercased()
-            if isEn {
+            switch lang {
+            case "en":
                 if lower.hasSuffix("reminders") || lower.hasSuffix("reminder") {
                     return raw
                 }
                 return "\(raw) Reminders"
+            case "ja":
+                if raw.hasSuffix("リマインダー") {
+                    return raw
+                }
+                return "\(raw)のリマインダー"
+            case "ko":
+                if raw.hasSuffix("미리 알림") || raw.hasSuffix("알림") {
+                    return raw
+                }
+                return "\(raw) 미리 알림"
+            case "es":
+                if lower.hasPrefix("recordatorios") || lower.hasSuffix("recordatorios") {
+                    return raw
+                }
+                return "Recordatorios: \(raw)"
+            default:
+                if raw.hasSuffix("事项提醒") || raw.hasSuffix("提醒事项") || raw.hasSuffix("提醒") {
+                    return raw
+                }
+                return "\(raw)事项提醒"
             }
-            if raw.hasSuffix("事项提醒") || raw.hasSuffix("提醒事项") || raw.hasSuffix("提醒") {
-                return raw
-            }
-            return "\(raw)事项提醒"
         }
         return CoreLocalization.text("提醒事项", language: language)
     }
@@ -718,6 +753,7 @@ public struct ToolResultCard: Sendable, Hashable, Codable, Identifiable {
     private static func isDefaultReminderList(_ name: String) -> Bool {
         let normalized = name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         return normalized == "提醒" || normalized == "提醒事项" || normalized == "reminders"
+            || normalized == "リマインダー" || normalized == "미리 알림" || normalized == "recordatorios"
     }
 
     private static func isLegacyCountHeadline(_ headline: String, suffixes: [String]) -> Bool {
@@ -779,10 +815,16 @@ public struct ToolResultCard: Sendable, Hashable, Codable, Identifiable {
         let s = calendar.dateComponents([.year, .month, .day], from: start)
         let e = calendar.dateComponents([.year, .month, .day], from: end)
         if s.year == e.year, s.month == e.month, let eDay = e.day {
-            if CoreLocalization.isEnglish(language) {
+            switch CoreLocalization.normalizedLanguage(language) {
+            case "en":
                 return "\(formatShortDate(start, calendar: calendar, language: language)) – \(eDay)"
+            case "es":
+                return "\(s.day ?? 0)–\(eDay) \(spanishShortMonths[s.month ?? 0])"
+            case "ko":
+                return "\(formatShortDate(start, calendar: calendar, language: language)) – \(eDay)일"
+            default:
+                return "\(formatShortDate(start, calendar: calendar, language: language)) – \(eDay)日"
             }
-            return "\(formatShortDate(start, calendar: calendar, language: language)) – \(eDay)日"
         }
         return "\(formatShortDate(start, calendar: calendar, language: language)) – \(formatShortDate(end, calendar: calendar, language: language))"
     }
@@ -810,7 +852,7 @@ public struct ToolResultCard: Sendable, Hashable, Codable, Identifiable {
         return basic.date(from: raw)
     }
 
-    /// Always 24-hour `HH:mm` across both Chinese and English locales.
+    /// Always 24-hour `HH:mm` across all supported locales.
     private static func formatTime(_ date: Date, calendar: Calendar) -> String {
         let comps = calendar.dateComponents([.hour, .minute], from: date)
         return String(format: "%02d:%02d", comps.hour ?? 0, comps.minute ?? 0)
@@ -825,14 +867,37 @@ public struct ToolResultCard: Sendable, Hashable, Codable, Identifiable {
         "", "Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"
     ]
 
+    private static let spanishShortMonths = [
+        "", "ene", "feb", "mar", "abr", "may", "jun",
+        "jul", "ago", "sep", "oct", "nov", "dic"
+    ]
+
+    private static let spanishShortWeekdays = [
+        "", "dom", "lun", "mar", "mié", "jue", "vie", "sáb"
+    ]
+
+    private static let japaneseShortWeekdays = [
+        "", "日", "月", "火", "水", "木", "金", "土"
+    ]
+
+    private static let koreanShortWeekdays = [
+        "", "일", "월", "화", "수", "목", "금", "토"
+    ]
+
     private static func formatShortDate(_ date: Date, calendar: Calendar, language: String? = nil) -> String {
         let comps = calendar.dateComponents([.month, .day], from: date)
         let m = comps.month ?? 0
         let d = comps.day ?? 0
-        if CoreLocalization.isEnglish(language), (1...12).contains(m) {
+        switch CoreLocalization.normalizedLanguage(language) {
+        case "en" where (1...12).contains(m):
             return "\(englishShortMonths[m]) \(d)"
+        case "es" where (1...12).contains(m):
+            return "\(d) \(spanishShortMonths[m])"
+        case "ko":
+            return "\(m)월 \(d)일"
+        default:
+            return "\(m)月\(d)日"
         }
-        return "\(m)月\(d)日"
     }
 
     private static func formatMonthDayWeekday(_ date: Date, calendar: Calendar, language: String? = nil) -> String {
@@ -840,27 +905,48 @@ public struct ToolResultCard: Sendable, Hashable, Codable, Identifiable {
         let m = comps.month ?? 0
         let d = comps.day ?? 0
         let wd = comps.weekday ?? 0
-        if CoreLocalization.isEnglish(language), (1...12).contains(m) {
+        switch CoreLocalization.normalizedLanguage(language) {
+        case "en" where (1...12).contains(m):
             let wdLabel = (1...7).contains(wd) ? englishShortWeekdays[wd] : ""
             return wdLabel.isEmpty ? "\(englishShortMonths[m]) \(d)" : "\(englishShortMonths[m]) \(d), \(wdLabel)"
+        case "es" where (1...12).contains(m):
+            let wdLabel = (1...7).contains(wd) ? spanishShortWeekdays[wd] : ""
+            return wdLabel.isEmpty ? "\(d) \(spanishShortMonths[m])" : "\(d) \(spanishShortMonths[m]), \(wdLabel)"
+        case "ja":
+            let wdLabel = (1...7).contains(wd) ? "(\(japaneseShortWeekdays[wd]))" : ""
+            return "\(m)月\(d)日\(wdLabel)"
+        case "ko":
+            let wdLabel = (1...7).contains(wd) ? "(\(koreanShortWeekdays[wd]))" : ""
+            return "\(m)월 \(d)일 \(wdLabel)".trimmingCharacters(in: .whitespaces)
+        default:
+            let weekdays = ["", "周日", "周一", "周二", "周三", "周四", "周五", "周六"]
+            let wdLabel = (1...7).contains(wd) ? weekdays[wd] : ""
+            return "\(m)月\(d)日 \(wdLabel)".trimmingCharacters(in: .whitespaces)
         }
-        let weekdays = ["", "周日", "周一", "周二", "周三", "周四", "周五", "周六"]
-        let wdLabel = (1...7).contains(wd) ? weekdays[wd] : ""
-        return "\(m)月\(d)日 \(wdLabel)".trimmingCharacters(in: .whitespaces)
     }
 
     private static func formatDuration(_ seconds: Double, language: String? = nil) -> String {
         let totalMinutes = max(1, Int((seconds / 60).rounded()))
         let hours = totalMinutes / 60
         let mins = totalMinutes % 60
-        if CoreLocalization.isEnglish(language) {
+        switch CoreLocalization.normalizedLanguage(language) {
+        case "en", "es":
             if hours > 0 && mins > 0 { return "\(hours) h \(mins) min" }
             if hours > 0 { return "\(hours) h" }
             return "\(mins) min"
+        case "ja":
+            if hours > 0 && mins > 0 { return "\(hours)時間\(mins)分" }
+            if hours > 0 { return "\(hours)時間" }
+            return "\(mins)分"
+        case "ko":
+            if hours > 0 && mins > 0 { return "\(hours)시간 \(mins)분" }
+            if hours > 0 { return "\(hours)시간" }
+            return "\(mins)분"
+        default:
+            if hours > 0 && mins > 0 { return "\(hours) 小时 \(mins) 分钟" }
+            if hours > 0 { return "\(hours) 小时" }
+            return "\(mins) 分钟"
         }
-        if hours > 0 && mins > 0 { return "\(hours) 小时 \(mins) 分钟" }
-        if hours > 0 { return "\(hours) 小时" }
-        return "\(mins) 分钟"
     }
 
     private static func formatDistance(_ meters: Double) -> String {

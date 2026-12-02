@@ -1,0 +1,4 @@
+"NSCalendarsFullAccessUsageDescription" = "Asky는 사용자가 명시적으로 요청할 때 캘린더 일정을 읽거나 생성하고 일정 충돌을 확인합니다.";
+"NSRemindersFullAccessUsageDescription" = "Asky는 사용자가 명시적으로 요청할 때 미리 알림을 읽거나 생성합니다.";
+"NSContactsUsageDescription" = "Asky는 사용자가 시작한 작업에서 연락처를 확인하는 데 사용됩니다.";
+"NSAppleEventsUsageDescription" = "Asky는 Chrome 탭 목록을 조회·전환하고, 권한이 부여된 메모 폴더에서 내용을 검색·추가하는 데 사용됩니다.";

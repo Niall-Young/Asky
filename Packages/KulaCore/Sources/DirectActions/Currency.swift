@@ -157,13 +157,16 @@ public struct CurrencyQuery: Sendable, Equatable {
         "ZWL",
     ]
 
-    /// Foundation localized currency names across all 166 codes (zh-Hans, zh-Hant, en).
+    /// Foundation localized currency names across all 166 codes in supported languages.
     private static let localizedAliases: [String: String] = {
         var map: [String: String] = [:]
         let locales = [
             Locale(identifier: "zh_Hans"),
             Locale(identifier: "zh_Hant"),
             Locale(identifier: "en_US_POSIX"),
+            Locale(identifier: "ja"),
+            Locale(identifier: "ko"),
+            Locale(identifier: "es"),
         ]
         for code in known.sorted() {
             for locale in locales {
