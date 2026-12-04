@@ -10,12 +10,17 @@ extension ClipboardAccess {
         public let hasMore: Bool
     }
 
+    private struct QueryToken {
+        let raw: String
+        let pinyin: [UInt8]?
+    }
+
     /// Scan bounded database batches on the caller's executor, checking cancellation between rows.
     /// The cursor tracks scanned rows, including unavailable and unmatched records.
     nonisolated public static func searchPage(in store: ClipboardStore, query: String,
         limit: Int = 40, before: ClipboardItem? = nil) -> SearchPage {
         guard limit > 0 else { return SearchPage(items: [], cursor: before, hasMore: false) }
-        let tokens = FTSQuery.tokens(query)
+        let tokens = FTSQuery.tokens(query).map { QueryToken(raw: $0, pinyin: PinyinMatcher.normalizeQuery($0)) }
         var result: [ClipboardItem] = []
         var cursor = before
         while !Task.isCancelled {
@@ -23,7 +28,8 @@ extension ClipboardAccess {
             for item in batch {
                 guard !Task.isCancelled else { return SearchPage(items: [], cursor: before, hasMore: false) }
                 cursor = item
-                guard isAvailable(item), matches(item, tokens: tokens) else { continue }
+                // Filter in-memory text/metadata before touching the filesystem for availability.
+                guard matches(item, tokens: tokens), isAvailable(item) else { continue }
                 result.append(item)
                 if result.count == limit { return SearchPage(items: result, cursor: cursor, hasMore: true) }
             }
@@ -36,7 +42,7 @@ extension ClipboardAccess {
         searchPage(in: store, query: query, limit: limit).items
     }
 
-    nonisolated private static func matches(_ item: ClipboardItem, tokens: [String]) -> Bool {
+    nonisolated private static func matches(_ item: ClipboardItem, tokens: [QueryToken]) -> Bool {
         guard !tokens.isEmpty else { return true }
         let kindNames: String
         switch item.kind {
@@ -46,14 +52,14 @@ extension ClipboardAccess {
         }
         let basic = [item.text, item.kind == .image ? item.imageTitle : nil, item.sourceApp, kindNames]
             .compactMap { $0 }.joined(separator: " ")
-        let basicPinyin = PinyinCandidate(basic)
-        let unmatched = tokens.filter { token in
-            if basic.localizedCaseInsensitiveContains(token) { return false }
-            if let basicPinyin, let q = PinyinMatcher.normalizeQuery(token),
-               PinyinMatcher.score(queryBytes: q, in: basicPinyin) != nil {
-                return false
+        var unmatched = tokens.filter { !basic.localizedCaseInsensitiveContains($0.raw) }
+        if unmatched.isEmpty { return true }
+        if unmatched.contains(where: { $0.pinyin != nil }),
+           let basicPinyin = PinyinCandidate(basic, maxSegments: 512) {
+            unmatched.removeAll { entry in
+                guard let q = entry.pinyin else { return false }
+                return PinyinMatcher.matches(queryBytes: q, in: basicPinyin)
             }
-            return true
         }
         if unmatched.isEmpty { return true }
         guard item.kind != .text else { return false }
@@ -65,14 +71,14 @@ extension ClipboardAccess {
         let names = [typeName, extensionName.isEmpty ? nil : extensionName,
                      type?.conforms(to: .movie) == true ? "视频 Video" : nil]
             .compactMap { $0 }.joined(separator: " ")
-        let namesPinyin = PinyinCandidate(names)
-        return unmatched.allSatisfy { token in
-            if names.localizedCaseInsensitiveContains(token) { return true }
-            if let namesPinyin, let q = PinyinMatcher.normalizeQuery(token),
-               PinyinMatcher.score(queryBytes: q, in: namesPinyin) != nil {
-                return true
-            }
-            return false
+        var remaining = unmatched.filter { !names.localizedCaseInsensitiveContains($0.raw) }
+        if remaining.isEmpty { return true }
+        guard remaining.contains(where: { $0.pinyin != nil }),
+              let namesPinyin = PinyinCandidate(names, maxSegments: 64) else { return false }
+        remaining.removeAll { entry in
+            guard let q = entry.pinyin else { return false }
+            return PinyinMatcher.matches(queryBytes: q, in: namesPinyin)
         }
+        return remaining.isEmpty
     }
 }

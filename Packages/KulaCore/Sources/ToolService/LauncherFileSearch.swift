@@ -100,14 +100,14 @@ final class LauncherFileMetadataSearch: @unchecked Sendable {
         return q
     }()
 
-    private let finishBox = OSAllocatedUnfairLock<(@Sendable () -> Void)?>(initialState: nil)
+    private let finishBox = OSAllocatedUnfairLock<(@Sendable (Bool) -> Void)?>(initialState: nil)
 
     func run(text: String, scopes: [URL], timeout: Duration, limit: Int = 4000) async -> [String] {
         guard !Task.isCancelled else { return [] }
         return await withTaskCancellationHandler {
             await collect(text: text, scopes: scopes, timeout: timeout, limit: limit)
         } onCancel: {
-            self.finishBox.withLock { $0 }?()
+            self.finishBox.withLock { $0 }?(true)
         }
     }
 
@@ -128,7 +128,7 @@ final class LauncherFileMetadataSearch: @unchecked Sendable {
             state.query.predicate = NSPredicate(format: "%K CONTAINS[cd] %@", NSMetadataItemFSNameKey, text)
             state.query.sortDescriptors = [NSSortDescriptor(key: NSMetadataItemFSContentChangeDateKey, ascending: false)]
 
-            let finishOnQueue: @Sendable () -> Void = {
+            let finishOnQueue: @Sendable (Bool) -> Void = { cancelled in
                 queue.addOperation {
                     let alreadyFinished = state.lock.withLock { finished -> Bool in
                         if finished { return true }
@@ -137,13 +137,15 @@ final class LauncherFileMetadataSearch: @unchecked Sendable {
                     }
                     guard !alreadyFinished else { return }
                     state.query.disableUpdates()
-                    let count = min(limit, state.query.resultCount)
                     var paths: [String] = []
-                    paths.reserveCapacity(count)
-                    for i in 0..<count {
-                        if let item = state.query.result(at: i) as? NSMetadataItem,
-                           let path = item.value(forAttribute: NSMetadataItemPathKey) as? String {
-                            paths.append(path)
+                    if !cancelled {
+                        let count = min(limit, state.query.resultCount)
+                        paths.reserveCapacity(count)
+                        for i in 0..<count {
+                            if let item = state.query.result(at: i) as? NSMetadataItem,
+                               let path = item.value(forAttribute: NSMetadataItemPathKey) as? String {
+                                paths.append(path)
+                            }
                         }
                     }
                     state.query.stop()
@@ -162,13 +164,13 @@ final class LauncherFileMetadataSearch: @unchecked Sendable {
                 object: state.query,
                 queue: queue
             ) { _ in
-                finishOnQueue()
+                finishOnQueue(false)
             }
             queue.addOperation {
-                guard state.query.start() else { finishOnQueue(); return }
+                guard state.query.start() else { finishOnQueue(true); return }
                 state.deadline = Task {
                     do { try await Task.sleep(for: timeout) } catch { return }
-                    finishOnQueue()
+                    finishOnQueue(false)
                 }
             }
         }

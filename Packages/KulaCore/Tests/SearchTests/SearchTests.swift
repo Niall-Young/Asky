@@ -335,6 +335,10 @@ final class BatchSink {
         // Direct Chinese query still matches without homophone pollution.
         let hanzi = await provider.search("微信", limit: 5)
         #expect(hanzi.map(\.title) == ["微信", "微信读书", "企业微信"])
+
+        // Warm cached search returns matching apps synchronously without touching disk.
+        let cached = provider.searchCached("wx", limit: 5)
+        #expect(cached?.map(\.title) == ["微信", "微信读书", "企业微信"])
     }
 
 }

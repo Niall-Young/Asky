@@ -100,6 +100,11 @@ final class LauncherModel {
     private(set) var filter = LauncherFilter.all
     private var filterText = ""
     private var pluginCommands: [PluginLauncherCommand] = []
+    private var preparedPluginCommands: [(entry: PluginLauncherCommand, candidate: FuzzyMatch.PreparedCandidate)] = []
+    private static let preparedSearchCommands: [(id: String, rawTitle: String, localizedTitle: String, rawPinyin: PinyinCandidate?, localizedPinyin: PinyinCandidate?)] = AppModel.searchCommands.map { command in
+        let localized = NSLocalizedString(command.1, comment: "")
+        return (command.0, command.1, localized, PinyinCandidate(command.1), localized == command.1 ? nil : PinyinCandidate(localized))
+    }
     private(set) var pluginScope: PluginLauncherCommand?
     private var pluginText = ""
     private var pluginCatalogTask: Task<Void, Never>?
@@ -192,6 +197,7 @@ final class LauncherModel {
     }
     private var folderStack: [(url: URL, previousText: String)] = []
     private var folderText = ""
+    private var lastSearchedFolder: URL?
     var folderScope: URL? { folderStack.last?.url }
 
     func setFilter(_ value: LauncherFilter, query: String? = nil) {
@@ -199,6 +205,7 @@ final class LauncherModel {
         pluginScope = nil
         folderStack = []
         folderText = ""
+        lastSearchedFolder = nil
         windowSnapshot = nil
         filter = value
         filterText = text
@@ -323,6 +330,7 @@ final class LauncherModel {
         files.prewarm()
         let apps = apps
         Task.detached(priority: .utility) {
+            PinyinMatcher.prewarm()
             ToolService.prewarmLauncherIcons(filePaths: Array(apps.applicationPaths().prefix(12)))
         }
     }
@@ -335,6 +343,10 @@ final class LauncherModel {
             guard !Task.isCancelled else { return }
             guard commands != self.pluginCommands else { return }
             self.pluginCommands = commands
+            self.preparedPluginCommands = commands.map { entry in
+                let text = [entry.command.title, entry.command.keyword ?? "", entry.pluginName].joined(separator: " ")
+                return (entry, FuzzyMatch.PreparedCandidate(text))
+            }
             if let scope = self.pluginScope, !commands.contains(where: { $0 == scope }) {
                 self.pluginTask?.cancel()
                 self.pluginRunID = nil
@@ -345,14 +357,16 @@ final class LauncherModel {
         }
         if searchProviders == nil { apps.prewarm() }
         chromeAccessTask?.cancel()
-        chromeBookmarkAccessAllowed = chromeAccessOverride ?? (searchProviders != nil)
+        chromeBookmarkAccessAllowed = chromeAccessOverride ?? (searchProviders != nil ? true : (app.chromeBookmarkAccessState == .authorized))
         configureProviders()
         guard searchProviders == nil, chromeAccessOverride == nil else { return }
         chromeAccessTask = Task { [weak self] in
             guard let self else { return }
             let state = await self.app.refreshChromeBookmarkAccess()
             guard !Task.isCancelled else { return }
-            self.chromeBookmarkAccessAllowed = state == .authorized
+            let allowed = state == .authorized
+            guard allowed != self.chromeBookmarkAccessAllowed else { return }
+            self.chromeBookmarkAccessAllowed = allowed
             self.configureProviders()
             guard self.pluginScope == nil else { return }
             let rawQuery = self.query
@@ -423,6 +437,7 @@ final class LauncherModel {
         behindLauncherExternalPID = nil
         folderStack = []
         folderText = ""
+        lastSearchedFolder = nil
         closeActionsMenu()
         filter = .all
         filterText = ""
@@ -798,21 +813,32 @@ final class LauncherModel {
             let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
             if filter == .all {
                 // An exact trigger must outrank a command whose name merely contains the query.
+                let pinyinQuery = PinyinMatcher.normalizeQuery(trimmed)
                 var nameMatches: [SearchResult] = []
-                for command in AppModel.searchCommands where app.isSearchCommandEnabled(command.0) {
-                    let exact = app.commandKeyword(command.0).caseInsensitiveCompare(trimmed) == .orderedSame
-                    let localizedTitle = NSLocalizedString(command.1, comment: "")
-                    let categoryName = (LauncherFilter(commandID: command.0) != nil
-                        || ["colorPicker", "windowPreviousDisplay", "windowNextDisplay"].contains(command.0)) && !trimmed.isEmpty &&
-                        (command.1.localizedStandardContains(trimmed) ||
-                         localizedTitle.localizedStandardContains(trimmed) ||
-                         PinyinMatcher.matchesCommandName(trimmed, in: command.1) ||
-                         PinyinMatcher.matchesCommandName(trimmed, in: localizedTitle))
+                for command in Self.preparedSearchCommands where app.isSearchCommandEnabled(command.id) {
+                    let exact = app.commandKeyword(command.id).caseInsensitiveCompare(trimmed) == .orderedSame
+                    let isCategory = LauncherFilter(commandID: command.id) != nil
+                        || ["colorPicker", "windowPreviousDisplay", "windowNextDisplay"].contains(command.id)
+                    var categoryName = false
+                    if isCategory && !trimmed.isEmpty {
+                        if command.rawTitle.localizedStandardContains(trimmed)
+                            || command.localizedTitle.localizedStandardContains(trimmed) {
+                            categoryName = true
+                        } else if let pinyinQuery {
+                            if let rawPinyin = command.rawPinyin,
+                               PinyinMatcher.matchesCommandName(queryBytes: pinyinQuery, in: rawPinyin) {
+                                categoryName = true
+                            } else if let localizedPinyin = command.localizedPinyin,
+                                      PinyinMatcher.matchesCommandName(queryBytes: pinyinQuery, in: localizedPinyin) {
+                                categoryName = true
+                            }
+                        }
+                    }
                     guard exact || categoryName,
-                          command.0 != "bookmark" || canSearchBookmarks,
-                          command.0 != "tabs" || tabCoordinator != nil else { continue }
-                    let result = SearchResult(source: .keyword, target: TargetRef(kind: "search-command", identifier: command.0),
-                                              title: NSLocalizedString(command.1, comment: ""), actions: [.open], score: 100)
+                          command.id != "bookmark" || canSearchBookmarks,
+                          command.id != "tabs" || tabCoordinator != nil else { continue }
+                    let result = SearchResult(source: .keyword, target: TargetRef(kind: "search-command", identifier: command.id),
+                                              title: command.localizedTitle, actions: [.open], score: 100)
                     if exact { direct.append(result) } else { nameMatches.append(result) }
                 }
                 direct += nameMatches
@@ -828,6 +854,13 @@ final class LauncherModel {
             }
         }
         batches = router.includesSearch(route) ? retainedBatches(for: query) : []
+        var appsResolvedSynchronously = false
+        if router.includesSearch(route), searchProviders == nil, filter.includes(.app),
+           let warmApps = apps.searchCached(query, limit: filter.providerLimit) {
+            batches.removeAll { $0.provider == .app }
+            batches.append(SearchBatch(queryID: QueryID(0), provider: .app, results: warmApps))
+            appsResolvedSynchronously = true
+        }
         if case .timeZone(let q) = route {
             let conversions = TimeZoneConverter.conversions(q, preferredTarget: app.preferences.defaultTimeZoneIdentifier)
             timeZoneConversions = conversions
@@ -866,18 +899,24 @@ final class LauncherModel {
             }
         }
         if router.includesSearch(route) {
-            let text = query
-            searchTask = Task { [weak self] in
-                do { try await Task.sleep(for: .milliseconds(100)) }
-                catch { return }
-                guard let self, !Task.isCancelled else { return }
-                self.coordinator.query(text) { [weak self] batch in
-                    guard let self else { return }
-                    self.batches.removeAll { $0.provider == batch.provider }
-                    self.batches.append(batch)
-                    self.remainingSearchProviders = max(0, self.remainingSearchProviders - 1)
-                    self.isSearching = self.remainingSearchProviders > 0
-                    self.publish()
+            if appsResolvedSynchronously && filter == .applications {
+                isSearching = false
+                remainingSearchProviders = 0
+                coordinator.cancel()
+            } else {
+                let text = query
+                searchTask = Task { [weak self] in
+                    do { try await Task.sleep(for: .milliseconds(60)) }
+                    catch { return }
+                    guard let self, !Task.isCancelled else { return }
+                    self.coordinator.query(text) { [weak self] batch in
+                        guard let self else { return }
+                        self.batches.removeAll { $0.provider == batch.provider }
+                        self.batches.append(batch)
+                        self.remainingSearchProviders = max(0, self.remainingSearchProviders - 1)
+                        self.isSearching = self.remainingSearchProviders > 0
+                        self.publish()
+                    }
                 }
             }
         } else {
@@ -966,7 +1005,6 @@ final class LauncherModel {
         batches = []
         remainingSearchProviders = 0
         isSearching = false
-        direct = []
         if entry.command.mode == .search {
             runPlugin(entry, debounce: true)
         } else {
@@ -981,12 +1019,14 @@ final class LauncherModel {
         let runID = UUID()
         pluginRunID = runID
         isSearching = true
-        direct = []
-        publish()
+        if !debounce {
+            direct = []
+            publish()
+        }
         pluginTask = Task { [weak self] in
             guard let self else { return }
             if debounce {
-                do { try await Task.sleep(for: .milliseconds(150)) } catch { return }
+                do { try await Task.sleep(for: .milliseconds(80)) } catch { return }
             }
             let result = await self.app.tools.runPluginCommand(id: entry.id, query: text)
             guard !Task.isCancelled, self.pluginRunID == runID, self.pluginScope == entry, self.pluginText == text else { return }
@@ -1011,18 +1051,21 @@ final class LauncherModel {
 
     private func searchWindows() {
         let text = inputText
-        direct = []
         batches = []
+        if let cached = windowSnapshot {
+            isSearching = false
+            remainingSearchProviders = 0
+            direct = windowSearchResults(from: cached.entries, query: text)
+            status = direct.isEmpty ? NSLocalizedString("没有匹配的窗口", comment: "") : nil
+            publish()
+            return
+        }
         isSearching = true
         remainingSearchProviders = 1
-        publish()
         searchTask = Task { [weak self] in
             do {
-                try await Task.sleep(for: .milliseconds(100))
                 guard let self else { return }
-                let snapshot: LauncherWindowSnapshot
-                if let cached = self.windowSnapshot { snapshot = cached }
-                else { snapshot = try await ToolService.launcherWindows() }
+                let snapshot = try await ToolService.launcherWindows()
                 guard !Task.isCancelled, self.filter == .windows, self.inputText == text else { return }
                 self.windowSnapshot = snapshot
                 self.observeWindowTerminations()
@@ -1044,14 +1087,18 @@ final class LauncherModel {
     private func searchFolder(_ folder: URL) {
         let text = folderText
         let excluded = app.settings.excludedDirectories
-        direct = []
+        let changedFolder = lastSearchedFolder != folder
+        lastSearchedFolder = folder
         batches = []
         isSearching = true
         remainingSearchProviders = 1
-        publish()
+        if changedFolder {
+            direct = []
+            publish()
+        }
         searchTask = Task { [weak self] in
             do {
-                if !text.isEmpty { try await Task.sleep(for: .milliseconds(100)) }
+                if !text.isEmpty { try await Task.sleep(for: .milliseconds(60)) }
                 let rows = try await ToolService.searchLauncherFolder(folder, query: text, excluded: excluded)
                 guard let self, !Task.isCancelled, self.folderScope == folder, self.folderText == text else { return }
                 self.direct = rows
@@ -1073,13 +1120,12 @@ final class LauncherModel {
         let searchingTabs = inputState.tabs
         let scopedCoordinator = searchingTabs ? tabCoordinator : bookmarkCoordinator
         direct = []
-        batches = []
         let hasText = !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         isSearching = hasText && scopedCoordinator != nil
         remainingSearchProviders = isSearching ? 1 : 0
         if isSearching, let coordinator = scopedCoordinator {
             searchTask = Task { [weak self] in
-                do { try await Task.sleep(for: .milliseconds(100)) }
+                do { try await Task.sleep(for: .milliseconds(60)) }
                 catch { return }
                 guard let self, !Task.isCancelled else { return }
                 coordinator.query(text) { [weak self] batch in
@@ -1090,12 +1136,17 @@ final class LauncherModel {
                     self.publish()
                 }
             }
+        } else {
+            batches = []
+            publish()
         }
-        publish()
     }
 
     private func retainedBatches(for query: String) -> [SearchBatch] {
         let text = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        let normalizedQuery = FuzzyMatch.normalize(text)
+        guard !normalizedQuery.isEmpty else { return [] }
+        let pinyinQuery = PinyinMatcher.normalizeQuery(text)
         // Reuse concrete targets that still match the new input. Query-dependent
         // actions (links, keyword URLs, AI prompts) are always rebuilt separately.
         return batches.compactMap { previous in
@@ -1103,9 +1154,9 @@ final class LauncherModel {
                   [.app, .file, .bookmark, .chromeTab, .shortcut].contains(previous.provider) else { return nil }
             var batch = previous
             batch.results = batch.results.filter { result in
-                FuzzyMatch.score(text, in: result.title) != nil ||
+                FuzzyMatch.score(normalizedQuery: normalizedQuery, pinyinQuery: pinyinQuery, in: result.title) != nil ||
                     ([.bookmark, .chromeTab].contains(result.source) &&
-                     FuzzyMatch.score(text, in: result.subtitle) != nil)
+                     FuzzyMatch.score(normalizedQuery: normalizedQuery, pinyinQuery: pinyinQuery, in: result.subtitle) != nil)
             }
             return batch
         }
@@ -1136,9 +1187,11 @@ final class LauncherModel {
     private func publish() {
         var merged = direct + ResultMerger.merge(batches, limit: filter.displayLimit)
         if filter == .all, !hasScope, case .search(let text) = cachedRoute {
-            merged += pluginCommands.compactMap { entry in
-                guard FuzzyMatch.score(text, in: [entry.command.title, entry.command.keyword ?? "", entry.pluginName].joined(separator: " ")) != nil else { return nil }
-                return pluginEntry(entry, kind: "plugin-command")
+            let normalizedText = FuzzyMatch.normalize(text)
+            let pinyinText = PinyinMatcher.normalizeQuery(text)
+            merged += preparedPluginCommands.compactMap { prepared in
+                guard FuzzyMatch.score(normalizedQuery: normalizedText, pinyinQuery: pinyinText, in: prepared.candidate) != nil else { return nil }
+                return pluginEntry(prepared.entry, kind: "plugin-command")
             }
             // Generic search shortcuts are not local matches. Plain text with no
             // concrete target falls back to AI regardless of its wording.

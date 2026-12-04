@@ -133,11 +133,23 @@ public final class AppsProvider: SearchProvider {
         }
     }
 
+    /// Pure in-memory search when the index is already warm; returns `nil` if not yet loaded.
+    /// Never touches the filesystem or blocks on `buildLock`.
+    public func searchCached(_ query: String, limit: Int) -> [SearchResult]? {
+        guard limit > 0, let preparedIndex = index.withLock({ $0 }) else { return nil }
+        return rankSearchResults(query, limit: limit, in: preparedIndex)
+    }
+
     public func search(_ query: String, limit: Int) async -> [SearchResult] {
+        guard limit > 0 else { return [] }
+        let preparedIndex = loadPreparedIndex()
+        return rankSearchResults(query, limit: limit, in: preparedIndex)
+    }
+
+    private func rankSearchResults(_ query: String, limit: Int, in preparedIndex: PreparedIndex) -> [SearchResult] {
         let normalizedQuery = FuzzyMatch.normalize(query)
         guard !normalizedQuery.isEmpty else { return [] }
         let pinyinQuery = PinyinMatcher.normalizeQuery(query)
-        let preparedIndex = loadPreparedIndex()
         let apps = preparedIndex.index.apps
         let preparedNames = preparedIndex.prepared
         let recent = usage.withLock { $0 }

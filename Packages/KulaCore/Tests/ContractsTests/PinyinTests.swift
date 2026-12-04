@@ -63,4 +63,18 @@ import Contracts
         #expect(!PinyinMatcher.matchesCommandName("sa", in: "搜索指令"))
         #expect(!PinyinMatcher.matchesCommandName("safari", in: "搜索指令"))
     }
+
+    @Test func preparedBooleanMatchAndLargeInputBound() throws {
+        PinyinMatcher.prewarm()
+        let query = try #require(PinyinMatcher.normalizeQuery("wx"))
+        let candidate = try #require(PinyinCandidate("企业微信"))
+        #expect(PinyinMatcher.matches(queryBytes: query, in: candidate))
+        let nonMatch = try #require(PinyinMatcher.normalizeQuery("zfb"))
+        #expect(!PinyinMatcher.matches(queryBytes: nonMatch, in: candidate))
+
+        // Huge text must stay bounded without dropping early matches.
+        let large = "微信 " + String(repeating: "普通文本内容", count: 5000)
+        let bounded = try #require(PinyinCandidate(large, maxSegments: 64))
+        #expect(PinyinMatcher.matches(queryBytes: query, in: bounded))
+    }
 }

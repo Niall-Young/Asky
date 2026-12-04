@@ -110,20 +110,43 @@ public enum FuzzyMatch {
         let pinyin: PinyinCandidate?
 
         public init(_ candidate: String) {
+            self.init(candidate, includePinyin: true)
+        }
+
+        fileprivate init(_ candidate: String, includePinyin: Bool) {
             let c = FuzzyMatch.normalize(candidate)
             self.normalized = c
             let w = c.split(whereSeparator: { $0 == " " || $0 == "-" || $0 == "_" || $0 == "." }).map(String.init)
             self.words = w
             self.initials = String(w.compactMap(\.first))
             self.count = c.count
-            self.pinyin = PinyinCandidate(candidate)
+            self.pinyin = includePinyin ? PinyinCandidate(candidate) : nil
         }
     }
 
     public static func score(_ query: String, in candidate: String) -> Double? {
         let q = normalize(query)
         guard !q.isEmpty else { return nil }
-        return score(normalizedQuery: q, pinyinQuery: PinyinMatcher.normalizeQuery(query), in: PreparedCandidate(candidate))
+        return score(normalizedQuery: q, pinyinQuery: PinyinMatcher.normalizeQuery(query), in: candidate)
+    }
+
+    public static func score(normalizedQuery q: String, pinyinQuery: [UInt8]?, in candidate: String) -> Double? {
+        guard !q.isEmpty else { return nil }
+        let prepared = PreparedCandidate(candidate, includePinyin: false)
+        let direct = directScore(normalizedQuery: q, in: prepared)
+        if direct == 1.0 { return 1.0 }
+        let pinyinScore: Double?
+        if let pinyinQuery, let pinyin = PinyinCandidate(candidate) {
+            pinyinScore = PinyinMatcher.score(queryBytes: pinyinQuery, in: pinyin)
+        } else {
+            pinyinScore = nil
+        }
+        switch (direct, pinyinScore) {
+        case (let a?, let b?): return max(a, b)
+        case (let a?, nil): return a
+        case (nil, let b?): return b
+        case (nil, nil): return nil
+        }
     }
 
     public static func score(normalizedQuery q: String, in candidate: PreparedCandidate) -> Double? {

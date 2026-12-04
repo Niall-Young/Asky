@@ -95,6 +95,7 @@ final class ClipboardController {
     private var pageCursor: ClipboardItem?
     private(set) var hasMore = false
     private(set) var isLoading = false
+    private(set) var hasLoadedOnce = false
     private static let pageSize = 40
     private let outsideClickDismissal = OutsideClickDismissal()
     private let toastPanel = SurfacePanel()
@@ -153,12 +154,11 @@ final class ClipboardController {
         didSet {
             guard query != oldValue else { return }
             isActionsMenuPresented = false
-            selection = 0
-            items = []
             pageCursor = nil
             hasMore = false
             searchRevision = nil
-            requestPage(append: false, debounce: true)
+            let isEmpty = query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            requestPage(append: false, debounce: !isEmpty, resetSelection: true)
         }
     }
 
@@ -260,6 +260,7 @@ final class ClipboardController {
         selection = 0
         pageCursor = nil
         hasMore = false
+        hasLoadedOnce = false
         searchRevision = nil
         status = nil
         refresh()
@@ -305,6 +306,7 @@ final class ClipboardController {
         searchWorker?.cancel()
         searchGeneration += 1
         isLoading = false
+        hasLoadedOnce = false
         panel.orderOut(nil)
         panel.contentView = nil
         items = []
@@ -477,7 +479,7 @@ final class ClipboardController {
         requestPage(append: true)
     }
 
-    private func requestPage(append: Bool, debounce: Bool = false, onlyIfChanged: Bool = false) {
+    private func requestPage(append: Bool, debounce: Bool = false, onlyIfChanged: Bool = false, resetSelection: Bool = false) {
         searchTask?.cancel()
         searchWorker?.cancel()
         searchGeneration += 1
@@ -485,13 +487,13 @@ final class ClipboardController {
         let store = app.clipboardStore
         let value = query.trimmingCharacters(in: .whitespacesAndNewlines)
         let cursor = append ? pageCursor : nil
-        let limit = append ? Self.pageSize : max(Self.pageSize, items.count)
+        let limit = (append || resetSelection) ? Self.pageSize : max(Self.pageSize, items.count)
         // Periodically recheck external files even when the database did not change.
         let previousRevision = onlyIfChanged && Date().timeIntervalSince(lastFullRefresh) < 3 ? searchRevision : nil
         isLoading = true
         searchTask = Task { [weak self] in
             if debounce {
-                do { try await Task.sleep(for: .milliseconds(150)) } catch { return }
+                do { try await Task.sleep(for: .milliseconds(50)) } catch { return }
             }
             guard !Task.isCancelled, let self else { return }
             let worker = Task.detached(priority: .userInitiated) {
@@ -503,15 +505,22 @@ final class ClipboardController {
             let (page, revision) = await worker.value
             guard !Task.isCancelled, generation == self.searchGeneration else { return }
             self.isLoading = false
+            self.hasLoadedOnce = true
             guard let page else { return }
             // Capture before the next refresh; a write during the scan must trigger another read.
             if !append { self.searchRevision = revision; self.lastFullRefresh = Date() }
-            let selectedID = self.selectedItem?.id
+            let selectedID = resetSelection ? nil : self.selectedItem?.id
             let next = append ? self.items + page.items : page.items
             if next != self.items {
                 self.isActionsMenuPresented = false
                 self.items = next
-                self.selection = next.firstIndex { $0.id == selectedID } ?? min(self.selection, max(0, next.count - 1))
+                if let selectedID, let index = next.firstIndex(where: { $0.id == selectedID }) {
+                    self.selection = index
+                } else {
+                    self.selection = resetSelection ? 0 : min(self.selection, max(0, next.count - 1))
+                }
+            } else if resetSelection {
+                self.selection = 0
             }
             self.pageCursor = page.cursor
             self.hasMore = page.hasMore
@@ -754,10 +763,14 @@ private struct ClipboardHistoryView: View {
                 .frame(height: LauncherLayout.dividerHeight)
                 .padding(.horizontal, 28)
             if controller.items.isEmpty {
-                VStack(spacing: 8) {
-                    Text(controller.query.isEmpty ? NSLocalizedString("暂无剪贴板历史", comment: "") : NSLocalizedString("没有匹配的内容", comment: ""))
-                    Text(NSLocalizedString("复制文字或图片后会显示在这里", comment: "")).textStyle(.secondary).foregroundStyle(ThemeColor.kTextSubtlest)
-                }.frame(maxWidth: .infinity, maxHeight: .infinity)
+                if controller.isLoading && !controller.hasLoadedOnce {
+                    Color.clear.frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else {
+                    VStack(spacing: 8) {
+                        Text(controller.query.isEmpty ? NSLocalizedString("暂无剪贴板历史", comment: "") : NSLocalizedString("没有匹配的内容", comment: ""))
+                        Text(NSLocalizedString("复制文字或图片后会显示在这里", comment: "")).textStyle(.secondary).foregroundStyle(ThemeColor.kTextSubtlest)
+                    }.frame(maxWidth: .infinity, maxHeight: .infinity)
+                }
             } else {
                 ClipboardListView(controller: controller)
             }

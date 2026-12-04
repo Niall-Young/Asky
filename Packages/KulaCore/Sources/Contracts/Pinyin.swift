@@ -12,8 +12,15 @@ public struct PinyinCandidate: Sendable, Equatable {
     let segments: [Segment]
 
     public init?(_ text: String, maxSegments: Int = 2048) {
-        guard PinyinMatcher.containsHan(text) else { return nil }
-        let folded = text.folding(options: [.caseInsensitive, .widthInsensitive], locale: nil)
+        let maxScalars = maxSegments * 4
+        let source: String
+        if text.utf8.count > maxScalars {
+            source = String(text.unicodeScalars.prefix(maxScalars))
+        } else {
+            source = text
+        }
+        guard PinyinMatcher.containsHan(source) else { return nil }
+        let folded = source.folding(options: [.caseInsensitive, .widthInsensitive], locale: nil)
         var built: [Segment] = []
         built.reserveCapacity(min(folded.unicodeScalars.count, maxSegments))
         var asciiRun: [UInt8] = []
@@ -195,14 +202,42 @@ public enum PinyinMatcher {
 
     /// Convenience boolean Pinyin match for filtering lists (windows, clipboard, folders, settings).
     public static func matches(_ query: String, in text: String) -> Bool {
-        score(query, in: text) != nil
+        guard let queryBytes = normalizeQuery(query),
+              let candidate = PinyinCandidate(text) else { return false }
+        return matches(queryBytes: queryBytes, in: candidate)
+    }
+
+    /// Short-circuiting boolean Pinyin match against a prepared candidate.
+    public static func matches(queryBytes: [UInt8], in candidate: PinyinCandidate) -> Bool {
+        guard !queryBytes.isEmpty else { return false }
+        let segments = candidate.segments
+        let segCount = segments.count
+        let qCount = queryBytes.count
+        let firstByte = queryBytes[0]
+        for startSeg in 0..<segCount {
+            guard segments[startSeg].readings.contains(where: { $0.first == firstByte }) else { continue }
+            if matchAnyFrom(startSeg: startSeg, segments: segments, queryBytes: queryBytes, qCount: qCount) {
+                return true
+            }
+        }
+        return false
+    }
+
+    /// Warms ICU's Mandarin-to-Latin transliterator off the main thread so the first search never stalls.
+    public static func prewarm() {
+        _ = readings(for: "中")
     }
 
     /// Stricter Pinyin matcher for built-in launcher category commands so short ASCII prefixes
     /// (e.g. `w`, `we`, `s`) do not hijack normal app or web searches.
     public static func matchesCommandName(_ query: String, in text: String) -> Bool {
         guard let queryBytes = normalizeQuery(query), queryBytes.count >= 2,
-              let candidate = PinyinCandidate(text),
+              let candidate = PinyinCandidate(text) else { return false }
+        return matchesCommandName(queryBytes: queryBytes, in: candidate)
+    }
+
+    public static func matchesCommandName(queryBytes: [UInt8], in candidate: PinyinCandidate) -> Bool {
+        guard queryBytes.count >= 2,
               let result = match(queryBytes: queryBytes, in: candidate),
               result.startsAtBeginning else { return false }
         if result.allFullSyllables { return true }
@@ -303,6 +338,38 @@ public enum PinyinMatcher {
             dfs(seg: startSeg, qPos: 0, allFull: true)
         }
         return best
+    }
+
+    private static func matchAnyFrom(startSeg: Int, segments: [PinyinCandidate.Segment],
+                                     queryBytes: [UInt8], qCount: Int) -> Bool {
+        let segCount = segments.count
+        var visited = Set<Int>()
+
+        func dfs(seg: Int, qPos: Int) -> Bool {
+            if qPos == qCount { return true }
+            guard seg < segCount else { return false }
+            let stateKey = (seg - startSeg) * (qCount + 1) + qPos
+            guard visited.insert(stateKey).inserted else { return false }
+
+            let remaining = qCount - qPos
+            let targetFirst = queryBytes[qPos]
+            for reading in segments[seg].readings {
+                guard !reading.isEmpty, reading[0] == targetFirst else { continue }
+                let rCount = reading.count
+                if remaining >= rCount, matchesPrefix(queryBytes, at: qPos, reading: reading, length: rCount) {
+                    if dfs(seg: seg + 1, qPos: qPos + rCount) { return true }
+                }
+                if remaining < rCount, matchesPrefix(queryBytes, at: qPos, reading: reading, length: remaining) {
+                    return true
+                }
+                if rCount > 1 && remaining > 1 {
+                    if dfs(seg: seg + 1, qPos: qPos + 1) { return true }
+                }
+            }
+            return false
+        }
+
+        return dfs(seg: startSeg, qPos: 0)
     }
 
     private static func matchesPrefix(_ query: [UInt8], at offset: Int, reading: [UInt8], length: Int) -> Bool {
