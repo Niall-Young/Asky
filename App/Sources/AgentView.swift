@@ -3120,7 +3120,7 @@ private struct ApprovalModeRow: View {
 private struct ApprovalMenuPresentation<Menu: View>: ViewModifier {
     @Binding var showing: Bool
     @ViewBuilder let menu: () -> Menu
-    @State private var monitor: Any?
+    @State private var dismissMonitor = LocalPopoverDismissMonitor()
     @State private var menuView = AppDialogWeakViewBox()
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -3183,31 +3183,13 @@ private struct ApprovalMenuPresentation<Menu: View>: ViewModifier {
     }
 
     private func startMonitoring() {
-        stopMonitoring()
         let box = menuView
         let dismiss = $showing
-        monitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown, .keyDown]) { event in
-            let isEscape = event.type == .keyDown && event.keyCode == 53
-            if event.type == .keyDown && !isEscape { return event }
-            let point = event.locationInWindow
-            let window = event.window
-            let consumed = MainActor.assumeIsolated {
-                if !isEscape, let view = box.view, window === view.window,
-                   view.bounds.contains(view.convert(point, from: nil)) {
-                    return false
-                }
-                // Like a transient popover, the dismissing click does nothing else.
-                let sameWindow = window != nil && window === box.view?.window
-                dismiss.wrappedValue = false
-                return sameWindow
-            }
-            return consumed ? nil : event
-        }
+        dismissMonitor.start(views: { [box.view] }, dismiss: { dismiss.wrappedValue = false })
     }
 
     private func stopMonitoring() {
-        if let monitor { NSEvent.removeMonitor(monitor) }
-        monitor = nil
+        dismissMonitor.stop()
     }
 }
 

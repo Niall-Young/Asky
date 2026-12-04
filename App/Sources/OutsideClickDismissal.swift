@@ -39,3 +39,55 @@ final class OutsideClickDismissal {
         dismiss()
     }
 }
+
+/// Shared local event monitor for in-window transient popovers and menus:
+/// dismisses on Escape, outside clicks (consuming clicks inside the same window),
+/// and optionally on scroll-wheel events outside the popover's views.
+@MainActor
+final class LocalPopoverDismissMonitor {
+    private var monitor: Any?
+
+    func start(
+        views: @escaping @MainActor () -> [NSView?],
+        dismissOnScroll: Bool = false,
+        dismiss: @escaping @MainActor () -> Void
+    ) {
+        stop()
+        var mask: NSEvent.EventTypeMask = [.leftMouseDown, .rightMouseDown, .keyDown]
+        if dismissOnScroll { mask.insert(.scrollWheel) }
+        monitor = NSEvent.addLocalMonitorForEvents(matching: mask) { event in
+            let point = event.locationInWindow
+            let window = event.window
+            if event.type == .scrollWheel {
+                MainActor.assumeIsolated {
+                    if !Self.contains(point: point, in: window, views: views()) { dismiss() }
+                }
+                return event
+            }
+            let isEscape = event.type == .keyDown && event.keyCode == 53
+            if event.type == .keyDown && !isEscape { return event }
+            let consumed = MainActor.assumeIsolated {
+                let currentViews = views()
+                if !isEscape, Self.contains(point: point, in: window, views: currentViews) {
+                    return false
+                }
+                let sameWindow = window != nil && currentViews.contains { $0?.window === window }
+                dismiss()
+                return sameWindow
+            }
+            return consumed ? nil : event
+        }
+    }
+
+    func stop() {
+        if let monitor { NSEvent.removeMonitor(monitor) }
+        monitor = nil
+    }
+
+    static func contains(point: NSPoint, in window: NSWindow?, views: [NSView?]) -> Bool {
+        views.contains { view in
+            guard let view, window === view.window else { return false }
+            return view.bounds.contains(view.convert(point, from: nil))
+        }
+    }
+}

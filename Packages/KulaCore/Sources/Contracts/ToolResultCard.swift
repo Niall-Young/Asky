@@ -1,4 +1,5 @@
 import Foundation
+import os
 
 /// Structured native result card derived directly from a completed `ToolService` execution.
 /// Cards are built deterministically from authoritative tool outputs/readbacks rather than
@@ -882,13 +883,23 @@ public struct ToolResultCard: Sendable, Hashable, Codable, Identifiable {
         return String(single.prefix(limit)) + "…"
     }
 
-    private static func parseISO(_ raw: String) -> Date? {
+    private struct ISOFormatterBox: @unchecked Sendable {
+        let fractional: ISO8601DateFormatter
+        let basic: ISO8601DateFormatter
+    }
+
+    private static let isoFormatters: OSAllocatedUnfairLock<ISOFormatterBox> = {
         let withFractional = ISO8601DateFormatter()
         withFractional.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        if let date = withFractional.date(from: raw) { return date }
         let basic = ISO8601DateFormatter()
         basic.formatOptions = [.withInternetDateTime]
-        return basic.date(from: raw)
+        return OSAllocatedUnfairLock(initialState: ISOFormatterBox(fractional: withFractional, basic: basic))
+    }()
+
+    private static func parseISO(_ raw: String) -> Date? {
+        isoFormatters.withLock { box in
+            box.fractional.date(from: raw) ?? box.basic.date(from: raw)
+        }
     }
 
     /// Always 24-hour `HH:mm` across all supported locales.

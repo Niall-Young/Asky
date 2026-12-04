@@ -23,6 +23,10 @@
 - 在 [ChatShareCard.swift](../../App/Sources/ChatShareCard.swift) 抽离 `FenceTracker`，消除 `stripCitations(from:)` 内重复的代码围栏状态机扫描循环。
 - 在 [ChatLinkService.swift](../../Packages/KulaCore/Sources/ToolService/ChatLinkService.swift) 共享 `parseAttributes(in:decodeValues:)` 与 `decode(_:)`，移除 [WebPageImageService.swift](../../Packages/KulaCore/Sources/ToolService/WebPageImageService.swift) 中重复的属性解析、实体解码及每次调用编译的正则。
 
+### 4. 第三波浮层事件监听与日期解析优化
+- 在 [OutsideClickDismissal.swift](../../App/Sources/OutsideClickDismissal.swift) 新增 `LocalPopoverDismissMonitor`，收口 [ChatBubbleMenu.swift](../../App/Sources/ChatBubbleMenu.swift)（同时合并 `.assistantMore` / `.userMore` 定位分支）与 [AgentView.swift](../../App/Sources/AgentView.swift)（`ApprovalMenuPresentation`）中重复的本地外部点击/Esc/滚动关闭监听逻辑。
+- 在 [ToolResultCard.swift](../../Packages/KulaCore/Sources/Contracts/ToolResultCard.swift) 中通过 `OSAllocatedUnfairLock` 缓存 `ISO8601DateFormatter` 实例，消除每次解析日程/提醒时间时的重复构造。
+
 ## 实际运行检查
 
 | 检查项 | 结果 |

@@ -90,7 +90,7 @@ struct ChatBubblePopoverPresentation: ViewModifier {
     var controller: ChatBubblePopoverController
     @Binding var showingApprovalMenu: Bool
     var headerHeight: CGFloat
-    @State private var monitor: Any?
+    @State private var dismissMonitor = LocalPopoverDismissMonitor()
     @State private var menuView = AppDialogWeakViewBox()
     @State private var expandedPanelView = AppDialogWeakViewBox()
     @State private var measuredSize: CGSize = .zero
@@ -380,23 +380,13 @@ struct ChatBubblePopoverPresentation: ViewModifier {
                 y = min(max(topLimit, aboveY), max(topLimit, bottomLimit - menuSize.height))
                 placedAbove = true
             }
-        case .assistantMore:
-            let preferredX = trigger.maxX - menuSize.width
-            x = min(max(edgeMargin, preferredX), max(edgeMargin, container.width - edgeMargin - menuSize.width))
-            let belowY = trigger.maxY + gap
-            let aboveY = trigger.minY - gap - menuSize.height
-            if belowY + menuSize.height <= bottomLimit {
-                y = belowY
-                placedAbove = false
-            } else if aboveY >= topLimit {
-                y = aboveY
-                placedAbove = true
+        case .assistantMore, .userMore:
+            let preferredX: CGFloat
+            if case .assistantMore = target {
+                preferredX = trigger.maxX - menuSize.width
             } else {
-                y = min(max(topLimit, belowY), max(topLimit, bottomLimit - menuSize.height))
-                placedAbove = false
+                preferredX = trigger.minX
             }
-        case .userMore:
-            let preferredX = trigger.minX
             x = min(max(edgeMargin, preferredX), max(edgeMargin, container.width - edgeMargin - menuSize.width))
             let belowY = trigger.maxY + gap
             let aboveY = trigger.minY - gap - menuSize.height
@@ -415,48 +405,18 @@ struct ChatBubblePopoverPresentation: ViewModifier {
     }
 
     private func startMonitoring() {
-        stopMonitoring()
         let box = menuView
         let panelBox = expandedPanelView
         let controller = self.controller
-        monitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown, .scrollWheel, .keyDown]) { event in
-            let point = event.locationInWindow
-            let window = event.window
-            if event.type == .scrollWheel {
-                MainActor.assumeIsolated {
-                    let insidePanel = Self.contains(point: point, in: window, box: panelBox)
-                    let insideMenu = Self.contains(point: point, in: window, box: box)
-                    if !insidePanel && !insideMenu {
-                        controller.dismiss()
-                    }
-                }
-                return event
-            }
-            let isEscape = event.type == .keyDown && event.keyCode == 53
-            if event.type == .keyDown && !isEscape { return event }
-            let consumed = MainActor.assumeIsolated {
-                if !isEscape,
-                   Self.contains(point: point, in: window, box: box)
-                    || Self.contains(point: point, in: window, box: panelBox) {
-                    return false
-                }
-                let sameWindow = window != nil && (window === box.view?.window || window === panelBox.view?.window)
-                controller.dismiss()
-                return sameWindow
-            }
-            return consumed ? nil : event
-        }
-    }
-
-    @MainActor
-    private static func contains(point: NSPoint, in window: NSWindow?, box: AppDialogWeakViewBox) -> Bool {
-        guard let view = box.view, window === view.window else { return false }
-        return view.bounds.contains(view.convert(point, from: nil))
+        dismissMonitor.start(
+            views: { [box.view, panelBox.view] },
+            dismissOnScroll: true,
+            dismiss: { controller.dismiss() }
+        )
     }
 
     private func stopMonitoring() {
-        if let monitor { NSEvent.removeMonitor(monitor) }
-        monitor = nil
+        dismissMonitor.stop()
     }
 }
 
