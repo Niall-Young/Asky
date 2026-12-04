@@ -244,7 +244,7 @@ struct AgentAvatarPicker: View {
             }
         }
         .frame(width: showing ? 260 : 36, height: showing ? 340 : 36, alignment: .topLeading)
-        .animation(reduceMotion ? nil : .spring(response: 0.28, dampingFraction: 0.58), value: showing)
+        .animation(reduceMotion ? nil : .spring(response: 0.20, dampingFraction: 0.72), value: showing)
         .onChange(of: showing) { _, value in value ? startMonitoring() : stopMonitoring() }
         .onReceive(NotificationCenter.default.publisher(for: NSWindow.didResignKeyNotification)) { event in
             if let owner = menuAnchor.view?.window, event.object as? NSWindow === owner { showing = false; stopMonitoring() }

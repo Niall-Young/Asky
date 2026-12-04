@@ -7,16 +7,16 @@ enum FormPickerMorphMotion {
     static let expandedCornerRadius: CGFloat = 18
     static let edgeMargin: CGFloat = 12
     static let openFrameDelay: TimeInterval = 0.016
-    static let openDuration: TimeInterval = 0.28
-    static let closeDuration: TimeInterval = 0.22
-    static let closeTeardownDelay: TimeInterval = closeDuration + 0.05
+    static let openDuration: TimeInterval = 0.16
+    static let closeDuration: TimeInterval = 0.13
+    static let closeTeardownDelay: TimeInterval = closeDuration + 0.04
 
     static var openAnimation: Animation {
-        .spring(response: openDuration, dampingFraction: 0.76)
+        .spring(response: openDuration, dampingFraction: 0.84)
     }
 
     static var closeAnimation: Animation {
-        .spring(response: closeDuration, dampingFraction: 0.86)
+        .spring(response: closeDuration, dampingFraction: 0.88)
     }
 }
 

@@ -23,22 +23,22 @@ enum SettingsChoiceLayout {
     static let searchHeaderBottomPadding: CGFloat = 4
     static let searchDividerHeight: CGFloat = 0.5
     static let edgeMargin: CGFloat = 12
-    static let openAnimationDuration: TimeInterval = 0.28
-    static let closeAnimationDuration: TimeInterval = 0.22
+    static let openAnimationDuration: TimeInterval = 0.16
+    static let closeAnimationDuration: TimeInterval = 0.13
     static let animationDuration: TimeInterval = openAnimationDuration
     static let openFrameDelay: TimeInterval = 0.016
-    static let closeTeardownDelay: TimeInterval = closeAnimationDuration + 0.06
+    static let closeTeardownDelay: TimeInterval = closeAnimationDuration + 0.04
 
     static var searchHeaderTotalHeight: CGFloat {
         menuPadding + searchBarHeight + searchHeaderBottomPadding + searchDividerHeight
     }
 
     static var openAnimation: Animation {
-        .spring(response: openAnimationDuration, dampingFraction: 0.72)
+        .spring(response: openAnimationDuration, dampingFraction: 0.82)
     }
 
     static var closeAnimation: Animation {
-        .spring(response: closeAnimationDuration, dampingFraction: 0.86)
+        .spring(response: closeAnimationDuration, dampingFraction: 0.88)
     }
 }
 

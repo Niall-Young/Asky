@@ -296,7 +296,7 @@ struct LauncherMorphingActions: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
-        .animation(reduceMotion ? nil : .smooth(duration: 0.18), value: model.isActionsMenuPresented)
+        .animation(reduceMotion ? nil : .smooth(duration: 0.12), value: model.isActionsMenuPresented)
     }
 
     private var button: some View {

@@ -3,8 +3,8 @@ import SwiftUI
 /// Shared spring popup motion and trigger-anchored layout for non-morphing in-window
 /// Liquid Glass menus (chat bubble menus and approval mode menu).
 enum AnchoredPopoverMotion {
-    static let openAnimation: Animation = .spring(response: 0.26, dampingFraction: 0.78)
-    static let closeAnimation: Animation = .easeOut(duration: 0.15)
+    static let openAnimation: Animation = .spring(response: 0.16, dampingFraction: 0.84)
+    static let closeAnimation: Animation = .easeOut(duration: 0.10)
 
     static func animation(isPresented: Bool, reduceMotion: Bool) -> Animation? {
         guard !reduceMotion else { return nil }
