@@ -105,28 +105,37 @@ extension AgentReplyRegression {
         for (name, appearance) in [("light", NSAppearance.Name.aqua), ("dark", .darkAqua)] {
             window.appearance = NSAppearance(named: appearance)
             try await Task.sleep(for: .milliseconds(600))
+            let direction: Double = name == "light" ? -1 : 1
             let trigger = NSPoint(x: 460, y: 34)
             let triggerRect = NSRect(x: 410, y: 18, width: 100, height: 32)
-            func assertTriggerStaticOnPress(_ tag: String) async throws {
+            func assertTriggerHoverAndStaticPress(_ tag: String) async throws {
+                moveInWindow(NSPoint(x: 20, y: 200))
+                try await Task.sleep(for: .milliseconds(200))
+                let triggerRest = try snapshot("\(name)-trigger-\(tag)-rest")
                 moveInWindow(trigger)
-                try await Task.sleep(for: .milliseconds(150))
-                let triggerIdle = try snapshot("\(name)-trigger-\(tag)-idle")
+                try await Task.sleep(for: .milliseconds(250))
+                let triggerHovered = try snapshot("\(name)-trigger-\(tag)-hovered")
+                let hoverDiff = meanDiff(triggerRest, triggerHovered, rect: triggerRect)
+                let hoverLumDelta = (light(triggerHovered, point: NSPoint(x: 432, y: 34))
+                    - light(triggerRest, point: NSPoint(x: 432, y: 34))) * direction
+                FileHandle.standardError.write(Data("trigger hover \(name) \(tag) diff=\(hoverDiff) delta=\(hoverLumDelta)\n".utf8))
+                precondition(hoverDiff > 0.005 && hoverLumDelta > 0.005,
+                             "Approval trigger must visibly highlight on hover in \(name) (\(tag))")
                 postMouse(.leftMouseDown, at: trigger)
                 try await Task.sleep(for: .milliseconds(180))
                 let triggerPressed = try snapshot("\(name)-trigger-\(tag)-pressed")
-                let triggerDiff = meanDiff(triggerIdle, triggerPressed, rect: triggerRect)
-                let triggerMax = maxChannelDiff(triggerIdle, triggerPressed, rect: triggerRect)
+                let triggerDiff = meanDiff(triggerHovered, triggerPressed, rect: triggerRect)
+                let triggerMax = maxChannelDiff(triggerHovered, triggerPressed, rect: triggerRect)
                 FileHandle.standardError.write(Data("trigger press diff \(name) \(tag) mean=\(triggerDiff) max=\(triggerMax)\n".utf8))
                 precondition(triggerDiff < 0.001 && triggerMax < 0.02, "Approval trigger must not flash, dim, scale, or shift on press")
             }
-            try await assertTriggerStaticOnPress("auto")
+            try await assertTriggerHoverAndStaticPress("auto")
             postMouse(.leftMouseUp, at: trigger)
             try await Task.sleep(for: .milliseconds(300))
             moveInWindow(NSPoint(x: 20, y: 200))
             try await Task.sleep(for: .milliseconds(300))
             let idle = try snapshot("\(name)-idle")
             let rows = [NSPoint(x: 490, y: 118), NSPoint(x: 490, y: 80)]
-            let direction: Double = name == "light" ? -1 : 1
             var hoverDeltas: [Double] = []
             for (index, row) in rows.enumerated() {
                 moveInWindow(row)
@@ -155,12 +164,12 @@ extension AgentReplyRegression {
             postMouse(.leftMouseUp, at: rows[1])
             try await Task.sleep(for: .milliseconds(300))
             precondition(model.approvalMode == .fullAccess)
-            try await assertTriggerStaticOnPress("full")
+            try await assertTriggerHoverAndStaticPress("full")
             postMouse(.leftMouseUp, at: trigger)
             try await Task.sleep(for: .milliseconds(300))
             try await click(rows[0])
             precondition(model.approvalMode == .autoReview, "The upper row must receive clicks above the composer's bounds")
         }
-        print("Approval menu passed: trigger does not scale, both rows hover/exit and gently intensify on press in light and dark, isolated settings")
+        print("Approval menu passed: trigger highlights on hover and stays static on press, both rows hover/exit and gently intensify on press in light and dark, isolated settings")
     }
 }

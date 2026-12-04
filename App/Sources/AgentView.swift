@@ -3066,10 +3066,25 @@ private struct ApprovalModePicker: View {
     }
 }
 
-/// PlainButtonStyle dims/flashes its label while pressed on macOS; keep the approval trigger static on click.
+/// PlainButtonStyle dims/flashes its label while pressed on macOS; show unified hover fill
+/// without dimming, flashing, or scaling on click.
 private struct ApprovalModeTriggerButtonStyle: ButtonStyle {
+    var cornerRadius: CGFloat = 14
+    @Environment(\.isEnabled) private var isEnabled
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var hovering = false
+
     func makeBody(configuration: Configuration) -> some View {
+        let showsHover = isEnabled && (hovering || configuration.isPressed)
         configuration.label
+            .background {
+                RoundedRectangle(cornerRadius: cornerRadius)
+                    .fill(showsHover ? InteractionHighlight.hoverFill(for: colorScheme) : .clear)
+            }
+            .contentShape(.rect(cornerRadius: cornerRadius))
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: showsHover)
+            .onHover { hovering = $0 }
     }
 }
 
