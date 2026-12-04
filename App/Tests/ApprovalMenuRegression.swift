@@ -84,19 +84,42 @@ extension AgentReplyRegression {
             }
             return total / Double(max(count, 1))
         }
+        func maxChannelDiff(_ a: NSBitmapImageRep, _ b: NSBitmapImageRep, rect: NSRect) -> Double {
+            let scale = CGFloat(a.pixelsWide) / surface.bounds.width
+            let x0 = Int(rect.minX * scale), x1 = Int(rect.maxX * scale)
+            let y0 = Int((surface.bounds.height - rect.maxY) * scale)
+            let y1 = Int((surface.bounds.height - rect.minY) * scale)
+            var peak = 0.0
+            for x in x0..<x1 {
+                for y in y0..<y1 {
+                    let ca = a.colorAt(x: x, y: y)!.usingColorSpace(.deviceRGB)!
+                    let cb = b.colorAt(x: x, y: y)!.usingColorSpace(.deviceRGB)!
+                    peak = max(peak,
+                        abs(ca.redComponent - cb.redComponent),
+                        abs(ca.greenComponent - cb.greenComponent),
+                        abs(ca.blueComponent - cb.blueComponent))
+                }
+            }
+            return peak
+        }
         for (name, appearance) in [("light", NSAppearance.Name.aqua), ("dark", .darkAqua)] {
             window.appearance = NSAppearance(named: appearance)
             try await Task.sleep(for: .milliseconds(600))
             let trigger = NSPoint(x: 460, y: 34)
-            moveInWindow(trigger)
-            try await Task.sleep(for: .milliseconds(150))
-            let triggerIdle = try snapshot("\(name)-trigger-idle")
-            postMouse(.leftMouseDown, at: trigger)
-            try await Task.sleep(for: .milliseconds(180))
-            let triggerPressed = try snapshot("\(name)-trigger-pressed")
-            let triggerDiff = meanDiff(triggerIdle, triggerPressed, rect: NSRect(x: 410, y: 18, width: 100, height: 32))
-            FileHandle.standardError.write(Data("trigger press diff \(name)=\(triggerDiff)\n".utf8))
-            precondition(triggerDiff < 0.008, "Approval trigger must not scale or shift on press")
+            let triggerRect = NSRect(x: 410, y: 18, width: 100, height: 32)
+            func assertTriggerStaticOnPress(_ tag: String) async throws {
+                moveInWindow(trigger)
+                try await Task.sleep(for: .milliseconds(150))
+                let triggerIdle = try snapshot("\(name)-trigger-\(tag)-idle")
+                postMouse(.leftMouseDown, at: trigger)
+                try await Task.sleep(for: .milliseconds(180))
+                let triggerPressed = try snapshot("\(name)-trigger-\(tag)-pressed")
+                let triggerDiff = meanDiff(triggerIdle, triggerPressed, rect: triggerRect)
+                let triggerMax = maxChannelDiff(triggerIdle, triggerPressed, rect: triggerRect)
+                FileHandle.standardError.write(Data("trigger press diff \(name) \(tag) mean=\(triggerDiff) max=\(triggerMax)\n".utf8))
+                precondition(triggerDiff < 0.001 && triggerMax < 0.02, "Approval trigger must not flash, dim, scale, or shift on press")
+            }
+            try await assertTriggerStaticOnPress("auto")
             postMouse(.leftMouseUp, at: trigger)
             try await Task.sleep(for: .milliseconds(300))
             moveInWindow(NSPoint(x: 20, y: 200))
@@ -131,7 +154,9 @@ extension AgentReplyRegression {
             postMouse(.leftMouseUp, at: rows[1])
             try await Task.sleep(for: .milliseconds(300))
             precondition(model.approvalMode == .fullAccess)
-            try await click(trigger)
+            try await assertTriggerStaticOnPress("full")
+            postMouse(.leftMouseUp, at: trigger)
+            try await Task.sleep(for: .milliseconds(300))
             try await click(rows[0])
             precondition(model.approvalMode == .autoReview, "The upper row must receive clicks above the composer's bounds")
         }

@@ -3045,7 +3045,7 @@ private struct ApprovalModePicker: View {
             .padding(.horizontal, 10).frame(height: 28)
             .contentShape(.rect(cornerRadius: 14))
         }
-        .buttonStyle(.plain)
+        .buttonStyle(ApprovalModeTriggerButtonStyle())
         .actionArrowCursor()
         .accessibilityLabel(NSLocalizedString("审批模式", comment: ""))
         .accessibilityValue(Self.title(mode))
@@ -3063,6 +3063,13 @@ private struct ApprovalModePicker: View {
 
     static func title(_ mode: ApprovalMode) -> String {
         mode == .fullAccess ? NSLocalizedString("完全访问权限", comment: "") : NSLocalizedString("自动审批", comment: "")
+    }
+}
+
+/// PlainButtonStyle dims/flashes its label while pressed on macOS; keep the approval trigger static on click.
+private struct ApprovalModeTriggerButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
     }
 }
 
