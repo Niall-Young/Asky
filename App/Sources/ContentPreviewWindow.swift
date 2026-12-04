@@ -10,7 +10,7 @@ final class ContentPreviewWindow: NSWindowController, NSWindowDelegate {
     static let shared = ContentPreviewWindow()
     static let quick = ContentPreviewWindow()
 
-    private static let cornerRadius: CGFloat = 16
+    private static let cornerRadius: CGFloat = LauncherLayout.shellCornerRadius
     private let presentation = WindowPresentation()
     private weak var originPanel: NSPanel?
     private var onBlur: (() -> Void)?
@@ -26,8 +26,9 @@ final class ContentPreviewWindow: NSWindowController, NSWindowDelegate {
     func show(image: NSImage, label: String) {
         let level = NSApp.keyWindow?.level ?? .normal
         let window = self.window ?? makeWindow()
-        window.title = label.isEmpty ? NSLocalizedString("图片预览", comment: "") : label
-        install(PreviewImage(image: image, label: label), in: window)
+        let title = label.isEmpty ? NSLocalizedString("图片预览", comment: "") : label
+        window.title = title
+        install(PreviewImage(image: image, label: label), title: title, in: window)
         presentation.show(window, level: level)
     }
 
@@ -48,7 +49,7 @@ final class ContentPreviewWindow: NSWindowController, NSWindowDelegate {
             frame.origin = NSPoint(x: area.midX - frame.width / 2, y: area.midY - frame.height / 2)
             panel.setFrame(frame.integral, display: false)
         }
-        install(PreviewFileView(file: file, label: label), in: panel)
+        install(PreviewFileView(file: file, label: label), title: label, in: panel)
         owner.addChildWindow(panel, ordered: .above)
         panel.orderFrontRegardless()
         panel.makeKey()
@@ -129,12 +130,11 @@ final class ContentPreviewWindow: NSWindowController, NSWindowDelegate {
     }
 
     private static let frame = NSRect(x: 0, y: 0, width: 680, height: 560)
-    private static let style: NSWindow.StyleMask = [.titled, .closable, .resizable, .fullSizeContentView]
+    private static let style: NSWindow.StyleMask = [.borderless, .resizable, .fullSizeContentView]
 
     private func makeWindow() -> NSWindow {
-        let window = NSWindow(contentRect: Self.frame, styleMask: Self.style.union(.miniaturizable),
-                              backing: .buffered, defer: false)
-        window.titleVisibility = .hidden
+        let window = PreviewWindow(contentRect: Self.frame, styleMask: Self.style.union(.miniaturizable),
+                                   backing: .buffered, defer: false)
         configure(window)
         return window
     }
@@ -154,69 +154,87 @@ final class ContentPreviewWindow: NSWindowController, NSWindowDelegate {
         window.isOpaque = false
         window.backgroundColor = .clear
         window.hasShadow = true
+        window.titleVisibility = .hidden
         window.titlebarAppearsTransparent = true
+        window.isMovableByWindowBackground = false
         window.contentMinSize = NSSize(width: 320, height: 280)
         self.window = window
         window.center()
     }
 
-    private func install(_ content: some View, in window: NSWindow) {
-        // Keep a single stable SwiftUI hierarchy and toggle only the legacy backdrop so live
-        // Liquid Glass switches preserve preview playback/scroll state while AppKit swaps shells.
-        let host = NSHostingView(rootView: content
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background {
-                PreviewTitledWindowBackdrop()
-            }
-            .ignoresSafeArea())
+    private func install(_ content: some View, title: String, in window: NSWindow) {
+        // Match Launcher, Clipboard, and Agent windows: borderless Spotlight-style glass
+        // with shared 26 pt circular corners and an in-window draggable header bar.
+        let root = PreviewWindowChrome(title: title, close: { [weak window] in window?.close() }) {
+            content
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .windowSurfaceBackground(in: RoundedRectangle(cornerRadius: Self.cornerRadius, style: .circular))
+        .ignoresSafeArea()
+        let host = NSHostingView(rootView: root)
         host.sizingOptions = []
         host.frame = NSRect(origin: .zero, size: window.contentRect(forFrameRect: window.frame).size)
-        window.contentView = WindowSurface.glassContentView(
-            host,
-            cornerRadius: Self.cornerRadius,
-            legacyCornerRadius: 0
-        )
-    }
-}
-
-/// Full-bleed frosted backdrop for titled windows when native Liquid Glass is off.
-private struct PreviewTitledWindowBackdrop: View {
-    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
-    @Environment(\.colorSchemeContrast) private var contrast
-
-    private var usesNativeGlass: Bool {
-        let _ = (reduceTransparency, contrast)
-        return WindowSurface.usesNativeGlass
-    }
-
-    var body: some View {
-        if !usesNativeGlass {
-            LegacyTitledWindowBackdrop()
+        window.contentView = WindowSurface.glassContentView(host, cornerRadius: Self.cornerRadius)
+        if let surface = window.contentView {
+            WindowSurface.updateCorners(of: surface, radius: Self.cornerRadius, circular: true)
         }
     }
 }
 
-/// Full-bleed frosted backdrop for titled windows on macOS < 26 without an extra rounded inner stroke.
-private struct LegacyTitledWindowBackdrop: View {
-    @Environment(\.colorScheme) private var scheme
-    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
-    @Environment(\.colorSchemeContrast) private var contrast
+private final class PreviewWindow: NSWindow {
+    override var canBecomeKey: Bool { true }
+    override var canBecomeMain: Bool { true }
 
-    private var opaque: Bool { reduceTransparency || contrast == .increased }
+    override func cancelOperation(_ sender: Any?) {
+        close()
+    }
+}
+
+private struct PreviewWindowChrome<Content: View>: View {
+    let title: String
+    let close: () -> Void
+    @ViewBuilder let content: Content
 
     var body: some View {
-        Group {
-            if opaque {
-                ThemeColor.kBackground.color(for: scheme, opaque: true)
-            } else {
-                ZStack {
-                    LegacyBackdropBlur(scheme: scheme)
-                    ThemeColor.kBackground.color(for: scheme, opaque: false)
+        VStack(spacing: 0) {
+            HStack(spacing: 12) {
+                HStack(spacing: 0) {
+                    Text(title)
+                        .font(.system(size: 16, weight: .semibold))
+                        .foregroundStyle(ThemeColor.kText)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                    Spacer(minLength: 0)
                 }
+                .frame(maxWidth: .infinity, minHeight: 28, alignment: .leading)
+                .contentShape(.rect)
+                .background(WindowDragArea())
+
+                Button(action: close) {
+                    Image(mingCute: "xmark", size: 12.5)
+                        .foregroundStyle(ThemeColor.kIcon)
+                        .frame(width: 28, height: 28)
+                }
+                .buttonStyle(PreviewGlassCircleButtonStyle())
+                .accessibilityLabel(NSLocalizedString("关闭", comment: ""))
+                .accessibilityIdentifier("content-preview-close")
             }
+            .padding(.horizontal, 20)
+            .padding(.top, 18)
+            .padding(.bottom, 10)
+
+            content
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        .allowsHitTesting(false)
-        .accessibilityHidden(true)
+    }
+}
+
+private struct PreviewGlassCircleButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .nativeGlassBackground(in: Circle(), interactive: true)
+            .contentShape(.interaction, Circle())
+            .glassPointerFeedback(pressed: configuration.isPressed, in: Circle())
     }
 }
 
@@ -243,15 +261,15 @@ private struct PreviewFileView: View {
                     .id(url)
                     .clipShape(RoundedRectangle(cornerRadius: 12))
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .padding(16).padding(.top, 28)
+                    .padding(.horizontal, 20)
+                    .padding(.top, 4)
+                    .padding(.bottom, 20)
             case .success(.markdown(let text, let directory)):
                 PreviewMarkdown(text: text, directory: directory)
             case .success(.plainText(let text, let highlights)):
                 PreviewPlainText(text: text, highlights: highlights)
-                    .padding(.top, 34)
             case .success(.wrappedText(let text)):
                 PreviewWrappedText(text: text)
-                    .padding(.top, 34)
             case .failure:
                 Text(NSLocalizedString("无法预览此文件", comment: ""))
             case nil:
@@ -292,7 +310,9 @@ private struct PreviewImage: View {
         Image(nsImage: image).resizable().scaledToFit()
             .accessibilityLabel(label)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .padding(16).padding(.top, 28)
+            .padding(.horizontal, 20)
+            .padding(.top, 4)
+            .padding(.bottom, 20)
     }
 }
 
@@ -384,7 +404,6 @@ private struct PreviewMarkdown: View {
                 .padding(.horizontal, 24)
                 .padding(.vertical, 12)
         }
-        .padding(.top, 34)
         .environment(\.openURL, OpenURLAction { url in
             guard ["http", "https", "mailto"].contains(url.scheme?.lowercased() ?? "") else { return .discarded }
             return ToolService.openLauncherURL(url) ? .handled : .discarded
