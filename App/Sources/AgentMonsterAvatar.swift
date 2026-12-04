@@ -190,7 +190,7 @@ private struct AvatarFace: View {
     }
 }
 
-/// The avatar and menu share one native glass container and identity.
+/// The avatar and menu share one top-leading anchor with unified smooth glass motion.
 struct AgentAvatarPicker: View {
     @Binding var color: AgentAvatarColor
     @Binding var shape: AgentAvatarShape
@@ -204,74 +204,71 @@ struct AgentAvatarPicker: View {
     @State private var globalMonitor: Any?
     @State private var menuAnchor = AvatarMenuAnchor()
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
-    @Environment(\.colorSchemeContrast) private var contrast
 
-    private var morphAnimation: Animation? {
+    private static let triggerSize: CGFloat = 36
+    private static let menuWidth: CGFloat = 260
+    private static let menuHeight: CGFloat = 340
+    /// Pivot at the exact center of the 36×36 circular trigger so the menu expands from and
+    /// contracts directly back into the avatar button without cropping its contents.
+    private static let menuPivot = UnitPoint(
+        x: (triggerSize / 2) / menuWidth,
+        y: (triggerSize / 2) / menuHeight
+    )
+
+    private func morphAnimation(isShowing: Bool) -> Animation? {
         guard !reduceMotion else { return nil }
-        return showing
-            ? .spring(response: 0.16, dampingFraction: 0.84)
-            : .spring(response: 0.13, dampingFraction: 0.88)
+        return isShowing ? .smooth(duration: 0.16) : .smooth(duration: 0.14)
+    }
+
+    private var menuTransition: AnyTransition {
+        guard !reduceMotion else { return .opacity }
+        return .asymmetric(
+            insertion: .scale(scale: 0.72, anchor: Self.menuPivot).combined(with: .opacity),
+            removal: .scale(scale: 0.76, anchor: Self.menuPivot).combined(with: .opacity)
+        )
     }
 
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: 18)
-        let targetWidth: CGFloat = showing ? 260 : 36
-        let targetHeight: CGFloat = showing ? 340 : 36
-        Group {
-            if #available(macOS 26, *), !SurfaceCompatibility.useLegacyMaterial,
-               !reduceTransparency, contrast != .increased {
-                GlassEffectContainer {
-                    // Keep the same glass surface alive as its frame contracts.
-                    shape
-                        .fill(.clear)
-                        .frame(width: targetWidth, height: targetHeight)
-                        .glassEffect(.regular, in: shape)
-                        .overlay(alignment: .topLeading) {
-                            ZStack(alignment: .topLeading) {
-                                if showing {
-                                    menu
-                                        .transition(.opacity)
-                                } else {
-                                    trigger
-                                        .transition(.opacity)
-                                }
-                            }
-                            .frame(width: targetWidth, height: targetHeight, alignment: .topLeading)
-                            .clipShape(shape)
-                        }
-                        // Mark the overlay as foreground content so the native
-                        // glass does not refract the avatar and menu themselves.
-                        .glassEffect(.identity)
-                        .glassPointerFeedback(pressed: pressed && !showing, in: shape, illumination: !showing, scales: false)
-                }
-            } else {
-                ZStack(alignment: .topLeading) {
-                    if showing {
-                        menu
-                            .transition(.opacity)
-                    } else {
-                        trigger
-                            .transition(.opacity)
-                    }
-                }
-                .frame(width: targetWidth, height: targetHeight, alignment: .topLeading)
-                .clipShape(shape)
-                .nativeGlassBackground(in: shape)
-                .legacyFloatingShadow(radius: showing ? 18 : 0, y: showing ? 8 : 0)
-                .glassPointerFeedback(pressed: pressed && !showing, in: shape, illumination: !showing, scales: false)
+        let menuShape = RoundedRectangle(cornerRadius: 18)
+        let triggerShape = Circle()
+        ZStack(alignment: .topLeading) {
+            trigger
+                .nativeGlassBackground(in: triggerShape)
+                .glassPointerFeedback(pressed: pressed && !showing, in: triggerShape, illumination: !showing, scales: false)
+                .opacity(showing ? 0 : 1)
+                .allowsHitTesting(!showing)
+                .accessibilityHidden(showing)
+
+            if showing {
+                menu
+                    .actionArrowCursor()
+                    .nativeGlassBackground(in: menuShape)
+                    .legacyFloatingShadow(radius: 18, y: 8)
+                    .transition(menuTransition)
+                    .zIndex(1)
             }
         }
-        .frame(width: targetWidth, height: targetHeight, alignment: .topLeading)
-        .animation(morphAnimation, value: showing)
+        .animation(morphAnimation(isShowing: showing), value: showing)
+        .frame(
+            width: showing ? Self.menuWidth : Self.triggerSize,
+            height: showing ? Self.menuHeight : Self.triggerSize,
+            alignment: .topLeading
+        )
         .onChange(of: showing) { _, value in value ? startMonitoring() : stopMonitoring() }
         .onReceive(NotificationCenter.default.publisher(for: NSWindow.didResignKeyNotification)) { event in
-            if let owner = menuAnchor.view?.window, event.object as? NSWindow === owner { showing = false; stopMonitoring() }
+            if let owner = menuAnchor.view?.window, event.object as? NSWindow === owner { setShowing(false); stopMonitoring() }
         }
         .onReceive(NotificationCenter.default.publisher(for: NSWindow.willCloseNotification)) { event in
-            if let owner = menuAnchor.view?.window, event.object as? NSWindow === owner { showing = false; stopMonitoring() }
+            if let owner = menuAnchor.view?.window, event.object as? NSWindow === owner { setShowing(false); stopMonitoring() }
         }
         .onDisappear { showing = false; stopMonitoring() }
+    }
+
+    private func setShowing(_ value: Bool) {
+        guard showing != value else { return }
+        withAnimation(morphAnimation(isShowing: value)) {
+            showing = value
+        }
     }
 
     private var trigger: some View {
@@ -279,7 +276,7 @@ struct AgentAvatarPicker: View {
             focusedRow = 0
             focusedIndex = AgentAvatarShape.allCases.firstIndex(of: shape) ?? 0
             keyboardFocus = false
-            showing = true
+            setShowing(true)
         } label: {
             AgentMonsterAvatar(color: color, shape: shape, expression: expression)
                 .frame(width: 30, height: 30)
@@ -316,7 +313,7 @@ struct AgentAvatarPicker: View {
                         return false
                     }
                     switch event.keyCode {
-                    case 53: showing = false; return true
+                    case 53: setShowing(false); return true
                     case 125, 126, 48:
                         let backwards = event.keyCode == 126 || (event.keyCode == 48 && event.modifierFlags.contains(.shift))
                         focusedRow = (focusedRow + (backwards ? 2 : 1)) % 3
@@ -342,13 +339,13 @@ struct AgentAvatarPicker: View {
                 if let view = menuAnchor.view, event.window === view.window,
                    view.bounds.contains(view.convert(event.locationInWindow, from: nil)) { return false }
                 let sameWindow = event.window != nil && event.window === menuAnchor.view?.window
-                showing = false
+                setShowing(false)
                 return sameWindow
             }
             return consumed ? nil : event
         }
         globalMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { _ in
-            Task { @MainActor in showing = false }
+            Task { @MainActor in setShowing(false) }
         }
     }
 
