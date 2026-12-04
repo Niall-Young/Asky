@@ -248,21 +248,15 @@ private struct SettingsChoiceRowButtonStyle: ButtonStyle {
     @Environment(\.isEnabled) private var enabled
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
-    @Environment(\.colorSchemeContrast) private var contrast
-
-    private var useOpaqueHighlight: Bool {
-        reduceTransparency || contrast == .increased || SurfaceCompatibility.useLegacyMaterial
-    }
 
     func makeBody(configuration: Configuration) -> some View {
         let active = configuration.isPressed && enabled
         let highlighted = enabled && (active || hovered || keyboardHighlighted)
         let shape = RoundedRectangle(cornerRadius: cornerRadius)
-        let opaqueFill: Color = active
-            ? ThemeColor.kBackgroundSelected.color(for: scheme)
+        let fill: Color = active
+            ? InteractionHighlight.pressFill(for: scheme)
             : highlighted
-                ? ThemeColor.kInteractionHover.color(for: scheme)
+                ? InteractionHighlight.hoverFill(for: scheme)
                 : .clear
 
         configuration.label
@@ -270,16 +264,9 @@ private struct SettingsChoiceRowButtonStyle: ButtonStyle {
             .contentShape(.rect(cornerRadius: cornerRadius))
             .overlay {
                 if highlighted {
-                    if useOpaqueHighlight {
-                        shape.fill(opaqueFill)
-                            .allowsHitTesting(false)
-                            .accessibilityHidden(true)
-                    } else {
-                        shape.fill(.white.opacity(active ? 0.085 : 0.055))
-                            .blendMode(.plusLighter)
-                            .allowsHitTesting(false)
-                            .accessibilityHidden(true)
-                    }
+                    shape.fill(fill)
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
                 }
             }
             .animation(reduceMotion ? nil : .easeOut(duration: 0.10), value: active)

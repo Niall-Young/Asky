@@ -126,16 +126,17 @@ extension AgentReplyRegression {
             try await Task.sleep(for: .milliseconds(300))
             let idle = try snapshot("\(name)-idle")
             let rows = [NSPoint(x: 490, y: 118), NSPoint(x: 490, y: 80)]
+            let direction: Double = name == "light" ? -1 : 1
             var hoverDeltas: [Double] = []
             for (index, row) in rows.enumerated() {
                 moveInWindow(row)
                 try await Task.sleep(for: .milliseconds(300))
                 FileHandle.standardError.write(Data("hover \(name) \(index) target=\(row) actual=\(window.mouseLocationOutsideOfEventStream) key=\(window.isKeyWindow) permission=\(CGPreflightPostEventAccess())\n".utf8))
                 let hovered = try snapshot("\(name)-row-\(index)")
-                let delta = light(hovered, point: row) - light(idle, point: row)
+                let delta = (light(hovered, point: row) - light(idle, point: row)) * direction
                 hoverDeltas.append(delta)
-                FileHandle.standardError.write(Data("illumination delta=\(delta)\n".utf8))
-                precondition(delta > 0.005, "Both menu rows must visibly brighten on hover, including above the composer")
+                FileHandle.standardError.write(Data("hover contrast delta=\(delta)\n".utf8))
+                precondition(delta > 0.005, "Both menu rows must visibly highlight on hover (darken in light, brighten in dark), including above the composer")
                 moveInWindow(NSPoint(x: 20, y: 200))
                 try await Task.sleep(for: .milliseconds(300))
                 let exited = try snapshot("\(name)-exit-\(index)")
@@ -147,10 +148,10 @@ extension AgentReplyRegression {
             postMouse(.leftMouseDown, at: rows[1])
             try await Task.sleep(for: .milliseconds(180))
             let pressed = try snapshot("\(name)-press-1")
-            let pressDelta = light(pressed, point: rows[1]) - light(idle, point: rows[1])
+            let pressDelta = (light(pressed, point: rows[1]) - light(idle, point: rows[1])) * direction
             FileHandle.standardError.write(Data("press delta \(name)=\(pressDelta) (hover=\(hoverDeltas[1]))\n".utf8))
-            precondition(pressDelta > hoverDeltas[1] + 0.01 && pressDelta < 0.115,
-                         "Pressed row highlight should stay gently brighter than hover without becoming heavy")
+            precondition(pressDelta > hoverDeltas[1] + 0.01 && pressDelta < 0.14,
+                         "Pressed row highlight should stay gently stronger than hover without becoming heavy")
             postMouse(.leftMouseUp, at: rows[1])
             try await Task.sleep(for: .milliseconds(300))
             precondition(model.approvalMode == .fullAccess)
@@ -160,6 +161,6 @@ extension AgentReplyRegression {
             try await click(rows[0])
             precondition(model.approvalMode == .autoReview, "The upper row must receive clicks above the composer's bounds")
         }
-        print("Approval menu passed: trigger does not scale, both rows hover/exit and gently brighten on press in light and dark, isolated settings")
+        print("Approval menu passed: trigger does not scale, both rows hover/exit and gently intensify on press in light and dark, isolated settings")
     }
 }

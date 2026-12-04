@@ -938,9 +938,7 @@ private final class EmojiGridDocumentView: NSView {
     }
 
     private func updateHoverBackgroundColor() {
-        let color: NSColor = scheme == .dark
-            ? NSColor.white.withAlphaComponent(0.12)
-            : NSColor.black.withAlphaComponent(0.07)
+        let color = NSColor(ThemeColor.kInteractionHover.color(for: scheme))
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         hoverBackgroundLayer.backgroundColor = color.cgColor

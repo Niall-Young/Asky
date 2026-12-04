@@ -83,6 +83,8 @@
 
 2026-10-10 只读复核 Colors 与 Palette：Colors 共 40 项，文件变量总数为 107，Palette 未变。backgroundPrimarySubtle 与 backgroundNeutral 的 Light / Dark 透明度从 4% 调为 6%，Input 从 4% 调为 8%；新增 InteractionHover（Light = Palette/black6，Dark = Palette/white8）。此变量绑定于 Spotlight item 悬停变体 38:459 / 38:460 和 Session history 悬停变体 43:1134，原生结果行和历史行按鼠标悬停使用，键盘选择仍使用原有选择语义。见[颜色同步验证](validation/2026-10-10-colors.md)。
 
+2026-12-04 全应用弹出层与玻璃表面悬停背景色统一：取消此前在液态玻璃（非回退材质）亮色模式下使用 `.white + .plusLighter` 白色加色提亮的做法，所有菜单、弹出层、行按钮与玻璃交互反馈（`GlassPointerFeedback` / `GlassRowButtonStyle` / `GlassCapsuleIllumination`、`SettingsChoiceRowButtonStyle`、`ChatBubbleMenu` 表情快捷栏与分类/网格、`ChatTextSelection` 选区菜单）统一复用 `InteractionHighlight` / `ThemeColor.kInteractionHover`（浅色 `Palette/black6` 中性暗色、深色 `Palette/white8` 中性浅色，均使用普通混合模式），使设置、AI 窗口、启动器与剪贴板在亮暗外观下的悬停反馈完全一致。
+
 行高是设计目标。SwiftUI 的 lineSpacing 不直接等于总行高，应核对字体度量、基线、中英混排与原生控件内部排版；不能为了完全相等的数字裁切文字。字号与行高在正常大小下按源值应用，并保持系统文本放大与辅助功能可用。
 
 当前没有 Spacing 变量集合。首轮沿用原生控件内距与布局习惯；若需要独立空间 token，应作为新的设计决定记录，不能宣称已从 Figma 导出。

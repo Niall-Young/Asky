@@ -1,5 +1,25 @@
 import AppKit
 import SwiftUI
+import Theme
+
+/// Unified hover & press surface fill shared across menus, popovers, and glass controls.
+/// Light mode uses neutral dark tint (`ThemeColor.kInteractionHover` = black 6%) instead of
+/// additive white, matching Settings, Launcher, Clipboard, and AI surfaces consistently.
+enum InteractionHighlight {
+    static let lightInk = Color(.sRGB, red: 0x0E / 255.0, green: 0x0F / 255.0, blue: 0x11 / 255.0)
+
+    static func hoverFill(for scheme: ColorScheme) -> Color {
+        ThemeColor.kInteractionHover.color(for: scheme)
+    }
+
+    static func pressFill(for scheme: ColorScheme, lightOpacity: Double = 0.10, darkOpacity: Double = 0.14) -> Color {
+        scheme == .light ? lightInk.opacity(lightOpacity) : Color.white.opacity(darkOpacity)
+    }
+
+    static func tintColor(for scheme: ColorScheme) -> Color {
+        scheme == .light ? lightInk : .white
+    }
+}
 
 /// Custom macOS feedback referenced to the supplied iOS recording, not a system animation.
 /// Hover changes light only; pressing expands the existing surface without changing layout.
@@ -13,13 +33,7 @@ private struct GlassPointerFeedback<S: Shape>: ViewModifier {
     @State private var size = CGSize.zero
     @Environment(\.isEnabled) private var enabled
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
-    @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.colorScheme) private var scheme
-
-    private var useLegacyHighlight: Bool {
-        SurfaceCompatibility.useLegacyMaterial || reduceTransparency || contrast == .increased
-    }
 
     func body(content: Content) -> some View {
         let active = pressed && enabled
@@ -27,20 +41,17 @@ private struct GlassPointerFeedback<S: Shape>: ViewModifier {
         content
             .overlay {
                 if illumination {
-                    if useLegacyHighlight {
-                        let highlightColor: Color = scheme == .light ? .black : .white
-                        let highlightOpacity: Double = !enabled ? 0
-                            : active ? (scheme == .light ? min(pressedOpacity, 0.12) : pressedOpacity)
-                            : hovered ? (scheme == .light ? 0.06 : 0.08) : 0
-                        shape.fill(highlightColor.opacity(highlightOpacity))
-                            .allowsHitTesting(false)
-                            .accessibilityHidden(true)
-                    } else {
-                        shape.fill(.white.opacity(enabled ? (active ? pressedOpacity : hovered ? 0.055 : 0) : 0))
-                            .blendMode(.plusLighter)
-                            .allowsHitTesting(false)
-                            .accessibilityHidden(true)
-                    }
+                    let fill: Color = !enabled ? .clear
+                        : active ? InteractionHighlight.pressFill(
+                            for: scheme,
+                            lightOpacity: min(pressedOpacity, 0.12),
+                            darkOpacity: pressedOpacity
+                        )
+                        : hovered ? InteractionHighlight.hoverFill(for: scheme)
+                        : .clear
+                    shape.fill(fill)
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
                 }
             }
             // Desktop feedback is deliberately subtler than the touch reference.
@@ -74,7 +85,7 @@ extension View {
 /// selection actions: hover and press only brighten the row; it never grows.
 struct GlassRowButtonStyle: ButtonStyle {
     var cornerRadius: CGFloat = 8
-    var pressedOpacity: Double = 0.085
+    var pressedOpacity: Double = 0.14
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
@@ -90,17 +101,11 @@ struct GlassCapsuleIllumination: View {
     var pressedIndex: Int?
     var hoveredIndex: Int?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
-    @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.colorScheme) private var scheme
-
-    private var useLegacyHighlight: Bool {
-        SurfaceCompatibility.useLegacyMaterial || reduceTransparency || contrast == .increased
-    }
 
     var body: some View {
         GeometryReader { geometry in
-            let tint: Color = useLegacyHighlight && scheme == .light ? .black : .white
+            let tint = InteractionHighlight.tintColor(for: scheme)
             ZStack {
                 ForEach(0..<2) { index in
                     Capsule()
@@ -111,12 +116,11 @@ struct GlassCapsuleIllumination: View {
                             .init(color: tint.opacity(0), location: 1)
                         ], center: UnitPoint(x: index == 0 ? 0.25 : 0.75, y: 0.5),
                            startRadius: 0, endRadius: geometry.size.width * 0.70))
-                        .opacity(pressedIndex == index ? (useLegacyHighlight && scheme == .light ? 0.12 : 0.20)
-                            : pressedIndex == nil && hoveredIndex == index ? (useLegacyHighlight ? 0.08 : 0.065) : 0)
+                        .opacity(pressedIndex == index ? (scheme == .light ? 0.12 : 0.18)
+                            : pressedIndex == nil && hoveredIndex == index ? (scheme == .light ? 0.06 : 0.08) : 0)
                 }
             }
         }
-        .blendMode(useLegacyHighlight ? .normal : .plusLighter)
         .allowsHitTesting(false)
         .accessibilityHidden(true)
         .animation(reduceMotion ? nil : .easeOut(duration: 0.10), value: pressedIndex)

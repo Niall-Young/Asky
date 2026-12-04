@@ -308,11 +308,10 @@ private struct ChatSelectionActions: View {
     private var trailingLight: Double { quoteHovered ? 0.25 : 0 }
 
     private var hoverWash: some View {
-        let usesLegacy = !WindowSurface.usesNativeGlass
-        let tint: Color = usesLegacy && scheme == .light ? .black : .white
-        let peak: Double = usesLegacy ? (scheme == .light ? 0.28 : 0.36) : 0.16
-        let mid: Double = usesLegacy ? (scheme == .light ? 0.12 : 0.16) : 0.07
-        let tail: Double = usesLegacy ? 0.02 : 0.01
+        let tint = InteractionHighlight.tintColor(for: scheme)
+        let peak: Double = scheme == .light ? 0.24 : 0.32
+        let mid: Double = scheme == .light ? 0.10 : 0.14
+        let tail: Double = 0.02
         return Capsule()
             .fill(LinearGradient(stops: [
                 .init(color: tint.opacity(leadingLight * peak), location: 0),
@@ -320,7 +319,6 @@ private struct ChatSelectionActions: View {
                 .init(color: tint.opacity(trailingLight * mid + leadingLight * tail), location: 0.6),
                 .init(color: tint.opacity(trailingLight * peak), location: 1)
             ], startPoint: .leading, endPoint: .trailing))
-            .blendMode(usesLegacy ? .normal : .plusLighter)
             .allowsHitTesting(false)
             .accessibilityHidden(true)
     }

@@ -498,16 +498,9 @@ private struct ChatEmojiExpandButton: View {
                     }
                 }
                 .overlay {
-                    if SurfaceCompatibility.useLegacyMaterial && scheme == .light {
-                        Circle()
-                            .fill(.black.opacity(hovered ? 0.08 : 0))
-                            .allowsHitTesting(false)
-                    } else {
-                        Circle()
-                            .fill(.white.opacity(hovered ? 0.12 : 0))
-                            .blendMode(.plusLighter)
-                            .allowsHitTesting(false)
-                    }
+                    Circle()
+                        .fill(hovered ? InteractionHighlight.hoverFill(for: scheme) : .clear)
+                        .allowsHitTesting(false)
                 }
                 .nativeGlassBackground(in: Circle(), clear: true)
                 .frame(width: 32, height: 32)
@@ -605,15 +598,13 @@ private struct ChatEmojiCategoryTabButton: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var pillFill: Color {
-        if scheme == .dark {
-            if selected { return .white.opacity(0.18) }
-            if hovered { return .white.opacity(0.09) }
-            return .clear
-        } else {
-            if selected { return .black.opacity(0.09) }
-            if hovered { return .black.opacity(0.05) }
-            return .clear
+        if selected {
+            return scheme == .dark ? .white.opacity(0.18) : .black.opacity(0.09)
         }
+        if hovered {
+            return InteractionHighlight.hoverFill(for: scheme)
+        }
+        return .clear
     }
 
     var body: some View {
@@ -642,6 +633,7 @@ private struct ChatEmojiOptionButton: View {
     let accentColor: Color
     let action: () -> Void
     @State private var hovered = false
+    @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
@@ -658,16 +650,9 @@ private struct ChatEmojiOptionButton: View {
                     }
                 }
                 .overlay {
-                    if SurfaceCompatibility.useLegacyMaterial {
-                        Circle()
-                            .fill(Color.primary.opacity(hovered ? 0.08 : 0))
-                            .allowsHitTesting(false)
-                    } else {
-                        Circle()
-                            .fill(.white.opacity(hovered ? 0.12 : 0))
-                            .blendMode(.plusLighter)
-                            .allowsHitTesting(false)
-                    }
+                    Circle()
+                        .fill(hovered ? InteractionHighlight.hoverFill(for: scheme) : .clear)
+                        .allowsHitTesting(false)
                 }
                 .contentShape(Circle())
                 .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: hovered)
