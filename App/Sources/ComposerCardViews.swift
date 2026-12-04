@@ -42,7 +42,7 @@ enum ComposerTextPreview {
 enum ComposerCardMetrics {
     static let outerPadding: CGFloat = 8
     static let innerCornerRadius: CGFloat = 14
-    static let quoteRowHeight: CGFloat = 52
+    static let quoteRowHeight: CGFloat = 62
     static let maxVisibleQuoteRows: CGFloat = 2.35
     static let mediaCardWidth: CGFloat = 84
     static let mediaCardHeight: CGFloat = 76
@@ -144,38 +144,41 @@ private struct ComposerQuoteRow: View {
     @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
-        HStack(alignment: .center, spacing: 10) {
-            VStack(alignment: .leading, spacing: 2) {
+        VStack(alignment: .leading, spacing: 5) {
+            HStack(alignment: .center, spacing: 8) {
                 Text(title)
                     .font(.system(size: 11.5, weight: .medium))
                     .foregroundStyle(ThemeColor.kTextSubtlest.color(for: colorScheme))
                     .lineLimit(1)
-                Text(preview)
-                    .font(.system(size: 13.5, weight: .regular))
-                    .foregroundStyle(ThemeColor.kText.color(for: colorScheme))
-                    .lineLimit(1)
-                    .truncationMode(.tail)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-
-            Button(action: onRemove) {
-                Image(mingCute: "xmark", size: 10.5)
-                    .foregroundStyle(colorScheme == .dark ? Color.white.opacity(0.86) : Color.black.opacity(0.68))
-                    .frame(width: 22, height: 22)
-                    .background(
-                        Circle().fill(
-                            colorScheme == .dark
-                                ? Color.white.opacity(hoveringClose ? 0.2 : 0.12)
-                                : Color.black.opacity(hoveringClose ? 0.14 : 0.08)
+                Spacer(minLength: 0)
+                Button(action: onRemove) {
+                    Image(mingCute: "xmark", size: 9.5)
+                        .foregroundStyle(colorScheme == .dark ? Color.white.opacity(0.86) : Color.black.opacity(0.68))
+                        .frame(width: 20, height: 20)
+                        .background(
+                            Circle().fill(
+                                colorScheme == .dark
+                                    ? Color.white.opacity(hoveringClose ? 0.2 : 0.12)
+                                    : Color.black.opacity(hoveringClose ? 0.14 : 0.08)
+                            )
                         )
-                    )
+                }
+                .buttonStyle(.plain)
+                .onHover { hoveringClose = $0 }
+                .accessibilityLabel(NSLocalizedString("移除引用", comment: ""))
             }
-            .buttonStyle(.plain)
-            .onHover { hoveringClose = $0 }
-            .accessibilityLabel(NSLocalizedString("移除引用", comment: ""))
+            Text(preview)
+                .font(.system(size: 13.5, weight: .regular))
+                .foregroundStyle(ThemeColor.kText.color(for: colorScheme))
+                .lineLimit(1)
+                .truncationMode(.tail)
+                .padding(.trailing, 2)
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.leading, 12)
         .padding(.trailing, 10)
+        .padding(.top, 8)
+        .padding(.bottom, 10)
         .frame(height: ComposerCardMetrics.quoteRowHeight)
         .help(String(ComposerTextPreview.singleLine(fullText).prefix(180)))
     }
