@@ -1176,7 +1176,6 @@ private struct ClipboardSettings: View {
 private enum SourceSettingsRoute: Equatable {
     case notes
     case messages
-    case reminders
 }
 
 private struct SourceSettings: View {
@@ -1245,15 +1244,6 @@ private struct SourceSettings: View {
         return NSLocalizedString("仅草稿交接", comment: "")
     }
 
-    private var proactiveStatusText: String {
-        if app.settings.proactiveReminders && app.settings.backgroundAI {
-            return NSLocalizedString("含后台 AI 判断", comment: "")
-        }
-        return app.settings.proactiveReminders
-            ? NSLocalizedString("已开启", comment: "")
-            : NSLocalizedString("已关闭", comment: "")
-    }
-
     var body: some View {
         SettingsSubpageContainer(route: $route) {
             rootView
@@ -1263,8 +1253,6 @@ private struct SourceSettings: View {
                 notesSubpage
             case .messages:
                 messagesSubpage
-            case .reminders:
-                proactiveRemindersSubpage
             }
         }
         .onChange(of: app.settingsTab) { _, _ in route = nil }
@@ -1317,19 +1305,12 @@ private struct SourceSettings: View {
                 Toggle(NSLocalizedString("允许 AI 搜索公开网页", comment: ""), isOn: Binding(
                     get: { app.settings.webSearchEnabled != false },
                     set: { app.settings.webSearchEnabled = $0 }))
-                SettingsNavigationRow(
-                    NSLocalizedString("情境提醒", comment: ""),
-                    value: proactiveStatusText
-                ) {
-                    route = .reminders
-                } leading: {
-                    Image(systemName: "bell.badge")
-                        .font(.system(size: 15, weight: .medium))
-                        .foregroundStyle(ThemeColor.kTextSubtle)
-                        .frame(width: 24, height: 24)
-                }
+                Toggle(NSLocalizedString("主动提醒（冲突、出行准备、重要日期）", comment: ""), isOn: $app.settings.proactiveReminders)
+                Toggle(NSLocalizedString("后台 AI 判断（默认关闭）", comment: ""), isOn: $app.settings.backgroundAI)
             } header: {
                 Text(NSLocalizedString("联网与主动能力", comment: ""))
+            } footer: {
+                Text(NSLocalizedString("开启后，Asky 会结合日程与提醒事项在合适时机发出轻量提示", comment: ""))
             }
         }
     }
@@ -1339,16 +1320,14 @@ private struct SourceSettings: View {
             SettingsSubpageHeader(
                 title: NSLocalizedString("备忘录", comment: ""),
                 refreshKey: [loadingFolders, foldersLoaded],
-                onBack: { route = nil }
-            ) {
-                if loadingFolders {
-                    ProgressView().controlSize(.small)
-                }
-                SettingsLinkButton(title: NSLocalizedString(foldersLoaded ? "刷新" : "连接", comment: "")) {
+                onBack: { route = nil },
+                trailingAction: SettingsSubpageTrailingAction(
+                    title: NSLocalizedString(loadingFolders ? "加载中…" : (foldersLoaded ? "刷新" : "连接"), comment: ""),
+                    isDisabled: loadingFolders
+                ) {
                     Task { await connectNotes() }
                 }
-                .disabled(loadingFolders)
-            }
+            )
 
             SettingsForm {
                 Section {
@@ -1449,24 +1428,6 @@ private struct SourceSettings: View {
                     Text(NSLocalizedString("短信读取", comment: ""))
                 } footer: {
                     Text(NSLocalizedString("需要完全磁盘访问权限才能读取本地短信数据库", comment: ""))
-                }
-            }
-        }
-    }
-
-    private var proactiveRemindersSubpage: some View {
-        VStack(spacing: 0) {
-            SettingsSubpageHeader(
-                title: NSLocalizedString("情境提醒", comment: ""),
-                onBack: { route = nil }
-            )
-
-            SettingsForm {
-                Section {
-                    Toggle(NSLocalizedString("主动提醒（冲突、出行准备、重要日期）", comment: ""), isOn: $app.settings.proactiveReminders)
-                    Toggle(NSLocalizedString("后台 AI 判断（默认关闭）", comment: ""), isOn: $app.settings.backgroundAI)
-                } footer: {
-                    Text(NSLocalizedString("开启后，Asky 会结合日程与提醒事项在合适时机发出轻量提示", comment: ""))
                 }
             }
         }

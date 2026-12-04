@@ -86,10 +86,10 @@ struct SettingsNavigationRow<Leading: View>: View {
         }
         .buttonStyle(.plain)
         .background {
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
+            Rectangle()
                 .fill(ThemeColor.kInteractionHover)
-                .padding(.horizontal, -10)
-                .padding(.vertical, -7)
+                .padding(.horizontal, -16)
+                .padding(.vertical, -12)
                 .opacity(hovered && enabled ? 1 : 0)
                 .allowsHitTesting(false)
         }
@@ -142,10 +142,10 @@ struct SettingsActionRow: View {
         }
         .buttonStyle(.plain)
         .background {
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
+            Rectangle()
                 .fill(ThemeColor.kInteractionHover)
-                .padding(.horizontal, -10)
-                .padding(.vertical, -7)
+                .padding(.horizontal, -16)
+                .padding(.vertical, -12)
                 .opacity(hovered && enabled ? 1 : 0)
                 .allowsHitTesting(false)
         }
@@ -215,7 +215,14 @@ struct SettingsInfoBanner: View {
 
 // MARK: - Multi-Level Sub-Page Bar
 
-/// Coordinates drilled-in sub-page title, back button, and trailing actions with the Settings window toolbar.
+/// Native trailing action button displayed in the Settings window toolbar for a drilled-in sub-page.
+struct SettingsSubpageTrailingAction {
+    let title: String
+    var isDisabled: Bool = false
+    let action: () -> Void
+}
+
+/// Coordinates drilled-in sub-page title, back button, and trailing action with the Settings window toolbar.
 @Observable
 @MainActor
 final class SettingsSubpageChrome {
@@ -223,15 +230,20 @@ final class SettingsSubpageChrome {
         let token: UUID
         let title: String
         let onBack: () -> Void
-        let trailing: AnyView?
+        let trailingAction: SettingsSubpageTrailingAction?
     }
 
     private(set) var current: Entry?
     private(set) var resetCount = 0
     var onChange: (() -> Void)?
 
-    func set(token: UUID, title: String, onBack: @escaping () -> Void, trailing: AnyView? = nil) {
-        current = Entry(token: token, title: title, onBack: onBack, trailing: trailing)
+    func set(
+        token: UUID,
+        title: String,
+        onBack: @escaping () -> Void,
+        trailingAction: SettingsSubpageTrailingAction? = nil
+    ) {
+        current = Entry(token: token, title: title, onBack: onBack, trailingAction: trailingAction)
         onChange?()
     }
 
@@ -250,13 +262,13 @@ final class SettingsSubpageChrome {
     }
 }
 
-/// Registers a drilled-in Settings sub-page with the window toolbar (circular back button + title).
+/// Registers a drilled-in Settings sub-page with the window toolbar (native circular back button + title).
 /// Falls back to an inline single-row header only when rendered outside `SettingsWindow`.
-struct SettingsSubpageHeader<Trailing: View>: View {
+struct SettingsSubpageHeader: View {
     let title: String
     let refreshKey: AnyHashable
     let onBack: () -> Void
-    @ViewBuilder var trailing: () -> Trailing
+    let trailingAction: SettingsSubpageTrailingAction?
 
     @Environment(SettingsSubpageChrome.self) private var chrome: SettingsSubpageChrome?
     @State private var token = UUID()
@@ -266,12 +278,12 @@ struct SettingsSubpageHeader<Trailing: View>: View {
         title: String,
         refreshKey: AnyHashable = 0,
         onBack: @escaping () -> Void,
-        @ViewBuilder trailing: @escaping () -> Trailing
+        trailingAction: SettingsSubpageTrailingAction? = nil
     ) {
         self.title = title
         self.refreshKey = refreshKey
         self.onBack = onBack
-        self.trailing = trailing
+        self.trailingAction = trailingAction
     }
 
     var body: some View {
@@ -291,9 +303,7 @@ struct SettingsSubpageHeader<Trailing: View>: View {
     }
 
     private func publish() {
-        guard let chrome else { return }
-        let trailingView: AnyView? = Trailing.self == EmptyView.self ? nil : AnyView(trailing())
-        chrome.set(token: token, title: title, onBack: onBack, trailing: trailingView)
+        chrome?.set(token: token, title: title, onBack: onBack, trailingAction: trailingAction)
     }
 
     private var inlineFallback: some View {
@@ -320,17 +330,14 @@ struct SettingsSubpageHeader<Trailing: View>: View {
 
             Spacer(minLength: 12)
 
-            trailing()
+            if let trailingAction {
+                SettingsLinkButton(title: trailingAction.title, action: trailingAction.action)
+                    .disabled(trailingAction.isDisabled)
+            }
         }
         .padding(.horizontal, 20)
         .padding(.top, 12)
         .padding(.bottom, 8)
-    }
-}
-
-extension SettingsSubpageHeader where Trailing == EmptyView {
-    init(title: String, onBack: @escaping () -> Void) {
-        self.init(title: title, refreshKey: 0, onBack: onBack) { EmptyView() }
     }
 }
 

@@ -235,143 +235,13 @@ private final class SettingsContainerController: NSViewController {
     }
 }
 
-@MainActor
-private final class SettingsToolbarTitleView: NSView {
-    static let leadingInset: CGFloat = 12
-    static let backButtonSize: CGFloat = 28
-    static let backButtonSpacing: CGFloat = 10
-    static let backButtonAccessibilityID = "settings-subpage-back"
-
-    private let heading = NSTextField(labelWithString: "")
-    private let legacyBackButton = LegacyCompatibleButton(title: "", target: nil, action: nil)
-    private var glassBackButton: NSButton?
-    private var showsBackButton = false
-    private var onBack: (() -> Void)?
-
-    private(set) var title = ""
-
-    override init(frame frameRect: NSRect) {
-        super.init(frame: frameRect)
-        setup()
-    }
-    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
-
-    private func setup() {
-        heading.font = .systemFont(ofSize: 16, weight: .medium)
-        heading.textColor = .labelColor
-        heading.lineBreakMode = .byTruncatingTail
-        heading.usesSingleLineMode = true
-        heading.setContentCompressionResistancePriority(.required, for: .horizontal)
-        addSubview(heading)
-
-        let icon = MingCute.image("chevron.left", size: 13)
-        legacyBackButton.target = self
-        legacyBackButton.action = #selector(handleBack)
-        legacyBackButton.imagePosition = .imageOnly
-        legacyBackButton.imageScaling = .scaleNone
-        legacyBackButton.isBordered = false
-        legacyBackButton.image = icon
-        legacyBackButton.legacyIcon = icon
-        legacyBackButton.legacyRole = .closeCircle
-        legacyBackButton.controlSize = .regular
-        legacyBackButton.setAccessibilityIdentifier(Self.backButtonAccessibilityID)
-        legacyBackButton.setAccessibilityLabel(NSLocalizedString("返回", comment: ""))
-        legacyBackButton.isHidden = true
-        addSubview(legacyBackButton)
-
-        if #available(macOS 26, *) {
-            let glass = NSButton(title: "", target: self, action: #selector(handleBack))
-            glass.imagePosition = .imageOnly
-            glass.imageScaling = .scaleNone
-            glass.image = icon
-            glass.bezelStyle = .glass
-            glass.borderShape = .circle
-            glass.tintProminence = .none
-            glass.isBordered = true
-            glass.controlSize = .regular
-            glass.setAccessibilityIdentifier(Self.backButtonAccessibilityID)
-            glass.setAccessibilityLabel(NSLocalizedString("返回", comment: ""))
-            glass.isHidden = true
-            addSubview(glass)
-            glassBackButton = glass
-        }
-    }
-
-    private var activeBackButton: NSButton {
-        if #available(macOS 26, *),
-           let glassBackButton,
-           !SurfaceCompatibility.useLegacyMaterial,
-           !NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency,
-           !NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast {
-            return glassBackButton
-        }
-        return legacyBackButton
-    }
-
-    func update(title: String, showsBackButton: Bool, onBack: (() -> Void)?, colorScheme: ColorScheme) {
-        self.title = title
-        self.showsBackButton = showsBackButton
-        self.onBack = onBack
-
-        heading.stringValue = title
-        heading.sizeToFit()
-
-        let icon = MingCute.image("chevron.left", size: 13)
-        legacyBackButton.image = icon
-        legacyBackButton.legacyIcon = icon
-        legacyBackButton.legacyScheme = colorScheme
-        legacyBackButton.setAccessibilityLabel(NSLocalizedString("返回", comment: ""))
-        if #available(macOS 26, *), let glassBackButton {
-            glassBackButton.image = icon
-            glassBackButton.setAccessibilityLabel(NSLocalizedString("返回", comment: ""))
-        }
-
-        let active = activeBackButton
-        legacyBackButton.isHidden = !showsBackButton || active !== legacyBackButton
-        glassBackButton?.isHidden = !showsBackButton || active !== glassBackButton
-
-        let size = intrinsicContentSize
-        frame.size = size
-        invalidateIntrinsicContentSize()
-        needsLayout = true
-        layoutSubtreeIfNeeded()
-    }
+private final class SettingsHeadingField: NSTextField {
+    var leadingInset: CGFloat = 12
 
     override var intrinsicContentSize: NSSize {
-        let headingSize = heading.intrinsicContentSize
-        let buttonWidth = showsBackButton ? (Self.backButtonSize + Self.backButtonSpacing) : 0
-        let width = Self.leadingInset + buttonWidth + ceil(headingSize.width) + 4
-        let height = max(Self.backButtonSize, ceil(headingSize.height))
-        return NSSize(width: width, height: height)
-    }
-
-    override func layout() {
-        super.layout()
-        let h = bounds.height
-        var x = Self.leadingInset
-        if showsBackButton {
-            let buttonFrame = NSRect(
-                x: x,
-                y: floor((h - Self.backButtonSize) / 2),
-                width: Self.backButtonSize,
-                height: Self.backButtonSize
-            )
-            activeBackButton.frame = buttonFrame
-            x += Self.backButtonSize + Self.backButtonSpacing
-        }
-        let headingSize = heading.intrinsicContentSize
-        let headingWidth = max(0, min(ceil(headingSize.width) + 2, bounds.width - x))
-        let headingHeight = ceil(headingSize.height)
-        heading.frame = NSRect(
-            x: x,
-            y: floor((h - headingHeight) / 2),
-            width: headingWidth,
-            height: headingHeight
-        )
-    }
-
-    @objc private func handleBack() {
-        onBack?()
+        var size = super.intrinsicContentSize
+        size.width += leadingInset
+        return size
     }
 }
 
@@ -379,10 +249,11 @@ private final class SettingsToolbarTitleView: NSView {
 private final class SettingsSplitViewController: NSSplitViewController, NSToolbarDelegate {
     private let app: AppModel
     private let subpageChrome = SettingsSubpageChrome()
-    private let titleView = SettingsToolbarTitleView(frame: .zero)
-    private let trailingHost = NSHostingView(rootView: AnyView(EmptyView()))
+    private let heading = SettingsHeadingField(labelWithString: "")
+    private var trailingToolbarItem: NSToolbarItem?
     private var sidebarItem: NSSplitViewItem?
     private static let separator = NSToolbarItem.Identifier("settingsSeparator")
+    private static let back = NSToolbarItem.Identifier("settingsBack")
     private static let title = NSToolbarItem.Identifier("settingsTitle")
     private static let trailing = NSToolbarItem.Identifier("settingsTrailing")
 
@@ -422,58 +293,66 @@ private final class SettingsSplitViewController: NSSplitViewController, NSToolba
             detailItem.automaticallyAdjustsSafeAreaInsets = true
         }
         addSplitViewItem(detailItem)
-        trailingHost.isHidden = true
-    }
-
-    private func resolvedColorScheme() -> ColorScheme {
-        let appearance = AppAppearance.windowAppearance(for: app.preferences.appearance)
-            ?? view.window?.effectiveAppearance
-            ?? NSApp.effectiveAppearance
-        return appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? .dark : .light
+        heading.font = .systemFont(ofSize: 16, weight: .medium)
+        heading.setContentCompressionResistancePriority(.required, for: .horizontal)
     }
 
     func updateChrome() {
-        let colorScheme = resolvedColorScheme()
-        if let entry = subpageChrome.current {
-            titleView.update(
-                title: entry.title,
-                showsBackButton: true,
-                onBack: entry.onBack,
-                colorScheme: colorScheme
-            )
-            if let trailing = entry.trailing {
-                trailingHost.rootView = AnyView(
-                    HStack(spacing: 8) {
-                        trailing
-                    }
-                    .padding(.trailing, 12)
-                )
-                trailingHost.isHidden = false
-                let fitting = trailingHost.fittingSize
-                trailingHost.frame.size = NSSize(width: ceil(fitting.width), height: max(28, ceil(fitting.height)))
-                trailingHost.invalidateIntrinsicContentSize()
-            } else {
-                trailingHost.rootView = AnyView(EmptyView())
-                trailingHost.isHidden = true
-                trailingHost.frame.size = .zero
-                trailingHost.invalidateIntrinsicContentSize()
-            }
-        } else {
-            let pageTitle = SettingsPage.resolve(app.settingsTab).title
-            titleView.update(
-                title: pageTitle,
-                showsBackButton: false,
-                onBack: nil,
-                colorScheme: colorScheme
-            )
-            trailingHost.rootView = AnyView(EmptyView())
-            trailingHost.isHidden = true
-            trailingHost.frame.size = .zero
-            trailingHost.invalidateIntrinsicContentSize()
+        let entry = subpageChrome.current
+        let showsBack = entry != nil
+        let trailingAction = entry?.trailingAction
+        let displayTitle = entry?.title ?? SettingsPage.resolve(app.settingsTab).title
+
+        syncToolbarItems(showsBack: showsBack, showsTrailing: trailingAction != nil)
+
+        heading.leadingInset = showsBack ? 4 : 12
+        let paragraph = NSMutableParagraphStyle()
+        // Include the label's optical inset when matching the form's leading edge.
+        paragraph.firstLineHeadIndent = heading.leadingInset
+        heading.attributedStringValue = NSAttributedString(string: displayTitle, attributes: [
+            .font: heading.font!, .foregroundColor: NSColor.labelColor, .paragraphStyle: paragraph,
+        ])
+        heading.sizeToFit()
+        heading.frame.size.width += paragraph.firstLineHeadIndent
+        heading.invalidateIntrinsicContentSize()
+
+        if let trailingAction, let trailingToolbarItem {
+            trailingToolbarItem.title = trailingAction.title
+            trailingToolbarItem.label = trailingAction.title
+            trailingToolbarItem.isEnabled = !trailingAction.isDisabled
         }
-        view.window?.title = "\(titleView.title) — \(NSLocalizedString("Asky 设置", comment: ""))"
+
+        view.window?.title = "\(displayTitle) — \(NSLocalizedString("Asky 设置", comment: ""))"
         view.window?.appearance = AppAppearance.windowAppearance(for: app.preferences.appearance)
         updateSidebarSeparatorStyle()
+    }
+
+    private func syncToolbarItems(showsBack: Bool, showsTrailing: Bool) {
+        guard let toolbar = view.window?.toolbar else { return }
+
+        let backIndex = toolbar.items.firstIndex { $0.itemIdentifier == Self.back }
+        if showsBack, backIndex == nil {
+            let insertIndex = (toolbar.items.firstIndex { $0.itemIdentifier == Self.title }) ?? toolbar.items.count
+            toolbar.insertItem(withItemIdentifier: Self.back, at: insertIndex)
+        } else if !showsBack, let backIndex {
+            toolbar.removeItem(at: backIndex)
+        }
+
+        let trailingIndex = toolbar.items.firstIndex { $0.itemIdentifier == Self.trailing }
+        if showsTrailing, trailingIndex == nil {
+            toolbar.insertItem(withItemIdentifier: Self.trailing, at: toolbar.items.count)
+        } else if !showsTrailing, let trailingIndex {
+            toolbar.removeItem(at: trailingIndex)
+            trailingToolbarItem = nil
+        }
+    }
+
+    @objc private func handleBack() {
+        subpageChrome.current?.onBack()
+    }
+
+    @objc private func handleTrailingAction() {
+        subpageChrome.current?.trailingAction?.action()
     }
 
     private func updateSidebarSeparatorStyle() {
@@ -486,26 +365,43 @@ private final class SettingsSplitViewController: NSSplitViewController, NSToolba
     }
 
     func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
-        [Self.separator, Self.title, .flexibleSpace, Self.trailing]
+        [Self.separator, Self.title, .flexibleSpace]
     }
     func toolbarAllowedItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
-        toolbarDefaultItemIdentifiers(toolbar)
+        [Self.separator, Self.back, Self.title, .flexibleSpace, Self.trailing]
     }
     func toolbar(_ toolbar: NSToolbar, itemForItemIdentifier id: NSToolbarItem.Identifier,
                  willBeInsertedIntoToolbar flag: Bool) -> NSToolbarItem? {
         if id == Self.separator {
             return NSTrackingSeparatorToolbarItem(identifier: id, splitView: splitView, dividerIndex: 0)
         }
+        if id == Self.back {
+            let item = NSToolbarItem(itemIdentifier: id)
+            item.image = MingCute.image("chevron.left", size: 13)
+            item.target = self
+            item.action = #selector(handleBack)
+            item.isBordered = true
+            item.isNavigational = true
+            item.label = NSLocalizedString("返回", comment: "")
+            item.toolTip = NSLocalizedString("返回", comment: "")
+            return item
+        }
         if id == Self.title {
             let item = NSToolbarItem(itemIdentifier: id)
-            item.view = titleView
+            item.view = heading
             item.label = NSLocalizedString("设置页面", comment: "")
             return item
         }
         if id == Self.trailing {
             let item = NSToolbarItem(itemIdentifier: id)
-            item.view = trailingHost
-            item.label = NSLocalizedString("页面操作", comment: "")
+            let action = subpageChrome.current?.trailingAction
+            item.title = action?.title ?? ""
+            item.label = action?.title ?? NSLocalizedString("页面操作", comment: "")
+            item.isBordered = true
+            item.isEnabled = !(action?.isDisabled ?? false)
+            item.target = self
+            item.action = #selector(handleTrailingAction)
+            trailingToolbarItem = item
             return item
         }
         return nil

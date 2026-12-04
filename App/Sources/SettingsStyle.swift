@@ -102,6 +102,7 @@ struct SettingsForm<Hero: View, Content: View>: View {
                         }
                         .background(SolidWindowPalette.cardBackground(scheme),
                                     in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
                         .overlay {
                             RoundedRectangle(cornerRadius: 16, style: .continuous)
                                 .strokeBorder(SolidWindowPalette.cardBorder(scheme, contrast: contrast), lineWidth: 1)

@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import MarkdownUI
 import Contracts
 import Memory
 import Theme
@@ -198,6 +199,8 @@ private struct AgentIdentityCard: View {
     let action: () -> Void
 
     @State private var hovered = false
+    @State private var hoverStart: Date?
+    @State private var phaseOffset: Double = 0
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -228,8 +231,7 @@ private struct AgentIdentityCard: View {
                         Spacer(minLength: 8)
                         Image(systemName: "heart.fill")
                             .font(.system(size: 20, weight: .regular))
-                            .foregroundStyle(Color.white.opacity(hovered ? 0.68 : 0.48))
-                            .scaleEffect(hovered && !reduceMotion ? 1.08 : 1.0)
+                            .foregroundStyle(Color.white.opacity(0.5))
                             .accessibilityHidden(true)
                     }
                 }
@@ -242,89 +244,124 @@ private struct AgentIdentityCard: View {
             .overlay {
                 RoundedRectangle(cornerRadius: 22, style: .continuous)
                     .strokeBorder(
-                        Color.white.opacity(hovered ? 0.24 : (scheme == .dark ? 0.12 : 0.18)),
+                        Color.white.opacity(scheme == .dark ? 0.12 : 0.18),
                         lineWidth: 1
                     )
                     .allowsHitTesting(false)
             }
             .shadow(
-                color: style.shadowColor.opacity(hovered ? 0.95 : (scheme == .dark ? 0.45 : 0.6)),
-                radius: hovered ? 14 : 8,
+                color: style.shadowColor.opacity(scheme == .dark ? 0.45 : 0.6),
+                radius: 8,
                 x: 0,
-                y: hovered ? 6 : 3
+                y: 3
             )
-            .scaleEffect(hovered && !reduceMotion ? 1.012 : 1.0)
             .contentShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
         }
         .buttonStyle(.plain)
-        .onHover { hovered = $0 }
-        .animation(reduceMotion ? nil : .easeOut(duration: 0.18), value: hovered)
+        .onHover { isHovered in
+            if isHovered {
+                hoverStart = .now
+                hovered = true
+            } else {
+                if let start = hoverStart {
+                    phaseOffset += Date().timeIntervalSince(start)
+                }
+                hoverStart = nil
+                hovered = false
+            }
+        }
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier(accessibilityID)
     }
 
     @ViewBuilder
     private var cardBackdrop: some View {
-        switch style {
-        case .soul:
-            ZStack {
-                LinearGradient(
-                    colors: [
-                        Color(.sRGB, red: 0.46, green: 0.08, blue: 0.14, opacity: 1),
-                        Color(.sRGB, red: 0.63, green: 0.12, blue: 0.21, opacity: 1),
-                        Color(.sRGB, red: 0.42, green: 0.06, blue: 0.12, opacity: 1)
-                    ],
-                    startPoint: .topLeading,
-                    endPoint: .bottomTrailing
-                )
-                RadialGradient(
-                    colors: [
-                        Color(.sRGB, red: 0.78, green: 0.16, blue: 0.24, opacity: 0.65),
-                        Color(.sRGB, red: 0.78, green: 0.16, blue: 0.24, opacity: 0)
-                    ],
-                    center: UnitPoint(x: 0.85, y: 0.78),
-                    startRadius: 10,
-                    endRadius: 190
-                )
-                RadialGradient(
-                    colors: [
-                        Color(.sRGB, red: 0.22, green: 0.02, blue: 0.06, opacity: 0.52),
-                        Color(.sRGB, red: 0.22, green: 0.02, blue: 0.06, opacity: 0)
-                    ],
-                    center: UnitPoint(x: 0.35, y: 0.62),
-                    startRadius: 8,
-                    endRadius: 145
-                )
-            }
-        case .memory:
-            ZStack {
-                LinearGradient(
-                    colors: [
-                        Color(.sRGB, red: 0.17, green: 0.32, blue: 0.49, opacity: 1),
-                        Color(.sRGB, red: 0.20, green: 0.31, blue: 0.80, opacity: 1),
-                        Color(.sRGB, red: 0.25, green: 0.41, blue: 0.66, opacity: 1)
-                    ],
-                    startPoint: .topLeading,
-                    endPoint: .bottomTrailing
-                )
-                RadialGradient(
-                    colors: [
-                        Color(.sRGB, red: 0.38, green: 0.62, blue: 0.79, opacity: 0.62),
-                        Color(.sRGB, red: 0.38, green: 0.62, blue: 0.79, opacity: 0)
-                    ],
-                    center: UnitPoint(x: 0.68, y: 0.68),
-                    startRadius: 12,
-                    endRadius: 175
-                )
-                RadialGradient(
-                    colors: [
-                        Color(.sRGB, red: 0.18, green: 0.22, blue: 0.78, opacity: 0.72),
-                        Color(.sRGB, red: 0.18, green: 0.22, blue: 0.78, opacity: 0)
-                    ],
-                    center: UnitPoint(x: 0.22, y: 0.82),
-                    startRadius: 10,
-                    endRadius: 165
-                )
+        TimelineView(.animation(paused: !hovered || reduceMotion)) { context in
+            let t = phaseOffset + (hoverStart.map { max(0, context.date.timeIntervalSince($0)) } ?? 0)
+            let dx1 = sin(t * 1.15) * 0.24
+            let dy1 = cos(t * 0.85) * 0.20
+            let dx2 = cos(t * 0.95) * 0.22
+            let dy2 = sin(t * 1.25) * 0.18
+
+            switch style {
+            case .soul:
+                ZStack {
+                    LinearGradient(
+                        colors: [
+                            Color(.sRGB, red: 0.46, green: 0.08, blue: 0.14, opacity: 1),
+                            Color(.sRGB, red: 0.63, green: 0.12, blue: 0.21, opacity: 1),
+                            Color(.sRGB, red: 0.42, green: 0.06, blue: 0.12, opacity: 1)
+                        ],
+                        startPoint: .topLeading,
+                        endPoint: .bottomTrailing
+                    )
+                    RadialGradient(
+                        colors: [
+                            Color(.sRGB, red: 0.86, green: 0.22, blue: 0.30, opacity: 0.72),
+                            Color(.sRGB, red: 0.78, green: 0.16, blue: 0.24, opacity: 0)
+                        ],
+                        center: UnitPoint(x: 0.76 + dx1, y: 0.68 + dy1),
+                        startRadius: 10,
+                        endRadius: 200
+                    )
+                    RadialGradient(
+                        colors: [
+                            Color(.sRGB, red: 0.22, green: 0.02, blue: 0.06, opacity: 0.52),
+                            Color(.sRGB, red: 0.22, green: 0.02, blue: 0.06, opacity: 0)
+                        ],
+                        center: UnitPoint(x: 0.36 + dx2, y: 0.58 + dy2),
+                        startRadius: 8,
+                        endRadius: 155
+                    )
+                    RadialGradient(
+                        colors: [
+                            Color.white.opacity(hovered ? 0.16 : 0.04),
+                            Color.white.opacity(0)
+                        ],
+                        center: UnitPoint(x: 0.5 + dx2 * 1.2, y: 0.35 + dy1),
+                        startRadius: 4,
+                        endRadius: 160
+                    )
+                }
+            case .memory:
+                ZStack {
+                    LinearGradient(
+                        colors: [
+                            Color(.sRGB, red: 0.17, green: 0.32, blue: 0.49, opacity: 1),
+                            Color(.sRGB, red: 0.20, green: 0.31, blue: 0.80, opacity: 1),
+                            Color(.sRGB, red: 0.25, green: 0.41, blue: 0.66, opacity: 1)
+                        ],
+                        startPoint: .topLeading,
+                        endPoint: .bottomTrailing
+                    )
+                    RadialGradient(
+                        colors: [
+                            Color(.sRGB, red: 0.44, green: 0.68, blue: 0.88, opacity: 0.68),
+                            Color(.sRGB, red: 0.38, green: 0.62, blue: 0.79, opacity: 0)
+                        ],
+                        center: UnitPoint(x: 0.66 + dx1, y: 0.62 + dy1),
+                        startRadius: 12,
+                        endRadius: 190
+                    )
+                    RadialGradient(
+                        colors: [
+                            Color(.sRGB, red: 0.18, green: 0.22, blue: 0.78, opacity: 0.72),
+                            Color(.sRGB, red: 0.18, green: 0.22, blue: 0.78, opacity: 0)
+                        ],
+                        center: UnitPoint(x: 0.28 + dx2, y: 0.74 + dy2),
+                        startRadius: 10,
+                        endRadius: 170
+                    )
+                    RadialGradient(
+                        colors: [
+                            Color.white.opacity(hovered ? 0.16 : 0.04),
+                            Color.white.opacity(0)
+                        ],
+                        center: UnitPoint(x: 0.5 + dx2 * 1.2, y: 0.35 + dy1),
+                        startRadius: 4,
+                        endRadius: 160
+                    )
+                }
             }
         }
     }
@@ -368,6 +405,138 @@ private struct MuseCardGrainLayer: View {
     }
 }
 
+// MARK: - Clean Single-Surface Markdown Document Card
+
+private struct SettingsMarkdownDocumentCard: View {
+    let fileName: String
+    @Binding var draft: String
+    let savedContent: String
+    let placeholder: String
+    let accessibilityLabel: String
+    let accessibilityIdentifier: String
+    var minEditorHeight: CGFloat = 240
+    let saved: Bool
+    let errorMessage: String?
+    var footer: String? = nil
+    let onCancel: () -> Void
+    let onSave: () -> Void
+
+    @State private var isEditing = false
+    @State private var editorFocused = false
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.colorSchemeContrast) private var contrast
+
+    private var hasUnsavedChanges: Bool {
+        draft != savedContent
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 8) {
+                Text(fileName)
+                    .font(.system(size: 12.5, weight: .medium))
+                    .foregroundStyle(ThemeColor.kTextSubtle)
+                Text("·")
+                    .font(.system(size: 12.5))
+                    .foregroundStyle(ThemeColor.kTextSubtlest)
+                Text(hasUnsavedChanges
+                     ? NSLocalizedString("有未保存的更改", comment: "")
+                     : String(format: NSLocalizedString("已保存 · %d 字", comment: ""), draft.count))
+                    .font(.system(size: 12))
+                    .foregroundStyle(hasUnsavedChanges ? ThemeColor.kText : ThemeColor.kTextSubtlest)
+
+                Spacer(minLength: 12)
+
+                if isEditing {
+                    SettingsButton(NSLocalizedString("取消", comment: "")) {
+                        onCancel()
+                        isEditing = false
+                    }
+                    SettingsButton(NSLocalizedString("保存", comment: ""), isComplete: saved) {
+                        onSave()
+                        isEditing = false
+                    }
+                    .disabled(!hasUnsavedChanges || saved)
+                } else {
+                    SettingsLinkButton(title: NSLocalizedString("编辑", comment: "")) {
+                        isEditing = true
+                    }
+                }
+            }
+            .padding(.horizontal, 4)
+
+            Group {
+                if isEditing {
+                    SettingsMultilineTextEditor(
+                        text: $draft,
+                        isFocused: $editorFocused,
+                        placeholder: placeholder,
+                        accessibilityLabel: accessibilityLabel,
+                        accessibilityIdentifier: accessibilityIdentifier,
+                        minHeight: minEditorHeight
+                    )
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 10)
+                } else {
+                    Group {
+                        if draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                            Text(placeholder)
+                                .font(.system(size: 13.5))
+                                .foregroundStyle(ThemeColor.kTextSubtlest)
+                                .frame(maxWidth: .infinity, minHeight: 88, alignment: .topLeading)
+                        } else {
+                            Markdown(draft)
+                                .markdownTheme(.gitHub)
+                                .markdownTextStyle {
+                                    ForegroundColor(ThemeColor.kText.color(for: scheme))
+                                    FontSize(13.5)
+                                }
+                                .textSelection(.enabled)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                    }
+                    .padding(.horizontal, 22)
+                    .padding(.vertical, 20)
+                    .contentShape(Rectangle())
+                    .onTapGesture(count: 2) {
+                        isEditing = true
+                    }
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(
+                SolidWindowPalette.cardBackground(scheme),
+                in: RoundedRectangle(cornerRadius: 16, style: .continuous)
+            )
+            .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .overlay {
+                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                    .strokeBorder(
+                        isEditing && editorFocused
+                            ? SettingsActionTone.accent.color(for: scheme).opacity(0.65)
+                            : SolidWindowPalette.cardBorder(scheme, contrast: contrast),
+                        lineWidth: 1
+                    )
+                    .allowsHitTesting(false)
+            }
+
+            if let errorMessage {
+                Text(errorMessage)
+                    .font(.system(size: 12))
+                    .foregroundStyle(ThemeColor.kTextNegative)
+                    .padding(.horizontal, 4)
+            } else if let footer, !footer.isEmpty {
+                Text(footer)
+                    .font(.system(size: 12))
+                    .foregroundStyle(ThemeColor.kTextSubtlest)
+                    .lineSpacing(2)
+                    .padding(.horizontal, 4)
+            }
+        }
+    }
+}
+
 // MARK: - Sub-Page: Soul (SOUL.md) Editor
 
 private struct SoulEditorSubpage: View {
@@ -376,11 +545,9 @@ private struct SoulEditorSubpage: View {
 
     @State private var draft = ""
     @State private var savedContent = ""
-    @State private var editorFocused = false
     @State private var saved = false
     @State private var errorMessage: String?
     @State private var confirmingReset = false
-    @Environment(\.colorScheme) private var scheme
 
     private var hasUnsavedChanges: Bool {
         draft != savedContent
@@ -390,80 +557,53 @@ private struct SoulEditorSubpage: View {
         VStack(spacing: 0) {
             SettingsSubpageHeader(
                 title: NSLocalizedString("人设", comment: ""),
-                onBack: onBack
-            ) {
-                SettingsLinkButton(title: NSLocalizedString("在访达中显示", comment: "")) {
+                onBack: onBack,
+                trailingAction: SettingsSubpageTrailingAction(
+                    title: NSLocalizedString("在访达中显示", comment: "")
+                ) {
                     try? app.memory.ensureSoulExists(
                         style: app.settings.agentPromptStyle.rawValue,
                         customInstructions: app.settings.agentCustomInstructions
                     )
                     ToolService.revealInFinder(app.memory.soulURL)
                 }
-            }
+            )
 
-            SettingsForm {
-                Section {
-                    SettingsInfoBanner(
-                        systemImage: "heart.text.square",
-                        title: NSLocalizedString("灵魂设定（SOUL.md）", comment: ""),
-                        message: NSLocalizedString("定义 Asky 的性格、沟通风格与长期原则，每次对话都会遵循，后台记忆整理不会改写", comment: "")
+            ScrollView {
+                VStack(alignment: .leading, spacing: 20) {
+                    SettingsMarkdownDocumentCard(
+                        fileName: "SOUL.md",
+                        draft: $draft,
+                        savedContent: savedContent,
+                        placeholder: NSLocalizedString("编写 Asky 的性格与长期原则…", comment: ""),
+                        accessibilityLabel: NSLocalizedString("灵魂设定（SOUL.md）", comment: ""),
+                        accessibilityIdentifier: "soulMarkdownEditor",
+                        minEditorHeight: 280,
+                        saved: saved,
+                        errorMessage: errorMessage,
+                        footer: String(
+                            format: NSLocalizedString("定义 Asky 的性格、沟通风格与长期原则，后台记忆整理不会改写 · 单次对话最多读取前 %d 字", comment: ""),
+                            MarkdownMemoryFolder.maxSoulCharacters
+                        ),
+                        onCancel: {
+                            draft = savedContent
+                            saved = false
+                            errorMessage = nil
+                        },
+                        onSave: { saveSoul() }
                     )
-                }
 
-                Section {
-                    VStack(alignment: .leading, spacing: 12) {
-                        SettingsMultilineTextEditor(
-                            text: $draft,
-                            isFocused: $editorFocused,
-                            placeholder: NSLocalizedString("编写 Asky 的性格与长期原则…", comment: ""),
-                            accessibilityLabel: NSLocalizedString("灵魂设定（SOUL.md）", comment: ""),
-                            accessibilityIdentifier: "soulMarkdownEditor",
-                            minHeight: 240
-                        )
-                        .fixedSize(horizontal: false, vertical: true)
-                        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-                        .settingsInputChrome(scheme: scheme, focused: editorFocused, cornerRadius: 12)
-
-                        HStack(spacing: 12) {
-                            Text(statusText)
-                                .font(.system(size: 12))
-                                .foregroundStyle(ThemeColor.kTextSubtle)
-                            Spacer()
-                            if hasUnsavedChanges {
-                                SettingsButton(NSLocalizedString("取消", comment: "")) {
-                                    draft = savedContent
-                                    saved = false
-                                    errorMessage = nil
-                                }
-                            }
-                            SettingsButton(NSLocalizedString("保存", comment: ""), isComplete: saved) {
-                                saveSoul()
-                            }
-                            .disabled(!hasUnsavedChanges || saved)
+                    HStack {
+                        SettingsLinkButton(title: NSLocalizedString("恢复默认人设模板", comment: ""), tone: .destructive) {
+                            confirmingReset = true
                         }
-
-                        if let errorMessage {
-                            Text(errorMessage)
-                                .font(.system(size: 12))
-                                .foregroundStyle(ThemeColor.kTextNegative)
-                        }
+                        Spacer()
                     }
-                } header: {
-                    Text(NSLocalizedString("编辑 SOUL.md", comment: ""))
-                } footer: {
-                    Text(String(format: NSLocalizedString("单次对话最多读取前 %d 个字符", comment: ""), MarkdownMemoryFolder.maxSoulCharacters))
+                    .padding(.horizontal, 4)
                 }
-
-                Section {
-                    SettingsActionRow(
-                        title: NSLocalizedString("恢复默认人设模板", comment: ""),
-                        tone: .destructive
-                    ) {
-                        confirmingReset = true
-                    }
-                } footer: {
-                    Text(NSLocalizedString("将 SOUL.md 重置为当前回复风格对应的默认模板，原有内容会被覆盖", comment: ""))
-                }
+                .padding(.horizontal, 24)
+                .padding(.vertical, 20)
+                .padding(.top, -2)
             }
         }
         .onAppear { loadSoul() }
@@ -486,13 +626,6 @@ private struct SoulEditorSubpage: View {
                 resetToDefault()
             }
         }
-    }
-
-    private var statusText: String {
-        if hasUnsavedChanges {
-            return NSLocalizedString("有未保存的更改", comment: "")
-        }
-        return String(format: NSLocalizedString("已保存 · %d 字", comment: ""), draft.count)
     }
 
     private func loadSoul() {
@@ -546,10 +679,10 @@ private struct MemoryManagerSubpage: View {
     @State private var indexDraft = ""
     @State private var savedIndex = ""
     @State private var topics: [MarkdownMemoryFolder.TopicMetadata] = []
-    @State private var editorFocused = false
     @State private var saved = false
     @State private var errorMessage: String?
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.colorSchemeContrast) private var contrast
 
     private var hasUnsavedChanges: Bool {
         indexDraft != savedIndex
@@ -559,95 +692,119 @@ private struct MemoryManagerSubpage: View {
         VStack(spacing: 0) {
             SettingsSubpageHeader(
                 title: NSLocalizedString("记忆", comment: ""),
-                onBack: onBack
-            ) {
-                SettingsLinkButton(title: NSLocalizedString("在访达中显示", comment: "")) {
+                onBack: onBack,
+                trailingAction: SettingsSubpageTrailingAction(
+                    title: NSLocalizedString("在访达中显示", comment: "")
+                ) {
                     try? app.memory.ensureExists()
                     ToolService.revealInFinder(app.memory.indexURL)
                 }
-            }
+            )
 
-            SettingsForm {
-                Section {
-                    Toggle(NSLocalizedString("开启记忆", comment: ""), isOn: Binding(
-                        get: { !app.settings.memoryExtractionPaused },
-                        set: { app.settings.memoryExtractionPaused = !$0 }
-                    ))
-                } footer: {
-                    Text(NSLocalizedString("开启后，Asky 会在对话中自动提炼并维护长期有用的个人信息与偏好", comment: ""))
-                }
-
-                Section {
-                    VStack(alignment: .leading, spacing: 12) {
-                        SettingsMultilineTextEditor(
-                            text: $indexDraft,
-                            isFocused: $editorFocused,
-                            placeholder: NSLocalizedString("记忆索引内容…", comment: ""),
-                            accessibilityLabel: NSLocalizedString("记忆索引（MEMORY.md）", comment: ""),
-                            accessibilityIdentifier: "memoryIndexEditor",
-                            minHeight: 180
+            ScrollView {
+                VStack(alignment: .leading, spacing: 20) {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Toggle(NSLocalizedString("开启记忆", comment: ""), isOn: Binding(
+                            get: { !app.settings.memoryExtractionPaused },
+                            set: { app.settings.memoryExtractionPaused = !$0 }
+                        ))
+                        .toggleStyle(.switch)
+                        .frame(maxWidth: .infinity, minHeight: 24, alignment: .leading)
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 12)
+                        .background(
+                            SolidWindowPalette.cardBackground(scheme),
+                            in: RoundedRectangle(cornerRadius: 16, style: .continuous)
                         )
-                        .fixedSize(horizontal: false, vertical: true)
-                        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-                        .settingsInputChrome(scheme: scheme, focused: editorFocused, cornerRadius: 12)
+                        .overlay {
+                            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                                .strokeBorder(SolidWindowPalette.cardBorder(scheme, contrast: contrast), lineWidth: 1)
+                                .allowsHitTesting(false)
+                        }
+                        Text(NSLocalizedString("开启后，Asky 会在对话中自动提炼并维护长期有用的个人信息与偏好", comment: ""))
+                            .font(.system(size: 12))
+                            .foregroundStyle(ThemeColor.kTextSubtlest)
+                            .padding(.horizontal, 4)
+                    }
 
-                        HStack(spacing: 12) {
-                            Text(hasUnsavedChanges
-                                 ? NSLocalizedString("有未保存的更改", comment: "")
-                                 : String(format: NSLocalizedString("已保存 · %d 字", comment: ""), indexDraft.count))
-                                .font(.system(size: 12))
-                                .foregroundStyle(ThemeColor.kTextSubtle)
-                            Spacer()
-                            if hasUnsavedChanges {
-                                SettingsButton(NSLocalizedString("取消", comment: "")) {
-                                    indexDraft = savedIndex
-                                    saved = false
-                                    errorMessage = nil
+                    SettingsMarkdownDocumentCard(
+                        fileName: "MEMORY.md",
+                        draft: $indexDraft,
+                        savedContent: savedIndex,
+                        placeholder: NSLocalizedString("记忆索引内容…", comment: ""),
+                        accessibilityLabel: NSLocalizedString("记忆索引（MEMORY.md）", comment: ""),
+                        accessibilityIdentifier: "memoryIndexEditor",
+                        minEditorHeight: 180,
+                        saved: saved,
+                        errorMessage: errorMessage,
+                        footer: NSLocalizedString("每次对话都会读取此索引，保持简短效果更好", comment: ""),
+                        onCancel: {
+                            indexDraft = savedIndex
+                            saved = false
+                            errorMessage = nil
+                        },
+                        onSave: { saveIndex() }
+                    )
+
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text(NSLocalizedString("主题记忆文件", comment: ""))
+                            .font(.system(size: 12.5, weight: .medium))
+                            .foregroundStyle(ThemeColor.kTextSubtle)
+                            .padding(.leading, 4)
+
+                        VStack(spacing: 0) {
+                            if topics.isEmpty {
+                                Text(NSLocalizedString("暂无主题记忆文件", comment: ""))
+                                    .foregroundStyle(ThemeColor.kTextSubtle)
+                                    .frame(maxWidth: .infinity, minHeight: 24, alignment: .leading)
+                                    .padding(.horizontal, 16)
+                                    .padding(.vertical, 12)
+                            } else {
+                                ForEach(Array(topics.enumerated()), id: \.element.file) { index, topic in
+                                    if index > 0 {
+                                        Rectangle()
+                                            .fill(SettingsPalette.separator(scheme))
+                                            .frame(height: 1)
+                                            .padding(.horizontal, 16)
+                                    }
+                                    SettingsNavigationRow(
+                                        topic.file,
+                                        subtitle: topic.description.isEmpty ? nil : topic.description,
+                                        value: topic.updatedAt
+                                    ) {
+                                        onOpenTopic(topic.file)
+                                    } leading: {
+                                        Image(systemName: "doc.text")
+                                            .font(.system(size: 15, weight: .medium))
+                                            .foregroundStyle(ThemeColor.kTextSubtle)
+                                            .frame(width: 24, height: 24)
+                                    }
+                                    .frame(maxWidth: .infinity, minHeight: 24, alignment: .leading)
+                                    .padding(.horizontal, 16)
+                                    .padding(.vertical, 12)
                                 }
                             }
-                            SettingsButton(NSLocalizedString("保存", comment: ""), isComplete: saved) {
-                                saveIndex()
-                            }
-                            .disabled(!hasUnsavedChanges || saved)
+                        }
+                        .background(
+                            SolidWindowPalette.cardBackground(scheme),
+                            in: RoundedRectangle(cornerRadius: 16, style: .continuous)
+                        )
+                        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                        .overlay {
+                            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                                .strokeBorder(SolidWindowPalette.cardBorder(scheme, contrast: contrast), lineWidth: 1)
+                                .allowsHitTesting(false)
                         }
 
-                        if let errorMessage {
-                            Text(errorMessage)
-                                .font(.system(size: 12))
-                                .foregroundStyle(ThemeColor.kTextNegative)
-                        }
+                        Text(NSLocalizedString("按需读取的主题详情文件，点击可查看、编辑或删除", comment: ""))
+                            .font(.system(size: 12))
+                            .foregroundStyle(ThemeColor.kTextSubtlest)
+                            .padding(.horizontal, 4)
                     }
-                } header: {
-                    Text(NSLocalizedString("记忆索引（MEMORY.md）", comment: ""))
-                } footer: {
-                    Text(NSLocalizedString("每次对话都会读取此索引，保持简短效果更好", comment: ""))
                 }
-
-                Section {
-                    if topics.isEmpty {
-                        Text(NSLocalizedString("暂无主题记忆文件", comment: ""))
-                            .foregroundStyle(ThemeColor.kTextSubtle)
-                    } else {
-                        ForEach(topics, id: \.file) { topic in
-                            SettingsNavigationRow(
-                                topic.file,
-                                subtitle: topic.description.isEmpty ? nil : topic.description,
-                                value: topic.updatedAt
-                            ) {
-                                onOpenTopic(topic.file)
-                            } leading: {
-                                Image(systemName: "doc.text")
-                                    .font(.system(size: 15, weight: .medium))
-                                    .foregroundStyle(ThemeColor.kTextSubtle)
-                                    .frame(width: 24, height: 24)
-                            }
-                        }
-                    }
-                } header: {
-                    Text(NSLocalizedString("主题记忆文件", comment: ""))
-                } footer: {
-                    Text(NSLocalizedString("按需读取的主题详情文件，点击可查看、编辑或删除", comment: ""))
-                }
+                .padding(.horizontal, 24)
+                .padding(.vertical, 20)
+                .padding(.top, -2)
             }
         }
         .onAppear { reload() }
@@ -692,11 +849,9 @@ private struct MemoryTopicEditorSubpage: View {
 
     @State private var draft = ""
     @State private var savedContent = ""
-    @State private var editorFocused = false
     @State private var saved = false
     @State private var errorMessage: String?
     @State private var confirmingDelete = false
-    @Environment(\.colorScheme) private var scheme
 
     private var hasUnsavedChanges: Bool {
         draft != savedContent
@@ -706,68 +861,45 @@ private struct MemoryTopicEditorSubpage: View {
         VStack(spacing: 0) {
             SettingsSubpageHeader(
                 title: file,
-                onBack: onBack
-            ) {
-                SettingsLinkButton(title: NSLocalizedString("在访达中显示", comment: "")) {
+                onBack: onBack,
+                trailingAction: SettingsSubpageTrailingAction(
+                    title: NSLocalizedString("在访达中显示", comment: "")
+                ) {
                     ToolService.revealInFinder(app.memory.root.appendingPathComponent(file))
                 }
-            }
+            )
 
-            SettingsForm {
-                Section {
-                    VStack(alignment: .leading, spacing: 12) {
-                        SettingsMultilineTextEditor(
-                            text: $draft,
-                            isFocused: $editorFocused,
-                            placeholder: NSLocalizedString("主题记忆内容…", comment: ""),
-                            accessibilityLabel: file,
-                            accessibilityIdentifier: "memoryTopicEditor",
-                            minHeight: 240
-                        )
-                        .fixedSize(horizontal: false, vertical: true)
-                        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-                        .settingsInputChrome(scheme: scheme, focused: editorFocused, cornerRadius: 12)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 20) {
+                    SettingsMarkdownDocumentCard(
+                        fileName: file,
+                        draft: $draft,
+                        savedContent: savedContent,
+                        placeholder: NSLocalizedString("主题记忆内容…", comment: ""),
+                        accessibilityLabel: file,
+                        accessibilityIdentifier: "memoryTopicEditor",
+                        minEditorHeight: 280,
+                        saved: saved,
+                        errorMessage: errorMessage,
+                        onCancel: {
+                            draft = savedContent
+                            saved = false
+                            errorMessage = nil
+                        },
+                        onSave: { saveTopic() }
+                    )
 
-                        HStack(spacing: 12) {
-                            Text(hasUnsavedChanges
-                                 ? NSLocalizedString("有未保存的更改", comment: "")
-                                 : String(format: NSLocalizedString("已保存 · %d 字", comment: ""), draft.count))
-                                .font(.system(size: 12))
-                                .foregroundStyle(ThemeColor.kTextSubtle)
-                            Spacer()
-                            if hasUnsavedChanges {
-                                SettingsButton(NSLocalizedString("取消", comment: "")) {
-                                    draft = savedContent
-                                    saved = false
-                                    errorMessage = nil
-                                }
-                            }
-                            SettingsButton(NSLocalizedString("保存", comment: ""), isComplete: saved) {
-                                saveTopic()
-                            }
-                            .disabled(!hasUnsavedChanges || saved)
+                    HStack {
+                        SettingsLinkButton(title: NSLocalizedString("删除此主题文件", comment: ""), tone: .destructive) {
+                            confirmingDelete = true
                         }
-
-                        if let errorMessage {
-                            Text(errorMessage)
-                                .font(.system(size: 12))
-                                .foregroundStyle(ThemeColor.kTextNegative)
-                        }
+                        Spacer()
                     }
-                } header: {
-                    Text(NSLocalizedString("编辑主题文件", comment: ""))
+                    .padding(.horizontal, 4)
                 }
-
-                Section {
-                    SettingsActionRow(
-                        title: NSLocalizedString("删除此主题文件", comment: ""),
-                        tone: .destructive
-                    ) {
-                        confirmingDelete = true
-                    }
-                } footer: {
-                    Text(NSLocalizedString("删除后将移除该主题记忆文件，并在记忆目录的备份文件夹中保留一份副本", comment: ""))
-                }
+                .padding(.horizontal, 24)
+                .padding(.vertical, 20)
+                .padding(.top, -2)
             }
         }
         .onAppear {
