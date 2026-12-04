@@ -79,6 +79,11 @@ enum SettingsWindow {
         window.contentMinSize = minimumSize
         window.titleVisibility = .hidden
         window.titlebarAppearsTransparent = true
+        window.toolbarStyle = .unified
+        let toolbar = NSToolbar(identifier: "AskySettings")
+        toolbar.allowsUserCustomization = false
+        toolbar.displayMode = .iconOnly
+        window.toolbar = toolbar
         window.setContentSize(initialSize)
         controller.panes.updateChrome()
         return window
@@ -323,7 +328,7 @@ private struct SettingsSidebar: View {
                 sidebarGroup("Tools", pages: [.aliases, .keywords, .terminal, .plugins])
                 sidebarGroup("Others", pages: [.about, .author])
             }
-            .padding(.horizontal, 12).padding(.top, 38).padding(.bottom, 16)
+            .padding(.horizontal, 12).padding(.top, 0).padding(.bottom, 16)
         }
         .background(SolidWindowPalette.sidebarBackground(scheme).ignoresSafeArea())
         .onChange(of: app.settingsTab) { _, _ in
