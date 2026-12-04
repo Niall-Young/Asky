@@ -602,7 +602,8 @@ struct SentQuoteBubbleCard: View {
 }
 
 /// Sent attachments separated by media type:
-/// - Images render in a Muse-style photo grid that opens the multi-image preview window on click.
+/// - Images render in a Muse-style photo grid capped at 9 tiles (`+N` scrim on the 9th tile when overflowing)
+///   that opens the multi-image preview window on click.
 /// - Files and pasted notes render below as clean right-aligned cards.
 struct SentAttachmentDeck: View {
     let attachments: [AttachmentRef]
@@ -647,25 +648,28 @@ struct SentAttachmentDeck: View {
     }
 }
 
-/// Muse-style square photo grid displaying all sent images.
+/// Muse-style square photo grid capped at 9 visible tiles (`+N` scrim on the 9th tile when overflowing).
 /// Clicking any tile opens the full multi-image preview starting at that index.
 private struct SentImageGrid: View {
     let attachments: [AttachmentRef]
 
+    private static let maxVisible = 9
     private static let spacing: CGFloat = 3
     private static let outerRadius: CGFloat = 16
     private static let innerRadius: CGFloat = 4
 
     @State private var loadedImages: [String: NSImage] = [:]
 
-    private var columns: Int { (attachments.count == 2 || attachments.count == 4) ? 2 : 3 }
+    private var visibleCount: Int { min(attachments.count, Self.maxVisible) }
+    private var overflowCount: Int { max(0, attachments.count - Self.maxVisible) }
+    private var columns: Int { (visibleCount == 2 || visibleCount == 4) ? 2 : 3 }
     private var tileSize: CGFloat { columns == 2 ? 128.5 : 86 }
 
     private var rows: [[Int]] {
         var result: [[Int]] = []
         var idx = 0
-        while idx < attachments.count {
-            let end = min(idx + columns, attachments.count)
+        while idx < visibleCount {
+            let end = min(idx + columns, visibleCount)
             result.append(Array(idx..<end))
             idx = end
         }
@@ -708,10 +712,12 @@ private struct SentImageGrid: View {
                     ForEach(Array(row.enumerated()), id: \.element) { localCol, itemIndex in
                         let attachment = attachments[itemIndex]
                         let col = colOffset + localCol
+                        let isOverflowTile = (itemIndex == Self.maxVisible - 1) && overflowCount > 0
                         SentGridImageTile(
                             attachment: attachment,
                             size: tileSize,
                             radii: cornerRadii(row: rowIdx, col: col, occupied: occupied),
+                            overflowCount: isOverflowTile ? overflowCount : 0,
                             onLoaded: { image in loadedImages[attachment.id] = image },
                             onTap: {
                                 AttachmentPreviewOpener.openImageGallery(
@@ -737,6 +743,7 @@ private struct SentGridImageTile: View {
     let attachment: AttachmentRef
     let size: CGFloat
     let radii: RectangleCornerRadii
+    let overflowCount: Int
     let onLoaded: (NSImage) -> Void
     let onTap: () -> Void
 
@@ -759,7 +766,12 @@ private struct SentGridImageTile: View {
                     .foregroundStyle(ThemeColor.kIconSubtle.color(for: colorScheme))
             }
 
-            if hovering {
+            if overflowCount > 0 {
+                Color.black.opacity(hovering ? 0.44 : 0.54)
+                Text("+\(overflowCount)")
+                    .font(.system(size: 20, weight: .semibold).monospacedDigit())
+                    .foregroundStyle(.white)
+            } else if hovering {
                 Color.white.opacity(colorScheme == .dark ? 0.08 : 0.12)
             }
         }
@@ -771,7 +783,11 @@ private struct SentGridImageTile: View {
         .onHover { hovering = $0 }
         .onTapGesture(perform: onTap)
         .accessibilityAddTraits(.isButton)
-        .accessibilityLabel(URL(filePath: attachment.path).lastPathComponent)
+        .accessibilityLabel(
+            overflowCount > 0
+                ? String(format: NSLocalizedString("查看全部图片，还有 %d 张", comment: ""), overflowCount)
+                : URL(filePath: attachment.path).lastPathComponent
+        )
         .task(id: attachment.id) {
             let ref = attachment
             let image = await Task.detached(priority: .utility) { () -> NSImage? in
