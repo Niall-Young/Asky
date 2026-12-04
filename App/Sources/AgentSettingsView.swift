@@ -184,11 +184,108 @@ private enum AgentIdentityCardStyle {
     case soul
     case memory
 
-    var shadowColor: Color {
+    var shaderVariant: Float {
         switch self {
-        case .soul: Color(.sRGB, red: 0.56, green: 0.08, blue: 0.16, opacity: 0.28)
-        case .memory: Color(.sRGB, red: 0.16, green: 0.28, blue: 0.72, opacity: 0.28)
+        case .soul: 0
+        case .memory: 1
         }
+    }
+
+    var fallbackBaseColors: [Color] {
+        switch self {
+        case .soul:
+            [
+                Color(.sRGB, red: 0.495, green: 0.092, blue: 0.162, opacity: 1),
+                Color(.sRGB, red: 0.325, green: 0.056, blue: 0.106, opacity: 1)
+            ]
+        case .memory:
+            [
+                Color(.sRGB, red: 0.162, green: 0.268, blue: 0.615, opacity: 1),
+                Color(.sRGB, red: 0.092, green: 0.162, blue: 0.415, opacity: 1)
+            ]
+        }
+    }
+
+    var glowShadowColor: Color {
+        switch self {
+        case .soul: Color(.sRGB, red: 0.85, green: 0.18, blue: 0.28, opacity: 1)
+        case .memory: Color(.sRGB, red: 0.22, green: 0.44, blue: 0.95, opacity: 1)
+        }
+    }
+}
+
+/// Frame-rate-independent hover & shader timeline driver that sleeps completely at rest.
+@Observable
+@MainActor
+private final class AgentCardShaderDriver {
+    var isHovered = false
+    var hoverIntensity: Float = 0
+    var elapsedTime: Float = 0
+    var smoothPointer: CGPoint = CGPoint(x: 0.72, y: 0.56)
+    var isActive = false
+
+    private var targetPointer: CGPoint = CGPoint(x: 0.72, y: 0.56)
+    private var lastFrameDate: Date?
+
+    func handleHover(phase: HoverPhase, size: CGSize) {
+        switch phase {
+        case .active(let location):
+            let w = max(size.width, 1)
+            let h = max(size.height, 1)
+            let normalized = CGPoint(
+                x: min(max(location.x / w, 0), 1),
+                y: min(max(location.y / h, 0), 1)
+            )
+            if !isHovered {
+                isHovered = true
+                smoothPointer = normalized
+                lastFrameDate = nil
+            }
+            targetPointer = normalized
+            isActive = true
+        case .ended:
+            isHovered = false
+            if hoverIntensity > 0.002 {
+                isActive = true
+            }
+        }
+    }
+
+    func step(at date: Date, reduceMotion: Bool) {
+        let dt: Float
+        if let last = lastFrameDate {
+            dt = Float(min(max(date.timeIntervalSince(last), 0), 0.05))
+        } else {
+            dt = 1.0 / 60.0
+        }
+        lastFrameDate = date
+
+        let target: Float = isHovered ? 1.0 : 0.0
+        let tau: Float = isHovered ? 0.16 : 0.20
+        let blend = 1.0 - exp(-dt / tau)
+        hoverIntensity += (target - hoverIntensity) * blend
+
+        if !reduceMotion {
+            elapsedTime += dt * (0.35 + 0.65 * hoverIntensity)
+        }
+
+        let ptrBlend = CGFloat(1.0 - exp(-dt / 0.12))
+        smoothPointer.x += (targetPointer.x - smoothPointer.x) * ptrBlend
+        smoothPointer.y += (targetPointer.y - smoothPointer.y) * ptrBlend
+
+        if !isHovered && hoverIntensity < 0.002 {
+            hoverIntensity = 0
+            lastFrameDate = nil
+            isActive = false
+        }
+    }
+}
+
+private struct AgentIdentityCardButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .scaleEffect(configuration.isPressed ? 0.986 : 1.0)
+            .animation(.easeOut(duration: 0.14), value: configuration.isPressed)
     }
 }
 
@@ -200,9 +297,8 @@ private struct AgentIdentityCard: View {
     let accessibilityID: String
     let action: () -> Void
 
-    @State private var hovered = false
-    @State private var hoverStart: Date?
-    @State private var phaseOffset: Double = 0
+    @State private var driver = AgentCardShaderDriver()
+    @State private var cardSize: CGSize = CGSize(width: 280, height: 176)
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -210,17 +306,15 @@ private struct AgentIdentityCard: View {
         Button(action: action) {
             ZStack {
                 cardBackdrop
-                MuseCardGrainLayer()
-                    .allowsHitTesting(false)
 
                 VStack(alignment: .leading, spacing: 0) {
-                    VStack(alignment: .leading, spacing: 6) {
+                    VStack(alignment: .leading, spacing: 5) {
                         Text(title)
-                            .font(.system(size: 22, weight: .semibold))
+                            .font(.system(size: 21, weight: .semibold))
                             .foregroundStyle(Color.white.opacity(0.96))
                         Text(subtitle)
                             .font(.system(size: 13, weight: .regular))
-                            .foregroundStyle(Color.white.opacity(0.68))
+                            .foregroundStyle(Color.white.opacity(0.64))
                             .lineLimit(1)
                     }
 
@@ -228,12 +322,12 @@ private struct AgentIdentityCard: View {
 
                     HStack(alignment: .center) {
                         Text(dateText)
-                            .font(.system(size: 15.5, weight: .regular, design: .monospaced))
-                            .foregroundStyle(Color.white.opacity(0.76))
+                            .font(.system(size: 14.5, weight: .regular, design: .monospaced))
+                            .foregroundStyle(Color.white.opacity(0.74))
                         Spacer(minLength: 8)
                         Image(systemName: "heart.fill")
-                            .font(.system(size: 20, weight: .regular))
-                            .foregroundStyle(Color.white.opacity(0.5))
+                            .font(.system(size: 18, weight: .regular))
+                            .foregroundStyle(Color.white.opacity(0.46 + Double(driver.hoverIntensity) * 0.22))
                             .accessibilityHidden(true)
                     }
                 }
@@ -242,35 +336,42 @@ private struct AgentIdentityCard: View {
             }
             .frame(maxWidth: .infinity)
             .frame(height: 176)
-            .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+            .background {
+                GeometryReader { proxy in
+                    Color.clear
+                        .onAppear { cardSize = proxy.size }
+                        .onChange(of: proxy.size) { _, newSize in cardSize = newSize }
+                }
+            }
+            .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
             .overlay {
-                RoundedRectangle(cornerRadius: 22, style: .continuous)
+                RoundedRectangle(cornerRadius: 20, style: .continuous)
                     .strokeBorder(
-                        Color.white.opacity(scheme == .dark ? 0.12 : 0.18),
+                        LinearGradient(
+                            colors: [
+                                Color.white.opacity((scheme == .dark ? 0.20 : 0.28) + Double(driver.hoverIntensity) * 0.14),
+                                Color.white.opacity((scheme == .dark ? 0.06 : 0.10) + Double(driver.hoverIntensity) * 0.06)
+                            ],
+                            startPoint: .topLeading,
+                            endPoint: .bottomTrailing
+                        ),
                         lineWidth: 1
                     )
                     .allowsHitTesting(false)
             }
             .shadow(
-                color: style.shadowColor.opacity(scheme == .dark ? 0.45 : 0.6),
-                radius: 8,
+                color: style.glowShadowColor.opacity(
+                    (scheme == .dark ? 0.16 : 0.20) + Double(driver.hoverIntensity) * (scheme == .dark ? 0.30 : 0.24)
+                ),
+                radius: 8 + CGFloat(driver.hoverIntensity) * 10,
                 x: 0,
-                y: 3
+                y: 3 + CGFloat(driver.hoverIntensity) * 3
             )
-            .contentShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+            .contentShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
         }
-        .buttonStyle(.plain)
-        .onHover { isHovered in
-            if isHovered {
-                hoverStart = .now
-                hovered = true
-            } else {
-                if let start = hoverStart {
-                    phaseOffset += Date().timeIntervalSince(start)
-                }
-                hoverStart = nil
-                hovered = false
-            }
+        .buttonStyle(AgentIdentityCardButtonStyle())
+        .onContinuousHover(coordinateSpace: .local) { phase in
+            driver.handleHover(phase: phase, size: cardSize)
         }
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier(accessibilityID)
@@ -278,132 +379,30 @@ private struct AgentIdentityCard: View {
 
     @ViewBuilder
     private var cardBackdrop: some View {
-        TimelineView(.animation(paused: !hovered || reduceMotion)) { context in
-            let t = phaseOffset + (hoverStart.map { max(0, context.date.timeIntervalSince($0)) } ?? 0)
-            let dx1 = sin(t * 1.15) * 0.24
-            let dy1 = cos(t * 0.85) * 0.20
-            let dx2 = cos(t * 0.95) * 0.22
-            let dy2 = sin(t * 1.25) * 0.18
-
-            switch style {
-            case .soul:
-                ZStack {
-                    LinearGradient(
-                        colors: [
-                            Color(.sRGB, red: 0.46, green: 0.08, blue: 0.14, opacity: 1),
-                            Color(.sRGB, red: 0.63, green: 0.12, blue: 0.21, opacity: 1),
-                            Color(.sRGB, red: 0.42, green: 0.06, blue: 0.12, opacity: 1)
-                        ],
-                        startPoint: .topLeading,
-                        endPoint: .bottomTrailing
-                    )
-                    RadialGradient(
-                        colors: [
-                            Color(.sRGB, red: 0.86, green: 0.22, blue: 0.30, opacity: 0.72),
-                            Color(.sRGB, red: 0.78, green: 0.16, blue: 0.24, opacity: 0)
-                        ],
-                        center: UnitPoint(x: 0.76 + dx1, y: 0.68 + dy1),
-                        startRadius: 10,
-                        endRadius: 200
-                    )
-                    RadialGradient(
-                        colors: [
-                            Color(.sRGB, red: 0.22, green: 0.02, blue: 0.06, opacity: 0.52),
-                            Color(.sRGB, red: 0.22, green: 0.02, blue: 0.06, opacity: 0)
-                        ],
-                        center: UnitPoint(x: 0.36 + dx2, y: 0.58 + dy2),
-                        startRadius: 8,
-                        endRadius: 155
-                    )
-                    RadialGradient(
-                        colors: [
-                            Color.white.opacity(hovered ? 0.16 : 0.04),
-                            Color.white.opacity(0)
-                        ],
-                        center: UnitPoint(x: 0.5 + dx2 * 1.2, y: 0.35 + dy1),
-                        startRadius: 4,
-                        endRadius: 160
-                    )
+        TimelineView(.animation(paused: !driver.isActive)) { context in
+            shaderSurface
+                .onChange(of: context.date) { _, newDate in
+                    driver.step(at: newDate, reduceMotion: reduceMotion)
                 }
-            case .memory:
-                ZStack {
-                    LinearGradient(
-                        colors: [
-                            Color(.sRGB, red: 0.17, green: 0.32, blue: 0.49, opacity: 1),
-                            Color(.sRGB, red: 0.20, green: 0.31, blue: 0.80, opacity: 1),
-                            Color(.sRGB, red: 0.25, green: 0.41, blue: 0.66, opacity: 1)
-                        ],
-                        startPoint: .topLeading,
-                        endPoint: .bottomTrailing
-                    )
-                    RadialGradient(
-                        colors: [
-                            Color(.sRGB, red: 0.44, green: 0.68, blue: 0.88, opacity: 0.68),
-                            Color(.sRGB, red: 0.38, green: 0.62, blue: 0.79, opacity: 0)
-                        ],
-                        center: UnitPoint(x: 0.66 + dx1, y: 0.62 + dy1),
-                        startRadius: 12,
-                        endRadius: 190
-                    )
-                    RadialGradient(
-                        colors: [
-                            Color(.sRGB, red: 0.18, green: 0.22, blue: 0.78, opacity: 0.72),
-                            Color(.sRGB, red: 0.18, green: 0.22, blue: 0.78, opacity: 0)
-                        ],
-                        center: UnitPoint(x: 0.28 + dx2, y: 0.74 + dy2),
-                        startRadius: 10,
-                        endRadius: 170
-                    )
-                    RadialGradient(
-                        colors: [
-                            Color.white.opacity(hovered ? 0.16 : 0.04),
-                            Color.white.opacity(0)
-                        ],
-                        center: UnitPoint(x: 0.5 + dx2 * 1.2, y: 0.35 + dy1),
-                        startRadius: 4,
-                        endRadius: 160
-                    )
-                }
-            }
         }
     }
-}
 
-/// Subtle procedural fine-grain texture overlay cached once for crisp tactile Muse cards.
-private struct MuseCardGrainLayer: View {
-    @MainActor
-    private static let grainImage: CGImage? = {
-        let size = 128
-        var bytes = [UInt8](repeating: 0, count: size * size)
-        var state: UInt64 = 0x5EED_CAFE_1234_5678
-        for i in 0..<bytes.count {
-            state = state &* 6364136223846793005 &+ 1442695040888963407
-            bytes[i] = UInt8(truncatingIfNeeded: state >> 56)
+    @ViewBuilder
+    private var shaderSurface: some View {
+        ZStack {
+            LinearGradient(
+                colors: style.fallbackBaseColors,
+                startPoint: .topLeading,
+                endPoint: .bottomTrailing
+            )
+            AgentCardMetalSurface(
+                time: driver.elapsedTime,
+                hoverIntensity: driver.hoverIntensity,
+                pointer: driver.smoothPointer,
+                variant: style.shaderVariant
+            )
         }
-        let colorSpace = CGColorSpaceCreateDeviceGray()
-        guard let provider = CGDataProvider(data: Data(bytes) as CFData) else { return nil }
-        return CGImage(
-            width: size,
-            height: size,
-            bitsPerComponent: 8,
-            bitsPerPixel: 8,
-            bytesPerRow: size,
-            space: colorSpace,
-            bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.none.rawValue),
-            provider: provider,
-            decode: nil,
-            shouldInterpolate: false,
-            intent: .defaultIntent
-        )
-    }()
-
-    var body: some View {
-        if let cgImage = Self.grainImage {
-            Image(decorative: cgImage, scale: 2.0)
-                .resizable(resizingMode: .tile)
-                .opacity(0.08)
-                .blendMode(.overlay)
-        }
+        .allowsHitTesting(false)
     }
 }
 
