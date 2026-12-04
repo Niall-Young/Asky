@@ -91,3 +91,92 @@ struct SettingsListHeader<Trailing: View>: View {
         }
     }
 }
+
+/// Muse-style drilled-in list management sub-page with a dedicated blue action card to add items.
+struct SettingsEditableListSubpage: View {
+    let parentTitle: String
+    let title: String
+    let emptyText: String
+    let addTitle: String
+    let footerText: String
+    var systemImage: String? = nil
+    @Binding var items: [String]
+    let onBack: () -> Void
+    let choose: @MainActor () async -> String?
+
+    @State private var choosing = false
+    @State private var pendingRemoval: String?
+    @State private var confirmingRemoval = false
+
+    var body: some View {
+        VStack(spacing: 0) {
+            SettingsSubpageHeader(parentTitle: parentTitle, title: title, onBack: onBack)
+
+            SettingsForm {
+                Section {
+                    if items.isEmpty {
+                        Text(emptyText)
+                            .foregroundStyle(.secondary)
+                            .disabled(choosing)
+                    } else {
+                        ForEach(Array(items.enumerated()), id: \.offset) { _, item in
+                            HStack(spacing: 12) {
+                                Group {
+                                    if let systemImage {
+                                        Label { Text(item) } icon: {
+                                            Image(systemName: systemImage)
+                                                .foregroundStyle(.secondary)
+                                        }
+                                    } else {
+                                        Text(item)
+                                    }
+                                }
+                                .lineLimit(1)
+                                .truncationMode(.middle)
+                                .help(item)
+                                .textSelection(.enabled)
+                                Spacer(minLength: 12)
+                                SettingsIconButton(systemImage: "trash") {
+                                    pendingRemoval = item
+                                    confirmingRemoval = true
+                                }
+                                .help(NSLocalizedString("删除", comment: ""))
+                                .accessibilityLabel(NSLocalizedString("删除", comment: "") + " " + item)
+                            }
+                            .disabled(choosing)
+                        }
+                    }
+                } header: {
+                    Text(title)
+                } footer: {
+                    Text(footerText)
+                }
+
+                Section {
+                    SettingsActionRow(title: addTitle, tone: .accent, isLoading: choosing) {
+                        add()
+                    }
+                    .disabled(choosing)
+                }
+            }
+        }
+        .appDialog(NSLocalizedString("删除这一项？", comment: ""), isPresented: $confirmingRemoval,
+                   message: pendingRemoval ?? "",
+                   buttons: [NSLocalizedString("删除", comment: ""), NSLocalizedString("取消", comment: "")],
+                   destructive: true) { response in
+            if response == 0, let item = pendingRemoval {
+                items.removeAll { $0 == item }
+            }
+            pendingRemoval = nil
+        }
+    }
+
+    private func add() {
+        choosing = true
+        Task { @MainActor in
+            defer { choosing = false }
+            guard let value = await choose(), !items.contains(value) else { return }
+            items.append(value)
+        }
+    }
+}

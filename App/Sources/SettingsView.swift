@@ -19,14 +19,8 @@ struct SettingsView: View {
             case .model: SettingsForm {
                 ModelSettingsView(app: app)
             }
-            case .mcp: SettingsForm {
-                MCPSettings(app: app)
-            }
-            case .data: SettingsForm {
-                ConversationHistorySettings(app: app)
-                MemorySettings(app: app)
-                AgentPromptSettings(app: app)
-            }
+            case .mcp: MCPSettings(app: app)
+            case .data: AgentSettingsView(app: app)
             case .hotkey: HotKeySettings(app: app)
             case .aliases: AliasSettings(app: app)
             case .keywords: CommandSettings(app: app)
@@ -937,20 +931,81 @@ private struct LauncherWindowModeCard: View {
     }
 }
 
+private enum SearchSettingsRoute: Equatable {
+    case includedFolders
+    case excludedDirectories
+}
+
 private struct SearchNavigationSettings: View {
     @Bindable var app: AppModel
+    @State private var route: SearchSettingsRoute?
 
     var body: some View {
-        SettingsForm {
-            SettingsEditableList(title: NSLocalizedString("包含的文件夹", comment: ""),
-                                 emptyText: NSLocalizedString("尚未添加搜索目录", comment: ""),
-                                 systemImage: "folder",
-                                 items: $app.settings.fileScopes) {
-                await ToolService.chooseLauncherSearchFolder()?.path
+        SettingsSubpageContainer(route: $route) {
+            rootView
+        } detail: { activeRoute in
+            switch activeRoute {
+            case .includedFolders:
+                SettingsEditableListSubpage(
+                    parentTitle: NSLocalizedString("搜索与导航", comment: ""),
+                    title: NSLocalizedString("包含的文件夹", comment: ""),
+                    emptyText: NSLocalizedString("尚未添加搜索目录", comment: ""),
+                    addTitle: NSLocalizedString("添加文件夹", comment: ""),
+                    footerText: NSLocalizedString("启动器会在这些目录中建立文件索引并支持快速检索", comment: ""),
+                    systemImage: "folder",
+                    items: $app.settings.fileScopes,
+                    onBack: { route = nil }
+                ) {
+                    await ToolService.chooseLauncherSearchFolder()?.path
+                }
+            case .excludedDirectories:
+                SettingsEditableListSubpage(
+                    parentTitle: NSLocalizedString("搜索与导航", comment: ""),
+                    title: NSLocalizedString("排除的目录名", comment: ""),
+                    emptyText: NSLocalizedString("暂无排除项", comment: ""),
+                    addTitle: NSLocalizedString("添加排除目录", comment: ""),
+                    footerText: NSLocalizedString("匹配这些名称的目录将被跳过，不会出现在启动器搜索结果中", comment: ""),
+                    systemImage: "folder.badge.minus",
+                    items: $app.settings.excludedDirectories,
+                    onBack: { route = nil }
+                ) {
+                    await ToolService.chooseSettingsExclusion(.directory)
+                }
             }
-            SettingsExclusionList(title: NSLocalizedString("排除的目录名", comment: ""),
-                                  selection: .directory,
-                                  items: $app.settings.excludedDirectories)
+        }
+        .onChange(of: app.settingsTab) { _, _ in route = nil }
+    }
+
+    private var rootView: some View {
+        SettingsForm {
+            Section {
+                SettingsNavigationRow(
+                    NSLocalizedString("包含的文件夹", comment: ""),
+                    value: String(format: NSLocalizedString("%d 个文件夹", comment: ""), app.settings.fileScopes.count)
+                ) {
+                    route = .includedFolders
+                } leading: {
+                    Image(systemName: "folder")
+                        .font(.system(size: 15, weight: .medium))
+                        .foregroundStyle(ThemeColor.kTextSubtle)
+                        .frame(width: 24, height: 24)
+                }
+                SettingsNavigationRow(
+                    NSLocalizedString("排除的目录名", comment: ""),
+                    value: String(format: NSLocalizedString("%d 项", comment: ""), app.settings.excludedDirectories.count)
+                ) {
+                    route = .excludedDirectories
+                } leading: {
+                    Image(systemName: "folder.badge.minus")
+                        .font(.system(size: 15, weight: .medium))
+                        .foregroundStyle(ThemeColor.kTextSubtle)
+                        .frame(width: 24, height: 24)
+                }
+            } header: {
+                Text(NSLocalizedString("搜索范围", comment: ""))
+            } footer: {
+                Text(NSLocalizedString("管理启动器索引的本地文件夹以及需要忽略的目录名", comment: ""))
+            }
             Section(NSLocalizedString("文件夹导航", comment: "")) {
                 LabeledContent(NSLocalizedString("输入框为空时按退格键", comment: "")) {
                     SettingsChoice(selection: $app.preferences.folderBackspaceBehavior, options: [
@@ -982,7 +1037,8 @@ private struct SearchNavigationSettings: View {
                     VStack(alignment: .leading, spacing: 4) {
                         Text(NSLocalizedString("数字千分位分隔", comment: ""))
                         Text(NSLocalizedString("为计算与换算结果添加英文千分位逗号（如 1,234,567.89）", comment: ""))
-                            .foregroundStyle(.secondary)
+                            .font(.system(size: 12.5))
+                            .foregroundStyle(ThemeColor.kTextSubtle)
                     }
                 }
             }
@@ -1038,10 +1094,38 @@ private struct SearchNavigationSettings: View {
     }()
 }
 
+private enum ClipboardSettingsRoute: Equatable {
+    case excludedApps
+}
+
 private struct ClipboardSettings: View {
     @Bindable var app: AppModel
+    @State private var route: ClipboardSettingsRoute?
 
     var body: some View {
+        SettingsSubpageContainer(route: $route) {
+            rootView
+        } detail: { activeRoute in
+            switch activeRoute {
+            case .excludedApps:
+                SettingsEditableListSubpage(
+                    parentTitle: NSLocalizedString("剪贴板", comment: ""),
+                    title: NSLocalizedString("排除的应用 Bundle ID", comment: ""),
+                    emptyText: NSLocalizedString("暂无排除项", comment: ""),
+                    addTitle: NSLocalizedString("添加应用", comment: ""),
+                    footerText: NSLocalizedString("从这些应用复制的内容不会被记录到剪贴板历史", comment: ""),
+                    systemImage: "app.badge.checkmark",
+                    items: $app.settings.clipboardExcludedApps,
+                    onBack: { route = nil }
+                ) {
+                    await ToolService.chooseSettingsExclusion(.application)
+                }
+            }
+        }
+        .onChange(of: app.settingsTab) { _, _ in route = nil }
+    }
+
+    private var rootView: some View {
         SettingsForm {
             Section(NSLocalizedString("剪贴板", comment: "")) {
                 Toggle(NSLocalizedString("记录剪贴板历史", comment: ""), isOn: $app.settings.clipboardEnabled)
@@ -1054,23 +1138,53 @@ private struct ClipboardSettings: View {
                         (ClipboardRetention.thirtyDays, NSLocalizedString("30 天", comment: ""))
                     ]).fixedSize()
                 }
-                SettingsButton(NSLocalizedString("清空未固定的剪贴板历史", comment: ""), role: .destructive) {
+            }
+
+            Section {
+                SettingsNavigationRow(
+                    NSLocalizedString("排除的应用 Bundle ID", comment: ""),
+                    value: String(format: NSLocalizedString("%d 项", comment: ""), app.settings.clipboardExcludedApps.count)
+                ) {
+                    route = .excludedApps
+                } leading: {
+                    Image(systemName: "hand.raised")
+                        .font(.system(size: 15, weight: .medium))
+                        .foregroundStyle(ThemeColor.kTextSubtle)
+                        .frame(width: 24, height: 24)
+                }
+            } header: {
+                Text(NSLocalizedString("隐私保护", comment: ""))
+            } footer: {
+                Text(NSLocalizedString("指定不记录剪贴板内容的应用，例如密码管理器", comment: ""))
+            }
+
+            Section {
+                SettingsActionRow(
+                    title: NSLocalizedString("清空未固定的剪贴板历史", comment: ""),
+                    tone: .destructive
+                ) {
                     let store = app.clipboardStore
                     let ids = store.recent(limit: 100_000).filter { !$0.pinned }.map(\.id)
                     ClipboardMonitor.removeFiles((try? store.delete(ids: ids)) ?? [])
                 }
+            } footer: {
+                Text(NSLocalizedString("已固定的剪贴板条目会继续保留", comment: ""))
             }
-            SettingsExclusionList(title: NSLocalizedString("排除的应用 Bundle ID", comment: ""),
-                                  selection: .application,
-                                  items: $app.settings.clipboardExcludedApps)
         }
     }
 }
 
 // MARK: Sources
 
+private enum SourceSettingsRoute: Equatable {
+    case notes
+    case messages
+    case reminders
+}
+
 private struct SourceSettings: View {
     @Bindable var app: AppModel
+    @State private var route: SourceSettingsRoute?
     @State private var availableFolders: [NotesFolder] = []
     @State private var loadingFolders = false
     @State private var foldersLoaded = false
@@ -1089,7 +1203,7 @@ private struct SourceSettings: View {
         let result = await app.tools.submit(ActionRequest(tool: "notes_list_folders", arguments: .object([:]),
                                                          origin: .launcher, intent: .explicitRequest))
         guard result.status == .completed, let output = result.output else {
-            folderError = result.error?.message ?? NSLocalizedString("无法读取备忘录文件夹，请重试。", comment: "")
+            folderError = result.error?.message ?? NSLocalizedString("无法读取备忘录文件夹，请重试", comment: "")
             return
         }
         do {
@@ -1100,23 +1214,95 @@ private struct SourceSettings: View {
                 availableFolders.first(where: { $0.matchesLocation(saved) }) ?? saved
             }
         } catch {
-            folderError = NSLocalizedString("无法读取备忘录文件夹，请重试。", comment: "")
+            folderError = NSLocalizedString("无法读取备忘录文件夹，请重试", comment: "")
         }
     }
 
-    static let labels: [(DataSourceID, String)] = [
-        (.calendar, NSLocalizedString("日历", comment: "")), (.reminders, NSLocalizedString("提醒事项", comment: "")), (.notes, NSLocalizedString("备忘录", comment: "")), (.contacts, NSLocalizedString("通讯录", comment: "")), (.chrome, NSLocalizedString("Chrome 标签与书签", comment: "")),
-        (.shortcuts, NSLocalizedString("快捷指令", comment: "")), (.messages, NSLocalizedString("信息（查询与草稿交接）", comment: "")), (.memory, NSLocalizedString("个人记忆", comment: "")), (.maps, NSLocalizedString("路线时间（MapKit）", comment: "")),
+    private static let directToggleSources: [(DataSourceID, String)] = [
+        (.calendar, NSLocalizedString("日历", comment: "")),
+        (.reminders, NSLocalizedString("提醒事项", comment: "")),
+        (.contacts, NSLocalizedString("通讯录", comment: "")),
+        (.chrome, NSLocalizedString("Chrome 标签与书签", comment: "")),
+        (.shortcuts, NSLocalizedString("快捷指令", comment: "")),
+        (.memory, NSLocalizedString("个人记忆", comment: "")),
+        (.maps, NSLocalizedString("路线时间（MapKit）", comment: "")),
     ]
 
+    private var notesStatusText: String {
+        guard app.settings.enabledSources.contains(.notes) else {
+            return NSLocalizedString("已关闭", comment: "")
+        }
+        if app.settings.notesFolders.isEmpty {
+            return NSLocalizedString("未选文件夹", comment: "")
+        }
+        return String(format: NSLocalizedString("已选 %d 个文件夹", comment: ""), app.settings.notesFolders.count)
+    }
+
+    private var messagesStatusText: String {
+        guard app.settings.enabledSources.contains(.messages) else {
+            return NSLocalizedString("已关闭", comment: "")
+        }
+        if app.settings.advisorReadsMessages == true {
+            return String(format: NSLocalizedString("读取最近 %d 天", comment: ""), app.settings.messagesLookback)
+        }
+        return NSLocalizedString("仅草稿交接", comment: "")
+    }
+
+    private var proactiveStatusText: String {
+        if app.settings.proactiveReminders && app.settings.backgroundAI {
+            return NSLocalizedString("含后台 AI 判断", comment: "")
+        }
+        return app.settings.proactiveReminders
+            ? NSLocalizedString("已开启", comment: "")
+            : NSLocalizedString("已关闭", comment: "")
+    }
+
     var body: some View {
+        SettingsSubpageContainer(route: $route) {
+            rootView
+        } detail: { activeRoute in
+            switch activeRoute {
+            case .notes:
+                notesSubpage
+            case .messages:
+                messagesSubpage
+            case .reminders:
+                proactiveRemindersSubpage
+            }
+        }
+        .onChange(of: app.settingsTab) { _, _ in route = nil }
+    }
+
+    private var rootView: some View {
         SettingsForm {
             Section {
-                ForEach(Self.labels, id: \.0) { id, label in
+                SettingsNavigationRow(
+                    NSLocalizedString("备忘录", comment: ""),
+                    value: notesStatusText
+                ) {
+                    route = .notes
+                } leading: {
+                    sourceIcon(.notes)
+                        .frame(width: 24, height: 24)
+                        .accessibilityHidden(true)
+                }
+
+                SettingsNavigationRow(
+                    NSLocalizedString("信息（查询与草稿交接）", comment: ""),
+                    value: messagesStatusText
+                ) {
+                    route = .messages
+                } leading: {
+                    sourceIcon(.messages)
+                        .frame(width: 24, height: 24)
+                        .accessibilityHidden(true)
+                }
+
+                ForEach(Self.directToggleSources, id: \.0) { id, label in
                     Toggle(isOn: Binding(
                         get: { app.settings.enabledSources.contains(id) },
                         set: { on in if on { app.settings.enabledSources.insert(id) } else { app.settings.enabledSources.remove(id) } })) {
-                        HStack(spacing: 8) {
+                        HStack(spacing: 10) {
                             sourceIcon(id)
                                 .frame(width: 24, height: 24)
                                 .accessibilityHidden(true)
@@ -1128,82 +1314,164 @@ private struct SourceSettings: View {
                 Text(NSLocalizedString("AI 与工具可使用的来源", comment: ""))
             } footer: {
                 Text(NSLocalizedString("开启 MapKit 后，地点搜索与路线查询会向地图服务发送必要地点；无需 API Key，不会自动获取当前位置", comment: ""))
-                    .font(.system(size: 12))
-                    .foregroundStyle(ThemeColor.kTextSubtlest)
             }
-            Section(NSLocalizedString("联网搜索", comment: "")) {
+
+            Section {
                 Toggle(NSLocalizedString("允许 AI 搜索公开网页", comment: ""), isOn: Binding(
                     get: { app.settings.webSearchEnabled != false },
                     set: { app.settings.webSearchEnabled = $0 }))
-            }
-            Section {
-                if displayedFolders.isEmpty {
-                    Text(NSLocalizedString(foldersLoaded ? "未找到文件夹，请先在 Apple 备忘录中添加账户或创建文件夹，再刷新。" : "连接备忘录后，选择允许 AI 访问的文件夹", comment: ""))
-                        .foregroundStyle(.secondary)
-                }
-                let accounts = Array(Set(displayedFolders.map(\.account))).sorted()
-                ForEach(accounts, id: \.self) { account in
-                    ForEach(displayedFolders.filter { $0.account == account }, id: \.self) { folder in
-                        Toggle(isOn: Binding(
-                            get: { app.settings.notesFolders.contains(folder) },
-                            set: { selected in
-                                app.settings.notesFolders.removeAll { $0 == folder }
-                                if selected { app.settings.notesFolders.append(folder) }
-                            })) {
-                            VStack(alignment: .leading, spacing: 2) {
-                                HStack {
-                                    Label { Text(folder.folder) } icon: { Image(mingCute: "folder") }
-                                    if foldersLoaded && !availableFolders.contains(folder) {
-                                        Text(NSLocalizedString("未找到，请取消选择或刷新", comment: "")).foregroundStyle(.secondary)
-                                    }
-                                }
-                                if !account.isEmpty {
-                                    Text(account).font(.system(size: 12)).foregroundStyle(.secondary)
-                                }
-                            }
-                        }
-                        .toggleStyle(.switch)
-                        .controlSize(.small)
-                    }
-                }
-                if let folderError {
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text(folderError).foregroundStyle(ThemeColor.kTextNegative)
-                        SettingsButton(NSLocalizedString("打开自动化权限设置…", comment: "")) {
-                            do { try SystemPermissions.openSettings(.automation) }
-                            catch { self.folderError = error.localizedDescription }
-                        }
-                    }
+                SettingsNavigationRow(
+                    NSLocalizedString("情境提醒", comment: ""),
+                    value: proactiveStatusText
+                ) {
+                    route = .reminders
+                } leading: {
+                    Image(systemName: "bell.badge")
+                        .font(.system(size: 15, weight: .medium))
+                        .foregroundStyle(ThemeColor.kTextSubtle)
+                        .frame(width: 24, height: 24)
                 }
             } header: {
-                SettingsListHeader(title: NSLocalizedString("授权的备忘录文件夹", comment: "")) {
-                    if loadingFolders { ProgressView().controlSize(.small) }
-                    SettingsButton(NSLocalizedString(foldersLoaded ? "刷新" : "连接", comment: ""),
-                                   systemImage: foldersLoaded ? "arrow.clockwise" : "link") {
-                        Task { await connectNotes() }
-                    }
-                    .accessibilityLabel(NSLocalizedString(foldersLoaded ? "刷新文件夹" : "连接备忘录", comment: ""))
-                    .disabled(loadingFolders)
+                Text(NSLocalizedString("联网与主动能力", comment: ""))
+            }
+        }
+    }
+
+    private var notesSubpage: some View {
+        VStack(spacing: 0) {
+            SettingsSubpageHeader(
+                parentTitle: NSLocalizedString("数据来源", comment: ""),
+                title: NSLocalizedString("备忘录", comment: ""),
+                onBack: { route = nil }
+            ) {
+                if loadingFolders {
+                    ProgressView().controlSize(.small)
                 }
+                SettingsLinkButton(title: NSLocalizedString(foldersLoaded ? "刷新" : "连接", comment: "")) {
+                    Task { await connectNotes() }
+                }
+                .disabled(loadingFolders)
             }
 
-            Section(NSLocalizedString("情境提醒", comment: "")) {
-                Toggle(NSLocalizedString("主动提醒（冲突、出行准备、重要日期）", comment: ""), isOn: $app.settings.proactiveReminders)
-                Toggle(NSLocalizedString("后台 AI 判断（默认关闭）", comment: ""), isOn: $app.settings.backgroundAI)
-            }
-            Section(NSLocalizedString("短信读取", comment: "")) {
-                Toggle(NSLocalizedString("让 AI 读取短信与 iMessage", comment: ""), isOn: Binding(
-                    get: { app.settings.advisorReadsMessages ?? false },
-                    set: { app.settings.advisorReadsMessages = $0 }))
-                if app.settings.advisorReadsMessages == true {
-                    LabeledContent(NSLocalizedString("读取时间范围", comment: "")) {
-                        SettingsChoice(selection: Binding(
-                            get: { app.settings.messagesLookback },
-                            set: { app.settings.messagesLookbackDays = $0 }),
-                            options: AppSettings.messagesLookbackChoices.map {
-                                ($0, String(format: NSLocalizedString("最近 %d 天", comment: ""), $0))
-                            })
+            SettingsForm {
+                Section {
+                    Toggle(NSLocalizedString("允许访问备忘录", comment: ""), isOn: Binding(
+                        get: { app.settings.enabledSources.contains(.notes) },
+                        set: { on in
+                            if on { app.settings.enabledSources.insert(.notes) }
+                            else { app.settings.enabledSources.remove(.notes) }
+                        }
+                    ))
+                } footer: {
+                    Text(NSLocalizedString("仅允许 AI 读取下方已勾选的备忘录文件夹", comment: ""))
+                }
+
+                Section {
+                    if displayedFolders.isEmpty {
+                        Text(NSLocalizedString(foldersLoaded ? "未找到文件夹，请先在 Apple 备忘录中添加账户或创建文件夹，再刷新" : "连接备忘录后，选择允许 AI 访问的文件夹", comment: ""))
+                            .foregroundStyle(ThemeColor.kTextSubtle)
                     }
+                    let accounts = Array(Set(displayedFolders.map(\.account))).sorted()
+                    ForEach(accounts, id: \.self) { account in
+                        ForEach(displayedFolders.filter { $0.account == account }, id: \.self) { folder in
+                            Toggle(isOn: Binding(
+                                get: { app.settings.notesFolders.contains(folder) },
+                                set: { selected in
+                                    app.settings.notesFolders.removeAll { $0 == folder }
+                                    if selected { app.settings.notesFolders.append(folder) }
+                                })) {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    HStack {
+                                        Label { Text(folder.folder) } icon: { Image(mingCute: "folder") }
+                                        if foldersLoaded && !availableFolders.contains(folder) {
+                                            Text(NSLocalizedString("未找到，请取消选择或刷新", comment: ""))
+                                                .font(.system(size: 12))
+                                                .foregroundStyle(ThemeColor.kTextSubtle)
+                                        }
+                                    }
+                                    if !account.isEmpty {
+                                        Text(account).font(.system(size: 12)).foregroundStyle(ThemeColor.kTextSubtle)
+                                    }
+                                }
+                            }
+                            .toggleStyle(.switch)
+                            .controlSize(.small)
+                        }
+                    }
+                    if let folderError {
+                        VStack(alignment: .leading, spacing: 8) {
+                            Text(folderError).foregroundStyle(ThemeColor.kTextNegative)
+                            SettingsLinkButton(title: NSLocalizedString("打开自动化权限设置…", comment: "")) {
+                                do { try SystemPermissions.openSettings(.automation) }
+                                catch { self.folderError = error.localizedDescription }
+                            }
+                        }
+                    }
+                } header: {
+                    Text(NSLocalizedString("授权的备忘录文件夹", comment: ""))
+                }
+            }
+        }
+    }
+
+    private var messagesSubpage: some View {
+        VStack(spacing: 0) {
+            SettingsSubpageHeader(
+                parentTitle: NSLocalizedString("数据来源", comment: ""),
+                title: NSLocalizedString("信息（查询与草稿交接）", comment: ""),
+                onBack: { route = nil }
+            )
+
+            SettingsForm {
+                Section {
+                    Toggle(NSLocalizedString("启用信息数据来源", comment: ""), isOn: Binding(
+                        get: { app.settings.enabledSources.contains(.messages) },
+                        set: { on in
+                            if on { app.settings.enabledSources.insert(.messages) }
+                            else { app.settings.enabledSources.remove(.messages) }
+                        }
+                    ))
+                } footer: {
+                    Text(NSLocalizedString("开启后可协助准备短信草稿并在需要时检索相关消息", comment: ""))
+                }
+
+                Section {
+                    Toggle(NSLocalizedString("让 AI 读取短信与 iMessage", comment: ""), isOn: Binding(
+                        get: { app.settings.advisorReadsMessages ?? false },
+                        set: { app.settings.advisorReadsMessages = $0 }))
+                    if app.settings.advisorReadsMessages == true {
+                        LabeledContent(NSLocalizedString("读取时间范围", comment: "")) {
+                            SettingsChoice(selection: Binding(
+                                get: { app.settings.messagesLookback },
+                                set: { app.settings.messagesLookbackDays = $0 }),
+                                options: AppSettings.messagesLookbackChoices.map {
+                                    ($0, String(format: NSLocalizedString("最近 %d 天", comment: ""), $0))
+                                })
+                        }
+                    }
+                } header: {
+                    Text(NSLocalizedString("短信读取", comment: ""))
+                } footer: {
+                    Text(NSLocalizedString("需要完全磁盘访问权限才能读取本地短信数据库", comment: ""))
+                }
+            }
+        }
+    }
+
+    private var proactiveRemindersSubpage: some View {
+        VStack(spacing: 0) {
+            SettingsSubpageHeader(
+                parentTitle: NSLocalizedString("数据来源", comment: ""),
+                title: NSLocalizedString("情境提醒", comment: ""),
+                onBack: { route = nil }
+            )
+
+            SettingsForm {
+                Section {
+                    Toggle(NSLocalizedString("主动提醒（冲突、出行准备、重要日期）", comment: ""), isOn: $app.settings.proactiveReminders)
+                    Toggle(NSLocalizedString("后台 AI 判断（默认关闭）", comment: ""), isOn: $app.settings.backgroundAI)
+                } footer: {
+                    Text(NSLocalizedString("开启后，Asky 会结合日程与提醒事项在合适时机发出轻量提示", comment: ""))
                 }
             }
         }
@@ -1394,258 +1662,12 @@ private struct ModelSettingsView: View {
 
 }
 
-private struct ConversationHistorySettings: View {
-    @Bindable var app: AppModel
-
-    var body: some View {
-        Section(NSLocalizedString("对话历史", comment: "")) {
-            LabeledContent(NSLocalizedString("保留时间", comment: "")) {
-                HStack(spacing: 12) {
-                    SettingsChoice(selection: $app.settings.conversationRetention, options: [
-                        (.sevenDays, NSLocalizedString("7 天", comment: "")),
-                        (.thirtyDays, NSLocalizedString("30 天", comment: "")),
-                        (.ninetyDays, NSLocalizedString("90 天", comment: "")),
-                        (.forever, NSLocalizedString("永久", comment: ""))
-                    ]).fixedSize()
-                    SettingsButton(NSLocalizedString("清空对话历史", comment: ""), role: .destructive) {
-                        Task { await app.clearConversationHistory() }
-                    }.disabled(app.isCleaningConversationHistory || !app.activeConversationIDs.isEmpty)
-                }
-            }
-            if let error = app.conversationCleanupError {
-                Text(error).foregroundStyle(ThemeColor.kTextNegative)
-            }
-        }
-    }
-}
-
-// MARK: Memory
-
-private struct MemorySettings: View {
-    @Bindable var app: AppModel
-
-    var body: some View {
-        Section(NSLocalizedString("记忆", comment: "")) {
-            Toggle(NSLocalizedString("开启记忆", comment: ""), isOn: Binding(
-                get: { !app.settings.memoryExtractionPaused },
-                set: { app.settings.memoryExtractionPaused = !$0 }
-            ))
-            Button {
-                try? app.memory.ensureSoulExists(style: app.settings.agentPromptStyle.rawValue,
-                                                 customInstructions: app.settings.agentCustomInstructions)
-                ToolService.revealInFinder(app.memory.soulURL)
-            } label: {
-                LabeledContent {
-                    Image(mingCute: "arrow.up.forward.app").foregroundStyle(.secondary)
-                } label: {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(NSLocalizedString("灵魂设定（SOUL.md）", comment: ""))
-                        Text(NSLocalizedString("定义 Asky 的性格与长期原则，后台记忆整理不会改写", comment: ""))
-                            .foregroundStyle(.secondary)
-                    }
-                }
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            Button {
-                try? app.memory.ensureExists()
-                ToolService.revealInFinder(app.memory.indexURL)
-            } label: {
-                LabeledContent {
-                    Image(mingCute: "arrow.up.forward.app").foregroundStyle(.secondary)
-                } label: {
-                    Text(NSLocalizedString("记忆文件", comment: ""))
-                }
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-        }
-    }
-}
-
-// MARK: Agent Prompt
-
-private struct AgentPromptSettings: View {
-    @Bindable var app: AppModel
-    @State private var draft = ""
-    @State private var loadedDraft = false
-    @State private var editorFocused = false
-    @State private var saved = false
-    @State private var copiedLegacy = false
-    @Environment(\.colorScheme) private var scheme
-
-    private var savedInstructions: String {
-        app.settings.agentPromptConfiguration.normalizedCustomInstructions ?? ""
-    }
-
-    private var normalizedDraft: String {
-        draft.trimmingCharacters(in: .whitespacesAndNewlines)
-    }
-
-    private var hasUnsavedChanges: Bool {
-        loadedDraft && normalizedDraft != savedInstructions
-    }
-
-    private var canClear: Bool {
-        !draft.isEmpty || app.settings.hasCustomAgentInstructions
-    }
-
-    private var styleDescription: String {
-        switch app.settings.agentPromptStyle {
-        case .friendly:
-            NSLocalizedString("自然轻松，像靠谱的朋友一样直接聊天", comment: "")
-        case .rigorous:
-            NSLocalizedString("客观克制、条理清晰，注重事实与逻辑", comment: "")
-        }
-    }
-
-    private var statusText: String {
-        if hasUnsavedChanges { return NSLocalizedString("有未保存的更改", comment: "") }
-        if app.settings.hasCustomAgentInstructions { return NSLocalizedString("已保存自定义提示词", comment: "") }
-        return NSLocalizedString("可选，留空仅使用所选风格", comment: "")
-    }
-
-    var body: some View {
-        Section(NSLocalizedString("个性化", comment: "")) {
-            LabeledContent {
-                SettingsChoice(selection: $app.settings.agentPromptStyle, options: [
-                    (.friendly, NSLocalizedString("亲和", comment: "")),
-                    (.rigorous, NSLocalizedString("严谨", comment: ""))
-                ]).fixedSize()
-            } label: {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(NSLocalizedString("回复风格", comment: ""))
-                    Text(styleDescription)
-                        .foregroundStyle(.secondary)
-                }
-            }
-            VStack(alignment: .leading, spacing: 10) {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(NSLocalizedString("自定义提示词", comment: ""))
-                    Text(NSLocalizedString("补充称呼、回答偏好或背景信息，叠加在所选风格之上", comment: ""))
-                        .foregroundStyle(.secondary)
-                }
-                SettingsMultilineTextEditor(
-                    text: $draft,
-                    isFocused: $editorFocused,
-                    placeholder: NSLocalizedString("例如：叫我 Alex；技术问题优先给 Swift 示例；回答尽量简短", comment: ""),
-                    accessibilityLabel: NSLocalizedString("自定义提示词", comment: ""),
-                    accessibilityIdentifier: "agentCustomInstructionsEditor",
-                    minHeight: 96
-                )
-                .fixedSize(horizontal: false, vertical: true)
-                .clipShape(RoundedRectangle(cornerRadius: 10))
-                .settingsInputChrome(scheme: scheme, focused: editorFocused, cornerRadius: 10)
-                HStack(spacing: 12) {
-                    Text(statusText)
-                        .font(.system(size: 12))
-                        .foregroundStyle(.secondary)
-                    Spacer()
-                    if canClear {
-                        SettingsButton(NSLocalizedString("清空", comment: "")) {
-                            clear()
-                        }
-                    }
-                    if hasUnsavedChanges {
-                        SettingsButton(NSLocalizedString("取消", comment: "")) {
-                            draft = savedInstructions
-                            saved = false
-                        }
-                    }
-                    SettingsButton(NSLocalizedString("保存", comment: ""), isComplete: saved) {
-                        save()
-                    }
-                    .disabled(!hasUnsavedChanges || saved)
-                    .accessibilityLabel(saved ? NSLocalizedString("已保存", comment: "") : NSLocalizedString("保存", comment: ""))
-                }
-            }
-            .onAppear {
-                if !loadedDraft {
-                    draft = savedInstructions
-                    loadedDraft = true
-                }
-            }
-            .onChange(of: app.settings.agentCustomInstructions) { _, _ in
-                if !editorFocused {
-                    draft = savedInstructions
-                    loadedDraft = true
-                }
-            }
-            .onChange(of: draft) { _, _ in
-                if saved && hasUnsavedChanges { saved = false }
-            }
-            .task(id: saved) {
-                guard saved else { return }
-                do { try await Task.sleep(for: .milliseconds(1500)); saved = false }
-                catch { }
-            }
-            if let legacyPrompt = app.settings.preservedLegacySystemPrompt {
-                VStack(alignment: .leading, spacing: 10) {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(NSLocalizedString("旧版系统提示词", comment: ""))
-                        Text(NSLocalizedString("已保留升级前保存的文本，不会自动生效。可按需复制部分内容到上方自定义提示词。", comment: ""))
-                            .foregroundStyle(.secondary)
-                    }
-                    ScrollView {
-                        Text(legacyPrompt)
-                            .font(.system(size: 12.5))
-                            .foregroundStyle(.primary)
-                            .textSelection(.enabled)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(.horizontal, 12)
-                            .padding(.vertical, 10)
-                            .accessibilityIdentifier("legacyAgentSystemPromptText")
-                    }
-                    .frame(minHeight: 44, maxHeight: 120)
-                    .clipShape(RoundedRectangle(cornerRadius: 10))
-                    .settingsInputChrome(scheme: scheme, focused: false, cornerRadius: 10)
-                    HStack(spacing: 12) {
-                        Text(NSLocalizedString("修改其他设置不会丢失此文本", comment: ""))
-                            .font(.system(size: 12))
-                            .foregroundStyle(.secondary)
-                        Spacer()
-                        SettingsButton(NSLocalizedString("移除旧文本", comment: "")) {
-                            app.settings.agentSystemPrompt = nil
-                            copiedLegacy = false
-                        }
-                        SettingsButton(NSLocalizedString("复制旧文本", comment: ""), isComplete: copiedLegacy) {
-                            if ClipboardAccess.copyText(legacyPrompt) {
-                                copiedLegacy = true
-                            }
-                        }
-                        .accessibilityLabel(copiedLegacy ? NSLocalizedString("已复制", comment: "") : NSLocalizedString("复制旧文本", comment: ""))
-                    }
-                }
-                .task(id: copiedLegacy) {
-                    guard copiedLegacy else { return }
-                    do { try await Task.sleep(for: .milliseconds(1500)); copiedLegacy = false }
-                    catch { }
-                }
-            }
-        }
-    }
-
-    private func save() {
-        guard hasUnsavedChanges else { return }
-        let normalized = normalizedDraft
-        app.settings.agentCustomInstructions = normalized.isEmpty ? nil : normalized
-        draft = normalized
-        saved = true
-    }
-
-    private func clear() {
-        draft = ""
-        loadedDraft = true
-        app.settings.agentCustomInstructions = nil
-        saved = false
-    }
-}
-
 // MARK: External MCP
 
 private struct MCPSettings: View {
     @Bindable var app: AppModel
     @State private var instances: [MCPInstance] = []
+    @State private var selectedInstanceID: String?
     @State private var newName = ""
     @State private var issued: (name: String, credential: String)?
     @State private var error: String?
@@ -1654,65 +1676,140 @@ private struct MCPSettings: View {
     static let exposable: [DataSourceID] = [.calendar, .reminders, .notes, .contacts, .chrome, .shortcuts, .messages]
 
     var body: some View {
-        Section(NSLocalizedString("外部 MCP", comment: "")) {
-            LabeledContent(NSLocalizedString("本地连接", comment: ""), value: app.isMCPListening ? NSLocalizedString("监听中", comment: "") : NSLocalizedString("未监听（无已启用实例）", comment: ""))
-                .onAppear(perform: reload)
-            if let e = app.mcpServerError { Text(e).foregroundStyle(ThemeColor.kTextNegative) }
-        }
-        if let issued {
-            Section(String(format: NSLocalizedString("新实例“%@”的配置（凭据只显示这一次）", comment: ""), issued.name)) {
-                Text(Self.configSnippet(credential: issued.credential))
-                    .font(.system(size: 11, design: .monospaced)).textSelection(.enabled)
-                HStack(spacing: 12) {
-                    SettingsButton(NSLocalizedString("复制配置", comment: "")) {
-                        ClipboardAccess.copyConcealed(Self.configSnippet(credential: issued.credential))
-                    }
-                    SettingsButton(NSLocalizedString("我已保存", comment: "")) { self.issued = nil }
-                    Spacer()
-                }
+        SettingsSubpageContainer(route: $selectedInstanceID) {
+            rootView
+        } detail: { instanceID in
+            if let index = instances.firstIndex(where: { $0.id == instanceID }) {
+                instanceDetailView(instance: $instances[index])
+            } else {
+                rootView
             }
         }
-        Section(NSLocalizedString("MCP 实例", comment: "")) {
-            ForEach($instances) { $inst in
-                VStack(alignment: .leading) {
-                    HStack {
-                        Text(inst.name).textStyle(.button)
+        .onAppear(perform: reload)
+        .onChange(of: app.settingsTab) { _, _ in selectedInstanceID = nil }
+    }
+
+    private var rootView: some View {
+        SettingsForm {
+            Section(NSLocalizedString("外部 MCP", comment: "")) {
+                LabeledContent(NSLocalizedString("本地连接", comment: ""),
+                               value: app.isMCPListening
+                                   ? NSLocalizedString("监听中", comment: "")
+                                   : NSLocalizedString("未监听（无已启用实例）", comment: ""))
+                if let e = app.mcpServerError { Text(e).foregroundStyle(ThemeColor.kTextNegative) }
+            }
+            if let issued {
+                Section(String(format: NSLocalizedString("新实例“%@”的配置（凭据只显示这一次）", comment: ""), issued.name)) {
+                    Text(Self.configSnippet(credential: issued.credential))
+                        .font(.system(size: 11, design: .monospaced)).textSelection(.enabled)
+                    HStack(spacing: 12) {
+                        SettingsButton(NSLocalizedString("复制配置", comment: "")) {
+                            ClipboardAccess.copyConcealed(Self.configSnippet(credential: issued.credential))
+                        }
+                        SettingsButton(NSLocalizedString("我已保存", comment: "")) { self.issued = nil }
                         Spacer()
-                        SettingsButton(NSLocalizedString("撤销 MCP 授权", comment: ""), role: .destructive) {
-                            try? MCPInstanceStore(app.store).delete(inst.id)
-                            reload()
+                    }
+                }
+            }
+            Section {
+                if instances.isEmpty {
+                    Text(NSLocalizedString("尚未创建 MCP 实例", comment: ""))
+                        .foregroundStyle(ThemeColor.kTextSubtle)
+                } else {
+                    ForEach(instances) { inst in
+                        SettingsNavigationRow(
+                            inst.name,
+                            subtitle: String(format: NSLocalizedString("已选 %d 个来源", comment: ""), inst.sources.count),
+                            value: instanceStatusText(inst)
+                        ) {
+                            selectedInstanceID = inst.id
+                        } leading: {
+                            Image(systemName: "link")
+                                .font(.system(size: 15, weight: .medium))
+                                .foregroundStyle(ThemeColor.kTextSubtle)
+                                .frame(width: 24, height: 24)
                         }
                     }
-                    Toggle(NSLocalizedString("启用", comment: ""), isOn: $inst.enabled).onChange(of: inst.enabled) { save(inst) }
-                    Toggle(NSLocalizedString("只读", comment: ""), isOn: $inst.readOnly).onChange(of: inst.readOnly) { save(inst) }
+                }
+            } header: {
+                Text(NSLocalizedString("MCP 实例", comment: ""))
+            } footer: {
+                Text(NSLocalizedString("点击实例可配置启停状态、只读模式与开放的数据来源", comment: ""))
+            }
+
+            Section(NSLocalizedString("创建新实例", comment: "")) {
+                HStack(alignment: .settingsInput) {
+                    SettingsTextField(NSLocalizedString("实例名称（如 Claude Desktop）", comment: ""), text: $newName)
+                    SettingsButton(NSLocalizedString("创建", comment: "")) {
+                        do {
+                            let (inst, cred) = try app.gateway.register(name: newName.isEmpty ? NSLocalizedString("MCP 客户端", comment: "") : newName)
+                            issued = (inst.name, cred)
+                            newName = ""
+                            reload()
+                        } catch { self.error = "\(error)" }
+                    }
+                }
+                if let error { Text(error).foregroundStyle(ThemeColor.kTextNegative) }
+            }
+        }
+    }
+
+    private func instanceDetailView(instance: Binding<MCPInstance>) -> some View {
+        VStack(spacing: 0) {
+            SettingsSubpageHeader(
+                parentTitle: "MCP",
+                title: instance.wrappedValue.name,
+                onBack: { selectedInstanceID = nil }
+            )
+
+            SettingsForm {
+                Section(NSLocalizedString("连接设置", comment: "")) {
+                    Toggle(NSLocalizedString("启用", comment: ""), isOn: instance.enabled)
+                        .onChange(of: instance.wrappedValue.enabled) { save(instance.wrappedValue) }
+                    Toggle(NSLocalizedString("只读", comment: ""), isOn: instance.readOnly)
+                        .onChange(of: instance.wrappedValue.readOnly) { save(instance.wrappedValue) }
+                }
+
+                Section {
                     LazyVGrid(columns: [GridItem(.adaptive(minimum: 132), alignment: .leading)],
                               alignment: .leading, spacing: 12) {
                         ForEach(Self.exposable, id: \.self) { s in
                             SettingsCheckbox(title: s.rawValue, isOn: Binding(
-                                get: { inst.sources.contains(s) },
+                                get: { instance.wrappedValue.sources.contains(s) },
                                 set: { on in
-                                    if on { inst.sources.append(s) } else { inst.sources.removeAll { $0 == s } }
-                                    save(inst)
+                                    if on { instance.wrappedValue.sources.append(s) }
+                                    else { instance.wrappedValue.sources.removeAll { $0 == s } }
+                                    save(instance.wrappedValue)
                                 }))
                             .fixedSize()
                             .frame(maxWidth: .infinity, alignment: .leading)
                         }
                     }
+                } header: {
+                    Text(NSLocalizedString("允许访问的数据来源", comment: ""))
                 }
-            }
-            HStack(alignment: .settingsInput) {
-                SettingsTextField(NSLocalizedString("实例名称（如 Claude Desktop）", comment: ""), text: $newName)
-                SettingsButton(NSLocalizedString("创建", comment: "")) {
-                    do {
-                        let (inst, cred) = try app.gateway.register(name: newName.isEmpty ? NSLocalizedString("MCP 客户端", comment: "") : newName)
-                        issued = (inst.name, cred)
-                        newName = ""
+
+                Section {
+                    SettingsActionRow(
+                        title: NSLocalizedString("撤销 MCP 授权", comment: ""),
+                        tone: .destructive
+                    ) {
+                        try? MCPInstanceStore(app.store).delete(instance.wrappedValue.id)
+                        selectedInstanceID = nil
                         reload()
-                    } catch { self.error = "\(error)" }
+                    }
+                } footer: {
+                    Text(NSLocalizedString("撤销后该外部客户端将立即失去对 Asky 的访问权限", comment: ""))
                 }
             }
-            if let error { Text(error).foregroundStyle(ThemeColor.kTextNegative) }
         }
+    }
+
+    private func instanceStatusText(_ inst: MCPInstance) -> String {
+        guard inst.enabled else { return NSLocalizedString("已停用", comment: "") }
+        return inst.readOnly
+            ? NSLocalizedString("只读", comment: "")
+            : NSLocalizedString("读取和互动", comment: "")
     }
 
     private func save(_ inst: MCPInstance) {

@@ -473,3 +473,8 @@
 "加仑" = "Gallon";
 "液盎司" = "Fluid Ounce";
 "杯" = "Cup";
+"按关键词搜索记忆索引与全部主题文件中的相关片段" = "Search relevant snippets across the memory index and all topic files by keyword";
+"要检索的关键词或短语" = "Keyword or phrase to search";
+"最多返回条数，默认 8" = "Maximum results to return (default 8)";
+"新建主题文件时的分类：user（身份事实）、feedback（纠正与做事偏好）、project（持续事项）、reference（外部参考指针）" = "Category for new topic files: user (identity facts), feedback (corrections and preferences), project (ongoing work), reference (external pointers)";
+"可选检索关键词列表，方便后续按话题自动召回" = "Optional list of search keywords for automatic topic recall";

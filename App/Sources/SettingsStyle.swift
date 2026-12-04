@@ -37,20 +37,33 @@ enum SettingsPalette {
     }
 }
 
-/// Shared template for every settings page: section headings and quiet inset cards.
-struct SettingsForm<Content: View>: View {
+/// Shared template for every settings page: optional hero header, section headings and quiet inset cards.
+struct SettingsForm<Hero: View, Content: View>: View {
+    @ViewBuilder var hero: Hero
     @ViewBuilder var content: Content
+    private let hasHero: Bool
     @Environment(\.colorScheme) private var scheme
     @Environment(\.colorSchemeContrast) private var contrast
+
+    init(@ViewBuilder hero: () -> Hero, @ViewBuilder content: () -> Content) {
+        self.hero = hero()
+        self.content = content()
+        self.hasHero = true
+    }
 
     var body: some View {
         Group {
             if #available(macOS 15, *), !SurfaceCompatibility.useMacOS14Compatibility {
                 sectionCards
             } else {
-                Form { content }
-                    .formStyle(.grouped)
-                    .scrollContentBackground(.hidden)
+                Form {
+                    if hasHero {
+                        hero
+                    }
+                    content
+                }
+                .formStyle(.grouped)
+                .scrollContentBackground(.hidden)
             }
         }
         .font(.system(size: 14))
@@ -63,12 +76,17 @@ struct SettingsForm<Content: View>: View {
     @available(macOS 15, *)
     private var sectionCards: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
+            VStack(alignment: .leading, spacing: 20) {
+                if hasHero {
+                    hero
+                }
                 ForEach(sections: content) { section in
-                    VStack(alignment: .leading, spacing: 12) {
+                    VStack(alignment: .leading, spacing: 8) {
                         if !section.header.isEmpty {
                             section.header
-                                .font(.system(size: 14, weight: .medium))
+                                .font(.system(size: 12.5, weight: .medium))
+                                .foregroundStyle(ThemeColor.kTextSubtle)
+                                .padding(.leading, 4)
                                 .frame(maxWidth: .infinity, alignment: .leading)
                         }
                         VStack(spacing: 0) {
@@ -78,25 +96,37 @@ struct SettingsForm<Content: View>: View {
                                         .frame(height: 1).padding(.horizontal, 16)
                                 }
                                 row
-                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                    .frame(maxWidth: .infinity, minHeight: 24, alignment: .leading)
                                     .padding(.horizontal, 16).padding(.vertical, 12)
                             }
                         }
                         .background(SolidWindowPalette.cardBackground(scheme),
-                                    in: RoundedRectangle(cornerRadius: 12))
+                                    in: RoundedRectangle(cornerRadius: 16, style: .continuous))
                         .overlay {
-                            RoundedRectangle(cornerRadius: 12)
+                            RoundedRectangle(cornerRadius: 16, style: .continuous)
                                 .strokeBorder(SolidWindowPalette.cardBorder(scheme, contrast: contrast), lineWidth: 1)
                                 .allowsHitTesting(false)
                         }
                         if !section.footer.isEmpty {
-                            section.footer.font(.system(size: 12)).foregroundStyle(ThemeColor.kTextSubtlest)
+                            section.footer
+                                .font(.system(size: 12))
+                                .foregroundStyle(ThemeColor.kTextSubtlest)
+                                .lineSpacing(2)
+                                .padding(.horizontal, 4)
                         }
                     }
                 }
             }
-            .padding(20).padding(.top, -4)
+            .padding(.horizontal, 24).padding(.vertical, 20).padding(.top, -2)
         }
+    }
+}
+
+extension SettingsForm where Hero == EmptyView {
+    init(@ViewBuilder content: () -> Content) {
+        self.hero = EmptyView()
+        self.content = content()
+        self.hasHero = false
     }
 }
 
@@ -293,7 +323,7 @@ private struct SettingsCardSurface: ViewModifier {
 }
 
 extension View {
-    func settingsCardSurface(cornerRadius: CGFloat = 12, style: RoundedCornerStyle = .continuous) -> some View {
+    func settingsCardSurface(cornerRadius: CGFloat = 16, style: RoundedCornerStyle = .continuous) -> some View {
         modifier(SettingsCardSurface(cornerRadius: cornerRadius, style: style))
     }
 }

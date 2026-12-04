@@ -473,3 +473,8 @@
 "加仑" = "Galón";
 "液盎司" = "Onza líquida";
 "杯" = "Taza";
+"按关键词搜索记忆索引与全部主题文件中的相关片段" = "Busca fragmentos relevantes por palabra clave en el índice de memoria y todos los archivos de temas";
+"要检索的关键词或短语" = "Palabra clave o frase a buscar";
+"最多返回条数，默认 8" = "Número máximo de resultados (predeterminado 8)";
+"新建主题文件时的分类：user（身份事实）、feedback（纠正与做事偏好）、project（持续事项）、reference（外部参考指针）" = "Categoría al crear un archivo de tema: user (datos personales), feedback (correcciones y preferencias), project (asuntos activos), reference (referencias externas)";
+"可选检索关键词列表，方便后续按话题自动召回" = "Lista opcional de palabras clave para recuperar el tema automáticamente";

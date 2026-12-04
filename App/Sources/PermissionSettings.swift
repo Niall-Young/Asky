@@ -34,7 +34,7 @@ final class PermissionSettingsModel {
         guard requesting == nil else { return }
         revision += 1
         let currentRevision = revision
-        for permission in SystemPermission.allCases.filter { $0 != .notifications } {
+        for permission in SystemPermission.allCases.filter({ $0 != .notifications }) {
             let state = await readState(permission)
             guard revision == currentRevision, requesting == nil, !Task.isCancelled else { return }
             states[permission] = state
@@ -50,70 +50,49 @@ struct PermissionSettings: View {
     @Environment(\.scenePhase) private var scenePhase
     private let refreshTimer = Timer.publish(every: 2, on: .main, in: .common).autoconnect()
 
+    private static let corePermissions: [SystemPermission] = [
+        .fullDiskAccess, .accessibility, .screenRecording
+    ]
+    private static let appPermissions: [SystemPermission] = [
+        .calendar, .reminders, .contacts, .automation
+    ]
+
     var body: some View {
         SettingsForm {
-            Section(NSLocalizedString("系统权限", comment: "")) {
-                ForEach(SystemPermission.allCases.filter { $0 != .notifications }) { permission in
-                    HStack(spacing: 12) {
-                        Image(systemName: symbol(for: permission))
-                            .font(.system(size: 16, weight: .medium)).foregroundStyle(.white)
-                            .frame(width: 30, height: 30)
-                            .background(iconColor(for: permission), in: RoundedRectangle(cornerRadius: 7))
-                            .drawingGroup() // 字形与底色一起栅格化，避免小数坐标下分别取整导致图标偏 1px
-                            .accessibilityHidden(true)
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(NSLocalizedString(permission.title, comment: ""))
-                            Text(NSLocalizedString(model.states[permission]?.rawValue ?? "正在检查…", comment: ""))
-                                .textStyle(.secondary).foregroundStyle(ThemeColor.kTextSubtle)
-                                .fixedSize(horizontal: false, vertical: true)
-                        }
-                        Spacer(minLength: 12)
-                        if permission.supportsAppDrag {
-                            SettingsButton(NSLocalizedString(model.states[permission] == .authorized ? "重新授权" : "去授权", comment: "")) {
-                                model.message = nil
-                                PermissionAuthorizationWindow.shared.show(permission, colorScheme: colorScheme)
-                            }
-                        } else {
-                            HStack(spacing: 8) {
-                                if let state = model.states[permission], permission.canRequest(from: state) {
-                                    SettingsButton(model.requesting == permission ? NSLocalizedString("正在请求…", comment: "") : NSLocalizedString("请求授权", comment: "")) {
-                                        Task { await model.request(permission) }
-                                    }.disabled(model.requesting != nil)
-                                }
-                                SettingsButton(NSLocalizedString("打开系统设置", comment: "")) { openSettings(permission) }
-                            }.fixedSize()
-                        }
-                    }
-                    .padding(.vertical, 4)
+            Section {
+                ForEach(Self.corePermissions) { permission in
+                    permissionRow(permission)
                 }
-                HStack(spacing: 12) {
-                    Image(systemName: "bookmark")
-                        .font(.system(size: 16, weight: .medium)).foregroundStyle(.white)
-                        .frame(width: 30, height: 30)
-                        .background(Color.blue, in: RoundedRectangle(cornerRadius: 7))
-                        .drawingGroup()
-                        .accessibilityHidden(true)
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(NSLocalizedString("Chrome 书签与链接搜索", comment: ""))
-                        Text(NSLocalizedString(app.chromeBookmarkAccessState?.rawValue ?? "正在检查…", comment: ""))
-                            .textStyle(.secondary).foregroundStyle(ThemeColor.kTextSubtle)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                    .help(NSLocalizedString("授权 Chrome 文件夹后启用书签和链接搜索；不读取浏览历史。", comment: ""))
-                    Spacer(minLength: 12)
-                    SettingsButton(NSLocalizedString(requestingChrome ? "正在请求…" :
-                        app.chromeBookmarkAccessState == .authorized ? "重新授权" : "去授权", comment: "")) {
-                        requestingChrome = true
-                        Task {
-                            await app.authorizeChromeBookmarkFolder()
-                            await app.refreshChromeBookmarkAccess()
-                            requestingChrome = false
-                        }
-                    }.disabled(requestingChrome || model.requesting != nil)
+            } header: {
+                Text(NSLocalizedString("核心权限", comment: ""))
+            } footer: {
+                Text(NSLocalizedString("完全磁盘访问、辅助功能与屏幕录制用于让 Asky 搜索文件、切换窗口并响应全局快捷键", comment: ""))
+            }
+
+            Section {
+                ForEach(Self.appPermissions) { permission in
+                    permissionRow(permission)
                 }
-                .padding(.vertical, 4)
-                SettingsButton(NSLocalizedString("刷新权限状态", comment: "")) { Task { await refresh() } }
-                if let message = model.message { Text(message).textStyle(.secondary).textSelection(.enabled) }
+                chromeBookmarkRow
+            } header: {
+                Text(NSLocalizedString("应用与数据权限", comment: ""))
+            } footer: {
+                Text(NSLocalizedString("授权后，Asky 仅在你发起请求时读取或操作对应的系统数据", comment: ""))
+            }
+
+            Section {
+                SettingsActionRow(
+                    title: NSLocalizedString("刷新权限状态", comment: ""),
+                    tone: .accent
+                ) {
+                    Task { await refresh() }
+                }
+                if let message = model.message {
+                    Text(message)
+                        .font(.system(size: 12.5))
+                        .foregroundStyle(ThemeColor.kTextNegative)
+                        .textSelection(.enabled)
+                }
             }
         }
         .task { await refresh() }
@@ -124,6 +103,80 @@ struct PermissionSettings: View {
             guard scenePhase == .active, model.requesting == nil else { return }
             Task { await refresh() }
         }
+    }
+
+    private func permissionRow(_ permission: SystemPermission) -> some View {
+        let state = model.states[permission]
+        return HStack(spacing: 12) {
+            Image(systemName: symbol(for: permission))
+                .font(.system(size: 15, weight: .medium)).foregroundStyle(.white)
+                .frame(width: 28, height: 28)
+                .background(iconColor(for: permission), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+                .drawingGroup() // 字形与底色一起栅格化，避免小数坐标下分别取整导致图标偏 1px
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(NSLocalizedString(permission.title, comment: ""))
+                Text(NSLocalizedString(state?.rawValue ?? "正在检查…", comment: ""))
+                    .font(.system(size: 12))
+                    .foregroundStyle(state == .authorized ? ThemeColor.kTextPositive : ThemeColor.kTextSubtle)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer(minLength: 12)
+            if permission.supportsAppDrag {
+                SettingsLinkButton(title: NSLocalizedString(state == .authorized ? "重新授权" : "去授权", comment: "")) {
+                    model.message = nil
+                    PermissionAuthorizationWindow.shared.show(permission, colorScheme: colorScheme)
+                }
+            } else {
+                HStack(spacing: 14) {
+                    if let state, permission.canRequest(from: state) {
+                        SettingsLinkButton(title: model.requesting == permission
+                                           ? NSLocalizedString("正在请求…", comment: "")
+                                           : NSLocalizedString("请求授权", comment: "")) {
+                            Task { await model.request(permission) }
+                        }
+                        .disabled(model.requesting != nil)
+                    }
+                    SettingsLinkButton(title: NSLocalizedString("打开系统设置", comment: "")) {
+                        openSettings(permission)
+                    }
+                }
+                .fixedSize()
+            }
+        }
+        .padding(.vertical, 2)
+    }
+
+    private var chromeBookmarkRow: some View {
+        let state = app.chromeBookmarkAccessState
+        return HStack(spacing: 12) {
+            Image(systemName: "bookmark")
+                .font(.system(size: 15, weight: .medium)).foregroundStyle(.white)
+                .frame(width: 28, height: 28)
+                .background(Color.blue, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+                .drawingGroup()
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(NSLocalizedString("Chrome 书签与链接搜索", comment: ""))
+                Text(NSLocalizedString(state?.rawValue ?? "正在检查…", comment: ""))
+                    .font(.system(size: 12))
+                    .foregroundStyle(state == .authorized ? ThemeColor.kTextPositive : ThemeColor.kTextSubtle)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .help(NSLocalizedString("授权 Chrome 文件夹后启用书签和链接搜索；不读取浏览历史", comment: ""))
+            Spacer(minLength: 12)
+            SettingsLinkButton(title: NSLocalizedString(requestingChrome ? "正在请求…" :
+                state == .authorized ? "重新授权" : "去授权", comment: "")) {
+                requestingChrome = true
+                Task {
+                    await app.authorizeChromeBookmarkFolder()
+                    await app.refreshChromeBookmarkAccess()
+                    requestingChrome = false
+                }
+            }
+            .disabled(requestingChrome || model.requesting != nil)
+        }
+        .padding(.vertical, 2)
     }
 
     private func refresh() async {

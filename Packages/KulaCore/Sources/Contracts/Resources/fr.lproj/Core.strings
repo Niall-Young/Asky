@@ -473,3 +473,8 @@
 "加仑" = "Gallon";
 "液盎司" = "Once liquide";
 "杯" = "Tasse";
+"按关键词搜索记忆索引与全部主题文件中的相关片段" = "Recherche par mot-clé dans l'index de mémoire et tous les fichiers de sujets";
+"要检索的关键词或短语" = "Mot-clé ou expression à rechercher";
+"最多返回条数，默认 8" = "Nombre maximal de résultats (8 par défaut)";
+"新建主题文件时的分类：user（身份事实）、feedback（纠正与做事偏好）、project（持续事项）、reference（外部参考指针）" = "Catégorie pour un nouveau fichier : user (faits d'identité), feedback (préférences), project (sujets en cours), reference (références externes)";
+"可选检索关键词列表，方便后续按话题自动召回" = "Liste facultative de mots-clés pour le rappel automatique par sujet";
