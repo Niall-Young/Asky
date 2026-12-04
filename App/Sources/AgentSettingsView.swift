@@ -7,7 +7,7 @@ import ToolService
 
 // MARK: - Agent Settings Root & Multi-Level Navigation
 
-private enum AgentSettingsRoute: Equatable {
+private enum AgentSettingsRoute: Hashable {
     case soul
     case memory
     case memoryTopic(String)
@@ -15,43 +15,56 @@ private enum AgentSettingsRoute: Equatable {
 
 struct AgentSettingsView: View {
     @Bindable var app: AppModel
-    @State private var route: AgentSettingsRoute?
+    @State private var path: [AgentSettingsRoute] = []
+    @State private var memoryRefreshToken = 0
     @State private var soulDateText = ""
     @State private var memoryDateText = ""
     @State private var topicCount = 0
 
+    private func push(_ route: AgentSettingsRoute) {
+        guard path.last != route else { return }
+        path.append(route)
+    }
+
+    private func popTop() {
+        guard !path.isEmpty else { return }
+        path.removeLast()
+    }
+
     var body: some View {
-        SettingsSubpageContainer(route: $route) {
+        SettingsSubpageStack(path: $path) {
             rootView
         } detail: { activeRoute in
             switch activeRoute {
             case .soul:
                 SoulEditorSubpage(app: app) {
-                    route = nil
+                    popTop()
                     refreshCardMetadata()
                 }
             case .memory:
                 MemoryManagerSubpage(
                     app: app,
+                    refreshToken: memoryRefreshToken,
                     onBack: {
-                        route = nil
+                        popTop()
                         refreshCardMetadata()
                     },
                     onOpenTopic: { file in
-                        route = .memoryTopic(file)
+                        push(.memoryTopic(file))
                     }
                 )
             case .memoryTopic(let file):
                 MemoryTopicEditorSubpage(app: app, file: file) {
-                    route = .memory
+                    popTop()
+                    memoryRefreshToken += 1
                     refreshCardMetadata()
                 }
             }
         }
         .onAppear { refreshCardMetadata() }
-        .onChange(of: app.settingsTab) { _, _ in route = nil }
-        .onChange(of: route) { _, newValue in
-            if newValue == nil { refreshCardMetadata() }
+        .onChange(of: app.settingsTab) { _, _ in path.removeAll() }
+        .onChange(of: path) { _, newValue in
+            if newValue.isEmpty { refreshCardMetadata() }
         }
     }
 
@@ -64,8 +77,14 @@ struct AgentSettingsView: View {
                 memoryDateText: memoryDateText,
                 memoryPaused: app.settings.memoryExtractionPaused,
                 topicCount: topicCount,
-                onOpenSoul: { route = .soul },
-                onOpenMemory: { route = .memory }
+                onOpenSoul: {
+                    guard path.isEmpty else { return }
+                    push(.soul)
+                },
+                onOpenMemory: {
+                    guard path.isEmpty else { return }
+                    push(.memory)
+                }
             )
         } content: {
             AgentPersonalizationSection(app: app)
@@ -637,6 +656,7 @@ private struct SoulEditorSubpage: View {
 
 private struct MemoryManagerSubpage: View {
     @Bindable var app: AppModel
+    let refreshToken: Int
     let onBack: () -> Void
     let onOpenTopic: (String) -> Void
 
@@ -764,6 +784,7 @@ private struct MemoryManagerSubpage: View {
             }
         }
         .onAppear { reload() }
+        .onChange(of: refreshToken) { _, _ in reloadAfterChildPop() }
         .onChange(of: indexDraft) { _, _ in
             if saved && hasUnsavedChanges { saved = false }
         }
@@ -780,6 +801,16 @@ private struct MemoryManagerSubpage: View {
         savedIndex = content
         indexDraft = content
         topics = app.memory.topicFiles().map { app.memory.topicMetadata($0) }
+    }
+
+    private func reloadAfterChildPop() {
+        try? app.memory.ensureExists()
+        topics = app.memory.topicFiles().map { app.memory.topicMetadata($0) }
+        if !hasUnsavedChanges {
+            let content = app.memory.read()
+            savedIndex = content
+            indexDraft = content
+        }
     }
 
     private func saveIndex() {

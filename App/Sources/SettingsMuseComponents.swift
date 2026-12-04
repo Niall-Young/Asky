@@ -106,14 +106,39 @@ struct SettingsSubpageTrailingAction {
 @MainActor
 final class SettingsSubpageChrome {
     private(set) var resetCount = 0
+    private var titleStack: [(id: UUID, title: String)] = []
     var onTitleChange: ((String?) -> Void)?
 
     func setTitle(_ title: String?) {
         onTitleChange?(title)
     }
 
+    func pushTitle(id: UUID, title: String) {
+        if let index = titleStack.firstIndex(where: { $0.id == id }) {
+            titleStack[index].title = title
+        } else {
+            titleStack.append((id: id, title: title))
+        }
+        onTitleChange?(titleStack.last?.title)
+    }
+
+    func updateTitle(id: UUID, title: String) {
+        if let index = titleStack.firstIndex(where: { $0.id == id }) {
+            titleStack[index].title = title
+        } else {
+            titleStack.append((id: id, title: title))
+        }
+        onTitleChange?(titleStack.last?.title)
+    }
+
+    func popTitle(id: UUID) {
+        titleStack.removeAll { $0.id == id }
+        onTitleChange?(titleStack.last?.title)
+    }
+
     func popToRoot() {
         resetCount += 1
+        titleStack.removeAll()
         onTitleChange?(nil)
     }
 }
@@ -206,6 +231,7 @@ struct SettingsSubpageHeader: View {
     let onBack: () -> Void
     let trailingAction: SettingsSubpageTrailingAction?
 
+    @State private var titleEntryID = UUID()
     @Environment(SettingsSubpageChrome.self) private var chrome: SettingsSubpageChrome?
 
     init(
@@ -222,9 +248,60 @@ struct SettingsSubpageHeader: View {
 
     var body: some View {
         SettingsPageHeader(title: title, onBack: onBack, trailingAction: trailingAction)
-            .onAppear { chrome?.setTitle(title) }
-            .onChange(of: title) { _, newTitle in chrome?.setTitle(newTitle) }
-            .onDisappear { chrome?.setTitle(nil) }
+            .onAppear { chrome?.pushTitle(id: titleEntryID, title: title) }
+            .onChange(of: title) { _, newTitle in chrome?.updateTitle(id: titleEntryID, title: newTitle) }
+            .onDisappear { chrome?.popTitle(id: titleEntryID) }
+    }
+}
+
+/// Container that hosts a root Settings page and an arbitrary-depth stack of sub-pages.
+/// Every push slides the incoming page in from the right while pushing the current page out to the left;
+/// every pop slides the outgoing page out to the right while sliding the previous page back in from the left.
+struct SettingsSubpageStack<Route: Hashable, Root: View, Detail: View>: View {
+    @Binding var path: [Route]
+    @ViewBuilder var root: () -> Root
+    @ViewBuilder var detail: (Route) -> Detail
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(SettingsSubpageChrome.self) private var chrome: SettingsSubpageChrome?
+
+    var body: some View {
+        GeometryReader { proxy in
+            let width = proxy.size.width
+            ZStack {
+                let rootIsTop = path.isEmpty
+                root()
+                    .frame(width: proxy.size.width, height: proxy.size.height)
+                    .offset(x: rootIsTop ? 0 : (reduceMotion ? 0 : -width))
+                    .opacity(rootIsTop ? 1 : 0)
+                    .allowsHitTesting(rootIsTop)
+                    .accessibilityHidden(!rootIsTop)
+                    .zIndex(0)
+
+                ForEach(Array(path.enumerated()), id: \.element) { index, route in
+                    let isTop = index == path.count - 1
+                    detail(route)
+                        .frame(width: proxy.size.width, height: proxy.size.height)
+                        .offset(x: isTop ? 0 : (reduceMotion ? 0 : -width))
+                        .opacity(isTop ? 1 : 0)
+                        .allowsHitTesting(isTop)
+                        .accessibilityHidden(!isTop)
+                        .zIndex(Double(index + 1))
+                        .transition(reduceMotion ? .identity : .asymmetric(
+                            insertion: .move(edge: .trailing).combined(with: .opacity),
+                            removal: .move(edge: .trailing).combined(with: .opacity)
+                        ))
+                }
+            }
+            .frame(width: proxy.size.width, height: proxy.size.height)
+            .clipped()
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.22), value: path)
+        }
+        .onChange(of: chrome?.resetCount ?? 0) { _, _ in
+            if !path.isEmpty {
+                path.removeAll()
+            }
+        }
     }
 }
 

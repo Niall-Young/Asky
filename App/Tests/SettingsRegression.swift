@@ -103,6 +103,11 @@ enum SettingsRegression {
                     try await assertOutsideClickDismissal(model)
                     exit(0)
                 }
+                if CommandLine.arguments.contains("--subpage-stack") {
+                    defer { try? FileManager.default.removeItem(at: root) }
+                    try await assertSubpageStackTransitions(model)
+                    exit(0)
+                }
                 if CommandLine.arguments.contains("--choice-menu") {
                     defer { try? FileManager.default.removeItem(at: root) }
                     let window = SettingsWindow.make(app: model)
@@ -1865,5 +1870,85 @@ enum SettingsRegression {
         try await Task.sleep(for: .milliseconds(100))
         precondition(!controller.isVisible, "Outside click must close Settings once AppDialog finishes")
         print("Settings outside-click dismissal regression passed")
+    }
+
+    private static func assertSubpageStackTransitions(_ model: AppModel) async throws {
+        try model.memory.ensureExists()
+        try model.memory.replaceFile("MEMORY.md", content: "# Asky 记忆\n\n## 主题文件\n- [projects.md](projects.md) — 长期项目与已确定的日程安排\n")
+        try model.memory.replaceFile("projects.md", content: "# 长期项目\n\n- Asky 设置多级导航验证\n")
+
+        model.preferences.appearance = "dark"
+        model.settingsTab = SettingsPage.data.rawValue
+        let window = SettingsWindow.make(app: model)
+        let presentation = WindowPresentation()
+        presentation.show(window)
+        window.makeKeyAndOrderFront(nil)
+        NSApp.activate(ignoringOtherApps: true)
+        try await Task.sleep(for: .milliseconds(350))
+        defer { window.close() }
+
+        func clickWindowPoint(x: CGFloat, yFromTop: CGFloat) {
+            let contentHeight = window.contentView?.bounds.height ?? window.contentLayoutRect.height
+            let local = NSPoint(x: x, y: contentHeight - yFromTop)
+            let now = ProcessInfo.processInfo.systemUptime
+            guard let down = NSEvent.mouseEvent(with: .leftMouseDown, location: local, modifierFlags: [],
+                                                timestamp: now, windowNumber: window.windowNumber,
+                                                context: nil, eventNumber: 0, clickCount: 1, pressure: 1),
+                  let up = NSEvent.mouseEvent(with: .leftMouseUp, location: local, modifierFlags: [],
+                                              timestamp: now + 0.02, windowNumber: window.windowNumber,
+                                              context: nil, eventNumber: 0, clickCount: 1, pressure: 0) else {
+                fatalError("Unable to create synthetic mouse event")
+            }
+            NSApp.sendEvent(down)
+            NSApp.sendEvent(up)
+        }
+
+        func capture(_ name: String) throws {
+            let path = "build/settings-subpage-\(name).png"
+            guard let view = window.contentView,
+                  let bitmap = view.bitmapImageRepForCachingDisplay(in: view.bounds) else {
+                fatalError("capture failed for \(path)")
+            }
+            view.cacheDisplay(in: view.bounds, to: bitmap)
+            try bitmap.representation(using: .png, properties: [:])!.write(to: URL(filePath: path))
+        }
+
+        let suffix = " — \(NSLocalizedString("Asky 设置", comment: ""))"
+        precondition(window.title == "\(SettingsPage.data.title)\(suffix)",
+                     "Level 1 title mismatch: \(window.title)")
+
+        // Level 1 -> Level 2 (记忆 card on right side of AgentIdentityCardsRow)
+        let detailOriginX: CGFloat = 220
+        let detailWidth = window.contentLayoutRect.width - detailOriginX
+        clickWindowPoint(x: detailOriginX + detailWidth * 0.72, yFromTop: 150)
+        try await Task.sleep(for: .milliseconds(350))
+        precondition(window.title == "\(NSLocalizedString("记忆", comment: ""))\(suffix)",
+                     "Level 2 title mismatch: \(window.title)")
+        try capture("l2-settled")
+
+        // Level 2 -> Level 3 (projects.md row below MEMORY.md card)
+        clickWindowPoint(x: detailOriginX + detailWidth * 0.5, yFromTop: 455)
+        try await Task.sleep(for: .milliseconds(75))
+        try capture("l2-to-l3-mid")
+        try await Task.sleep(for: .milliseconds(300))
+        precondition(window.title == "projects.md\(suffix)",
+                     "Level 3 title mismatch: \(window.title)")
+        try capture("l3-settled")
+
+        // Level 3 -> Level 2 (back button in 52pt header at x = 220 + 20 + 13 = 253, y = 26)
+        clickWindowPoint(x: detailOriginX + 33, yFromTop: 26)
+        try await Task.sleep(for: .milliseconds(75))
+        try capture("l3-to-l2-mid")
+        try await Task.sleep(for: .milliseconds(300))
+        precondition(window.title == "\(NSLocalizedString("记忆", comment: ""))\(suffix)",
+                     "Pop to Level 2 title mismatch: \(window.title)")
+
+        // Level 2 -> Level 1 (back button)
+        clickWindowPoint(x: detailOriginX + 33, yFromTop: 26)
+        try await Task.sleep(for: .milliseconds(350))
+        precondition(window.title == "\(SettingsPage.data.title)\(suffix)",
+                     "Pop to Level 1 title mismatch: \(window.title)")
+
+        print("Settings multi-level subpage stack transitions regression passed")
     }
 }
