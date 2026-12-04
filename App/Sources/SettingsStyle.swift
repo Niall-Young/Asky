@@ -838,6 +838,7 @@ final class SettingsPassthroughScrollView: NSScrollView {
 struct SettingsMultilineTextEditor: NSViewRepresentable {
     @Binding var text: String
     @Binding var isFocused: Bool
+    var isEditable: Bool = true
     var placeholder: String = ""
     var accessibilityLabel: String
     var accessibilityIdentifier: String = ""
@@ -859,7 +860,10 @@ struct SettingsMultilineTextEditor: NSViewRepresentable {
         scroll.autohidesScrollers = true
 
         let editor = SettingsPromptTextView()
+        let canEdit = enabled && isEditable
         editor.isRichText = false
+        editor.isEditable = canEdit
+        editor.isSelectable = true
         editor.allowsUndo = true
         editor.importsGraphics = false
         editor.drawsBackground = false
@@ -888,6 +892,7 @@ struct SettingsMultilineTextEditor: NSViewRepresentable {
         scroll.documentView = editor
         context.coordinator.editor = editor
         context.coordinator.lastColorScheme = colorScheme
+        context.coordinator.lastEditable = canEdit
         applyStyling(to: editor, replacingText: true, refreshStorageAttributes: true)
         return scroll
     }
@@ -895,7 +900,26 @@ struct SettingsMultilineTextEditor: NSViewRepresentable {
     func updateNSView(_ scroll: NSScrollView, context: Context) {
         guard let editor = scroll.documentView as? SettingsPromptTextView else { return }
         context.coordinator.parent = self
-        editor.isEditable = enabled
+        let canEdit = enabled && isEditable
+        let wasEditable = context.coordinator.lastEditable
+        if !canEdit, editor.hasMarkedText() {
+            editor.unmarkText()
+        }
+        editor.isEditable = canEdit
+        editor.isSelectable = true
+        context.coordinator.lastEditable = canEdit
+        if wasEditable != canEdit {
+            if canEdit {
+                DispatchQueue.main.async { [weak editor] in
+                    guard let editor, editor.isEditable, let window = editor.window else { return }
+                    if window.firstResponder !== editor {
+                        window.makeFirstResponder(editor)
+                    }
+                }
+            } else if editor.window?.firstResponder === editor {
+                editor.window?.makeFirstResponder(nil)
+            }
+        }
         editor.setAccessibilityLabel(accessibilityLabel)
         if !accessibilityIdentifier.isEmpty {
             editor.setAccessibilityIdentifier(accessibilityIdentifier)
@@ -968,6 +992,7 @@ struct SettingsMultilineTextEditor: NSViewRepresentable {
         var parent: SettingsMultilineTextEditor
         weak var editor: NSTextView?
         var lastColorScheme: ColorScheme?
+        var lastEditable: Bool?
         init(_ parent: SettingsMultilineTextEditor) { self.parent = parent }
         func textDidChange(_ notification: Notification) {
             guard let editor else { return }
