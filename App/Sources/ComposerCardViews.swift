@@ -619,13 +619,13 @@ struct SentQuoteBubbleCard: View {
 
 /// Unified creative deck for sent attachments (images, files, and long pasted notes).
 /// Single items render as tactile hero artifacts (polaroid image, dog-eared paper note, frosted file card);
-/// multiple items fan out from a playful desk stack on hover/focus with spring physics.
+/// multiple items fan out from a playful desk stack on click/focus with spring physics and collapse on pointer exit.
 struct SentAttachmentDeck: View {
     let attachments: [AttachmentRef]
     let pastedTexts: [MessagePastedText]
     let accentColor: Color
 
-    @State private var hovering = false
+    @State private var clickExpanded = false
     @State private var keyboardExpanded = false
     @FocusState private var focused: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -634,7 +634,7 @@ struct SentAttachmentDeck: View {
         attachments.map { .attachment($0) } + pastedTexts.map { .pastedText($0) }
     }
 
-    private var expanded: Bool { hovering || keyboardExpanded }
+    private var expanded: Bool { clickExpanded || keyboardExpanded }
     private static let cardWidth: CGFloat = 94
     private static let cardHeight: CGFloat = 86
     private static let deckStride: CGFloat = 104
@@ -671,6 +671,7 @@ struct SentAttachmentDeck: View {
                 ZStack(alignment: .leading) {
                     ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
                         deckCard(for: item)
+                            .allowsHitTesting(expanded)
                             .rotationEffect(.degrees(expanded ? 0 : stackRotation(index: index, total: count)))
                             .offset(
                                 x: expanded ? CGFloat(index) * Self.deckStride : CGFloat(min(index, 2)) * 20,
@@ -688,6 +689,15 @@ struct SentAttachmentDeck: View {
             .scrollDisabled(!expanded)
             .defaultScrollAnchor(.trailing)
             .frame(width: min(contentWidth, geometry.size.width), height: Self.deckContainerHeight)
+            .overlay {
+                if !expanded {
+                    Color.clear
+                        .contentShape(.rect)
+                        .onTapGesture {
+                            clickExpanded = true
+                        }
+                }
+            }
             .overlay(alignment: .bottomTrailing) {
                 if !expanded && count > 3 {
                     Text("+\(count - 3)")
@@ -702,19 +712,32 @@ struct SentAttachmentDeck: View {
                 }
             }
             .contentShape(.rect)
-            .onHover { hovering = $0 }
+            .onHover { isHovering in
+                if !isHovering {
+                    clickExpanded = false
+                }
+            }
             .focusable().focused($focused).focusEffectDisabled()
-            .onKeyPress(.return) { keyboardExpanded.toggle(); return .handled }
-            .onKeyPress(.space) { keyboardExpanded.toggle(); return .handled }
-            .onKeyPress(.escape) { keyboardExpanded = false; focused = false; return .handled }
+            .onKeyPress(.return) { toggleKeyboardExpanded(); return .handled }
+            .onKeyPress(.space) { toggleKeyboardExpanded(); return .handled }
+            .onKeyPress(.escape) { clickExpanded = false; keyboardExpanded = false; focused = false; return .handled }
             .onChange(of: focused) { _, isFocused in
                 if !isFocused { keyboardExpanded = false }
             }
-            .accessibilityAction { keyboardExpanded.toggle() }
+            .accessibilityAction { toggleKeyboardExpanded() }
             .animation(reduceMotion ? nil : .spring(response: 0.32, dampingFraction: 0.82), value: expanded)
             .frame(maxWidth: .infinity, alignment: .trailing)
         }
         .frame(height: Self.deckContainerHeight)
+    }
+
+    private func toggleKeyboardExpanded() {
+        if expanded {
+            clickExpanded = false
+            keyboardExpanded = false
+        } else {
+            keyboardExpanded = true
+        }
     }
 
     @ViewBuilder
