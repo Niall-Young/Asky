@@ -12,7 +12,7 @@ struct ModelProviderPreset: Identifiable {
         .init(id: "deepseek", name: "DeepSeek", baseURL: "https://api.deepseek.com",
               models: ["deepseek-flash", "deepseek-v4-pro"], keyURL: URL(string: "https://platform.deepseek.com/api_keys")!),
         .init(id: "minimax", name: "MiniMax", baseURL: "https://api.minimax.cn/v1",
-              models: ["MiniMax-M3.1-Flash", "MiniMax-M3"], keyURL: URL(string: "https://platform.minimaxi.com")!),
+              models: ["MiniMax-M4", "MiniMax-M3.1-Flash", "MiniMax-M3"], keyURL: URL(string: "https://platform.minimaxi.com")!),
         .init(id: "glm", name: "GLM（智谱）", baseURL: "https://open.bigmodel.cn/api/paas/v4",
               models: ["glm-5.3-flash", "glm-5.3-flashx", "glm-5.3", "glm-5.4"],
               keyURL: URL(string: "https://bigmodel.cn/usercenter/proj-mgmt/apikeys")!),
