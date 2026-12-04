@@ -311,11 +311,11 @@ final class LegacyCompatibleButton: NSButton {
         case .prominent:
             let base = isDark
                 ? NSColor(srgbRed: 0.96, green: 0.96, blue: 0.96, alpha: 1)
-                : NSColor(srgbRed: 0.11, green: 0.115, blue: 0.13, alpha: 1)
+                : NSColor(srgbRed: 0.12, green: 0.12, blue: 0.12, alpha: 1)
             if !isEnabled {
                 fillColor = isDark
                     ? NSColor(srgbRed: 1, green: 1, blue: 1, alpha: 0.22)
-                    : NSColor(srgbRed: 0.11, green: 0.115, blue: 0.13, alpha: 0.24)
+                    : NSColor(srgbRed: 0.12, green: 0.12, blue: 0.12, alpha: 0.24)
                 borderColor = nil
                 titleColor = isDark
                     ? NSColor(srgbRed: 1, green: 1, blue: 1, alpha: 0.55)
@@ -325,7 +325,7 @@ final class LegacyCompatibleButton: NSButton {
                 fillColor = base.withAlphaComponent(alpha)
                 borderColor = nil
                 titleColor = isDark
-                    ? NSColor(srgbRed: 0.08, green: 0.08, blue: 0.09, alpha: 1)
+                    ? NSColor(srgbRed: 0.08, green: 0.08, blue: 0.08, alpha: 1)
                     : NSColor(srgbRed: 1, green: 1, blue: 1, alpha: 1)
             }
         case .destructive:

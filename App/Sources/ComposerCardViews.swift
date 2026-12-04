@@ -947,7 +947,7 @@ private struct SentDogEarNoteCard: View {
         let dogEarSize: CGFloat = compact ? 15 : 18
         let shape = DogEarCardShape(cornerRadius: 14, foldSize: dogEarSize)
         let paperFill = colorScheme == .dark
-            ? Color(red: 0.19, green: 0.19, blue: 0.205)
+            ? Color(.sRGB, red: 0.19, green: 0.19, blue: 0.19)
             : Color(red: 0.995, green: 0.992, blue: 0.978)
 
         ZStack(alignment: .bottomLeading) {

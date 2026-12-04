@@ -559,98 +559,95 @@ private struct WindowSurfaceBackground<S: InsettableShape>: ViewModifier {
 
 /// Solid surface palette for persistent workspaces (AI chat and Settings) where
 /// the canvas stays opaque for legibility while floating chrome remains Liquid Glass.
+/// All neutral surface tones use pure achromatic grays (R == G == B) so warm accent
+/// colors (such as yellow, orange, and red) remain harmonious against the canvas.
 enum SolidWindowPalette {
-    private static func sRGB(_ hex: UInt32, alpha: Double = 1) -> Color {
-        Color(
-            .sRGB,
-            red: Double((hex >> 16) & 0xFF) / 255,
-            green: Double((hex >> 8) & 0xFF) / 255,
-            blue: Double(hex & 0xFF) / 255,
-            opacity: alpha
-        )
+    private static func gray(_ level: UInt8, alpha: Double = 1) -> Color {
+        let value = Double(level) / 255
+        return Color(.sRGB, red: value, green: value, blue: value, opacity: alpha)
     }
 
-    /// Primary window canvas for AI chat: crisp white in light mode, deep cool-neutral charcoal in dark mode.
+    /// Primary window canvas for AI chat: crisp white in light mode, pure neutral deep gray in dark mode.
     static func windowBackground(_ scheme: ColorScheme) -> Color {
-        scheme == .dark ? sRGB(0x16171A) : sRGB(0xFFFFFF)
+        scheme == .dark ? gray(0x17) : gray(0xFF)
     }
 
-    /// Unified Settings canvas: soft gray in light mode, unchanged deep charcoal in dark mode.
+    /// Unified Settings canvas: pure neutral soft gray in light mode, pure neutral deep gray in dark mode.
     static func settingsWindowBackground(_ scheme: ColorScheme) -> Color {
-        scheme == .dark ? sRGB(0x16171A) : sRGB(0xF5F6F8)
+        scheme == .dark ? gray(0x17) : gray(0xF6)
     }
 
     /// Settings sidebar surface: unified with the Settings gray canvas in light mode, subtle elevation in dark mode.
     static func sidebarBackground(_ scheme: ColorScheme) -> Color {
-        scheme == .dark ? sRGB(0x1B1C20) : sRGB(0xF5F6F8)
+        scheme == .dark ? gray(0x1C) : gray(0xF6)
     }
 
     /// Selected sidebar row fill on the solid sidebar surface.
     static func sidebarSelected(_ scheme: ColorScheme) -> Color {
-        scheme == .dark ? sRGB(0x272930) : sRGB(0xE9EBEE)
+        scheme == .dark ? gray(0x29) : gray(0xEB)
     }
 
-    /// Secondary grouped section cards in Settings: white on gray in light mode, elevated charcoal in dark mode.
+    /// Secondary grouped section cards in Settings: white on gray in light mode, elevated neutral gray in dark mode.
     static func cardBackground(_ scheme: ColorScheme) -> Color {
-        scheme == .dark ? sRGB(0x1F2126) : sRGB(0xFFFFFF)
+        scheme == .dark ? gray(0x21) : gray(0xFF)
     }
 
     /// Subtle hairline border for solid cards and tool cards.
     static func cardBorder(_ scheme: ColorScheme, contrast: ColorSchemeContrast = .standard) -> Color {
         if contrast == .increased {
-            return scheme == .dark ? sRGB(0x4A4E59) : sRGB(0xB8BCC6)
+            return scheme == .dark ? gray(0x4E) : gray(0xBC)
         }
-        return scheme == .dark ? sRGB(0x2A2C33) : sRGB(0xE9EBEE)
+        return scheme == .dark ? gray(0x2C) : gray(0xEB)
     }
 
     /// Solid text/form input fill on gray surfaces (AI chat forms and top-level Settings search fields).
     static func inputBackground(_ scheme: ColorScheme) -> Color {
-        scheme == .dark ? sRGB(0x18191D) : sRGB(0xFFFFFF)
+        scheme == .dark ? gray(0x19) : gray(0xFF)
     }
 
-    /// Tertiary input and nested control fill inside white Settings cards: gray in light mode, unchanged in dark mode.
+    /// Tertiary input and nested control fill inside white Settings cards: gray in light mode, recessed gray in dark mode.
     static func settingsInputBackground(_ scheme: ColorScheme) -> Color {
-        scheme == .dark ? sRGB(0x18191D) : sRGB(0xF5F6F8)
+        scheme == .dark ? gray(0x19) : gray(0xF6)
     }
 
     /// Hairline border for solid text/form inputs.
     static func inputBorder(_ scheme: ColorScheme, contrast: ColorSchemeContrast = .standard) -> Color {
         if contrast == .increased {
-            return scheme == .dark ? sRGB(0x525763) : sRGB(0x9FA5B2)
+            return scheme == .dark ? gray(0x57) : gray(0xA5)
         }
-        return scheme == .dark ? sRGB(0x32353E) : sRGB(0xDCDEE4)
+        return scheme == .dark ? gray(0x35) : gray(0xDE)
     }
 
     /// Solid divider inside grouped cards and code blocks.
     static func separator(_ scheme: ColorScheme) -> Color {
-        scheme == .dark ? sRGB(0x2A2C33) : sRGB(0xE9EBEE)
+        scheme == .dark ? gray(0x2C) : gray(0xEB)
     }
 
     /// Neutral chat bubble surface (assistant replies, typing indicator, tool cards, notices, user base).
     static func chatBubble(_ scheme: ColorScheme) -> Color {
-        scheme == .dark ? sRGB(0x222429) : sRGB(0xF3F4F6)
+        scheme == .dark ? gray(0x24) : gray(0xF4)
     }
 
     /// Recessed code block surface inside solid assistant bubbles.
     static func chatCodeBlock(_ scheme: ColorScheme) -> Color {
-        scheme == .dark ? sRGB(0x191B1F) : sRGB(0xEAECEF)
+        scheme == .dark ? gray(0x1B) : gray(0xEC)
     }
 
     /// Interactive option rows inside solid assistant form bubbles.
     static func chatFormOptionFill(_ scheme: ColorScheme, active: Bool, selected: Bool, hovered: Bool) -> Color {
         if !active {
             if selected {
-                return scheme == .dark ? sRGB(0x282A31) : sRGB(0xFFFFFF)
+                return scheme == .dark ? gray(0x2A) : gray(0xFF)
             }
-            return scheme == .dark ? sRGB(0x1D1F24) : sRGB(0xF8F9FA)
+            return scheme == .dark ? gray(0x1F) : gray(0xF9)
         }
         if selected {
-            return scheme == .dark ? sRGB(0x2C2F37) : sRGB(0xFFFFFF)
+            return scheme == .dark ? gray(0x2F) : gray(0xFF)
         }
         if hovered {
-            return scheme == .dark ? sRGB(0x282A32) : sRGB(0xFAFBFD)
+            return scheme == .dark ? gray(0x2A) : gray(0xFB)
         }
-        return scheme == .dark ? sRGB(0x1D1F24) : sRGB(0xF8F9FA)
+        return scheme == .dark ? gray(0x1F) : gray(0xF9)
     }
 
     /// Subtle outer border for borderless solid windows so edges stay defined over similar desktops.
@@ -658,7 +655,7 @@ enum SolidWindowPalette {
         if contrast == .increased {
             return ThemeColor.kText.color(for: scheme).opacity(0.55)
         }
-        return scheme == .dark ? sRGB(0x2B2D34) : sRGB(0xE4E6EB)
+        return scheme == .dark ? gray(0x2D) : gray(0xE6)
     }
 }
 

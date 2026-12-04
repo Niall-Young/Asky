@@ -626,8 +626,8 @@ private struct SettingsNativeSegmentedControl<Value: Hashable>: NSViewRepresenta
 
     private var legacySelectedColor: NSColor {
         scheme == .dark
-            ? NSColor(srgbRed: 0.36, green: 0.37, blue: 0.40, alpha: 1)
-            : NSColor(srgbRed: 0.22, green: 0.23, blue: 0.25, alpha: 1)
+            ? NSColor(srgbRed: 0.37, green: 0.37, blue: 0.37, alpha: 1)
+            : NSColor(srgbRed: 0.23, green: 0.23, blue: 0.23, alpha: 1)
     }
 
     func makeCoordinator() -> Coordinator { Coordinator(selection: $selection) }
