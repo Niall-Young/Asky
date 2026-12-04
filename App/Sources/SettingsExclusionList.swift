@@ -96,7 +96,6 @@ struct SettingsListHeader<Trailing: View>: View {
 struct SettingsEditableListSubpage: View {
     let title: String
     let emptyText: String
-    let footerText: String
     var systemImage: String? = nil
     @Binding var items: [String]
     let onBack: () -> Void
@@ -146,10 +145,6 @@ struct SettingsEditableListSubpage: View {
                         SettingsButton(NSLocalizedString("添加", comment: ""), systemImage: "plus") { add() }
                             .accessibilityLabel(NSLocalizedString("添加", comment: "") + " " + title)
                             .disabled(choosing)
-                    }
-                } footer: {
-                    if !footerText.isEmpty {
-                        Text(footerText)
                     }
                 }
             }

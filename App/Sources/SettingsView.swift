@@ -949,7 +949,6 @@ private struct SearchNavigationSettings: View {
                 SettingsEditableListSubpage(
                     title: NSLocalizedString("包含的文件夹", comment: ""),
                     emptyText: NSLocalizedString("尚未添加搜索目录", comment: ""),
-                    footerText: NSLocalizedString("启动器会在这些目录中建立文件索引并支持快速检索", comment: ""),
                     systemImage: "folder",
                     items: $app.settings.fileScopes,
                     onBack: { route = nil }
@@ -960,7 +959,6 @@ private struct SearchNavigationSettings: View {
                 SettingsEditableListSubpage(
                     title: NSLocalizedString("排除的目录名", comment: ""),
                     emptyText: NSLocalizedString("暂无排除项", comment: ""),
-                    footerText: NSLocalizedString("匹配这些名称的目录将被跳过，不会出现在启动器搜索结果中", comment: ""),
                     systemImage: nil,
                     items: $app.settings.excludedDirectories,
                     onBack: { route = nil }
@@ -999,8 +997,6 @@ private struct SearchNavigationSettings: View {
                 }
             } header: {
                 Text(NSLocalizedString("搜索范围", comment: ""))
-            } footer: {
-                Text(NSLocalizedString("管理启动器索引的本地文件夹以及需要忽略的目录名", comment: ""))
             }
             Section(NSLocalizedString("文件夹导航", comment: "")) {
                 LabeledContent(NSLocalizedString("输入框为空时按退格键", comment: "")) {
@@ -1106,7 +1102,6 @@ private struct ClipboardSettings: View {
                 SettingsEditableListSubpage(
                     title: NSLocalizedString("排除的应用 Bundle ID", comment: ""),
                     emptyText: NSLocalizedString("暂无排除项", comment: ""),
-                    footerText: NSLocalizedString("从这些应用复制的内容不会被记录到剪贴板历史", comment: ""),
                     systemImage: nil,
                     items: $app.settings.clipboardExcludedApps,
                     onBack: { route = nil }
@@ -1147,8 +1142,6 @@ private struct ClipboardSettings: View {
                 }
             } header: {
                 Text(NSLocalizedString("隐私保护", comment: ""))
-            } footer: {
-                Text(NSLocalizedString("指定不记录剪贴板内容的应用，例如密码管理器", comment: ""))
             }
         }
     }

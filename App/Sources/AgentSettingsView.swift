@@ -1,6 +1,5 @@
 import AppKit
 import SwiftUI
-import MarkdownUI
 import Contracts
 import Memory
 import Theme
@@ -69,7 +68,7 @@ struct AgentSettingsView: View {
         } content: {
             AgentPersonalizationSection(app: app)
 
-            Section {
+            Section(NSLocalizedString("数据控制", comment: "")) {
                 Toggle(NSLocalizedString("开启记忆", comment: ""), isOn: Binding(
                     get: { !app.settings.memoryExtractionPaused },
                     set: { app.settings.memoryExtractionPaused = !$0 }
@@ -82,13 +81,6 @@ struct AgentSettingsView: View {
                         (.forever, NSLocalizedString("永久", comment: ""))
                     ]).fixedSize()
                 }
-            } header: {
-                Text(NSLocalizedString("数据控制", comment: ""))
-            } footer: {
-                Text(NSLocalizedString("过期对话会自动清理，但不会影响已保存的人设与长期记忆", comment: ""))
-            }
-
-            Section {
                 HStack(spacing: 12) {
                     SettingsButton(NSLocalizedString("清空对话历史", comment: ""), role: .destructive) {
                         Task { await app.clearConversationHistory() }
@@ -103,8 +95,6 @@ struct AgentSettingsView: View {
                 if let error = app.conversationCleanupError {
                     Text(error).foregroundStyle(ThemeColor.kTextNegative)
                 }
-            } footer: {
-                Text(NSLocalizedString("永久删除本地对话记录，不会影响人设和记忆文件", comment: ""))
             }
         }
     }
@@ -435,16 +425,13 @@ private struct SettingsMarkdownDocumentCard: View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 8) {
                 Text(fileName)
-                    .font(.system(size: 12.5, weight: .medium))
-                    .foregroundStyle(ThemeColor.kTextSubtle)
-                Text("·")
-                    .font(.system(size: 12.5))
-                    .foregroundStyle(ThemeColor.kTextSubtlest)
-                Text(hasUnsavedChanges
-                     ? NSLocalizedString("有未保存的更改", comment: "")
-                     : String(format: NSLocalizedString("已保存 · %d 字", comment: ""), draft.count))
-                    .font(.system(size: 12))
-                    .foregroundStyle(hasUnsavedChanges ? ThemeColor.kText : ThemeColor.kTextSubtlest)
+                    .font(.system(size: 14, weight: .medium))
+                    .foregroundStyle(ThemeColor.kText)
+                if hasUnsavedChanges {
+                    Text(NSLocalizedString("有未保存的更改", comment: ""))
+                        .font(.system(size: 12))
+                        .foregroundStyle(ThemeColor.kTextSubtle)
+                }
 
                 Spacer(minLength: 12)
 
@@ -487,18 +474,16 @@ private struct SettingsMarkdownDocumentCard: View {
                                 .foregroundStyle(ThemeColor.kTextSubtlest)
                                 .frame(maxWidth: .infinity, minHeight: 88, alignment: .topLeading)
                         } else {
-                            Markdown(draft)
-                                .markdownTheme(.gitHub)
-                                .markdownTextStyle {
-                                    ForegroundColor(ThemeColor.kText.color(for: scheme))
-                                    FontSize(13.5)
-                                }
+                            Text(draft)
+                                .font(.system(size: 13.5))
+                                .foregroundStyle(ThemeColor.kText)
+                                .lineSpacing(5)
                                 .textSelection(.enabled)
                                 .frame(maxWidth: .infinity, alignment: .leading)
                         }
                     }
-                    .padding(.horizontal, 22)
-                    .padding(.vertical, 20)
+                    .padding(.horizontal, 20)
+                    .padding(.vertical, 18)
                     .contentShape(Rectangle())
                     .onTapGesture(count: 2) {
                         isEditing = true
@@ -582,10 +567,6 @@ private struct SoulEditorSubpage: View {
                         minEditorHeight: 280,
                         saved: saved,
                         errorMessage: errorMessage,
-                        footer: NSLocalizedString("定义 Asky 的性格、沟通风格与长期原则，每次对话都会遵循，后台记忆整理不会改写", comment: "") + " · " + String(
-                            format: NSLocalizedString("单次对话最多读取前 %d 个字符", comment: ""),
-                            MarkdownMemoryFolder.maxSoulCharacters
-                        ),
                         onCancel: {
                             draft = savedContent
                             saved = false
@@ -722,10 +703,6 @@ private struct MemoryManagerSubpage: View {
                                 .strokeBorder(SolidWindowPalette.cardBorder(scheme, contrast: contrast), lineWidth: 1)
                                 .allowsHitTesting(false)
                         }
-                        Text(NSLocalizedString("开启后，Asky 会在对话中自动提炼并维护长期有用的个人信息与偏好", comment: ""))
-                            .font(.system(size: 12))
-                            .foregroundStyle(ThemeColor.kTextSubtlest)
-                            .padding(.horizontal, 4)
                     }
 
                     SettingsMarkdownDocumentCard(
@@ -738,7 +715,6 @@ private struct MemoryManagerSubpage: View {
                         minEditorHeight: 180,
                         saved: saved,
                         errorMessage: errorMessage,
-                        footer: NSLocalizedString("每次对话都会读取此索引，保持简短效果更好", comment: ""),
                         onCancel: {
                             indexDraft = savedIndex
                             saved = false
@@ -747,17 +723,15 @@ private struct MemoryManagerSubpage: View {
                         onSave: { saveIndex() }
                     )
 
-                    VStack(alignment: .leading, spacing: 8) {
+                    VStack(alignment: .leading, spacing: 12) {
                         Text(NSLocalizedString("主题记忆文件", comment: ""))
-                            .font(.system(size: 12.5, weight: .medium))
-                            .foregroundStyle(ThemeColor.kTextSubtle)
-                            .padding(.leading, 4)
+                            .font(.system(size: 14, weight: .medium))
 
                         VStack(spacing: 0) {
                             if topics.isEmpty {
                                 Text(NSLocalizedString("暂无主题记忆文件", comment: ""))
                                     .foregroundStyle(ThemeColor.kTextSubtle)
-                                    .frame(maxWidth: .infinity, minHeight: 24, alignment: .leading)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
                                     .padding(.horizontal, 16)
                                     .padding(.vertical, 12)
                             } else {
@@ -780,7 +754,7 @@ private struct MemoryManagerSubpage: View {
                                             .foregroundStyle(ThemeColor.kTextSubtle)
                                             .frame(width: 24, height: 24)
                                     }
-                                    .frame(maxWidth: .infinity, minHeight: 24, alignment: .leading)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
                                     .padding(.horizontal, 16)
                                     .padding(.vertical, 12)
                                 }
@@ -796,11 +770,6 @@ private struct MemoryManagerSubpage: View {
                                 .strokeBorder(SolidWindowPalette.cardBorder(scheme, contrast: contrast), lineWidth: 1)
                                 .allowsHitTesting(false)
                         }
-
-                        Text(NSLocalizedString("按需读取的主题详情文件，点击可查看、编辑或删除", comment: ""))
-                            .font(.system(size: 12))
-                            .foregroundStyle(ThemeColor.kTextSubtlest)
-                            .padding(.horizontal, 4)
                     }
                 }
                 .padding(.horizontal, 24)
