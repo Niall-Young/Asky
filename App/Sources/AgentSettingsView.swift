@@ -661,24 +661,30 @@ private struct MemoryManagerSubpage: View {
 
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
-                    VStack(alignment: .leading, spacing: 8) {
+                    HStack(spacing: 24) {
+                        Text(NSLocalizedString("开启记忆", comment: ""))
+                            .font(.system(size: 14))
+                            .foregroundStyle(ThemeColor.kText)
+                        Spacer(minLength: 24)
                         Toggle(NSLocalizedString("开启记忆", comment: ""), isOn: Binding(
                             get: { !app.settings.memoryExtractionPaused },
                             set: { app.settings.memoryExtractionPaused = !$0 }
                         ))
+                        .labelsHidden()
                         .toggleStyle(.switch)
-                        .frame(maxWidth: .infinity, minHeight: 24, alignment: .leading)
-                        .padding(.horizontal, 16)
-                        .padding(.vertical, 12)
-                        .background(
-                            SolidWindowPalette.cardBackground(scheme),
-                            in: RoundedRectangle(cornerRadius: 16, style: .continuous)
-                        )
-                        .overlay {
-                            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                                .strokeBorder(SolidWindowPalette.cardBorder(scheme, contrast: contrast), lineWidth: 1)
-                                .allowsHitTesting(false)
-                        }
+                        .fixedSize()
+                    }
+                    .frame(maxWidth: .infinity, minHeight: 24, alignment: .leading)
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 12)
+                    .background(
+                        SolidWindowPalette.cardBackground(scheme),
+                        in: RoundedRectangle(cornerRadius: 16, style: .continuous)
+                    )
+                    .overlay {
+                        RoundedRectangle(cornerRadius: 16, style: .continuous)
+                            .strokeBorder(SolidWindowPalette.cardBorder(scheme, contrast: contrast), lineWidth: 1)
+                            .allowsHitTesting(false)
                     }
 
                     SettingsMarkdownDocumentCard(
