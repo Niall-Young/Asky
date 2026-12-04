@@ -106,9 +106,9 @@ Asky 保留 AgentHost 的任务事件和 ToolService 的原生权限边界。Nat
 
 ## DeepSeek 输入缓存
 
-系统提示词保留固定的日期解释规则与配图能力说明，工具目录在同轮续轮期间保持冻结（冷却或配图收尾由运行时拦截和末尾提示约束）。持续对话历史采用锚点追加窗口（上限 40,000 字节 / 80 条对话消息，超限时一次性前推至约 20,000 字节 / 40 条），避免每轮从头部滑出旧消息；本轮相关检索片段（`relevant-history`）、选中引用（`selected-quotes`）、附件文字和本轮时间（`turn-clock`）依次排在固定历史之后、当前问题之前。同轮网页工具结果按顺序分配剩余摘录预算，不回改旧结果。请求以固定的 JSON 键顺序编码。当工具目录、插件说明、记忆或历史锚点批量滚动时，可复用的前缀长度才会重新建立。
+系统提示词保留固定的日期解释规则与配图能力说明，工具目录在同轮续轮期间保持冻结（冷却或配图收尾由运行时拦截和末尾提示约束）。持续对话历史采用锚点追加窗口（上限 40,000 字节 / 80 条对话消息，超限时一次性前推至约 20,000 字节 / 40 条），避免每轮从头部滑出旧消息；记忆索引（`memory/MEMORY.md`）、本轮相关检索片段（`relevant-history`）、选中引用（`selected-quotes`）、附件文字和本轮时间（`turn-clock`）依次排在固定历史之后、当前问题之前，避免记忆更新打断整段对话历史的前缀缓存。同轮网页工具结果按顺序分配剩余摘录预算，不回改旧结果。请求以固定的 JSON 键顺序编码。当工具目录、插件说明或历史锚点批量滚动时，可复用的前缀长度才会重新建立。
 
-DeepSeek 官方端点通过流式响应返回输入 token 的命中数和未命中数。Asky 将两项计数和请求阶段写入 macOS 统一日志的 `ModelCache` 类别。`initial` 表示本轮首次回答请求，`continuation` 表示工具或纠错续轮，`compaction` 表示上下文摘要。命中率按命中数除以两项之和计算。[DeepSeek 缓存规则](https://api-docs.deepseek.com/zh-cn/guides/kv_cache/)
+DeepSeek、MiniMax 与 OpenAI 官方端点通过流式响应（`stream_options.include_usage = true`）返回输入 token 缓存统计（兼容 `prompt_cache_hit_tokens`/`prompt_cache_miss_tokens`、`prompt_tokens_details.cached_tokens` 及 `cache_read_input_tokens`）。Asky 将命中数、未命中数和请求阶段写入 macOS 统一日志的 `ModelCache` 类别。`initial` 表示本轮首次回答请求，`continuation` 表示工具或纠错续轮，`compaction` 表示上下文摘要。命中率按命中数除以两项之和计算。[DeepSeek 缓存规则](https://api-docs.deepseek.com/zh-cn/guides/kv_cache/)
 
 在仓库根目录运行以下可选在线测试。`ASKY_CACHE_TEST_CONFIG` 指向已配置的 DeepSeek `ModelConfiguration` JSON，密钥由 Keychain 提供。测试用临时快照、合成历史和只读样品查询完成四轮提问，输出每次请求的服务端计数，消耗所配置账户的 API 额度。
 

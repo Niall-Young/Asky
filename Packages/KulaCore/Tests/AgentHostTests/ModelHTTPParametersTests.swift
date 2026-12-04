@@ -21,6 +21,15 @@ struct ModelHTTPParametersTests {
         let proxy = try ModelHTTPConnection.endpoint("https://proxy.example/v1")
         #expect(!ModelHTTPConnection.usesMaxCompletionTokens(endpoint: proxy, model: "gpt-6-luna"))
         #expect(!ModelHTTPConnection.usesOpenAIReasoningEffortNone(endpoint: proxy, model: "gpt-6-luna"))
+        #expect(!ModelHTTPConnection.supportsStreamIncludeUsage(endpoint: proxy))
+
+        let miniMaxCN = try ModelHTTPConnection.endpoint("https://api.minimax.cn/v1")
+        let miniMaxIO = try ModelHTTPConnection.endpoint("https://api.minimax.io/v1")
+        let deepSeek = try ModelHTTPConnection.endpoint("https://api.deepseek.com")
+        #expect(ModelHTTPConnection.supportsStreamIncludeUsage(endpoint: openAI))
+        #expect(ModelHTTPConnection.supportsStreamIncludeUsage(endpoint: miniMaxCN))
+        #expect(ModelHTTPConnection.supportsStreamIncludeUsage(endpoint: miniMaxIO))
+        #expect(ModelHTTPConnection.supportsStreamIncludeUsage(endpoint: deepSeek))
 
         actor BodyCapture {
             var bodies: [JSONValue] = []
@@ -45,19 +54,36 @@ struct ModelHTTPParametersTests {
         let deepSeekConfig = RuntimeLaunchConfig(baseURL: "https://api.deepseek.com", model: "deepseek-flash", apiKey: "k")
         _ = try await client.complete(config: deepSeekConfig, messages: [["role": "user", "content": "hi"]],
                                       tools: [], phase: .initial) { _ in }
+        let miniMaxConfig = RuntimeLaunchConfig(baseURL: "https://api.minimax.cn/v1", model: "MiniMax-M3.1-Flash", apiKey: "k")
+        _ = try await client.complete(config: miniMaxConfig, messages: [["role": "user", "content": "hi"]],
+                                      tools: [], phase: .initial) { _ in }
+        let customConfig = RuntimeLaunchConfig(baseURL: "https://proxy.example/v1", model: "MiniMax-M3.1-Flash", apiKey: "k")
+        _ = try await client.complete(config: customConfig, messages: [["role": "user", "content": "hi"]],
+                                      tools: [], phase: .initial) { _ in }
 
         let bodies = await capture.bodies
-        #expect(bodies.count == 3)
+        #expect(bodies.count == 5)
         #expect(bodies[0]["max_tokens"] == nil)
         #expect(bodies[0]["max_completion_tokens"] == 8192)
         #expect(bodies[0]["reasoning_effort"] == "none")
+        #expect(bodies[0]["stream_options"] == ["include_usage": true])
 
         #expect(bodies[1]["max_tokens"] == 8192)
         #expect(bodies[1]["max_completion_tokens"] == nil)
         #expect(bodies[1]["reasoning_effort"] == nil)
+        #expect(bodies[1]["stream_options"] == ["include_usage": true])
 
         #expect(bodies[2]["max_tokens"] == 8192)
         #expect(bodies[2]["thinking"] == ["type": "disabled"])
         #expect(bodies[2]["reasoning_effort"] == nil)
+        #expect(bodies[2]["stream_options"] == ["include_usage": true])
+
+        #expect(bodies[3]["max_tokens"] == 8192)
+        #expect(bodies[3]["thinking"] == nil)
+        #expect(bodies[3]["reasoning_effort"] == nil)
+        #expect(bodies[3]["stream_options"] == ["include_usage": true])
+
+        #expect(bodies[4]["max_tokens"] == 8192)
+        #expect(bodies[4]["stream_options"] == nil)
     }
 }

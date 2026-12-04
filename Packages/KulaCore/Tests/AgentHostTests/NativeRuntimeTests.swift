@@ -80,6 +80,10 @@ private func host(root: URL, script: ModelScript, tools: [ToolDefinition] = [],
         #expect(reply.cacheUsage?.miss == 2048)
         #expect(reply.message == ["role": "assistant", "content": "ok"])
         #expect(PromptCacheUsage(["prompt_cache_miss_tokens": 1]) == nil)
+        #expect(PromptCacheUsage(["prompt_tokens": 1200, "prompt_tokens_details": ["cached_tokens": 800]]) == PromptCacheUsage(hit: 800, miss: 400))
+        #expect(PromptCacheUsage(["prompt_tokens": 1200, "prompt_tokens_details": ["cached_tokens": 1300]]) == nil)
+        #expect(PromptCacheUsage(["prompt_tokens": 1000, "cache_read_input_tokens": 650]) == PromptCacheUsage(hit: 650, miss: 350))
+        #expect(PromptCacheUsage(["input_tokens": 200, "cache_creation_input_tokens": 100, "cache_read_input_tokens": 700]) == PromptCacheUsage(hit: 700, miss: 300))
     }
 
     @Test func inventedImageDraftIsCorrectedOnceBeforePublication() async throws {

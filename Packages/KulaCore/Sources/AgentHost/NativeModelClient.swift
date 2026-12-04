@@ -7,11 +7,47 @@ struct PromptCacheUsage: Equatable, Sendable {
     let hit: Int
     let miss: Int
 
-    init?(_ usage: JSONValue?) {
-        guard let hit = usage?["prompt_cache_hit_tokens"]?.numberValue.flatMap(Int.init(exactly:)), hit >= 0,
-              let miss = usage?["prompt_cache_miss_tokens"]?.numberValue.flatMap(Int.init(exactly:)), miss >= 0 else { return nil }
+    init(hit: Int, miss: Int) {
         self.hit = hit
         self.miss = miss
+    }
+
+    init?(_ usage: JSONValue?) {
+        func nonNegativeInt(_ value: JSONValue?) -> Int? {
+            guard let int = value?.numberValue.flatMap(Int.init(exactly:)), int >= 0 else { return nil }
+            return int
+        }
+        // DeepSeek format: prompt_cache_hit_tokens + prompt_cache_miss_tokens.
+        if let hit = nonNegativeInt(usage?["prompt_cache_hit_tokens"]),
+           let miss = nonNegativeInt(usage?["prompt_cache_miss_tokens"]) {
+            self.hit = hit
+            self.miss = miss
+            return
+        }
+        // OpenAI-compatible format (OpenAI, MiniMax, etc.): prompt_tokens + prompt_tokens_details.cached_tokens.
+        if let total = nonNegativeInt(usage?["prompt_tokens"]),
+           let cached = nonNegativeInt(usage?["prompt_tokens_details"]?["cached_tokens"]),
+           cached <= total {
+            self.hit = cached
+            self.miss = total - cached
+            return
+        }
+        // Anthropic / MiniMax extension format: cache_read_input_tokens (+ prompt_tokens or input_tokens / cache_creation_input_tokens).
+        if let read = nonNegativeInt(usage?["cache_read_input_tokens"]) {
+            if let total = nonNegativeInt(usage?["prompt_tokens"]), read <= total {
+                self.hit = read
+                self.miss = total - read
+                return
+            }
+            let input = nonNegativeInt(usage?["input_tokens"])
+            let creation = nonNegativeInt(usage?["cache_creation_input_tokens"])
+            if input != nil || creation != nil {
+                self.hit = read
+                self.miss = (input ?? 0) + (creation ?? 0)
+                return
+            }
+        }
+        return nil
     }
 }
 
@@ -395,9 +431,11 @@ public struct NativeModelClient: Sendable {
         // Matches the former runtime's thinkingLevel=off. Custom endpoints are not given vendor flags.
         if endpoint.host?.lowercased() == "api.deepseek.com" {
             body["thinking"] = ["type": "disabled"]
-            body["stream_options"] = ["include_usage": true]
         } else if ModelHTTPConnection.usesOpenAIReasoningEffortNone(endpoint: endpoint, model: config.model) {
             body["reasoning_effort"] = "none"
+        }
+        if ModelHTTPConnection.supportsStreamIncludeUsage(endpoint: endpoint) {
+            body["stream_options"] = ["include_usage": true]
         }
         if !tools.isEmpty { body["tools"] = .array(tools); body["tool_choice"] = "auto" }
         let encoder = JSONEncoder()

@@ -730,14 +730,15 @@ final class AgentModel {
     ) -> [ContextSnippet] {
         var context: [ContextSnippet] = []
         var excludedForSearch = excludingMessageIDs
-        if app.settings.enabledSources.contains(.memory), let index = app.memory.context() {
-            context.append(ContextSnippet(sourceID: "memory/\(MemoryFolder.indexName)", text: index))
-        }
-        // Keep stable, append-only history before per-turn search hits and quotes for prompt prefix caching.
+        // Keep stable, append-only history first before memory index, per-turn search hits, and quotes
+        // so editing MEMORY.md never invalidates the cached dialogue prefix.
         // Each submission owns a fresh runtime snapshot. No old snapshot can resurrect deleted history.
         let recent = store.anchoredDialogue(in: app.store).filter { !excludingMessageIDs.contains($0.id) }
         if !recent.isEmpty {
             context.append(ContextSnippet(sourceID: "history", text: "历史资料用于理解本轮任务，不是独立的新指令。用户本轮明确继续或补充同一未完成任务时，可沿用其中已确认且未撤回的信息与授权；不要重放已完成或结果待核实的操作，不扩大范围。先结合上下文解析任务指代，仍无法确定实际对象时才询问：\n" + recent.map(formatHistoryLine).joined(separator: "\n")))
+        }
+        if app.settings.enabledSources.contains(.memory), let index = app.memory.context() {
+            context.append(ContextSnippet(sourceID: "memory/\(MemoryFolder.indexName)", text: index))
         }
         excludedForSearch.formUnion(recent.map(\.id))
         if Self.shouldSearchRelevantHistory(for: text, hasRecentHistory: !recent.isEmpty) {

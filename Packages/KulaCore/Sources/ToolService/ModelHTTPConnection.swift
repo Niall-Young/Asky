@@ -38,6 +38,12 @@ public final class ModelHTTPConnection: Sendable {
             || name.hasPrefix("gpt-5.6") || name.hasPrefix("gpt-5.4")
     }
 
+    /// Official endpoints confirmed to support OpenAI-compatible `stream_options.include_usage`.
+    public static func supportsStreamIncludeUsage(endpoint: URL) -> Bool {
+        guard let host = endpoint.host?.lowercased() else { return false }
+        return ["api.deepseek.com", "api.minimax.cn", "api.minimaxi.com", "api.minimax.io", "api.openai.com"].contains(host)
+    }
+
     public init() {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.httpCookieStorage = nil; configuration.urlCredentialStorage = nil; configuration.urlCache = nil
