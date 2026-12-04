@@ -207,8 +207,17 @@ struct AgentAvatarPicker: View {
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.colorSchemeContrast) private var contrast
 
+    private var morphAnimation: Animation? {
+        guard !reduceMotion else { return nil }
+        return showing
+            ? .spring(response: 0.16, dampingFraction: 0.84)
+            : .spring(response: 0.13, dampingFraction: 0.88)
+    }
+
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: 18)
+        let targetWidth: CGFloat = showing ? 260 : 36
+        let targetHeight: CGFloat = showing ? 340 : 36
         Group {
             if #available(macOS 26, *), !SurfaceCompatibility.useLegacyMaterial,
                !reduceTransparency, contrast != .increased {
@@ -216,15 +225,25 @@ struct AgentAvatarPicker: View {
                     // Keep the same glass surface alive as its frame contracts.
                     shape
                         .fill(.clear)
-                        .frame(width: showing ? 260 : 36, height: showing ? 340 : 36)
+                        .frame(width: targetWidth, height: targetHeight)
                         .glassEffect(.regular, in: shape)
                         .overlay(alignment: .topLeading) {
-                            if showing { menu } else { trigger }
+                            ZStack(alignment: .topLeading) {
+                                if showing {
+                                    menu
+                                        .transition(.opacity)
+                                } else {
+                                    trigger
+                                        .transition(.opacity)
+                                }
+                            }
+                            .frame(width: targetWidth, height: targetHeight, alignment: .topLeading)
+                            .clipShape(shape)
                         }
                         // Mark the overlay as foreground content so the native
                         // glass does not refract the avatar and menu themselves.
                         .glassEffect(.identity)
-                        .glassPointerFeedback(pressed: pressed && !showing, in: shape, illumination: !showing, scales: !showing)
+                        .glassPointerFeedback(pressed: pressed && !showing, in: shape, illumination: !showing, scales: false)
                 }
             } else {
                 ZStack(alignment: .topLeading) {
@@ -236,15 +255,15 @@ struct AgentAvatarPicker: View {
                             .transition(.opacity)
                     }
                 }
-                .frame(width: showing ? 260 : 36, height: showing ? 340 : 36, alignment: .topLeading)
+                .frame(width: targetWidth, height: targetHeight, alignment: .topLeading)
                 .clipShape(shape)
                 .nativeGlassBackground(in: shape)
                 .legacyFloatingShadow(radius: showing ? 18 : 0, y: showing ? 8 : 0)
-                .glassPointerFeedback(pressed: pressed && !showing, in: shape, illumination: !showing, scales: !showing)
+                .glassPointerFeedback(pressed: pressed && !showing, in: shape, illumination: !showing, scales: false)
             }
         }
-        .frame(width: showing ? 260 : 36, height: showing ? 340 : 36, alignment: .topLeading)
-        .animation(reduceMotion ? nil : .spring(response: 0.20, dampingFraction: 0.72), value: showing)
+        .frame(width: targetWidth, height: targetHeight, alignment: .topLeading)
+        .animation(morphAnimation, value: showing)
         .onChange(of: showing) { _, value in value ? startMonitoring() : stopMonitoring() }
         .onReceive(NotificationCenter.default.publisher(for: NSWindow.didResignKeyNotification)) { event in
             if let owner = menuAnchor.view?.window, event.object as? NSWindow === owner { showing = false; stopMonitoring() }

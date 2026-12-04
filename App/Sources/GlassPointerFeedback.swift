@@ -62,7 +62,7 @@ private struct GlassPointerFeedback<S: Shape>: ViewModifier {
             .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: hovered)
             .animation(reduceMotion ? nil : active
                        ? .easeOut(duration: 0.10)
-                       : .spring(response: 0.34, dampingFraction: 0.42), value: active)
+                       : (scales ? .spring(response: 0.34, dampingFraction: 0.42) : .easeOut(duration: 0.12)), value: active)
             .onHover { hovered = $0 }
             .background(ActionArrowCursor())
     }
