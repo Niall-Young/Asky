@@ -30,17 +30,20 @@ struct AgentMessageSplitTests {
         ])
     }
 
-    @Test("Ignores marker inside fenced code blocks")
+    @Test("Ignores marker inside fenced code blocks while separating the code block into its own bubble")
     func ignoresMarkerInCodeFence() {
-        let input = """
-        示例用法：
+        let codeBlock = """
         ```markdown
         第一条
         <asky-split/>
         第二条
         ```
         """
-        #expect(AgentMessageSplit.split(input) == [input])
+        let input = """
+        示例用法：
+        \(codeBlock)
+        """
+        #expect(AgentMessageSplit.split(input) == ["示例用法：", codeBlock])
     }
 
     @Test("Caps maximum number of bubbles")
@@ -131,14 +134,77 @@ struct AgentMessageSplitTests {
         """
         #expect(AgentMessageSplit.split(emptyFenceWithSplit) == ["第一条", "第二条"])
 
-        let insideCodeBlock = """
-        示例：
-
+        let xmlBlock = """
         ```xml
         <asky-form>
         </asky-form>
         ```
         """
-        #expect(AgentMessageSplit.split(insideCodeBlock) == [insideCodeBlock])
+        let insideCodeBlock = """
+        示例：
+
+        \(xmlBlock)
+        """
+        #expect(AgentMessageSplit.split(insideCodeBlock) == ["示例：", xmlBlock])
+    }
+
+    @Test("Extracts top-level code blocks and tables into standalone bubbles")
+    func extractsCodeBlocksAndTables() {
+        let code = """
+        ```typescript
+        const name = "Niall";
+        ```
+        """
+        let table = """
+        | 内容 | 位置 |
+        | --- | --- |
+        | 代码块 | 这个气泡 |
+        | 表格 | 也是这个气泡 |
+        """
+        let input = """
+        不一定。正文、代码块和表格可以放在同一个气泡里；我分开发消息，才会拆成多个气泡。
+        这条就是示范：
+
+        \(code)
+
+        \(table)
+        """
+        #expect(AgentMessageSplit.split(input) == [
+            "不一定。正文、代码块和表格可以放在同一个气泡里；我分开发消息，才会拆成多个气泡。\n这条就是示范：",
+            code,
+            table
+        ])
+    }
+
+    @Test("Supports borderless pipe tables, alignment markers, and keeps indented code in lists intact")
+    func tableVariantsAndIndentedCode() {
+        let borderlessTable = """
+        功能 | 状态
+        :--- | ---:
+        语法高亮 | 支持
+        独立气泡 | 支持
+        """
+        let input = """
+        当前进展如下：
+
+        \(borderlessTable)
+
+        后续再补细节。
+        """
+        #expect(AgentMessageSplit.split(input) == [
+            "当前进展如下：",
+            borderlessTable,
+            "后续再补细节。"
+        ])
+
+        let indentedInList = """
+        步骤如下：
+        1. 安装依赖
+           ```bash
+           swift test
+           ```
+        2. 运行构建
+        """
+        #expect(AgentMessageSplit.split(indentedInList) == [indentedInList])
     }
 }

@@ -1175,6 +1175,83 @@ enum AgentReplyRegression {
         print("Table fade preview passed: real chat window, table selection, and light/dark start, mid, and end states")
     }
 
+    static func codeTableBubblesPreview(app: AppModel) async throws {
+        let sample = """
+        不一定。正文、代码块和表格可以放在同一个气泡里；我分开发消息，才会拆成多个气泡。
+        这条就是示范：
+
+        ```typescript
+        const name = "Niall";
+        ```
+
+        | 内容 | 位置 |
+        | --- | --- |
+        | 代码块 | 这个气泡 |
+        | 表格 | 也是这个气泡 |
+
+        ```swift
+        struct Greeting {
+            let target: String
+            func render(count: Int) -> String {
+                // Syntax highlight check
+                return "Hello, \\(target) x\\(count)"
+            }
+        }
+        ```
+        """
+        let parts = AgentMessageSplit.split(sample)
+        precondition(parts.count == 4, "Expected prose + ts code + table + swift code = 4 bubbles, got \(parts.count)")
+        precondition(ChatMarkdownView.isStandaloneCodeBlock(parts[1]), "TypeScript bubble must be detected as standalone code block")
+        precondition(!ChatMarkdownView.isStandaloneCodeBlock(parts[2]), "Table bubble must not be detected as standalone code block")
+        precondition(ChatMarkdownView.isStandaloneCodeBlock(parts[3]), "Swift bubble must be detected as standalone code block")
+
+        for (name, scheme) in [("dark", ColorScheme.dark), ("light", .light)] {
+            let content = VStack(alignment: .leading, spacing: AgentLayout.linkedBubbleSpacing) {
+                ForEach(Array(parts.enumerated()), id: \.offset) { index, text in
+                    let grouping = ChatBubbleGrouping(connectsAbove: index > 0, connectsBelow: index < parts.count - 1)
+                    let shape = grouping.shape(for: .leading)
+                    ChatMarkdownView(text: text)
+                        .environment(\.chatMarkdownInBubble, true)
+                        .multilineTextAlignment(.leading)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.horizontal, AgentLayout.messageHorizontalInset)
+                        .padding(.vertical, AgentLayout.messageVerticalInset)
+                        .background {
+                            shape.fill(SolidWindowPalette.chatBubble(scheme))
+                        }
+                        .frame(maxWidth: AgentLayout.assistantBubbleMaxWidth, alignment: .leading)
+                }
+            }
+            .padding(20)
+            .frame(width: 560, height: 520, alignment: .topLeading)
+            .background(SolidWindowPalette.windowBackground(scheme))
+            .environment(\.colorScheme, scheme)
+
+            let hosted = NSHostingView(rootView: content)
+            hosted.frame = NSRect(x: 0, y: 0, width: 560, height: 520)
+            let window = NSWindow(contentRect: NSRect(x: 160, y: 200, width: 560, height: 520),
+                styleMask: [.titled, .fullSizeContentView], backing: .buffered, defer: false)
+            window.titleVisibility = .hidden
+            window.titlebarAppearsTransparent = true
+            window.appearance = NSAppearance(named: scheme == .dark ? .darkAqua : .aqua)
+            window.contentView = hosted
+            window.makeKeyAndOrderFront(nil)
+            defer { window.orderOut(nil) }
+            try await Task.sleep(for: .milliseconds(350))
+            hosted.layoutSubtreeIfNeeded()
+
+            guard let rep = hosted.bitmapImageRepForCachingDisplay(in: hosted.bounds) else {
+                preconditionFailure("Failed to allocate bitmap rep")
+            }
+            hosted.cacheDisplay(in: hosted.bounds, to: rep)
+            guard let png = rep.representation(using: .png, properties: [:]) else {
+                preconditionFailure("Failed to encode PNG")
+            }
+            try png.write(to: URL(filePath: "build/code-table-bubbles-\(name).png"))
+        }
+        print("Code & table bubbles preview passed: 4 split bubbles rendered in dark and light modes")
+    }
+
     static func sourcesPreview() async throws {
         precondition(ChatSourceTextView.badgeLabel(name: "Cognition", count: 2) == "Cognition +1")
         precondition(ChatSourceTextView.badgeLabel(name: "Kimi", count: 4) == "Kimi +3")
@@ -4546,6 +4623,10 @@ enum AgentReplyRegression {
         }
         if CommandLine.arguments.contains("--table-fade-preview") {
             try await tableFadePreview(app: app)
+            return
+        }
+        if CommandLine.arguments.contains("--code-table-bubbles-preview") {
+            try await codeTableBubblesPreview(app: app)
             return
         }
         try await reactionRegression(app: app, capture: CommandLine.arguments.contains("--reactions-preview"))

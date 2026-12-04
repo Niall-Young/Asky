@@ -2905,6 +2905,7 @@ private struct ChatBubble: View {
                         .environment(\.chatSelectionColor, model.avatarColor.tint)
                         .environment(\.chatQuoteAction, { model.addQuote($0, sourceMessageID: item.id) })
                         .environment(\.chatBubbleContextActions, contextActions)
+                        .environment(\.chatMarkdownInBubble, true)
                         .multilineTextAlignment(.leading)
                         .fixedSize(horizontal: false, vertical: true)
                         .background {
@@ -2959,6 +2960,7 @@ private struct ChatBubble: View {
                         .environment(\.chatSelectionColor, model.avatarColor.tint)
                         .environment(\.chatQuoteAction, { model.addQuote($0, sourceMessageID: item.id) })
                         .environment(\.chatBubbleContextActions, contextActions)
+                        .environment(\.chatMarkdownInBubble, true)
                         .multilineTextAlignment(.leading)
                         .fixedSize(horizontal: false, vertical: true)
                         .padding(.horizontal, AgentLayout.messageHorizontalInset)

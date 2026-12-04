@@ -12,6 +12,7 @@ struct ChatMarkdownView: View, Equatable {
     var fileDirectory: URL? = nil
     @State private var selectionGroup = ChatSelectionGroup()
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.chatMarkdownInBubble) private var inBubble
 
     nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
         lhs.text == rhs.text && lhs.fileDirectory == rhs.fileDirectory
@@ -29,10 +30,16 @@ struct ChatMarkdownView: View, Equatable {
 
     var body: some View {
         let parts = galleryParts
+        let standaloneCode = inBubble && fileDirectory == nil && parts.count == 1 && {
+            if case .markdown(let content) = parts[0] {
+                return Self.isStandaloneCodeBlock(content)
+            }
+            return false
+        }()
         VStack(alignment: .leading, spacing: 14) {
             ForEach(Array(parts.enumerated()), id: \.offset) { _, part in
                 switch part {
-                case .markdown(let content): markdown(content)
+                case .markdown(let content): markdown(content, standaloneCodeBlock: standaloneCode)
                 case .images(let images): ChatImageGallery(images: images)
                 }
             }
@@ -40,7 +47,28 @@ struct ChatMarkdownView: View, Equatable {
         .environment(\.chatSelectionGroup, selectionGroup)
     }
 
-    private func markdown(_ content: String) -> some View {
+    static func isStandaloneCodeBlock(_ markdown: String) -> Bool {
+        let lines = markdown.trimmingCharacters(in: .whitespacesAndNewlines).components(separatedBy: .newlines)
+        guard lines.count >= 2 else { return false }
+        let first = lines[0].trimmingCharacters(in: .whitespaces)
+        guard let fenceChar = first.first, fenceChar == "`" || fenceChar == "~" else { return false }
+        let fenceLen = first.prefix(while: { $0 == fenceChar }).count
+        guard fenceLen >= 3 else { return false }
+        if fenceChar == "`" && first.dropFirst(fenceLen).contains("`") { return false }
+        // Make sure the fence closes only on the final line (not mid-document).
+        for idx in 1..<(lines.count - 1) {
+            let candidate = lines[idx].trimmingCharacters(in: .whitespaces)
+            let count = candidate.prefix(while: { $0 == fenceChar }).count
+            if count >= fenceLen && candidate.dropFirst(count).trimmingCharacters(in: .whitespaces).isEmpty {
+                return false
+            }
+        }
+        let last = lines[lines.count - 1].trimmingCharacters(in: .whitespaces)
+        let closeCount = last.prefix(while: { $0 == fenceChar }).count
+        return closeCount >= fenceLen && last.dropFirst(closeCount).trimmingCharacters(in: .whitespaces).isEmpty
+    }
+
+    private func markdown(_ content: String, standaloneCodeBlock: Bool = false) -> some View {
         let fileDirectory = fileDirectory
         let parsed = ChatMarkdownCache.shared.markdownContent(for: content)
         return Markdown(parsed, baseURL: fileDirectory, imageBaseURL: fileDirectory)
@@ -96,8 +124,8 @@ struct ChatMarkdownView: View, Equatable {
                     .markdownMargin(top: 8, bottom: 8)
             }
             .markdownBlockStyle(\.codeBlock) { configuration in
-                ChatCodeBlock(configuration: configuration)
-                    .markdownMargin(top: 0, bottom: 16)
+                ChatCodeBlock(configuration: configuration, standaloneInBubble: standaloneCodeBlock)
+                    .markdownMargin(top: 0, bottom: standaloneCodeBlock ? 0 : 16)
             }
             .markdownTextStyle(\.code) {
                 FontSize(13)
@@ -118,17 +146,16 @@ struct ChatMarkdownView: View, Equatable {
                 .markdownMargin(top: 0, bottom: 16)
             }
             .markdownBlockStyle(\.table) { configuration in
+                let tableLines = configuration.content.renderMarkdown().split(separator: "\n", omittingEmptySubsequences: true)
+                let rowCount = max(1, tableLines.count - 1)
+                let columnCount = Self.tableColumnCount(from: tableLines.first.map(String.init) ?? "")
                 ChatMarkdownTable {
                     configuration.label
                         .fixedSize(horizontal: false, vertical: true)
-                        .markdownTableBorderStyle(.init(.horizontalBorders, color: ThemeColor("border").color(for: colorScheme), width: 0))
-                        .environment(\.chatTableRowCount,
-                            max(1, configuration.content.renderMarkdown().split(separator: "\n").count - 1))
-                        .markdownTableBackgroundStyle(.alternatingRows(
-                            Color.clear, Color.clear,
-                            header: ThemeColor("backgroundNeutral").color(for: colorScheme)))
-                        .clipShape(.rect(cornerRadius: 8))
-                        .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(ThemeColor.kBorder, lineWidth: 1))
+                        .markdownTableBorderStyle(.init(.horizontalBorders, color: .clear, width: 0))
+                        .environment(\.chatTableRowCount, rowCount)
+                        .environment(\.chatTableColumnCount, columnCount)
+                        .markdownTableBackgroundStyle(.alternatingRows(Color.clear, Color.clear, header: Color.clear))
                 }
                 .markdownMargin(top: 0, bottom: 16)
             }
@@ -172,6 +199,15 @@ struct ChatMarkdownView: View, Equatable {
             idx = raw.index(after: idx)
         }
         return String(raw[idx...])
+    }
+
+    private static func tableColumnCount(from headerLine: String) -> Int {
+        let trimmed = headerLine.trimmingCharacters(in: .whitespaces)
+        guard trimmed.contains("|") else { return 1 }
+        var cells = trimmed.split(separator: "|", omittingEmptySubsequences: false)
+        if trimmed.hasPrefix("|"), !cells.isEmpty { cells.removeFirst() }
+        if trimmed.hasSuffix("|"), !cells.isEmpty { cells.removeLast() }
+        return max(1, cells.count)
     }
 
 }
@@ -237,10 +273,19 @@ private struct ChatTableRowCountKey: EnvironmentKey {
     static let defaultValue = 1
 }
 
+private struct ChatTableColumnCountKey: EnvironmentKey {
+    static let defaultValue = 1
+}
+
 private extension EnvironmentValues {
     var chatTableRowCount: Int {
         get { self[ChatTableRowCountKey.self] }
         set { self[ChatTableRowCountKey.self] = newValue }
+    }
+
+    var chatTableColumnCount: Int {
+        get { self[ChatTableColumnCountKey.self] }
+        set { self[ChatTableColumnCountKey.self] = newValue }
     }
 }
 
@@ -470,16 +515,20 @@ private struct ChatMarkdownTable<Content: View>: View {
     @State private var fadeState = ChatTableScrollFadeState()
 
     var body: some View {
-        ScrollView(.horizontal) {
+        ViewThatFits(in: .horizontal) {
             content()
-                .background {
-                    ChatTableScrollObserver { updated in
-                        fadeState.update(updated)
+                .fixedSize(horizontal: true, vertical: true)
+            ScrollView(.horizontal) {
+                content()
+                    .background {
+                        ChatTableScrollObserver { updated in
+                            fadeState.update(updated)
+                        }
                     }
-                }
-        }
-        .mask {
-            ChatTableScrollFadeMask(state: fadeState)
+            }
+            .mask {
+                ChatTableScrollFadeMask(state: fadeState)
+            }
         }
     }
 }
@@ -702,19 +751,33 @@ struct ChatTableScrollObserver: NSViewRepresentable {
 private struct ChatTableCell: View {
     let configuration: TableCellConfiguration
     @Environment(\.chatTableRowCount) private var rowCount
+    @Environment(\.chatTableColumnCount) private var columnCount
+    @Environment(\.colorScheme) private var colorScheme
+
+    private var isHeader: Bool { configuration.row == 0 }
+    private var isLastRow: Bool { configuration.row >= rowCount - 1 }
+    private var isLastColumn: Bool { configuration.column >= columnCount - 1 }
+
+    private var dividerColor: Color {
+        if isHeader {
+            return colorScheme == .dark ? Color.white.opacity(0.16) : Color.black.opacity(0.14)
+        }
+        return colorScheme == .dark ? Color.white.opacity(0.07) : Color.black.opacity(0.07)
+    }
 
     var body: some View {
-        ChatInlineText(markdown: configuration.content.renderMarkdown(), weight: configuration.row == 0 ? .medium : .regular)
+        ChatInlineText(markdown: configuration.content.renderMarkdown(), weight: isHeader ? .medium : .regular)
             .markdownTextStyle {
-                if configuration.row == 0 { FontWeight(.medium) }
+                if isHeader { FontWeight(.medium) }
                 BackgroundColor(nil)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, 12)
-            .frame(minHeight: 32)
+            .padding(.trailing, isLastColumn ? 0 : 24)
+            .padding(.top, isHeader ? 2 : 10)
+            .padding(.bottom, isLastRow && !isHeader ? 2 : 10)
             .overlay(alignment: .bottom) {
-                if configuration.row < rowCount - 1 {
-                    Rectangle().fill(ThemeColor.kBorder).frame(height: 1)
+                if !isLastRow {
+                    Rectangle().fill(dividerColor).frame(height: 1)
                 }
             }
     }
@@ -809,6 +872,8 @@ struct ChatInlineText: View {
     var shrinkToFit = true
     var weight: NSFont.Weight = .regular
     var bullet: ChatListBullet? = nil
+    var syntaxLanguage: SyntaxLanguage? = nil
+    var monospacedMinWidth: CGFloat = 200
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.chatInlineForeground) private var foreground
     @State private var images: [URL: Data] = [:]
@@ -848,7 +913,7 @@ struct ChatInlineText: View {
         let imageURLs = mayHaveImages ? Array(Set(content.runs.compactMap(\.imageURL).filter { ChatMath.formula($0) == nil })).sorted { $0.absoluteString < $1.absoluteString } : []
         let resolvedSourceName = sources.first.flatMap { sourceNames[$0] ?? ChatLinkService.shared.cachedPreview(for: $0)?.siteName }
         ChatInlineBaselineLayout(baselineBox: baselineBox) {
-            ChatInlineNativeText(content: content, monospaced: monospaced, monospacedDigits: monospacedDigits, shrinkToFit: shrinkToFit, weight: weight, bullet: bullet, baselineBox: baselineBox, images: images, sourceName: resolvedSourceName,
+            ChatInlineNativeText(content: content, monospaced: monospaced, monospacedDigits: monospacedDigits, shrinkToFit: shrinkToFit, weight: weight, bullet: bullet, syntaxLanguage: syntaxLanguage, monospacedMinWidth: monospacedMinWidth, colorScheme: colorScheme, baselineBox: baselineBox, images: images, sourceName: resolvedSourceName,
                 foreground: NSColor(foreground.color(for: colorScheme)),
                 background: NSColor(ThemeColor("backgroundNeutral").color(for: colorScheme)),
                 linkColor: Self.linkNSColor(for: colorScheme))
@@ -930,6 +995,8 @@ private final class ChatInlineTextMeasurer {
         let monospacedDigits: Bool
         let weightRaw: CGFloat
         let bullet: ChatListBullet?
+        let syntaxLanguage: SyntaxLanguage?
+        let isDark: Bool
         let images: [URL: Data]
         let sourceName: String?
         let foreground: NSColor
@@ -937,13 +1004,16 @@ private final class ChatInlineTextMeasurer {
         let linkColor: NSColor
 
         init(content: AttributedString, monospaced: Bool, monospacedDigits: Bool,
-             weight: NSFont.Weight, bullet: ChatListBullet?, images: [URL: Data],
+             weight: NSFont.Weight, bullet: ChatListBullet?, syntaxLanguage: SyntaxLanguage?,
+             isDark: Bool, images: [URL: Data],
              sourceName: String?, foreground: NSColor, background: NSColor, linkColor: NSColor) {
             self.content = content
             self.monospaced = monospaced
             self.monospacedDigits = monospacedDigits
             self.weightRaw = weight.rawValue
             self.bullet = bullet
+            self.syntaxLanguage = syntaxLanguage
+            self.isDark = isDark
             self.images = images
             self.sourceName = sourceName
             self.foreground = foreground
@@ -1003,14 +1073,14 @@ private final class ChatInlineTextMeasurer {
         return width
     }
 
-    func monospacedWidth(for entry: Entry) -> CGFloat {
-        if let width = entry.monospacedWidth { return width }
-        let font = NSFont.monospacedSystemFont(ofSize: 14, weight: .regular)
-        let width = max(200, (entry.attributedString.string.components(separatedBy: "\n").map {
-            ($0 as NSString).size(withAttributes: [.font: font]).width
-        }.max() ?? 200) + 2)
+    func monospacedWidth(for entry: Entry, minWidth: CGFloat = 200) -> CGFloat {
+        if let width = entry.monospacedWidth { return max(minWidth, width) }
+        let font = NSFont.monospacedSystemFont(ofSize: 13.5, weight: .regular)
+        let width = (entry.attributedString.string.components(separatedBy: "\n").map {
+            ceil(($0 as NSString).size(withAttributes: [.font: font]).width)
+        }.max() ?? 0) + 2
         entry.monospacedWidth = width
-        return width
+        return max(minWidth, width)
     }
 
     func height(for entry: Entry, width: CGFloat) -> CGFloat {
@@ -1058,6 +1128,9 @@ private struct ChatInlineNativeText: NSViewRepresentable {
     var shrinkToFit = false
     var weight: NSFont.Weight = .regular
     var bullet: ChatListBullet? = nil
+    var syntaxLanguage: SyntaxLanguage? = nil
+    var monospacedMinWidth: CGFloat = 200
+    let colorScheme: ColorScheme
     let baselineBox: ChatInlineBaselineBox
     @Environment(\.chatSelectionColor) private var selectionColor
     @Environment(\.chatQuoteAction) private var quoteAction
@@ -1079,9 +1152,9 @@ private struct ChatInlineNativeText: NSViewRepresentable {
             return ChatInlineTextMeasurer.shared.naturalWidth(for: entry)
         }
 
-        var monospacedWidth: CGFloat {
-            guard let entry else { return 200 }
-            return ChatInlineTextMeasurer.shared.monospacedWidth(for: entry)
+        func monospacedWidth(minWidth: CGFloat) -> CGFloat {
+            guard let entry else { return minWidth }
+            return ChatInlineTextMeasurer.shared.monospacedWidth(for: entry, minWidth: minWidth)
         }
 
         func height(for width: CGFloat) -> CGFloat {
@@ -1189,7 +1262,8 @@ private final class ChatSourceTextViewPool {
         ]
         let renderKey = ChatInlineTextMeasurer.RenderKey(
             content: content, monospaced: monospaced, monospacedDigits: monospacedDigits,
-            weight: weight, bullet: bullet, images: images, sourceName: sourceName,
+            weight: weight, bullet: bullet, syntaxLanguage: syntaxLanguage,
+            isDark: colorScheme == .dark, images: images, sourceName: sourceName,
             foreground: foreground, background: background, linkColor: linkColor
         )
         guard context.coordinator.lastRenderKey != renderKey else { return }
@@ -1198,9 +1272,24 @@ private final class ChatSourceTextViewPool {
         let entry = ChatInlineTextMeasurer.shared.entry(for: renderKey) {
             let result = NSMutableAttributedString()
             let paragraph = NSMutableParagraphStyle()
-            paragraph.lineSpacing = TextStyle(size: 14, weight: 400, mode: .default).lineHeight - 14 * 1.2
+            paragraph.lineSpacing = monospaced ? 4 : (TextStyle(size: 14, weight: 400, mode: .default).lineHeight - 14 * 1.2)
             var hasSources = false
-            if let bullet {
+            if monospaced, let syntaxLanguage {
+                let raw = String(content.characters)
+                let font = NSFont.monospacedSystemFont(ofSize: 13.5, weight: .regular)
+                let styled = NSMutableAttributedString(string: raw, attributes: [
+                    .font: font,
+                    .foregroundColor: foreground,
+                    .paragraphStyle: paragraph
+                ])
+                let highlights = SyntaxHighlighter.highlight(raw, as: syntaxLanguage)
+                let length = styled.length
+                for highlight in highlights where highlight.location + highlight.length <= length {
+                    let color = ChatSyntaxPalette.color(for: highlight.kind, isDark: colorScheme == .dark)
+                    styled.addAttribute(.foregroundColor, value: color, range: highlight.range)
+                }
+                result.append(styled)
+            } else if let bullet {
                 let attachment = ChatMarkdownCache.shared.bulletAttachment(for: bullet, color: foreground)
                 let fragment = NSMutableAttributedString(attachment: attachment)
                 fragment.addAttributes([
@@ -1254,7 +1343,7 @@ private final class ChatSourceTextViewPool {
                 }
                 for (runIndex, run) in runs.enumerated() {
                     let intent = run.inlinePresentationIntent ?? []
-                    var font = monospaced ? NSFont.monospacedSystemFont(ofSize: 14, weight: .regular)
+                    var font = monospaced ? NSFont.monospacedSystemFont(ofSize: 13.5, weight: .regular)
                         : monospacedDigits ? NSFont.monospacedDigitSystemFont(ofSize: 14, weight: weight)
                         : NSFont.systemFont(ofSize: 14, weight: weight)
                     if intent.contains(.stronglyEmphasized) { font = NSFont.systemFont(ofSize: 14, weight: .bold) }
@@ -1336,7 +1425,7 @@ private final class ChatSourceTextViewPool {
         }
         let proposedWidth: CGFloat?
         if monospaced {
-            proposedWidth = context.coordinator.monospacedWidth
+            proposedWidth = context.coordinator.monospacedWidth(minWidth: monospacedMinWidth)
         } else if shrinkToFit {
             // Never measure natural width with the live NSTextView's layout manager:
             // AppKit can retain its rendered line width and add the 2 pt inset again
@@ -1360,20 +1449,145 @@ private struct ChatMarkdownSurfaceKey: EnvironmentKey {
     static let defaultValue: ChatMarkdownSurface = .solid
 }
 
+private struct ChatMarkdownInBubbleKey: EnvironmentKey {
+    static let defaultValue = false
+}
+
 extension EnvironmentValues {
     var chatMarkdownSurface: ChatMarkdownSurface {
         get { self[ChatMarkdownSurfaceKey.self] }
         set { self[ChatMarkdownSurfaceKey.self] = newValue }
     }
+
+    var chatMarkdownInBubble: Bool {
+        get { self[ChatMarkdownInBubbleKey.self] }
+        set { self[ChatMarkdownInBubbleKey.self] = newValue }
+    }
+}
+
+private enum ChatSyntaxPalette {
+    private static let light: [SyntaxHighlight.Kind: NSColor] = [
+        .comment: hex(0x5D6C79),
+        .string: hex(0x1F7A35),
+        .number: hex(0x1C00CF),
+        .keyword: hex(0x9B2393),
+        .literal: hex(0x9B2393),
+        .type: hex(0x0B4F79),
+        .function: hex(0x6C36A9),
+        .attribute: hex(0x815F03),
+        .property: hex(0x0F68A0),
+        .tag: hex(0x9B2393),
+        .inserted: hex(0x1F7A35),
+        .deleted: hex(0xB3261E),
+        .meta: hex(0x6C36A9)
+    ]
+
+    private static let dark: [SyntaxHighlight.Kind: NSColor] = [
+        .comment: hex(0x7F8C98),
+        .string: hex(0x81D88F),
+        .number: hex(0xD0BF69),
+        .keyword: hex(0xFC5FA3),
+        .literal: hex(0xFC5FA3),
+        .type: hex(0x5DD8FF),
+        .function: hex(0xB281EB),
+        .attribute: hex(0xFD8F3F),
+        .property: hex(0x78C2E8),
+        .tag: hex(0xFC5FA3),
+        .inserted: hex(0x67D17E),
+        .deleted: hex(0xFF7B72),
+        .meta: hex(0xB281EB)
+    ]
+
+    static func color(for kind: SyntaxHighlight.Kind, isDark: Bool) -> NSColor {
+        (isDark ? dark : light)[kind] ?? (isDark ? .white : .black)
+    }
+
+    private static func hex(_ value: UInt32) -> NSColor {
+        NSColor(
+            srgbRed: CGFloat((value >> 16) & 0xFF) / 255,
+            green: CGFloat((value >> 8) & 0xFF) / 255,
+            blue: CGFloat(value & 0xFF) / 255,
+            alpha: 1
+        )
+    }
+}
+
+/// Lays out a code block header (leading language label, trailing copy button) above the code body
+/// while shrinking to the wider of the header or code width when inside a standalone chat bubble.
+private struct ChatCodeBlockLayout: Layout {
+    var headerSpacing: CGFloat = 10
+    var minHeaderGap: CGFloat = 24
+    var fillsProposedWidth: Bool = false
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        guard subviews.count == 3 else { return .zero }
+        let leadingSize = subviews[0].sizeThatFits(.unspecified)
+        let trailingSize = subviews[1].sizeThatFits(.unspecified)
+        let headerMinWidth = leadingSize.width + minHeaderGap + trailingSize.width
+        let maxWidth = proposal.width ?? .infinity
+        let bodySize = subviews[2].sizeThatFits(ProposedViewSize(width: maxWidth, height: nil))
+        let contentWidth = max(headerMinWidth, bodySize.width)
+        let finalWidth: CGFloat
+        if fillsProposedWidth, maxWidth.isFinite {
+            finalWidth = maxWidth
+        } else {
+            finalWidth = min(maxWidth, contentWidth)
+        }
+        let headerHeight = max(leadingSize.height, trailingSize.height)
+        return CGSize(width: finalWidth, height: headerHeight + headerSpacing + bodySize.height)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        guard subviews.count == 3 else { return }
+        let leadingSize = subviews[0].sizeThatFits(.unspecified)
+        let trailingSize = subviews[1].sizeThatFits(.unspecified)
+        let headerHeight = max(leadingSize.height, trailingSize.height)
+        let bodySize = subviews[2].sizeThatFits(ProposedViewSize(width: bounds.width, height: nil))
+
+        subviews[0].place(
+            at: CGPoint(x: bounds.minX, y: bounds.minY + (headerHeight - leadingSize.height) / 2),
+            anchor: .topLeading,
+            proposal: ProposedViewSize(leadingSize)
+        )
+        subviews[1].place(
+            at: CGPoint(x: bounds.maxX - trailingSize.width, y: bounds.minY + (headerHeight - trailingSize.height) / 2),
+            anchor: .topLeading,
+            proposal: ProposedViewSize(trailingSize)
+        )
+        subviews[2].place(
+            at: CGPoint(x: bounds.minX, y: bounds.minY + headerHeight + headerSpacing),
+            anchor: .topLeading,
+            proposal: ProposedViewSize(width: bounds.width, height: bodySize.height)
+        )
+    }
 }
 
 private struct ChatCodeBlock: View {
     let configuration: CodeBlockConfiguration
+    var standaloneInBubble = false
     @State private var copied = false
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.chatMarkdownSurface) private var surface
+
+    private var codeContent: String {
+        var text = configuration.content
+        if text.hasSuffix("\n") { text.removeLast() }
+        return text
+    }
+
+    private var syntaxLanguage: SyntaxLanguage? {
+        configuration.language.flatMap(SyntaxLanguage.init(fenceLanguage:))
+    }
+
+    private var languageLabel: String {
+        if let syntaxLanguage { return syntaxLanguage.displayName }
+        if let raw = configuration.language?.trimmingCharacters(in: .whitespacesAndNewlines), !raw.isEmpty {
+            return raw
+        }
+        return NSLocalizedString("代码", comment: "Code block language fallback")
+    }
 
     private var useTranslucentSurface: Bool {
         surface == .glass && !reduceTransparency && contrast != .increased
@@ -1385,12 +1599,6 @@ private struct ChatCodeBlock: View {
             : SolidWindowPalette.chatCodeBlock(scheme)
     }
 
-    private var separatorColor: Color {
-        useTranslucentSurface
-            ? ThemeColor.kBorder.color(for: scheme)
-            : SolidWindowPalette.separator(scheme)
-    }
-
     private var borderColor: Color {
         useTranslucentSurface
             ? ThemeColor.kBorder.color(for: scheme)
@@ -1398,45 +1606,44 @@ private struct ChatCodeBlock: View {
     }
 
     var body: some View {
-        VStack(spacing: 0) {
-            HStack {
-                Text(configuration.language.flatMap { $0.isEmpty ? nil : $0 } ?? NSLocalizedString("代码", comment: "Code block language fallback"))
-                    .font(.system(size: 12, weight: .medium))
+        let block = ChatCodeBlockLayout(
+            headerSpacing: 10,
+            minHeaderGap: 24,
+            fillsProposedWidth: !standaloneInBubble
+        ) {
+            HStack(spacing: 6) {
+                Image(systemName: "chevron.left.forwardslash.chevron.right")
+                    .font(.system(size: 11.5, weight: .medium))
                     .foregroundStyle(ThemeColor.kTextSubtle)
-                Spacer()
-                Button {
-                    copied = MessageClipboard.copy(configuration.content)
-                } label: {
-                    Group {
-                        if copied { Image(mingCute: "checkmark", size: 14) }
-                        else { Image("ChatCopy").resizable().scaledToFit().frame(width: 14, height: 14) }
-                    }
-                    .frame(width: 16, height: 16).padding(6)
+                Text(languageLabel)
+                    .font(.system(size: 13, weight: .medium))
+                    .foregroundStyle(ThemeColor.kText)
+                    .lineLimit(1)
+            }
+            Button {
+                copied = MessageClipboard.copy(codeContent)
+            } label: {
+                Group {
+                    if copied { Image(mingCute: "checkmark", size: 14) }
+                    else { Image("ChatCopy").resizable().scaledToFit().frame(width: 14, height: 14) }
                 }
-                .buttonStyle(AgentIconButtonStyle())
-                .foregroundStyle(ThemeColor("iconSubtlest"))
-                .help(copied ? LocalizedStringKey("已复制代码") : LocalizedStringKey("复制代码"))
-                .accessibilityLabel("复制代码")
+                .frame(width: 16, height: 16)
+                .padding(4)
             }
-            .padding(.leading, 12).padding(.trailing, 6).padding(.vertical, 4)
-            Rectangle().fill(separatorColor).frame(height: 1)
-            ScrollView(.horizontal) {
-                ChatInlineText(markdown: configuration.content, literal: true, monospaced: true)
-                    .frame(minWidth: 200)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .markdownTextStyle {
-                        FontFamilyVariant(.monospaced)
-                        FontSize(14)
-                    }
-                    .padding(12)
+            .buttonStyle(AgentIconButtonStyle())
+            .foregroundStyle(ThemeColor("iconSubtlest"))
+            .help(copied ? LocalizedStringKey("已复制代码") : LocalizedStringKey("复制代码"))
+            .accessibilityLabel("复制代码")
+            ChatMarkdownTable {
+                ChatInlineText(
+                    markdown: codeContent,
+                    literal: true,
+                    monospaced: true,
+                    syntaxLanguage: syntaxLanguage,
+                    monospacedMinWidth: standaloneInBubble ? 0 : 200
+                )
+                .fixedSize(horizontal: false, vertical: true)
             }
-        }
-        .background(backgroundFill)
-        .clipShape(.rect(cornerRadius: 8))
-        .overlay {
-            RoundedRectangle(cornerRadius: 8)
-                .strokeBorder(borderColor, lineWidth: 1)
-                .allowsHitTesting(false)
         }
         .task(id: copied) {
             guard copied else { return }
@@ -1444,6 +1651,21 @@ private struct ChatCodeBlock: View {
                 try await Task.sleep(for: .milliseconds(800))
                 copied = false
             } catch {}
+        }
+
+        if standaloneInBubble {
+            block
+        } else {
+            block
+                .padding(.horizontal, 14)
+                .padding(.vertical, 12)
+                .background(backgroundFill)
+                .clipShape(.rect(cornerRadius: 12))
+                .overlay {
+                    RoundedRectangle(cornerRadius: 12)
+                        .strokeBorder(borderColor, lineWidth: 1)
+                        .allowsHitTesting(false)
+                }
         }
     }
 }

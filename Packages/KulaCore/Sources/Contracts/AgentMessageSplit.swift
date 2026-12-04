@@ -1,10 +1,11 @@
 import Foundation
 
 /// Splits an assistant reply into natural IM-style chat bubbles:
-/// Only explicit `<asky-split/>` markers outside fenced code blocks trigger a split
-/// (unless the reply contains a top-level `asky-form` fence, which always stays intact).
-/// Single-topic structured replies stay in one cohesive bubble rather than being force-split
-/// on blank lines.
+/// - Explicit `<asky-split/>` markers outside fenced code blocks trigger a split (capped at `maxBubbles`).
+/// - Top-level fenced code blocks and Markdown tables are always extracted into their own standalone bubbles
+///   so heavy structured blocks render cleanly like dedicated cards.
+/// - Replies containing a top-level `asky-form` fence always stay intact in a single bubble.
+/// - Single-topic prose replies without heavy blocks or explicit markers stay in one cohesive bubble.
 public enum AgentMessageSplit {
     public static let marker = "<asky-split/>"
     public static let maxBubbles = 4
@@ -18,11 +19,14 @@ public enum AgentMessageSplit {
             return [strippingMarkersOutsideFences(trimmedSource)]
         }
 
+        let baseSegments: [String]
         if let explicit = splitByExplicitMarker(cleaned) {
-            return cap(explicit)
+            baseSegments = cap(explicit)
+        } else {
+            baseSegments = [trimmedSource]
         }
 
-        return [trimmedSource]
+        return baseSegments.flatMap(extractHeavyBlocks)
     }
 
     /// Removes split markers and empty form tags from narration text shown before tool calls.
@@ -231,6 +235,169 @@ public enum AgentMessageSplit {
             }
         }
         return false
+    }
+
+    private static func extractHeavyBlocks(_ segment: String) -> [String] {
+        let lines = segment.components(separatedBy: .newlines)
+        var parts: [String] = []
+        var proseLines: [String] = []
+        var index = 0
+
+        while index < lines.count {
+            let line = lines[index]
+            let stripped = line.trimmingCharacters(in: .whitespaces)
+
+            // Top-level fenced code block (not indented inside a list item).
+            if leadingSpaceCount(line) < 2, let opened = openingFence(stripped) {
+                flush(&proseLines, into: &parts)
+                var blockLines = [line]
+                index += 1
+                while index < lines.count {
+                    let candidate = lines[index]
+                    blockLines.append(candidate)
+                    let candidateTrimmed = candidate.trimmingCharacters(in: .whitespaces)
+                    index += 1
+                    if isClosingFence(candidateTrimmed, char: opened.char, minLength: opened.length) {
+                        break
+                    }
+                }
+                flush(&blockLines, into: &parts)
+                continue
+            }
+
+            // Top-level GFM pipe table (header row + delimiter row + optional body rows).
+            if index + 1 < lines.count,
+               let tableEnd = topLevelTableEndIndex(in: lines, startingAt: index) {
+                flush(&proseLines, into: &parts)
+                var tableLines = Array(lines[index..<tableEnd])
+                flush(&tableLines, into: &parts)
+                index = tableEnd
+                continue
+            }
+
+            proseLines.append(line)
+            index += 1
+        }
+
+        flush(&proseLines, into: &parts)
+        return parts
+    }
+
+    private static func leadingSpaceCount(_ line: String) -> Int {
+        var count = 0
+        for ch in line {
+            if ch == " " { count += 1 }
+            else if ch == "\t" { count += 4 }
+            else { break }
+        }
+        return count
+    }
+
+    private static func topLevelTableEndIndex(in lines: [String], startingAt start: Int) -> Int? {
+        guard start + 1 < lines.count else { return nil }
+        let headerLine = lines[start]
+        let delimiterLine = lines[start + 1]
+        guard leadingSpaceCount(headerLine) < 2, leadingSpaceCount(delimiterLine) < 2 else { return nil }
+
+        let trimmedHeader = headerLine.trimmingCharacters(in: .whitespaces)
+        guard !trimmedHeader.isEmpty,
+              trimmedHeader.contains("|"),
+              !trimmedHeader.hasPrefix(">"),
+              !trimmedHeader.hasPrefix("#"),
+              !isListPrefix(trimmedHeader) else {
+            return nil
+        }
+
+        guard let delimiterColumns = tableDelimiterColumnCount(delimiterLine),
+              delimiterColumns > 0,
+              tableRowColumnCount(trimmedHeader) == delimiterColumns else {
+            return nil
+        }
+
+        var end = start + 2
+        while end < lines.count {
+            let row = lines[end]
+            let trimmed = row.trimmingCharacters(in: .whitespaces)
+            guard !trimmed.isEmpty,
+                  leadingSpaceCount(row) < 2,
+                  trimmed.contains("|"),
+                  openingFence(trimmed) == nil,
+                  !trimmed.hasPrefix(">"),
+                  !trimmed.hasPrefix("#"),
+                  !isThematicBreak(trimmed) else {
+                break
+            }
+            end += 1
+        }
+        return end
+    }
+
+    private static func tableDelimiterColumnCount(_ line: String) -> Int? {
+        let trimmed = line.trimmingCharacters(in: .whitespaces)
+        guard !trimmed.isEmpty, trimmed.contains("-"), trimmed.contains("|") else { return nil }
+        for ch in trimmed {
+            guard ch == "|" || ch == "-" || ch == ":" || ch == " " || ch == "\t" else { return nil }
+        }
+        let cells = splitTableCells(trimmed)
+        guard !cells.isEmpty else { return nil }
+        for cell in cells {
+            let c = cell.trimmingCharacters(in: .whitespaces)
+            guard !c.isEmpty else { return nil }
+            var body = c[...]
+            if body.first == ":" { body = body.dropFirst() }
+            if body.last == ":" { body = body.dropLast() }
+            guard !body.isEmpty, body.allSatisfy({ $0 == "-" }) else { return nil }
+        }
+        return cells.count
+    }
+
+    private static func tableRowColumnCount(_ trimmedLine: String) -> Int {
+        splitTableCells(trimmedLine).count
+    }
+
+    private static func splitTableCells(_ trimmedLine: String) -> [String] {
+        var cells: [String] = []
+        var current = ""
+        var escaped = false
+        for ch in trimmedLine {
+            if escaped {
+                current.append(ch)
+                escaped = false
+            } else if ch == "\\" {
+                current.append(ch)
+                escaped = true
+            } else if ch == "|" {
+                cells.append(current)
+                current = ""
+            } else {
+                current.append(ch)
+            }
+        }
+        cells.append(current)
+        if trimmedLine.hasPrefix("|"), !cells.isEmpty { cells.removeFirst() }
+        if trimmedLine.hasSuffix("|"), !trimmedLine.hasSuffix("\\|"), !cells.isEmpty { cells.removeLast() }
+        return cells
+    }
+
+    private static func isListPrefix(_ trimmed: String) -> Bool {
+        if trimmed.hasPrefix("- ") || trimmed.hasPrefix("* ") || trimmed.hasPrefix("+ ") { return true }
+        var idx = trimmed.startIndex
+        var digits = 0
+        while idx < trimmed.endIndex, trimmed[idx].isASCII, trimmed[idx].isNumber {
+            digits += 1
+            idx = trimmed.index(after: idx)
+        }
+        guard digits > 0, idx < trimmed.endIndex, trimmed[idx] == "." || trimmed[idx] == ")" else { return false }
+        let next = trimmed.index(after: idx)
+        return next < trimmed.endIndex && trimmed[next] == " "
+    }
+
+    private static func isThematicBreak(_ trimmed: String) -> Bool {
+        let compact = trimmed.filter { $0 != " " && $0 != "\t" }
+        guard compact.count >= 3, let first = compact.first, first == "-" || first == "*" || first == "_" else {
+            return false
+        }
+        return compact.allSatisfy { $0 == first }
     }
 
     private static func flush(_ lines: inout [String], into parts: inout [String]) {

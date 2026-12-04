@@ -52,6 +52,75 @@ public enum SyntaxLanguage: String, Sendable, CaseIterable {
         return map
     }()
 
+    private static let fenceAliases: [String: SyntaxLanguage] = [
+        "c++": .cpp, "cplusplus": .cpp, "cxx": .cpp, "c#": .csharp, "csharp": .csharp, "dotnet": .csharp,
+        "objc": .objectiveC, "obj-c": .objectiveC, "objective-c": .objectiveC, "objectivec": .objectiveC,
+        "javascript": .javascript, "node": .javascript, "typescript": .typescript,
+        "python": .python, "python3": .python, "py3": .python,
+        "ruby": .ruby, "rust": .rust, "golang": .go, "kotlin": .kotlin,
+        "shell": .shell, "shellsession": .shell, "console": .shell, "terminal": .shell,
+        "dockerfile": .dockerfile, "docker": .dockerfile, "makefile": .makefile, "make": .makefile,
+        "protobuf": .protobuf, "gitignore": .ignore, "dockerignore": .ignore, "ignore": .ignore,
+        "dotenv": .properties, "json5": .json, "svg": .xml
+    ]
+
+    /// Resolves a Markdown fenced code block info string (e.g. `"ts"`, `"TypeScript"`, `"bash title=run"`)
+    /// into a `SyntaxLanguage`.
+    public init?(fenceLanguage: String) {
+        let token = fenceLanguage
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .split(whereSeparator: { $0.isWhitespace || $0 == "{" })
+            .first?
+            .lowercased() ?? ""
+        guard !token.isEmpty else { return nil }
+        if let match = Self.fenceAliases[token] ?? Self.extensions[token] ?? Self.names[token] {
+            self = match
+            return
+        }
+        return nil
+    }
+
+    public var displayName: String {
+        switch self {
+        case .c: "C"
+        case .cpp: "C++"
+        case .objectiveC: "Objective-C"
+        case .swift: "Swift"
+        case .java: "Java"
+        case .kotlin: "Kotlin"
+        case .scala: "Scala"
+        case .csharp: "C#"
+        case .go: "Go"
+        case .rust: "Rust"
+        case .javascript: "JavaScript"
+        case .typescript: "TypeScript"
+        case .dart: "Dart"
+        case .php: "PHP"
+        case .python: "Python"
+        case .ruby: "Ruby"
+        case .shell: "Shell"
+        case .lua: "Lua"
+        case .r: "R"
+        case .sql: "SQL"
+        case .css: "CSS"
+        case .scss: "SCSS"
+        case .html: "HTML"
+        case .xml: "XML"
+        case .json: "JSON"
+        case .yaml: "YAML"
+        case .toml: "TOML"
+        case .ini: "INI"
+        case .properties: "Properties"
+        case .makefile: "Makefile"
+        case .dockerfile: "Dockerfile"
+        case .cmake: "CMake"
+        case .diff: "Diff"
+        case .protobuf: "Protobuf"
+        case .graphql: "GraphQL"
+        case .ignore: "Ignore"
+        }
+    }
+
     public init?(url: URL, text: String? = nil) {
         let name = url.lastPathComponent.lowercased()
         if let language = Self.names[name] ?? Self.extensions[url.pathExtension.lowercased()] {

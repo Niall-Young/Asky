@@ -170,4 +170,19 @@ struct SyntaxHighlighterTests {
                                count: SyntaxHighlighter.maxLength / 50)
         #expect(!SyntaxHighlighter.highlight(nearLimit, as: .swift).isEmpty)
     }
+
+    @Test func resolvesMarkdownFenceLanguages() {
+        #expect(SyntaxLanguage(fenceLanguage: "ts") == .typescript)
+        #expect(SyntaxLanguage(fenceLanguage: "TypeScript") == .typescript)
+        #expect(SyntaxLanguage(fenceLanguage: "TypeScript")?.displayName == "TypeScript")
+        #expect(SyntaxLanguage(fenceLanguage: "tsx") == .typescript)
+        #expect(SyntaxLanguage(fenceLanguage: "js") == .javascript)
+        #expect(SyntaxLanguage(fenceLanguage: "py") == .python)
+        #expect(SyntaxLanguage(fenceLanguage: "bash title=run.sh") == .shell)
+        #expect(SyntaxLanguage(fenceLanguage: "c++") == .cpp)
+        #expect(SyntaxLanguage(fenceLanguage: "c#") == .csharp)
+        #expect(SyntaxLanguage(fenceLanguage: "objective-c") == .objectiveC)
+        #expect(SyntaxLanguage(fenceLanguage: "") == nil)
+        #expect(SyntaxLanguage(fenceLanguage: "plaintext") == nil)
+    }
 }
