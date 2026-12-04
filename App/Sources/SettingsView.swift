@@ -947,7 +947,6 @@ private struct SearchNavigationSettings: View {
             switch activeRoute {
             case .includedFolders:
                 SettingsEditableListSubpage(
-                    parentTitle: NSLocalizedString("搜索与导航", comment: ""),
                     title: NSLocalizedString("包含的文件夹", comment: ""),
                     emptyText: NSLocalizedString("尚未添加搜索目录", comment: ""),
                     addTitle: NSLocalizedString("添加文件夹", comment: ""),
@@ -960,7 +959,6 @@ private struct SearchNavigationSettings: View {
                 }
             case .excludedDirectories:
                 SettingsEditableListSubpage(
-                    parentTitle: NSLocalizedString("搜索与导航", comment: ""),
                     title: NSLocalizedString("排除的目录名", comment: ""),
                     emptyText: NSLocalizedString("暂无排除项", comment: ""),
                     addTitle: NSLocalizedString("添加排除目录", comment: ""),
@@ -1109,7 +1107,6 @@ private struct ClipboardSettings: View {
             switch activeRoute {
             case .excludedApps:
                 SettingsEditableListSubpage(
-                    parentTitle: NSLocalizedString("剪贴板", comment: ""),
                     title: NSLocalizedString("排除的应用 Bundle ID", comment: ""),
                     emptyText: NSLocalizedString("暂无排除项", comment: ""),
                     addTitle: NSLocalizedString("添加应用", comment: ""),
@@ -1340,8 +1337,8 @@ private struct SourceSettings: View {
     private var notesSubpage: some View {
         VStack(spacing: 0) {
             SettingsSubpageHeader(
-                parentTitle: NSLocalizedString("数据来源", comment: ""),
                 title: NSLocalizedString("备忘录", comment: ""),
+                refreshKey: [loadingFolders, foldersLoaded],
                 onBack: { route = nil }
             ) {
                 if loadingFolders {
@@ -1417,7 +1414,6 @@ private struct SourceSettings: View {
     private var messagesSubpage: some View {
         VStack(spacing: 0) {
             SettingsSubpageHeader(
-                parentTitle: NSLocalizedString("数据来源", comment: ""),
                 title: NSLocalizedString("信息（查询与草稿交接）", comment: ""),
                 onBack: { route = nil }
             )
@@ -1461,7 +1457,6 @@ private struct SourceSettings: View {
     private var proactiveRemindersSubpage: some View {
         VStack(spacing: 0) {
             SettingsSubpageHeader(
-                parentTitle: NSLocalizedString("数据来源", comment: ""),
                 title: NSLocalizedString("情境提醒", comment: ""),
                 onBack: { route = nil }
             )
@@ -1757,7 +1752,6 @@ private struct MCPSettings: View {
     private func instanceDetailView(instance: Binding<MCPInstance>) -> some View {
         VStack(spacing: 0) {
             SettingsSubpageHeader(
-                parentTitle: "MCP",
                 title: instance.wrappedValue.name,
                 onBack: { selectedInstanceID = nil }
             )

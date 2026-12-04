@@ -94,7 +94,6 @@ struct SettingsListHeader<Trailing: View>: View {
 
 /// Muse-style drilled-in list management sub-page with a dedicated blue action card to add items.
 struct SettingsEditableListSubpage: View {
-    let parentTitle: String
     let title: String
     let emptyText: String
     let addTitle: String
@@ -110,7 +109,7 @@ struct SettingsEditableListSubpage: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            SettingsSubpageHeader(parentTitle: parentTitle, title: title, onBack: onBack)
+            SettingsSubpageHeader(title: title, onBack: onBack)
 
             SettingsForm {
                 Section {

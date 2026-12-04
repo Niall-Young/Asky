@@ -215,58 +215,106 @@ struct SettingsInfoBanner: View {
 
 // MARK: - Multi-Level Sub-Page Bar
 
-/// Clean breadcrumb / back header shown at the top of a drilled-in Settings sub-page.
+/// Coordinates drilled-in sub-page title, back button, and trailing actions with the Settings window toolbar.
+@Observable
+@MainActor
+final class SettingsSubpageChrome {
+    struct Entry {
+        let token: UUID
+        let title: String
+        let onBack: () -> Void
+        let trailing: AnyView?
+    }
+
+    private(set) var current: Entry?
+    private(set) var resetCount = 0
+    var onChange: (() -> Void)?
+
+    func set(token: UUID, title: String, onBack: @escaping () -> Void, trailing: AnyView? = nil) {
+        current = Entry(token: token, title: title, onBack: onBack, trailing: trailing)
+        onChange?()
+    }
+
+    func clear(token: UUID) {
+        guard current?.token == token else { return }
+        current = nil
+        onChange?()
+    }
+
+    func popToRoot() {
+        resetCount += 1
+        if current != nil {
+            current = nil
+            onChange?()
+        }
+    }
+}
+
+/// Registers a drilled-in Settings sub-page with the window toolbar (circular back button + title).
+/// Falls back to an inline single-row header only when rendered outside `SettingsWindow`.
 struct SettingsSubpageHeader<Trailing: View>: View {
-    let parentTitle: String
     let title: String
+    let refreshKey: AnyHashable
     let onBack: () -> Void
     @ViewBuilder var trailing: () -> Trailing
 
+    @Environment(SettingsSubpageChrome.self) private var chrome: SettingsSubpageChrome?
+    @State private var token = UUID()
     @State private var backHovered = false
-    @Environment(\.colorScheme) private var scheme
 
     init(
-        parentTitle: String,
         title: String,
+        refreshKey: AnyHashable = 0,
         onBack: @escaping () -> Void,
         @ViewBuilder trailing: @escaping () -> Trailing
     ) {
-        self.parentTitle = parentTitle
         self.title = title
+        self.refreshKey = refreshKey
         self.onBack = onBack
         self.trailing = trailing
     }
 
     var body: some View {
+        Group {
+            if chrome != nil {
+                Color.clear
+                    .frame(width: 0, height: 0)
+                    .accessibilityHidden(true)
+            } else {
+                inlineFallback
+            }
+        }
+        .onAppear(perform: publish)
+        .onChange(of: title) { _, _ in publish() }
+        .onChange(of: refreshKey) { _, _ in publish() }
+        .onDisappear { chrome?.clear(token: token) }
+    }
+
+    private func publish() {
+        guard let chrome else { return }
+        let trailingView: AnyView? = Trailing.self == EmptyView.self ? nil : AnyView(trailing())
+        chrome.set(token: token, title: title, onBack: onBack, trailing: trailingView)
+    }
+
+    private var inlineFallback: some View {
         HStack(spacing: 10) {
             Button(action: onBack) {
-                HStack(spacing: 5) {
-                    Image(systemName: "chevron.left")
-                        .font(.system(size: 12, weight: .semibold))
-                    Text(parentTitle)
-                        .font(.system(size: 13.5, weight: .medium))
-                }
-                .foregroundStyle(ThemeColor.kTextSubtle)
-                .padding(.horizontal, 10)
-                .padding(.vertical, 5)
-                .background(
-                    RoundedRectangle(cornerRadius: 8, style: .continuous)
-                        .fill(ThemeColor.kInteractionHover)
-                        .opacity(backHovered ? 1 : 0)
-                )
-                .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                Image(nsImage: MingCute.image("chevron.left", size: 13))
+                    .foregroundStyle(ThemeColor.kText)
+                    .frame(width: 28, height: 28)
+                    .background(
+                        Circle()
+                            .fill(ThemeColor.kInteractionHover)
+                            .opacity(backHovered ? 1 : 0.65)
+                    )
+                    .contentShape(Circle())
             }
             .buttonStyle(.plain)
             .onHover { backHovered = $0 }
-            .accessibilityLabel(NSLocalizedString("返回", comment: "") + " " + parentTitle)
-
-            Image(systemName: "chevron.right")
-                .font(.system(size: 10, weight: .semibold))
-                .foregroundStyle(ThemeColor.kTextSubtlest)
-                .accessibilityHidden(true)
+            .accessibilityLabel(NSLocalizedString("返回", comment: ""))
 
             Text(title)
-                .font(.system(size: 14, weight: .semibold))
+                .font(.system(size: 16, weight: .medium))
                 .foregroundStyle(ThemeColor.kText)
                 .lineLimit(1)
 
@@ -281,8 +329,8 @@ struct SettingsSubpageHeader<Trailing: View>: View {
 }
 
 extension SettingsSubpageHeader where Trailing == EmptyView {
-    init(parentTitle: String, title: String, onBack: @escaping () -> Void) {
-        self.init(parentTitle: parentTitle, title: title, onBack: onBack) { EmptyView() }
+    init(title: String, onBack: @escaping () -> Void) {
+        self.init(title: title, refreshKey: 0, onBack: onBack) { EmptyView() }
     }
 }
 
@@ -293,6 +341,7 @@ struct SettingsSubpageContainer<Route: Equatable, Root: View, Detail: View>: Vie
     @ViewBuilder var detail: (Route) -> Detail
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(SettingsSubpageChrome.self) private var chrome: SettingsSubpageChrome?
 
     var body: some View {
         ZStack {
@@ -311,5 +360,10 @@ struct SettingsSubpageContainer<Route: Equatable, Root: View, Detail: View>: Vie
             }
         }
         .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: route)
+        .onChange(of: chrome?.resetCount ?? 0) { _, _ in
+            if route != nil {
+                route = nil
+            }
+        }
     }
 }

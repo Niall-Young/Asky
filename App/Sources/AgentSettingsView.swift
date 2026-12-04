@@ -389,7 +389,6 @@ private struct SoulEditorSubpage: View {
     var body: some View {
         VStack(spacing: 0) {
             SettingsSubpageHeader(
-                parentTitle: NSLocalizedString("智能体", comment: ""),
                 title: NSLocalizedString("人设", comment: ""),
                 onBack: onBack
             ) {
@@ -559,7 +558,6 @@ private struct MemoryManagerSubpage: View {
     var body: some View {
         VStack(spacing: 0) {
             SettingsSubpageHeader(
-                parentTitle: NSLocalizedString("智能体", comment: ""),
                 title: NSLocalizedString("记忆", comment: ""),
                 onBack: onBack
             ) {
@@ -707,7 +705,6 @@ private struct MemoryTopicEditorSubpage: View {
     var body: some View {
         VStack(spacing: 0) {
             SettingsSubpageHeader(
-                parentTitle: NSLocalizedString("记忆", comment: ""),
                 title: file,
                 onBack: onBack
             ) {
