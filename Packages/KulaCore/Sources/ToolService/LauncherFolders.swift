@@ -20,7 +20,11 @@ extension ToolService {
                                                         options: [.skipsHiddenFiles])
         }.value
         try Task.checkCancellation()
-        var urls = children.filter { text.isEmpty || $0.lastPathComponent.localizedStandardContains(text) }
+        var urls = children.filter {
+            text.isEmpty
+                || $0.lastPathComponent.localizedStandardContains(text)
+                || PinyinMatcher.matches(text, in: $0.lastPathComponent)
+        }
         if !text.isEmpty {
             let paths = await LauncherFileMetadataSearch().run(text: text, scopes: [folder], timeout: .milliseconds(450), limit: limit * 4)
             urls += paths.map { URL(fileURLWithPath: $0) }

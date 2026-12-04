@@ -1,4 +1,5 @@
 import Foundation
+import Contracts
 import LocalStore
 import UniformTypeIdentifiers
 
@@ -45,7 +46,15 @@ extension ClipboardAccess {
         }
         let basic = [item.text, item.kind == .image ? item.imageTitle : nil, item.sourceApp, kindNames]
             .compactMap { $0 }.joined(separator: " ")
-        let unmatched = tokens.filter { !basic.localizedCaseInsensitiveContains($0) }
+        let basicPinyin = PinyinCandidate(basic)
+        let unmatched = tokens.filter { token in
+            if basic.localizedCaseInsensitiveContains(token) { return false }
+            if let basicPinyin, let q = PinyinMatcher.normalizeQuery(token),
+               PinyinMatcher.score(queryBytes: q, in: basicPinyin) != nil {
+                return false
+            }
+            return true
+        }
         if unmatched.isEmpty { return true }
         guard item.kind != .text else { return false }
         let paths = item.kind == .file ? item.filePaths : [item.filePath].compactMap { $0 }
@@ -56,6 +65,14 @@ extension ClipboardAccess {
         let names = [typeName, extensionName.isEmpty ? nil : extensionName,
                      type?.conforms(to: .movie) == true ? "视频 Video" : nil]
             .compactMap { $0 }.joined(separator: " ")
-        return unmatched.allSatisfy { names.localizedCaseInsensitiveContains($0) }
+        let namesPinyin = PinyinCandidate(names)
+        return unmatched.allSatisfy { token in
+            if names.localizedCaseInsensitiveContains(token) { return true }
+            if let namesPinyin, let q = PinyinMatcher.normalizeQuery(token),
+               PinyinMatcher.score(queryBytes: q, in: namesPinyin) != nil {
+                return true
+            }
+            return false
+        }
     }
 }

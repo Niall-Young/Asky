@@ -38,9 +38,18 @@ public final class ChromeTabsProvider: SearchProvider, @unchecked Sendable {
                 refreshInBackground()
             }
         }
+        let pinyinQuery = PinyinMatcher.normalizeQuery(q)
         return tabs.compactMap { t -> SearchResult? in
             let title = t.title.lowercased(), url = t.url.lowercased()
-            let score: Double = title.hasPrefix(q) ? 0.9 : title.contains(q) ? 0.7 : url.contains(q) ? 0.5 : 0
+            let directScore: Double = title.hasPrefix(q) ? 0.9 : title.contains(q) ? 0.7 : url.contains(q) ? 0.5 : 0
+            let pinyinScore: Double
+            if let pinyinQuery, let candidate = PinyinCandidate(t.title),
+               let s = PinyinMatcher.score(queryBytes: pinyinQuery, in: candidate) {
+                pinyinScore = s
+            } else {
+                pinyinScore = 0
+            }
+            let score = max(directScore, pinyinScore)
             guard score > 0 else { return nil }
             return SearchResult(source: .chromeTab, target: t.ref, title: t.title.isEmpty ? t.url : t.title,
                                 subtitle: t.url, actions: [.switchTo, .copy(t.url)], score: score)

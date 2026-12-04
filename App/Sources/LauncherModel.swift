@@ -25,6 +25,7 @@ final class ShortcutsProvider: SearchProvider, @unchecked Sendable {
     func search(_ query: String, limit: Int) async -> [SearchResult] {
         let normalizedQuery = FuzzyMatch.normalize(query)
         guard !normalizedQuery.isEmpty else { return [] }
+        let pinyinQuery = PinyinMatcher.normalizeQuery(query)
         var all = lock.withLock { () -> [(name: String, prepared: FuzzyMatch.PreparedCandidate)]? in
             guard let entries, let loadedAt, loadedAt.duration(to: .now) < Self.ttl else { return nil }
             return entries
@@ -39,7 +40,7 @@ final class ShortcutsProvider: SearchProvider, @unchecked Sendable {
             all = prepared
         }
         return (all ?? []).compactMap { entry -> SearchResult? in
-            guard let s = FuzzyMatch.score(normalizedQuery: normalizedQuery, in: entry.prepared) else { return nil }
+            guard let s = FuzzyMatch.score(normalizedQuery: normalizedQuery, pinyinQuery: pinyinQuery, in: entry.prepared) else { return nil }
             return SearchResult(source: .shortcut, target: TargetRef(kind: "shortcut", identifier: entry.name), title: entry.name,
                                 subtitle: NSLocalizedString("快捷指令", comment: ""), actions: [.runShortcut(name: entry.name)], score: s * 0.9)
         }.sorted { $0.score > $1.score }.prefix(limit).map { $0 }
@@ -800,10 +801,13 @@ final class LauncherModel {
                 var nameMatches: [SearchResult] = []
                 for command in AppModel.searchCommands where app.isSearchCommandEnabled(command.0) {
                     let exact = app.commandKeyword(command.0).caseInsensitiveCompare(trimmed) == .orderedSame
+                    let localizedTitle = NSLocalizedString(command.1, comment: "")
                     let categoryName = (LauncherFilter(commandID: command.0) != nil
                         || ["colorPicker", "windowPreviousDisplay", "windowNextDisplay"].contains(command.0)) && !trimmed.isEmpty &&
                         (command.1.localizedStandardContains(trimmed) ||
-                         NSLocalizedString(command.1, comment: "").localizedStandardContains(trimmed))
+                         localizedTitle.localizedStandardContains(trimmed) ||
+                         PinyinMatcher.matchesCommandName(trimmed, in: command.1) ||
+                         PinyinMatcher.matchesCommandName(trimmed, in: localizedTitle))
                     guard exact || categoryName,
                           command.0 != "bookmark" || canSearchBookmarks,
                           command.0 != "tabs" || tabCoordinator != nil else { continue }

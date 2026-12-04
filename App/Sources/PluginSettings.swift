@@ -28,7 +28,7 @@ enum PluginSettingsCategory: String, CaseIterable, Identifiable {
         let fields = [m.name, m.id, plugin.repository]
             + m.tools.flatMap { [$0.name, $0.description] }
             + (m.commands ?? []).flatMap { [$0.name, $0.title, $0.keyword ?? "", $0.subtitle ?? ""] }
-        return fields.contains { $0.localizedStandardContains(term) }
+        return fields.contains { $0.localizedStandardContains(term) || PinyinMatcher.matches(term, in: $0) }
     }
 }
 
@@ -80,7 +80,7 @@ struct PluginSettings: View {
     private func matchesOfficial(_ source: String) -> Bool {
         let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
         return term.isEmpty || [officialName(source), officialDescription(source), source].contains {
-            $0.localizedStandardContains(term)
+            $0.localizedStandardContains(term) || PinyinMatcher.matches(term, in: $0)
         }
     }
     private func officialName(_ source: String) -> String { source.hasSuffix("asky-plugin-lark") ? label("飞书") : "Orca" }

@@ -1,4 +1,5 @@
 import AppKit
+import Contracts
 import Observation
 import SwiftUI
 import Theme
@@ -57,7 +58,7 @@ struct SettingsChoiceOption: Identifiable {
     }
 
     func matches(tokens: [String]) -> Bool {
-        tokens.allSatisfy { searchableText.localizedCaseInsensitiveContains($0) }
+        tokens.allSatisfy { searchableText.localizedCaseInsensitiveContains($0) || PinyinMatcher.matches($0, in: searchableText) }
     }
 }
 

@@ -312,4 +312,29 @@ final class BatchSink {
         #expect(refreshed.map(\.title) == ["Gamma", "Beta", "Alpha"])
     }
 
+    @Test func appsProviderMatchesChineseAppNamesByPinyin() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        for appName in ["微信.app", "微信读书.app", "企业微信.app", "网易云音乐.app", "Safari.app"] {
+            try FileManager.default.createDirectory(at: root.appendingPathComponent(appName), withIntermediateDirectories: true)
+        }
+        let provider = AppsProvider(roots: [root], extraApps: [])
+
+        let full = await provider.search("weixin", limit: 5)
+        #expect(full.map(\.title) == ["微信", "微信读书", "企业微信"])
+
+        let initials = await provider.search("wx", limit: 5)
+        #expect(initials.map(\.title) == ["微信", "微信读书", "企业微信"])
+
+        let polyphonic = await provider.search("wangyiyunyinyue", limit: 5)
+        #expect(polyphonic.map(\.title) == ["网易云音乐"])
+
+        let musicInitials = await provider.search("wyyyy", limit: 5)
+        #expect(musicInitials.map(\.title) == ["网易云音乐"])
+
+        // Direct Chinese query still matches without homophone pollution.
+        let hanzi = await provider.search("微信", limit: 5)
+        #expect(hanzi.map(\.title) == ["微信", "微信读书", "企业微信"])
+    }
+
 }

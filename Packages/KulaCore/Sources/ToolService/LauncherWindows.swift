@@ -493,7 +493,12 @@ public final class LauncherWindowSnapshot: @unchecked Sendable {
     public static func results(from entries: [Entry], query: String, minimizedLabel: String? = nil) -> [SearchResult] {
         let terms = query.split(whereSeparator: \.isWhitespace).map(String.init)
         return entries.filter { entry in
-            terms.allSatisfy { entry.title.localizedStandardContains($0) || entry.application.localizedStandardContains($0) }
+            terms.allSatisfy { term in
+                entry.title.localizedStandardContains(term)
+                    || entry.application.localizedStandardContains(term)
+                    || PinyinMatcher.matches(term, in: entry.title)
+                    || PinyinMatcher.matches(term, in: entry.application)
+            }
         }.map { entry in
             let subtitle: String
             if entry.isMinimized, let minimizedLabel, !minimizedLabel.isEmpty {

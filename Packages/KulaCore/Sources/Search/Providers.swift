@@ -136,6 +136,7 @@ public final class AppsProvider: SearchProvider {
     public func search(_ query: String, limit: Int) async -> [SearchResult] {
         let normalizedQuery = FuzzyMatch.normalize(query)
         guard !normalizedQuery.isEmpty else { return [] }
+        let pinyinQuery = PinyinMatcher.normalizeQuery(query)
         let preparedIndex = loadPreparedIndex()
         let apps = preparedIndex.index.apps
         let preparedNames = preparedIndex.prepared
@@ -147,7 +148,7 @@ public final class AppsProvider: SearchProvider {
             let app = apps[idx]
             var bestScore: Double?
             for candidate in preparedNames[idx] {
-                if let s = FuzzyMatch.score(normalizedQuery: normalizedQuery, in: candidate),
+                if let s = FuzzyMatch.score(normalizedQuery: normalizedQuery, pinyinQuery: pinyinQuery, in: candidate),
                    bestScore == nil || s > bestScore! {
                     bestScore = s
                 }

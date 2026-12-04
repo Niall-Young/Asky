@@ -32,7 +32,7 @@ Asky 是用 SwiftUI 与 AppKit 构建的 macOS 原生效率入口。搜索与剪
 
 ### 核心功能
 
-- **快速搜索**：查找应用、本地文件、Chrome 标签页与书签、应用窗口；支持分类过滤、文件夹浏览、计算与换算（单位、汇率与时区，支持自定义默认目标）、屏幕取色、网页搜索和终端命令。
+- **快速搜索**：查找应用、本地文件、Chrome 标签页与书签、应用窗口；支持中文拼音（全拼、首字母与混合）检索、分类过滤、文件夹浏览、计算与换算（单位、汇率与时区，支持自定义默认目标）、屏幕取色、网页搜索和终端命令。
 - **剪贴板历史**：记录文本、富文本、图片与文件，按关键词或来源应用检索；支持颜色预览、自动粘贴、拖拽和自定义保留期限。
 - **AI 助手**：Swift 原生 Agent，支持兼容 OpenAI 的模型服务、联网检索、本地 Markdown 记忆和持续对话；可在生成中继续发送消息（先完成当前回复，再自然承接续答下一条）、发送附件、回复与引用消息、自然分条回复、在对话中填写原生表单、展示 macOS 原生能力结果卡片并一键跳转对应应用，以及生成磨砂玻璃分享卡片。
 - **系统与扩展**：按授权访问日历、提醒事项、备忘录、通讯录和地图；短信以草稿交给用户发送。支持 MCP 与 GitHub 插件，包括[飞书](https://github.com/Niall-Young/asky-plugin-lark)和 [Orca](https://github.com/Niall-Young/asky-plugin-orca)。
@@ -138,7 +138,7 @@ Asky is a native macOS launcher built with SwiftUI and AppKit. Search and clipbo
 
 ### Features
 
-- **Quick search**: Find apps, local files, Chrome tabs and bookmarks, and app windows. Includes category filters, folder browsing, calculations and conversions (units, currencies, and time zones with configurable defaults), a color picker, web search, and terminal commands.
+- **Quick search**: Find apps, local files, Chrome tabs and bookmarks, and app windows, with Chinese Pinyin matching (full Pinyin, initials, and mixed queries). Includes category filters, folder browsing, calculations and conversions (units, currencies, and time zones with configurable defaults), a color picker, web search, and terminal commands.
 - **Clipboard history**: Save text, rich text, images, and files. Search by keyword or source app, preview colors, paste or drag items, and choose a retention period.
 - **AI assistant**: A native Swift Agent with OpenAI-compatible model support, web search, local Markdown memory, and continuous conversation. Send follow-up messages while a reply is still generating (finishes the current reply first, then transitions naturally to answer the follow-up), send attachments, reply to or quote messages, receive natural multi-bubble replies, fill out native forms in chat, view dedicated macOS capability result cards with one-click app handoff, and export frosted-glass share cards.
 - **System integration and extensions**: Authorized access to Calendar, Reminders, Notes, Contacts, and Maps. Messages are handed off as drafts for the user to send. Supports MCP and GitHub plugins, including [Feishu](https://github.com/Niall-Young/asky-plugin-lark) and [Orca](https://github.com/Niall-Young/asky-plugin-orca).

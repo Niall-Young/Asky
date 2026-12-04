@@ -99,7 +99,7 @@ public struct ResultMerger: Sendable {
     }
 }
 
-/// Simple subsequence / prefix fuzzy scorer for app and tab titles (case and diacritic insensitive).
+/// Simple subsequence / prefix fuzzy scorer for app and tab titles (case, diacritic, and Pinyin insensitive).
 public enum FuzzyMatch {
     /// Pre-normalized candidate representation to avoid repeated Unicode folding on every keystroke.
     public struct PreparedCandidate: Sendable, Equatable {
@@ -107,6 +107,7 @@ public enum FuzzyMatch {
         let words: [String]
         let initials: String
         let count: Int
+        let pinyin: PinyinCandidate?
 
         public init(_ candidate: String) {
             let c = FuzzyMatch.normalize(candidate)
@@ -115,17 +116,39 @@ public enum FuzzyMatch {
             self.words = w
             self.initials = String(w.compactMap(\.first))
             self.count = c.count
+            self.pinyin = PinyinCandidate(candidate)
         }
     }
 
     public static func score(_ query: String, in candidate: String) -> Double? {
         let q = normalize(query)
         guard !q.isEmpty else { return nil }
-        return score(normalizedQuery: q, in: PreparedCandidate(candidate))
+        return score(normalizedQuery: q, pinyinQuery: PinyinMatcher.normalizeQuery(query), in: PreparedCandidate(candidate))
     }
 
     public static func score(normalizedQuery q: String, in candidate: PreparedCandidate) -> Double? {
+        score(normalizedQuery: q, pinyinQuery: PinyinMatcher.normalizeQuery(q), in: candidate)
+    }
+
+    public static func score(normalizedQuery q: String, pinyinQuery: [UInt8]?, in candidate: PreparedCandidate) -> Double? {
         guard !q.isEmpty else { return nil }
+        let direct = directScore(normalizedQuery: q, in: candidate)
+        if direct == 1.0 { return 1.0 }
+        let pinyinScore: Double?
+        if let pinyinQuery, let pinyin = candidate.pinyin {
+            pinyinScore = PinyinMatcher.score(queryBytes: pinyinQuery, in: pinyin)
+        } else {
+            pinyinScore = nil
+        }
+        switch (direct, pinyinScore) {
+        case (let a?, let b?): return max(a, b)
+        case (let a?, nil): return a
+        case (nil, let b?): return b
+        case (nil, nil): return nil
+        }
+    }
+
+    private static func directScore(normalizedQuery q: String, in candidate: PreparedCandidate) -> Double? {
         let c = candidate.normalized
         if c == q { return 1.0 }
         if c.hasPrefix(q) { return 0.9 }

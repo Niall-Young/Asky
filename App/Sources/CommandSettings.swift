@@ -1,4 +1,5 @@
 import SwiftUI
+import Contracts
 import DirectActions
 import Theme
 
@@ -12,18 +13,24 @@ struct CommandSettings: View {
     private var filteredSearchCommands: [(String, String, String)] {
         let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
         return AppModel.searchCommands.filter {
-            term.isEmpty || app.commandKeyword($0.0).localizedStandardContains(term) || $0.0.localizedStandardContains(term)
+            let localized = NSLocalizedString($0.1, comment: "")
+            return term.isEmpty || app.commandKeyword($0.0).localizedStandardContains(term) || $0.0.localizedStandardContains(term)
                 || $0.1.localizedStandardContains(term)
-                || NSLocalizedString($0.1, comment: "").localizedStandardContains(term)
+                || localized.localizedStandardContains(term)
+                || PinyinMatcher.matches(term, in: $0.1)
+                || PinyinMatcher.matches(term, in: localized)
         }
     }
 
     private var filteredCommands: [KeywordCommand] {
         let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
         return KeywordCommand.builtIn.filter {
-            term.isEmpty || app.commandKeyword($0.keyword).localizedStandardContains(term) || $0.keyword.localizedStandardContains(term)
+            let localized = NSLocalizedString($0.name, comment: "")
+            return term.isEmpty || app.commandKeyword($0.keyword).localizedStandardContains(term) || $0.keyword.localizedStandardContains(term)
                 || $0.name.localizedStandardContains(term)
-                || NSLocalizedString($0.name, comment: "").localizedStandardContains(term)
+                || localized.localizedStandardContains(term)
+                || PinyinMatcher.matches(term, in: $0.name)
+                || PinyinMatcher.matches(term, in: localized)
         }
     }
 
