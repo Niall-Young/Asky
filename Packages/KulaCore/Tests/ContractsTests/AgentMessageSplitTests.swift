@@ -91,4 +91,54 @@ struct AgentMessageSplitTests {
         #expect(!parts[0].contains(AgentMessageSplit.marker))
         #expect(parts[0].contains("```asky-form"))
     }
+
+    @Test("Strips empty asky-form XML tags and empty form fences outside code blocks")
+    func stripsEmptyFormTags() {
+        let multilineXML = """
+        另外有个容易混淆的用法。
+
+        ![示例](https://example.com/demo.jpg)
+
+        <asky-form>
+        </asky-form>
+        """
+        #expect(AgentMessageSplit.split(multilineXML) == [
+            """
+            另外有个容易混淆的用法。
+
+            ![示例](https://example.com/demo.jpg)
+            """
+        ])
+
+        let inlineVariants = [
+            "正文\n\n<asky-form></asky-form>",
+            "正文\n<asky-form/>",
+            "正文\n<asky-form />",
+            "正文\n\n```asky-form\n\n```",
+            "正文\n</asky-form>"
+        ]
+        for variant in inlineVariants {
+            #expect(AgentMessageSplit.split(variant) == ["正文"])
+        }
+
+        let emptyFenceWithSplit = """
+        第一条
+        <asky-split/>
+        第二条
+
+        ```asky-form
+        ```
+        """
+        #expect(AgentMessageSplit.split(emptyFenceWithSplit) == ["第一条", "第二条"])
+
+        let insideCodeBlock = """
+        示例：
+
+        ```xml
+        <asky-form>
+        </asky-form>
+        ```
+        """
+        #expect(AgentMessageSplit.split(insideCodeBlock) == [insideCodeBlock])
+    }
 }

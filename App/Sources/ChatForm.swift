@@ -562,37 +562,66 @@ enum ChatFormParser {
         return try? decoder.decode(type, from: Data(repaired.utf8))
     }
 
+    private enum FormDelimiter {
+        case fence
+        case xml
+
+        var closingToken: String {
+            switch self {
+            case .fence: "```"
+            case .xml: "</asky-form>"
+            }
+        }
+    }
+
+    private static func isInlineEmptyXMLFormTag(_ trimmed: String) -> Bool {
+        if trimmed == "<asky-form/>" || trimmed == "<asky-form />" { return true }
+        guard trimmed.hasPrefix("<asky-form>"), trimmed.hasSuffix("</asky-form>") else { return false }
+        let start = trimmed.index(trimmed.startIndex, offsetBy: "<asky-form>".count)
+        let end = trimmed.index(trimmed.endIndex, offsetBy: -"</asky-form>".count)
+        return trimmed[start..<end].trimmingCharacters(in: .whitespaces).isEmpty
+    }
+
     /// Fields are published only after their newline arrives; unfinished JSON never reaches Markdown.
     /// At most one form per reply. Other fenced code (including examples) stays ordinary Markdown.
     static func parse(_ text: String, streaming: Bool) -> [ChatReplyPart] {
-        if !streaming, !text.contains("```asky-form") {
+        if !streaming,
+           !text.contains("```asky-form"),
+           !text.contains("<asky-form"),
+           !text.contains("</asky-form>") {
             return text.isEmpty ? [] : [.init(id: 0, content: .markdown(text))]
         }
         var parts: [ChatReplyPart] = []
         var markdown = ""
-        var block: [String]? = nil
+        var block: (delimiter: FormDelimiter, lines: [String])? = nil
         var codeFence: (Character, Int)?
         var usedForm = false
+        var strippedEmptyForm = false
         let lines = text.split(separator: "\n", omittingEmptySubsequences: false)
         func append(_ content: ChatReplyPart.Content) { parts.append(.init(id: parts.count, content: content)) }
-        func flushMarkdown() {
-            if !markdown.isEmpty { append(.markdown(markdown)); markdown = "" }
+        func flushMarkdown(trimTrailing: Bool = false) {
+            let output = trimTrailing
+                ? markdown.trimmingCharacters(in: .whitespacesAndNewlines)
+                : markdown
+            if !output.isEmpty { append(.markdown(output)) }
+            markdown = ""
         }
-        func renderBlock(_ raw: [String], closed: Bool) {
+        func renderBlock(_ raw: [String], delimiter: FormDelimiter, closed: Bool) {
             let body = raw.dropFirst().filter { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+            let closingSuffix = closed ? "\n\(delimiter.closingToken)" : ""
             guard raw.joined(separator: "\n").utf8.count <= 32_768 else {
-                if closed || !streaming { append(.markdown(raw.joined(separator: "\n") + (closed ? "\n```" : ""))) }
+                if closed || !streaming { append(.markdown(raw.joined(separator: "\n") + closingSuffix)) }
                 return
             }
             guard let first = body.first else {
-                if closed || !streaming { append(.markdown(raw.joined(separator: "\n") + (closed ? "\n```" : ""))) }
+                strippedEmptyForm = true
                 return
             }
             let title: String?
             let fieldLines: ArraySlice<String>
             if let header = decode(Header.self, from: first) {
                 guard !header.title.isEmpty, header.title.count <= 120 else {
-                    if closed || !streaming { append(.markdown(raw.joined(separator: "\n") + (closed ? "\n```" : ""))) }
+                    if closed || !streaming { append(.markdown(raw.joined(separator: "\n") + closingSuffix)) }
                     return
                 }
                 title = header.title
@@ -602,14 +631,14 @@ enum ChatFormParser {
                 fieldLines = body[...]
             }
             guard fieldLines.count <= 16 else {
-                if closed || !streaming { append(.markdown(raw.joined(separator: "\n") + (closed ? "\n```" : ""))) }
+                if closed || !streaming { append(.markdown(raw.joined(separator: "\n") + closingSuffix)) }
                 return
             }
             var fields: [ChatForm.Field] = []
             for line in fieldLines {
                 guard let field = decode(ChatForm.Field.self, from: line),
                       field.isValid, !fields.contains(where: { $0.id == field.id }) else {
-                    append(.markdown(raw.joined(separator: "\n") + (closed ? "\n```" : "")))
+                    append(.markdown(raw.joined(separator: "\n") + closingSuffix))
                     return
                 }
                 fields.append(field)
@@ -622,23 +651,40 @@ enum ChatFormParser {
             let trimmed = line.trimmingCharacters(in: .whitespaces)
             let last = index == lines.count - 1
             if var current = block {
-                if trimmed == "```" {
-                    renderBlock(current, closed: true)
+                if trimmed == current.delimiter.closingToken {
+                    renderBlock(current.lines, delimiter: current.delimiter, closed: true)
                     block = nil
                 } else if !last || !streaming {
-                    current.append(line)
+                    current.lines.append(line)
                     block = current
                 }
                 continue
             }
-            if codeFence == nil, !usedForm, line == "```asky-form" {
-                flushMarkdown()
-                usedForm = true
-                block = [line]
-                continue
+            if codeFence == nil {
+                if isInlineEmptyXMLFormTag(trimmed) || trimmed == "</asky-form>" {
+                    strippedEmptyForm = true
+                    continue
+                }
+                if !usedForm, line == "```asky-form" {
+                    flushMarkdown()
+                    usedForm = true
+                    block = (.fence, [line])
+                    continue
+                }
+                if !usedForm, trimmed == "<asky-form>" {
+                    flushMarkdown()
+                    usedForm = true
+                    block = (.xml, [line])
+                    continue
+                }
+                // Hide an opening marker arriving token by token, but only outside another code fence.
+                if streaming, last, !usedForm, !line.isEmpty,
+                   ("```asky-form".hasPrefix(line)
+                    || "<asky-form>".hasPrefix(trimmed)
+                    || "<asky-form/>".hasPrefix(trimmed)) {
+                    continue
+                }
             }
-            // Hide an opening marker arriving token by token, but only outside another code fence.
-            if streaming, last, codeFence == nil, !usedForm, !line.isEmpty, "```asky-form".hasPrefix(line) { continue }
             if let first = trimmed.first, first == "`" || first == "~" {
                 let count = trimmed.prefix(while: { $0 == first }).count
                 if let fence = codeFence {
@@ -647,8 +693,18 @@ enum ChatFormParser {
             }
             markdown += line + (last ? "" : "\n")
         }
-        if let block { renderBlock(block, closed: false) }
-        flushMarkdown()
+        if let block { renderBlock(block.lines, delimiter: block.delimiter, closed: false) }
+        flushMarkdown(trimTrailing: strippedEmptyForm)
+        if strippedEmptyForm,
+           let lastPart = parts.last,
+           case .markdown(let trailing) = lastPart.content {
+            let trimmed = trailing.trimmingCharacters(in: .whitespacesAndNewlines)
+            if trimmed.isEmpty {
+                parts.removeLast()
+            } else if trimmed != trailing {
+                parts[parts.count - 1] = .init(id: lastPart.id, content: .markdown(trimmed))
+            }
+        }
         return placingFormLast(parts)
     }
 

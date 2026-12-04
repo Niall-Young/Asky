@@ -10,24 +10,122 @@ public enum AgentMessageSplit {
     public static let maxBubbles = 4
 
     public static func split(_ source: String) -> [String] {
-        let trimmedSource = source.trimmingCharacters(in: .whitespacesAndNewlines)
+        let cleaned = strippingEmptyFormTags(source)
+        let trimmedSource = cleaned.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmedSource.isEmpty else { return [] }
 
         if containsTopLevelFormFence(trimmedSource) {
             return [strippingMarkersOutsideFences(trimmedSource)]
         }
 
-        if let explicit = splitByExplicitMarker(source) {
+        if let explicit = splitByExplicitMarker(cleaned) {
             return cap(explicit)
         }
 
         return [trimmedSource]
     }
 
-    /// Removes split markers from narration text shown before tool calls.
+    /// Removes split markers and empty form tags from narration text shown before tool calls.
     public static func strippingMarkers(_ source: String) -> String {
-        source.replacingOccurrences(of: marker, with: "")
+        strippingEmptyFormTags(source)
+            .replacingOccurrences(of: marker, with: "")
             .trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    /// Strips empty `<asky-form>` XML tags and empty ` ```asky-form ` fences outside ordinary
+    /// fenced code blocks so hallucinated empty protocol tags never leak into stored messages.
+    public static func strippingEmptyFormTags(_ source: String) -> String {
+        guard source.contains("<asky-form")
+                || source.contains("</asky-form>")
+                || source.contains("```asky-form") else {
+            return source
+        }
+        let lines = source.components(separatedBy: .newlines)
+        var output: [String] = []
+        var fenceMarker: (char: Character, length: Int)? = nil
+        var strippedAny = false
+        var index = 0
+
+        while index < lines.count {
+            let line = lines[index]
+            let stripped = line.trimmingCharacters(in: .whitespaces)
+
+            if let fence = fenceMarker {
+                output.append(line)
+                if isClosingFence(stripped, char: fence.char, minLength: fence.length) {
+                    fenceMarker = nil
+                }
+                index += 1
+                continue
+            }
+
+            if let opened = openingFence(stripped) {
+                let info = stripped.dropFirst(opened.length).trimmingCharacters(in: .whitespaces).lowercased()
+                if opened.length == 3 && info == "asky-form" {
+                    var scan = index + 1
+                    var bodyHasContent = false
+                    var closed = false
+                    while scan < lines.count {
+                        let candidate = lines[scan].trimmingCharacters(in: .whitespaces)
+                        if isClosingFence(candidate, char: opened.char, minLength: opened.length) {
+                            closed = true
+                            break
+                        }
+                        if !candidate.isEmpty { bodyHasContent = true }
+                        scan += 1
+                    }
+                    if !bodyHasContent {
+                        strippedAny = true
+                        index = closed ? scan + 1 : lines.count
+                        continue
+                    }
+                }
+                fenceMarker = opened
+                output.append(line)
+                index += 1
+                continue
+            }
+
+            if isInlineEmptyFormTag(stripped) || stripped == "</asky-form>" {
+                strippedAny = true
+                index += 1
+                continue
+            }
+
+            if stripped == "<asky-form>" {
+                var scan = index + 1
+                var bodyHasContent = false
+                var closed = false
+                while scan < lines.count {
+                    let candidate = lines[scan].trimmingCharacters(in: .whitespaces)
+                    if candidate == "</asky-form>" {
+                        closed = true
+                        break
+                    }
+                    if !candidate.isEmpty { bodyHasContent = true }
+                    scan += 1
+                }
+                if !bodyHasContent {
+                    strippedAny = true
+                    index = closed ? scan + 1 : lines.count
+                    continue
+                }
+            }
+
+            output.append(line)
+            index += 1
+        }
+
+        guard strippedAny else { return source }
+        return output.joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private static func isInlineEmptyFormTag(_ trimmedLine: String) -> Bool {
+        if trimmedLine == "<asky-form/>" || trimmedLine == "<asky-form />" { return true }
+        guard trimmedLine.hasPrefix("<asky-form>"), trimmedLine.hasSuffix("</asky-form>") else { return false }
+        let start = trimmedLine.index(trimmedLine.startIndex, offsetBy: "<asky-form>".count)
+        let end = trimmedLine.index(trimmedLine.endIndex, offsetBy: -"</asky-form>".count)
+        return trimmedLine[start..<end].trimmingCharacters(in: .whitespaces).isEmpty
     }
 
     private static func strippingMarkersOutsideFences(_ source: String) -> String {

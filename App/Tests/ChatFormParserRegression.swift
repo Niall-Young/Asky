@@ -366,6 +366,42 @@ enum ChatFormParserRegression {
             if case .form = $0.content { true } else { false }
         }.count == 1)
         precondition(ChatFormParser.parse("ordinary **Markdown**", streaming: false) == [.init(id: 0, content: .markdown("ordinary **Markdown**"))])
+
+        // Empty XML form tags and empty form fences are silently stripped, while code-fenced examples remain intact.
+        for emptyVariant in [
+            "正文内容\n\n<asky-form>\n</asky-form>",
+            "正文内容\n\n<asky-form>\n   \n</asky-form>",
+            "正文内容\n<asky-form></asky-form>",
+            "正文内容\n<asky-form/>",
+            "正文内容\n<asky-form />",
+            "正文内容\n</asky-form>",
+            "正文内容\n\n```asky-form\n```",
+            "正文内容\n\n```asky-form\n   \n```"
+        ] {
+            let parsed = ChatFormParser.parse(emptyVariant, streaming: false)
+            precondition(parsed == [.init(id: 0, content: .markdown("正文内容"))], "Failed to strip empty form variant: \(emptyVariant)")
+        }
+
+        let streamingEmptyXML = "正文内容\n\n<asky-form>\n</asky-form>"
+        var streamedPrefix = ""
+        for ch in streamingEmptyXML {
+            streamedPrefix.append(ch)
+            let streamedParts = ChatFormParser.parse(streamedPrefix, streaming: true)
+            for part in streamedParts {
+                if case .markdown(let body) = part.content {
+                    precondition(!body.contains("<asky-form") && !body.contains("</asky-form>"),
+                                 "Empty XML form tag leaked during streaming: \(body)")
+                }
+            }
+        }
+
+        let xmlValidForm = "请确认：\n<asky-form>\n{\"id\":\"pick\",\"type\":\"radio\",\"label\":\"选择\",\"options\":[\"A\",\"B\"]}\n</asky-form>"
+        let parsedXMLForm = ChatFormParser.form(in: xmlValidForm)
+        precondition(parsedXMLForm?.fields.count == 1 && parsedXMLForm?.isComplete == true)
+
+        let codeFencedXML = "示例：\n```xml\n<asky-form>\n</asky-form>\n```"
+        precondition(ChatFormParser.parse(codeFencedXML, streaming: false) == [.init(id: 0, content: .markdown(codeFencedXML))])
+
         print("Native forms: every-character streaming, early field rendering, schema validation, invalid/unfinished fallback, code fences and answer validation passed (\(start.duration(to: clock.now)))")
     }
 }
