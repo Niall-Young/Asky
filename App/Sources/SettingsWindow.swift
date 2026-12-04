@@ -383,7 +383,6 @@ private final class SettingsSplitViewController: NSSplitViewController, NSToolba
             item.target = self
             item.action = #selector(handleBack)
             item.isBordered = true
-            item.isNavigational = true
             item.label = NSLocalizedString("返回", comment: "")
             item.toolTip = NSLocalizedString("返回", comment: "")
             return item
