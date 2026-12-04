@@ -1217,3 +1217,9 @@
 "移除粘贴文本" = "Eliminar texto pegado";
 "无法加载图片预览" = "No se pudo cargar la vista previa de la imagen";
 "打开" = "Abrir";
+"预览" = "Vista previa";
+"放大窗口" = "Ampliar ventana";
+"还原窗口" = "Restaurar ventana";
+"放大" = "Acercar";
+"缩小" = "Alejar";
+"重置缩放" = "Restablecer zoom";

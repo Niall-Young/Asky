@@ -1217,3 +1217,9 @@
 "移除粘贴文本" = "Remove pasted text";
 "无法加载图片预览" = "Unable to load image preview";
 "打开" = "Open";
+"预览" = "Preview";
+"放大窗口" = "Expand Window";
+"还原窗口" = "Restore Window";
+"放大" = "Zoom In";
+"缩小" = "Zoom Out";
+"重置缩放" = "Reset Zoom";

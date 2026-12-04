@@ -271,7 +271,6 @@ private struct MuseImageTile: View {
     let thumbnail: Data?
     let onRemove: () -> Void
     @State private var loadedThumbnail: Data?
-    @State private var showingPreview = false
     @Environment(\.colorScheme) private var colorScheme
 
     private var fileName: String { URL(filePath: attachment.path).lastPathComponent }
@@ -294,15 +293,14 @@ private struct MuseImageTile: View {
         .clipShape(shape)
         .overlay(shape.strokeBorder(colorScheme == .dark ? .white.opacity(0.1) : .black.opacity(0.08), lineWidth: 0.5))
         .contentShape(shape)
-        .onTapGesture { showingPreview = true }
+        .onTapGesture {
+            AttachmentPreviewOpener.openImage(attachment, fallbackData: thumbnail ?? loadedThumbnail)
+        }
         .overlay(alignment: .topTrailing) {
             TileCloseBadge(
                 accessibilityLabel: String(format: NSLocalizedString("删除附件：%@", comment: ""), fileName),
                 action: onRemove
             )
-        }
-        .popover(isPresented: $showingPreview, arrowEdge: .top) {
-            AttachmentImagePopover(attachment: attachment, fallbackData: thumbnail ?? loadedThumbnail)
         }
         .task(id: attachment.id) {
             guard thumbnail == nil, loadedThumbnail == nil else { return }
@@ -354,10 +352,7 @@ private struct MuseFileTile: View {
         .contentShape(shape)
         .onHover { hovering = $0 }
         .onTapGesture {
-            let url = URL(filePath: attachment.path)
-            if FileManager.default.fileExists(atPath: url.path) {
-                NSWorkspace.shared.open(url)
-            }
+            AttachmentPreviewOpener.openFile(attachment)
         }
         .overlay(alignment: .topTrailing) {
             TileCloseBadge(
@@ -454,54 +449,27 @@ private struct MusePastedTextTile: View {
     }
 }
 
-// MARK: - Shared Preview Popovers
+// MARK: - Shared Attachment Preview Routing
 
-private struct AttachmentImagePopover: View {
-    let attachment: AttachmentRef
-    let fallbackData: Data?
-    @State private var fullImage: NSImage?
-
-    private var fileName: String { URL(filePath: attachment.path).lastPathComponent }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Group {
-                if let image = fullImage ?? fallbackData.flatMap(NSImage.init(data:)) {
-                    Image(nsImage: image)
-                        .resizable()
-                        .scaledToFit()
-                        .frame(maxWidth: 360, maxHeight: 280)
-                        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-                } else {
-                    Text(NSLocalizedString("无法加载图片预览", comment: ""))
-                        .textStyle(.secondary)
-                        .foregroundStyle(ThemeColor.kTextSubtle)
-                        .frame(width: 220, height: 120)
-                }
-            }
-            HStack(spacing: 8) {
-                Text(fileName)
-                    .font(.system(size: 12, weight: .medium))
-                    .foregroundStyle(ThemeColor.kTextSubtle)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-                Spacer(minLength: 8)
-                Button(NSLocalizedString("打开", comment: "")) {
-                    let url = URL(filePath: attachment.path)
-                    if FileManager.default.fileExists(atPath: url.path) {
-                        NSWorkspace.shared.open(url)
-                    }
-                }
-                .buttonStyle(.bordered)
-                .controlSize(.small)
-            }
+@MainActor
+private enum AttachmentPreviewOpener {
+    static func openImage(_ attachment: AttachmentRef, fallbackImage: NSImage? = nil, fallbackData: Data? = nil) {
+        let url = URL(filePath: attachment.path)
+        let fileName = url.lastPathComponent
+        let file = PreviewFile.image(url)
+        if file.isAvailable {
+            ContentPreviewWindow.shared.show(file: file, label: fileName)
+        } else if let image = fallbackImage ?? fallbackData.flatMap(NSImage.init(data:)) {
+            ContentPreviewWindow.shared.show(image: image, label: fileName)
         }
-        .padding(12)
-        .task(id: attachment.path) {
-            let path = attachment.path
-            fullImage = await Task.detached(priority: .userInitiated) {
-                NSImage(contentsOfFile: path)
-            }.value
+    }
+
+    static func openFile(_ attachment: AttachmentRef) {
+        let url = URL(filePath: attachment.path)
+        if let preview = PreviewFile(url: url), preview.isAvailable {
+            ContentPreviewWindow.shared.show(file: preview, label: url.lastPathComponent)
+        } else if FileManager.default.fileExists(atPath: url.path) {
+            ToolService.revealInFinder(url)
         }
     }
 }
@@ -774,7 +742,6 @@ private struct SentHeroImageCard: View {
     let attachment: AttachmentRef
     @State private var loadedImage: NSImage?
     @State private var hovering = false
-    @State private var showingPreview = false
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -802,9 +769,8 @@ private struct SentHeroImageCard: View {
         .animation(reduceMotion ? nil : .spring(response: 0.26, dampingFraction: 0.82), value: hovering)
         .contentShape(shape)
         .onHover { hovering = $0 }
-        .onTapGesture { showingPreview = true }
-        .popover(isPresented: $showingPreview, arrowEdge: .leading) {
-            AttachmentImagePopover(attachment: attachment, fallbackData: nil)
+        .onTapGesture {
+            AttachmentPreviewOpener.openImage(attachment, fallbackImage: loadedImage)
         }
         .task(id: attachment.path) {
             let ref = attachment
@@ -823,7 +789,6 @@ private struct SentPolaroidTile: View {
     let width: CGFloat
     let height: CGFloat
     @State private var thumbnail: Data?
-    @State private var showingPreview = false
     @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
@@ -844,9 +809,8 @@ private struct SentPolaroidTile: View {
         .overlay(shape.strokeBorder(.white.opacity(colorScheme == .dark ? 0.22 : 0.8), lineWidth: 1.5))
         .shadow(color: .black.opacity(colorScheme == .dark ? 0.32 : 0.12), radius: 6, y: 2)
         .contentShape(shape)
-        .onTapGesture { showingPreview = true }
-        .popover(isPresented: $showingPreview, arrowEdge: .top) {
-            AttachmentImagePopover(attachment: attachment, fallbackData: thumbnail)
+        .onTapGesture {
+            AttachmentPreviewOpener.openImage(attachment, fallbackData: thumbnail)
         }
         .task(id: attachment.id) {
             let ref = attachment
@@ -946,10 +910,7 @@ private struct SentTactileFileCard: View {
         .contentShape(shape)
         .onHover { hovering = $0 }
         .onTapGesture {
-            let url = URL(filePath: attachment.path)
-            if FileManager.default.fileExists(atPath: url.path) {
-                NSWorkspace.shared.open(url)
-            }
+            AttachmentPreviewOpener.openFile(attachment)
         }
         .help("\(fileName) (\(fileSize))")
     }

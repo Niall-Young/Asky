@@ -12,6 +12,9 @@ final class ContentPreviewWindow: NSWindowController, NSWindowDelegate {
 
     private static let cornerRadius: CGFloat = LauncherLayout.shellCornerRadius
     private let presentation = WindowPresentation()
+    private let chromeState = PreviewChromeState()
+    private let zoomState = PreviewZoomState()
+    private var restoredFrame: NSRect?
     private weak var originPanel: NSPanel?
     private var onBlur: (() -> Void)?
     private weak var shortcutWindow: NSPanel?
@@ -22,13 +25,33 @@ final class ContentPreviewWindow: NSWindowController, NSWindowDelegate {
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
     var isVisible: Bool { isWindowLoaded && window?.isVisible == true }
+    var isExpanded: Bool { chromeState.isExpanded }
 
     func show(image: NSImage, label: String) {
         let level = NSApp.keyWindow?.level ?? .normal
         let window = self.window ?? makeWindow()
+        if !window.isVisible {
+            chromeState.isExpanded = false
+            restoredFrame = nil
+        }
         let title = label.isEmpty ? NSLocalizedString("图片预览", comment: "") : label
         window.title = title
-        install(PreviewImage(image: image, label: label), title: title, in: window)
+        zoomState.reset()
+        install(PreviewImage(image: image, label: label, zoomState: zoomState), title: title, in: window)
+        presentation.show(window, level: level)
+    }
+
+    func show(file: PreviewFile, label: String) {
+        let level = NSApp.keyWindow?.level ?? .normal
+        let window = self.window ?? makeWindow()
+        if !window.isVisible {
+            chromeState.isExpanded = false
+            restoredFrame = nil
+        }
+        let title = label.isEmpty ? (file.url?.lastPathComponent ?? NSLocalizedString("预览", comment: "")) : label
+        window.title = title
+        zoomState.reset()
+        install(PreviewFileView(file: file, label: title, zoomState: zoomState), title: title, in: window)
         presentation.show(window, level: level)
     }
 
@@ -38,6 +61,9 @@ final class ContentPreviewWindow: NSWindowController, NSWindowDelegate {
         let panel = (window as? PreviewPanel) ?? makePanel()
         originPanel = owner
         self.onBlur = onBlur
+        chromeState.isExpanded = false
+        restoredFrame = nil
+        zoomState.reset()
         panel.shortcut = shortcut
         panel.title = label
         panel.level = owner.level
@@ -49,10 +75,26 @@ final class ContentPreviewWindow: NSWindowController, NSWindowDelegate {
             frame.origin = NSPoint(x: area.midX - frame.width / 2, y: area.midY - frame.height / 2)
             panel.setFrame(frame.integral, display: false)
         }
-        install(PreviewFileView(file: file, label: label), title: label, in: panel)
+        install(PreviewFileView(file: file, label: label, zoomState: zoomState), title: label, in: panel)
         owner.addChildWindow(panel, ordered: .above)
         panel.orderFrontRegardless()
         panel.makeKey()
+    }
+
+    func toggleExpand() {
+        guard let window else { return }
+        let animate = !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        if chromeState.isExpanded {
+            let target = restoredFrame ?? Self.centeredDefaultFrame(on: window.screen ?? NSScreen.main)
+            restoredFrame = nil
+            chromeState.isExpanded = false
+            window.setFrame(target.integral, display: true, animate: animate)
+        } else {
+            restoredFrame = window.frame
+            let target = Self.expandedFrame(for: window)
+            chromeState.isExpanded = true
+            window.setFrame(target.integral, display: true, animate: animate)
+        }
     }
 
     func isShowing(from owner: NSPanel) -> Bool { originPanel === owner }
@@ -97,6 +139,14 @@ final class ContentPreviewWindow: NSWindowController, NSWindowDelegate {
         if let panel = window as? PreviewPanel { releaseShortcut(in: panel) }
         let previousOwner = originPanel
         clearOwner()
+        if chromeState.isExpanded, let window {
+            let target = restoredFrame ?? Self.centeredDefaultFrame(on: window.screen ?? NSScreen.main)
+            window.setFrame(target.integral, display: false)
+        }
+        chromeState.isExpanded = false
+        restoredFrame = nil
+        zoomState.reset()
+        zoomState.isActive = false
         window?.contentView = nil
         if let previousOwner {
             // Restore the existing field editor after AppKit has finished closing the preview.
@@ -104,6 +154,15 @@ final class ContentPreviewWindow: NSWindowController, NSWindowDelegate {
                 guard let previousOwner, previousOwner.isVisible, self.originPanel == nil else { return }
                 previousOwner.makeKey()
             }
+        }
+    }
+
+    func windowDidEndLiveResize(_ notification: Notification) {
+        guard chromeState.isExpanded, let window else { return }
+        let target = Self.expandedFrame(for: window)
+        if abs(window.frame.width - target.width) > 4 || abs(window.frame.height - target.height) > 4 {
+            chromeState.isExpanded = false
+            restoredFrame = nil
         }
     }
 
@@ -132,9 +191,22 @@ final class ContentPreviewWindow: NSWindowController, NSWindowDelegate {
     private static let frame = NSRect(x: 0, y: 0, width: 680, height: 560)
     private static let style: NSWindow.StyleMask = [.borderless, .resizable, .fullSizeContentView]
 
+    private static func expandedFrame(for window: NSWindow) -> NSRect {
+        let area = (window.screen ?? NSScreen.main)?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1280, height: 800)
+        return area.insetBy(dx: 8, dy: 8)
+    }
+
+    private static func centeredDefaultFrame(on screen: NSScreen?) -> NSRect {
+        guard let area = screen?.visibleFrame else { return frame }
+        let size = NSSize(width: min(frame.width, area.width - 32), height: min(frame.height, area.height - 32))
+        return NSRect(x: area.midX - size.width / 2, y: area.midY - size.height / 2,
+                      width: size.width, height: size.height)
+    }
+
     private func makeWindow() -> NSWindow {
         let window = PreviewWindow(contentRect: Self.frame, styleMask: Self.style.union(.miniaturizable),
                                    backing: .buffered, defer: false)
+        window.onKeyShortcut = { [weak self] event in self?.handlePreviewShortcut(event) ?? false }
         configure(window)
         return window
     }
@@ -144,8 +216,35 @@ final class ContentPreviewWindow: NSWindowController, NSWindowDelegate {
                                  backing: .buffered, defer: false)
         panel.hidesOnDeactivate = false
         panel.collectionBehavior = [.fullScreenAuxiliary]
+        panel.onKeyShortcut = { [weak self] event in self?.handlePreviewShortcut(event) ?? false }
         configure(panel)
         return panel
+    }
+
+    private func handlePreviewShortcut(_ event: NSEvent) -> Bool {
+        guard event.type == .keyDown else { return false }
+        let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+        let chars = event.charactersIgnoringModifiers?.lowercased() ?? ""
+        if flags == [.command, .control], chars == "f" {
+            toggleExpand()
+            return true
+        }
+        guard zoomState.isActive else { return false }
+        if flags == .command || flags == [.command, .shift] {
+            if chars == "=" || chars == "+" {
+                zoomState.zoomIn()
+                return true
+            }
+            if chars == "-" || chars == "_" {
+                zoomState.zoomOut()
+                return true
+            }
+            if chars == "0" {
+                zoomState.reset()
+                return true
+            }
+        }
+        return false
     }
 
     private func configure(_ window: NSWindow) {
@@ -165,7 +264,12 @@ final class ContentPreviewWindow: NSWindowController, NSWindowDelegate {
     private func install(_ content: some View, title: String, in window: NSWindow) {
         // Match Launcher, Clipboard, and Agent windows: borderless Spotlight-style glass
         // with shared 26 pt circular corners and an in-window draggable header bar.
-        let root = PreviewWindowChrome(title: title, close: { [weak window] in window?.close() }) {
+        let root = PreviewWindowChrome(
+            title: title,
+            chromeState: chromeState,
+            toggleExpand: { [weak self] in self?.toggleExpand() },
+            close: { [weak window] in window?.close() }
+        ) {
             content
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -181,23 +285,76 @@ final class ContentPreviewWindow: NSWindowController, NSWindowDelegate {
     }
 }
 
+@MainActor
+@Observable
+private final class PreviewChromeState {
+    var isExpanded = false
+}
+
+@MainActor
+@Observable
+private final class PreviewZoomState {
+    static let minScale: CGFloat = 1.0
+    static let maxScale: CGFloat = 6.0
+    static let stepFactor: CGFloat = 1.25
+
+    var scale: CGFloat = 1.0
+    var offset: CGSize = .zero
+    var isActive = false
+
+    func zoomIn() {
+        let next = min(Self.maxScale, scale * Self.stepFactor)
+        scale = next
+    }
+
+    func zoomOut() {
+        let next = max(Self.minScale, scale / Self.stepFactor)
+        scale = next <= 1.02 ? Self.minScale : next
+        if scale <= Self.minScale { offset = .zero }
+    }
+
+    func reset() {
+        scale = Self.minScale
+        offset = .zero
+    }
+
+    func toggleDoubleTapZoom() {
+        if scale > 1.05 {
+            reset()
+        } else {
+            scale = 2.0
+            offset = .zero
+        }
+    }
+}
+
 private final class PreviewWindow: NSWindow {
+    var onKeyShortcut: ((NSEvent) -> Bool)?
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { true }
 
     override func cancelOperation(_ sender: Any?) {
         close()
     }
+
+    override func sendEvent(_ event: NSEvent) {
+        if event.type == .keyDown, onKeyShortcut?(event) == true {
+            return
+        }
+        super.sendEvent(event)
+    }
 }
 
 private struct PreviewWindowChrome<Content: View>: View {
     let title: String
+    let chromeState: PreviewChromeState
+    let toggleExpand: () -> Void
     let close: () -> Void
     @ViewBuilder let content: Content
 
     var body: some View {
         VStack(spacing: 0) {
-            HStack(spacing: 12) {
+            HStack(spacing: 8) {
                 HStack(spacing: 0) {
                     Text(title)
                         .font(.system(size: 16, weight: .semibold))
@@ -208,7 +365,24 @@ private struct PreviewWindowChrome<Content: View>: View {
                 }
                 .frame(maxWidth: .infinity, minHeight: 28, alignment: .leading)
                 .contentShape(.rect)
-                .background(WindowDragArea())
+                .background(PreviewHeaderDragArea(onDoubleClick: toggleExpand))
+
+                Button(action: toggleExpand) {
+                    Image(systemName: chromeState.isExpanded
+                          ? "arrow.down.right.and.arrow.up.left"
+                          : "arrow.up.left.and.arrow.down.right")
+                        .font(.system(size: 11.5, weight: .semibold))
+                        .foregroundStyle(ThemeColor.kIcon)
+                        .frame(width: 28, height: 28)
+                }
+                .buttonStyle(PreviewGlassCircleButtonStyle())
+                .help(chromeState.isExpanded
+                      ? NSLocalizedString("还原窗口", comment: "")
+                      : NSLocalizedString("放大窗口", comment: ""))
+                .accessibilityLabel(chromeState.isExpanded
+                                    ? NSLocalizedString("还原窗口", comment: "")
+                                    : NSLocalizedString("放大窗口", comment: ""))
+                .accessibilityIdentifier("content-preview-expand")
 
                 Button(action: close) {
                     Image(mingCute: "xmark", size: 12.5)
@@ -216,6 +390,7 @@ private struct PreviewWindowChrome<Content: View>: View {
                         .frame(width: 28, height: 28)
                 }
                 .buttonStyle(PreviewGlassCircleButtonStyle())
+                .help(NSLocalizedString("关闭", comment: ""))
                 .accessibilityLabel(NSLocalizedString("关闭", comment: ""))
                 .accessibilityIdentifier("content-preview-close")
             }
@@ -225,6 +400,32 @@ private struct PreviewWindowChrome<Content: View>: View {
 
             content
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+    }
+}
+
+private struct PreviewHeaderDragArea: NSViewRepresentable {
+    let onDoubleClick: () -> Void
+
+    func makeNSView(context: Context) -> DragView {
+        let view = DragView()
+        view.onDoubleClick = onDoubleClick
+        return view
+    }
+
+    func updateNSView(_ view: DragView, context: Context) {
+        view.onDoubleClick = onDoubleClick
+    }
+
+    final class DragView: NSView {
+        var onDoubleClick: (() -> Void)?
+        override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+        override func mouseDown(with event: NSEvent) {
+            if event.clickCount == 2 {
+                onDoubleClick?()
+                return
+            }
+            window?.performDrag(with: event)
         }
     }
 }
@@ -241,11 +442,13 @@ private struct PreviewGlassCircleButtonStyle: ButtonStyle {
 private struct PreviewFileView: View {
     let file: PreviewFile
     let label: String
+    let zoomState: PreviewZoomState
     @State private var result: Result<PreviewFile.Content, Error>?
 
-    init(file: PreviewFile, label: String) {
+    init(file: PreviewFile, label: String, zoomState: PreviewZoomState) {
         self.file = file
         self.label = label
+        self.zoomState = zoomState
         if case .text(let text) = file {
             _result = State(initialValue: .success(.wrappedText(text)))
         }
@@ -255,7 +458,7 @@ private struct PreviewFileView: View {
         Group {
             switch result {
             case .success(.image(let image)):
-                PreviewImage(image: NSImage(cgImage: image, size: .zero), label: label)
+                PreviewImage(image: NSImage(cgImage: image, size: .zero), label: label, zoomState: zoomState)
             case .success(.video(let url)):
                 NativeVideoPreview(url: url, autoPlay: true)
                     .id(url)
@@ -290,12 +493,16 @@ private struct PreviewFileView: View {
 
 private final class PreviewPanel: NSPanel {
     var shortcut = LocalShortcutAction.launcherPreview.defaultShortcut
+    var onKeyShortcut: ((NSEvent) -> Bool)?
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { false }
 
     override func sendEvent(_ event: NSEvent) {
         if shortcut.matches(event) || LocalShortcutAction.launcherEscape.defaultShortcut.matches(event) {
             if !event.isARepeat { close() }
+            return
+        }
+        if event.type == .keyDown, onKeyShortcut?(event) == true {
             return
         }
         super.sendEvent(event)
@@ -305,14 +512,145 @@ private final class PreviewPanel: NSPanel {
 private struct PreviewImage: View {
     let image: NSImage
     let label: String
+    let zoomState: PreviewZoomState
+
+    @State private var pinchScale: CGFloat = 1.0
+    @State private var dragTranslation: CGSize = .zero
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private var effectiveScale: CGFloat {
+        min(PreviewZoomState.maxScale, max(PreviewZoomState.minScale, zoomState.scale * pinchScale))
+    }
+
+    private func clampedOffset(_ raw: CGSize, in viewport: CGSize, scale: CGFloat) -> CGSize {
+        guard scale > 1.001 else { return .zero }
+        let maxX = max(0, (viewport.width * (scale - 1)) / 2)
+        let maxY = max(0, (viewport.height * (scale - 1)) / 2)
+        return CGSize(
+            width: min(maxX, max(-maxX, raw.width)),
+            height: min(maxY, max(-maxY, raw.height))
+        )
+    }
 
     var body: some View {
-        Image(nsImage: image).resizable().scaledToFit()
-            .accessibilityLabel(label)
+        GeometryReader { viewport in
+            let scale = effectiveScale
+            let rawOffset = CGSize(
+                width: zoomState.offset.width + dragTranslation.width,
+                height: zoomState.offset.height + dragTranslation.height
+            )
+            let offset = clampedOffset(rawOffset, in: viewport.size, scale: scale)
+
+            ZStack(alignment: .bottom) {
+                Image(nsImage: image)
+                    .resizable()
+                    .scaledToFit()
+                    .accessibilityLabel(label)
+                    .frame(width: max(1, viewport.size.width - 40), height: max(1, viewport.size.height - 24))
+                    .scaleEffect(scale)
+                    .offset(offset)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .contentShape(.rect)
+                    .gesture(
+                        MagnifyGesture()
+                            .onChanged { value in
+                                pinchScale = value.magnification
+                            }
+                            .onEnded { value in
+                                let finalScale = min(PreviewZoomState.maxScale,
+                                                     max(PreviewZoomState.minScale, zoomState.scale * value.magnification))
+                                zoomState.scale = finalScale <= 1.02 ? PreviewZoomState.minScale : finalScale
+                                zoomState.offset = clampedOffset(zoomState.offset, in: viewport.size, scale: zoomState.scale)
+                                pinchScale = 1.0
+                            }
+                    )
+                    .simultaneousGesture(
+                        DragGesture(minimumDistance: 2)
+                            .onChanged { value in
+                                guard zoomState.scale > 1.001 else { return }
+                                dragTranslation = value.translation
+                            }
+                            .onEnded { value in
+                                guard zoomState.scale > 1.001 else {
+                                    dragTranslation = .zero
+                                    return
+                                }
+                                let combined = CGSize(
+                                    width: zoomState.offset.width + value.translation.width,
+                                    height: zoomState.offset.height + value.translation.height
+                                )
+                                zoomState.offset = clampedOffset(combined, in: viewport.size, scale: zoomState.scale)
+                                dragTranslation = .zero
+                            }
+                    )
+                    .onTapGesture(count: 2) {
+                        withAnimation(reduceMotion ? nil : .spring(response: 0.24, dampingFraction: 0.86)) {
+                            zoomState.toggleDoubleTapZoom()
+                        }
+                    }
+
+                HStack(spacing: 2) {
+                    Button {
+                        withAnimation(reduceMotion ? nil : .spring(response: 0.22, dampingFraction: 0.86)) {
+                            zoomState.zoomOut()
+                            zoomState.offset = clampedOffset(zoomState.offset, in: viewport.size, scale: zoomState.scale)
+                        }
+                    } label: {
+                        Image(systemName: "minus")
+                            .font(.system(size: 11.5, weight: .semibold))
+                            .foregroundStyle(ThemeColor.kIcon)
+                            .frame(width: 26, height: 26)
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(scale <= PreviewZoomState.minScale + 0.001)
+                    .opacity(scale <= PreviewZoomState.minScale + 0.001 ? 0.4 : 1)
+                    .help(NSLocalizedString("缩小", comment: ""))
+                    .accessibilityLabel(NSLocalizedString("缩小", comment: ""))
+                    .accessibilityIdentifier("content-preview-zoom-out")
+
+                    Button {
+                        withAnimation(reduceMotion ? nil : .spring(response: 0.22, dampingFraction: 0.86)) {
+                            zoomState.reset()
+                        }
+                    } label: {
+                        Text("\(Int(round(scale * 100)))%")
+                            .font(.system(size: 11.5, weight: .medium, design: .rounded))
+                            .monospacedDigit()
+                            .foregroundStyle(ThemeColor.kText)
+                            .frame(minWidth: 44, minHeight: 26)
+                    }
+                    .buttonStyle(.plain)
+                    .help(NSLocalizedString("重置缩放", comment: ""))
+                    .accessibilityLabel(NSLocalizedString("重置缩放", comment: ""))
+                    .accessibilityIdentifier("content-preview-zoom-reset")
+
+                    Button {
+                        withAnimation(reduceMotion ? nil : .spring(response: 0.22, dampingFraction: 0.86)) {
+                            zoomState.zoomIn()
+                        }
+                    } label: {
+                        Image(systemName: "plus")
+                            .font(.system(size: 11.5, weight: .semibold))
+                            .foregroundStyle(ThemeColor.kIcon)
+                            .frame(width: 26, height: 26)
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(scale >= PreviewZoomState.maxScale - 0.001)
+                    .opacity(scale >= PreviewZoomState.maxScale - 0.001 ? 0.4 : 1)
+                    .help(NSLocalizedString("放大", comment: ""))
+                    .accessibilityLabel(NSLocalizedString("放大", comment: ""))
+                    .accessibilityIdentifier("content-preview-zoom-in")
+                }
+                .padding(.horizontal, 6)
+                .padding(.vertical, 3)
+                .nativeGlassBackground(in: Capsule(), interactive: true)
+                .padding(.bottom, 16)
+            }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .padding(.horizontal, 20)
-            .padding(.top, 4)
-            .padding(.bottom, 20)
+            .clipped()
+        }
+        .onAppear { zoomState.isActive = true }
+        .onDisappear { zoomState.isActive = false }
     }
 }
 
