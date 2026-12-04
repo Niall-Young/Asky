@@ -565,6 +565,7 @@ private struct PreviewImage: View {
                     .scaleEffect(scale)
                     .offset(offset)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .clipped()
                     .contentShape(.rect)
                     .gesture(
                         MagnifyGesture()
@@ -616,7 +617,7 @@ private struct PreviewImage: View {
                             .foregroundStyle(ThemeColor.kIcon)
                             .frame(width: 26, height: 26)
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(PreviewZoomButtonStyle())
                     .disabled(scale <= PreviewZoomState.minScale + 0.001)
                     .opacity(scale <= PreviewZoomState.minScale + 0.001 ? 0.4 : 1)
                     .help(NSLocalizedString("缩小", comment: ""))
@@ -634,7 +635,7 @@ private struct PreviewImage: View {
                             .foregroundStyle(ThemeColor.kText)
                             .frame(minWidth: 44, minHeight: 26)
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(PreviewZoomButtonStyle())
                     .help(NSLocalizedString("重置缩放", comment: ""))
                     .accessibilityLabel(NSLocalizedString("重置缩放", comment: ""))
                     .accessibilityIdentifier("content-preview-zoom-reset")
@@ -649,7 +650,7 @@ private struct PreviewImage: View {
                             .foregroundStyle(ThemeColor.kIcon)
                             .frame(width: 26, height: 26)
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(PreviewZoomButtonStyle())
                     .disabled(scale >= PreviewZoomState.maxScale - 0.001)
                     .opacity(scale >= PreviewZoomState.maxScale - 0.001 ? 0.4 : 1)
                     .help(NSLocalizedString("放大", comment: ""))
@@ -658,14 +659,23 @@ private struct PreviewImage: View {
                 }
                 .padding(.horizontal, 6)
                 .padding(.vertical, 3)
-                .nativeGlassBackground(in: Capsule(), interactive: true)
+                .contentShape(Capsule())
+                .nativeGlassBackground(in: Capsule())
                 .padding(.bottom, 16)
+                .zIndex(1)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .clipped()
         }
         .onAppear { zoomState.isActive = true }
         .onDisappear { zoomState.isActive = false }
+    }
+}
+
+private struct PreviewZoomButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .contentShape(.rect)
+            .glassPointerFeedback(pressed: configuration.isPressed, in: Capsule(), scales: false)
     }
 }
 
