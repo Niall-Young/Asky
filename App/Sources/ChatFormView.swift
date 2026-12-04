@@ -543,59 +543,37 @@ private struct ChatCustomChoice: View {
     }
 }
 
-// MARK: - Combined Date & Time Field (Input-Styled Morphing Trigger + Liquid Glass Picker)
+// MARK: - Shared Overlay Picker Field Shell
 
-private struct ChatFormDateTimeField: View {
+private struct ChatFormOverlayPickerField<Icon: View, Popover: View>: View {
     let field: ChatForm.Field
     @Binding var value: String
     let active: Bool
+    var unitSuffix: String? = nil
+    let preferredSize: CGSize
+    let displayText: (String) -> String
+    @ViewBuilder let icon: () -> Icon
+    let popover: (FormPickerValueBox<String>, FormPickerOverlayController?) -> Popover
 
     @State private var anchorBox = ChatBubbleAnchorBox()
     @Environment(\.formPickerOverlay) private var pickerOverlay
 
     private var pickerID: String { "chat-form-picker-" + field.id }
     private var isPickerOpen: Bool { pickerOverlay?.isOpen(pickerID) == true }
-    private var displayValue: String { value.isEmpty ? field.initialDateTime() : value }
-
-    private func dateBinding(box: FormPickerValueBox<String>, overlay: FormPickerOverlayController?) -> Binding<Date> {
-        Binding(
-            get: {
-                (field.dateTimeComponents(box.value) ?? (Date(), field.initialTemporalValues())).date
-            },
-            set: { newDate in
-                let time = (field.dateTimeComponents(box.value) ?? (Date(), field.initialTemporalValues())).time
-                box.binding.wrappedValue = field.dateTimeString(date: newDate, time: time)
-                overlay?.notifyChanged()
-            }
-        )
-    }
-
-    private func timeBinding(box: FormPickerValueBox<String>, overlay: FormPickerOverlayController?) -> Binding<[Int]> {
-        Binding(
-            get: {
-                (field.dateTimeComponents(box.value) ?? (Date(), field.initialTemporalValues())).time
-            },
-            set: { newTime in
-                let date = (field.dateTimeComponents(box.value) ?? (Date(), field.initialTemporalValues())).date
-                box.binding.wrappedValue = field.dateTimeString(date: date, time: newTime)
-                overlay?.notifyChanged()
-            }
-        )
-    }
 
     var body: some View {
         ChatFormPickerTrigger(
-            text: displayValue,
+            text: displayText(value),
+            unitSuffix: unitSuffix,
             isOpen: isPickerOpen,
             active: active,
             fieldLabel: field.label,
             fieldMarkerID: "chat-form-field-" + field.id,
             pickerID: pickerID,
             anchorBox: anchorBox,
-            action: togglePicker
-        ) {
-            ChatFormClockGlyph(size: 15)
-        }
+            action: togglePicker,
+            icon: icon
+        )
         .onChange(of: active) { _, isActive in
             if !isActive, isPickerOpen { pickerOverlay?.dismiss(animated: false) }
         }
@@ -609,24 +587,59 @@ private struct ChatFormDateTimeField: View {
         overlay?.toggle(
             id: pickerID,
             anchor: anchor,
-            preferredSize: ChatFormDateTimePopover.preferredSize(for: field),
+            preferredSize: preferredSize,
             trigger: {
                 AnyView(ChatFormPickerTriggerContent(
-                    text: box.value.isEmpty ? field.initialDateTime() : box.value,
+                    text: displayText(box.value),
+                    unitSuffix: unitSuffix,
                     active: active,
-                    highlighted: true
-                ) {
-                    ChatFormClockGlyph(size: 15)
-                })
+                    highlighted: true,
+                    icon: icon
+                ))
             },
             content: {
-                AnyView(ChatFormDateTimePopover(
-                    field: field,
-                    date: dateBinding(box: box, overlay: overlay),
-                    timeValues: timeBinding(box: box, overlay: overlay)
-                ))
+                AnyView(popover(box, overlay))
             }
         )
+    }
+}
+
+// MARK: - Combined Date & Time Field (Input-Styled Morphing Trigger + Liquid Glass Picker)
+
+private struct ChatFormDateTimeField: View {
+    let field: ChatForm.Field
+    @Binding var value: String
+    let active: Bool
+
+    var body: some View {
+        ChatFormOverlayPickerField(
+            field: field,
+            value: $value,
+            active: active,
+            preferredSize: ChatFormDateTimePopover.preferredSize(for: field),
+            displayText: { $0.isEmpty ? field.initialDateTime() : $0 },
+            icon: { ChatFormClockGlyph(size: 15) }
+        ) { box, overlay in
+            ChatFormDateTimePopover(
+                field: field,
+                date: Binding(
+                    get: { (field.dateTimeComponents(box.value) ?? (Date(), field.initialTemporalValues())).date },
+                    set: { newDate in
+                        let time = (field.dateTimeComponents(box.value) ?? (Date(), field.initialTemporalValues())).time
+                        box.binding.wrappedValue = field.dateTimeString(date: newDate, time: time)
+                        overlay?.notifyChanged()
+                    }
+                ),
+                timeValues: Binding(
+                    get: { (field.dateTimeComponents(box.value) ?? (Date(), field.initialTemporalValues())).time },
+                    set: { newTime in
+                        let date = (field.dateTimeComponents(box.value) ?? (Date(), field.initialTemporalValues())).date
+                        box.binding.wrappedValue = field.dateTimeString(date: date, time: newTime)
+                        overlay?.notifyChanged()
+                    }
+                )
+            )
+        }
     }
 }
 
@@ -692,53 +705,17 @@ private struct ChatFormDateTimeRangeField: View {
     @Binding var value: String
     let active: Bool
 
-    @State private var anchorBox = ChatBubbleAnchorBox()
-    @Environment(\.formPickerOverlay) private var pickerOverlay
-
-    private var pickerID: String { "chat-form-picker-" + field.id }
-    private var isPickerOpen: Bool { pickerOverlay?.isOpen(pickerID) == true }
-    private var displayValue: String { field.displayRangeValue(value) }
-
     var body: some View {
-        ChatFormPickerTrigger(
-            text: displayValue,
-            isOpen: isPickerOpen,
+        ChatFormOverlayPickerField(
+            field: field,
+            value: $value,
             active: active,
-            fieldLabel: field.label,
-            fieldMarkerID: "chat-form-field-" + field.id,
-            pickerID: pickerID,
-            anchorBox: anchorBox,
-            action: togglePicker
-        ) {
-            ChatFormClockGlyph(size: 15)
-        }
-        .onChange(of: active) { _, isActive in
-            if !isActive, isPickerOpen { pickerOverlay?.dismiss(animated: false) }
-        }
-    }
-
-    private func togglePicker() {
-        guard let anchor = anchorBox.swiftUIFrameInWindow() else { return }
-        let overlay = pickerOverlay
-        let write = $value
-        let box = FormPickerValueBox(initial: value) { write.wrappedValue = $0 }
-        overlay?.toggle(
-            id: pickerID,
-            anchor: anchor,
             preferredSize: ChatFormDateTimeRangePopover.preferredSize(for: field),
-            trigger: {
-                AnyView(ChatFormPickerTriggerContent(
-                    text: field.displayRangeValue(box.value),
-                    active: active,
-                    highlighted: true
-                ) {
-                    ChatFormClockGlyph(size: 15)
-                })
-            },
-            content: {
-                AnyView(ChatFormDateTimeRangePopover(field: field, value: box.binding))
-            }
-        )
+            displayText: { field.displayRangeValue($0) },
+            icon: { ChatFormClockGlyph(size: 15) }
+        ) { box, _ in
+            ChatFormDateTimeRangePopover(field: field, value: box.binding)
+        }
     }
 }
 
@@ -968,63 +945,23 @@ private struct ChatFormDateField: View {
     @Binding var value: String
     let active: Bool
 
-    @State private var anchorBox = ChatBubbleAnchorBox()
-    @Environment(\.formPickerOverlay) private var pickerOverlay
-
-    private var pickerID: String { "chat-form-picker-" + field.id }
-    private var isPickerOpen: Bool { pickerOverlay?.isOpen(pickerID) == true }
-    private var displayValue: String { value.isEmpty ? ChatForm.dateString(Date()) : value }
-
-    private func dateBinding(box: FormPickerValueBox<String>, overlay: FormPickerOverlayController?) -> Binding<Date> {
-        Binding(
-            get: { ChatForm.date(box.value) ?? Date() },
-            set: { date in
-                box.binding.wrappedValue = ChatForm.dateString(date)
-                overlay?.notifyChanged()
-            }
-        )
-    }
-
     var body: some View {
-        ChatFormPickerTrigger(
-            text: displayValue,
-            isOpen: isPickerOpen,
+        ChatFormOverlayPickerField(
+            field: field,
+            value: $value,
             active: active,
-            fieldLabel: field.label,
-            fieldMarkerID: "chat-form-field-" + field.id,
-            pickerID: pickerID,
-            anchorBox: anchorBox,
-            action: togglePicker
-        ) {
-            Image(mingCute: "calendar", size: 15)
-        }
-        .onChange(of: active) { _, isActive in
-            if !isActive, isPickerOpen { pickerOverlay?.dismiss(animated: false) }
-        }
-    }
-
-    private func togglePicker() {
-        guard let anchor = anchorBox.swiftUIFrameInWindow() else { return }
-        let overlay = pickerOverlay
-        let write = $value
-        let box = FormPickerValueBox(initial: value) { write.wrappedValue = $0 }
-        overlay?.toggle(
-            id: pickerID,
-            anchor: anchor,
             preferredSize: ChatFormDatePopover.preferredSize,
-            trigger: {
-                AnyView(ChatFormPickerTriggerContent(
-                    text: box.value.isEmpty ? ChatForm.dateString(Date()) : box.value,
-                    active: active,
-                    highlighted: true
-                ) {
-                    Image(mingCute: "calendar", size: 15)
-                })
-            },
-            content: {
-                AnyView(ChatFormDatePopover(selection: dateBinding(box: box, overlay: overlay)))
-            }
-        )
+            displayText: { $0.isEmpty ? ChatForm.dateString(Date()) : $0 },
+            icon: { Image(mingCute: "calendar", size: 15) }
+        ) { box, overlay in
+            ChatFormDatePopover(selection: Binding(
+                get: { ChatForm.date(box.value) ?? Date() },
+                set: { date in
+                    box.binding.wrappedValue = ChatForm.dateString(date)
+                    overlay?.notifyChanged()
+                }
+            ))
+        }
     }
 }
 
@@ -1050,53 +987,17 @@ private struct ChatFormDateRangeField: View {
     @Binding var value: String
     let active: Bool
 
-    @State private var anchorBox = ChatBubbleAnchorBox()
-    @Environment(\.formPickerOverlay) private var pickerOverlay
-
-    private var pickerID: String { "chat-form-picker-" + field.id }
-    private var isPickerOpen: Bool { pickerOverlay?.isOpen(pickerID) == true }
-    private var displayValue: String { field.displayRangeValue(value) }
-
     var body: some View {
-        ChatFormPickerTrigger(
-            text: displayValue,
-            isOpen: isPickerOpen,
+        ChatFormOverlayPickerField(
+            field: field,
+            value: $value,
             active: active,
-            fieldLabel: field.label,
-            fieldMarkerID: "chat-form-field-" + field.id,
-            pickerID: pickerID,
-            anchorBox: anchorBox,
-            action: togglePicker
-        ) {
-            Image(mingCute: "calendar", size: 15)
-        }
-        .onChange(of: active) { _, isActive in
-            if !isActive, isPickerOpen { pickerOverlay?.dismiss(animated: false) }
-        }
-    }
-
-    private func togglePicker() {
-        guard let anchor = anchorBox.swiftUIFrameInWindow() else { return }
-        let overlay = pickerOverlay
-        let write = $value
-        let box = FormPickerValueBox(initial: value) { write.wrappedValue = $0 }
-        overlay?.toggle(
-            id: pickerID,
-            anchor: anchor,
             preferredSize: ChatFormDateRangePopover.preferredSize,
-            trigger: {
-                AnyView(ChatFormPickerTriggerContent(
-                    text: field.displayRangeValue(box.value),
-                    active: active,
-                    highlighted: true
-                ) {
-                    Image(mingCute: "calendar", size: 15)
-                })
-            },
-            content: {
-                AnyView(ChatFormDateRangePopover(field: field, value: box.binding))
-            }
-        )
+            displayText: { field.displayRangeValue($0) },
+            icon: { Image(mingCute: "calendar", size: 15) }
+        ) { box, _ in
+            ChatFormDateRangePopover(field: field, value: box.binding)
+        }
     }
 }
 
@@ -1197,15 +1098,6 @@ private struct ChatFormTemporalField: View {
     @Binding var value: String
     let active: Bool
 
-    @State private var anchorBox = ChatBubbleAnchorBox()
-    @Environment(\.formPickerOverlay) private var pickerOverlay
-
-    private var pickerID: String { "chat-form-picker-" + field.id }
-    private var isPickerOpen: Bool { pickerOverlay?.isOpen(pickerID) == true }
-    private var displayValue: String {
-        value.isEmpty ? field.temporalString(field.initialTemporalValues()) : value
-    }
-
     private var unitSuffix: String? {
         if field.type == .duration, field.timeUnits.count == 1, let unit = field.timeUnits.first {
             return NSLocalizedString(unit.label, comment: "")
@@ -1213,59 +1105,24 @@ private struct ChatFormTemporalField: View {
         return nil
     }
 
-    private func temporalBinding(box: FormPickerValueBox<String>, overlay: FormPickerOverlayController?) -> Binding<[Int]> {
-        Binding(
-            get: { field.temporalValues(box.value) ?? field.initialTemporalValues() },
-            set: { numbers in
-                box.binding.wrappedValue = field.temporalString(numbers)
-                overlay?.notifyChanged()
-            }
-        )
-    }
-
     var body: some View {
-        ChatFormPickerTrigger(
-            text: displayValue,
-            unitSuffix: unitSuffix,
-            isOpen: isPickerOpen,
+        ChatFormOverlayPickerField(
+            field: field,
+            value: $value,
             active: active,
-            fieldLabel: field.label,
-            fieldMarkerID: "chat-form-field-" + field.id,
-            pickerID: pickerID,
-            anchorBox: anchorBox,
-            action: togglePicker
-        ) {
-            ChatFormClockGlyph(size: 15)
-        }
-        .onChange(of: active) { _, isActive in
-            if !isActive, isPickerOpen { pickerOverlay?.dismiss(animated: false) }
-        }
-    }
-
-    private func togglePicker() {
-        guard let anchor = anchorBox.swiftUIFrameInWindow() else { return }
-        let overlay = pickerOverlay
-        let suffix = unitSuffix
-        let write = $value
-        let box = FormPickerValueBox(initial: value) { write.wrappedValue = $0 }
-        overlay?.toggle(
-            id: pickerID,
-            anchor: anchor,
+            unitSuffix: unitSuffix,
             preferredSize: ChatFormTemporalPopover.preferredSize(for: field),
-            trigger: {
-                AnyView(ChatFormPickerTriggerContent(
-                    text: box.value.isEmpty ? field.temporalString(field.initialTemporalValues()) : box.value,
-                    unitSuffix: suffix,
-                    active: active,
-                    highlighted: true
-                ) {
-                    ChatFormClockGlyph(size: 15)
-                })
-            },
-            content: {
-                AnyView(ChatFormTemporalPopover(field: field, values: temporalBinding(box: box, overlay: overlay)))
-            }
-        )
+            displayText: { $0.isEmpty ? field.temporalString(field.initialTemporalValues()) : $0 },
+            icon: { ChatFormClockGlyph(size: 15) }
+        ) { box, overlay in
+            ChatFormTemporalPopover(field: field, values: Binding(
+                get: { field.temporalValues(box.value) ?? field.initialTemporalValues() },
+                set: { numbers in
+                    box.binding.wrappedValue = field.temporalString(numbers)
+                    overlay?.notifyChanged()
+                }
+            ))
+        }
     }
 }
 
@@ -1316,53 +1173,17 @@ private struct ChatFormTimeRangeField: View {
     @Binding var value: String
     let active: Bool
 
-    @State private var anchorBox = ChatBubbleAnchorBox()
-    @Environment(\.formPickerOverlay) private var pickerOverlay
-
-    private var pickerID: String { "chat-form-picker-" + field.id }
-    private var isPickerOpen: Bool { pickerOverlay?.isOpen(pickerID) == true }
-    private var displayValue: String { field.displayRangeValue(value) }
-
     var body: some View {
-        ChatFormPickerTrigger(
-            text: displayValue,
-            isOpen: isPickerOpen,
+        ChatFormOverlayPickerField(
+            field: field,
+            value: $value,
             active: active,
-            fieldLabel: field.label,
-            fieldMarkerID: "chat-form-field-" + field.id,
-            pickerID: pickerID,
-            anchorBox: anchorBox,
-            action: togglePicker
-        ) {
-            ChatFormClockGlyph(size: 15)
-        }
-        .onChange(of: active) { _, isActive in
-            if !isActive, isPickerOpen { pickerOverlay?.dismiss(animated: false) }
-        }
-    }
-
-    private func togglePicker() {
-        guard let anchor = anchorBox.swiftUIFrameInWindow() else { return }
-        let overlay = pickerOverlay
-        let write = $value
-        let box = FormPickerValueBox(initial: value) { write.wrappedValue = $0 }
-        overlay?.toggle(
-            id: pickerID,
-            anchor: anchor,
             preferredSize: ChatFormTimeRangePopover.preferredSize(for: field),
-            trigger: {
-                AnyView(ChatFormPickerTriggerContent(
-                    text: field.displayRangeValue(box.value),
-                    active: active,
-                    highlighted: true
-                ) {
-                    ChatFormClockGlyph(size: 15)
-                })
-            },
-            content: {
-                AnyView(ChatFormTimeRangePopover(field: field, value: box.binding))
-            }
-        )
+            displayText: { field.displayRangeValue($0) },
+            icon: { ChatFormClockGlyph(size: 15) }
+        ) { box, _ in
+            ChatFormTimeRangePopover(field: field, value: box.binding)
+        }
     }
 }
 
@@ -2153,127 +1974,23 @@ private struct ChatFormSubmitButton: View {
     }
 
     var body: some View {
-        ChatFormSubmitPushButton(title: title, action: action)
-            .fixedSize()
-            .actionArrowCursor(enabled: enabled)
-    }
-}
-
-private struct ChatFormSubmitPushButton: View {
-    let title: String
-    let action: () -> Void
-    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
-    @Environment(\.colorSchemeContrast) private var contrast
-
-    var body: some View {
-        if #available(macOS 26, *), !SurfaceCompatibility.useLegacyMaterial,
-           !reduceTransparency, contrast != .increased {
-            ChatFormNativeGlassSubmitButton(title: title, action: action)
-        } else {
-            ChatFormLegacySubmitButton(title: title, action: action)
-        }
-    }
-}
-
-@available(macOS 26, *)
-private struct ChatFormNativeGlassSubmitButton: NSViewRepresentable {
-    let title: String
-    let action: () -> Void
-
-    @Environment(\.isEnabled) private var enabled
-    @Environment(\.colorScheme) private var scheme
-
-    private static let buttonFont = NSFont.systemFont(ofSize: 14, weight: .medium)
-
-    func makeCoordinator() -> Coordinator { Coordinator(action: action) }
-
-    func makeNSView(context: Context) -> NSButton {
-        let button = NSButton(title: title, target: context.coordinator, action: #selector(Coordinator.press))
-        button.font = Self.buttonFont
-        button.controlSize = .extraLarge
-        button.identifier = NSUserInterfaceItemIdentifier("chat-form-submit")
-        button.setAccessibilityIdentifier("chat-form-submit")
-        return button
-    }
-
-    func updateNSView(_ button: NSButton, context: Context) {
-        context.coordinator.action = action
-        if button.isEnabled != enabled { button.isEnabled = enabled }
-        if button.title != title { button.title = title }
-        if button.font != Self.buttonFont { button.font = Self.buttonFont }
-        button.identifier = NSUserInterfaceItemIdentifier("chat-form-submit")
-        button.setAccessibilityIdentifier("chat-form-submit")
-        button.setAccessibilityLabel(title)
-        if button.controlSize != .extraLarge { button.controlSize = .extraLarge }
-        if !button.isBordered { button.isBordered = true }
-        if button.bezelStyle != .glass { button.bezelStyle = .glass }
-        if button.borderShape != .capsule { button.borderShape = .capsule }
-        if button.tintProminence != .primary { button.tintProminence = .primary }
-        button.bezelColor = NSColor(SettingsPalette.monochromeTint(scheme))
-    }
-
-    func sizeThatFits(_ proposal: ProposedViewSize, nsView: NSButton, context: Context) -> CGSize? {
-        // AppKit's macOS 26 .glass/.extraLarge NSButton reports an unstable intrinsicContentSize
-        // across key/firstResponder transitions (e.g. 25pt vs 37pt), which shifts the form layout
-        // vertically by 1pt whenever an input field gains or loses focus. Keep dimensions deterministic.
-        let titleWidth = ceil((title as NSString).size(withAttributes: [.font: Self.buttonFont]).width)
-        return CGSize(width: max(titleWidth + 32, 96), height: 36)
-    }
-
-    @MainActor
-    final class Coordinator: NSObject {
-        var action: () -> Void
-        init(action: @escaping () -> Void) { self.action = action }
-        @objc func press() { action() }
-    }
-}
-
-private struct ChatFormLegacySubmitButton: NSViewRepresentable {
-    let title: String
-    let action: () -> Void
-
-    @Environment(\.isEnabled) private var enabled
-    @Environment(\.colorScheme) private var scheme
-
-    private static let buttonFont = NSFont.systemFont(ofSize: 14, weight: .medium)
-
-    func makeCoordinator() -> Coordinator { Coordinator(action: action) }
-
-    func makeNSView(context: Context) -> LegacyCompatibleButton {
-        let button = LegacyCompatibleButton(title: title, target: context.coordinator, action: #selector(Coordinator.press))
-        button.font = Self.buttonFont
-        button.controlSize = .large
-        button.isBordered = false
-        button.identifier = NSUserInterfaceItemIdentifier("chat-form-submit")
-        button.setAccessibilityIdentifier("chat-form-submit")
-        return button
-    }
-
-    func updateNSView(_ button: LegacyCompatibleButton, context: Context) {
-        context.coordinator.action = action
-        if button.isEnabled != enabled { button.isEnabled = enabled }
-        if button.title != title { button.title = title }
-        if button.font != Self.buttonFont { button.font = Self.buttonFont }
-        button.identifier = NSUserInterfaceItemIdentifier("chat-form-submit")
-        button.setAccessibilityIdentifier("chat-form-submit")
-        button.setAccessibilityLabel(title)
-        if button.controlSize != .large { button.controlSize = .large }
-        if button.isBordered { button.isBordered = false }
-        button.bezelColor = nil
-        button.legacyScheme = scheme
-        button.legacyRole = .prominent
-    }
-
-    func sizeThatFits(_ proposal: ProposedViewSize, nsView: LegacyCompatibleButton, context: Context) -> CGSize? {
-        let titleWidth = ceil((title as NSString).size(withAttributes: [.font: Self.buttonFont]).width)
-        return CGSize(width: max(titleWidth + 40, 96), height: ChatFormMetrics.controlHeight)
-    }
-
-    @MainActor
-    final class Coordinator: NSObject {
-        var action: () -> Void
-        init(action: @escaping () -> Void) { self.action = action }
-        @objc func press() { action() }
+        // Deterministic sizing avoids macOS 26 .glass/.extraLarge NSButton's unstable intrinsicContentSize
+        // across key/firstResponder transitions (1pt vertical jitter on focus change).
+        AppDialogActionButton(
+            title,
+            role: .prominent,
+            accessibilityID: "chat-form-submit",
+            sizing: .deterministic(
+                glassPadding: 32,
+                legacyPadding: 40,
+                minWidth: 96,
+                glassHeight: 36,
+                legacyHeight: ChatFormMetrics.controlHeight
+            ),
+            action: action
+        )
+        .fixedSize()
+        .actionArrowCursor(enabled: enabled)
     }
 }
 

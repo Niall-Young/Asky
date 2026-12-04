@@ -1,4 +1,5 @@
 import Foundation
+import os
 
 /// Ordered schema migrations, tracked with PRAGMA user_version.
 public enum Schema {
@@ -79,6 +80,15 @@ public enum Schema {
         "ALTER TABLE messages ADD COLUMN presentation_json TEXT;",
         // v7: failed history file deletions survive process exits and can be retried.
         "CREATE TABLE conversation_file_cleanup (path TEXT PRIMARY KEY, kind TEXT NOT NULL);",
+        // v8: indexes for clipboard deduplication/pagination, message timeline, conversations, and executions.
+        """
+        CREATE INDEX IF NOT EXISTS clipboard_content_hash ON clipboard(content_hash);
+        CREATE INDEX IF NOT EXISTS clipboard_created_id ON clipboard(created_at DESC, id DESC);
+        CREATE INDEX IF NOT EXISTS messages_created_id ON messages(created_at DESC, id DESC);
+        CREATE INDEX IF NOT EXISTS messages_role_created_id ON messages(role, created_at DESC, id DESC);
+        CREATE INDEX IF NOT EXISTS conversations_updated ON conversations(updated_at DESC);
+        CREATE INDEX IF NOT EXISTS executions_lookup ON executions(origin, tool, status, updated_at DESC);
+        """,
     ]
 
     public static func migrate(_ db: Database) throws {
@@ -119,6 +129,8 @@ public enum FTSQuery {
 public final class LocalStore: Sendable {
     public let db: Database
     public let root: URL
+    private let settingsRev = OSAllocatedUnfairLock<UInt64>(initialState: 0)
+    public var settingsRevision: UInt64 { settingsRev.withLock { $0 } }
 
     public var attachmentsDirectory: URL { root.appendingPathComponent("Attachments", isDirectory: true) }
     public var clipboardDirectory: URL { root.appendingPathComponent("Clipboard", isDirectory: true) }
@@ -162,6 +174,7 @@ public final class LocalStore: Sendable {
         } else {
             _ = try? db.run("DELETE FROM settings WHERE key = ?", [key])
         }
+        settingsRev.withLock { $0 &+= 1 }
     }
 
     public func codableSetting<T: Decodable>(_ key: String, as: T.Type) -> T? {

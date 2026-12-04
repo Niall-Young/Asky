@@ -1106,11 +1106,147 @@ private struct CompatibleTranscriptScroll<Content: View>: View {
     var onNearBottom: () -> Void = {}
     @ViewBuilder var content: Content
 
+    @State private var bottomState = TranscriptBottomState()
+    @State private var bottomTask: Task<Void, Never>?
+    @State private var submissionTask: Task<Void, Never>?
+    @State private var replyTask: Task<Void, Never>?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private var useModernScroll: Bool {
+        if #available(macOS 15, *), !SurfaceCompatibility.useMacOS14Compatibility { return true }
+        return false
+    }
+
+    private func cancelAlignmentTasks() {
+        bottomTask?.cancel()
+        submissionTask?.cancel()
+        replyTask?.cancel()
+    }
+
     var body: some View {
-        if #available(macOS 15, *), !SurfaceCompatibility.useMacOS14Compatibility {
-            ModernTranscriptScroll(submittedMessageID: submittedMessageID, isWaiting: isWaiting, completedReplyID: completedReplyID, viewport: viewport, scrollActivity: scrollActivity, composerCompact: composerCompact, bottomInset: bottomInset, replyNavigation: replyNavigation, hasNewer: hasNewer, loadLatest: loadLatest, onNearTop: onNearTop, onNearBottom: onNearBottom, content: content)
+        ScrollView {
+            content.background {
+                TranscriptPosition(viewport: viewport, scrollActivity: scrollActivity,
+                                   initialReplyID: isWaiting ? nil : completedReplyID,
+                                   detectsScrollWheel: !useModernScroll,
+                                   onChange: { [bottomState, composerCompact, hasNewer] atBottom in
+                                       let wasAtBottom = bottomState.isAtBottom
+                                       bottomState.update(atBottom)
+                                       if !wasAtBottom && atBottom && !hasNewer {
+                                           composerCompact.expand()
+                                       }
+                                   },
+                                   onUserScroll: {
+                                       cancelAlignmentTasks()
+                                       viewport.followsLatestContent = false
+                                       viewport.readerMoved = true
+                                       if viewport.isScrollable {
+                                           composerCompact.collapse()
+                                       }
+                                   },
+                                   onUserScrollEnd: { [bottomState, composerCompact, hasNewer] in
+                                       if bottomState.isAtBottom && !hasNewer {
+                                           composerCompact.expand()
+                                       }
+                                   },
+                                   onNearTop: onNearTop,
+                                   onNearBottom: onNearBottom)
+            }
+        }
+        .coordinateSpace(name: "transcriptScroll")
+        .environment(\.transcriptVisibleInsets, EdgeInsets(top: AgentLayout.headerHeight + 8, leading: 0, bottom: bottomInset + 8, trailing: 0))
+        .scrollIndicators(.hidden)
+        .onDisappear { cancelAlignmentTasks(); viewport.followsLatestContent = false; viewport.cancelReadingAnchor(); scrollActivity.reset(); composerCompact.expand() }
+        .onChange(of: replyNavigation) { _, request in
+            guard let request else { return }
+            cancelAlignmentTasks()
+            viewport.revealReply(request.messageID, reduceMotion: reduceMotion)
+        }
+        .onChange(of: isWaiting) { _, waiting in
+            if !waiting { submissionTask?.cancel() }
+        }
+        .onChange(of: completedReplyID) { oldID, newID in
+            viewport.followsLatestContent = false
+            if let newID, newID != oldID, !viewport.readerMoved {
+                cancelAlignmentTasks()
+                replyTask = alignTranscriptContent(viewport: viewport, replyID: newID)
+            }
+        }
+        .modifier(TranscriptScrollPlatformModifier(
+            useModernScroll: useModernScroll,
+            viewport: viewport,
+            scrollActivity: scrollActivity,
+            bottomState: bottomState,
+            composerCompact: composerCompact,
+            hasNewer: hasNewer,
+            onCancelTasks: cancelAlignmentTasks
+        ))
+        .onAppear {
+            viewport.readerMoved = false
+            viewport.followsLatestContent = true
+            bottomTask?.cancel()
+            bottomTask = alignTranscriptContent(viewport: viewport, replyID: isWaiting ? nil : completedReplyID)
+        }
+        .overlay(alignment: .bottom) {
+            TranscriptReturnToBottomOverlay(bottomState: bottomState, composerCompact: composerCompact, hasNewer: hasNewer, bottomInset: bottomInset) {
+                cancelAlignmentTasks()
+                composerCompact.expand()
+                loadLatest()
+                bottomTask = viewport.returnToBottom(reduceMotion: reduceMotion)
+            }
+        }
+        .onChange(of: submittedMessageID) { oldID, newID in
+            // A new outgoing message resumes normal bottom-following, even after manual reading.
+            viewport.followsLatestContent = false
+            if let newID, newID != oldID, isWaiting {
+                cancelAlignmentTasks()
+                viewport.readerMoved = false
+                composerCompact.expand()
+                submissionTask = alignTranscriptContent(viewport: viewport, replyID: nil)
+            }
+        }
+    }
+}
+
+private struct TranscriptScrollPlatformModifier: ViewModifier {
+    let useModernScroll: Bool
+    let viewport: TranscriptViewport
+    let scrollActivity: TranscriptScrollActivity
+    let bottomState: TranscriptBottomState
+    let composerCompact: ComposerCompactState
+    let hasNewer: Bool
+    let onCancelTasks: () -> Void
+
+    func body(content: Content) -> some View {
+        if #available(macOS 15, *), useModernScroll {
+            content
+                // Open at the latest message; starting at the top made the first frame jump down.
+                .defaultScrollAnchor(.bottom, for: .initialOffset)
+                .defaultScrollAnchor(.top, for: .sizeChanges)
+                .onScrollPhaseChange { _, phase in
+                    switch phase {
+                    case .interacting, .decelerating:
+                        scrollActivity.beginScrolling()
+                        if phase == .interacting, viewport.isScrollable {
+                            composerCompact.collapse()
+                        }
+                    case .idle:
+                        scrollActivity.endScrolling()
+                        if bottomState.isAtBottom && !hasNewer {
+                            composerCompact.expand()
+                        }
+                    default:
+                        break
+                    }
+                    if phase == .interacting || phase == .tracking {
+                        viewport.handleScrollPhaseChange(isTrackingOnly: phase == .tracking)
+                        viewport.followsLatestContent = false
+                        onCancelTasks()
+                        viewport.readerMoved = true
+                    }
+                }
         } else {
-            LegacyTranscriptScroll(submittedMessageID: submittedMessageID, isWaiting: isWaiting, completedReplyID: completedReplyID, viewport: viewport, scrollActivity: scrollActivity, composerCompact: composerCompact, bottomInset: bottomInset, replyNavigation: replyNavigation, hasNewer: hasNewer, loadLatest: loadLatest, onNearTop: onNearTop, onNearBottom: onNearBottom, content: content)
+            content.defaultScrollAnchor(.top)
         }
     }
 }
@@ -1788,139 +1924,6 @@ private struct TranscriptReturnToBottomOverlay: View {
     }
 }
 
-@available(macOS 15, *)
-private struct ModernTranscriptScroll<Content: View>: View {
-    let submittedMessageID: String?
-    let isWaiting: Bool
-    let completedReplyID: String?
-    let viewport: TranscriptViewport
-    let scrollActivity: TranscriptScrollActivity
-    let composerCompact: ComposerCompactState
-    let bottomInset: CGFloat
-    var replyNavigation: AgentModel.ReplyNavigation?
-    var hasNewer = false
-    var loadLatest: () -> Void = {}
-    var onNearTop: () -> Void = {}
-    var onNearBottom: () -> Void = {}
-    var content: Content
-    @State private var bottomState = TranscriptBottomState()
-    @State private var bottomTask: Task<Void, Never>?
-    @State private var submissionTask: Task<Void, Never>?
-    @State private var replyTask: Task<Void, Never>?
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    var body: some View {
-        ScrollView {
-            content.background {
-                TranscriptPosition(viewport: viewport, scrollActivity: scrollActivity,
-                                   initialReplyID: isWaiting ? nil : completedReplyID,
-                                   onChange: { [bottomState, composerCompact, hasNewer] atBottom in
-                                       let wasAtBottom = bottomState.isAtBottom
-                                       bottomState.update(atBottom)
-                                       if !wasAtBottom && atBottom && !hasNewer {
-                                           composerCompact.expand()
-                                       }
-                                   },
-                                   onUserScroll: {
-                                       bottomTask?.cancel()
-                                       submissionTask?.cancel()
-                                       replyTask?.cancel()
-                                       viewport.followsLatestContent = false
-                                       viewport.readerMoved = true
-                                       if viewport.isScrollable {
-                                           composerCompact.collapse()
-                                       }
-                                   },
-                                   onUserScrollEnd: { [bottomState, composerCompact, hasNewer] in
-                                       if bottomState.isAtBottom && !hasNewer {
-                                           composerCompact.expand()
-                                       }
-                                   },
-                                   onNearTop: onNearTop,
-                                   onNearBottom: onNearBottom)
-            }
-        }
-        .coordinateSpace(name: "transcriptScroll")
-        .environment(\.transcriptVisibleInsets, EdgeInsets(top: AgentLayout.headerHeight + 8, leading: 0, bottom: bottomInset + 8, trailing: 0))
-        .scrollIndicators(.hidden)
-        .onDisappear { bottomTask?.cancel(); submissionTask?.cancel(); replyTask?.cancel(); viewport.followsLatestContent = false; viewport.cancelReadingAnchor(); scrollActivity.reset(); composerCompact.expand() }
-        .onChange(of: replyNavigation) { _, request in
-            guard let request else { return }
-            bottomTask?.cancel()
-            submissionTask?.cancel()
-            replyTask?.cancel()
-            viewport.revealReply(request.messageID, reduceMotion: reduceMotion)
-        }
-        .onChange(of: isWaiting) { _, waiting in
-            if !waiting { submissionTask?.cancel() }
-        }
-        .onChange(of: completedReplyID) { oldID, newID in
-            viewport.followsLatestContent = false
-            if let newID, newID != oldID, !viewport.readerMoved {
-                bottomTask?.cancel()
-                submissionTask?.cancel()
-                replyTask?.cancel()
-                replyTask = alignTranscriptContent(viewport: viewport, replyID: newID)
-            }
-        }
-        // Open at the latest message; starting at the top made the first frame jump down.
-        .defaultScrollAnchor(.bottom, for: .initialOffset)
-        .defaultScrollAnchor(.top, for: .sizeChanges)
-        .onScrollPhaseChange { _, phase in
-            switch phase {
-            case .interacting, .decelerating:
-                scrollActivity.beginScrolling()
-                if phase == .interacting, viewport.isScrollable {
-                    composerCompact.collapse()
-                }
-            case .idle:
-                scrollActivity.endScrolling()
-                if bottomState.isAtBottom && !hasNewer {
-                    composerCompact.expand()
-                }
-            default:
-                break
-            }
-            if phase == .interacting || phase == .tracking {
-                viewport.handleScrollPhaseChange(isTrackingOnly: phase == .tracking)
-                viewport.followsLatestContent = false
-                bottomTask?.cancel()
-                submissionTask?.cancel()
-                replyTask?.cancel()
-                viewport.readerMoved = true
-            }
-        }
-        .onAppear {
-            viewport.readerMoved = false
-            viewport.followsLatestContent = true
-            bottomTask?.cancel()
-            bottomTask = alignTranscriptContent(viewport: viewport, replyID: isWaiting ? nil : completedReplyID)
-        }
-        .overlay(alignment: .bottom) {
-            TranscriptReturnToBottomOverlay(bottomState: bottomState, composerCompact: composerCompact, hasNewer: hasNewer, bottomInset: bottomInset) {
-                bottomTask?.cancel()
-                submissionTask?.cancel()
-                replyTask?.cancel()
-                composerCompact.expand()
-                loadLatest()
-                bottomTask = viewport.returnToBottom(reduceMotion: reduceMotion)
-            }
-        }
-        .onChange(of: submittedMessageID) { oldID, newID in
-            // A new outgoing message resumes normal bottom-following, even after manual reading.
-            viewport.followsLatestContent = false
-            if let newID, newID != oldID, isWaiting {
-                bottomTask?.cancel()
-                submissionTask?.cancel()
-                replyTask?.cancel()
-                viewport.readerMoved = false
-                composerCompact.expand()
-                submissionTask = alignTranscriptContent(viewport: viewport, replyID: nil)
-            }
-        }
-    }
-}
-
 /// AppKit bounds notifications cover wheel events and programmatic scrolling on all supported systems.
 private struct TranscriptPosition: NSViewRepresentable {
     let viewport: TranscriptViewport
@@ -2096,112 +2099,6 @@ private struct TranscriptPosition: NSViewRepresentable {
         deinit {
             NotificationCenter.default.removeObserver(self)
             if let wheelMonitor { NSEvent.removeMonitor(wheelMonitor) }
-        }
-    }
-}
-
-private struct LegacyTranscriptScroll<Content: View>: View {
-    let submittedMessageID: String?
-    let isWaiting: Bool
-    let completedReplyID: String?
-    let viewport: TranscriptViewport
-    let scrollActivity: TranscriptScrollActivity
-    let composerCompact: ComposerCompactState
-    let bottomInset: CGFloat
-    var replyNavigation: AgentModel.ReplyNavigation?
-    var hasNewer = false
-    var loadLatest: () -> Void = {}
-    var onNearTop: () -> Void = {}
-    var onNearBottom: () -> Void = {}
-    var content: Content
-    @State private var bottomState = TranscriptBottomState()
-    @State private var bottomTask: Task<Void, Never>?
-    @State private var submissionTask: Task<Void, Never>?
-    @State private var replyTask: Task<Void, Never>?
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    var body: some View {
-        ScrollView {
-            content.background {
-                TranscriptPosition(viewport: viewport, scrollActivity: scrollActivity,
-                                   initialReplyID: isWaiting ? nil : completedReplyID,
-                                   detectsScrollWheel: true,
-                                   onChange: { [bottomState, composerCompact, hasNewer] atBottom in
-                                       let wasAtBottom = bottomState.isAtBottom
-                                       bottomState.update(atBottom)
-                                       if !wasAtBottom && atBottom && !hasNewer {
-                                           composerCompact.expand()
-                                       }
-                                   },
-                                   onUserScroll: {
-                                       bottomTask?.cancel()
-                                       submissionTask?.cancel()
-                                       replyTask?.cancel()
-                                       viewport.followsLatestContent = false
-                                       viewport.readerMoved = true
-                                       if viewport.isScrollable {
-                                           composerCompact.collapse()
-                                       }
-                                   },
-                                   onUserScrollEnd: { [bottomState, composerCompact, hasNewer] in
-                                       if bottomState.isAtBottom && !hasNewer {
-                                           composerCompact.expand()
-                                       }
-                                   },
-                                   onNearTop: onNearTop,
-                                   onNearBottom: onNearBottom)
-            }
-        }
-        .coordinateSpace(name: "transcriptScroll")
-        .environment(\.transcriptVisibleInsets, EdgeInsets(top: AgentLayout.headerHeight + 8, leading: 0, bottom: bottomInset + 8, trailing: 0))
-        .scrollIndicators(.hidden)
-        .onDisappear { bottomTask?.cancel(); submissionTask?.cancel(); replyTask?.cancel(); viewport.followsLatestContent = false; viewport.cancelReadingAnchor(); scrollActivity.reset(); composerCompact.expand() }
-        .onChange(of: replyNavigation) { _, request in
-            guard let request else { return }
-            bottomTask?.cancel()
-            submissionTask?.cancel()
-            replyTask?.cancel()
-            viewport.revealReply(request.messageID, reduceMotion: reduceMotion)
-        }
-        .onChange(of: isWaiting) { _, waiting in
-            if !waiting { submissionTask?.cancel() }
-        }
-        .onChange(of: completedReplyID) { oldID, newID in
-            viewport.followsLatestContent = false
-            if let newID, newID != oldID, !viewport.readerMoved {
-                bottomTask?.cancel()
-                submissionTask?.cancel()
-                replyTask?.cancel()
-                replyTask = alignTranscriptContent(viewport: viewport, replyID: newID)
-            }
-        }
-        .defaultScrollAnchor(.top)
-        .onAppear {
-            viewport.readerMoved = false
-            viewport.followsLatestContent = true
-            bottomTask?.cancel()
-            bottomTask = alignTranscriptContent(viewport: viewport, replyID: isWaiting ? nil : completedReplyID)
-        }
-        .overlay(alignment: .bottom) {
-            TranscriptReturnToBottomOverlay(bottomState: bottomState, composerCompact: composerCompact, hasNewer: hasNewer, bottomInset: bottomInset) {
-                bottomTask?.cancel()
-                submissionTask?.cancel()
-                replyTask?.cancel()
-                composerCompact.expand()
-                loadLatest()
-                bottomTask = viewport.returnToBottom(reduceMotion: reduceMotion)
-            }
-        }
-        .onChange(of: submittedMessageID) { oldID, newID in
-            viewport.followsLatestContent = false
-            if let newID, newID != oldID, isWaiting {
-                bottomTask?.cancel()
-                submissionTask?.cancel()
-                replyTask?.cancel()
-                viewport.readerMoved = false
-                composerCompact.expand()
-                submissionTask = alignTranscriptContent(viewport: viewport, replyID: nil)
-            }
         }
     }
 }
@@ -3252,7 +3149,7 @@ private struct ApprovalMenuPresentation<Menu: View>: ViewModifier {
     @Binding var showing: Bool
     @ViewBuilder let menu: () -> Menu
     @State private var monitor: Any?
-    @State private var menuView = WeakViewBox()
+    @State private var menuView = AppDialogWeakViewBox()
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     func body(content: Content) -> some View {
@@ -3278,7 +3175,7 @@ private struct ApprovalMenuPresentation<Menu: View>: ViewModifier {
                                 menu()
                                     .nativeGlassBackground(in: RoundedRectangle(cornerRadius: 14))
                                     .legacyFloatingShadow()
-                                    .background(ViewReader(box: menuView).allowsHitTesting(false))
+                                    .background(AppDialogViewReader(box: menuView).allowsHitTesting(false))
                                     .fixedSize()
                                     // Present in the full window, outside the composer's glass/hover bounds.
                                     .anchoredOverlayOrigin(origin)
@@ -3340,16 +3237,6 @@ private struct ApprovalMenuPresentation<Menu: View>: ViewModifier {
         if let monitor { NSEvent.removeMonitor(monitor) }
         monitor = nil
     }
-}
-
-@MainActor private final class WeakViewBox {
-    weak var view: NSView?
-}
-
-private struct ViewReader: NSViewRepresentable {
-    let box: WeakViewBox
-    func makeNSView(context: Context) -> NSView { let view = NSView(); box.view = view; return view }
-    func updateNSView(_ view: NSView, context: Context) { box.view = view }
 }
 
 private struct ComposerSubmitButtonStyle: ButtonStyle {

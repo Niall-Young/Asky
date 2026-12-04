@@ -218,6 +218,10 @@ public struct CurrencyQuery: Sendable, Equatable {
         return trimmed
     }
 
+    private static let singleCurrencyRegex = try! NSRegularExpression(
+        pattern: #"^([+-]?(?:[0-9]+(?:,[0-9]{3})*)(?:\.[0-9]+)?|[+-]?\.[0-9]+)\s*([^\s0-9]+)$"#
+    )
+
     /// "100 USD CNY", "100 usd to cny", "100美元 人民币", "$100", "€20 to cny", "100南非兰特".
     public static func parse(_ input: String, defaultTarget: String = CurrencyPresentation.defaultCode) -> CurrencyQuery? {
         let text = normalizePrefixSymbol(input)
@@ -226,9 +230,7 @@ public struct CurrencyQuery: Sendable, Equatable {
             return CurrencyQuery(amount: amount, from: f, to: t)
         }
         // Full-string match keeps partial pairs and ordinary searches out of currency mode.
-        let pattern = #"^([+-]?(?:[0-9]+(?:,[0-9]{3})*)(?:\.[0-9]+)?|[+-]?\.[0-9]+)\s*([^\s0-9]+)$"#
-        guard let regex = try? NSRegularExpression(pattern: pattern),
-              let match = regex.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)),
+        guard let match = singleCurrencyRegex.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)),
               let numberRange = Range(match.range(at: 1), in: text),
               let currencyRange = Range(match.range(at: 2), in: text),
               let amount = Double(text[numberRange].replacingOccurrences(of: ",", with: "")), amount.isFinite,

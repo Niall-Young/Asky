@@ -129,6 +129,37 @@ final class AgentModel {
     private(set) var items: [ChatItem] = []
     @ObservationIgnored private var pendingReply: String?
     private(set) var streaming = ""
+    @ObservationIgnored private var streamBuffer = ""
+    @ObservationIgnored private var streamFlushTask: Task<Void, Never>?
+
+    private func resetStreaming() {
+        streamFlushTask?.cancel()
+        streamFlushTask = nil
+        streamBuffer = ""
+        if !streaming.isEmpty { streaming = "" }
+    }
+
+    private func flushStreaming() {
+        streamFlushTask?.cancel()
+        streamFlushTask = nil
+        guard !streamBuffer.isEmpty else { return }
+        streaming += streamBuffer
+        streamBuffer = ""
+    }
+
+    private func enqueueStreamDelta(_ text: String) {
+        guard !text.isEmpty else { return }
+        streamBuffer += text
+        if streaming.isEmpty {
+            flushStreaming()
+            return
+        }
+        guard streamFlushTask == nil else { return }
+        streamFlushTask = Task { @MainActor [weak self] in
+            do { try await Task.sleep(for: .milliseconds(33)) } catch { return }
+            self?.flushStreaming()
+        }
+    }
     private(set) var taskID: String?
     private(set) var taskStartedAt: Date?
     private struct PendingFollowUp {
@@ -439,7 +470,7 @@ final class AgentModel {
         attachmentThumbnails = [:]
         composerResetRevision += 1
         pendingReply = nil
-        streaming = ""
+        resetStreaming()
         state = nil
         newConversationRevision += 1
         extractMemories()
@@ -911,7 +942,7 @@ final class AgentModel {
         pendingToolRequests.removeAll()
         state = .starting
         pendingReply = nil
-        streaming = ""
+        resetStreaming()
     }
 
     private func appendAssistant(_ text: String, conversationID: String) {
@@ -951,18 +982,22 @@ final class AgentModel {
         case .taskState(_, let s):
             state = s
         case .textDelta(_, let text):
-            streaming += text
+            enqueueStreamDelta(text)
         case .message(_, let text):
+            streamFlushTask?.cancel()
+            streamFlushTask = nil
+            streamBuffer = ""
             pendingReply = text
             streaming = text
         case .toolCall(_, let req):
             // Retain text already shown to the user as a visible pre-tool bubble.
+            flushStreaming()
             let narration = AgentMessageSplit.strippingMarkers(streaming)
             if !narration.isEmpty {
                 appendTrimmed(ChatItem(id: UUID().uuidString, kind: .toolNarration, text: narration))
             }
             pendingReply = nil
-            streaming = ""
+            resetStreaming()
             pendingToolRequests[req.requestID] = req
             appendTrimmed(ChatItem(id: req.requestID, kind: .tool(nil), text: String(format: NSLocalizedString("调用 %@…", comment: ""), req.tool), toolName: req.tool))
         case .toolResult(_, let r):
@@ -994,7 +1029,7 @@ final class AgentModel {
             }
         case .clarification(_, let q):
             pendingReply = q
-            streaming = ""
+            resetStreaming()
         case .confirmationRequired:
             state = .awaitingConfirmation
         case .error(_, let msg):
@@ -1012,7 +1047,7 @@ final class AgentModel {
             appendTrimmed(ChatItem(id: UUID().uuidString, kind: .notice, text: NSLocalizedString("已停止", comment: "")))
         }
         pendingReply = nil
-        streaming = ""
+        resetStreaming()
         if state == .pendingVerification {
             appendTrimmed(ChatItem(id: UUID().uuidString, kind: .notice, text: NSLocalizedString("任务中断，涉及写入的结果待核实；请勿假定已完成。", comment: "")))
         }

@@ -25,6 +25,14 @@ public final class AppsProvider: SearchProvider {
         var apps: [IndexedApp]
         var stamps: [String: Date]
     }
+    private struct PreparedIndex: Sendable {
+        var index: Index
+        var prepared: [[FuzzyMatch.PreparedCandidate]]
+        init(_ index: Index) {
+            self.index = index
+            self.prepared = index.apps.map { $0.searchNames.map(FuzzyMatch.PreparedCandidate.init) }
+        }
+    }
     /// Cached names depend on the parser, the scanned locations and the user's languages.
     private struct CacheFile: Codable {
         var version: Int
@@ -33,7 +41,7 @@ public final class AppsProvider: SearchProvider {
         var index: Index
     }
     private static let cacheVersion = 1
-    private let index = OSAllocatedUnfairLock<Index?>(initialState: nil)
+    private let index = OSAllocatedUnfairLock<PreparedIndex?>(initialState: nil)
     /// Serializes rebuilds so a background prewarm and a first search never parse twice.
     private let buildLock = NSLock()
     private let usage = OSAllocatedUnfairLock<[String: Date]>(initialState: [:])
@@ -65,11 +73,11 @@ public final class AppsProvider: SearchProvider {
     /// Same priority as searches: a first query waits on this build through `buildLock`,
     /// which cannot boost a lower-priority holder.
     public func prewarm() {
-        Task.detached(priority: .userInitiated) { [self] in _ = loadIndex() }
+        Task.detached(priority: .userInitiated) { [self] in _ = loadPreparedIndex() }
     }
 
     /// Paths of indexed applications, building the index if needed. Blocks; call off the main thread.
-    public func applicationPaths() -> [String] { loadIndex().map(\.path) }
+    public func applicationPaths() -> [String] { loadPreparedIndex().index.apps.map(\.path) }
 
     private static func normalizedLaunchPath(_ path: String) -> String {
         URL(fileURLWithPath: path).resolvingSymlinksInPath().standardizedFileURL.path
@@ -85,14 +93,14 @@ public final class AppsProvider: SearchProvider {
 
     /// Returns default applications immediately when the index is already warm in memory.
     public func cachedDefaultResults(limit: Int) -> [SearchResult]? {
-        guard limit > 0, let apps = index.withLock({ $0?.apps }) else { return nil }
+        guard limit > 0, let apps = index.withLock({ $0?.index.apps }) else { return nil }
         return rankDefaultResults(from: apps, limit: limit)
     }
 
     /// Default applications for expanded empty-input mode: recently launched first, then common installed apps.
     public func defaultResults(limit: Int) async -> [SearchResult] {
         guard limit > 0 else { return [] }
-        let apps = loadIndex()
+        let apps = loadPreparedIndex().index.apps
         if Task.isCancelled { return [] }
         return rankDefaultResults(from: apps, limit: limit)
     }
@@ -126,13 +134,25 @@ public final class AppsProvider: SearchProvider {
     }
 
     public func search(_ query: String, limit: Int) async -> [SearchResult] {
-        let apps = loadIndex()
+        let normalizedQuery = FuzzyMatch.normalize(query)
+        guard !normalizedQuery.isEmpty else { return [] }
+        let preparedIndex = loadPreparedIndex()
+        let apps = preparedIndex.index.apps
+        let preparedNames = preparedIndex.prepared
         let recent = usage.withLock { $0 }
         let now = Date()
         var scored: [(SearchResult, Double)] = []
-        for app in apps {
+        for idx in apps.indices {
             if Task.isCancelled { return [] }
-            guard var s = app.searchNames.compactMap({ FuzzyMatch.score(query, in: $0) }).max() else { continue }
+            let app = apps[idx]
+            var bestScore: Double?
+            for candidate in preparedNames[idx] {
+                if let s = FuzzyMatch.score(normalizedQuery: normalizedQuery, in: candidate),
+                   bestScore == nil || s > bestScore! {
+                    bestScore = s
+                }
+            }
+            guard var s = bestScore else { continue }
             if let last = recent[app.path] { s += max(0, 0.1 - now.timeIntervalSince(last) / (86400 * 70)) }
             let r = SearchResult(source: .app, target: TargetRef(kind: "app", identifier: app.path), title: app.name,
                                  subtitle: CoreLocalization.text("应用"), actions: [.open, .revealInFinder], score: s)
@@ -171,20 +191,32 @@ public final class AppsProvider: SearchProvider {
         }
     }
 
-    private func loadIndex() -> [IndexedApp] {
-        if let cached = index.withLock({ $0 }), cached.stamps == folderStamps(subfolders: subfolders()) {
-            return cached.apps
+    /// Fast path: verify only the cached root/subfolder mtimes without scanning directory entries.
+    /// Any added/removed subfolder mutates its parent root's mtime, triggering a full rebuild.
+    private func stampsUnchanged(_ cached: [String: Date]) -> Bool {
+        for (path, stamp) in cached {
+            if Self.modificationDate(path) != stamp { return false }
+        }
+        return true
+    }
+
+    private func loadPreparedIndex() -> PreparedIndex {
+        if let cached = index.withLock({ $0 }), stampsUnchanged(cached.index.stamps) {
+            return cached
         }
         buildLock.lock()
         defer { buildLock.unlock() }
+        if let memory = index.withLock({ $0 }), stampsUnchanged(memory.index.stamps) {
+            return memory
+        }
         let folders = subfolders()
         let stamps = folderStamps(subfolders: folders)
-        let memory = index.withLock { $0 }
-        if let memory, memory.stamps == stamps { return memory.apps }
+        let memory = index.withLock({ $0 })
+        if let memory, memory.index.stamps == stamps { return memory }
         // A disk index never short-circuits on folder stamps: apps updated in place while
         // Asky was not running leave their folder date unchanged, so every bundle is re-checked.
         let stored = memory == nil ? readCache() : nil
-        let previous = memory ?? stored
+        let previous = memory?.index ?? stored
         let reusable = Dictionary((previous?.apps ?? []).map { ($0.path, $0) }, uniquingKeysWith: { a, _ in a })
         var candidates = (roots + folders).flatMap { Self.visibleEntries(of: $0).filter { $0.pathExtension == "app" } }
         candidates += extraApps.filter { FileManager.default.fileExists(atPath: $0.path) }
@@ -201,9 +233,10 @@ public final class AppsProvider: SearchProvider {
             }
         }
         let built = Index(apps: out, stamps: stamps)
-        index.withLock { $0 = built }
+        let prepared = PreparedIndex(built)
+        index.withLock { $0 = prepared }
         if built != previous { writeCache(built) }
-        return out
+        return prepared
     }
 
     private var cacheSources: [String] { (roots + extraApps).map(\.path) }

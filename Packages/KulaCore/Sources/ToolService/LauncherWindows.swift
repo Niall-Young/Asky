@@ -551,59 +551,97 @@ public final class LauncherWindowSnapshot: @unchecked Sendable {
             || (isMinimized && canMinimize)
     }
 
-    fileprivate static func capture() throws -> LauncherWindowSnapshot {
+    private struct CapturedAppWindows: @unchecked Sendable {
+        var entries: [Entry]
+        var targets: [String: (pid_t, AXUIElement)]
+    }
+
+    private nonisolated(unsafe) static let windowAttributeNames: CFArray = [
+        kAXRoleAttribute as CFString,
+        kAXTitleAttribute as CFString,
+        kAXSubroleAttribute as CFString,
+        kAXCloseButtonAttribute as CFString,
+        kAXMinimizedAttribute as CFString,
+        kAXMinimizeButtonAttribute as CFString,
+    ] as CFArray
+
+    private static func captureApp(pid: pid_t, name: String, path: String, rank: Int) -> CapturedAppWindows {
+        let element = AXUIElementCreateApplication(pid)
+        AXUIElementSetMessagingTimeout(element, 0.2)
+        var value: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(element, kAXWindowsAttribute as CFString, &value) == .success,
+              let windows = value as? [AXUIElement] else {
+            return CapturedAppWindows(entries: [], targets: [:])
+        }
+        var entries: [Entry] = []
+        var targets: [String: (pid_t, AXUIElement)] = [:]
+        for window in windows {
+            if Task.isCancelled { break }
+            AXUIElementSetMessagingTimeout(window, 0.2)
+            var valuesRef: CFArray?
+            guard AXUIElementCopyMultipleAttributeValues(window, windowAttributeNames, [], &valuesRef) == .success,
+                  let values = valuesRef as? [AnyObject], values.count >= 6 else { continue }
+            guard (values[0] as? String) == kAXWindowRole else { continue }
+            let title = values[1] as? String ?? ""
+            let subrole = values[2] as? String
+            let hasCloseButton = CFGetTypeID(values[3]) == AXUIElementGetTypeID()
+            let isMinimized = (values[4] as? Bool) == true
+            let canMinimize = CFGetTypeID(values[5]) == AXUIElementGetTypeID()
+            guard isSearchableWindow(
+                subrole: subrole,
+                title: title,
+                hasCloseButton: hasCloseButton,
+                isMinimized: isMinimized,
+                canMinimize: canMinimize
+            ) else { continue }
+            let id = UUID().uuidString
+            entries.append(Entry(
+                id: id,
+                title: title,
+                application: name,
+                applicationPath: path,
+                isMinimized: isMinimized,
+                appRank: rank,
+                processIdentifier: pid
+            ))
+            targets[id] = (pid, window)
+        }
+        return CapturedAppWindows(entries: entries, targets: targets)
+    }
+
+    fileprivate static func capture() async throws -> LauncherWindowSnapshot {
         guard AXIsProcessTrusted() else { throw WindowSearchError.accessibility }
         let ranks = LauncherWindowZOrder.appRanks()
         let ownPID = getpid()
+        let candidates: [(pid: pid_t, name: String, path: String, rank: Int)] = NSWorkspace.shared.runningApplications
+            .filter { $0.activationPolicy == .regular && !$0.isTerminated && $0.processIdentifier != ownPID }
+            .map { app in
+                let pid = app.processIdentifier
+                return (pid, app.localizedName ?? "", app.bundleURL?.path ?? "", ranks[pid] ?? .max)
+            }
         var entries: [Entry] = []
         var targets: [String: (pid_t, AXUIElement)] = [:]
-        for app in NSWorkspace.shared.runningApplications
-        where app.activationPolicy == .regular && !app.isTerminated && app.processIdentifier != ownPID
-        {
-            if Task.isCancelled { throw CancellationError() }
-            let pid = app.processIdentifier
-            let element = AXUIElementCreateApplication(pid)
-            AXUIElementSetMessagingTimeout(element, 0.2)
-            var value: CFTypeRef?
-            guard AXUIElementCopyAttributeValue(element, kAXWindowsAttribute as CFString, &value) == .success,
-                  let windows = value as? [AXUIElement] else { continue }
-            let rank = ranks[pid] ?? .max
-            for window in windows {
-                AXUIElementSetMessagingTimeout(window, 0.2)
-                var role: CFTypeRef?
-                guard AXUIElementCopyAttributeValue(window, kAXRoleAttribute as CFString, &role) == .success,
-                      role as? String == kAXWindowRole else { continue }
-                var title: CFTypeRef?
-                AXUIElementCopyAttributeValue(window, kAXTitleAttribute as CFString, &title)
-                var subrole: CFTypeRef?
-                AXUIElementCopyAttributeValue(window, kAXSubroleAttribute as CFString, &subrole)
-                var closeButton: CFTypeRef?
-                AXUIElementCopyAttributeValue(window, kAXCloseButtonAttribute as CFString, &closeButton)
-                var minimizedRef: CFTypeRef?
-                AXUIElementCopyAttributeValue(window, kAXMinimizedAttribute as CFString, &minimizedRef)
-                let isMinimized = (minimizedRef as? Bool) == true
-                var minimizeButton: CFTypeRef?
-                if isMinimized {
-                    AXUIElementCopyAttributeValue(window, kAXMinimizeButtonAttribute as CFString, &minimizeButton)
+        let maxConcurrency = 8
+        try await withThrowingTaskGroup(of: CapturedAppWindows.self) { group in
+            var next = 0
+            while next < min(maxConcurrency, candidates.count) {
+                let c = candidates[next]
+                next += 1
+                group.addTask(priority: .userInitiated) {
+                    captureApp(pid: c.pid, name: c.name, path: c.path, rank: c.rank)
                 }
-                guard isSearchableWindow(
-                    subrole: subrole as? String,
-                    title: title as? String ?? "",
-                    hasCloseButton: closeButton.map { CFGetTypeID($0) == AXUIElementGetTypeID() } ?? false,
-                    isMinimized: isMinimized,
-                    canMinimize: minimizeButton.map { CFGetTypeID($0) == AXUIElementGetTypeID() } ?? false
-                ) else { continue }
-                let id = UUID().uuidString
-                entries.append(Entry(
-                    id: id,
-                    title: title as? String ?? "",
-                    application: app.localizedName ?? "",
-                    applicationPath: app.bundleURL?.path ?? "",
-                    isMinimized: isMinimized,
-                    appRank: rank,
-                    processIdentifier: pid
-                ))
-                targets[id] = (pid, window)
+            }
+            for try await batch in group {
+                if Task.isCancelled { throw CancellationError() }
+                entries.append(contentsOf: batch.entries)
+                targets.merge(batch.targets) { _, new in new }
+                if next < candidates.count {
+                    let c = candidates[next]
+                    next += 1
+                    group.addTask(priority: .userInitiated) {
+                        captureApp(pid: c.pid, name: c.name, path: c.path, rank: c.rank)
+                    }
+                }
             }
         }
         return LauncherWindowSnapshot(entries: ordered(entries), targets: targets)
@@ -762,7 +800,7 @@ extension ToolService {
     }
 
     public static func launcherWindows() async throws -> LauncherWindowSnapshot {
-        let task = Task.detached(priority: .userInitiated) { try LauncherWindowSnapshot.capture() }
+        let task = Task.detached(priority: .userInitiated) { try await LauncherWindowSnapshot.capture() }
         return try await withTaskCancellationHandler { try await task.value } onCancel: { task.cancel() }
     }
 

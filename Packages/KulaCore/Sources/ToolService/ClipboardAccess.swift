@@ -176,7 +176,7 @@ public enum ClipboardAccess {
                 return cached.available
             }
             let source = CGImageSourceCreateWithURL(URL(filePath: path) as CFURL, nil)
-            let available = source.flatMap { CGImageSourceCreateImageAtIndex($0, 0, nil) } != nil
+            let available = source.map { CGImageSourceGetCount($0) > 0 && CGImageSourceCopyPropertiesAtIndex($0, 0, nil) != nil } ?? false
             imageAvailability.withLock {
                 if $0.count >= 256 { $0.removeAll() }
                 $0[path] = ImageAvailability(modified: modified, size: size, available: available)
@@ -233,9 +233,19 @@ public enum ClipboardAccess {
                            byteSize: complete ? total : (item.kind == .image ? item.byteSize : nil))
     }
 
+    private static let fileIconCache: NSCache<NSString, NSImage> = {
+        let cache = NSCache<NSString, NSImage>()
+        cache.countLimit = 128
+        return cache
+    }()
+
     public static func fileIcon(for item: ClipboardItem) -> NSImage? {
         guard item.kind == .file, let path = item.filePaths.first else { return nil }
-        return NSWorkspace.shared.icon(forFile: path)
+        let key = path as NSString
+        if let cached = fileIconCache.object(forKey: key) { return cached }
+        let icon = NSWorkspace.shared.icon(forFile: path)
+        fileIconCache.setObject(icon, forKey: key)
+        return icon
     }
 
     private static var iconCache: [String: NSImage?] = [:]

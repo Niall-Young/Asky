@@ -1,5 +1,6 @@
 import Foundation
 import Contracts
+import os
 
 extension ToolService {
     /// Query only Spotlight metadata. Filter and rank the gathered snapshot before applying
@@ -27,95 +28,148 @@ enum LauncherFileRanking {
         guard !text.isEmpty else { return [] }
         let exclusions = LauncherFileExclusions(excluded)
         var seen = Set<String>()
-        var best: [SearchResult] = []
+        var best: [(path: String, fileName: String, score: Double)] = []
+        best.reserveCapacity(limit + 1)
         for path in paths {
-            let components = path.split(separator: "/").map(String.init)
-            guard !components.contains(where: { $0.hasPrefix(".") || $0 == "Library" }),
+            var isHiddenOrLibrary = false
+            for segment in path.split(separator: "/") {
+                if segment.hasPrefix(".") || segment == "Library" {
+                    isHiddenOrLibrary = true
+                    break
+                }
+            }
+            guard !isHiddenOrLibrary,
                   !exclusions.contains(path),
                   seen.insert(path).inserted else { continue }
-            let url = URL(fileURLWithPath: path)
-            let name = normalize(url.lastPathComponent)
+            let trimmedPath = path.hasSuffix("/") && path.count > 1 ? String(path.dropLast()) : path
+            let fileName: String
+            if let slash = trimmedPath.lastIndex(of: "/") {
+                fileName = String(trimmedPath[trimmedPath.index(after: slash)...])
+            } else {
+                fileName = trimmedPath
+            }
+            let name = normalize(fileName)
             guard name.contains(text) else { continue }
             let words = name.split(whereSeparator: { " -_.".contains($0) })
             let score = name == text ? 1.0 : name.hasPrefix(text) ? 0.9 :
                 words.contains(where: { $0.hasPrefix(text) }) ? 0.8 : 0.6
-            let result = SearchResult(source: .file, target: TargetRef(kind: "file", identifier: path),
-                                      title: url.lastPathComponent,
-                                      subtitle: (url.deletingLastPathComponent().path as NSString).abbreviatingWithTildeInPath,
-                                      actions: [.open, .revealInFinder], score: score)
             // Keep only the best bounded batch while considering every gathered match.
+            if best.count == limit, let lowest = best.last?.score, score <= lowest { continue }
             let index = best.firstIndex(where: { $0.score < score }) ?? best.endIndex
             if index < limit {
-                best.insert(result, at: index)
+                best.insert((path, fileName, score), at: index)
                 if best.count > limit { best.removeLast() }
             }
         }
-        return best
+        return best.map { entry in
+            let url = URL(fileURLWithPath: entry.path)
+            return SearchResult(source: .file, target: TargetRef(kind: "file", identifier: entry.path),
+                                title: entry.fileName,
+                                subtitle: (url.deletingLastPathComponent().path as NSString).abbreviatingWithTildeInPath,
+                                actions: [.open, .revealInFinder], score: entry.score)
+        }
     }
 }
 
 struct LauncherFileExclusions {
     let absoluteExclusions: [String]
-    let excludedNames: Set<String>
+    let excludedNames: Set<Substring>
 
     init(_ excluded: [String]) {
         absoluteExclusions = excluded.filter { $0.hasPrefix("/") || $0.hasPrefix("~") }
             .map { URL(fileURLWithPath: ($0 as NSString).expandingTildeInPath).standardizedFileURL.path }
-        excludedNames = Set(excluded.filter { !$0.contains("/") && !$0.hasPrefix("~") })
+        excludedNames = Set(excluded.filter { !$0.contains("/") && !$0.hasPrefix("~") }.map { $0[...] })
     }
 
     func contains(_ path: String) -> Bool {
-        path.split(separator: "/").contains { excludedNames.contains(String($0)) }
-            || absoluteExclusions.contains { $0 == "/" || path == $0 || path.hasPrefix($0 + "/") }
+        if !excludedNames.isEmpty && path.split(separator: "/").contains(where: { excludedNames.contains($0) }) {
+            return true
+        }
+        return absoluteExclusions.contains { $0 == "/" || path == $0 || path.hasPrefix($0 + "/") }
     }
 }
 
-@MainActor
-final class LauncherFileMetadataSearch {
-    private var observer: NSObjectProtocol?
-    private var deadline: Task<Void, Never>?
-    private var finishQuery: (() -> Void)?
-    nonisolated init() {}
+/// Runs NSMetadataQuery on a dedicated background OperationQueue so gathering and result extraction
+/// never stall @MainActor during typing.
+final class LauncherFileMetadataSearch: @unchecked Sendable {
+    private static let queryQueue: OperationQueue = {
+        let q = OperationQueue()
+        q.name = "com.asky.spotlight-search"
+        q.maxConcurrentOperationCount = 1
+        q.qualityOfService = .userInitiated
+        return q
+    }()
 
-    func run(text: String, scopes: [URL], timeout: Duration, limit: Int = .max) async -> [String] {
+    private let finishBox = OSAllocatedUnfairLock<(@Sendable () -> Void)?>(initialState: nil)
+
+    func run(text: String, scopes: [URL], timeout: Duration, limit: Int = 4000) async -> [String] {
         guard !Task.isCancelled else { return [] }
-        let query = NSMetadataQuery()
-        query.searchScopes = scopes
-        query.predicate = NSPredicate(format: "%K CONTAINS[cd] %@", NSMetadataItemFSNameKey, text)
-        query.sortDescriptors = [NSSortDescriptor(key: NSMetadataItemFSContentChangeDateKey, ascending: false)]
         return await withTaskCancellationHandler {
-            await collect(query, timeout: timeout, limit: limit)
-        } onCancel: { Task { @MainActor in self.finishQuery?() } }
+            await collect(text: text, scopes: scopes, timeout: timeout, limit: limit)
+        } onCancel: {
+            self.finishBox.withLock { $0 }?()
+        }
     }
 
-    private func collect(_ query: NSMetadataQuery, timeout: Duration, limit: Int) async -> [String] {
+    private final class QueryState: @unchecked Sendable {
+        let lock = OSAllocatedUnfairLock<Bool>(initialState: false)
+        let query = NSMetadataQuery()
+        var observer: NSObjectProtocol?
+        var deadline: Task<Void, Never>?
+    }
+
+    private func collect(text: String, scopes: [URL], timeout: Duration, limit: Int) async -> [String] {
         guard !Task.isCancelled else { return [] }
         return await withCheckedContinuation { continuation in
-            var finished = false
-            let finish: @MainActor () -> Void = {
-                guard !finished else { return }
-                finished = true
-                query.disableUpdates()
-                let paths = (0..<min(limit, query.resultCount)).compactMap {
-                    (query.result(at: $0) as? NSMetadataItem)?.value(forAttribute: NSMetadataItemPathKey) as? String
+            let queue = Self.queryQueue
+            let state = QueryState()
+            state.query.operationQueue = queue
+            state.query.searchScopes = scopes
+            state.query.predicate = NSPredicate(format: "%K CONTAINS[cd] %@", NSMetadataItemFSNameKey, text)
+            state.query.sortDescriptors = [NSSortDescriptor(key: NSMetadataItemFSContentChangeDateKey, ascending: false)]
+
+            let finishOnQueue: @Sendable () -> Void = {
+                queue.addOperation {
+                    let alreadyFinished = state.lock.withLock { finished -> Bool in
+                        if finished { return true }
+                        finished = true
+                        return false
+                    }
+                    guard !alreadyFinished else { return }
+                    state.query.disableUpdates()
+                    let count = min(limit, state.query.resultCount)
+                    var paths: [String] = []
+                    paths.reserveCapacity(count)
+                    for i in 0..<count {
+                        if let item = state.query.result(at: i) as? NSMetadataItem,
+                           let path = item.value(forAttribute: NSMetadataItemPathKey) as? String {
+                            paths.append(path)
+                        }
+                    }
+                    state.query.stop()
+                    if let obs = state.observer { NotificationCenter.default.removeObserver(obs) }
+                    state.observer = nil
+                    state.deadline?.cancel()
+                    state.deadline = nil
+                    self.finishBox.withLock { $0 = nil }
+                    continuation.resume(returning: paths)
                 }
-                query.stop()
-                if let observer = self.observer { NotificationCenter.default.removeObserver(observer) }
-                self.observer = nil
-                self.deadline?.cancel()
-                self.deadline = nil
-                self.finishQuery = nil
-                continuation.resume(returning: paths)
             }
-            self.finishQuery = finish
-            self.observer = NotificationCenter.default.addObserver(forName: .NSMetadataQueryDidFinishGathering,
-                                                               object: query, queue: .main) { _ in
-                MainActor.assumeIsolated { finish() }
+
+            self.finishBox.withLock { $0 = finishOnQueue }
+            state.observer = NotificationCenter.default.addObserver(
+                forName: .NSMetadataQueryDidFinishGathering,
+                object: state.query,
+                queue: queue
+            ) { _ in
+                finishOnQueue()
             }
-            guard query.start() else { finish(); return }
-            self.deadline = Task { @MainActor in
-                do { try await Task.sleep(for: timeout) } catch { return }
-                finish()
+            queue.addOperation {
+                guard state.query.start() else { finishOnQueue(); return }
+                state.deadline = Task {
+                    do { try await Task.sleep(for: timeout) } catch { return }
+                    finishOnQueue()
+                }
             }
         }
     }

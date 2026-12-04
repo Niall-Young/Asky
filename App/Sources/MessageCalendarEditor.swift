@@ -110,114 +110,6 @@ final class CalendarEditorEntranceState {
     }
 }
 
-/// Display-link driven entrance mirroring the Share window: fast ease-out alpha reveal
-/// paired with a gentle upward spring while keeping the Spotlight glass window size fixed.
-@MainActor
-private final class CalendarWindowEntranceAnimator: NSObject {
-    private static let riseDistance: CGFloat = 16
-    private static let fadeDuration: Double = 0.16
-    private static let reduceMotionFadeDuration: Double = 0.15
-    private static let springResponse: Double = 0.30
-    private static let springDamping: Double = 0.88
-
-    private weak var window: NSWindow?
-    private var link: CADisplayLink?
-    private var startTime: CFTimeInterval?
-    private var targetOrigin: NSPoint = .zero
-    private var targetAlpha: CGFloat = 1
-    private var startOffsetY: CGFloat = 0
-    private var reduceMotion = false
-    private var allowPositionUpdates = true
-    private(set) var isUpdatingFrame = false
-
-    func start(window: NSWindow, targetOrigin: NSPoint, targetAlpha: CGFloat, reduceMotion: Bool) {
-        stop()
-        self.window = window
-        self.targetOrigin = targetOrigin
-        self.targetAlpha = targetAlpha
-        self.reduceMotion = reduceMotion
-        self.allowPositionUpdates = !reduceMotion
-        self.startOffsetY = reduceMotion ? 0 : -Self.riseDistance
-
-        window.alphaValue = 0
-        if allowPositionUpdates {
-            setOrigin(NSPoint(x: targetOrigin.x, y: targetOrigin.y + startOffsetY), on: window)
-        } else {
-            setOrigin(targetOrigin, on: window)
-        }
-
-        let link = window.displayLink(target: self, selector: #selector(step(_:)))
-        link.add(to: .main, forMode: .common)
-        self.link = link
-    }
-
-    func cancelPositionMotion() {
-        allowPositionUpdates = false
-    }
-
-    func stop() {
-        link?.invalidate()
-        link = nil
-        startTime = nil
-        window = nil
-        allowPositionUpdates = true
-    }
-
-    private func setOrigin(_ origin: NSPoint, on window: NSWindow) {
-        isUpdatingFrame = true
-        window.setFrameOrigin(origin)
-        isUpdatingFrame = false
-    }
-
-    @objc private func step(_ link: CADisplayLink) {
-        guard let window, window.isVisible else {
-            stop()
-            return
-        }
-        let start = startTime ?? link.timestamp
-        startTime = start
-        let t = max(0, link.targetTimestamp - start)
-
-        if reduceMotion {
-            let u = min(1.0, t / Self.reduceMotionFadeDuration)
-            let eased = 1.0 - pow(1.0 - u, 2)
-            window.alphaValue = targetAlpha * CGFloat(eased)
-            if u >= 1.0 {
-                window.alphaValue = targetAlpha
-                stop()
-            }
-            return
-        }
-
-        let fadeProgress = min(1.0, t / Self.fadeDuration)
-        let alphaEased = 1.0 - pow(1.0 - fadeProgress, 3)
-        window.alphaValue = targetAlpha * CGFloat(alphaEased)
-
-        let omega = 2.0 * Double.pi / Self.springResponse
-        let decay = Self.springDamping * omega
-        let wd = omega * (1.0 - Self.springDamping * Self.springDamping).squareRoot()
-        let springProgress = 1.0 - exp(-decay * t) * (cos(wd * t) + (decay / wd) * sin(wd * t))
-        let remaining = abs(1.0 - springProgress) * abs(Double(startOffsetY))
-        let settled = t > 1.2 || (fadeProgress >= 1.0 && t > Self.springResponse && remaining < 0.01)
-
-        if allowPositionUpdates {
-            if settled {
-                setOrigin(targetOrigin, on: window)
-            } else {
-                let scale = max(1.0, Double(window.backingScaleFactor))
-                let rawY = Double(targetOrigin.y) + Double(startOffsetY) * (1.0 - springProgress)
-                let alignedY = (rawY * scale).rounded() / scale
-                setOrigin(NSPoint(x: targetOrigin.x, y: CGFloat(alignedY)), on: window)
-            }
-        }
-
-        if settled {
-            window.alphaValue = targetAlpha
-            stop()
-        }
-    }
-}
-
 @MainActor
 enum MessageCalendarEditor {
     static let windowSize = NSSize(width: 460, height: 580)
@@ -233,7 +125,7 @@ enum MessageCalendarEditor {
         let model: MessageCalendarEditorModel
         let submit: @MainActor (MessageCalendarDraft) async -> ExecutionResult
         private let presentation = WindowPresentation()
-        private let entranceAnimator = CalendarWindowEntranceAnimator()
+        private let entranceAnimator = WindowEntranceAnimator()
         private var entranceState: CalendarEditorEntranceState?
         var window: CalendarEditorWindow?
         var continuation: CheckedContinuation<ExecutionResult?, Never>?

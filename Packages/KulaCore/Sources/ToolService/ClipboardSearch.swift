@@ -51,8 +51,9 @@ extension ClipboardAccess {
         let paths = item.kind == .file ? item.filePaths : [item.filePath].compactMap { $0 }
         guard paths.count == 1, let path = paths.first else { return false }
         let extensionName = URL(filePath: path).pathExtension
-        let type = UTType(filenameExtension: extensionName)
-        let names = [information(for: item).typeName, type?.localizedDescription, extensionName,
+        let type = extensionName.isEmpty ? nil : UTType(filenameExtension: extensionName)
+        let typeName = type?.localizedDescription ?? information(for: item).typeName
+        let names = [typeName, extensionName.isEmpty ? nil : extensionName,
                      type?.conforms(to: .movie) == true ? "视频 Video" : nil]
             .compactMap { $0 }.joined(separator: " ")
         return unmatched.allSatisfy { names.localizedCaseInsensitiveContains($0) }

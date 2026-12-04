@@ -7,24 +7,41 @@ import LocalStore
 import Adapters
 import ToolService
 
-/// Shortcut names, listed once per panel session (the `shortcuts` CLI is slow to spawn).
+/// Shortcut names with a 60s TTL and pre-normalized fuzzy candidates (the `shortcuts` CLI is slow to spawn).
 final class ShortcutsProvider: SearchProvider, @unchecked Sendable {
     let source = SearchSource.shortcut
     private let lock = NSLock()
-    private var names: [String]?
+    private var entries: [(name: String, prepared: FuzzyMatch.PreparedCandidate)]?
+    private var loadedAt: ContinuousClock.Instant?
+    private static let ttl: Duration = .seconds(60)
 
-    func invalidate() { lock.withLock { names = nil } }
+    func invalidate() {
+        lock.withLock {
+            entries = nil
+            loadedAt = nil
+        }
+    }
 
     func search(_ query: String, limit: Int) async -> [SearchResult] {
-        var all = lock.withLock { names }
-        if all == nil {
-            all = await ToolService.listLauncherShortcuts()
-            lock.withLock { names = all }
+        let normalizedQuery = FuzzyMatch.normalize(query)
+        guard !normalizedQuery.isEmpty else { return [] }
+        var all = lock.withLock { () -> [(name: String, prepared: FuzzyMatch.PreparedCandidate)]? in
+            guard let entries, let loadedAt, loadedAt.duration(to: .now) < Self.ttl else { return nil }
+            return entries
         }
-        return (all ?? []).compactMap { name -> SearchResult? in
-            guard let s = FuzzyMatch.score(query, in: name) else { return nil }
-            return SearchResult(source: .shortcut, target: TargetRef(kind: "shortcut", identifier: name), title: name,
-                                subtitle: NSLocalizedString("快捷指令", comment: ""), actions: [.runShortcut(name: name)], score: s * 0.9)
+        if all == nil {
+            let names = await ToolService.listLauncherShortcuts()
+            let prepared = names.map { ($0, FuzzyMatch.PreparedCandidate($0)) }
+            lock.withLock {
+                entries = prepared
+                loadedAt = .now
+            }
+            all = prepared
+        }
+        return (all ?? []).compactMap { entry -> SearchResult? in
+            guard let s = FuzzyMatch.score(normalizedQuery: normalizedQuery, in: entry.prepared) else { return nil }
+            return SearchResult(source: .shortcut, target: TargetRef(kind: "shortcut", identifier: entry.name), title: entry.name,
+                                subtitle: NSLocalizedString("快捷指令", comment: ""), actions: [.runShortcut(name: entry.name)], score: s * 0.9)
         }.sorted { $0.score > $1.score }.prefix(limit).map { $0 }
     }
 }
@@ -426,8 +443,8 @@ final class LauncherModel {
         toastTask?.cancel()
         toast = nil
         if terminal?.exitCode != nil || terminal == nil { terminal = nil }
-        shortcuts.invalidate()
         chrome.invalidate()
+        cachedRoute = .empty
         inputState.replaceRawQuery("", keywords: app.keywords, bookmarksEnabled: canSearchBookmarks)
     }
 
@@ -488,13 +505,15 @@ final class LauncherModel {
         inputState.command.map { (command: $0, text: inputState.text) }
     }
 
+    private var cachedRoute: Route = .empty
+
     var calculation: (expression: String, result: String)? {
-        guard filter == .all, !hasScope, case .calculation(_, let value) = router.route(query) else { return nil }
+        guard filter == .all, !hasScope, case .calculation(_, let value) = cachedRoute else { return nil }
         return (query, Calculator.format(value, groupingSeparator: useNumberGroupingSeparator))
     }
 
     var unitConversion: ConversionResult? {
-        guard filter == .all, !hasScope, case .conversion(let value) = router.route(query) else { return nil }
+        guard filter == .all, !hasScope, case .conversion(let value) = cachedRoute else { return nil }
         return value
     }
 
@@ -637,6 +656,7 @@ final class LauncherModel {
     private func update() {
         pluginTask?.cancel()
         pluginRunID = nil
+        cachedRoute = .empty
         closeActionsMenu()
         builtInCommandIDs = [:]
         if inputState.bookmarks && !canSearchBookmarks {
@@ -717,6 +737,7 @@ final class LauncherModel {
             : isTerminalScope && inputText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             ? Route.empty
             : commandInput.map { Route.keyword($0.command, query: $0.text) } ?? router.route(query)
+        cachedRoute = route
         isSearching = router.includesSearch(route) && searchProviderCount > 0
         remainingSearchProviders = isSearching ? searchProviderCount : 0
         direct = router.directResults(for: route)
@@ -1110,15 +1131,13 @@ final class LauncherModel {
 
     private func publish() {
         var merged = direct + ResultMerger.merge(batches, limit: filter.displayLimit)
-        if filter == .all, !hasScope, case .search(let text) = router.route(query) {
+        if filter == .all, !hasScope, case .search(let text) = cachedRoute {
             merged += pluginCommands.compactMap { entry in
                 guard FuzzyMatch.score(text, in: [entry.command.title, entry.command.keyword ?? "", entry.pluginName].joined(separator: " ")) != nil else { return nil }
                 return pluginEntry(entry, kind: "plugin-command")
             }
-        }
-        // Generic search shortcuts are not local matches. Plain text with no
-        // concrete target falls back to AI regardless of its wording.
-        if filter == .all, !hasScope, case .search = router.route(query) {
+            // Generic search shortcuts are not local matches. Plain text with no
+            // concrete target falls back to AI regardless of its wording.
             let hasLocalMatch = merged.contains {
                 if ["search-command", "plugin-command"].contains($0.target.kind) { return true }
                 return ($0.source != .keyword || ($0.target.kind == "keyword-match" || $0.target.kind == "launcher-alias" || QuitAskyCommand.isResult($0))) && $0.source != .askAI && $0.target.kind != "bookmark-search" && $0.target.kind != "tab-search"
@@ -1378,7 +1397,7 @@ final class LauncherModel {
         switch action {
         case .open:
             if r.source == .clipboard {
-                if let item = app.clipboardStore.recent(limit: 500).first(where: { $0.id == r.target.identifier }) {
+                if let item = app.clipboardStore.item(id: r.target.identifier) {
                     _ = ClipboardAccess.copy(item)
                 }
                 onHide()

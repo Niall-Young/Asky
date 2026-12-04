@@ -91,8 +91,8 @@ struct ChatBubblePopoverPresentation: ViewModifier {
     @Binding var showingApprovalMenu: Bool
     var headerHeight: CGFloat
     @State private var monitor: Any?
-    @State private var menuView = BubblePopoverWeakViewBox()
-    @State private var expandedPanelView = BubblePopoverWeakViewBox()
+    @State private var menuView = AppDialogWeakViewBox()
+    @State private var expandedPanelView = AppDialogWeakViewBox()
     @State private var measuredSize: CGSize = .zero
     @State private var emojiPickerExpanded = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -143,7 +143,7 @@ struct ChatBubblePopoverPresentation: ViewModifier {
                                 )
                                 .nativeGlassBackground(in: RoundedRectangle(cornerRadius: 18))
                                 .legacyFloatingShadow()
-                                .background(BubblePopoverViewReader(box: expandedPanelView).allowsHitTesting(false))
+                                .background(AppDialogViewReader(box: expandedPanelView).allowsHitTesting(false))
                                 .fixedSize()
                                 .anchoredOverlayOrigin(panelLayout.origin)
                                 .transition(
@@ -157,7 +157,7 @@ struct ChatBubblePopoverPresentation: ViewModifier {
                             }
 
                             popoverContent(for: payload)
-                                .background(BubblePopoverViewReader(box: menuView).allowsHitTesting(false))
+                                .background(AppDialogViewReader(box: menuView).allowsHitTesting(false))
                                 .fixedSize()
                                 .onGeometryChange(for: CGSize.self) { $0.size } action: { measuredSize = $0 }
                                 .anchoredOverlayOrigin(placement.origin)
@@ -449,7 +449,7 @@ struct ChatBubblePopoverPresentation: ViewModifier {
     }
 
     @MainActor
-    private static func contains(point: NSPoint, in window: NSWindow?, box: BubblePopoverWeakViewBox) -> Bool {
+    private static func contains(point: NSPoint, in window: NSWindow?, box: AppDialogWeakViewBox) -> Bool {
         guard let view = box.view, window === view.window else { return false }
         return view.bounds.contains(view.convert(point, from: nil))
     }
@@ -826,15 +826,4 @@ private struct ChatBubbleMoreRow<Icon: View>: View {
         .disabled(disabled)
         .opacity(disabled ? 0.3 : 1)
     }
-}
-
-@MainActor
-private final class BubblePopoverWeakViewBox {
-    weak var view: NSView?
-}
-
-private struct BubblePopoverViewReader: NSViewRepresentable {
-    let box: BubblePopoverWeakViewBox
-    func makeNSView(context: Context) -> NSView { let view = NSView(); box.view = view; return view }
-    func updateNSView(_ view: NSView, context: Context) { box.view = view }
 }

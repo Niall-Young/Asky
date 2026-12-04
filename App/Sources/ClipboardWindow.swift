@@ -1067,7 +1067,7 @@ private struct ClipboardHistoryRow: View {
                 }
             }
             .frame(width: LauncherLayout.rowIconSize, height: LauncherLayout.rowIconSize).clipShape(RoundedRectangle(cornerRadius: 6))
-            Text(title.replacingOccurrences(of: "\n", with: " "))
+            Text(title.prefix(240).replacingOccurrences(of: "\n", with: " "))
                 .font(.system(size: 14)).foregroundStyle(ThemeColor.kText).lineLimit(1)
                 .truncationMode(.tail)
                 .frame(maxWidth: .infinity, alignment: .leading)

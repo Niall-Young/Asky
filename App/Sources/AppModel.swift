@@ -1,4 +1,5 @@
 import AppKit
+import os
 import Contracts
 import LocalStore
 import ToolService
@@ -87,10 +88,23 @@ struct AppSettings: Codable, Equatable, Sendable {
     }
 }
 
-/// Reads settings straight from SQLite so `@Sendable` policy closures need no main-actor hop.
+/// Reads settings with a lock-protected revision cache so `@Sendable` policy closures need no main-actor hop or repeated SQLite/JSON work.
 struct SettingsReader: Sendable {
+    private static let cache = OSAllocatedUnfairLock<[ObjectIdentifier: (revision: UInt64, value: AppSettings)]>(initialState: [:])
     let store: LocalStore
-    func load() -> AppSettings { store.codableSetting(AppSettings.key, as: AppSettings.self) ?? AppSettings() }
+    func load() -> AppSettings {
+        let key = ObjectIdentifier(store)
+        let revision = store.settingsRevision
+        if let hit = Self.cache.withLock({ $0[key] }), hit.revision == revision {
+            return hit.value
+        }
+        let decoded = store.codableSetting(AppSettings.key, as: AppSettings.self) ?? AppSettings()
+        Self.cache.withLock {
+            if $0.count >= 16 { $0.removeAll() }
+            $0[key] = (revision, decoded)
+        }
+        return decoded
+    }
 }
 
 enum ModelSettings {

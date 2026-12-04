@@ -321,13 +321,17 @@ public enum WebPageImageService {
 
     // MARK: - HTML Extraction with Chrome Stripping
 
+    private static let metaTagRegex = try! NSRegularExpression(pattern: #"(?is)<meta\b(?:[^>"']|"[^"]*"|'[^']*')*>"#)
+    private static let imgTagRegex = try! NSRegularExpression(pattern: #"(?is)<img\b(?:[^>"']|"[^"]*"|'[^']*')*>"#)
+    private static let attributeRegex = try! NSRegularExpression(pattern: #"(?is)([a-z_:][a-z0-9_:.-]*)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))"#)
+
     static func candidates(in html: String, sourceURL: URL, limit: Int = 8) -> [Candidate] {
         // Match only image metadata/attributes; never execute scripts or render the page.
         let cleaned = html.replacingOccurrences(of: #"(?is)<!--.*?-->|<(script|style)\b[^>]*>.*?</\1\s*>"#,
             with: "", options: .regularExpression)
-        let metaTags = try! NSRegularExpression(pattern: #"(?is)<meta\b(?:[^>"']|"[^"]*"|'[^']*')*>"#)
-        let imgTags = try! NSRegularExpression(pattern: #"(?is)<img\b(?:[^>"']|"[^"]*"|'[^']*')*>"#)
-        let attributes = try! NSRegularExpression(pattern: #"(?is)([a-z_:][a-z0-9_:.-]*)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))"#)
+        let metaTags = Self.metaTagRegex
+        let imgTags = Self.imgTagRegex
+        let attributes = Self.attributeRegex
 
         func parseAttributes(_ tag: NSString) -> [String: String] {
             var values: [String: String] = [:]

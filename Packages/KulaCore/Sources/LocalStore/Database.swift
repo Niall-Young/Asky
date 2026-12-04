@@ -72,7 +72,11 @@ public final class Database: @unchecked Sendable {
             throw SQLiteError(code: -1, message: msg)
         }
         try execute("PRAGMA foreign_keys = ON")
-        if path != ":memory:" { try execute("PRAGMA journal_mode = WAL") }
+        if path != ":memory:" {
+            try execute("PRAGMA journal_mode = WAL")
+            try execute("PRAGMA synchronous = NORMAL")
+            try execute("PRAGMA busy_timeout = 5000")
+        }
         try execute("PRAGMA cache_size = -2048") // ~2 MiB page cache per connection; tune after measurement
     }
 

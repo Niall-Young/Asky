@@ -1,5 +1,6 @@
 import Foundation
 import Contracts
+import os
 
 // MARK: - Executions (dedupe + persistence of tool calls)
 
@@ -601,13 +602,20 @@ public struct ClipboardItem: Sendable, Hashable, Identifiable {
     public var contentHash: String
     public var createdAt: Date
 
-    /// Image display name based on the record's copy time in the current time zone.
-    public var imageTitle: String {
+    private static let imageTitleFormatter: OSAllocatedUnfairLock<DateFormatter> = {
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_US_POSIX")
         formatter.calendar = Calendar(identifier: .gregorian)
         formatter.dateFormat = "yyyy_MM_dd_HH_mm_ss"
-        return formatter.string(from: createdAt)
+        return OSAllocatedUnfairLock(initialState: formatter)
+    }()
+
+    /// Image display name based on the record's copy time in the current time zone.
+    public var imageTitle: String {
+        Self.imageTitleFormatter.withLock { formatter in
+            formatter.timeZone = .autoupdatingCurrent
+            return formatter.string(from: createdAt)
+        }
     }
 
     public init(id: String = UUID().uuidString, kind: ClipboardKind, text: String? = nil, filePath: String? = nil,
@@ -665,6 +673,10 @@ public struct ClipboardStore: Sendable {
         }
     }
 
+    public func item(id: String) -> ClipboardItem? {
+        (try? db.query("SELECT * FROM clipboard WHERE id = ? LIMIT 1", [id]).first).map(Self.decode)
+    }
+
     public func recent(limit: Int, before: Date? = nil, offset: Int = 0) -> [ClipboardItem] {
         ((try? db.query("SELECT * FROM clipboard WHERE created_at < ? ORDER BY pinned DESC, created_at DESC, id DESC LIMIT ? OFFSET ?",
                         [before ?? .distantFuture, limit, max(0, offset)])) ?? []).map(Self.decode)
@@ -698,10 +710,15 @@ public struct ClipboardStore: Sendable {
         let rows: [Row]
         if FTSQuery.canUseIndex(tokens) {
             rows = (try? db.query("""
-                SELECT c.* FROM clipboard c
-                WHERE c.id IN (SELECT id FROM clipboard_fts WHERE clipboard_fts MATCH ?)
-                    OR (c.kind = 'image' AND (? OR (\(imageNameClause))))
-                ORDER BY c.created_at DESC LIMIT ?
+                SELECT * FROM (
+                    SELECT c.* FROM clipboard c
+                    INNER JOIN clipboard_fts f ON f.id = c.id
+                    WHERE clipboard_fts MATCH ?
+                    UNION
+                    SELECT c.* FROM clipboard c
+                    WHERE c.kind = 'image' AND (? OR (\(imageNameClause)))
+                )
+                ORDER BY created_at DESC LIMIT ?
                 """, [FTSQuery.match(tokens), matchesImageTitle] + imageNameArguments + [limit])) ?? []
         } else {
             let clause = tokens.map { _ in "text LIKE ? ESCAPE '\\'" }.joined(separator: " AND ")

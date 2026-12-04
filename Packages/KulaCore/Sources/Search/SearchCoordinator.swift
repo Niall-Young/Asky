@@ -101,15 +101,36 @@ public struct ResultMerger: Sendable {
 
 /// Simple subsequence / prefix fuzzy scorer for app and tab titles (case and diacritic insensitive).
 public enum FuzzyMatch {
+    /// Pre-normalized candidate representation to avoid repeated Unicode folding on every keystroke.
+    public struct PreparedCandidate: Sendable, Equatable {
+        let normalized: String
+        let words: [String]
+        let initials: String
+        let count: Int
+
+        public init(_ candidate: String) {
+            let c = FuzzyMatch.normalize(candidate)
+            self.normalized = c
+            let w = c.split(whereSeparator: { $0 == " " || $0 == "-" || $0 == "_" || $0 == "." }).map(String.init)
+            self.words = w
+            self.initials = String(w.compactMap(\.first))
+            self.count = c.count
+        }
+    }
+
     public static func score(_ query: String, in candidate: String) -> Double? {
-        let q = normalize(query), c = normalize(candidate)
+        let q = normalize(query)
         guard !q.isEmpty else { return nil }
+        return score(normalizedQuery: q, in: PreparedCandidate(candidate))
+    }
+
+    public static func score(normalizedQuery q: String, in candidate: PreparedCandidate) -> Double? {
+        guard !q.isEmpty else { return nil }
+        let c = candidate.normalized
         if c == q { return 1.0 }
         if c.hasPrefix(q) { return 0.9 }
-        let words = c.split(whereSeparator: { $0 == " " || $0 == "-" || $0 == "_" || $0 == "." })
-        if words.contains(where: { $0.hasPrefix(q) }) { return 0.8 }
-        let initials = String(words.compactMap(\.first))
-        if initials.hasPrefix(q) { return 0.75 }
+        if candidate.words.contains(where: { $0.hasPrefix(q) }) { return 0.8 }
+        if candidate.initials.hasPrefix(q) { return 0.75 }
         if c.contains(q) { return 0.6 }
         var it = c.makeIterator()
         var matched = 0
@@ -119,10 +140,10 @@ public enum FuzzyMatch {
             }
             return nil
         }
-        return matched == q.count ? 0.4 * Double(q.count) / Double(max(c.count, 1)) + 0.2 : nil
+        return matched == q.count ? 0.4 * Double(q.count) / Double(max(candidate.count, 1)) + 0.2 : nil
     }
 
-    static func normalize(_ s: String) -> String {
+    public static func normalize(_ s: String) -> String {
         s.folding(options: [.caseInsensitive, .diacriticInsensitive, .widthInsensitive], locale: nil)
     }
 }

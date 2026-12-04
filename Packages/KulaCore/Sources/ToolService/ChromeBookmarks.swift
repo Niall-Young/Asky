@@ -1,5 +1,6 @@
 import Foundation
 import Contracts
+import os
 
 public struct ChromeBookmark: Sendable, Hashable {
     public let title: String
@@ -8,6 +9,17 @@ public struct ChromeBookmark: Sendable, Hashable {
 
 /// Local Chrome bookmark files only. Never reads history or starts the browser.
 public enum ChromeBookmarkService {
+    private struct FileStamp: Equatable, Sendable {
+        let path: String
+        let modified: Date?
+        let size: Int
+    }
+    private struct CachedRead: Sendable {
+        let stamps: [FileStamp]
+        let bookmarks: [ChromeBookmark]
+    }
+    private static let cache = OSAllocatedUnfairLock<[String: CachedRead]>(initialState: [:])
+
     public enum ReadFailure: Error, Sendable, Equatable { case permissionDenied, unreadable, invalidFolder }
 
     public enum AccessState: String, Sendable {
@@ -89,25 +101,48 @@ public enum ChromeBookmarkService {
             if (error as NSError).code == NSFileReadNoSuchFileError { return [] }
             throw classify(error)
         }
-        var seen = Set<URL>()
-        var bookmarks: [ChromeBookmark] = []
+        var files: [(URL, FileStamp)] = []
         for profile in profiles.sorted(by: { $0.lastPathComponent < $1.lastPathComponent }).prefix(16) {
             for name in ["Bookmarks", "AccountBookmarks"] {
                 guard !Task.isCancelled else { return [] }
                 let file = profile.appendingPathComponent(name)
-                let data: Data
                 do {
                     let attributes = try fm.attributesOfItem(atPath: file.path)
                     guard let size = attributes[.size] as? NSNumber, size.intValue <= 8 * 1024 * 1024 else { continue }
-                    data = try Data(contentsOf: file)
+                    let stamp = FileStamp(path: file.path, modified: attributes[.modificationDate] as? Date, size: size.intValue)
+                    files.append((file, stamp))
                 } catch {
                     if (error as NSError).code == NSFileReadNoSuchFileError { continue }
                     throw classify(error)
                 }
-                for bookmark in decode(data) where seen.insert(bookmark.url).inserted {
-                    bookmarks.append(bookmark)
-                    if bookmarks.count >= 20_000 { return bookmarks }
-                }
+            }
+        }
+        let stamps = files.map(\.1)
+        if let cached = cache.withLock({ $0[root.path] }), cached.stamps == stamps {
+            return cached.bookmarks
+        }
+        var seen = Set<URL>()
+        var bookmarks: [ChromeBookmark] = []
+        for (file, _) in files {
+            guard !Task.isCancelled else { return [] }
+            let data: Data
+            do {
+                data = try Data(contentsOf: file)
+            } catch {
+                if (error as NSError).code == NSFileReadNoSuchFileError { continue }
+                throw classify(error)
+            }
+            for bookmark in decode(data) where seen.insert(bookmark.url).inserted {
+                bookmarks.append(bookmark)
+                if bookmarks.count >= 20_000 { break }
+            }
+            if bookmarks.count >= 20_000 { break }
+        }
+        if !Task.isCancelled {
+            let snapshot = CachedRead(stamps: stamps, bookmarks: bookmarks)
+            cache.withLock { store in
+                if store.count >= 8 { store.removeAll() }
+                store[root.path] = snapshot
             }
         }
         return bookmarks

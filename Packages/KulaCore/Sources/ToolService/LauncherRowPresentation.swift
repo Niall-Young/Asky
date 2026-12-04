@@ -39,8 +39,17 @@ private final class PresentationCache: @unchecked Sendable {
     }()
 
     func value(for request: LauncherArtworkRequest) -> LauncherRowPresentation? {
-        guard let entry = entries.object(forKey: request.cacheKey),
-              entry.created.duration(to: .now) < .seconds(5) else { return nil }
+        guard let entry = entries.object(forKey: request.cacheKey) else { return nil }
+        let ttl: Duration
+        switch request {
+        case .application, .browser:
+            ttl = .seconds(300)
+        case .file(let path, _) where path.hasSuffix(".app"):
+            ttl = .seconds(300)
+        case .file:
+            ttl = .seconds(5)
+        }
+        guard entry.created.duration(to: .now) < ttl else { return nil }
         return entry.value
     }
 }

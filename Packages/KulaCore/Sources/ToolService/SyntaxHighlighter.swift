@@ -82,7 +82,7 @@ public enum SyntaxHighlighter {
         case .diff: scanner.diff()
         case .html, .xml: scanner.markup(embedded: language == .html)
         case .css, .scss: scanner.css(lo: 0, hi: units.count, lineComments: language == .scss)
-        default: scanner.code(lo: 0, hi: units.count, grammar: SyntaxGrammar(language))
+        default: scanner.code(lo: 0, hi: units.count, grammar: SyntaxGrammar.forLanguage(language))
         }
         return scanner.output
     }
@@ -94,7 +94,14 @@ private func ch(_ scalar: Unicode.Scalar) -> UInt16 { UInt16(scalar.value) }
 private func words(_ list: String) -> Set<String> { Set(list.split(separator: " ").map(String.init)) }
 private func utf16(_ text: String) -> [UInt16] { Array(text.utf16) }
 
-private struct SyntaxGrammar {
+private struct SyntaxGrammar: Sendable {
+    private static let cache: [SyntaxLanguage: SyntaxGrammar] = Dictionary(
+        uniqueKeysWithValues: SyntaxLanguage.allCases.map { ($0, SyntaxGrammar($0)) }
+    )
+    static func forLanguage(_ language: SyntaxLanguage) -> SyntaxGrammar {
+        cache[language] ?? SyntaxGrammar(language)
+    }
+
     var lineComments: [[UInt16]] = []
     var blockComments: [([UInt16], [UInt16])] = []
     var quotes: Set<UInt16> = [ch("\""), ch("'")]

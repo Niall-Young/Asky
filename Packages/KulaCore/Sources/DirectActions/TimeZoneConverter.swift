@@ -823,11 +823,13 @@ public enum TimeZoneConverter {
         return TimeZoneSpec(identifier: label, fixedOffsetSeconds: seconds, displayName: "\(dir!)\(hours)区")
     }
 
+    private static let fixedOffsetRegex = try! NSRegularExpression(pattern: #"^(?:UTC|GMT)([+-])([0-9]{1,2})(?::([0-9]{2}))?$"#)
+    private static let timeTokenRegex = try! NSRegularExpression(pattern: #"^([0-9]{1,2})(?::([0-9]{2}))?(am|pm)?$"#)
+    private static let chineseTimeRegex = try! NSRegularExpression(pattern: #"^(上午|早上|凌晨|中午|下午|晚上|傍晚)?([0-9]{1,2})(?:点|时)(半|([0-9]{1,2})分?)?$"#)
+
     private static func parseFixedOffset(_ token: String) -> TimeZoneSpec? {
         let upper = token.uppercased()
-        let pattern = #"^(?:UTC|GMT)([+-])([0-9]{1,2})(?::([0-9]{2}))?$"#
-        guard let regex = try? NSRegularExpression(pattern: pattern),
-              let match = regex.firstMatch(in: upper, range: NSRange(upper.startIndex..., in: upper)),
+        guard let match = fixedOffsetRegex.firstMatch(in: upper, range: NSRange(upper.startIndex..., in: upper)),
               let signRange = Range(match.range(at: 1), in: upper),
               let hourRange = Range(match.range(at: 2), in: upper),
               let hours = Int(upper[hourRange]) else { return nil }
@@ -864,9 +866,7 @@ public enum TimeZoneConverter {
         }
 
         let lower = trimmed.lowercased()
-        let pattern = #"^([0-9]{1,2})(?::([0-9]{2}))?(am|pm)?$"#
-        guard let regex = try? NSRegularExpression(pattern: pattern),
-              let match = regex.firstMatch(in: lower, range: NSRange(lower.startIndex..., in: lower)),
+        guard let match = timeTokenRegex.firstMatch(in: lower, range: NSRange(lower.startIndex..., in: lower)),
               let hourRange = Range(match.range(at: 1), in: lower),
               let rawHour = Int(lower[hourRange]) else { return nil }
 
@@ -895,9 +895,7 @@ public enum TimeZoneConverter {
     }
 
     private static func parseChineseTime(_ text: String) -> ParsedTime? {
-        let pattern = #"^(上午|早上|凌晨|中午|下午|晚上|傍晚)?([0-9]{1,2})(?:点|时)(半|([0-9]{1,2})分?)?$"#
-        guard let regex = try? NSRegularExpression(pattern: pattern),
-              let match = regex.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)),
+        guard let match = chineseTimeRegex.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)),
               let hourRange = Range(match.range(at: 2), in: text),
               var hour = Int(text[hourRange]) else { return nil }
 
