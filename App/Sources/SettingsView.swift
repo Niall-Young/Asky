@@ -942,17 +942,15 @@ private struct SearchNavigationSettings: View {
 
     var body: some View {
         SettingsForm {
-            Section(NSLocalizedString("文件搜索范围", comment: "")) {
-                SettingsEditableList(title: NSLocalizedString("包含的文件夹", comment: ""),
-                                     emptyText: NSLocalizedString("尚未添加搜索目录", comment: ""),
-                                     systemImage: "folder",
-                                     items: $app.settings.fileScopes) {
-                    await ToolService.chooseLauncherSearchFolder()?.path
-                }
-                SettingsExclusionList(title: NSLocalizedString("排除的目录名", comment: ""),
-                                      selection: .directory,
-                                      items: $app.settings.excludedDirectories)
+            SettingsEditableList(title: NSLocalizedString("包含的文件夹", comment: ""),
+                                 emptyText: NSLocalizedString("尚未添加搜索目录", comment: ""),
+                                 systemImage: "folder",
+                                 items: $app.settings.fileScopes) {
+                await ToolService.chooseLauncherSearchFolder()?.path
             }
+            SettingsExclusionList(title: NSLocalizedString("排除的目录名", comment: ""),
+                                  selection: .directory,
+                                  items: $app.settings.excludedDirectories)
             Section(NSLocalizedString("文件夹导航", comment: "")) {
                 LabeledContent(NSLocalizedString("输入框为空时按退格键", comment: "")) {
                     SettingsChoice(selection: $app.preferences.folderBackspaceBehavior, options: [
@@ -1056,15 +1054,15 @@ private struct ClipboardSettings: View {
                         (ClipboardRetention.thirtyDays, NSLocalizedString("30 天", comment: ""))
                     ]).fixedSize()
                 }
-                SettingsExclusionList(title: NSLocalizedString("排除的应用 Bundle ID", comment: ""),
-                                      selection: .application,
-                                      items: $app.settings.clipboardExcludedApps)
                 SettingsButton(NSLocalizedString("清空未固定的剪贴板历史", comment: ""), role: .destructive) {
                     let store = app.clipboardStore
                     let ids = store.recent(limit: 100_000).filter { !$0.pinned }.map(\.id)
                     ClipboardMonitor.removeFiles((try? store.delete(ids: ids)) ?? [])
                 }
             }
+            SettingsExclusionList(title: NSLocalizedString("排除的应用 Bundle ID", comment: ""),
+                                  selection: .application,
+                                  items: $app.settings.clipboardExcludedApps)
         }
     }
 }
@@ -1138,52 +1136,54 @@ private struct SourceSettings: View {
                     get: { app.settings.webSearchEnabled != false },
                     set: { app.settings.webSearchEnabled = $0 }))
             }
-            Section(NSLocalizedString("授权的备忘录文件夹", comment: "")) {
-                VStack(alignment: .leading, spacing: 12) {
-                    SettingsListHeader(title: NSLocalizedString("允许访问的文件夹", comment: "")) {
-                        if loadingFolders { ProgressView().controlSize(.small) }
-                        SettingsButton(NSLocalizedString(foldersLoaded ? "刷新" : "连接", comment: ""),
-                                       systemImage: foldersLoaded ? "arrow.clockwise" : "link") {
-                            Task { await connectNotes() }
-                        }
-                        .accessibilityLabel(NSLocalizedString(foldersLoaded ? "刷新文件夹" : "连接备忘录", comment: ""))
-                        .disabled(loadingFolders)
-                    }
-                    SettingsInsetBox {
-                        if displayedFolders.isEmpty {
-                            Text(NSLocalizedString(foldersLoaded ? "未找到文件夹，请先在 Apple 备忘录中添加账户或创建文件夹，再刷新。" : "连接备忘录后，选择允许 AI 访问的文件夹", comment: ""))
-                                .foregroundStyle(.secondary)
-                        }
-                        ForEach(Array(Set(displayedFolders.map(\.account))).sorted(), id: \.self) { account in
-                            Text(account).font(.system(size: 12, weight: .semibold)).foregroundStyle(.secondary)
-                                .padding(.top, 4)
-                            ForEach(displayedFolders.filter { $0.account == account }, id: \.self) { folder in
-                                Toggle(isOn: Binding(
-                                    get: { app.settings.notesFolders.contains(folder) },
-                                    set: { selected in
-                                        app.settings.notesFolders.removeAll { $0 == folder }
-                                        if selected { app.settings.notesFolders.append(folder) }
-                                    })) {
-                                    HStack {
-                                        Label { Text(folder.folder) } icon: { Image(mingCute: "folder") }
-                                        if foldersLoaded && !availableFolders.contains(folder) {
-                                            Text(NSLocalizedString("未找到，请取消选择或刷新", comment: "")).foregroundStyle(.secondary)
-                                        }
+            Section {
+                if displayedFolders.isEmpty {
+                    Text(NSLocalizedString(foldersLoaded ? "未找到文件夹，请先在 Apple 备忘录中添加账户或创建文件夹，再刷新。" : "连接备忘录后，选择允许 AI 访问的文件夹", comment: ""))
+                        .foregroundStyle(.secondary)
+                }
+                let accounts = Array(Set(displayedFolders.map(\.account))).sorted()
+                ForEach(accounts, id: \.self) { account in
+                    ForEach(displayedFolders.filter { $0.account == account }, id: \.self) { folder in
+                        Toggle(isOn: Binding(
+                            get: { app.settings.notesFolders.contains(folder) },
+                            set: { selected in
+                                app.settings.notesFolders.removeAll { $0 == folder }
+                                if selected { app.settings.notesFolders.append(folder) }
+                            })) {
+                            VStack(alignment: .leading, spacing: 2) {
+                                HStack {
+                                    Label { Text(folder.folder) } icon: { Image(mingCute: "folder") }
+                                    if foldersLoaded && !availableFolders.contains(folder) {
+                                        Text(NSLocalizedString("未找到，请取消选择或刷新", comment: "")).foregroundStyle(.secondary)
                                     }
                                 }
-                                .toggleStyle(.switch)
-                                .controlSize(.small)
+                                if !account.isEmpty {
+                                    Text(account).font(.system(size: 12)).foregroundStyle(.secondary)
+                                }
                             }
+                        }
+                        .toggleStyle(.switch)
+                        .controlSize(.small)
+                    }
+                }
+                if let folderError {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text(folderError).foregroundStyle(ThemeColor.kTextNegative)
+                        SettingsButton(NSLocalizedString("打开自动化权限设置…", comment: "")) {
+                            do { try SystemPermissions.openSettings(.automation) }
+                            catch { self.folderError = error.localizedDescription }
                         }
                     }
                 }
-                .padding(.vertical, 4)
-                if let folderError {
-                    Text(folderError).foregroundStyle(ThemeColor.kTextNegative)
-                    SettingsButton(NSLocalizedString("打开自动化权限设置…", comment: "")) {
-                        do { try SystemPermissions.openSettings(.automation) }
-                        catch { self.folderError = error.localizedDescription }
+            } header: {
+                SettingsListHeader(title: NSLocalizedString("授权的备忘录文件夹", comment: "")) {
+                    if loadingFolders { ProgressView().controlSize(.small) }
+                    SettingsButton(NSLocalizedString(foldersLoaded ? "刷新" : "连接", comment: ""),
+                                   systemImage: foldersLoaded ? "arrow.clockwise" : "link") {
+                        Task { await connectNotes() }
                     }
+                    .accessibilityLabel(NSLocalizedString(foldersLoaded ? "刷新文件夹" : "连接备忘录", comment: ""))
+                    .disabled(loadingFolders)
                 }
             }
 

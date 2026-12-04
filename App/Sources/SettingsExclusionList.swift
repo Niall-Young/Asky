@@ -14,7 +14,7 @@ struct SettingsExclusionList: View {
     }
 }
 
-/// Shared "title + 添加 button, items in an inset box with 删除" list used across settings.
+/// Shared flat section ("title + 添加 button in header, items as direct card rows with 删除") used across settings.
 struct SettingsEditableList: View {
     let title: String
     let emptyText: String
@@ -26,45 +26,46 @@ struct SettingsEditableList: View {
     @State private var confirmingRemoval = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        Section {
+            if items.isEmpty {
+                Text(emptyText)
+                    .foregroundStyle(.secondary)
+                    .disabled(choosing)
+            }
+            ForEach(Array(items.enumerated()), id: \.offset) { _, item in
+                HStack(spacing: 12) {
+                    Group {
+                        if let systemImage { Label { Text(item) } icon: { Image(mingCute: systemImage) } } else { Text(item) }
+                    }
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                    .help(item)
+                    .textSelection(.enabled)
+                    Spacer(minLength: 12)
+                    SettingsIconButton(systemImage: "trash") {
+                        pendingRemoval = item
+                        confirmingRemoval = true
+                    }
+                    .help(NSLocalizedString("删除", comment: ""))
+                    .accessibilityLabel(NSLocalizedString("删除", comment: "") + " " + item)
+                }
+                .disabled(choosing)
+            }
+        } header: {
             SettingsListHeader(title: title) {
                 SettingsButton(NSLocalizedString("添加", comment: ""), systemImage: "plus") { add() }
                     .accessibilityLabel(NSLocalizedString("添加", comment: "") + " " + title)
+                    .disabled(choosing)
             }
-            SettingsInsetBox {
-                if items.isEmpty {
-                    Text(emptyText).foregroundStyle(.secondary)
+            .appDialog(NSLocalizedString("删除这一项？", comment: ""), isPresented: $confirmingRemoval,
+                       message: pendingRemoval ?? "",
+                       buttons: [NSLocalizedString("删除", comment: ""), NSLocalizedString("取消", comment: "")],
+                       destructive: true) { response in
+                if response == 0, let item = pendingRemoval {
+                    items.removeAll { $0 == item }
                 }
-                ForEach(Array(items.enumerated()), id: \.offset) { _, item in
-                    HStack(spacing: 12) {
-                        Group {
-                            if let systemImage { Label { Text(item) } icon: { Image(mingCute: systemImage) } } else { Text(item) }
-                        }
-                        .lineLimit(1)
-                        .truncationMode(.middle)
-                        .help(item)
-                        .textSelection(.enabled)
-                        Spacer(minLength: 12)
-                        SettingsIconButton(systemImage: "trash") {
-                            pendingRemoval = item
-                            confirmingRemoval = true
-                        }
-                        .help(NSLocalizedString("删除", comment: ""))
-                        .accessibilityLabel(NSLocalizedString("删除", comment: "") + " " + item)
-                    }
-                }
+                pendingRemoval = nil
             }
-        }
-        .padding(.vertical, 4)
-        .disabled(choosing)
-        .appDialog(NSLocalizedString("删除这一项？", comment: ""), isPresented: $confirmingRemoval,
-                   message: pendingRemoval ?? "",
-                   buttons: [NSLocalizedString("删除", comment: ""), NSLocalizedString("取消", comment: "")],
-                   destructive: true) { response in
-            if response == 0, let item = pendingRemoval {
-                items.removeAll { $0 == item }
-            }
-            pendingRemoval = nil
         }
     }
 
@@ -83,23 +84,10 @@ struct SettingsListHeader<Trailing: View>: View {
     @ViewBuilder let trailing: Trailing
 
     var body: some View {
-        HStack {
+        HStack(alignment: .center, spacing: 12) {
             Text(title)
             Spacer()
             trailing
         }
-    }
-}
-
-struct SettingsInsetBox<Content: View>: View {
-    @ViewBuilder let content: Content
-    @Environment(\.colorScheme) private var scheme
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 10) { content }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 10)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .settingsInputChrome(scheme: scheme, focused: false, cornerRadius: 8)
     }
 }
