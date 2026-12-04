@@ -229,7 +229,7 @@ struct AgentAvatarPicker: View {
     }
 
     var body: some View {
-        let menuShape = RoundedRectangle(cornerRadius: 18)
+        let menuShape = RoundedRectangle(cornerRadius: 18, style: .circular)
         let triggerShape = Circle()
         ZStack(alignment: .topLeading) {
             trigger

@@ -182,6 +182,50 @@ enum AgentReplyRegression {
         print("Composer focus regression passed: initial show, close+reopen, visible re-show, quote focus, expanded=\(expandedY), scroll-collapse=\(collapsedY), bottom-unfocused=\(bottomUnfocusedY), refocused=\(refocusedY)")
     }
 
+    static func agentConcentricCornersRegression(app: AppModel, capturePath: String?) async throws {
+        let model = AgentModel(app: app)
+        let controller = AgentWindowController(model: model, presentation: WindowPresentation())
+        controller.show()
+        let window = NSApp.windows.first { $0.title == "Asky AI" }!
+        defer { window.orderOut(nil) }
+        try await Task.sleep(for: .milliseconds(450))
+
+        func descendants(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(descendants) }
+
+        // Concentric outer/inner corner invariants for header controls and composer.
+        precondition(AgentLayout.radius == AgentLayout.composerCornerRadius + AgentLayout.composerBottomPadding,
+                     "Outer radius must be concentric with composer bottom inset")
+        precondition(AgentLayout.radius == AgentLayout.composerCornerRadius + AgentLayout.contentHorizontalPadding,
+                     "Outer radius must be concentric with composer horizontal inset")
+        precondition(AgentLayout.radius == AgentLayout.headerControlSize / 2 + AgentLayout.headerControlInset,
+                     "Outer radius must be concentric with header control radius and inset")
+
+        let windowCornerRadius = window.contentView?.layer?.cornerRadius ?? -1
+        precondition(abs(windowCornerRadius - AgentLayout.radius) < 0.5,
+                     "Expected AI window cornerRadius=\(AgentLayout.radius), got \(windowCornerRadius)")
+
+        let toolbarButtons = descendants(window.contentView!).compactMap { $0 as? GlassPointerButton }
+        precondition(toolbarButtons.count == 2, "Expected 2 header toolbar buttons, got \(toolbarButtons.count)")
+        let windowBounds = window.contentView!.bounds
+        let closeButtonFrame = window.contentView!.convert(toolbarButtons[1].bounds, from: toolbarButtons[1])
+        let topInset = windowBounds.maxY - closeButtonFrame.maxY
+        let trailingInset = windowBounds.maxX - closeButtonFrame.maxX
+        precondition(abs(topInset - AgentLayout.headerControlInset) < 0.5,
+                     "Expected header toolbar top inset \(AgentLayout.headerControlInset), got \(topInset)")
+        precondition(abs(trailingInset - AgentLayout.headerControlInset) < 0.5,
+                     "Expected header toolbar trailing inset \(AgentLayout.headerControlInset), got \(trailingInset)")
+
+        if let capturePath {
+            let proc = Process()
+            proc.executableURL = URL(filePath: "/usr/sbin/screencapture")
+            proc.arguments = ["-x", "-o", "-l", "\(window.windowNumber)", capturePath]
+            try proc.run()
+            proc.waitUntilExit()
+        }
+
+        print("Agent concentric corners regression passed: R=\(windowCornerRadius), composerR=\(AgentLayout.composerCornerRadius), composerInset=\(AgentLayout.composerBottomPadding), headerTopInset=\(topInset), headerTrailingInset=\(trailingInset)")
+    }
+
     static func composerInlineTagStylesRegression(app: AppModel, capturePrefix: String?) async throws {
         let tmpDir = FileManager.default.temporaryDirectory.appending(path: "Asky-tag-styles-\(UUID())")
         try FileManager.default.createDirectory(at: tmpDir, withIntermediateDirectories: true)
@@ -4464,6 +4508,12 @@ enum AgentReplyRegression {
         }
         if CommandLine.arguments.contains("--composer-focus") {
             try await composerFocusRegression(app: app)
+            return
+        }
+        if CommandLine.arguments.contains("--agent-concentric-corners") {
+            let captureIdx = CommandLine.arguments.firstIndex(of: "--capture").map { $0 + 1 }
+            let capturePath = captureIdx.flatMap { $0 < CommandLine.arguments.count ? CommandLine.arguments[$0] : nil }
+            try await agentConcentricCornersRegression(app: app, capturePath: capturePath)
             return
         }
         if CommandLine.arguments.contains("--inline-tag-alignment") {

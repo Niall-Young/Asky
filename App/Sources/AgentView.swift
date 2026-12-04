@@ -152,7 +152,13 @@ final class AgentWindowController {
 
 enum AgentLayout {
     // Figma UI page 22:293, new chat 43:1072, conversation 42:761.
-    static let radius: CGFloat = LauncherLayout.shellCornerRadius
+    // Concentric corner geometry:
+    // - Outer window radius (34 pt, circular) = composerCornerRadius (22 pt) + horizontal/bottom inset (12 pt)
+    // - Top controls (36 pt tall, 18 pt radius) + top/side inset (16 pt) = 34 pt
+    // - Inner composer buttons (28 pt, 14 pt radius) + inner inset (8 pt) = 22 pt
+    static let headerControlSize: CGFloat = 36
+    static let headerControlInset: CGFloat = 16
+    static let radius: CGFloat = composerCornerRadius + composerBottomPadding
     static let message = TextStyle(size: 14, weight: 400, mode: .default)
     static let headerHeight: CGFloat = 64
     static let toastTopInset: CGFloat = 48
@@ -422,7 +428,8 @@ struct AgentView: View {
             AgentAvatarPicker(color: Binding(get: { model.avatarColor }, set: { model.avatarColor = $0 }),
                               shape: Binding(get: { model.avatarShape }, set: { model.avatarShape = $0 }),
                               expression: Binding(get: { model.avatarExpression }, set: { model.avatarExpression = $0 }))
-                .padding(.leading, 16).padding(.top, 14)
+                .padding(.leading, AgentLayout.headerControlInset)
+                .padding(.top, AgentLayout.headerControlInset)
         }
         .modifier(ApprovalMenuPresentation(showing: $showingApprovalMenu) {
             ApprovalModeMenu(model: model, showing: $showingApprovalMenu)
@@ -516,7 +523,7 @@ struct AgentView: View {
 
     private var header: some View {
         HStack(spacing: 12) {
-            Color.clear.frame(width: 36, height: 36).allowsHitTesting(false)
+            Color.clear.frame(width: AgentLayout.headerControlSize, height: AgentLayout.headerControlSize).allowsHitTesting(false)
             Spacer(minLength: 0)
             AgentToolbarControls(
                 pinned: pinned,
@@ -530,8 +537,9 @@ struct AgentView: View {
                 }
                 .glassPointerFeedback(pressed: toolbarPressed != nil, in: Capsule(), illumination: false)
         }
-        .padding(.horizontal, 16)
-        .frame(height: AgentLayout.headerHeight)
+        .padding(.horizontal, AgentLayout.headerControlInset)
+        .padding(.top, AgentLayout.headerControlInset)
+        .frame(height: AgentLayout.headerHeight, alignment: .top)
         .background(WindowDragArea())
         .actionArrowCursor()
         .background {
