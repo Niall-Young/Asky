@@ -2328,35 +2328,21 @@ private struct ChatCopyButton: View {
     }
 }
 
-private struct ChatReplyButton: View {
+private struct ChatSideIconButton<Icon: View>: View {
+    let label: String
+    var isActive: Bool = false
     let action: () -> Void
+    @ViewBuilder let icon: () -> Icon
 
     var body: some View {
         Button(action: action) {
-            Image(mingCute: "share_forward", size: ChatSideActionButtonLayout.iconSize)
-                .frame(width: ChatSideActionButtonLayout.buttonSize, height: ChatSideActionButtonLayout.buttonSize)
-        }
-        .buttonStyle(AgentIconButtonStyle())
-        .foregroundStyle(ThemeColor("iconSubtlest"))
-        .accessibilityLabel(NSLocalizedString("回复消息", comment: ""))
-        .help(NSLocalizedString("回复消息", comment: ""))
-    }
-}
-
-private struct ChatEmojiButton: View {
-    let isActive: Bool
-    let action: () -> Void
-
-    var body: some View {
-        Button(action: action) {
-            Image("ChatEmoji").resizable().scaledToFit()
-                .frame(width: ChatSideActionButtonLayout.iconSize, height: ChatSideActionButtonLayout.iconSize)
+            icon()
                 .frame(width: ChatSideActionButtonLayout.buttonSize, height: ChatSideActionButtonLayout.buttonSize)
         }
         .buttonStyle(AgentIconButtonStyle())
         .foregroundStyle(isActive ? ThemeColor.kText : ThemeColor("iconSubtlest"))
-        .accessibilityLabel(NSLocalizedString("贴表情", comment: ""))
-        .help(NSLocalizedString("贴表情", comment: ""))
+        .accessibilityLabel(label)
+        .help(label)
     }
 }
 
@@ -2365,15 +2351,10 @@ private struct ChatMoreButton: View {
     let action: () -> Void
 
     var body: some View {
-        Button(action: action) {
+        ChatSideIconButton(label: NSLocalizedString("更多操作", comment: ""), isActive: isActive, action: action) {
             Image(mingCute: "ellipsis.vertical", size: ChatSideActionButtonLayout.iconSize)
                 .rotationEffect(.degrees(90))
-                .frame(width: ChatSideActionButtonLayout.buttonSize, height: ChatSideActionButtonLayout.buttonSize)
         }
-        .buttonStyle(AgentIconButtonStyle())
-        .foregroundStyle(isActive ? ThemeColor.kText : ThemeColor("iconSubtlest"))
-        .accessibilityLabel(NSLocalizedString("更多操作", comment: ""))
-        .help(NSLocalizedString("更多操作", comment: ""))
     }
 }
 
@@ -2406,6 +2387,45 @@ private func bubbleSideActionCenterY(in proxy: GeometryProxy, barHeight: CGFloat
     return min(max(target, minCenter), maxCenter)
 }
 
+private struct ChatBubbleSideActionShell<Content: View>: View {
+    let width: CGFloat
+    let height: CGFloat
+    let forceVisible: Bool
+    let hoverState: UserMessageHoverState
+    @ViewBuilder let content: () -> Content
+
+    @State private var rowHovering = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.transcriptVisibleInsets) private var visibleInsets
+    @Environment(\.transcriptScrollActivity) private var scrollActivity
+
+    private var isVisible: Bool {
+        if forceVisible { return true }
+        return scrollActivity?.isScrolling != true && (hoverState.bubbleHovered || rowHovering)
+    }
+
+    var body: some View {
+        Group {
+            if isVisible {
+                GeometryReader { proxy in
+                    HStack(spacing: 2, content: content)
+                        .frame(width: width, height: height)
+                        .onHover { rowHovering = $0 }
+                        .position(
+                            x: width / 2,
+                            y: bubbleSideActionCenterY(in: proxy, barHeight: height, visibleInsets: visibleInsets)
+                        )
+                }
+                .transition(.opacity)
+            } else {
+                Color.clear.allowsHitTesting(false)
+            }
+        }
+        .frame(width: width)
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.14), value: isVisible)
+    }
+}
+
 private struct AssistantSideActionBar: View {
     nonisolated static let width: CGFloat = 86
     nonisolated static let height: CGFloat = 28
@@ -2420,78 +2440,57 @@ private struct AssistantSideActionBar: View {
     let onReply: () -> Void
     let onCopy: () -> Void
     let onShare: () -> Void
-    @State private var rowHovering = false
     @State private var emojiAnchor = ChatBubbleAnchorBox()
     @State private var moreAnchor = ChatBubbleAnchorBox()
     @FocusState private var actionFocused: Bool
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.transcriptVisibleInsets) private var visibleInsets
-    @Environment(\.transcriptScrollActivity) private var scrollActivity
 
     private var emojiTarget: ChatBubblePopoverTarget { .emojiPicker(messageID: messageID) }
     private var moreTarget: ChatBubblePopoverTarget { .assistantMore(messageID: messageID) }
     private var isEmojiOpen: Bool { bubblePopover.isActive(emojiTarget) }
     private var isMoreOpen: Bool { bubblePopover.isActive(moreTarget) }
 
-    private var isVisible: Bool {
-        if isEmojiOpen || isMoreOpen || actionFocused { return true }
-        return scrollActivity?.isScrolling != true && (hoverState.bubbleHovered || rowHovering)
-    }
-
     var body: some View {
-        Group {
-            if isVisible {
-                GeometryReader { proxy in
-                    HStack(spacing: 2) {
-                        ChatEmojiButton(isActive: isEmojiOpen) {
-                            guard let anchor = emojiAnchor.swiftUIFrameInWindow() else { return }
-                            bubblePopover.toggle(
-                                emojiTarget,
-                                anchor: anchor,
-                                payload: .emojiPicker(
-                                    selectedEmoji: currentReaction,
-                                    accentColor: accentColor,
-                                    onSelect: onSelectReaction
-                                )
-                            )
-                        }
-                        .background(ChatBubbleAnchorReader(box: emojiAnchor).allowsHitTesting(false))
-                        .focused($actionFocused)
-                        .accessibilityIdentifier("assistant-emoji-trigger-" + messageID)
-
-                        ChatReplyButton(action: onReply)
-                            .focused($actionFocused)
-
-                        ChatMoreButton(isActive: isMoreOpen) {
-                            guard let anchor = moreAnchor.swiftUIFrameInWindow() else { return }
-                            bubblePopover.toggle(
-                                moreTarget,
-                                anchor: anchor,
-                                payload: .assistantMore(
-                                    timestamp: timestamp,
-                                    onCopy: onCopy,
-                                    onShare: onShare
-                                )
-                            )
-                        }
-                        .background(ChatBubbleAnchorReader(box: moreAnchor).allowsHitTesting(false))
-                        .focused($actionFocused)
-                        .accessibilityIdentifier("assistant-more-trigger-" + messageID)
-                    }
-                    .frame(width: Self.width, height: Self.height)
-                    .onHover { rowHovering = $0 }
-                    .position(
-                        x: Self.width / 2,
-                        y: bubbleSideActionCenterY(in: proxy, barHeight: Self.height, visibleInsets: visibleInsets)
+        ChatBubbleSideActionShell(
+            width: Self.width, height: Self.height,
+            forceVisible: isEmojiOpen || isMoreOpen || actionFocused,
+            hoverState: hoverState
+        ) {
+            ChatSideIconButton(label: NSLocalizedString("贴表情", comment: ""), isActive: isEmojiOpen) {
+                guard let anchor = emojiAnchor.swiftUIFrameInWindow() else { return }
+                bubblePopover.toggle(
+                    emojiTarget,
+                    anchor: anchor,
+                    payload: .emojiPicker(
+                        selectedEmoji: currentReaction,
+                        accentColor: accentColor,
+                        onSelect: onSelectReaction
                     )
-                }
-                .transition(.opacity)
-            } else {
-                Color.clear.allowsHitTesting(false)
+                )
+            } icon: {
+                Image("ChatEmoji").resizable().scaledToFit()
+                    .frame(width: ChatSideActionButtonLayout.iconSize, height: ChatSideActionButtonLayout.iconSize)
             }
+            .background(ChatBubbleAnchorReader(box: emojiAnchor).allowsHitTesting(false))
+            .focused($actionFocused)
+            .accessibilityIdentifier("assistant-emoji-trigger-" + messageID)
+
+            ChatSideIconButton(label: NSLocalizedString("回复消息", comment: ""), action: onReply) {
+                Image(mingCute: "share_forward", size: ChatSideActionButtonLayout.iconSize)
+            }
+            .focused($actionFocused)
+
+            ChatMoreButton(isActive: isMoreOpen) {
+                guard let anchor = moreAnchor.swiftUIFrameInWindow() else { return }
+                bubblePopover.toggle(
+                    moreTarget,
+                    anchor: anchor,
+                    payload: .assistantMore(timestamp: timestamp, onCopy: onCopy, onShare: onShare)
+                )
+            }
+            .background(ChatBubbleAnchorReader(box: moreAnchor).allowsHitTesting(false))
+            .focused($actionFocused)
+            .accessibilityIdentifier("assistant-more-trigger-" + messageID)
         }
-        .frame(width: Self.width)
-        .animation(reduceMotion ? nil : .easeOut(duration: 0.14), value: isVisible)
     }
 }
 
@@ -2507,61 +2506,34 @@ private struct UserSideActionBar: View {
     let bubblePopover: ChatBubblePopoverController
     let onReply: () -> Void
     let onDelete: () -> Void
-    @State private var rowHovering = false
     @State private var copyFeedbackID: UUID?
     @State private var moreAnchor = ChatBubbleAnchorBox()
     @FocusState private var actionFocused: Bool
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.transcriptVisibleInsets) private var visibleInsets
-    @Environment(\.transcriptScrollActivity) private var scrollActivity
 
     private var moreTarget: ChatBubblePopoverTarget { .userMore(messageID: messageID) }
     private var isMoreOpen: Bool { bubblePopover.isActive(moreTarget) }
 
-    private var isVisible: Bool {
-        if isMoreOpen || actionFocused || copyFeedbackID != nil { return true }
-        return scrollActivity?.isScrolling != true && (hoverState.bubbleHovered || rowHovering)
-    }
-
     var body: some View {
-        Group {
-            if isVisible {
-                GeometryReader { proxy in
-                    HStack(spacing: 2) {
-                        ChatMoreButton(isActive: isMoreOpen) {
-                            guard let anchor = moreAnchor.swiftUIFrameInWindow() else { return }
-                            bubblePopover.toggle(
-                                moreTarget,
-                                anchor: anchor,
-                                payload: .userMore(
-                                    timestamp: timestamp,
-                                    canDelete: canDelete,
-                                    onReply: onReply,
-                                    onDelete: onDelete
-                                )
-                            )
-                        }
-                        .background(ChatBubbleAnchorReader(box: moreAnchor).allowsHitTesting(false))
-                        .focused($actionFocused)
-                        .accessibilityIdentifier("user-more-trigger-" + messageID)
-
-                        ChatCopyButton(text: text, copyFeedbackID: $copyFeedbackID)
-                            .focused($actionFocused)
-                    }
-                    .frame(width: Self.width, height: Self.height)
-                    .onHover { rowHovering = $0 }
-                    .position(
-                        x: Self.width / 2,
-                        y: bubbleSideActionCenterY(in: proxy, barHeight: Self.height, visibleInsets: visibleInsets)
-                    )
-                }
-                .transition(.opacity)
-            } else {
-                Color.clear.allowsHitTesting(false)
+        ChatBubbleSideActionShell(
+            width: Self.width, height: Self.height,
+            forceVisible: isMoreOpen || actionFocused || copyFeedbackID != nil,
+            hoverState: hoverState
+        ) {
+            ChatMoreButton(isActive: isMoreOpen) {
+                guard let anchor = moreAnchor.swiftUIFrameInWindow() else { return }
+                bubblePopover.toggle(
+                    moreTarget,
+                    anchor: anchor,
+                    payload: .userMore(timestamp: timestamp, canDelete: canDelete, onReply: onReply, onDelete: onDelete)
+                )
             }
+            .background(ChatBubbleAnchorReader(box: moreAnchor).allowsHitTesting(false))
+            .focused($actionFocused)
+            .accessibilityIdentifier("user-more-trigger-" + messageID)
+
+            ChatCopyButton(text: text, copyFeedbackID: $copyFeedbackID)
+                .focused($actionFocused)
         }
-        .frame(width: Self.width)
-        .animation(reduceMotion ? nil : .easeOut(duration: 0.14), value: isVisible)
     }
 }
 

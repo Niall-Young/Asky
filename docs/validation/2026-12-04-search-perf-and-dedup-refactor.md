@@ -17,6 +17,12 @@
 - 在 [ChatFormView.swift](../../App/Sources/ChatFormView.swift) 抽离 `ChatFormOverlayPickerField`，收口 6 个日期/时间/区间选择器字段样板。
 - 在 [AgentView.swift](../../App/Sources/AgentView.swift) 合并 `ModernTranscriptScroll` 与 `LegacyTranscriptScroll` 为单一 `CompatibleTranscriptScroll` + 平台差异 `ViewModifier`，并在 [AgentView.swift](../../App/Sources/AgentView.swift) 与 [ChatBubbleMenu.swift](../../App/Sources/ChatBubbleMenu.swift) 复用 `AppDialogWeakViewBox` / `AppDialogViewReader`。
 
+### 3. 第二波深度去重收口（零功能变化、保留 macOS 14–26 兼容）
+- 在 [ChatFormView.swift](../../App/Sources/ChatFormView.swift) 抽离 `ChatFormTimeColumnsStrip`、`chatFormTimeColumnsWidth(for:)`、`nextEndTimeCandidate` 与 `bumpedSameHourEndTime`，统一日期时间、日期时间区间、时长与时间区间 4 组弹窗的时间列渲染与结束时间递增逻辑。
+- 在 [AgentView.swift](../../App/Sources/AgentView.swift) 抽离 `ChatSideIconButton` 与 `ChatBubbleSideActionShell`，合并 `AssistantSideActionBar` / `UserSideActionBar` 浮现定位壳层与按钮样式。
+- 在 [ChatShareCard.swift](../../App/Sources/ChatShareCard.swift) 抽离 `FenceTracker`，消除 `stripCitations(from:)` 内重复的代码围栏状态机扫描循环。
+- 在 [ChatLinkService.swift](../../Packages/KulaCore/Sources/ToolService/ChatLinkService.swift) 共享 `parseAttributes(in:decodeValues:)` 与 `decode(_:)`，移除 [WebPageImageService.swift](../../Packages/KulaCore/Sources/ToolService/WebPageImageService.swift) 中重复的属性解析、实体解码及每次调用编译的正则。
+
 ## 实际运行检查
 
 | 检查项 | 结果 |

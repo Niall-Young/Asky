@@ -192,41 +192,45 @@ struct ChatShareCardContent: View {
         ("**", "**"), ("__", "__"), ("*", "*"), ("_", "_")
     ]
 
+    private struct FenceTracker {
+        private var current: (character: Character, count: Int)?
+
+        mutating func consumes(_ line: String) -> Bool {
+            if let open = current {
+                if let marker = ChatShareCardContent.fenceMarker(in: line),
+                   marker.character == open.character,
+                   marker.count >= open.count,
+                   marker.rest.trimmingCharacters(in: .whitespaces).isEmpty {
+                    current = nil
+                }
+                return true
+            }
+            if let marker = ChatShareCardContent.fenceMarker(in: line),
+               !(marker.character == "`" && marker.rest.contains("`")) {
+                current = (marker.character, marker.count)
+                return true
+            }
+            return false
+        }
+    }
+
     /// Removes non-clickable source/citation links from share-card Markdown while preserving
     /// normal descriptive links, images, inline code, fenced code blocks, and surrounding punctuation.
     static func stripCitations(from markdown: String) -> String {
         let canonical = MarkdownContent(markdown).renderMarkdown()
         let lines = canonical.components(separatedBy: "\n")
         var output: [String] = []
-        var fence: (character: Character, count: Int)?
+        var fence = FenceTracker()
         var droppedAnyLine = false
 
         for line in lines {
-            if let current = fence {
-                output.append(line)
-                if let marker = fenceMarker(in: line),
-                   marker.character == current.character,
-                   marker.count >= current.count,
-                   marker.rest.trimmingCharacters(in: .whitespaces).isEmpty {
-                    fence = nil
-                }
-                continue
-            }
-
-            if let marker = fenceMarker(in: line),
-               !(marker.character == "`" && marker.rest.contains("`")) {
-                fence = (marker.character, marker.count)
+            if fence.consumes(line) {
                 output.append(line)
                 continue
             }
 
             let trimmed = line.trimmingCharacters(in: .whitespaces)
-            if trimmed == "<!-- end list -->" {
-                droppedAnyLine = true
-                continue
-            }
-
-            if !trimmed.isEmpty, ChatImageGalleryContent.source(in: trimmed) != nil {
+            if trimmed == "<!-- end list -->" || (!trimmed.isEmpty && ChatImageGalleryContent.source(in: trimmed) != nil) {
                 droppedAnyLine = true
                 continue
             }
@@ -245,21 +249,9 @@ struct ChatShareCardContent: View {
 
         // Collapse duplicate blank lines introduced by dropping standalone source lines.
         var collapsed: [String] = []
-        var inFence: (character: Character, count: Int)?
+        var collapseFence = FenceTracker()
         for line in output {
-            if let current = inFence {
-                collapsed.append(line)
-                if let marker = fenceMarker(in: line),
-                   marker.character == current.character,
-                   marker.count >= current.count,
-                   marker.rest.trimmingCharacters(in: .whitespaces).isEmpty {
-                    inFence = nil
-                }
-                continue
-            }
-            if let marker = fenceMarker(in: line),
-               !(marker.character == "`" && marker.rest.contains("`")) {
-                inFence = (marker.character, marker.count)
+            if collapseFence.consumes(line) {
                 collapsed.append(line)
                 continue
             }

@@ -650,16 +650,8 @@ struct ChatFormDateTimePopover: View {
     @Environment(\.colorScheme) private var scheme
     @Environment(\.formPickerOverlay) private var pickerOverlay
 
-    private static func timeColumnsWidth(for field: ChatForm.Field) -> CGFloat {
-        switch field.timeUnits.count {
-        case 1: 68
-        case 2: 128
-        default: 188
-        }
-    }
-
     static func preferredSize(for field: ChatForm.Field) -> CGSize {
-        CGSize(width: 248 + 12 + 1 + 12 + timeColumnsWidth(for: field) + 28, height: 292)
+        CGSize(width: 248 + 12 + 1 + 12 + chatFormTimeColumnsWidth(for: field) + 28, height: 292)
     }
 
     private var normalizedTime: [Int] {
@@ -676,21 +668,16 @@ struct ChatFormDateTimePopover: View {
                 .fill(ThemeColor.kBorder.color(for: scheme))
                 .frame(width: 1)
 
-            HStack(alignment: .top, spacing: 6) {
-                ForEach(Array(field.timeUnits.enumerated()), id: \.element) { index, unit in
-                    ChatFormTimeColumn(
-                        unit: unit,
-                        range: 0...field.maximum(at: index),
-                        selected: normalizedTime[index],
-                        columnHeight: 240
-                    ) { picked in
-                        var updated = normalizedTime
-                        updated[index] = picked
-                        timeValues = updated
-                    }
-                }
+            ChatFormTimeColumnsStrip(
+                field: field,
+                selected: normalizedTime,
+                columnHeight: 240
+            ) { index, picked in
+                var updated = normalizedTime
+                updated[index] = picked
+                timeValues = updated
             }
-            .frame(width: Self.timeColumnsWidth(for: field))
+            .frame(width: chatFormTimeColumnsWidth(for: field))
         }
         .fixedSize(horizontal: false, vertical: true)
         .padding(14)
@@ -727,16 +714,8 @@ struct ChatFormDateTimeRangePopover: View {
     @Environment(\.colorScheme) private var scheme
     @Environment(\.formPickerOverlay) private var pickerOverlay
 
-    private static func timeColumnsWidth(for field: ChatForm.Field) -> CGFloat {
-        switch field.timeUnits.count {
-        case 1: 68
-        case 2: 128
-        default: 188
-        }
-    }
-
     static func preferredSize(for field: ChatForm.Field) -> CGSize {
-        CGSize(width: 248 + 12 + 1 + 12 + timeColumnsWidth(for: field) + 28, height: 342)
+        CGSize(width: 248 + 12 + 1 + 12 + chatFormTimeColumnsWidth(for: field) + 28, height: 342)
     }
 
     private var currentRange: (startDate: Date, startTime: [Int], endDate: Date?, endTime: [Int]?) {
@@ -813,39 +792,14 @@ struct ChatFormDateTimeRangePopover: View {
         let current = currentRange
         let calendar = Calendar.current
         let baseEndDate = current.endDate ?? current.startDate
-        var candidateTime: [Int]
-        if let existingEnd = current.endTime, existingEnd.indices.contains(unitIndex) {
-            candidateTime = existingEnd
-            candidateTime[unitIndex] = picked
-        } else {
-            candidateTime = current.startTime
-            guard candidateTime.indices.contains(unitIndex) else { return }
-            candidateTime[unitIndex] = picked
-            if unitIndex + 1 < candidateTime.count {
-                for lower in (unitIndex + 1)..<candidateTime.count {
-                    candidateTime[lower] = 0
-                }
-            }
-        }
-
+        guard let candidateTime = nextEndTimeCandidate(start: current.startTime, existingEnd: current.endTime, unitIndex: unitIndex, picked: picked) else { return }
         let startInstant = field.combinedInstant(date: current.startDate, time: current.startTime, calendar: calendar) ?? current.startDate
         let candidateInstant = field.combinedInstant(date: baseEndDate, time: candidateTime, calendar: calendar) ?? startInstant
-
         if candidateInstant > startInstant {
             applyRange(startDate: current.startDate, startTime: current.startTime, endDate: baseEndDate, endTime: candidateTime)
-            return
-        }
-
-        if calendar.isDate(current.startDate, inSameDayAs: baseEndDate),
-           field.timeUnits[unitIndex] == .hour,
-           let hourIdx = field.timeUnits.firstIndex(of: .hour),
-           picked == current.startTime[hourIdx],
-           let minIdx = field.timeUnits.firstIndex(of: .minute),
-           current.startTime[minIdx] < 59 {
-            var adjusted = candidateTime
-            adjusted[minIdx] = min(59, current.startTime[minIdx] + 15)
+        } else if calendar.isDate(current.startDate, inSameDayAs: baseEndDate),
+                  let adjusted = bumpedSameHourEndTime(field: field, start: current.startTime, candidate: candidateTime, unitIndex: unitIndex, picked: picked) {
             applyRange(startDate: current.startDate, startTime: current.startTime, endDate: baseEndDate, endTime: adjusted)
-            return
         }
     }
 
@@ -899,37 +853,28 @@ struct ChatFormDateTimeRangePopover: View {
                     .fill(ThemeColor.kBorder.color(for: scheme))
                     .frame(width: 1)
 
-                HStack(alignment: .top, spacing: 6) {
-                    ForEach(Array(field.timeUnits.enumerated()), id: \.element) { index, unit in
-                        ChatFormTimeColumn(
-                            unit: unit,
-                            range: 0...field.maximum(at: index),
-                            selected: activeTime?[index],
-                            initialScrollTarget: startTime[index],
-                            columnHeight: 240,
-                            isDisabled: { number in
-                                editingEnd && sameDayEnd && isEndTimeUnitDisabled(
-                                    field: field,
-                                    startTime: startTime,
-                                    endTime: endTime,
-                                    unitIndex: index,
-                                    candidate: number
-                                )
-                            }
-                        ) { picked in
-                            if editingEnd {
-                                updateEndTime(unitIndex: index, picked: picked)
-                            } else {
-                                var updated = startTime
-                                if updated.indices.contains(index) {
-                                    updated[index] = picked
-                                    updateStart(time: updated)
-                                }
-                            }
+                ChatFormTimeColumnsStrip(
+                    field: field,
+                    selected: activeTime,
+                    initialScrollTargets: startTime,
+                    columnHeight: 240,
+                    isDisabled: { index, number in
+                        editingEnd && sameDayEnd && isEndTimeUnitDisabled(
+                            field: field, startTime: startTime, endTime: endTime, unitIndex: index, candidate: number
+                        )
+                    }
+                ) { index, picked in
+                    if editingEnd {
+                        updateEndTime(unitIndex: index, picked: picked)
+                    } else {
+                        var updated = startTime
+                        if updated.indices.contains(index) {
+                            updated[index] = picked
+                            updateStart(time: updated)
                         }
                     }
                 }
-                .frame(width: Self.timeColumnsWidth(for: field))
+                .frame(width: chatFormTimeColumnsWidth(for: field))
             }
             .fixedSize(horizontal: false, vertical: true)
         }
@@ -1142,19 +1087,14 @@ struct ChatFormTemporalPopover: View {
 
     var body: some View {
         let _ = pickerOverlay?.revision
-        HStack(alignment: .top, spacing: 6) {
-            ForEach(Array(field.timeUnits.enumerated()), id: \.element) { index, unit in
-                ChatFormTimeColumn(
-                    unit: unit,
-                    range: 0...field.maximum(at: index),
-                    selected: normalizedValues[index],
-                    columnHeight: 192
-                ) { picked in
-                    var updated = normalizedValues
-                    updated[index] = picked
-                    values = updated
-                }
-            }
+        ChatFormTimeColumnsStrip(
+            field: field,
+            selected: normalizedValues,
+            columnHeight: 192
+        ) { index, picked in
+            var updated = normalizedValues
+            updated[index] = picked
+            values = updated
         }
         .padding(12)
         .frame(width: Self.preferredSize(for: field).width)
@@ -1243,37 +1183,11 @@ struct ChatFormTimeRangePopover: View {
 
     private func updateEnd(unitIndex: Int, picked: Int) {
         let current = currentRange
-        var end: [Int]
-        if let existingEnd = current.end, existingEnd.indices.contains(unitIndex) {
-            end = existingEnd
-            end[unitIndex] = picked
-        } else {
-            end = current.start
-            guard end.indices.contains(unitIndex) else { return }
-            end[unitIndex] = picked
-            if unitIndex + 1 < end.count {
-                for lower in (unitIndex + 1)..<end.count {
-                    end[lower] = 0
-                }
-            }
-        }
-
-        let startRank = field.temporalRank(current.start)
-        let endRank = field.temporalRank(end)
-        if endRank > startRank {
+        guard let end = nextEndTimeCandidate(start: current.start, existingEnd: current.end, unitIndex: unitIndex, picked: picked) else { return }
+        if field.temporalRank(end) > field.temporalRank(current.start) {
             applyRange(start: current.start, end: end)
-            return
-        }
-
-        if field.timeUnits[unitIndex] == .hour,
-           let hourIdx = field.timeUnits.firstIndex(of: .hour),
-           picked == current.start[hourIdx],
-           let minIdx = field.timeUnits.firstIndex(of: .minute),
-           current.start[minIdx] < 59 {
-            var adjusted = end
-            adjusted[minIdx] = min(59, current.start[minIdx] + 15)
+        } else if let adjusted = bumpedSameHourEndTime(field: field, start: current.start, candidate: end, unitIndex: unitIndex, picked: picked) {
             applyRange(start: current.start, end: adjusted)
-            return
         }
     }
 
@@ -1296,36 +1210,86 @@ struct ChatFormTimeRangePopover: View {
                 .fill(ThemeColor.kBorder.color(for: scheme))
                 .frame(height: 1)
 
-            HStack(alignment: .top, spacing: 6) {
-                ForEach(Array(field.timeUnits.enumerated()), id: \.element) { index, unit in
-                    ChatFormTimeColumn(
-                        unit: unit,
-                        range: 0...field.maximum(at: index),
-                        selected: activeValues?[index],
-                        initialScrollTarget: startValues[index],
-                        columnHeight: 192,
-                        isDisabled: { number in
-                            editingEnd && isEndTimeUnitDisabled(
-                                field: field,
-                                startTime: startValues,
-                                endTime: endValues,
-                                unitIndex: index,
-                                candidate: number
-                            )
-                        }
-                    ) { picked in
-                        if editingEnd {
-                            updateEnd(unitIndex: index, picked: picked)
-                        } else {
-                            updateStart(unitIndex: index, picked: picked)
-                        }
-                    }
+            ChatFormTimeColumnsStrip(
+                field: field,
+                selected: activeValues,
+                initialScrollTargets: startValues,
+                columnHeight: 192,
+                isDisabled: { index, number in
+                    editingEnd && isEndTimeUnitDisabled(
+                        field: field, startTime: startValues, endTime: endValues, unitIndex: index, candidate: number
+                    )
+                }
+            ) { index, picked in
+                if editingEnd {
+                    updateEnd(unitIndex: index, picked: picked)
+                } else {
+                    updateStart(unitIndex: index, picked: picked)
                 }
             }
         }
         .padding(12)
         .frame(width: Self.preferredSize(for: field).width)
         .fixedSize()
+    }
+}
+
+private func chatFormTimeColumnsWidth(for field: ChatForm.Field) -> CGFloat {
+    switch field.timeUnits.count {
+    case 1: 68
+    case 2: 128
+    default: 188
+    }
+}
+
+private func nextEndTimeCandidate(start: [Int], existingEnd: [Int]?, unitIndex: Int, picked: Int) -> [Int]? {
+    if var end = existingEnd, end.indices.contains(unitIndex) {
+        end[unitIndex] = picked
+        return end
+    }
+    var end = start
+    guard end.indices.contains(unitIndex) else { return nil }
+    end[unitIndex] = picked
+    if unitIndex + 1 < end.count {
+        for lower in (unitIndex + 1)..<end.count { end[lower] = 0 }
+    }
+    return end
+}
+
+private func bumpedSameHourEndTime(field: ChatForm.Field, start: [Int], candidate: [Int], unitIndex: Int, picked: Int) -> [Int]? {
+    guard field.timeUnits[unitIndex] == .hour,
+          let hourIdx = field.timeUnits.firstIndex(of: .hour),
+          picked == start[hourIdx],
+          let minIdx = field.timeUnits.firstIndex(of: .minute),
+          start[minIdx] < 59 else { return nil }
+    var adjusted = candidate
+    adjusted[minIdx] = min(59, start[minIdx] + 15)
+    return adjusted
+}
+
+private struct ChatFormTimeColumnsStrip: View {
+    let field: ChatForm.Field
+    let selected: [Int]?
+    var initialScrollTargets: [Int]? = nil
+    let columnHeight: CGFloat
+    var isDisabled: (Int, Int) -> Bool = { _, _ in false }
+    let onPick: (Int, Int) -> Void
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 6) {
+            ForEach(Array(field.timeUnits.enumerated()), id: \.element) { index, unit in
+                ChatFormTimeColumn(
+                    unit: unit,
+                    range: 0...field.maximum(at: index),
+                    selected: selected?[index],
+                    initialScrollTarget: initialScrollTargets?[index],
+                    columnHeight: columnHeight,
+                    isDisabled: { number in isDisabled(index, number) }
+                ) { picked in
+                    onPick(index, picked)
+                }
+            }
+        }
     }
 }
 

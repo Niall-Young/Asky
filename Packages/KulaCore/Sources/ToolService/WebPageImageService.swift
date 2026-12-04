@@ -323,7 +323,6 @@ public enum WebPageImageService {
 
     private static let metaTagRegex = try! NSRegularExpression(pattern: #"(?is)<meta\b(?:[^>"']|"[^"]*"|'[^']*')*>"#)
     private static let imgTagRegex = try! NSRegularExpression(pattern: #"(?is)<img\b(?:[^>"']|"[^"]*"|'[^']*')*>"#)
-    private static let attributeRegex = try! NSRegularExpression(pattern: #"(?is)([a-z_:][a-z0-9_:.-]*)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))"#)
 
     static func candidates(in html: String, sourceURL: URL, limit: Int = 8) -> [Candidate] {
         // Match only image metadata/attributes; never execute scripts or render the page.
@@ -331,17 +330,9 @@ public enum WebPageImageService {
             with: "", options: .regularExpression)
         let metaTags = Self.metaTagRegex
         let imgTags = Self.imgTagRegex
-        let attributes = Self.attributeRegex
 
         func parseAttributes(_ tag: NSString) -> [String: String] {
-            var values: [String: String] = [:]
-            for attr in attributes.matches(in: tag as String, range: NSRange(location: 0, length: tag.length)) {
-                let key = tag.substring(with: attr.range(at: 1)).lowercased()
-                if let range = (2...4).map({ attr.range(at: $0) }).first(where: { $0.location != NSNotFound }) {
-                    values[key] = decodeEntities(tag.substring(with: range))
-                }
-            }
-            return values
+            ChatLinkService.parseAttributes(in: tag as String, decodeValues: true)
         }
 
         // 1. Extract <meta> social previews & title from full cleaned HTML (including <head>).
@@ -368,7 +359,7 @@ public enum WebPageImageService {
         if pageTitle == nil,
            let titleRegex = try? NSRegularExpression(pattern: #"(?is)<title\b[^>]*>(.*?)</title\s*>"#),
            let match = titleRegex.firstMatch(in: cleaned, range: NSRange(location: 0, length: cleanedNS.length)) {
-            let text = decodeEntities(cleanedNS.substring(with: match.range(at: 1)))
+            let text = ChatLinkService.decode(cleanedNS.substring(with: match.range(at: 1)))
                 .replacingOccurrences(of: #"\s+"#, with: " ", options: .regularExpression)
                 .trimmingCharacters(in: .whitespacesAndNewlines)
             if !text.isEmpty { pageTitle = String(text.prefix(160)) }
@@ -444,23 +435,6 @@ public enum WebPageImageService {
             }
         }
         return false
-    }
-
-    private static func decodeEntities(_ text: String) -> String {
-        var result = text
-        let numeric = try! NSRegularExpression(pattern: #"&#(x[0-9a-fA-F]+|[0-9]+);"#)
-        let ns = result as NSString
-        for match in numeric.matches(in: result, range: NSRange(location: 0, length: ns.length)).reversed() {
-            let code = ns.substring(with: match.range(at: 1))
-            let value = code.hasPrefix("x") ? UInt32(code.dropFirst(), radix: 16) : UInt32(code)
-            if let value, let scalar = UnicodeScalar(value), let range = Range(match.range, in: result) {
-                result.replaceSubrange(range, with: String(scalar))
-            }
-        }
-        for (entity, value) in [("&quot;", "\""), ("&apos;", "'"), ("&lt;", "<"), ("&gt;", ">"), ("&amp;", "&")] {
-            result = result.replacingOccurrences(of: entity, with: value)
-        }
-        return result
     }
 }
 

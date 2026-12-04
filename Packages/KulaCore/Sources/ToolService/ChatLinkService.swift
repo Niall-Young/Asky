@@ -556,13 +556,14 @@ public actor ChatLinkService {
         return result
     }
 
-    private static func parseAttributes(in tag: String) -> [String: String] {
+    static func parseAttributes(in tag: String, decodeValues: Bool = false) -> [String: String] {
         var attrs: [String: String] = [:]
         let ns = tag as NSString
         for match in attrRegex.matches(in: tag, range: NSRange(location: 0, length: ns.length)) {
             let key = ns.substring(with: match.range(at: 1)).lowercased()
             if let range = (2...4).map({ match.range(at: $0) }).first(where: { $0.location != NSNotFound }) {
-                attrs[key] = ns.substring(with: range)
+                let raw = ns.substring(with: range)
+                attrs[key] = decodeValues ? decode(raw) : raw
             }
         }
         return attrs
