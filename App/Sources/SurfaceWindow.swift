@@ -570,14 +570,19 @@ enum SolidWindowPalette {
         )
     }
 
-    /// Primary window canvas: crisp white in light mode, deep cool-neutral charcoal in dark mode.
+    /// Primary window canvas for AI chat: crisp white in light mode, deep cool-neutral charcoal in dark mode.
     static func windowBackground(_ scheme: ColorScheme) -> Color {
         scheme == .dark ? sRGB(0x16171A) : sRGB(0xFFFFFF)
     }
 
-    /// Subtle solid sidebar differentiation in Settings.
+    /// Unified Settings canvas: soft gray in light mode, unchanged deep charcoal in dark mode.
+    static func settingsWindowBackground(_ scheme: ColorScheme) -> Color {
+        scheme == .dark ? sRGB(0x16171A) : sRGB(0xF5F6F8)
+    }
+
+    /// Settings sidebar surface: unified with the Settings gray canvas in light mode, subtle elevation in dark mode.
     static func sidebarBackground(_ scheme: ColorScheme) -> Color {
-        scheme == .dark ? sRGB(0x1B1C20) : sRGB(0xF7F7F8)
+        scheme == .dark ? sRGB(0x1B1C20) : sRGB(0xF5F6F8)
     }
 
     /// Selected sidebar row fill on the solid sidebar surface.
@@ -585,9 +590,9 @@ enum SolidWindowPalette {
         scheme == .dark ? sRGB(0x272930) : sRGB(0xE9EBEE)
     }
 
-    /// Grouped section cards in Settings on top of the solid window canvas.
+    /// Secondary grouped section cards in Settings: white on gray in light mode, elevated charcoal in dark mode.
     static func cardBackground(_ scheme: ColorScheme) -> Color {
-        scheme == .dark ? sRGB(0x1F2126) : sRGB(0xF5F6F8)
+        scheme == .dark ? sRGB(0x1F2126) : sRGB(0xFFFFFF)
     }
 
     /// Subtle hairline border for solid cards and tool cards.
@@ -598,9 +603,14 @@ enum SolidWindowPalette {
         return scheme == .dark ? sRGB(0x2A2C33) : sRGB(0xE9EBEE)
     }
 
-    /// Solid text/form input fill inside Settings cards and AI chat forms.
+    /// Solid text/form input fill on gray surfaces (AI chat forms and top-level Settings search fields).
     static func inputBackground(_ scheme: ColorScheme) -> Color {
         scheme == .dark ? sRGB(0x18191D) : sRGB(0xFFFFFF)
+    }
+
+    /// Tertiary input and nested control fill inside white Settings cards: gray in light mode, unchanged in dark mode.
+    static func settingsInputBackground(_ scheme: ColorScheme) -> Color {
+        scheme == .dark ? sRGB(0x18191D) : sRGB(0xF5F6F8)
     }
 
     /// Hairline border for solid text/form inputs.

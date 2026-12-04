@@ -171,8 +171,6 @@ enum AgentLayout {
     static let composerCornerRadius: CGFloat = 22
     static let compactComposerHeight: CGFloat = 44
     static let composerBottomPadding: CGFloat = 12
-    static let compactComposerHorizontalPadding: CGFloat = 24
-    static let compactComposerWidthInset: CGFloat = 24
     static var compactComposerOuterHeight: CGFloat { compactComposerHeight + composerBottomPadding }
     static let linkedBubbleCornerRadius: CGFloat = 4
     static let linkedBubbleSpacing: CGFloat = 4
@@ -404,7 +402,7 @@ struct AgentView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .clipped()
             .animation(navigationAnimation, value: isEmptyConversation)
-            ComposerBottomBlur(expandedHeight: effectiveComposerHeight, compactState: composerCompact)
+            ComposerBottomBackdrop(expandedHeight: effectiveComposerHeight, compactState: composerCompact)
             Composer(model: model, showingApprovalMenu: $showingApprovalMenu, compactState: composerCompact)
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
                     guard !composerCompact.isCompact else { return }
@@ -413,7 +411,7 @@ struct AgentView: View {
                 }
         }
         .overlay(alignment: .top) {
-            ProgressiveHeaderBlur()
+            SolidWindowPalette.windowBackground(colorScheme)
                 .frame(height: AgentLayout.headerHeight)
                 .allowsHitTesting(false)
                 .accessibilityHidden(true)
@@ -847,9 +845,10 @@ private enum ComposerMorphMotion {
     }
 }
 
-private struct ComposerBottomBlur: View {
+private struct ComposerBottomBackdrop: View {
     let expandedHeight: CGFloat
     let compactState: ComposerCompactState
+    @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var activeHeight: CGFloat {
@@ -857,7 +856,7 @@ private struct ComposerBottomBlur: View {
     }
 
     var body: some View {
-        ProgressiveHeaderBlur(reversed: true)
+        SolidWindowPalette.windowBackground(colorScheme)
             .frame(height: activeHeight)
             .allowsHitTesting(false)
             .accessibilityHidden(true)
@@ -2896,8 +2895,8 @@ private struct Composer: View {
     var body: some View {
         glassShell
             .accessibilityIdentifier("agent-composer-shell")
-            .frame(maxWidth: isCompact ? AgentLayout.contentMaxWidth - AgentLayout.compactComposerWidthInset : AgentLayout.contentMaxWidth)
-            .padding(.horizontal, isCompact ? AgentLayout.compactComposerHorizontalPadding : AgentLayout.contentHorizontalPadding)
+            .frame(maxWidth: AgentLayout.contentMaxWidth)
+            .padding(.horizontal, AgentLayout.contentHorizontalPadding)
             .padding(.bottom, AgentLayout.composerBottomPadding)
             .animation(ComposerMorphMotion.animation(isCompact: isCompact, reduceMotion: reduceMotion), value: isCompact)
             .onChange(of: editorFocused) { _, focused in

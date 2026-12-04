@@ -267,7 +267,7 @@ private struct AliasKindPicker: View {
             option("shortcut", label("快捷指令"))
         }
         .padding(2)
-        .background(SolidWindowPalette.inputBackground(scheme),
+        .background(SolidWindowPalette.settingsInputBackground(scheme),
                     in: RoundedRectangle(cornerRadius: 8))
         .overlay {
             RoundedRectangle(cornerRadius: 8)

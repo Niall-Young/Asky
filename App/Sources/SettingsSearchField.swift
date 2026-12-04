@@ -26,6 +26,7 @@ struct SettingsSearchField: View {
             }
         }
         .font(.system(size: 14))
+        .environment(\.settingsInputFill, SolidWindowPalette.inputBackground(scheme))
         .settingsInputSurface(scheme: scheme, focused: focus.wrappedValue)
     }
 }

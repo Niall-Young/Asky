@@ -13,7 +13,7 @@ enum SettingsPalette {
     }
     static func surface(_ scheme: ColorScheme, opaque: Bool = false) -> Color {
         _ = opaque
-        return SolidWindowPalette.windowBackground(scheme)
+        return SolidWindowPalette.settingsWindowBackground(scheme)
     }
     /// Monochrome control accent so switches, focus rings, and prominent controls stay black-and-white.
     static func monochromeTint(_ scheme: ColorScheme) -> Color {
@@ -255,7 +255,7 @@ private struct SettingsInputChrome: ViewModifier {
     func body(content: Content) -> some View {
         let shape = RoundedRectangle(cornerRadius: cornerRadius)
         let border = SolidWindowPalette.inputBorder(scheme, contrast: contrast)
-        content.background(fill ?? SolidWindowPalette.inputBackground(scheme), in: shape)
+        content.background(fill ?? SolidWindowPalette.settingsInputBackground(scheme), in: shape)
             .overlay {
                 shape.strokeBorder(focused ? SettingsPalette.focusBorder(scheme, contrast: contrast) : border,
                                    lineWidth: focused ? 1 : borderWidth)
@@ -268,7 +268,7 @@ struct SettingsBackdrop: View {
     @Environment(\.colorScheme) private var scheme
     var body: some View {
         Rectangle()
-            .fill(SolidWindowPalette.windowBackground(scheme))
+            .fill(SolidWindowPalette.settingsWindowBackground(scheme))
             .allowsHitTesting(false)
             .accessibilityHidden(true)
     }
