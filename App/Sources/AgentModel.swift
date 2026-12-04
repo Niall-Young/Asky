@@ -282,6 +282,20 @@ final class AgentModel {
         return NSLocalizedString("引用内容", comment: "")
     }
 
+    func sentQuoteHeader(for quotes: [MessageQuote]) -> String {
+        if let reply = quotes.first(where: { $0.kind == .reply }) {
+            if let source = items.first(where: { $0.id == reply.sourceMessageID }) {
+                return source.kind == .user
+                    ? NSLocalizedString("你回复了自己", comment: "")
+                    : NSLocalizedString("你回复了 Asky", comment: "")
+            }
+            return NSLocalizedString("你回复了 Asky", comment: "")
+        }
+        return quotes.count > 1
+            ? String(format: NSLocalizedString("你引用了 %d 处内容", comment: ""), quotes.count)
+            : NSLocalizedString("你引用了内容", comment: "")
+    }
+
     @discardableResult
     func collapsePastedTextIfNeeded(_ text: String) -> Bool {
         guard Self.shouldCollapsePastedText(text) else { return false }

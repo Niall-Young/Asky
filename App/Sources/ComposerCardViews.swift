@@ -547,107 +547,81 @@ private struct PastedTextPreviewPopover: View {
 
 // MARK: - Creative Sent Message Presentation
 
-/// Docked translucent quote ribbon resting above a sent user bubble.
-struct SentQuoteRibbonStack: View {
+/// Muse-style sent quote card designed to sit tucked right behind the user's reply bubble.
+struct SentQuoteBubbleCard: View {
     let quotes: [MessageQuote]
-    let accentColor: Color
+    let headerText: String
+    let overlapsBelow: Bool
     let canRevealReply: (String) -> Bool
     let onRevealReply: (String) -> Void
+    @State private var activeFullQuote: MessageQuote?
     @Environment(\.colorScheme) private var colorScheme
 
+    private var surfaceFill: Color {
+        colorScheme == .dark ? Color.white.opacity(0.065) : Color.black.opacity(0.045)
+    }
+
     var body: some View {
-        VStack(alignment: .trailing, spacing: 5) {
-            ForEach(quotes) { quote in
-                SentQuoteRibbonRow(
-                    quote: quote,
-                    accentColor: accentColor,
-                    isRevealDisabled: quote.kind == .reply && !canRevealReply(quote.sourceMessageID),
-                    onReveal: { onRevealReply(quote.sourceMessageID) }
-                )
+        VStack(alignment: .trailing, spacing: 4) {
+            HStack(spacing: 4) {
+                Image(mingCute: "share_forward", size: 11)
+                Text(headerText)
+                    .font(.system(size: 11.5, weight: .regular))
+            }
+            .foregroundStyle(ThemeColor.kTextSubtlest.color(for: colorScheme))
+            .padding(.trailing, 4)
+
+            VStack(alignment: .leading, spacing: 6) {
+                ForEach(quotes) { quote in
+                    let isReply = quote.kind == .reply
+                    let disabled = isReply && !canRevealReply(quote.sourceMessageID)
+                    Button {
+                        if isReply {
+                            onRevealReply(quote.sourceMessageID)
+                        } else {
+                            activeFullQuote = quote
+                        }
+                    } label: {
+                        Text(ComposerTextPreview.quotePreview(quote))
+                            .font(.system(size: 13, weight: .regular))
+                            .foregroundStyle(ThemeColor.kTextSubtle.color(for: colorScheme))
+                            .lineLimit(2)
+                            .truncationMode(.tail)
+                            .multilineTextAlignment(.leading)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(disabled)
+                    .accessibilityLabel(isReply ? NSLocalizedString("查看原回复", comment: "") : ComposerTextPreview.quotePreview(quote))
+                    .accessibilityIdentifier(isReply ? "reply-reference-" + quote.id : "quote-reference-" + quote.id)
+                }
+            }
+            .padding(.horizontal, 14)
+            .padding(.top, 10)
+            .padding(.bottom, overlapsBelow ? 20 : 10)
+            .background(
+                RoundedRectangle(cornerRadius: 18, style: .continuous)
+                    .fill(surfaceFill)
+            )
+            .popover(item: $activeFullQuote, arrowEdge: .top) { quote in
+                VStack(alignment: .leading, spacing: 8) {
+                    Text(NSLocalizedString("引用内容", comment: ""))
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(ThemeColor.kTextSubtle)
+                    ScrollView {
+                        Text(quote.text)
+                            .font(.system(size: 13))
+                            .foregroundStyle(ThemeColor.kText)
+                            .textSelection(.enabled)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    .frame(maxHeight: 220)
+                }
+                .padding(12)
+                .frame(width: 340)
             }
         }
         .frame(maxWidth: AgentLayout.userBubbleMaxWidth, alignment: .trailing)
-    }
-}
-
-private struct SentQuoteRibbonRow: View {
-    let quote: MessageQuote
-    let accentColor: Color
-    let isRevealDisabled: Bool
-    let onReveal: () -> Void
-    @State private var hovering = false
-    @State private var showingFullQuote = false
-    @Environment(\.colorScheme) private var colorScheme
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    private var preview: String { ComposerTextPreview.quotePreview(quote) }
-
-    private var ribbonFill: Color {
-        if colorScheme == .dark {
-            return Color.white.opacity(hovering ? 0.11 : 0.065)
-        }
-        return Color.black.opacity(hovering ? 0.065 : 0.04)
-    }
-
-    var body: some View {
-        Button {
-            if quote.kind == .reply {
-                onReveal()
-            } else {
-                showingFullQuote = true
-            }
-        } label: {
-            HStack(alignment: .center, spacing: 8) {
-                Capsule()
-                    .fill(accentColor.opacity(hovering ? 0.95 : 0.65))
-                    .frame(width: 2.5, height: 18)
-
-                Image(mingCute: quote.kind == .reply ? "share_forward" : "text.bubble", size: 12)
-                    .foregroundStyle(accentColor.opacity(0.85))
-
-                Text(preview)
-                    .font(.system(size: 12.5, weight: .regular))
-                    .foregroundStyle(ThemeColor.kTextSubtle.color(for: colorScheme))
-                    .lineLimit(1)
-                    .truncationMode(.tail)
-            }
-            .padding(.leading, 8)
-            .padding(.trailing, 11)
-            .padding(.vertical, 6)
-            .background(
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .fill(ribbonFill)
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .strokeBorder(accentColor.opacity(hovering ? 0.28 : 0.12), lineWidth: 0.75)
-            )
-            .scaleEffect(hovering ? 1.01 : 1.0)
-            .animation(reduceMotion ? nil : .spring(response: 0.24, dampingFraction: 0.82), value: hovering)
-        }
-        .buttonStyle(.plain)
-        .disabled(isRevealDisabled)
-        .onHover { hovering = $0 }
-        .accessibilityLabel(quote.kind == .reply ? NSLocalizedString("查看原回复", comment: "") : preview)
-        .accessibilityIdentifier(quote.kind == .reply ? "reply-reference-" + quote.id : "quote-reference-" + quote.id)
-        .popover(isPresented: $showingFullQuote, arrowEdge: .top) {
-            VStack(alignment: .leading, spacing: 8) {
-                Text(NSLocalizedString("引用内容", comment: ""))
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(ThemeColor.kTextSubtle)
-                ScrollView {
-                    Text(quote.text)
-                        .font(.system(size: 13))
-                        .foregroundStyle(ThemeColor.kText)
-                        .textSelection(.enabled)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                }
-                .frame(maxHeight: 220)
-            }
-            .padding(12)
-            .frame(width: 340)
-        }
-        .help(String(ComposerTextPreview.singleLine(quote.text).prefix(160)))
     }
 }
 

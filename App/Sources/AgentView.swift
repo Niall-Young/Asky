@@ -2655,19 +2655,8 @@ private struct ChatBubble: View {
             let bodyText = userPlainBodyText
             let hasQuotes = !item.quotes.isEmpty
             let hasArtifacts = !item.attachments.isEmpty || !item.pastedTexts.isEmpty
+            let showsTextBubble = !bodyText.isEmpty || (!hasQuotes && !hasArtifacts)
             VStack(alignment: .trailing, spacing: 8) {
-                if hasQuotes {
-                    SentQuoteRibbonStack(
-                        quotes: item.quotes,
-                        accentColor: model.avatarColor.tint,
-                        canRevealReply: { sourceID in
-                            !(model.isRunning && !model.items.contains { $0.id == sourceID })
-                        },
-                        onRevealReply: { sourceID in
-                            replyUnavailable = !model.revealReply(sourceID)
-                        }
-                    )
-                }
                 if hasArtifacts {
                     SentAttachmentDeck(
                         attachments: item.attachments,
@@ -2675,46 +2664,64 @@ private struct ChatBubble: View {
                         accentColor: model.avatarColor.tint
                     )
                 }
-                if !bodyText.isEmpty || (!hasQuotes && !hasArtifacts) {
-                    HStack(alignment: .center, spacing: AgentLayout.sideActionSpacing) {
-                        Color.clear
-                            .frame(width: UserSideActionBar.width, height: UserSideActionBar.height)
-                            .layoutPriority(1)
-                        MaxWidthLayout(maxWidth: AgentLayout.userBubbleMaxWidth) {
-                            bubble(text: bodyText.isEmpty ? item.text : bodyText)
-                                .background {
-                                    TranscriptReplyPosition(id: item.id)
-                                }
-                                .padding(.horizontal, AgentLayout.messageHorizontalInset).padding(.vertical, AgentLayout.userMessageVerticalInset)
-                                .background {
-                                    bubbleShape.fill(SolidWindowPalette.chatBubble(scheme))
-                                        .overlay {
-                                            bubbleShape.fill(model.avatarColor.userBubbleTint(for: scheme))
-                                        }
-                                }
-                                .overlay(alignment: .bottomLeading) {
-                                    ChatReactionBadge(
-                                        emoji: item.agentReaction,
-                                        side: .leading,
-                                        accentColor: model.avatarColor.tint,
-                                        accessibilityLabelFormat: NSLocalizedString("Asky 回应了 %@", comment: "")
-                                    )
-                                }
-                        }
-                    }
-                    .overlay(alignment: .leading) {
-                        UserSideActionBar(
-                            messageID: item.id,
-                            text: item.copyableText,
-                            timestamp: item.createdAt,
-                            canDelete: !model.isRunning && !model.isCleaningHistory,
-                            hoverState: hoverState,
-                            bubblePopover: bubblePopover,
-                            onReply: { model.addQuote(item.copyableText, sourceMessageID: item.id, kind: .reply) },
-                            onDelete: { model.confirmAndDeleteUserMessage(item) }
+                VStack(alignment: .trailing, spacing: 0) {
+                    if hasQuotes {
+                        SentQuoteBubbleCard(
+                            quotes: item.quotes,
+                            headerText: model.sentQuoteHeader(for: item.quotes),
+                            overlapsBelow: showsTextBubble,
+                            canRevealReply: { sourceID in
+                                !(model.isRunning && !model.items.contains { $0.id == sourceID })
+                            },
+                            onRevealReply: { sourceID in
+                                replyUnavailable = !model.revealReply(sourceID)
+                            }
                         )
+                        .zIndex(0)
                     }
-                    .padding(.bottom, item.agentReaction == nil ? 0 : ChatReactionBadgeLayout.verticalOverhang)
+                    if showsTextBubble {
+                        HStack(alignment: .center, spacing: AgentLayout.sideActionSpacing) {
+                            Color.clear
+                                .frame(width: UserSideActionBar.width, height: UserSideActionBar.height)
+                                .layoutPriority(1)
+                            MaxWidthLayout(maxWidth: AgentLayout.userBubbleMaxWidth) {
+                                bubble(text: bodyText.isEmpty ? item.text : bodyText)
+                                    .background {
+                                        TranscriptReplyPosition(id: item.id)
+                                    }
+                                    .padding(.horizontal, AgentLayout.messageHorizontalInset).padding(.vertical, AgentLayout.userMessageVerticalInset)
+                                    .background {
+                                        bubbleShape.fill(SolidWindowPalette.chatBubble(scheme))
+                                            .overlay {
+                                                bubbleShape.fill(model.avatarColor.userBubbleTint(for: scheme))
+                                            }
+                                    }
+                                    .overlay(alignment: .bottomLeading) {
+                                        ChatReactionBadge(
+                                            emoji: item.agentReaction,
+                                            side: .leading,
+                                            accentColor: model.avatarColor.tint,
+                                            accessibilityLabelFormat: NSLocalizedString("Asky 回应了 %@", comment: "")
+                                        )
+                                    }
+                            }
+                        }
+                        .overlay(alignment: .leading) {
+                            UserSideActionBar(
+                                messageID: item.id,
+                                text: item.copyableText,
+                                timestamp: item.createdAt,
+                                canDelete: !model.isRunning && !model.isCleaningHistory,
+                                hoverState: hoverState,
+                                bubblePopover: bubblePopover,
+                                onReply: { model.addQuote(item.copyableText, sourceMessageID: item.id, kind: .reply) },
+                                onDelete: { model.confirmAndDeleteUserMessage(item) }
+                            )
+                        }
+                        .padding(.top, hasQuotes ? -12 : 0)
+                        .padding(.bottom, item.agentReaction == nil ? 0 : ChatReactionBadgeLayout.verticalOverhang)
+                        .zIndex(1)
+                    }
                 }
             }
             .frame(maxWidth: .infinity, alignment: .trailing)
