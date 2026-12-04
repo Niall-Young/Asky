@@ -33,7 +33,7 @@ enum CalendarSelection {
                 ? calendars.filter { $0.id == selector }
                 : calendars.filter { $0.name == selector }
             guard !matches.isEmpty else {
-                throw ToolError(.targetNotFound, CoreLocalization.format("找不到日历「%@」。", String(describing: selector)) + availability(writable))
+                throw ToolError(.targetNotFound, joinSentence(CoreLocalization.format("找不到日历「%@」。", String(describing: selector)), availability(writable)))
             }
             guard matches.count == 1 else {
                 throw ToolError(.ambiguousTarget, CoreLocalization.format("有多个名为「%@」的日历，请使用 ID 选择：", String(describing: selector)) + matches.map(\.label).joined(separator: "、"))
@@ -51,9 +51,14 @@ enum CalendarSelection {
             selected = writable[0]
         }
         guard selected.writable else {
-            throw ToolError(.targetReadOnly, CoreLocalization.format("日历%@只读。", String(describing: selected.label)) + availability(writable))
+            throw ToolError(.targetReadOnly, joinSentence(CoreLocalization.format("日历%@只读。", String(describing: selected.label)), availability(writable)))
         }
         return selected.id
+    }
+
+    private static func joinSentence(_ prefix: String, _ suffix: String) -> String {
+        guard !prefix.hasSuffix(" "), !prefix.hasSuffix("。") else { return prefix + suffix }
+        return prefix + "。" + suffix
     }
 
     private static func availability(_ calendars: [CalendarChoice]) -> String {

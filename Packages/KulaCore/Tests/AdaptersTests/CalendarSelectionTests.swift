@@ -30,7 +30,9 @@ import Contracts
     @Test func explicitNamesAndIDsNeverFallBack() throws {
         #expect(try CalendarSelection.resolve(selector: "工作", defaultID: "personal", calendars: [personal, work]) == "work")
         #expect(try CalendarSelection.resolve(selector: "work", defaultID: nil, calendars: [work]) == "work")
-        #expect(throws: ToolError(.targetNotFound, CoreLocalization.format("找不到日历「%@」。", "不存在") + CoreLocalization.text("可写日历：") + personal.label)) {
+        let missingPrefix = CoreLocalization.format("找不到日历「%@」。", "不存在")
+        let missingSeparator = (missingPrefix.hasSuffix(" ") || missingPrefix.hasSuffix("。")) ? "" : "。"
+        #expect(throws: ToolError(.targetNotFound, missingPrefix + missingSeparator + CoreLocalization.text("可写日历：") + personal.label)) {
             try CalendarSelection.resolve(selector: "不存在", defaultID: "personal", calendars: [personal])
         }
         #expect(throws: ToolError.self) {

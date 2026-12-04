@@ -73,12 +73,12 @@ enum ConfirmationPreviews {
             item("shortcuts-input", "shortcuts_run", "快捷指令「整理收件箱」", ["输入：本周项目"], note: "快捷指令可能执行其自身定义的任意操作"),
             item("shortcuts-empty", "shortcuts_run", "快捷指令「整理收件箱」", ["无输入"], note: "快捷指令可能执行其自身定义的任意操作"),
             item("chrome-switch", "chrome_activate_tab", "Chrome 标签页", ["切换到「项目文档」", "https://example.com/project?next=a:b"]),
-            item("plugin-create", "plugin_lark__execute", "将通过「飞书」创建知识库内容。", ["标题：项目说明"], title: "通过「飞书」创建知识库内容？"),
-            item("plugin-arrow-title", "plugin_lark__execute", "将通过「飞书」创建文档内容。", ["标题：从 A → B"], title: "通过「飞书」创建文档内容？"),
+            item("plugin-create", "plugin_lark__execute", "将通过「飞书」创建知识库内容", ["标题：项目说明"], title: "通过「飞书」创建知识库内容？"),
+            item("plugin-arrow-title", "plugin_lark__execute", "将通过「飞书」创建文档内容", ["标题：从 A → B"], title: "通过「飞书」创建文档内容？"),
             item("memory-arrow-content", "memory_correct", "记忆「原始说明」", ["改为：流程是 A → B。"]),
-            item("plugin-generic", "plugin_example__run", "将通过「示例插件」插件执行操作。", ["路径：/Users/demo/文档/项目说明.md"], title: "允许「示例插件」执行操作？"),
+            item("plugin-generic", "plugin_example__run", "将通过「示例插件」插件执行操作", ["路径：/Users/demo/文档/项目说明.md"], title: "允许「示例插件」执行操作？"),
             item("external-notes", "notes_append", "备忘录「项目想法」（工作 / 项目）", ["追加：下周先完成登录页面。"], external: true),
-            item("unknown-tool", "future_action", "将归档当前选中的项目。", [], title: "归档项目？"),
+            item("unknown-tool", "future_action", "将归档当前选中的项目", [], title: "归档项目？"),
             item("long-content", "notes_append", "备忘录「周会记录」（工作）", ["追加：" + String(repeating: "确认登录页面、错误提示和键盘操作的验收结果。", count: 10)])
         ]
     }

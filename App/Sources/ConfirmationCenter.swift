@@ -169,7 +169,11 @@ final class ConfirmationCenter {
             return change(value)
         }.joined(separator: usesCJKPunctuation ? (isJapanese ? "、" : "，") : "; ")
         var body = clause(operation + changes) + (usesCJKPunctuation ? "。" : ". ")
-        if case .mcp = request.origin { body = NSLocalizedString("外部应用请求执行这项操作。", comment: "") + (usesCJKPunctuation ? "" : " ") + body }
+        if case .mcp = request.origin {
+            let prefix = NSLocalizedString("外部应用请求执行这项操作。", comment: "")
+            let separator = usesCJKPunctuation ? (prefix.hasSuffix("。") ? "" : "。") : " "
+            body = prefix + separator + body
+        }
         if let note = request.note, !note.isEmpty {
             let notes = ["重复日程：仅修改本次": "此次只修改重复日程中的这一次",
                          "重复日程：仅删除本次": "此次只删除重复日程中的这一次"]
@@ -187,7 +191,10 @@ final class ConfirmationCenter {
             let name = zone.localizedName(for: .generic, locale: Locale(identifier: localeIdentifier)) ?? zone.identifier
             body += format("以上时间均按%@显示。", name)
         }
-        if remaining > 0 { body += format("另外还有%d项操作需要你确认。", remaining) }
+        if remaining > 0 {
+            if usesCJKPunctuation, !body.isEmpty, !body.hasSuffix("。") { body += "。" }
+            body += format("另外还有%d项操作需要你确认。", remaining)
+        }
         if body.hasSuffix("。") { body.removeLast() }
         if !usesCJKPunctuation { body = body.trimmingCharacters(in: .whitespaces) }
         return body
