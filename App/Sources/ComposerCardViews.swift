@@ -651,7 +651,7 @@ struct SentAttachmentDeck: View {
         case .attachment(let ref) where ref.kind == .image:
             SentHeroImageCard(attachment: ref)
         case .attachment(let ref):
-            SentTactileFileCard(attachment: ref, accentColor: accentColor, compact: false)
+            SentTactileFileCard(attachment: ref, compact: false)
         case .pastedText(let snippet):
             SentDogEarNoteCard(snippet: snippet, accentColor: accentColor, compact: false)
         }
@@ -720,7 +720,7 @@ struct SentAttachmentDeck: View {
         case .attachment(let ref) where ref.kind == .image:
             SentPolaroidTile(attachment: ref, width: Self.cardWidth, height: Self.cardHeight)
         case .attachment(let ref):
-            SentTactileFileCard(attachment: ref, accentColor: accentColor, compact: true)
+            SentTactileFileCard(attachment: ref, compact: true)
         case .pastedText(let snippet):
             SentDogEarNoteCard(snippet: snippet, accentColor: accentColor, compact: true)
         }
@@ -833,7 +833,6 @@ private struct SentPolaroidTile: View {
 
 private struct SentTactileFileCard: View {
     let attachment: AttachmentRef
-    let accentColor: Color
     let compact: Bool
     @State private var hovering = false
     @Environment(\.colorScheme) private var colorScheme
@@ -848,21 +847,24 @@ private struct SentTactileFileCard: View {
         let cardFill = colorScheme == .dark
             ? Color(white: hovering ? 0.22 : 0.18)
             : Color(white: hovering ? 0.98 : 0.955)
+        let neutralIconColor = ThemeColor.kIconSubtle.color(for: colorScheme)
+        let neutralBadgeTextColor = ThemeColor.kTextSubtle.color(for: colorScheme)
+        let neutralBadgeFill = colorScheme == .dark ? Color.white.opacity(0.08) : Color.black.opacity(0.06)
 
         Group {
             if compact {
                 VStack(alignment: .leading, spacing: 5) {
                     HStack {
                         Image(mingCute: "doc", size: 18)
-                            .foregroundStyle(accentColor)
+                            .foregroundStyle(neutralIconColor)
                         Spacer(minLength: 0)
                         if let fileExt {
                             Text(fileExt)
                                 .font(.system(size: 8.5, weight: .bold))
-                                .foregroundStyle(accentColor)
+                                .foregroundStyle(neutralBadgeTextColor)
                                 .padding(.horizontal, 5)
                                 .padding(.vertical, 2)
-                                .background(accentColor.opacity(0.14), in: .capsule)
+                                .background(neutralBadgeFill, in: .capsule)
                         }
                     }
                     Spacer(minLength: 2)
@@ -878,9 +880,9 @@ private struct SentTactileFileCard: View {
                 HStack(spacing: 10) {
                     ZStack {
                         RoundedRectangle(cornerRadius: 10, style: .continuous)
-                            .fill(accentColor.opacity(colorScheme == .dark ? 0.18 : 0.12))
+                            .fill(colorScheme == .dark ? Color.white.opacity(0.08) : Color.black.opacity(0.05))
                         Image(mingCute: "doc", size: 20)
-                            .foregroundStyle(accentColor)
+                            .foregroundStyle(neutralIconColor)
                     }
                     .frame(width: 40, height: 40)
 
@@ -894,7 +896,7 @@ private struct SentTactileFileCard: View {
                             if let fileExt {
                                 Text(fileExt)
                                     .font(.system(size: 9.5, weight: .bold))
-                                    .foregroundStyle(accentColor)
+                                    .foregroundStyle(neutralBadgeTextColor)
                             }
                             Text(fileSize)
                                 .font(.system(size: 11.5))
