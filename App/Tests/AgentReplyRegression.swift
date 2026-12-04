@@ -5250,6 +5250,19 @@ enum AgentReplyRegression {
         precondition(shareWindow.isVisible && shareWindow.contentView != nil,
                      "Internal click must not dismiss share window")
 
+        // Clicking the top-right close button must dismiss the share window (never blocked by the card backdrop).
+        let closePoint = NSPoint(x: shareWindow.frame.width - 20 - 14, y: shareWindow.frame.height - 18 - 14)
+        dispatchClick(in: shareWindow, point: closePoint)
+        try await Task.sleep(for: .milliseconds(150))
+        precondition(!shareWindow.isVisible && shareWindow.contentView == nil,
+                     "Clicking the share window close button must dismiss the window")
+
+        // Reopen for the auto-dismiss suspension checks below.
+        ChatShareWindowController.shared.show(text: sampleReply, colorScheme: .dark)
+        try await Task.sleep(for: .milliseconds(150))
+        precondition(shareWindow.isVisible && shareWindow.contentView != nil,
+                     "Expected share window to reopen after close-button dismiss")
+
         // Suspended auto-dismiss (save sheet / system share picker) must ignore outside clicks and resign-key.
         let resume = ChatShareWindowController.shared.suspendAutoDismiss()
         dispatchClick(in: externalWindow, point: NSPoint(x: 40, y: 40))

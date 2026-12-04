@@ -1771,6 +1771,7 @@ private struct ChatSharePreviewSheet: View {
                 .opacity(revealed ? 1 : 0)
                 .offset(y: revealed ? 0 : 6)
                 .animation(reduceMotion ? nil : .easeOut(duration: 0.22), value: revealed)
+                .zIndex(1)
 
                 Spacer(minLength: 0)
 
@@ -1829,6 +1830,7 @@ private struct ChatSharePreviewSheet: View {
                             }
                         }
                     }
+                    .allowsHitTesting(false)
                     .scaleEffect(revealed ? 1 : 0.94, anchor: .center)
                     .offset(y: revealed ? 0 : 12)
                     .opacity(revealed ? 1 : 0)
