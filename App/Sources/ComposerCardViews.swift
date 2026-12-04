@@ -550,7 +550,6 @@ private struct PastedTextPreviewPopover: View {
 /// Muse-style sent quote card designed to sit tucked right behind the user's reply bubble.
 struct SentQuoteBubbleCard: View {
     let quotes: [MessageQuote]
-    let headerText: String
     let overlapsBelow: Bool
     let canRevealReply: (String) -> Bool
     let onRevealReply: (String) -> Void
@@ -562,64 +561,54 @@ struct SentQuoteBubbleCard: View {
     }
 
     var body: some View {
-        VStack(alignment: .trailing, spacing: 4) {
-            HStack(spacing: 4) {
-                Image(mingCute: "share_forward", size: 11)
-                Text(headerText)
-                    .font(.system(size: 11.5, weight: .regular))
-            }
-            .foregroundStyle(ThemeColor.kTextSubtlest.color(for: colorScheme))
-            .padding(.trailing, 4)
-
-            VStack(alignment: .leading, spacing: 6) {
-                ForEach(quotes) { quote in
-                    let isReply = quote.kind == .reply
-                    let disabled = isReply && !canRevealReply(quote.sourceMessageID)
-                    Button {
-                        if isReply {
-                            onRevealReply(quote.sourceMessageID)
-                        } else {
-                            activeFullQuote = quote
-                        }
-                    } label: {
-                        Text(ComposerTextPreview.quotePreview(quote))
-                            .font(.system(size: 13, weight: .regular))
-                            .foregroundStyle(ThemeColor.kTextSubtle.color(for: colorScheme))
-                            .lineLimit(2)
-                            .truncationMode(.tail)
-                            .multilineTextAlignment(.leading)
-                            .fixedSize(horizontal: false, vertical: true)
+        VStack(alignment: .leading, spacing: 6) {
+            ForEach(quotes) { quote in
+                let isReply = quote.kind == .reply
+                let disabled = isReply && !canRevealReply(quote.sourceMessageID)
+                Button {
+                    if isReply {
+                        onRevealReply(quote.sourceMessageID)
+                    } else {
+                        activeFullQuote = quote
                     }
-                    .buttonStyle(.plain)
-                    .disabled(disabled)
-                    .accessibilityLabel(isReply ? NSLocalizedString("查看原回复", comment: "") : ComposerTextPreview.quotePreview(quote))
-                    .accessibilityIdentifier(isReply ? "reply-reference-" + quote.id : "quote-reference-" + quote.id)
+                } label: {
+                    Text(ComposerTextPreview.quotePreview(quote))
+                        .font(.system(size: 13, weight: .regular))
+                        .foregroundStyle(ThemeColor.kTextSubtle.color(for: colorScheme))
+                        .lineLimit(2)
+                        .truncationMode(.tail)
+                        .multilineTextAlignment(.leading)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
+                .buttonStyle(.plain)
+                .disabled(disabled)
+                .accessibilityLabel(isReply ? NSLocalizedString("查看原回复", comment: "") : ComposerTextPreview.quotePreview(quote))
+                .accessibilityIdentifier(isReply ? "reply-reference-" + quote.id : "quote-reference-" + quote.id)
             }
-            .padding(.horizontal, 14)
-            .padding(.top, 10)
-            .padding(.bottom, overlapsBelow ? 20 : 10)
-            .background(
-                RoundedRectangle(cornerRadius: 18, style: .continuous)
-                    .fill(surfaceFill)
-            )
-            .popover(item: $activeFullQuote, arrowEdge: .top) { quote in
-                VStack(alignment: .leading, spacing: 8) {
-                    Text(NSLocalizedString("引用内容", comment: ""))
-                        .font(.system(size: 12, weight: .semibold))
-                        .foregroundStyle(ThemeColor.kTextSubtle)
-                    ScrollView {
-                        Text(quote.text)
-                            .font(.system(size: 13))
-                            .foregroundStyle(ThemeColor.kText)
-                            .textSelection(.enabled)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                    }
-                    .frame(maxHeight: 220)
+        }
+        .padding(.horizontal, 14)
+        .padding(.top, 10)
+        .padding(.bottom, overlapsBelow ? 20 : 10)
+        .background(
+            RoundedRectangle(cornerRadius: 18, style: .continuous)
+                .fill(surfaceFill)
+        )
+        .popover(item: $activeFullQuote, arrowEdge: .top) { quote in
+            VStack(alignment: .leading, spacing: 8) {
+                Text(NSLocalizedString("引用内容", comment: ""))
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(ThemeColor.kTextSubtle)
+                ScrollView {
+                    Text(quote.text)
+                        .font(.system(size: 13))
+                        .foregroundStyle(ThemeColor.kText)
+                        .textSelection(.enabled)
+                        .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                .padding(12)
-                .frame(width: 340)
+                .frame(maxHeight: 220)
             }
+            .padding(12)
+            .frame(width: 340)
         }
         .frame(maxWidth: AgentLayout.userBubbleMaxWidth, alignment: .trailing)
     }

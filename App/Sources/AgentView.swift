@@ -2668,7 +2668,6 @@ private struct ChatBubble: View {
                     if hasQuotes {
                         SentQuoteBubbleCard(
                             quotes: item.quotes,
-                            headerText: model.sentQuoteHeader(for: item.quotes),
                             overlapsBelow: showsTextBubble,
                             canRevealReply: { sourceID in
                                 !(model.isRunning && !model.items.contains { $0.id == sourceID })
