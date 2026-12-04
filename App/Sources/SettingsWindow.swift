@@ -268,6 +268,9 @@ private final class SettingsSplitViewController: NSSplitViewController {
         detailItem.minimumThickness = 540
         detailItem.allowsFullHeightLayout = true
         detailItem.titlebarSeparatorStyle = .none
+        if #available(macOS 26, *) {
+            detailItem.automaticallyAdjustsSafeAreaInsets = false
+        }
         addSplitViewItem(detailItem)
     }
 
@@ -285,6 +288,7 @@ private final class SettingsDetailViewController: NSViewController {
 
     init(app: AppModel, subpageChrome: SettingsSubpageChrome) {
         hosting = NSHostingController(rootView: AnyView(SettingsView(app: app).environment(subpageChrome)))
+        hosting.safeAreaRegions = []
         super.init(nibName: nil, bundle: nil)
     }
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
