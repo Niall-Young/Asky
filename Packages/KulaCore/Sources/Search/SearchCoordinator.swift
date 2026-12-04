@@ -24,13 +24,13 @@ public final class SearchCoordinator: Sendable {
 
     /// Starts a new query; returns its ID. Batches for older IDs are never delivered.
     @discardableResult
-    public func query(_ text: String, onBatch: @escaping BatchHandler) -> QueryID {
+    public func query(_ text: String, excluding: Set<SearchSource> = [], onBatch: @escaping BatchHandler) -> QueryID {
         let (id, old) = state.next()
         old.forEach { $0.cancel() }
         let trimmed = text.trimmingCharacters(in: .whitespaces)
         guard !trimmed.isEmpty else { return id }
         var tasks: [Task<Void, Never>] = []
-        for p in providers {
+        for p in providers where !excluding.contains(p.source) {
             let limit = perProviderLimit
             tasks.append(Task.detached(priority: .userInitiated) { [state] in
                 let results = await p.search(trimmed, limit: limit)

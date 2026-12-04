@@ -341,4 +341,15 @@ final class BatchSink {
         #expect(cached?.map(\.title) == ["微信", "微信读书", "企业微信"])
     }
 
+    @Test @MainActor func coordinatorExcludesAlreadyResolvedSources() async throws {
+        let coord = SearchCoordinator(providers: [
+            StubProvider(source: .app, delay: .zero, title: "App"),
+            StubProvider(source: .file, delay: .zero, title: "File")
+        ])
+        let sink = BatchSink()
+        coord.query("test", excluding: [.app]) { b in sink.batches.append(b) }
+        try await Task.sleep(for: .milliseconds(80))
+        #expect(sink.batches.map(\.provider) == [.file])
+    }
+
 }

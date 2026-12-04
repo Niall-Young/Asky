@@ -199,6 +199,7 @@ final class LauncherController {
         panel.actionPreferences = { [weak model] in model?.actionPreferences ?? SettingsPreferences() }
         panel.onCopyPath = { [weak model] in model?.copySelectedPath() ?? false }
         panel.onRevealInFinder = { [weak model] in model?.revealSelectionInFinder() ?? false }
+        model.onWillHide = { [weak self] in self?.prepareForHide() }
         model.onHide = { [weak self] in self?.hide() }
         model.onPreviewFile = { [weak self] file in
             guard let self else { return }
@@ -437,6 +438,13 @@ final class LauncherController {
         }
     }
 
+    /// Stop in-flight expansion immediately when a submit action is about to hide the panel.
+    private func prepareForHide() {
+        resultReveal.stop()
+        resizeTask?.cancel()
+        resizeTask = nil
+    }
+
     /// Keep the light shell/header; explicitly unmount result content and cancel its work.
     func hide() {
         guard panel.isVisible, !hiding else { return }
@@ -449,20 +457,26 @@ final class LauncherController {
         ContentPreviewWindow.quick.dismiss(from: panel)
         outsideClickDismissal.hide()
         resultReveal.stop()
-        for surface in [toastPanel] { surface.remove() }
-        panel.orderOut(nil)
         resizeTask?.cancel()
         resizeTask = nil
+        for surface in [toastPanel] { surface.remove() }
+        panel.orderOut(nil)
+        // Commit orderOut to the window server before off-screen SwiftUI teardown
+        // and frame reset so dismissing mid-expansion never freezes a partial frame.
+        CATransaction.flush()
         chrome = LauncherChrome()
         panel.makeFirstResponder(nil)
         model.reset()
         presentation.hasExpanded = false
         presentation.statusHeight = 0
-        hosting?.layoutSubtreeIfNeeded()
         // Reset the retained shell off-screen. Never leave it expanded until next show.
+        let previousFrame = panel.frame
         shellHeight = LauncherLayout.inputHeight
         targetShellHeight = shellHeight
         resultReveal.set(Double(shellHeight))
+        if panel.frame == previousFrame {
+            hosting?.layoutSubtreeIfNeeded()
+        }
         LauncherPresentationTrace.record("session-unmounted", panel: panel)
     }
 }

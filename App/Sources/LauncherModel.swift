@@ -299,8 +299,10 @@ final class LauncherModel {
     private var defaultAppsTask: Task<Void, Never>?
     private var currencyTask: Task<Void, Never>?
     private var terminalTask: Task<Void, Never>?
+    private var pendingApplicationLaunch = false
     private(set) var isConfirmingQuit = false
     var onQuit: () -> Void = { NSApp.terminate(nil) }
+    var onWillHide: () -> Void = {}
     var onHide: () -> Void = {}
     var onPreviewFile: (PreviewFile) -> Void = { _ in }
     var onAskAI: (String) -> Void = { _ in }
@@ -453,6 +455,7 @@ final class LauncherModel {
         direct = []
         results = []
         isShowingDefaultExpandedResults = false
+        pendingApplicationLaunch = false
         isSearching = false
         remainingSearchProviders = 0
         status = nil
@@ -899,17 +902,20 @@ final class LauncherModel {
             }
         }
         if router.includesSearch(route) {
-            if appsResolvedSynchronously && filter == .applications {
+            let excludedSources: Set<SearchSource> = appsResolvedSynchronously ? [.app] : []
+            let pendingCount = searchProviderCount - (appsResolvedSynchronously && searchSources.contains(.app) ? 1 : 0)
+            if pendingCount <= 0 {
                 isSearching = false
                 remainingSearchProviders = 0
                 coordinator.cancel()
             } else {
+                remainingSearchProviders = pendingCount
                 let text = query
                 searchTask = Task { [weak self] in
                     do { try await Task.sleep(for: .milliseconds(60)) }
                     catch { return }
                     guard let self, !Task.isCancelled else { return }
-                    self.coordinator.query(text) { [weak self] batch in
+                    self.coordinator.query(text, excluding: excludedSources) { [weak self] batch in
                         guard let self else { return }
                         self.batches.removeAll { $0.provider == batch.provider }
                         self.batches.append(batch)
@@ -1500,17 +1506,24 @@ final class LauncherModel {
     }
 
     private func openApplication(_ result: SearchResult) {
+        guard !pendingApplicationLaunch else { return }
+        pendingApplicationLaunch = true
+        searchTask?.cancel()
+        coordinator.cancel()
+        onWillHide()
         let url = URL(filePath: result.target.identifier)
-        apps.recordLaunch(path: url.path)
+        let apps = self.apps
         let store = app.store
         // Let the field-editor / SwiftUI action finish before tearing down its
         // view tree. The launch must survive reset(), and never write into a
         // later search session if Launch Services reports a delayed failure.
         Task { [onHide, applicationOpener] in
             onHide()
-            Task.detached(priority: .utility) {
+            Task.detached(priority: .userInitiated) {
+                apps.recordLaunch(path: url.path)
                 try? ActivityStore(store).append(kind: "launcher", sourceID: "launcher", text: result.title)
             }
+            await Task.yield()
             do {
                 try await applicationOpener(url)
             } catch {
