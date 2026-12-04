@@ -932,9 +932,8 @@ private struct SentTactileFileCard: View {
         }
         .background(shape.fill(cardFill))
         .overlay(shape.strokeBorder(colorScheme == .dark ? .white.opacity(0.12) : .black.opacity(0.08), lineWidth: 0.75))
-        .shadow(color: .black.opacity(colorScheme == .dark ? 0.28 : 0.08), radius: hovering ? 8 : 4, y: hovering ? 3 : 1.5)
-        .offset(y: compact ? 0 : (hovering ? -1.5 : 0))
-        .animation(reduceMotion ? nil : .spring(response: 0.26, dampingFraction: 0.82), value: hovering)
+        .shadow(color: .black.opacity(colorScheme == .dark ? 0.28 : 0.08), radius: 4, y: 1.5)
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.14), value: hovering)
         .contentShape(shape)
         .onHover { hovering = $0 }
         .onTapGesture {
