@@ -12,6 +12,7 @@ struct ToolResultCardView: View {
     @State private var actionHovered = false
 
     private static let cardCornerRadius: CGFloat = 24
+    private static let headerIconTitleSpacing: CGFloat = 12
     private static let bodyLineHeight: CGFloat = 22
     private static let headingLineHeight: CGFloat = 24
 
@@ -52,7 +53,7 @@ struct ToolResultCardView: View {
     // MARK: - Header
 
     private var header: some View {
-        HStack(spacing: 4) {
+        HStack(spacing: Self.headerIconTitleSpacing) {
             DataSourceIcon(source: displayCard.source)
                 .frame(width: 24, height: 24)
             Text(displayCard.categoryTitle)
