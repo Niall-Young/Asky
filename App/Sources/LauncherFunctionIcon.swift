@@ -36,7 +36,7 @@ struct LauncherFunctionIcon: View {
             }
         }
 
-        var symbol: String? {
+        var symbol: String {
             switch self {
             case .plugin: "tool"
             case .colorPicker: "eyedropper"
@@ -50,7 +50,7 @@ struct LauncherFunctionIcon: View {
             case .quit: "power"
             case .conversion: "arrow.left.arrow.right"
             case .tabs, .windows: "layout_4_line"
-            case .ai: nil
+            case .ai: "sparkles"
             case .calculator: "equal.square"
             case .files: "folder"
             case .applications: "app.badge"
@@ -77,7 +77,7 @@ struct LauncherFunctionIcon: View {
             case .windows: ToolIconPalette.indigo
             case .shortcuts: ToolIconPalette.pink
             case .files: ToolIconPalette.orange
-            case .ai: .clear
+            case .ai: ToolIconPalette.purple
             }
         }
     }
@@ -85,24 +85,16 @@ struct LauncherFunctionIcon: View {
     let kind: Kind
 
     var body: some View {
-        Group {
-            if let symbol = kind.symbol {
-                ZStack {
-                    LauncherIconClip(radius: LauncherIconTile.toolCornerRadius)
-                        .fill(kind.background)
-                    Image(mingCute: symbol, size: 16)
-                        .resizable().scaledToFit()
-                        .frame(width: 16, height: 16)
-                        .foregroundStyle(.white)
-                }
-                .frame(width: LauncherIconTile.size, height: LauncherIconTile.size)
-                .fixedSize()
-            } else {
-                // AI keeps its original brand artwork; the tool palette does not apply.
-                Image("Agent").renderingMode(.original).resizable().scaledToFit()
-                    .launcherIconTile()
-            }
+        ZStack {
+            LauncherIconClip(radius: LauncherIconTile.toolCornerRadius)
+                .fill(kind.background)
+            Image(mingCute: kind.symbol, size: 16)
+                .resizable().scaledToFit()
+                .frame(width: 16, height: 16)
+                .foregroundStyle(.white)
         }
+        .frame(width: LauncherIconTile.size, height: LauncherIconTile.size)
+        .fixedSize()
         .frame(width: LauncherLayout.rowIconSize, height: LauncherLayout.rowIconSize)
     }
 }

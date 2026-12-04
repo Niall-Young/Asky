@@ -347,7 +347,7 @@ final class AppModel {
         ("tabs", "搜索开启的标签页", "st"),
         ("bookmark", "搜索书签", "bm"),
         ("link", "搜索链接", "link"),
-        ("ai", "AI 搜索", "ai"),
+        ("ai", "询问 AI", "ai"),
     ] + LauncherFilter.commands
 
     func commandKeyword(_ id: String) -> String {
