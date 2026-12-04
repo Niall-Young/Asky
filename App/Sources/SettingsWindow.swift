@@ -79,12 +79,6 @@ enum SettingsWindow {
         window.contentMinSize = minimumSize
         window.titleVisibility = .hidden
         window.titlebarAppearsTransparent = true
-        window.toolbarStyle = .unified
-        let toolbar = NSToolbar(identifier: "AskySettings")
-        toolbar.delegate = controller.panes
-        toolbar.allowsUserCustomization = false
-        toolbar.displayMode = .iconOnly
-        window.toolbar = toolbar
         window.setContentSize(initialSize)
         controller.panes.updateChrome()
         return window
@@ -235,27 +229,11 @@ private final class SettingsContainerController: NSViewController {
     }
 }
 
-private final class SettingsHeadingField: NSTextField {
-    var leadingInset: CGFloat = 12
-
-    override var intrinsicContentSize: NSSize {
-        var size = super.intrinsicContentSize
-        size.width += leadingInset
-        return size
-    }
-}
-
 @MainActor
-private final class SettingsSplitViewController: NSSplitViewController, NSToolbarDelegate {
+private final class SettingsSplitViewController: NSSplitViewController {
     private let app: AppModel
     private let subpageChrome = SettingsSubpageChrome()
-    private let heading = SettingsHeadingField(labelWithString: "")
-    private var trailingToolbarItem: NSToolbarItem?
-    private var sidebarItem: NSSplitViewItem?
-    private static let separator = NSToolbarItem.Identifier("settingsSeparator")
-    private static let back = NSToolbarItem.Identifier("settingsBack")
-    private static let title = NSToolbarItem.Identifier("settingsTitle")
-    private static let trailing = NSToolbarItem.Identifier("settingsTrailing")
+    private var subpageTitle: String?
 
     init(app: AppModel) {
         self.app = app
@@ -267,7 +245,8 @@ private final class SettingsSplitViewController: NSSplitViewController, NSToolba
         super.viewDidLoad()
         splitView.isVertical = true
         splitView.dividerStyle = .thin
-        subpageChrome.onChange = { [weak self] in
+        subpageChrome.onTitleChange = { [weak self] title in
+            self?.subpageTitle = title
             self?.updateChrome()
         }
 
@@ -281,137 +260,25 @@ private final class SettingsSplitViewController: NSSplitViewController, NSToolba
         sidebarItem.canCollapseFromWindowResize = false
         sidebarItem.holdingPriority = .defaultHigh
         sidebarItem.allowsFullHeightLayout = true
-        self.sidebarItem = sidebarItem
-        updateSidebarSeparatorStyle()
+        sidebarItem.titlebarSeparatorStyle = .none
         addSplitViewItem(sidebarItem)
 
         let detail = SettingsDetailViewController(app: app, subpageChrome: subpageChrome)
         let detailItem = NSSplitViewItem(viewController: detail)
         detailItem.minimumThickness = 540
-        detailItem.titlebarSeparatorStyle = .line
-        if #available(macOS 26, *) {
-            detailItem.automaticallyAdjustsSafeAreaInsets = true
-        }
+        detailItem.allowsFullHeightLayout = true
+        detailItem.titlebarSeparatorStyle = .none
         addSplitViewItem(detailItem)
-        heading.font = .systemFont(ofSize: 16, weight: .medium)
-        heading.isBordered = false
-        heading.drawsBackground = false
-        heading.setContentCompressionResistancePriority(.required, for: .horizontal)
     }
 
     func updateChrome() {
-        let entry = subpageChrome.current
-        let showsBack = entry != nil
-        let trailingAction = entry?.trailingAction
-        let displayTitle = entry?.title ?? SettingsPage.resolve(app.settingsTab).title
-
-        syncToolbarItems(showsBack: showsBack, showsTrailing: trailingAction != nil)
-
-        heading.leadingInset = showsBack ? 4 : 12
-        let paragraph = NSMutableParagraphStyle()
-        // Include the label's optical inset when matching the form's leading edge.
-        paragraph.firstLineHeadIndent = heading.leadingInset
-        heading.attributedStringValue = NSAttributedString(string: displayTitle, attributes: [
-            .font: heading.font!, .foregroundColor: NSColor.labelColor, .paragraphStyle: paragraph,
-        ])
-        heading.sizeToFit()
-        heading.frame.size.width += paragraph.firstLineHeadIndent
-        heading.invalidateIntrinsicContentSize()
-
-        if let trailingAction, let trailingToolbarItem {
-            trailingToolbarItem.title = trailingAction.title
-            trailingToolbarItem.label = trailingAction.title
-            trailingToolbarItem.isEnabled = !trailingAction.isDisabled
-        }
-
+        let displayTitle = subpageTitle ?? SettingsPage.resolve(app.settingsTab).title
         view.window?.title = "\(displayTitle) — \(NSLocalizedString("Asky 设置", comment: ""))"
         view.window?.appearance = AppAppearance.windowAppearance(for: app.preferences.appearance)
-        updateSidebarSeparatorStyle()
-    }
-
-    private func syncToolbarItems(showsBack: Bool, showsTrailing: Bool) {
-        guard let toolbar = view.window?.toolbar else { return }
-
-        let backIndex = toolbar.items.firstIndex { $0.itemIdentifier == Self.back }
-        if showsBack, backIndex == nil {
-            let insertIndex = (toolbar.items.firstIndex { $0.itemIdentifier == Self.title }) ?? toolbar.items.count
-            toolbar.insertItem(withItemIdentifier: Self.back, at: insertIndex)
-        } else if !showsBack, let backIndex {
-            toolbar.removeItem(at: backIndex)
-        }
-
-        let trailingIndex = toolbar.items.firstIndex { $0.itemIdentifier == Self.trailing }
-        if showsTrailing, trailingIndex == nil {
-            toolbar.insertItem(withItemIdentifier: Self.trailing, at: toolbar.items.count)
-        } else if !showsTrailing, let trailingIndex {
-            toolbar.removeItem(at: trailingIndex)
-            trailingToolbarItem = nil
-        }
-    }
-
-    @objc private func handleBack() {
-        subpageChrome.current?.onBack()
-    }
-
-    @objc private func handleTrailingAction() {
-        subpageChrome.current?.trailingAction?.action()
-    }
-
-    private func updateSidebarSeparatorStyle() {
-        guard let sidebarItem else { return }
-        if #available(macOS 26, *), !SurfaceCompatibility.useLegacyMaterial {
-            sidebarItem.titlebarSeparatorStyle = .automatic
-        } else {
-            sidebarItem.titlebarSeparatorStyle = .none
-        }
-    }
-
-    func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
-        [Self.separator, Self.title, .flexibleSpace]
-    }
-    func toolbarAllowedItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
-        [Self.separator, Self.back, Self.title, .flexibleSpace, Self.trailing]
-    }
-    func toolbar(_ toolbar: NSToolbar, itemForItemIdentifier id: NSToolbarItem.Identifier,
-                 willBeInsertedIntoToolbar flag: Bool) -> NSToolbarItem? {
-        if id == Self.separator {
-            return NSTrackingSeparatorToolbarItem(identifier: id, splitView: splitView, dividerIndex: 0)
-        }
-        if id == Self.back {
-            let item = NSToolbarItem(itemIdentifier: id)
-            item.image = MingCute.image("chevron.left", size: 13)
-            item.target = self
-            item.action = #selector(handleBack)
-            item.isBordered = true
-            item.label = NSLocalizedString("返回", comment: "")
-            item.toolTip = NSLocalizedString("返回", comment: "")
-            return item
-        }
-        if id == Self.title {
-            let item = NSToolbarItem(itemIdentifier: id)
-            item.view = heading
-            item.isBordered = false
-            item.label = NSLocalizedString("设置页面", comment: "")
-            return item
-        }
-        if id == Self.trailing {
-            let item = NSToolbarItem(itemIdentifier: id)
-            let action = subpageChrome.current?.trailingAction
-            item.title = action?.title ?? ""
-            item.label = action?.title ?? ""
-            item.isBordered = true
-            item.isEnabled = !(action?.isDisabled ?? false)
-            item.target = self
-            item.action = #selector(handleTrailingAction)
-            trailingToolbarItem = item
-            return item
-        }
-        return nil
     }
 }
 
-/// Keep the scroll viewport below the toolbar, rather than merely insetting its
-/// content: a full-height Form can otherwise scroll rows behind the page heading.
+/// Hosts the full-height right Settings pane including its 52pt sliding page header.
 @MainActor
 private final class SettingsDetailViewController: NSViewController {
     private let hosting: NSHostingController<AnyView>
@@ -430,10 +297,10 @@ private final class SettingsDetailViewController: NSViewController {
         content.clipsToBounds = true
         view.addSubview(content)
         NSLayoutConstraint.activate([
-            content.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor),
-            content.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor),
-            content.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor),
-            content.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor),
+            content.topAnchor.constraint(equalTo: view.topAnchor),
+            content.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+            content.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            content.trailingAnchor.constraint(equalTo: view.trailingAnchor),
         ])
     }
 }
@@ -452,7 +319,7 @@ private struct SettingsSidebar: View {
                 sidebarGroup("Tools", pages: [.aliases, .keywords, .terminal, .plugins])
                 sidebarGroup("Others", pages: [.about, .author])
             }
-            .padding(.horizontal, 12).padding(.top, 0).padding(.bottom, 16)
+            .padding(.horizontal, 12).padding(.top, 38).padding(.bottom, 16)
         }
         .background(SolidWindowPalette.sidebarBackground(scheme).ignoresSafeArea())
         .onChange(of: app.settingsTab) { _, _ in

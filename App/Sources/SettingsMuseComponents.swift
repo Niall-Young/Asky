@@ -91,57 +91,115 @@ extension SettingsNavigationRow where Leading == EmptyView {
     }
 }
 
-// MARK: - Multi-Level Sub-Page Bar
+// MARK: - In-Page Header & Multi-Level Sub-Page Transition
 
-/// Trailing action button displayed in the Settings window toolbar for a drilled-in sub-page.
+/// Trailing action button displayed on the right side of a Settings page header.
 struct SettingsSubpageTrailingAction {
     let title: String
     var isDisabled: Bool = false
     let action: () -> Void
 }
 
-/// Coordinates drilled-in sub-page title, back button, and trailing action with the Settings window toolbar.
+/// Signals sub-pages to pop back to root when the user re-clicks a sidebar tab,
+/// and updates the window title to match the current page.
 @Observable
 @MainActor
 final class SettingsSubpageChrome {
-    struct Entry {
-        let token: UUID
-        let title: String
-        let onBack: () -> Void
-        let trailingAction: SettingsSubpageTrailingAction?
-    }
-
-    private(set) var current: Entry?
     private(set) var resetCount = 0
-    var onChange: (() -> Void)?
+    var onTitleChange: ((String?) -> Void)?
 
-    func set(
-        token: UUID,
-        title: String,
-        onBack: @escaping () -> Void,
-        trailingAction: SettingsSubpageTrailingAction? = nil
-    ) {
-        current = Entry(token: token, title: title, onBack: onBack, trailingAction: trailingAction)
-        onChange?()
-    }
-
-    func clear(token: UUID) {
-        guard current?.token == token else { return }
-        current = nil
-        onChange?()
+    func setTitle(_ title: String?) {
+        onTitleChange?(title)
     }
 
     func popToRoot() {
         resetCount += 1
-        if current != nil {
-            current = nil
-            onChange?()
+        onTitleChange?(nil)
+    }
+}
+
+/// Transparent background drag area so empty header space drags the Settings window.
+private struct SettingsTitlebarDragArea: NSViewRepresentable {
+    func makeNSView(context: Context) -> DragNSView { DragNSView() }
+    func updateNSView(_ nsView: DragNSView, context: Context) {}
+
+    final class DragNSView: NSView {
+        override var mouseDownCanMoveWindow: Bool { true }
+        override func mouseDown(with event: NSEvent) {
+            window?.performDrag(with: event)
         }
     }
 }
 
-/// Registers a drilled-in Settings sub-page with the window toolbar (circular back button + title).
-/// Falls back to an inline single-row header only when rendered outside `SettingsWindow`.
+private struct SettingsCircleBackButtonStyle: ButtonStyle {
+    let hovered: Bool
+    let scheme: ColorScheme
+
+    func makeBody(configuration: Configuration) -> some View {
+        let fill: Color = {
+            if scheme == .dark {
+                let alpha: Double = configuration.isPressed ? 0.08 : (hovered ? 0.16 : 0.10)
+                return Color.white.opacity(alpha)
+            } else {
+                let alpha: Double = configuration.isPressed ? 0.05 : (hovered ? 0.11 : 0.06)
+                return Color.black.opacity(alpha)
+            }
+        }()
+        configuration.label
+            .frame(width: 26, height: 26)
+            .background(Circle().fill(fill))
+            .contentShape(Circle())
+            .scaleEffect(configuration.isPressed ? 0.94 : 1.0)
+            .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
+    }
+}
+
+/// Unified 52pt page header rendered inside each Settings page so the circular back button
+/// and title slide together seamlessly with the page content.
+struct SettingsPageHeader: View {
+    let title: String
+    var onBack: (() -> Void)? = nil
+    var trailingAction: SettingsSubpageTrailingAction? = nil
+
+    @State private var backHovered = false
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        ZStack {
+            SettingsTitlebarDragArea()
+
+            HStack(spacing: 10) {
+                if let onBack {
+                    Button(action: onBack) {
+                        Image(nsImage: MingCute.image("chevron.left", size: 12))
+                            .foregroundStyle(ThemeColor.kText)
+                    }
+                    .buttonStyle(SettingsCircleBackButtonStyle(hovered: backHovered, scheme: scheme))
+                    .onHover { backHovered = $0 }
+                    .help(NSLocalizedString("返回", comment: ""))
+                    .accessibilityLabel(NSLocalizedString("返回", comment: ""))
+                }
+
+                Text(title)
+                    .font(.system(size: 16, weight: .medium))
+                    .foregroundStyle(ThemeColor.kText)
+                    .lineLimit(1)
+
+                Spacer(minLength: 12)
+
+                if let trailingAction {
+                    SettingsButton(trailingAction.title, action: trailingAction.action)
+                        .disabled(trailingAction.isDisabled)
+                }
+            }
+            .padding(.horizontal, 20)
+        }
+        .frame(height: 52)
+    }
+}
+
+/// Header for a drilled-in sub-page: renders `SettingsPageHeader` directly inside the sliding
+/// sub-page so the back button and title move together with the page.
 struct SettingsSubpageHeader: View {
     let title: String
     let refreshKey: AnyHashable
@@ -149,8 +207,6 @@ struct SettingsSubpageHeader: View {
     let trailingAction: SettingsSubpageTrailingAction?
 
     @Environment(SettingsSubpageChrome.self) private var chrome: SettingsSubpageChrome?
-    @State private var token = UUID()
-    @State private var backHovered = false
 
     init(
         title: String,
@@ -165,61 +221,15 @@ struct SettingsSubpageHeader: View {
     }
 
     var body: some View {
-        Group {
-            if chrome != nil {
-                Color.clear
-                    .frame(width: 0, height: 0)
-                    .accessibilityHidden(true)
-            } else {
-                inlineFallback
-            }
-        }
-        .onAppear(perform: publish)
-        .onChange(of: title) { _, _ in publish() }
-        .onChange(of: refreshKey) { _, _ in publish() }
-        .onDisappear { chrome?.clear(token: token) }
-    }
-
-    private func publish() {
-        chrome?.set(token: token, title: title, onBack: onBack, trailingAction: trailingAction)
-    }
-
-    private var inlineFallback: some View {
-        HStack(spacing: 10) {
-            Button(action: onBack) {
-                Image(nsImage: MingCute.image("chevron.left", size: 13))
-                    .foregroundStyle(ThemeColor.kText)
-                    .frame(width: 28, height: 28)
-                    .background(
-                        Circle()
-                            .fill(ThemeColor.kInteractionHover)
-                            .opacity(backHovered ? 1 : 0.65)
-                    )
-                    .contentShape(Circle())
-            }
-            .buttonStyle(.plain)
-            .onHover { backHovered = $0 }
-            .accessibilityLabel(NSLocalizedString("返回", comment: ""))
-
-            Text(title)
-                .font(.system(size: 16, weight: .medium))
-                .foregroundStyle(ThemeColor.kText)
-                .lineLimit(1)
-
-            Spacer(minLength: 12)
-
-            if let trailingAction {
-                SettingsButton(trailingAction.title, action: trailingAction.action)
-                    .disabled(trailingAction.isDisabled)
-            }
-        }
-        .padding(.horizontal, 20)
-        .padding(.top, 12)
-        .padding(.bottom, 8)
+        SettingsPageHeader(title: title, onBack: onBack, trailingAction: trailingAction)
+            .onAppear { chrome?.setTitle(title) }
+            .onChange(of: title) { _, newTitle in chrome?.setTitle(newTitle) }
+            .onDisappear { chrome?.setTitle(nil) }
     }
 }
 
-/// Container that hosts a root Settings page and smoothly drills down into a sub-page.
+/// Container that hosts a root Settings page and smoothly slides into a sub-page
+/// (moving the header, back button, and content together as one cohesive unit).
 struct SettingsSubpageContainer<Route: Equatable, Root: View, Detail: View>: View {
     @Binding var route: Route?
     @ViewBuilder var root: () -> Root
@@ -244,7 +254,8 @@ struct SettingsSubpageContainer<Route: Equatable, Root: View, Detail: View>: Vie
                     ))
             }
         }
-        .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: route)
+        .clipped()
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.22), value: route)
         .onChange(of: chrome?.resetCount ?? 0) { _, _ in
             if route != nil {
                 route = nil

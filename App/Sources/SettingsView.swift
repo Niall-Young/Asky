@@ -14,25 +14,35 @@ struct SettingsView: View {
     @Bindable var app: AppModel
     @Environment(\.colorScheme) private var scheme
     var body: some View {
+        let page = SettingsPage.resolve(app.settingsTab)
         Group {
-            switch SettingsPage.resolve(app.settingsTab) {
-            case .model: SettingsForm {
-                ModelSettingsView(app: app)
-            }
-            case .mcp: MCPSettings(app: app)
-            case .data: AgentSettingsView(app: app)
-            case .hotkey: HotKeySettings(app: app)
-            case .aliases: AliasSettings(app: app)
-            case .keywords: CommandSettings(app: app)
-            case .terminal: TerminalSettings(app: app)
-            case .general: GeneralSettings(app: app)
-            case .search: SearchNavigationSettings(app: app)
-            case .clipboard: ClipboardSettings(app: app)
-            case .sources: SourceSettings(app: app)
-            case .permissions: PermissionSettings(app: app)
-            case .plugins: PluginSettings(app: app)
-            case .about: AboutSettings(app: app)
-            case .author: AuthorSettings()
+            switch page {
+            case .data:
+                AgentSettingsView(app: app)
+            case .search:
+                SearchNavigationSettings(app: app)
+            case .clipboard:
+                ClipboardSettings(app: app)
+            case .sources:
+                SourceSettings(app: app)
+            default:
+                VStack(spacing: 0) {
+                    SettingsPageHeader(title: page.title)
+                    switch page {
+                    case .model: SettingsForm { ModelSettingsView(app: app) }
+                    case .mcp: MCPSettings(app: app)
+                    case .hotkey: HotKeySettings(app: app)
+                    case .aliases: AliasSettings(app: app)
+                    case .keywords: CommandSettings(app: app)
+                    case .terminal: TerminalSettings(app: app)
+                    case .general: GeneralSettings(app: app)
+                    case .permissions: PermissionSettings(app: app)
+                    case .plugins: PluginSettings(app: app)
+                    case .about: AboutSettings(app: app)
+                    case .author: AuthorSettings()
+                    case .data, .search, .clipboard, .sources: EmptyView()
+                    }
+                }
             }
         }
         .toggleStyle(.switch)
@@ -971,7 +981,9 @@ private struct SearchNavigationSettings: View {
     }
 
     private var rootView: some View {
-        SettingsForm {
+        VStack(spacing: 0) {
+            SettingsPageHeader(title: SettingsPage.search.title)
+            SettingsForm {
             Section {
                 SettingsNavigationRow(
                     NSLocalizedString("包含的文件夹", comment: ""),
@@ -1032,6 +1044,7 @@ private struct SearchNavigationSettings: View {
                             .foregroundStyle(.secondary)
                     }
                 }
+            }
             }
         }
     }
@@ -1114,7 +1127,9 @@ private struct ClipboardSettings: View {
     }
 
     private var rootView: some View {
-        SettingsForm {
+        VStack(spacing: 0) {
+            SettingsPageHeader(title: SettingsPage.clipboard.title)
+            SettingsForm {
             Section(NSLocalizedString("剪贴板", comment: "")) {
                 Toggle(NSLocalizedString("记录剪贴板历史", comment: ""), isOn: $app.settings.clipboardEnabled)
                 LabeledContent(NSLocalizedString("历史保留时间", comment: "")) {
@@ -1142,6 +1157,7 @@ private struct ClipboardSettings: View {
                 }
             } header: {
                 Text(NSLocalizedString("隐私保护", comment: ""))
+            }
             }
         }
     }
@@ -1214,7 +1230,9 @@ private struct SourceSettings: View {
     }
 
     private var rootView: some View {
-        SettingsForm {
+        VStack(spacing: 0) {
+            SettingsPageHeader(title: SettingsPage.sources.title)
+            SettingsForm {
             Section {
                 ForEach(Self.labels, id: \.0) { id, label in
                     Toggle(isOn: Binding(
@@ -1266,6 +1284,7 @@ private struct SourceSettings: View {
                             })
                     }
                 }
+            }
             }
         }
     }

@@ -56,7 +56,9 @@ struct AgentSettingsView: View {
     }
 
     private var rootView: some View {
-        SettingsForm {
+        VStack(spacing: 0) {
+            SettingsPageHeader(title: SettingsPage.data.title)
+            SettingsForm {
             AgentIdentityCardsRow(
                 soulDateText: soulDateText,
                 memoryDateText: memoryDateText,
@@ -95,6 +97,7 @@ struct AgentSettingsView: View {
                 if let error = app.conversationCleanupError {
                     Text(error).foregroundStyle(ThemeColor.kTextNegative)
                 }
+            }
             }
         }
     }
@@ -409,6 +412,7 @@ private struct SettingsMarkdownDocumentCard: View {
     let saved: Bool
     let errorMessage: String?
     var footer: String? = nil
+    var onRevealInFinder: (() -> Void)? = nil
     let onCancel: () -> Void
     let onSave: () -> Void
 
@@ -439,13 +443,18 @@ private struct SettingsMarkdownDocumentCard: View {
                     SettingsButton(NSLocalizedString("取消", comment: "")) {
                         onCancel()
                         isEditing = false
+                        editorFocused = false
                     }
                     SettingsButton(NSLocalizedString("保存", comment: ""), isComplete: saved) {
                         onSave()
                         isEditing = false
+                        editorFocused = false
                     }
                     .disabled(!hasUnsavedChanges || saved)
                 } else {
+                    if let onRevealInFinder {
+                        SettingsButton(NSLocalizedString("在访达中显示", comment: ""), action: onRevealInFinder)
+                    }
                     SettingsButton(NSLocalizedString("编辑", comment: "")) {
                         isEditing = true
                     }
@@ -453,43 +462,18 @@ private struct SettingsMarkdownDocumentCard: View {
             }
             .padding(.horizontal, 4)
 
-            Group {
-                if isEditing {
-                    SettingsMultilineTextEditor(
-                        text: $draft,
-                        isFocused: $editorFocused,
-                        placeholder: placeholder,
-                        accessibilityLabel: accessibilityLabel,
-                        accessibilityIdentifier: accessibilityIdentifier,
-                        minHeight: minEditorHeight
-                    )
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 10)
-                } else {
-                    Group {
-                        if draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                            Text(placeholder)
-                                .font(.system(size: 13.5))
-                                .foregroundStyle(ThemeColor.kTextSubtlest)
-                                .frame(maxWidth: .infinity, minHeight: 88, alignment: .topLeading)
-                        } else {
-                            Text(draft)
-                                .font(.system(size: 13.5))
-                                .foregroundStyle(ThemeColor.kText)
-                                .lineSpacing(5)
-                                .textSelection(.enabled)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                        }
-                    }
-                    .padding(.horizontal, 20)
-                    .padding(.vertical, 18)
-                    .contentShape(Rectangle())
-                    .onTapGesture(count: 2) {
-                        isEditing = true
-                    }
-                }
-            }
+            SettingsMultilineTextEditor(
+                text: $draft,
+                isFocused: $editorFocused,
+                isEditable: isEditing,
+                placeholder: placeholder,
+                accessibilityLabel: accessibilityLabel,
+                accessibilityIdentifier: accessibilityIdentifier,
+                minHeight: minEditorHeight
+            )
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 10)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(
                 SolidWindowPalette.cardBackground(scheme),
@@ -543,16 +527,7 @@ private struct SoulEditorSubpage: View {
         VStack(spacing: 0) {
             SettingsSubpageHeader(
                 title: NSLocalizedString("人设", comment: ""),
-                onBack: onBack,
-                trailingAction: SettingsSubpageTrailingAction(
-                    title: NSLocalizedString("在访达中显示", comment: "")
-                ) {
-                    try? app.memory.ensureSoulExists(
-                        style: app.settings.agentPromptStyle.rawValue,
-                        customInstructions: app.settings.agentCustomInstructions
-                    )
-                    ToolService.revealInFinder(app.memory.soulURL)
-                }
+                onBack: onBack
             )
 
             ScrollView {
@@ -567,6 +542,13 @@ private struct SoulEditorSubpage: View {
                         minEditorHeight: 280,
                         saved: saved,
                         errorMessage: errorMessage,
+                        onRevealInFinder: {
+                            try? app.memory.ensureSoulExists(
+                                style: app.settings.agentPromptStyle.rawValue,
+                                customInstructions: app.settings.agentCustomInstructions
+                            )
+                            ToolService.revealInFinder(app.memory.soulURL)
+                        },
                         onCancel: {
                             draft = savedContent
                             saved = false
@@ -674,13 +656,7 @@ private struct MemoryManagerSubpage: View {
         VStack(spacing: 0) {
             SettingsSubpageHeader(
                 title: NSLocalizedString("记忆", comment: ""),
-                onBack: onBack,
-                trailingAction: SettingsSubpageTrailingAction(
-                    title: NSLocalizedString("在访达中显示", comment: "")
-                ) {
-                    try? app.memory.ensureExists()
-                    ToolService.revealInFinder(app.memory.indexURL)
-                }
+                onBack: onBack
             )
 
             ScrollView {
@@ -715,6 +691,10 @@ private struct MemoryManagerSubpage: View {
                         minEditorHeight: 180,
                         saved: saved,
                         errorMessage: errorMessage,
+                        onRevealInFinder: {
+                            try? app.memory.ensureExists()
+                            ToolService.revealInFinder(app.memory.indexURL)
+                        },
                         onCancel: {
                             indexDraft = savedIndex
                             saved = false
@@ -831,12 +811,7 @@ private struct MemoryTopicEditorSubpage: View {
         VStack(spacing: 0) {
             SettingsSubpageHeader(
                 title: file,
-                onBack: onBack,
-                trailingAction: SettingsSubpageTrailingAction(
-                    title: NSLocalizedString("在访达中显示", comment: "")
-                ) {
-                    ToolService.revealInFinder(app.memory.root.appendingPathComponent(file))
-                }
+                onBack: onBack
             )
 
             ScrollView {
@@ -851,6 +826,9 @@ private struct MemoryTopicEditorSubpage: View {
                         minEditorHeight: 280,
                         saved: saved,
                         errorMessage: errorMessage,
+                        onRevealInFinder: {
+                            ToolService.revealInFinder(app.memory.root.appendingPathComponent(file))
+                        },
                         onCancel: {
                             draft = savedContent
                             saved = false
