@@ -239,14 +239,17 @@ struct AgentAvatarPicker: View {
                 .allowsHitTesting(!showing)
                 .accessibilityHidden(showing)
 
-            if showing {
-                menu
-                    .actionArrowCursor()
-                    .nativeGlassBackground(in: menuShape)
-                    .legacyFloatingShadow(radius: 18, y: 8)
-                    .transition(menuTransition)
-                    .zIndex(1)
+            ZStack(alignment: .topLeading) {
+                if showing {
+                    menu
+                        .actionArrowCursor()
+                        .nativeGlassBackground(in: menuShape)
+                        .legacyFloatingShadow(radius: 18, y: 8)
+                        .transition(menuTransition)
+                }
             }
+            .allowsHitTesting(showing)
+            .zIndex(1)
         }
         .animation(morphAnimation(isShowing: showing), value: showing)
         .frame(
@@ -265,6 +268,7 @@ struct AgentAvatarPicker: View {
     }
 
     private func setShowing(_ value: Bool) {
+        if !value { stopMonitoring() }
         guard showing != value else { return }
         withAnimation(morphAnimation(isShowing: value)) {
             showing = value
@@ -305,11 +309,11 @@ struct AgentAvatarPicker: View {
             let consumed = MainActor.assumeIsolated {
                 if event.type == .keyDown {
                     guard let view = menuAnchor.view, event.window === view.window else {
-                        showing = false
+                        setShowing(false)
                         return false
                     }
                     if event.modifierFlags.contains(.command) {
-                        showing = false
+                        setShowing(false)
                         return false
                     }
                     switch event.keyCode {
