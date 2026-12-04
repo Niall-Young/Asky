@@ -1,5 +1,6 @@
 import AppKit
 import AVKit
+import QuartzCore
 import SwiftUI
 import Theme
 import ToolService
@@ -81,6 +82,8 @@ final class ContentPreviewWindow: NSWindowController, NSWindowDelegate {
         panel.makeKey()
     }
 
+    private static let expandAnimationDuration: TimeInterval = 0.18
+
     func toggleExpand() {
         guard let window else { return }
         let animate = !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
@@ -88,12 +91,24 @@ final class ContentPreviewWindow: NSWindowController, NSWindowDelegate {
             let target = restoredFrame ?? Self.centeredDefaultFrame(on: window.screen ?? NSScreen.main)
             restoredFrame = nil
             chromeState.isExpanded = false
-            window.setFrame(target.integral, display: true, animate: animate)
+            setWindowFrame(target.integral, on: window, animate: animate)
         } else {
             restoredFrame = window.frame
             let target = Self.expandedFrame(for: window)
             chromeState.isExpanded = true
-            window.setFrame(target.integral, display: true, animate: animate)
+            setWindowFrame(target.integral, on: window, animate: animate)
+        }
+    }
+
+    private func setWindowFrame(_ target: NSRect, on window: NSWindow, animate: Bool) {
+        guard animate else {
+            window.setFrame(target, display: true, animate: false)
+            return
+        }
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = Self.expandAnimationDuration
+            context.timingFunction = CAMediaTimingFunction(controlPoints: 0.2, 0.9, 0.2, 1.0)
+            window.animator().setFrame(target, display: true)
         }
     }
 
@@ -738,6 +753,7 @@ private struct PreviewMarkdown: View {
         // Same Markdown styling as AI chat replies; the directory scopes relative images.
         ScrollView {
             ChatMarkdownView(text: text, fileDirectory: directory)
+                .environment(\.chatMarkdownSurface, .glass)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, 24)
                 .padding(.vertical, 12)

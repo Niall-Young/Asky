@@ -1164,10 +1164,51 @@ private struct ChatInlineNativeText: NSViewRepresentable {
     }
 }
 
+enum ChatMarkdownSurface: Equatable {
+    case solid
+    case glass
+}
+
+private struct ChatMarkdownSurfaceKey: EnvironmentKey {
+    static let defaultValue: ChatMarkdownSurface = .solid
+}
+
+extension EnvironmentValues {
+    var chatMarkdownSurface: ChatMarkdownSurface {
+        get { self[ChatMarkdownSurfaceKey.self] }
+        set { self[ChatMarkdownSurfaceKey.self] = newValue }
+    }
+}
+
 private struct ChatCodeBlock: View {
     let configuration: CodeBlockConfiguration
     @State private var copied = false
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.chatMarkdownSurface) private var surface
+
+    private var useTranslucentSurface: Bool {
+        surface == .glass && !reduceTransparency && contrast != .increased
+    }
+
+    private var backgroundFill: Color {
+        useTranslucentSurface
+            ? ThemeColor.kBackgroundNeutral.color(for: scheme)
+            : SolidWindowPalette.chatCodeBlock(scheme)
+    }
+
+    private var separatorColor: Color {
+        useTranslucentSurface
+            ? ThemeColor.kBorder.color(for: scheme)
+            : SolidWindowPalette.separator(scheme)
+    }
+
+    private var borderColor: Color {
+        useTranslucentSurface
+            ? ThemeColor.kBorder.color(for: scheme)
+            : SolidWindowPalette.cardBorder(scheme, contrast: contrast)
+    }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -1191,7 +1232,7 @@ private struct ChatCodeBlock: View {
                 .accessibilityLabel("复制代码")
             }
             .padding(.leading, 12).padding(.trailing, 6).padding(.vertical, 4)
-            Rectangle().fill(SolidWindowPalette.separator(scheme)).frame(height: 1)
+            Rectangle().fill(separatorColor).frame(height: 1)
             ScrollView(.horizontal) {
                 ChatInlineText(markdown: configuration.content, literal: true, monospaced: true)
                     .frame(minWidth: 200)
@@ -1203,11 +1244,11 @@ private struct ChatCodeBlock: View {
                     .padding(12)
             }
         }
-        .background(SolidWindowPalette.chatCodeBlock(scheme))
+        .background(backgroundFill)
         .clipShape(.rect(cornerRadius: 8))
         .overlay {
             RoundedRectangle(cornerRadius: 8)
-                .strokeBorder(SolidWindowPalette.cardBorder(scheme), lineWidth: 1)
+                .strokeBorder(borderColor, lineWidth: 1)
                 .allowsHitTesting(false)
         }
         .task(id: copied) {
