@@ -377,6 +377,7 @@ private struct SettingsSidebar: View {
             }
             .padding(.horizontal, 12).padding(.top, 0).padding(.bottom, 16)
         }
+        .background(SolidWindowPalette.sidebarBackground(scheme).ignoresSafeArea())
         .onChange(of: app.settingsTab) { _, _ in updateChrome() }
         .onChange(of: app.preferences.appearance) { _, _ in updateChrome() }
     }
@@ -398,7 +399,7 @@ private struct SettingsSidebar: View {
                     .foregroundStyle(app.settingsTab == page.rawValue ? ThemeColor.kText : ThemeColor.kTextSubtle)
                     .padding(.horizontal, 10).padding(.vertical, 5)
                     .frame(minHeight: 32)
-                    .background(app.settingsTab == page.rawValue ? ThemeColor.kBackgroundSelected.color(for: scheme) : Color.clear,
+                    .background(app.settingsTab == page.rawValue ? SolidWindowPalette.sidebarSelected(scheme) : Color.clear,
                                 in: RoundedRectangle(cornerRadius: 8))
                     .contentShape(Rectangle())
                 }

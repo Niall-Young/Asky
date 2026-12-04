@@ -85,6 +85,7 @@ private struct ChatGalleryOffsetKey: PreferenceKey {
 
 private struct ChatImageTile: View {
     let photo: ChatGalleryImage
+    @Environment(\.colorScheme) private var scheme
     @State private var image: NSImage?
     @State private var failed = false
     @State private var retry = 0
@@ -118,7 +119,7 @@ private struct ChatImageTile: View {
                     .foregroundStyle(ThemeColor.kTextSubtle)
                 }
             }
-            .background(ThemeColor.kBackgroundNeutral)
+            .background(SolidWindowPalette.chatCodeBlock(scheme))
             .clipShape(.rect(cornerRadius: 12))
             .overlay(alignment: .bottomTrailing) {
                 if let source = photo.sourceURL {

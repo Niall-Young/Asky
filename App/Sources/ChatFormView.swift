@@ -333,19 +333,7 @@ private struct ChatFormOptionRow: View {
     }
 
     private var backgroundFill: Color {
-        if !active {
-            if selected {
-                return scheme == .dark ? Color.white.opacity(0.04) : Color.white.opacity(0.28)
-            }
-            return scheme == .dark ? Color.white.opacity(0.015) : Color.white.opacity(0.14)
-        }
-        if selected {
-            return scheme == .dark ? Color.white.opacity(0.065) : Color.white.opacity(0.46)
-        }
-        if hovered {
-            return scheme == .dark ? Color.white.opacity(0.045) : Color.white.opacity(0.36)
-        }
-        return scheme == .dark ? Color.white.opacity(0.02) : Color.white.opacity(0.20)
+        SolidWindowPalette.chatFormOptionFill(scheme, active: active, selected: selected, hovered: hovered)
     }
 
     private var selectedBorderColor: Color {
@@ -450,7 +438,7 @@ private struct ChatFormOptionRow: View {
                     Image(mingCute: "checkmark", size: 8.5)
                         .foregroundStyle(ThemeColor("textInverted").color(for: scheme))
                 } else {
-                    box.fill(scheme == .dark ? Color.white.opacity(0.03) : Color.white.opacity(0.45))
+                    box.fill(SolidWindowPalette.inputBackground(scheme))
                     box.strokeBorder(
                         (scheme == .dark ? Color.white : Color.black).opacity(hovered && active ? 0.42 : 0.22),
                         lineWidth: 1.2

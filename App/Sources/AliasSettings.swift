@@ -267,10 +267,11 @@ private struct AliasKindPicker: View {
             option("shortcut", label("快捷指令"))
         }
         .padding(2)
-        .background(scheme == .dark ? ThemeColor.kBackgroundNeutral.color(for: scheme) : SettingsPalette.surface(scheme),
+        .background(SolidWindowPalette.inputBackground(scheme),
                     in: RoundedRectangle(cornerRadius: 8))
         .overlay {
-            RoundedRectangle(cornerRadius: 8).strokeBorder(ThemeColor.kBorder.color(for: scheme), lineWidth: borderWidth)
+            RoundedRectangle(cornerRadius: 8)
+                .strokeBorder(SolidWindowPalette.inputBorder(scheme, contrast: contrast), lineWidth: borderWidth)
                 .allowsHitTesting(false)
         }
         .accessibilityElement(children: .contain)

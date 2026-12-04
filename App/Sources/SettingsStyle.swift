@@ -5,25 +5,15 @@ import Theme
 enum SettingsPalette {
     @MainActor
     static func card(_ scheme: ColorScheme, opaqueBackdrop: Bool = false) -> Color {
-        if scheme == .dark {
-            return ThemeColor.kBackgroundNeutral.color(for: scheme)
-        }
-        if opaqueBackdrop {
-            return Color(.sRGB, white: 0, opacity: 0.04)
-        }
-        if SurfaceCompatibility.useLegacyMaterial {
-            // Legacy SettingsBackdrop uses 60% white rather than macOS 26's darkened glass tint;
-            // lift cards to 72% white so grouped sections stay clearly delineated.
-            return ThemeColor.kBackground.color(for: scheme, opaque: true).opacity(0.72)
-        }
-        // Cards sit on the tinted glass; a strong white fill overwhelms it in light mode.
-        return ThemeColor.kBackground.color(for: scheme, opaque: true).opacity(0.18)
+        _ = opaqueBackdrop
+        return SolidWindowPalette.cardBackground(scheme)
     }
     static func separator(_ scheme: ColorScheme) -> Color {
-        ThemeColor.kBorder.color(for: scheme).opacity(scheme == .light ? 0.5 : 1)
+        SolidWindowPalette.separator(scheme)
     }
     static func surface(_ scheme: ColorScheme, opaque: Bool = false) -> Color {
-        ThemeColor.kBackground.color(for: scheme, opaque: true).opacity(opaque ? 1 : 0.7)
+        _ = opaque
+        return SolidWindowPalette.windowBackground(scheme)
     }
     /// Monochrome control accent so switches, focus rings, and prominent controls stay black-and-white.
     static func monochromeTint(_ scheme: ColorScheme) -> Color {
@@ -51,11 +41,7 @@ enum SettingsPalette {
 struct SettingsForm<Content: View>: View {
     @ViewBuilder var content: Content
     @Environment(\.colorScheme) private var scheme
-    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.colorSchemeContrast) private var contrast
-
-    private var opaqueBackdrop: Bool { reduceTransparency || contrast == .increased }
-    private var showsLegacyCardBorder: Bool { SurfaceCompatibility.useLegacyMaterial || opaqueBackdrop }
 
     var body: some View {
         Group {
@@ -96,14 +82,12 @@ struct SettingsForm<Content: View>: View {
                                     .padding(.horizontal, 16).padding(.vertical, 12)
                             }
                         }
-                        .background(SettingsPalette.card(scheme, opaqueBackdrop: opaqueBackdrop),
+                        .background(SolidWindowPalette.cardBackground(scheme),
                                     in: RoundedRectangle(cornerRadius: 12))
                         .overlay {
-                            if showsLegacyCardBorder {
-                                RoundedRectangle(cornerRadius: 12)
-                                    .strokeBorder(ThemeColor.kBorder.color(for: scheme), lineWidth: 1)
-                                    .allowsHitTesting(false)
-                            }
+                            RoundedRectangle(cornerRadius: 12)
+                                .strokeBorder(SolidWindowPalette.cardBorder(scheme, contrast: contrast), lineWidth: 1)
+                                .allowsHitTesting(false)
                         }
                         if !section.footer.isEmpty {
                             section.footer.font(.system(size: 12)).foregroundStyle(ThemeColor.kTextSubtlest)
@@ -270,9 +254,8 @@ private struct SettingsInputChrome: ViewModifier {
     @Environment(\.colorSchemeContrast) private var contrast
     func body(content: Content) -> some View {
         let shape = RoundedRectangle(cornerRadius: cornerRadius)
-        let border = ThemeColor.kBorder.color(for: scheme)
-        content.background(fill ?? (scheme == .dark ? ThemeColor.kBackgroundNeutral.color(for: scheme)
-                            : SettingsPalette.surface(scheme, opaque: true).opacity(0.45)), in: shape)
+        let border = SolidWindowPalette.inputBorder(scheme, contrast: contrast)
+        content.background(fill ?? SolidWindowPalette.inputBackground(scheme), in: shape)
             .overlay {
                 shape.strokeBorder(focused ? SettingsPalette.focusBorder(scheme, contrast: contrast) : border,
                                    lineWidth: focused ? 1 : borderWidth)
@@ -283,49 +266,28 @@ private struct SettingsInputChrome: ViewModifier {
 
 struct SettingsBackdrop: View {
     @Environment(\.colorScheme) private var scheme
-    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
-    @Environment(\.colorSchemeContrast) private var contrast
-    private var opaque: Bool { reduceTransparency || contrast == .increased }
     var body: some View {
-        if opaque {
-            Rectangle().fill(SettingsPalette.surface(scheme, opaque: true))
-        } else if #available(macOS 26, *), !SurfaceCompatibility.useLegacyMaterial {
-            SettingsRegularGlass(scheme: scheme)
-                .overlay(ThemeColor.kBackgroundNeutral.color(for: scheme))
-        } else {
-            // Titled NSWindow already draws its native window frame border on macOS 14/15;
-            // omit NativeGlassBackground's extra 1pt rectangular stroke so corners never clash.
-            ZStack {
-                LegacyBackdropBlur(scheme: scheme)
-                ThemeColor.kBackground.color(for: scheme, opaque: false)
-            }
+        Rectangle()
+            .fill(SolidWindowPalette.windowBackground(scheme))
             .allowsHitTesting(false)
             .accessibilityHidden(true)
-        }
     }
 }
 
-/// Shared card surface for settings dialogs; keeps macOS 26+ Liquid Glass identical
-/// while adding a subtle 1pt border and readable fill on macOS < 26 / opaque accessibility modes.
+/// Shared card surface for settings sections and dialogs on top of solid or glass backdrops.
 private struct SettingsCardSurface: ViewModifier {
     var cornerRadius: CGFloat
     var style: RoundedCornerStyle
     @Environment(\.colorScheme) private var scheme
-    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.colorSchemeContrast) private var contrast
-
-    private var opaqueBackdrop: Bool { reduceTransparency || contrast == .increased }
-    private var showsLegacyBorder: Bool { SurfaceCompatibility.useLegacyMaterial || opaqueBackdrop }
 
     func body(content: Content) -> some View {
         let shape = RoundedRectangle(cornerRadius: cornerRadius, style: style)
         content
-            .background(SettingsPalette.card(scheme, opaqueBackdrop: opaqueBackdrop), in: shape)
+            .background(SolidWindowPalette.cardBackground(scheme), in: shape)
             .overlay {
-                if showsLegacyBorder {
-                    shape.strokeBorder(ThemeColor.kBorder.color(for: scheme), lineWidth: 1)
-                        .allowsHitTesting(false)
-                }
+                shape.strokeBorder(SolidWindowPalette.cardBorder(scheme, contrast: contrast), lineWidth: 1)
+                    .allowsHitTesting(false)
             }
     }
 }
@@ -333,22 +295,6 @@ private struct SettingsCardSurface: ViewModifier {
 extension View {
     func settingsCardSurface(cornerRadius: CGFloat = 12, style: RoundedCornerStyle = .continuous) -> some View {
         modifier(SettingsCardSurface(cornerRadius: cornerRadius, style: style))
-    }
-}
-
-/// Use AppKit's window-aware Regular glass, with the template background as tint.
-@available(macOS 26, *)
-private struct SettingsRegularGlass: NSViewRepresentable {
-    let scheme: ColorScheme
-    func makeNSView(context: Context) -> NSGlassEffectView {
-        let view = NSGlassEffectView()
-        view.style = .regular
-        view.cornerRadius = LauncherLayout.shellCornerRadius
-        updateNSView(view, context: context)
-        return view
-    }
-    func updateNSView(_ view: NSGlassEffectView, context: Context) {
-        view.tintColor = NSColor(SettingsPalette.surface(scheme, opaque: true)).withAlphaComponent(0.25)
     }
 }
 

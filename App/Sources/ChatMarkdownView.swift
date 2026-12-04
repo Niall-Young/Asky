@@ -1164,6 +1164,7 @@ private struct ChatInlineNativeText: NSViewRepresentable {
 private struct ChatCodeBlock: View {
     let configuration: CodeBlockConfiguration
     @State private var copied = false
+    @Environment(\.colorScheme) private var scheme
 
     var body: some View {
         VStack(spacing: 0) {
@@ -1187,7 +1188,7 @@ private struct ChatCodeBlock: View {
                 .accessibilityLabel("复制代码")
             }
             .padding(.leading, 12).padding(.trailing, 6).padding(.vertical, 4)
-            Rectangle().fill(ThemeColor.kBorder).frame(height: 1)
+            Rectangle().fill(SolidWindowPalette.separator(scheme)).frame(height: 1)
             ScrollView(.horizontal) {
                 ChatInlineText(markdown: configuration.content, literal: true, monospaced: true)
                     .frame(minWidth: 200)
@@ -1199,8 +1200,13 @@ private struct ChatCodeBlock: View {
                     .padding(12)
             }
         }
-        .background(ThemeColor.kBackgroundNeutral)
+        .background(SolidWindowPalette.chatCodeBlock(scheme))
         .clipShape(.rect(cornerRadius: 8))
+        .overlay {
+            RoundedRectangle(cornerRadius: 8)
+                .strokeBorder(SolidWindowPalette.cardBorder(scheme), lineWidth: 1)
+                .allowsHitTesting(false)
+        }
         .task(id: copied) {
             guard copied else { return }
             do {

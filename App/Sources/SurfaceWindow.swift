@@ -91,6 +91,10 @@ enum WindowSurface {
             glass.updateCorners(radius: radius, circular: circular)
         } else if let legacy = view as? LegacySurfaceContainerView {
             legacy.updateCorners(radius: radius, circular: circular)
+        } else if let solid = view as? SolidSurfaceContainerView {
+            solid.updateCorners(radius: radius, circular: circular)
+            view.window?.invalidateShadow()
+            return
         }
         if !usesNativeGlass {
             view.window?.invalidateShadow()
@@ -134,6 +138,24 @@ enum WindowSurface {
         let container = LegacySurfaceContainerView(frame: content.frame)
         container.surfaceConfig = config
         container.install(content, cornerRadius: effectiveRadius)
+        return container
+    }
+
+    /// Wraps `content` in a non-glass rounded container for solid-canvas workspaces
+    /// (such as AI chat), keeping modal overlays above SwiftUI platform subviews and
+    /// clipping the borderless window shadow cleanly without ever swapping to Liquid Glass.
+    static func solidContentView(
+        _ content: NSView,
+        cornerRadius: CGFloat,
+        circular: Bool = false
+    ) -> NSView {
+        let curve: CALayerCornerCurve = circular ? .circular : .continuous
+        content.wantsLayer = true
+        content.layer?.cornerRadius = cornerRadius
+        content.layer?.cornerCurve = curve
+        content.layer?.masksToBounds = true
+        let container = SolidSurfaceContainerView(frame: content.frame)
+        container.install(content, cornerRadius: cornerRadius, circular: circular)
         return container
     }
 
@@ -242,6 +264,38 @@ enum WindowSurface {
             reconcile(window)
         }
         NotificationCenter.default.post(name: materialDidChangeNotification, object: nil)
+    }
+}
+
+/// Container for solid-canvas windows (AI chat) that never swaps into Liquid Glass
+/// when appearance or accessibility material settings change.
+final class SolidSurfaceContainerView: NSView {
+    private(set) weak var hostedContent: NSView?
+
+    func install(_ content: NSView, cornerRadius: CGFloat, circular: Bool) {
+        let curve: CALayerCornerCurve = circular ? .circular : .continuous
+        autoresizingMask = [.width, .height]
+        wantsLayer = true
+        layer?.cornerRadius = cornerRadius
+        layer?.cornerCurve = curve
+        layer?.masksToBounds = true
+        content.frame = bounds
+        content.autoresizingMask = [.width, .height]
+        addSubview(content)
+        hostedContent = content
+    }
+
+    func updateCorners(radius: CGFloat, circular: Bool) {
+        let curve: CALayerCornerCurve = circular ? .circular : .continuous
+        layer?.cornerRadius = radius
+        layer?.cornerCurve = curve
+        layer?.masksToBounds = true
+        if let hostedContent {
+            hostedContent.wantsLayer = true
+            hostedContent.layer?.cornerRadius = radius
+            hostedContent.layer?.cornerCurve = curve
+            hostedContent.layer?.masksToBounds = true
+        }
     }
 }
 
@@ -503,11 +557,134 @@ private struct WindowSurfaceBackground<S: InsettableShape>: ViewModifier {
     }
 }
 
+/// Solid surface palette for persistent workspaces (AI chat and Settings) where
+/// the canvas stays opaque for legibility while floating chrome remains Liquid Glass.
+enum SolidWindowPalette {
+    private static func sRGB(_ hex: UInt32, alpha: Double = 1) -> Color {
+        Color(
+            .sRGB,
+            red: Double((hex >> 16) & 0xFF) / 255,
+            green: Double((hex >> 8) & 0xFF) / 255,
+            blue: Double(hex & 0xFF) / 255,
+            opacity: alpha
+        )
+    }
+
+    /// Primary window canvas: crisp white in light mode, deep cool-neutral charcoal in dark mode.
+    static func windowBackground(_ scheme: ColorScheme) -> Color {
+        scheme == .dark ? sRGB(0x16171A) : sRGB(0xFFFFFF)
+    }
+
+    /// Subtle solid sidebar differentiation in Settings.
+    static func sidebarBackground(_ scheme: ColorScheme) -> Color {
+        scheme == .dark ? sRGB(0x1B1C20) : sRGB(0xF7F7F8)
+    }
+
+    /// Selected sidebar row fill on the solid sidebar surface.
+    static func sidebarSelected(_ scheme: ColorScheme) -> Color {
+        scheme == .dark ? sRGB(0x272930) : sRGB(0xE9EBEE)
+    }
+
+    /// Grouped section cards in Settings on top of the solid window canvas.
+    static func cardBackground(_ scheme: ColorScheme) -> Color {
+        scheme == .dark ? sRGB(0x1F2126) : sRGB(0xF5F6F8)
+    }
+
+    /// Subtle hairline border for solid cards and tool cards.
+    static func cardBorder(_ scheme: ColorScheme, contrast: ColorSchemeContrast = .standard) -> Color {
+        if contrast == .increased {
+            return scheme == .dark ? sRGB(0x4A4E59) : sRGB(0xB8BCC6)
+        }
+        return scheme == .dark ? sRGB(0x2A2C33) : sRGB(0xE9EBEE)
+    }
+
+    /// Solid text/form input fill inside Settings cards and AI chat forms.
+    static func inputBackground(_ scheme: ColorScheme) -> Color {
+        scheme == .dark ? sRGB(0x18191D) : sRGB(0xFFFFFF)
+    }
+
+    /// Hairline border for solid text/form inputs.
+    static func inputBorder(_ scheme: ColorScheme, contrast: ColorSchemeContrast = .standard) -> Color {
+        if contrast == .increased {
+            return scheme == .dark ? sRGB(0x525763) : sRGB(0x9FA5B2)
+        }
+        return scheme == .dark ? sRGB(0x32353E) : sRGB(0xDCDEE4)
+    }
+
+    /// Solid divider inside grouped cards and code blocks.
+    static func separator(_ scheme: ColorScheme) -> Color {
+        scheme == .dark ? sRGB(0x2A2C33) : sRGB(0xE9EBEE)
+    }
+
+    /// Neutral chat bubble surface (assistant replies, typing indicator, tool cards, notices, user base).
+    static func chatBubble(_ scheme: ColorScheme) -> Color {
+        scheme == .dark ? sRGB(0x222429) : sRGB(0xF3F4F6)
+    }
+
+    /// Recessed code block surface inside solid assistant bubbles.
+    static func chatCodeBlock(_ scheme: ColorScheme) -> Color {
+        scheme == .dark ? sRGB(0x191B1F) : sRGB(0xEAECEF)
+    }
+
+    /// Interactive option rows inside solid assistant form bubbles.
+    static func chatFormOptionFill(_ scheme: ColorScheme, active: Bool, selected: Bool, hovered: Bool) -> Color {
+        if !active {
+            if selected {
+                return scheme == .dark ? sRGB(0x282A31) : sRGB(0xFFFFFF)
+            }
+            return scheme == .dark ? sRGB(0x1D1F24) : sRGB(0xF8F9FA)
+        }
+        if selected {
+            return scheme == .dark ? sRGB(0x2C2F37) : sRGB(0xFFFFFF)
+        }
+        if hovered {
+            return scheme == .dark ? sRGB(0x282A32) : sRGB(0xFAFBFD)
+        }
+        return scheme == .dark ? sRGB(0x1D1F24) : sRGB(0xF8F9FA)
+    }
+
+    /// Subtle outer border for borderless solid windows so edges stay defined over similar desktops.
+    static func windowBorder(_ scheme: ColorScheme, contrast: ColorSchemeContrast = .standard) -> Color {
+        if contrast == .increased {
+            return ThemeColor.kText.color(for: scheme).opacity(0.55)
+        }
+        return scheme == .dark ? sRGB(0x2B2D34) : sRGB(0xE4E6EB)
+    }
+}
+
+private struct SolidWindowBackground<S: InsettableShape>: ViewModifier {
+    let shape: S
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.colorSchemeContrast) private var contrast
+
+    func body(content: Content) -> some View {
+        content
+            .background {
+                shape.fill(SolidWindowPalette.windowBackground(scheme))
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+            }
+            .overlay {
+                shape.strokeBorder(
+                    SolidWindowPalette.windowBorder(scheme, contrast: contrast),
+                    lineWidth: 1
+                )
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+            }
+    }
+}
+
 extension View {
     /// Background for a view that fills its own `SurfacePanel`; the panel
     /// supplies native glass, so SwiftUI only draws the fallbacks.
     func windowSurfaceBackground<S: InsettableShape>(in shape: S) -> some View {
         modifier(WindowSurfaceBackground(shape: shape))
+    }
+
+    /// Opaque solid window background with a subtle edge stroke for persistent workspaces.
+    func solidWindowBackground<S: InsettableShape>(in shape: S) -> some View {
+        modifier(SolidWindowBackground(shape: shape))
     }
 }
 

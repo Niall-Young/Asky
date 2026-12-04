@@ -100,7 +100,7 @@ final class AgentWindowController {
                 setPinned: { [weak w] pinned in w?.level = pinned ? .floating : .normal }))
             host.sizingOptions = []
             host.frame = NSRect(origin: .zero, size: w.contentLayoutRect.size)
-            w.contentView = WindowSurface.glassContentView(host, cornerRadius: AgentLayout.radius)
+            w.contentView = WindowSurface.solidContentView(host, cornerRadius: AgentLayout.radius, circular: true)
             if let surface = w.contentView {
                 WindowSurface.updateCorners(of: surface, radius: AgentLayout.radius, circular: true)
             }
@@ -494,7 +494,7 @@ struct AgentView: View {
             }
         }
         .foregroundStyle(ThemeColor.kText.color(for: colorScheme))
-        .windowSurfaceBackground(in: shape)
+        .solidWindowBackground(in: shape)
         .ignoresSafeArea()
         .background {
             Button("") {
@@ -2256,6 +2256,7 @@ private struct ResponseGroupView: View, Equatable {
 /// Only this placeholder is visible until the complete answer is committed.
 private struct ChatTypingBubble: View {
     var grouping: ChatBubbleGrouping = .solo
+    @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
@@ -2273,7 +2274,7 @@ private struct ChatTypingBubble: View {
             }
             .padding(.horizontal, AgentLayout.messageHorizontalInset).padding(.vertical, 19)
             .background {
-                grouping.shape(for: .leading).fill(ThemeColor.kBackgroundNeutral)
+                grouping.shape(for: .leading).fill(SolidWindowPalette.chatBubble(scheme))
             }
         }
         .accessibilityElement(children: .ignore)
@@ -2614,7 +2615,7 @@ private struct ChatBubble: View {
                             }
                             .padding(.horizontal, AgentLayout.messageHorizontalInset).padding(.vertical, AgentLayout.userMessageVerticalInset)
                             .background {
-                                bubbleShape.fill(ThemeColor.kBackgroundNeutral)
+                                bubbleShape.fill(SolidWindowPalette.chatBubble(scheme))
                                     .overlay {
                                         bubbleShape.fill(model.avatarColor.userBubbleTint(for: scheme))
                                     }
@@ -2670,7 +2671,7 @@ private struct ChatBubble: View {
                         }
                         .padding(.horizontal, AgentLayout.messageHorizontalInset).padding(.vertical, AgentLayout.messageVerticalInset)
                         .background {
-                            bubbleShape.fill(ThemeColor.kBackgroundNeutral)
+                            bubbleShape.fill(SolidWindowPalette.chatBubble(scheme))
                         }
                         .overlay(alignment: .bottomTrailing) {
                             userReactionBadge
@@ -2722,7 +2723,7 @@ private struct ChatBubble: View {
                         .padding(.horizontal, AgentLayout.messageHorizontalInset)
                         .padding(.vertical, AgentLayout.messageVerticalInset)
                         .background {
-                            bubbleShape.fill(ThemeColor.kBackgroundNeutral)
+                            bubbleShape.fill(SolidWindowPalette.chatBubble(scheme))
                         }
                         .overlay(alignment: .bottomTrailing) {
                             userReactionBadge
@@ -2768,7 +2769,7 @@ private struct ChatBubble: View {
             MaxWidthLayout(maxWidth: AgentLayout.assistantBubbleMaxWidth) {
                 Text(item.text).textStyle(.secondary).foregroundStyle(ThemeColor.kTextSubtle)
                     .padding(.horizontal, AgentLayout.messageHorizontalInset).padding(.vertical, AgentLayout.messageVerticalInset)
-                    .background(ThemeColor.kBackgroundNeutral, in: .rect(cornerRadius: AgentLayout.bubbleCornerRadius))
+                    .background(SolidWindowPalette.chatBubble(scheme), in: .rect(cornerRadius: AgentLayout.bubbleCornerRadius))
             }
         case .error:
             MaxWidthLayout(maxWidth: AgentLayout.assistantBubbleMaxWidth) {

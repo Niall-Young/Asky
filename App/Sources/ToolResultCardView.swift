@@ -8,6 +8,7 @@ struct ToolResultCardView: View {
     var grouping: ChatBubbleGrouping = .solo
     var onAction: (ToolResultCard.Action) -> Void = { _ in }
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.colorSchemeContrast) private var contrast
     @State private var actionHovered = false
 
     private static let cardCornerRadius: CGFloat = 24
@@ -26,7 +27,7 @@ struct ToolResultCardView: View {
         VStack(alignment: .leading, spacing: 0) {
             header
             Rectangle()
-                .fill(ThemeColor.kBorder)
+                .fill(SolidWindowPalette.separator(scheme))
                 .frame(height: 1)
 
             content
@@ -41,10 +42,10 @@ struct ToolResultCardView: View {
         .padding(.horizontal, 16)
         .frame(maxWidth: 360, alignment: .leading)
         .background {
-            bubbleShape.fill(ThemeColor.kBackgroundNeutral)
+            bubbleShape.fill(SolidWindowPalette.chatBubble(scheme))
         }
         .overlay {
-            bubbleShape.strokeBorder(ThemeColor.kBorder.color(for: scheme).opacity(0.5), lineWidth: 1)
+            bubbleShape.strokeBorder(SolidWindowPalette.cardBorder(scheme, contrast: contrast), lineWidth: 1)
         }
     }
 
