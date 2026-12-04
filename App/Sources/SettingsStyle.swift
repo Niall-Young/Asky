@@ -107,7 +107,7 @@ struct SettingsForm<Hero: View, Content: View>: View {
                                 .allowsHitTesting(false)
                         }
                         if !section.footer.isEmpty {
-                            section.footer.font(.system(size: 12)).foregroundStyle(ThemeColor.kTextSubtlest)
+                            section.footer.font(.system(size: 14)).foregroundStyle(ThemeColor.kTextSubtlest)
                         }
                     }
                 }

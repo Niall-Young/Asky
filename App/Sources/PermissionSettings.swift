@@ -64,7 +64,8 @@ struct PermissionSettings: View {
                         VStack(alignment: .leading, spacing: 4) {
                             Text(NSLocalizedString(permission.title, comment: ""))
                             Text(NSLocalizedString(model.states[permission]?.rawValue ?? "正在检查…", comment: ""))
-                                .textStyle(.secondary).foregroundStyle(ThemeColor.kTextSubtle)
+                                .font(.system(size: 14))
+                                .foregroundStyle(ThemeColor.kTextSubtle)
                                 .fixedSize(horizontal: false, vertical: true)
                         }
                         Spacer(minLength: 12)
@@ -96,7 +97,8 @@ struct PermissionSettings: View {
                     VStack(alignment: .leading, spacing: 4) {
                         Text(NSLocalizedString("Chrome 书签与链接搜索", comment: ""))
                         Text(NSLocalizedString(app.chromeBookmarkAccessState?.rawValue ?? "正在检查…", comment: ""))
-                            .textStyle(.secondary).foregroundStyle(ThemeColor.kTextSubtle)
+                            .font(.system(size: 14))
+                            .foregroundStyle(ThemeColor.kTextSubtle)
                             .fixedSize(horizontal: false, vertical: true)
                     }
                     .help(NSLocalizedString("授权 Chrome 文件夹后启用书签和链接搜索；不读取浏览历史。", comment: ""))
@@ -113,7 +115,12 @@ struct PermissionSettings: View {
                 }
                 .padding(.vertical, 4)
                 SettingsButton(NSLocalizedString("刷新权限状态", comment: "")) { Task { await refresh() } }
-                if let message = model.message { Text(message).textStyle(.secondary).textSelection(.enabled) }
+                if let message = model.message {
+                    Text(message)
+                        .font(.system(size: 14))
+                        .foregroundStyle(ThemeColor.kTextSubtle)
+                        .textSelection(.enabled)
+                }
             }
         }
         .task { await refresh() }

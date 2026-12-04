@@ -156,7 +156,7 @@ private struct CommandKeywordEditor: View {
                     .labelsHidden()
                     .accessibilityLabel(NSLocalizedString("触发指令", comment: ""))
                     .textFieldStyle(.plain)
-                    .font(.system(.body, design: .monospaced))
+                    .font(.system(size: 14, design: .monospaced))
                     .focused(focus, equals: id)
                     .settingsInputSurface(scheme: scheme, focused: focused)
                     .frame(width: 90)
@@ -164,7 +164,7 @@ private struct CommandKeywordEditor: View {
                     .onSubmit(save)
                 SettingsButton(NSLocalizedString("恢复默认", comment: "")) { reset() }
             }
-            if let error { Text(error).font(.caption).foregroundStyle(ThemeColor.kTextNegative) }
+            if let error { Text(error).font(.system(size: 14)).foregroundStyle(ThemeColor.kTextNegative) }
         }
         .onAppear { draft = app.commandKeyword(id) }
         .onChange(of: focused) { _, isFocused in if !isFocused { save() } }

@@ -91,7 +91,7 @@ private struct AliasChip: View {
     @Environment(\.colorScheme) private var scheme
     var body: some View {
         Text(text)
-            .font(.system(size: 12, design: .monospaced))
+            .font(.system(size: 14, design: .monospaced))
             .padding(.horizontal, 8).padding(.vertical, 3)
             .settingsInputChrome(scheme: scheme, focused: false, cornerRadius: 5)
             .help(label("别名"))
@@ -136,7 +136,7 @@ private struct AliasEditor: View {
                 .settingsCardSurface(cornerRadius: 12, style: .continuous)
                 if let error = validationError {
                     Text(error).foregroundStyle(ThemeColor.kTextNegative)
-                        .font(.system(size: 12)).fixedSize(horizontal: false, vertical: true)
+                        .font(.system(size: 14)).fixedSize(horizontal: false, vertical: true)
                 }
             }
         }
@@ -281,7 +281,7 @@ private struct AliasKindPicker: View {
     private func option(_ value: String, _ title: String) -> some View {
         let selected = selection == value
         return Button { selection = value } label: {
-            Text(title).font(.system(size: 13))
+            Text(title).font(.system(size: 14))
                 .foregroundStyle(selected ? ThemeColor.kText : ThemeColor.kTextSubtle)
                 .padding(.horizontal, 12).frame(height: 25)
                 .background(selected ? ThemeColor.kBackgroundSelected.color(for: scheme) : .clear,

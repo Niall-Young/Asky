@@ -141,7 +141,7 @@ struct PluginSettings: View {
                                     .accessibilityHidden(true)
                             }
                             Text(status)
-                                .font(.system(size: 13))
+                                .font(.system(size: 14))
                                 .foregroundStyle(ThemeColor.kTextSubtle)
                                 .textSelection(.enabled)
                                 .fixedSize(horizontal: false, vertical: true)
@@ -193,9 +193,9 @@ struct PluginSettings: View {
     }
     private func officialTag() -> some View {
         Text(label("官方"))
-            .font(.system(size: 11, weight: .medium))
+            .font(.system(size: 14, weight: .medium))
             .foregroundStyle(ThemeColor.kTextSubtle)
-            .padding(.horizontal, 6).padding(.vertical, 1)
+            .padding(.horizontal, 8).padding(.vertical, 1)
             .background(ThemeColor.kBackgroundSelected.color(for: scheme), in: Capsule())
     }
     private func installedRow(_ plugin: InstalledPlugin, category: PluginSettingsCategory) -> some View {
@@ -267,7 +267,7 @@ struct PluginSettings: View {
                 .settingsCardSurface(cornerRadius: 12, style: .continuous)
                 .accessibilityIdentifier("plugin-repository")
                 if !repositoryError.isEmpty {
-                    Text(repositoryError).font(.system(size: 12))
+                    Text(repositoryError).font(.system(size: 14))
                         .foregroundStyle(ThemeColor.kTextNegative)
                         .fixedSize(horizontal: false, vertical: true)
                 }
@@ -377,7 +377,7 @@ struct PluginConfigurationEditor: View {
                 }
                 if !error.isEmpty {
                     Text(error).foregroundStyle(ThemeColor.kTextNegative)
-                        .font(.system(size: 12)).fixedSize(horizontal: false, vertical: true)
+                        .font(.system(size: 14)).fixedSize(horizontal: false, vertical: true)
                 }
             }
         }

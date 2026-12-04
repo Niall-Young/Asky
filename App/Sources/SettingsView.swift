@@ -140,7 +140,7 @@ private struct HotKeySettings: View {
                 SettingsButton(NSLocalizedString("恢复默认", comment: "")) { _ = reset() }
             }
             if !status.isEmpty, status != NSLocalizedString("已注册", comment: "") {
-                Text(status).font(.system(size: 12)).foregroundStyle(.secondary)
+                Text(status).font(.system(size: 14)).foregroundStyle(.secondary)
             }
         }
     }
@@ -267,9 +267,9 @@ final class HotKeyRecorderPopoverState {
 }
 
 private struct HotKeyRecorderPopoverView: View {
-    static let size = NSSize(width: 260, height: 132)
+    static let size = NSSize(width: 260, height: 138)
     static let keyRowHeight: CGFloat = 40
-    static let messageHeight: CGFloat = 34
+    static let messageHeight: CGFloat = 40
 
     var state: HotKeyRecorderPopoverState
     let onCancel: () -> Void
@@ -380,7 +380,7 @@ private struct HotKeyRecorderPopoverView: View {
             .padding(.horizontal, 14)
 
             Text(promptText)
-                .font(.system(size: 12.5, weight: isError ? .medium : .regular))
+                .font(.system(size: 14, weight: isError ? .medium : .regular))
                 .foregroundStyle(isError ? ThemeColor.kTextNegative.color(for: scheme) : ThemeColor.kTextSubtle.color(for: scheme))
                 .multilineTextAlignment(.center)
                 .lineLimit(2)
@@ -799,18 +799,10 @@ private struct GeneralSettings: View {
                     ]).fixedSize()
                 }
                 if SurfaceCompatibility.supportsLiquidGlass {
-                    LabeledContent {
-                        Toggle("", isOn: $app.preferences.liquidGlass).labelsHidden()
-                    } label: {
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(NSLocalizedString("液态玻璃", comment: ""))
-                            Text(NSLocalizedString("关闭后使用背景模糊与描边", comment: ""))
-                                .foregroundStyle(.secondary)
-                        }
-                    }
+                    Toggle(NSLocalizedString("液态玻璃", comment: ""), isOn: $app.preferences.liquidGlass)
                 }
                 LauncherWindowModeSetting(selection: $app.preferences.launcherWindowMode)
-                LabeledContent {
+                LabeledContent(NSLocalizedString("应用语言", comment: "")) {
                     SettingsChoice(selection: $app.preferences.language, options: [
                         (ApplicationLanguage.system, NSLocalizedString("跟随系统", comment: "")),
                         (ApplicationLanguage.simplifiedChinese, "简体中文"),
@@ -822,12 +814,6 @@ private struct GeneralSettings: View {
                         (ApplicationLanguage.french, "Français"),
                         (ApplicationLanguage.portuguese, "Português")
                     ]).fixedSize()
-                } label: {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(NSLocalizedString("应用语言", comment: ""))
-                        Text(NSLocalizedString("语言更改将在下次启动应用时生效。跟随系统会使用 macOS 的首选语言", comment: ""))
-                            .foregroundStyle(.secondary)
-                    }
                 }
                 if app.preferences.language != app.launchLanguage {
                     Text(NSLocalizedString("已保存，下次启动生效。", comment: ""))
@@ -856,11 +842,7 @@ private struct LauncherWindowModeSetting: View {
 
     var body: some View {
         HStack(alignment: .top, spacing: 24) {
-            VStack(alignment: .leading, spacing: 4) {
-                Text(NSLocalizedString("窗口模式", comment: ""))
-                Text(NSLocalizedString("选取启动器的打开方式", comment: ""))
-                    .foregroundStyle(.secondary)
-            }
+            Text(NSLocalizedString("窗口模式", comment: ""))
             Spacer(minLength: 16)
             HStack(spacing: 14) {
                 LauncherWindowModeCard(mode: .compact, selected: selection == .compact) {
@@ -918,7 +900,7 @@ private struct LauncherWindowModeCard: View {
                     }
                     .shadow(color: Color.black.opacity(scheme == .dark ? 0.24 : 0.08), radius: selected ? 6 : 3, y: 2)
                 Text(title)
-                    .font(.system(size: 13, weight: selected ? .medium : .regular))
+                    .font(.system(size: 14, weight: selected ? .medium : .regular))
                     .foregroundStyle(selected ? ThemeColor.kText.color(for: scheme) : ThemeColor.kTextSubtle.color(for: scheme))
             }
             .contentShape(Rectangle())
@@ -1035,15 +1017,7 @@ private struct SearchNavigationSettings: View {
                 }
             }
             Section(NSLocalizedString("计算与换算", comment: "")) {
-                LabeledContent {
-                    Toggle("", isOn: $app.preferences.useNumberGroupingSeparator).labelsHidden()
-                } label: {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(NSLocalizedString("数字千分位分隔", comment: ""))
-                        Text(NSLocalizedString("为计算与换算结果添加英文千分位逗号（如 1,234,567.89）", comment: ""))
-                            .foregroundStyle(.secondary)
-                    }
-                }
+                Toggle(NSLocalizedString("数字千分位分隔", comment: ""), isOn: $app.preferences.useNumberGroupingSeparator)
             }
             }
         }
@@ -1248,10 +1222,6 @@ private struct SourceSettings: View {
                 }
             } header: {
                 Text(NSLocalizedString("AI 与工具可使用的来源", comment: ""))
-            } footer: {
-                Text(NSLocalizedString("开启 MapKit 后，地点搜索与路线查询会向地图服务发送必要地点；无需 API Key，不会自动获取当前位置", comment: ""))
-                    .font(.system(size: 12))
-                    .foregroundStyle(ThemeColor.kTextSubtlest)
             }
             Section(NSLocalizedString("联网搜索", comment: "")) {
                 Toggle(NSLocalizedString("允许 AI 搜索公开网页", comment: ""), isOn: Binding(
@@ -1319,7 +1289,7 @@ private struct SourceSettings: View {
                                         }
                                     }
                                     if !account.isEmpty {
-                                        Text(account).font(.system(size: 12)).foregroundStyle(.secondary)
+                                        Text(account).font(.system(size: 14)).foregroundStyle(.secondary)
                                     }
                                 }
                             }
@@ -1409,19 +1379,17 @@ private struct ModelSettingsView: View {
                     SettingsChoice(selection: $draft.model, options: preset.models.map { ($0, $0) })
                 }
                 LabeledContent(NSLocalizedString("API 地址", comment: "")) {
-                    Text(preset.baseURL).font(.system(size: 12, design: .monospaced))
+                    Text(preset.baseURL).font(.system(size: 14, design: .monospaced))
                         .foregroundStyle(.secondary).textSelection(.enabled)
                 }
             } else {
                 SettingsTextField(NSLocalizedString("API 地址", comment: ""), text: $draft.baseURL, prompt: Text("https://api.example.com/v1"))
                 SettingsTextField(NSLocalizedString("模型名", comment: ""), text: $draft.model)
-                Text(NSLocalizedString("填写 OpenAI 兼容的基础地址，不要包含 /chat/completions；模型名需与服务商提供的名称一致", comment: ""))
-                    .foregroundStyle(.secondary)
             }
             SettingsSecureField(NSLocalizedString("API Key", comment: ""), text: $key,
                                 prompt: Text(NSLocalizedString(canReuseKey ? "已保存，留空不变" : "输入 API Key", comment: "")))
             HStack {
-                Text(statusText).font(.system(size: 12)).foregroundStyle(.secondary)
+                Text(statusText).font(.system(size: 14)).foregroundStyle(.secondary)
                 Spacer()
                 SettingsButton(actionTitle, isLoading: saving || checking, isComplete: checked,
                                loadingTitle: NSLocalizedString(saving ? "保存中…" : "检查中…", comment: "")) {
@@ -1558,7 +1526,7 @@ private struct MCPSettings: View {
             if let issued {
                 Section(String(format: NSLocalizedString("新实例“%@”的配置（凭据只显示这一次）", comment: ""), issued.name)) {
                     Text(Self.configSnippet(credential: issued.credential))
-                        .font(.system(size: 11, design: .monospaced)).textSelection(.enabled)
+                        .font(.system(size: 14, design: .monospaced)).textSelection(.enabled)
                     HStack(spacing: 12) {
                         SettingsButton(NSLocalizedString("复制配置", comment: "")) {
                             ClipboardAccess.copyConcealed(Self.configSnippet(credential: issued.credential))

@@ -11,8 +11,6 @@ struct AuthorSettings: View {
                 LabeledContent(NSLocalizedString("作者", comment: "")) {
                     Text(verbatim: "Niall Young").textSelection(.enabled)
                 }
-                Text(NSLocalizedString("欢迎联系我，反馈问题或分享建议。", comment: ""))
-                    .foregroundStyle(.secondary)
             }
             Section(NSLocalizedString("联系与反馈", comment: "")) {
                 LabeledContent(NSLocalizedString("邮箱", comment: "")) {

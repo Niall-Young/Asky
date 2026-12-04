@@ -306,7 +306,7 @@ private struct AgentIdentityCard: View {
                             .font(.system(size: 21, weight: .semibold))
                             .foregroundStyle(Color.white.opacity(0.96))
                         Text(subtitle)
-                            .font(.system(size: 13, weight: .regular))
+                            .font(.system(size: 14, weight: .regular))
                             .foregroundStyle(Color.white.opacity(0.64))
                             .lineLimit(1)
                     }
@@ -315,7 +315,7 @@ private struct AgentIdentityCard: View {
 
                     HStack(alignment: .center) {
                         Text(dateText)
-                            .font(.system(size: 14.5, weight: .regular, design: .monospaced))
+                            .font(.system(size: 14, weight: .regular, design: .monospaced))
                             .foregroundStyle(Color.white.opacity(0.74))
                         Spacer(minLength: 8)
                         Image(systemName: "heart.fill")
@@ -433,7 +433,7 @@ private struct SettingsMarkdownDocumentCard: View {
                     .foregroundStyle(ThemeColor.kText)
                 if hasUnsavedChanges {
                     Text(NSLocalizedString("有未保存的更改", comment: ""))
-                        .font(.system(size: 12))
+                        .font(.system(size: 14))
                         .foregroundStyle(ThemeColor.kTextSubtle)
                 }
 
@@ -493,12 +493,12 @@ private struct SettingsMarkdownDocumentCard: View {
 
             if let errorMessage {
                 Text(errorMessage)
-                    .font(.system(size: 12))
+                    .font(.system(size: 14))
                     .foregroundStyle(ThemeColor.kTextNegative)
                     .padding(.horizontal, 4)
             } else if let footer, !footer.isEmpty {
                 Text(footer)
-                    .font(.system(size: 12))
+                    .font(.system(size: 14))
                     .foregroundStyle(ThemeColor.kTextSubtlest)
                     .lineSpacing(2)
                     .padding(.horizontal, 4)
@@ -927,43 +927,16 @@ private struct AgentPersonalizationSection: View {
         !draft.isEmpty || app.settings.hasCustomAgentInstructions
     }
 
-    private var styleDescription: String {
-        switch app.settings.agentPromptStyle {
-        case .friendly:
-            NSLocalizedString("自然轻松，像靠谱的朋友一样直接聊天", comment: "")
-        case .rigorous:
-            NSLocalizedString("客观克制、条理清晰，注重事实与逻辑", comment: "")
-        }
-    }
-
-    private var statusText: String {
-        if hasUnsavedChanges { return NSLocalizedString("有未保存的更改", comment: "") }
-        if app.settings.hasCustomAgentInstructions { return NSLocalizedString("已保存自定义提示词", comment: "") }
-        return NSLocalizedString("可选，留空仅使用所选风格", comment: "")
-    }
-
     var body: some View {
         Section(NSLocalizedString("个性化", comment: "")) {
-            LabeledContent {
+            LabeledContent(NSLocalizedString("回复风格", comment: "")) {
                 SettingsChoice(selection: $app.settings.agentPromptStyle, options: [
                     (.friendly, NSLocalizedString("亲和", comment: "")),
                     (.rigorous, NSLocalizedString("严谨", comment: ""))
                 ]).fixedSize()
-            } label: {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(NSLocalizedString("回复风格", comment: ""))
-                    Text(styleDescription)
-                        .font(.system(size: 12.5))
-                        .foregroundStyle(ThemeColor.kTextSubtle)
-                }
             }
             VStack(alignment: .leading, spacing: 10) {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(NSLocalizedString("自定义提示词", comment: ""))
-                    Text(NSLocalizedString("补充称呼、回答偏好或背景信息，叠加在所选风格之上", comment: ""))
-                        .font(.system(size: 12.5))
-                        .foregroundStyle(ThemeColor.kTextSubtle)
-                }
+                Text(NSLocalizedString("自定义提示词", comment: ""))
                 SettingsMultilineTextEditor(
                     text: $draft,
                     isFocused: $editorFocused,
@@ -976,9 +949,11 @@ private struct AgentPersonalizationSection: View {
                 .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                 .settingsInputChrome(scheme: scheme, focused: editorFocused, cornerRadius: 12)
                 HStack(spacing: 12) {
-                    Text(statusText)
-                        .font(.system(size: 12))
-                        .foregroundStyle(ThemeColor.kTextSubtle)
+                    if hasUnsavedChanges {
+                        Text(NSLocalizedString("有未保存的更改", comment: ""))
+                            .font(.system(size: 14))
+                            .foregroundStyle(ThemeColor.kTextSubtle)
+                    }
                     Spacer()
                     if canClear {
                         SettingsButton(NSLocalizedString("清空", comment: "")) {
@@ -1023,12 +998,12 @@ private struct AgentPersonalizationSection: View {
                     VStack(alignment: .leading, spacing: 4) {
                         Text(NSLocalizedString("旧版系统提示词", comment: ""))
                         Text(NSLocalizedString("已保留升级前保存的文本，不会自动生效。可按需复制部分内容到上方自定义提示词", comment: ""))
-                            .font(.system(size: 12.5))
+                            .font(.system(size: 14))
                             .foregroundStyle(ThemeColor.kTextSubtle)
                     }
                     ScrollView {
                         Text(legacyPrompt)
-                            .font(.system(size: 12.5))
+                            .font(.system(size: 14))
                             .foregroundStyle(.primary)
                             .textSelection(.enabled)
                             .frame(maxWidth: .infinity, alignment: .leading)
@@ -1040,9 +1015,6 @@ private struct AgentPersonalizationSection: View {
                     .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                     .settingsInputChrome(scheme: scheme, focused: false, cornerRadius: 12)
                     HStack(spacing: 12) {
-                        Text(NSLocalizedString("修改其他设置不会丢失此文本", comment: ""))
-                            .font(.system(size: 12))
-                            .foregroundStyle(ThemeColor.kTextSubtle)
                         Spacer()
                         SettingsButton(NSLocalizedString("移除旧文本", comment: "")) {
                             app.settings.agentSystemPrompt = nil

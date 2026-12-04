@@ -43,7 +43,7 @@ struct SettingsNavigationRow<Leading: View>: View {
                         .foregroundStyle(enabled ? ThemeColor.kText.color(for: scheme) : ThemeColor.kTextSubtlest.color(for: scheme))
                     if let subtitle, !subtitle.isEmpty {
                         Text(subtitle)
-                            .font(.system(size: 12))
+                            .font(.system(size: 14))
                             .foregroundStyle(ThemeColor.kTextSubtle)
                             .fixedSize(horizontal: false, vertical: true)
                     }
@@ -51,7 +51,7 @@ struct SettingsNavigationRow<Leading: View>: View {
                 Spacer(minLength: 12)
                 if let value, !value.isEmpty {
                     Text(value)
-                        .font(.system(size: 13.5))
+                        .font(.system(size: 14))
                         .foregroundStyle(enabled ? ThemeColor.kTextSubtle.color(for: scheme) : ThemeColor.kTextSubtlest.color(for: scheme))
                         .lineLimit(1)
                 }

@@ -32,16 +32,7 @@ struct AboutSettings: View {
                     Spacer(minLength: 16)
                     actionArea
                 }
-                LabeledContent {
-                    Toggle("", isOn: $app.preferences.automaticUpdates).labelsHidden()
-                } label: {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(NSLocalizedString("自动更新", comment: ""))
-                        Text(NSLocalizedString("在后台下载并校验新版本，在你不使用 Asky 时静默重启完成更新，旧版本会被删除", comment: ""))
-                            .foregroundStyle(.secondary)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                }
+                Toggle(NSLocalizedString("自动更新", comment: ""), isOn: $app.preferences.automaticUpdates)
             }
             Section(NSLocalizedString("开源项目", comment: "")) {
                 StarRepositoryRow()
