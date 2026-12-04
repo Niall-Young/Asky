@@ -581,7 +581,10 @@ private struct UserInlineNativeText: NSViewRepresentable {
         view.drawsBackground = false
         view.textContainerInset = .zero
         view.isHorizontallyResizable = false
-        view.isVerticallyResizable = true
+        // Height is owned by SwiftUI sizeThatFits (including optical bottom padding);
+        // allowing AppKit auto-resizing shrinks the view back to usedRect height and
+        // anchors it to the bottom of the non-flipped AppKitPlatformViewHost.
+        view.isVerticallyResizable = false
         view.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         return view
     }
