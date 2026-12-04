@@ -757,10 +757,16 @@ final class HotKeyRecorderField: NSView {
 
 // MARK: General
 
+@MainActor
+private enum LaunchAtLoginStatusCache {
+    static var latest: LaunchAtLoginStatus?
+}
+
 private struct GeneralSettings: View {
     @Bindable var app: AppModel
-    @State private var loginStatus = ToolService.launchAtLoginStatus
+    @State private var loginStatus: LaunchAtLoginStatus = LaunchAtLoginStatusCache.latest ?? .enabled
     @State private var loginError: String?
+    @State private var loginRefreshTask: Task<Void, Never>?
 
     var body: some View {
         SettingsForm {
@@ -822,6 +828,7 @@ private struct GeneralSettings: View {
             }
         }
         .onAppear { refreshLoginStatus() }
+        .onDisappear { loginRefreshTask?.cancel(); loginRefreshTask = nil }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             refreshLoginStatus()
         }
@@ -831,9 +838,16 @@ private struct GeneralSettings: View {
     }
 
     private func refreshLoginStatus() {
-        let current = ToolService.launchAtLoginStatus
-        if current != loginStatus { loginError = nil }
-        loginStatus = current
+        loginRefreshTask?.cancel()
+        loginRefreshTask = Task { @MainActor in
+            let current = await Task.detached(priority: .userInitiated) {
+                ToolService.queryLaunchAtLoginStatus()
+            }.value
+            guard !Task.isCancelled else { return }
+            LaunchAtLoginStatusCache.latest = current
+            if current != loginStatus { loginError = nil }
+            loginStatus = current
+        }
     }
 }
 

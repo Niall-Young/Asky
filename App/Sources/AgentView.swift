@@ -67,6 +67,57 @@ final class AgentWindowController {
         self.presentation = presentation
     }
 
+    @discardableResult
+    private func ensureWindow() -> AgentWindow {
+        if let existing = window {
+            WindowSurface.reconcile(existing)
+            return existing
+        }
+        let w = AgentWindow(contentRect: NSRect(x: 0, y: 0, width: WindowMetrics.agentInitialSize.width,
+                                             height: WindowMetrics.agentInitialSize.height),
+                         styleMask: [.borderless, .miniaturizable, .fullSizeContentView],
+                         backing: .buffered, defer: true)
+        w.title = "Asky AI"
+        w.hasShadow = true
+        w.titlebarAppearsTransparent = true
+        w.titleVisibility = .hidden
+        w.isOpaque = false
+        w.backgroundColor = .clear
+        w.animationBehavior = .none
+        w.isMovableByWindowBackground = false
+        w.level = .normal
+        w.collectionBehavior = [.moveToActiveSpace, .primary]
+        w.minSize = NSSize(width: WindowMetrics.agentMinSize.width, height: WindowMetrics.agentMinSize.height)
+        w.maxSize = w.minSize
+        w.isReleasedWhenClosed = false
+        let host = NSHostingView(rootView: AgentView(model: model, close: { [weak w, weak model] in
+            model?.clearToast()
+            w?.close()
+        },
+            setPinned: { [weak w] pinned in w?.level = pinned ? .floating : .normal }))
+        host.sizingOptions = []
+        host.frame = NSRect(origin: .zero, size: w.contentLayoutRect.size)
+        w.contentView = WindowSurface.solidContentView(host, cornerRadius: AgentLayout.radius, circular: true)
+        if let surface = w.contentView {
+            WindowSurface.updateCorners(of: surface, radius: AgentLayout.radius, circular: true)
+        }
+        w.center()
+        window = w
+        return w
+    }
+
+    /// Pre-creates the offscreen window and initial SwiftUI hierarchy during app idle time
+    /// without ordering it front, keeping `isVisible == false`.
+    func prewarmIfNeeded() {
+        guard window == nil else { return }
+        if !model.isRunning && model.items.isEmpty {
+            model.reloadConversations()
+            model.resumeTimeline()
+        }
+        let w = ensureWindow()
+        w.contentView?.layoutSubtreeIfNeeded()
+    }
+
     func show(prompt: String? = nil) {
         // Restore history before the hosting view's first layout, rather than
         // animating from an empty greeting after the window is already visible.
@@ -75,40 +126,7 @@ final class AgentWindowController {
         if window?.isVisible != true {
             model.clearToast()
         }
-        if window == nil {
-            let w = AgentWindow(contentRect: NSRect(x: 0, y: 0, width: WindowMetrics.agentInitialSize.width,
-                                                 height: WindowMetrics.agentInitialSize.height),
-                             styleMask: [.borderless, .miniaturizable, .fullSizeContentView],
-                             backing: .buffered, defer: true)
-            w.title = "Asky AI"
-            w.hasShadow = true
-            w.titlebarAppearsTransparent = true
-            w.titleVisibility = .hidden
-            w.isOpaque = false
-            w.backgroundColor = .clear
-            w.animationBehavior = .none
-            w.isMovableByWindowBackground = false
-            w.level = .normal
-            w.collectionBehavior = [.moveToActiveSpace, .primary]
-            w.minSize = NSSize(width: WindowMetrics.agentMinSize.width, height: WindowMetrics.agentMinSize.height)
-            w.maxSize = w.minSize
-            w.isReleasedWhenClosed = false
-            let host = NSHostingView(rootView: AgentView(model: model, close: { [weak w, weak model] in
-                model?.clearToast()
-                w?.close()
-            },
-                setPinned: { [weak w] pinned in w?.level = pinned ? .floating : .normal }))
-            host.sizingOptions = []
-            host.frame = NSRect(origin: .zero, size: w.contentLayoutRect.size)
-            w.contentView = WindowSurface.solidContentView(host, cornerRadius: AgentLayout.radius, circular: true)
-            if let surface = w.contentView {
-                WindowSurface.updateCorners(of: surface, radius: AgentLayout.radius, circular: true)
-            }
-            w.center()
-            window = w
-        } else if let window {
-            WindowSurface.reconcile(window)
-        }
+        _ = ensureWindow()
         if model.pendingDeleteMessage == nil {
             window?.requestComposerFocus()
         }
@@ -1090,6 +1108,7 @@ private struct Transcript: View {
                 .frame(maxWidth: .infinity, minHeight: geometry.size.height, alignment: .top)
             }
             .environment(\.transcriptScrollActivity, scrollActivity)
+            .environment(\.transcriptViewport, viewport)
             .onChange(of: model.replyNavigation) { _, request in
                 if request != nil {
                     historyLoader.cancel(resetLatchIn: viewport)
@@ -1421,6 +1440,17 @@ private final class TranscriptPrependPacer {
     }
 }
 
+private struct TranscriptViewportKey: EnvironmentKey {
+    static let defaultValue: TranscriptViewport? = nil
+}
+
+private extension EnvironmentValues {
+    var transcriptViewport: TranscriptViewport? {
+        get { self[TranscriptViewportKey.self] }
+        set { self[TranscriptViewportKey.self] = newValue }
+    }
+}
+
 @MainActor
 private final class TranscriptViewport {
     enum AutoLoadDirection {
@@ -1441,6 +1471,29 @@ private final class TranscriptViewport {
         weak var view: NSView?
     }
 
+    private struct WeakView {
+        weak var view: NSView?
+    }
+
+    private var markerRegistry: [NSUserInterfaceItemIdentifier: WeakView] = [:]
+
+    func registerMarker(_ view: NSView, id: NSUserInterfaceItemIdentifier) {
+        markerRegistry[id] = WeakView(view: view)
+    }
+
+    func unregisterMarker(_ view: NSView, id: NSUserInterfaceItemIdentifier) {
+        if markerRegistry[id]?.view === view {
+            markerRegistry.removeValue(forKey: id)
+        }
+    }
+
+    func marker(for id: NSUserInterfaceItemIdentifier, in document: NSView) -> NSView? {
+        if let view = markerRegistry[id]?.view, view.identifier == id, view.isDescendant(of: document) {
+            return view
+        }
+        return nil
+    }
+
     weak var scroll: NSScrollView?
     var readerMoved = true
     var followsLatestContent = false
@@ -1456,7 +1509,7 @@ private final class TranscriptViewport {
     private var initialized = false
     private var isAligning = false
     private var isRestoringPosition = false
-    private var isStagingPrepend = false
+    private(set) var isStagingPrepend = false
     private var preUpdateDocumentHeight: CGFloat?
     private var scrollGeneration = 0
     private var lastAutoLoadScrollGeneration = -1
@@ -1517,6 +1570,9 @@ private final class TranscriptViewport {
         isStagingPrepend = active
         if !active {
             lastAutoLoadAt = ProcessInfo.processInfo.systemUptime
+            if followsLatestContent && !readerMoved {
+                readingAnchors = []
+            }
         }
     }
 
@@ -1529,13 +1585,33 @@ private final class TranscriptViewport {
     }
 
     private func captureVisibleAnchors(in scroll: NSScrollView, document: NSView) -> [WeakAnchor] {
+        func registered(prefixes: [String]) -> [NSView] {
+            var stale: [NSUserInterfaceItemIdentifier] = []
+            var matches: [NSView] = []
+            for (id, entry) in markerRegistry {
+                guard let view = entry.view else { stale.append(id); continue }
+                guard view.isDescendant(of: document) else { continue }
+                let raw = id.rawValue
+                if prefixes.contains(where: { raw.hasPrefix($0) }) {
+                    matches.append(view)
+                }
+            }
+            for id in stale { markerRegistry.removeValue(forKey: id) }
+            return matches
+        }
         func collect(_ view: NSView, prefixes: [String]) -> [NSView] {
             if let raw = view.identifier?.rawValue, prefixes.contains(where: { raw.hasPrefix($0) }) {
                 return [view]
             }
             return view.subviews.flatMap { collect($0, prefixes: prefixes) }
         }
-        var markers = collect(document, prefixes: ["transcript-reply-", "transcript-item-"])
+        var markers = registered(prefixes: ["transcript-reply-", "transcript-item-"])
+        if markers.isEmpty {
+            markers = registered(prefixes: ["transcript-group-"])
+        }
+        if markers.isEmpty {
+            markers = collect(document, prefixes: ["transcript-reply-", "transcript-item-"])
+        }
         if markers.isEmpty {
             markers = collect(document, prefixes: ["transcript-group-"])
         }
@@ -1704,6 +1780,10 @@ private final class TranscriptViewport {
             if let marker = anchor.view, marker.identifier == anchor.id, marker.isDescendant(of: document) {
                 return (index, marker)
             }
+            if let registered = marker(for: anchor.id, in: document) {
+                readingAnchors[index].view = registered
+                return (index, registered)
+            }
         }
         let targetIDs = Set(readingAnchors.map(\.id))
         var found: [NSUserInterfaceItemIdentifier: NSView] = [:]
@@ -1743,12 +1823,13 @@ private final class TranscriptViewport {
         var bounds = scroll.contentView.bounds
         bounds.origin.y = bottomY
         if let replyID {
+            let replyKey = NSUserInterfaceItemIdentifier("transcript-reply-" + replyID)
             func findReply(_ view: NSView) -> NSView? {
-                if view.identifier?.rawValue == "transcript-reply-" + replyID { return view }
+                if view.identifier == replyKey { return view }
                 return view.subviews.compactMap(findReply).first
             }
             // Wait for the completed bubble to replace the typing indicator before moving.
-            guard let reply = findReply(document) else { return false }
+            guard let reply = marker(for: replyKey, in: document) ?? findReply(document) else { return false }
             let rect = scroll.contentView.convert(reply.bounds, from: reply)
             let topInset = AgentLayout.headerHeight + 12 + AgentLayout.messageVerticalInset
             let replyStart = document.isFlipped
@@ -1823,6 +1904,22 @@ private final class TranscriptViewport {
     }
 }
 
+private struct TranscriptGroupCollapseObserver: View {
+    @Environment(\.transcriptScrollActivity) private var scrollActivity
+    let onCollapse: () -> Void
+
+    var body: some View {
+        Color.clear
+            .task(id: scrollActivity?.isScrolling == true) {
+                guard scrollActivity?.isScrolling != true else { return }
+                do { try await Task.sleep(for: .milliseconds(400)) } catch { return }
+                if scrollActivity?.isScrolling != true {
+                    onCollapse()
+                }
+            }
+    }
+}
+
 /// Keeps the transcript one SwiftUI tree (so insertions, typing-bubble morphs and height
 /// changes animate) while groups far outside the viewport collapse to a spacer of their
 /// last measured height. Their native text views, tracking areas and geometry effects
@@ -1836,7 +1933,6 @@ private struct TranscriptGroupWindow<Content: View>: View {
 
     let pinned: Bool
     @ViewBuilder let content: Content
-    @Environment(\.transcriptScrollActivity) private var scrollActivity
     @State private var placement = Placement(zone: 0, width: 0)
     @State private var near = true
     @State private var measured: CGSize?
@@ -1873,49 +1969,89 @@ private struct TranscriptGroupWindow<Content: View>: View {
             placement = value
             if value.zone == 0 { near = true }
         }
-        // Collapse only after staying far away AND after live scrolling pauses, so we never
-        // tear down or thrash native views mid-swipe.
-        .task(id: "\(placement.zone == 2)-\(scrollActivity?.isScrolling == true)") {
-            guard placement.zone == 2, near, scrollActivity?.isScrolling != true else { return }
-            do { try await Task.sleep(for: .milliseconds(400)) } catch { return }
-            if placement.zone == 2, scrollActivity?.isScrolling != true { near = false }
+        // Only observe scroll activity for groups that are actually far away and still expanded,
+        // so starting/stopping a scroll never invalidates visible or already-collapsed groups.
+        .background {
+            if !pinned, near, placement.zone == 2 {
+                TranscriptGroupCollapseObserver {
+                    if placement.zone == 2 { near = false }
+                }
+            }
+        }
+    }
+}
+
+private final class TranscriptMarkerNSView: NSView {
+    weak var viewport: TranscriptViewport?
+    private var registeredID: NSUserInterfaceItemIdentifier?
+
+    func configure(id: NSUserInterfaceItemIdentifier, viewport: TranscriptViewport?) {
+        if let old = registeredID, old != id {
+            self.viewport?.unregisterMarker(self, id: old)
+            registeredID = nil
+        }
+        identifier = id
+        self.viewport = viewport
+        if window != nil {
+            viewport?.registerMarker(self, id: id)
+            registeredID = id
+        }
+    }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        if window != nil, let id = identifier {
+            viewport?.registerMarker(self, id: id)
+            registeredID = id
+        } else if let old = registeredID {
+            viewport?.unregisterMarker(self, id: old)
+            registeredID = nil
+        }
+    }
+
+    deinit {
+        if let old = registeredID {
+            MainActor.assumeIsolated { viewport?.unregisterMarker(self, id: old) }
         }
     }
 }
 
 private struct TranscriptGroupPosition: NSViewRepresentable {
     let id: String
-    func makeNSView(context: Context) -> NSView {
-        let view = NSView()
-        view.identifier = NSUserInterfaceItemIdentifier("transcript-group-" + id)
+    @Environment(\.transcriptViewport) private var viewport
+    func makeNSView(context: Context) -> TranscriptMarkerNSView {
+        let view = TranscriptMarkerNSView()
+        view.configure(id: NSUserInterfaceItemIdentifier("transcript-group-" + id), viewport: viewport)
         return view
     }
-    func updateNSView(_ view: NSView, context: Context) {
-        view.identifier = NSUserInterfaceItemIdentifier("transcript-group-" + id)
+    func updateNSView(_ view: TranscriptMarkerNSView, context: Context) {
+        view.configure(id: NSUserInterfaceItemIdentifier("transcript-group-" + id), viewport: viewport)
     }
 }
 
 private struct TranscriptItemPosition: NSViewRepresentable {
     let id: String
-    func makeNSView(context: Context) -> NSView {
-        let view = NSView()
-        view.identifier = NSUserInterfaceItemIdentifier("transcript-item-" + id)
+    @Environment(\.transcriptViewport) private var viewport
+    func makeNSView(context: Context) -> TranscriptMarkerNSView {
+        let view = TranscriptMarkerNSView()
+        view.configure(id: NSUserInterfaceItemIdentifier("transcript-item-" + id), viewport: viewport)
         return view
     }
-    func updateNSView(_ view: NSView, context: Context) {
-        view.identifier = NSUserInterfaceItemIdentifier("transcript-item-" + id)
+    func updateNSView(_ view: TranscriptMarkerNSView, context: Context) {
+        view.configure(id: NSUserInterfaceItemIdentifier("transcript-item-" + id), viewport: viewport)
     }
 }
 
 private struct TranscriptReplyPosition: NSViewRepresentable {
     let id: String
-    func makeNSView(context: Context) -> NSView {
-        let view = NSView()
-        view.identifier = NSUserInterfaceItemIdentifier("transcript-reply-" + id)
+    @Environment(\.transcriptViewport) private var viewport
+    func makeNSView(context: Context) -> TranscriptMarkerNSView {
+        let view = TranscriptMarkerNSView()
+        view.configure(id: NSUserInterfaceItemIdentifier("transcript-reply-" + id), viewport: viewport)
         return view
     }
-    func updateNSView(_ view: NSView, context: Context) {
-        view.identifier = NSUserInterfaceItemIdentifier("transcript-reply-" + id)
+    func updateNSView(_ view: TranscriptMarkerNSView, context: Context) {
+        view.configure(id: NSUserInterfaceItemIdentifier("transcript-reply-" + id), viewport: viewport)
     }
 }
 
@@ -1926,10 +2062,28 @@ private func alignTranscriptContent(viewport: TranscriptViewport, replyID: Strin
     viewport.followsLatestContent = true
     _ = viewport.alignLatestContent()
     return Task { @MainActor in
-        // Let native Markdown settle before choosing bottom or reply start.
+        // Let native Markdown and any staged initial batches settle before choosing bottom or reply start.
+        var lastDocHeight: CGFloat = -1
+        var lastClipY: CGFloat = -1
+        var settledPasses = 0
         for _ in 0..<30 {
             guard !Task.isCancelled, !viewport.readerMoved else { return }
-            _ = viewport.alignLatestContent()
+            let aligned = viewport.shouldSyncPreserveOnBoundsChange ? false : viewport.alignLatestContent()
+            if aligned, !viewport.isStagingPrepend,
+               let scroll = viewport.scroll, let doc = scroll.documentView {
+                let h = doc.bounds.height
+                let y = scroll.contentView.bounds.minY
+                if abs(h - lastDocHeight) <= 0.5 && abs(y - lastClipY) <= 0.5 {
+                    settledPasses += 1
+                    if settledPasses >= 4 { return }
+                } else {
+                    settledPasses = 0
+                }
+                lastDocHeight = h
+                lastClipY = y
+            } else {
+                settledPasses = 0
+            }
             do { try await Task.sleep(for: .milliseconds(30)) } catch { return }
         }
     }
@@ -2121,7 +2275,7 @@ private struct TranscriptPosition: NSViewRepresentable {
         }
 
         private func syncAlignmentIfFollowing(layoutIfNeeded: Bool) {
-            if let viewport, viewport.followsLatestContent, !viewport.readerMoved {
+            if let viewport, viewport.followsLatestContent, !viewport.readerMoved, !viewport.shouldSyncPreserveOnBoundsChange {
                 _ = viewport.alignLatestContent(layoutIfNeeded: layoutIfNeeded)
             }
         }
@@ -2266,12 +2420,13 @@ private struct ResponseGroupView: View, Equatable {
 
     var body: some View {
         let content = group.content
+        let fullTurnShareText = ChatShareTurnText.merged(from: content)
         let replyStartIndex = content.firstIndex(where: { $0.kind != .user && $0.kind != .toolNarration }) ?? content.count
         VStack(alignment: .leading, spacing: 0) {
             ForEach(Array(content.enumerated().prefix(replyStartIndex)), id: \.element.id) { index, item in
                 let grouping = index < layout.itemGroupings.count ? layout.itemGroupings[index] : .solo
                 let topSpacing = index < layout.itemTopSpacings.count ? layout.itemTopSpacings[index] : 0
-                message(item, grouping: grouping)
+                message(item, grouping: grouping, fullTurnShareText: fullTurnShareText)
                     .padding(.top, topSpacing)
                     .transition(reduceMotion ? .opacity : .opacity.combined(with: .offset(y: 4)))
             }
@@ -2287,7 +2442,7 @@ private struct ResponseGroupView: View, Equatable {
                             ForEach(Array(content.enumerated().dropFirst(replyStartIndex)), id: \.element.id) { index, item in
                                 let grouping = index < layout.itemGroupings.count ? layout.itemGroupings[index] : .solo
                                 let topSpacing = index < layout.itemTopSpacings.count ? layout.itemTopSpacings[index] : 0
-                                message(item, grouping: grouping)
+                                message(item, grouping: grouping, fullTurnShareText: fullTurnShareText)
                                     .padding(.top, topSpacing)
                             }
                         }
@@ -2300,8 +2455,7 @@ private struct ResponseGroupView: View, Equatable {
         }
     }
 
-    private func message(_ item: ChatItem, grouping: ChatBubbleGrouping) -> some View {
-        let fullTurnShareText = ChatShareTurnText.merged(from: group.content)
+    private func message(_ item: ChatItem, grouping: ChatBubbleGrouping, fullTurnShareText: String?) -> some View {
         return VStack(alignment: .leading, spacing: 6) {
             ChatBubble(item: item, model: model, bubblePopover: bubblePopover,
                 grouping: grouping, fullTurnShareText: fullTurnShareText)
@@ -2479,7 +2633,8 @@ private struct ChatBubbleSideActionShell<Content: View>: View {
 
     private var isVisible: Bool {
         if forceVisible { return true }
-        return scrollActivity?.isScrolling != true && (hoverState.bubbleHovered || rowHovering)
+        guard hoverState.bubbleHovered || rowHovering else { return false }
+        return scrollActivity?.isScrolling != true
     }
 
     var body: some View {

@@ -45,8 +45,12 @@ struct LaunchAtLoginRegistration {
 }
 
 extension ToolService {
+    public nonisolated static func queryLaunchAtLoginStatus() -> LaunchAtLoginStatus {
+        LaunchAtLoginStatus(SMAppService.mainApp.status)
+    }
+
     @MainActor
-    public static var launchAtLoginStatus: LaunchAtLoginStatus { LaunchAtLoginStatus(SMAppService.mainApp.status) }
+    public static var launchAtLoginStatus: LaunchAtLoginStatus { queryLaunchAtLoginStatus() }
 
     @MainActor
     public static var launchAtLoginEnabled: Bool { launchAtLoginStatus == .enabled }

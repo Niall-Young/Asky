@@ -36,12 +36,14 @@ private struct AgentCardUniforms {
 }
 
 @MainActor
-private final class AgentCardMetalPipeline {
+final class AgentCardMetalPipeline {
     static let shared = AgentCardMetalPipeline()
+    static let didBecomeReadyNotification = Notification.Name("AskyAgentCardMetalPipelineReady")
 
     let device: MTLDevice?
     let commandQueue: MTLCommandQueue?
-    let pipelineState: MTLRenderPipelineState?
+    private(set) var pipelineState: MTLRenderPipelineState?
+    private var startedCompilation = false
 
     private init() {
         guard let device = MTLCreateSystemDefaultDevice(),
@@ -53,21 +55,35 @@ private final class AgentCardMetalPipeline {
         }
         self.device = device
         self.commandQueue = queue
+        startAsyncCompilation()
+    }
 
-        do {
-            let library = try device.makeLibrary(source: Self.shaderSource, options: nil)
-            guard let vertexFn = library.makeFunction(name: "agentCardVertex"),
+    static func warmUp() {
+        _ = shared
+    }
+
+    private func startAsyncCompilation() {
+        guard !startedCompilation, let device else { return }
+        startedCompilation = true
+        let source = Self.shaderSource
+        device.makeLibrary(source: source, options: nil) { library, _ in
+            guard let library,
+                  let vertexFn = library.makeFunction(name: "agentCardVertex"),
                   let fragmentFn = library.makeFunction(name: "agentCardFragment") else {
-                self.pipelineState = nil
                 return
             }
             let descriptor = MTLRenderPipelineDescriptor()
             descriptor.vertexFunction = vertexFn
             descriptor.fragmentFunction = fragmentFn
             descriptor.colorAttachments[0].pixelFormat = .bgra8Unorm
-            self.pipelineState = try device.makeRenderPipelineState(descriptor: descriptor)
-        } catch {
-            self.pipelineState = nil
+            device.makeRenderPipelineState(descriptor: descriptor) { state, _ in
+                guard let state else { return }
+                Task { @MainActor in
+                    let shared = AgentCardMetalPipeline.shared
+                    shared.pipelineState = state
+                    NotificationCenter.default.post(name: Self.didBecomeReadyNotification, object: nil)
+                }
+            }
         }
     }
 
@@ -215,6 +231,7 @@ final class AgentCardMetalNSView: NSView {
         variant: 0
     )
     private var lastDrawableSize: CGSize = .zero
+    nonisolated(unsafe) private var readyObserver: NSObjectProtocol?
 
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
@@ -225,6 +242,27 @@ final class AgentCardMetalNSView: NSView {
         metalLayer.isOpaque = true
         metalLayer.contentsScale = NSScreen.main?.backingScaleFactor ?? 2.0
         layer = metalLayer
+        if AgentCardMetalPipeline.shared.pipelineState == nil {
+            readyObserver = NotificationCenter.default.addObserver(
+                forName: AgentCardMetalPipeline.didBecomeReadyNotification,
+                object: nil,
+                queue: .main
+            ) { [weak self] _ in
+                MainActor.assumeIsolated {
+                    self?.renderIfReady()
+                    if let observer = self?.readyObserver {
+                        NotificationCenter.default.removeObserver(observer)
+                        self?.readyObserver = nil
+                    }
+                }
+            }
+        }
+    }
+
+    deinit {
+        if let readyObserver {
+            NotificationCenter.default.removeObserver(readyObserver)
+        }
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }

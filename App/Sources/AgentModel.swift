@@ -376,7 +376,10 @@ final class AgentModel {
     private func seedSourcePreviews(for messages: [StoredMessage]) {
         let ids = Array(Set(messages.map(\.conversationID)))
         guard !ids.isEmpty else { return }
-        ToolService.seedChatLinkPreviews(conversationIDs: ids, in: app.store)
+        let store = app.store
+        Task.detached(priority: .userInitiated) {
+            ToolService.seedChatLinkPreviews(conversationIDs: ids, in: store)
+        }
     }
 
     func resumeTimeline() {

@@ -24,13 +24,7 @@ struct ChatMarkdownView: View, Equatable {
             let trimmed = text.trimmingCharacters(in: .newlines)
             return trimmed.isEmpty ? [] : [.markdown(trimmed)]
         }
-        let mathMarkdown = (text.contains("$") || text.contains("\\(") || text.contains("\\["))
-            ? ChatMath.markdown(text) : text
-        if mathMarkdown.contains("![") || mathMarkdown.contains("<!-- end list -->") {
-            return ChatImageGalleryContent.parts(MarkdownContent(mathMarkdown).renderMarkdown())
-        }
-        let trimmed = mathMarkdown.trimmingCharacters(in: .newlines)
-        return trimmed.isEmpty ? [] : [.markdown(trimmed)]
+        return ChatMarkdownCache.shared.galleryParts(for: text)
     }
 
     var body: some View {
@@ -48,7 +42,8 @@ struct ChatMarkdownView: View, Equatable {
 
     private func markdown(_ content: String) -> some View {
         let fileDirectory = fileDirectory
-        return Markdown(content, baseURL: fileDirectory, imageBaseURL: fileDirectory)
+        let parsed = ChatMarkdownCache.shared.markdownContent(for: content)
+        return Markdown(parsed, baseURL: fileDirectory, imageBaseURL: fileDirectory)
             // The default theme is basic; setting it here would override the block styles below.
             .markdownTextStyle {
                 FontSize(Self.bodyStyle.size)
@@ -156,8 +151,7 @@ struct ChatMarkdownView: View, Equatable {
 
     // Headings stay at 14 pt like prose, using semibold weight and clearer top rhythm for lightweight grouping.
     private static func heading(_ configuration: BlockConfiguration) -> some View {
-        ChatInlineText(markdown: configuration.content.renderMarkdown().replacingOccurrences(
-            of: "^#{1,6} +", with: "", options: .regularExpression), weight: .semibold)
+        ChatInlineText(markdown: stripHeadingPrefix(configuration.content.renderMarkdown()), weight: .semibold)
             .markdownTextStyle {
                 FontSize(bodyStyle.size)
                 FontWeight(.semibold)
@@ -166,6 +160,77 @@ struct ChatMarkdownView: View, Equatable {
             .markdownMargin(top: 16, bottom: 6)
     }
 
+    private static func stripHeadingPrefix(_ raw: String) -> String {
+        var idx = raw.startIndex
+        var hashes = 0
+        while idx < raw.endIndex, raw[idx] == "#", hashes < 6 {
+            idx = raw.index(after: idx)
+            hashes += 1
+        }
+        guard hashes > 0, idx < raw.endIndex, raw[idx] == " " else { return raw }
+        while idx < raw.endIndex, raw[idx] == " " {
+            idx = raw.index(after: idx)
+        }
+        return String(raw[idx...])
+    }
+
+}
+
+@MainActor
+private final class ChatMarkdownCache {
+    static let shared = ChatMarkdownCache()
+
+    private var galleryCache: [String: [ChatGalleryPart]] = [:]
+    private var markdownContentCache: [String: MarkdownContent] = [:]
+    private var inlineCache: [String: AttributedString] = [:]
+    private var bulletCache: [BulletKey: NSTextAttachment] = [:]
+
+    private struct BulletKey: Hashable {
+        let bullet: ChatListBullet
+        let color: NSColor
+    }
+
+    func markdownContent(for content: String) -> MarkdownContent {
+        if let hit = markdownContentCache[content] { return hit }
+        let parsed = MarkdownContent(content)
+        if markdownContentCache.count >= 256 { markdownContentCache.removeAll(keepingCapacity: true) }
+        markdownContentCache[content] = parsed
+        return parsed
+    }
+
+    func galleryParts(for text: String) -> [ChatGalleryPart] {
+        if let hit = galleryCache[text] { return hit }
+        let mathMarkdown = (text.contains("$") || text.contains("\\(") || text.contains("\\["))
+            ? ChatMath.markdown(text) : text
+        let parts: [ChatGalleryPart]
+        if mathMarkdown.contains("![") || mathMarkdown.contains("<!-- end list -->") {
+            parts = ChatImageGalleryContent.parts(MarkdownContent(mathMarkdown).renderMarkdown())
+        } else {
+            let trimmed = mathMarkdown.trimmingCharacters(in: .newlines)
+            parts = trimmed.isEmpty ? [] : [.markdown(trimmed)]
+        }
+        if galleryCache.count >= 256 { galleryCache.removeAll(keepingCapacity: true) }
+        galleryCache[text] = parts
+        return parts
+    }
+
+    func parsedInline(_ markdown: String) -> AttributedString {
+        if let hit = inlineCache[markdown] { return hit }
+        let parsed = (try? AttributedString(markdown: markdown,
+            options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))) ?? AttributedString(markdown)
+        if inlineCache.count >= 1024 { inlineCache.removeAll(keepingCapacity: true) }
+        inlineCache[markdown] = parsed
+        return parsed
+    }
+
+    func bulletAttachment(for bullet: ChatListBullet, color: NSColor) -> NSTextAttachment {
+        let key = BulletKey(bullet: bullet, color: color)
+        if let hit = bulletCache[key] { return hit }
+        let attachment = bullet.attachment(color: color)
+        if bulletCache.count >= 32 { bulletCache.removeAll(keepingCapacity: true) }
+        bulletCache[key] = attachment
+        return attachment
+    }
 }
 
 private struct ChatTableRowCountKey: EnvironmentKey {
@@ -457,8 +522,14 @@ private final class ChatTableScrollMonitor {
             if !activeObserver.isTrackingHorizontal { self.activeObserver = nil }
             if consumed { return true }
         }
-        guard entries.contains(where: { $0.observer?.window === window }),
-              let hitView = window.contentView?.hitTest(event.locationInWindow) else {
+        let location = event.locationInWindow
+        let hasCandidateInBounds = entries.contains { entry in
+            guard let observer = entry.observer, observer.window === window,
+                  let scroll = observer.enclosingScrollView else { return false }
+            return scroll.convert(scroll.bounds, to: nil).contains(location)
+        }
+        guard hasCandidateInBounds,
+              let hitView = window.contentView?.hitTest(location) else {
             return false
         }
         for entry in entries {
@@ -744,9 +815,9 @@ struct ChatInlineText: View {
     @State private var sourceNames: [URL: String] = [:]
     @State private var baselineBox = ChatInlineBaselineBox()
 
+    @MainActor
     static func parsed(_ markdown: String) -> AttributedString {
-        (try? AttributedString(markdown: markdown,
-            options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))) ?? AttributedString(markdown)
+        ChatMarkdownCache.shared.parsedInline(markdown)
     }
 
     static func isImageOnly(_ markdown: String) -> Bool {
@@ -771,8 +842,10 @@ struct ChatInlineText: View {
 
     var body: some View {
         let content = literal ? AttributedString(markdown) : Self.parsed(markdown)
-        let sources = literal ? [] : ChatSourceTextView.sources(in: content)
-        let imageURLs = literal ? [] : Array(Set(content.runs.compactMap(\.imageURL).filter { ChatMath.formula($0) == nil })).sorted { $0.absoluteString < $1.absoluteString }
+        let mayHaveLinks = !literal && (markdown.contains("](") || markdown.contains("http"))
+        let mayHaveImages = !literal && markdown.contains("![")
+        let sources = mayHaveLinks ? ChatSourceTextView.sources(in: content) : []
+        let imageURLs = mayHaveImages ? Array(Set(content.runs.compactMap(\.imageURL).filter { ChatMath.formula($0) == nil })).sorted { $0.absoluteString < $1.absoluteString } : []
         let resolvedSourceName = sources.first.flatMap { sourceNames[$0] ?? ChatLinkService.shared.cachedPreview(for: $0)?.siteName }
         ChatInlineBaselineLayout(baselineBox: baselineBox) {
             ChatInlineNativeText(content: content, monospaced: monospaced, monospacedDigits: monospacedDigits, shrinkToFit: shrinkToFit, weight: weight, bullet: bullet, baselineBox: baselineBox, images: images, sourceName: resolvedSourceName,
@@ -847,6 +920,137 @@ private struct ChatInlineSourceLoader: ViewModifier {
     }
 }
 
+@MainActor
+private final class ChatInlineTextMeasurer {
+    static let shared = ChatInlineTextMeasurer()
+
+    struct RenderKey: Hashable {
+        let content: AttributedString
+        let monospaced: Bool
+        let monospacedDigits: Bool
+        let weightRaw: CGFloat
+        let bullet: ChatListBullet?
+        let images: [URL: Data]
+        let sourceName: String?
+        let foreground: NSColor
+        let background: NSColor
+        let linkColor: NSColor
+
+        init(content: AttributedString, monospaced: Bool, monospacedDigits: Bool,
+             weight: NSFont.Weight, bullet: ChatListBullet?, images: [URL: Data],
+             sourceName: String?, foreground: NSColor, background: NSColor, linkColor: NSColor) {
+            self.content = content
+            self.monospaced = monospaced
+            self.monospacedDigits = monospacedDigits
+            self.weightRaw = weight.rawValue
+            self.bullet = bullet
+            self.images = images
+            self.sourceName = sourceName
+            self.foreground = foreground
+            self.background = background
+            self.linkColor = linkColor
+        }
+    }
+
+    final class Entry {
+        let attributedString: NSAttributedString
+        let hasSources: Bool
+        var naturalWidth: CGFloat?
+        var monospacedWidth: CGFloat?
+        var cachedMeasurements: [(width: CGFloat, height: CGFloat, firstBaseline: CGFloat)] = []
+        var cachedFirstBaseline: CGFloat = ceil(NSFont.systemFont(ofSize: 14).ascender)
+
+        init(attributedString: NSAttributedString, hasSources: Bool) {
+            self.attributedString = attributedString
+            self.hasSources = hasSources
+        }
+    }
+
+    private let storage = NSTextStorage()
+    private let manager = NSLayoutManager()
+    private let container = NSTextContainer(size: .zero)
+    private weak var loadedEntry: Entry?
+    private var cache: [RenderKey: Entry] = [:]
+
+    private init() {
+        container.lineFragmentPadding = 0
+        storage.addLayoutManager(manager)
+        manager.addTextContainer(container)
+    }
+
+    func entry(for key: RenderKey, build: () -> (NSAttributedString, Bool)) -> Entry {
+        if let hit = cache[key] { return hit }
+        let (attributed, hasSources) = build()
+        let created = Entry(attributedString: attributed, hasSources: hasSources)
+        if cache.count >= 512 { cache.removeAll(keepingCapacity: true) }
+        cache[key] = created
+        return created
+    }
+
+    private func loadIfNeeded(_ entry: Entry) {
+        if loadedEntry === entry { return }
+        storage.setAttributedString(entry.attributedString)
+        loadedEntry = entry
+    }
+
+    func naturalWidth(for entry: Entry) -> CGFloat {
+        if let width = entry.naturalWidth { return width }
+        loadIfNeeded(entry)
+        container.containerSize = NSSize(width: 100_000, height: CGFloat.greatestFiniteMagnitude)
+        manager.ensureLayout(for: container)
+        let width = ceil(manager.usedRect(for: container).width) + 2
+        entry.naturalWidth = width
+        return width
+    }
+
+    func monospacedWidth(for entry: Entry) -> CGFloat {
+        if let width = entry.monospacedWidth { return width }
+        let font = NSFont.monospacedSystemFont(ofSize: 14, weight: .regular)
+        let width = max(200, (entry.attributedString.string.components(separatedBy: "\n").map {
+            ($0 as NSString).size(withAttributes: [.font: font]).width
+        }.max() ?? 200) + 2)
+        entry.monospacedWidth = width
+        return width
+    }
+
+    func height(for entry: Entry, width: CGFloat) -> CGFloat {
+        if let hit = entry.cachedMeasurements.first(where: { abs($0.width - width) < 0.01 }) {
+            entry.cachedFirstBaseline = hit.firstBaseline
+            return hit.height
+        }
+        loadIfNeeded(entry)
+        container.containerSize = NSSize(width: width, height: .greatestFiniteMagnitude)
+        manager.ensureLayout(for: container)
+        let usedHeight = manager.usedRect(for: container).height
+        var opticalBottom: CGFloat = 1.5
+        if manager.numberOfGlyphs > 0 {
+            let lastLine = manager.lineFragmentRect(forGlyphAt: manager.numberOfGlyphs - 1, effectiveRange: nil)
+            // Tall inline attachments (e.g. 24 pt source badges) already fill the line vertically.
+            if lastLine.height >= 21.5 { opticalBottom = 0 }
+        }
+        let h = usedHeight > 0 ? max(ceil(usedHeight), round(usedHeight + opticalBottom)) : 0
+        var baseline = ceil(NSFont.systemFont(ofSize: 14).ascender)
+        if manager.numberOfGlyphs > 0 {
+            let lineRect = manager.lineFragmentRect(forGlyphAt: 0, effectiveRange: nil)
+            let location = manager.location(forGlyphAt: 0)
+            baseline = lineRect.minY + location.y
+            let charIndex = manager.characterIndexForGlyph(at: 0)
+            if charIndex < storage.length,
+               let attachment = storage.attribute(.attachment, at: charIndex, effectiveRange: nil) as? NSTextAttachment {
+                if let cell = attachment.attachmentCell {
+                    baseline += cell.cellBaselineOffset().y
+                } else {
+                    baseline += attachment.bounds.origin.y
+                }
+            }
+        }
+        if entry.cachedMeasurements.count >= 8 { entry.cachedMeasurements.removeFirst() }
+        entry.cachedMeasurements.append((width: width, height: h, firstBaseline: baseline))
+        entry.cachedFirstBaseline = baseline
+        return h
+    }
+}
+
 private struct ChatInlineNativeText: NSViewRepresentable {
     let content: AttributedString
     var monospaced = false
@@ -867,107 +1071,62 @@ private struct ChatInlineNativeText: NSViewRepresentable {
 
     @MainActor
     final class Measurement {
-        struct RenderKey: Equatable {
-            let content: AttributedString
-            let monospaced: Bool
-            let monospacedDigits: Bool
-            let weight: NSFont.Weight
-            let bullet: ChatListBullet?
-            let images: [URL: Data]
-            let sourceName: String?
-            let foreground: NSColor
-            let background: NSColor
-            let linkColor: NSColor
+        var lastRenderKey: ChatInlineTextMeasurer.RenderKey?
+        var entry: ChatInlineTextMeasurer.Entry?
+
+        var naturalWidth: CGFloat {
+            guard let entry else { return 2 }
+            return ChatInlineTextMeasurer.shared.naturalWidth(for: entry)
         }
 
-        let storage = NSTextStorage()
-        let manager = NSLayoutManager()
-        let container = NSTextContainer(size: .zero)
-        private(set) var naturalWidth: CGFloat = 2
-        private(set) var monospacedWidth: CGFloat = 200
-        var lastRenderKey: RenderKey?
-        private var cachedMeasurements: [(width: CGFloat, height: CGFloat, firstBaseline: CGFloat)] = []
-        private var cachedFirstBaseline: CGFloat = ceil(NSFont.systemFont(ofSize: 14).ascender)
-        private var cachedBullet: ChatListBullet?
-        private var cachedBulletColor: NSColor?
-        private var cachedBulletAttachment: NSTextAttachment?
-
-        init() {
-            container.lineFragmentPadding = 0
-            storage.addLayoutManager(manager)
-            manager.addTextContainer(container)
-        }
-
-        func bulletAttachment(for bullet: ChatListBullet, color: NSColor) -> NSTextAttachment {
-            if cachedBullet == bullet, cachedBulletColor == color, let cached = cachedBulletAttachment {
-                return cached
-            }
-            let attachment = bullet.attachment(color: color)
-            cachedBullet = bullet
-            cachedBulletColor = color
-            cachedBulletAttachment = attachment
-            return attachment
-        }
-
-        func update(_ content: NSAttributedString, monospaced: Bool, needsNaturalWidth: Bool) {
-            guard !storage.isEqual(to: content) else { return }
-            storage.setAttributedString(content)
-            cachedMeasurements.removeAll(keepingCapacity: true)
-            if needsNaturalWidth {
-                container.containerSize = NSSize(width: 100_000, height: CGFloat.greatestFiniteMagnitude)
-                manager.ensureLayout(for: container)
-                naturalWidth = ceil(manager.usedRect(for: container).width) + 2
-            }
-            if monospaced {
-                let font = NSFont.monospacedSystemFont(ofSize: 14, weight: .regular)
-                monospacedWidth = max(200, (content.string.components(separatedBy: "\n").map {
-                    ($0 as NSString).size(withAttributes: [.font: font]).width
-                }.max() ?? 200) + 2)
-            }
+        var monospacedWidth: CGFloat {
+            guard let entry else { return 200 }
+            return ChatInlineTextMeasurer.shared.monospacedWidth(for: entry)
         }
 
         func height(for width: CGFloat) -> CGFloat {
-            if let hit = cachedMeasurements.first(where: { abs($0.width - width) < 0.01 }) {
-                cachedFirstBaseline = hit.firstBaseline
-                return hit.height
-            }
-            container.containerSize = NSSize(width: width, height: .greatestFiniteMagnitude)
-            manager.ensureLayout(for: container)
-            let usedHeight = manager.usedRect(for: container).height
-            var opticalBottom: CGFloat = 1.5
-            if manager.numberOfGlyphs > 0 {
-                let lastLine = manager.lineFragmentRect(forGlyphAt: manager.numberOfGlyphs - 1, effectiveRange: nil)
-                // Tall inline attachments (e.g. 24 pt source badges) already fill the line vertically.
-                if lastLine.height >= 21.5 { opticalBottom = 0 }
-            }
-            let h = usedHeight > 0 ? max(ceil(usedHeight), round(usedHeight + opticalBottom)) : 0
-            var baseline = ceil(NSFont.systemFont(ofSize: 14).ascender)
-            if manager.numberOfGlyphs > 0 {
-                let lineRect = manager.lineFragmentRect(forGlyphAt: 0, effectiveRange: nil)
-                let location = manager.location(forGlyphAt: 0)
-                baseline = lineRect.minY + location.y
-                let charIndex = manager.characterIndexForGlyph(at: 0)
-                if charIndex < storage.length,
-                   let attachment = storage.attribute(.attachment, at: charIndex, effectiveRange: nil) as? NSTextAttachment {
-                    if let cell = attachment.attachmentCell {
-                        baseline += cell.cellBaselineOffset().y
-                    } else {
-                        baseline += attachment.bounds.origin.y
-                    }
-                }
-            }
-            if cachedMeasurements.count >= 8 { cachedMeasurements.removeFirst() }
-            cachedMeasurements.append((width: width, height: h, firstBaseline: baseline))
-            cachedFirstBaseline = baseline
-            return h
+            guard let entry else { return 0 }
+            return ChatInlineTextMeasurer.shared.height(for: entry, width: width)
         }
 
-        var firstBaseline: CGFloat { cachedFirstBaseline }
+        var firstBaseline: CGFloat {
+            entry?.cachedFirstBaseline ?? ceil(NSFont.systemFont(ofSize: 14).ascender)
+        }
+    }
+
+    private static func trimTrailingSpacesAndTabs(_ string: String) -> String {
+        var end = string.endIndex
+        while end > string.startIndex {
+            let prev = string.index(before: end)
+            if string[prev] == " " || string[prev] == "\t" {
+                end = prev
+            } else {
+                break
+            }
+        }
+        return end == string.endIndex ? string : String(string[..<end])
+    }
+
+    private static func trimLeadingSpacesAndTabs(_ string: String) -> String {
+        var start = string.startIndex
+        while start < string.endIndex, string[start] == " " || string[start] == "\t" {
+            start = string.index(after: start)
+        }
+        return start == string.startIndex ? string : String(string[start...])
     }
 
     func makeCoordinator() -> Measurement { Measurement() }
 
-    func makeNSView(context: Context) -> NSTextView {
+@MainActor
+private final class ChatSourceTextViewPool {
+    static let shared = ChatSourceTextViewPool()
+    private static let maxPoolSize = 96
+    private var available: [ChatSourceTextView] = []
+
+    func dequeue() -> ChatSourceTextView {
+        if let reused = available.popLast() {
+            return reused
+        }
         let storage = NSTextStorage()
         let manager = ChatInlineLayoutManager()
         let container = NSTextContainer(size: NSSize(width: 600, height: CGFloat.greatestFiniteMagnitude))
@@ -991,6 +1150,29 @@ private struct ChatInlineNativeText: NSViewRepresentable {
         return view
     }
 
+    func recycle(_ view: NSTextView) {
+        guard let sourceView = view as? ChatSourceTextView, available.count < Self.maxPoolSize else { return }
+        sourceView.hasSourceBadges = false
+        sourceView.quoteAction = nil
+        sourceView.contextActions = nil
+        sourceView.selectionGroup = nil
+        sourceView.setSelectedRange(NSRange(location: 0, length: 0))
+        sourceView.frame = .zero
+        sourceView.textContainer?.containerSize = NSSize(width: 600, height: CGFloat.greatestFiniteMagnitude)
+        available.append(sourceView)
+    }
+}
+
+    func makeNSView(context: Context) -> NSTextView {
+        ChatSourceTextViewPool.shared.dequeue()
+    }
+
+    static func dismantleNSView(_ nsView: NSTextView, coordinator: Measurement) {
+        coordinator.lastRenderKey = nil
+        coordinator.entry = nil
+        ChatSourceTextViewPool.shared.recycle(nsView)
+    }
+
     func updateNSView(_ view: NSTextView, context: Context) {
         if let selectable = view as? ChatSelectableTextView {
             selectable.quoteAction = quoteAction
@@ -1005,7 +1187,7 @@ private struct ChatInlineNativeText: NSViewRepresentable {
             .foregroundColor: linkColor,
             .underlineStyle: NSUnderlineStyle.single.rawValue
         ]
-        let renderKey = Measurement.RenderKey(
+        let renderKey = ChatInlineTextMeasurer.RenderKey(
             content: content, monospaced: monospaced, monospacedDigits: monospacedDigits,
             weight: weight, bullet: bullet, images: images, sourceName: sourceName,
             foreground: foreground, background: background, linkColor: linkColor
@@ -1013,131 +1195,136 @@ private struct ChatInlineNativeText: NSViewRepresentable {
         guard context.coordinator.lastRenderKey != renderKey else { return }
         context.coordinator.lastRenderKey = renderKey
 
-        let result = NSMutableAttributedString()
-        let paragraph = NSMutableParagraphStyle()
-        paragraph.lineSpacing = TextStyle(size: 14, weight: 400, mode: .default).lineHeight - 14 * 1.2
-        var hasSources = false
-        if let bullet {
-            let attachment = context.coordinator.bulletAttachment(for: bullet, color: foreground)
-            let fragment = NSMutableAttributedString(attachment: attachment)
-            fragment.addAttributes([
-                .font: NSFont.systemFont(ofSize: 14, weight: weight),
-                .paragraphStyle: paragraph,
-                .chatSelectionText: bullet.selectionText
-            ], range: NSRange(location: 0, length: fragment.length))
-            result.append(fragment)
-        } else {
-        let runs = Array(content.runs)
-        var runTexts = runs.map { String(content[$0.range].characters) }
-        var skippedCitations = ChatSourceTextView.citationRunFlags(in: content)
-        let citationSeparators = CharacterSet.whitespaces.union(CharacterSet(charactersIn: "、,，;；/"))
-        let wrapperPairs: [(open: String, close: String)] = [("（", "）"), ("(", ")"), ("【", "】"), ("[", "]")]
-        var cleanedWrappers = true
-        while cleanedWrappers {
-            cleanedWrappers = false
-            for idx in runs.indices where !skippedCitations[idx] && runs[idx].link == nil && runs[idx].imageURL == nil {
-                guard idx > 0, idx + 1 < runs.count,
-                      skippedCitations[idx - 1], skippedCitations[idx + 1],
-                      runTexts[idx].trimmingCharacters(in: citationSeparators).isEmpty else { continue }
-                skippedCitations[idx] = true
-                cleanedWrappers = true
-            }
-            var idx = 0
-            while idx < runs.count {
-                guard skippedCitations[idx] else { idx += 1; continue }
-                var end = idx
-                while end + 1 < runs.count, skippedCitations[end + 1] { end += 1 }
-                if idx > 0, end + 1 < runs.count,
-                   runs[idx - 1].link == nil, runs[idx - 1].imageURL == nil,
-                   runs[end + 1].link == nil, runs[end + 1].imageURL == nil {
-                    let beforeTrimmed = runTexts[idx - 1].replacingOccurrences(of: #"[ \t]+$"#, with: "", options: .regularExpression)
-                    let afterTrimmed = runTexts[end + 1].replacingOccurrences(of: #"^[ \t]+"#, with: "", options: .regularExpression)
-                    for pair in wrapperPairs where beforeTrimmed.hasSuffix(pair.open) && afterTrimmed.hasPrefix(pair.close) {
-                        runTexts[idx - 1] = String(beforeTrimmed.dropLast(pair.open.count))
-                        runTexts[end + 1] = String(afterTrimmed.dropFirst(pair.close.count))
-                        if runTexts[idx - 1].isEmpty { skippedCitations[idx - 1] = true }
-                        if runTexts[end + 1].isEmpty { skippedCitations[end + 1] = true }
-                        cleanedWrappers = true
-                        break
-                    }
-                }
-                idx = end + 1
-            }
-        }
-        let sources = ChatSourceTextView.sources(in: content)
-        if !sources.isEmpty, let lastVisible = runs.indices.last(where: { !skippedCitations[$0] }),
-           runs[lastVisible].link == nil, runs[lastVisible].imageURL == nil {
-            runTexts[lastVisible] = runTexts[lastVisible].replacingOccurrences(of: #"[ \t]+$"#, with: "", options: .regularExpression)
-        }
-        for (runIndex, run) in runs.enumerated() {
-            let intent = run.inlinePresentationIntent ?? []
-            var font = monospaced ? NSFont.monospacedSystemFont(ofSize: 14, weight: .regular)
-                : monospacedDigits ? NSFont.monospacedDigitSystemFont(ofSize: 14, weight: weight)
-                : NSFont.systemFont(ofSize: 14, weight: weight)
-            if intent.contains(.stronglyEmphasized) { font = NSFont.systemFont(ofSize: 14, weight: .bold) }
-            if intent.contains(.emphasized) { font = NSFontManager.shared.convert(font, toHaveTrait: .italicFontMask) }
-            var attributes: [NSAttributedString.Key: Any] = [
-                .font: font, .foregroundColor: foreground, .paragraphStyle: paragraph
-            ]
-            // Citation links collapse into the trailing source badge; all other links remain directly clickable in prose.
-            if skippedCitations[runIndex] { continue }
-            if run.imageURL == nil, let link = run.link, ChatSourceTextView.isDirectOpenableLink(link) {
-                attributes[.link] = link
-                attributes[.foregroundColor] = linkColor
-                attributes[.underlineStyle] = NSUnderlineStyle.single.rawValue
-                attributes[.cursor] = NSCursor.pointingHand
-            }
-            if intent.contains(.strikethrough) { attributes[.strikethroughStyle] = NSUnderlineStyle.single.rawValue }
-            if let url = run.imageURL {
-                if let formula = ChatMath.formula(url) {
-                    if let rendered = ChatMathRenderer.render(formula, color: foreground) {
-                        let attachment = NSTextAttachment()
-                        attachment.image = rendered.image
-                        attachment.bounds = NSRect(x: 0, y: -rendered.descent,
-                            width: rendered.image.size.width, height: rendered.image.size.height)
-                        let fragment = NSMutableAttributedString(attachment: attachment)
-                        fragment.addAttribute(.chatSelectionText, value: formula.source, range: NSRange(location: 0, length: fragment.length))
-                        result.append(fragment)
-                    } else {
-                        result.append(NSAttributedString(string: formula.source, attributes: attributes))
-                    }
-                    continue
-                }
-                let image = images[url].flatMap(NSImage.init(data:)) ?? MingCute.image("photo")
-                let attachment = NSTextAttachment()
-                attachment.image = image
-                attachment.bounds = NSRect(x: 0, y: -2, width: min(120, 14 * image.size.width / max(1, image.size.height)), height: 14)
+        let entry = ChatInlineTextMeasurer.shared.entry(for: renderKey) {
+            let result = NSMutableAttributedString()
+            let paragraph = NSMutableParagraphStyle()
+            paragraph.lineSpacing = TextStyle(size: 14, weight: 400, mode: .default).lineHeight - 14 * 1.2
+            var hasSources = false
+            if let bullet {
+                let attachment = ChatMarkdownCache.shared.bulletAttachment(for: bullet, color: foreground)
                 let fragment = NSMutableAttributedString(attachment: attachment)
-                attributes[.chatSelectionText] = runTexts[runIndex]
-                fragment.addAttributes(attributes, range: NSRange(location: 0, length: fragment.length))
+                fragment.addAttributes([
+                    .font: NSFont.systemFont(ofSize: 14, weight: weight),
+                    .paragraphStyle: paragraph,
+                    .chatSelectionText: bullet.selectionText
+                ], range: NSRange(location: 0, length: fragment.length))
                 result.append(fragment)
             } else {
-                var text = runTexts[runIndex]
-                if intent.contains(.code) {
-                    text = " " + text + " "
-                    attributes[.font] = NSFont.monospacedSystemFont(ofSize: 13, weight: .regular)
-                    attributes[.chatInlineCode] = background
+                let runs = Array(content.runs)
+                var runTexts = runs.map { String(content[$0.range].characters) }
+                var skippedCitations = ChatSourceTextView.citationRunFlags(in: content)
+                let citationSeparators = CharacterSet.whitespaces.union(CharacterSet(charactersIn: "、,，;；/"))
+                let wrapperPairs: [(open: String, close: String)] = [("（", "）"), ("(", ")"), ("【", "】"), ("[", "]")]
+                var cleanedWrappers = true
+                while cleanedWrappers {
+                    cleanedWrappers = false
+                    for idx in runs.indices where !skippedCitations[idx] && runs[idx].link == nil && runs[idx].imageURL == nil {
+                        guard idx > 0, idx + 1 < runs.count,
+                              skippedCitations[idx - 1], skippedCitations[idx + 1],
+                              runTexts[idx].trimmingCharacters(in: citationSeparators).isEmpty else { continue }
+                        skippedCitations[idx] = true
+                        cleanedWrappers = true
+                    }
+                    var idx = 0
+                    while idx < runs.count {
+                        guard skippedCitations[idx] else { idx += 1; continue }
+                        var end = idx
+                        while end + 1 < runs.count, skippedCitations[end + 1] { end += 1 }
+                        if idx > 0, end + 1 < runs.count,
+                           runs[idx - 1].link == nil, runs[idx - 1].imageURL == nil,
+                           runs[end + 1].link == nil, runs[end + 1].imageURL == nil {
+                            let beforeTrimmed = Self.trimTrailingSpacesAndTabs(runTexts[idx - 1])
+                            let afterTrimmed = Self.trimLeadingSpacesAndTabs(runTexts[end + 1])
+                            for pair in wrapperPairs where beforeTrimmed.hasSuffix(pair.open) && afterTrimmed.hasPrefix(pair.close) {
+                                runTexts[idx - 1] = String(beforeTrimmed.dropLast(pair.open.count))
+                                runTexts[end + 1] = String(afterTrimmed.dropFirst(pair.close.count))
+                                if runTexts[idx - 1].isEmpty { skippedCitations[idx - 1] = true }
+                                if runTexts[end + 1].isEmpty { skippedCitations[end + 1] = true }
+                                cleanedWrappers = true
+                                break
+                            }
+                        }
+                        idx = end + 1
+                    }
                 }
-                result.append(NSAttributedString(string: text, attributes: attributes))
+                let sources = ChatSourceTextView.sources(in: content)
+                if !sources.isEmpty, let lastVisible = runs.indices.last(where: { !skippedCitations[$0] }),
+                   runs[lastVisible].link == nil, runs[lastVisible].imageURL == nil {
+                    runTexts[lastVisible] = Self.trimTrailingSpacesAndTabs(runTexts[lastVisible])
+                }
+                for (runIndex, run) in runs.enumerated() {
+                    let intent = run.inlinePresentationIntent ?? []
+                    var font = monospaced ? NSFont.monospacedSystemFont(ofSize: 14, weight: .regular)
+                        : monospacedDigits ? NSFont.monospacedDigitSystemFont(ofSize: 14, weight: weight)
+                        : NSFont.systemFont(ofSize: 14, weight: weight)
+                    if intent.contains(.stronglyEmphasized) { font = NSFont.systemFont(ofSize: 14, weight: .bold) }
+                    if intent.contains(.emphasized) { font = NSFontManager.shared.convert(font, toHaveTrait: .italicFontMask) }
+                    var attributes: [NSAttributedString.Key: Any] = [
+                        .font: font, .foregroundColor: foreground, .paragraphStyle: paragraph
+                    ]
+                    // Citation links collapse into the trailing source badge; all other links remain directly clickable in prose.
+                    if skippedCitations[runIndex] { continue }
+                    if run.imageURL == nil, let link = run.link, ChatSourceTextView.isDirectOpenableLink(link) {
+                        attributes[.link] = link
+                        attributes[.foregroundColor] = linkColor
+                        attributes[.underlineStyle] = NSUnderlineStyle.single.rawValue
+                        attributes[.cursor] = NSCursor.pointingHand
+                    }
+                    if intent.contains(.strikethrough) { attributes[.strikethroughStyle] = NSUnderlineStyle.single.rawValue }
+                    if let url = run.imageURL {
+                        if let formula = ChatMath.formula(url) {
+                            if let rendered = ChatMathRenderer.render(formula, color: foreground) {
+                                let attachment = NSTextAttachment()
+                                attachment.image = rendered.image
+                                attachment.bounds = NSRect(x: 0, y: -rendered.descent,
+                                    width: rendered.image.size.width, height: rendered.image.size.height)
+                                let fragment = NSMutableAttributedString(attachment: attachment)
+                                fragment.addAttribute(.chatSelectionText, value: formula.source, range: NSRange(location: 0, length: fragment.length))
+                                result.append(fragment)
+                            } else {
+                                result.append(NSAttributedString(string: formula.source, attributes: attributes))
+                            }
+                            continue
+                        }
+                        let image = images[url].flatMap(NSImage.init(data:)) ?? MingCute.image("photo")
+                        let attachment = NSTextAttachment()
+                        attachment.image = image
+                        attachment.bounds = NSRect(x: 0, y: -2, width: min(120, 14 * image.size.width / max(1, image.size.height)), height: 14)
+                        let fragment = NSMutableAttributedString(attachment: attachment)
+                        attributes[.chatSelectionText] = runTexts[runIndex]
+                        fragment.addAttributes(attributes, range: NSRange(location: 0, length: fragment.length))
+                        result.append(fragment)
+                    } else {
+                        var text = runTexts[runIndex]
+                        if intent.contains(.code) {
+                            text = " " + text + " "
+                            attributes[.font] = NSFont.monospacedSystemFont(ofSize: 13, weight: .regular)
+                            attributes[.chatInlineCode] = background
+                        }
+                        result.append(NSAttributedString(string: text, attributes: attributes))
+                    }
+                }
+                if let first = sources.first {
+                    hasSources = true
+                    result.append(NSAttributedString(string: " ", attributes: [.font: NSFont.systemFont(ofSize: 14)]))
+                    let name = sourceName?.trimmingCharacters(in: .whitespacesAndNewlines)
+                    let attachment = ChatSourceTextView.badgeAttachment(
+                        name: name.flatMap { $0.isEmpty ? nil : $0 } ?? ChatSourceTextView.domain(first),
+                        count: sources.count, foreground: foreground, background: background)
+                    let fragment = NSMutableAttributedString(attachment: attachment)
+                    fragment.addAttributes([.link: first, .chatSources: sources, .cursor: NSCursor.arrow], range: NSRange(location: 0, length: fragment.length))
+                    result.append(fragment)
+                }
             }
+            return (result, hasSources)
         }
-        if let first = sources.first {
-            hasSources = true
-            result.append(NSAttributedString(string: " ", attributes: [.font: NSFont.systemFont(ofSize: 14)]))
-            let name = sourceName?.trimmingCharacters(in: .whitespacesAndNewlines)
-            let attachment = ChatSourceTextView.badgeAttachment(
-                name: name.flatMap { $0.isEmpty ? nil : $0 } ?? ChatSourceTextView.domain(first),
-                count: sources.count, foreground: foreground, background: background)
-            let fragment = NSMutableAttributedString(attachment: attachment)
-            fragment.addAttributes([.link: first, .chatSources: sources, .cursor: NSCursor.arrow], range: NSRange(location: 0, length: fragment.length))
-            result.append(fragment)
-        }
-        }
+        context.coordinator.entry = entry
         if let sourceView = view as? ChatSourceTextView {
-            sourceView.hasSourceBadges = hasSources
+            sourceView.hasSourceBadges = entry.hasSources
         }
-        context.coordinator.update(result, monospaced: monospaced, needsNaturalWidth: shrinkToFit && !monospaced)
-        if view.textStorage?.isEqual(to: result) != true { view.textStorage?.setAttributedString(result) }
+        if view.textStorage?.isEqual(to: entry.attributedString) != true {
+            view.textStorage?.setAttributedString(entry.attributedString)
+        }
     }
 
     func sizeThatFits(_ proposal: ProposedViewSize, nsView view: NSTextView, context: Context) -> CGSize? {

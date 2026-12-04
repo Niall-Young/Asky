@@ -199,6 +199,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         Task {
             await model.start()
             reminders.start()
+            // Warm up Metal shaders and offscreen windows once launch settles so first-open feels instant.
+            AgentCardMetalPipeline.warmUp()
+            do { try await Task.sleep(for: .milliseconds(1500)) } catch { return }
+            settingsWindow?.prewarmIfNeeded()
+            do { try await Task.sleep(for: .milliseconds(250)) } catch { return }
+            agentWindow?.prewarmIfNeeded()
         }
     }
 
