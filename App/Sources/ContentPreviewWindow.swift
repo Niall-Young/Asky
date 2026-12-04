@@ -5,6 +5,21 @@ import SwiftUI
 import Theme
 import ToolService
 
+/// An item in a multi-image gallery presented by `ContentPreviewWindow`.
+struct PreviewGalleryItem: Identifiable {
+    let id: String
+    let label: String
+    let file: PreviewFile?
+    let fallbackImage: NSImage?
+
+    init(id: String, label: String, file: PreviewFile? = nil, fallbackImage: NSImage? = nil) {
+        self.id = id
+        self.label = label
+        self.file = file
+        self.fallbackImage = fallbackImage
+    }
+}
+
 /// The chat and keyboard previews share the same glass and content views.
 @MainActor
 final class ContentPreviewWindow: NSWindowController, NSWindowDelegate {
@@ -15,6 +30,7 @@ final class ContentPreviewWindow: NSWindowController, NSWindowDelegate {
     private let presentation = WindowPresentation()
     private let chromeState = PreviewChromeState()
     private let zoomState = PreviewZoomState()
+    private let galleryState = PreviewGalleryState()
     private var restoredFrame: NSRect?
     private weak var originPanel: NSPanel?
     private var onBlur: (() -> Void)?
@@ -35,10 +51,37 @@ final class ContentPreviewWindow: NSWindowController, NSWindowDelegate {
             chromeState.isExpanded = false
             restoredFrame = nil
         }
+        galleryState.clear()
         let title = label.isEmpty ? NSLocalizedString("图片预览", comment: "") : label
+        chromeState.title = title
+        chromeState.counter = nil
         window.title = title
         zoomState.reset()
         install(PreviewImage(image: image, label: label, zoomState: zoomState), title: title, in: window)
+        presentation.show(window, level: level)
+    }
+
+    func show(gallery items: [PreviewGalleryItem], initialIndex: Int) {
+        guard !items.isEmpty else { return }
+        let clampedIndex = min(max(0, initialIndex), items.count - 1)
+        let level = NSApp.keyWindow?.level ?? .normal
+        let window = self.window ?? makeWindow()
+        if !window.isVisible {
+            chromeState.isExpanded = false
+            restoredFrame = nil
+        }
+        galleryState.configure(items: items, index: clampedIndex)
+        syncGalleryChrome(in: window)
+        zoomState.reset()
+        install(
+            PreviewGalleryView(
+                galleryState: galleryState,
+                zoomState: zoomState,
+                onSelect: { [weak self] index in self?.selectGalleryIndex(index) }
+            ),
+            title: chromeState.title,
+            in: window
+        )
         presentation.show(window, level: level)
     }
 
@@ -49,7 +92,10 @@ final class ContentPreviewWindow: NSWindowController, NSWindowDelegate {
             chromeState.isExpanded = false
             restoredFrame = nil
         }
+        galleryState.clear()
         let title = label.isEmpty ? (file.url?.lastPathComponent ?? NSLocalizedString("预览", comment: "")) : label
+        chromeState.title = title
+        chromeState.counter = nil
         window.title = title
         zoomState.reset()
         install(PreviewFileView(file: file, label: title, zoomState: zoomState), title: title, in: window)
@@ -63,6 +109,9 @@ final class ContentPreviewWindow: NSWindowController, NSWindowDelegate {
         originPanel = owner
         self.onBlur = onBlur
         chromeState.isExpanded = false
+        galleryState.clear()
+        chromeState.title = label
+        chromeState.counter = nil
         restoredFrame = nil
         zoomState.reset()
         panel.shortcut = shortcut
@@ -80,6 +129,25 @@ final class ContentPreviewWindow: NSWindowController, NSWindowDelegate {
         owner.addChildWindow(panel, ordered: .above)
         panel.orderFrontRegardless()
         panel.makeKey()
+    }
+
+    private func selectGalleryIndex(_ index: Int) {
+        guard galleryState.items.indices.contains(index), index != galleryState.currentIndex else { return }
+        galleryState.currentIndex = index
+        zoomState.reset()
+        if let window {
+            syncGalleryChrome(in: window)
+        }
+    }
+
+    private func syncGalleryChrome(in window: NSWindow) {
+        guard let item = galleryState.currentItem else { return }
+        let title = item.label.isEmpty ? NSLocalizedString("图片预览", comment: "") : item.label
+        chromeState.title = title
+        chromeState.counter = galleryState.items.count > 1
+            ? "\(galleryState.currentIndex + 1) / \(galleryState.items.count)"
+            : nil
+        window.title = title
     }
 
     private static let expandAnimationDuration: TimeInterval = 0.18
@@ -159,6 +227,8 @@ final class ContentPreviewWindow: NSWindowController, NSWindowDelegate {
             window.setFrame(target.integral, display: false)
         }
         chromeState.isExpanded = false
+        chromeState.counter = nil
+        galleryState.clear()
         restoredFrame = nil
         zoomState.reset()
         zoomState.isActive = false
@@ -244,6 +314,16 @@ final class ContentPreviewWindow: NSWindowController, NSWindowDelegate {
             toggleExpand()
             return true
         }
+        if flags.isEmpty, galleryState.items.count > 1 {
+            if event.keyCode == 123 { // Left Arrow
+                if galleryState.canGoPrevious { selectGalleryIndex(galleryState.currentIndex - 1) }
+                return true
+            }
+            if event.keyCode == 124 { // Right Arrow
+                if galleryState.canGoNext { selectGalleryIndex(galleryState.currentIndex + 1) }
+                return true
+            }
+        }
         guard zoomState.isActive else { return false }
         if flags == .command || flags == [.command, .shift] {
             if chars == "=" || chars == "+" {
@@ -304,6 +384,32 @@ final class ContentPreviewWindow: NSWindowController, NSWindowDelegate {
 @Observable
 private final class PreviewChromeState {
     var isExpanded = false
+    var title = ""
+    var counter: String?
+}
+
+@MainActor
+@Observable
+private final class PreviewGalleryState {
+    var items: [PreviewGalleryItem] = []
+    var currentIndex = 0
+
+    var currentItem: PreviewGalleryItem? {
+        items.indices.contains(currentIndex) ? items[currentIndex] : nil
+    }
+
+    var canGoPrevious: Bool { currentIndex > 0 }
+    var canGoNext: Bool { currentIndex + 1 < items.count }
+
+    func configure(items: [PreviewGalleryItem], index: Int) {
+        self.items = items
+        self.currentIndex = min(max(0, index), max(0, items.count - 1))
+    }
+
+    func clear() {
+        items = []
+        currentIndex = 0
+    }
 }
 
 @MainActor
@@ -370,12 +476,18 @@ private struct PreviewWindowChrome<Content: View>: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 8) {
-                HStack(spacing: 0) {
-                    Text(title)
+                HStack(spacing: 8) {
+                    Text(chromeState.title.isEmpty ? title : chromeState.title)
                         .font(.system(size: 16, weight: .semibold))
                         .foregroundStyle(ThemeColor.kText)
                         .lineLimit(1)
                         .truncationMode(.middle)
+                    if let counter = chromeState.counter {
+                        Text(counter)
+                            .font(.system(size: 12, weight: .medium).monospacedDigit())
+                            .foregroundStyle(ThemeColor.kTextSubtle)
+                            .fixedSize()
+                    }
                     Spacer(minLength: 0)
                 }
                 .frame(maxWidth: .infinity, minHeight: 28, alignment: .leading)
@@ -503,6 +615,64 @@ private struct PreviewFileView: View {
                 if !Task.isCancelled { result = .failure(error) }
             }
         }
+    }
+}
+
+private struct PreviewGalleryView: View {
+    let galleryState: PreviewGalleryState
+    let zoomState: PreviewZoomState
+    let onSelect: (Int) -> Void
+
+    var body: some View {
+        ZStack {
+            if let item = galleryState.currentItem {
+                Group {
+                    if let file = item.file, file.isAvailable {
+                        PreviewFileView(file: file, label: item.label, zoomState: zoomState)
+                    } else if let image = item.fallbackImage {
+                        PreviewImage(image: image, label: item.label, zoomState: zoomState)
+                    } else {
+                        Text(NSLocalizedString("无法预览此图片", comment: ""))
+                            .foregroundStyle(ThemeColor.kTextSubtle)
+                    }
+                }
+                .id(item.id)
+            }
+
+            if galleryState.items.count > 1 {
+                HStack {
+                    if galleryState.canGoPrevious {
+                        Button {
+                            onSelect(galleryState.currentIndex - 1)
+                        } label: {
+                            Image(systemName: "chevron.left")
+                                .font(.system(size: 13, weight: .semibold))
+                                .foregroundStyle(ThemeColor.kIcon)
+                                .frame(width: 32, height: 32)
+                        }
+                        .buttonStyle(PreviewGlassCircleButtonStyle())
+                        .help(NSLocalizedString("上一张图片", comment: ""))
+                        .accessibilityLabel(NSLocalizedString("上一张图片", comment: ""))
+                    }
+                    Spacer(minLength: 0)
+                    if galleryState.canGoNext {
+                        Button {
+                            onSelect(galleryState.currentIndex + 1)
+                        } label: {
+                            Image(systemName: "chevron.right")
+                                .font(.system(size: 13, weight: .semibold))
+                                .foregroundStyle(ThemeColor.kIcon)
+                                .frame(width: 32, height: 32)
+                        }
+                        .buttonStyle(PreviewGlassCircleButtonStyle())
+                        .help(NSLocalizedString("下一张图片", comment: ""))
+                        .accessibilityLabel(NSLocalizedString("下一张图片", comment: ""))
+                    }
+                }
+                .padding(.horizontal, 14)
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }
 

@@ -464,6 +464,22 @@ private enum AttachmentPreviewOpener {
         }
     }
 
+    static func openImageGallery(_ attachments: [AttachmentRef], initialIndex: Int,
+                                 fallbackImages: [String: NSImage] = [:]) {
+        let items = attachments.map { attachment -> PreviewGalleryItem in
+            let url = URL(filePath: attachment.path)
+            let fileName = url.lastPathComponent
+            let file = PreviewFile.image(url)
+            return PreviewGalleryItem(
+                id: attachment.id,
+                label: fileName,
+                file: file.isAvailable ? file : nil,
+                fallbackImage: fallbackImages[attachment.id]
+            )
+        }
+        ContentPreviewWindow.shared.show(gallery: items, initialIndex: initialIndex)
+    }
+
     static func openFile(_ attachment: AttachmentRef) {
         let url = URL(filePath: attachment.path)
         if let preview = PreviewFile(url: url), preview.isAvailable {
@@ -585,155 +601,243 @@ struct SentQuoteBubbleCard: View {
     }
 }
 
-/// Unified creative deck for sent attachments (images, files, and long pasted notes).
-/// Single items render as tactile hero artifacts (polaroid image, dog-eared paper note, frosted file card);
-/// multiple items fan out from a playful desk stack on click/focus with spring physics and collapse on pointer exit.
+/// Sent attachments separated by media type:
+/// - Images render in a Muse-style photo grid (capped at 9 tiles with a `+N` overflow badge)
+///   that opens the multi-image preview window on click.
+/// - Files and pasted notes render below as clean right-aligned cards.
 struct SentAttachmentDeck: View {
     let attachments: [AttachmentRef]
     let pastedTexts: [MessagePastedText]
     let accentColor: Color
 
-    @State private var clickExpanded = false
-    @State private var keyboardExpanded = false
-    @FocusState private var focused: Bool
+    @State private var showAllNonImages = false
+    @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    private var items: [ComposerTrayItem] {
-        attachments.map { .attachment($0) } + pastedTexts.map { .pastedText($0) }
+    private static let maxVisibleNonImages = 3
+
+    private var imageAttachments: [AttachmentRef] {
+        attachments.filter { $0.kind == .image }
     }
 
-    private var expanded: Bool { clickExpanded || keyboardExpanded }
-    private static let cardWidth: CGFloat = 94
-    private static let cardHeight: CGFloat = 86
-    private static let deckStride: CGFloat = 104
-    private static let deckContainerHeight: CGFloat = 106
+    private var nonImageItems: [ComposerTrayItem] {
+        attachments.filter { $0.kind != .image }.map { .attachment($0) }
+            + pastedTexts.map { .pastedText($0) }
+    }
 
     var body: some View {
-        if items.count == 1, let only = items.first {
-            singleArtifact(only)
-        } else if items.count > 1 {
-            stackedDeck
-        }
-    }
+        let images = imageAttachments
+        let others = nonImageItems
+        if !images.isEmpty || !others.isEmpty {
+            VStack(alignment: .trailing, spacing: 8) {
+                if images.count == 1, let only = images.first {
+                    SentHeroImageCard(attachment: only)
+                } else if images.count > 1 {
+                    SentImageGrid(attachments: images)
+                }
 
-    @ViewBuilder
-    private func singleArtifact(_ item: ComposerTrayItem) -> some View {
-        switch item {
-        case .attachment(let ref) where ref.kind == .image:
-            SentHeroImageCard(attachment: ref)
-        case .attachment(let ref):
-            SentTactileFileCard(attachment: ref, compact: false)
-        case .pastedText(let snippet):
-            SentDogEarNoteCard(snippet: snippet, accentColor: accentColor, compact: false)
-        }
-    }
-
-    private var stackedDeck: some View {
-        let count = items.count
-        let collapsedWidth: CGFloat = Self.cardWidth + CGFloat(min(count - 1, 2)) * 20 + 16
-        let expandedWidth: CGFloat = CGFloat(count) * Self.deckStride - 10 + 16
-        let contentWidth = expanded ? expandedWidth : collapsedWidth
-
-        return GeometryReader { geometry in
-            ScrollView(.horizontal) {
-                ZStack(alignment: .leading) {
-                    ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
-                        deckCard(for: item)
-                            .allowsHitTesting(expanded)
-                            .rotationEffect(.degrees(expanded ? 0 : stackRotation(index: index, total: count)))
-                            .offset(
-                                x: expanded ? CGFloat(index) * Self.deckStride : CGFloat(min(index, 2)) * 20,
-                                y: expanded ? 0 : stackVerticalOffset(index: index)
-                            )
-                            .opacity(expanded || index < 3 ? 1 : 0)
-                            .accessibilityHidden(!expanded && index >= 3)
-                            .zIndex(Double(index))
-                    }
-                }
-                .frame(width: contentWidth - 16, height: Self.deckContainerHeight, alignment: .leading)
-                .padding(.horizontal, 8)
-            }
-            .scrollIndicators(.hidden)
-            .scrollDisabled(!expanded)
-            .defaultScrollAnchor(.trailing)
-            .frame(width: min(contentWidth, geometry.size.width), height: Self.deckContainerHeight)
-            .overlay {
-                if !expanded {
-                    Color.clear
-                        .contentShape(.rect)
-                        .onTapGesture {
-                            clickExpanded = true
-                        }
+                if !others.isEmpty {
+                    nonImageList(others)
                 }
             }
-            .overlay(alignment: .bottomTrailing) {
-                if !expanded && count > 3 {
-                    Text("+\(count - 3)")
-                        .font(.system(size: 10.5, weight: .semibold))
-                        .foregroundStyle(.primary)
-                        .padding(.horizontal, 7)
-                        .padding(.vertical, 3)
-                        .background(.ultraThinMaterial, in: .capsule)
-                        .overlay(Capsule().strokeBorder(.white.opacity(0.25), lineWidth: 0.5))
-                        .padding(6)
-                        .allowsHitTesting(false)
-                }
-            }
-            .contentShape(.rect)
-            .onHover { isHovering in
-                if !isHovering {
-                    clickExpanded = false
-                }
-            }
-            .focusable().focused($focused).focusEffectDisabled()
-            .onKeyPress(.return) { toggleKeyboardExpanded(); return .handled }
-            .onKeyPress(.space) { toggleKeyboardExpanded(); return .handled }
-            .onKeyPress(.escape) { clickExpanded = false; keyboardExpanded = false; focused = false; return .handled }
-            .onChange(of: focused) { _, isFocused in
-                if !isFocused { keyboardExpanded = false }
-            }
-            .accessibilityAction { toggleKeyboardExpanded() }
-            .animation(reduceMotion ? nil : .spring(response: 0.32, dampingFraction: 0.82), value: expanded)
             .frame(maxWidth: .infinity, alignment: .trailing)
         }
-        .frame(height: Self.deckContainerHeight)
-    }
-
-    private func toggleKeyboardExpanded() {
-        if expanded {
-            clickExpanded = false
-            keyboardExpanded = false
-        } else {
-            keyboardExpanded = true
-        }
     }
 
     @ViewBuilder
-    private func deckCard(for item: ComposerTrayItem) -> some View {
-        switch item {
-        case .attachment(let ref) where ref.kind == .image:
-            SentPolaroidTile(attachment: ref, width: Self.cardWidth, height: Self.cardHeight)
-        case .attachment(let ref):
-            SentTactileFileCard(attachment: ref, compact: true)
-        case .pastedText(let snippet):
-            SentDogEarNoteCard(snippet: snippet, accentColor: accentColor, compact: true)
+    private func nonImageList(_ items: [ComposerTrayItem]) -> some View {
+        let visibleItems = showAllNonImages ? items : Array(items.prefix(Self.maxVisibleNonImages))
+        let hiddenCount = max(0, items.count - Self.maxVisibleNonImages)
+
+        VStack(alignment: .trailing, spacing: 6) {
+            ForEach(visibleItems) { item in
+                switch item {
+                case .attachment(let ref):
+                    SentTactileFileCard(attachment: ref, compact: false)
+                case .pastedText(let snippet):
+                    SentDogEarNoteCard(snippet: snippet, accentColor: accentColor, compact: false)
+                }
+            }
+
+            if hiddenCount > 0 {
+                Button {
+                    withAnimation(reduceMotion ? nil : .spring(response: 0.26, dampingFraction: 0.86)) {
+                        showAllNonImages.toggle()
+                    }
+                } label: {
+                    HStack(spacing: 4) {
+                        Text(showAllNonImages
+                             ? NSLocalizedString("收起", comment: "")
+                             : String(format: NSLocalizedString("展开其余 %d 个附件", comment: ""), hiddenCount))
+                        Image(systemName: showAllNonImages ? "chevron.up" : "chevron.down")
+                            .font(.system(size: 9.5, weight: .semibold))
+                    }
+                    .font(.system(size: 11.5, weight: .medium))
+                    .foregroundStyle(ThemeColor.kTextSubtle.color(for: colorScheme))
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 4)
+                    .background(
+                        Capsule().fill(colorScheme == .dark ? Color.white.opacity(0.08) : Color.black.opacity(0.05))
+                    )
+                }
+                .buttonStyle(.plain)
+            }
         }
     }
+}
 
-    private func stackRotation(index: Int, total: Int) -> Double {
-        if total == 2 { return index == 0 ? -5.5 : 4.5 }
-        return switch index {
-        case 0: -7.5
-        case 1: -1.0
-        default: 6.5
+/// Muse-style square photo grid capped at 9 tiles (`+N` scrim on the 9th tile when overflowing).
+/// Clicking any tile opens the full multi-image preview starting at that index.
+private struct SentImageGrid: View {
+    let attachments: [AttachmentRef]
+
+    private static let maxVisible = 9
+    private static let spacing: CGFloat = 3
+    private static let outerRadius: CGFloat = 16
+    private static let innerRadius: CGFloat = 4
+
+    @State private var loadedImages: [String: NSImage] = [:]
+
+    private var visibleCount: Int { min(attachments.count, Self.maxVisible) }
+    private var overflowCount: Int { max(0, attachments.count - Self.maxVisible) }
+    private var columns: Int { (visibleCount == 2 || visibleCount == 4) ? 2 : 3 }
+    private var tileSize: CGFloat { columns == 2 ? 128.5 : 86 }
+
+    private var rows: [[Int]] {
+        var result: [[Int]] = []
+        var idx = 0
+        while idx < visibleCount {
+            let end = min(idx + columns, visibleCount)
+            result.append(Array(idx..<end))
+            idx = end
         }
+        return result
     }
 
-    private func stackVerticalOffset(index: Int) -> CGFloat {
-        switch index {
-        case 0: 3
-        case 1: -1
-        default: 1
+    private func occupiedPositions(for gridRows: [[Int]]) -> Set<GridPosition> {
+        var set: Set<GridPosition> = []
+        for (rowIdx, row) in gridRows.enumerated() {
+            let colOffset = columns - row.count
+            for (localCol, _) in row.enumerated() {
+                set.insert(GridPosition(row: rowIdx, col: colOffset + localCol))
+            }
+        }
+        return set
+    }
+
+    private func cornerRadii(row: Int, col: Int, occupied: Set<GridPosition>) -> RectangleCornerRadii {
+        let hasTop = occupied.contains(GridPosition(row: row - 1, col: col))
+        let hasBottom = occupied.contains(GridPosition(row: row + 1, col: col))
+        let hasLeft = occupied.contains(GridPosition(row: row, col: col - 1))
+        let hasRight = occupied.contains(GridPosition(row: row, col: col + 1))
+
+        return RectangleCornerRadii(
+            topLeading: (!hasTop && !hasLeft) ? Self.outerRadius : Self.innerRadius,
+            bottomLeading: (!hasBottom && !hasLeft) ? Self.outerRadius : Self.innerRadius,
+            bottomTrailing: (!hasBottom && !hasRight) ? Self.outerRadius : Self.innerRadius,
+            topTrailing: (!hasTop && !hasRight) ? Self.outerRadius : Self.innerRadius
+        )
+    }
+
+    var body: some View {
+        let gridRows = rows
+        let occupied = occupiedPositions(for: gridRows)
+
+        VStack(alignment: .trailing, spacing: Self.spacing) {
+            ForEach(Array(gridRows.enumerated()), id: \.offset) { rowIdx, row in
+                let colOffset = columns - row.count
+                HStack(spacing: Self.spacing) {
+                    ForEach(Array(row.enumerated()), id: \.element) { localCol, itemIndex in
+                        let attachment = attachments[itemIndex]
+                        let col = colOffset + localCol
+                        let isOverflowTile = (itemIndex == Self.maxVisible - 1) && overflowCount > 0
+                        SentGridImageTile(
+                            attachment: attachment,
+                            size: tileSize,
+                            radii: cornerRadii(row: rowIdx, col: col, occupied: occupied),
+                            overflowCount: isOverflowTile ? overflowCount : 0,
+                            onLoaded: { image in loadedImages[attachment.id] = image },
+                            onTap: {
+                                AttachmentPreviewOpener.openImageGallery(
+                                    attachments,
+                                    initialIndex: itemIndex,
+                                    fallbackImages: loadedImages
+                                )
+                            }
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+private struct GridPosition: Hashable {
+    let row: Int
+    let col: Int
+}
+
+private struct SentGridImageTile: View {
+    let attachment: AttachmentRef
+    let size: CGFloat
+    let radii: RectangleCornerRadii
+    let overflowCount: Int
+    let onLoaded: (NSImage) -> Void
+    let onTap: () -> Void
+
+    @State private var loadedImage: NSImage?
+    @State private var hovering = false
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        let shape = UnevenRoundedRectangle(cornerRadii: radii, style: .continuous)
+        ZStack {
+            if let image = loadedImage {
+                Image(nsImage: image)
+                    .resizable()
+                    .scaledToFill()
+                    .frame(width: size, height: size)
+            } else {
+                Rectangle().fill(colorScheme == .dark ? Color.white.opacity(0.08) : Color.black.opacity(0.05))
+                Image(mingCute: "photo", size: 22)
+                    .foregroundStyle(ThemeColor.kIconSubtle.color(for: colorScheme))
+            }
+
+            if overflowCount > 0 {
+                Color.black.opacity(hovering ? 0.44 : 0.54)
+                Text("+\(overflowCount)")
+                    .font(.system(size: 20, weight: .semibold).monospacedDigit())
+                    .foregroundStyle(.white)
+            } else if hovering {
+                Color.white.opacity(colorScheme == .dark ? 0.08 : 0.12)
+            }
+        }
+        .frame(width: size, height: size)
+        .clipShape(shape)
+        .overlay(shape.strokeBorder(.white.opacity(colorScheme == .dark ? 0.14 : 0.65), lineWidth: 0.75))
+        .contentShape(shape)
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.14), value: hovering)
+        .onHover { hovering = $0 }
+        .onTapGesture(perform: onTap)
+        .accessibilityAddTraits(.isButton)
+        .accessibilityLabel(
+            overflowCount > 0
+                ? String(format: NSLocalizedString("查看全部图片，还有 %d 张", comment: ""), overflowCount)
+                : URL(filePath: attachment.path).lastPathComponent
+        )
+        .task(id: attachment.id) {
+            let ref = attachment
+            let image = await Task.detached(priority: .utility) { () -> NSImage? in
+                if let thumb = ComposerAttachmentService.preview(ref).thumbnail, let img = NSImage(data: thumb) {
+                    return img
+                }
+                return NSImage(contentsOfFile: ref.path)
+            }.value
+            if let image {
+                loadedImage = image
+                onLoaded(image)
+            }
         }
     }
 }
@@ -779,43 +883,6 @@ private struct SentHeroImageCard: View {
                     return img
                 }
                 return NSImage(contentsOfFile: ref.path)
-            }.value
-        }
-    }
-}
-
-private struct SentPolaroidTile: View {
-    let attachment: AttachmentRef
-    let width: CGFloat
-    let height: CGFloat
-    @State private var thumbnail: Data?
-    @Environment(\.colorScheme) private var colorScheme
-
-    var body: some View {
-        let shape = RoundedRectangle(cornerRadius: 14, style: .continuous)
-        ZStack {
-            if let thumbnail, let image = NSImage(data: thumbnail) {
-                Image(nsImage: image)
-                    .resizable()
-                    .scaledToFill()
-            } else {
-                Rectangle().fill(colorScheme == .dark ? Color.white.opacity(0.08) : Color.black.opacity(0.05))
-                Image(mingCute: "photo", size: 22)
-                    .foregroundStyle(ThemeColor.kIconSubtle.color(for: colorScheme))
-            }
-        }
-        .frame(width: width, height: height)
-        .clipShape(shape)
-        .overlay(shape.strokeBorder(.white.opacity(colorScheme == .dark ? 0.22 : 0.8), lineWidth: 1.5))
-        .shadow(color: .black.opacity(colorScheme == .dark ? 0.32 : 0.12), radius: 6, y: 2)
-        .contentShape(shape)
-        .onTapGesture {
-            AttachmentPreviewOpener.openImage(attachment, fallbackData: thumbnail)
-        }
-        .task(id: attachment.id) {
-            let ref = attachment
-            thumbnail = await Task.detached(priority: .utility) {
-                ComposerAttachmentService.preview(ref).thumbnail
             }.value
         }
     }
@@ -904,8 +971,7 @@ private struct SentTactileFileCard: View {
         .background(shape.fill(cardFill))
         .overlay(shape.strokeBorder(colorScheme == .dark ? .white.opacity(0.12) : .black.opacity(0.08), lineWidth: 0.75))
         .shadow(color: .black.opacity(colorScheme == .dark ? 0.28 : 0.08), radius: hovering ? 8 : 4, y: hovering ? 3 : 1.5)
-        .rotationEffect(.degrees(compact ? 0 : (hovering ? 0 : -1.2)))
-        .offset(y: compact ? 0 : (hovering ? -2 : 0))
+        .offset(y: compact ? 0 : (hovering ? -1.5 : 0))
         .animation(reduceMotion ? nil : .spring(response: 0.26, dampingFraction: 0.82), value: hovering)
         .contentShape(shape)
         .onHover { hovering = $0 }
@@ -987,8 +1053,7 @@ private struct SentDogEarNoteCard: View {
         }
         .overlay(shape.strokeBorder(colorScheme == .dark ? .white.opacity(0.12) : .black.opacity(0.09), lineWidth: 0.75))
         .shadow(color: .black.opacity(colorScheme == .dark ? 0.30 : 0.09), radius: hovering ? 9 : 4.5, y: hovering ? 3.5 : 1.5)
-        .rotationEffect(.degrees(compact ? 0 : (hovering ? 0 : -1.4)))
-        .offset(y: compact ? 0 : (hovering ? -2 : 0))
+        .offset(y: compact ? 0 : (hovering ? -1.5 : 0))
         .animation(reduceMotion ? nil : .spring(response: 0.26, dampingFraction: 0.82), value: hovering)
         .contentShape(shape)
         .onHover { hovering = $0 }
