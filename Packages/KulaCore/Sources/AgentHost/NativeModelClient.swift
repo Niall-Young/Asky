@@ -59,9 +59,10 @@ public struct NativeCompletion: Sendable {
     public var text: String
     public var calls: [JSONValue]
     var cacheUsage: PromptCacheUsage?
+    public var promptTokens: Int?
     public var reasoningContent: String?
-    public init(text: String = "", calls: [JSONValue] = [], reasoningContent: String? = nil) {
-        self.text = text; self.calls = calls; self.reasoningContent = reasoningContent
+    public init(text: String = "", calls: [JSONValue] = [], promptTokens: Int? = nil, reasoningContent: String? = nil) {
+        self.text = text; self.calls = calls; self.promptTokens = promptTokens; self.reasoningContent = reasoningContent
     }
     var message: JSONValue {
         var value: [String: JSONValue] = ["role": "assistant", "content": .string(text)]
@@ -345,9 +346,13 @@ struct NativeCompletionDecoder {
     var bytes = 0
     var reasoning = ""
     var cacheUsage: PromptCacheUsage?
+    var promptTokens: Int?
     mutating func consume(_ value: JSONValue) throws -> String? {
         if let err = value["error"] { throw NativeModelError.failure(NativeModelError.classifyProviderError(err)) }
-        if let usage = PromptCacheUsage(value["usage"]) { cacheUsage = usage }
+        if let usage = value["usage"] {
+            if let cache = PromptCacheUsage(usage) { cacheUsage = cache }
+            if let parsed = Self.parsePromptTokens(usage) { promptTokens = parsed }
+        }
         guard let choice = value["choices"]?.arrayValue?.first else { return nil } // usage / heartbeat
         if let reason = choice["finish_reason"]?.stringValue { finish = reason }
         let delta = choice["delta"] ?? choice["message"] ?? [:]
@@ -396,9 +401,30 @@ struct NativeCompletionDecoder {
             }
             return ["id": .string(id), "type": "function", "function": ["name": .string(name), "arguments": .string(raw)]]
         }
-        var reply = NativeCompletion(text: text, calls: tools, reasoningContent: reasoning.isEmpty ? nil : reasoning)
+        var reply = NativeCompletion(text: text, calls: tools, promptTokens: promptTokens, reasoningContent: reasoning.isEmpty ? nil : reasoning)
         reply.cacheUsage = cacheUsage
         return reply
+    }
+
+    private static func parsePromptTokens(_ usage: JSONValue) -> Int? {
+        func nonNegativeInt(_ value: JSONValue?) -> Int? {
+            guard let int = value?.numberValue.flatMap(Int.init(exactly:)), int >= 0 else { return nil }
+            return int
+        }
+        if let total = nonNegativeInt(usage["prompt_tokens"]) {
+            return total
+        }
+        if let hit = nonNegativeInt(usage["prompt_cache_hit_tokens"]),
+           let miss = nonNegativeInt(usage["prompt_cache_miss_tokens"]) {
+            return hit + miss
+        }
+        let input = nonNegativeInt(usage["input_tokens"])
+        let read = nonNegativeInt(usage["cache_read_input_tokens"])
+        let creation = nonNegativeInt(usage["cache_creation_input_tokens"])
+        if input != nil || read != nil || creation != nil {
+            return (input ?? 0) + (read ?? 0) + (creation ?? 0)
+        }
+        return nil
     }
 }
 

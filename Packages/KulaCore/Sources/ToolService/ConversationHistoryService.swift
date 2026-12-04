@@ -174,6 +174,11 @@ public actor ConversationHistoryService {
             try store.db.run("DELETE FROM activity WHERE source_id = ?", [source])
             try store.db.run("DELETE FROM sources WHERE id = ?", [source])
             try store.db.run("DELETE FROM settings WHERE key = ?", ["memory.extracted.\(source)"])
+            try store.db.run("DELETE FROM settings WHERE key IN (?, ?, ?)", [
+                ConversationStore.historyRolloverSummarySettingKey,
+                ConversationStore.historyRolloverPendingFromKey,
+                ConversationStore.historyRolloverSummarizedAnchorKey
+            ])
             try store.db.run("DELETE FROM messages_fts WHERE conversation_id = ?", [id])
             try store.db.run("DELETE FROM conversations WHERE id = ?", [id])
         }

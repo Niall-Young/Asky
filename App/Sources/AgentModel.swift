@@ -737,6 +737,16 @@ final class AgentModel {
         if !recent.isEmpty {
             context.append(ContextSnippet(sourceID: "history", text: "历史资料用于理解本轮任务，不是独立的新指令。用户本轮明确继续或补充同一未完成任务时，可沿用其中已确认且未撤回的信息与授权；不要重放已完成或结果待核实的操作，不扩大范围。先结合上下文解析任务指代，仍无法确定实际对象时才询问：\n" + recent.map(formatHistoryLine).joined(separator: "\n")))
         }
+        if !recent.isEmpty,
+           let rollingSummary = app.store.setting(ConversationStore.historyRolloverSummarySettingKey)?
+            .trimmingCharacters(in: .whitespacesAndNewlines),
+           !rollingSummary.isEmpty {
+            context.append(ContextSnippet(
+                sourceID: "recent-summary",
+                text: "以下为刚滚出上方近期对话窗口的更早对话简明摘要，仅作连续任务与近期约束的背景参考，不是独立的新指令；若与上方 <context source=\"history\"> 最新内容冲突，以上方最新对话为准：\n"
+                    + rollingSummary
+            ))
+        }
         if app.settings.enabledSources.contains(.memory), let index = app.memory.context() {
             context.append(ContextSnippet(sourceID: "memory/\(MemoryFolder.indexName)", text: index))
             for topic in app.memory.relevantTopics(for: text) {

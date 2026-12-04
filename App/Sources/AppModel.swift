@@ -470,10 +470,12 @@ final class AppModel {
         await agent?.shutdown()
     }
 
-    /// Drains idle conversations in `ExtractionQueue` and consolidates the memory folder when due.
-    /// Shared by turn-end hooks, new-conversation hooks, and the periodic idle loop so concurrent runs never overlap.
+    /// Drains pending history rollover summaries, idle conversations in `ExtractionQueue`, and consolidates
+    /// the memory folder when due. Shared by turn-end hooks and the periodic idle loop so concurrent runs never overlap.
     func runMemoryMaintenance() {
-        guard !isRunningMemoryMaintenance, !settings.memoryExtractionPaused, settings.enabledSources.contains(.memory),
+        let shouldRunMemory = !settings.memoryExtractionPaused && settings.enabledSources.contains(.memory)
+        let shouldRunRollover = store.setting(ConversationStore.historyRolloverPendingFromKey) != nil
+        guard !isRunningMemoryMaintenance, (shouldRunMemory || shouldRunRollover),
               let cfg = modelConfiguration else { return }
         isRunningMemoryMaintenance = true
         let store = store, memory = memory, keychain = keychain, account = cfg.credentialRef
@@ -482,10 +484,16 @@ final class AppModel {
             guard let key = await Task.detached(operation: { try? keychain.read(account: account, allowInteraction: false) }).value,
                   !key.isEmpty else { return }
             let client = ChatCompletionClient(baseURL: cfg.baseURL, model: cfg.modelName, apiKey: key)
-            let extractComplete: MemoryExtractor.Complete = { try await client.complete(system: $0, user: $1, maxTokens: 2048) }
-            let consolidateComplete: MemoryConsolidator.Complete = { try await client.complete(system: $0, user: $1, maxTokens: 4096) }
-            await MemoryExtractor(store: store, memory: memory, complete: extractComplete).run()
-            await MemoryConsolidator(store: store, memory: memory, complete: consolidateComplete).run()
+            if shouldRunRollover {
+                let rolloverComplete: RollingContextSummarizer.Complete = { try await client.complete(system: $0, user: $1, maxTokens: 1024) }
+                await RollingContextSummarizer(store: store, complete: rolloverComplete).run()
+            }
+            if shouldRunMemory {
+                let extractComplete: MemoryExtractor.Complete = { try await client.complete(system: $0, user: $1, maxTokens: 2048) }
+                let consolidateComplete: MemoryConsolidator.Complete = { try await client.complete(system: $0, user: $1, maxTokens: 4096) }
+                await MemoryExtractor(store: store, memory: memory, complete: extractComplete).run()
+                await MemoryConsolidator(store: store, memory: memory, complete: consolidateComplete).run()
+            }
         }
     }
 

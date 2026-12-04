@@ -482,6 +482,16 @@ public struct ConversationStore: Sendable {
     }
 
     public static let historyAnchorSettingKey = "agent.historyAnchorMessageID"
+    public static let historyRolloverSummarySettingKey = "agent.historyRolloverSummary"
+    public static let historyRolloverPendingFromKey = "agent.historyRolloverPendingFromMessageID"
+    public static let historyRolloverSummarizedAnchorKey = "agent.historyRolloverSummarizedAnchorID"
+
+    /// Clears any cached rolling summary state (e.g. after deleting history).
+    public static func clearRollingSummary(in store: LocalStore) {
+        store.setSetting(historyRolloverSummarySettingKey, nil)
+        store.setSetting(historyRolloverPendingFromKey, nil)
+        store.setSetting(historyRolloverSummarizedAnchorKey, nil)
+    }
 
     /// UTF-8 byte cost used to bound history context snippets.
     public static func contextByteCount(_ message: StoredMessage) -> Int {
@@ -507,6 +517,17 @@ public struct ConversationStore: Sendable {
         return rows.map(Self.decode)
     }
 
+    /// Chronological user/assistant messages from `start` (inclusive) up to `end` (exclusive).
+    public func dialogue(from start: StoredMessage, before end: StoredMessage, limit: Int = 200) -> [StoredMessage] {
+        let rows = (try? db.query("""
+            SELECT * FROM messages WHERE role IN ('user', 'assistant')
+              AND (created_at > ? OR (created_at = ? AND id >= ?))
+              AND (created_at < ? OR (created_at = ? AND id < ?))
+            ORDER BY created_at ASC, id ASC LIMIT ?
+            """, [start.createdAt, start.createdAt, start.id, end.createdAt, end.createdAt, end.id, limit])) ?? []
+        return rows.map(Self.decode)
+    }
+
     /// Append-only history window for prompt prefix caching.
     /// Keeps the starting anchor fixed across consecutive turns until the window exceeds `maxBytes`
     /// or `maxMessages`, then rolls the anchor forward in one batch to leave headroom for future appends.
@@ -517,7 +538,8 @@ public struct ConversationStore: Sendable {
         maxMessages: Int = 80,
         rolloverMessages: Int = 40
     ) -> [StoredMessage] {
-        if let anchorID = store.setting(Self.historyAnchorSettingKey),
+        let previousAnchorID = store.setting(Self.historyAnchorSettingKey)
+        if let anchorID = previousAnchorID,
            let anchor = message(anchorID),
            anchor.role == "user" || anchor.role == "assistant" {
             let current = dialogue(from: anchor, limit: maxMessages + 1)
@@ -543,7 +565,16 @@ public struct ConversationStore: Sendable {
             }
         }
         selected.reverse()
-        store.setSetting(Self.historyAnchorSettingKey, selected.first?.id)
+        let newAnchorID = selected.first?.id
+        store.setSetting(Self.historyAnchorSettingKey, newAnchorID)
+        if let newAnchorID {
+            if let previousAnchorID, previousAnchorID != newAnchorID,
+               store.setting(Self.historyRolloverPendingFromKey) == nil {
+                store.setSetting(Self.historyRolloverPendingFromKey, previousAnchorID)
+            }
+        } else {
+            Self.clearRollingSummary(in: store)
+        }
         return selected
     }
 
