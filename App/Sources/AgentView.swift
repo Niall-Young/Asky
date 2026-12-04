@@ -2997,14 +2997,14 @@ private struct Composer: View {
                     .glassEffect(.regular, in: composerShape)
                     .overlay(alignment: .bottom) {
                         composerForeground
-                            .frame(height: targetHeight)
+                            .frame(height: targetHeight, alignment: .bottom)
                             .clipShape(composerShape)
                     }
                     .glassEffect(.identity)
             }
         } else {
             composerForeground
-                .frame(height: targetHeight)
+                .frame(height: targetHeight, alignment: .bottom)
                 .clipShape(composerShape)
                 .nativeGlassBackground(in: composerShape)
         }
