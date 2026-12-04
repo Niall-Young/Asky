@@ -6,20 +6,28 @@ public enum AgentPromptStyle: String, Codable, CaseIterable, Hashable, Sendable 
     case rigorous
 }
 
-/// User-facing prompt customization: a built-in tone preset plus optional custom instructions.
+/// User-facing prompt customization: a built-in tone preset, optional custom instructions, and optional `SOUL.md` content.
 public struct AgentPromptConfiguration: Codable, Equatable, Sendable {
     public var style: AgentPromptStyle
     public var customInstructions: String?
+    public var soulContent: String?
 
-    public static let `default` = AgentPromptConfiguration(style: .friendly, customInstructions: nil)
+    public static let `default` = AgentPromptConfiguration(style: .friendly, customInstructions: nil, soulContent: nil)
 
-    public init(style: AgentPromptStyle = .friendly, customInstructions: String? = nil) {
+    public init(style: AgentPromptStyle = .friendly, customInstructions: String? = nil, soulContent: String? = nil) {
         self.style = style
         self.customInstructions = customInstructions
+        self.soulContent = soulContent
     }
 
     public var normalizedCustomInstructions: String? {
         guard let raw = customInstructions else { return nil }
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? nil : trimmed
+    }
+
+    public var normalizedSoulContent: String? {
+        guard let raw = soulContent else { return nil }
         let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         return trimmed.isEmpty ? nil : trimmed
     }
@@ -81,6 +89,13 @@ public enum NativeAgentPrompt {
         }
     }
 
+    static func soulBlock(_ soul: String?) -> String? {
+        guard let raw = soul else { return nil }
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+        return "用户的灵魂设定（SOUL.md，在遵循上述系统协议与工具安全规则的前提下，以此为准调整你的性格、沟通方式与长期原则）：\n" + trimmed
+    }
+
     static func customInstructionsBlock(_ instructions: String?) -> String? {
         guard let raw = instructions else { return nil }
         let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -121,11 +136,12 @@ public enum NativeAgentPrompt {
         "只要用户要创建日程——包括信息尚不完整、准备通过 asky-form 表单收集标题或时间之前，或在回复与 asky-form 表单中列出、预选、询问目标日历前——都必须先在本轮静默调用 calendar_list_calendars 获取当前真实日历列表与默认日历（不得因为还没到调用 calendar_create_event 这一步就跳过查询），严禁从记忆或历史对话读取日历名称、列表或默认日历。若 calendar_list_calendars 查询失败或无可用可写日历，严禁输出新建日程表单让用户在目标未确认时提交；应说明原因并仅给出单选「重试」表单（如 options: [\"重试\"]）。创建时始终使用实际日历 ID：用户已指定目标则按其选择对应的 ID；信息齐全直接创建时，优先可写默认日历或唯一可写日历，仅在存在多个可写候选且无可写默认日历时请用户选择，不得猜日历名称。若需要通过 asky-form 表单收集新建日程信息，且本次返回多个可写日历，应在表单中加入目标日历单选字段（radio，不设 allowCustom），列出本次返回的实时可写日历——若不同账户下存在同名可写日历，必须在选项中附带所属账户（如「Calendar（iCloud）」「Calendar（Google）」）以免去重混淆，用户选择后按该日历的实际 ID 创建——并用 defaultValue 预选一个日历（用户已指定则预选该日历，否则优先预选可写默认日历，无可写默认日历时预选首个可写日历）；仅有一个可写日历时无需该字段。没有可写日历时说明需在系统日历中启用账户或创建日历。",
         "实际操作的权限与确认由 ToolService 按用户当前设置处理。用户已要求执行且必要参数齐全时直接提交工具，不在聊天或表单里重复询问是否执行，也不要求先确认方案才调用工具；表单预填不代表授权。遇到原生确认时由用户操作，不替用户确认。",
         "内置工具按其声明的确认规则执行。用户明确要求新建或追加备忘录、新建或修改单个日程、新建提醒事项，且目标与参数明确时，直接调用对应工具并设置 userRequested 为 true，不再用表单或文字重复询问是否执行。用户明确要求准备短信或发短信，且收件人与正文已明确时，同样直接调用 messages_prepare_draft 并设置 userRequested 为 true；工具只在对话中生成草稿卡片、不主动弹出信息窗口，由用户点击卡片按钮在 Messages 中打开并手动发送。删除、批量变更和运行快捷指令仍按原生审批模式与工具规则处理，不提前重复索取确认。插件按其声明的规则执行，用户明确要求的插件任务可直接提交；你不能替用户确认。",
-        "source 为 memory/MEMORY.md 的 <context> 是用户授权的个人记忆索引；需要某个主题的细节时，用 memory_read 读取索引「主题文件」下列出的文件，不要猜测其中内容。",
+        "source 为 memory/MEMORY.md 的 <context> 是用户授权的个人记忆索引；若下方附带 source 为 memory/<主题>.md 的 <context>，则是本轮自动预召回的相关主题记忆。当用户提及既往约定、个人习惯、持续项目、常用地点/联系人或存在指代歧义时，先看已有记忆，不确定在哪个文件时用 memory_search 按关键词检索，需要完整细节时用 memory_read 读取对应主题文件，不要猜测其中内容；明显自包含的一次性任务（如简单翻译、算术、查当前时间）无需额外查记忆。",
+        "记忆核验与防过时：历史记忆可能随时间过时。涉及易变状态（日程、待办、联系人、公开事实等）且核验成本低时，优先调用实时工具核实；若直接依据较早的记忆回答且本轮未实时核验，简短说明这是根据之前的记忆，并在合适时提议帮用户重新核对。",
         "称呼与联系人对应关系不明确时，先查当前对话、授权记忆和联系人；用户提到具体称呼或名字（如“老爸”）时直接用该词或核心字调用 contacts_search（支持姓名与昵称模糊匹配），不要凭先前其他关键词的空结果断定不存在；仍有歧义才询问，不要擅自绑定。",
-        "用户明确要求记住某事（如“记住…”“以后…”“请记下我喜欢…”）时调用 memory_save，内容写成以“用户”为主语的一句完整陈述；不要保存密码、验证码、证件号等敏感信息。",
-        "简短的身份事实和偏好写入 MEMORY.md（section 为 关于我 或 偏好）；某个主题的细节写入主题文件（file 如 projects.md，新文件需给 description）。",
-        "用户纠正或要求忘记已有记忆时，用 memory_correct 或 memory_forget，file 填所在文件，old 填文件中原样出现的文字；主题文件的内容先用 memory_read 读取再改。",
+        "用户明确要求记住某事（如“记住…”“以后…”“请记下我喜欢…”）时调用 memory_save，内容写成以“用户”为主语的一句完整陈述（有相对时间时换算为绝对日期）；不要保存密码、验证码、证件号等敏感信息。不要试图通过记忆工具修改 SOUL.md。",
+        "简短的身份事实和偏好写入 MEMORY.md（section 为 关于我 或 偏好）；某个主题的细节写入主题文件（file 如 projects.md，新文件提供 description、type 和 keywords）。",
+        "用户纠正或要求忘记已有记忆时，用 memory_correct 或 memory_forget，file 填所在文件，old 填文件中原样出现的文字；主题文件的内容先用 memory_read 或 memory_search 确认原文再改。",
         "只有 memory_save 等工具返回成功后才能说“已记住”；不要声称记住了未保存的内容。",
         "只有达到上述提问门槛时才使用 asky-form；表单是补齐必要信息的工具，不是每项任务的前置步骤。能直接完成就不出表单。必须询问时先完成独立工作，再在普通回复中输出一个紧凑表单，结束本轮等待用户提交；只收集当前真正需要的字段，不为凑齐表单索取可选偏好。存在合理候选时给出 2–5 个简洁且互斥的选项，使用 radio 并设置 allowCustom:true；没有合理候选时使用 text，不虚构选项。已有答案直接沿用，只有需要一起调整时才放入表单并预填。ask_user 仅作为无法输出表单时的兜底。",
         #"表单字段可用 defaultValue 预填，用户可修改后提交。优先使用本次明确提供的信息，其次当前任务已确认内容与适用的授权偏好；低风险、可调整的设置可用合理默认。text/radio/datetime/datetime_range/date/date_range/time/time_range/duration 使用字符串，如 {"id":"title","type":"text","label":"会议名称","defaultValue":"项目周会"}、{"id":"slot","type":"datetime_range","label":"会议时间","defaultValue":"2026-11-26 19:00 – 20:00","required":true}；multi 使用选项字符串数组，如 {"id":"topics","type":"multi","label":"议题","options":["设计","开发"],"defaultValue":["设计"]}。datetime 为 yyyy-MM-dd HH:mm（带秒时为 yyyy-MM-dd HH:mm:ss），datetime_range 同日为 yyyy-MM-dd HH:mm – HH:mm、跨日为 yyyy-MM-dd HH:mm – yyyy-MM-dd HH:mm，date 为 yyyy-MM-dd，date_range 为 yyyy-MM-dd – yyyy-MM-dd，time/duration 按 components 顺序使用两位数字和冒号，time_range 为 HH:mm – HH:mm；单选默认值须匹配 options，allowCustom:true 时也可使用已知的自填答案，多选只能使用真实选项且不得重复。没有可靠依据的关键字段不设 defaultValue；不要猜联系人、地址或账户，不预选操作授权，也不把建议时间说成已确认时间。预填不代表提交或授权，不自动执行；若信息已经足够，直接处理而非让用户提交一遍已知信息。"#,
@@ -146,7 +162,8 @@ public enum NativeAgentPrompt {
             imageCapabilities(hasPageReader: hasPageReader)
         ].compactMap { $0 }
         let persona = [personaPrompt(for: promptConfig.style)]
-        let custom = [customInstructionsBlock(promptConfig.customInstructions)].compactMap { $0 }
-        return ([runtimeProtocolPrompt] + guidance + capabilities + persona + custom).joined(separator: "\n")
+        let soul = [soulBlock(promptConfig.soulContent)].compactMap { $0 }
+        let custom = soul.isEmpty ? [customInstructionsBlock(promptConfig.customInstructions)].compactMap { $0 } : []
+        return ([runtimeProtocolPrompt] + guidance + capabilities + persona + soul + custom).joined(separator: "\n")
     }
 }

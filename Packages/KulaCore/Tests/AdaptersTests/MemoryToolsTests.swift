@@ -63,4 +63,17 @@ import Memory
         let gone = await call(svc, "memory_forget", ["file": "MEMORY.md", "old": "常用机场是浦东"])
         #expect(gone.status == .completed && m.context() == nil)
     }
+
+    @Test func memorySearchFindsMatchesAcrossTopicFiles() async throws {
+        let s = try LocalStore(inMemoryWithRoot: FileManager.default.temporaryDirectory)
+        let m = folder()
+        try m.add("用户常去成都出差，偏好靠窗", file: "travel.md", description: "出行习惯", type: .feedback, keywords: ["成都", "出差"])
+        let svc = ToolService(store: s, policy: { PolicySnapshot(enabledSources: [.memory]) }, presenter: { _ in .approved })
+        await svc.register(MemorySearchTool(m))
+
+        let res = await call(svc, "memory_search", ["query": "成都 靠窗"])
+        #expect(res.status == .completed)
+        let hits = try #require(res.output?["hits"]?.arrayValue)
+        #expect(hits.contains { $0["file"]?.stringValue == "travel.md" })
+    }
 }

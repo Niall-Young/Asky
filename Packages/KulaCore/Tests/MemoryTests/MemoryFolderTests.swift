@@ -94,4 +94,39 @@ func tempMemoryFolder() -> MemoryFolder {
         m.migrateLegacy(s)
         #expect(!m.read("projects.md").contains("Orion"))
     }
+
+    @Test func soulFileIsProtectedFromMemoryOperationsAndSyncsSettings() throws {
+        let m = tempMemoryFolder()
+        try m.ensureSoulExists(style: "friendly", customInstructions: "叫我 Alex")
+        #expect(m.soulContext()?.contains("叫我 Alex") == true)
+        #expect(m.topicFiles().isEmpty)
+        #expect(throws: MemoryFolder.EditError.invalidFileName) { try m.add("x", file: "SOUL.md") }
+        #expect(throws: MemoryFolder.EditError.invalidFileName) { try m.replace("Alex", with: "Bob", file: "soul.md") }
+        #expect(m.read("SOUL.md").isEmpty)
+
+        // replaceAll must never delete SOUL.md
+        try m.add("用户住在杭州", section: "关于我")
+        try m.replaceAll(["MEMORY.md": "# Asky 记忆\n\n## 关于我\n- 用户住在杭州\n"])
+        #expect(m.soulContext()?.contains("叫我 Alex") == true)
+
+        try m.syncSoulFromSettings(style: "friendly", customInstructions: "叫我 Niall")
+        #expect(m.soulContext()?.contains("叫我 Niall") == true)
+    }
+
+    @Test func topicFrontmatterSearchAndRelevantPreRecall() throws {
+        let m = tempMemoryFolder()
+        try m.add("用户自 2026年12月 起优化 Asky 记忆系统", file: "projects.md",
+                  description: "长期项目", type: .project, keywords: ["Asky", "记忆", "Swift"])
+        try m.add("用户偏好靠窗座位和早班高铁", file: "travel.md",
+                  description: "出行习惯", type: .feedback, keywords: ["高铁", "出差", "靠窗"])
+        let meta = m.topicMetadata("projects.md")
+        #expect(meta.type == .project && meta.description == "长期项目" && meta.keywords.contains("Asky") && meta.updatedAt != nil)
+
+        let hits = m.search("高铁")
+        #expect(hits.contains { $0.file == "travel.md" && $0.snippet.contains("早班高铁") })
+
+        let recalled = m.relevantTopics(for: "帮我看看 Asky 记忆系统下一步怎么做")
+        #expect(recalled.first?.file == "projects.md")
+        #expect(m.relevantTopics(for: "今天天气怎么样").isEmpty)
+    }
 }

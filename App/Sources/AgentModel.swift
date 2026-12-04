@@ -85,7 +85,7 @@ struct ChatItem: Identifiable, Hashable {
         case let n where n.hasPrefix("shortcuts_"): return "square.stack.3d.up"
         case let n where n.hasPrefix("plugin_"): return "tool"
         case "web_search": return "magnifyingglass"
-        case "memory_read", "memory_save", "memory_correct", "memory_forget": return "brain"
+        case "memory_read", "memory_search", "memory_save", "memory_correct", "memory_forget": return "brain"
         default: return "gearshape"
         }
     }
@@ -739,6 +739,9 @@ final class AgentModel {
         }
         if app.settings.enabledSources.contains(.memory), let index = app.memory.context() {
             context.append(ContextSnippet(sourceID: "memory/\(MemoryFolder.indexName)", text: index))
+            for topic in app.memory.relevantTopics(for: text) {
+                context.append(ContextSnippet(sourceID: "memory/\(topic.file)", text: topic.text))
+            }
         }
         excludedForSearch.formUnion(recent.map(\.id))
         if Self.shouldSearchRelevantHistory(for: text, hasRecentHistory: !recent.isEmpty) {
@@ -1099,24 +1102,10 @@ final class AgentModel {
         extractMemories()
     }
 
-    private var extracting = false
-
     /// Like Codex's startup pass: extracts conversations that went idle, then consolidates the folder when due.
-    /// Runs right after an explicit AI use and when a new conversation starts.
+    /// Runs right after an explicit AI use, when a new conversation starts, and on the periodic idle timer.
     private func extractMemories() {
-        guard !extracting, !app.settings.memoryExtractionPaused, app.settings.enabledSources.contains(.memory),
-              let cfg = app.modelConfiguration else { return }
-        extracting = true
-        let store = app.store, memory = app.memory, keychain = app.keychain, account = cfg.credentialRef
-        Task {
-            defer { extracting = false }
-            guard let key = await Task.detached(operation: { try? keychain.read(account: account, allowInteraction: false) }).value,
-                  !key.isEmpty else { return }
-            let client = ChatCompletionClient(baseURL: cfg.baseURL, model: cfg.modelName, apiKey: key)
-            let complete: MemoryExtractor.Complete = { try await client.complete(system: $0, user: $1) }
-            await MemoryExtractor(store: store, memory: memory, complete: complete).run()
-            await MemoryConsolidator(store: store, memory: memory, complete: complete).run()
-        }
+        app.runMemoryMaintenance()
     }
 
     static func statusLabel(_ s: ExecutionStatus) -> String {

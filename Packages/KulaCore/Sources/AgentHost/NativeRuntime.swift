@@ -151,7 +151,8 @@ private actor NativeAgentEngine {
         guidance = value["pluginGuidance"]?.arrayValue?.compactMap(\.stringValue) ?? []
         let style = value["promptStyle"]?.stringValue.flatMap(AgentPromptStyle.init(rawValue:)) ?? .friendly
         let custom = value["customInstructions"]?.stringValue
-        promptConfig = AgentPromptConfiguration(style: style, customInstructions: custom)
+        let soul = value["soulContent"]?.stringValue
+        promptConfig = AgentPromptConfiguration(style: style, customInstructions: custom, soulContent: soul)
     }
     func cancel(_ id: String) {
         jobs[id]?.cancel()

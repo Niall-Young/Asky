@@ -36,10 +36,40 @@ public struct MemoryReadTool: ToolAdapter {
     }
 }
 
+/// Searches across `MEMORY.md` and all topic files by keyword, returning matching snippets.
+public struct MemorySearchTool: ToolAdapter {
+    let memory: MemoryFolder
+    public init(_ memory: MemoryFolder) { self.memory = memory }
+    public var definition: ToolDefinition {
+        ToolDefinition(name: "memory_search", summary: CoreLocalization.text("按关键词搜索记忆索引与全部主题文件中的相关片段"),
+                       inputSchema: Args.schema([
+                        "query": ["type": "string", "description": .string(CoreLocalization.text("要检索的关键词或短语"))],
+                        "limit": ["type": "integer", "description": .string(CoreLocalization.text("最多返回条数，默认 8"))]
+                       ], required: ["query"]),
+                       source: .memory, effect: .read, confirmation: .never, externallyExposable: false)
+    }
+    public func execute(_ a: JSONValue) async throws -> AdapterOutput {
+        let query = try Args.requiredString(a, "query")
+        let limit = max(1, min(20, Int(a["limit"]?.numberValue ?? 8)))
+        let hits = memory.search(query, limit: limit)
+        let items: [JSONValue] = hits.map { hit in
+            ["file": .string(hit.file), "line": .number(Double(hit.lineNumber)), "snippet": .string(hit.snippet)]
+        }
+        return AdapterOutput(output: [
+            "hits": .array(items),
+            "topicFiles": .array(memory.topicFiles().map(JSONValue.string))
+        ])
+    }
+}
+
 /// Appends something the user explicitly asked Asky to remember. Inferred saves only become suggestions.
 public struct MemorySaveTool: ToolAdapter {
     let memory: MemoryFolder
-    public init(_ memory: MemoryFolder) { self.memory = memory }
+    let onMutation: (@Sendable () -> Void)?
+    public init(_ memory: MemoryFolder, onMutation: (@Sendable () -> Void)? = nil) {
+        self.memory = memory
+        self.onMutation = onMutation
+    }
     public var definition: ToolDefinition {
         ToolDefinition(name: "memory_save", summary: CoreLocalization.text("把用户明确要求记住的信息追加到记忆索引或主题文件"),
                        inputSchema: Args.schema([
@@ -48,6 +78,10 @@ public struct MemorySaveTool: ToolAdapter {
                         "section": ["type": "string", "enum": .array(MemoryFolder.sections.map(JSONValue.string)),
                                     "description": .string(CoreLocalization.format("写入 MEMORY.md 时的分组：%@（稳定事实）或%@", "关于我", "偏好"))],
                         "description": ["type": "string", "description": .string(CoreLocalization.text("新建主题文件时，一句话说明它记什么，会登记到索引"))],
+                        "type": ["type": "string", "enum": .array(MemoryFolder.MemoryType.allCases.map { .string($0.rawValue) }),
+                                 "description": .string(CoreLocalization.text("新建主题文件时的分类：user（身份事实）、feedback（纠正与做事偏好）、project（持续事项）、reference（外部参考指针）"))],
+                        "keywords": ["type": "array", "items": ["type": "string"],
+                                     "description": .string(CoreLocalization.text("可选检索关键词列表，方便后续按话题自动召回"))]
                        ], required: ["content"]),
                        source: .memory, effect: .write, writeKind: .create, confirmation: .createDirectOtherwiseConfirm,
                        externallyExposable: false)
@@ -60,11 +94,16 @@ public struct MemorySaveTool: ToolAdapter {
     public func execute(_ a: JSONValue) async throws -> AdapterOutput {
         let content = try Args.requiredString(a, "content")
         guard content.count <= 500 else { throw ToolError(.invalidArguments, CoreLocalization.text("记忆内容过长，请精简为一句话")) }
+        let type = a["type"]?.stringValue.flatMap { MemoryFolder.MemoryType(rawValue: $0.lowercased()) }
+        let keywords = a["keywords"]?.arrayValue?.compactMap(\.stringValue) ?? []
         let name: String
+        let added: Bool
         do {
             name = try MemoryFolder.fileName(a["file"]?.stringValue)
-            try memory.add(content, section: a["section"]?.stringValue, file: name, description: a["description"]?.stringValue)
+            added = try memory.add(content, section: a["section"]?.stringValue, file: name,
+                                   description: a["description"]?.stringValue, type: type, keywords: keywords)
         } catch { throw memoryError(error) }
+        if added { onMutation?() }
         return AdapterOutput(output: ["saved": true, "file": .string(name)], targets: [TargetRef(kind: "memory", identifier: name)])
     }
     public func readback(_ a: JSONValue, output: AdapterOutput?) async -> JSONValue? {
@@ -78,7 +117,11 @@ public struct MemorySaveTool: ToolAdapter {
 /// The files are user-editable, so an explicit user request runs without an extra prompt.
 public struct MemoryCorrectTool: ToolAdapter {
     let memory: MemoryFolder
-    public init(_ memory: MemoryFolder) { self.memory = memory }
+    let onMutation: (@Sendable () -> Void)?
+    public init(_ memory: MemoryFolder, onMutation: (@Sendable () -> Void)? = nil) {
+        self.memory = memory
+        self.onMutation = onMutation
+    }
     public var definition: ToolDefinition {
         ToolDefinition(name: "memory_correct", summary: CoreLocalization.text("按用户的纠正修改记忆文件中的一段文字"),
                        inputSchema: Args.schema(["file": fileProp,
@@ -101,6 +144,7 @@ public struct MemoryCorrectTool: ToolAdapter {
             name = try MemoryFolder.fileName(a["file"]?.stringValue)
             try memory.replace(try Args.requiredString(a, "old"), with: try Args.requiredString(a, "content"), file: name)
         } catch { throw memoryError(error) }
+        onMutation?()
         return AdapterOutput(output: ["corrected": true], targets: [TargetRef(kind: "memory", identifier: name)])
     }
     public func readback(_ a: JSONValue, output: AdapterOutput?) async -> JSONValue? {
@@ -113,7 +157,11 @@ public struct MemoryCorrectTool: ToolAdapter {
 /// Removes the line the user asked Asky to forget from a memory file.
 public struct MemoryForgetTool: ToolAdapter {
     let memory: MemoryFolder
-    public init(_ memory: MemoryFolder) { self.memory = memory }
+    let onMutation: (@Sendable () -> Void)?
+    public init(_ memory: MemoryFolder, onMutation: (@Sendable () -> Void)? = nil) {
+        self.memory = memory
+        self.onMutation = onMutation
+    }
     public var definition: ToolDefinition {
         ToolDefinition(name: "memory_forget", summary: CoreLocalization.text("从记忆文件删除用户要求忘记的那一行"),
                        inputSchema: Args.schema(["file": fileProp,
@@ -134,6 +182,7 @@ public struct MemoryForgetTool: ToolAdapter {
             name = try MemoryFolder.fileName(a["file"]?.stringValue)
             try memory.remove(try Args.requiredString(a, "old"), file: name)
         } catch { throw memoryError(error) }
+        onMutation?()
         return AdapterOutput(output: ["deleted": true], targets: [TargetRef(kind: "memory", identifier: name)])
     }
     public func readback(_ a: JSONValue, output: AdapterOutput?) async -> JSONValue? {
@@ -187,7 +236,7 @@ public struct NativeTools: Sendable {
         notes = NotesBridge(allowed: notesFolders)
     }
 
-    public func adapters(memory: MemoryFolder?) -> [any ToolAdapter] {
+    public func adapters(memory: MemoryFolder?, onMemoryMutation: (@Sendable () -> Void)? = nil) -> [any ToolAdapter] {
         var all: [any ToolAdapter] = [
             CalendarListTool(eventKit), CalendarSearchTool(eventKit), CalendarCreateTool(eventKit), CalendarUpdateTool(eventKit), CalendarDeleteTool(eventKit),
             RemindersListTool(eventKit), RemindersCreateTool(eventKit),
@@ -200,12 +249,18 @@ public struct NativeTools: Sendable {
             ShortcutsListTool(), ShortcutsRunTool(), WebSearchTool(), WebReadPageTool(), MapsSearchPlacesTool(), MapsRoutesTool(),
         ]
         if let memory {
-            all += [MemoryReadTool(memory), MemorySaveTool(memory), MemoryCorrectTool(memory), MemoryForgetTool(memory)] as [any ToolAdapter]
+            all += [
+                MemoryReadTool(memory),
+                MemorySearchTool(memory),
+                MemorySaveTool(memory, onMutation: onMemoryMutation),
+                MemoryCorrectTool(memory, onMutation: onMemoryMutation),
+                MemoryForgetTool(memory, onMutation: onMemoryMutation),
+            ] as [any ToolAdapter]
         }
         return all
     }
 
-    public func register(into service: ToolService, memory: MemoryFolder?) async {
-        for a in adapters(memory: memory) { await service.register(a) }
+    public func register(into service: ToolService, memory: MemoryFolder?, onMemoryMutation: (@Sendable () -> Void)? = nil) async {
+        for a in adapters(memory: memory, onMemoryMutation: onMemoryMutation) { await service.register(a) }
     }
 }

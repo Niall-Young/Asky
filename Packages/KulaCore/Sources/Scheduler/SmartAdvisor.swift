@@ -289,16 +289,16 @@ public struct ChatCompletionClient: Sendable {
         self.apiKey = apiKey
     }
 
-    public func complete(system: String, user: String) async throws -> String {
+    public func complete(system: String, user: String, maxTokens: Int = 2048) async throws -> String {
         let endpoint = try ModelHTTPConnection.endpoint(baseURL.absoluteString)
-        var req = URLRequest(url: endpoint, timeoutInterval: 60)
+        var req = URLRequest(url: endpoint, timeoutInterval: 90)
         req.httpMethod = "POST"
         req.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization")
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
         let tokenKey = ModelHTTPConnection.usesMaxCompletionTokens(endpoint: endpoint, model: model)
             ? "max_completion_tokens" : "max_tokens"
         var body: [String: Any] = [
-            "model": model, "temperature": 0.2, tokenKey: 1200,
+            "model": model, "temperature": 0.2, tokenKey: maxTokens,
             "messages": [["role": "system", "content": system], ["role": "user", "content": user]],
         ]
         if baseURL.host?.lowercased() == "api.deepseek.com" { body["thinking"] = ["type": "disabled"] }
@@ -314,6 +314,17 @@ public struct ChatCompletionClient: Sendable {
             struct Choice: Decodable { struct Message: Decodable { var content: String? }; var message: Message }
             var choices: [Choice]
         }
-        return try JSONDecoder().decode(Body.self, from: data).choices.first?.message.content ?? ""
+        let raw = try JSONDecoder().decode(Body.self, from: data).choices.first?.message.content ?? ""
+        return Self.stripThinking(raw)
+    }
+
+    /// Removes `<think>...</think>` blocks emitted by reasoning models before downstream JSON parsing.
+    public static func stripThinking(_ text: String) -> String {
+        var out = text
+        while let start = out.range(of: "<think>"),
+              let end = out.range(of: "</think>", range: start.upperBound..<out.endIndex) {
+            out.removeSubrange(start.lowerBound..<end.upperBound)
+        }
+        return out.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 }

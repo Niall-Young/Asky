@@ -30,10 +30,12 @@ public enum HostMessage: Sendable, Equatable {
                  "tools": try Self.json(tools), "maxToolRounds": .number(Double(rounds)), "pluginGuidance": try Self.json(guidance),
                  "promptStyle": .string(promptConfig.style.rawValue)]
             if let custom = promptConfig.normalizedCustomInstructions { o["customInstructions"] = .string(custom) }
+            if let soul = promptConfig.normalizedSoulContent { o["soulContent"] = .string(soul) }
         case .resources(let tools, let guidance, let promptConfig):
             o = ["type": "resources", "tools": try Self.json(tools), "pluginGuidance": try Self.json(guidance),
                  "promptStyle": .string(promptConfig.style.rawValue)]
             if let custom = promptConfig.normalizedCustomInstructions { o["customInstructions"] = .string(custom) }
+            if let soul = promptConfig.normalizedSoulContent { o["soulContent"] = .string(soul) }
         case .prompt(let r, let sessionFile):
             o = ["type": "prompt", "request": try Self.json(r)]
             if let sessionFile { o["sessionFile"] = .string(sessionFile) }

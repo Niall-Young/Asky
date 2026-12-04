@@ -78,4 +78,21 @@ import LocalStore
         #expect(MemoryConsolidator.systemPrompt.contains("当前日历名称列表"))
         #expect(MemoryConsolidator.systemPrompt.contains("系统默认日历"))
     }
+
+    @Test func stripsThinkingAndNeverTouchesSoul() async throws {
+        let (s, m) = try setup()
+        try m.ensureSoulExists(style: "rigorous", customInstructions: "保持克制")
+        MemoryConsolidator.markDirty(s)
+        var c = MemoryConsolidator(store: s, memory: m) { _, _ in
+            #"""
+            <think>整理重复项</think>
+            {"files":[
+              {"name":"MEMORY.md","content":"# Asky 记忆\n\n## 关于我\n- 用户住在杭州\n\n## 偏好\n\n## 主题文件\n- [projects.md](projects.md) — 长期项目"},
+              {"name":"projects.md","content":"# projects\n\n- 用户在做 Orion 项目"}]}
+            """#
+        }
+        c.minInterval = 0
+        #expect(await c.run())
+        #expect(m.soulContext()?.contains("保持克制") == true)
+    }
 }

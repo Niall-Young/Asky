@@ -116,4 +116,42 @@ private func conversation(_ s: LocalStore, _ texts: [(String, String)]) throws -
         #expect(MemoryExtractor.systemPrompt.contains("当前日历名称列表"))
         #expect(MemoryExtractor.systemPrompt.contains("系统默认日历"))
     }
+
+    @Test func groupsContinuousTimelineTurnsIntoOneSession() async throws {
+        let s = try LocalStore(inMemoryWithRoot: FileManager.default.temporaryDirectory)
+        let m = tempMemoryFolder()
+        _ = try conversation(s, [("user", "帮我写个周报"), ("assistant", "好的，这是详细版")])
+        _ = try conversation(s, [("user", "太长了，以后给我写东西先给三点结论"), ("assistant", "明白")])
+        let calls = Calls()
+        var extractor = MemoryExtractor(store: s, memory: m) { _, user in
+            await calls.add(user)
+            return #"<think>分析两轮对话</think>{"add":[{"file":"MEMORY.md","section":"偏好","content":"让助理写总结或周报时，用户希望先给三点简短结论"}]}"#
+        }
+        extractor.minIdle = 0
+        let written = await extractor.run()
+        #expect(written == ["让助理写总结或周报时，用户希望先给三点简短结论"])
+        // Both timeline turns were merged into a single LLM call.
+        #expect(await calls.prompts.count == 1)
+        let prompt = try #require(await calls.prompts.first)
+        #expect(prompt.contains("帮我写个周报") && prompt.contains("太长了"))
+        #expect(ExtractionQueue(s).count == 0)
+    }
+
+    @Test func truncatedJsonRequeuesWithoutAdvancingCursor() async throws {
+        let s = try LocalStore(inMemoryWithRoot: FileManager.default.temporaryDirectory)
+        let m = tempMemoryFolder()
+        _ = try conversation(s, [("user", "记住我喜欢喝美式")])
+        var truncated = MemoryExtractor(store: s, memory: m) { _, _ in #"{"add":[{"content":"截断了"# }
+        truncated.minIdle = 0
+        #expect(await truncated.run().isEmpty)
+        // Re-queued and cursor was NOT advanced, so a retry succeeds.
+        #expect(ExtractionQueue(s).count == 1)
+
+        var ok = MemoryExtractor(store: s, memory: m) { _, _ in
+            #"{"add":[{"section":"偏好","content":"用户喜欢喝美式咖啡"}]}"#
+        }
+        ok.minIdle = 0
+        #expect(await ok.run() == ["用户喜欢喝美式咖啡"])
+        #expect(ExtractionQueue(s).count == 0)
+    }
 }

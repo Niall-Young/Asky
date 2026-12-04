@@ -6,6 +6,7 @@ import ToolService
 import AgentHost
 import Adapters
 import Memory
+import Scheduler
 import MCPGateway
 import MCPLink
 import DirectActions
@@ -226,10 +227,17 @@ final class AppModel {
             if settings.conversationRetention != oldValue.conversationRetention {
                 Task { await maintainConversationHistory() }
             }
+            if settings.agentPromptStyle != oldValue.agentPromptStyle
+                || settings.agentCustomInstructions != oldValue.agentCustomInstructions {
+                try? memory.syncSoulFromSettings(style: settings.agentPromptStyle.rawValue,
+                                                 customInstructions: settings.agentCustomInstructions)
+            }
             onSettingsChange?()
         }
     }
     @ObservationIgnored private var historyCleanupTask: Task<Void, Never>?
+    @ObservationIgnored private var memoryMaintenanceTask: Task<Void, Never>?
+    @ObservationIgnored private var isRunningMemoryMaintenance = false
     private var historyOperations = 0
     @ObservationIgnored var activeConversationIDs: Set<String> = []
     @ObservationIgnored var conversationDraftPaths: (() -> Set<String>)?
@@ -395,6 +403,8 @@ final class AppModel {
         self.confirmations = confirmations
         memory = MemoryFolder(store)
         memory.migrateLegacy(store)
+        let initialSettings = reader.load()
+        try? memory.ensureSoulExists(style: initialSettings.agentPromptStyle.rawValue, customInstructions: initialSettings.agentCustomInstructions)
         let instances = MCPInstanceStore(store)
         tools = ToolService(store: store, policy: {
             let s = reader.load()
@@ -418,7 +428,9 @@ final class AppModel {
 
     func start() async {
         Task { [exchange] in await ToolService.prefetchLauncherCurrency(service: exchange) }
-        await native.register(into: tools, memory: memory)
+        await native.register(into: tools, memory: memory, onMemoryMutation: { [store] in
+            MemoryConsolidator.markDirty(store)
+        })
         await tools.register(HistoryTool(store: store))
         await tools.register(HistoryTool(store: store, reading: true))
         agent = makeAgentHost()
@@ -434,16 +446,47 @@ final class AppModel {
                 await self.maintainConversationHistory()
             }
         }
+        memoryMaintenanceTask?.cancel()
+        memoryMaintenanceTask = Task { [weak self] in
+            // Initial check shortly after launch to drain any conversations left queued from the previous session.
+            do { try await Task.sleep(for: .seconds(15)) } catch { return }
+            while !Task.isCancelled {
+                guard let self else { return }
+                self.runMemoryMaintenance()
+                do { try await Task.sleep(for: .seconds(300)) } catch { return }
+            }
+        }
         updater.setAutomatic(preferences.automaticUpdates)
     }
 
     func shutdown() async {
         historyCleanupTask?.cancel()
         historyCleanupTask = nil
+        memoryMaintenanceTask?.cancel()
+        memoryMaintenanceTask = nil
         updater.setAutomatic(false)
         updater.installOnQuit()
         mcpServer?.stop()
         await agent?.shutdown()
+    }
+
+    /// Drains idle conversations in `ExtractionQueue` and consolidates the memory folder when due.
+    /// Shared by turn-end hooks, new-conversation hooks, and the periodic idle loop so concurrent runs never overlap.
+    func runMemoryMaintenance() {
+        guard !isRunningMemoryMaintenance, !settings.memoryExtractionPaused, settings.enabledSources.contains(.memory),
+              let cfg = modelConfiguration else { return }
+        isRunningMemoryMaintenance = true
+        let store = store, memory = memory, keychain = keychain, account = cfg.credentialRef
+        Task { [weak self] in
+            defer { self?.isRunningMemoryMaintenance = false }
+            guard let key = await Task.detached(operation: { try? keychain.read(account: account, allowInteraction: false) }).value,
+                  !key.isEmpty else { return }
+            let client = ChatCompletionClient(baseURL: cfg.baseURL, model: cfg.modelName, apiKey: key)
+            let extractComplete: MemoryExtractor.Complete = { try await client.complete(system: $0, user: $1, maxTokens: 2048) }
+            let consolidateComplete: MemoryConsolidator.Complete = { try await client.complete(system: $0, user: $1, maxTokens: 4096) }
+            await MemoryExtractor(store: store, memory: memory, complete: extractComplete).run()
+            await MemoryConsolidator(store: store, memory: memory, complete: consolidateComplete).run()
+        }
     }
 
     // MARK: Agent runtime
@@ -459,8 +502,10 @@ final class AppModel {
             return RuntimeLaunchConfig(baseURL: cfg.baseURL.absoluteString, model: cfg.modelName, apiKey: key)
         }, toolsProvider: {
             await tools.definitions(for: .agent(sessionID: ""))
-        }, guidanceProvider: { await tools.plugins.guidance() }, promptConfigProvider: {
-            SettingsReader(store: store).load().agentPromptConfiguration
+        }, guidanceProvider: { await tools.plugins.guidance() }, promptConfigProvider: { [memory] in
+            var cfg = SettingsReader(store: store).load().agentPromptConfiguration
+            cfg.soulContent = memory.soulContext()
+            return cfg
         }, toolHandler: { request in
             await tools.submit(request)
         })

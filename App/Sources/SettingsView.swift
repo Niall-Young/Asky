@@ -1431,6 +1431,23 @@ private struct MemorySettings: View {
                 set: { app.settings.memoryExtractionPaused = !$0 }
             ))
             Button {
+                try? app.memory.ensureSoulExists(style: app.settings.agentPromptStyle.rawValue,
+                                                 customInstructions: app.settings.agentCustomInstructions)
+                ToolService.revealInFinder(app.memory.soulURL)
+            } label: {
+                LabeledContent {
+                    Image(mingCute: "arrow.up.forward.app").foregroundStyle(.secondary)
+                } label: {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(NSLocalizedString("灵魂设定（SOUL.md）", comment: ""))
+                        Text(NSLocalizedString("定义 Asky 的性格与长期原则，后台记忆整理不会改写", comment: ""))
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            Button {
                 try? app.memory.ensureExists()
                 ToolService.revealInFinder(app.memory.indexURL)
             } label: {

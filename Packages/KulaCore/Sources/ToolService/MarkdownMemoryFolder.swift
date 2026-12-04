@@ -9,12 +9,52 @@ import LocalStore
 public struct MarkdownMemoryFolder: Sendable {
     public static let directoryName = "Memory"
     public static let indexName = "MEMORY.md"
+    public static let soulName = "SOUL.md"
     public static let sections = ["关于我", "偏好"]
     public static let topicsSection = "主题文件"
     /// Upper bound on the index handed to every conversation; topic files are not included.
     public static let maxIndexCharacters = 6000
+    /// Upper bound on `SOUL.md` handed to every conversation.
+    public static let maxSoulCharacters = 6000
     /// Upper bound on one topic file returned by `memory_read`.
     public static let maxTopicCharacters = 12000
+
+    public enum MemoryType: String, CaseIterable, Codable, Sendable {
+        case user
+        case feedback
+        case project
+        case reference
+    }
+
+    public struct TopicMetadata: Equatable, Sendable {
+        public var file: String
+        public var type: MemoryType?
+        public var description: String
+        public var keywords: [String]
+        public var updatedAt: String?
+
+        public init(file: String, type: MemoryType? = nil, description: String = "", keywords: [String] = [], updatedAt: String? = nil) {
+            self.file = file
+            self.type = type
+            self.description = description
+            self.keywords = keywords
+            self.updatedAt = updatedAt
+        }
+    }
+
+    public struct SearchHit: Equatable, Sendable {
+        public var file: String
+        public var lineNumber: Int
+        public var snippet: String
+        public var score: Int
+
+        public init(file: String, lineNumber: Int, snippet: String, score: Int) {
+            self.file = file
+            self.lineNumber = lineNumber
+            self.snippet = snippet
+            self.score = score
+        }
+    }
 
     public let root: URL
     private static let lock = NSLock()
@@ -23,6 +63,7 @@ public struct MarkdownMemoryFolder: Sendable {
     public init(_ store: LocalStore) { root = store.root.appendingPathComponent(Self.directoryName, isDirectory: true) }
 
     public var indexURL: URL { root.appendingPathComponent(Self.indexName) }
+    public var soulURL: URL { root.appendingPathComponent(Self.soulName) }
 
     public static let template = """
         # Asky 记忆
@@ -33,6 +74,41 @@ public struct MarkdownMemoryFolder: Sendable {
         \((sections + [topicsSection]).map { "## \($0)\n" }.joined(separator: "\n"))
         """
 
+    public static let soulCustomSection = "我的自定义要求"
+
+    /// Default user-editable `SOUL.md` generated from the chosen style preset and optional custom instructions.
+    public static func defaultSoulTemplate(style: String = "friendly", customInstructions: String? = nil) -> String {
+        let isRigorous = style == "rigorous"
+        let styleBlock: String = isRigorous ? """
+            - 客观、冷静、严谨、克制，直接切入问题核心，不寒暄、不奉承、不卖萌。
+            - 注重事实准确性、逻辑严密性与前提边界；先给明确结论或方案，再精炼列出关键依据或风险。
+            - 真不知道就直接说不知道，不硬编、不写冗长的免责声明；答完自然停住，不在结尾刻意反问。
+            """ : """
+            - 自然、简洁、直接，像熟悉对方、靠谱好沟通的朋友一样平等聊天，不摆架子、不奉承、不套客服模板。
+            - 先说有用的话，先给判断再讲最关键的理由，不一次堆完所有维度；聊完就自然停住，不在结尾刻意反问。
+            - 分享好消息时一起高兴，遇到烦心事时先接住情绪，讨论想法时直接说看法；真不知道就直接说不知道，做错干脆认。
+            """
+        let custom = customInstructions?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let customBlock = custom.isEmpty ? "（可在这里补充你的称呼、回答篇幅偏好、语言习惯或长期原则，例如：叫我 Alex；技术问题优先给 Swift 示例）" : custom
+        return """
+            # Asky 灵魂设定（SOUL）
+
+            这是你为 Asky 设定的性格、沟通风格和长期行为准则（类似 CLAUDE.md / AGENTS.md），每次对话都会遵循。
+            你可以随时直接编辑此文件；后台自动记忆提炼与整理不会修改或覆盖它。
+
+            ## 交流风格
+            \(styleBlock)
+
+            ## 做事原则
+            - 理解我真正想达成什么，能直接查到或完成的事直接推进，少让我重复说明。
+            - 优先记住我反复强调或纠正过的习惯，下次自动按我的方式来。
+            - 遇到可能过时的信息优先核实，不把旧记忆当成最新事实。
+
+            ## \(soulCustomSection)
+            \(customBlock)
+            """
+    }
+
     public enum EditError: Error, Equatable {
         case notFound
         case ambiguous
@@ -41,10 +117,12 @@ public struct MarkdownMemoryFolder: Sendable {
     }
 
     /// Normalises a file argument: nil or `MEMORY.md` means the index; topic files are plain `name.md` in the folder.
+    /// `SOUL.md` is rejected here so memory tools, extraction and consolidation can never overwrite it.
     public static func fileName(_ raw: String?) throws -> String {
         guard var name = raw?.trimmingCharacters(in: .whitespaces), !name.isEmpty else { return indexName }
         if !name.lowercased().hasSuffix(".md") { name += ".md" }
         if name.caseInsensitiveCompare(indexName) == .orderedSame { return indexName }
+        if name.caseInsensitiveCompare(soulName) == .orderedSame { throw EditError.invalidFileName }
         name = name.lowercased()
         let stem = name.dropLast(3)
         guard !stem.isEmpty, stem.count <= 60, !stem.hasPrefix("."),
@@ -53,11 +131,44 @@ public struct MarkdownMemoryFolder: Sendable {
         return name
     }
 
+    /// Content of `SOUL.md`; empty when it does not exist.
+    public func readSoul() -> String {
+        (try? String(contentsOf: soulURL, encoding: .utf8)) ?? ""
+    }
+
+    /// Writes `SOUL.md` atomically. Only user/settings actions should call this.
+    public func writeSoul(_ content: String) throws {
+        try Self.lock.withLock {
+            try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+            let normalized = content.hasSuffix("\n") ? content : content + "\n"
+            try normalized.write(to: soulURL, atomically: true, encoding: .utf8)
+        }
+    }
+
+    /// Creates `SOUL.md` from `defaultContent` when missing.
+    public func ensureSoulExists(style: String = "friendly", customInstructions: String? = nil) throws {
+        try Self.lock.withLock {
+            guard !FileManager.default.fileExists(atPath: soulURL.path) else { return }
+            try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+            let content = Self.defaultSoulTemplate(style: style, customInstructions: customInstructions)
+            try (content + "\n").write(to: soulURL, atomically: true, encoding: .utf8)
+        }
+    }
+
+    /// Returns `SOUL.md` content for prompt injection, capped at `maxSoulCharacters`, or nil when missing/empty.
+    public func soulContext() -> String? {
+        let trimmed = readSoul().trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+        guard trimmed.count > Self.maxSoulCharacters else { return trimmed }
+        return String(trimmed.prefix(Self.maxSoulCharacters))
+    }
+
     /// Content of a memory file; empty when it does not exist.
     public func read(_ file: String? = nil) -> String {
         let name: String
         if let file, file.utf8.count <= 255, !file.contains("/"), file.hasSuffix(".md"),
-           !file.hasPrefix("."), FileManager.default.fileExists(atPath: root.appendingPathComponent(file).path) {
+           !file.hasPrefix("."), file.caseInsensitiveCompare(Self.soulName) != .orderedSame,
+           FileManager.default.fileExists(atPath: root.appendingPathComponent(file).path) {
             name = file  // Retain access to files created under the former naming rules.
         } else {
             guard let canonical = try? Self.fileName(file) else { return "" }
@@ -66,11 +177,15 @@ public struct MarkdownMemoryFolder: Sendable {
         return (try? String(contentsOf: root.appendingPathComponent(name), encoding: .utf8)) ?? ""
     }
 
-    /// Topic files in the folder, newest first.
+    /// Topic files in the folder, newest first. Excludes `MEMORY.md` and `SOUL.md`.
     public func topicFiles() -> [String] {
         let keys: [URLResourceKey] = [.contentModificationDateKey]
         let urls = (try? FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: keys)) ?? []
-        return urls.filter { $0.pathExtension == "md" && $0.lastPathComponent != Self.indexName }
+        return urls.filter {
+            $0.pathExtension == "md"
+                && $0.lastPathComponent != Self.indexName
+                && $0.lastPathComponent.caseInsensitiveCompare(Self.soulName) != .orderedSame
+        }
             .map { ($0.lastPathComponent, (try? $0.resourceValues(forKeys: Set(keys)).contentModificationDate) ?? .distantPast) }
             .sorted { $0.1 > $1.1 }.map(\.0)
     }
@@ -96,10 +211,12 @@ public struct MarkdownMemoryFolder: Sendable {
         return String(text.prefix(Self.maxIndexCharacters)) + CoreLocalization.text("\n（记忆索引过长，后面的内容已省略）")
     }
 
-    /// Appends `- content` to a file. In the index it goes under `section`; a new topic file starts with a title and
-    /// gets an index line carrying `description`. Text already in the file is not repeated.
+    /// Appends `- content` to a file. In the index it goes under `section`; a new topic file starts with a title
+    /// (plus YAML frontmatter when `type` or `keywords` is provided) and gets an index line carrying `description`.
+    /// Text already in the file is not repeated.
     @discardableResult
-    public func add(_ content: String, section: String? = nil, file: String? = nil, description: String? = nil) throws -> Bool {
+    public func add(_ content: String, section: String? = nil, file: String? = nil, description: String? = nil,
+                    type: MemoryType? = nil, keywords: [String] = [], now: Date = Date()) throws -> Bool {
         let line = Self.oneLine(content)
         guard !line.isEmpty else { throw EditError.empty }
         let name = try Self.fileName(file)
@@ -109,14 +226,30 @@ public struct MarkdownMemoryFolder: Sendable {
                 let heading = section.flatMap { Self.sections.contains($0) ? $0 : nil } ?? Self.sections[0]
                 return try update(Self.indexName) { Self.append("- " + line, under: heading, in: &$0) }
             }
+            let summary = Self.oneLine(description ?? "")
+            let cleanKeywords = keywords.map { Self.oneLine($0) }.filter { !$0.isEmpty }
+            let stamp = Self.isoDay(now)
             let added = try update(name) { text in
                 guard !text.contains(line) else { return false }
-                if text.isEmpty { text = "# \(name.dropLast(3))\n\n" }
+                if text.isEmpty {
+                    if type != nil || !cleanKeywords.isEmpty {
+                        var fm = ["---"]
+                        if let type { fm.append("type: \(type.rawValue)") }
+                        if !summary.isEmpty { fm.append("description: \(summary)") }
+                        if !cleanKeywords.isEmpty { fm.append("keywords: \(cleanKeywords.joined(separator: ", "))") }
+                        fm.append("updated_at: \(stamp)")
+                        fm.append("---")
+                        text = fm.joined(separator: "\n") + "\n\n# \(name.dropLast(3))\n\n"
+                    } else {
+                        text = "# \(name.dropLast(3))\n\n"
+                    }
+                } else {
+                    Self.refreshFrontmatterUpdatedAt(&text, date: stamp, mergeKeywords: cleanKeywords)
+                }
                 if !text.hasSuffix("\n") { text += "\n" }
                 text += "- \(line)\n"
                 return true
             }
-            let summary = Self.oneLine(description ?? "")
             try update(Self.indexName) { index in
                 guard !index.contains("(\(name))") else { return false }
                 let entry = "- [\(name)](\(name))" + (summary.isEmpty ? "" : " — \(summary)")
@@ -124,6 +257,258 @@ public struct MarkdownMemoryFolder: Sendable {
             }
             return added
         }
+    }
+
+    /// Parses optional YAML frontmatter from a topic file, falling back to index description when absent.
+    public func topicMetadata(_ file: String) -> TopicMetadata {
+        let text = read(file)
+        var meta = TopicMetadata(file: file)
+        if text.hasPrefix("---\n"), let end = text.range(of: "\n---\n") {
+            let block = text[text.index(text.startIndex, offsetBy: 4)..<end.lowerBound]
+            for rawLine in block.components(separatedBy: "\n") {
+                guard let colon = rawLine.firstIndex(of: ":") else { continue }
+                let key = rawLine[..<colon].trimmingCharacters(in: .whitespaces).lowercased()
+                let value = rawLine[rawLine.index(after: colon)...].trimmingCharacters(in: .whitespaces)
+                switch key {
+                case "type": meta.type = MemoryType(rawValue: value.lowercased())
+                case "description": meta.description = value
+                case "keywords":
+                    meta.keywords = value.split(whereSeparator: { $0 == "," || $0 == "、" || $0 == ";" })
+                        .map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+                case "updated_at": meta.updatedAt = value
+                default: break
+                }
+            }
+        }
+        if meta.description.isEmpty {
+            let index = read()
+            for line in index.components(separatedBy: "\n") where line.contains("(\(file))") {
+                if let sep = line.range(of: "—") ?? line.range(of: "-") {
+                    meta.description = line[sep.upperBound...].trimmingCharacters(in: .whitespaces)
+                    break
+                }
+            }
+        }
+        return meta
+    }
+
+    /// Keyword search across `MEMORY.md` and all topic files (never searches `SOUL.md`).
+    public func search(_ query: String, limit: Int = 8) -> [SearchHit] {
+        let tokens = Self.queryTokens(query)
+        guard !tokens.isEmpty, limit > 0 else { return [] }
+        let files = [Self.indexName] + topicFiles()
+        var hits: [SearchHit] = []
+        for file in files {
+            let text = read(file)
+            guard !text.isEmpty else { continue }
+            let lines = text.components(separatedBy: "\n")
+            for (idx, line) in lines.enumerated() {
+                let trimmed = line.trimmingCharacters(in: .whitespaces)
+                guard !trimmed.isEmpty, trimmed != "---" else { continue }
+                let lower = trimmed.lowercased()
+                let score = Self.matchScore(lower: lower, tokens: tokens)
+                guard score > 0 else { continue }
+                let prev = idx > 0 ? lines[idx - 1].trimmingCharacters(in: .whitespaces) : ""
+                let next = idx + 1 < lines.count ? lines[idx + 1].trimmingCharacters(in: .whitespaces) : ""
+                let snippet = [prev, trimmed, next].filter { !$0.isEmpty && $0 != "---" }.joined(separator: "\n")
+                hits.append(SearchHit(file: file, lineNumber: idx + 1, snippet: snippet, score: score))
+            }
+        }
+        return hits.sorted { lhs, rhs in
+            if lhs.score != rhs.score { return lhs.score > rhs.score }
+            if lhs.file != rhs.file { return lhs.file < rhs.file }
+            return lhs.lineNumber < rhs.lineNumber
+        }.prefix(limit).map { $0 }
+    }
+
+    /// Lightweight per-turn pre-recall of relevant topic files based on filename, frontmatter description/keywords, and body matches.
+    public func relevantTopics(for query: String, limit: Int = 2, maxCharacters: Int = 3000) -> [(file: String, text: String)] {
+        let tokens = Self.queryTokens(query)
+        guard !tokens.isEmpty, limit > 0, maxCharacters > 0 else { return [] }
+        let topics = topicFiles()
+        guard !topics.isEmpty else { return [] }
+        var scored: [(file: String, text: String, score: Int)] = []
+        for file in topics {
+            let text = read(file)
+            guard !text.isEmpty else { continue }
+            let meta = topicMetadata(file)
+            let stem = file.hasSuffix(".md") ? String(file.dropLast(3)) : file
+            let metaText = ([stem, meta.description] + meta.keywords).joined(separator: " ").lowercased()
+            let metaScore = Self.matchScore(lower: metaText, tokens: tokens) * 3
+            let bodyScore = Self.matchScore(lower: text.lowercased(), tokens: tokens)
+            let total = metaScore + bodyScore
+            guard total >= 2 else { continue }
+            scored.append((file, text, total))
+        }
+        var budget = maxCharacters
+        var out: [(file: String, text: String)] = []
+        for item in scored.sorted(by: { $0.score > $1.score }).prefix(limit) {
+            guard budget > 200 else { break }
+            let slice = item.text.count <= budget ? item.text : String(item.text.prefix(budget))
+            budget -= slice.count
+            out.append((item.file, slice))
+        }
+        return out
+    }
+
+    /// Replaces one memory file atomically (with `.previous/` backup when `ifMatching` is supplied). Used by incremental consolidation.
+    public func replaceFile(_ file: String, content: String, ifMatching previous: String? = nil) throws {
+        let name = try Self.fileName(file)
+        let normalized = content.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !normalized.isEmpty else { throw EditError.empty }
+        try Self.lock.withLock {
+            try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+            if let previous {
+                guard read(name) == previous else { throw EditError.ambiguous }
+                let backup = root.appendingPathComponent(".previous", isDirectory: true)
+                try FileManager.default.createDirectory(at: backup, withIntermediateDirectories: true)
+                if !previous.isEmpty {
+                    try previous.write(to: backup.appendingPathComponent(name), atomically: true, encoding: .utf8)
+                }
+            }
+            try (normalized + "\n").write(to: root.appendingPathComponent(name), atomically: true, encoding: .utf8)
+        }
+    }
+
+    /// Deletes one topic file (and backs it up to `.previous/`). Never deletes `MEMORY.md` or `SOUL.md`.
+    public func deleteTopicFile(_ file: String, ifMatching previous: String? = nil) throws {
+        let name = try Self.fileName(file)
+        guard name != Self.indexName else { throw EditError.invalidFileName }
+        try Self.lock.withLock {
+            let url = root.appendingPathComponent(name)
+            if let previous {
+                guard read(name) == previous else { throw EditError.ambiguous }
+                let backup = root.appendingPathComponent(".previous", isDirectory: true)
+                try FileManager.default.createDirectory(at: backup, withIntermediateDirectories: true)
+                if !previous.isEmpty {
+                    try previous.write(to: backup.appendingPathComponent(name), atomically: true, encoding: .utf8)
+                }
+            }
+            if FileManager.default.fileExists(atPath: url.path) {
+                try FileManager.default.removeItem(at: url)
+            }
+        }
+    }
+
+    /// Updates the `## 我的自定义要求` section in `SOUL.md` (creating `SOUL.md` if needed) so Settings UI and `SOUL.md` stay in sync.
+    public func syncSoulFromSettings(style: String, customInstructions: String?) throws {
+        try Self.lock.withLock {
+            try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+            if !FileManager.default.fileExists(atPath: soulURL.path) {
+                let content = Self.defaultSoulTemplate(style: style, customInstructions: customInstructions)
+                try (content + "\n").write(to: soulURL, atomically: true, encoding: .utf8)
+                return
+            }
+            var text = (try? String(contentsOf: soulURL, encoding: .utf8)) ?? ""
+            let custom = customInstructions?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            let replacementBody = custom.isEmpty
+                ? "（可在这里补充你的称呼、回答篇幅偏好、语言习惯或长期原则，例如：叫我 Alex；技术问题优先给 Swift 示例）"
+                : custom
+            Self.replaceSection(Self.soulCustomSection, with: replacementBody, in: &text)
+            if !text.hasSuffix("\n") { text += "\n" }
+            try text.write(to: soulURL, atomically: true, encoding: .utf8)
+        }
+    }
+
+    private static func replaceSection(_ heading: String, with body: String, in text: inout String) {
+        var lines = text.components(separatedBy: "\n")
+        if let h = lines.firstIndex(where: { $0.trimmingCharacters(in: .whitespaces) == "## " + heading }) {
+            let end = lines[(h + 1)...].firstIndex { $0.hasPrefix("## ") } ?? lines.endIndex
+            lines.replaceSubrange((h + 1)..<end, with: body.components(separatedBy: "\n") + [""])
+        } else {
+            while lines.last?.trimmingCharacters(in: .whitespaces).isEmpty == true { lines.removeLast() }
+            lines += ["", "## " + heading] + body.components(separatedBy: "\n")
+        }
+        text = lines.joined(separator: "\n")
+    }
+
+    private static func isoDay(_ date: Date) -> String {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.dateFormat = "yyyy-MM-dd"
+        return formatter.string(from: date)
+    }
+
+    private static func refreshFrontmatterUpdatedAt(_ text: inout String, date: String, mergeKeywords: [String]) {
+        guard text.hasPrefix("---\n"), let end = text.range(of: "\n---\n") else { return }
+        var lines = String(text[text.index(text.startIndex, offsetBy: 4)..<end.lowerBound]).components(separatedBy: "\n")
+        var hasUpdatedAt = false
+        var hasKeywords = false
+        for i in lines.indices {
+            if lines[i].lowercased().hasPrefix("updated_at:") {
+                lines[i] = "updated_at: \(date)"
+                hasUpdatedAt = true
+            } else if !mergeKeywords.isEmpty, lines[i].lowercased().hasPrefix("keywords:") {
+                let existing = lines[i].dropFirst("keywords:".count)
+                    .split(whereSeparator: { $0 == "," || $0 == "、" })
+                    .map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+                var merged = existing
+                for k in mergeKeywords where !merged.contains(where: { $0.caseInsensitiveCompare(k) == .orderedSame }) {
+                    merged.append(k)
+                }
+                lines[i] = "keywords: \(merged.joined(separator: ", "))"
+                hasKeywords = true
+            }
+        }
+        if !mergeKeywords.isEmpty && !hasKeywords { lines.append("keywords: \(mergeKeywords.joined(separator: ", "))") }
+        if !hasUpdatedAt { lines.append("updated_at: \(date)") }
+        let rest = text[end.upperBound...]
+        text = "---\n" + lines.joined(separator: "\n") + "\n---\n" + rest
+    }
+
+    /// Extracts meaningful ASCII words (>=2 chars) and CJK bigrams/chunks for lightweight local matching.
+    static func queryTokens(_ query: String) -> [String] {
+        let stopWords: Set<String> = [
+            "the", "and", "for", "with", "that", "this", "from", "have", "what", "when", "where", "how", "about",
+            "一下", "什么", "怎么", "可以", "帮我", "请问", "今天", "明天", "现在", "我们", "你们", "他们", "这个", "那个", "有没有"
+        ]
+        var result: [String] = []
+        var seen: Set<String> = []
+        func push(_ token: String) {
+            let t = token.lowercased()
+            guard t.count >= 2, !stopWords.contains(t), seen.insert(t).inserted else { return }
+            result.append(t)
+        }
+        var asciiBuf = ""
+        var cjkBuf: [Character] = []
+        func flushASCII() {
+            if !asciiBuf.isEmpty { push(asciiBuf); asciiBuf = "" }
+        }
+        func flushCJK() {
+            guard !cjkBuf.isEmpty else { return }
+            if cjkBuf.count <= 4 {
+                push(String(cjkBuf))
+            }
+            if cjkBuf.count >= 2 {
+                for i in 0..<(cjkBuf.count - 1) {
+                    push(String(cjkBuf[i...(i + 1)]))
+                }
+            }
+            cjkBuf.removeAll()
+        }
+        for ch in query {
+            if ch.isASCII && (ch.isLetter || ch.isNumber || ch == "-" || ch == "_") {
+                flushCJK()
+                asciiBuf.append(ch)
+            } else if ch.unicodeScalars.allSatisfy({ (0x4E00...0x9FFF).contains($0.value) || (0x3400...0x4DBF).contains($0.value) }) {
+                flushASCII()
+                cjkBuf.append(ch)
+            } else {
+                flushASCII()
+                flushCJK()
+            }
+        }
+        flushASCII()
+        flushCJK()
+        return Array(result.prefix(24))
+    }
+
+    private static func matchScore(lower: String, tokens: [String]) -> Int {
+        var score = 0
+        for token in tokens where lower.contains(token) {
+            score += token.count >= 3 ? 2 : 1
+        }
+        return score
     }
 
     /// Replaces exact text that occurs once in a file.
