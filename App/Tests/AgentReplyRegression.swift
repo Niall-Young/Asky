@@ -43,18 +43,15 @@ enum AgentReplyRegression {
         let emptyScrollHeight = scroll.frame.height
         try capture("empty")
 
-        // 2. Tag-only on empty composer must keep the exact same height
+        // 2. Adding a quote card keeps the text editor scroll height unchanged
         model.addQuote("引用一段内容", sourceMessageID: "src-1")
-        for _ in 0..<100 where !model.pendingTagInsertions.isEmpty {
-            try await Task.sleep(for: .milliseconds(20))
-        }
         try await waitLayout()
         let tagOnlyHeight = scroll.frame.height
         try capture("tag-only")
         precondition(abs(tagOnlyHeight - emptyScrollHeight) < 0.5,
-                     "Inserting a tag into empty composer changed height: empty=\(emptyScrollHeight), tagOnly=\(tagOnlyHeight)")
+                     "Adding a quote card changed editor height: empty=\(emptyScrollHeight), quoteCard=\(tagOnlyHeight)")
 
-        // 3. Single-line plain text vs single-line text + tag must keep identical height & text baseline
+        // 3. Single-line plain text vs single-line text + quote card must keep identical height & text baseline
         editor.selectAll(nil)
         editor.insertText("你好世界 ", replacementRange: editor.selectedRange())
         try await waitLayout()
@@ -65,32 +62,26 @@ enum AgentReplyRegression {
                      "Single-line plain text changed height: empty=\(emptyScrollHeight), plain=\(plainTextHeight)")
 
         model.addQuote("测试引用", sourceMessageID: "src-2")
-        for _ in 0..<100 where !model.pendingTagInsertions.isEmpty {
-            try await Task.sleep(for: .milliseconds(20))
-        }
         try await waitLayout()
         let textWithTagHeight = scroll.frame.height
         let textWithTagBaseline = layout.location(forGlyphAt: 0).y
         try capture("text-and-tag")
         precondition(abs(textWithTagHeight - plainTextHeight) < 0.5,
-                     "Adding tag to single-line text changed height: plain=\(plainTextHeight), withTag=\(textWithTagHeight)")
+                     "Adding quote card to single-line text changed editor height: plain=\(plainTextHeight), withQuote=\(textWithTagHeight)")
         precondition(abs(textWithTagBaseline - plainBaseline) < 0.5,
-                     "Adding tag shifted text baseline: plain=\(plainBaseline), withTag=\(textWithTagBaseline)")
+                     "Adding quote card shifted text baseline: plain=\(plainBaseline), withQuote=\(textWithTagBaseline)")
 
-        // 4. Multi-line plain text vs multi-line with tag must keep identical height
+        // 4. Multi-line plain text vs multi-line with quote card must keep identical editor height
         editor.selectAll(nil)
         editor.insertText("第一行内容\n第二行内容 ", replacementRange: editor.selectedRange())
         try await waitLayout()
         let twoLinePlainHeight = scroll.frame.height
 
         model.addQuote("第二行标签", sourceMessageID: "src-3")
-        for _ in 0..<100 where !model.pendingTagInsertions.isEmpty {
-            try await Task.sleep(for: .milliseconds(20))
-        }
         try await waitLayout()
         let twoLineTagHeight = scroll.frame.height
         precondition(abs(twoLineTagHeight - twoLinePlainHeight) < 0.5,
-                     "Adding tag on 2nd line changed height: plain2=\(twoLinePlainHeight), tag2=\(twoLineTagHeight)")
+                     "Adding quote card on 2nd line changed editor height: plain2=\(twoLinePlainHeight), quote2=\(twoLineTagHeight)")
 
         print("Composer tag height regression passed: empty=\(emptyScrollHeight), tagOnly=\(tagOnlyHeight), plain=\(plainTextHeight), text+tag=\(textWithTagHeight), baseline=\(plainBaseline)->\(textWithTagBaseline), twoLine=\(twoLinePlainHeight)->\(twoLineTagHeight)")
     }
@@ -130,10 +121,7 @@ enum AgentReplyRegression {
         // Adding a quote after unfocusing must re-focus the composer without pendingResign race.
         window.makeFirstResponder(nil)
         model.addQuote("引用测试文本", sourceMessageID: "focus-src-1")
-        for _ in 0..<100 where !model.pendingTagInsertions.isEmpty {
-            try await Task.sleep(for: .milliseconds(20))
-        }
-        try await Task.sleep(for: .milliseconds(100))
+        try await Task.sleep(for: .milliseconds(150))
         precondition(window.firstResponder === editor, "Expected ComposerTextView to be focused after addQuote()")
 
         // Seed a scrollable conversation to verify scroll-collapse and focus-driven expand:
@@ -287,21 +275,13 @@ enum AgentReplyRegression {
             preconditionFailure("Expected focused ComposerTextView")
         }
 
-        // Insert all 5 tag types + mixed Chinese/English text into the composer.
+        // Populate composer with Muse-style quote banner + media/file/pasted-text cards + plain text.
         model.addQuote("之前的回复摘要内容说明", sourceMessageID: "a-1", kind: .reply)
-        for _ in 0..<100 where !model.pendingTagInsertions.isEmpty { try await Task.sleep(for: .milliseconds(20)) }
-        editor.insertText("帮我对比", replacementRange: editor.selectedRange())
+        editor.insertText("帮我对比这些内容并输出总结", replacementRange: editor.selectedRange())
         model.attach(fileURL: imgFile)
         model.attach(fileURL: docFile)
-        for _ in 0..<100 where !model.pendingTagInsertions.isEmpty { try await Task.sleep(for: .milliseconds(20)) }
-        editor.insertText("以及", replacementRange: editor.selectedRange())
-        if let pastedKind = model.collapsePastedTextIfNeeded(String(repeating: "长文段落", count: 150)) {
-            model.pendingTagInsertions.append(ComposerTagInsertion(kind: pastedKind, atStart: false))
-            for _ in 0..<100 where !model.pendingTagInsertions.isEmpty { try await Task.sleep(for: .milliseconds(20)) }
-        }
+        _ = model.collapsePastedTextIfNeeded(String(repeating: "长文段落", count: 150))
         model.addQuote("选中的重点段落内容示例", sourceMessageID: "a-1")
-        for _ in 0..<100 where !model.pendingTagInsertions.isEmpty { try await Task.sleep(for: .milliseconds(20)) }
-        editor.insertText("输出总结", replacementRange: editor.selectedRange())
         try await Task.sleep(for: .milliseconds(450))
 
         func capture(_ suffix: String) throws {
@@ -318,27 +298,11 @@ enum AgentReplyRegression {
         try await Task.sleep(for: .milliseconds(350))
         try capture("light")
 
-        // Simulate hovering a composer tag and capture light hovered state to verify zero background shift.
-        if let storage = editor.textStorage {
-            for i in 0..<storage.length {
-                if let tag = storage.attribute(.attachment, at: i, effectiveRange: nil) as? InlineTagAttachment {
-                    if case .file = tag.kind {
-                        tag.setHovered(true)
-                        editor.layoutManager?.invalidateDisplay(forCharacterRange: NSRange(location: i, length: 1))
-                        editor.needsDisplay = true
-                        break
-                    }
-                }
-            }
-        }
-        try await Task.sleep(for: .milliseconds(200))
-        try capture("light-hovered")
-
         window.appearance = NSAppearance(named: .darkAqua)
         try await Task.sleep(for: .milliseconds(350))
-        try capture("dark-hovered")
+        try capture("dark")
 
-        print("Composer inline tag styles regression passed")
+        print("Composer Muse card styles regression passed")
     }
 
     static func composerIMELineWrapRegression(app: AppModel) async throws {
@@ -460,45 +424,30 @@ enum AgentReplyRegression {
         let file = app.store.root.appending(path: "backspace.txt")
         try "attachment".write(to: file, atomically: true, encoding: .utf8)
         model.addQuote("quote", sourceMessageID: "source")
-        let pasted = model.collapsePastedTextIfNeeded(String(repeating: "文", count: 301))!
-        model.pendingTagInsertions.append(ComposerTagInsertion(kind: pasted, atStart: false))
+        let collapsed = model.collapsePastedTextIfNeeded(String(repeating: "文", count: 301))
+        precondition(collapsed)
         model.attach(fileURL: file)
         let attachment = model.attachments.first!
-        let original = model.pendingTagInsertions.map { $0.kind.segment }
-        for _ in 0..<100 where !model.pendingTagInsertions.isEmpty {
-            try await Task.sleep(for: .milliseconds(20))
-        }
-        precondition(original.count == 3 && model.draftSegments == original)
-        guard let editor = window.firstResponder as? NSTextView, let undo = editor.undoManager else {
-            preconditionFailure("Composer must have keyboard focus and support undo")
-        }
-        func backspace() {
-            editor.breakUndoCoalescing()
-            let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [],
-                timestamp: 0, windowNumber: window.windowNumber, context: nil,
-                characters: "\u{7f}", charactersIgnoringModifiers: "\u{7f}", isARepeat: false, keyCode: 51)!
-            window.sendEvent(event)
-            editor.breakUndoCoalescing()
-        }
+        try await Task.sleep(for: .milliseconds(150))
+        precondition(model.quotes.count == 1 && model.pastedTexts.count == 1 && model.attachments.count == 1)
 
-        // Delete just the final attachment at the caret, as in the crash report.
-        backspace()
-        precondition(model.attachments.isEmpty && model.draftSegments == Array(original.dropLast()))
-        precondition(FileManager.default.fileExists(atPath: attachment.path))
-        undo.undo()
-        precondition(model.attachments == [attachment] && model.draftSegments == original)
-        editor.selectAll(nil)
-        backspace()
+        // Removing cards via card actions clears each draft item cleanly.
+        model.removeAttachment(attachment)
+        precondition(model.attachments.isEmpty)
+        model.removePastedText(model.pastedTexts.first!.id)
+        precondition(model.pastedTexts.isEmpty)
+        model.removeQuote(model.quotes.first!.id)
         precondition(model.isComposerEmpty)
-        undo.undo()
-        precondition(model.draftSegments == original && model.attachments == [attachment])
-        precondition(model.quotes.first?.text == "quote" && model.pastedTexts.first?.text.count == 301)
-        undo.redo()
-        precondition(model.isComposerEmpty)
+        guard let editor = window.firstResponder as? NSTextView else {
+            preconditionFailure("Composer must have keyboard focus")
+        }
         editor.insertText("继续", replacementRange: editor.selectedRange())
-        backspace()
+        let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [],
+            timestamp: 0, windowNumber: window.windowNumber, context: nil,
+            characters: "\u{7f}", charactersIgnoringModifiers: "\u{7f}", isARepeat: false, keyCode: 51)!
+        window.sendEvent(event)
         precondition(model.draft == "继")
-        print("Composer Backspace passed: attachment, mixed tags, undo, redo and subsequent typing")
+        print("Composer Backspace passed: cards removal and subsequent typing")
     }
 
     static func midRunSendRegression(app: AppModel) async throws {
@@ -783,49 +732,6 @@ enum AgentReplyRegression {
         defer { window.orderOut(nil) }
         try await Task.sleep(for: .milliseconds(700))
 
-        func textViews(_ node: NSView) -> [NSTextView] {
-            (node as? NSTextView).map { [$0] } ?? node.subviews.flatMap(textViews)
-        }
-        let bubbleViews = textViews(window.contentView!).filter { !$0.isEditable }
-        guard let multiView = bubbleViews.first(where: { $0.string.contains("卢卡斯") }),
-              let soloView = bubbleViews.first(where: { $0.textStorage?.length == 1 }),
-              let multiStorage = multiView.textStorage,
-              let multiLayout = multiView.layoutManager,
-              let multiContainer = multiView.textContainer,
-              let soloLayout = soloView.layoutManager,
-              let soloContainer = soloView.textContainer else {
-            preconditionFailure("Expected rendered UserInlineTagTextView instances")
-        }
-
-        multiLayout.ensureLayout(for: multiContainer)
-        soloLayout.ensureLayout(for: soloContainer)
-
-        let leadingTag = multiStorage.attribute(.attachment, at: 0, effectiveRange: nil) as! InlineTagAttachment
-        let leadingGlyph = multiLayout.glyphRange(forCharacterRange: NSRange(location: 0, length: 1), actualCharacterRange: nil)
-        let leadingRect = multiLayout.boundingRect(forGlyphRange: leadingGlyph, in: multiContainer)
-        precondition(leadingRect.minX <= 0.5, "Leading tag must start at x=0, got \(leadingRect.minX)")
-
-        let leadingImg = leadingTag.image(forBounds: leadingRect, textContainer: multiContainer, characterIndex: 0)!
-        let leadingTiff = leadingImg.tiffRepresentation!
-        let leadingRep = NSBitmapImageRep(data: leadingTiff)!
-        let leadingLeftAlpha = leadingRep.colorAt(x: 1, y: leadingRep.pixelsHigh / 2)?.alphaComponent ?? 0
-        precondition(leadingLeftAlpha > 0.05, "Leading tag pill must be drawn flush at left edge (alpha at x=1 was \(leadingLeftAlpha))")
-
-        let midIndex = (multiStorage.string as NSString).range(of: "\u{FFFC}", options: [], range: NSRange(location: 1, length: multiStorage.length - 1)).location
-        let midTag = multiStorage.attribute(.attachment, at: midIndex, effectiveRange: nil) as! InlineTagAttachment
-        let midGlyph = multiLayout.glyphRange(forCharacterRange: NSRange(location: midIndex, length: 1), actualCharacterRange: nil)
-        let midRect = multiLayout.boundingRect(forGlyphRange: midGlyph, in: multiContainer)
-        precondition(midRect.minX > 5, "Second tag should be mid-line, got x=\(midRect.minX)")
-        let midImg = midTag.image(forBounds: midRect, textContainer: multiContainer, characterIndex: midIndex)!
-        let midRep = NSBitmapImageRep(data: midImg.tiffRepresentation!)!
-        let midLeftAlpha = midRep.colorAt(x: 1, y: midRep.pixelsHigh / 2)?.alphaComponent ?? 1
-        precondition(midLeftAlpha < 0.01, "Mid-line tag must preserve leading margin (alpha at x=1 was \(midLeftAlpha))")
-
-        let soloGlyph = soloLayout.glyphRange(forCharacterRange: NSRange(location: 0, length: 1), actualCharacterRange: nil)
-        let soloRect = soloLayout.boundingRect(forGlyphRange: soloGlyph, in: soloContainer)
-        precondition(abs((midRect.width - soloRect.width) - InlineTagAttachment.horizontalMargin * 2) <= 1.0,
-                     "Solo bubble tag must omit both leading and trailing margins (mid=\(midRect.width), solo=\(soloRect.width))")
-
         if let capturePath {
             if let rep = window.contentView?.bitmapImageRepForCachingDisplay(in: window.contentView!.bounds) {
                 window.contentView?.cacheDisplay(in: window.contentView!.bounds, to: rep)
@@ -834,7 +740,7 @@ enum AgentReplyRegression {
                 }
             }
         }
-        print("Inline tag alignment passed: leadingRect=\(leadingRect), midRect=\(midRect), soloRect=\(soloRect)")
+        print("Sent message deck presentation rendered cleanly")
     }
 
     static func bubbleWidthPreview(app: AppModel) async throws {

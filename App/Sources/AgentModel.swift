@@ -203,15 +203,11 @@ final class AgentModel {
     }
     var formValues: [String: [String: [String]]] = [:]
     var draft = ""
-    var draftSegments: [MessageSegment] = []
     var quotes: [MessageQuote] = []
     var pastedTexts: [MessagePastedText] = []
-    var pendingTagInsertions: [ComposerTagInsertion] = []
+    var pendingTextInsertions: [ComposerPlainTextInsertion] = []
     private(set) var composerResetRevision = 0
     private(set) var quoteFocusRevision = 0
-    @ObservationIgnored private var retiredQuotes: [String: MessageQuote] = [:]
-    @ObservationIgnored private var retiredAttachments: [String: AttachmentRef] = [:]
-    @ObservationIgnored private var retiredPastedTexts: [String: MessagePastedText] = [:]
 
     static let pastedTextCollapseCharacterThreshold = 300
     static let pastedTextCollapseNewlineThreshold = 5
@@ -254,102 +250,71 @@ final class AgentModel {
     func addQuote(_ text: String, sourceMessageID: String, kind: MessageQuote.Kind = .selection) {
         let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { return }
-        if !quotes.contains(where: { $0.sourceMessageID == sourceMessageID && $0.text == text && $0.kind == kind }) {
+        if kind == .reply {
+            quotes.removeAll { $0.kind == .reply }
+            let quote = MessageQuote(sourceMessageID: sourceMessageID, text: text, kind: .reply)
+            quotes.insert(quote, at: 0)
+        } else if !quotes.contains(where: { $0.sourceMessageID == sourceMessageID && $0.text == text && $0.kind == kind }) {
             let quote = MessageQuote(sourceMessageID: sourceMessageID, text: text, kind: kind)
             quotes.append(quote)
-            let tagKind: InlineTagKind = kind == .reply ? .reply(quote) : .selection(quote)
-            pendingTagInsertions.append(ComposerTagInsertion(kind: tagKind, atStart: kind == .reply))
         }
         quoteFocusRevision += 1
     }
 
-    func collapsePastedTextIfNeeded(_ text: String) -> InlineTagKind? {
-        guard Self.shouldCollapsePastedText(text) else { return nil }
+    func removeQuote(_ id: String) {
+        quotes.removeAll { $0.id == id }
+    }
+
+    func quoteBannerTitle(for quote: MessageQuote, index: Int) -> String {
+        if quote.kind == .reply {
+            if let source = items.first(where: { $0.id == quote.sourceMessageID }) {
+                return source.kind == .user
+                    ? NSLocalizedString("正在回复自己", comment: "")
+                    : NSLocalizedString("正在回复 Asky", comment: "")
+            }
+            return NSLocalizedString("正在回复", comment: "")
+        }
+        let selectionCount = quotes.filter { $0.kind == .selection }.count
+        if selectionCount > 1 {
+            let selectionIndex = quotes.prefix(index + 1).filter { $0.kind == .selection }.count
+            return String(format: NSLocalizedString("引用内容 · %d", comment: ""), selectionIndex)
+        }
+        return NSLocalizedString("引用内容", comment: "")
+    }
+
+    @discardableResult
+    func collapsePastedTextIfNeeded(_ text: String) -> Bool {
+        guard Self.shouldCollapsePastedText(text) else { return false }
         let snippet = MessagePastedText(text: text)
         pastedTexts.append(snippet)
-        return .pastedText(snippet)
+        quoteFocusRevision += 1
+        return true
     }
 
-    func consumeTagInsertions(_ ids: [UUID]) {
+    func removePastedText(_ id: String) {
+        pastedTexts.removeAll { $0.id == id }
+    }
+
+    func expandPastedTextToDraft(_ snippet: MessagePastedText) {
+        pastedTexts.removeAll { $0.id == snippet.id }
+        pendingTextInsertions.append(ComposerPlainTextInsertion(text: snippet.text))
+        quoteFocusRevision += 1
+    }
+
+    func consumeTextInsertions(_ ids: [UUID]) {
         let set = Set(ids)
-        pendingTagInsertions.removeAll { set.contains($0.id) }
+        pendingTextInsertions.removeAll { set.contains($0.id) }
     }
 
-    func syncDraft(segments: [MessageSegment]) {
-        draftSegments = segments
-        draft = segments.compactMap {
-            if case .text(let s) = $0 { return s }
-            return nil
-        }.joined()
-
-        var activeQuoteIDs: [String] = []
-        var activeAttachmentIDs: [String] = []
-        var activePastedIDs: [String] = []
-        for segment in segments {
-            switch segment {
-            case .text: break
-            case .quote(let id): if !activeQuoteIDs.contains(id) { activeQuoteIDs.append(id) }
-            case .attachment(let id): if !activeAttachmentIDs.contains(id) { activeAttachmentIDs.append(id) }
-            case .pastedText(let id): if !activePastedIDs.contains(id) { activePastedIDs.append(id) }
-            }
-        }
-
-        let pendingQuoteIDs = Set(pendingTagInsertions.compactMap { insertion -> String? in
-            if case .quote(let id) = insertion.kind.segment { return id }
-            return nil
-        })
-        let pendingAttachmentIDs = Set(pendingTagInsertions.compactMap { insertion -> String? in
-            if case .attachment(let id) = insertion.kind.segment { return id }
-            return nil
-        })
-        let pendingPastedIDs = Set(pendingTagInsertions.compactMap { insertion -> String? in
-            if case .pastedText(let id) = insertion.kind.segment { return id }
-            return nil
-        })
-
-        // Keep any removed items in retired maps so Cmd+Z undo can restore them seamlessly.
-        for q in quotes where !activeQuoteIDs.contains(q.id) && !pendingQuoteIDs.contains(q.id) {
-            retiredQuotes[q.id] = q
-        }
-        for a in attachments where !activeAttachmentIDs.contains(a.id) && !pendingAttachmentIDs.contains(a.id) {
-            retiredAttachments[a.id] = a
-        }
-        for p in pastedTexts where !activePastedIDs.contains(p.id) && !pendingPastedIDs.contains(p.id) {
-            retiredPastedTexts[p.id] = p
-        }
-
-        // A freshly deleted tag is still in the current array during this sync.
-        let allQuotes = retiredQuotes.merging(quotes.map { ($0.id, $0) }) { _, current in current }
-        let allAttachments = retiredAttachments.merging(attachments.map { ($0.id, $0) }) { _, current in current }
-        let allPasted = retiredPastedTexts.merging(pastedTexts.map { ($0.id, $0) }) { _, current in current }
-
-        quotes = activeQuoteIDs.compactMap { allQuotes[$0] }
-            + quotes.filter { pendingQuoteIDs.contains($0.id) && !activeQuoteIDs.contains($0.id) }
-        attachments = activeAttachmentIDs.compactMap { allAttachments[$0] }
-            + attachments.filter { pendingAttachmentIDs.contains($0.id) && !activeAttachmentIDs.contains($0.id) }
-        pastedTexts = activePastedIDs.compactMap { allPasted[$0] }
-            + pastedTexts.filter { pendingPastedIDs.contains($0.id) && !activePastedIDs.contains($0.id) }
-
-        for id in activeQuoteIDs { retiredQuotes.removeValue(forKey: id) }
-        for id in activeAttachmentIDs { retiredAttachments.removeValue(forKey: id) }
-        for id in activePastedIDs { retiredPastedTexts.removeValue(forKey: id) }
-    }
-
-    private func clearRetiredDrafts() {
-        for attachment in retiredAttachments.values {
-            attachmentThumbnails.removeValue(forKey: attachment.id)
-            ComposerAttachmentService.removeDraft(attachment, from: app.store.attachmentsDirectory)
-        }
-        retiredQuotes = [:]
-        retiredAttachments = [:]
-        retiredPastedTexts = [:]
+    func syncDraftText(_ text: String) {
+        draft = text
     }
 
     var attachments: [AttachmentRef] = []
     var attachmentThumbnails: [String: Data] = [:]
 
     var isComposerEmpty: Bool {
-        draft.isEmpty && attachments.isEmpty && quotes.isEmpty && pastedTexts.isEmpty && draftSegments.isEmpty
+        draft.isEmpty && attachments.isEmpty && quotes.isEmpty && pastedTexts.isEmpty
     }
 
     enum ComposerPrimaryAction: Equatable {
@@ -379,7 +344,7 @@ final class AgentModel {
         self.app = app
         app.conversationDraftPaths = { [weak self] in
             guard let self else { return [] }
-            return Set(self.attachments.map(\.path) + self.retiredAttachments.values.map(\.path))
+            return Set(self.attachments.map(\.path))
         }
         app.onConversationHistoryDeleted = { [weak self] ids in
             guard let self, !ids.isEmpty else { return }
@@ -461,12 +426,10 @@ final class AgentModel {
         guard !isRunning else { return }
         open(nil)
         draft = ""
-        draftSegments = []
         quotes = []
         pastedTexts = []
-        pendingTagInsertions = []
+        pendingTextInsertions = []
         for attachment in attachments { removeAttachment(attachment) }
-        clearRetiredDrafts()
         attachmentThumbnails = [:]
         composerResetRevision += 1
         pendingReply = nil
@@ -691,11 +654,9 @@ final class AgentModel {
 
     private func clearComposerAfterSend() {
         draft = ""
-        draftSegments = []
         quotes = []
         pastedTexts = []
-        pendingTagInsertions = []
-        clearRetiredDrafts()
+        pendingTextInsertions = []
         attachments = []
         attachmentThumbnails = [:]
         composerResetRevision += 1
@@ -788,23 +749,20 @@ final class AgentModel {
         let submittedAttachments = fromComposer ? attachments : []
         let submittedQuotes = fromComposer ? quotes : []
         let submittedPastedTexts = fromComposer ? pastedTexts : []
-        let rawSegments = fromComposer ? draftSegments : []
-        let hasInlineTags = !submittedAttachments.isEmpty || !submittedQuotes.isEmpty || !submittedPastedTexts.isEmpty
-        let submittedSegments: [MessageSegment]? = (fromComposer && hasInlineTags && !rawSegments.isEmpty) ? rawSegments : nil
-
-        let input: String
-        if let submittedSegments {
-            input = MessagePresentation.promptText(
-                segments: submittedSegments, quotes: submittedQuotes,
-                attachments: submittedAttachments, pastedTexts: submittedPastedTexts
-            )
-        } else {
-            input = submittedText.trimmingCharacters(in: .whitespacesAndNewlines)
-        }
+        let submittedSegments: [MessageSegment]? = nil
+        let input = submittedText.trimmingCharacters(in: .whitespacesAndNewlines)
         guard (!input.isEmpty || !submittedAttachments.isEmpty || !submittedQuotes.isEmpty || !submittedPastedTexts.isEmpty),
               !app.isCleaningConversationHistory else { return false }
         if formSubmission != nil, isRunning { return false }
-        let text = input.isEmpty ? NSLocalizedString("请分析这些附件", comment: "") : input
+        let fallbackPrompt: String
+        if !submittedAttachments.isEmpty {
+            fallbackPrompt = NSLocalizedString("请分析这些附件", comment: "")
+        } else if !submittedPastedTexts.isEmpty {
+            fallbackPrompt = NSLocalizedString("请处理粘贴的文本内容", comment: "")
+        } else {
+            fallbackPrompt = NSLocalizedString("请结合引用内容回答", comment: "")
+        }
+        let text = input.isEmpty ? fallbackPrompt : input
         guard let agent = app.agent else {
             appendTrimmed(ChatItem(id: UUID().uuidString, kind: .error, text: app.agentUnavailableReason ?? NSLocalizedString("AI 服务当前不可用，请稍后重试或重启 Asky", comment: "")))
             return false
@@ -1140,10 +1098,6 @@ final class AgentModel {
     private func addAttachment(_ preview: ComposerAttachmentService.Preview) {
         attachments.append(preview.reference)
         attachmentThumbnails[preview.reference.id] = preview.thumbnail
-        let tagKind: InlineTagKind = preview.reference.kind == .image
-            ? .image(preview.reference, thumbnail: preview.thumbnail)
-            : .file(preview.reference)
-        pendingTagInsertions.append(ComposerTagInsertion(kind: tagKind, atStart: false))
         quoteFocusRevision += 1
     }
 

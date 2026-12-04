@@ -2637,70 +2637,85 @@ private struct ChatBubble: View {
     @State private var hoverState = UserMessageHoverState()
     @State private var replyUnavailable = false
 
-    private var imageAttachments: [AttachmentRef] { item.attachments.filter { $0.kind == .image } }
-    private var inlineAttachments: [AttachmentRef] {
-        item.attachments.filter { $0.kind != .image || imageAttachments.count < 2 }
+    private var userPlainBodyText: String {
+        if let segments = item.segments, !segments.isEmpty {
+            let textOnly = segments.compactMap { segment -> String? in
+                if case .text(let value) = segment { return value }
+                return nil
+            }.joined().trimmingCharacters(in: .whitespacesAndNewlines)
+            return textOnly
+        }
+        return item.text.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     var body: some View {
         switch item.kind {
         case .user:
-            let hasInlineSegments = !(item.segments ?? []).isEmpty
             let bubbleShape = grouping.shape(for: .trailing)
+            let bodyText = userPlainBodyText
+            let hasQuotes = !item.quotes.isEmpty
+            let hasArtifacts = !item.attachments.isEmpty || !item.pastedTexts.isEmpty
             VStack(alignment: .trailing, spacing: 8) {
-                if !hasInlineSegments, (!item.attachments.isEmpty || !item.quotes.isEmpty) {
-                    if imageAttachments.count > 1 {
-                        ChatImageAttachmentStack(attachments: imageAttachments)
-                    }
-                    if !inlineAttachments.isEmpty || !item.quotes.isEmpty {
-                        ViewThatFits(in: .horizontal) {
-                            attachmentCards
-                            ScrollView(.horizontal) { attachmentCards }
-                                .scrollIndicators(.hidden)
-                                .defaultScrollAnchor(.trailing)
+                if hasQuotes {
+                    SentQuoteRibbonStack(
+                        quotes: item.quotes,
+                        accentColor: model.avatarColor.tint,
+                        canRevealReply: { sourceID in
+                            !(model.isRunning && !model.items.contains { $0.id == sourceID })
+                        },
+                        onRevealReply: { sourceID in
+                            replyUnavailable = !model.revealReply(sourceID)
                         }
-                        .frame(maxWidth: AgentLayout.defaultContentWidth, alignment: .trailing)
-                    }
-                }
-                HStack(alignment: .center, spacing: AgentLayout.sideActionSpacing) {
-                    Color.clear
-                        .frame(width: UserSideActionBar.width, height: UserSideActionBar.height)
-                        .layoutPriority(1)
-                    MaxWidthLayout(maxWidth: AgentLayout.userBubbleMaxWidth) {
-                        bubble
-                            .background {
-                                TranscriptReplyPosition(id: item.id)
-                            }
-                            .padding(.horizontal, AgentLayout.messageHorizontalInset).padding(.vertical, AgentLayout.userMessageVerticalInset)
-                            .background {
-                                bubbleShape.fill(SolidWindowPalette.chatBubble(scheme))
-                                    .overlay {
-                                        bubbleShape.fill(model.avatarColor.userBubbleTint(for: scheme))
-                                    }
-                            }
-                            .overlay(alignment: .bottomLeading) {
-                                ChatReactionBadge(
-                                    emoji: item.agentReaction,
-                                    side: .leading,
-                                    accentColor: model.avatarColor.tint,
-                                    accessibilityLabelFormat: NSLocalizedString("Asky 回应了 %@", comment: "")
-                                )
-                            }
-                    }
-                }
-                .overlay(alignment: .leading) {
-                    UserSideActionBar(
-                        messageID: item.id,
-                        text: item.copyableText,
-                        timestamp: item.createdAt,
-                        canDelete: !model.isRunning && !model.isCleaningHistory,
-                        hoverState: hoverState,
-                        bubblePopover: bubblePopover,
-                        onReply: { model.addQuote(item.copyableText, sourceMessageID: item.id, kind: .reply) },
-                        onDelete: { model.confirmAndDeleteUserMessage(item) }
                     )
                 }
-                .padding(.bottom, item.agentReaction == nil ? 0 : ChatReactionBadgeLayout.verticalOverhang)
+                if hasArtifacts {
+                    SentAttachmentDeck(
+                        attachments: item.attachments,
+                        pastedTexts: item.pastedTexts,
+                        accentColor: model.avatarColor.tint
+                    )
+                }
+                if !bodyText.isEmpty || (!hasQuotes && !hasArtifacts) {
+                    HStack(alignment: .center, spacing: AgentLayout.sideActionSpacing) {
+                        Color.clear
+                            .frame(width: UserSideActionBar.width, height: UserSideActionBar.height)
+                            .layoutPriority(1)
+                        MaxWidthLayout(maxWidth: AgentLayout.userBubbleMaxWidth) {
+                            bubble(text: bodyText.isEmpty ? item.text : bodyText)
+                                .background {
+                                    TranscriptReplyPosition(id: item.id)
+                                }
+                                .padding(.horizontal, AgentLayout.messageHorizontalInset).padding(.vertical, AgentLayout.userMessageVerticalInset)
+                                .background {
+                                    bubbleShape.fill(SolidWindowPalette.chatBubble(scheme))
+                                        .overlay {
+                                            bubbleShape.fill(model.avatarColor.userBubbleTint(for: scheme))
+                                        }
+                                }
+                                .overlay(alignment: .bottomLeading) {
+                                    ChatReactionBadge(
+                                        emoji: item.agentReaction,
+                                        side: .leading,
+                                        accentColor: model.avatarColor.tint,
+                                        accessibilityLabelFormat: NSLocalizedString("Asky 回应了 %@", comment: "")
+                                    )
+                                }
+                        }
+                    }
+                    .overlay(alignment: .leading) {
+                        UserSideActionBar(
+                            messageID: item.id,
+                            text: item.copyableText,
+                            timestamp: item.createdAt,
+                            canDelete: !model.isRunning && !model.isCleaningHistory,
+                            hoverState: hoverState,
+                            bubblePopover: bubblePopover,
+                            onReply: { model.addQuote(item.copyableText, sourceMessageID: item.id, kind: .reply) },
+                            onDelete: { model.confirmAndDeleteUserMessage(item) }
+                        )
+                    }
+                    .padding(.bottom, item.agentReaction == nil ? 0 : ChatReactionBadgeLayout.verticalOverhang)
+                }
             }
             .frame(maxWidth: .infinity, alignment: .trailing)
             // Include the leading side action bar and the gap next to the bubble in
@@ -2879,52 +2894,11 @@ private struct ChatBubble: View {
         Button(NSLocalizedString("分享回复", comment: ""), action: actions.share)
     }
 
-    private var attachmentCards: some View {
-        HStack(spacing: 8) {
-            ForEach(Array(item.quotes.enumerated()), id: \.element.id) { index, quote in
-                if quote.kind == .reply {
-                    Button {
-                        replyUnavailable = !model.revealReply(quote.sourceMessageID)
-                    } label: {
-                        ComposerAttachmentCard(quote: quote, quoteNumber: index + 1)
-                    }
-                    .buttonStyle(.plain)
-                    .disabled(model.isRunning && !model.items.contains { $0.id == quote.sourceMessageID })
-                    .accessibilityLabel(NSLocalizedString("查看原回复", comment: ""))
-                    .accessibilityIdentifier("reply-reference-" + quote.id)
-                } else {
-                    ComposerAttachmentCard(quote: quote, quoteNumber: index + 1)
-                }
-            }
-            ForEach(inlineAttachments) { attachment in
-                ComposerAttachmentCard(attachment: attachment, thumbnail: nil)
-            }
-        }
-        .fixedSize(horizontal: true, vertical: false)
-    }
-
-    private var bubble: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            if let segments = item.segments, !segments.isEmpty {
-                UserInlineMessageView(
-                    segments: segments,
-                    quotes: item.quotes,
-                    attachments: item.attachments,
-                    pastedTexts: item.pastedTexts,
-                    onRevealReply: { sourceID in
-                        replyUnavailable = !model.revealReply(sourceID)
-                    }
-                )
-                .environment(\.chatSelectionColor, model.avatarColor.tint)
-                .environment(\.chatQuoteAction, { model.addQuote($0, sourceMessageID: item.id) })
-                .fixedSize(horizontal: false, vertical: true)
-            } else {
-                ChatInlineText(markdown: item.text, literal: true, shrinkToFit: true)
-                    .environment(\.chatSelectionColor, model.avatarColor.tint)
-                    .environment(\.chatQuoteAction, { model.addQuote($0, sourceMessageID: item.id) })
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-        }
+    private func bubble(text: String) -> some View {
+        ChatInlineText(markdown: text, literal: true, shrinkToFit: true)
+            .environment(\.chatSelectionColor, model.avatarColor.tint)
+            .environment(\.chatQuoteAction, { model.addQuote($0, sourceMessageID: item.id) })
+            .fixedSize(horizontal: false, vertical: true)
     }
 }
 
@@ -2940,10 +2914,22 @@ private struct Composer: View {
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.colorSchemeContrast) private var contrast
 
-    private var isCompact: Bool { compactState.isCompact }
-    private var expandedEditorHeight: CGFloat { (model.isComposerEmpty && !hasMarkedText) ? 28 : editorHeight }
+    private var hasCards: Bool {
+        !model.quotes.isEmpty || !model.attachments.isEmpty || !model.pastedTexts.isEmpty
+    }
+    private var isCompact: Bool { compactState.isCompact && !hasCards }
+    private var expandedEditorHeight: CGFloat { (model.draft.isEmpty && !hasMarkedText) ? 28 : editorHeight }
     private var activeEditorHeight: CGFloat { isCompact ? 28 : expandedEditorHeight }
-    private var targetHeight: CGFloat { isCompact ? AgentLayout.compactComposerHeight : expandedEditorHeight + 54 }
+    private var cardsExtraHeight: CGFloat {
+        guard !isCompact else { return 0 }
+        return ComposerCardMetrics.extraComposerHeight(
+            quoteCount: model.quotes.count,
+            mediaCount: model.attachments.count + model.pastedTexts.count
+        )
+    }
+    private var targetHeight: CGFloat {
+        isCompact ? AgentLayout.compactComposerHeight : expandedEditorHeight + 54 + cardsExtraHeight
+    }
     private var composerShape: RoundedRectangle {
         RoundedRectangle(cornerRadius: AgentLayout.composerCornerRadius, style: .circular)
     }
@@ -2958,19 +2944,21 @@ private struct Composer: View {
             .padding(.horizontal, AgentLayout.contentHorizontalPadding)
             .padding(.bottom, AgentLayout.composerBottomPadding)
             .animation(ComposerMorphMotion.animation(isCompact: isCompact, reduceMotion: reduceMotion), value: isCompact)
+            .animation(reduceMotion ? nil : .spring(response: 0.28, dampingFraction: 0.86), value: cardsExtraHeight)
             .onChange(of: editorFocused) { _, focused in
                 if focused { compactState.expand() }
             }
             .onChange(of: hasMarkedText) { _, composing in
-                compactState.canCollapse = !composing
+                compactState.canCollapse = !composing && !hasCards
                 if composing { compactState.expand() }
+            }
+            .onChange(of: hasCards) { _, present in
+                compactState.canCollapse = !hasMarkedText && !present
+                if present { compactState.expand() }
             }
             .onChange(of: model.quoteFocusRevision) { _, _ in
                 compactState.expand()
                 editorFocused = true
-            }
-            .onChange(of: model.pendingTagInsertions) { _, insertions in
-                if !insertions.isEmpty { compactState.expand() }
             }
             .fileImporter(isPresented: $importing, allowedContentTypes: [.data, .image, .text], allowsMultipleSelection: true) { r in
                 switch r {
@@ -2990,7 +2978,7 @@ private struct Composer: View {
         if #available(macOS 26, *), useNativeLiquidGlass {
             GlassEffectContainer {
                 // Keep one live Liquid Glass surface alive as its bounds morph smoothly
-                // between the 2-row rounded composer and the 44 pt single-line capsule.
+                // between the rounded composer (with optional quote/media trays) and the 44 pt capsule.
                 composerShape
                     .fill(.clear)
                     .frame(height: targetHeight)
@@ -3021,22 +3009,54 @@ private struct Composer: View {
                     }
             }
 
+            if !isCompact && hasCards {
+                VStack(alignment: .leading, spacing: ComposerCardMetrics.sectionSpacing) {
+                    if !model.quotes.isEmpty {
+                        ComposerQuoteBanner(
+                            quotes: model.quotes,
+                            titleForQuote: { quote, index in
+                                model.quoteBannerTitle(for: quote, index: index)
+                            },
+                            onRemove: { model.removeQuote($0) }
+                        )
+                    }
+                    if !model.attachments.isEmpty || !model.pastedTexts.isEmpty {
+                        ComposerMediaTray(
+                            attachments: model.attachments,
+                            thumbnails: model.attachmentThumbnails,
+                            pastedTexts: model.pastedTexts,
+                            onRemoveAttachment: { model.removeAttachment($0) },
+                            onRemovePastedText: { model.removePastedText($0) },
+                            onExpandPastedText: { model.expandPastedTextToDraft($0) }
+                        )
+                    }
+                }
+                .padding(.top, ComposerCardMetrics.outerPadding)
+                .padding(.horizontal, ComposerCardMetrics.outerPadding)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                .transition(.opacity.combined(with: .scale(scale: 0.97, anchor: .top)))
+            }
+
             ComposerTextEditor(
                 height: $editorHeight,
                 isFocused: $editorFocused,
                 isCompact: isCompact,
                 resetRevision: model.composerResetRevision,
                 focusRevision: model.quoteFocusRevision,
-                pendingInsertions: model.pendingTagInsertions,
-                consumeInsertions: { model.consumeTagInsertions($0) },
-                onSegmentsChanged: { model.syncDraft(segments: $0) },
+                pendingTextInsertions: model.pendingTextInsertions,
+                consumeTextInsertions: { model.consumeTextInsertions($0) },
+                onTextChanged: { model.syncDraftText($0) },
                 onMarkedTextChanged: { hasMarkedText = $0 },
                 onUserInteract: { compactState.expand() },
                 pasteAttachment: {
                     compactState.expand()
                     return model.pasteAttachments()
                 },
-                pasteLongText: { model.collapsePastedTextIfNeeded($0) },
+                pasteLongText: {
+                    let collapsed = model.collapsePastedTextIfNeeded($0)
+                    if collapsed { compactState.expand() }
+                    return collapsed
+                },
                 submit: submitDraft,
                 shortcuts: model.shortcutPreferences
             )

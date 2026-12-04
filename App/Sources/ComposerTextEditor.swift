@@ -3,14 +3,12 @@ import SwiftUI
 import LocalStore
 import Theme
 
-struct ComposerTagInsertion: Identifiable, Equatable {
+struct ComposerPlainTextInsertion: Identifiable, Equatable {
     let id = UUID()
-    let kind: InlineTagKind
-    let atStart: Bool
+    let text: String
 }
 
-/// Keeps plain text lines and inline-tag lines at identical height and baseline
-/// so inserting or removing a tag never shifts the composer height or text baseline.
+/// Keeps line height and baseline consistent so the composer height and caret stay steady.
 private final class ComposerLineLayoutDelegate: NSObject, NSLayoutManagerDelegate {
     let lineHeight: CGFloat
     let lineSpacing: CGFloat
@@ -69,14 +67,13 @@ private final class ComposerScrollView: NSScrollView {
 
 private final class ComposerTextView: NSTextView {
     var pasteAttachment: () -> Bool = { false }
-    var pasteLongText: (String) -> InlineTagKind? = { _ in nil }
+    var pasteLongText: (String) -> Bool = { _ in false }
     var onMarkedTextChanged: ((Bool) -> Void)?
     var onUserInteract: () -> Void = {}
     var isCompact = false
     var shortcuts = SettingsPreferences()
     var submit: () -> Void = {}
     var focusChanged: (Bool) -> Void = { _ in }
-    var tagAppearance = InlineTagAppearance(colorScheme: .light, inBubble: false, reduceTransparency: false)
     var placeholderColor: NSColor = .placeholderTextColor {
         didSet {
             if (textStorage?.length ?? 0) == 0 { needsDisplay = true }
@@ -84,18 +81,18 @@ private final class ComposerTextView: NSTextView {
     }
     var baseTextColor: NSColor = .labelColor
 
-    private var tracking: NSTrackingArea?
-    private weak var hoveredTag: InlineTagAttachment?
-    private var hoveredTagIndex: Int?
-
-    static let lineHeight: CGFloat = InlineTagAttachment.pillHeight
+    static let lineHeight: CGFloat = 22
     static let lineSpacing: CGFloat = 3
     static let verticalInset: CGFloat = 3
     static let minEditorHeight: CGFloat = lineHeight + verticalInset * 2
     static let maxEditorHeight: CGFloat = 160
     static let bodyFont = NSFont.systemFont(ofSize: 14, weight: .regular)
     static let maxCaretHeight: CGFloat = ceil(bodyFont.ascender - bodyFont.descender) + 1
-    static let lineBaseline: CGFloat = InlineTagAttachment.pillHeight + InlineTagAttachment.pillYOffset
+    static let lineBaseline: CGFloat = {
+        let bodyHeight = bodyFont.ascender - bodyFont.descender
+        let yOffset = floor(bodyFont.descender + (bodyHeight - lineHeight) / 2)
+        return lineHeight + yOffset
+    }()
     static let bodyParagraphStyle: NSParagraphStyle = {
         let style = NSMutableParagraphStyle()
         style.minimumLineHeight = lineHeight
@@ -155,8 +152,6 @@ private final class ComposerTextView: NSTextView {
     }
 
     override func scrollToVisible(_ rect: NSRect) -> Bool {
-        // While the composer is compact or still below maxEditorHeight, suppress
-        // intermediate clip-view scrolling so line 1 stays pinned and visible.
         if isCompact || naturalContentHeight() <= Self.maxEditorHeight {
             pinScrollToTop()
             return false
@@ -199,147 +194,13 @@ private final class ComposerTextView: NSTextView {
         super.drawInsertionPoint(in: clampedCaretRect(rect), color: color, turnedOn: flag)
     }
 
-    func insertInlineTag(_ kind: InlineTagKind, atStart: Bool) {
-        guard let storage = textStorage else { return }
-        let attachment = InlineTagAttachment(kind: kind, appearance: tagAppearance)
-        let fragment = NSMutableAttributedString(attachment: attachment)
-        fragment.addAttributes(baseAttributes(), range: NSRange(location: 0, length: fragment.length))
-
-        let targetRange: NSRange
-        if atStart {
-            targetRange = NSRange(location: 0, length: 0)
-            // Add a trailing space when inserting a leading reply tag before existing text.
-            if storage.length > 0 {
-                let firstChar = (storage.string as NSString).substring(to: 1)
-                if firstChar != " " {
-                    fragment.append(NSAttributedString(string: " ", attributes: baseAttributes()))
-                }
-            }
-        } else {
-            targetRange = selectedRange()
-        }
-
-        if shouldChangeText(in: targetRange, replacementString: fragment.string) {
-            storage.replaceCharacters(in: targetRange, with: fragment)
-            didChangeText()
-            let newCursor = targetRange.location + fragment.length
-            setSelectedRange(NSRange(location: newCursor, length: 0))
-            updateTypingAttributes()
-        }
-    }
-
-    func refreshTagAppearances() {
-        guard let storage = textStorage, storage.length > 0 else { return }
-        var changed = false
-        storage.enumerateAttribute(.attachment, in: NSRange(location: 0, length: storage.length)) { value, range, _ in
-            guard let tag = value as? InlineTagAttachment else { return }
-            if tag.appearance != tagAppearance {
-                tag.update(appearance: tagAppearance)
-                layoutManager?.invalidateLayout(forCharacterRange: range, actualCharacterRange: nil)
-                layoutManager?.invalidateDisplay(forCharacterRange: range)
-                changed = true
-            }
-        }
-        if changed { needsDisplay = true }
-    }
-
-    func extractSegments() -> [MessageSegment] {
-        guard let storage = textStorage, storage.length > 0 else { return [] }
-        var segments: [MessageSegment] = []
-        var buffer = ""
-        let full = storage.string as NSString
-
-        func flushBuffer() {
-            if !buffer.isEmpty {
-                segments.append(.text(buffer))
-                buffer = ""
-            }
-        }
-
-        var index = 0
-        while index < storage.length {
-            var effective = NSRange()
-            if let tag = storage.attribute(.attachment, at: index, effectiveRange: &effective) as? InlineTagAttachment {
-                flushBuffer()
-                segments.append(tag.kind.segment)
-                index += 1
-            } else {
-                let nextRange = NSRange(location: index, length: min(effective.length, storage.length - index))
-                let chunk = full.substring(with: nextRange).replacingOccurrences(of: "\u{FFFC}", with: "")
-                buffer.append(chunk)
-                index = nextRange.location + nextRange.length
-            }
-        }
-        flushBuffer()
-        return segments
-    }
-
-    override func updateTrackingAreas() {
-        super.updateTrackingAreas()
-        if let tracking { removeTrackingArea(tracking) }
-        let area = NSTrackingArea(rect: bounds, options: [.mouseMoved, .mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect], owner: self, userInfo: nil)
-        addTrackingArea(area)
-        tracking = area
-    }
-
-    private func tagAt(windowPoint: NSPoint) -> (InlineTagAttachment, Int, NSRect)? {
-        guard let storage = textStorage, let layout = layoutManager, let container = textContainer else { return nil }
-        let pt = convert(windowPoint, from: nil)
-        let containerPt = NSPoint(x: pt.x - textContainerOrigin.x, y: pt.y - textContainerOrigin.y)
-        var fraction: CGFloat = 0
-        let index = layout.characterIndex(for: containerPt, in: container, fractionOfDistanceBetweenInsertionPoints: &fraction)
-        guard index < storage.length,
-              let attachment = storage.attribute(.attachment, at: index, effectiveRange: nil) as? InlineTagAttachment else {
-            return nil
-        }
-        let glyphRange = layout.glyphRange(forCharacterRange: NSRange(location: index, length: 1), actualCharacterRange: nil)
-        var rect = layout.boundingRect(forGlyphRange: glyphRange, in: container)
-        rect.origin.x += textContainerOrigin.x
-        rect.origin.y += textContainerOrigin.y
-        guard rect.insetBy(dx: -2, dy: -2).contains(pt) else { return nil }
-        return (attachment, index, rect)
-    }
-
-    private func isPointInCloseButton(_ pt: NSPoint, tag: InlineTagAttachment, rect: NSRect) -> Bool {
-        let atLineStart = rect.minX - textContainerOrigin.x <= 0.5
-        let closeRect = NSRect(x: rect.minX, y: rect.minY, width: tag.closeHitWidth(atLineStart: atLineStart), height: rect.height)
-        return closeRect.insetBy(dx: -2, dy: -2).contains(pt)
-    }
-
-    private func invalidateTagDisplay(at index: Int) {
-        guard let storage = textStorage, index >= 0, index < storage.length else {
-            needsDisplay = true
-            return
-        }
-        layoutManager?.invalidateDisplay(forCharacterRange: NSRange(location: index, length: 1))
-        needsDisplay = true
-    }
-
-    func clearHoveredTag() {
-        guard let previous = hoveredTag else {
-            hoveredTagIndex = nil
-            return
-        }
-        let changed = previous.setHovered(false)
-        let prevIndex = hoveredTagIndex
-        hoveredTag = nil
-        hoveredTagIndex = nil
-        if changed {
-            if let prevIndex {
-                invalidateTagDisplay(at: prevIndex)
-            } else {
-                needsDisplay = true
-            }
-        }
-    }
-
     func resetDraft() {
-        clearHoveredTag()
-        if hasMarkedText() {
-            unmarkText()
-        }
-        textStorage?.setAttributedString(NSAttributedString())
+        guard let storage = textStorage else { return }
+        undoManager?.removeAllActions()
+        storage.setAttributedString(NSAttributedString(string: "", attributes: baseAttributes()))
+        setSelectedRange(NSRange(location: 0, length: 0))
         updateTypingAttributes()
+        pinScrollToTop()
         needsDisplay = true
     }
 
@@ -347,6 +208,9 @@ private final class ComposerTextView: NSTextView {
         onUserInteract()
         super.setMarkedText(string, selectedRange: selectedRange, replacementRange: replacementRange)
         onMarkedTextChanged?(hasMarkedText())
+        if (textStorage?.length ?? 0) == 0 {
+            needsDisplay = true
+        }
     }
 
     override func unmarkText() {
@@ -449,73 +313,14 @@ private final class ComposerTextView: NSTextView {
         super.cursorUpdate(with: event)
     }
 
-    override func mouseMoved(with event: NSEvent) {
-        if ActionArrowCursor.applyIfCovered(event, in: window) {
-            clearHoveredTag()
-            toolTip = nil
-            return
-        }
-        let pt = convert(event.locationInWindow, from: nil)
-        if let (tag, index, rect) = tagAt(windowPoint: event.locationInWindow) {
-            let overClose = isPointInCloseButton(pt, tag: tag, rect: rect)
-            if hoveredTag !== tag {
-                clearHoveredTag()
-                hoveredTag = tag
-                hoveredTagIndex = index
-            } else {
-                hoveredTagIndex = index
-            }
-            if tag.setHovered(true) {
-                invalidateTagDisplay(at: index)
-            }
-            toolTip = overClose ? NSLocalizedString("移除", comment: "") : tag.kind.helpText
-            if overClose {
-                NSCursor.pointingHand.set()
-            } else {
-                NSCursor.arrow.set()
-            }
-        } else {
-            clearHoveredTag()
-            toolTip = nil
-            super.mouseMoved(with: event)
-        }
-    }
-
-    override func mouseExited(with event: NSEvent) {
-        clearHoveredTag()
-        toolTip = nil
-        super.mouseExited(with: event)
-    }
-
     override func mouseDown(with event: NSEvent) {
         onUserInteract()
-        let pt = convert(event.locationInWindow, from: nil)
-        if let (tag, index, rect) = tagAt(windowPoint: event.locationInWindow),
-           isPointInCloseButton(pt, tag: tag, rect: rect) {
-            clearHoveredTag()
-            replaceTag(at: index, with: "")
-            return
-        }
         super.mouseDown(with: event)
-    }
-
-    private func replaceTag(at index: Int, with replacement: String) {
-        guard let storage = textStorage, index < storage.length,
-              storage.attribute(.attachment, at: index, effectiveRange: nil) is InlineTagAttachment else { return }
-        let range = NSRange(location: index, length: 1)
-        if shouldChangeText(in: range, replacementString: replacement) {
-            storage.replaceCharacters(in: range, with: NSAttributedString(string: replacement, attributes: baseAttributes()))
-            didChangeText()
-            setSelectedRange(NSRange(location: index + (replacement as NSString).length, length: 0))
-            updateTypingAttributes()
-        }
     }
 
     override func draw(_ dirtyRect: NSRect) {
         super.draw(dirtyRect)
         guard (textStorage?.length ?? 0) == 0, !hasMarkedText(), let textContainer else { return }
-        // Use TextKit for both the hint and input so their first glyph and
-        // baseline agree, including the insertion point in an empty editor.
         let storage = NSTextStorage(string: NSLocalizedString("输入你的任务", comment: ""), attributes: [
             .font: Self.bodyFont, .foregroundColor: placeholderColor, .paragraphStyle: Self.bodyParagraphStyle
         ])
@@ -531,7 +336,6 @@ private final class ComposerTextView: NSTextView {
 
     override func didChangeText() {
         super.didChangeText()
-        clearHoveredTag()
         if !hasMarkedText() {
             normalizeTextAttributesIfNeeded()
             updateTypingAttributes()
@@ -589,9 +393,6 @@ private final class ComposerTextView: NSTextView {
         return accepted
     }
 
-    // This accessory app has no standard Edit menu. Handle the responder's
-    // paste shortcut directly, including image-only pasteboards that plain
-    // NSTextView would otherwise mark as unavailable.
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
         if !hasMarkedText(), shortcuts.shortcut(.send).matches(event) {
             submit(); return true
@@ -636,10 +437,7 @@ private final class ComposerTextView: NSTextView {
         onUserInteract()
         if pasteAttachment() { return }
         guard let string = NSPasteboard.general.string(forType: .string), !string.isEmpty else { return }
-        if let collapsed = pasteLongText(string) {
-            insertInlineTag(collapsed, atStart: false)
-            return
-        }
+        if pasteLongText(string) { return }
         insertPlainString(string)
     }
 
@@ -649,7 +447,7 @@ private final class ComposerTextView: NSTextView {
         insertPlainString(string)
     }
 
-    private func insertPlainString(_ string: String) {
+    func insertPlainString(_ string: String) {
         let range = selectedRange()
         if shouldChangeText(in: range, replacementString: string) {
             textStorage?.replaceCharacters(in: range, with: NSAttributedString(string: string, attributes: baseAttributes()))
@@ -665,18 +463,17 @@ struct ComposerTextEditor: NSViewRepresentable {
     var isCompact = false
     var resetRevision: Int
     var focusRevision: Int = 0
-    var pendingInsertions: [ComposerTagInsertion]
-    var consumeInsertions: ([UUID]) -> Void
-    var onSegmentsChanged: ([MessageSegment]) -> Void
+    var pendingTextInsertions: [ComposerPlainTextInsertion] = []
+    var consumeTextInsertions: ([UUID]) -> Void = { _ in }
+    var onTextChanged: (String) -> Void
     var onMarkedTextChanged: (Bool) -> Void = { _ in }
     var onUserInteract: () -> Void = {}
     var pasteAttachment: () -> Bool
-    var pasteLongText: (String) -> InlineTagKind?
+    var pasteLongText: (String) -> Bool
     var submit: () -> Void
     var shortcuts = SettingsPreferences()
     @Environment(\.chatSelectionColor) private var selectionColor
     @Environment(\.colorScheme) private var colorScheme
-    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
@@ -694,14 +491,13 @@ struct ComposerTextEditor: NSViewRepresentable {
         let editor = ComposerTextView(frame: NSRect(x: 0, y: 0, width: 0, height: ComposerTextView.minEditorHeight),
                                       textContainer: container)
         layout.delegate = editor.lineLayoutDelegate
-        editor.isRichText = true
+        editor.isRichText = false
         editor.allowsUndo = true
         editor.importsGraphics = false
         editor.drawsBackground = false
         editor.font = ComposerTextView.bodyFont
         editor.defaultParagraphStyle = ComposerTextView.bodyParagraphStyle
         editor.updateTypingAttributes()
-        // Keep text 12 pt from the glass while the scroll view sits only 4 pt in.
         editor.textContainerInset = NSSize(width: 8, height: ComposerTextView.verticalInset)
         editor.minSize = NSSize(width: 0, height: ComposerTextView.minEditorHeight)
         editor.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
@@ -759,27 +555,21 @@ struct ComposerTextEditor: NSViewRepresentable {
             editor.selectedTextAttributes = [.backgroundColor: NSColor(selectionColor).withAlphaComponent(0.45)]
         }
 
-        let appearance = InlineTagAppearance(colorScheme: colorScheme, inBubble: false, reduceTransparency: reduceTransparency)
-        if editor.tagAppearance != appearance {
-            editor.tagAppearance = appearance
-            editor.refreshTagAppearances()
-        }
-
         if context.coordinator.lastResetRevision != resetRevision {
             context.coordinator.lastResetRevision = resetRevision
             editor.resetDraft()
         }
 
-        if !pendingInsertions.isEmpty {
-            let unseen = pendingInsertions.filter { !context.coordinator.appliedInsertionIDs.contains($0.id) }
+        if !pendingTextInsertions.isEmpty {
+            let unseen = pendingTextInsertions.filter { !context.coordinator.appliedInsertionIDs.contains($0.id) }
             if !unseen.isEmpty {
                 for insertion in unseen {
                     context.coordinator.appliedInsertionIDs.insert(insertion.id)
-                    editor.insertInlineTag(insertion.kind, atStart: insertion.atStart)
+                    editor.insertPlainString(insertion.text)
                 }
                 let ids = unseen.map(\.id)
                 DispatchQueue.main.async {
-                    consumeInsertions(ids)
+                    consumeTextInsertions(ids)
                 }
             }
         }
@@ -831,8 +621,7 @@ struct ComposerTextEditor: NSViewRepresentable {
         func textDidChange(_ notification: Notification) {
             guard let editor else { return }
             syncMarkedTextState(editor.hasMarkedText())
-            let segments = editor.extractSegments()
-            parent.onSegmentsChanged(segments)
+            parent.onTextChanged(editor.string)
             updateHeight()
         }
 
