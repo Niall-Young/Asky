@@ -568,7 +568,9 @@ private final class ComposerTextView: NSTextView {
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
         if let agentWindow = window as? AgentWindow {
-            agentWindow.registerComposerTextView(self)
+            agentWindow.registerComposerTextView(self) { [weak self] in
+                self?.onUserInteract()
+            }
         }
     }
 

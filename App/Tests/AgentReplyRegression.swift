@@ -136,7 +136,56 @@ enum AgentReplyRegression {
         try await Task.sleep(for: .milliseconds(100))
         precondition(window.firstResponder === editor, "Expected ComposerTextView to be focused after addQuote()")
 
-        print("Composer focus regression passed: initial show, close+reopen, visible re-show, and quote focus verified")
+        // Seed a scrollable conversation to verify scroll-collapse and focus-driven expand:
+        // scrolling to the bottom must NOT auto-expand an unfocused composer; focusing it must expand it.
+        let store = ConversationStore(app.store)
+        let cid = try store.create(title: "Composer compact scroll regression")
+        for i in 1...16 {
+            _ = try store.append(conversationID: cid, role: "user", text: "第 \(i) 条提问，用于测试滚动收起与聚焦展开。")
+            _ = try store.append(conversationID: cid, role: "assistant", text: "第 \(i) 条回复内容，长度足够撑满多行以便产生可滚动对话区域，验证滚回底部不会自动展开输入框。")
+        }
+        model.open(cid)
+        try await Task.sleep(for: .milliseconds(500))
+
+        func descendants(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(descendants) }
+        let editorScroll = editor.enclosingScrollView!
+        func composerEditorBottomY() -> CGFloat {
+            window.contentView!.convert(editorScroll.bounds, from: editorScroll).minY
+        }
+        let transcriptScroll = descendants(window.contentView!).compactMap { $0 as? NSScrollView }.first { $0.contentSize.height > 200 }!
+        let maxY = max(0, (transcriptScroll.documentView?.bounds.height ?? 0) - transcriptScroll.contentView.bounds.height)
+        precondition(maxY > 40, "Expected scrollable transcript for compact regression: maxY=\(maxY)")
+
+        // Unfocus composer, scroll up -> composer collapses (editor bottom padding drops from 44 to 8).
+        window.makeFirstResponder(nil)
+        try await Task.sleep(for: .milliseconds(150))
+        let expandedY = composerEditorBottomY()
+        precondition(expandedY > 45, "Expected expanded composer before scrolling: bottomY=\(expandedY)")
+
+        NotificationCenter.default.post(name: NSScrollView.willStartLiveScrollNotification, object: transcriptScroll)
+        transcriptScroll.contentView.scroll(to: NSPoint(x: 0, y: max(0, maxY - 120)))
+        transcriptScroll.reflectScrolledClipView(transcriptScroll.contentView)
+        NotificationCenter.default.post(name: NSScrollView.didEndLiveScrollNotification, object: transcriptScroll)
+        try await Task.sleep(for: .milliseconds(450))
+        let collapsedY = composerEditorBottomY()
+        precondition(collapsedY < 35, "Expected composer to collapse on scroll: bottomY=\(collapsedY)")
+
+        // Scroll all the way back to bottom while unfocused -> must stay collapsed.
+        NotificationCenter.default.post(name: NSScrollView.willStartLiveScrollNotification, object: transcriptScroll)
+        transcriptScroll.contentView.scroll(to: NSPoint(x: 0, y: maxY))
+        transcriptScroll.reflectScrolledClipView(transcriptScroll.contentView)
+        NotificationCenter.default.post(name: NSScrollView.didEndLiveScrollNotification, object: transcriptScroll)
+        try await Task.sleep(for: .milliseconds(450))
+        let bottomUnfocusedY = composerEditorBottomY()
+        precondition(bottomUnfocusedY < 35, "Expected unfocused composer to stay collapsed at bottom: bottomY=\(bottomUnfocusedY)")
+
+        // Focusing the composer must expand it back to full height.
+        window.makeFirstResponder(editor)
+        try await Task.sleep(for: .milliseconds(450))
+        let refocusedY = composerEditorBottomY()
+        precondition(refocusedY > 45, "Expected composer to expand when focused: bottomY=\(refocusedY)")
+
+        print("Composer focus regression passed: initial show, close+reopen, visible re-show, quote focus, scroll-collapse=\(collapsedY), bottom-unfocused=\(bottomUnfocusedY), refocused=\(refocusedY)")
     }
 
     static func composerInlineTagStylesRegression(app: AppModel, capturePrefix: String?) async throws {

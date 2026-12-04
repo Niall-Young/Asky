@@ -6,13 +6,15 @@ import ToolService
 
 final class AgentWindow: NSWindow {
     private weak var composerTextView: NSTextView?
+    private var onComposerFocusApplied: () -> Void = {}
     private var pendingComposerFocus = false
 
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { true }
 
-    func registerComposerTextView(_ textView: NSTextView) {
+    func registerComposerTextView(_ textView: NSTextView, onFocusApplied: @escaping () -> Void = {}) {
         composerTextView = textView
+        onComposerFocusApplied = onFocusApplied
         initialFirstResponder = textView
         if pendingComposerFocus {
             applyComposerFocus()
@@ -44,6 +46,9 @@ final class AgentWindow: NSWindow {
     private func applyComposerFocus() {
         guard let editor = composerTextView, editor.window === self else { return }
         let focused = firstResponder === editor || makeFirstResponder(editor)
+        if focused {
+            onComposerFocusApplied()
+        }
         if focused && isKeyWindow {
             pendingComposerFocus = false
         }
@@ -1128,12 +1133,8 @@ private struct CompatibleTranscriptScroll<Content: View>: View {
                 TranscriptPosition(viewport: viewport, scrollActivity: scrollActivity,
                                    initialReplyID: isWaiting ? nil : completedReplyID,
                                    detectsScrollWheel: !useModernScroll,
-                                   onChange: { [bottomState, composerCompact, hasNewer] atBottom in
-                                       let wasAtBottom = bottomState.isAtBottom
+                                   onChange: { [bottomState] atBottom in
                                        bottomState.update(atBottom)
-                                       if !wasAtBottom && atBottom && !hasNewer {
-                                           composerCompact.expand()
-                                       }
                                    },
                                    onUserScroll: {
                                        cancelAlignmentTasks()
@@ -1141,11 +1142,6 @@ private struct CompatibleTranscriptScroll<Content: View>: View {
                                        viewport.readerMoved = true
                                        if viewport.isScrollable {
                                            composerCompact.collapse()
-                                       }
-                                   },
-                                   onUserScrollEnd: { [bottomState, composerCompact, hasNewer] in
-                                       if bottomState.isAtBottom && !hasNewer {
-                                           composerCompact.expand()
                                        }
                                    },
                                    onNearTop: onNearTop,
@@ -1175,9 +1171,7 @@ private struct CompatibleTranscriptScroll<Content: View>: View {
             useModernScroll: useModernScroll,
             viewport: viewport,
             scrollActivity: scrollActivity,
-            bottomState: bottomState,
             composerCompact: composerCompact,
-            hasNewer: hasNewer,
             onCancelTasks: cancelAlignmentTasks
         ))
         .onAppear {
@@ -1189,7 +1183,6 @@ private struct CompatibleTranscriptScroll<Content: View>: View {
         .overlay(alignment: .bottom) {
             TranscriptReturnToBottomOverlay(bottomState: bottomState, composerCompact: composerCompact, hasNewer: hasNewer, bottomInset: bottomInset) {
                 cancelAlignmentTasks()
-                composerCompact.expand()
                 loadLatest()
                 bottomTask = viewport.returnToBottom(reduceMotion: reduceMotion)
             }
@@ -1200,7 +1193,6 @@ private struct CompatibleTranscriptScroll<Content: View>: View {
             if let newID, newID != oldID, isWaiting {
                 cancelAlignmentTasks()
                 viewport.readerMoved = false
-                composerCompact.expand()
                 submissionTask = alignTranscriptContent(viewport: viewport, replyID: nil)
             }
         }
@@ -1211,9 +1203,7 @@ private struct TranscriptScrollPlatformModifier: ViewModifier {
     let useModernScroll: Bool
     let viewport: TranscriptViewport
     let scrollActivity: TranscriptScrollActivity
-    let bottomState: TranscriptBottomState
     let composerCompact: ComposerCompactState
-    let hasNewer: Bool
     let onCancelTasks: () -> Void
 
     func body(content: Content) -> some View {
@@ -1231,9 +1221,6 @@ private struct TranscriptScrollPlatformModifier: ViewModifier {
                         }
                     case .idle:
                         scrollActivity.endScrolling()
-                        if bottomState.isAtBottom && !hasNewer {
-                            composerCompact.expand()
-                        }
                     default:
                         break
                     }
@@ -1931,14 +1918,12 @@ private struct TranscriptPosition: NSViewRepresentable {
     var detectsScrollWheel = false
     var onChange: (Bool) -> Void
     var onUserScroll: () -> Void
-    var onUserScrollEnd: () -> Void = {}
     var onNearTop: () -> Void
     var onNearBottom: () -> Void
     func makeNSView(context: Context) -> ObserverView { ObserverView() }
     func updateNSView(_ view: ObserverView, context: Context) {
         view.onChange = onChange
         view.onUserScroll = onUserScroll
-        view.onUserScrollEnd = onUserScrollEnd
         view.onNearTop = onNearTop
         view.onNearBottom = onNearBottom
         view.viewport = viewport
@@ -1953,7 +1938,6 @@ private struct TranscriptPosition: NSViewRepresentable {
         private static let autoLoadThreshold: CGFloat = 72
         var onChange: ((Bool) -> Void)?
         var onUserScroll: (() -> Void)?
-        var onUserScrollEnd: (() -> Void)?
         var onNearTop: (() -> Void)?
         var onNearBottom: (() -> Void)?
         var viewport: TranscriptViewport?
@@ -2018,7 +2002,6 @@ private struct TranscriptPosition: NSViewRepresentable {
         @objc private func userScrollEnded(_ notification: Notification) {
             scrollActivity?.endScrolling()
             viewport?.handleUserLiveScrollEnded()
-            onUserScrollEnd?()
         }
 
         func attachAndSync(layoutIfNeeded: Bool) {
@@ -2916,6 +2899,9 @@ private struct Composer: View {
             .padding(.horizontal, isCompact ? AgentLayout.compactComposerHorizontalPadding : AgentLayout.contentHorizontalPadding)
             .padding(.bottom, AgentLayout.composerBottomPadding)
             .animation(ComposerMorphMotion.animation(isCompact: isCompact, reduceMotion: reduceMotion), value: isCompact)
+            .onChange(of: editorFocused) { _, focused in
+                if focused { compactState.expand() }
+            }
             .onChange(of: hasMarkedText) { _, composing in
                 compactState.canCollapse = !composing
                 if composing { compactState.expand() }
