@@ -857,16 +857,18 @@ private struct SentTactileFileCard: View {
         Group {
             if compact {
                 VStack(alignment: .leading, spacing: 5) {
-                    HStack {
+                    HStack(spacing: 4) {
                         Image(mingCute: "doc", size: 18)
                             .foregroundStyle(neutralIconColor)
                         Spacer(minLength: 0)
                         if let fileExt {
                             Text(fileExt)
-                                .font(.system(size: 8.5, weight: .bold))
+                                .font(.system(size: 10, weight: .bold))
                                 .foregroundStyle(neutralBadgeTextColor)
-                                .padding(.horizontal, 5)
-                                .padding(.vertical, 2)
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.85)
+                                .padding(.horizontal, 6)
+                                .padding(.vertical, 2.5)
                                 .background(neutralBadgeFill, in: .capsule)
                         }
                     }
@@ -898,7 +900,7 @@ private struct SentTactileFileCard: View {
                         HStack(spacing: 5) {
                             if let fileExt {
                                 Text(fileExt)
-                                    .font(.system(size: 9.5, weight: .bold))
+                                    .font(.system(size: 10.5, weight: .bold))
                                     .foregroundStyle(neutralBadgeTextColor)
                             }
                             Text(fileSize)
