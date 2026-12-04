@@ -411,10 +411,11 @@ struct AgentView: View {
                 }
         }
         .overlay(alignment: .top) {
-            SolidWindowPalette.windowBackground(colorScheme)
-                .frame(height: AgentLayout.headerHeight)
-                .allowsHitTesting(false)
-                .accessibilityHidden(true)
+            EdgeFadeBackdrop(
+                edge: .top,
+                totalHeight: AgentLayout.headerHeight + 12,
+                solidBand: 20
+            )
         }
         .overlay(alignment: .top) { header }
         .overlay(alignment: .topLeading) {
@@ -845,21 +846,79 @@ private enum ComposerMorphMotion {
     }
 }
 
+private struct EdgeFadeBackdrop: View {
+    enum Edge {
+        case top
+        case bottom
+    }
+
+    let edge: Edge
+    let totalHeight: CGFloat
+    let solidBand: CGFloat
+    @Environment(\.colorScheme) private var colorScheme
+
+    private static let fadeCurve: [(progress: CGFloat, opacity: CGFloat)] = [
+        (0.00, 1.00),
+        (0.18, 0.90),
+        (0.38, 0.68),
+        (0.58, 0.40),
+        (0.76, 0.16),
+        (0.90, 0.04),
+        (1.00, 0.00),
+    ]
+
+    private var stops: [Gradient.Stop] {
+        let base = SolidWindowPalette.windowBackground(colorScheme)
+        let clampedTotal = max(totalHeight, 1)
+        let solidRatio = min(max(solidBand / clampedTotal, 0), 0.92)
+        let fadeRatio = 1 - solidRatio
+        switch edge {
+        case .top:
+            var result: [Gradient.Stop] = [.init(color: base, location: 0)]
+            for sample in Self.fadeCurve {
+                let location = solidRatio + sample.progress * fadeRatio
+                result.append(.init(color: base.opacity(sample.opacity), location: location))
+            }
+            return result
+        case .bottom:
+            var result: [Gradient.Stop] = []
+            for sample in Self.fadeCurve.reversed() {
+                let location = (1 - sample.progress) * fadeRatio
+                result.append(.init(color: base.opacity(sample.opacity), location: location))
+            }
+            result.append(.init(color: base, location: 1))
+            return result
+        }
+    }
+
+    var body: some View {
+        LinearGradient(stops: stops, startPoint: .top, endPoint: .bottom)
+            .frame(height: totalHeight)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+    }
+}
+
 private struct ComposerBottomBackdrop: View {
     let expandedHeight: CGFloat
     let compactState: ComposerCompactState
-    @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var activeHeight: CGFloat {
         compactState.isCompact ? AgentLayout.compactComposerOuterHeight : expandedHeight
     }
 
+    private var totalHeight: CGFloat {
+        activeHeight + 8
+    }
+
+    private var solidBand: CGFloat {
+        let fadeBand = min(40, activeHeight * 0.65)
+        return max(totalHeight - fadeBand, 0)
+    }
+
     var body: some View {
-        SolidWindowPalette.windowBackground(colorScheme)
-            .frame(height: activeHeight)
-            .allowsHitTesting(false)
-            .accessibilityHidden(true)
+        EdgeFadeBackdrop(edge: .bottom, totalHeight: totalHeight, solidBand: solidBand)
             .animation(
                 ComposerMorphMotion.animation(isCompact: compactState.isCompact, reduceMotion: reduceMotion),
                 value: compactState.isCompact
