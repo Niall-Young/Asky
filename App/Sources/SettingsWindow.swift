@@ -235,13 +235,120 @@ private final class SettingsContainerController: NSViewController {
     }
 }
 
-private final class SettingsHeadingField: NSTextField {
-    var leadingInset: CGFloat = 12
+private final class SettingsCircleBackButton: NSButton {
+    private var hovered = false { didSet { needsDisplay = true } }
+    private var pressed = false { didSet { needsDisplay = true } }
+    private var tracking: NSTrackingArea?
+
+    override init(frame frameRect: NSRect) {
+        super.init(frame: frameRect)
+        isBordered = false
+        focusRingType = .none
+        title = ""
+        imagePosition = .imageOnly
+        imageScaling = .scaleNone
+        let icon = MingCute.image("chevron.left", size: 13)
+        icon.isTemplate = true
+        image = icon
+        contentTintColor = .labelColor
+        wantsLayer = true
+        layer?.cornerRadius = 14
+        layer?.masksToBounds = true
+        setAccessibilityLabel(NSLocalizedString("返回", comment: ""))
+        toolTip = NSLocalizedString("返回", comment: "")
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    override var intrinsicContentSize: NSSize { NSSize(width: 28, height: 28) }
+    override var wantsUpdateLayer: Bool { true }
+
+    override func updateLayer() {
+        let isDark = effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+        let fill: NSColor
+        if isDark {
+            let alpha: CGFloat = pressed ? 0.08 : (hovered ? 0.18 : 0.11)
+            fill = NSColor(white: 1, alpha: alpha)
+        } else {
+            let alpha: CGFloat = pressed ? 0.05 : (hovered ? 0.12 : 0.07)
+            fill = NSColor(white: 0, alpha: alpha)
+        }
+        layer?.backgroundColor = fill.cgColor
+        contentTintColor = .labelColor
+    }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let tracking { removeTrackingArea(tracking) }
+        let area = NSTrackingArea(rect: bounds, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self)
+        addTrackingArea(area)
+        tracking = area
+    }
+
+    override func mouseEntered(with event: NSEvent) { hovered = true }
+    override func mouseExited(with event: NSEvent) { hovered = false; pressed = false }
+
+    override func mouseDown(with event: NSEvent) {
+        pressed = true
+        super.mouseDown(with: event)
+        pressed = false
+    }
+}
+
+private final class SettingsToolbarHeaderView: NSView {
+    let backButton = SettingsCircleBackButton(frame: NSRect(x: 0, y: 0, width: 28, height: 28))
+    private let titleLabel = NSTextField(labelWithString: "")
+    private var showsBack = false
+    private let leadingInset: CGFloat = 12
+    private let backSpacing: CGFloat = 10
+
+    override init(frame frameRect: NSRect) {
+        super.init(frame: frameRect)
+        titleLabel.font = .systemFont(ofSize: 16, weight: .medium)
+        titleLabel.textColor = .labelColor
+        titleLabel.lineBreakMode = .byTruncatingTail
+        titleLabel.maximumNumberOfLines = 1
+        titleLabel.setContentCompressionResistancePriority(.required, for: .horizontal)
+        backButton.isHidden = true
+        addSubview(backButton)
+        addSubview(titleLabel)
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    func configure(title: String, showsBack: Bool) {
+        self.showsBack = showsBack
+        backButton.isHidden = !showsBack
+        titleLabel.stringValue = title
+        titleLabel.sizeToFit()
+        needsLayout = true
+        invalidateIntrinsicContentSize()
+        frame.size = intrinsicContentSize
+        layoutSubtreeIfNeeded()
+    }
+
+    func refreshAppearance() {
+        backButton.needsDisplay = true
+    }
 
     override var intrinsicContentSize: NSSize {
-        var size = super.intrinsicContentSize
-        size.width += leadingInset
-        return size
+        let labelSize = titleLabel.intrinsicContentSize
+        let backWidth: CGFloat = showsBack ? (28 + backSpacing) : 0
+        return NSSize(width: leadingInset + backWidth + ceil(labelSize.width), height: 28)
+    }
+
+    override func layout() {
+        super.layout()
+        let labelSize = titleLabel.intrinsicContentSize
+        var x = leadingInset
+        if showsBack {
+            backButton.frame = NSRect(x: x, y: floor((bounds.height - 28) / 2), width: 28, height: 28)
+            x += 28 + backSpacing
+        }
+        titleLabel.frame = NSRect(x: x,
+                                  y: floor((bounds.height - labelSize.height) / 2),
+                                  width: ceil(labelSize.width),
+                                  height: ceil(labelSize.height))
     }
 }
 
@@ -249,11 +356,10 @@ private final class SettingsHeadingField: NSTextField {
 private final class SettingsSplitViewController: NSSplitViewController, NSToolbarDelegate {
     private let app: AppModel
     private let subpageChrome = SettingsSubpageChrome()
-    private let heading = SettingsHeadingField(labelWithString: "")
+    private let headerView = SettingsToolbarHeaderView(frame: NSRect(x: 0, y: 0, width: 120, height: 28))
     private var trailingToolbarItem: NSToolbarItem?
     private var sidebarItem: NSSplitViewItem?
     private static let separator = NSToolbarItem.Identifier("settingsSeparator")
-    private static let back = NSToolbarItem.Identifier("settingsBack")
     private static let title = NSToolbarItem.Identifier("settingsTitle")
     private static let trailing = NSToolbarItem.Identifier("settingsTrailing")
 
@@ -293,8 +399,8 @@ private final class SettingsSplitViewController: NSSplitViewController, NSToolba
             detailItem.automaticallyAdjustsSafeAreaInsets = true
         }
         addSplitViewItem(detailItem)
-        heading.font = .systemFont(ofSize: 16, weight: .medium)
-        heading.setContentCompressionResistancePriority(.required, for: .horizontal)
+        headerView.backButton.target = self
+        headerView.backButton.action = #selector(handleBack)
     }
 
     func updateChrome() {
@@ -303,18 +409,8 @@ private final class SettingsSplitViewController: NSSplitViewController, NSToolba
         let trailingAction = entry?.trailingAction
         let displayTitle = entry?.title ?? SettingsPage.resolve(app.settingsTab).title
 
-        syncToolbarItems(showsBack: showsBack, showsTrailing: trailingAction != nil)
-
-        heading.leadingInset = showsBack ? 4 : 12
-        let paragraph = NSMutableParagraphStyle()
-        // Include the label's optical inset when matching the form's leading edge.
-        paragraph.firstLineHeadIndent = heading.leadingInset
-        heading.attributedStringValue = NSAttributedString(string: displayTitle, attributes: [
-            .font: heading.font!, .foregroundColor: NSColor.labelColor, .paragraphStyle: paragraph,
-        ])
-        heading.sizeToFit()
-        heading.frame.size.width += paragraph.firstLineHeadIndent
-        heading.invalidateIntrinsicContentSize()
+        syncToolbarItems(showsTrailing: trailingAction != nil)
+        headerView.configure(title: displayTitle, showsBack: showsBack)
 
         if let trailingAction, let trailingToolbarItem {
             trailingToolbarItem.title = trailingAction.title
@@ -324,19 +420,12 @@ private final class SettingsSplitViewController: NSSplitViewController, NSToolba
 
         view.window?.title = "\(displayTitle) — \(NSLocalizedString("Asky 设置", comment: ""))"
         view.window?.appearance = AppAppearance.windowAppearance(for: app.preferences.appearance)
+        headerView.refreshAppearance()
         updateSidebarSeparatorStyle()
     }
 
-    private func syncToolbarItems(showsBack: Bool, showsTrailing: Bool) {
+    private func syncToolbarItems(showsTrailing: Bool) {
         guard let toolbar = view.window?.toolbar else { return }
-
-        let backIndex = toolbar.items.firstIndex { $0.itemIdentifier == Self.back }
-        if showsBack, backIndex == nil {
-            let insertIndex = (toolbar.items.firstIndex { $0.itemIdentifier == Self.title }) ?? toolbar.items.count
-            toolbar.insertItem(withItemIdentifier: Self.back, at: insertIndex)
-        } else if !showsBack, let backIndex {
-            toolbar.removeItem(at: backIndex)
-        }
 
         let trailingIndex = toolbar.items.firstIndex { $0.itemIdentifier == Self.trailing }
         if showsTrailing, trailingIndex == nil {
@@ -368,27 +457,16 @@ private final class SettingsSplitViewController: NSSplitViewController, NSToolba
         [Self.separator, Self.title, .flexibleSpace]
     }
     func toolbarAllowedItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
-        [Self.separator, Self.back, Self.title, .flexibleSpace, Self.trailing]
+        [Self.separator, Self.title, .flexibleSpace, Self.trailing]
     }
     func toolbar(_ toolbar: NSToolbar, itemForItemIdentifier id: NSToolbarItem.Identifier,
                  willBeInsertedIntoToolbar flag: Bool) -> NSToolbarItem? {
         if id == Self.separator {
             return NSTrackingSeparatorToolbarItem(identifier: id, splitView: splitView, dividerIndex: 0)
         }
-        if id == Self.back {
-            let item = NSToolbarItem(itemIdentifier: id)
-            item.image = MingCute.image("chevron.left", size: 13)
-            item.target = self
-            item.action = #selector(handleBack)
-            item.isBordered = true
-            item.isNavigational = true
-            item.label = NSLocalizedString("返回", comment: "")
-            item.toolTip = NSLocalizedString("返回", comment: "")
-            return item
-        }
         if id == Self.title {
             let item = NSToolbarItem(itemIdentifier: id)
-            item.view = heading
+            item.view = headerView
             item.label = NSLocalizedString("设置页面", comment: "")
             return item
         }
@@ -396,7 +474,7 @@ private final class SettingsSplitViewController: NSSplitViewController, NSToolba
             let item = NSToolbarItem(itemIdentifier: id)
             let action = subpageChrome.current?.trailingAction
             item.title = action?.title ?? ""
-            item.label = action?.title ?? NSLocalizedString("页面操作", comment: "")
+            item.label = action?.title ?? ""
             item.isBordered = true
             item.isEnabled = !(action?.isDisabled ?? false)
             item.target = self

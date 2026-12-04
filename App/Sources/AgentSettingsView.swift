@@ -89,14 +89,16 @@ struct AgentSettingsView: View {
             }
 
             Section {
-                SettingsActionRow(
-                    title: NSLocalizedString("清空对话历史", comment: ""),
-                    tone: .destructive,
-                    isLoading: app.isCleaningConversationHistory
-                ) {
-                    Task { await app.clearConversationHistory() }
+                HStack(spacing: 12) {
+                    SettingsButton(NSLocalizedString("清空对话历史", comment: ""), role: .destructive) {
+                        Task { await app.clearConversationHistory() }
+                    }
+                    .disabled(app.isCleaningConversationHistory || !app.activeConversationIDs.isEmpty)
+                    if app.isCleaningConversationHistory {
+                        ProgressView().controlSize(.small)
+                    }
+                    Spacer()
                 }
-                .disabled(app.isCleaningConversationHistory || !app.activeConversationIDs.isEmpty)
 
                 if let error = app.conversationCleanupError {
                     Text(error).foregroundStyle(ThemeColor.kTextNegative)
@@ -458,7 +460,7 @@ private struct SettingsMarkdownDocumentCard: View {
                     }
                     .disabled(!hasUnsavedChanges || saved)
                 } else {
-                    SettingsLinkButton(title: NSLocalizedString("编辑", comment: "")) {
+                    SettingsButton(NSLocalizedString("编辑", comment: "")) {
                         isEditing = true
                     }
                 }
@@ -514,7 +516,7 @@ private struct SettingsMarkdownDocumentCard: View {
                 RoundedRectangle(cornerRadius: 16, style: .continuous)
                     .strokeBorder(
                         isEditing && editorFocused
-                            ? SettingsActionTone.accent.color(for: scheme).opacity(0.65)
+                            ? Color.accentColor.opacity(0.65)
                             : SolidWindowPalette.cardBorder(scheme, contrast: contrast),
                         lineWidth: 1
                     )
@@ -581,8 +583,8 @@ private struct SoulEditorSubpage: View {
                         minEditorHeight: 280,
                         saved: saved,
                         errorMessage: errorMessage,
-                        footer: String(
-                            format: NSLocalizedString("定义 Asky 的性格、沟通风格与长期原则，后台记忆整理不会改写 · 单次对话最多读取前 %d 字", comment: ""),
+                        footer: NSLocalizedString("定义 Asky 的性格、沟通风格与长期原则，每次对话都会遵循，后台记忆整理不会改写", comment: "") + " · " + String(
+                            format: NSLocalizedString("单次对话最多读取前 %d 个字符", comment: ""),
                             MarkdownMemoryFolder.maxSoulCharacters
                         ),
                         onCancel: {
@@ -594,7 +596,7 @@ private struct SoulEditorSubpage: View {
                     )
 
                     HStack {
-                        SettingsLinkButton(title: NSLocalizedString("恢复默认人设模板", comment: ""), tone: .destructive) {
+                        SettingsButton(NSLocalizedString("恢复默认人设模板", comment: ""), role: .destructive) {
                             confirmingReset = true
                         }
                         Spacer()
@@ -890,7 +892,7 @@ private struct MemoryTopicEditorSubpage: View {
                     )
 
                     HStack {
-                        SettingsLinkButton(title: NSLocalizedString("删除此主题文件", comment: ""), tone: .destructive) {
+                        SettingsButton(NSLocalizedString("删除此主题文件", comment: ""), role: .destructive) {
                             confirmingDelete = true
                         }
                         Spacer()

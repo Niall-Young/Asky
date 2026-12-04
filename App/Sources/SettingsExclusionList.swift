@@ -92,11 +92,10 @@ struct SettingsListHeader<Trailing: View>: View {
     }
 }
 
-/// Muse-style drilled-in list management sub-page with a dedicated blue action card to add items.
+/// Drilled-in list management sub-page reusing Asky's standard header and `SettingsButton`.
 struct SettingsEditableListSubpage: View {
     let title: String
     let emptyText: String
-    let addTitle: String
     let footerText: String
     var systemImage: String? = nil
     @Binding var items: [String]
@@ -122,10 +121,7 @@ struct SettingsEditableListSubpage: View {
                             HStack(spacing: 12) {
                                 Group {
                                     if let systemImage {
-                                        Label { Text(item) } icon: {
-                                            Image(systemName: systemImage)
-                                                .foregroundStyle(.secondary)
-                                        }
+                                        Label { Text(item) } icon: { Image(mingCute: systemImage) }
                                     } else {
                                         Text(item)
                                     }
@@ -146,16 +142,15 @@ struct SettingsEditableListSubpage: View {
                         }
                     }
                 } header: {
-                    Text(title)
-                } footer: {
-                    Text(footerText)
-                }
-
-                Section {
-                    SettingsActionRow(title: addTitle, tone: .accent, isLoading: choosing) {
-                        add()
+                    SettingsListHeader(title: title) {
+                        SettingsButton(NSLocalizedString("添加", comment: ""), systemImage: "plus") { add() }
+                            .accessibilityLabel(NSLocalizedString("添加", comment: "") + " " + title)
+                            .disabled(choosing)
                     }
-                    .disabled(choosing)
+                } footer: {
+                    if !footerText.isEmpty {
+                        Text(footerText)
+                    }
                 }
             }
         }

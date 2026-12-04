@@ -2,29 +2,9 @@ import AppKit
 import SwiftUI
 import Theme
 
-// MARK: - Muse-style Action & Navigation Rows
+// MARK: - Drill-Down Navigation Row
 
-enum SettingsActionTone {
-    case accent
-    case destructive
-    case standard
-
-    func color(for scheme: ColorScheme) -> Color {
-        switch self {
-        case .accent:
-            scheme == .dark
-                ? Color(.sRGB, red: 0.25, green: 0.61, blue: 1.0, opacity: 1)
-                : Color(.sRGB, red: 0.0, green: 0.48, blue: 1.0, opacity: 1)
-        case .destructive:
-            ThemeColor.kTextNegative.color(for: scheme)
-        case .standard:
-            ThemeColor.kText.color(for: scheme)
-        }
-    }
-}
-
-/// Muse-style drill-down row with subtle inner hover pill, optional leading icon,
-/// trailing status value, and chevron indicator for multi-level Settings navigation.
+/// Drill-down row with subtle hover fill, optional leading icon, trailing value, and chevron indicator.
 struct SettingsNavigationRow<Leading: View>: View {
     let title: String
     var subtitle: String? = nil
@@ -111,111 +91,9 @@ extension SettingsNavigationRow where Leading == EmptyView {
     }
 }
 
-/// Full-width clickable action row inside a grouped card (e.g. "添加文件夹" or destructive "清空对话历史").
-struct SettingsActionRow: View {
-    let title: String
-    var tone: SettingsActionTone = .accent
-    var systemImage: String? = nil
-    var isLoading: Bool = false
-    let action: () -> Void
-
-    @State private var hovered = false
-    @Environment(\.colorScheme) private var scheme
-    @Environment(\.isEnabled) private var enabled
-
-    var body: some View {
-        Button(action: action) {
-            HStack(spacing: 8) {
-                if let systemImage {
-                    Image(systemName: systemImage)
-                        .font(.system(size: 14, weight: .medium))
-                }
-                Text(title)
-                    .font(.system(size: 14, weight: .regular))
-                Spacer(minLength: 12)
-                if isLoading {
-                    ProgressView().controlSize(.small)
-                }
-            }
-            .foregroundStyle(tone.color(for: scheme).opacity(enabled ? 1 : 0.42))
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .background {
-            Rectangle()
-                .fill(ThemeColor.kInteractionHover)
-                .padding(.horizontal, -16)
-                .padding(.vertical, -12)
-                .opacity(hovered && enabled ? 1 : 0)
-                .allowsHitTesting(false)
-        }
-        .onHover { hovered = $0 }
-    }
-}
-
-/// Muse-style inline trailing link action (e.g. "在“系统设置”中管理").
-struct SettingsLinkButton: View {
-    let title: String
-    var tone: SettingsActionTone = .accent
-    let action: () -> Void
-
-    @State private var hovered = false
-    @Environment(\.colorScheme) private var scheme
-    @Environment(\.isEnabled) private var enabled
-
-    var body: some View {
-        Button(action: action) {
-            Text(title)
-                .font(.system(size: 13.5, weight: .medium))
-                .foregroundStyle(tone.color(for: scheme).opacity(enabled ? (hovered ? 0.78 : 1) : 0.42))
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .onHover { hovered = $0 }
-    }
-}
-
-/// Muse-style top privacy / context banner row inside a card.
-struct SettingsInfoBanner: View {
-    let systemImage: String
-    let title: String
-    let message: String
-    var linkTitle: String? = nil
-    var linkAction: (() -> Void)? = nil
-
-    @Environment(\.colorScheme) private var scheme
-
-    var body: some View {
-        HStack(alignment: .top, spacing: 14) {
-            Image(systemName: systemImage)
-                .font(.system(size: 19, weight: .medium))
-                .foregroundStyle(ThemeColor.kText)
-                .frame(width: 24, height: 24)
-                .padding(.top, 1)
-                .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 4) {
-                Text(title)
-                    .font(.system(size: 14, weight: .semibold))
-                    .foregroundStyle(ThemeColor.kText)
-                Text(message)
-                    .font(.system(size: 12.5))
-                    .foregroundStyle(ThemeColor.kTextSubtle)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .lineSpacing(2)
-                if let linkTitle, let linkAction {
-                    SettingsLinkButton(title: linkTitle, action: linkAction)
-                        .padding(.top, 2)
-                }
-            }
-            Spacer(minLength: 0)
-        }
-        .padding(.vertical, 2)
-    }
-}
-
 // MARK: - Multi-Level Sub-Page Bar
 
-/// Native trailing action button displayed in the Settings window toolbar for a drilled-in sub-page.
+/// Trailing action button displayed in the Settings window toolbar for a drilled-in sub-page.
 struct SettingsSubpageTrailingAction {
     let title: String
     var isDisabled: Bool = false
@@ -262,7 +140,7 @@ final class SettingsSubpageChrome {
     }
 }
 
-/// Registers a drilled-in Settings sub-page with the window toolbar (native circular back button + title).
+/// Registers a drilled-in Settings sub-page with the window toolbar (circular back button + title).
 /// Falls back to an inline single-row header only when rendered outside `SettingsWindow`.
 struct SettingsSubpageHeader: View {
     let title: String
@@ -331,7 +209,7 @@ struct SettingsSubpageHeader: View {
             Spacer(minLength: 12)
 
             if let trailingAction {
-                SettingsLinkButton(title: trailingAction.title, action: trailingAction.action)
+                SettingsButton(trailingAction.title, action: trailingAction.action)
                     .disabled(trailingAction.isDisabled)
             }
         }

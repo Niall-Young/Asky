@@ -76,17 +76,15 @@ struct SettingsForm<Hero: View, Content: View>: View {
     @available(macOS 15, *)
     private var sectionCards: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 20) {
+            VStack(alignment: .leading, spacing: 16) {
                 if hasHero {
                     hero
                 }
                 ForEach(sections: content) { section in
-                    VStack(alignment: .leading, spacing: 8) {
+                    VStack(alignment: .leading, spacing: 12) {
                         if !section.header.isEmpty {
                             section.header
-                                .font(.system(size: 12.5, weight: .medium))
-                                .foregroundStyle(ThemeColor.kTextSubtle)
-                                .padding(.leading, 4)
+                                .font(.system(size: 14, weight: .medium))
                                 .frame(maxWidth: .infinity, alignment: .leading)
                         }
                         VStack(spacing: 0) {
@@ -96,7 +94,7 @@ struct SettingsForm<Hero: View, Content: View>: View {
                                         .frame(height: 1).padding(.horizontal, 16)
                                 }
                                 row
-                                    .frame(maxWidth: .infinity, minHeight: 24, alignment: .leading)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
                                     .padding(.horizontal, 16).padding(.vertical, 12)
                             }
                         }
@@ -109,16 +107,12 @@ struct SettingsForm<Hero: View, Content: View>: View {
                                 .allowsHitTesting(false)
                         }
                         if !section.footer.isEmpty {
-                            section.footer
-                                .font(.system(size: 12))
-                                .foregroundStyle(ThemeColor.kTextSubtlest)
-                                .lineSpacing(2)
-                                .padding(.horizontal, 4)
+                            section.footer.font(.system(size: 12)).foregroundStyle(ThemeColor.kTextSubtlest)
                         }
                     }
                 }
             }
-            .padding(.horizontal, 24).padding(.vertical, 20).padding(.top, -2)
+            .padding(20).padding(.top, -4)
         }
     }
 }
