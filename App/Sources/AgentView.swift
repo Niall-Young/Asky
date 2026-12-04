@@ -658,20 +658,19 @@ private struct AgentHeaderButtonStyle: ButtonStyle {
 }
 
 struct AgentIconButtonStyle: ButtonStyle {
-    var cornerRadius: CGFloat = 8
     @Environment(\.isEnabled) private var isEnabled
     @State private var hovering = false
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .contentShape(.rect(cornerRadius: cornerRadius))
+            .contentShape(Circle())
             .background {
                 if isEnabled && (hovering || configuration.isPressed) {
-                    RoundedRectangle(cornerRadius: cornerRadius).fill(ThemeColor.kInteractionHover)
+                    Circle().fill(ThemeColor.kInteractionHover)
                 }
             }
             .onHover { hovering = $0 }
-            .glassPointerFeedback(pressed: configuration.isPressed, in: RoundedRectangle(cornerRadius: cornerRadius), illumination: false)
+            .glassPointerFeedback(pressed: configuration.isPressed, in: Circle(), illumination: false)
     }
 }
 
@@ -3087,7 +3086,7 @@ private struct Composer: View {
                 } label: {
                     Image(mingCute: "plus", size: 14).frame(width: 28, height: 28)
                 }
-                .buttonStyle(AgentIconButtonStyle(cornerRadius: 14))
+                .buttonStyle(AgentIconButtonStyle())
                 .accessibilityLabel(NSLocalizedString("选择文件或图片", comment: ""))
 
                 Spacer(minLength: 0)
