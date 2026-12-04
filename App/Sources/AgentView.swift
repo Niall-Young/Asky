@@ -994,7 +994,6 @@ private struct Transcript: View {
                                 layout: layout,
                                 model: model,
                                 bubblePopover: bubblePopover,
-                                isLatest: index == latestIndex,
                                 avatarColor: avatarColor,
                                 canDelete: canDelete,
                                 formStates: formStates
@@ -2182,49 +2181,81 @@ private struct ResponseGroupView: View, Equatable {
     let layout: ChatGroupBubbleLayout
     let model: AgentModel
     let bubblePopover: ChatBubblePopoverController
-    /// Only the newest turn can morph from the typing bubble. Older replies skip
-    /// matched geometry, whose global anchors would otherwise update on every scroll frame.
-    var isLatest = true
     var avatarColor: AgentAvatarColor
     var canDelete: Bool
     var formStates: [FormSnapshot]
-    @Namespace private var bubbleMotion
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
         lhs.group == rhs.group
             && lhs.layout == rhs.layout
-            && lhs.isLatest == rhs.isLatest
             && lhs.avatarColor == rhs.avatarColor
             && lhs.canDelete == rhs.canDelete
             && lhs.formStates == rhs.formStates
     }
 
+    private var replyTransitionAnimation: Animation {
+        reduceMotion ? .easeOut(duration: 0.14) : .spring(duration: 0.22, bounce: 0)
+    }
+
+    private var typingTransition: AnyTransition {
+        if reduceMotion { return .opacity }
+        return .asymmetric(
+            insertion: .opacity.combined(with: .offset(y: 4)),
+            removal: .opacity.combined(with: .scale(scale: 0.9, anchor: .topLeading))
+                .animation(.easeOut(duration: 0.08))
+        )
+    }
+
+    private var replyTransition: AnyTransition {
+        if reduceMotion { return .opacity }
+        return .asymmetric(
+            insertion: .opacity.combined(with: .offset(y: 6))
+                .animation(replyTransitionAnimation.delay(0.05)),
+            removal: .opacity
+        )
+    }
+
     var body: some View {
         let content = group.content
+        let replyStartIndex = content.firstIndex(where: { $0.kind != .user && $0.kind != .toolNarration }) ?? content.count
         VStack(alignment: .leading, spacing: 0) {
-            ForEach(Array(content.enumerated()), id: \.element.id) { index, item in
+            ForEach(Array(content.enumerated().prefix(replyStartIndex)), id: \.element.id) { index, item in
                 let grouping = index < layout.itemGroupings.count ? layout.itemGroupings[index] : .solo
                 let topSpacing = index < layout.itemTopSpacings.count ? layout.itemTopSpacings[index] : 0
                 message(item, grouping: grouping)
                     .padding(.top, topSpacing)
-                    .transition(reduceMotion ? .opacity : .opacity.combined(with: .offset(y: 5)))
+                    .transition(reduceMotion ? .opacity : .opacity.combined(with: .offset(y: 4)))
             }
-            if group.showsThinkingIndicator {
-                ChatTypingBubble(bubbleMotion: bubbleMotion, grouping: layout.typingGrouping)
-                    .padding(.top, layout.typingTopSpacing)
-                    .transition(.opacity)
+            if group.showsThinkingIndicator || replyStartIndex < content.count {
+                ZStack(alignment: .topLeading) {
+                    if group.showsThinkingIndicator {
+                        ChatTypingBubble(grouping: layout.typingGrouping)
+                            .padding(.top, layout.typingTopSpacing)
+                            .transition(typingTransition)
+                            .zIndex(0)
+                    } else {
+                        VStack(alignment: .leading, spacing: 0) {
+                            ForEach(Array(content.enumerated().dropFirst(replyStartIndex)), id: \.element.id) { index, item in
+                                let grouping = index < layout.itemGroupings.count ? layout.itemGroupings[index] : .solo
+                                let topSpacing = index < layout.itemTopSpacings.count ? layout.itemTopSpacings[index] : 0
+                                message(item, grouping: grouping)
+                                    .padding(.top, topSpacing)
+                            }
+                        }
+                        .transition(replyTransition)
+                        .zIndex(1)
+                    }
+                }
+                .animation(replyTransitionAnimation, value: group.showsThinkingIndicator)
             }
         }
-        .animation(reduceMotion ? .easeOut(duration: 0.15) : .spring(response: 0.32, dampingFraction: 0.9),
-                   value: group.isRunning)
     }
 
     private func message(_ item: ChatItem, grouping: ChatBubbleGrouping) -> some View {
         let fullTurnShareText = ChatShareTurnText.merged(from: group.content)
         return VStack(alignment: .leading, spacing: 6) {
-            ChatBubble(item: item, model: model, bubblePopover: bubblePopover, bubbleMotion: isLatest ? bubbleMotion : nil,
-                morphsFromTyping: !group.isRunning && group.content.first(where: { $0.kind == .assistant })?.id == item.id,
+            ChatBubble(item: item, model: model, bubblePopover: bubblePopover,
                 grouping: grouping, fullTurnShareText: fullTurnShareText)
             if item.needsPermissionSettings {
                 Button(NSLocalizedString("管理权限…", comment: "")) { model.openSettings(permissions: true) }
@@ -2241,7 +2272,6 @@ private struct ResponseGroupView: View, Equatable {
 
 /// Only this placeholder is visible until the complete answer is committed.
 private struct ChatTypingBubble: View {
-    let bubbleMotion: Namespace.ID
     var grouping: ChatBubbleGrouping = .solo
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -2261,7 +2291,6 @@ private struct ChatTypingBubble: View {
             .padding(.horizontal, AgentLayout.messageHorizontalInset).padding(.vertical, 19)
             .background {
                 grouping.shape(for: .leading).fill(ThemeColor.kBackgroundNeutral)
-                    .matchedGeometryEffect(id: "reply-surface", in: bubbleMotion, properties: reduceMotion ? [] : .frame, anchor: .topLeading)
             }
         }
         .accessibilityElement(children: .ignore)
@@ -2537,17 +2566,6 @@ private struct UserSideActionBar: View {
     }
 }
 
-private extension View {
-    /// The typing bubble morphs into the newest reply surface; other surfaces stay static.
-    @ViewBuilder func replySurfaceMotion(_ namespace: Namespace.ID?, reduceMotion: Bool) -> some View {
-        if let namespace {
-            matchedGeometryEffect(id: "reply-surface", in: namespace, properties: reduceMotion ? [] : .frame, anchor: .topLeading)
-        } else {
-            self
-        }
-    }
-}
-
 /// Caps the proposed width to `maxWidth` without expanding compact children to fill it.
 private struct MaxWidthLayout: Layout {
     let maxWidth: CGFloat
@@ -2571,8 +2589,6 @@ private struct ChatBubble: View {
     let item: ChatItem
     let model: AgentModel
     let bubblePopover: ChatBubblePopoverController
-    let bubbleMotion: Namespace.ID?
-    var morphsFromTyping = true
     var grouping: ChatBubbleGrouping = .solo
     var fullTurnShareText: String? = nil
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -2672,7 +2688,6 @@ private struct ChatBubble: View {
                         .padding(.horizontal, AgentLayout.messageHorizontalInset).padding(.vertical, AgentLayout.messageVerticalInset)
                         .background {
                             bubbleShape.fill(ThemeColor.kBackgroundNeutral)
-                                .replySurfaceMotion(morphsFromTyping ? bubbleMotion : nil, reduceMotion: reduceMotion)
                         }
                         .overlay(alignment: .bottomTrailing) {
                             userReactionBadge

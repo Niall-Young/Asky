@@ -4519,6 +4519,12 @@ enum AgentReplyRegression {
             try await bubbleChainRegression(app: app)
             return
         }
+        if CommandLine.arguments.contains("--reply-transition-preview") {
+            let captureIdx = CommandLine.arguments.firstIndex(of: "--capture-prefix").map { $0 + 1 }
+            let capturePrefix = captureIdx.flatMap { $0 < CommandLine.arguments.count ? CommandLine.arguments[$0] : nil }
+            try await replyTransitionRegression(app: app, capturePrefix: capturePrefix)
+            return
+        }
         if CommandLine.arguments.contains("--tool-result-cards") {
             try await toolResultCardsRegression(app: app)
             return
@@ -5579,6 +5585,52 @@ enum AgentReplyRegression {
             try bitmap.representation(using: .png, properties: [:])!.write(to: URL(filePath: "build/tool-result-cards-\(name).png"))
         }
         print("Tool result cards regression passed: captured real light/dark AgentWindow renders")
+    }
+
+    static func replyTransitionRegression(app: AppModel, capturePrefix: String?) async throws {
+        let model = AgentModel(app: app)
+        let store = ConversationStore(app.store)
+        let cid = try store.create(title: "气泡切换动画")
+        try store.append(conversationID: cid, role: "user", text: "你好")
+        model.open(cid)
+        model.beginResponse(taskID: "reply-transition-1", now: Date())
+        model.handle(.taskState(taskID: "reply-transition-1", .running), conversationID: cid)
+
+        let controller = AgentWindowController(model: model, presentation: WindowPresentation())
+        controller.show()
+        let window = NSApplication.shared.windows.first { $0.title == "Asky AI" }!
+        defer { window.orderOut(nil) }
+
+        func capture(_ suffix: String) throws {
+            guard let capturePrefix, let view = window.contentView else { return }
+            view.layoutSubtreeIfNeeded()
+            if let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) {
+                view.cacheDisplay(in: view.bounds, to: rep)
+                if let png = rep.representation(using: .png, properties: [:]) {
+                    try png.write(to: URL(filePath: "\(capturePrefix)-\(suffix).png"))
+                }
+            }
+        }
+
+        try await Task.sleep(for: .milliseconds(350))
+        try capture("thinking")
+
+        let reply = "你好，今天想让我做点什么？"
+        model.handle(.textDelta(taskID: "reply-transition-1", reply), conversationID: cid)
+        model.handle(.message(taskID: "reply-transition-1", reply), conversationID: cid)
+        model.handle(.taskState(taskID: "reply-transition-1", .completed), conversationID: cid)
+        model.finishTask(conversationID: cid)
+
+        try await Task.sleep(for: .milliseconds(50))
+        try capture("mid-50ms")
+        try await Task.sleep(for: .milliseconds(70))
+        try capture("mid-120ms")
+        try await Task.sleep(for: .milliseconds(250))
+        try capture("settled")
+
+        precondition(!model.isRunning)
+        precondition(model.items.last(where: { $0.kind == .assistant })?.text == reply)
+        print("Reply transition regression passed: captured thinking, mid-50ms, mid-120ms, settled")
     }
 
     static func wideWindowLayoutRegression(app: AppModel, capturePrefix: String?) async throws {
