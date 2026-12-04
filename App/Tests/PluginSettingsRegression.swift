@@ -331,6 +331,76 @@ private enum PluginSettingsRegression {
         try require(descendants(emptyWindow.contentView!).compactMap { $0 as? NSButton }.filter { $0.title == NSLocalizedString("添加", comment: "") }.count == 1,
                     "empty functional tab must retain the single add button")
 
+        // Verify Liquid Glass SettingsMoreMenu on both Plugins and Aliases pages.
+        let menuApp = try AppModel(root: root)
+        menuApp.preferences.aliases = [
+            LauncherAlias(alias: "ig", kind: "app", target: "/System/Applications/Notes.app")
+        ]
+        menuApp.settingsTab = SettingsPage.plugins.rawValue
+        let menuWindow = SettingsWindow.make(app: menuApp)
+        menuWindow.isReleasedWhenClosed = false
+        menuWindow.makeKeyAndOrderFront(nil)
+        defer { menuWindow.close() }
+        try await until { switches(menuWindow).count == 1 }
+        guard let pluginMoreAnchor = descendants(menuWindow.contentView!).compactMap({ $0 as? SettingsMoreMenuAnchorView }).first else {
+            throw NSError(domain: "PluginSettings", code: 4, userInfo: [NSLocalizedDescriptionKey: "Missing plugin SettingsMoreMenu anchor"])
+        }
+        for appearance in ["light", "dark"] {
+            menuApp.preferences.appearance = appearance
+            try await Task.sleep(for: .milliseconds(350))
+            pluginMoreAnchor.openMenu()
+            try await Task.sleep(for: .milliseconds(350))
+            guard let overlay = SettingsMoreMenuPresenter.shared.activeOverlay else {
+                throw NSError(domain: "PluginSettings", code: 5, userInfo: [NSLocalizedDescriptionKey: "Opening plugin SettingsMoreMenu must mount overlay"])
+            }
+            try require(overlay.superview === menuWindow.contentView, "Plugin more menu overlay must mount on window.contentView")
+            try require(overlay.model.isExpanded, "Plugin more menu overlay must expand")
+            try require(pluginMoreAnchor.isMenuOpen, "Plugin more menu anchor must report open state")
+            let shot = Process()
+            shot.executableURL = URL(filePath: "/usr/sbin/screencapture")
+            shot.arguments = ["-x", "-l", String(menuWindow.windowNumber), "build/settings-more-menu-plugin-\(appearance).png"]
+            try shot.run()
+            shot.waitUntilExit()
+            try require(shot.terminationStatus == 0, "native plugin more menu capture must succeed")
+            pluginMoreAnchor.closeMenu()
+            try await Task.sleep(for: .milliseconds(320))
+            try require(SettingsMoreMenuPresenter.shared.activeOverlay == nil, "Closing plugin more menu must remove overlay")
+        }
+
+        menuApp.settingsTab = SettingsPage.aliases.rawValue
+        let editTitle = NSLocalizedString("编辑", comment: "")
+        try await until {
+            descendants(menuWindow.contentView!)
+                .compactMap { $0 as? SettingsMoreMenuAnchorView }
+                .contains { $0.itemTitles.contains(editTitle) }
+        }
+        guard let aliasMoreAnchor = descendants(menuWindow.contentView!)
+            .compactMap({ $0 as? SettingsMoreMenuAnchorView })
+            .first(where: { $0.itemTitles.contains(editTitle) }) else {
+            throw NSError(domain: "PluginSettings", code: 6, userInfo: [NSLocalizedDescriptionKey: "Missing alias SettingsMoreMenu anchor"])
+        }
+        for appearance in ["light", "dark"] {
+            menuApp.preferences.appearance = appearance
+            try await Task.sleep(for: .milliseconds(350))
+            aliasMoreAnchor.openMenu()
+            try await Task.sleep(for: .milliseconds(350))
+            guard let overlay = SettingsMoreMenuPresenter.shared.activeOverlay else {
+                throw NSError(domain: "PluginSettings", code: 7, userInfo: [NSLocalizedDescriptionKey: "Opening alias SettingsMoreMenu must mount overlay"])
+            }
+            try require(overlay.superview === menuWindow.contentView, "Alias more menu overlay must mount on window.contentView")
+            try require(overlay.model.isExpanded, "Alias more menu overlay must expand")
+            try require(aliasMoreAnchor.isMenuOpen, "Alias more menu anchor must report open state")
+            let shot = Process()
+            shot.executableURL = URL(filePath: "/usr/sbin/screencapture")
+            shot.arguments = ["-x", "-l", String(menuWindow.windowNumber), "build/settings-more-menu-alias-\(appearance).png"]
+            try shot.run()
+            shot.waitUntilExit()
+            try require(shot.terminationStatus == 0, "native alias more menu capture must succeed")
+            aliasMoreAnchor.closeMenu()
+            try await Task.sleep(for: .milliseconds(320))
+            try require(SettingsMoreMenuPresenter.shared.activeOverlay == nil, "Closing alias more menu must remove overlay")
+        }
+
     }
 }
 

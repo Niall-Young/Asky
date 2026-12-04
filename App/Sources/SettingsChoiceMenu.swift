@@ -241,7 +241,7 @@ struct SettingsChoiceTriggerButtonStyle: ButtonStyle {
     }
 }
 
-private struct SettingsChoiceRowButtonStyle: ButtonStyle {
+struct SettingsChoiceRowButtonStyle: ButtonStyle {
     let keyboardHighlighted: Bool
     var cornerRadius: CGFloat = SettingsChoiceLayout.rowCornerRadius
     @State private var hovered = false
@@ -904,6 +904,7 @@ final class SettingsChoicePresenter {
               let resolved = anchor.resolveWindowPlacement() else { return nil }
 
         teardownImmediately()
+        SettingsMoreMenuPresenter.shared.dismiss(animated: false)
 
         let window = resolved.window
         let contentView = resolved.contentView

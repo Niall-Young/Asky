@@ -298,92 +298,6 @@ extension View {
     }
 }
 
-enum SettingsMoreMenuItem {
-    case action(String, disabled: Bool = false, destructive: Bool = false, () -> Void)
-    case divider
-}
-
-@MainActor
-private final class SettingsMoreMenuTarget: NSObject {
-    @objc func invoke(_ sender: NSMenuItem) {
-        (sender.representedObject as? () -> Void)?()
-    }
-}
-
-@MainActor
-private final class SettingsMoreMenuAnchorBox {
-    weak var view: NSView?
-    var activeTarget: SettingsMoreMenuTarget?
-}
-
-private struct SettingsMoreMenuAnchor: NSViewRepresentable {
-    let box: SettingsMoreMenuAnchorBox
-    func makeNSView(context: Context) -> NSView {
-        let view = NSView()
-        box.view = view
-        return view
-    }
-    func updateNSView(_ view: NSView, context: Context) {
-        box.view = view
-    }
-}
-
-/// Shared icon button for row actions; keeps the native NSMenu and its keyboard behavior
-/// while rendering destructive items in the desaturated negative tint.
-struct SettingsMoreMenu: View {
-    let items: [SettingsMoreMenuItem]
-    @State private var hovered = false
-    @State private var anchorBox = SettingsMoreMenuAnchorBox()
-    @Environment(\.isEnabled) private var enabled
-    @Environment(\.colorScheme) private var scheme
-
-    var body: some View {
-        Button(action: showMenu) {
-            Image(nsImage: MingCute.image("ellipsis.vertical", size: 15, canvas: 28))
-                .renderingMode(.template)
-                .foregroundStyle(ThemeColor.kIconSubtle)
-        }
-        .buttonStyle(.plain)
-        .frame(width: 28, height: 28)
-        .contentShape(Capsule())
-        .background(SettingsMoreMenuAnchor(box: anchorBox).allowsHitTesting(false))
-        .settingsRowHoverFill(hovered && enabled)
-        .onHover { hovered = $0 }
-    }
-
-    private func showMenu() {
-        guard let anchor = anchorBox.view else { return }
-        let menu = NSMenu()
-        menu.autoenablesItems = false
-        let target = SettingsMoreMenuTarget()
-        let destructiveColor = NSColor(ThemeColor.kTextNegative.color(for: scheme))
-        for item in items {
-            switch item {
-            case .divider:
-                menu.addItem(.separator())
-            case .action(let title, let disabled, let destructive, let handler):
-                let menuItem = NSMenuItem(title: title,
-                                          action: #selector(SettingsMoreMenuTarget.invoke(_:)),
-                                          keyEquivalent: "")
-                menuItem.target = target
-                menuItem.representedObject = handler
-                menuItem.isEnabled = !disabled
-                if destructive {
-                    menuItem.attributedTitle = NSAttributedString(string: title, attributes: [
-                        .font: NSFont.menuFont(ofSize: 0),
-                        .foregroundColor: disabled ? destructiveColor.withAlphaComponent(0.45) : destructiveColor
-                    ])
-                }
-                menu.addItem(menuItem)
-            }
-        }
-        anchorBox.activeTarget = target
-        let origin = NSPoint(x: 0, y: anchor.isFlipped ? anchor.bounds.maxY + 4 : -4)
-        menu.popUp(positioning: nil, at: origin, in: anchor)
-        anchorBox.activeTarget = nil
-    }
-}
-
 /// Borderless row action that mirrors `SettingsMoreMenu`'s glyph, hit target and hover fill.
 struct SettingsIconButton: View {
     let systemImage: String
@@ -406,7 +320,7 @@ struct SettingsIconButton: View {
     }
 }
 
-private extension View {
+extension View {
     func settingsRowHoverFill(_ visible: Bool) -> some View {
         background {
             Capsule()
