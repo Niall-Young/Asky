@@ -602,19 +602,12 @@ struct SentQuoteBubbleCard: View {
 }
 
 /// Sent attachments separated by media type:
-/// - Images render in a Muse-style photo grid (capped at 9 tiles with a `+N` overflow badge)
-///   that opens the multi-image preview window on click.
+/// - Images render in a Muse-style photo grid that opens the multi-image preview window on click.
 /// - Files and pasted notes render below as clean right-aligned cards.
 struct SentAttachmentDeck: View {
     let attachments: [AttachmentRef]
     let pastedTexts: [MessagePastedText]
     let accentColor: Color
-
-    @State private var showAllNonImages = false
-    @Environment(\.colorScheme) private var colorScheme
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    private static let maxVisibleNonImages = 3
 
     private var imageAttachments: [AttachmentRef] {
         attachments.filter { $0.kind == .image }
@@ -637,77 +630,42 @@ struct SentAttachmentDeck: View {
                 }
 
                 if !others.isEmpty {
-                    nonImageList(others)
+                    VStack(alignment: .trailing, spacing: 6) {
+                        ForEach(others) { item in
+                            switch item {
+                            case .attachment(let ref):
+                                SentTactileFileCard(attachment: ref, compact: false)
+                            case .pastedText(let snippet):
+                                SentDogEarNoteCard(snippet: snippet, accentColor: accentColor, compact: false)
+                            }
+                        }
+                    }
                 }
             }
             .frame(maxWidth: .infinity, alignment: .trailing)
         }
     }
-
-    @ViewBuilder
-    private func nonImageList(_ items: [ComposerTrayItem]) -> some View {
-        let visibleItems = showAllNonImages ? items : Array(items.prefix(Self.maxVisibleNonImages))
-        let hiddenCount = max(0, items.count - Self.maxVisibleNonImages)
-
-        VStack(alignment: .trailing, spacing: 6) {
-            ForEach(visibleItems) { item in
-                switch item {
-                case .attachment(let ref):
-                    SentTactileFileCard(attachment: ref, compact: false)
-                case .pastedText(let snippet):
-                    SentDogEarNoteCard(snippet: snippet, accentColor: accentColor, compact: false)
-                }
-            }
-
-            if hiddenCount > 0 {
-                Button {
-                    withAnimation(reduceMotion ? nil : .spring(response: 0.26, dampingFraction: 0.86)) {
-                        showAllNonImages.toggle()
-                    }
-                } label: {
-                    HStack(spacing: 4) {
-                        Text(showAllNonImages
-                             ? NSLocalizedString("收起", comment: "")
-                             : String(format: NSLocalizedString("展开其余 %d 个附件", comment: ""), hiddenCount))
-                        Image(systemName: showAllNonImages ? "chevron.up" : "chevron.down")
-                            .font(.system(size: 9.5, weight: .semibold))
-                    }
-                    .font(.system(size: 11.5, weight: .medium))
-                    .foregroundStyle(ThemeColor.kTextSubtle.color(for: colorScheme))
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 4)
-                    .background(
-                        Capsule().fill(colorScheme == .dark ? Color.white.opacity(0.08) : Color.black.opacity(0.05))
-                    )
-                }
-                .buttonStyle(.plain)
-            }
-        }
-    }
 }
 
-/// Muse-style square photo grid capped at 9 tiles (`+N` scrim on the 9th tile when overflowing).
+/// Muse-style square photo grid displaying all sent images.
 /// Clicking any tile opens the full multi-image preview starting at that index.
 private struct SentImageGrid: View {
     let attachments: [AttachmentRef]
 
-    private static let maxVisible = 9
     private static let spacing: CGFloat = 3
     private static let outerRadius: CGFloat = 16
     private static let innerRadius: CGFloat = 4
 
     @State private var loadedImages: [String: NSImage] = [:]
 
-    private var visibleCount: Int { min(attachments.count, Self.maxVisible) }
-    private var overflowCount: Int { max(0, attachments.count - Self.maxVisible) }
-    private var columns: Int { (visibleCount == 2 || visibleCount == 4) ? 2 : 3 }
+    private var columns: Int { (attachments.count == 2 || attachments.count == 4) ? 2 : 3 }
     private var tileSize: CGFloat { columns == 2 ? 128.5 : 86 }
 
     private var rows: [[Int]] {
         var result: [[Int]] = []
         var idx = 0
-        while idx < visibleCount {
-            let end = min(idx + columns, visibleCount)
+        while idx < attachments.count {
+            let end = min(idx + columns, attachments.count)
             result.append(Array(idx..<end))
             idx = end
         }
@@ -750,12 +708,10 @@ private struct SentImageGrid: View {
                     ForEach(Array(row.enumerated()), id: \.element) { localCol, itemIndex in
                         let attachment = attachments[itemIndex]
                         let col = colOffset + localCol
-                        let isOverflowTile = (itemIndex == Self.maxVisible - 1) && overflowCount > 0
                         SentGridImageTile(
                             attachment: attachment,
                             size: tileSize,
                             radii: cornerRadii(row: rowIdx, col: col, occupied: occupied),
-                            overflowCount: isOverflowTile ? overflowCount : 0,
                             onLoaded: { image in loadedImages[attachment.id] = image },
                             onTap: {
                                 AttachmentPreviewOpener.openImageGallery(
@@ -781,7 +737,6 @@ private struct SentGridImageTile: View {
     let attachment: AttachmentRef
     let size: CGFloat
     let radii: RectangleCornerRadii
-    let overflowCount: Int
     let onLoaded: (NSImage) -> Void
     let onTap: () -> Void
 
@@ -804,12 +759,7 @@ private struct SentGridImageTile: View {
                     .foregroundStyle(ThemeColor.kIconSubtle.color(for: colorScheme))
             }
 
-            if overflowCount > 0 {
-                Color.black.opacity(hovering ? 0.44 : 0.54)
-                Text("+\(overflowCount)")
-                    .font(.system(size: 20, weight: .semibold).monospacedDigit())
-                    .foregroundStyle(.white)
-            } else if hovering {
+            if hovering {
                 Color.white.opacity(colorScheme == .dark ? 0.08 : 0.12)
             }
         }
@@ -821,11 +771,7 @@ private struct SentGridImageTile: View {
         .onHover { hovering = $0 }
         .onTapGesture(perform: onTap)
         .accessibilityAddTraits(.isButton)
-        .accessibilityLabel(
-            overflowCount > 0
-                ? String(format: NSLocalizedString("查看全部图片，还有 %d 张", comment: ""), overflowCount)
-                : URL(filePath: attachment.path).lastPathComponent
-        )
+        .accessibilityLabel(URL(filePath: attachment.path).lastPathComponent)
         .task(id: attachment.id) {
             let ref = attachment
             let image = await Task.detached(priority: .utility) { () -> NSImage? in
