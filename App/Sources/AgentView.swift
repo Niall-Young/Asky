@@ -170,17 +170,17 @@ final class AgentWindowController {
 
 enum AgentLayout {
     // Figma UI page 22:293, new chat 43:1072, conversation 42:761.
-    // Concentric corner geometry:
-    // - Outer window radius (34 pt, circular) = composerCornerRadius (22 pt) + horizontal/bottom inset (12 pt)
-    // - Top controls (36 pt tall, 18 pt radius) + top/side inset (16 pt) = 34 pt
-    // - Inner composer buttons (28 pt, 14 pt radius) + inner inset (8 pt) = 22 pt
-    static let headerControlSize: CGFloat = 36
-    static let headerControlInset: CGFloat = 16
-    static let radius: CGFloat = composerCornerRadius + composerBottomPadding
+    // Concentric corner geometry anchored to the shared 26 pt window shell radius:
+    // - Outer window radius (26 pt, circular) = LauncherLayout.shellCornerRadius
+    // - Top controls (32 pt tall, 16 pt radius) + top/side inset (10 pt) = 26 pt
+    // - Bottom composer (16 pt radius) + horizontal/bottom inset (10 pt) = 26 pt
+    static let headerControlSize: CGFloat = 32
+    static let headerControlInset: CGFloat = 10
+    static let radius: CGFloat = LauncherLayout.shellCornerRadius
     static let message = TextStyle(size: 14, weight: 400, mode: .default)
-    static let headerHeight: CGFloat = 64
-    static let toastTopInset: CGFloat = 48
-    static let contentHorizontalPadding: CGFloat = 12
+    static let headerHeight: CGFloat = 54
+    static let toastTopInset: CGFloat = 42
+    static let contentHorizontalPadding: CGFloat = 10
     static let contentMaxWidth: CGFloat = 600
     static let defaultContentWidth: CGFloat = WindowMetrics.agentWidth - contentHorizontalPadding * 2
     static let sideActionSpacing: CGFloat = 8
@@ -192,9 +192,9 @@ enum AgentLayout {
     /// Exact half of a single-line text bubble (19 pt optically centered text + 24 pt vertical padding = 43 pt),
     /// so single-line bubbles form a true capsule and multi-line bubbles reuse the same radius.
     static let bubbleCornerRadius: CGFloat = 21.5
-    static let composerCornerRadius: CGFloat = 22
+    static let composerBottomPadding: CGFloat = 10
+    static let composerCornerRadius: CGFloat = radius - composerBottomPadding
     static let compactComposerHeight: CGFloat = 44
-    static let composerBottomPadding: CGFloat = 12
     static var compactComposerOuterHeight: CGFloat { compactComposerHeight + composerBottomPadding }
     static let linkedBubbleCornerRadius: CGFloat = 4
     static let linkedBubbleSpacing: CGFloat = 4
@@ -628,8 +628,8 @@ private struct AgentToolbarControls: NSViewRepresentable {
             button.imageScaling = .scaleNone
             button.translatesAutoresizingMaskIntoConstraints = false
             NSLayoutConstraint.activate([
-                button.widthAnchor.constraint(equalToConstant: 48),
-                button.heightAnchor.constraint(equalToConstant: 36)
+                button.widthAnchor.constraint(equalToConstant: 44),
+                button.heightAnchor.constraint(equalToConstant: AgentLayout.headerControlSize)
             ])
             stack.addArrangedSubview(button)
         }

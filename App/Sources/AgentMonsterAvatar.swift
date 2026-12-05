@@ -205,10 +205,10 @@ struct AgentAvatarPicker: View {
     @State private var menuAnchor = AvatarMenuAnchor()
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    private static let triggerSize: CGFloat = 36
+    private static let triggerSize: CGFloat = AgentLayout.headerControlSize
     private static let menuWidth: CGFloat = 260
     private static let menuHeight: CGFloat = 340
-    /// Pivot at the exact center of the 36×36 circular trigger so the menu expands from and
+    /// Pivot at the exact center of the circular trigger so the menu expands from and
     /// contracts directly back into the avatar button without cropping its contents.
     private static let menuPivot = UnitPoint(
         x: (triggerSize / 2) / menuWidth,
@@ -229,7 +229,7 @@ struct AgentAvatarPicker: View {
     }
 
     var body: some View {
-        let menuShape = RoundedRectangle(cornerRadius: 18, style: .circular)
+        let menuShape = RoundedRectangle(cornerRadius: Self.triggerSize / 2, style: .circular)
         let triggerShape = Circle()
         ZStack(alignment: .topLeading) {
             trigger
@@ -283,8 +283,8 @@ struct AgentAvatarPicker: View {
             setShowing(true)
         } label: {
             AgentMonsterAvatar(color: color, shape: shape, expression: expression)
-                .frame(width: 30, height: 30)
-                .frame(width: 36, height: 36)
+                .frame(width: Self.triggerSize - 6, height: Self.triggerSize - 6)
+                .frame(width: Self.triggerSize, height: Self.triggerSize)
                 .contentShape(Circle())
         }
         .buttonStyle(GlassPressObserverStyle(pressed: $pressed))

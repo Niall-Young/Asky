@@ -41,7 +41,7 @@ enum ComposerTextPreview {
 
 enum ComposerCardMetrics {
     static let outerPadding: CGFloat = 8
-    static let innerCornerRadius: CGFloat = 14
+    static let innerCornerRadius: CGFloat = max(6, AgentLayout.composerCornerRadius - outerPadding)
     static let quoteRowHeight: CGFloat = 62
     static let maxVisibleQuoteRows: CGFloat = 2.35
     static let mediaCardWidth: CGFloat = 84
