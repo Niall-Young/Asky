@@ -259,14 +259,6 @@ private enum AgentIdentityCardStyle {
             ]
         }
     }
-
-    var glowShadowColor: Color {
-        switch self {
-        case .soul: Color(.sRGB, red: 0.85, green: 0.18, blue: 0.28, opacity: 1)
-        case .memory: Color(.sRGB, red: 0.22, green: 0.44, blue: 0.95, opacity: 1)
-        case .topics: Color(.sRGB, red: 0.58, green: 0.26, blue: 0.94, opacity: 1)
-        }
-    }
 }
 
 /// Frame-rate-independent hover & shader timeline driver that sleeps completely at rest.
@@ -432,19 +424,6 @@ private struct AgentIdentityCard: View {
                             endPoint: .bottomTrailing
                         ),
                         lineWidth: 1
-                    )
-                    .allowsHitTesting(false)
-            }
-            .background {
-                RoundedRectangle(cornerRadius: 20, style: .continuous)
-                    .fill(style.fallbackBaseColors[0])
-                    .shadow(
-                        color: style.glowShadowColor.opacity(
-                            (scheme == .dark ? 0.16 : 0.20) + Double(driver.hoverIntensity) * (scheme == .dark ? 0.30 : 0.24)
-                        ),
-                        radius: 8 + CGFloat(driver.hoverIntensity) * 10,
-                        x: 0,
-                        y: 3 + CGFloat(driver.hoverIntensity) * 3
                     )
                     .allowsHitTesting(false)
             }
