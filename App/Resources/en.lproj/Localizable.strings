@@ -978,6 +978,8 @@
 "文本预览" = "Text preview";
 "快速预览" = "Quick Preview";
 "无法预览此文件" = "This file can’t be previewed.";
+"无法预览此图片" = "This image can’t be previewed.";
+"查看全部图片，还有 %d 张" = "View all images, %d more";
 
 "图片来源" = "Image source";
 

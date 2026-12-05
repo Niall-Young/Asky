@@ -978,6 +978,8 @@
 "文本预览" = "Vista previa de texto";
 "快速预览" = "Vista rápida";
 "无法预览此文件" = "No se puede previsualizar este archivo.";
+"无法预览此图片" = "No se puede previsualizar esta imagen.";
+"查看全部图片，还有 %d 张" = "Ver todas las imágenes, %d más";
 
 "图片来源" = "Origen de la imagen";
 
