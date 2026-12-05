@@ -94,7 +94,7 @@ struct SettingsForm<Hero: View, Content: View>: View {
                                         .frame(height: 1).padding(.horizontal, 16)
                                 }
                                 row
-                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                    .frame(maxWidth: .infinity, minHeight: 29, alignment: .leading)
                                     .padding(.horizontal, 16).padding(.vertical, 12)
                             }
                         }

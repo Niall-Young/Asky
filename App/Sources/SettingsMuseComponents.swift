@@ -62,6 +62,7 @@ struct SettingsNavigationRow<Leading: View>: View {
                         .accessibilityHidden(true)
                 }
             }
+            .frame(minHeight: 29)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
