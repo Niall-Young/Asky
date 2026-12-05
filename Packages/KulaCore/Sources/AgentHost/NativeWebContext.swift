@@ -73,20 +73,22 @@ enum NativeWebContext {
             var updated = rows
             var rowsChanged = false
             let snippetIndices = rows.indices.filter { rows[$0].objectValue?["snippet"]?.stringValue != nil }
-            // Water-fill: a row keeps its snippet in full when it fits, and the budget a short row
-            // leaves behind flows to the rows that still need it.
-            for (offset, rowIndex) in snippetIndices.enumerated() {
-                let share = budget / (snippetIndices.count - offset)
+            let sizes = snippetIndices.map { rows[$0].objectValue?["snippet"]?.stringValue?.utf8.count ?? 0 }
+            // Reserve what the short rows actually need before sharing the surplus: every snippet keeps
+            // min(bytes, cap) under one order-independent cap, so a row that fits is never cut and the
+            // outcome does not depend on the order the rows arrive in.
+            let cap = snippetCap(sizes: sizes, budget: budget)
+            for (rowIndex, size) in zip(snippetIndices, sizes) {
                 guard var fields = rows[rowIndex].objectValue, let text = fields["snippet"]?.stringValue else { continue }
-                if text.utf8.count > share {
-                    let kept = prefix(text, bytes: share)
+                if size > cap {
+                    let kept = prefix(text, bytes: cap)
                     fields["snippet"] = .string(kept)
                     fields["truncated"] = true
                     rowsChanged = true
                     budget -= kept.utf8.count
                     updated[rowIndex] = .object(fields)
                 } else {
-                    budget -= text.utf8.count
+                    budget -= size
                 }
             }
             if rowsChanged {
@@ -102,6 +104,19 @@ enum NativeWebContext {
         result["output"] = .object(output)
         projected["content"] = .string(String(decoding: JSONValue.object(result).canonicalData(), as: UTF8.self))
         return (.object(projected), keptBytes)
+    }
+
+    /// Largest per-snippet cap such that every snippet keeps min(bytes, cap) without exceeding `budget`.
+    /// Rows whose snippet fits under the cap keep it in full, so nothing is cut whenever the budget can
+    /// hold every snippet, and the allocation never depends on row order.
+    private static func snippetCap(sizes: [Int], budget: Int) -> Int {
+        var remaining = max(0, budget), count = sizes.count
+        for size in sizes.sorted() {
+            guard count > 0, size * count <= remaining else { break }
+            remaining -= size
+            count -= 1
+        }
+        return count > 0 ? remaining / count : Int.max
     }
 
     private static func prefix(_ text: String, bytes: Int) -> String {

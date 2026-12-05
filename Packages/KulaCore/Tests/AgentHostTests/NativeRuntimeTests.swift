@@ -451,8 +451,44 @@ private func host(root: URL, script: ModelScript, tools: [ToolDefinition] = [],
         #expect(decoded["output"]?["contextNotice"]?.stringValue == NativeWebContext.contextNotice)
     }
 
+    @Test func webSnippetsReserveShortRowsBeforeSharingTheSurplus() throws {
+        let long = String(repeating: "a", count: 11_000)
+        let short = String(repeating: "b", count: 1_000)
+        let medium = String(repeating: "c", count: 5_000)
+        func row(_ url: String, _ snippet: String) -> JSONValue {
+            ["url": .string(url), "snippet": .string(snippet)]
+        }
+        func project(_ rows: [JSONValue]) throws -> JSONValue {
+            let output: JSONValue = ["status": "matched", "output": ["results": .array(rows)]]
+            let messages: [JSONValue] = [NativeCompletion(calls: [call("web_search")]).message,
+                ["role": "tool", "tool_call_id": "call_1", "content": .string(String(decoding: output.canonicalData(), as: UTF8.self))]]
+            let projected = NativeWebContext.messages(messages)
+            let content = try #require(projected[1]["content"]?.stringValue)
+            return try #require(JSONDecoder().decode(JSONValue.self, from: Data(content.utf8))["output"])
+        }
+        // 11,000 + 1,000 fits the 12,000 allowance in either order, so nothing may be cut at all.
+        let orders: [[JSONValue]] = [[row("https://example.com/a", long), row("https://example.com/b", short)],
+                                     [row("https://example.com/b", short), row("https://example.com/a", long)]]
+        for rows in orders {
+            let output = try project(rows)
+            #expect(output["contextTruncated"] == nil, "A result that fits its budget is never rewritten")
+            #expect(output["results"]?.arrayValue?.count == 2)
+        }
+        // Over budget: rows that fit keep their full snippet and only the longest row is capped.
+        let output = try project([row("https://example.com/a", long), row("https://example.com/b", short),
+                                  row("https://example.com/c", medium)])
+        let kept = try #require(output["results"]?.arrayValue)
+        #expect(kept[1]["snippet"] == .string(short))
+        #expect(kept[2]["snippet"] == .string(medium))
+        #expect(kept[1]["truncated"] == nil && kept[2]["truncated"] == nil)
+        #expect(kept[0]["truncated"] == true)
+        #expect(kept[0]["snippet"]?.stringValue?.utf8.count == 6_000)
+        #expect(kept.reduce(0) { $0 + ($1["snippet"]?.stringValue?.utf8.count ?? 0) } == NativeWebContext.perResultBudget)
+        #expect(output["contextTruncated"] == true)
+    }
+
     @Test func webTruncationNeverSplitsAUTF8Character() throws {
-        let pageText = String(repeating: "甲", count: 3_998) // 11,994 bytes, leaves 6 bytes for snippets
+        let pageText = String(repeating: "甲", count: 3_996) // 11,988 bytes, leaves 12 bytes for snippets
         let emoji = String(repeating: "🙂", count: 1_000) // 4,000 bytes per row
         let rows: [JSONValue] = [
             ["url": .string("https://example.com/a"), "snippet": .string(emoji)],
@@ -471,6 +507,7 @@ private func host(root: URL, script: ModelScript, tools: [ToolDefinition] = [],
             let snippet = try #require(row["snippet"]?.stringValue)
             #expect(snippet.contains("\u{FFFD}") == false, "A multi-byte character is never cut in half")
             #expect(emoji.hasPrefix(snippet))
+            #expect(snippet.isEmpty == false, "The cap of 6 bytes still keeps one whole character")
             prose += snippet.utf8.count
         }
         #expect(prose <= NativeWebContext.perResultBudget)
@@ -514,8 +551,10 @@ private func host(root: URL, script: ModelScript, tools: [ToolDefinition] = [],
         let newestOutput = try #require(JSONDecoder().decode(JSONValue.self, from: Data(newest.utf8))["output"])
         #expect(newestOutput["text"] == .string(pageText), "The newest page keeps its body excerpt")
         let newestSnippets = (newestOutput["results"]?.arrayValue ?? []).reduce(0) { $0 + ($1["snippet"]?.stringValue?.utf8.count ?? 0) }
-        #expect(newestSnippets == NativeWebContext.perResultBudget - pageText.utf8.count,
-                "Snippets use every byte the page text leaves behind")
+        let snippetBudget = NativeWebContext.perResultBudget - pageText.utf8.count
+        #expect(newestSnippets <= snippetBudget)
+        #expect(newestSnippets >= snippetBudget - 3 * 2,
+                "Snippets use the budget the page text leaves behind, minus UTF-8 character-boundary backoff")
     }
 
     @Test func streamsReplyAndPublishesOnlyTheFinalMessage() async throws {
