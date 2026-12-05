@@ -1798,7 +1798,7 @@ enum LauncherWindowRegression {
             try require(Set(intermediateHeights.map { Int($0) }).count >= 4,
                         "result reveal must visit multiple intermediate window heights")
         }
-        try require(abs(panel.frame.height - 433) <= 1 && maxDrift < 0.01 && maxWindowDrift < 0.01,
+        try require(abs(panel.frame.height - LauncherLayout.expandedHeight) <= 1 && maxDrift < 0.01 && maxWindowDrift < 0.01,
                     "reveal must settle with stationary input/window: height=\(panel.frame.height), inputDrift=\(maxDrift), windowDrift=\(maxWindowDrift)")
         model.selection = 0
         model.move(1)
@@ -1826,7 +1826,7 @@ enum LauncherWindowRegression {
         try await Task.sleep(for: .milliseconds(60))
         model.inputText = "sa"
         try await Task.sleep(for: .milliseconds(500))
-        try require(abs(panel.frame.height - 433) <= 1,
+        try require(abs(panel.frame.height - LauncherLayout.expandedHeight) <= 1,
                     "typing again must retain expanded height")
         model.inputText = ""
         try await Task.sleep(for: .milliseconds(500))
@@ -2326,10 +2326,10 @@ enum LauncherWindowRegression {
             let expectedTop = visibleFrame.maxY - visibleFrame.height * 0.18
             try require(abs(baseline.maxY - expectedTop) <= 1, "launcher must open at the lowered screen anchor")
             let availableHeight = floor(visibleFrame.height * 0.82 - 24)
-            // 52 pt field + 1 pt divider + 380 pt list; the window is exactly the shell.
-            let expectedHeight = min(433, availableHeight)
+            // 52 pt field + 1 pt divider + 507 pt list; the window is exactly the shell.
+            let expectedHeight = min(LauncherLayout.expandedHeight, availableHeight)
             try require(abs(baseline.height - expectedHeight) <= 1,
-                        "long results must use the 380 pt list budget within screen bounds")
+                        "long results must use the expanded height budget within screen bounds")
         }
         print("launcherFrame=\(baseline)")
         let capture = Process()

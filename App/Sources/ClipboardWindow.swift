@@ -8,10 +8,10 @@ import UniformTypeIdentifiers
 
 private struct ClipboardColorPreview: View {
     let value: ClipboardColor
-    var diameter: CGFloat = 84
+    var diameter: CGFloat = 160
 
     var body: some View {
-        VStack(spacing: 8) {
+        VStack(spacing: diameter > 64 ? 16 : 8) {
             Circle().fill(value.color)
                 .overlay { Circle().strokeBorder(ThemeColor.kBorderIntense, lineWidth: 1) }
                 .frame(width: diameter, height: diameter)
@@ -1130,12 +1130,11 @@ private struct ClipboardListDetail: View {
                 } else if let value = ClipboardColor(item: item) {
                     ClipboardColorPreview(value: value).padding(.horizontal, 24)
                 } else if item.kind == .file, let icon = ClipboardAccess.fileIcon(for: item) {
-                    VStack(spacing: 8) {
+                    VStack(spacing: 16) {
                         Image(nsImage: icon).resizable().scaledToFit()
-                            .frame(maxWidth: 84, maxHeight: 84)
+                            .frame(width: 160, height: 160)
                         Text(item.filePaths.map { URL(filePath: $0).lastPathComponent }.joined(separator: "\n"))
                             .textStyle(.resultPrimary).textSelection(.enabled)
-                            .lineLimit(2)
                             .multilineTextAlignment(.center)
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -1153,7 +1152,7 @@ private struct ClipboardListDetail: View {
             ClipboardInformation(item: item).padding(.horizontal, 24)
         }
         // Inset the content, not the scroll viewport, so the native scroller stays at the pane edge.
-        .padding(.vertical, 16).frame(maxWidth: .infinity, maxHeight: .infinity)
+        .padding(.vertical, 24).frame(maxWidth: .infinity, maxHeight: .infinity)
         .task(id: item.id) {
             image = nil
             guard item.kind == .image, let path = item.filePath else { return }
