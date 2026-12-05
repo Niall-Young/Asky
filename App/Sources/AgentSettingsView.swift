@@ -724,7 +724,7 @@ private struct MemoryManagerSubpage: View {
                             set: { app.settings.memoryExtractionPaused = !$0 }
                         ))
                         .labelsHidden()
-                        .toggleStyle(.switch)
+                        .toggleStyle(SettingsSwitchToggleStyle(hidesLabel: true))
                         .fixedSize()
                     }
                     .frame(maxWidth: .infinity, minHeight: 24, alignment: .leading)
