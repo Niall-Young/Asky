@@ -189,6 +189,12 @@ private actor NativeAgentEngine {
         } + [["type": "function", "function": ["name": "ask_user", "description": "仅在先查上下文和可用工具后，仍缺少会实质影响结果的关键信息时提问；不询问可合理默认的细节。结束本轮等待回答。", "parameters": ["type": "object", "properties": ["question": ["type": "string", "minLength": 1, "maxLength": 500]], "required": ["question"], "additionalProperties": false]]]]
     }
 
+    /// A verified side effect or an unknown outcome must survive a crash between tool calls.
+    static func needsDurableCheckpoint(_ result: JSONValue) -> Bool {
+        if let readback = result["readback"], readback != .null { return true }
+        return result["status"]?.stringValue == "pendingVerification"
+    }
+
     private func readTool(_ call: JSONValue, taskID: String, ordinal: Int) async throws -> JSONValue {
         try Task.checkCancellation()
         let raw = call["function"]?["arguments"]?.stringValue ?? "{}"
@@ -465,6 +471,7 @@ private actor NativeAgentEngine {
                     let arguments = try JSONDecoder().decode(JSONValue.self, from: Data(raw.utf8))
                     let name = call["function"]?["name"]?.stringValue ?? ""
                     let modelID = call["id"]?.stringValue ?? ""
+                    let definition = catalogue.first(where: { $0.name == name })
                     var result: JSONValue
                     var question: String?
                     if (webCoolingDown || illustrationsFinished) && ["web_search", "web_read_page"].contains(name) {
@@ -473,7 +480,7 @@ private actor NativeAgentEngine {
                         if let q = arguments["question"]?.stringValue, !q.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, q.count <= 500 {
                             question = q; result = ["status": "awaitingInput", "question": .string(q)]
                         } else { result = ["status": "failed", "error": ["message": "问题须为 1–500 字"]] }
-                    } else if let definition = catalogue.first(where: { $0.name == name }) {
+                    } else if let definition {
                         let callID = id + ":" + String(count)
                         var params = arguments.objectValue ?? [:]
                         let explicit = definition.effect == .write && params.removeValue(forKey: "userRequested") == true
@@ -490,6 +497,12 @@ private actor NativeAgentEngine {
                         calendarFormCorrection = nil
                     }
                     messages.append(["role": "tool", "tool_call_id": .string(modelID), "content": .string(String(decoding: result.canonicalData(), as: UTF8.self))])
+                    // An unexpected process exit cannot be caught, so a result that already changed
+                    // the outside world, or whose outcome is unknown, must be durable before the next
+                    // call starts. Pure reads still wait for the round boundary.
+                    if definition?.effect == .write || Self.needsDurableCheckpoint(result) {
+                        file = try await storage.save(sessionID: request.sessionID, messages: messages)
+                    }
                     if let question {
                         // Do not execute any sibling calls after asking for input.
                         for skipped in response.calls.dropFirst(index + 1) {
@@ -501,8 +514,8 @@ private actor NativeAgentEngine {
                     }
                     index += 1
                 }
-                // The assistant tool-call message is already durable, so an interrupted round keeps
-                // its unknown outcome. Persist this round's results once instead of once per call.
+                // Side-effecting results are already checkpointed above. Persist the remaining
+                // read results once here instead of once per call.
                 file = try await storage.save(sessionID: request.sessionID, messages: messages)
                 illustrationsFinished = illustrationsFinished || finalImageBatch
             }

@@ -1230,6 +1230,86 @@ server.serve_forever()
         #expect(saved.first?["content"]?.arrayValue?.last?["type"] == "asky_image", "References stay in the session file")
     }
 
+    @Test func completedWriteSurvivesAnUnexpectedExitDuringTheNextTool() async throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let storage = AgentSessionStorage(root: root)
+        let probe = ReopenedSessionProbe()
+        let (started, signal) = AsyncStream<Void>.makeStream()
+        let script = ModelScript([NativeCompletion(calls: [call("write", id: "w"), call("lookup", id: "r")])])
+        let definitions = [
+            ToolDefinition(name: "write", summary: "write", source: .calendar, effect: .write, confirmation: .never, externallyExposable: false),
+            ToolDefinition(name: "lookup", summary: "read", source: .calendar, effect: .read, confirmation: .never, externallyExposable: false)
+        ]
+        let agent = AgentHost(launcher: {
+            NativeRuntime(storage: storage,
+                          client: NativeModelClient(transport: { request, delta in try await script.respond(request, delta: delta) }),
+                          imageValidator: { Set($0) })
+        }, configProvider: { RuntimeLaunchConfig(baseURL: "https://example.test/v1", model: "mock", apiKey: "secret-not-persisted") },
+            toolsProvider: { definitions },
+            toolHandler: { request in
+                if request.tool == "write" {
+                    return ExecutionResult(requestID: request.requestID, status: .completed,
+                                           output: ["created": true], readback: ["id": "event-1"])
+                }
+                // The next operation is already running. An exit that no catch block can observe
+                // must still leave the completed write readable from the session file.
+                let reopened = (try? await AgentSessionStorage(root: root).load(sessionID: "s", legacyPath: nil)) ?? []
+                await probe.record(reopened)
+                signal.yield(())
+                do { try await Task.sleep(for: .seconds(30)) } catch { }
+                return .failure(request.requestID, .cancelled, "cancelled", status: .cancelled)
+            })
+        let task = Task { await collect(agent, AgentRequest(sessionID: "s", taskID: "t", text: "写入后查询")) }
+        for await _ in started { break }
+        await agent.cancel(taskID: "t")
+        _ = await task.value
+        await agent.shutdown()
+
+        let reopened = await probe.snapshot
+        let writeResult = reopened.first { $0["role"] == "tool" && $0["tool_call_id"]?.stringValue == "w" }
+        #expect(writeResult != nil, "A completed write must already be in the session file")
+        #expect(writeResult?["content"]?.stringValue?.contains("event-1") == true)
+    }
+
+    @Test func pureReadResultsStillBatchToTheRoundBoundary() async throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let storage = AgentSessionStorage(root: root)
+        let probe = ReopenedSessionProbe()
+        let (started, signal) = AsyncStream<Void>.makeStream()
+        let script = ModelScript([NativeCompletion(calls: [call("lookup", ["n": .number(1)], id: "a"),
+                                                            call("lookup", ["n": .number(2)], id: "b")])])
+        let definition = ToolDefinition(name: "lookup", summary: "read", source: .calendar, effect: .read,
+                                        confirmation: .never, externallyExposable: false)
+        let agent = AgentHost(launcher: {
+            NativeRuntime(storage: storage,
+                          client: NativeModelClient(transport: { request, delta in try await script.respond(request, delta: delta) }),
+                          imageValidator: { Set($0) })
+        }, configProvider: { RuntimeLaunchConfig(baseURL: "https://example.test/v1", model: "mock", apiKey: "secret-not-persisted") },
+            toolsProvider: { [definition] },
+            toolHandler: { request in
+                if request.arguments["n"]?.numberValue == 2 {
+                    let reopened = (try? await AgentSessionStorage(root: root).load(sessionID: "s", legacyPath: nil)) ?? []
+                    await probe.record(reopened, writes: await storage.statistics().sessionWrites)
+                    signal.yield(())
+                    do { try await Task.sleep(for: .seconds(30)) } catch { }
+                    return .failure(request.requestID, .cancelled, "cancelled", status: .cancelled)
+                }
+                return ExecutionResult(requestID: request.requestID, status: .completed, output: ["value": 1])
+            })
+        let task = Task { await collect(agent, AgentRequest(sessionID: "s", taskID: "t", text: "查询两次")) }
+        for await _ in started { break }
+        await agent.cancel(taskID: "t")
+        _ = await task.value
+        await agent.shutdown()
+        // Reads carry no side effect, so they are still not written one by one.
+        #expect(await probe.writes == 2, "User turn and the tool-call message only")
+        // Only repair-generated unknown outcomes may exist: no real read result was persisted.
+        let persisted = await probe.snapshot.filter { $0["role"] == "tool" }
+        #expect(persisted.allSatisfy { $0["content"]?.stringValue?.contains("pendingVerification") == true })
+    }
+
     @Test func interruptedRoundStillRestoresEveryToolPair() async throws {
         let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
@@ -1283,6 +1363,12 @@ private actor WebOverlapProbe {
         }
         return ExecutionResult(requestID: request.requestID, status: .completed)
     }
+}
+
+private actor ReopenedSessionProbe {
+    var snapshot: [JSONValue] = []
+    var writes = 0
+    func record(_ messages: [JSONValue], writes: Int = 0) { snapshot = messages; self.writes = writes }
 }
 
 private actor RollingWebProbe {
