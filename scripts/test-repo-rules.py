@@ -88,6 +88,21 @@ class RepoRulesTests(unittest.TestCase):
             release_version.validate_release_version('0.4.0', '0.3.17')
         release_version.validate_release_version('0.4.0', '0.3.17', allow_version_jump=True)
 
+    def test_e8_core_localization_parity(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            res = root / 'Packages/KulaCore/Sources/Contracts/Resources'
+            for lang in rules.BUNDLED_LANGUAGES:
+                p = res / f'{lang}.lproj/Core.strings'
+                p.parent.mkdir(parents=True)
+                if lang == 'en':
+                    p.write_text('"计数 %d" = "Count %@";\n', encoding='utf-8')
+                else:
+                    p.write_text('"计数 %d" = "ok %d";\n', encoding='utf-8')
+            errs = rules.check_core_localization_parity(root)
+            self.assertEqual(len(errs), 1)
+            self.assertIn('format arguments differ', errs[0])
+
 
 if __name__ == '__main__':
     unittest.main()

@@ -107,6 +107,13 @@ open build/DerivedData/Build/Products/Debug/Asky.app
 核心检查：
 
 ```sh
+./scripts/check.sh
+```
+
+或分步运行：
+
+```sh
+python3 scripts/check-repo-rules.py
 (cd MCPBridge && DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer swift build)
 (cd Packages/KulaCore && DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer swift test)
 ```
@@ -220,6 +227,13 @@ If Swift Package resolution fails on the network, add `-skipPackageUpdates` to t
 Core checks:
 
 ```sh
+./scripts/check.sh
+```
+
+Or run step by step:
+
+```sh
+python3 scripts/check-repo-rules.py
 (cd MCPBridge && DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer swift build)
 (cd Packages/KulaCore && DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer swift test)
 ```

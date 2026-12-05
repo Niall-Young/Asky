@@ -7,6 +7,7 @@ Run from anywhere: `python3 scripts/check-repo-rules.py`
 from __future__ import annotations
 
 import argparse
+from collections import Counter
 from pathlib import Path
 import re
 import sys
@@ -14,10 +15,12 @@ import sys
 ROOT = Path(__file__).resolve().parent.parent
 
 STRINGS_ENTRY = re.compile(r'^"((?:[^"\\]|\\.)*)"\s*=\s*"((?:[^"\\]|\\.)*)";', re.M)
+FORMAT_PLACEHOLDER = re.compile(r'%(?:\d+\$)?(?:[-+ #0]*\d*(?:\.\d+)?)(?:ll|l|z)?[@diuoxXfFeEgGcs]')
 SWIFT_UI_CALL = re.compile(
     r'\b(?:Text|Button|Label|Picker|Section|TextField|accessibilityLabel|accessibilityHint|help|CoreLocalization\.(?:text|format))\("((?:[^"\\]|\\.)*)"'
 )
 DOC_SCRIPT_REF = re.compile(r'\b((?:App/Tests|scripts)/[A-Za-z0-9_.-]+\.(?:py|sh))\b')
+BUNDLED_LANGUAGES = ('en', 'zh-Hans', 'zh-Hant', 'ja', 'ko', 'es', 'fr', 'pt')
 
 
 def strip_swift_line_comments(text: str) -> str:
@@ -204,6 +207,49 @@ def check_doc_script_references(root: Path) -> list[str]:
     return errors
 
 
+def _format_arg_signature(value: str) -> Counter:
+    slots = []
+    for index, match in enumerate(FORMAT_PLACEHOLDER.finditer(value.replace('%%', '')), 1):
+        token = match.group()
+        position = re.match(r'%(\d+)\$', token)
+        slots.append((int(position[1]) if position else index, re.sub(r'%\d+\$', '%', token)))
+    return Counter(slots)
+
+
+def check_core_localization_parity(root: Path) -> list[str]:
+    """Rule E8: Core.strings maintains 8-language key parity, format specifiers, and no untranslated Chinese."""
+    errors: list[str] = []
+    res_root = root / 'Packages/KulaCore/Sources/Contracts/Resources'
+    if not res_root.exists():
+        return errors
+    catalogs: dict[str, dict[str, str]] = {}
+    for lang in BUNDLED_LANGUAGES:
+        p = res_root / f'{lang}.lproj/Core.strings'
+        if not p.exists():
+            errors.append(f'{p.relative_to(root)}: missing Core.strings catalog')
+            continue
+        pairs = STRINGS_ENTRY.findall(p.read_text(encoding='utf-8'))
+        dups = [k for k, c in Counter(k for k, _ in pairs).items() if c > 1]
+        if dups:
+            errors.append(f'{p.relative_to(root)}: duplicate keys {dups}')
+        catalogs[lang] = dict(pairs)
+    if 'zh-Hans' not in catalogs:
+        return errors
+    base = catalogs['zh-Hans']
+    for lang, cat in catalogs.items():
+        if lang != 'zh-Hans' and cat.keys() != base.keys():
+            errors.append(f'{lang}/Core.strings: keys differ from zh-Hans: {sorted(cat.keys() ^ base.keys())}')
+    common = set.intersection(*(set(c.keys()) for c in catalogs.values())) if catalogs else set()
+    for key in sorted(common):
+        expected = _format_arg_signature(key)
+        for lang, cat in catalogs.items():
+            if _format_arg_signature(cat[key]) != expected:
+                errors.append(f'{lang}/Core.strings: format arguments differ for {key!r}')
+            if lang in ('en', 'ko', 'es', 'fr', 'pt') and re.search(r'[\u4e00-\u9fff]', cat[key]):
+                errors.append(f'{lang}/Core.strings: untranslated Chinese in {key!r}')
+    return errors
+
+
 def run_all_checks(root: Path) -> list[str]:
     checks = [
         check_toolservice_boundary,
@@ -213,6 +259,7 @@ def run_all_checks(root: Path) -> list[str]:
         check_launcher_icon_invariants,
         check_homebrew_cask,
         check_doc_script_references,
+        check_core_localization_parity,
     ]
     errors: list[str] = []
     for check in checks:
@@ -228,7 +275,7 @@ def main() -> int:
     if errors:
         print('\n'.join(errors), file=sys.stderr)
         return 1
-    print('PASS: all repository rule checks passed (E1-E7)')
+    print('PASS: all repository rule checks passed (E1-E8)')
     return 0
 
 
