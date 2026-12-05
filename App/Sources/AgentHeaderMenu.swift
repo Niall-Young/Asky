@@ -6,11 +6,11 @@ import Theme
 /// (header menu, approval mode menu, and chat bubble more menus).
 enum AgentMenuLayout {
     static let width: CGFloat = 220
-    static let cornerRadius: CGFloat = 14
+    static let cornerRadius: CGFloat = 18
     static let padding: CGFloat = 6
     static let rowHeight: CGFloat = 36
     static let rowSpacing: CGFloat = 2
-    static let rowCornerRadius: CGFloat = 8
+    static let rowCornerRadius: CGFloat = 12
     static let rowHorizontalPadding: CGFloat = 10
     static let iconSize: CGFloat = 16
     static let iconSlotWidth: CGFloat = 20
