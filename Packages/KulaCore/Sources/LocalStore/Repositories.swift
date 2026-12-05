@@ -367,6 +367,45 @@ public struct StoredMessage: Sendable, Hashable, Identifiable {
     public var presentation: MessagePresentation? = nil
 }
 
+/// Eligibility filters applied inside SQL, before `LIMIT`, so a bounded recall never spends its
+/// rows on messages the caller would discard anyway (ineligible role, the current conversation,
+/// or messages already present in the prompt). Filtering after `LIMIT` silently drops eligible
+/// older history whenever newer rows happen to be ineligible.
+public struct HistorySearchFilter: Sendable, Hashable {
+    public var roles: Set<String>
+    public var excludingConversationID: String?
+    public var excludingMessageIDs: Set<String>
+
+    public init(roles: Set<String> = [], excludingConversationID: String? = nil,
+                excludingMessageIDs: Set<String> = []) {
+        self.roles = roles
+        self.excludingConversationID = excludingConversationID
+        self.excludingMessageIDs = excludingMessageIDs
+    }
+
+    /// SQL predicates plus their bindings, in argument order. An empty filter keeps the original
+    /// unfiltered search semantics.
+    func predicates() -> (clauses: [String], args: [SQLBindable?]) {
+        var clauses: [String] = []
+        var args: [SQLBindable?] = []
+        if !roles.isEmpty {
+            let sorted = roles.sorted()
+            clauses.append("m.role IN (" + sorted.map { _ in "?" }.joined(separator: ",") + ")")
+            args.append(contentsOf: sorted.map { $0 as SQLBindable? })
+        }
+        if let excludingConversationID {
+            clauses.append("m.conversation_id != ?")
+            args.append(excludingConversationID)
+        }
+        if !excludingMessageIDs.isEmpty {
+            let sorted = excludingMessageIDs.sorted()
+            clauses.append("m.id NOT IN (" + sorted.map { _ in "?" }.joined(separator: ",") + ")")
+            args.append(contentsOf: sorted.map { $0 as SQLBindable? })
+        }
+        return (clauses, args)
+    }
+}
+
 public struct ConversationStore: Sendable {
     let db: Database
     public init(_ store: LocalStore) { db = store.db }
@@ -454,20 +493,34 @@ public struct ConversationStore: Sendable {
         return rows.reversed().map(Self.decode)
     }
 
-    public func search(_ text: String, limit: Int = 20) -> [StoredMessage] {
+    /// Keyword recall, newest first. Tokens shorter than 3 characters cannot use the trigram index
+    /// and fall back to a full `LIKE` scan; callers that must stay responsive run this off the main
+    /// actor. `filter` is applied before `LIMIT`, so ineligible rows never consume the result budget.
+    public func search(_ text: String, limit: Int = 20,
+                       filter: HistorySearchFilter = HistorySearchFilter()) -> [StoredMessage] {
         let tokens = FTSQuery.tokens(text)
-        guard !tokens.isEmpty else { return [] }
-        let rows: [Row]
-        if FTSQuery.canUseIndex(tokens) {
-            rows = (try? db.query("""
-                SELECT m.* FROM messages_fts f JOIN messages m ON m.id = f.id
-                WHERE messages_fts MATCH ? ORDER BY m.created_at DESC LIMIT ?
-                """, [FTSQuery.match(tokens), limit])) ?? []
+        guard !tokens.isEmpty, limit > 0 else { return [] }
+        var args: [SQLBindable?] = []
+        var conditions: [String] = []
+        let indexed = FTSQuery.canUseIndex(tokens)
+        if indexed {
+            conditions.append("messages_fts MATCH ?")
+            args.append(FTSQuery.match(tokens))
         } else {
-            let clause = tokens.map { _ in "text LIKE ? ESCAPE '\\'" }.joined(separator: " AND ")
-            let args: [SQLBindable?] = tokens.map { FTSQuery.likePattern($0) } + [limit]
-            rows = (try? db.query("SELECT * FROM messages WHERE \(clause) ORDER BY created_at DESC LIMIT ?", args)) ?? []
+            for token in tokens {
+                conditions.append("m.text LIKE ? ESCAPE '\\'")
+                args.append(FTSQuery.likePattern(token))
+            }
         }
+        let (clauses, filterArgs) = filter.predicates()
+        conditions.append(contentsOf: clauses)
+        args.append(contentsOf: filterArgs)
+        args.append(limit)
+        let source = indexed ? "messages_fts f JOIN messages m ON m.id = f.id" : "messages m"
+        let rows = (try? db.query("""
+            SELECT m.* FROM \(source) WHERE \(conditions.joined(separator: " AND "))
+            ORDER BY m.created_at DESC LIMIT ?
+            """, args)) ?? []
         return rows.map(Self.decode)
     }
 

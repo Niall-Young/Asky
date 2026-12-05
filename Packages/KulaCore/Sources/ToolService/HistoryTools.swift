@@ -30,7 +30,8 @@ public struct HistoryTool: ToolAdapter {
             guard let query = arguments["query"]?.stringValue, !query.isEmpty, query.count <= 500 else {
                 throw ToolError(.invalidArguments, CoreLocalization.text("搜索词须为 1–500 字"))
             }
-            rows = history.search(query).filter { $0.role == "user" || $0.role == "assistant" }
+            // Role eligibility is applied before LIMIT so tool rows never crowd out real dialogue.
+            rows = history.search(query, filter: HistorySearchFilter(roles: ["user", "assistant"]))
         }
         var budget = 24_000
         let output: [JSONValue] = rows.compactMap { row in
