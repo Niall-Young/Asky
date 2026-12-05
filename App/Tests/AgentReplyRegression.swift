@@ -228,6 +228,159 @@ enum AgentReplyRegression {
         print("Agent concentric corners regression passed: R=\(windowCornerRadius), composerR=\(AgentLayout.composerCornerRadius), composerInset=\(AgentLayout.composerBottomPadding), headerTopInset=\(topInset), headerTrailingInset=\(trailingInset)")
     }
 
+    static func toolbarHoverResetRegression(app: AppModel) async throws {
+        let application = NSApplication.shared
+        let originalAppearance = application.appearance
+        defer { application.appearance = originalAppearance }
+
+        func descendants(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(descendants) }
+
+        func makeEnterExitEvent(type: NSEvent.EventType, in window: NSWindow, point: NSPoint) -> NSEvent {
+            NSEvent.enterExitEvent(
+                with: type,
+                location: point,
+                modifierFlags: [],
+                timestamp: ProcessInfo.processInfo.systemUptime,
+                windowNumber: window.windowNumber,
+                context: nil,
+                eventNumber: 0,
+                trackingNumber: 0,
+                userData: nil
+            )!
+        }
+
+        func captureContent(_ window: NSWindow) -> NSBitmapImageRep {
+            let view = window.contentView!
+            view.layoutSubtreeIfNeeded()
+            let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds)!
+            view.cacheDisplay(in: view.bounds, to: rep)
+            return rep
+        }
+
+        func meanDiff(_ a: NSBitmapImageRep, _ b: NSBitmapImageRep, in view: NSView, rect: NSRect) -> Double {
+            let scaleX = CGFloat(a.pixelsWide) / max(view.bounds.width, 1)
+            let scaleY = CGFloat(a.pixelsHigh) / max(view.bounds.height, 1)
+            let inset = rect.insetBy(dx: 4, dy: 4)
+            let x0 = max(0, Int(inset.minX * scaleX))
+            let x1 = min(a.pixelsWide, Int(inset.maxX * scaleX))
+            let y0 = max(0, Int((view.bounds.height - inset.maxY) * scaleY))
+            let y1 = min(a.pixelsHigh, Int((view.bounds.height - inset.minY) * scaleY))
+            var total = 0.0
+            var count = 0
+            for x in x0..<x1 {
+                for y in y0..<y1 {
+                    guard let ca = a.colorAt(x: x, y: y)?.usingColorSpace(.deviceRGB),
+                          let cb = b.colorAt(x: x, y: y)?.usingColorSpace(.deviceRGB) else { continue }
+                    total += abs(ca.redComponent - cb.redComponent)
+                        + abs(ca.greenComponent - cb.greenComponent)
+                        + abs(ca.blueComponent - cb.blueComponent)
+                    count += 3
+                }
+            }
+            return total / Double(max(count, 1))
+        }
+
+        for appearance in [NSAppearance.Name.aqua, .darkAqua] {
+            application.appearance = NSAppearance(named: appearance)
+            let model = AgentModel(app: app)
+            let controller = AgentWindowController(model: model, presentation: WindowPresentation())
+            controller.prewarmIfNeeded()
+            try await Task.sleep(for: .milliseconds(100))
+            controller.show()
+            let window = application.windows.first { $0.title == "Asky AI" && $0.isVisible }!
+            window.appearance = NSAppearance(named: appearance)
+            defer { window.close() }
+            try await Task.sleep(for: .milliseconds(300))
+
+            let contentView = window.contentView!
+            let buttons = descendants(contentView).compactMap { $0 as? GlassPointerButton }
+                .sorted { $0.tag < $1.tag }
+            precondition(buttons.count == 2, "Expected 2 GlassPointerButton toolbar buttons, got \(buttons.count)")
+            let pinButton = buttons[0]
+            let closeButton = buttons[1]
+            let pinRect = contentView.convert(pinButton.bounds, from: pinButton)
+            let closeRect = contentView.convert(closeButton.bounds, from: closeButton)
+            let pinCenter = NSPoint(x: pinRect.midX, y: pinRect.midY)
+            let closeCenter = NSPoint(x: closeRect.midX, y: closeRect.midY)
+
+            // 1. Initial open (after prewarm) baseline at rest.
+            precondition(!pinButton.isHovered && !closeButton.isHovered && !pinButton.isPressed && !closeButton.isPressed,
+                         "[\(appearance.rawValue)] Toolbar buttons must start unhovered and unpressed on initial open")
+            let initialBitmap = captureContent(window)
+
+            // 2. Hover close button -> illumination must appear.
+            closeButton.mouseEntered(with: makeEnterExitEvent(type: .mouseEntered, in: window, point: closeCenter))
+            precondition(closeButton.isHovered && !pinButton.isHovered,
+                         "[\(appearance.rawValue)] Expected closeButton.isHovered == true after mouseEntered")
+            try await Task.sleep(for: .milliseconds(250))
+            let hoveredCloseBitmap = captureContent(window)
+            let closeHoverDiff = meanDiff(initialBitmap, hoveredCloseBitmap, in: contentView, rect: closeRect)
+            precondition(closeHoverDiff > 0.005,
+                         "[\(appearance.rawValue)] Expected visible hover illumination on close button, diff=\(closeHoverDiff)")
+
+            // 3. Click close button while hovered -> window closes -> reopen must NOT retain hover illumination.
+            closeButton.performClick(nil)
+            try await Task.sleep(for: .milliseconds(150))
+            precondition(!window.isVisible, "[\(appearance.rawValue)] Expected window to close after close button click")
+            precondition(!closeButton.isHovered && !pinButton.isHovered && !closeButton.isPressed && !pinButton.isPressed,
+                         "[\(appearance.rawValue)] Closing window via close button must clear button hover/press state")
+            // Spurious mouseEntered while closed/hidden must be ignored.
+            closeButton.mouseEntered(with: makeEnterExitEvent(type: .mouseEntered, in: window, point: closeCenter))
+            precondition(!closeButton.isHovered,
+                         "[\(appearance.rawValue)] Hidden window must ignore mouseEntered")
+            controller.show()
+            try await Task.sleep(for: .milliseconds(300))
+            precondition(window.isVisible, "[\(appearance.rawValue)] Expected window to reopen")
+            precondition(!closeButton.isHovered && !pinButton.isHovered,
+                         "[\(appearance.rawValue)] Reopened window must not retain hover state")
+            let reopenedAfterClickBitmap = captureContent(window)
+            let reopenedCloseDiff = meanDiff(initialBitmap, reopenedAfterClickBitmap, in: contentView, rect: closeRect)
+            precondition(reopenedCloseDiff < 0.002,
+                         "[\(appearance.rawValue)] Residual close-button hover illumination after click-close + reopen: diff=\(reopenedCloseDiff)")
+
+            // 4. Hover pin button, close via window.close() (as Esc/shortcut does), reopen -> must NOT retain hover.
+            pinButton.mouseEntered(with: makeEnterExitEvent(type: .mouseEntered, in: window, point: pinCenter))
+            try await Task.sleep(for: .milliseconds(250))
+            let hoveredPinBitmap = captureContent(window)
+            let pinHoverDiff = meanDiff(initialBitmap, hoveredPinBitmap, in: contentView, rect: pinRect)
+            precondition(pinHoverDiff > 0.005,
+                         "[\(appearance.rawValue)] Expected visible hover illumination on pin button, diff=\(pinHoverDiff)")
+
+            window.close()
+            try await Task.sleep(for: .milliseconds(150))
+            precondition(!window.isVisible, "[\(appearance.rawValue)] Expected window to close via window.close()")
+            controller.show()
+            try await Task.sleep(for: .milliseconds(300))
+            precondition(window.isVisible, "[\(appearance.rawValue)] Expected window to reopen after window.close()")
+            let reopenedAfterShortcutBitmap = captureContent(window)
+            let reopenedPinDiff = meanDiff(initialBitmap, reopenedAfterShortcutBitmap, in: contentView, rect: pinRect)
+            precondition(reopenedPinDiff < 0.002,
+                         "[\(appearance.rawValue)] Residual pin-button hover illumination after close + reopen: diff=\(reopenedPinDiff)")
+
+            // 5. Rapid switch between pin and close while open: late pin mouseExited must not clear close hover.
+            pinButton.mouseEntered(with: makeEnterExitEvent(type: .mouseEntered, in: window, point: pinCenter))
+            closeButton.mouseEntered(with: makeEnterExitEvent(type: .mouseEntered, in: window, point: closeCenter))
+            pinButton.mouseExited(with: makeEnterExitEvent(type: .mouseExited, in: window, point: closeCenter))
+            try await Task.sleep(for: .milliseconds(250))
+            let rapidSwitchBitmap = captureContent(window)
+            let rapidSwitchCloseDiff = meanDiff(initialBitmap, rapidSwitchBitmap, in: contentView, rect: closeRect)
+            precondition(rapidSwitchCloseDiff > 0.005,
+                         "[\(appearance.rawValue)] Rapid switch from pin to close lost close-button hover illumination: diff=\(rapidSwitchCloseDiff)")
+
+            // 6. Normal hover exit clears illumination cleanly.
+            closeButton.mouseExited(with: makeEnterExitEvent(type: .mouseExited, in: window, point: NSPoint(x: 20, y: 20)))
+            try await Task.sleep(for: .milliseconds(250))
+            let exitedBitmap = captureContent(window)
+            let exitedCloseDiff = meanDiff(initialBitmap, exitedBitmap, in: contentView, rect: closeRect)
+            precondition(exitedCloseDiff < 0.002,
+                         "[\(appearance.rawValue)] Expected hover exit to clear close-button illumination: diff=\(exitedCloseDiff)")
+
+            window.close()
+        }
+
+        print("Toolbar hover reset regression passed (light + dark: prewarm/first-open, click-close+reopen, close+reopen, rapid switch, hover exit)")
+    }
+
     static func composerInlineTagStylesRegression(app: AppModel, capturePrefix: String?) async throws {
         let tmpDir = FileManager.default.temporaryDirectory.appending(path: "Asky-tag-styles-\(UUID())")
         try FileManager.default.createDirectory(at: tmpDir, withIntermediateDirectories: true)
@@ -4615,6 +4768,10 @@ enum AgentReplyRegression {
             try await agentConcentricCornersRegression(app: app, capturePath: capturePath)
             return
         }
+        if CommandLine.arguments.contains("--toolbar-hover-reset") {
+            try await toolbarHoverResetRegression(app: app)
+            return
+        }
         if CommandLine.arguments.contains("--inline-tag-alignment") {
             let captureIdx = CommandLine.arguments.firstIndex(of: "--capture").map { $0 + 1 }
             let capturePath = captureIdx.flatMap { $0 < CommandLine.arguments.count ? CommandLine.arguments[$0] : nil }
@@ -4817,7 +4974,6 @@ enum AgentReplyRegression {
             try ClipboardStore(app.store).insert(ClipboardItem(kind: .text,
                 text: "原生玻璃列表背景验证", byteSize: 33, contentHash: "window-glass-fixture"))
             let clipboard = ClipboardController(app: app)
-            clipboard.pinned = true
             clipboard.show()
             let list = application.windows.first { $0.title == NSLocalizedString("剪贴板历史", comment: "") }!
             for appearance in [NSAppearance.Name.aqua, .darkAqua] {

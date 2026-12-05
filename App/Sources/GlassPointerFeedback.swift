@@ -133,7 +133,30 @@ struct GlassCapsuleIllumination: View {
 final class GlassPointerButton: NSButton {
     var onPressChanged: ((Bool) -> Void)?
     var onHoverChanged: ((Bool) -> Void)?
+    private(set) var isHovered = false
+    private(set) var isPressed = false
     private var hoverTrackingArea: NSTrackingArea?
+    private weak var observedWindow: NSWindow?
+
+    deinit {
+        NotificationCenter.default.removeObserver(self)
+    }
+
+    override func viewWillMove(toWindow newWindow: NSWindow?) {
+        super.viewWillMove(toWindow: newWindow)
+        if newWindow !== window {
+            removeLifecycleObservers()
+            resetPointerState()
+        }
+    }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        installLifecycleObservers()
+        if !canAcceptHover {
+            resetPointerState()
+        }
+    }
 
     override func updateTrackingAreas() {
         super.updateTrackingAreas()
@@ -143,16 +166,88 @@ final class GlassPointerButton: NSButton {
                                   owner: self, userInfo: nil)
         addTrackingArea(area)
         hoverTrackingArea = area
+        if !canAcceptHover {
+            resetPointerState()
+        }
     }
 
-    override func mouseEntered(with event: NSEvent) { onHoverChanged?(true) }
-    override func mouseExited(with event: NSEvent) { onHoverChanged?(false) }
+    override func mouseEntered(with event: NSEvent) {
+        guard canAcceptHover else {
+            resetPointerState()
+            return
+        }
+        setHovered(true)
+    }
+
+    override func mouseExited(with event: NSEvent) {
+        setHovered(false)
+    }
 
     override func mouseDown(with event: NSEvent) {
         guard isEnabled else { super.mouseDown(with: event); return }
-        onPressChanged?(true)
-        defer { onPressChanged?(false) }
+        setPressed(true)
+        defer { setPressed(false) }
         super.mouseDown(with: event)
+    }
+
+    func resetPointerState() {
+        setPressed(false)
+        setHovered(false)
+    }
+
+    private var canAcceptHover: Bool {
+        guard let window, window.isVisible, !window.isMiniaturized, !isHiddenOrHasHiddenAncestor else {
+            return false
+        }
+        return true
+    }
+
+    private func setHovered(_ hovered: Bool) {
+        guard isHovered != hovered else { return }
+        isHovered = hovered
+        onHoverChanged?(hovered)
+    }
+
+    private func setPressed(_ pressed: Bool) {
+        guard isPressed != pressed else { return }
+        isPressed = pressed
+        onPressChanged?(pressed)
+    }
+
+    private func installLifecycleObservers() {
+        removeLifecycleObservers()
+        guard let window else { return }
+        observedWindow = window
+        let center = NotificationCenter.default
+        center.addObserver(self, selector: #selector(handleWindowInactiveOrHidden),
+                           name: NSWindow.willCloseNotification, object: window)
+        center.addObserver(self, selector: #selector(handleWindowInactiveOrHidden),
+                           name: NSWindow.willMiniaturizeNotification, object: window)
+        center.addObserver(self, selector: #selector(handleOcclusionStateChanged),
+                           name: NSWindow.didChangeOcclusionStateNotification, object: window)
+        center.addObserver(self, selector: #selector(handleWindowInactiveOrHidden),
+                           name: NSApplication.didHideNotification, object: NSApp)
+    }
+
+    private func removeLifecycleObservers() {
+        let center = NotificationCenter.default
+        if let observedWindow {
+            center.removeObserver(self, name: NSWindow.willCloseNotification, object: observedWindow)
+            center.removeObserver(self, name: NSWindow.willMiniaturizeNotification, object: observedWindow)
+            center.removeObserver(self, name: NSWindow.didChangeOcclusionStateNotification, object: observedWindow)
+            self.observedWindow = nil
+        }
+        center.removeObserver(self, name: NSApplication.didHideNotification, object: NSApp)
+    }
+
+    @objc private func handleWindowInactiveOrHidden() {
+        resetPointerState()
+    }
+
+    @objc private func handleOcclusionStateChanged() {
+        if let window, !window.occlusionState.contains(.visible) {
+            resetPointerState()
+        }
     }
 }
 
