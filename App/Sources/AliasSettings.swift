@@ -94,6 +94,7 @@ private struct AliasChip: View {
             .font(.system(size: 14, design: .monospaced))
             .padding(.horizontal, 8).padding(.vertical, 3)
             .settingsInputChrome(scheme: scheme, focused: false, cornerRadius: 5)
+            .environment(\.settingsInputStyle, .solid)
             .help(label("别名"))
     }
 }

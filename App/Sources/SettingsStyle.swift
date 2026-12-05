@@ -211,10 +211,10 @@ extension View {
     }
 
     /// Translucent field fill with a focus ring, shared by fields of any height.
-    func settingsInputChrome(scheme: ColorScheme, focused: Bool, cornerRadius: CGFloat = 14.5,
-                             borderWidth: CGFloat = 1) -> some View {
-        modifier(SettingsInputChrome(scheme: scheme, focused: focused, cornerRadius: cornerRadius,
-                                     borderWidth: borderWidth))
+    func settingsInputChrome(scheme: ColorScheme, focused: Bool, error: Bool = false,
+                             cornerRadius: CGFloat = 14.5, borderWidth: CGFloat = 1) -> some View {
+        modifier(SettingsInputChrome(scheme: scheme, focused: focused, error: error,
+                                     cornerRadius: cornerRadius, borderWidth: borderWidth))
     }
 }
 
@@ -244,6 +244,15 @@ private struct SettingsInputSurface: ViewModifier {
     }
 }
 
+enum SettingsInputStyle {
+    case glass
+    case solid
+}
+
+private struct SettingsInputStyleKey: EnvironmentKey {
+    static let defaultValue: SettingsInputStyle = .glass
+}
+
 private struct SettingsInputFillKey: EnvironmentKey {
     static let defaultValue: Color? = nil
 }
@@ -257,6 +266,10 @@ private struct SettingsInputCornerRadiusKey: EnvironmentKey {
 }
 
 extension EnvironmentValues {
+    var settingsInputStyle: SettingsInputStyle {
+        get { self[SettingsInputStyleKey.self] }
+        set { self[SettingsInputStyleKey.self] = newValue }
+    }
     var settingsInputFill: Color? {
         get { self[SettingsInputFillKey.self] }
         set { self[SettingsInputFillKey.self] = newValue }
@@ -274,19 +287,37 @@ extension EnvironmentValues {
 private struct SettingsInputChrome: ViewModifier {
     let scheme: ColorScheme
     let focused: Bool
+    let error: Bool
     let cornerRadius: CGFloat
     let borderWidth: CGFloat
+    @Environment(\.settingsInputStyle) private var style
     @Environment(\.settingsInputFill) private var fill
     @Environment(\.colorSchemeContrast) private var contrast
+
     func body(content: Content) -> some View {
-        let shape = RoundedRectangle(cornerRadius: cornerRadius)
-        let border = SolidWindowPalette.inputBorder(scheme, contrast: contrast)
-        content.background(fill ?? SolidWindowPalette.settingsInputBackground(scheme), in: shape)
-            .overlay {
-                shape.strokeBorder(focused ? SettingsPalette.focusBorder(scheme, contrast: contrast) : border,
-                                   lineWidth: focused ? 1 : borderWidth)
-                    .allowsHitTesting(false)
-            }
+        let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+        let activeBorder = error
+            ? ThemeColor.kTextNegative.color(for: scheme)
+            : SettingsPalette.focusBorder(scheme, contrast: contrast)
+        switch style {
+        case .glass:
+            content
+                .nativeGlassBackground(in: shape)
+                .overlay {
+                    if focused || error {
+                        shape.strokeBorder(activeBorder, lineWidth: 1)
+                            .allowsHitTesting(false)
+                    }
+                }
+        case .solid:
+            let border = SolidWindowPalette.inputBorder(scheme, contrast: contrast)
+            content.background(fill ?? SolidWindowPalette.settingsInputBackground(scheme), in: shape)
+                .overlay {
+                    shape.strokeBorder(focused || error ? activeBorder : border,
+                                       lineWidth: focused || error ? 1 : borderWidth)
+                        .allowsHitTesting(false)
+                }
+        }
     }
 }
 

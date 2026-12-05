@@ -440,6 +440,7 @@ struct MessageCalendarEditorView: View {
         .font(.system(size: 14))
         .foregroundStyle(ThemeColor.kText)
         .frame(width: MessageCalendarEditor.windowSize.width, height: MessageCalendarEditor.windowSize.height)
+        .environment(\.settingsInputStyle, .solid)
         .environment(\.settingsInputHeight, ChatFormMetrics.controlHeight)
         .environment(\.settingsInputCornerRadius, ChatFormMetrics.controlCornerRadius)
         .modifier(FormPickerOverlayPresentation(controller: formPickerOverlay, topInset: 12))

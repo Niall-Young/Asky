@@ -137,6 +137,7 @@ struct ChatFormView: View {
         .font(.system(size: 14))
         .foregroundStyle(ThemeColor.kText)
         .frame(maxWidth: .infinity, alignment: .leading)
+        .environment(\.settingsInputStyle, .solid)
         .environment(\.settingsInputHeight, ChatFormMetrics.controlHeight)
         .environment(\.settingsInputCornerRadius, ChatFormMetrics.controlCornerRadius)
     }

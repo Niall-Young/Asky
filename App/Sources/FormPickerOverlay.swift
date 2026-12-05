@@ -448,6 +448,7 @@ private struct FormPickerOverlayTriggerSnapshot: View {
         let _ = controller.revision
         if let trigger = controller.buildTrigger() {
             trigger
+                .environment(\.settingsInputStyle, .solid)
                 .environment(\.settingsInputHeight, ChatFormMetrics.controlHeight)
                 .environment(\.settingsInputCornerRadius, ChatFormMetrics.controlCornerRadius)
         }
