@@ -984,6 +984,23 @@ enum LauncherWindowRegression {
             target: TargetRef(kind: "bookmark-search", identifier: "deepseek"), title: "搜索书签", actions: [.open])
         denied.execute(staleEntry, action: .open)
         try require(!denied.isBookmarkScope, "stale bookmark entry cannot bypass authorization")
+        // The standalone link command needs no Chrome grant: what it shows must also open.
+        var openedWithoutGrant: [URL] = []
+        let linkOnly = LauncherModel(app: app, searchProviders: [provider], chromeBookmarkAccessAllowed: false,
+                                     urlOpener: { openedWithoutGrant.append($0); return true })
+        linkOnly.query = "link https://example.com/docs?q=1"
+        try await Task.sleep(for: .milliseconds(250))
+        try require(linkOnly.isLinkScope, "link token must enter link scope without the bookmark grant")
+        try require(linkOnly.results.count == 1 && linkOnly.results[0].source == .link,
+                    "a typed URL must stay visible in the link command")
+        linkOnly.submit(.executeSelection)
+        try require(openedWithoutGrant.map(\.absoluteString) == ["https://example.com/docs?q=1"],
+                    "a plain link must open while bookmarks are unauthorized")
+        let staleBookmark = SearchResult(source: .bookmark,
+            target: TargetRef(kind: "url", identifier: "https://example.com/docs?q=1"),
+            title: "书签", actions: [.openURL(URL(string: "https://example.com/docs?q=1")!)])
+        linkOnly.execute(staleBookmark, action: staleBookmark.primaryAction)
+        try require(openedWithoutGrant.count == 1, "bookmark results must stay blocked without the bookmark grant")
         let model = LauncherModel(app: app, searchProviders: [provider,
             WindowSearchProvider(source: .app, delay: .milliseconds(10), count: 1)])
         let controller = LauncherController(model: model)
@@ -1016,7 +1033,26 @@ enum LauncherWindowRegression {
             try await Task.sleep(for: .milliseconds(500))
             try require(live.results.contains { $0.source == .link }, "authorized known-site link search must be restored")
         }
-
+        // Turning the Chrome data source off must not break the link command either.
+        let offRoot = FileManager.default.temporaryDirectory.appending(path: "Asky-link-source-off-\(UUID())")
+        defer { try? FileManager.default.removeItem(at: offRoot) }
+        let offApp = try AppModel(root: offRoot)
+        offApp.settings.enabledSources.remove(.chrome)
+        var openedWithSourceOff: [URL] = []
+        let sourceOff = LauncherModel(app: offApp, searchProviders: [provider], chromeBookmarkAccessAllowed: true,
+                                      urlOpener: { openedWithSourceOff.append($0); return true })
+        sourceOff.query = "link example.com"
+        try await Task.sleep(for: .milliseconds(250))
+        try require(sourceOff.isLinkScope && sourceOff.results.count == 1 && sourceOff.results[0].source == .link,
+                    "link command must show a typed URL with the Chrome source off")
+        sourceOff.submit(.executeSelection)
+        try require(openedWithSourceOff.map(\.absoluteString) == ["https://example.com"],
+                    "a plain link must open while the Chrome data source is off")
+        let offBookmark = SearchResult(source: .bookmark,
+            target: TargetRef(kind: "url", identifier: "https://example.com"), title: "书签",
+            actions: [.openURL(URL(string: "https://example.com")!)])
+        sourceOff.execute(offBookmark, action: offBookmark.primaryAction)
+        try require(openedWithSourceOff.count == 1, "bookmark results must stay blocked with the Chrome source off")
     }
 
     private static func previewAccessories() async throws {
