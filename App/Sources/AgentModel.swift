@@ -394,7 +394,9 @@ final class AgentModel {
         items = page.map(Self.item)
         hasOlder = page.count == Self.firstPage
         conversationID = nil
-        formValues = [:]
+        // Reloading the timeline must never discard answers the user has not submitted yet;
+        // only drafts whose form left the loaded page are dropped.
+        pruneFormValues()
     }
 
     func open(_ id: String?) {
@@ -826,6 +828,8 @@ final class AgentModel {
                 message = try store.appendFormReply(sourceID: submission.messageID,
                     sourceConversationID: submission.conversationID, conversationID: cid,
                     text: text, values: submission.values)
+                // The form is consumed by this reply, so its draft must not linger or resurface.
+                formValues[submission.messageID] = nil
                 if let index = items.firstIndex(where: { $0.id == submission.messageID }) {
                     items[index].submittedFormValues = submission.values
                 }
