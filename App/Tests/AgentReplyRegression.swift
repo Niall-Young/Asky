@@ -4691,6 +4691,10 @@ enum AgentReplyRegression {
             try await shareAndUserReplyRegression(app: app)
             return
         }
+        if CommandLine.arguments.contains("--quote-markdown-preview") {
+            try await quoteMarkdownPreviewRegression(app: app)
+            return
+        }
         if CommandLine.arguments.contains("--paging") {
             try pagingRegression(app: app)
             return
@@ -4817,7 +4821,6 @@ enum AgentReplyRegression {
             try ClipboardStore(app.store).insert(ClipboardItem(kind: .text,
                 text: "原生玻璃列表背景验证", byteSize: 33, contentHash: "window-glass-fixture"))
             let clipboard = ClipboardController(app: app)
-            clipboard.pinned = true
             clipboard.show()
             let list = application.windows.first { $0.title == NSLocalizedString("剪贴板历史", comment: "") }!
             for appearance in [NSAppearance.Name.aqua, .darkAqua] {
@@ -5424,7 +5427,206 @@ enum AgentReplyRegression {
         precondition(AgentModel.shouldSearchRelevantHistory(for: "之前聊过的千岛湖照片", hasRecentHistory: true),
                      "Specific longer queries should still search relevant history")
 
+        // 7. Verify quote reply Markdown normalization (inline code, formatting, tables, fenced code, forms, fallbacks).
+        verifyQuoteMarkdownSummaryRules()
+
         print("Share card and user reply regression passed")
+    }
+
+    static func verifyQuoteMarkdownSummaryRules() {
+        // Inline code + bold + italic + strikethrough must preserve inline syntax in inlineMarkdown
+        // while stripping raw syntax markers from plainText.
+        let inlineSource = "`getAllMeditations()` 返回时已按日期从新到旧排好，详情页再用 **核心接口** `getMeditationBySlug` 取单篇，*前面那版* `page.tsx` 和 ~~旧版~~ 能直接接上。"
+        let inlineQuote = MessageQuote(sourceMessageID: "msg-inline", text: inlineSource, kind: .reply)
+        let inlinePreview = ComposerTextPreview.quotePreviewContent(inlineQuote)
+        precondition(inlinePreview.isMarkdown, "Reply quote with inline Markdown must render in Markdown mode")
+        precondition(inlinePreview.inlineMarkdown.contains("`getAllMeditations()`")
+                     && inlinePreview.inlineMarkdown.contains("`getMeditationBySlug`")
+                     && inlinePreview.inlineMarkdown.contains("`page.tsx`")
+                     && inlinePreview.inlineMarkdown.contains("**核心接口**")
+                     && inlinePreview.inlineMarkdown.contains("*前面那版*")
+                     && inlinePreview.inlineMarkdown.contains("~~旧版~~"),
+                     "Expected inline formatting preserved, got: \(inlinePreview.inlineMarkdown)")
+        precondition(!inlinePreview.plainText.contains("`")
+                     && !inlinePreview.plainText.contains("**")
+                     && !inlinePreview.plainText.contains("~~")
+                     && inlinePreview.plainText.contains("getAllMeditations()")
+                     && inlinePreview.plainText.contains("核心接口")
+                     && inlinePreview.plainText.contains("page.tsx"),
+                     "Expected clean plainText without raw Markdown markers, got: \(inlinePreview.plainText)")
+        precondition(InlineTagKind.reply(inlineQuote).label == inlinePreview.plainText,
+                     "InlineTagKind.reply must share unified plain summary")
+
+        // Markdown tables must never leak `| --- |` or raw pipe borders.
+        let tableSource = """
+        |文件名|title|date|excerpt|
+        | --- | --- | --- | --- |
+        |2026-12-04.md|关于重复|2026-12-04|每天做同一件事的意义|
+        |2026-11-21.md|慢一点的代价|2026-11-21|在快节奏里保留空白|
+        """
+        let tableQuote = MessageQuote(sourceMessageID: "msg-table", text: tableSource, kind: .reply)
+        let tablePreview = ComposerTextPreview.quotePreviewContent(tableQuote)
+        precondition(!tablePreview.inlineMarkdown.contains("|") && !tablePreview.inlineMarkdown.contains("---"),
+                     "Table inlineMarkdown must not leak pipes or delimiters, got: \(tablePreview.inlineMarkdown)")
+        precondition(!tablePreview.plainText.contains("|") && !tablePreview.plainText.contains("---"),
+                     "Table plainText must not leak pipes or delimiters, got: \(tablePreview.plainText)")
+        precondition(tablePreview.plainText.contains("文件名")
+                     && tablePreview.plainText.contains("title")
+                     && tablePreview.plainText.contains("2026-12-04.md")
+                     && tablePreview.plainText.contains("关于重复"),
+                     "Table summary must retain readable header and cell values, got: \(tablePreview.plainText)")
+        precondition(!InlineTagKind.reply(tableQuote).helpText.contains("|"),
+                     "InlineTagKind helpText must not leak table pipes")
+
+        // Table cells with inline code must keep inline code intact.
+        let codeTableSource = """
+        | 写法 | 含义 |
+        | --- | --- |
+        | `x^2` | 平方 |
+        """
+        let codeTablePreview = ComposerTextPreview.replySummary(codeTableSource)
+        precondition(codeTablePreview.inlineMarkdown.contains("`x^2`") && !codeTablePreview.inlineMarkdown.contains("|"),
+                     "Table cell inline code must be preserved without pipes, got: \(codeTablePreview.inlineMarkdown)")
+
+        // Fenced code blocks must never leak ``` fences.
+        let codeBlockSource = """
+        ```swift
+        func greet() {
+            print("hello")
+        }
+        ```
+        """
+        let codeBlockPreview = ComposerTextPreview.replySummary(codeBlockSource)
+        precondition(!codeBlockPreview.inlineMarkdown.contains("```") && !codeBlockPreview.plainText.contains("```"),
+                     "Fenced code block must not leak triple backticks, got: \(codeBlockPreview.inlineMarkdown)")
+        precondition(codeBlockPreview.inlineMarkdown.contains("`func greet() {`")
+                     && codeBlockPreview.plainText == "func greet() {",
+                     "Expected first non-empty code line as inline code pill, got: \(codeBlockPreview)")
+
+        // Headings, blockquotes, lists, links must strip block markers and raw URLs.
+        let structuredSource = """
+        ## 迁移步骤
+
+        > 优先检查 [官方文档](https://example.com/docs)
+
+        - 第一步运行 `swift test`
+        1. 第二步核对结果
+        """
+        let structuredPreview = ComposerTextPreview.replySummary(structuredSource)
+        precondition(!structuredPreview.plainText.contains("##")
+                     && !structuredPreview.plainText.contains(">")
+                     && !structuredPreview.plainText.contains("https://example.com/docs")
+                     && structuredPreview.inlineMarkdown.contains("`swift test`")
+                     && structuredPreview.plainText.contains("迁移步骤")
+                     && structuredPreview.plainText.contains("官方文档"),
+                     "Structured Markdown blocks must normalize cleanly, got: \(structuredPreview)")
+
+        // asky-form fallback must still extract form title.
+        let formSource = """
+        ```asky-form
+        {"id":"f1","title":"确认发布配置","fields":[{"id":"env","label":"环境","type":"text"}]}
+        ```
+        """
+        let formPreview = ComposerTextPreview.replySummary(formSource)
+        precondition(formPreview.plainText == "确认发布配置",
+                     "Expected asky-form title preserved, got: \(formPreview.plainText)")
+
+        // Empty content fallbacks.
+        let emptyReply = ComposerTextPreview.quotePreviewContent(MessageQuote(sourceMessageID: "e1", text: "   \n  ", kind: .reply))
+        precondition(!emptyReply.isMarkdown && emptyReply.plainText == NSLocalizedString("回复消息", comment: ""))
+        let emptySelection = ComposerTextPreview.quotePreviewContent(MessageQuote(sourceMessageID: "e2", text: "", kind: .selection))
+        precondition(!emptySelection.isMarkdown && emptySelection.plainText == NSLocalizedString("引用内容", comment: ""))
+    }
+
+    static func quoteMarkdownPreviewRegression(app: AppModel) async throws {
+        verifyQuoteMarkdownSummaryRules()
+
+        let store = ConversationStore(app.store)
+        let cid = try store.create(title: "Quote Markdown Preview")
+        let codeMsg = try store.append(
+            conversationID: cid,
+            role: "assistant",
+            text: """
+            ```swift
+            func loadArchive(limit: Int = 20) -> [Article] {
+                return store.fetchLatest(limit: limit)
+            }
+            ```
+            """
+        )
+        try store.append(
+            conversationID: cid,
+            role: "user",
+            text: "代码块引用也看一下",
+            presentation: MessagePresentation(quotes: [
+                MessageQuote(sourceMessageID: codeMsg.id, text: codeMsg.text, kind: .reply)
+            ])
+        )
+        let tableMsg = try store.append(
+            conversationID: cid,
+            role: "assistant",
+            text: """
+            |文件名|title|date|excerpt|
+            | --- | --- | --- | --- |
+            |2026-12-04.md|关于重复|2026-12-04|每天做同一件事的意义|
+            |2026-11-21.md|慢一点的代价|2026-11-21|在快节奏里保留空白|
+            """
+        )
+        try store.append(
+            conversationID: cid,
+            role: "user",
+            text: "测试表格引用",
+            presentation: MessagePresentation(quotes: [
+                MessageQuote(sourceMessageID: tableMsg.id, text: tableMsg.text, kind: .reply)
+            ])
+        )
+        let inlineMsg = try store.append(
+            conversationID: cid,
+            role: "assistant",
+            text: "`getAllMeditations()` 返回时已按日期从新到旧排好，详情页再用 `getMeditationBySlug` 取单篇，前面那版 `page.tsx` 能直接接上。如果你实际用的是 **Astro**、*Hugo*，或者内容存在 ~~旧 CMS~~ 里，说一声我换成对应版本。"
+        )
+        try store.append(
+            conversationID: cid,
+            role: "user",
+            text: "好的，帮我看一下这个接口",
+            presentation: MessagePresentation(quotes: [
+                MessageQuote(sourceMessageID: inlineMsg.id, text: inlineMsg.text, kind: .reply)
+            ])
+        )
+
+        let model = AgentModel(app: app)
+        model.addQuote(inlineMsg.text, sourceMessageID: inlineMsg.id, kind: .reply)
+
+        let controller = AgentWindowController(model: model, presentation: WindowPresentation())
+        controller.show()
+        let window = NSApplication.shared.windows.first { $0.title == "Asky AI" }!
+        defer { window.orderOut(nil) }
+        window.setContentSize(NSSize(width: 620, height: 820))
+
+        func descendants(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(descendants) }
+        func capture(_ appearanceName: NSAppearance.Name, to path: String) async throws {
+            window.appearance = NSAppearance(named: appearanceName)
+            window.contentView?.needsLayout = true
+            window.contentView?.layoutSubtreeIfNeeded()
+            try await Task.sleep(for: .milliseconds(700))
+            let quoteViews = descendants(window.contentView!).filter {
+                String(describing: type(of: $0)) == "QuotePreviewNSView"
+            }
+            precondition(quoteViews.count >= 4,
+                         "Expected QuotePreviewNSView instances in sent cards and composer banner, found \(quoteViews.count)")
+            for view in quoteViews {
+                precondition(view.bounds.width > 20 && view.bounds.height > 12 && view.bounds.height <= 48,
+                             "QuotePreviewNSView bounds out of 1-2 line range: \(view.bounds)")
+            }
+            let surface = window.contentView!
+            let bitmap = surface.bitmapImageRepForCachingDisplay(in: surface.bounds)!
+            surface.cacheDisplay(in: surface.bounds, to: bitmap)
+            try bitmap.representation(using: .png, properties: [:])!.write(to: URL(filePath: path))
+        }
+
+        try await capture(.aqua, to: "build/quote-markdown-light.png")
+        try await capture(.darkAqua, to: "build/quote-markdown-dark.png")
+        print("Quote Markdown preview regression passed (light + dark screenshots captured)")
     }
 
     static func bubbleChainRegression(app: AppModel) async throws {
