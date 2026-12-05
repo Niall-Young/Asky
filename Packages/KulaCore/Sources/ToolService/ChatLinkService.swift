@@ -41,6 +41,7 @@ public actor ChatLinkService {
     private let snapshot = OSAllocatedUnfairLock(initialState: SnapshotState())
     private let session: URLSession
     private let streamDelegate: LinkStreamDelegate
+    private let policy: PublicFetchPolicy
     private var requests: [URL: Task<Preview, Error>] = [:]
     private var waiters: [URL: [UUID: @Sendable (Preview) -> Void]] = [:]
     private var faviconTasks: [URL: Task<Data?, Never>] = [:]
@@ -53,15 +54,17 @@ public actor ChatLinkService {
         configuration.httpCookieStorage = nil
         configuration.urlCredentialStorage = nil
         configuration.urlCache = nil
-        let delegate = LinkStreamDelegate()
+        let delegate = LinkStreamDelegate(policy: .shared)
         self.streamDelegate = delegate
         self.session = URLSession(configuration: configuration, delegate: delegate, delegateQueue: nil)
+        self.policy = .shared
     }
 
-    init(configuration: URLSessionConfiguration) {
-        let delegate = LinkStreamDelegate()
+    init(configuration: URLSessionConfiguration, policy: PublicFetchPolicy = .shared) {
+        let delegate = LinkStreamDelegate(policy: policy)
         self.streamDelegate = delegate
         self.session = URLSession(configuration: configuration, delegate: delegate, delegateQueue: nil)
+        self.policy = policy
     }
 
     // MARK: - Synchronous Cache & Seeding
@@ -323,17 +326,19 @@ public actor ChatLinkService {
     // MARK: - Network Readers
 
     private func fetchHeadHTML(from url: URL) async throws -> (String, URL) {
+        // Link previews come from untrusted chat and tool output: gate the first request like a redirect hop.
+        try policy.validate(url)
         var request = URLRequest(url: url, timeoutInterval: 4)
         request.setValue(Self.browserUserAgent, forHTTPHeaderField: "User-Agent")
         request.setValue(Self.htmlAccept, forHTTPHeaderField: "Accept")
         request.setValue(Self.acceptLanguage, forHTTPHeaderField: "Accept-Language")
         let (data, response) = try await streamDelegate.fetch(request: request, on: session, kind: .html(maxBytes: Self.maxHeadBytes))
-        guard let base = response.url, ChatImageService.supports(base) else { throw URLError(.badServerResponse) }
+        guard let base = response.url, policy.allows(base) else { throw URLError(.badServerResponse) }
         return (Self.decodeHTML(data, textEncodingName: response.textEncodingName), base)
     }
 
     private func fetchFaviconData(from url: URL) async -> Data? {
-        guard ChatImageService.supports(url) else { return nil }
+        guard ChatImageService.supports(url), policy.allows(url) else { return nil }
         var request = URLRequest(url: url, timeoutInterval: 2.5)
         request.setValue(Self.browserUserAgent, forHTTPHeaderField: "User-Agent")
         request.setValue("image/png,image/webp,image/x-icon,image/vnd.microsoft.icon,image/*;q=0.8", forHTTPHeaderField: "Accept")
@@ -810,9 +815,16 @@ private final class LinkStreamDelegate: NSObject, URLSessionDataDelegate, Sendab
         var continuation: CheckedContinuation<(Data, HTTPURLResponse), Error>?
     }
 
-    private let redirects = PublicPageRedirects()
+    private let redirects: PublicPageRedirects
+    private let policy: PublicFetchPolicy
     private let state = OSAllocatedUnfairLock(initialState: [Int: TaskState]())
     private static let headCloseBytes = Array("</head>".utf8)
+
+    init(policy: PublicFetchPolicy = .shared) {
+        self.policy = policy
+        self.redirects = PublicPageRedirects(policy: policy)
+        super.init()
+    }
 
     func fetch(request: URLRequest, on session: URLSession, kind: Kind) async throws -> (Data, HTTPURLResponse) {
         let task = session.dataTask(with: request)
@@ -852,7 +864,7 @@ private final class LinkStreamDelegate: NSObject, URLSessionDataDelegate, Sendab
         let id = dataTask.taskIdentifier
         guard let http = response as? HTTPURLResponse,
               (200..<300).contains(http.statusCode),
-              let finalURL = http.url, ChatImageService.supports(finalURL) else {
+              let finalURL = http.url, policy.allows(finalURL) else {
             fail(taskID: id, error: URLError(.badServerResponse))
             completionHandler(.cancel)
             return

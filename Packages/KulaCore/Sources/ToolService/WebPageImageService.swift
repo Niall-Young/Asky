@@ -1,5 +1,4 @@
 import Foundation
-import Darwin
 
 /// On-demand public HTML metadata and Wikipedia REST lookup for chat illustrations. No cookies or files.
 public enum WebPageImageService {
@@ -28,17 +27,34 @@ public enum WebPageImageService {
     }
 
     static func images(from address: String, probe: DimensionProbe) async throws -> [Candidate] {
+        try await images(from: address, session: nil, policy: .shared, probe: probe)
+    }
+
+    /// The first request, the Wikipedia fast path and every redirect hop are judged by one policy,
+    /// and each gate runs immediately before its own connection attempt.
+    static func images(from address: String, session injected: URLSession?, policy: PublicFetchPolicy,
+                       probe: DimensionProbe) async throws -> [Candidate] {
         guard let url = publicURL(address) else { throw URLError(.unsupportedURL) }
-        let configuration = URLSessionConfiguration.ephemeral
-        configuration.httpCookieStorage = nil
-        configuration.urlCredentialStorage = nil
-        configuration.urlCache = nil
-        configuration.timeoutIntervalForResource = 3
-        let session = URLSession(configuration: configuration, delegate: PublicPageRedirects(), delegateQueue: nil)
-        defer { session.invalidateAndCancel() }
+        try policy.validate(url)
+
+        var owned: URLSession?
+        let session: URLSession
+        if let injected {
+            session = injected
+        } else {
+            let configuration = URLSessionConfiguration.ephemeral
+            configuration.httpCookieStorage = nil
+            configuration.urlCredentialStorage = nil
+            configuration.urlCache = nil
+            configuration.timeoutIntervalForResource = 3
+            let created = URLSession(configuration: configuration, delegate: PublicPageRedirects(policy: policy), delegateQueue: nil)
+            owned = created
+            session = created
+        }
+        defer { owned?.invalidateAndCancel() }
 
         if let wiki = wikipediaArticle(from: url) {
-            let wikiCandidates = await fetchWikipediaCandidates(wiki, sourceURL: url, session: session)
+            let wikiCandidates = await fetchWikipediaCandidates(wiki, sourceURL: url, session: session, policy: policy)
             if !wikiCandidates.isEmpty {
                 let verified = await filterByProbe(wikiCandidates, limit: 8, probe: probe)
                 if !verified.isEmpty { return verified }
@@ -50,7 +66,7 @@ public enum WebPageImageService {
         request.setValue("Asky/1.0", forHTTPHeaderField: "User-Agent")
         let (bytes, response) = try await session.bytes(for: request)
         guard let response = response as? HTTPURLResponse, (200..<300).contains(response.statusCode),
-              let finalURL = response.url, publicURL(finalURL.absoluteString) != nil,
+              let finalURL = response.url, policy.allows(finalURL),
               ["text/html", "application/xhtml+xml"].contains(response.mimeType?.lowercased() ?? "") else {
             throw URLError(.badServerResponse)
         }
@@ -188,16 +204,16 @@ public enum WebPageImageService {
     }
 
     private static func fetchWikipediaCandidates(_ article: WikipediaArticle, sourceURL: URL,
-                                                 session: URLSession) async -> [Candidate] {
+                                                 session: URLSession, policy: PublicFetchPolicy) async -> [Candidate] {
         let summaryURL = URL(string: "https://\(article.lang).wikipedia.org/api/rest_v1/page/summary/\(article.encodedTitle)")
         let mediaListURL = URL(string: "https://\(article.lang).wikipedia.org/api/rest_v1/page/media-list/\(article.encodedTitle)")
-        async let summaryData = fetchJSON(summaryURL, session: session)
-        async let mediaListData = fetchJSON(mediaListURL, session: session)
+        async let summaryData = fetchJSON(summaryURL, session: session, policy: policy)
+        async let mediaListData = fetchJSON(mediaListURL, session: session, policy: policy)
         return wikipediaCandidates(mediaListData: await mediaListData, summaryData: await summaryData, sourceURL: sourceURL)
     }
 
-    private static func fetchJSON(_ url: URL?, session: URLSession) async -> Data? {
-        guard let url else { return nil }
+    private static func fetchJSON(_ url: URL?, session: URLSession, policy: PublicFetchPolicy) async -> Data? {
+        guard let url, policy.allows(url) else { return nil }
         var request = URLRequest(url: url, timeoutInterval: 3)
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         request.setValue("Asky/1.0", forHTTPHeaderField: "User-Agent")
@@ -435,49 +451,5 @@ public enum WebPageImageService {
             }
         }
         return false
-    }
-}
-
-final class PublicPageRedirects: NSObject, URLSessionTaskDelegate, Sendable {
-    func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
-                    newRequest request: URLRequest, completionHandler: @escaping @Sendable (URLRequest?) -> Void) {
-        guard let url = request.url, WebPageImageService.publicURL(url.absoluteString) != nil,
-              let host = url.host, Self.resolvesPublicly(host) else { completionHandler(nil); return }
-        completionHandler(request)
-    }
-
-    private static func resolvesPublicly(_ host: String) -> Bool {
-        var hints = addrinfo()
-        hints.ai_socktype = SOCK_STREAM
-        var first: UnsafeMutablePointer<addrinfo>?
-        guard getaddrinfo(host, nil, &hints, &first) == 0, let first else { return false }
-        defer { freeaddrinfo(first) }
-        var current: UnsafeMutablePointer<addrinfo>? = first
-        while let entry = current {
-            let address = entry.pointee
-            switch address.ai_family {
-            case AF_INET:
-                let ipv4 = UnsafeRawPointer(address.ai_addr).assumingMemoryBound(to: sockaddr_in.self).pointee.sin_addr
-                let bytes = withUnsafeBytes(of: ipv4.s_addr) { Array($0) }
-                guard Self.publicIPv4(bytes) else { return false }
-            case AF_INET6:
-                let ipv6 = UnsafeRawPointer(address.ai_addr).assumingMemoryBound(to: sockaddr_in6.self).pointee.sin6_addr
-                // Globally routable unicast. Reject local, mapped IPv4 and transition prefixes.
-                let bytes = withUnsafeBytes(of: ipv6) { Array($0) }
-                guard bytes[0] & 0xe0 == 0x20, !bytes.starts(with: [0x20, 0x02]),
-                      !bytes.starts(with: [0x20, 0x01, 0, 0]) else { return false }
-            default: return false
-            }
-            current = address.ai_next
-        }
-        return true
-    }
-
-    private static func publicIPv4(_ bytes: [UInt8]) -> Bool {
-        let a = bytes[0], b = bytes[1]
-        return a != 0 && a != 10 && a != 127 && a < 224
-            && !(a == 100 && (64...127).contains(b)) && !(a == 169 && b == 254)
-            && !(a == 172 && (16...31).contains(b)) && !(a == 192 && (b == 168 || b == 0))
-            && !(a == 198 && (18...19).contains(b))
     }
 }
