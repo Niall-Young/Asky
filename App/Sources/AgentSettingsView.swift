@@ -95,22 +95,21 @@ struct AgentSettingsView: View {
                     set: { app.settings.memoryExtractionPaused = !$0 }
                 ))
                 LabeledContent(NSLocalizedString("保留时间", comment: "")) {
-                    SettingsChoice(selection: $app.settings.conversationRetention, options: [
-                        (.sevenDays, NSLocalizedString("7 天", comment: "")),
-                        (.thirtyDays, NSLocalizedString("30 天", comment: "")),
-                        (.ninetyDays, NSLocalizedString("90 天", comment: "")),
-                        (.forever, NSLocalizedString("永久", comment: ""))
-                    ]).fixedSize()
-                }
-                HStack(spacing: 12) {
-                    SettingsButton(NSLocalizedString("清空对话历史", comment: ""), role: .destructive) {
-                        Task { await app.clearConversationHistory() }
+                    HStack(spacing: 12) {
+                        SettingsChoice(selection: $app.settings.conversationRetention, options: [
+                            (.sevenDays, NSLocalizedString("7 天", comment: "")),
+                            (.thirtyDays, NSLocalizedString("30 天", comment: "")),
+                            (.ninetyDays, NSLocalizedString("90 天", comment: "")),
+                            (.forever, NSLocalizedString("永久", comment: ""))
+                        ]).fixedSize()
+                        SettingsButton(NSLocalizedString("清空对话历史", comment: ""), role: .destructive) {
+                            Task { await app.clearConversationHistory() }
+                        }
+                        .disabled(app.isCleaningConversationHistory || !app.activeConversationIDs.isEmpty)
+                        if app.isCleaningConversationHistory {
+                            ProgressView().controlSize(.small)
+                        }
                     }
-                    .disabled(app.isCleaningConversationHistory || !app.activeConversationIDs.isEmpty)
-                    if app.isCleaningConversationHistory {
-                        ProgressView().controlSize(.small)
-                    }
-                    Spacer()
                 }
 
                 if let error = app.conversationCleanupError {
