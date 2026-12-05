@@ -46,7 +46,7 @@ func tempRoot() -> URL {
         try c.insert(ClipboardItem(kind: .text, text: "old pinned", byteSize: 10, pinned: true, contentHash: "p", createdAt: old))
         try c.insert(ClipboardItem(kind: .text, text: "old", byteSize: 10, contentHash: "o", createdAt: old))
         for i in 0..<5 {
-            try c.insert(ClipboardItem(kind: .image, filePath: "/tmp/\(i).png", byteSize: 100, contentHash: "i\(i)",
+            try c.insert(ClipboardItem(kind: .image, filePath: "/tmp/\(i).png", byteSize: 100, pinned: i == 0, contentHash: "i\(i)",
                                        createdAt: now.addingTimeInterval(Double(i))))
         }
         let paths = try c.cleanup(now: now, budget: 250)
@@ -54,9 +54,9 @@ func tempRoot() -> URL {
         #expect(!left.contains { $0.contentHash == "p" })
         #expect(!left.contains { $0.contentHash == "o" })
         #expect(c.totalBytes() <= 250)
-        // Oldest images go first.
+        // Oldest images go first, including legacy pinned rows.
         #expect(Set(paths) == ["/tmp/0.png", "/tmp/1.png", "/tmp/2.png"])
-        #expect(left.contains { $0.contentHash == "i4" })
+        #expect(left.map(\.contentHash) == ["i4", "i3"])
     }
 
     @Test func clipboardRetentionBoundaryRemovesAssetsAndIndexButPreservesOriginalFiles() throws {

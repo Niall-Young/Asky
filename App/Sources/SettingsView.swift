@@ -1130,10 +1130,8 @@ private struct ClipboardSettings: View {
                             (ClipboardRetention.sevenDays, NSLocalizedString("7 天", comment: "")),
                             (ClipboardRetention.thirtyDays, NSLocalizedString("30 天", comment: ""))
                         ]).fixedSize()
-                        SettingsButton(NSLocalizedString("清空未固定的剪贴板历史", comment: ""), role: .destructive) {
-                            let store = app.clipboardStore
-                            let ids = store.recent(limit: 100_000).filter { !$0.pinned }.map(\.id)
-                            ClipboardMonitor.removeFiles((try? store.delete(ids: ids)) ?? [])
+                        SettingsButton(NSLocalizedString("清空历史", comment: ""), role: .destructive) {
+                            ClipboardMonitor.removeFiles((try? app.clipboardStore.clearAll()) ?? [])
                         }
                     }
                 }

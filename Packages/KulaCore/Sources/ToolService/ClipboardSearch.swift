@@ -13,6 +13,31 @@ extension ClipboardAccess {
         case source
     }
 
+    public struct SearchSource: Identifiable, Hashable, Sendable {
+        public let name: String
+        public let bundleID: String?
+        public let count: Int
+
+        public var id: String {
+            if let bundleID, !bundleID.isEmpty { return bundleID }
+            return name.lowercased()
+        }
+
+        public init(name: String, bundleID: String? = nil, count: Int = 0) {
+            self.name = name
+            self.bundleID = bundleID
+            self.count = count
+        }
+
+        nonisolated public func matches(_ item: ClipboardItem) -> Bool {
+            if let bundleID, !bundleID.isEmpty, let itemBundleID = item.sourceBundleID, !itemBundleID.isEmpty {
+                return itemBundleID == bundleID
+            }
+            guard let itemSource = item.sourceApp, !itemSource.isEmpty else { return false }
+            return itemSource.localizedCaseInsensitiveCompare(name) == .orderedSame
+        }
+    }
+
     public struct SearchPage: Sendable {
         public let items: [ClipboardItem]
         public let cursor: ClipboardItem?
@@ -35,10 +60,60 @@ extension ClipboardAccess {
         return (try? url.resourceValues(forKeys: [.contentTypeKey]))?.contentType?.conforms(to: .movie) == true
     }
 
+    /// List distinct source apps that have at least one available clipboard item, ordered by recency.
+    nonisolated public static func searchSources(in store: ClipboardStore, query: String = "",
+        limit: Int = 100) -> [SearchSource] {
+        guard limit > 0 else { return [] }
+        let tokens = FTSQuery.tokens(query).map { QueryToken(raw: $0, pinyin: PinyinMatcher.normalizeQuery($0)) }
+        var order: [String] = []
+        var names: [String: String] = [:]
+        var bundleIDs: [String: String] = [:]
+        var counts: [String: Int] = [:]
+        var nameToKey: [String: String] = [:]
+        var cursor: ClipboardItem?
+        while !Task.isCancelled {
+            let batch = store.page(limit: 128, before: cursor)
+            for item in batch {
+                guard !Task.isCancelled else { return [] }
+                cursor = item
+                guard let sourceApp = item.sourceApp?.trimmingCharacters(in: .whitespacesAndNewlines),
+                      !sourceApp.isEmpty else { continue }
+                if !tokens.isEmpty, !matchesTokens(tokens, in: sourceApp) { continue }
+                guard isAvailable(item) else { continue }
+                let normalizedName = sourceApp.lowercased()
+                let normalizedBundle = item.sourceBundleID?.trimmingCharacters(in: .whitespacesAndNewlines)
+                let bundleKey = (normalizedBundle?.isEmpty == false) ? normalizedBundle : nil
+                let key: String
+                if let bundleKey, counts[bundleKey] != nil {
+                    key = bundleKey
+                } else if let existing = nameToKey[normalizedName] {
+                    key = existing
+                    if let bundleKey, bundleIDs[key] == nil {
+                        bundleIDs[key] = bundleKey
+                    }
+                } else {
+                    key = bundleKey ?? normalizedName
+                    order.append(key)
+                    names[key] = sourceApp
+                    if let bundleKey { bundleIDs[key] = bundleKey }
+                    nameToKey[normalizedName] = key
+                }
+                counts[key, default: 0] += 1
+            }
+            if batch.count < 128 { break }
+        }
+        guard !Task.isCancelled else { return [] }
+        return order.prefix(limit).compactMap { key in
+            guard let name = names[key] else { return nil }
+            return SearchSource(name: name, bundleID: bundleIDs[key], count: counts[key] ?? 0)
+        }
+    }
+
     /// Scan bounded database batches on the caller's executor, checking cancellation between rows.
     /// The cursor tracks scanned rows, including unavailable and unmatched records.
     nonisolated public static func searchPage(in store: ClipboardStore, query: String,
-        scope: SearchScope = .all, limit: Int = 40, before: ClipboardItem? = nil) -> SearchPage {
+        scope: SearchScope = .all, source: SearchSource? = nil, limit: Int = 40,
+        before: ClipboardItem? = nil) -> SearchPage {
         guard limit > 0 else { return SearchPage(items: [], cursor: before, hasMore: false) }
         let tokens = FTSQuery.tokens(query).map { QueryToken(raw: $0, pinyin: PinyinMatcher.normalizeQuery($0)) }
         var result: [ClipboardItem] = []
@@ -49,7 +124,7 @@ extension ClipboardAccess {
                 guard !Task.isCancelled else { return SearchPage(items: [], cursor: before, hasMore: false) }
                 cursor = item
                 // Filter in-memory text/metadata before touching the filesystem for availability.
-                guard matches(item, tokens: tokens, scope: scope), isAvailable(item) else { continue }
+                guard matches(item, tokens: tokens, scope: scope, source: source), isAvailable(item) else { continue }
                 result.append(item)
                 if result.count == limit { return SearchPage(items: result, cursor: cursor, hasMore: true) }
             }
@@ -59,11 +134,15 @@ extension ClipboardAccess {
     }
 
     nonisolated public static func search(in store: ClipboardStore, query: String,
-        scope: SearchScope = .all, limit: Int = 100) -> [ClipboardItem] {
-        searchPage(in: store, query: query, scope: scope, limit: limit).items
+        scope: SearchScope = .all, source: SearchSource? = nil, limit: Int = 100) -> [ClipboardItem] {
+        searchPage(in: store, query: query, scope: scope, source: source, limit: limit).items
     }
 
-    nonisolated private static func matches(_ item: ClipboardItem, tokens: [QueryToken], scope: SearchScope) -> Bool {
+    nonisolated private static func matches(_ item: ClipboardItem, tokens: [QueryToken],
+        scope: SearchScope, source: SearchSource?) -> Bool {
+        if let source {
+            guard source.matches(item) else { return false }
+        }
         switch scope {
         case .all:
             break
@@ -82,10 +161,10 @@ extension ClipboardAccess {
 
         let fields: [String]
         switch scope {
-        case .source:
+        case .source where source == nil:
             guard let sourceApp = item.sourceApp, !sourceApp.isEmpty else { return false }
             fields = [sourceApp]
-        case .all, .text, .image, .file, .video:
+        case .all, .text, .image, .file, .video, .source:
             fields = contentFields(for: item)
         }
         let haystack = fields.joined(separator: " ")

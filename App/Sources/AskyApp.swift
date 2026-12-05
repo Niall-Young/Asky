@@ -191,7 +191,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         #if DEBUG
         if CommandLine.arguments.contains("--show-agent") { agentWindow.show() }
         if CommandLine.arguments.contains("--test-clipboard") {
-            clipboardWindow.pinned = true
+            clipboardWindow.suppressAutoDismiss = true
             clipboardWindow.show()
             clipboardWindow.query = ProcessInfo.processInfo.environment["ASKY_CLIPBOARD_TEST_QUERY"] ?? ""
         }

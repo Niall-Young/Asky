@@ -89,7 +89,7 @@ final class ClipboardMonitor {
         SHA256.hash(data: d).map { String(format: "%02x", $0) }.joined()
     }
 
-    /// Configured retention for all rows; 200 MiB budget for unpinned rows. Removes only owned image assets.
+    /// Configured retention and 200 MiB budget for all rows. Removes only owned image assets.
     static func cleanup(_ store: ClipboardStore) {
         removeFiles((try? store.cleanup()) ?? [])
     }

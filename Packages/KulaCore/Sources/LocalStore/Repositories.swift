@@ -752,7 +752,7 @@ public struct ClipboardStore: Sendable {
     }
 
     public func recent(limit: Int, before: Date? = nil, offset: Int = 0) -> [ClipboardItem] {
-        ((try? db.query("SELECT * FROM clipboard WHERE created_at < ? ORDER BY pinned DESC, created_at DESC, id DESC LIMIT ? OFFSET ?",
+        ((try? db.query("SELECT * FROM clipboard WHERE created_at < ? ORDER BY created_at DESC, id DESC LIMIT ? OFFSET ?",
                         [before ?? .distantFuture, limit, max(0, offset)])) ?? []).map(Self.decode)
     }
 
@@ -809,10 +809,6 @@ public struct ClipboardStore: Sendable {
         return rows.map(Self.decode)
     }
 
-    public func setPinned(_ id: String, _ pinned: Bool) throws {
-        try db.run("UPDATE clipboard SET pinned = ? WHERE id = ?", [pinned, id])
-    }
-
     /// Deletes rows and returns the file paths the caller must remove from disk.
     @discardableResult
     public func delete(ids: [String]) throws -> [String] {
@@ -832,7 +828,7 @@ public struct ClipboardStore: Sendable {
         }
     }
 
-    /// Clears the entire history, including pinned rows and the search index.
+    /// Clears the entire history and the search index.
     /// Only owned image assets are returned; original file references are preserved.
     @discardableResult
     public func clearAll() throws -> [String] {
@@ -845,7 +841,7 @@ public struct ClipboardStore: Sendable {
         }
     }
 
-    /// Removes all expired items (including legacy pinned rows), then oldest unpinned items over budget.
+    /// Removes all expired items, then oldest items over budget.
     /// Returns file paths to remove.
     public func cleanup(now: Date = Date(), budget: Int = ClipboardStore.byteBudget) throws -> [String] {
         let expired = try db.query("SELECT id FROM clipboard WHERE created_at <= ?",
@@ -853,7 +849,7 @@ public struct ClipboardStore: Sendable {
         var paths = try delete(ids: expired)
         var total = try db.scalarInt("SELECT COALESCE(SUM(byte_size), 0) FROM clipboard")
         guard total > budget else { return paths }
-        let rows = try db.query("SELECT id, byte_size FROM clipboard WHERE pinned = 0 ORDER BY created_at ASC LIMIT 1000")
+        let rows = try db.query("SELECT id, byte_size FROM clipboard ORDER BY created_at ASC LIMIT 1000")
         var victims: [String] = []
         for r in rows where total > budget {
             victims.append(r.string("id") ?? "")

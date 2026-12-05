@@ -191,7 +191,7 @@
 "添加" = "Add";
 "添加别名" = "Add Alias";
 "添加文件搜索范围" = "Add File Search Scope";
-"清空未固定的剪贴板历史" = "Clear Unpinned Clipboard History";
+"清空历史" = "Clear History";
 "登录时启动" = "Launch at login";
 "在 Dock 栏显示" = "Show in Dock";
 "显示菜单栏图标" = "Show menu bar icon";

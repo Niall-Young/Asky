@@ -64,6 +64,14 @@ enum ClipboardRegression {
                     try await verifyRevealInFinder()
                     exit(0)
                 }
+                if CommandLine.arguments.contains("--command-grouping") {
+                    try await verifyCommandGrouping()
+                    exit(0)
+                }
+                if CommandLine.arguments.contains("--source-search") {
+                    try await verifySourceSearch()
+                    exit(0)
+                }
                 let root = FileManager.default.temporaryDirectory.appending(path: "Asky-clipboard-\(UUID())")
                 let app = try AppModel(root: root)
                 let store = ClipboardStore(app.store)
@@ -112,7 +120,7 @@ enum ClipboardRegression {
                     }
                     monitor.stop()
                     let controller = ClipboardController(app: app)
-                    controller.pinned = true
+                    controller.suppressAutoDismiss = true
                     controller.show()
                     try await waitForSearch(controller)
                     try await Task.sleep(for: .milliseconds(500))
@@ -190,10 +198,10 @@ enum ClipboardRegression {
                 let controller = ClipboardController(app: app, pasteTargetProvider: { .unavailable })
                 let dragPreview = CommandLine.arguments.contains("--drag-preview")
                 let dragTest = CommandLine.arguments.contains("--drag") || fileTest
-                if CommandLine.arguments.contains("--preview") || CommandLine.arguments.contains("--layouts") || dragPreview || dragTest { controller.pinned = true }
+                if CommandLine.arguments.contains("--preview") || CommandLine.arguments.contains("--layouts") || dragPreview || dragTest { controller.suppressAutoDismiss = true }
                 controller.show()
                 try await waitForSearch(controller)
-                if !CommandLine.arguments.contains("--preview"), !dragPreview { controller.pinned = true }
+                if !CommandLine.arguments.contains("--preview"), !dragPreview { controller.suppressAutoDismiss = true }
                 try await Task.sleep(for: .milliseconds(400))
                 @MainActor func panel() -> NSWindow { application.windows.first { $0.title == "剪贴板历史" }! }
                 @MainActor func shellFrame() -> NSRect { panel().frame }
@@ -373,7 +381,7 @@ enum ClipboardRegression {
                     controller.refresh()
                     try await waitForSearch(controller)
                     controller.updateLayout()
-                    controller.pinned = true
+                    controller.suppressAutoDismiss = true
                     panel().makeFirstResponder(nil)
                     panel().ignoresMouseEvents = true
                     for appearance in ["light", "dark"] {
@@ -610,7 +618,7 @@ enum ClipboardRegression {
                 if dragPreview || dragTest {
                     // Keep the initial launch stable, then enable the real unpinned outside-click observer.
                     panel().makeKey()
-                    controller.pinned = false
+                    controller.suppressAutoDismiss = false
                 }
                 if dragTest {
                     let externalPoint = ProcessInfo.processInfo.environment["ASKY_CLIPBOARD_DROP_POINT"]?
@@ -625,7 +633,7 @@ enum ClipboardRegression {
                     editor.isRichText = false
                     destination.contentView = fileTest ? fileReceiver : editor
                     if externalPoint == nil { destination.orderFrontRegardless() }
-                    controller.pinned = false
+                    controller.suppressAutoDismiss = false
                     panel().level = .popUpMenu
                     panel().makeKeyAndOrderFront(nil)
                     try await Task.sleep(for: .milliseconds(200))
@@ -750,13 +758,8 @@ enum ClipboardRegression {
                 precondition(controller.items.count == 1 && controller.items.first?.id == text.id)
                 controller.query = ""
                 try await waitForSearch(controller)
-                controller.pinned = false
-                controller.togglePinned()
-                precondition(panel().level == .floating)
-                controller.togglePinned()
-                precondition(panel().level == .normal)
                 controller.hide()
-                print("Clipboard list selection, search, pinning and appearance passed")
+                print("Clipboard list selection, search and appearance passed")
                 application.terminate(nil)
             } catch { fputs("Clipboard regression failed: \(error)\n", stderr); exit(1) }
         }
@@ -814,7 +817,7 @@ enum ClipboardRegression {
         try store.insert(item)
         try store.insert(text)
         let controller = ClipboardController(app: app, pasteTargetProvider: { .unavailable })
-        controller.pinned = true
+        controller.suppressAutoDismiss = true
         controller.show()
         try await waitForSearch(controller)
         precondition(controller.items.map(\.id) == [text.id])
@@ -865,7 +868,7 @@ enum ClipboardRegression {
         let app = try AppModel(root: root)
         let store = ClipboardStore(app.store)
         let controller = ClipboardController(app: app, pasteTargetProvider: { .unavailable })
-        controller.pinned = true
+        controller.suppressAutoDismiss = true
         for i in 0..<3 {
             try store.insert(ClipboardItem(kind: .text, text: "delete fixture \(i)", byteSize: 1,
                 contentHash: "list-\(i)"))
@@ -1043,7 +1046,7 @@ enum ClipboardRegression {
         let controller = ClipboardController(app: app)
         controller.show()
         try await waitForSearch(controller)
-        controller.pinned = true
+        controller.suppressAutoDismiss = true
         try await Task.sleep(for: .milliseconds(150))
         precondition(controller.hasPasteTarget && controller.actionKinds.first == .copy)
         controller.toggleActionsMenu()
@@ -1065,8 +1068,8 @@ enum ClipboardRegression {
         let afterCopy = try String(contentsOf: root.appending(path: "text"), encoding: .utf8)
         precondition(afterCopy == "LeftRight",
                      "copy in More must not insert text")
-        // Use the menu with an unpinned panel: releasing key focus must not destroy it.
-        controller.pinned = false
+        // Use the menu with normal auto-dismiss enabled: releasing key focus must not destroy it.
+        controller.suppressAutoDismiss = false
         controller.query = "PASTE"
         try await waitForSearch(controller)
         let keptFrame = panel.frame
@@ -1078,9 +1081,9 @@ enum ClipboardRegression {
         precondition(afterKeepOpen == "LeftPASTERight",
                      "keep-open menu action must insert at the external cursor")
         precondition(controller.isVisible && panel.contentView != nil && panel.frame == keptFrame,
-                     "unpinned panel must remain available at the same position")
-        precondition(controller.query == "PASTE" && controller.selectedItem?.id == keptItem && !controller.pinned,
-                     "keep-open paste must preserve query, selection and pin state")
+                     "panel must remain available at the same position")
+        precondition(controller.query == "PASTE" && controller.selectedItem?.id == keptItem,
+                     "keep-open paste must preserve query and selection")
         precondition(!controller.isActionsMenuPresented && !panel.isKeyWindow,
                      "close only More and leave keyboard focus with the destination")
         panel.makeKey()
@@ -1095,9 +1098,9 @@ enum ClipboardRegression {
         precondition(afterKeepOpenKey == "LeftPASTEPASTERight",
                      "Option Return must paste and keep window open even when Delete is highlighted in More")
         precondition(controller.isVisible && panel.contentView != nil && panel.frame == keptFrame,
-                     "Option Return keep-open paste must leave the unpinned panel open at the same position")
-        precondition(controller.query == "PASTE" && controller.selectedItem?.id == keptItem && !controller.pinned,
-                     "Option Return keep-open paste must preserve query, selection and pin state")
+                     "Option Return keep-open paste must leave the panel open at the same position")
+        precondition(controller.query == "PASTE" && controller.selectedItem?.id == keptItem,
+                     "Option Return keep-open paste must preserve query and selection")
         precondition(!controller.isActionsMenuPresented && !panel.isKeyWindow,
                      "Option Return keep-open paste must close More and leave keyboard focus with the destination")
         panel.makeKey()
@@ -1172,13 +1175,13 @@ enum ClipboardRegression {
         var attachmentPastes = 0
         let host = NSHostingView(rootView: ComposerTextEditor(
             height: .constant(80), isFocused: .constant(true), resetRevision: 0,
-            pendingInsertions: [], consumeInsertions: { _ in },
-            onSegmentsChanged: { segments in
-                draft = segments.compactMap { if case .text(let s) = $0 { return s } else { return nil } }.joined()
+            pendingTextInsertions: [], consumeTextInsertions: { _ in },
+            onTextChanged: { text in
+                draft = text
             }, pasteAttachment: {
                 if NSPasteboard.general.data(forType: .png) != nil { attachmentPastes += 1; return true }
                 return false
-            }, pasteLongText: { _ in nil },
+            }, pasteLongText: { _ in false },
             submit: { preconditionFailure("paste must never submit the message") }))
         let window = NSWindow(contentRect: NSRect(x: 200, y: 200, width: 500, height: 200),
                               styleMask: [.titled], backing: .buffered, defer: false)
@@ -1283,13 +1286,13 @@ enum ClipboardRegression {
         for scenario in ["cancel", "button", "paste"] {
             let cancel = scenario == "cancel"
             let end = scenario == "button" ? buttonPoint : inputPoint
-            controller.pinned = true
+            controller.suppressAutoDismiss = true
             controller.show()
             try await waitForSearch(controller)
             try await Task.sleep(for: .milliseconds(300))
             let panel = NSApp.windows.first { $0.title == "剪贴板历史" }!
             panel.makeKeyAndOrderFront(nil)
-            controller.pinned = CommandLine.arguments.contains("--pinned-drag")
+            controller.suppressAutoDismiss = false
             // Becoming key applies the production floating level; raise the fixture after it.
             panel.level = .popUpMenu
             func surfaces(_ view: NSView) -> [ClipboardCardMouseView] {
@@ -1329,16 +1332,14 @@ enum ClipboardRegression {
                 precondition(value.isEmpty && ClipboardAccess.changeCount == before,
                              "cancelled drops and drops on buttons must not paste or rewrite the clipboard")
             } else {
-                let pinned = CommandLine.arguments.contains("--pinned-drag")
                 for _ in 0..<100 {
                     if (try? String(contentsOf: root.appending(path: "text"), encoding: .utf8)) == "DROP",
-                       controller.isVisible == pinned { break }
+                       !controller.isVisible { break }
                     try await Task.sleep(for: .milliseconds(30))
                 }
                 let value = try String(contentsOf: root.appending(path: "text"), encoding: .utf8)
                 precondition(value == "DROP", "a rejected native drop must paste once into the editor under the release point")
-                precondition(controller.isVisible == pinned && NSPasteboard.general.string(forType: .string) == "DROP")
-                if pinned { precondition(!panel.isKeyWindow, "a retained panel must release keyboard focus to the receiver") }
+                precondition(!controller.isVisible && NSPasteboard.general.string(forType: .string) == "DROP")
             }
             controller.hide()
         }
@@ -1364,12 +1365,12 @@ enum ClipboardRegression {
         let app = try AppModel(root: root)
         try ClipboardStore(app.store).insert(ClipboardItem(kind: .text, text: "AskyDragProbe", byteSize: 13, contentHash: "live-drag"))
         let controller = ClipboardController(app: app)
-        controller.pinned = true
+        controller.suppressAutoDismiss = true
         controller.show()
         try await waitForSearch(controller)
         try await Task.sleep(for: .milliseconds(300))
         let panel = NSApp.windows.first { $0.title == "剪贴板历史" }!
-        controller.pinned = false
+        controller.suppressAutoDismiss = false
         panel.level = .popUpMenu
         panel.makeKeyAndOrderFront(nil)
         try await Task.sleep(for: .milliseconds(200))
@@ -1461,7 +1462,7 @@ enum ClipboardRegression {
         let controller = ClipboardController(app: app)
         controller.show()
         try await waitForSearch(controller)
-        controller.pinned = true
+        controller.suppressAutoDismiss = true
         try await Task.sleep(for: .milliseconds(250))
         precondition(controller.hasPasteTarget)
         controller.submitSelection(copyOnly: false)
@@ -1549,9 +1550,9 @@ enum ClipboardRegression {
         precondition(revealed == [[doc]])
         precondition(!controller.isVisible, "unpinned panel must hide after revealing in Finder")
 
-        // Reopen and pin to capture UI screenshot & test pinned behavior.
+        // Reopen to capture UI screenshot & test reveal behavior.
         controller.show()
-        controller.pinned = true
+        controller.suppressAutoDismiss = true
         try await waitForSearch(controller)
         controller.select(controller.items.first { $0.contentHash == "file-doc" }!)
         try await Task.sleep(for: .milliseconds(300))
@@ -1568,7 +1569,10 @@ enum ClipboardRegression {
             }
         }
         precondition(controller.handleActionKey(keyEvent(3, .command)))
-        precondition(revealed.count == 2 && controller.isVisible, "pinned panel must stay open")
+        precondition(revealed.count == 2 && !controller.isVisible, "panel must hide after revealing in Finder")
+        controller.show()
+        controller.suppressAutoDismiss = true
+        try await waitForSearch(controller)
 
         // 2. Local image file: revealable while file exists, not after removal.
         let localImageItem = controller.items.first { $0.contentHash == "local-img" }!
@@ -1606,6 +1610,189 @@ enum ClipboardRegression {
 
         controller.hide()
         print("Clipboard reveal in Finder: local file, local image, deleted file, screenshot, text and custom shortcut passed")
+    }
+
+    private static func verifyCommandGrouping() async throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: "Asky-clipboard-cmd-group-\(UUID())")
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        let app = try AppModel(root: root.appending(path: "data"))
+        let store = app.clipboardStore
+        let now = Date()
+        try store.insert(ClipboardItem(kind: .text, text: "## Integrate the <Gradient> txt example", byteSize: 39,
+                                       sourceApp: "Cursor", contentHash: "txt-match", createdAt: now))
+        try store.insert(ClipboardItem(kind: .text, text: "Another plain clipboard note", byteSize: 28,
+                                       sourceApp: "Notes", contentHash: "plain-note", createdAt: now.addingTimeInterval(-10)))
+
+        let controller = ClipboardController(app: app)
+        controller.show()
+        controller.suppressAutoDismiss = true
+        try await waitForSearch(controller)
+
+        guard let window = NSApplication.shared.windows.first(where: { $0.title == "剪贴板历史" }),
+              let content = window.contentView else {
+            preconditionFailure("clipboard window not found")
+        }
+
+        func listScrollWidth() -> CGFloat {
+            func findScrolls(_ view: NSView) -> [NSScrollView] {
+                var list: [NSScrollView] = []
+                if let scroll = view as? NSScrollView { list.append(scroll) }
+                for sub in view.subviews { list.append(contentsOf: findScrolls(sub)) }
+                return list
+            }
+            return findScrolls(content).first?.bounds.width ?? 0
+        }
+
+        func snapshot(_ name: String) throws {
+            content.layoutSubtreeIfNeeded()
+            let bitmap = content.bitmapImageRepForCachingDisplay(in: content.bounds)!
+            content.cacheDisplay(in: content.bounds, to: bitmap)
+            try bitmap.representation(using: .png, properties: [:])!.write(
+                to: URL(filePath: "build/\(name).png"))
+        }
+
+        // 1. Only clipboard items: split view active, actions menu available.
+        try await Task.sleep(for: .milliseconds(250))
+        content.layoutSubtreeIfNeeded()
+        precondition(controller.commandSuggestions.isEmpty && controller.selectedItem != nil)
+        precondition(listScrollWidth() <= 275, "expected split list width, got \(listScrollWidth())")
+        controller.toggleActionsMenu()
+        precondition(controller.isActionsMenuPresented, "actions menu must open when an item is selected")
+        controller.isActionsMenuPresented = false
+
+        // 2. Query "txt": both command and history item; command selected -> no actions menu, full-width list.
+        controller.query = "txt"
+        try await waitForSearch(controller)
+        try await Task.sleep(for: .milliseconds(250))
+        content.layoutSubtreeIfNeeded()
+        precondition(controller.selectedCommand?.scope == .text && controller.selectedItem == nil && !controller.items.isEmpty)
+        controller.toggleActionsMenu()
+        precondition(!controller.isActionsMenuPresented, "actions menu must stay closed when a command is selected")
+        precondition(listScrollWidth() > 400, "command selection must use full-width list without right pane, got \(listScrollWidth())")
+        try snapshot("clipboard-command-both-selected-cmd")
+
+        // 3. Move selection down to the history item: split view and actions menu return.
+        controller.moveSelection(1)
+        try await Task.sleep(for: .milliseconds(250))
+        content.layoutSubtreeIfNeeded()
+        precondition(controller.selectedCommand == nil && controller.selectedItem?.contentHash == "txt-match")
+        precondition(listScrollWidth() <= 275, "history item selection must show split view, got \(listScrollWidth())")
+        controller.toggleActionsMenu()
+        precondition(controller.isActionsMenuPresented, "actions menu must open when history item is selected")
+        controller.isActionsMenuPresented = false
+        try snapshot("clipboard-command-both-selected-item")
+
+        // 4. Query "img": only command group -> no actions menu, full-width list.
+        controller.query = "img"
+        try await waitForSearch(controller)
+        try await Task.sleep(for: .milliseconds(250))
+        content.layoutSubtreeIfNeeded()
+        precondition(controller.selectedCommand?.scope == .image && controller.items.isEmpty)
+        controller.toggleActionsMenu()
+        precondition(!controller.isActionsMenuPresented, "actions menu must stay closed when only command exists")
+        precondition(listScrollWidth() > 400, "command-only view must use full-width list, got \(listScrollWidth())")
+        try snapshot("clipboard-command-only-cmd")
+
+        controller.hide()
+        print("Clipboard command grouping: headers, hidden more button and full-width command layout passed")
+    }
+
+    private static func verifySourceSearch() async throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: "Asky-clipboard-src-\(UUID())")
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        let app = try AppModel(root: root.appending(path: "data"))
+        let store = app.clipboardStore
+        let now = Date()
+        try store.insert(ClipboardItem(kind: .text, text: "Safari release checklist", byteSize: 24,
+                                       sourceApp: "Safari", sourceBundleID: "com.apple.Safari",
+                                       contentHash: "safari-1", createdAt: now.addingTimeInterval(5)))
+        try store.insert(ClipboardItem(kind: .text, text: "Safari keyboard tips", byteSize: 20,
+                                       sourceApp: "Safari", sourceBundleID: "com.apple.Safari",
+                                       contentHash: "safari-2", createdAt: now.addingTimeInterval(4)))
+        try store.insert(ClipboardItem(kind: .text, text: "## Integrate the <Gradient> txt example", byteSize: 39,
+                                       sourceApp: "Cursor", contentHash: "txt-match", createdAt: now))
+        try store.insert(ClipboardItem(kind: .text, text: "Another plain clipboard note", byteSize: 28,
+                                       sourceApp: "Notes", sourceBundleID: "com.apple.Notes",
+                                       contentHash: "plain-note", createdAt: now.addingTimeInterval(-10)))
+
+        let controller = ClipboardController(app: app)
+        controller.show()
+        controller.suppressAutoDismiss = true
+        try await waitForSearch(controller)
+
+        guard let window = NSApplication.shared.windows.first(where: { $0.title == "剪贴板历史" }),
+              let content = window.contentView else {
+            preconditionFailure("clipboard window not found")
+        }
+
+        func listScrollWidth() -> CGFloat {
+            func findScrolls(_ view: NSView) -> [NSScrollView] {
+                var list: [NSScrollView] = []
+                if let scroll = view as? NSScrollView { list.append(scroll) }
+                for sub in view.subviews { list.append(contentsOf: findScrolls(sub)) }
+                return list
+            }
+            return findScrolls(content).first?.bounds.width ?? 0
+        }
+
+        func snapshot(_ name: String) throws {
+            content.layoutSubtreeIfNeeded()
+            let bitmap = content.bitmapImageRepForCachingDisplay(in: content.bounds)!
+            content.cacheDisplay(in: content.bounds, to: bitmap)
+            try bitmap.representation(using: .png, properties: [:])!.write(
+                to: URL(filePath: "build/\(name).png"))
+        }
+
+        // 1. Enter source scope via "src " -> shows source list in full-width view.
+        controller.query = "src "
+        try await waitForSearch(controller)
+        try await Task.sleep(for: .milliseconds(250))
+        content.layoutSubtreeIfNeeded()
+        precondition(controller.scope == .source && controller.isPickingSource)
+        precondition(controller.sourceSuggestions.map(\.name) == ["Safari", "Cursor", "Notes"])
+        precondition(controller.sourceSuggestions.first?.count == 2)
+        precondition(controller.selectedSourceSuggestion?.name == "Safari" && controller.selectedItem == nil)
+        precondition(listScrollWidth() > 400, "source picker must use full-width list, got \(listScrollWidth())")
+        try snapshot("clipboard-source-picker")
+
+        // 2. Filter source list by substring/pinyin, then pick Safari -> header switches to Safari logo, lists Safari items.
+        controller.query = "saf"
+        try await waitForSearch(controller)
+        precondition(controller.sourceSuggestions.map(\.name) == ["Safari"])
+        controller.submitSelection(copyOnly: false)
+        try await waitForSearch(controller)
+        try await Task.sleep(for: .milliseconds(250))
+        content.layoutSubtreeIfNeeded()
+        precondition(controller.selectedSource?.name == "Safari" && !controller.isPickingSource)
+        precondition(controller.query.isEmpty)
+        precondition(controller.items.map(\.contentHash) == ["safari-1", "safari-2"])
+        precondition(listScrollWidth() <= 275, "selected source items must show split view, got \(listScrollWidth())")
+        try snapshot("clipboard-source-selected")
+
+        // 3. Search inside the selected source matches item content, excluding other sources.
+        controller.query = "keyboard"
+        try await waitForSearch(controller)
+        precondition(controller.items.map(\.contentHash) == ["safari-2"])
+        controller.query = "Gradient"
+        try await waitForSearch(controller)
+        precondition(controller.items.isEmpty, "other sources must stay filtered out")
+
+        // 4. Backspace on empty / Escape steps back from selected source -> source picker -> all.
+        controller.query = ""
+        try await waitForSearch(controller)
+        precondition(controller.backspaceOnEmpty())
+        try await waitForSearch(controller)
+        precondition(controller.scope == .source && controller.isPickingSource)
+        controller.escape()
+        try await waitForSearch(controller)
+        precondition(controller.scope == .all && controller.selectedSource == nil)
+
+        controller.hide()
+        print("Clipboard two-step source search passed")
     }
 }
 

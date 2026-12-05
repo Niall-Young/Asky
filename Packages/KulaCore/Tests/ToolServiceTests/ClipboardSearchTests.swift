@@ -75,6 +75,52 @@ import LocalStore
         #expect(ClipboardAccess.search(in: store, query: "quarterly", scope: .source).isEmpty)
         #expect(ClipboardAccess.search(in: store, query: "微信", scope: .source, limit: 0).isEmpty)
     }
+
+    @Test func searchSourcesAndSearchWithinSelectedSource() throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = ClipboardStore(try LocalStore(inMemoryWithRoot: root))
+
+        let now = Date()
+        let missingFile = root.appending(path: "missing.pdf")
+        let wxText1 = ClipboardItem(kind: .text, text: "项目排期讨论", byteSize: 18,
+            sourceApp: "微信", sourceBundleID: "com.tencent.xinWeChat", contentHash: "wx1",
+            createdAt: now.addingTimeInterval(-10))
+        let wxText2 = ClipboardItem(kind: .text, text: "周末聚餐地址", byteSize: 18,
+            sourceApp: "微信", sourceBundleID: nil, contentHash: "wx2",
+            createdAt: now.addingTimeInterval(-40))
+        let safariText = ClipboardItem(kind: .text, text: "SwiftUI 文档排期", byteSize: 20,
+            sourceApp: "Safari", sourceBundleID: "com.apple.Safari", contentHash: "sf1",
+            createdAt: now.addingTimeInterval(-20))
+        let unavailableFinder = ClipboardItem(kind: .file, filePaths: [missingFile.path], byteSize: 10,
+            sourceApp: "Finder", sourceBundleID: "com.apple.finder", contentHash: "fd1",
+            createdAt: now.addingTimeInterval(-5))
+        let noSource = ClipboardItem(kind: .text, text: "无来源记录", byteSize: 15,
+            sourceApp: nil, contentHash: "ns1", createdAt: now.addingTimeInterval(-1))
+
+        for item in [wxText1, wxText2, safariText, unavailableFinder, noSource] {
+            try store.insert(item)
+        }
+
+        // Only sources with available items appear, ordered by recency, deduplicated across nil/non-nil bundleID.
+        let sources = ClipboardAccess.searchSources(in: store)
+        #expect(sources.map(\.name) == ["微信", "Safari"])
+        #expect(sources.map(\.bundleID) == ["com.tencent.xinWeChat", "com.apple.Safari"])
+        #expect(sources.map(\.count) == [2, 1])
+
+        // Filtering sources supports substring and pinyin.
+        #expect(ClipboardAccess.searchSources(in: store, query: "weixin").map(\.name) == ["微信"])
+        #expect(ClipboardAccess.searchSources(in: store, query: "saf").map(\.name) == ["Safari"])
+        #expect(ClipboardAccess.searchSources(in: store, query: "Finder").isEmpty)
+
+        // Searching within a selected source returns all items from that source and filters by content (including pinyin).
+        let wechat = try #require(sources.first)
+        #expect(ClipboardAccess.search(in: store, query: "", scope: .source, source: wechat).map(\.id) == [wxText1.id, wxText2.id])
+        #expect(ClipboardAccess.search(in: store, query: "排期", scope: .source, source: wechat).map(\.id) == [wxText1.id])
+        #expect(ClipboardAccess.search(in: store, query: "jucan", scope: .source, source: wechat).map(\.id) == [wxText2.id])
+        #expect(ClipboardAccess.search(in: store, query: "SwiftUI", scope: .source, source: wechat).isEmpty)
+    }
     @Test func unavailableOriginalsAreHiddenBeforeLimitingAndRecoverWithoutDeletion() throws {
         let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)

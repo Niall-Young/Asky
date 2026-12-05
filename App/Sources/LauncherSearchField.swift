@@ -49,15 +49,21 @@ struct LauncherSearchField: NSViewRepresentable {
 
     func updateNSView(_ field: NSTextField, context: Context) {
         context.coordinator.parent = self
-        context.coordinator.configure(field)
+        let placeholderChanged = context.coordinator.configure(field)
         context.coordinator.synchronize(field)
+        if placeholderChanged, field.currentEditor() != nil, field.stringValue.isEmpty,
+           let window = field.window {
+            window.endEditing(for: field)
+            window.makeFirstResponder(field)
+        }
     }
 
     @MainActor final class Coordinator: NSObject, NSTextFieldDelegate {
         var parent: LauncherSearchField
         init(_ parent: LauncherSearchField) { self.parent = parent }
 
-        func configure(_ field: NSTextField) {
+        @discardableResult
+        func configure(_ field: NSTextField) -> Bool {
             // AppKit forwards these setters to the live field editor. Reapplying
             // identical attributes on every result batch resets its layout/caret.
             let font = NSFont.systemFont(ofSize: parent.fontSize)
@@ -71,10 +77,18 @@ struct LauncherSearchField: NSViewRepresentable {
                 field.revealInFinderShortcut = parent.revealInFinderShortcut
                 field.updateCompletion()
             }
+            var placeholderChanged = false
             if let color = parent.placeholderColor {
                 let value = NSAttributedString(string: parent.placeholder, attributes: [.foregroundColor: color, .font: font])
-                if field.placeholderAttributedString != value { field.placeholderAttributedString = value }
-            } else if field.placeholderString != parent.placeholder { field.placeholderString = parent.placeholder }
+                if field.placeholderAttributedString != value {
+                    field.placeholderAttributedString = value
+                    placeholderChanged = true
+                }
+            } else if field.placeholderString != parent.placeholder {
+                field.placeholderString = parent.placeholder
+                placeholderChanged = true
+            }
+            return placeholderChanged
         }
 
         func controlTextDidChange(_ notification: Notification) {

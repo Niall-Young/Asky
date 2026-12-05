@@ -191,7 +191,7 @@
 "添加" = "Ajouter";
 "添加别名" = "Ajouter un alias";
 "添加文件搜索范围" = "Ajouter une zone de recherche de fichiers";
-"清空未固定的剪贴板历史" = "Effacer l’historique non épinglé";
+"清空历史" = "Effacer l’historique";
 "登录时启动" = "Ouvrir à l’ouverture de session";
 "在 Dock 栏显示" = "Afficher dans le Dock";
 "显示菜单栏图标" = "Afficher l’icône dans la barre des menus";
