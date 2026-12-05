@@ -53,7 +53,13 @@
 "信息数据库格式无法识别：%@" = "Formato de base de datos de Mensajes no reconocido: %@";
 "修改" = "Actualizar ";
 "修改失败：%@" = "Error al actualizar: %@";
-"修改已有日程（明确请求直接执行；重复日程仅修改本次）" = "Actualizar un evento existente (se ejecuta directamente ante una solicitud explícita; en eventos periódicos solo afecta a esta repetición)";
+"修改已有日程（明确请求直接执行；重复日程须传 occurrence 指定场次，仅修改本次）" = "Actualizar un evento existente (se ejecuta directamente ante una solicitud explícita; en eventos periódicos hay que indicar occurrence y solo se modifica esa repetición)";
+"日程 %@ 属于重复系列，只凭 ID 会命中首场；请传入 occurrence 指定要操作的场次（calendar_search_events 返回的 occurrence）。可选场次：%@" = "El evento %@ pertenece a una serie periódica y solo con el ID se seleccionaría la primera repetición; indica con occurrence la repetición que quieres (el occurrence devuelto por calendar_search_events). Repeticiones: %@";
+"找不到日程 %@ 在 %@ 的这一场，可能已被修改或删除；请重新调用 calendar_search_events 确认后再试" = "El evento %@ ya no tiene una repetición en %@; puede haberse modificado o eliminado. Vuelve a llamar a calendar_search_events para confirmarlo y reinténtalo";
+"日程 %@ 在 %@ 有多场匹配，无法确定目标；请重新调用 calendar_search_events 确认后再试" = "El evento %@ tiene varias repeticiones que coinciden con %@, así que no se puede determinar el objetivo. Vuelve a llamar a calendar_search_events para confirmarlo y reinténtalo";
+"重复日程必填：calendar_search_events 返回的 occurrence，用于锁定同一系列中的具体场次" = "Obligatorio para eventos periódicos: el occurrence devuelto por calendar_search_events, que fija la repetición exacta dentro de la serie";
+"重复日程：仅修改本次" = "Evento periódico: solo se modifica esta repetición";
+"重复日程：仅删除本次" = "Evento periódico: solo se elimina esta repetición";
 "允许「%@」执行操作？" = "¿Permitir que “%@” realice esta operación?";
 "内容" = "Contenido";
 "内容不能为空" = "El contenido no puede estar vacío";
@@ -69,7 +75,7 @@
 "创建" = "Crear";
 "删除" = "Eliminar";
 "删除失败：%@" = "Error al eliminar: %@";
-"删除日程（需用户确认；重复日程仅删除本次）" = "Eliminar un evento (requiere confirmación; en eventos periódicos solo afecta a esta repetición)";
+"删除日程（需用户确认；重复日程须传 occurrence 指定场次，仅删除本次）" = "Eliminar un evento (requiere confirmación; en eventos periódicos hay que indicar occurrence y solo se elimina esa repetición)";
 "剪贴板 · %@" = "Portapapeles · %@";
 "协议版本不匹配" = "Versión de protocolo incompatible";
 "协议错误：%@" = "Error de protocolo: %@";
@@ -201,7 +207,7 @@
 "未获得日历完全访问权限" = "No se ha concedido acceso completo a Calendario";
 "未获得自动化授权（系统设置 › 隐私与安全性 › 自动化）" = "No se ha concedido permiso de Automatización (Ajustes del Sistema › Privacidad y seguridad › Automatización)";
 "未获得通讯录访问权限" = "No se ha concedido acceso a Contactos";
-"查询时间范围内的日程，可按关键词过滤" = "Consultar eventos en un intervalo de tiempo, con filtro opcional por palabra clave";
+"查询时间范围内的日程，可按关键词过滤；重复日程返回 occurrence，用于指定具体场次" = "Consultar eventos en un intervalo de tiempo, con filtro opcional por palabra clave; los eventos periódicos devuelven occurrence para elegir una repetición concreta";
 "标签标识无效" = "Identificador de pestaña no válido";
 "标签页已变化" = "La pestaña ha cambiado";
 "标题" = "Título";
