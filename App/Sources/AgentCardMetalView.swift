@@ -26,7 +26,7 @@ struct AgentCardMetalSurface: NSViewRepresentable {
     }
 }
 
-private struct AgentCardUniforms {
+private struct AgentCardUniforms: Equatable {
     var size: SIMD2<Float>
     var pointer: SIMD2<Float>
     var time: Float
@@ -260,6 +260,9 @@ final class AgentCardMetalNSView: NSView {
         variant: 0
     )
     private var lastDrawableSize: CGSize = .zero
+    private var lastRenderedUniforms: AgentCardUniforms?
+    private var lastRenderedDrawableSize: CGSize = .zero
+    private var hasRenderedWithPipeline = false
     nonisolated(unsafe) private var readyObserver: NSObjectProtocol?
 
     override init(frame frameRect: NSRect) {
@@ -269,6 +272,7 @@ final class AgentCardMetalNSView: NSView {
         metalLayer.pixelFormat = .bgra8Unorm
         metalLayer.framebufferOnly = true
         metalLayer.isOpaque = true
+        metalLayer.allowsNextDrawableTimeout = false
         metalLayer.contentsScale = NSScreen.main?.backingScaleFactor ?? 2.0
         layer = metalLayer
         if AgentCardMetalPipeline.shared.pipelineState == nil {
@@ -278,7 +282,7 @@ final class AgentCardMetalNSView: NSView {
                 queue: .main
             ) { [weak self] _ in
                 MainActor.assumeIsolated {
-                    self?.renderIfReady()
+                    self?.renderIfReady(force: true)
                     if let observer = self?.readyObserver {
                         NotificationCenter.default.removeObserver(observer)
                         self?.readyObserver = nil
@@ -302,15 +306,16 @@ final class AgentCardMetalNSView: NSView {
 
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
+        guard window != nil else { return }
         if let scale = window?.backingScaleFactor {
             metalLayer.contentsScale = scale
         }
-        renderIfReady()
+        renderIfReady(force: !hasRenderedWithPipeline)
     }
 
     override func layout() {
         super.layout()
-        renderIfReady()
+        renderIfReady(force: false)
     }
 
     func update(time: Float, hoverIntensity: Float, pointer: CGPoint, variant: Float) {
@@ -318,20 +323,28 @@ final class AgentCardMetalNSView: NSView {
         uniforms.hoverIntensity = hoverIntensity
         uniforms.pointer = SIMD2<Float>(Float(pointer.x), Float(pointer.y))
         uniforms.variant = variant
-        renderIfReady()
+        renderIfReady(force: false)
     }
 
-    private func renderIfReady() {
+    private func renderIfReady(force: Bool) {
         let boundsSize = bounds.size
         guard boundsSize.width > 1, boundsSize.height > 1 else { return }
         let scale = window?.backingScaleFactor ?? metalLayer.contentsScale
         metalLayer.contentsScale = scale
         let pixelSize = CGSize(width: round(boundsSize.width * scale), height: round(boundsSize.height * scale))
+        uniforms.size = SIMD2<Float>(Float(boundsSize.width), Float(boundsSize.height))
+
+        if !force,
+           hasRenderedWithPipeline,
+           lastRenderedDrawableSize == pixelSize,
+           lastRenderedUniforms == uniforms {
+            return
+        }
+
         if lastDrawableSize != pixelSize {
             metalLayer.drawableSize = pixelSize
             lastDrawableSize = pixelSize
         }
-        uniforms.size = SIMD2<Float>(Float(boundsSize.width), Float(boundsSize.height))
 
         guard let pipeline = AgentCardMetalPipeline.shared.pipelineState,
               let queue = AgentCardMetalPipeline.shared.commandQueue,
@@ -352,5 +365,9 @@ final class AgentCardMetalNSView: NSView {
 
         commandBuffer.present(drawable)
         commandBuffer.commit()
+
+        lastRenderedUniforms = current
+        lastRenderedDrawableSize = pixelSize
+        hasRenderedWithPipeline = true
     }
 }

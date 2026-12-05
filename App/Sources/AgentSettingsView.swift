@@ -7,10 +7,16 @@ import ToolService
 
 // MARK: - Agent Settings Root & Multi-Level Navigation
 
+private struct LoadedMemoryTopic: Identifiable, Hashable {
+    let file: String
+    let content: String
+    var id: String { file }
+}
+
 private enum AgentSettingsRoute: Hashable {
-    case soul
-    case memory
-    case memoryTopics
+    case soul(initialContent: String)
+    case memory(initialContent: String)
+    case memoryTopics(initialTopics: [LoadedMemoryTopic])
 }
 
 struct AgentSettingsView: View {
@@ -21,9 +27,28 @@ struct AgentSettingsView: View {
     @State private var topicsDateText = ""
     @State private var topicCount = 0
 
-    private func push(_ route: AgentSettingsRoute) {
-        guard path.last != route else { return }
-        path.append(route)
+    private func openSoul() {
+        guard path.isEmpty else { return }
+        try? app.memory.ensureSoulExists(
+            style: app.settings.agentPromptStyle.rawValue,
+            customInstructions: app.settings.agentCustomInstructions
+        )
+        path.append(.soul(initialContent: app.memory.readSoul()))
+    }
+
+    private func openMemory() {
+        guard path.isEmpty else { return }
+        try? app.memory.ensureExists()
+        path.append(.memory(initialContent: app.memory.read()))
+    }
+
+    private func openTopics() {
+        guard path.isEmpty else { return }
+        try? app.memory.ensureExists()
+        let loaded = app.memory.topicFiles().map { file in
+            LoadedMemoryTopic(file: file, content: app.memory.read(file))
+        }
+        path.append(.memoryTopics(initialTopics: loaded))
     }
 
     private func popTop() {
@@ -36,20 +61,17 @@ struct AgentSettingsView: View {
             rootView
         } detail: { activeRoute in
             switch activeRoute {
-            case .soul:
-                SoulEditorSubpage(app: app) {
+            case .soul(let initialContent):
+                SoulEditorSubpage(app: app, initialContent: initialContent) {
                     popTop()
-                    refreshCardMetadata()
                 }
-            case .memory:
-                MemoryManagerSubpage(app: app) {
+            case .memory(let initialContent):
+                MemoryManagerSubpage(app: app, initialContent: initialContent) {
                     popTop()
-                    refreshCardMetadata()
                 }
-            case .memoryTopics:
-                MemoryTopicsSubpage(app: app) {
+            case .memoryTopics(let initialTopics):
+                MemoryTopicsSubpage(app: app, initialTopics: initialTopics) {
                     popTop()
-                    refreshCardMetadata()
                 }
             }
         }
@@ -70,18 +92,10 @@ struct AgentSettingsView: View {
                 topicsDateText: topicsDateText,
                 memoryPaused: app.settings.memoryExtractionPaused,
                 topicCount: topicCount,
-                onOpenSoul: {
-                    guard path.isEmpty else { return }
-                    push(.soul)
-                },
-                onOpenMemory: {
-                    guard path.isEmpty else { return }
-                    push(.memory)
-                },
-                onOpenTopics: {
-                    guard path.isEmpty else { return }
-                    push(.memoryTopics)
-                }
+                isActivePage: path.isEmpty,
+                onOpenSoul: openSoul,
+                onOpenMemory: openMemory,
+                onOpenTopics: openTopics
             )
         } content: {
             AgentPersonalizationSection(app: app)
@@ -141,11 +155,15 @@ struct AgentSettingsView: View {
         try? url.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate
     }
 
-    private static func formatCardDate(_ date: Date) -> String {
+    private static let cardDateFormatter: DateFormatter = {
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_US_POSIX")
         formatter.dateFormat = "MM.dd.yy"
-        return formatter.string(from: date)
+        return formatter
+    }()
+
+    private static func formatCardDate(_ date: Date) -> String {
+        cardDateFormatter.string(from: date)
     }
 }
 
@@ -157,6 +175,7 @@ private struct AgentIdentityCardsRow: View {
     let topicsDateText: String
     let memoryPaused: Bool
     let topicCount: Int
+    let isActivePage: Bool
     let onOpenSoul: () -> Void
     let onOpenMemory: () -> Void
     let onOpenTopics: () -> Void
@@ -182,6 +201,7 @@ private struct AgentIdentityCardsRow: View {
                 subtitle: NSLocalizedString("性格与原则", comment: ""),
                 dateText: soulDateText,
                 style: .soul,
+                isActivePage: isActivePage,
                 accessibilityID: "agent-card-soul",
                 action: onOpenSoul
             )
@@ -190,6 +210,7 @@ private struct AgentIdentityCardsRow: View {
                 subtitle: memorySubtitle,
                 dateText: memoryDateText,
                 style: .memory,
+                isActivePage: isActivePage,
                 accessibilityID: "agent-card-memory",
                 action: onOpenMemory
             )
@@ -198,6 +219,7 @@ private struct AgentIdentityCardsRow: View {
                 subtitle: topicsSubtitle,
                 dateText: topicsDateText,
                 style: .topics,
+                isActivePage: isActivePage,
                 accessibilityID: "agent-card-topics",
                 action: onOpenTopics
             )
@@ -259,6 +281,21 @@ private final class AgentCardShaderDriver {
 
     private var targetPointer: CGPoint = CGPoint(x: 0.72, y: 0.56)
     private var lastFrameDate: Date?
+
+    func suspend() {
+        isHovered = false
+        isActive = false
+        lastFrameDate = nil
+    }
+
+    func resetAfterReturn() {
+        guard !isHovered else { return }
+        if hoverIntensity != 0 {
+            hoverIntensity = 0
+        }
+        isActive = false
+        lastFrameDate = nil
+    }
 
     func handleHover(phase: HoverPhase, size: CGSize) {
         switch phase {
@@ -327,6 +364,7 @@ private struct AgentIdentityCard: View {
     let subtitle: String
     let dateText: String
     let style: AgentIdentityCardStyle
+    let isActivePage: Bool
     let accessibilityID: String
     let action: () -> Void
 
@@ -336,7 +374,10 @@ private struct AgentIdentityCard: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        Button(action: action) {
+        Button {
+            driver.suspend()
+            action()
+        } label: {
             ZStack {
                 cardBackdrop
 
@@ -394,19 +435,32 @@ private struct AgentIdentityCard: View {
                     )
                     .allowsHitTesting(false)
             }
-            .shadow(
-                color: style.glowShadowColor.opacity(
-                    (scheme == .dark ? 0.16 : 0.20) + Double(driver.hoverIntensity) * (scheme == .dark ? 0.30 : 0.24)
-                ),
-                radius: 8 + CGFloat(driver.hoverIntensity) * 10,
-                x: 0,
-                y: 3 + CGFloat(driver.hoverIntensity) * 3
-            )
+            .background {
+                RoundedRectangle(cornerRadius: 20, style: .continuous)
+                    .fill(style.fallbackBaseColors[0])
+                    .shadow(
+                        color: style.glowShadowColor.opacity(
+                            (scheme == .dark ? 0.16 : 0.20) + Double(driver.hoverIntensity) * (scheme == .dark ? 0.30 : 0.24)
+                        ),
+                        radius: 8 + CGFloat(driver.hoverIntensity) * 10,
+                        x: 0,
+                        y: 3 + CGFloat(driver.hoverIntensity) * 3
+                    )
+                    .allowsHitTesting(false)
+            }
             .contentShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
         }
         .buttonStyle(AgentIdentityCardButtonStyle())
         .onContinuousHover(coordinateSpace: .local) { phase in
+            guard isActivePage else { return }
             driver.handleHover(phase: phase, size: cardSize)
+        }
+        .onChange(of: isActivePage) { _, active in
+            if active {
+                driver.resetAfterReturn()
+            } else {
+                driver.suspend()
+            }
         }
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier(accessibilityID)
@@ -508,16 +562,32 @@ private struct SettingsMarkdownDocumentCard: View {
             }
             .padding(.horizontal, 4)
 
-            SettingsMultilineTextEditor(
-                text: $draft,
-                isFocused: $editorFocused,
-                isEditable: isEditing,
-                placeholder: placeholder,
-                accessibilityLabel: accessibilityLabel,
-                accessibilityIdentifier: accessibilityIdentifier,
-                minHeight: minEditorHeight
-            )
-            .fixedSize(horizontal: false, vertical: true)
+            Group {
+                if isEditing {
+                    SettingsMultilineTextEditor(
+                        text: $draft,
+                        isFocused: $editorFocused,
+                        isEditable: true,
+                        autoFocus: true,
+                        placeholder: placeholder,
+                        accessibilityLabel: accessibilityLabel,
+                        accessibilityIdentifier: accessibilityIdentifier,
+                        minHeight: minEditorHeight
+                    )
+                    .fixedSize(horizontal: false, vertical: true)
+                } else {
+                    Text(draft.isEmpty ? placeholder : draft)
+                        .font(.system(size: 14))
+                        .foregroundStyle(draft.isEmpty ? ThemeColor.kTextSubtlest : ThemeColor.kText)
+                        .lineSpacing(3)
+                        .textSelection(.enabled)
+                        .frame(maxWidth: .infinity, minHeight: max(minEditorHeight - 20, 0), alignment: .topLeading)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 10)
+                        .accessibilityLabel(accessibilityLabel)
+                        .accessibilityIdentifier(accessibilityIdentifier)
+                }
+            }
             .padding(.horizontal, 12)
             .padding(.vertical, 10)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -560,11 +630,18 @@ private struct SoulEditorSubpage: View {
     @Bindable var app: AppModel
     let onBack: () -> Void
 
-    @State private var draft = ""
-    @State private var savedContent = ""
+    @State private var draft: String
+    @State private var savedContent: String
     @State private var saved = false
     @State private var errorMessage: String?
     @State private var confirmingReset = false
+
+    init(app: AppModel, initialContent: String, onBack: @escaping () -> Void) {
+        self.app = app
+        self.onBack = onBack
+        _draft = State(initialValue: initialContent)
+        _savedContent = State(initialValue: initialContent)
+    }
 
     private var hasUnsavedChanges: Bool {
         draft != savedContent
@@ -617,7 +694,6 @@ private struct SoulEditorSubpage: View {
                 .padding(.top, -2)
             }
         }
-        .onAppear { loadSoul() }
         .onChange(of: draft) { _, _ in
             if saved && hasUnsavedChanges { saved = false }
         }
@@ -637,16 +713,6 @@ private struct SoulEditorSubpage: View {
                 resetToDefault()
             }
         }
-    }
-
-    private func loadSoul() {
-        try? app.memory.ensureSoulExists(
-            style: app.settings.agentPromptStyle.rawValue,
-            customInstructions: app.settings.agentCustomInstructions
-        )
-        let text = app.memory.readSoul()
-        savedContent = text
-        draft = text
     }
 
     private func saveSoul() {
@@ -686,12 +752,19 @@ private struct MemoryManagerSubpage: View {
     @Bindable var app: AppModel
     let onBack: () -> Void
 
-    @State private var indexDraft = ""
-    @State private var savedIndex = ""
+    @State private var indexDraft: String
+    @State private var savedIndex: String
     @State private var saved = false
     @State private var errorMessage: String?
     @Environment(\.colorScheme) private var scheme
     @Environment(\.colorSchemeContrast) private var contrast
+
+    init(app: AppModel, initialContent: String, onBack: @escaping () -> Void) {
+        self.app = app
+        self.onBack = onBack
+        _indexDraft = State(initialValue: initialContent)
+        _savedIndex = State(initialValue: initialContent)
+    }
 
     private var hasUnsavedChanges: Bool {
         indexDraft != savedIndex
@@ -761,7 +834,6 @@ private struct MemoryManagerSubpage: View {
                 .padding(.top, -2)
             }
         }
-        .onAppear { reload() }
         .onChange(of: indexDraft) { _, _ in
             if saved && hasUnsavedChanges { saved = false }
         }
@@ -770,13 +842,6 @@ private struct MemoryManagerSubpage: View {
             do { try await Task.sleep(for: .milliseconds(1500)); saved = false }
             catch { }
         }
-    }
-
-    private func reload() {
-        try? app.memory.ensureExists()
-        let content = app.memory.read()
-        savedIndex = content
-        indexDraft = content
     }
 
     private func saveIndex() {
@@ -799,9 +864,15 @@ private struct MemoryTopicsSubpage: View {
     @Bindable var app: AppModel
     let onBack: () -> Void
 
-    @State private var topics: [MarkdownMemoryFolder.TopicMetadata] = []
+    @State private var topics: [LoadedMemoryTopic]
     @Environment(\.colorScheme) private var scheme
     @Environment(\.colorSchemeContrast) private var contrast
+
+    init(app: AppModel, initialTopics: [LoadedMemoryTopic], onBack: @escaping () -> Void) {
+        self.app = app
+        self.onBack = onBack
+        _topics = State(initialValue: initialTopics)
+    }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -842,10 +913,11 @@ private struct MemoryTopicsSubpage: View {
                             }
                         }
                     } else {
-                        ForEach(topics, id: \.file) { topic in
+                        ForEach(topics) { topic in
                             MemoryTopicDocumentCard(
                                 app: app,
-                                topic: topic,
+                                file: topic.file,
+                                initialContent: topic.content,
                                 minEditorHeight: topics.count == 1 ? 260 : 180,
                                 onMetadataChanged: { reloadTopics() }
                             )
@@ -857,26 +929,42 @@ private struct MemoryTopicsSubpage: View {
                 .padding(.top, -2)
             }
         }
-        .onAppear { reloadTopics() }
     }
 
     private func reloadTopics() {
         try? app.memory.ensureExists()
-        topics = app.memory.topicFiles().map { app.memory.topicMetadata($0) }
+        topics = app.memory.topicFiles().map { file in
+            LoadedMemoryTopic(file: file, content: app.memory.read(file))
+        }
     }
 }
 
 private struct MemoryTopicDocumentCard: View {
     @Bindable var app: AppModel
-    let topic: MarkdownMemoryFolder.TopicMetadata
+    let file: String
     let minEditorHeight: CGFloat
     let onMetadataChanged: () -> Void
 
-    @State private var draft = ""
-    @State private var savedContent = ""
+    @State private var draft: String
+    @State private var savedContent: String
     @State private var saved = false
     @State private var errorMessage: String?
     @State private var confirmingDelete = false
+
+    init(
+        app: AppModel,
+        file: String,
+        initialContent: String,
+        minEditorHeight: CGFloat,
+        onMetadataChanged: @escaping () -> Void
+    ) {
+        self.app = app
+        self.file = file
+        self.minEditorHeight = minEditorHeight
+        self.onMetadataChanged = onMetadataChanged
+        _draft = State(initialValue: initialContent)
+        _savedContent = State(initialValue: initialContent)
+    }
 
     private var hasUnsavedChanges: Bool {
         draft != savedContent
@@ -884,17 +972,17 @@ private struct MemoryTopicDocumentCard: View {
 
     var body: some View {
         SettingsMarkdownDocumentCard(
-            fileName: topic.file,
+            fileName: file,
             draft: $draft,
             savedContent: savedContent,
             placeholder: NSLocalizedString("主题记忆内容…", comment: ""),
-            accessibilityLabel: topic.file,
-            accessibilityIdentifier: "memoryTopicEditor-\(topic.file)",
+            accessibilityLabel: file,
+            accessibilityIdentifier: "memoryTopicEditor-\(file)",
             minEditorHeight: minEditorHeight,
             saved: saved,
             errorMessage: errorMessage,
             onRevealInFinder: {
-                ToolService.revealInFinder(app.memory.root.appendingPathComponent(topic.file))
+                ToolService.revealInFinder(app.memory.root.appendingPathComponent(file))
             },
             onDelete: {
                 confirmingDelete = true
@@ -906,11 +994,6 @@ private struct MemoryTopicDocumentCard: View {
             },
             onSave: { saveTopic() }
         )
-        .onAppear {
-            let content = app.memory.read(topic.file)
-            savedContent = content
-            draft = content
-        }
         .onChange(of: draft) { _, _ in
             if saved && hasUnsavedChanges { saved = false }
         }
@@ -922,7 +1005,7 @@ private struct MemoryTopicDocumentCard: View {
         .appDialog(
             NSLocalizedString("删除主题记忆？", comment: ""),
             isPresented: $confirmingDelete,
-            message: String(format: NSLocalizedString("删除后将移除 %@，并在备份文件夹中保留副本", comment: ""), topic.file),
+            message: String(format: NSLocalizedString("删除后将移除 %@，并在备份文件夹中保留副本", comment: ""), file),
             buttons: [NSLocalizedString("删除", comment: ""), NSLocalizedString("取消", comment: "")],
             destructive: true
         ) { response in
@@ -935,8 +1018,8 @@ private struct MemoryTopicDocumentCard: View {
     private func saveTopic() {
         errorMessage = nil
         do {
-            try app.memory.replaceFile(topic.file, content: draft)
-            let reloaded = app.memory.read(topic.file)
+            try app.memory.replaceFile(file, content: draft)
+            let reloaded = app.memory.read(file)
             savedContent = reloaded
             draft = reloaded
             saved = true
@@ -949,7 +1032,7 @@ private struct MemoryTopicDocumentCard: View {
     private func deleteTopic() {
         errorMessage = nil
         do {
-            try app.memory.deleteTopicFile(topic.file, ifMatching: savedContent)
+            try app.memory.deleteTopicFile(file, ifMatching: savedContent)
             onMetadataChanged()
         } catch {
             errorMessage = error.localizedDescription
