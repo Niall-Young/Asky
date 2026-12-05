@@ -1189,13 +1189,7 @@ private struct ResultRow: View {
                 .foregroundStyle(ThemeColor.kText)
                 .layoutPriority(1)
             if let keyword {
-                Text(keyword).font(.system(size: 12)).lineLimit(1)
-                    .fixedSize(horizontal: true, vertical: false)
-                    .foregroundStyle(ThemeColor.kTextSubtle)
-                    .padding(.horizontal, 6)
-                    .frame(height: 20)
-                    .background(ThemeColor.kBackgroundNeutral,
-                                in: RoundedRectangle(cornerRadius: 10))
+                LauncherKeyCapTag(text: keyword)
             }
             Spacer(minLength: 12)
             Text(typeLabel)

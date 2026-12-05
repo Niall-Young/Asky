@@ -176,19 +176,30 @@ struct LauncherActionKeyCap: View {
         let items = Self.tokens(for: value)
         HStack(spacing: Self.tagSpacing) {
             ForEach(Array(items.enumerated()), id: \.offset) { _, token in
-                tagView(for: token)
+                LauncherKeyCapTag(token: token)
             }
         }
         .accessibilityHidden(true)
     }
+}
 
-    @ViewBuilder
-    private func tagView(for token: LauncherShortcutToken) -> some View {
-        let shape = RoundedRectangle(cornerRadius: Self.tagCornerRadius, style: .continuous)
+struct LauncherKeyCapTag: View {
+    let token: LauncherShortcutToken
+
+    init(token: LauncherShortcutToken) {
+        self.token = token
+    }
+
+    init(text: String) {
+        self.token = .text(text)
+    }
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: LauncherActionKeyCap.tagCornerRadius, style: .continuous)
         Group {
             switch token {
             case .icon(let symbol):
-                Image(mingCute: symbol, size: Self.iconSize)
+                Image(mingCute: symbol, size: LauncherActionKeyCap.iconSize)
                     .padding(.horizontal, 4)
             case .text(let label):
                 Text(label)
@@ -199,8 +210,8 @@ struct LauncherActionKeyCap: View {
             }
         }
         .foregroundStyle(ThemeColor.kTextSubtle)
-        .frame(minWidth: Self.tagMinWidth, minHeight: Self.tagHeight)
-        .frame(height: Self.tagHeight)
+        .frame(minWidth: LauncherActionKeyCap.tagMinWidth, minHeight: LauncherActionKeyCap.tagHeight)
+        .frame(height: LauncherActionKeyCap.tagHeight)
         .overlay(shape.strokeBorder(ThemeColor.kBorderPrimary, lineWidth: 1))
     }
 }
