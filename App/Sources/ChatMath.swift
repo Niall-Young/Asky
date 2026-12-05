@@ -135,14 +135,15 @@ enum ChatMathRenderer {
         return image
     }
 
-    static func render(_ formula: ChatMath.Formula, color: NSColor) -> Rendered? {
-        let key = "\(formula.display)|\(color.description)|\(formula.source)" as NSString
+    static func render(_ formula: ChatMath.Formula, color: NSColor, fontSize: CGFloat? = nil) -> Rendered? {
+        let resolvedFontSize = fontSize ?? (formula.display ? 18 : 14)
+        let key = "\(formula.display)|\(resolvedFontSize)|\(color.description)|\(formula.source)" as NSString
         if let cached = cache.object(forKey: key) { return cached }
         // Bound layout work for malformed or unexpectedly large streamed output.
         guard formula.source.count < 8192 else { return nil }
         guard let mathList = buildMathList(from: formula.source) else { return nil }
         let label = MTMathUILabel()
-        label.fontSize = formula.display ? 18 : 14
+        label.fontSize = resolvedFontSize
         label.labelMode = formula.display ? .display : .text
         label.textColor = color
         label.mathList = mathList
@@ -299,13 +300,48 @@ enum ChatMathRenderer {
 
 struct ChatMathBlock: View {
     let formula: ChatMath.Formula
+    var fontSize: CGFloat? = nil
+    var foreground: ThemeColor = ThemeColor("text")
+    var scrollable: Bool = true
     @Environment(\.colorScheme) private var colorScheme
+
     var body: some View {
-        ScrollView(.horizontal) {
-            if let rendered = ChatMathRenderer.render(formula, color: NSColor(ThemeColor("text").color(for: colorScheme))) {
-                Image(nsImage: rendered.image).accessibilityLabel(formula.source)
+        let color = NSColor(foreground.color(for: colorScheme))
+        if scrollable {
+            ScrollView(.horizontal) {
+                mathContent(color: color)
+            }
+        } else {
+            ViewThatFits(in: .horizontal) {
+                mathContent(color: color)
+                    .fixedSize(horizontal: true, vertical: true)
+                mathContent(color: color)
+                    .fixedSize(horizontal: true, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .clipped()
+                    .mask(
+                        HStack(spacing: 0) {
+                            Color.black
+                            LinearGradient(colors: [.black, .clear], startPoint: .leading, endPoint: .trailing)
+                                .frame(width: 24)
+                        }
+                    )
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func mathContent(color: NSColor) -> some View {
+        if let rendered = ChatMathRenderer.render(formula, color: color, fontSize: fontSize) {
+            Image(nsImage: rendered.image).accessibilityLabel(formula.source)
+        } else {
+            let text = Text(formula.source)
+                .font(.system(size: fontSize ?? 14, design: .monospaced))
+                .foregroundStyle(foreground.color(for: colorScheme))
+            if scrollable {
+                text.textSelection(.enabled)
             } else {
-                Text(formula.source).font(.system(size: 14, design: .monospaced)).textSelection(.enabled)
+                text
             }
         }
     }

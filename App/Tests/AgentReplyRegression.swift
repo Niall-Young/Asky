@@ -5678,6 +5678,23 @@ enum AgentReplyRegression {
                      && structuredPreview.plainText.contains("官方文档"),
                      "Structured Markdown blocks must normalize cleanly, got: \(structuredPreview)")
 
+        // LaTeX block & inline formulas must preserve math syntax for rendering without leaking $$ delimiters in plainText.
+        let mathSource = """
+        ### 公式
+
+        次日留存率，以及第 $n$ 日留存率的通用定义：
+
+        $$
+        \\text{次日留存率} = \\frac{\\text{次日仍活跃的新用户数}}{\\text{当日新增用户数}} \\times 100\\%
+        $$
+        """
+        let mathPreview = ComposerTextPreview.replySummary(mathSource)
+        precondition(mathPreview.isMarkdown, "Math reply summary must stay in Markdown mode")
+        precondition(mathPreview.inlineMarkdown.contains("$n$") && mathPreview.inlineMarkdown.contains("$\\text{次日留存率}"),
+                     "Expected inline and block math preserved for rendering, got: \(mathPreview.inlineMarkdown)")
+        precondition(!mathPreview.plainText.contains("asky-math://") && !mathPreview.plainText.contains("$$"),
+                     "Math plainText must not leak raw math URLs or $$ fences, got: \(mathPreview.plainText)")
+
         // asky-form fallback must still extract form title.
         let formSource = """
         ```asky-form
@@ -5704,17 +5721,18 @@ enum AgentReplyRegression {
             conversationID: cid,
             role: "assistant",
             text: """
-            ```swift
-            func loadArchive(limit: Int = 20) -> [Article] {
-                return store.fetchLatest(limit: limit)
-            }
+            ```python
+            import random
+
+            def sample_retention(days: int = 7) -> list[float]:
+                return [round(random.uniform(0.35, 0.72), 3) for _ in range(days)]
             ```
             """
         )
         try store.append(
             conversationID: cid,
             role: "user",
-            text: "代码块引用也看一下",
+            text: "测试回复",
             presentation: MessagePresentation(quotes: [
                 MessageQuote(sourceMessageID: codeMsg.id, text: codeMsg.text, kind: .reply)
             ])
@@ -5723,42 +5741,50 @@ enum AgentReplyRegression {
             conversationID: cid,
             role: "assistant",
             text: """
-            |文件名|title|date|excerpt|
-            | --- | --- | --- | --- |
-            |2026-12-04.md|关于重复|2026-12-04|每天做同一件事的意义|
-            |2026-11-21.md|慢一点的代价|2026-11-21|在快节奏里保留空白|
+            | 指标 | 计算口径 | 示例值 | 健康区间 | 说明 |
+            | --- | --- | --- | --- | --- |
+            | 新增用户数 | 当日首次登录去重人数 | 1,240 | — | 假数据 |
+            | 次日留存率 | $R_1$ | 62.0% | 40%–70% | 首日体验 |
             """
         )
         try store.append(
             conversationID: cid,
             role: "user",
-            text: "测试表格引用",
+            text: "测试回复",
             presentation: MessagePresentation(quotes: [
                 MessageQuote(sourceMessageID: tableMsg.id, text: tableMsg.text, kind: .reply)
             ])
         )
-        let inlineMsg = try store.append(
+        let mathMsg = try store.append(
             conversationID: cid,
             role: "assistant",
-            text: "`getAllMeditations()` 返回时已按日期从新到旧排好，详情页再用 `getMeditationBySlug` 取单篇，前面那版 `page.tsx` 能直接接上。如果你实际用的是 **Astro**、*Hugo*，或者内容存在 ~~旧 CMS~~ 里，说一声我换成对应版本。"
+            text: """
+            ### 公式
+
+            次日留存率，以及第 $n$ 日留存率的通用定义：
+
+            $$
+            \\text{次日留存率} = \\frac{\\text{次日仍活跃的新用户数}}{\\text{当日新增用户数}} \\times 100\\%
+            $$
+            """
         )
         try store.append(
             conversationID: cid,
             role: "user",
-            text: "好的，帮我看一下这个接口",
+            text: "测试回复",
             presentation: MessagePresentation(quotes: [
-                MessageQuote(sourceMessageID: inlineMsg.id, text: inlineMsg.text, kind: .reply)
+                MessageQuote(sourceMessageID: mathMsg.id, text: mathMsg.text, kind: .reply)
             ])
         )
 
         let model = AgentModel(app: app)
-        model.addQuote(inlineMsg.text, sourceMessageID: inlineMsg.id, kind: .reply)
+        model.addQuote(mathMsg.text, sourceMessageID: mathMsg.id, kind: .reply)
 
         let controller = AgentWindowController(model: model, presentation: WindowPresentation())
         controller.show()
         let window = NSApplication.shared.windows.first { $0.title == "Asky AI" }!
         defer { window.orderOut(nil) }
-        window.setContentSize(NSSize(width: 620, height: 820))
+        window.setContentSize(NSSize(width: 620, height: 860))
 
         func descendants(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(descendants) }
         func capture(_ appearanceName: NSAppearance.Name, to path: String) async throws {
@@ -5769,11 +5795,11 @@ enum AgentReplyRegression {
             let quoteViews = descendants(window.contentView!).filter {
                 String(describing: type(of: $0)) == "QuotePreviewNSView"
             }
-            precondition(quoteViews.count >= 4,
-                         "Expected QuotePreviewNSView instances in sent cards and composer banner, found \(quoteViews.count)")
+            precondition(quoteViews.count >= 1,
+                         "Expected QuotePreviewNSView instance in composer banner, found \(quoteViews.count)")
             for view in quoteViews {
                 precondition(view.bounds.width > 20 && view.bounds.height > 12 && view.bounds.height <= 48,
-                             "QuotePreviewNSView bounds out of 1-2 line range: \(view.bounds)")
+                             "QuotePreviewNSView bounds out of compact range: \(view.bounds)")
             }
             let surface = window.contentView!
             let bitmap = surface.bitmapImageRepForCachingDisplay(in: surface.bounds)!

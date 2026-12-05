@@ -113,7 +113,7 @@ enum ComposerTextPreview {
                 let afterOpen = trimmed.dropFirst(2).trimmingCharacters(in: .whitespaces)
                 if afterOpen.hasSuffix("$$"), afterOpen.count >= 2 {
                     let inner = singleLine(String(afterOpen.dropLast(2)))
-                    if !inner.isEmpty { segments.append(escapeInlineMarkdown(inner)) }
+                    if !inner.isEmpty { segments.append("$\(inner)$") }
                     index += 1
                 } else {
                     var mathParts: [String] = afterOpen.isEmpty ? [] : [String(afterOpen)]
@@ -129,7 +129,32 @@ enum ComposerTextPreview {
                         if !candidate.isEmpty { mathParts.append(candidate) }
                     }
                     let joined = singleLine(mathParts.joined(separator: " "))
-                    if !joined.isEmpty { segments.append(escapeInlineMarkdown(joined)) }
+                    if !joined.isEmpty { segments.append("$\(joined)$") }
+                }
+                continue
+            }
+
+            if trimmed.hasPrefix("\\[") {
+                let afterOpen = trimmed.dropFirst(2).trimmingCharacters(in: .whitespaces)
+                if afterOpen.hasSuffix("\\]"), afterOpen.count >= 2 {
+                    let inner = singleLine(String(afterOpen.dropLast(2)))
+                    if !inner.isEmpty { segments.append("$\(inner)$") }
+                    index += 1
+                } else {
+                    var mathParts: [String] = afterOpen.isEmpty ? [] : [String(afterOpen)]
+                    index += 1
+                    while index < lines.count {
+                        let candidate = lines[index].trimmingCharacters(in: .whitespaces)
+                        index += 1
+                        if candidate.hasSuffix("\\]") {
+                            let beforeClose = candidate.dropLast(2).trimmingCharacters(in: .whitespaces)
+                            if !beforeClose.isEmpty { mathParts.append(String(beforeClose)) }
+                            break
+                        }
+                        if !candidate.isEmpty { mathParts.append(candidate) }
+                    }
+                    let joined = singleLine(mathParts.joined(separator: " "))
+                    if !joined.isEmpty { segments.append("$\(joined)$") }
                 }
                 continue
             }
@@ -481,11 +506,20 @@ enum ComposerTextPreview {
     }
 
     private static func extractPlainText(fromInlineMarkdown markdown: String) -> String {
+        let withMath = ChatMath.markdown(markdown)
         if let parsed = try? AttributedString(
-            markdown: markdown,
+            markdown: withMath,
             options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace)
         ) {
-            return singleLine(String(parsed.characters))
+            var plain = ""
+            for run in parsed.runs {
+                if let url = run.imageURL, let formula = ChatMath.formula(url) {
+                    plain.append(formula.source)
+                } else {
+                    plain.append(contentsOf: parsed[run.range].characters)
+                }
+            }
+            return singleLine(plain)
         }
         return singleLine(MarkdownContent(markdown).renderPlainText())
     }
@@ -623,14 +657,41 @@ private final class QuotePreviewNSView: NSView {
             return NSAttributedString(string: key.content.plainText, attributes: baseAttributes)
         }
 
+        let mathPrepared = ChatMath.markdown(key.content.inlineMarkdown)
+            .replacingOccurrences(of: "\n\n", with: " ")
+            .replacingOccurrences(of: "\n", with: " ")
         let parsed = (try? AttributedString(
-            markdown: key.content.inlineMarkdown,
+            markdown: mathPrepared,
             options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace)
         )) ?? AttributedString(key.content.plainText)
 
         let result = NSMutableAttributedString()
         let codeFont = NSFont.monospacedSystemFont(ofSize: max(11, key.fontSize - 1), weight: .regular)
+        let maxInlineMathHeight: CGFloat = key.lineLimit == 1 ? ceil(key.fontSize * 1.45) : ceil(key.fontSize * 1.9)
         for run in parsed.runs {
+            if let url = run.imageURL, let formula = ChatMath.formula(url) {
+                let inlineFormula = ChatMath.Formula(source: formula.source, display: false)
+                if let rendered = ChatMathRenderer.render(inlineFormula, color: key.foreground, fontSize: key.fontSize) {
+                    let rawSize = rendered.image.size
+                    let scale = rawSize.height > maxInlineMathHeight
+                        ? (maxInlineMathHeight / max(1, rawSize.height))
+                        : 1.0
+                    let attachment = NSTextAttachment()
+                    attachment.image = rendered.image
+                    attachment.bounds = NSRect(
+                        x: 0,
+                        y: -rendered.descent * scale,
+                        width: rawSize.width * scale,
+                        height: rawSize.height * scale
+                    )
+                    let fragment = NSMutableAttributedString(attachment: attachment)
+                    fragment.addAttribute(.paragraphStyle, value: paragraph, range: NSRange(location: 0, length: fragment.length))
+                    result.append(fragment)
+                } else {
+                    result.append(NSAttributedString(string: formula.source, attributes: baseAttributes))
+                }
+                continue
+            }
             let intent = run.inlinePresentationIntent ?? []
             var text = String(parsed[run.range].characters)
             var attributes = baseAttributes
@@ -1209,6 +1270,101 @@ private struct PastedTextPreviewPopover: View {
 
 // MARK: - Creative Sent Message Presentation
 
+private struct QuoteNaturalHeightKey: PreferenceKey {
+    static let defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
+        value = max(value, nextValue())
+    }
+}
+
+private struct QuotePreviewHeightClampLayout: Layout {
+    let maxHeight: CGFloat
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        guard let content = subviews.first else { return .zero }
+        let natural = content.sizeThatFits(ProposedViewSize(width: proposal.width, height: nil))
+        let width = proposal.width.map { min(natural.width, $0) } ?? natural.width
+        return CGSize(width: width, height: min(natural.height, maxHeight))
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        guard let content = subviews.first else { return }
+        let natural = content.sizeThatFits(ProposedViewSize(width: bounds.width, height: nil))
+        content.place(
+            at: bounds.origin,
+            anchor: .topLeading,
+            proposal: ProposedViewSize(width: bounds.width, height: natural.height)
+        )
+    }
+}
+
+private struct SentReplyMarkdownPreview: View {
+    let text: String
+    var maxHeight: CGFloat = 132
+    @State private var isOverflowing = false
+    @Environment(\.colorScheme) private var colorScheme
+
+    var body: some View {
+        let parts = ChatFormParser.parse(text, streaming: false)
+        let content = Group {
+            if parts.isEmpty {
+                Text(NSLocalizedString("回复消息", comment: ""))
+                    .font(.system(size: 12.5))
+                    .foregroundStyle(ThemeColor.kTextSubtle.color(for: colorScheme))
+            } else {
+                VStack(alignment: .leading, spacing: 6) {
+                    ForEach(parts) { part in
+                        switch part.content {
+                        case .markdown(let body):
+                            let trimmed = body.trimmingCharacters(in: .whitespacesAndNewlines)
+                            if !trimmed.isEmpty {
+                                ChatMarkdownView(text: trimmed, compactQuote: true)
+                                    .environment(\.chatMarkdownInBubble, true)
+                            }
+                        case .form(let form):
+                            let summary = ComposerTextPreview.singleLine(
+                                form.title ?? form.fields.map(\.label).joined(separator: "、")
+                            )
+                            if !summary.isEmpty {
+                                Text(summary)
+                                    .font(.system(size: 12.5))
+                                    .foregroundStyle(ThemeColor.kTextSubtle.color(for: colorScheme))
+                                    .lineLimit(2)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        let clamped = QuotePreviewHeightClampLayout(maxHeight: maxHeight) {
+            content
+                .background(
+                    GeometryReader { proxy in
+                        Color.clear.preference(key: QuoteNaturalHeightKey.self, value: proxy.size.height)
+                    }
+                )
+        }
+        .clipped()
+        .onPreferenceChange(QuoteNaturalHeightKey.self) { height in
+            let next = height > maxHeight + 1
+            if isOverflowing != next { isOverflowing = next }
+        }
+
+        if isOverflowing {
+            clamped.mask(
+                VStack(spacing: 0) {
+                    Color.black
+                    LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom)
+                        .frame(height: 24)
+                }
+            )
+        } else {
+            clamped
+        }
+    }
+}
+
 /// Muse-style sent quote card designed to sit tucked right behind the user's reply bubble.
 struct SentQuoteBubbleCard: View {
     let quotes: [MessageQuote]
@@ -1239,16 +1395,22 @@ struct SentQuoteBubbleCard: View {
                         activeFullQuote = quote
                     }
                 } label: {
-                    QuotePreviewText(
-                        content: preview,
-                        fontSize: 13,
-                        lineLimit: 2,
-                        lineSpacing: 3,
-                        shrinkToFit: true,
-                        foreground: NSColor(ThemeColor.kTextSubtle.color(for: colorScheme)),
-                        codeBackground: codeBackground
-                    )
-                    .fixedSize(horizontal: false, vertical: true)
+                    Group {
+                        if isReply, !quote.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                            SentReplyMarkdownPreview(text: quote.text)
+                        } else {
+                            QuotePreviewText(
+                                content: preview,
+                                fontSize: 13,
+                                lineLimit: 2,
+                                lineSpacing: 3,
+                                shrinkToFit: true,
+                                foreground: NSColor(ThemeColor.kTextSubtle.color(for: colorScheme)),
+                                codeBackground: codeBackground
+                            )
+                            .fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
                     .allowsHitTesting(false)
                     .contentShape(Rectangle())
                 }
