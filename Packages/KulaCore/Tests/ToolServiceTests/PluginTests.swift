@@ -242,6 +242,47 @@ private func waitUntilGone(_ pid: pid_t, attempts: Int = 60) async -> Bool {
         #expect(kill(unregistered, 0) == 0)
         kill(unregistered, SIGKILL); kill(p.processIdentifier, SIGKILL)
     }
+    @Test func repeatedCancellationKeepsOneSnapshotAndStillReportsTimeout() async throws {
+        let early = FileManager.default.temporaryDirectory.appending(path: "asky-twice-early-\(UUID().uuidString).pid")
+        let late = FileManager.default.temporaryDirectory.appending(path: "asky-twice-late-\(UUID().uuidString).pid")
+        defer { try? FileManager.default.removeItem(at: early); try? FileManager.default.removeItem(at: late) }
+        let script = "trap \"\" TERM; sleep 30 & echo $! > \(early.path); sleep 0.6; sleep 30 & echo $! > \(late.path); wait"
+        let p = Process()
+        p.executableURL = URL(filePath: "/bin/sh"); p.arguments = ["-c", script]
+        p.standardOutput = FileHandle.nullDevice; p.standardError = FileHandle.nullDevice
+        let control = PluginProcessControl()
+        try control.launch(p)
+        try await Task.sleep(for: .milliseconds(300))
+        control.cancel()
+        // The late starter exists by now, so a second call would see it if it snapshotted again.
+        try await Task.sleep(for: .milliseconds(800))
+        control.cancel(timedOut: true)
+        // The second call still refines the reported reason.
+        #expect(throws: ToolError.self) { try control.check() }
+        try await Task.sleep(for: .milliseconds(1200))
+        let registered = try descendantPID(early), unregistered = try descendantPID(late)
+        // Only the first call snapshotted: the late starter is still untouched.
+        #expect(await waitUntilGone(registered, attempts: 20))
+        #expect(kill(unregistered, 0) == 0)
+        kill(unregistered, SIGKILL); kill(p.processIdentifier, SIGKILL)
+    }
+    @Test func aGroupWhoseLeaderIsNoLongerOursIsSkippedEntirely() async throws {
+        let marker = FileManager.default.temporaryDirectory.appending(path: "asky-leader-\(UUID().uuidString).pid")
+        defer { try? FileManager.default.removeItem(at: marker) }
+        let p = Process()
+        p.executableURL = URL(filePath: "/bin/sh"); p.arguments = ["-c", "sleep 30 & echo $! > \(marker.path); wait"]
+        p.standardOutput = FileHandle.nullDevice; p.standardError = FileHandle.nullDevice
+        try p.run()
+        try await Task.sleep(for: .milliseconds(300))
+        let leader = try #require(PluginProcessTree.identity(of: p.processIdentifier))
+        let member = try descendantPID(marker)
+        #expect(PluginProcessTree.members(ofGroup: p.processIdentifier, startedAfter: leader).map(\.pid).contains(member))
+        // Same id, different start time: the group id was recycled, so nothing in it is ours.
+        let foreign = PluginProcessTree.Entry(pid: leader.pid, parent: leader.parent, group: leader.group,
+                                               startSeconds: leader.startSeconds - 1, startMicroseconds: leader.startMicroseconds)
+        #expect(PluginProcessTree.members(ofGroup: p.processIdentifier, startedAfter: foreign).isEmpty)
+        p.terminate(); kill(member, SIGKILL)
+    }
     @Test func pluginTimeoutStillReleasesTheWriteLock() async throws {
         let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }

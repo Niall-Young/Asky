@@ -14,6 +14,7 @@ final class PluginProcessControl: @unchecked Sendable {
     private var children: [PluginProcessControl] = []
     private var cancelled = false
     private var timedOut = false
+    private var signalled = false
     func launch(_ process: Process) throws {
         lock.lock(); defer { lock.unlock() }
         if timedOut { throw ToolError(.timeout, CoreLocalization.text("进程执行超时")) }
@@ -37,8 +38,15 @@ final class PluginProcessControl: @unchecked Sendable {
     }
 
     func cancel(timedOut: Bool = false) {
-        lock.lock(); cancelled = true; self.timedOut = self.timedOut || timedOut; let launched = processes; let nested = children; lock.unlock()
+        lock.lock()
+        cancelled = true; self.timedOut = self.timedOut || timedOut
+        // A timer and a defer both land here: snapshotting and signalling happen once, while the
+        // reported reason may still be refined by a later call.
+        let first = !signalled; signalled = true
+        let launched = processes, nested = children
+        lock.unlock()
         for child in nested { child.cancel(timedOut: timedOut) }
+        guard first else { return }
         // Every launched process, not only the running ones: a child that already exited on its
         // own still has a process group whose members keep our pipes open.
         for registration in launched {
@@ -51,7 +59,8 @@ final class PluginProcessControl: @unchecked Sendable {
             if p.isRunning { p.terminate() }
             PluginProcessTree.signal(tree, SIGTERM)
             DispatchQueue.global().asyncAfter(deadline: .now() + 0.5) {
-                if p.isRunning { kill(pid, SIGKILL) }
+                // Identity-checked like every other signal: a recycled pid is never hit.
+                if let identity = registration.identity { PluginProcessTree.signal([identity], SIGKILL) }
                 PluginProcessTree.signal(tree, SIGKILL)
             }
         }
@@ -96,6 +105,12 @@ enum PluginProcessTree {
     static func members(ofGroup group: pid_t, startedAfter bound: Entry? = nil) -> [Entry] {
         // Never touch the group this process itself belongs to.
         guard group > 1, group != getpgrp() else { return [] }
+        if let bound, let leader = entry(for: group),
+           leader.startSeconds != bound.startSeconds || leader.startMicroseconds != bound.startMicroseconds {
+            // The id now leads a different process: this is not the group we launched, and the
+            // start-time bound cannot tell a newer unrelated group apart from ours.
+            return []
+        }
         let all = allEntries().filter { entry in
             guard let bound else { return true }
             return entry.startSeconds > bound.startSeconds
