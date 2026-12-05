@@ -409,6 +409,8 @@ public struct HistorySearchFilter: Sendable, Hashable {
 public struct ConversationStore: Sendable {
     let db: Database
     public init(_ store: LocalStore) { db = store.db }
+    /// Reads through an already-open connection, e.g. an isolated background reader.
+    public init(database: Database) { db = database }
 
     public func create(title: String, now: Date = Date()) throws -> String {
         let id = UUID().uuidString
@@ -522,6 +524,27 @@ public struct ConversationStore: Sendable {
             ORDER BY m.created_at DESC LIMIT ?
             """, args)) ?? []
         return rows.map(Self.decode)
+    }
+
+    /// Keyword recall through an isolated read connection when the store is file-backed, so a long
+    /// short-token `LIKE` scan never holds the lock the main thread needs for its own reads and
+    /// writes. In-memory stores have no second connection and fall back to the shared one.
+    public func searchIsolated(_ text: String, limit: Int = 20,
+                               filter: HistorySearchFilter = HistorySearchFilter()) -> [StoredMessage] {
+        guard let reader = db.isolatedReader() else {
+            return search(text, limit: limit, filter: filter)
+        }
+        return ConversationStore(database: reader).search(text, limit: limit, filter: filter)
+    }
+
+    /// Subset of `ids` that still exists, so a recall computed on an isolated snapshot never
+    /// resurrects rows deleted while the background read was running.
+    public func existingMessageIDs(_ ids: [String]) -> Set<String> {
+        guard !ids.isEmpty else { return [] }
+        let placeholders = Array(repeating: "?", count: ids.count).joined(separator: ",")
+        let rows = (try? db.query("SELECT id FROM messages WHERE id IN (\(placeholders))",
+                                  ids.map { $0 as SQLBindable? })) ?? []
+        return Set(rows.compactMap { $0.string("id") })
     }
 
     /// Global transcript projection; IDs remain owned by their original storage segment.

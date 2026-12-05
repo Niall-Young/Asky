@@ -755,12 +755,17 @@ final class AgentModel {
     private func relevantHistorySnippets(_ pending: PendingRelevantHistory?) async -> [ContextSnippet] {
         guard let pending else { return [] }
         let history = store
-        let hits = await Task.detached(priority: .userInitiated) {
-            history.search(pending.query, filter: HistorySearchFilter(
+        // An isolated read connection keeps the scan off the primary connection's lock, so appending
+        // the next message on the main thread never waits for a full short-token LIKE scan.
+        let recalled = await Task.detached(priority: .userInitiated) {
+            history.searchIsolated(pending.query, filter: HistorySearchFilter(
                 roles: ["user", "assistant"],
                 excludingConversationID: pending.conversationID,
                 excludingMessageIDs: pending.excludedMessageIDs))
         }.value
+        // The isolated read saw its own snapshot: drop anything deleted while it was running.
+        let alive = store.existingMessageIDs(recalled.map(\.id))
+        let hits = recalled.filter { alive.contains($0.id) }
         var relevantBudget = 3_000
         let relevant = hits.filter {
             let count = ConversationStore.contextByteCount($0)

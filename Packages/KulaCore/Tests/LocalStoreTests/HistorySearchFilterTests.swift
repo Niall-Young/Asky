@@ -64,4 +64,60 @@ import LocalStore
         #expect(history.search("   ").isEmpty)
         #expect(history.search("100%").isEmpty)
     }
+
+    /// Regression: background recall must not share the primary connection's lock. An isolated reader
+    /// keeps its own connection, so a long scan there cannot stall appends on the main thread.
+    @Test func isolatedReaderKeepsItsOwnConnectionAndWritesStillProceed() throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let local = try LocalStore(root: root)
+        let history = ConversationStore(local)
+        let cid = try history.create(title: "isolated")
+        for index in 0..<20 {
+            try history.append(conversationID: cid, role: "user", text: "会议纪要 \(index)")
+        }
+
+        let reader = try #require(local.db.isolatedReader(), "file-backed stores must expose an isolated reader")
+        // Hold a read transaction open on the reader for the whole test.
+        try reader.execute("BEGIN")
+        #expect(try reader.scalarInt("SELECT COUNT(*) FROM messages") == 20)
+
+        // A write on the primary connection must still succeed while the reader holds its snapshot.
+        // Sharing one handle would fail here with "cannot start a transaction within a transaction".
+        let appended = try history.append(conversationID: cid, role: "user", text: "会议纪要 新增")
+        #expect(history.message(appended.id, conversationID: cid)?.text == "会议纪要 新增")
+        #expect(try reader.scalarInt("SELECT COUNT(*) FROM messages") == 20)
+        try reader.execute("ROLLBACK")
+
+        // Isolated recall must return exactly what the shared connection returns.
+        let filter = HistorySearchFilter(roles: ["user", "assistant"])
+        #expect(history.searchIsolated("会议", limit: 5, filter: filter).map(\.id)
+                == history.search("会议", limit: 5, filter: filter).map(\.id))
+    }
+
+    @Test func inMemoryStoresFallBackToTheSharedConnection() throws {
+        let (local, history) = try makeHistory()
+        #expect(local.db.isolatedReader() == nil, "in-memory data lives only in the original handle")
+        let cid = try history.create(title: "memory")
+        let message = try history.append(conversationID: cid, role: "user", text: "会议纪要")
+        #expect(history.searchIsolated("会议", limit: 5).map(\.id) == [message.id])
+        #expect(history.existingMessageIDs([message.id, "missing"]) == [message.id])
+    }
+
+    @Test func existingMessageIDsDropsRowsDeletedDuringAnIsolatedRead() throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let local = try LocalStore(root: root)
+        let history = ConversationStore(local)
+        let cid = try history.create(title: "deleted")
+        let kept = try history.append(conversationID: cid, role: "user", text: "会议纪要 保留")
+        let removed = try history.append(conversationID: cid, role: "user", text: "会议纪要 删除")
+
+        // The isolated snapshot still contains both rows; the revalidation must drop the deleted one.
+        let recalled = history.searchIsolated("会议", limit: 5).map(\.id)
+        #expect(recalled == [removed.id, kept.id])
+        try local.db.run("DELETE FROM messages WHERE id = ?", [removed.id])
+        #expect(history.existingMessageIDs(recalled) == [kept.id])
+        #expect(history.existingMessageIDs([]).isEmpty)
+    }
 }
