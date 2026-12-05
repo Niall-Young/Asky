@@ -15,7 +15,7 @@ enum AgentMenuLayout {
     static let iconSize: CGFloat = 16
     static let iconSlotWidth: CGFloat = 20
     static let iconSpacing: CGFloat = 10
-    static let rowFont: Font = .system(size: 13, weight: .medium)
+    static let rowFont: Font = .system(size: 14, weight: .medium)
 }
 
 /// One row of the chat header menu.
