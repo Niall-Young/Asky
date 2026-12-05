@@ -13,6 +13,11 @@ private struct LoadedMemoryTopic: Identifiable, Hashable {
     var id: String { file }
 }
 
+/// Subpages other windows can reveal directly, such as the chat header menu.
+enum AgentSettingsDeepLink: Hashable {
+    case soul, memory
+}
+
 private enum AgentSettingsRoute: Hashable {
     case soul(initialContent: String)
     case memory(initialContent: String)
@@ -51,6 +56,16 @@ struct AgentSettingsView: View {
         path.append(.memoryTopics(initialTopics: loaded))
     }
 
+    private func consumePendingRoute() {
+        guard let route = app.pendingAgentSettingsRoute, app.settingsTab == SettingsPage.data.rawValue else { return }
+        app.pendingAgentSettingsRoute = nil
+        path.removeAll()
+        switch route {
+        case .soul: openSoul()
+        case .memory: openMemory()
+        }
+    }
+
     private func popTop() {
         guard !path.isEmpty else { return }
         path.removeLast()
@@ -75,8 +90,15 @@ struct AgentSettingsView: View {
                 }
             }
         }
-        .onAppear { refreshCardMetadata() }
-        .onChange(of: app.settingsTab) { _, _ in path.removeAll() }
+        .onAppear {
+            refreshCardMetadata()
+            consumePendingRoute()
+        }
+        .onChange(of: app.settingsTab) { _, _ in
+            path.removeAll()
+            consumePendingRoute()
+        }
+        .onChange(of: app.pendingAgentSettingsRoute) { _, _ in consumePendingRoute() }
         .onChange(of: path) { _, newValue in
             if newValue.isEmpty { refreshCardMetadata() }
         }

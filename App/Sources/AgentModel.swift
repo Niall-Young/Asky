@@ -97,19 +97,21 @@ final class AgentModel {
 
     var shortcutPreferences: SettingsPreferences { app.preferences }
 
-    var avatarColor: AgentAvatarColor {
-        get { AgentAvatarColor(rawValue: app.preferences.agentAvatarColor) ?? .blue }
-        set { app.preferences.agentAvatarColor = newValue.rawValue }
+    var brandColor: BrandColor {
+        get { app.brandColor }
+        set { app.brandColor = newValue }
     }
 
-    var avatarShape: AgentAvatarShape {
-        get { AgentAvatarShape(rawValue: app.preferences.agentAvatarShape) ?? .monster }
-        set { app.preferences.agentAvatarShape = newValue.rawValue }
+    func openModelSettings() { app.openSettings(.model) }
+    func openPersonaSettings() { app.openSettings(.data, agentRoute: .soul) }
+    func openMemorySettings() { app.openSettings(.data, agentRoute: .memory) }
+
+    var canClearConversationHistory: Bool {
+        !app.isCleaningConversationHistory && app.activeConversationIDs.isEmpty
     }
 
-    var avatarExpression: AgentAvatarExpression {
-        get { AgentAvatarExpression(rawValue: app.preferences.agentAvatarExpression) ?? .smile }
-        set { app.preferences.agentAvatarExpression = newValue.rawValue }
+    func clearConversationHistory() {
+        Task { await app.clearConversationHistory() }
     }
 
     var pluginManager: PluginManager { app.tools.plugins }

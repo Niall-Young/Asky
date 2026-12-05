@@ -372,7 +372,11 @@ private struct ChatFormOptionRow: View {
         if !active {
             return (scheme == .dark ? Color.white : Color.black).opacity(0.32)
         }
-        return ThemeColor.kBackgroundPrimary.color(for: scheme)
+        return SettingsPalette.brandTint(scheme)
+    }
+
+    private var selectedBadgeForeground: Color {
+        active ? SettingsPalette.brandForeground(scheme) : ThemeColor("textInverted").color(for: scheme)
     }
 
     var body: some View {
@@ -425,7 +429,7 @@ private struct ChatFormOptionRow: View {
                 ZStack {
                     Circle().fill(selectedBadgeFill)
                     Image(mingCute: "checkmark", size: 8.5)
-                        .foregroundStyle(ThemeColor("textInverted").color(for: scheme))
+                        .foregroundStyle(selectedBadgeForeground)
                 }
                 .frame(width: ChatFormMetrics.optionIndicatorSize, height: ChatFormMetrics.optionIndicatorSize)
                 .opacity(selected ? 1 : 0)
@@ -436,7 +440,7 @@ private struct ChatFormOptionRow: View {
                 if selected {
                     box.fill(selectedBadgeFill)
                     Image(mingCute: "checkmark", size: 8.5)
-                        .foregroundStyle(ThemeColor("textInverted").color(for: scheme))
+                        .foregroundStyle(selectedBadgeForeground)
                 } else {
                     box.fill(SolidWindowPalette.inputBackground(scheme))
                     box.strokeBorder(

@@ -3955,8 +3955,8 @@ enum AgentReplyRegression {
         model.draft = ""
         for (appearance, name) in [(NSAppearance.Name.aqua, "light"), (.darkAqua, "dark")] {
             window.appearance = NSAppearance(named: appearance)
-            for color in AgentAvatarColor.allCases {
-                model.avatarColor = color
+            for color in BrandColor.allCases {
+                model.brandColor = color
                 try await Task.sleep(for: .milliseconds(200))
                 let text = descendants(window.contentView!).compactMap { $0 as? ChatSelectableTextView }.first { $0.string.contains("平方根") }!
                 window.makeFirstResponder(text)
@@ -4017,7 +4017,7 @@ enum AgentReplyRegression {
                 precondition((window.firstResponder as? NSTextView)?.isEditable == true, "Add to Chat must focus the composer")
             }
         }
-        model.avatarColor = .purple
+        model.brandColor = .purple
         model.draft = "这里的立方根是什么意思？"
         try await Task.sleep(for: .milliseconds(300))
         try capture("draft", window: window)
@@ -4810,27 +4810,20 @@ enum AgentReplyRegression {
         }
         try await reactionRegression(app: app, capture: CommandLine.arguments.contains("--reactions-preview"))
         if CommandLine.arguments.contains("--reactions-preview") { return }
-        if CommandLine.arguments.contains("--avatar-preview") {
+        if CommandLine.arguments.contains("--brand-preview") {
             let legacy = try JSONDecoder().decode(SettingsPreferences.self, from: Data(#"{"agentAvatarColor":"yellow","showDockIcon":true}"#.utf8))
-            precondition(legacy.agentAvatarShape == "monster" && legacy.agentAvatarExpression == "smile")
-            precondition(legacy.agentAvatarColor == "yellow" && legacy.showDockIcon)
+            precondition(legacy.brandColor == BrandColor.purple.rawValue && legacy.showDockIcon, "Brand color must default to purple")
             let model = AgentModel(app: app)
-            app.preferences.agentAvatarColor = "pink"
-            precondition(model.avatarColor == .pink)
-            app.preferences.agentAvatarColor = "green"
-            precondition(model.avatarColor == .green)
-            model.avatarShape = .ghost
-            model.avatarExpression = .sunglasses
-            model.avatarColor = .yellow
+            precondition(model.brandColor == .purple && BrandTheme.shared.color == .purple)
+            app.preferences.brandColor = "pink"
+            precondition(model.brandColor == .pink && BrandTheme.shared.color == .pink)
+            model.brandColor = .orange
             let saved = app.store.codableSetting(SettingsPreferences.key, as: SettingsPreferences.self)!
-            precondition(saved.agentAvatarShape == "ghost" && saved.agentAvatarExpression == "sunglasses" && saved.agentAvatarColor == "yellow")
+            precondition(saved.brandColor == "orange")
             let reopened = try AppModel(root: root)
-            let restored = AgentModel(app: reopened)
-            precondition(restored.avatarShape == .ghost && restored.avatarExpression == .sunglasses && restored.avatarColor == .yellow)
-            model.avatarShape = .monster
-            model.avatarExpression = .smile
-            model.avatarColor = .blue
-            print("Avatar preferences passed: old settings, legacy colors, independent choices and disk reload")
+            precondition(AgentModel(app: reopened).brandColor == .orange && BrandTheme.shared.color == .orange)
+            model.brandColor = .purple
+            print("Brand color preferences passed: purple default, live theme sync and disk reload")
             let controller = AgentWindowController(model: model, presentation: WindowPresentation())
             controller.show()
             runPreview(controller, application: application)

@@ -15,20 +15,19 @@ enum SettingsPalette {
         _ = opaque
         return SolidWindowPalette.settingsWindowBackground(scheme)
     }
-    /// Monochrome control accent so switches, focus rings, and prominent controls stay black-and-white.
-    static func monochromeTint(_ scheme: ColorScheme) -> Color {
-        scheme == .dark
-            ? Color(.sRGB, white: 0.96, opacity: 1)
-            : Color(.sRGB, red: 0.11, green: 0.115, blue: 0.13, opacity: 1)
+    /// Brand accent shared by switches, prominent buttons and selected controls.
+    @MainActor
+    static func brandTint(_ scheme: ColorScheme) -> Color {
+        BrandTheme.shared.color.color(for: scheme)
     }
-    /// On macOS < 26 dark mode, NSSwitch has a solid white thumb knob; keep a readable dark-neutral
-    /// track instead of 96% white, while preserving the exact monochrome tint on macOS 26+ Liquid Glass.
+    /// Label and glyph color drawn on a filled brand surface.
+    @MainActor
+    static func brandForeground(_ scheme: ColorScheme) -> Color {
+        BrandTheme.shared.color.foreground(for: scheme)
+    }
     @MainActor
     static func switchTint(_ scheme: ColorScheme) -> Color {
-        if scheme == .dark, SurfaceCompatibility.useLegacyMaterial {
-            return Color(.sRGB, white: 0.42, opacity: 1)
-        }
-        return monochromeTint(scheme)
+        brandTint(scheme)
     }
     static func focusBorder(_ scheme: ColorScheme, contrast: ColorSchemeContrast = .standard) -> Color {
         let boost: Double = contrast == .increased ? 0.16 : 0

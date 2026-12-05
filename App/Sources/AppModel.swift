@@ -176,6 +176,9 @@ final class AppModel {
             if preferences.liquidGlass != oldValue.liquidGlass {
                 SurfaceCompatibility.state.liquidGlassEnabled = preferences.liquidGlass
             }
+            if preferences.brandColor != oldValue.brandColor {
+                BrandTheme.shared.color = brandColor
+            }
             if preferences.automaticUpdates != oldValue.automaticUpdates {
                 updater.setAutomatic(preferences.automaticUpdates)
             }
@@ -193,6 +196,20 @@ final class AppModel {
 
     func openSettings(permissions: Bool = false) {
         if permissions { settingsTab = "permissions" }
+        onOpenSettings?()
+    }
+
+    var brandColor: BrandColor {
+        get { BrandColor(rawValue: preferences.brandColor) ?? .purple }
+        set { preferences.brandColor = newValue.rawValue }
+    }
+
+    /// Agent settings subpage to reveal the next time the 智能体 page is shown.
+    var pendingAgentSettingsRoute: AgentSettingsDeepLink?
+
+    func openSettings(_ page: SettingsPage, agentRoute: AgentSettingsDeepLink? = nil) {
+        pendingAgentSettingsRoute = agentRoute
+        settingsTab = page.rawValue
         onOpenSettings?()
     }
 
@@ -425,6 +442,7 @@ final class AppModel {
         let savedPreferences = store.codableSetting(SettingsPreferences.key, as: SettingsPreferences.self) ?? SettingsPreferences()
         preferences = savedPreferences
         SurfaceCompatibility.state.liquidGlassEnabled = savedPreferences.liquidGlass
+        BrandTheme.shared.color = BrandColor(rawValue: savedPreferences.brandColor) ?? .purple
         launchLanguage = savedPreferences.language
 
         let confirmations = ConfirmationCenter()

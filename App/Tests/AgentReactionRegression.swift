@@ -161,7 +161,7 @@ extension AgentReplyRegression {
                 try store.append(conversationID: cid, role: "user", text: sample)
                 let model = AgentModel(app: app)
                 model.open(cid)
-                model.avatarColor = .yellow
+                model.brandColor = .yellow
                 model.beginResponse(taskID: "hover-reaction")
                 model.handle(.message(taskID: "hover-reaction", "<asky-reaction>🤖</asky-reaction>\n" + reply), conversationID: cid)
                 model.handle(.taskState(taskID: "hover-reaction", .completed), conversationID: cid)
@@ -271,7 +271,7 @@ extension AgentReplyRegression {
         let userMessage = try store.append(conversationID: cid, role: "user", text: userText)
         let model = AgentModel(app: app)
         model.open(cid)
-        model.avatarColor = .blue
+        model.brandColor = .purple
         model.beginResponse(taskID: "menu-turn")
         model.handle(.message(taskID: "menu-turn", "<asky-reaction>😊</asky-reaction>\n" + replyText), conversationID: cid)
         model.handle(.taskState(taskID: "menu-turn", .completed), conversationID: cid)
@@ -446,7 +446,7 @@ extension AgentReplyRegression {
         try store.append(conversationID: cid, role: "user", text: userText)
         let model = AgentModel(app: app)
         model.open(cid)
-        model.avatarColor = .yellow
+        model.brandColor = .yellow
         model.beginResponse(taskID: "swap-turn")
         model.handle(.message(taskID: "swap-turn", "<asky-reaction>🤖</asky-reaction>\n" + replyText), conversationID: cid)
         model.handle(.taskState(taskID: "swap-turn", .completed), conversationID: cid)
@@ -524,7 +524,7 @@ extension AgentReplyRegression {
 
         let model = AgentModel(app: app)
         model.open(cid)
-        model.avatarColor = .blue
+        model.brandColor = .purple
 
         let controller = AgentWindowController(model: model, presentation: WindowPresentation())
         controller.show()
@@ -737,7 +737,7 @@ extension AgentReplyRegression {
 
         let model = AgentModel(app: app)
         model.open(cid)
-        model.avatarColor = .blue
+        model.brandColor = .purple
 
         let controller = AgentWindowController(model: model, presentation: WindowPresentation())
         controller.show()

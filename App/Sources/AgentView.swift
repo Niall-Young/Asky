@@ -462,9 +462,7 @@ struct AgentView: View {
         }
         .overlay(alignment: .top) { header }
         .overlay(alignment: .topLeading) {
-            AgentAvatarPicker(color: Binding(get: { model.avatarColor }, set: { model.avatarColor = $0 }),
-                              shape: Binding(get: { model.avatarShape }, set: { model.avatarShape = $0 }),
-                              expression: Binding(get: { model.avatarExpression }, set: { model.avatarExpression = $0 }))
+            AgentHeaderMenu(items: headerMenuItems)
                 .padding(.leading, AgentLayout.headerControlInset)
                 .padding(.top, AgentLayout.headerControlInset)
         }
@@ -610,6 +608,25 @@ struct AgentView: View {
     }
 
     private func togglePin() { pinned.toggle(); setPinned(pinned) }
+
+    private var headerMenuItems: [AgentHeaderMenuItem] {
+        [
+            AgentHeaderMenuItem(id: "model", title: NSLocalizedString("模型配置", comment: ""), icon: "sparkles") {
+                model.openModelSettings()
+            },
+            AgentHeaderMenuItem(id: "persona", title: NSLocalizedString("查看人设", comment: ""), icon: "person.crop.circle") {
+                model.openPersonaSettings()
+            },
+            AgentHeaderMenuItem(id: "memory", title: NSLocalizedString("查看记忆", comment: ""), icon: "brain") {
+                model.openMemorySettings()
+            },
+            AgentHeaderMenuItem(id: "clear-history", title: NSLocalizedString("清空历史对话", comment: ""), icon: "trash",
+                                destructive: true,
+                                disabled: model.isRunning || !model.canClearConversationHistory) {
+                model.clearConversationHistory()
+            }
+        ]
+    }
 }
 
 private struct AgentGreeting: View {
@@ -1135,7 +1152,7 @@ private struct Transcript: View {
                     let latestIndex = allGroups.count - 1
                     let navigationTarget = model.replyNavigation?.messageID
                     let groupLayouts = ChatTranscriptBubbleLayout.resolve(allGroups)
-                    let avatarColor = model.avatarColor
+                    let brandColor = model.brandColor
                     let canDelete = !isRunning && !model.isCleaningHistory
                     ForEach(Array(allGroups.enumerated()), id: \.element.id) { index, group in
                         let layout = groupLayouts[index]
@@ -1154,7 +1171,7 @@ private struct Transcript: View {
                                 layout: layout,
                                 model: model,
                                 bubblePopover: bubblePopover,
-                                avatarColor: avatarColor,
+                                brandColor: brandColor,
                                 canDelete: canDelete,
                                 formStates: formStates
                             ).equatable()
@@ -2519,14 +2536,14 @@ private struct ResponseGroupView: View, Equatable {
     let layout: ChatGroupBubbleLayout
     let model: AgentModel
     let bubblePopover: ChatBubblePopoverController
-    var avatarColor: AgentAvatarColor
+    var brandColor: BrandColor
     var canDelete: Bool
     var formStates: [FormSnapshot]
 
     nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
         lhs.group == rhs.group
             && lhs.layout == rhs.layout
-            && lhs.avatarColor == rhs.avatarColor
+            && lhs.brandColor == rhs.brandColor
             && lhs.canDelete == rhs.canDelete
             && lhs.formStates == rhs.formStates
     }
@@ -2926,7 +2943,7 @@ private struct ChatBubble: View {
                     SentAttachmentDeck(
                         attachments: item.attachments,
                         pastedTexts: item.pastedTexts,
-                        accentColor: model.avatarColor.tint
+                        accentColor: model.brandColor.tint
                     )
                 }
                 VStack(alignment: .trailing, spacing: 0) {
@@ -2957,14 +2974,14 @@ private struct ChatBubble: View {
                                     .background {
                                         bubbleShape.fill(SolidWindowPalette.chatBubble(scheme))
                                             .overlay {
-                                                bubbleShape.fill(model.avatarColor.userBubbleTint(for: scheme))
+                                                bubbleShape.fill(model.brandColor.userBubbleTint(for: scheme))
                                             }
                                     }
                                     .overlay(alignment: .bottomLeading) {
                                         ChatReactionBadge(
                                             emoji: item.agentReaction,
                                             side: .leading,
-                                            accentColor: model.avatarColor.tint,
+                                            accentColor: model.brandColor.tint,
                                             accessibilityLabelFormat: NSLocalizedString("Asky 回应了 %@", comment: "")
                                         )
                                     }
@@ -3005,7 +3022,7 @@ private struct ChatBubble: View {
                         values: hasForm ? Binding(get: { model.formAnswers(item.id) },
                                                   set: { model.setFormAnswers($0, for: item.id) }) : .constant([:]),
                         active: hasForm && model.formIsActive(item.id), submit: { model.submitForm(item.id) })
-                        .environment(\.chatSelectionColor, model.avatarColor.tint)
+                        .environment(\.chatSelectionColor, model.brandColor.tint)
                         .environment(\.chatQuoteAction, { model.addQuote($0, sourceMessageID: item.id) })
                         .environment(\.chatBubbleContextActions, contextActions)
                         .environment(\.chatMarkdownInBubble, true)
@@ -3039,7 +3056,7 @@ private struct ChatBubble: View {
                         messageID: item.id,
                         timestamp: item.completedAt ?? item.createdAt,
                         currentReaction: item.userReaction,
-                        accentColor: model.avatarColor.tint,
+                        accentColor: model.brandColor.tint,
                         hoverState: hoverState,
                         bubblePopover: bubblePopover,
                         onSelectReaction: { model.toggleUserReaction($0, for: item.id) },
@@ -3060,7 +3077,7 @@ private struct ChatBubble: View {
             HStack(alignment: .center, spacing: AgentLayout.sideActionSpacing) {
                 MaxWidthLayout(maxWidth: AgentLayout.assistantBubbleMaxWidth) {
                     ChatMarkdownView(text: item.text).equatable()
-                        .environment(\.chatSelectionColor, model.avatarColor.tint)
+                        .environment(\.chatSelectionColor, model.brandColor.tint)
                         .environment(\.chatQuoteAction, { model.addQuote($0, sourceMessageID: item.id) })
                         .environment(\.chatBubbleContextActions, contextActions)
                         .environment(\.chatMarkdownInBubble, true)
@@ -3087,7 +3104,7 @@ private struct ChatBubble: View {
                     messageID: item.id,
                     timestamp: item.completedAt ?? item.createdAt,
                     currentReaction: item.userReaction,
-                    accentColor: model.avatarColor.tint,
+                    accentColor: model.brandColor.tint,
                     hoverState: hoverState,
                     bubblePopover: bubblePopover,
                     onSelectReaction: { model.toggleUserReaction($0, for: item.id) },
@@ -3140,7 +3157,7 @@ private struct ChatBubble: View {
         ChatReactionBadge(
             emoji: item.userReaction,
             side: .trailing,
-            accentColor: model.avatarColor.tint,
+            accentColor: model.brandColor.tint,
             accessibilityLabelFormat: NSLocalizedString("已贴表情 %@", comment: ""),
             helpText: NSLocalizedString("移除表情", comment: ""),
             accessibilityID: "user-reaction-badge-" + item.id,
@@ -3169,7 +3186,7 @@ private struct ChatBubble: View {
 
     private func bubble(text: String) -> some View {
         ChatInlineText(markdown: text, literal: true, shrinkToFit: true)
-            .environment(\.chatSelectionColor, model.avatarColor.tint)
+            .environment(\.chatSelectionColor, model.brandColor.tint)
             .environment(\.chatQuoteAction, { model.addQuote($0, sourceMessageID: item.id) })
             .fixedSize(horizontal: false, vertical: true)
     }
@@ -3333,7 +3350,7 @@ private struct Composer: View {
                 submit: submitDraft,
                 shortcuts: model.shortcutPreferences
             )
-            .environment(\.chatSelectionColor, model.avatarColor.tint)
+            .environment(\.chatSelectionColor, model.brandColor.tint)
             .frame(height: activeEditorHeight)
             .padding(.leading, isCompact ? 36 : 4)
             .padding(.trailing, isCompact ? 36 : 4)
@@ -3363,7 +3380,7 @@ private struct Composer: View {
                 Button { if showsStop { model.stop() } else { submitDraft() } } label: {
                     Image(mingCute: showsStop ? "stop.fill" : "arrow.up", size: 14).frame(width: 28, height: 28)
                 }
-                .buttonStyle(ComposerSubmitButtonStyle(color: model.avatarColor.tint))
+                .buttonStyle(ComposerSubmitButtonStyle(brand: model.brandColor))
                 .disabled(primaryAction == .send(enabled: false))
                 .accessibilityLabel(showsStop ? NSLocalizedString("停止生成", comment: "") : NSLocalizedString("发送消息", comment: ""))
             }
@@ -3569,14 +3586,15 @@ private struct ApprovalMenuPresentation<Menu: View>: ViewModifier {
 }
 
 private struct ComposerSubmitButtonStyle: ButtonStyle {
-    var color: Color
+    var brand: BrandColor
     @Environment(\.isEnabled) private var isEnabled
+    @Environment(\.colorScheme) private var scheme
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .foregroundStyle(Color.black.opacity(0.8))
+            .foregroundStyle(brand.foreground(for: scheme).opacity(isEnabled ? 1 : 0.85))
             // Fade only the fill so the arrow keeps its contrast when disabled.
-            .background(color.opacity(isEnabled ? 1 : 0.3), in: .circle)
+            .background(brand.color(for: scheme).opacity(isEnabled ? 1 : 0.35), in: .circle)
             .glassPointerFeedback(pressed: configuration.isPressed, in: Circle())
     }
 }

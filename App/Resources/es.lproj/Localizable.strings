@@ -921,6 +921,13 @@
 "蓝色" = "Azul";
 "黄色" = "Amarillo";
 "紫色" = "Morado";
+"品牌色" = "Color de marca";
+"菜单" = "Menú";
+"查看人设" = "Ver personalidad";
+"查看记忆" = "Ver memoria";
+"清空历史对话" = "Borrar historial de chat";
+"红色" = "Rojo";
+"橙色" = "Naranja";
 "绿色" = "Verde";
 "粉色" = "Rosa";
 
@@ -934,19 +941,8 @@
 "移除引用" = "Quitar cita";
 "引用的文本 %d" = "Texto citado %d";
 
-"自定义头像" = "Personalizar avatar";
-"造型" = "Forma";
 "表情" = "Expresión";
 "颜色" = "Color";
-"软糖" = "Gominola";
-"幽灵" = "Fantasma";
-"微笑" = "Sonrisa";
-"墨镜" = "Gafas de sol";
-"眨眼" = "Guiño";
-"困困" = "Soñoliento";
-"小怪物" = "Monstruo";
-"正圆" = "Círculo";
-"圆齿" = "Engranaje redondeado";
 
 "Asky 回应了 %@" = "Asky reaccionó con %@";
 

@@ -291,7 +291,7 @@ private struct AppDialogNativeGlassActionButton: NSViewRepresentable {
         case .destructive:
             button.bezelColor = NSColor(ThemeColor.kBackgroundNegative.color(for: scheme))
         case .prominent:
-            button.bezelColor = NSColor(SettingsPalette.monochromeTint(scheme))
+            button.bezelColor = NSColor(SettingsPalette.brandTint(scheme))
         case .neutral:
             button.bezelColor = nil
         }

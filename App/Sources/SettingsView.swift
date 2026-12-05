@@ -804,6 +804,9 @@ private struct GeneralSettings: View {
                         ("dark", NSLocalizedString("深色", comment: ""))
                     ]).fixedSize()
                 }
+                LabeledContent(NSLocalizedString("品牌色", comment: "")) {
+                    BrandColorPicker(selection: $app.brandColor)
+                }
                 if SurfaceCompatibility.supportsLiquidGlass {
                     Toggle(NSLocalizedString("液态玻璃", comment: ""), isOn: $app.preferences.liquidGlass)
                 }
@@ -889,9 +892,7 @@ private struct LauncherWindowModeCard: View {
 
     private var borderColor: Color {
         if selected {
-            return scheme == .dark
-                ? Color.white.opacity(contrast == .increased ? 0.96 : 0.84)
-                : SettingsPalette.monochromeTint(scheme).opacity(contrast == .increased ? 1 : 0.85)
+            return SettingsPalette.brandTint(scheme).opacity(contrast == .increased ? 1 : 0.85)
         }
         if hovered {
             return SettingsPalette.focusBorder(scheme, contrast: contrast)

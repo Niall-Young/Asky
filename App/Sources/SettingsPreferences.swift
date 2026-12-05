@@ -13,9 +13,7 @@ struct SettingsPreferences: Codable, Equatable, Sendable {
     var defaultCurrencyCode = CurrencyPresentation.defaultCode
     var defaultTimeZoneIdentifier = TimeZonePresentation.defaultIdentifier
     var useNumberGroupingSeparator = false
-    var agentAvatarColor = "blue"
-    var agentAvatarShape = "monster"
-    var agentAvatarExpression = "smile"
+    var brandColor = BrandColor.purple.rawValue
     var appearance = "system"
     var showMenuBarIcon = true
     var showDockIcon = false
@@ -83,9 +81,7 @@ struct SettingsPreferences: Codable, Equatable, Sendable {
         let savedTimeZone = try c.decodeIfPresent(String.self, forKey: .defaultTimeZoneIdentifier)
         defaultTimeZoneIdentifier = savedTimeZone.map(TimeZonePresentation.normalizedIdentifier) ?? d.defaultTimeZoneIdentifier
         useNumberGroupingSeparator = try c.decodeIfPresent(Bool.self, forKey: .useNumberGroupingSeparator) ?? d.useNumberGroupingSeparator
-        agentAvatarColor = try c.decodeIfPresent(String.self, forKey: .agentAvatarColor) ?? d.agentAvatarColor
-        agentAvatarShape = try c.decodeIfPresent(String.self, forKey: .agentAvatarShape) ?? d.agentAvatarShape
-        agentAvatarExpression = try c.decodeIfPresent(String.self, forKey: .agentAvatarExpression) ?? d.agentAvatarExpression
+        brandColor = try c.decodeIfPresent(String.self, forKey: .brandColor) ?? d.brandColor
         appearance = try c.decodeIfPresent(String.self, forKey: .appearance) ?? d.appearance
         showMenuBarIcon = try c.decodeIfPresent(Bool.self, forKey: .showMenuBarIcon) ?? d.showMenuBarIcon
         showDockIcon = try c.decodeIfPresent(Bool.self, forKey: .showDockIcon) ?? d.showDockIcon

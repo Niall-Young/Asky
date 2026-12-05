@@ -185,7 +185,7 @@ private struct CompatibleGlassButtonStyle: ViewModifier {
 
     @ViewBuilder
     func body(content: Content) -> some View {
-        let tint = SettingsPalette.monochromeTint(scheme)
+        let tint = SettingsPalette.brandTint(scheme)
         if #available(macOS 26, *), !SurfaceCompatibility.useLegacyMaterial {
             if prominent { content.buttonStyle(.glassProminent).tint(tint) }
             else { content.buttonStyle(.glass) }
@@ -199,7 +199,7 @@ private struct CompatibleGlassButtonStyle: ViewModifier {
     }
 }
 
-/// High-contrast monochrome capsule button for macOS < 26 and legacy material fallbacks.
+/// High-contrast brand capsule button for macOS < 26 and legacy material fallbacks.
 /// Works reliably in Dark Mode (avoiding white-on-white borderedProminent) and non-key panels.
 private struct LegacyProminentButtonStyle: ButtonStyle {
     @Environment(\.colorScheme) private var scheme
@@ -207,12 +207,9 @@ private struct LegacyProminentButtonStyle: ButtonStyle {
     @State private var hovered = false
 
     func makeBody(configuration: Configuration) -> some View {
-        let isDark = scheme == .dark
-        let baseFill = SettingsPalette.monochromeTint(scheme)
+        let baseFill = SettingsPalette.brandTint(scheme)
         let fillOpacity: Double = !enabled ? 0.35 : configuration.isPressed ? 0.80 : hovered ? 0.90 : 1.0
-        let labelColor: Color = isDark
-            ? Color(.sRGB, white: 0.08, opacity: enabled ? 0.96 : 0.55)
-            : Color(.sRGB, white: 1.0, opacity: enabled ? 0.98 : 0.65)
+        let labelColor = SettingsPalette.brandForeground(scheme).opacity(enabled ? 0.98 : 0.65)
         configuration.label
             .font(.system(size: 13, weight: .medium))
             .foregroundStyle(labelColor)
@@ -309,25 +306,12 @@ final class LegacyCompatibleButton: NSButton {
         case .none:
             return
         case .prominent:
-            let base = isDark
-                ? NSColor(srgbRed: 0.96, green: 0.96, blue: 0.96, alpha: 1)
-                : NSColor(srgbRed: 0.12, green: 0.12, blue: 0.12, alpha: 1)
-            if !isEnabled {
-                fillColor = isDark
-                    ? NSColor(srgbRed: 1, green: 1, blue: 1, alpha: 0.22)
-                    : NSColor(srgbRed: 0.12, green: 0.12, blue: 0.12, alpha: 0.24)
-                borderColor = nil
-                titleColor = isDark
-                    ? NSColor(srgbRed: 1, green: 1, blue: 1, alpha: 0.55)
-                    : NSColor(srgbRed: 1, green: 1, blue: 1, alpha: 0.85)
-            } else {
-                let alpha: CGFloat = isHighlighted ? 0.82 : hovered ? 0.90 : 1.0
-                fillColor = base.withAlphaComponent(alpha)
-                borderColor = nil
-                titleColor = isDark
-                    ? NSColor(srgbRed: 0.08, green: 0.08, blue: 0.08, alpha: 1)
-                    : NSColor(srgbRed: 1, green: 1, blue: 1, alpha: 1)
-            }
+            let base = NSColor(SettingsPalette.brandTint(legacyScheme))
+            let foreground = NSColor(SettingsPalette.brandForeground(legacyScheme))
+            let alpha: CGFloat = !isEnabled ? 0.35 : isHighlighted ? 0.82 : hovered ? 0.90 : 1.0
+            fillColor = base.withAlphaComponent(alpha)
+            borderColor = nil
+            titleColor = foreground.withAlphaComponent(isEnabled ? 1 : 0.65)
         case .destructive:
             let base = NSColor(ThemeColor.kBackgroundNegative.color(for: legacyScheme))
             let alpha: CGFloat = !isEnabled ? 0.35 : isHighlighted ? 0.82 : hovered ? 0.92 : 1.0

@@ -921,6 +921,13 @@
 "蓝色" = "Blue";
 "黄色" = "Yellow";
 "紫色" = "Purple";
+"品牌色" = "Brand Color";
+"菜单" = "Menu";
+"查看人设" = "View Persona";
+"查看记忆" = "View Memory";
+"清空历史对话" = "Clear Chat History";
+"红色" = "Red";
+"橙色" = "Orange";
 "绿色" = "Green";
 "粉色" = "Pink";
 
@@ -934,19 +941,8 @@
 "移除引用" = "Remove quote";
 "引用的文本 %d" = "Quoted text %d";
 
-"自定义头像" = "Customize avatar";
-"造型" = "Shape";
 "表情" = "Expression";
 "颜色" = "Color";
-"软糖" = "Gummy";
-"幽灵" = "Ghost";
-"微笑" = "Smile";
-"墨镜" = "Sunglasses";
-"眨眼" = "Wink";
-"困困" = "Sleepy";
-"小怪物" = "Monster";
-"正圆" = "Circle";
-"圆齿" = "Rounded cog";
 
 "Asky 回应了 %@" = "Asky reacted with %@";
 
