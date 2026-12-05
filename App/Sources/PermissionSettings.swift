@@ -55,12 +55,7 @@ struct PermissionSettings: View {
             Section(NSLocalizedString("系统权限", comment: "")) {
                 ForEach(SystemPermission.allCases.filter { $0 != .notifications }) { permission in
                     HStack(spacing: 12) {
-                        Image(systemName: symbol(for: permission))
-                            .font(.system(size: 16, weight: .medium)).foregroundStyle(.white)
-                            .frame(width: 30, height: 30)
-                            .background(iconColor(for: permission), in: RoundedRectangle(cornerRadius: 7))
-                            .drawingGroup() // 字形与底色一起栅格化，避免小数坐标下分别取整导致图标偏 1px
-                            .accessibilityHidden(true)
+                        permissionIcon(symbol(for: permission), color: iconColor(for: permission))
                         VStack(alignment: .leading, spacing: 4) {
                             Text(NSLocalizedString(permission.title, comment: ""))
                             Text(NSLocalizedString(model.states[permission]?.rawValue ?? "正在检查…", comment: ""))
@@ -88,12 +83,7 @@ struct PermissionSettings: View {
                     .padding(.vertical, 4)
                 }
                 HStack(spacing: 12) {
-                    Image(systemName: "bookmark")
-                        .font(.system(size: 16, weight: .medium)).foregroundStyle(.white)
-                        .frame(width: 30, height: 30)
-                        .background(Color.blue, in: RoundedRectangle(cornerRadius: 7))
-                        .drawingGroup()
-                        .accessibilityHidden(true)
+                    permissionIcon("bookmark", color: .blue)
                     VStack(alignment: .leading, spacing: 4) {
                         Text(NSLocalizedString("Chrome 书签与链接搜索", comment: ""))
                         Text(NSLocalizedString(app.chromeBookmarkAccessState?.rawValue ?? "正在检查…", comment: ""))
@@ -144,12 +134,23 @@ struct PermissionSettings: View {
         catch { model.message = error.localizedDescription }
     }
 
+    private func permissionIcon(_ symbol: String, color: Color) -> some View {
+        Image(mingCute: symbol, size: 18)
+            .resizable().scaledToFit()
+            .frame(width: 18, height: 18)
+            .foregroundStyle(.white)
+            .frame(width: 30, height: 30)
+            .background(color, in: RoundedRectangle(cornerRadius: 7))
+            .drawingGroup() // 字形与底色一起栅格化，避免小数坐标下分别取整导致图标偏 1px
+            .accessibilityHidden(true)
+    }
+
     private func symbol(for permission: SystemPermission) -> String {
         switch permission {
         case .calendar: "calendar"
         case .reminders: "checklist"
         case .contacts: "person.crop.rectangle"
-        case .screenRecording: "record.circle"
+        case .screenRecording: "video"
         case .accessibility: "accessibility"
         case .automation: "gearshape.2"
         case .notifications: "bell.badge"
