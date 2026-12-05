@@ -5720,22 +5720,25 @@ enum AgentReplyRegression {
         try await Task.sleep(for: .milliseconds(350))
         try capture("thinking")
 
-        let reply = "你好，今天想让我做点什么？"
+        let reply = "你好，今天想让我做点什么？<asky-split/>我可以帮你查资料、整理日程，或者处理本地文件<asky-split/>直接告诉我你现在最想推进的事情就行"
         model.handle(.textDelta(taskID: "reply-transition-1", reply), conversationID: cid)
         model.handle(.message(taskID: "reply-transition-1", reply), conversationID: cid)
         model.handle(.taskState(taskID: "reply-transition-1", .completed), conversationID: cid)
         model.finishTask(conversationID: cid)
 
-        try await Task.sleep(for: .milliseconds(50))
-        try capture("mid-50ms")
-        try await Task.sleep(for: .milliseconds(70))
-        try capture("mid-120ms")
-        try await Task.sleep(for: .milliseconds(250))
+        try await Task.sleep(for: .milliseconds(60))
+        try capture("bubble1")
+        try await Task.sleep(for: .milliseconds(210))
+        try capture("bubble2")
+        try await Task.sleep(for: .milliseconds(210))
+        try capture("bubble3")
+        try await Task.sleep(for: .milliseconds(350))
         try capture("settled")
 
         precondition(!model.isRunning)
-        precondition(model.items.last(where: { $0.kind == .assistant })?.text == reply)
-        print("Reply transition regression passed: captured thinking, mid-50ms, mid-120ms, settled")
+        let assistantTexts = model.items.filter { $0.kind == .assistant }.map(\.text)
+        precondition(assistantTexts.count == 3, "Expected 3 split bubbles, got \(assistantTexts.count)")
+        print("Reply transition regression passed: captured thinking, bubble1, bubble2, bubble3, settled")
     }
 
     static func wideWindowLayoutRegression(app: AppModel, capturePrefix: String?) async throws {

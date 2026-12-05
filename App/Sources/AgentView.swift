@@ -968,8 +968,10 @@ private struct Transcript: View {
 
     @State private var viewport = TranscriptViewport()
     @State private var pacer = TranscriptPrependPacer()
+    @State private var replyPacer = TranscriptReplyPacer()
     @State private var scrollActivity = TranscriptScrollActivity()
     @State private var historyLoader = TranscriptHistoryLoader()
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     init(
         model: AgentModel,
@@ -1028,14 +1030,25 @@ private struct Transcript: View {
 
     var body: some View {
         GeometryReader { geometry in
-            let displayedItems = pacer.visibleItems(from: items)
+            let prependedItems = pacer.visibleItems(from: items)
+            let replyProjection = replyPacer.projection(
+                from: prependedItems,
+                isRunning: isRunning,
+                reduceMotion: reduceMotion
+            )
+            let displayedItems = replyProjection.items
+            let animatedReplyIDs = replyProjection.animatedIDs
             let allGroups = makeGroups(from: displayedItems)
-            let latestCompletedReplyID = allGroups.last(where: { $0.content.contains { $0.kind == .assistant } })?
+            let latestReplyGroup = allGroups.last(where: { $0.content.contains { $0.kind == .assistant } })
+            let latestCompletedReplyID = latestReplyGroup?
                 .content.first(where: { $0.kind == .assistant })?.id
+            let latestRevealedReplyItemID = latestReplyGroup?
+                .content.last(where: { $0.kind == .assistant || $0.kind == .notice || $0.kind == .error })?.id
             CompatibleTranscriptScroll(
                 submittedMessageID: items.last(where: { $0.kind == .user })?.id,
                 isWaiting: isRunning,
                 completedReplyID: latestCompletedReplyID,
+                latestReplyItemID: latestRevealedReplyItemID,
                 viewport: viewport,
                 scrollActivity: scrollActivity,
                 composerCompact: composerCompact,
@@ -1045,6 +1058,7 @@ private struct Transcript: View {
                 loadLatest: {
                     historyLoader.cancel(resetLatchIn: viewport)
                     pacer.cancel(viewport: viewport)
+                    replyPacer.cancel()
                     model.loadLatestMessages()
                 },
                 onNearTop: { triggerAutoLoadOlder() },
@@ -1075,6 +1089,9 @@ private struct Transcript: View {
                                 active: model.formIsActive(item.id)
                             )
                         }
+                        let groupAnimatedIDs: Set<String> = animatedReplyIDs.isEmpty
+                            ? []
+                            : Set(group.content.lazy.map(\.id).filter { animatedReplyIDs.contains($0) })
                         TranscriptGroupWindow(pinned: index >= latestIndex - 1
                             || (navigationTarget != nil && group.items.contains { $0.id == navigationTarget })) {
                             ResponseGroupView(
@@ -1084,7 +1101,8 @@ private struct Transcript: View {
                                 bubblePopover: bubblePopover,
                                 avatarColor: avatarColor,
                                 canDelete: canDelete,
-                                formStates: formStates
+                                formStates: formStates,
+                                animatedItemIDs: groupAnimatedIDs
                             ).equatable()
                         }
                             .background { TranscriptGroupPosition(id: group.id) }
@@ -1109,20 +1127,40 @@ private struct Transcript: View {
             }
             .environment(\.transcriptScrollActivity, scrollActivity)
             .environment(\.transcriptViewport, viewport)
+            .onAppear {
+                if isRunning {
+                    replyPacer.trackRunning(taskID: taskID, items: items)
+                }
+            }
             .onChange(of: model.replyNavigation) { _, request in
                 if request != nil {
                     historyLoader.cancel(resetLatchIn: viewport)
                     pacer.cancel(viewport: viewport)
+                    replyPacer.cancel()
                 }
             }
             .onChange(of: isRunning) { _, running in
                 if running {
                     historyLoader.cancel(resetLatchIn: viewport)
+                    replyPacer.trackRunning(taskID: taskID, items: items)
+                } else {
+                    replyPacer.commitCompletionIfNeeded(items: items, reduceMotion: reduceMotion)
+                }
+            }
+            .onChange(of: taskID) { _, newTaskID in
+                if newTaskID != nil {
+                    replyPacer.trackRunning(taskID: newTaskID, items: items)
+                }
+            }
+            .onChange(of: items.count) { _, _ in
+                if isRunning {
+                    replyPacer.trackRunning(taskID: taskID, items: items)
                 }
             }
             .onDisappear {
                 historyLoader.cancel(resetLatchIn: viewport)
                 pacer.cancel(viewport: viewport)
+                replyPacer.cancel()
                 scrollActivity.reset()
             }
         }
@@ -1183,6 +1221,7 @@ private struct CompatibleTranscriptScroll<Content: View>: View {
     let submittedMessageID: String?
     let isWaiting: Bool
     let completedReplyID: String?
+    let latestReplyItemID: String?
     let viewport: TranscriptViewport
     let scrollActivity: TranscriptScrollActivity
     let composerCompact: ComposerCompactState
@@ -1248,8 +1287,17 @@ private struct CompatibleTranscriptScroll<Content: View>: View {
             viewport.followsLatestContent = false
             if let newID, newID != oldID, !viewport.readerMoved {
                 cancelAlignmentTasks()
-                replyTask = alignTranscriptContent(viewport: viewport, replyID: newID)
+                replyTask = viewport.smoothAlignLatestContent(replyID: newID, reduceMotion: reduceMotion)
             }
+        }
+        .onChange(of: latestReplyItemID) { oldID, newID in
+            guard !isWaiting,
+                  let completedReplyID,
+                  let newID, newID != oldID,
+                  newID != completedReplyID,
+                  !viewport.readerMoved else { return }
+            cancelAlignmentTasks()
+            replyTask = viewport.smoothAlignLatestContent(replyID: completedReplyID, reduceMotion: reduceMotion)
         }
         .modifier(TranscriptScrollPlatformModifier(
             useModernScroll: useModernScroll,
@@ -1323,6 +1371,142 @@ private struct TranscriptScrollPlatformModifier: ViewModifier {
 
 /// Progressively reveals a prepended history page from bottom to top on actual display frames
 /// so building native Markdown views never blocks the main thread for hundreds of milliseconds.
+@MainActor @Observable
+private final class TranscriptReplyPacer {
+    /// Cadence between consecutive bubbles in a multi-bubble reply so each pushes prior messages up.
+    static let bubbleInterval: Duration = .milliseconds(210)
+
+    private(set) var activeTaskID: String?
+    private var preCompletionItemIDs: Set<String> = []
+    private(set) var pacingResponseID: String?
+    private(set) var revealedCount = 0
+    private(set) var animatedItemIDs: Set<String> = []
+    private var revealTask: Task<Void, Never>?
+
+    func trackRunning(taskID: String?, items: [ChatItem]) {
+        guard let taskID else { return }
+        if activeTaskID != taskID {
+            revealTask?.cancel()
+            revealTask = nil
+            pacingResponseID = nil
+            revealedCount = 0
+            activeTaskID = taskID
+            preCompletionItemIDs = Set(items.filter { $0.responseID == taskID }.map(\.id))
+        } else {
+            for item in items where item.responseID == taskID {
+                preCompletionItemIDs.insert(item.id)
+            }
+        }
+    }
+
+    /// Purely computes visible items and newly-animated IDs for the current render pass so
+    /// Frame 0 after `finishTask` already hides subsequent bubbles without a 1-frame flash.
+    func projection(
+        from items: [ChatItem],
+        isRunning: Bool,
+        reduceMotion: Bool
+    ) -> (items: [ChatItem], animatedIDs: Set<String>) {
+        if isRunning {
+            return (items, animatedItemIDs)
+        }
+        guard let targetResponseID = pacingResponseID ?? activeTaskID else {
+            return (items, animatedItemIDs)
+        }
+        let replyIDs = Self.stagedReplyItemIDs(
+            in: items,
+            responseID: targetResponseID,
+            excluding: preCompletionItemIDs
+        )
+        guard !replyIDs.isEmpty else {
+            return (items, animatedItemIDs)
+        }
+        if reduceMotion {
+            var allAnimated = animatedItemIDs
+            allAnimated.formUnion(replyIDs)
+            return (items, allAnimated)
+        }
+        let count = pacingResponseID == targetResponseID ? max(1, revealedCount) : 1
+        if count >= replyIDs.count {
+            var allAnimated = animatedItemIDs
+            allAnimated.formUnion(replyIDs)
+            return (items, allAnimated)
+        }
+        let visibleReplyIDs = Set(replyIDs.prefix(count))
+        let hiddenIDs = Set(replyIDs.dropFirst(count))
+        let filtered = items.filter { !hiddenIDs.contains($0.id) }
+        var currentAnimated = animatedItemIDs
+        currentAnimated.formUnion(visibleReplyIDs)
+        return (filtered, currentAnimated)
+    }
+
+    func commitCompletionIfNeeded(items: [ChatItem], reduceMotion: Bool) {
+        guard let completedID = activeTaskID else { return }
+        let replyIDs = Self.stagedReplyItemIDs(
+            in: items,
+            responseID: completedID,
+            excluding: preCompletionItemIDs
+        )
+        activeTaskID = nil
+        guard !replyIDs.isEmpty else {
+            preCompletionItemIDs.removeAll()
+            return
+        }
+        if reduceMotion || replyIDs.count <= 1 {
+            pacingResponseID = nil
+            revealedCount = replyIDs.count
+            animatedItemIDs.formUnion(replyIDs)
+            preCompletionItemIDs.removeAll()
+            return
+        }
+        pacingResponseID = completedID
+        revealedCount = 1
+        animatedItemIDs.insert(replyIDs[0])
+        revealTask?.cancel()
+        revealTask = Task { @MainActor [weak self] in
+            for nextCount in 2...replyIDs.count {
+                do {
+                    try await Task.sleep(for: Self.bubbleInterval)
+                } catch {
+                    return
+                }
+                guard let self, !Task.isCancelled, self.pacingResponseID == completedID else { return }
+                self.animatedItemIDs.insert(replyIDs[nextCount - 1])
+                self.revealedCount = nextCount
+            }
+            guard let self, !Task.isCancelled, self.pacingResponseID == completedID else { return }
+            self.pacingResponseID = nil
+            self.preCompletionItemIDs.removeAll()
+            self.revealTask = nil
+        }
+    }
+
+    func cancel() {
+        revealTask?.cancel()
+        revealTask = nil
+        activeTaskID = nil
+        pacingResponseID = nil
+        revealedCount = 0
+        preCompletionItemIDs.removeAll()
+        animatedItemIDs.removeAll()
+    }
+
+    private static func stagedReplyItemIDs(
+        in items: [ChatItem],
+        responseID: String,
+        excluding excluded: Set<String>
+    ) -> [String] {
+        items.compactMap { item in
+            guard item.responseID == responseID, !excluded.contains(item.id) else { return nil }
+            switch item.kind {
+            case .assistant, .notice, .error:
+                return item.id
+            case .user, .tool, .toolNarration:
+                return nil
+            }
+        }
+    }
+}
+
 @MainActor @Observable
 private final class TranscriptPrependPacer {
     private(set) var hiddenLeadingCount = 0
@@ -1813,13 +1997,10 @@ private final class TranscriptViewport {
         return scroll.contentView.constrainBoundsRect(bounds).origin
     }
 
-    func alignLatestContent(layoutIfNeeded: Bool = true) -> Bool {
-        guard !isAligning else { return true }
-        guard let scroll, let document = scroll.documentView else { return false }
-        isAligning = true
-        defer { isAligning = false }
+    private func latestAlignmentTargetY(layoutIfNeeded: Bool) -> CGFloat? {
+        guard let scroll, let document = scroll.documentView else { return nil }
         if layoutIfNeeded { document.layoutSubtreeIfNeeded() }
-        guard let bottomY else { return false }
+        guard let bottomY else { return nil }
         var bounds = scroll.contentView.bounds
         bounds.origin.y = bottomY
         if let replyID {
@@ -1829,7 +2010,7 @@ private final class TranscriptViewport {
                 return view.subviews.compactMap(findReply).first
             }
             // Wait for the completed bubble to replace the typing indicator before moving.
-            guard let reply = marker(for: replyKey, in: document) ?? findReply(document) else { return false }
+            guard let reply = marker(for: replyKey, in: document) ?? findReply(document) else { return nil }
             let rect = scroll.contentView.convert(reply.bounds, from: reply)
             let topInset = AgentLayout.headerHeight + 12 + AgentLayout.messageVerticalInset
             let replyStart = document.isFlipped
@@ -1838,12 +2019,74 @@ private final class TranscriptViewport {
             // Follow ordinary messages to the bottom, but never scroll past an unread reply's start.
             bounds.origin.y = document.isFlipped ? min(bottomY, replyStart) : max(bottomY, replyStart)
         }
-        let origin = scroll.contentView.constrainBoundsRect(bounds).origin
+        return scroll.contentView.constrainBoundsRect(bounds).origin.y
+    }
+
+    func alignLatestContent(layoutIfNeeded: Bool = true) -> Bool {
+        guard !isAligning else { return true }
+        guard let scroll else { return false }
+        isAligning = true
+        defer { isAligning = false }
+        guard let targetY = latestAlignmentTargetY(layoutIfNeeded: layoutIfNeeded) else { return false }
+        let origin = NSPoint(x: scroll.contentView.bounds.minX, y: targetY)
         if abs(scroll.contentView.bounds.minY - origin.y) > 0.5 {
             scroll.contentView.scroll(to: origin)
             scroll.reflectScrolledClipView(scroll.contentView)
         }
         return true
+    }
+
+    func smoothAlignLatestContent(replyID: String?, reduceMotion: Bool) -> Task<Void, Never> {
+        if reduceMotion {
+            return alignTranscriptContent(viewport: self, replyID: replyID)
+        }
+        cancelReadingAnchor()
+        self.replyID = replyID
+        followsLatestContent = true
+        return Task { @MainActor in
+            self.animatingReply = true
+            defer { self.animatingReply = false }
+            // Wait for the newly inserted bubble and reply marker to lay out before gliding.
+            var resolvedTargetY: CGFloat?
+            for _ in 0..<10 {
+                guard !Task.isCancelled, !self.readerMoved else { return }
+                if let y = self.latestAlignmentTargetY(layoutIfNeeded: true) {
+                    resolvedTargetY = y
+                    break
+                }
+                do { try await Task.sleep(for: .milliseconds(16)) } catch { return }
+            }
+            guard !Task.isCancelled, !self.readerMoved, let scroll = self.scroll, let resolvedTargetY else { return }
+            if abs(scroll.contentView.bounds.minY - resolvedTargetY) > 1 {
+                await self.animateScroll {
+                    self.latestAlignmentTargetY(layoutIfNeeded: true)
+                }
+            }
+            // Settle any trailing native Markdown measurement and spring entrance passes cleanly.
+            var lastDocHeight: CGFloat = -1
+            var lastClipY: CGFloat = -1
+            var settledPasses = 0
+            for _ in 0..<24 {
+                guard !Task.isCancelled, !self.readerMoved else { return }
+                let aligned = self.shouldSyncPreserveOnBoundsChange ? false : self.alignLatestContent()
+                if aligned, !self.isStagingPrepend,
+                   let doc = scroll.documentView {
+                    let h = doc.bounds.height
+                    let y = scroll.contentView.bounds.minY
+                    if abs(h - lastDocHeight) <= 0.5 && abs(y - lastClipY) <= 0.5 {
+                        settledPasses += 1
+                        if settledPasses >= 5 { return }
+                    } else {
+                        settledPasses = 0
+                    }
+                    lastDocHeight = h
+                    lastClipY = y
+                } else {
+                    settledPasses = 0
+                }
+                do { try await Task.sleep(for: .milliseconds(30)) } catch { return }
+            }
+        }
     }
 
     private var bottomY: CGFloat? {
@@ -2275,7 +2518,7 @@ private struct TranscriptPosition: NSViewRepresentable {
         }
 
         private func syncAlignmentIfFollowing(layoutIfNeeded: Bool) {
-            if let viewport, viewport.followsLatestContent, !viewport.readerMoved, !viewport.shouldSyncPreserveOnBoundsChange {
+            if let viewport, viewport.followsLatestContent, !viewport.readerMoved, !viewport.shouldSyncPreserveOnBoundsChange, !viewport.isAnimatingReply {
                 _ = viewport.alignLatestContent(layoutIfNeeded: layoutIfNeeded)
             }
         }
@@ -2386,6 +2629,7 @@ private struct ResponseGroupView: View, Equatable {
     var avatarColor: AgentAvatarColor
     var canDelete: Bool
     var formStates: [FormSnapshot]
+    var animatedItemIDs: Set<String> = []
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
@@ -2394,28 +2638,7 @@ private struct ResponseGroupView: View, Equatable {
             && lhs.avatarColor == rhs.avatarColor
             && lhs.canDelete == rhs.canDelete
             && lhs.formStates == rhs.formStates
-    }
-
-    private var replyTransitionAnimation: Animation {
-        reduceMotion ? .easeOut(duration: 0.14) : .spring(duration: 0.22, bounce: 0)
-    }
-
-    private var typingTransition: AnyTransition {
-        if reduceMotion { return .opacity }
-        return .asymmetric(
-            insertion: .opacity.combined(with: .offset(y: 4)),
-            removal: .opacity.combined(with: .scale(scale: 0.9, anchor: .topLeading))
-                .animation(.easeOut(duration: 0.08))
-        )
-    }
-
-    private var replyTransition: AnyTransition {
-        if reduceMotion { return .opacity }
-        return .asymmetric(
-            insertion: .opacity.combined(with: .offset(y: 6))
-                .animation(replyTransitionAnimation.delay(0.05)),
-            removal: .opacity
-        )
+            && lhs.animatedItemIDs == rhs.animatedItemIDs
     }
 
     var body: some View {
@@ -2430,27 +2653,23 @@ private struct ResponseGroupView: View, Equatable {
                     .padding(.top, topSpacing)
                     .transition(reduceMotion ? .opacity : .opacity.combined(with: .offset(y: 4)))
             }
-            if group.showsThinkingIndicator || replyStartIndex < content.count {
-                ZStack(alignment: .topLeading) {
-                    if group.showsThinkingIndicator {
-                        ChatTypingBubble(grouping: layout.typingGrouping)
-                            .padding(.top, layout.typingTopSpacing)
-                            .transition(typingTransition)
-                            .zIndex(0)
-                    } else {
-                        VStack(alignment: .leading, spacing: 0) {
-                            ForEach(Array(content.enumerated().dropFirst(replyStartIndex)), id: \.element.id) { index, item in
-                                let grouping = index < layout.itemGroupings.count ? layout.itemGroupings[index] : .solo
-                                let topSpacing = index < layout.itemTopSpacings.count ? layout.itemTopSpacings[index] : 0
-                                message(item, grouping: grouping, fullTurnShareText: fullTurnShareText)
-                                    .padding(.top, topSpacing)
-                            }
-                        }
-                        .transition(replyTransition)
-                        .zIndex(1)
+            if group.showsThinkingIndicator {
+                ChatTypingBubble(grouping: layout.typingGrouping)
+                    .padding(.top, layout.typingTopSpacing)
+                    .modifier(ChatBubbleRevealModifier(animate: true, reduceMotion: reduceMotion))
+            } else if replyStartIndex < content.count {
+                VStack(alignment: .leading, spacing: 0) {
+                    ForEach(Array(content.enumerated().dropFirst(replyStartIndex)), id: \.element.id) { index, item in
+                        let grouping = index < layout.itemGroupings.count ? layout.itemGroupings[index] : .solo
+                        let topSpacing = index < layout.itemTopSpacings.count ? layout.itemTopSpacings[index] : 0
+                        message(item, grouping: grouping, fullTurnShareText: fullTurnShareText)
+                            .padding(.top, topSpacing)
+                            .modifier(ChatBubbleRevealModifier(
+                                animate: animatedItemIDs.contains(item.id),
+                                reduceMotion: reduceMotion
+                            ))
                     }
                 }
-                .animation(replyTransitionAnimation, value: group.showsThinkingIndicator)
             }
         }
     }
@@ -2469,6 +2688,43 @@ private struct ResponseGroupView: View, Equatable {
                 TranscriptItemPosition(id: item.id)
             }
         }
+    }
+}
+
+/// Classic bottom-left pop-in for newly revealed assistant bubbles, avoiding SwiftUI
+/// delayed opacity transitions over AppKit `NSTextView` layers.
+private struct ChatBubbleRevealModifier: ViewModifier {
+    let animate: Bool
+    let reduceMotion: Bool
+    @State private var revealed: Bool
+
+    init(animate: Bool, reduceMotion: Bool) {
+        self.animate = animate
+        self.reduceMotion = reduceMotion
+        _revealed = State(initialValue: !animate)
+    }
+
+    func body(content: Content) -> some View {
+        content
+            .scaleEffect(
+                revealed || reduceMotion ? 1 : 0.90,
+                anchor: .bottomLeading
+            )
+            .offset(
+                x: revealed || reduceMotion ? 0 : -10,
+                y: revealed || reduceMotion ? 0 : 10
+            )
+            .opacity(revealed ? 1 : 0)
+            .onAppear {
+                guard animate, !revealed else { return }
+                withAnimation(
+                    reduceMotion
+                        ? .easeOut(duration: 0.14)
+                        : .spring(response: 0.30, dampingFraction: 0.84)
+                ) {
+                    revealed = true
+                }
+            }
     }
 }
 
