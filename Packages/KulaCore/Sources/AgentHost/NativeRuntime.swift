@@ -237,11 +237,13 @@ private actor NativeAgentEngine {
         let id = request.taskID
         var messages: [JSONValue] = []
         var file: String?
+        var ownsSessionFile = false
         do {
             messages = try await storage.load(sessionID: request.sessionID, legacyPath: legacy)
             try Task.checkCancellation()
             messages.append(["role": "user", "content": try await storage.input(request)])
             file = try await storage.save(sessionID: request.sessionID, messages: messages)
+            ownsSessionFile = true
             state(id, .running, file: file)
             let hasWebSearch = catalogue.contains { $0.name == "web_search" }
             let hasPageReader = catalogue.contains { $0.name == "web_read_page" }
@@ -452,7 +454,6 @@ private actor NativeAgentEngine {
                             messages.append(["role": "tool", "tool_call_id": batch[offset]["id"] ?? "",
                                 "content": .string(String(decoding: result.canonicalData(), as: UTF8.self))])
                         }
-                        file = try await storage.save(sessionID: request.sessionID, messages: messages)
                         index += batch.count
                         continue
                     }
@@ -489,7 +490,6 @@ private actor NativeAgentEngine {
                         calendarFormCorrection = nil
                     }
                     messages.append(["role": "tool", "tool_call_id": .string(modelID), "content": .string(String(decoding: result.canonicalData(), as: UTF8.self))])
-                    file = try await storage.save(sessionID: request.sessionID, messages: messages)
                     if let question {
                         // Do not execute any sibling calls after asking for input.
                         for skipped in response.calls.dropFirst(index + 1) {
@@ -501,9 +501,17 @@ private actor NativeAgentEngine {
                     }
                     index += 1
                 }
+                // The assistant tool-call message is already durable, so an interrupted round keeps
+                // its unknown outcome. Persist this round's results once instead of once per call.
+                file = try await storage.save(sessionID: request.sessionID, messages: messages)
                 illustrationsFinished = illustrationsFinished || finalImageBatch
             }
         } catch {
+            // Never leave a failed or cancelled turn behind the in-memory transcript: restore still
+            // sees every completed tool pair, and missing ones stay unknown instead of replayed.
+            if ownsSessionFile, let flushed = try? await storage.save(sessionID: request.sessionID, messages: messages) {
+                file = flushed
+            }
             if Task.isCancelled { state(id, .cancelled, file: file) }
             else {
                 // Never expose raw technical diagnostics or credentials to the conversation UI.

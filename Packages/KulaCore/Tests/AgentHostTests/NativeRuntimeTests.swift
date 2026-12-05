@@ -1178,6 +1178,87 @@ server.serve_forever()
         #expect(emptyCorrection != nil)
         #expect(emptyCorrection?.contains("没有可写日历") == true)
     }
+
+    @Test func repeatedToolRoundsReadEachImageOnceAndWriteOncePerRound() async throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        let image = root.appending(path: "photo.png")
+        try Data(repeating: 7, count: 4096).write(to: image)
+        let storage = AgentSessionStorage(root: root)
+        let rounds = 3
+        let script = ModelScript((0..<rounds).map { NativeCompletion(calls: [call("lookup", id: "round-\($0)")]) }
+            + [NativeCompletion(text: "完成")])
+        let definition = ToolDefinition(name: "lookup", summary: "read", source: .calendar, effect: .read,
+                                        confirmation: .never, externallyExposable: false)
+        let agent = AgentHost(launcher: {
+            NativeRuntime(storage: storage,
+                          client: NativeModelClient(transport: { request, delta in try await script.respond(request, delta: delta) }),
+                          imageValidator: { Set($0) })
+        }, configProvider: { RuntimeLaunchConfig(baseURL: "https://example.test/v1", model: "mock", apiKey: "secret-not-persisted") },
+            toolsProvider: { [definition] },
+            toolHandler: { request in ExecutionResult(requestID: request.requestID, status: .completed, output: ["value": 1]) })
+        let events = await collect(agent, AgentRequest(sessionID: "s", text: "看图", attachments: [
+            AttachmentRef(kind: .image, path: image.path, mimeType: "image/png", byteSize: 4096, temporary: false)
+        ]))
+        await agent.shutdown()
+        #expect(events.contains { if case .message(_, "完成") = $0 { true } else { false } })
+
+        // Every round still receives the expanded image; only the disk read and encoding repeat no more.
+        let requests = await script.requests
+        #expect(requests.count == rounds + 1)
+        for request in requests {
+            let messages = try #require(request["messages"]?.arrayValue)
+            #expect(messages.contains { message in
+                (message["content"]?.arrayValue ?? []).contains {
+                    $0["image_url"]?["url"]?.stringValue?.hasPrefix("data:image/png;base64,") == true
+                }
+            })
+        }
+        let statistics = await storage.statistics()
+        #expect(statistics.imageReads == 1)
+        #expect(statistics.imageEncodes == 1)
+        #expect(statistics.imageCacheHits == rounds)
+        // User turn + per round (tool-call message, then its results) + final reply.
+        #expect(statistics.sessionWrites == 1 + rounds * 2 + 1)
+        #expect(statistics.encodedMessages == 2 + rounds * 2, "Appended rounds must not re-encode the transcript")
+
+        // Recovery stays complete: every tool call keeps its result and the reply is last.
+        let saved = try await storage.load(sessionID: "s", legacyPath: nil)
+        #expect(saved.filter { $0["role"] == "tool" }.compactMap { $0["tool_call_id"]?.stringValue } == (0..<rounds).map { "round-\($0)" })
+        #expect(saved.last?["content"] == "完成")
+        #expect(saved.first?["content"]?.arrayValue?.last?["type"] == "asky_image", "References stay in the session file")
+    }
+
+    @Test func interruptedRoundStillRestoresEveryToolPair() async throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let storage = AgentSessionStorage(root: root)
+        let (started, signal) = AsyncStream<Void>.makeStream()
+        let script = ModelScript([NativeCompletion(calls: [call("lookup", id: "first"), call("write", id: "second")])])
+        let definitions = [ToolDefinition(name: "lookup", summary: "read", source: .calendar, effect: .read, confirmation: .never, externallyExposable: false),
+                           ToolDefinition(name: "write", summary: "write", source: .calendar, effect: .write, confirmation: .never, externallyExposable: false)]
+        let agent = AgentHost(launcher: {
+            NativeRuntime(storage: storage,
+                          client: NativeModelClient(transport: { request, delta in try await script.respond(request, delta: delta) }),
+                          imageValidator: { Set($0) })
+        }, configProvider: { RuntimeLaunchConfig(baseURL: "https://example.test/v1", model: "mock", apiKey: "secret-not-persisted") },
+            toolsProvider: { definitions },
+            toolHandler: { request in
+                signal.yield(())
+                do { try await Task.sleep(for: .seconds(30)) } catch { }
+                return .failure(request.requestID, .cancelled, "cancelled", status: .cancelled)
+            })
+        let task = Task { await collect(agent, AgentRequest(sessionID: "s", taskID: "t", text: "查询后写入")) }
+        for await _ in started { break }
+        await agent.cancel(taskID: "t")
+        _ = await task.value
+        await agent.shutdown()
+        // The round-end write never happened, so the exit flush must close both pairs without replay.
+        let saved = try await storage.load(sessionID: "s", legacyPath: nil)
+        #expect(saved.filter { $0["role"] == "tool" }.compactMap { $0["tool_call_id"]?.stringValue } == ["first", "second"])
+        #expect(saved.last?["content"]?.stringValue?.contains("pendingVerification") == true)
+    }
 }
 
 private actor PromptBox {
