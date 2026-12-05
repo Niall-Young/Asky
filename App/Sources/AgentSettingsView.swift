@@ -527,14 +527,15 @@ private struct SettingsMarkdownDocumentCard: View {
             )
             .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
             .overlay {
-                RoundedRectangle(cornerRadius: 16, style: .continuous)
-                    .strokeBorder(
-                        isEditing && editorFocused
-                            ? Color.accentColor.opacity(0.65)
-                            : SolidWindowPalette.cardBorder(scheme, contrast: contrast),
-                        lineWidth: 1
-                    )
-                    .allowsHitTesting(false)
+                if isEditing && editorFocused {
+                    RoundedRectangle(cornerRadius: 16, style: .continuous)
+                        .strokeBorder(Color.accentColor.opacity(0.65), lineWidth: 1)
+                        .allowsHitTesting(false)
+                } else if contrast == .increased {
+                    RoundedRectangle(cornerRadius: 16, style: .continuous)
+                        .strokeBorder(SolidWindowPalette.cardBorder(scheme, contrast: contrast), lineWidth: 1)
+                        .allowsHitTesting(false)
+                }
             }
 
             if let errorMessage {
@@ -726,9 +727,11 @@ private struct MemoryManagerSubpage: View {
                         in: RoundedRectangle(cornerRadius: 16, style: .continuous)
                     )
                     .overlay {
-                        RoundedRectangle(cornerRadius: 16, style: .continuous)
-                            .strokeBorder(SolidWindowPalette.cardBorder(scheme, contrast: contrast), lineWidth: 1)
-                            .allowsHitTesting(false)
+                        if contrast == .increased {
+                            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                                .strokeBorder(SolidWindowPalette.cardBorder(scheme, contrast: contrast), lineWidth: 1)
+                                .allowsHitTesting(false)
+                        }
                     }
 
                     SettingsMarkdownDocumentCard(
@@ -832,9 +835,11 @@ private struct MemoryTopicsSubpage: View {
                             in: RoundedRectangle(cornerRadius: 16, style: .continuous)
                         )
                         .overlay {
-                            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                                .strokeBorder(SolidWindowPalette.cardBorder(scheme, contrast: contrast), lineWidth: 1)
-                                .allowsHitTesting(false)
+                            if contrast == .increased {
+                                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                                    .strokeBorder(SolidWindowPalette.cardBorder(scheme, contrast: contrast), lineWidth: 1)
+                                    .allowsHitTesting(false)
+                            }
                         }
                     } else {
                         ForEach(topics, id: \.file) { topic in

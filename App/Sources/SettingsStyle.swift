@@ -102,9 +102,11 @@ struct SettingsForm<Hero: View, Content: View>: View {
                                     in: RoundedRectangle(cornerRadius: 16, style: .continuous))
                         .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
                         .overlay {
-                            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                                .strokeBorder(SolidWindowPalette.cardBorder(scheme, contrast: contrast), lineWidth: 1)
-                                .allowsHitTesting(false)
+                            if contrast == .increased {
+                                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                                    .strokeBorder(SolidWindowPalette.cardBorder(scheme, contrast: contrast), lineWidth: 1)
+                                    .allowsHitTesting(false)
+                            }
                         }
                         if !section.footer.isEmpty {
                             section.footer.font(.system(size: 14)).foregroundStyle(ThemeColor.kTextSubtlest)
@@ -311,8 +313,10 @@ private struct SettingsCardSurface: ViewModifier {
         content
             .background(SolidWindowPalette.cardBackground(scheme), in: shape)
             .overlay {
-                shape.strokeBorder(SolidWindowPalette.cardBorder(scheme, contrast: contrast), lineWidth: 1)
-                    .allowsHitTesting(false)
+                if contrast == .increased {
+                    shape.strokeBorder(SolidWindowPalette.cardBorder(scheme, contrast: contrast), lineWidth: 1)
+                        .allowsHitTesting(false)
+                }
             }
     }
 }
@@ -995,6 +999,7 @@ struct SettingsMultilineTextEditor: NSViewRepresentable {
     @Binding var text: String
     @Binding var isFocused: Bool
     var isEditable: Bool = true
+    var autoFocus: Bool = false
     var placeholder: String = ""
     var accessibilityLabel: String
     var accessibilityIdentifier: String = ""
@@ -1050,6 +1055,14 @@ struct SettingsMultilineTextEditor: NSViewRepresentable {
         context.coordinator.lastColorScheme = colorScheme
         context.coordinator.lastEditable = canEdit
         applyStyling(to: editor, replacingText: true, refreshStorageAttributes: true)
+        if autoFocus && canEdit {
+            DispatchQueue.main.async { [weak editor] in
+                guard let editor, editor.isEditable, let window = editor.window else { return }
+                if window.firstResponder !== editor {
+                    window.makeFirstResponder(editor)
+                }
+            }
+        }
         return scroll
     }
 

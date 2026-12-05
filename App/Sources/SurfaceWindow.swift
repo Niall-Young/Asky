@@ -587,9 +587,9 @@ enum SolidWindowPalette {
         scheme == .dark ? gray(0x29) : gray(0xF2)
     }
 
-    /// Secondary grouped section cards (cells) in Settings: soft neutral gray on white in light mode, elevated neutral gray in dark mode.
+    /// Secondary grouped section cards (cells) in Settings: whisper-light neutral gray on white in light mode, elevated neutral gray in dark mode.
     static func cardBackground(_ scheme: ColorScheme) -> Color {
-        scheme == .dark ? gray(0x21) : gray(0xF6)
+        scheme == .dark ? gray(0x21) : gray(0xF9)
     }
 
     /// Subtle hairline border for solid cards and tool cards.
