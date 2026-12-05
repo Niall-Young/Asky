@@ -6,19 +6,21 @@ import ToolService
 
 /// Shared geometry and spacing tokens for all Liquid Glass alert and confirmation dialogs.
 enum AppDialogLayout {
-    static let cornerRadius: CGFloat = 24
-    static let standardWidth: CGFloat = 360
-    static let wideWidth: CGFloat = 400
-    static let horizontalPadding: CGFloat = 22
-    static let topPadding: CGFloat = 22
-    static let bottomPadding: CGFloat = 22
-    static let headerToBodySpacing: CGFloat = 14
-    static let bodyToActionsSpacing: CGFloat = 26
-    static let headerToActionsSpacing: CGFloat = 24
+    static let cornerRadius: CGFloat = 22
+    static let standardWidth: CGFloat = 280
+    static let wideWidth: CGFloat = 320
+    static let horizontalPadding: CGFloat = 20
+    static let topPadding: CGFloat = 20
+    static let bottomPadding: CGFloat = 18
+    static let headerToBodySpacing: CGFloat = 8
+    static let bodyToActionsSpacing: CGFloat = 20
+    static let headerToActionsSpacing: CGFloat = 18
     static let buttonRowSpacing: CGFloat = 12
-    static let buttonStackSpacing: CGFloat = 10
+    static let cardButtonRowSpacing: CGFloat = 10
+    static let buttonStackSpacing: CGFloat = 8
     static let buttonHeight: CGFloat = 36
-    static let bodyLineSpacing: CGFloat = 5
+    static let cardButtonHeight: CGFloat = 32
+    static let bodyLineSpacing: CGFloat = 4
     static let maxBodyHeight: CGFloat = 240
 }
 
@@ -58,7 +60,7 @@ struct AppDialogCard: View {
     var body: some View {
         let cardContent = VStack(alignment: .leading, spacing: 0) {
             Text(title)
-                .font(.system(size: 16, weight: .semibold))
+                .font(.system(size: 15, weight: .semibold))
                 .foregroundStyle(ThemeColor.kText)
                 .lineLimit(2)
                 .fixedSize(horizontal: false, vertical: true)
@@ -87,7 +89,7 @@ struct AppDialogCard: View {
         .padding(.top, AppDialogLayout.topPadding)
         .padding(.bottom, AppDialogLayout.bottomPadding)
         .frame(width: width)
-        .font(.system(size: 14))
+        .font(.system(size: 13))
         .foregroundStyle(ThemeColor.kText)
 
         Group {
@@ -106,7 +108,7 @@ struct AppDialogCard: View {
 
     private var messageText: some View {
         Text(trimmedMessage)
-            .font(.system(size: 14, weight: .regular))
+            .font(.system(size: 13, weight: .regular))
             .foregroundStyle(ThemeColor.kTextSubtle)
             .lineSpacing(AppDialogLayout.bodyLineSpacing)
             .fixedSize(horizontal: false, vertical: true)
@@ -116,7 +118,7 @@ struct AppDialogCard: View {
     @ViewBuilder
     private var actionButtons: some View {
         if buttons.count == 2 {
-            HStack(spacing: AppDialogLayout.buttonRowSpacing) {
+            HStack(spacing: AppDialogLayout.cardButtonRowSpacing) {
                 buttonView(buttons[1])
                     .frame(maxWidth: .infinity)
                 buttonView(buttons[0])
@@ -141,6 +143,7 @@ struct AppDialogCard: View {
             role: spec.role,
             keyEquivalent: spec.keyEquivalent,
             accessibilityID: spec.accessibilityID,
+            sizing: .flexible(minWidth: 88, height: AppDialogLayout.cardButtonHeight),
             action: spec.action
         )
         .disabled(spec.isDisabled)
@@ -237,14 +240,27 @@ private struct AppDialogNativeGlassActionButton: NSViewRepresentable {
     @Environment(\.isEnabled) private var enabled
     @Environment(\.colorScheme) private var scheme
 
-    private var buttonFont: NSFont { .systemFont(ofSize: 14, weight: role == .neutral ? .regular : .medium) }
+    private var isCompact: Bool {
+        if case .flexible(_, let height) = sizing {
+            return height <= 34
+        }
+        return false
+    }
+
+    private var buttonFont: NSFont {
+        .systemFont(ofSize: isCompact ? 13 : 14, weight: role == .neutral ? .regular : .medium)
+    }
+
+    private var nativeControlSize: NSControl.ControlSize {
+        isCompact ? .large : .extraLarge
+    }
 
     func makeCoordinator() -> AppDialogButtonCoordinator { AppDialogButtonCoordinator(action: action) }
 
     func makeNSView(context: Context) -> NSButton {
         let button = NSButton(title: title, target: context.coordinator, action: #selector(AppDialogButtonCoordinator.press))
         button.font = buttonFont
-        button.controlSize = .extraLarge
+        button.controlSize = nativeControlSize
         if let accessibilityID {
             button.identifier = NSUserInterfaceItemIdentifier(accessibilityID)
             button.setAccessibilityIdentifier(accessibilityID)
@@ -264,7 +280,8 @@ private struct AppDialogNativeGlassActionButton: NSViewRepresentable {
             button.setAccessibilityIdentifier(accessibilityID)
         }
         button.setAccessibilityLabel(title)
-        if button.controlSize != .extraLarge { button.controlSize = .extraLarge }
+        let targetControlSize = nativeControlSize
+        if button.controlSize != targetControlSize { button.controlSize = targetControlSize }
         if !button.isBordered { button.isBordered = true }
         if button.bezelStyle != .glass { button.bezelStyle = .glass }
         if button.borderShape != .capsule { button.borderShape = .capsule }
@@ -299,7 +316,16 @@ private struct AppDialogLegacyActionButton: NSViewRepresentable {
     @Environment(\.isEnabled) private var enabled
     @Environment(\.colorScheme) private var scheme
 
-    private var buttonFont: NSFont { .systemFont(ofSize: 14, weight: role == .neutral ? .regular : .medium) }
+    private var isCompact: Bool {
+        if case .flexible(_, let height) = sizing {
+            return height <= 34
+        }
+        return false
+    }
+
+    private var buttonFont: NSFont {
+        .systemFont(ofSize: isCompact ? 13 : 14, weight: role == .neutral ? .regular : .medium)
+    }
 
     func makeCoordinator() -> AppDialogButtonCoordinator { AppDialogButtonCoordinator(action: action) }
 
@@ -597,7 +623,7 @@ final class AppDialogPresenter: AppDialogPresenting {
         }
         let cancelResponse = Self.response(forIndex: cancelIndex)
 
-        let preferredWidth = preferredCardWidth(title: title, message: message, buttonCount: max(rawButtons.count, 1))
+        let preferredWidth = preferredCardWidth(title: title, message: message, buttonTitles: rawButtons.map(\.title))
         let parent = resolveParentWindow(owner: owner)
 
         return await withCheckedContinuation { continuation in
@@ -892,10 +918,23 @@ final class AppDialogPresenter: AppDialogPresenting {
         return container.bounds.height >= size.height + 32
     }
 
-    private func preferredCardWidth(title: String, message: String, buttonCount: Int) -> CGFloat {
+    private func preferredCardWidth(title: String, message: String, buttonTitles: [String]) -> CGFloat {
         let trimmed = message.trimmingCharacters(in: .whitespacesAndNewlines)
+        let buttonCount = max(buttonTitles.count, 1)
         if trimmed.count > 90 || trimmed.contains("\n\n") || buttonCount >= 3 || title.count > 22 {
             return AppDialogLayout.wideWidth
+        }
+        if buttonTitles.count == 2 {
+            let font = NSFont.systemFont(ofSize: 13, weight: .medium)
+            let maxButtonTextWidth = buttonTitles
+                .map { ceil(($0 as NSString).size(withAttributes: [.font: font]).width) }
+                .max() ?? 0
+            let availablePerButton = (AppDialogLayout.standardWidth
+                - AppDialogLayout.horizontalPadding * 2
+                - AppDialogLayout.cardButtonRowSpacing) / 2 - 24
+            if maxButtonTextWidth > availablePerButton {
+                return AppDialogLayout.wideWidth
+            }
         }
         return AppDialogLayout.standardWidth
     }
