@@ -290,6 +290,7 @@
 "运行：%@" = "Exécuter : %@";
 "这段文字在记忆文件里出现了多次，请多带一些上下文" = "Ce passage apparaît plusieurs fois dans le fichier de mémoire. Ajoutez davantage de contexte";
 "进程执行超时" = "Le processus a expiré";
+"进程管道读写失败" = "Échec de lecture ou d'écriture du tube du processus";
 "进程输出超出 512 KiB 上限" = "La sortie du processus dépasse la limite de 512 Kio";
 "退出码 %@" = "Code de sortie %@";
 "选择 Chrome 文件夹以允许读取书签。Asky 只读取书签文件，不读取浏览历史。" = "Sélectionnez le dossier Chrome pour autoriser la lecture des favoris. Asky lit uniquement les fichiers de favoris, pas l’historique de navigation.";

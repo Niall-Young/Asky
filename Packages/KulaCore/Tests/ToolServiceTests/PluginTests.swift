@@ -32,6 +32,41 @@ private func installer(version: String = "1", dependency: Bool = false, failure:
         return PluginCommandResult(stdout: "commit-\(version)", stderr: "", exitCode: 0)
     }
 }
+private func prepareHangingFixture(_ url: URL) throws {
+    try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+    try """
+    {"id":"example","name":"Example","version":"1","apiVersion":1,"entry":"index.mjs","instructions":"SKILL.md",
+    "tools":[{"name":"hang","description":"Hang","effect":"write","confirmation":"explicitDirectOtherwiseConfirm","timeoutSeconds":2,
+    "inputSchema":{"type":"object","required":["text"],"additionalProperties":false,"properties":{"text":{"type":"string","minLength":1}}}},
+    {"name":"quick","description":"Quick","effect":"write","confirmation":"explicitDirectOtherwiseConfirm","timeoutSeconds":20,
+    "inputSchema":{"type":"object","required":["text"],"additionalProperties":false,"properties":{"text":{"type":"string","minLength":1}}}}]}
+    """.write(to: url.appending(path: "asky-plugin.json"), atomically: true, encoding: .utf8)
+    try "Use example tools.".write(to: url.appending(path: "SKILL.md"), atomically: true, encoding: .utf8)
+    // The CLI exits at once and leaves a descendant holding both pipes open.
+    try """
+    export default {tools:{
+    hang:{async execute(args,ctx){ await ctx.exec('/bin/sh',['-c','sleep 30 & echo ready; exit 0'],{timeoutSeconds:30}); return {text:'never'}; },
+          async readback(args,ctx){ return null; }},
+    quick:{async execute(args,ctx){ const r=await ctx.exec('/usr/bin/printf',['%s',args.text]); return {text:r.stdout}; },
+           async readback(args,ctx){ return {text:args.text}; }}}};
+    """.write(to: url.appending(path: "index.mjs"), atomically: true, encoding: .utf8)
+}
+/// The direct child exits immediately while a background descendant inherits stdout and stderr,
+/// so no signal to the child alone can close the pipes we are draining.
+private func pipeHoldingScript(_ marker: URL) -> String {
+    "sleep 30 & echo $! > \(marker.path); echo ready; exit 0"
+}
+private func descendantPID(_ marker: URL) throws -> pid_t {
+    let raw = try String(decoding: Data(contentsOf: marker), as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
+    return try #require(pid_t(raw))
+}
+private func waitUntilGone(_ pid: pid_t, attempts: Int = 60) async -> Bool {
+    for _ in 0..<attempts {
+        if kill(pid, 0) != 0 { return true }
+        try? await Task.sleep(for: .milliseconds(50))
+    }
+    return false
+}
 @Suite struct PluginTests {
     @Test func repositoryAndManifestValidation() throws {
         #expect(try PluginManager.repositoryURL("https://github.com/niall-young/asky-plugin-orca.git/") == PluginManager.officialRepositories[0])
@@ -132,6 +167,60 @@ private func installer(version: String = "1", dependency: Bool = false, failure:
             }
         }
         try parent.check()
+    }
+    @Test func descendantHoldingPipesCannotBlockTimeoutCancelOrNextCall() async throws {
+        let timedOutMarker = FileManager.default.temporaryDirectory.appending(path: "asky-timeout-\(UUID().uuidString).pid")
+        let cancelledMarker = FileManager.default.temporaryDirectory.appending(path: "asky-cancel-\(UUID().uuidString).pid")
+        defer { try? FileManager.default.removeItem(at: timedOutMarker); try? FileManager.default.removeItem(at: cancelledMarker) }
+
+        let started = ContinuousClock.now
+        await #expect(throws: ToolError.self) {
+            _ = try await PluginProcess.command("/bin/sh", ["-c", pipeHoldingScript(timedOutMarker)], seconds: 0.5)
+        }
+        #expect(started.duration(to: .now) < .seconds(5))
+        #expect(await waitUntilGone(try descendantPID(timedOutMarker)))
+
+        let running = Task { try await PluginProcess.command("/bin/sh", ["-c", pipeHoldingScript(cancelledMarker)], seconds: 30) }
+        try await Task.sleep(for: .milliseconds(200)); running.cancel()
+        await #expect(throws: Error.self) { _ = try await running.value }
+        #expect(await waitUntilGone(try descendantPID(cancelledMarker)))
+
+        // Nothing may stay parked on the previous pipes: the next call has to run.
+        let next = try await PluginProcess.command("/bin/echo", ["next"], seconds: 5)
+        #expect(next.exitCode == 0)
+        #expect(next.stdout == "next\n")
+    }
+    @Test func pluginTimeoutStillReleasesTheWriteLock() async throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        var repository = URL(filePath: #filePath)
+        for _ in 0..<5 { repository.deleteLastPathComponent() }
+        let runner = repository.appending(path: "PluginSupport/plugin-runner.mjs")
+        let node = try PluginProcess.executable("node")
+        #expect(FileManager.default.fileExists(atPath: runner.path))
+        let store = try LocalStore(root: root)
+        let service = ToolService(store: store, policy: { PolicySnapshot(enabledSources: [.plugins]) },
+            presenter: { _ in Issue.record("Explicit plugin requests should not confirm"); return .rejected },
+            pluginRuntime: .init(nodePath: node, runnerPath: runner.path))
+        await service.plugins.setInstallationCommand { _, args, _, _ in
+            if args.first == "clone" { try prepareHangingFixture(URL(filePath: args.last!)) }
+            return PluginCommandResult(stdout: "commit-1", stderr: "", exitCode: 0)
+        }
+        try await service.plugins.install(repository: "https://github.com/example/plugin")
+        await service.plugins.setEnabled("example", true)
+
+        let hanging = ActionRequest(requestID: "hang", tool: "plugin_example__hang", arguments: ["text": .string("x")],
+                                    origin: .agent(sessionID: "s"), intent: .explicitRequest)
+        let first = try await withTimeout(.seconds(25)) { await service.submit(hanging) }
+        // Unknown outcome stays unverified rather than being reported as done.
+        #expect(first.status == .pendingVerification)
+
+        let quick = ActionRequest(requestID: "quick", tool: "plugin_example__quick", arguments: ["text": .string("ok")],
+                                  origin: .agent(sessionID: "s"), intent: .explicitRequest)
+        let second = try await withTimeout(.seconds(25)) { await service.submit(quick) }
+        #expect(second.status == .completed)
+        #expect(second.output?["text"] == .string("ok"))
+        #expect(second.readback?["text"] == .string("ok"))
     }
     @Test func updateWaitsForExecutionLeaseAndDisableBlocksNewCalls() async throws {
         let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)

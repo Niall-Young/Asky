@@ -17,13 +17,24 @@ enum PluginWorker {
                 if (try? log.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0 > 1024 * 1024 { try Data().write(to: log) }
                 let diagnostics = try FileHandle(forWritingTo: log); try diagnostics.seekToEnd()
                 p.standardError = diagnostics
-                defer { control.cancel(); try? diagnostics.close(); try? input.fileHandleForWriting.close(); try? output.fileHandleForReading.close() }
+                var launched = false
+                // Cancellation reclaims the worker and any descendant still holding our pipes, then
+                // reaps the child; the SIGKILL escalation keeps that wait bounded.
+                defer {
+                    control.cancel()
+                    try? diagnostics.close(); try? input.fileHandleForWriting.close(); try? output.fileHandleForReading.close()
+                    if launched { p.waitUntilExit() }
+                }
                 try control.launch(p)
-                func send(_ value: JSONValue) throws { var data = try JSONEncoder().encode(value); data.append(10); try input.fileHandleForWriting.write(contentsOf: data) }
+                launched = true
+                func send(_ value: JSONValue) throws {
+                    var data = try JSONEncoder().encode(value); data.append(10)
+                    try PluginPipe.write(data, to: input.fileHandleForWriting, control: control)
+                }
                 try send(payload)
                 var buffer = Data()
                 while true {
-                    let data = output.fileHandleForReading.availableData
+                    let data = try PluginPipe.read(output.fileHandleForReading, control: control)
                     if data.isEmpty { break }
                     buffer.append(data)
                     while let newline = buffer.firstIndex(of: 10) {

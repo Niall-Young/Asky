@@ -32,14 +32,164 @@ final class PluginProcessControl: @unchecked Sendable {
     }
 
     func cancel(timedOut: Bool = false) {
-        lock.lock(); cancelled = true; self.timedOut = self.timedOut || timedOut; let running = processes; let nested = children; lock.unlock()
+        lock.lock(); cancelled = true; self.timedOut = self.timedOut || timedOut; let launched = processes; let nested = children; lock.unlock()
         for child in nested { child.cancel(timedOut: timedOut) }
-        for p in running where p.isRunning {
-            p.terminate()
-            DispatchQueue.global().asyncAfter(deadline: .now() + 0.5) { if p.isRunning { kill(p.processIdentifier, SIGKILL) } }
+        // Every launched process, not only the running ones: a child that already exited on its
+        // own still has a process group whose members keep our pipes open.
+        for p in launched {
+            let pid = p.processIdentifier
+            let tree = PluginProcessTree.members(ofGroup: pid)
+            if p.isRunning { p.terminate() }
+            PluginProcessTree.signal(tree, SIGTERM)
+            DispatchQueue.global().asyncAfter(deadline: .now() + 0.5) {
+                if p.isRunning { kill(pid, SIGKILL) }
+                PluginProcessTree.signal(tree, SIGKILL)
+                PluginProcessTree.signal(PluginProcessTree.members(ofGroup: pid), SIGKILL)
+            }
         }
     }
 }
+
+/// Best-effort reclamation of what a plugin or CLI left behind. Foundation launches every child
+/// as its own process group leader, and that group outlives the leader: members keep the pipe
+/// ends we read, which is what makes an abandoned call wait forever.
+enum PluginProcessTree {
+    struct Entry: Sendable {
+        let pid: pid_t
+        let parent: pid_t
+        let group: pid_t
+        let startSeconds: UInt64
+        let startMicroseconds: UInt64
+    }
+
+    private static func entry(for pid: pid_t) -> Entry? {
+        var info = proc_bsdinfo()
+        let size = Int32(MemoryLayout<proc_bsdinfo>.size)
+        guard proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, &info, size) == size else { return nil }
+        return Entry(pid: pid, parent: pid_t(Int32(bitPattern: info.pbi_ppid)),
+                     group: pid_t(Int32(bitPattern: info.pbi_pgid)),
+                     startSeconds: info.pbi_start_tvsec, startMicroseconds: info.pbi_start_tvusec)
+    }
+
+    private static func allEntries() -> [Entry] {
+        let bytes = proc_listpids(UInt32(PROC_ALL_PIDS), 0, nil, 0)
+        guard bytes > 0 else { return [] }
+        var pids = [pid_t](repeating: 0, count: Int(bytes) / MemoryLayout<pid_t>.size)
+        let filled = proc_listpids(UInt32(PROC_ALL_PIDS), 0, &pids, Int32(pids.count * MemoryLayout<pid_t>.size))
+        guard filled > 0 else { return [] }
+        return pids.compactMap { $0 > 1 && $0 != getpid() ? entry(for: $0) : nil }
+    }
+
+    /// Live members of `group`, excluding the group leader itself, plus their descendants.
+    static func members(ofGroup group: pid_t) -> [Entry] {
+        // Never touch the group this process itself belongs to.
+        guard group > 1, group != getpgrp() else { return [] }
+        let all = allEntries()
+        var byParent: [pid_t: [Entry]] = [:]
+        for snapshot in all { byParent[snapshot.parent, default: []].append(snapshot) }
+        var found: [Entry] = [], seen: Set<pid_t> = [], queue: [pid_t] = []
+        for member in all where member.group == group && member.pid != group {
+            if seen.insert(member.pid).inserted { found.append(member); queue.append(member.pid) }
+        }
+        while let current = queue.first {
+            queue.removeFirst()
+            for child in byParent[current] ?? [] where seen.insert(child.pid).inserted {
+                found.append(child); queue.append(child.pid)
+            }
+        }
+        return found
+    }
+
+    /// Signals only pids that are still the very process we snapshotted, never a recycled pid.
+    static func signal(_ entries: [Entry], _ signalNumber: Int32) {
+        for snapshot in entries {
+            guard let now = entry(for: snapshot.pid), now.startSeconds == snapshot.startSeconds,
+                  now.startMicroseconds == snapshot.startMicroseconds else { continue }
+            kill(snapshot.pid, signalNumber)
+        }
+    }
+}
+
+/// Pipe access that never blocks past cancellation or timeout. Reads and writes poll in short
+/// slices and re-check the control state, so a descendant holding a pipe open after its parent
+/// died can no longer keep the caller — and the ToolService write lock it holds — waiting.
+enum PluginPipe {
+    private static let sliceMilliseconds: Int32 = 50
+    private static let chunkSize = 8192
+
+    private static func descriptor(_ handle: FileHandle) -> Int32 {
+        let fd = handle.fileDescriptor
+        let flags = fcntl(fd, F_GETFL, 0)
+        if flags >= 0 { _ = fcntl(fd, F_SETFL, flags | O_NONBLOCK) }
+        return fd
+    }
+
+    private static func failure() -> ToolError {
+        ToolError(.adapterFailure, CoreLocalization.text("进程管道读写失败"))
+    }
+
+    /// One available chunk; empty data means end of stream.
+    static func read(_ handle: FileHandle, control: PluginProcessControl) throws -> Data {
+        let fd = descriptor(handle)
+        var buffer = [UInt8](repeating: 0, count: chunkSize)
+        while true {
+            try control.check()
+            var waiting = pollfd(fd: fd, events: Int16(POLLIN), revents: 0)
+            let ready = poll(&waiting, 1, sliceMilliseconds)
+            if ready < 0 {
+                if errno == EINTR { continue }
+                throw failure()
+            }
+            if ready == 0 { continue }
+            let count = buffer.withUnsafeMutableBytes { Darwin.read(fd, $0.baseAddress, $0.count) }
+            if count < 0 {
+                if errno == EINTR || errno == EAGAIN { continue }
+                throw failure()
+            }
+            if count == 0 { return Data() }
+            return Data(buffer[0..<count])
+        }
+    }
+
+    /// Drains to end of stream, keeping the per-stream size limit.
+    static func drain(_ handle: FileHandle, limit: Int, control: PluginProcessControl) throws -> Data {
+        var data = Data()
+        while true {
+            let chunk = try read(handle, control: control)
+            if chunk.isEmpty { return data }
+            guard data.count + chunk.count <= limit else {
+                control.cancel()
+                throw ToolError(.adapterFailure, CoreLocalization.text("进程输出超出 512 KiB 上限"))
+            }
+            data.append(chunk)
+        }
+    }
+
+    static func write(_ data: Data, to handle: FileHandle, control: PluginProcessControl) throws {
+        let fd = descriptor(handle)
+        try data.withUnsafeBytes { raw in
+            guard let base = raw.baseAddress else { return }
+            var offset = 0
+            while offset < raw.count {
+                try control.check()
+                var waiting = pollfd(fd: fd, events: Int16(POLLOUT), revents: 0)
+                let ready = poll(&waiting, 1, sliceMilliseconds)
+                if ready < 0 {
+                    if errno == EINTR { continue }
+                    throw failure()
+                }
+                if ready == 0 { continue }
+                let count = Darwin.write(fd, base.advanced(by: offset), raw.count - offset)
+                if count < 0 {
+                    if errno == EINTR || errno == EAGAIN { continue }
+                    throw failure()
+                }
+                offset += count
+            }
+        }
+    }
+}
+
 struct PluginCommandResult: Sendable {
     var stdout: String
     var stderr: String
@@ -61,16 +211,6 @@ enum PluginProcess {
         }
         return path
     }
-    private static func collect(_ handle: FileHandle, control: PluginProcessControl) throws -> Data {
-        var data = Data()
-        while let chunk = try handle.read(upToCount: 8192), !chunk.isEmpty {
-            guard data.count + chunk.count <= maxOutput else {
-                control.cancel(); throw ToolError(.adapterFailure, CoreLocalization.text("进程输出超出 512 KiB 上限"))
-            }
-            data.append(chunk)
-        }
-        return data
-    }
     /// Blocking work runs off the UI/actor. Both pipes drain concurrently to avoid deadlocks.
     static func commandSync(_ executable: String, _ arguments: [String], cwd: URL?, seconds: Double,
                             control: PluginProcessControl) throws -> PluginCommandResult {
@@ -80,15 +220,20 @@ enum PluginProcess {
         p.environment = environment(); p.currentDirectoryURL = cwd
         p.standardOutput = out; p.standardError = err; p.standardInput = FileHandle.nullDevice
         try control.launch(p)
-        let timer = DispatchWorkItem { if p.isRunning { control.cancel(timedOut: true) } }
+        // Always armed, even after the direct child exited: a surviving descendant can still hold
+        // both pipes open, and only this deadline keeps the drain from waiting on it forever.
+        let timer = DispatchWorkItem { control.cancel(timedOut: true) }
         DispatchQueue.global().asyncAfter(deadline: .now() + seconds, execute: timer)
         let group = DispatchGroup(), stderr = PluginDataBox()
         group.enter()
         DispatchQueue.global().async {
-            stderr.result = Result { try collect(err.fileHandleForReading, control: control) }; group.leave()
+            stderr.result = Result { try PluginPipe.drain(err.fileHandleForReading, limit: maxOutput, control: control) }
+            group.leave()
         }
-        let stdout = Result { try collect(out.fileHandleForReading, control: control) }
-        p.waitUntilExit(); group.wait(); timer.cancel()
+        let stdout = Result { try PluginPipe.drain(out.fileHandleForReading, limit: maxOutput, control: control) }
+        group.wait()
+        // Cancellation escalates to SIGKILL, so reaping stays bounded even when draining failed.
+        p.waitUntilExit(); timer.cancel()
         let output = try stdout.get(), diagnostic = try stderr.result!.get()
         try control.check()
         return PluginCommandResult(stdout: String(decoding: output, as: UTF8.self),
