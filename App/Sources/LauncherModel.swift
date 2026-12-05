@@ -22,10 +22,21 @@ final class ShortcutsProvider: SearchProvider, @unchecked Sendable {
         }
     }
 
+    /// Pure in-memory search when shortcuts are already cached and within TTL; never spawns `shortcuts`.
+    func searchCached(_ query: String, limit: Int) -> [SearchResult]? {
+        let normalizedQuery = FuzzyMatch.normalize(query)
+        guard !normalizedQuery.isEmpty, limit > 0 else { return [] }
+        let cached = lock.withLock { () -> [(name: String, prepared: FuzzyMatch.PreparedCandidate)]? in
+            guard let entries, let loadedAt, loadedAt.duration(to: .now) < Self.ttl else { return nil }
+            return entries
+        }
+        guard let cached else { return nil }
+        return rank(cached, query: query, normalizedQuery: normalizedQuery, limit: limit)
+    }
+
     func search(_ query: String, limit: Int) async -> [SearchResult] {
         let normalizedQuery = FuzzyMatch.normalize(query)
-        guard !normalizedQuery.isEmpty else { return [] }
-        let pinyinQuery = PinyinMatcher.normalizeQuery(query)
+        guard !normalizedQuery.isEmpty, limit > 0 else { return [] }
         var all = lock.withLock { () -> [(name: String, prepared: FuzzyMatch.PreparedCandidate)]? in
             guard let entries, let loadedAt, loadedAt.duration(to: .now) < Self.ttl else { return nil }
             return entries
@@ -39,7 +50,13 @@ final class ShortcutsProvider: SearchProvider, @unchecked Sendable {
             }
             all = prepared
         }
-        return (all ?? []).compactMap { entry -> SearchResult? in
+        return rank(all ?? [], query: query, normalizedQuery: normalizedQuery, limit: limit)
+    }
+
+    private func rank(_ entries: [(name: String, prepared: FuzzyMatch.PreparedCandidate)],
+                      query: String, normalizedQuery: String, limit: Int) -> [SearchResult] {
+        let pinyinQuery = PinyinMatcher.normalizeQuery(query)
+        return entries.compactMap { entry -> SearchResult? in
             guard let s = FuzzyMatch.score(normalizedQuery: normalizedQuery, pinyinQuery: pinyinQuery, in: entry.prepared) else { return nil }
             return SearchResult(source: .shortcut, target: TargetRef(kind: "shortcut", identifier: entry.name), title: entry.name,
                                 subtitle: NSLocalizedString("快捷指令", comment: ""), actions: [.runShortcut(name: entry.name)], score: s * 0.9)
@@ -333,6 +350,7 @@ final class LauncherModel {
         let apps = apps
         Task.detached(priority: .utility) {
             PinyinMatcher.prewarm()
+            CurrencyQuery.prewarm()
             ToolService.prewarmLauncherIcons(filePaths: Array(apps.applicationPaths().prefix(12)))
         }
     }
@@ -454,6 +472,11 @@ final class LauncherModel {
         batches = []
         direct = []
         results = []
+        currencyConversion = nil
+        currencyConversions = []
+        currencyShowsAll = false
+        timeZoneConversion = nil
+        timeZoneConversions = []
         isShowingDefaultExpandedResults = false
         pendingApplicationLaunch = false
         isSearching = false
@@ -682,6 +705,10 @@ final class LauncherModel {
             let rawQuery = inputState.rawQuery
             inputState.replaceRawQuery(rawQuery, keywords: app.keywords, bookmarksEnabled: false)
         }
+        let previousCurrencyConversion = currencyConversion
+        let previousCurrencyConversions = currencyConversions
+        let previousCurrencyShowsAll = currencyShowsAll
+        let previousCurrencyDirect = direct.filter { $0.source == .currency }
         currencyConversion = nil
         currencyConversions = []
         currencyShowsAll = false
@@ -857,12 +884,25 @@ final class LauncherModel {
             }
         }
         batches = router.includesSearch(route) ? retainedBatches(for: query) : []
-        var appsResolvedSynchronously = false
-        if router.includesSearch(route), searchProviders == nil, filter.includes(.app),
-           let warmApps = apps.searchCached(query, limit: filter.providerLimit) {
-            batches.removeAll { $0.provider == .app }
-            batches.append(SearchBatch(queryID: QueryID(0), provider: .app, results: warmApps))
-            appsResolvedSynchronously = true
+        var excludedSources: Set<SearchSource> = []
+        if router.includesSearch(route), searchProviders == nil {
+            if filter.includes(.app), let warmApps = apps.searchCached(query, limit: filter.providerLimit) {
+                batches.removeAll { $0.provider == .app }
+                batches.append(SearchBatch(queryID: QueryID(0), provider: .app, results: warmApps))
+                excludedSources.insert(.app)
+            }
+            if filter.includes(.shortcut), searchSources.contains(.shortcut),
+               let warmShortcuts = shortcuts.searchCached(query, limit: filter.providerLimit) {
+                batches.removeAll { $0.provider == .shortcut }
+                batches.append(SearchBatch(queryID: QueryID(0), provider: .shortcut, results: warmShortcuts))
+                excludedSources.insert(.shortcut)
+            }
+            if filter.includes(.chromeTab), searchSources.contains(.chromeTab),
+               let warmTabs = chrome.searchCached(query, limit: filter.providerLimit) {
+                batches.removeAll { $0.provider == .chromeTab }
+                batches.append(SearchBatch(queryID: QueryID(0), provider: .chromeTab, results: warmTabs))
+                excludedSources.insert(.chromeTab)
+            }
         }
         if case .timeZone(let q) = route {
             let conversions = TimeZoneConverter.conversions(q, preferredTarget: app.preferences.defaultTimeZoneIdentifier)
@@ -871,39 +911,52 @@ final class LauncherModel {
             direct = conversions.map(Self.timeZoneRow)
         }
         if case .currency(let q) = route {
-            isSearching = true
             status = nil
             let exchange = app.exchange
             let preferredCurrency = app.preferences.defaultCurrencyCode
-            currencyTask = Task { [weak self] in
-                let loadingHint = Task { @MainActor [weak self] in
-                    do { try await Task.sleep(for: .milliseconds(200)) } catch { return }
-                    self?.status = NSLocalizedString("正在获取汇率…", comment: "")
+            if let cached = ToolService.cachedLauncherCurrencyResults(q, preferredTarget: preferredCurrency, service: exchange) {
+                applyCurrencyResults(cached.results, showsAll: q.showsAllCurrencies)
+                isSearching = false
+                if cached.needsRefresh {
+                    let expectedQuery = query
+                    currencyTask = Task { [weak self] in
+                        let rows = await ToolService.launcherCurrencyResults(q, preferredTarget: preferredCurrency, service: exchange)
+                        guard !Task.isCancelled, let self, self.query == expectedQuery else { return }
+                        self.applyCurrencyResults(rows, showsAll: q.showsAllCurrencies)
+                        self.publish()
+                    }
                 }
-                defer { loadingHint.cancel() }
-                let rows = await withTaskCancellationHandler {
-                    await ToolService.launcherCurrencyResults(q, preferredTarget: preferredCurrency, service: exchange)
-                } onCancel: {
-                    loadingHint.cancel()
+            } else {
+                isSearching = true
+                // Keep the previous currency cards/rows on screen while a refresh runs so editing
+                // an existing currency query never flashes empty.
+                if !previousCurrencyConversions.isEmpty {
+                    currencyShowsAll = previousCurrencyShowsAll
+                    currencyConversions = previousCurrencyConversions
+                    currencyConversion = previousCurrencyConversion
+                    direct = previousCurrencyDirect
                 }
-                guard !Task.isCancelled, let self else { return }
-                self.isSearching = false
-                self.status = nil
-                let converted = rows.filter {
-                    if case .converted = $0 { return true }
-                    return false
+                currencyTask = Task { [weak self] in
+                    let loadingHint = Task { @MainActor [weak self] in
+                        do { try await Task.sleep(for: .milliseconds(200)) } catch { return }
+                        self?.status = NSLocalizedString("正在获取汇率…", comment: "")
+                    }
+                    defer { loadingHint.cancel() }
+                    let rows = await withTaskCancellationHandler {
+                        await ToolService.launcherCurrencyResults(q, preferredTarget: preferredCurrency, service: exchange)
+                    } onCancel: {
+                        loadingHint.cancel()
+                    }
+                    guard !Task.isCancelled, let self else { return }
+                    self.isSearching = false
+                    self.status = nil
+                    self.applyCurrencyResults(rows, showsAll: q.showsAllCurrencies)
+                    self.publish()
                 }
-                self.currencyShowsAll = q.showsAllCurrencies
-                self.currencyConversions = converted
-                self.currencyConversion = converted.first
-                let grouping = self.useNumberGroupingSeparator
-                self.direct = converted.compactMap { Self.currencyRow($0, groupingSeparator: grouping) }
-                self.publish()
             }
         }
         if router.includesSearch(route) {
-            let excludedSources: Set<SearchSource> = appsResolvedSynchronously ? [.app] : []
-            let pendingCount = searchProviderCount - (appsResolvedSynchronously && searchSources.contains(.app) ? 1 : 0)
+            let pendingCount = searchProviderCount - excludedSources.intersection(searchSources).count
             if pendingCount <= 0 {
                 isSearching = false
                 remainingSearchProviders = 0
@@ -929,6 +982,18 @@ final class LauncherModel {
             coordinator.cancel()
         }
         publish()
+    }
+
+    private func applyCurrencyResults(_ rows: [CurrencyResult], showsAll: Bool) {
+        let converted = rows.filter {
+            if case .converted = $0 { return true }
+            return false
+        }
+        currencyShowsAll = showsAll
+        currencyConversions = converted
+        currencyConversion = converted.first
+        let grouping = useNumberGroupingSeparator
+        direct = converted.compactMap { Self.currencyRow($0, groupingSeparator: grouping) }
     }
 
     private static let defaultExpandedAppLimit = 8
@@ -1127,6 +1192,14 @@ final class LauncherModel {
         let scopedCoordinator = searchingTabs ? tabCoordinator : bookmarkCoordinator
         direct = []
         let hasText = !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        if searchingTabs, hasText, searchProviders == nil, scopedCoordinator != nil,
+           let warmTabs = chrome.searchCached(text, limit: filter.providerLimit) {
+            batches = [SearchBatch(queryID: QueryID(0), provider: .chromeTab, results: warmTabs)]
+            remainingSearchProviders = 0
+            isSearching = false
+            publish()
+            return
+        }
         isSearching = hasText && scopedCoordinator != nil
         remainingSearchProviders = isSearching ? 1 : 0
         if isSearching, let coordinator = scopedCoordinator {

@@ -1,4 +1,5 @@
 import Foundation
+import os
 import Contracts
 
 /// EUR-based daily reference exchange rates (Open ExchangeRate-API primary with ECB XML fallback).
@@ -182,6 +183,11 @@ public struct CurrencyQuery: Sendable, Equatable {
         return map
     }()
 
+    /// Prewarms localized currency aliases off the main thread so the first currency parse is instant.
+    public static func prewarm() {
+        _ = localizedAliases
+    }
+
     static func code(_ token: String) -> String? {
         let lower = token.lowercased()
         if let a = aliases[lower] ?? aliases[token] { return a }
@@ -253,6 +259,7 @@ public actor ExchangeRateService {
     private let cacheURL: URL
     private let fetcher: @Sendable (URL) async throws -> Data
     private var cached: ExchangeRates?
+    private let memoryCache = OSAllocatedUnfairLock<ExchangeRates?>(initialState: nil)
     private var refreshTask: Task<ExchangeRates?, Never>?
     private let maxAge: TimeInterval
 
@@ -272,8 +279,29 @@ public actor ExchangeRateService {
         if let cached { return cached }
         if let d = try? Data(contentsOf: cacheURL), let r = try? JSONDecoder().decode(ExchangeRates.self, from: d) {
             cached = r
+            memoryCache.withLock { $0 = r }
         }
         return cached
+    }
+
+    /// Pure in-memory conversion when rates are already loaded; never touches disk or hops to the actor.
+    /// Returns `nil` if the cache is cold or lacks a required currency code.
+    public nonisolated func cachedConversions(_ q: CurrencyQuery, preferredTarget: String? = nil) -> (results: [CurrencyResult], needsRefresh: Bool)? {
+        guard let snapshot = memoryCache.withLock({ $0 }) else { return nil }
+        let targets = q.showsAllCurrencies
+            ? CurrencyPresentation.targetCodes(from: q.from, preferredTarget: preferredTarget ?? q.to)
+            : [q.to]
+        let required = [q.from, targets.first].compactMap { $0 }
+        if required.contains(where: { !snapshot.supports($0) }) { return nil }
+        let results: [CurrencyResult] = targets.compactMap { target in
+            guard let (value, rate) = snapshot.convert(q.amount, from: q.from, to: target),
+                  value.isFinite, rate.isFinite else { return nil }
+            let query = CurrencyQuery(amount: q.amount, from: q.from, to: target)
+            return .converted(value: value, rate: rate, rateDate: snapshot.date, fromCache: true, query: query)
+        }
+        guard !results.isEmpty else { return nil }
+        let needsRefresh = !snapshot.hasFullCurrencyCoverage || Date().timeIntervalSince(snapshot.fetchedAt) >= maxAge
+        return (results, needsRefresh)
     }
 
     /// Preload once at launch without holding up app startup.
@@ -308,7 +336,9 @@ public actor ExchangeRateService {
                     }
                     fresh = ExchangeRates(date: fresh.date, perEUR: merged, fetchedAt: fresh.fetchedAt)
                 }
-                cached = fresh
+                let updated = fresh
+                cached = updated
+                memoryCache.withLock { $0 = updated }
                 try? FileManager.default.createDirectory(at: cacheURL.deletingLastPathComponent(), withIntermediateDirectories: true)
                 try? JSONEncoder().encode(fresh).write(to: cacheURL, options: .atomic)
             }

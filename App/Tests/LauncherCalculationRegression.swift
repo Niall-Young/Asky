@@ -55,19 +55,26 @@ enum LauncherCalculationRegression {
             if let editor = field.currentEditor() as? NSTextView { editor.string = value }
             model.query = value
         }
-        func waitForCurrency(_ value: String) async throws {
+        func waitForCurrency(_ value: String, expectSynchronous: Bool = false) async throws {
             setQuery(value)
-            try require(model.isSearching, "currency must enter loading state")
-            try require(model.status == nil, "cached currency must not flash a loading hint")
-            try require(model.results.isEmpty, "currency loading must not publish an AI-only fallback")
-            var submittedAI = false
-            model.onAskAI = { _ in submittedAI = true }
-            model.submit(.executeSelection)
-            try require(!submittedAI, "Return during currency loading must not submit AI")
-            for _ in 0..<100 {
-                if !model.isSearching { break }
-                try require(!model.results.contains { $0.source == .askAI }, "AI must stay deferred throughout currency loading")
-                try await Task.sleep(for: .milliseconds(25))
+            if expectSynchronous {
+                try require(!model.isSearching, "warm cached currency must resolve synchronously without flicker: \(value)")
+                try require(model.status == nil, "warm cached currency must not show a loading hint")
+                try require(model.results.first?.source == .currency, "warm cached currency must populate immediately: \(value)")
+                return
+            }
+            if model.isSearching {
+                try require(model.status == nil, "cached currency must not flash a loading hint")
+                try require(model.results.isEmpty, "currency loading must not publish an AI-only fallback")
+                var submittedAI = false
+                model.onAskAI = { _ in submittedAI = true }
+                model.submit(.executeSelection)
+                try require(!submittedAI, "Return during currency loading must not submit AI")
+                for _ in 0..<100 {
+                    if !model.isSearching { break }
+                    try require(!model.results.contains { $0.source == .askAI }, "AI must stay deferred throughout currency loading")
+                    try await Task.sleep(for: .milliseconds(25))
+                }
             }
             try require(!model.isSearching, "currency loading must finish")
             try require(model.status == nil, "cached currency must finish without a loading hint")
@@ -170,12 +177,16 @@ enum LauncherCalculationRegression {
         setQuery("Safari")
         try await Task.sleep(for: .milliseconds(400))
         try require(!model.results.contains { $0.source == .currency }, "cancelled FX cannot overwrite new query")
-        try await waitForCurrency("100人民币")
+        try await waitForCurrency("100人民币", expectSynchronous: true)
         try require(model.results.first?.target.identifier == "USD", "CNY converts outward")
-        try await waitForCurrency("100 USD CNY")
+        try await waitForCurrency("100 USD CNY", expectSynchronous: true)
         try require(model.results.filter { $0.source == .currency }.count == 1, "explicit pairs show only requested currency")
         try require(model.explicitCurrencyConversion?.query.from == "USD" && model.explicitCurrencyConversion?.query.to == "CNY",
                     "explicit currency pair uses two-card view")
+        try await waitForCurrency("1000 USD CNY", expectSynchronous: true)
+        try require(model.explicitCurrencyConversion?.query.amount == 1000,
+                    "editing warm currency amount must update synchronously without clearing the card")
+        try await waitForCurrency("100 USD CNY", expectSynchronous: true)
         try require(model.isCardOnlyConversion, "explicit currency pair is card-only")
         model.move(1)
         try require(model.selection == 0, "explicit currency card keeps selection")

@@ -47,6 +47,28 @@ import Testing
         let offline = ExchangeRateService(cacheURL: url, fetcher: { _ in throw URLError(.notConnectedToInternet) })
         #expect(await offline.rates(allowNetwork: false)?.0.date == "2026-10-12")
     }
+
+    @Test func synchronousCachedConversionsReturnsWithoutActorHop() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let url = root.appendingPathComponent("rates.json")
+        let snapshot = ExchangeRates(date: "2026-10-12", perEUR: ["USD": 1.1, "CNY": 7.7, "JPY": 165], fetchedAt: Date())
+        try JSONEncoder().encode(snapshot).write(to: url)
+        let service = ExchangeRateService(cacheURL: url, fetcher: { _ in throw URLError(.notConnectedToInternet) })
+        let query = CurrencyQuery(amount: 100, from: "USD", to: "CNY")
+        // Cold memory cache returns nil without touching disk.
+        #expect(service.cachedConversions(query) == nil)
+        // Once loaded into memory, subsequent conversions resolve synchronously.
+        _ = await service.cachedRates()
+        let warm = try #require(service.cachedConversions(query))
+        guard case .converted(let value, _, let date, let fromCache, _) = warm.results.first else {
+            Issue.record("Expected synchronous converted result"); return
+        }
+        #expect(abs(value - 700) < 1e-9 && date == "2026-10-12" && fromCache)
+        // Missing currency still returns nil so async network upgrade can run.
+        #expect(service.cachedConversions(CurrencyQuery(amount: 100, from: "USD", to: "TWD")) == nil)
+    }
 }
 
 private actor RateFetchGate {

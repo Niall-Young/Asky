@@ -25,6 +25,19 @@ public final class ChromeTabsProvider: SearchProvider, @unchecked Sendable {
         self.maxAge = maxAge
     }
 
+    /// Pure in-memory tab search when a snapshot is already warm; returns `nil` if not yet fetched.
+    public func searchCached(_ query: String, limit: Int) -> [SearchResult]? {
+        let q = query.trimmingCharacters(in: .whitespaces).lowercased()
+        guard !q.isEmpty, limit > 0 else { return [] }
+        guard bridge.isRunning else { return [] }
+        let (tabs, loaded, stale) = cache.lock.withLock {
+            (cache.tabs, cache.at != .distantPast, Date().timeIntervalSince(cache.at) > maxAge)
+        }
+        guard loaded else { return nil }
+        if stale { refreshInBackground() }
+        return rankTabs(tabs, query: q, limit: limit)
+    }
+
     public func search(_ query: String, limit: Int) async -> [SearchResult] {
         let q = query.trimmingCharacters(in: .whitespaces).lowercased()
         guard !q.isEmpty, bridge.isRunning else { return [] }
@@ -38,6 +51,10 @@ public final class ChromeTabsProvider: SearchProvider, @unchecked Sendable {
                 refreshInBackground()
             }
         }
+        return rankTabs(tabs, query: q, limit: limit)
+    }
+
+    private func rankTabs(_ tabs: [ChromeBridge.Tab], query q: String, limit: Int) -> [SearchResult] {
         let pinyinQuery = PinyinMatcher.normalizeQuery(q)
         return tabs.compactMap { t -> SearchResult? in
             let title = t.title.lowercased(), url = t.url.lowercased()
