@@ -8,10 +8,10 @@ import UniformTypeIdentifiers
 
 private struct ClipboardColorPreview: View {
     let value: ClipboardColor
-    var diameter: CGFloat = 160
+    var diameter: CGFloat = 84
 
     var body: some View {
-        VStack(spacing: diameter > 64 ? 16 : 8) {
+        VStack(spacing: 8) {
             Circle().fill(value.color)
                 .overlay { Circle().strokeBorder(ThemeColor.kBorderIntense, lineWidth: 1) }
                 .frame(width: diameter, height: diameter)
@@ -135,7 +135,7 @@ final class ClipboardController {
     private func resizePanel() {
         guard let screen = panel.screen ?? NSScreen.main else { return }
         let available = screen.visibleFrame.insetBy(dx: 16, dy: 16)
-        let height = min(560.0, available.height)
+        let height = min(LauncherLayout.expandedHeight, available.height)
         let width = min(WindowMetrics.launcherWidth, available.width)
         let x = min(max(panel.frame.minX, available.minX), available.maxX - width)
         let y = max(available.minY, min(panel.frame.maxY, available.maxY) - height)
@@ -189,7 +189,7 @@ final class ClipboardController {
         self.app = app
         self.pasteTargetProvider = pasteTargetProvider
         self.revealInFinder = revealInFinder
-        panel = ClipboardPanel(contentRect: NSRect(x: 0, y: 0, width: WindowMetrics.launcherWidth, height: 560),
+        panel = ClipboardPanel(contentRect: NSRect(x: 0, y: 0, width: WindowMetrics.launcherWidth, height: LauncherLayout.expandedHeight),
                                styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: true)
         for window in [panel] {
             window.isOpaque = false
@@ -268,8 +268,9 @@ final class ClipboardController {
         let screen = NSScreen.screens.first { $0.frame.contains(NSEvent.mouseLocation) } ?? NSScreen.main
         if let frame = screen?.visibleFrame {
             let width = min(WindowMetrics.launcherWidth, frame.width - 32)
-            panel.setFrame(NSRect(x: frame.midX - width / 2, y: frame.maxY - frame.height * 0.16 - 560,
-                                  width: width, height: 560), display: false)
+            let height = LauncherLayout.expandedHeight
+            panel.setFrame(NSRect(x: frame.midX - width / 2, y: frame.maxY - frame.height * 0.16 - height,
+                                  width: width, height: height), display: false)
         }
         updateLayout()
         let host = NSHostingView(rootView: ClipboardHistoryView(controller: self))
@@ -1129,11 +1130,12 @@ private struct ClipboardListDetail: View {
                 } else if let value = ClipboardColor(item: item) {
                     ClipboardColorPreview(value: value).padding(.horizontal, 24)
                 } else if item.kind == .file, let icon = ClipboardAccess.fileIcon(for: item) {
-                    VStack(spacing: 16) {
+                    VStack(spacing: 8) {
                         Image(nsImage: icon).resizable().scaledToFit()
-                            .frame(width: 160, height: 160)
+                            .frame(maxWidth: 84, maxHeight: 84)
                         Text(item.filePaths.map { URL(filePath: $0).lastPathComponent }.joined(separator: "\n"))
                             .textStyle(.resultPrimary).textSelection(.enabled)
+                            .lineLimit(2)
                             .multilineTextAlignment(.center)
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -1151,7 +1153,7 @@ private struct ClipboardListDetail: View {
             ClipboardInformation(item: item).padding(.horizontal, 24)
         }
         // Inset the content, not the scroll viewport, so the native scroller stays at the pane edge.
-        .padding(.vertical, 24).frame(maxWidth: .infinity, maxHeight: .infinity)
+        .padding(.vertical, 16).frame(maxWidth: .infinity, maxHeight: .infinity)
         .task(id: item.id) {
             image = nil
             guard item.kind == .image, let path = item.filePath else { return }
