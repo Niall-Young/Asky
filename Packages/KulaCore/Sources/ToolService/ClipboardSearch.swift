@@ -4,6 +4,15 @@ import LocalStore
 import UniformTypeIdentifiers
 
 extension ClipboardAccess {
+    public enum SearchScope: String, CaseIterable, Sendable {
+        case all
+        case text
+        case image
+        case file
+        case video
+        case source
+    }
+
     public struct SearchPage: Sendable {
         public let items: [ClipboardItem]
         public let cursor: ClipboardItem?
@@ -15,10 +24,21 @@ extension ClipboardAccess {
         let pinyin: [UInt8]?
     }
 
+    /// True when the clipboard item represents a single video file.
+    nonisolated public static func isVideo(_ item: ClipboardItem) -> Bool {
+        guard item.kind == .file, item.filePaths.count == 1, let path = item.filePaths.first else { return false }
+        let ext = URL(filePath: path).pathExtension
+        if !ext.isEmpty, let type = UTType(filenameExtension: ext) {
+            return type.conforms(to: .movie)
+        }
+        let url = URL(filePath: path)
+        return (try? url.resourceValues(forKeys: [.contentTypeKey]))?.contentType?.conforms(to: .movie) == true
+    }
+
     /// Scan bounded database batches on the caller's executor, checking cancellation between rows.
     /// The cursor tracks scanned rows, including unavailable and unmatched records.
     nonisolated public static func searchPage(in store: ClipboardStore, query: String,
-        limit: Int = 40, before: ClipboardItem? = nil) -> SearchPage {
+        scope: SearchScope = .all, limit: Int = 40, before: ClipboardItem? = nil) -> SearchPage {
         guard limit > 0 else { return SearchPage(items: [], cursor: before, hasMore: false) }
         let tokens = FTSQuery.tokens(query).map { QueryToken(raw: $0, pinyin: PinyinMatcher.normalizeQuery($0)) }
         var result: [ClipboardItem] = []
@@ -29,7 +49,7 @@ extension ClipboardAccess {
                 guard !Task.isCancelled else { return SearchPage(items: [], cursor: before, hasMore: false) }
                 cursor = item
                 // Filter in-memory text/metadata before touching the filesystem for availability.
-                guard matches(item, tokens: tokens), isAvailable(item) else { continue }
+                guard matches(item, tokens: tokens, scope: scope), isAvailable(item) else { continue }
                 result.append(item)
                 if result.count == limit { return SearchPage(items: result, cursor: cursor, hasMore: true) }
             }
@@ -38,47 +58,62 @@ extension ClipboardAccess {
         return SearchPage(items: result, cursor: cursor, hasMore: false)
     }
 
-    nonisolated public static func search(in store: ClipboardStore, query: String, limit: Int = 100) -> [ClipboardItem] {
-        searchPage(in: store, query: query, limit: limit).items
+    nonisolated public static func search(in store: ClipboardStore, query: String,
+        scope: SearchScope = .all, limit: Int = 100) -> [ClipboardItem] {
+        searchPage(in: store, query: query, scope: scope, limit: limit).items
     }
 
-    nonisolated private static func matches(_ item: ClipboardItem, tokens: [QueryToken]) -> Bool {
+    nonisolated private static func matches(_ item: ClipboardItem, tokens: [QueryToken], scope: SearchScope) -> Bool {
+        switch scope {
+        case .all:
+            break
+        case .text:
+            guard item.kind == .text else { return false }
+        case .image:
+            guard item.kind == .image else { return false }
+        case .file:
+            guard item.kind == .file, !isVideo(item) else { return false }
+        case .video:
+            guard isVideo(item) else { return false }
+        case .source:
+            break
+        }
         guard !tokens.isEmpty else { return true }
-        let kindNames: String
+
+        let fields: [String]
+        switch scope {
+        case .source:
+            guard let sourceApp = item.sourceApp, !sourceApp.isEmpty else { return false }
+            fields = [sourceApp]
+        case .all, .text, .image, .file, .video:
+            fields = contentFields(for: item)
+        }
+        let haystack = fields.joined(separator: " ")
+        guard !haystack.isEmpty else { return false }
+        return matchesTokens(tokens, in: haystack)
+    }
+
+    nonisolated private static func contentFields(for item: ClipboardItem) -> [String] {
         switch item.kind {
-        case .text: kindNames = "文本 Text"
-        case .image: kindNames = "图片 Image Images"
-        case .file: kindNames = "文件 File Files"
+        case .text:
+            return [item.text].compactMap { $0 }
+        case .image:
+            return [item.imageTitle, item.ocrText].compactMap { $0 }
+        case .file:
+            let names = item.filePaths.map { URL(filePath: $0).lastPathComponent }
+            return names + [item.text].compactMap { $0 }
         }
-        let basic = [item.text, item.ocrText, item.kind == .image ? item.imageTitle : nil, item.sourceApp, kindNames]
-            .compactMap { $0 }.joined(separator: " ")
-        var unmatched = tokens.filter { !basic.localizedCaseInsensitiveContains($0.raw) }
+    }
+
+    nonisolated private static func matchesTokens(_ tokens: [QueryToken], in haystack: String) -> Bool {
+        var unmatched = tokens.filter { !haystack.localizedCaseInsensitiveContains($0.raw) }
         if unmatched.isEmpty { return true }
-        if unmatched.contains(where: { $0.pinyin != nil }),
-           let basicPinyin = PinyinCandidate(basic, maxSegments: 512) {
-            unmatched.removeAll { entry in
-                guard let q = entry.pinyin else { return false }
-                return PinyinMatcher.matches(queryBytes: q, in: basicPinyin)
-            }
-        }
-        if unmatched.isEmpty { return true }
-        guard item.kind != .text else { return false }
-        let paths = item.kind == .file ? item.filePaths : [item.filePath].compactMap { $0 }
-        guard paths.count == 1, let path = paths.first else { return false }
-        let extensionName = URL(filePath: path).pathExtension
-        let type = extensionName.isEmpty ? nil : UTType(filenameExtension: extensionName)
-        let typeName = type?.localizedDescription ?? information(for: item).typeName
-        let names = [typeName, extensionName.isEmpty ? nil : extensionName,
-                     type?.conforms(to: .movie) == true ? "视频 Video" : nil]
-            .compactMap { $0 }.joined(separator: " ")
-        var remaining = unmatched.filter { !names.localizedCaseInsensitiveContains($0.raw) }
-        if remaining.isEmpty { return true }
-        guard remaining.contains(where: { $0.pinyin != nil }),
-              let namesPinyin = PinyinCandidate(names, maxSegments: 64) else { return false }
-        remaining.removeAll { entry in
+        guard unmatched.contains(where: { $0.pinyin != nil }),
+              let candidate = PinyinCandidate(haystack, maxSegments: 512) else { return false }
+        unmatched.removeAll { entry in
             guard let q = entry.pinyin else { return false }
-            return PinyinMatcher.matches(queryBytes: q, in: namesPinyin)
+            return PinyinMatcher.matches(queryBytes: q, in: candidate)
         }
-        return remaining.isEmpty
+        return unmatched.isEmpty
     }
 }

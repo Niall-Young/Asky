@@ -34,7 +34,7 @@ Asky 是用 SwiftUI 与 AppKit 构建的 macOS 原生效率入口。搜索与剪
 
 - **快速搜索**：应用、文件、Chrome 标签页与书签、应用窗口，支持中文拼音（全拼、首字母与混合）检索、分类过滤、文件夹浏览、网页搜索和终端命令。
 - **计算、换算与取色**：单位、汇率与时区换算（可设置默认目标）、计算历史和屏幕取色，都在同一个输入框完成。
-- **剪贴板历史**：记录文本、富文本、图片与文件，支持本地 OCR 识别图片内文字，按关键词、图片文案或来源应用检索；支持颜色预览、自动粘贴、拖拽和自定义保留期限。
+- **剪贴板历史**：记录文本、富文本、图片与文件，支持本地 OCR 识别图片内文字，默认按名称/内容与 OCR 检索，并支持独立的 `txt` / `img` / `file` / `vid` / `src` 快捷指令筛选（可在“设置 › 剪贴板”中自定义）；支持颜色预览、自动粘贴、拖拽和自定义保留期限。
 - **AI 助手**：Swift 原生 Agent，支持兼容 OpenAI 的模型服务、联网检索、本地 Markdown 记忆（含用户可编辑的 `SOUL.md` 灵魂设定、`MEMORY.md` 索引与主题预召回）和持续对话。对话中可继续发送消息（先完成当前回复，再承接下一条）、添加附件、回复与引用、自然分条回复、填写原生表单，并展示 macOS 原生能力结果卡片（可一键跳转对应应用）或生成磨砂玻璃分享卡片。
 - **系统与扩展**：按授权访问日历、提醒事项、备忘录、通讯录和地图；短信以草稿交给用户发送。支持 MCP 与 GitHub 插件，包括[飞书](https://github.com/Niall-Young/asky-plugin-lark)和 [Orca](https://github.com/Niall-Young/asky-plugin-orca)。
 - **原生体验与隐私**：适配系统外观和“减少动态效果”，macOS 26+ 支持液态玻璃；界面支持简体中文、繁體中文、English、日本語、한국어、Español、Français、Português 共 8 种语言。不向作者服务器上传用户数据，API Key 存于系统钥匙串。使用模型或外部工具时的数据处理见[隐私政策](PRIVACY.md)。
@@ -147,7 +147,7 @@ Asky is a native macOS launcher built with SwiftUI and AppKit. Search and clipbo
 
 - **Quick search**: Find apps, local files, Chrome tabs and bookmarks, and app windows, with Chinese Pinyin matching (full Pinyin, initials, and mixed queries), category filters, folder browsing, web search, and terminal commands.
 - **Calculations, conversions, and color picking**: Unit, currency, and time-zone conversions with configurable defaults, calculation history, and a screen color picker — all from the same input field.
-- **Clipboard history**: Save text, rich text, images, and files; run on-device OCR to index text inside images so you can search by keyword, image text, or source app; preview colors, paste automatically, drag items, and choose a retention period.
+- **Clipboard history**: Save text, rich text, images, and files; run on-device OCR to index text inside images, search names/content and OCR by default, and filter with dedicated `txt` / `img` / `file` / `vid` / `src` commands (customizable in Settings › Clipboard); preview colors, paste automatically, drag items, and choose a retention period.
 - **AI assistant**: A native Swift agent with OpenAI-compatible model support, web research, local Markdown memory (including a user-editable `SOUL.md` persona file, `MEMORY.md` index, and topic pre-recall), and continuous conversation. Send follow-ups while a reply is generating (finishing the current reply first, then answering the next), attach files, reply to or quote messages, receive natural multi-bubble replies, fill out native forms in chat, view macOS capability result cards with one-click app handoff, and export frosted-glass share cards.
 - **System integration and extensions**: Authorized access to Calendar, Reminders, Notes, Contacts, and Maps; Messages are handed off as drafts for you to send. Supports MCP and GitHub plugins, including [Feishu](https://github.com/Niall-Young/asky-plugin-lark) and [Orca](https://github.com/Niall-Young/asky-plugin-orca).
 - **Native experience and privacy**: Follows system appearance and Reduce Motion, with Liquid Glass on macOS 26+. The interface is available in Simplified Chinese, Traditional Chinese, English, Japanese, Korean, Spanish, French, and Portuguese. No user data is uploaded to author servers; API keys stay in Keychain. See the [Privacy Policy](PRIVACY.md) for data handling when using models or external tools.

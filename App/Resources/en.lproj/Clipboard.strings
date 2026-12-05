@@ -22,3 +22,17 @@
 "无法清空剪贴板历史" = "Unable to clear clipboard history";
 "在访达中显示" = "Reveal in Finder";
 "无法在访达中显示：原始文件已不存在" = "Unable to reveal in Finder: original file no longer exists";
+"搜索文本" = "Search Text";
+"搜索图片" = "Search Images";
+"搜索文件" = "Search Files";
+"搜索视频" = "Search Videos";
+"搜索来源" = "Search Source";
+"搜索名称与识别文字" = "Search names and recognized text";
+"仅搜索剪贴板中的文本记录" = "Search text items in clipboard history";
+"仅搜索剪贴板中的图片与识别文字" = "Search images and recognized text in clipboard history";
+"仅搜索剪贴板中的文件记录" = "Search file items in clipboard history";
+"仅搜索剪贴板中的视频记录" = "Search video items in clipboard history";
+"仅按来源应用搜索剪贴板记录" = "Search clipboard history by source app";
+"进入筛选" = "Filter";
+"指令不能为空或包含空格" = "Keyword cannot be empty or contain spaces";
+"该指令与已有剪贴板指令重名" = "Keyword conflicts with another clipboard command";

@@ -45,6 +45,9 @@ struct SettingsPreferences: Codable, Equatable, Sendable {
     var disabledBuiltInCommands = Self.defaultDisabledBuiltInCommands
     /// Search commands (screen picker, tabs, categories…) stay enabled by default.
     var disabledSearchCommands: Set<String> = []
+    /// Clipboard search commands are isolated from launcher search commands.
+    var clipboardCommandKeywords: [String: String] = [:]
+    var disabledClipboardCommands: Set<String> = []
     static let key = "app.preferences.v1"
     static let defaultWindowSearchHotKey = (code: UInt32(kVK_ANSI_W), modifiers: UInt32(controlKey | shiftKey), label: "⌃⇧ W")
     static let defaultClipboardHotKey = (code: UInt32(kVK_ANSI_C), modifiers: UInt32(controlKey | shiftKey), label: "⌃⇧ C")
@@ -112,6 +115,8 @@ struct SettingsPreferences: Codable, Equatable, Sendable {
         commandKeywords = try c.decodeIfPresent([String: String].self, forKey: .commandKeywords) ?? [:]
         disabledBuiltInCommands = try c.decodeIfPresent(Set<String>.self, forKey: .disabledBuiltInCommands) ?? d.disabledBuiltInCommands
         disabledSearchCommands = try c.decodeIfPresent(Set<String>.self, forKey: .disabledSearchCommands) ?? d.disabledSearchCommands
+        clipboardCommandKeywords = try c.decodeIfPresent([String: String].self, forKey: .clipboardCommandKeywords) ?? [:]
+        disabledClipboardCommands = try c.decodeIfPresent(Set<String>.self, forKey: .disabledClipboardCommands) ?? d.disabledClipboardCommands
         // Move saved legacy defaults without overwriting custom bindings or creating conflicts.
         if let saved = localShortcuts[LocalShortcutAction.askAI.rawValue],
            saved.code == 36, [UInt32(256), UInt32(4096)].contains(saved.modifiers) {

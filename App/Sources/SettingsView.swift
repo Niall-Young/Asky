@@ -1093,6 +1093,7 @@ private enum ClipboardSettingsRoute: Equatable {
 private struct ClipboardSettings: View {
     @Bindable var app: AppModel
     @State private var route: ClipboardSettingsRoute?
+    @FocusState private var focusedCommand: String?
 
     var body: some View {
         SettingsSubpageContainer(route: $route) {
@@ -1139,6 +1140,32 @@ private struct ClipboardSettings: View {
             }
 
             Section {
+                ForEach(AppModel.clipboardSearchCommands, id: \.id) { item in
+                    LabeledContent {
+                        ClipboardCommandKeywordEditor(app: app, id: item.id, focus: $focusedCommand)
+                    } label: {
+                        HStack(spacing: 10) {
+                            Toggle(NSLocalizedString(item.title, tableName: "Clipboard", comment: ""), isOn: Binding(
+                                get: { app.isClipboardCommandEnabled(item.id) },
+                                set: { enabled in
+                                    if enabled { app.preferences.disabledClipboardCommands.remove(item.id) }
+                                    else { app.preferences.disabledClipboardCommands.insert(item.id) }
+                                }
+                            ))
+                            .toggleStyle(.checkbox)
+                            .labelsHidden()
+                            .accessibilityIdentifier("clipboard-command-enabled-" + item.id)
+                            LauncherFunctionIcon(kind: .clipboardCommand(item.id))
+                                .accessibilityHidden(true)
+                            Text(NSLocalizedString(item.title, tableName: "Clipboard", comment: ""))
+                        }
+                    }
+                }
+            } header: {
+                Text(NSLocalizedString("搜索指令", comment: ""))
+            }
+
+            Section {
                 SettingsNavigationRow(
                     NSLocalizedString("排除的应用 Bundle ID", comment: ""),
                     value: String(format: NSLocalizedString("%d 项", comment: ""), app.settings.clipboardExcludedApps.count)
@@ -1150,6 +1177,61 @@ private struct ClipboardSettings: View {
             }
             }
         }
+    }
+}
+
+private struct ClipboardCommandKeywordEditor: View {
+    @Bindable var app: AppModel
+    let id: String
+    @State private var draft = ""
+    @State private var error: String?
+    @Environment(\.colorScheme) private var scheme
+    var focus: FocusState<String?>.Binding
+    private var focused: Bool { focus.wrappedValue == id }
+
+    private var defaultValue: String {
+        AppModel.clipboardSearchCommands.first { $0.id == id }?.defaultKeyword ?? id
+    }
+
+    var body: some View {
+        VStack(alignment: .trailing, spacing: 4) {
+            HStack(spacing: 6) {
+                TextField(NSLocalizedString("触发指令", comment: ""), text: $draft)
+                    .labelsHidden()
+                    .accessibilityLabel(NSLocalizedString("触发指令", comment: ""))
+                    .textFieldStyle(.plain)
+                    .font(.system(size: 14, design: .monospaced))
+                    .focused(focus, equals: id)
+                    .settingsInputSurface(scheme: scheme, focused: focused)
+                    .frame(width: 90)
+                    .accessibilityIdentifier("clipboard-command-keyword-" + id)
+                    .onSubmit(save)
+                SettingsButton(NSLocalizedString("恢复默认", comment: "")) { reset() }
+            }
+            if let error { Text(error).font(.system(size: 14)).foregroundStyle(ThemeColor.kTextNegative) }
+        }
+        .onAppear { draft = app.clipboardCommandKeyword(id) }
+        .onChange(of: focused) { _, isFocused in if !isFocused { save() } }
+        .onChange(of: draft) { _, _ in error = nil }
+    }
+
+    private func save() {
+        let value = draft.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        if let problem = app.clipboardCommandKeywordProblem(value, id: id) { error = problem; return }
+        if value == defaultValue { app.preferences.clipboardCommandKeywords.removeValue(forKey: id) }
+        else { app.preferences.clipboardCommandKeywords[id] = value }
+        draft = value
+        error = nil
+    }
+
+    private func reset() {
+        if let problem = app.clipboardCommandKeywordProblem(defaultValue, id: id) {
+            error = problem
+            return
+        }
+        app.preferences.clipboardCommandKeywords.removeValue(forKey: id)
+        draft = defaultValue
+        error = nil
     }
 }
 
