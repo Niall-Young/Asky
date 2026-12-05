@@ -356,7 +356,49 @@ private func host(root: URL, script: ModelScript, tools: [ToolDefinition] = [],
         await agent.shutdown()
     }
 
-    @Test func webProjectionPreservesEarlierResultsAcrossAppendedWebCalls() throws {
+    @Test func webBudgetKeepsNewestEvidenceWhenFiveResultsExceedTheProseBudget() throws {
+        let pageText = String(repeating: "甲", count: 4_000) // 12,000 UTF-8 bytes
+        #expect(pageText.utf8.count == NativeWebContext.perResultBudget)
+        func makeRound(_ id: String) -> [JSONValue] {
+            let output: JSONValue = ["status": "completed",
+                "output": ["text": .string(pageText), "url": .string("https://example.com/\(id)"),
+                           "images": .array([["url": .string("https://example.com/\(id).jpg")]])]]
+            return [
+                NativeCompletion(calls: [call("web_read_page", id: id)]).message,
+                ["role": "tool", "tool_call_id": .string(id), "content": .string(String(decoding: output.canonicalData(), as: UTF8.self))]
+            ]
+        }
+        func webOutput(_ projected: [JSONValue], _ id: String) throws -> JSONValue {
+            let message = try #require(projected.first { $0["role"] == "tool" && $0["tool_call_id"]?.stringValue == id })
+            let content = try #require(message["content"]?.stringValue)
+            return try #require(JSONDecoder().decode(JSONValue.self, from: Data(content.utf8))["output"])
+        }
+        let rounds = (0..<5).flatMap { makeRound("p\($0)") }
+        let projected = NativeWebContext.messages(rounds)
+        var prose = 0
+        for id in ["p0", "p1", "p2", "p3", "p4"] {
+            let output = try webOutput(projected, id)
+            prose += output["text"]?.stringValue?.utf8.count ?? 0
+            #expect(output["url"]?.stringValue == "https://example.com/\(id)", "Source URLs survive every budget decision")
+            #expect(output["images"]?.arrayValue?.first?["url"]?.stringValue == "https://example.com/\(id).jpg",
+                    "Image candidates survive every budget decision")
+        }
+        #expect(prose <= NativeWebContext.proseBudget)
+        for id in ["p1", "p2", "p3", "p4"] {
+            #expect(try webOutput(projected, id)["text"] == .string(pageText),
+                    "The four newest results keep their full excerpt")
+        }
+        let newest = try webOutput(projected, "p4")
+        #expect(newest["contextTruncated"] == nil, "Untouched newest evidence stays byte-identical")
+        #expect(projected.last == rounds.last, "The newest result is never rewritten by older ones")
+        let oldest = try webOutput(projected, "p0")
+        #expect(oldest["text"] == .string(""))
+        #expect(oldest["truncated"] == true)
+        #expect(oldest["contextTruncated"] == true)
+        #expect(oldest["contextNotice"]?.stringValue == NativeWebContext.contextNotice)
+    }
+
+    @Test func appendedWebResultYieldsBudgetFromTheOldestEvidence() throws {
         let longText = String(repeating: "网页正文片段。", count: 3_000)
         func makeRound(_ id: String) -> [JSONValue] {
             let output: JSONValue = ["status": "completed", "output": ["text": .string(longText), "url": .string("https://example.com/\(id)")]]
@@ -365,12 +407,115 @@ private func host(root: URL, script: ModelScript, tools: [ToolDefinition] = [],
                 ["role": "tool", "tool_call_id": .string(id), "content": .string(String(decoding: output.canonicalData(), as: UTF8.self))]
             ]
         }
+        func text(_ projected: [JSONValue], _ id: String) throws -> String {
+            let message = try #require(projected.first { $0["role"] == "tool" && $0["tool_call_id"]?.stringValue == id })
+            let content = try #require(message["content"]?.stringValue)
+            return try #require(JSONDecoder().decode(JSONValue.self, from: Data(content.utf8))["output"]?["text"]?.stringValue)
+        }
         let firstFour = (0..<4).flatMap { makeRound("p\($0)") }
         let projectedFour = NativeWebContext.messages(firstFour)
-        let withFifth = firstFour + makeRound("p4")
-        let projectedFive = NativeWebContext.messages(withFifth)
-        #expect(Array(projectedFive.prefix(projectedFour.count)) == projectedFour,
-                "Appending a fifth web tool result must not mutate earlier projected messages")
+        let projectedFive = NativeWebContext.messages(firstFour + makeRound("p4"))
+        #expect(try text(projectedFour, "p0").utf8.count == NativeWebContext.perResultBudget)
+        #expect(try text(projectedFive, "p0").utf8.count == 0, "The oldest excerpt yields its budget to the newest evidence")
+        #expect(try text(projectedFive, "p4").utf8.count == NativeWebContext.perResultBudget)
+        #expect(projectedFive.last == NativeWebContext.messages(makeRound("p4")).last,
+                "Older results never shorten the newest evidence beyond its own per-result allowance")
+    }
+
+    @Test func webSearchSnippetsShareTheResultBudgetWithoutWastingShortRows() throws {
+        let short = String(repeating: "短", count: 30) // 90 bytes
+        let long = String(repeating: "长", count: 12_000) // 36,000 bytes
+        let rows: [JSONValue] = [
+            ["url": .string("https://example.com/a"), "title": .string("A"), "snippet": .string(short)],
+            ["url": .string("https://example.com/b"), "title": .string("B"), "snippet": .string(short)],
+            ["url": .string("https://example.com/c"), "title": .string("C"), "snippet": .string(long)]
+        ]
+        let output: JSONValue = ["status": "matched", "output": ["results": .array(rows)]]
+        let messages: [JSONValue] = [NativeCompletion(calls: [call("web_search")]).message,
+            ["role": "tool", "tool_call_id": "call_1", "content": .string(String(decoding: output.canonicalData(), as: UTF8.self))]]
+        let projected = NativeWebContext.messages(messages)
+        let content = try #require(projected[1]["content"]?.stringValue)
+        let decoded = try JSONDecoder().decode(JSONValue.self, from: Data(content.utf8))
+        let kept = try #require(decoded["output"]?["results"]?.arrayValue)
+        #expect(kept.count == 3)
+        #expect(kept[0]["snippet"] == .string(short))
+        #expect(kept[1]["snippet"] == .string(short))
+        #expect(kept[0]["truncated"] == nil && kept[1]["truncated"] == nil)
+        #expect(kept[2]["truncated"] == true)
+        #expect(kept[2]["url"]?.stringValue == "https://example.com/c")
+        #expect(kept[2]["title"]?.stringValue == "C")
+        let total = kept.reduce(0) { $0 + ($1["snippet"]?.stringValue?.utf8.count ?? 0) }
+        #expect(total == NativeWebContext.perResultBudget, "Budget left by short rows flows to the row that needs it")
+        #expect(decoded["output"]?["truncated"] == true)
+        #expect(decoded["output"]?["contextTruncated"] == true)
+        #expect(decoded["output"]?["contextNotice"]?.stringValue == NativeWebContext.contextNotice)
+    }
+
+    @Test func webTruncationNeverSplitsAUTF8Character() throws {
+        let pageText = String(repeating: "甲", count: 3_998) // 11,994 bytes, leaves 6 bytes for snippets
+        let emoji = String(repeating: "🙂", count: 1_000) // 4,000 bytes per row
+        let rows: [JSONValue] = [
+            ["url": .string("https://example.com/a"), "snippet": .string(emoji)],
+            ["url": .string("https://example.com/b"), "snippet": .string(emoji)]
+        ]
+        let output: JSONValue = ["status": "completed", "output": ["text": .string(pageText), "results": .array(rows)]]
+        let messages: [JSONValue] = [NativeCompletion(calls: [call("web_search")]).message,
+            ["role": "tool", "tool_call_id": "call_1", "content": .string(String(decoding: output.canonicalData(), as: UTF8.self))]]
+        let projected = NativeWebContext.messages(messages)
+        let content = try #require(projected[1]["content"]?.stringValue)
+        let decoded = try JSONDecoder().decode(JSONValue.self, from: Data(content.utf8))
+        let kept = try #require(decoded["output"]?["results"]?.arrayValue)
+        #expect(decoded["output"]?["text"] == .string(pageText))
+        var prose = pageText.utf8.count
+        for row in kept {
+            let snippet = try #require(row["snippet"]?.stringValue)
+            #expect(snippet.contains("\u{FFFD}") == false, "A multi-byte character is never cut in half")
+            #expect(emoji.hasPrefix(snippet))
+            prose += snippet.utf8.count
+        }
+        #expect(prose <= NativeWebContext.perResultBudget)
+        #expect(kept.allSatisfy { $0["truncated"] == true })
+    }
+
+    @Test func webResultsThatFitTheBudgetStayByteIdentical() throws {
+        let small: JSONValue = ["status": "completed", "output": ["text": .string("短页面"), "url": .string("https://example.com/a")]]
+        let messages: [JSONValue] = [NativeCompletion(calls: [call("web_read_page", id: "p0")]).message,
+            ["role": "tool", "tool_call_id": "p0", "content": .string(String(decoding: small.canonicalData(), as: UTF8.self))],
+            NativeCompletion(calls: [call("web_search", id: "p1")]).message,
+            ["role": "tool", "tool_call_id": "p1", "content": .string(String(decoding: small.canonicalData(), as: UTF8.self))]]
+        #expect(NativeWebContext.messages(messages) == messages, "Nothing is rewritten when every excerpt already fits")
+    }
+
+    @Test func mixedPageTextAndSnippetsStayWithinTheTotalProseBudget() throws {
+        let pageText = String(repeating: "页", count: 2_000) // 6,000 bytes
+        let snippet = String(repeating: "摘", count: 1_500) // 4,500 bytes per row
+        func makeRound(_ id: String) -> [JSONValue] {
+            let rows: [JSONValue] = (0..<3).map { i in
+                ["url": .string("https://example.com/\(id)/\(i)"), "snippet": .string(snippet)] as JSONValue
+            }
+            let output: JSONValue = ["status": "completed", "output": ["text": .string(pageText), "results": .array(rows)]]
+            return [NativeCompletion(calls: [call("web_read_page", id: id)]).message,
+                ["role": "tool", "tool_call_id": .string(id), "content": .string(String(decoding: output.canonicalData(), as: UTF8.self))]]
+        }
+        let rounds = (0..<6).flatMap { makeRound("p\($0)") }
+        let projected = NativeWebContext.messages(rounds)
+        var prose = 0
+        var truncatedCount = 0
+        for message in projected where message["role"] == "tool" {
+            let content = try #require(message["content"]?.stringValue)
+            let output = try #require(JSONDecoder().decode(JSONValue.self, from: Data(content.utf8))["output"])
+            prose += output["text"]?.stringValue?.utf8.count ?? 0
+            for row in output["results"]?.arrayValue ?? [] { prose += row["snippet"]?.stringValue?.utf8.count ?? 0 }
+            if output["contextTruncated"] == true { truncatedCount += 1 }
+        }
+        #expect(prose <= NativeWebContext.proseBudget)
+        #expect(truncatedCount == 6, "Every over-budget result carries an explicit context marker")
+        let newest = try #require(projected.last?["content"]?.stringValue)
+        let newestOutput = try #require(JSONDecoder().decode(JSONValue.self, from: Data(newest.utf8))["output"])
+        #expect(newestOutput["text"] == .string(pageText), "The newest page keeps its body excerpt")
+        let newestSnippets = (newestOutput["results"]?.arrayValue ?? []).reduce(0) { $0 + ($1["snippet"]?.stringValue?.utf8.count ?? 0) }
+        #expect(newestSnippets == NativeWebContext.perResultBudget - pageText.utf8.count,
+                "Snippets use every byte the page text leaves behind")
     }
 
     @Test func streamsReplyAndPublishesOnlyTheFinalMessage() async throws {
