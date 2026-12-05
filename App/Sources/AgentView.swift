@@ -134,11 +134,15 @@ final class AgentWindowController {
     }
 
     func show(prompt: String? = nil) {
+        let wasVisible = window?.isVisible == true
         // Restore history before the hosting view's first layout, rather than
         // animating from an empty greeting after the window is already visible.
+        // An already visible window keeps the conversation it is showing, so re-invoking it
+        // never throws away the view the user is working in or an unsubmitted form draft.
         model.reloadConversations()
-        model.resumeTimeline()
-        let wasVisible = window?.isVisible == true
+        if !wasVisible {
+            model.resumeTimeline()
+        }
         if !wasVisible {
             model.clearToast()
         }

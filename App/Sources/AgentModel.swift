@@ -125,6 +125,8 @@ final class AgentModel {
     static let firstPage = 40
     static let scrollPage = 24
     static let window = 120
+    /// Upper bound on retained form drafts, so answers kept across paging cannot grow without limit.
+    static let formDraftLimit = 24
 
     private(set) var conversations: [ConversationSummary] = []
     private(set) var conversationID: String?
@@ -351,18 +353,17 @@ final class AgentModel {
         app.onConversationHistoryDeleted = { [weak self] ids in
             guard let self, !ids.isEmpty else { return }
             let refreshTimeline = self.timelineMode
+            // Answers survive the reload; only drafts of the deleted messages are dropped below.
+            let answers = self.formValues
             if let id = self.conversationID, ids.contains(id) {
                 self.open(nil)
                 let drafts = Set(self.attachments.map(\.id))
                 self.attachmentThumbnails = self.attachmentThumbnails.filter { drafts.contains($0.key) }
             }
             self.reloadConversations()
-            if refreshTimeline {
-                let answers = self.formValues
-                self.resumeTimeline()
-                self.formValues = answers
-                self.pruneFormValues()
-            }
+            if refreshTimeline { self.resumeTimeline() }
+            self.formValues = answers
+            self.pruneFormValues()
         }
     }
 
@@ -394,7 +395,9 @@ final class AgentModel {
         items = page.map(Self.item)
         hasOlder = page.count == Self.firstPage
         conversationID = nil
-        formValues = [:]
+        // Reloading the timeline must never discard answers the user has not submitted yet:
+        // drafts expire when their form is deleted or submitted, never because it left the page.
+        pruneFormValues()
     }
 
     func open(_ id: String?) {
@@ -586,9 +589,30 @@ final class AgentModel {
         return true
     }
 
+    /// Draft answers outlive paging and reloads: an unsubmitted form keeps what the user typed
+    /// until it is genuinely invalid (its message was deleted, or it was already submitted).
+    /// Only the retained set is bounded, preferring loaded forms and then the newest ones.
     private func pruneFormValues() {
-        let visible = Set(items.map(\.id))
-        formValues = formValues.filter { visible.contains($0.key) }
+        guard !formValues.isEmpty else { return }
+        let loaded = Set(items.map(\.id))
+        var values: [String: [String: [String]]] = [:]
+        var retained: [(id: String, createdAt: Date, isLoaded: Bool)] = []
+        for (id, answers) in formValues {
+            guard let stored = store.message(id), stored.presentation?.submittedFormValues == nil else { continue }
+            values[id] = answers
+            retained.append((id, stored.createdAt, loaded.contains(id)))
+        }
+        if retained.count > Self.formDraftLimit {
+            retained.sort { lhs, rhs in
+                if lhs.isLoaded != rhs.isLoaded { return lhs.isLoaded }
+                if lhs.createdAt != rhs.createdAt { return lhs.createdAt > rhs.createdAt }
+                return lhs.id < rhs.id
+            }
+            for entry in retained.suffix(retained.count - Self.formDraftLimit) {
+                values[entry.id] = nil
+            }
+        }
+        formValues = values
     }
 
     private func appendTrimmed(_ item: ChatItem) {
@@ -826,6 +850,8 @@ final class AgentModel {
                 message = try store.appendFormReply(sourceID: submission.messageID,
                     sourceConversationID: submission.conversationID, conversationID: cid,
                     text: text, values: submission.values)
+                // The form is consumed by this reply, so its draft must not linger or resurface.
+                formValues[submission.messageID] = nil
                 if let index = items.firstIndex(where: { $0.id == submission.messageID }) {
                     items[index].submittedFormValues = submission.values
                 }
