@@ -2059,7 +2059,7 @@ private final class TranscriptViewport {
             guard !Task.isCancelled, !self.readerMoved, let scroll = self.scroll, let resolvedTargetY else { return }
             if abs(scroll.contentView.bounds.minY - resolvedTargetY) > 1 {
                 await self.animateScroll {
-                    self.latestAlignmentTargetY(layoutIfNeeded: true)
+                    self.latestAlignmentTargetY(layoutIfNeeded: false)
                 }
             }
             // Settle any trailing native Markdown measurement and spring entrance passes cleanly.
@@ -2656,7 +2656,6 @@ private struct ResponseGroupView: View, Equatable {
             if group.showsThinkingIndicator {
                 ChatTypingBubble(grouping: layout.typingGrouping)
                     .padding(.top, layout.typingTopSpacing)
-                    .modifier(ChatBubbleRevealModifier(animate: true, reduceMotion: reduceMotion))
             } else if replyStartIndex < content.count {
                 VStack(alignment: .leading, spacing: 0) {
                     ForEach(Array(content.enumerated().dropFirst(replyStartIndex)), id: \.element.id) { index, item in
@@ -2691,8 +2690,8 @@ private struct ResponseGroupView: View, Equatable {
     }
 }
 
-/// Classic bottom-left pop-in for newly revealed assistant bubbles, avoiding SwiftUI
-/// delayed opacity transitions over AppKit `NSTextView` layers.
+/// Clean bottom-left slide-in for newly revealed assistant bubbles without scaling or
+/// opacity transitions over AppKit `NSTextView` layers, preventing flicker.
 private struct ChatBubbleRevealModifier: ViewModifier {
     let animate: Bool
     let reduceMotion: Bool
@@ -2701,27 +2700,18 @@ private struct ChatBubbleRevealModifier: ViewModifier {
     init(animate: Bool, reduceMotion: Bool) {
         self.animate = animate
         self.reduceMotion = reduceMotion
-        _revealed = State(initialValue: !animate)
+        _revealed = State(initialValue: !animate || reduceMotion)
     }
 
     func body(content: Content) -> some View {
         content
-            .scaleEffect(
-                revealed || reduceMotion ? 1 : 0.90,
-                anchor: .bottomLeading
-            )
             .offset(
-                x: revealed || reduceMotion ? 0 : -10,
-                y: revealed || reduceMotion ? 0 : 10
+                x: revealed || reduceMotion ? 0 : -14,
+                y: revealed || reduceMotion ? 0 : 12
             )
-            .opacity(revealed ? 1 : 0)
             .onAppear {
-                guard animate, !revealed else { return }
-                withAnimation(
-                    reduceMotion
-                        ? .easeOut(duration: 0.14)
-                        : .spring(response: 0.30, dampingFraction: 0.84)
-                ) {
+                guard animate, !reduceMotion, !revealed else { return }
+                withAnimation(.spring(duration: 0.24, bounce: 0)) {
                     revealed = true
                 }
             }

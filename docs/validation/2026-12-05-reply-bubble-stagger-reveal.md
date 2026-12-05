@@ -9,8 +9,8 @@
 
 - `App/Sources/AgentView.swift`：
   - 新增视图层 `TranscriptReplyPacer`：在实时任务 `isRunning` 从 `true` 切回 `false` 的首帧即纯函数投影出仅包含首条回复气泡的列表（避免 1 帧全量闪烁），随后按 `210 ms` 间隔逐条释放后续气泡；历史加载、回复定位跳转、新任务启动与减少动态效果时自动跳过分批延迟。
-  - 新增 `ChatBubbleRevealModifier`：移除整块延迟透明度过渡，改为单条新气泡以 `.bottomLeading` 为锚点从左下角轻弹出现（`scale: 0.90 → 1.0`、`offset: (-10, +10) → (0, 0)`、`opacity: 0 → 1`，`.spring(response: 0.30, dampingFraction: 0.84)`）；等待三点气泡在首条回复出现时立即让位，消除残影叠加。
-  - 在 `TranscriptViewport` 新增 `smoothAlignLatestContent`，配合 `CompatibleTranscriptScroll` 监听 `latestReplyItemID`，每次新气泡顶出时平滑将上方已有消息往上顶，同时保留长回复停在开头及手动滚动接管规则。
+  - 新增 `ChatBubbleRevealModifier`：移除整块延迟透明度过渡、缩放动画与透明度淡入（避免与原生 `NSTextView` 叠加产生缩放畸变或闪烁），改为单条新气泡以纯位移从左下方滑入落位（`offset: (-14, +12) → (0, 0)`，`.spring(duration: 0.24, bounce: 0)`）；等待三点气泡在首条回复出现时立即让位，消除残影叠加。
+  - 在 `TranscriptViewport` 新增 `smoothAlignLatestContent`（滚屏动画循环中使用 `layoutIfNeeded: false` 避免高频重排），配合 `CompatibleTranscriptScroll` 监听 `latestReplyItemID`，每次新气泡顶出时平滑将上方已有消息往上顶，同时保留长回复停在开头及手动滚动接管规则。
 - `App/Tests/AgentReplyRegression.swift`：
   - 更新 `--reply-transition-preview` 为三段 `<asky-split/>` 多气泡回复，依次捕获 `thinking`、`bubble1`、`bubble2`、`bubble3`、`settled` 五帧。
 - `docs/design-system.md`：
