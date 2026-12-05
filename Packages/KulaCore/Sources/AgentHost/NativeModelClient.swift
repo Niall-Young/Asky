@@ -435,7 +435,9 @@ public struct NativeModelClient: Sendable {
     public init(transport: Transport? = nil) {
         if let transport { self.transport = transport }
         else {
-            let connection = ModelHTTPConnection()
+            // Streaming replies run without a fixed total cap; only the stall timer and explicit
+            // cancellation end them early.
+            let connection = ModelHTTPConnection(timeouts: .streaming)
             self.transport = { request, delta in
                 try await Self.send(request, session: connection.session, delta: delta)
             }
@@ -445,7 +447,9 @@ public struct NativeModelClient: Sendable {
     func complete(config: RuntimeLaunchConfig, messages: [JSONValue], tools: [JSONValue], phase: ModelRequestPhase,
                   delta: @escaping @Sendable (String) -> Void) async throws -> NativeCompletion {
         guard let endpoint = try? ModelHTTPConnection.endpoint(config.baseURL) else { throw NativeModelError.invalidURL }
-        var request = URLRequest(url: endpoint, timeoutInterval: 120)
+        // Idle timeout only: URLRequest.timeoutInterval is reset whenever new data arrives, so a long
+        // SSE reply is bounded by the stall timer and cancellation, never by a fixed total budget.
+        var request = URLRequest(url: endpoint, timeoutInterval: ModelHTTPConnection.Timeouts.streaming.stall)
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.setValue("text/event-stream", forHTTPHeaderField: "Accept")
@@ -475,68 +479,98 @@ public struct NativeModelClient: Sendable {
     }
 
     /// No shared disk cache, cookies or credential storage. Redirects cannot forward BYOK credentials.
+    ///
+    /// The session owns the timeouts: a streaming session keeps the stall timer and carries no fixed
+    /// total cap, so a reply that keeps producing data is never cut off by a wall-clock limit.
     static func send(_ request: URLRequest, session: URLSession, delta: @escaping @Sendable (String) -> Void) async throws -> NativeCompletion {
-        var emitted = false
+        let progress = StreamProgress()
         for attempt in 0...1 {
             do {
                 let (stream, response) = try await session.bytes(for: request)
+                let handle = StreamHandle(stream.task)
+                // An uncapped byte stream must never outlive the attempt that started it.
+                defer { handle.cancel() }
                 guard let http = response as? HTTPURLResponse else { throw NativeModelError.failure(.malformedResponse) }
-                guard (200..<300).contains(http.statusCode) else {
-                    if attempt == 0 && (http.statusCode == 429 || (500...599).contains(http.statusCode)) {
-                        stream.task.cancel()
-                        try await Task.sleep(for: .seconds(1)); continue
-                    }
-                    var errorBody = Data()
-                    for try await byte in stream {
-                        errorBody.append(byte)
-                        if errorBody.count >= 8192 {
-                            stream.task.cancel()
-                            break
-                        }
-                    }
-                    let reason = NativeModelError.classifyHTTP(statusCode: http.statusCode, body: errorBody)
-                    throw NativeModelError.http(http.statusCode, reason: reason)
+                if attempt == 0, http.statusCode == 429 || (500...599).contains(http.statusCode) {
+                    try await Task.sleep(for: .seconds(1)); continue
                 }
-                var decoder = NativeCompletionDecoder(), line = Data(), event: [String] = []
-                let isJSON = http.value(forHTTPHeaderField: "Content-Type")?.contains("application/json") == true
-                var json = Data()
-                func consumeEvent() throws -> Bool {
-                    guard !event.isEmpty else { return false }
-                    let payload = event.joined(separator: "\n"); event.removeAll()
-                    if payload == "[DONE]" { return true }
-                    let value = try JSONDecoder().decode(JSONValue.self, from: Data(payload.utf8))
-                    if let content = try decoder.consume(value), !content.isEmpty { emitted = true; delta(content) }
-                    return false
-                }
-                for try await byte in stream {
-                    try Task.checkCancellation()
-                    if isJSON {
-                        json.append(byte); guard json.count <= 1024 * 1024 else { throw NativeModelError.limit }; continue
-                    }
-                    if byte == 10 {
-                        let value = String(decoding: line, as: UTF8.self).trimmingCharacters(in: .newlines)
-                        line.removeAll(keepingCapacity: true)
-                        if value.isEmpty, try consumeEvent() {
-                            // SSE completion is independent of TCP/HTTP connection teardown.
-                            // Some compatible endpoints leave the response open after [DONE].
-                            stream.task.cancel()
-                            break
-                        }
-                        else if value.hasPrefix("data:") {
-                            event.append(String(value.dropFirst(5)).trimmingCharacters(in: .whitespaces))
-                            guard event.reduce(0, { $0 + $1.utf8.count }) <= 1024 * 1024 else { throw NativeModelError.limit }
-                        }
-                    } else { line.append(byte); guard line.count <= 1024 * 1024 else { throw NativeModelError.limit } }
-                }
-                if isJSON {
-                    let value = try JSONDecoder().decode(JSONValue.self, from: json)
-                    if let content = try decoder.consume(value) { emitted = true; delta(content) }
-                } else { _ = try consumeEvent() }
-                return try decoder.result()
-            } catch let error as URLError where attempt == 0 && !emitted && [.networkConnectionLost, .timedOut, .cannotConnectToHost].contains(error.code) {
+                // Explicit cancellation stops the transfer itself, not just the byte loop, so a
+                // cancelled request is released even while no bytes are arriving.
+                return try await withTaskCancellationHandler {
+                    try await Self.consume(stream: stream, http: http, progress: progress, delta: delta)
+                } onCancel: { handle.cancel() }
+            } catch let error as URLError where attempt == 0 && !progress.hasEmitted
+                && [.networkConnectionLost, .timedOut, .cannotConnectToHost].contains(error.code) {
                 try await Task.sleep(for: .seconds(1))
             }
         }
         throw NativeModelError.failure(.outputInterrupted)
     }
+
+    private static func consume(stream: URLSession.AsyncBytes, http: HTTPURLResponse, progress: StreamProgress,
+                                delta: @escaping @Sendable (String) -> Void) async throws -> NativeCompletion {
+        guard (200..<300).contains(http.statusCode) else {
+            var errorBody = Data()
+            for try await byte in stream {
+                errorBody.append(byte)
+                if errorBody.count >= 8192 {
+                    stream.task.cancel()
+                    break
+                }
+            }
+            let reason = NativeModelError.classifyHTTP(statusCode: http.statusCode, body: errorBody)
+            throw NativeModelError.http(http.statusCode, reason: reason)
+        }
+        var decoder = NativeCompletionDecoder(), line = Data(), event: [String] = []
+        let isJSON = http.value(forHTTPHeaderField: "Content-Type")?.contains("application/json") == true
+        var json = Data()
+        func consumeEvent() throws -> Bool {
+            guard !event.isEmpty else { return false }
+            let payload = event.joined(separator: "\n"); event.removeAll()
+            if payload == "[DONE]" { return true }
+            let value = try JSONDecoder().decode(JSONValue.self, from: Data(payload.utf8))
+            if let content = try decoder.consume(value), !content.isEmpty { progress.markEmitted(); delta(content) }
+            return false
+        }
+        for try await byte in stream {
+            try Task.checkCancellation()
+            if isJSON {
+                json.append(byte); guard json.count <= 1024 * 1024 else { throw NativeModelError.limit }; continue
+            }
+            if byte == 10 {
+                let value = String(decoding: line, as: UTF8.self).trimmingCharacters(in: .newlines)
+                line.removeAll(keepingCapacity: true)
+                if value.isEmpty, try consumeEvent() {
+                    // SSE completion is independent of TCP/HTTP connection teardown.
+                    // Some compatible endpoints leave the response open after [DONE].
+                    stream.task.cancel()
+                    break
+                }
+                else if value.hasPrefix("data:") {
+                    event.append(String(value.dropFirst(5)).trimmingCharacters(in: .whitespaces))
+                    guard event.reduce(0, { $0 + $1.utf8.count }) <= 1024 * 1024 else { throw NativeModelError.limit }
+                }
+            } else { line.append(byte); guard line.count <= 1024 * 1024 else { throw NativeModelError.limit } }
+        }
+        if isJSON {
+            let value = try JSONDecoder().decode(JSONValue.self, from: json)
+            if let content = try decoder.consume(value) { progress.markEmitted(); delta(content) }
+        } else { _ = try consumeEvent() }
+        return try decoder.result()
+    }
+}
+
+/// Carries the URLSession task behind a byte stream into cancellation handlers.
+private final class StreamHandle: @unchecked Sendable {
+    private let task: URLSessionTask
+    init(_ task: URLSessionTask) { self.task = task }
+    func cancel() { task.cancel() }
+}
+
+/// Records whether a stream delivered content, so a retry is only attempted when nothing was emitted.
+private final class StreamProgress: @unchecked Sendable {
+    private let lock = NSLock()
+    private var emitted = false
+    func markEmitted() { lock.withLock { emitted = true } }
+    var hasEmitted: Bool { lock.withLock { emitted } }
 }
