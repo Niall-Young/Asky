@@ -15,14 +15,14 @@ enum SettingsPalette {
         _ = opaque
         return SolidWindowPalette.settingsWindowBackground(scheme)
     }
-    /// Monochrome control accent for focus rings and prominent controls. Switches and checkboxes
-    /// paint their own violet on state through `SettingsSwitchToggleStyle` / `SettingsCheckboxToggleStyle`.
+    /// Monochrome control accent so switches, focus rings, and prominent controls stay black-and-white.
     static func monochromeTint(_ scheme: ColorScheme) -> Color {
         scheme == .dark
             ? Color(.sRGB, white: 0.96, opacity: 1)
             : Color(.sRGB, red: 0.11, green: 0.115, blue: 0.13, opacity: 1)
     }
-    /// Legacy dark-mode neutral for AppKit controls that still read the SwiftUI tint.
+    /// On macOS < 26 dark mode, NSSwitch has a solid white thumb knob; keep a readable dark-neutral
+    /// track instead of 96% white, while preserving the exact monochrome tint on macOS 26+ Liquid Glass.
     @MainActor
     static func switchTint(_ scheme: ColorScheme) -> Color {
         if scheme == .dark, SurfaceCompatibility.useLegacyMaterial {
@@ -514,6 +514,34 @@ private struct SettingsPushButton: NSViewRepresentable {
         }()
         init(action: @escaping () -> Void) { self.action = action }
         @objc func press() { action() }
+    }
+}
+
+struct SettingsCheckbox: NSViewRepresentable {
+    let title: String
+    @Binding var isOn: Bool
+    @Environment(\.isEnabled) private var enabled
+
+    func makeCoordinator() -> Coordinator { Coordinator(isOn: $isOn) }
+    func makeNSView(context: Context) -> NSButton {
+        let button = NSButton(checkboxWithTitle: title, target: context.coordinator,
+                              action: #selector(Coordinator.toggle(_:)))
+        button.font = .systemFont(ofSize: 14)
+        return button
+    }
+    func updateNSView(_ button: NSButton, context: Context) {
+        context.coordinator.isOn = $isOn
+        button.title = title
+        button.state = isOn ? .on : .off
+        button.isEnabled = enabled
+    }
+    func sizeThatFits(_ proposal: ProposedViewSize, nsView: NSButton, context: Context) -> CGSize? {
+        nsView.intrinsicContentSize
+    }
+    final class Coordinator: NSObject {
+        var isOn: Binding<Bool>
+        init(isOn: Binding<Bool>) { self.isOn = isOn }
+        @objc func toggle(_ sender: NSButton) { isOn.wrappedValue = sender.state == .on }
     }
 }
 

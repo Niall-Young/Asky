@@ -74,7 +74,7 @@ struct CommandSettings: View {
                                                 else { app.preferences.disabledSearchCommands.insert(item.0) }
                                             }
                                         ))
-                                        .toggleStyle(SettingsCheckboxToggleStyle(hidesLabel: true))
+                                        .toggleStyle(.checkbox)
                                         .labelsHidden()
                                         .accessibilityIdentifier("search-command-enabled-" + item.0)
                                         LauncherFunctionIcon(kind: .searchCommand(item.0))
@@ -106,7 +106,7 @@ struct CommandSettings: View {
                                                 else { app.preferences.disabledBuiltInCommands.insert(command.keyword) }
                                             }
                                         ))
-                                        .toggleStyle(SettingsCheckboxToggleStyle(hidesLabel: true))
+                                        .toggleStyle(.checkbox)
                                         .labelsHidden()
                                         .accessibilityIdentifier("command-enabled-" + command.keyword)
                                         CommandIcon(keyword: command.keyword)

@@ -45,7 +45,7 @@ struct SettingsView: View {
                 }
             }
         }
-        .toggleStyle(SettingsSwitchToggleStyle())
+        .toggleStyle(.switch)
         .tint(SettingsPalette.switchTint(scheme))
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
@@ -1150,7 +1150,7 @@ private struct ClipboardSettings: View {
                                     else { app.preferences.disabledClipboardCommands.insert(item.id) }
                                 }
                             ))
-                            .toggleStyle(SettingsCheckboxToggleStyle(hidesLabel: true))
+                            .toggleStyle(.checkbox)
                             .labelsHidden()
                             .accessibilityIdentifier("clipboard-command-enabled-" + item.id)
                             LauncherFunctionIcon(kind: .clipboardCommand(item.id))
@@ -1389,7 +1389,7 @@ private struct SourceSettings: View {
                                     }
                                 }
                             }
-                            .toggleStyle(SettingsSwitchToggleStyle())
+                            .toggleStyle(.switch)
                             .controlSize(.small)
                         }
                     }
