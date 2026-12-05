@@ -9,11 +9,11 @@ Search, clipboard, and AI in one native macOS launcher.
 
 [![macOS](https://img.shields.io/badge/macOS-14%2B-000000?logo=apple&logoColor=white)](project.yml)
 [![Swift](https://img.shields.io/badge/Swift-6.2%2B-F05138?logo=swift&logoColor=white)](Packages/KulaCore/Package.swift)
-[![MCP](https://img.shields.io/badge/MCP-Bridge-6A1B9A)](docs/native-tools-and-mcp.md)
+[![MCP](https://img.shields.io/badge/MCP-Bridge-6A1B9A)](MCPBridge/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Release](https://img.shields.io/github/v/release/Niall-Young/Asky?display_name=tag&color=6A1B9A)](https://github.com/Niall-Young/Asky/releases)
 
-[🌐 官网 / Website](https://asky.work/) · [📦 下载 / Download](https://github.com/Niall-Young/Asky/releases) · [📖 文档 / Docs](docs/README.md) · [💬 Issues](https://github.com/Niall-Young/Asky/issues)
+[🌐 官网 / Website](https://asky.work/) · [📦 下载 / Download](https://github.com/Niall-Young/Asky/releases) · [📖 文档 / Docs](docs/development.md) · [💬 Issues](https://github.com/Niall-Young/Asky/issues)
 
 **[中文](#中文) · [English](#english)**
 
@@ -42,9 +42,9 @@ Asky 是用 SwiftUI 与 AppKit 构建的 macOS 原生效率入口。搜索与剪
 <details>
 <summary><b>联网检索与 AI 配图</b></summary>
 
-联网检索直接调用 Parallel / Exa / Keenable 的远程工具，无需浏览器、额外安装、API Key 或作者的付费账号。Parallel 主用，其余来源轮换；运行时处理失败退避与限流，合并相同请求并复用短期缓存。免费接口有服务端限流，失败会保留具体原因，不转付费。详见[网页搜索与页面读取](docs/native-tools-and-mcp.md#agent-公开网页搜索)。
+联网检索直接调用 Parallel / Exa / Keenable 的远程工具，无需浏览器、额外安装、API Key 或作者的付费账号。Parallel 主用，其余来源轮换；运行时处理失败退避与限流，合并相同请求并复用短期缓存。免费接口有服务端限流，失败会保留具体原因，不转付费。
 
-AI 会按图片对理解的帮助主动配图，例如景点、人物、动植物介绍和外观比较；图片从公开网页提取并附来源，纯文字任务不装饰加图。回复前会核对图片来自实际工具结果或用户提供的地址，无来源或无法加载的图片会被移除。点击缩略图可打开独立玻璃预览窗口，支持下载原图或打开来源网页。是否配图仍取决于候选内容与模型选择，详见 [Agent Runtime](docs/agent-runtime.md)。
+AI 会按图片对理解的帮助主动配图，例如景点、人物、动植物介绍和外观比较；图片从公开网页提取并附来源，纯文字任务不装饰加图。回复前会核对图片来自实际工具结果或用户提供的地址，无来源或无法加载的图片会被移除。点击缩略图可打开独立玻璃预览窗口，支持下载原图或打开来源网页。是否配图仍取决于候选内容与模型选择。
 
 </details>
 
@@ -111,9 +111,9 @@ open build/DerivedData/Build/Products/Debug/Asky.app
 (cd Packages/KulaCore && DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer swift test)
 ```
 
-图片栏解析回归：`python3 App/Tests/run-agent-reply-regression.py --image-gallery`（先构建 Debug）；加 `--preview` 可打开四张图片的轮播检查窗口。真实模型检查需显式启用，方法见[主动配图回归](docs/agent-runtime.md#主动配图的真实模型回归)和 [DeepSeek 输入缓存测试](docs/agent-runtime.md#deepseek-输入缓存)。
+图片栏解析回归：`python3 App/Tests/run-agent-reply-regression.py --image-gallery`（先构建 Debug）；加 `--preview` 可打开四张图片的轮播检查窗口。
 
-UI 回归、Debug 预览、签名与打包流程见[开发与发布指南](docs/development.md)。macOS 14/15 实机验收尚待完成，测试范围以[验证记录](docs/validation/)为准。
+UI 回归、Debug 预览、签名与打包流程见[开发与发布指南](docs/development.md)。macOS 14/15 实机验收尚待完成。
 
 | 目录 | 职责 |
 | --- | --- |
@@ -122,7 +122,7 @@ UI 回归、Debug 预览、签名与打包流程见[开发与发布指南](docs/
 | `MCPBridge/` | 原生 MCP 桥接服务 |
 | `PluginSupport/` | 旧版 JavaScript 插件兼容脚本 |
 
-[文档索引](docs/README.md) · [产品需求](docs/PRD.md) · [系统架构](docs/framework.md) · [设计规范](docs/design-system.md) · [插件开发](docs/plugins.md)
+[开发与发布指南](docs/development.md) · [插件开发](docs/plugins.md)
 
 ### 参与贡献
 
@@ -155,9 +155,9 @@ Asky is a native macOS launcher built with SwiftUI and AppKit. Search and clipbo
 <details>
 <summary><b>Web research and AI images</b></summary>
 
-Web search calls the anonymous Parallel / Exa / Keenable remote tools, with no browser, extra installation, API key, or developer-paid account required. Parallel is primary and the other providers rotate in; the runtime handles failure backoff and rate limits, coalesces duplicate requests, and reuses a short-lived cache. Free endpoints have provider rate limits, and failures retain diagnostics without switching to paid access. See [web search and page reading](docs/native-tools-and-mcp.md#agent-公开网页搜索).
+Web search calls the anonymous Parallel / Exa / Keenable remote tools, with no browser, extra installation, API key, or developer-paid account required. Parallel is primary and the other providers rotate in; the runtime handles failure backoff and rate limits, coalesces duplicate requests, and reuses a short-lived cache. Free endpoints have provider rate limits, and failures retain diagnostics without switching to paid access.
 
-The AI adds photos when they help explain places, people, animals, plants, or visual comparisons. Images are extracted from public pages with sources attached; text-only tasks get no decorative images. Before publishing, the runtime checks that each image comes from an actual tool result or a user-provided URL and removes unverified or unloadable photos. Clicking a thumbnail opens a dedicated glass preview window with options to download the original or open the source page. Relevance still depends on the available candidates and model selection; see [Agent Runtime](docs/agent-runtime.md).
+The AI adds photos when they help explain places, people, animals, plants, or visual comparisons. Images are extracted from public pages with sources attached; text-only tasks get no decorative images. Before publishing, the runtime checks that each image comes from an actual tool result or a user-provided URL and removes unverified or unloadable photos. Clicking a thumbnail opens a dedicated glass preview window with options to download the original or open the source page. Relevance still depends on the available candidates and model selection.
 
 </details>
 
@@ -224,9 +224,9 @@ Core checks:
 (cd Packages/KulaCore && DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer swift test)
 ```
 
-Image strip parsing regression: `python3 App/Tests/run-agent-reply-regression.py --image-gallery` (build Debug first); add `--preview` to open a four-image carousel for interaction checks. Live-model tests are opt-in; see [image reply regression](docs/agent-runtime.md#主动配图的真实模型回归) and [DeepSeek input cache testing](docs/agent-runtime.md#deepseek-输入缓存).
+Image strip parsing regression: `python3 App/Tests/run-agent-reply-regression.py --image-gallery` (build Debug first); add `--preview` to open a four-image carousel for interaction checks.
 
-See the [Development and Release Guide](docs/development.md) for UI regressions, Debug previews, and signing and packaging. Testing on macOS 14/15 hardware is still pending; consult the [validation records](docs/validation/) for current coverage.
+See the [Development and Release Guide](docs/development.md) for UI regressions, Debug previews, and signing and packaging. Testing on macOS 14/15 hardware is still pending.
 
 | Directory | Responsibility |
 | --- | --- |
@@ -235,7 +235,7 @@ See the [Development and Release Guide](docs/development.md) for UI regressions,
 | `MCPBridge/` | Native MCP bridge |
 | `PluginSupport/` | Legacy JavaScript plugin compatibility scripts |
 
-[Docs index](docs/README.md) · [Product requirements](docs/PRD.md) · [Architecture](docs/framework.md) · [Design system](docs/design-system.md) · [Plugins](docs/plugins.md)
+[Development and Release Guide](docs/development.md) · [Plugins](docs/plugins.md)
 
 ### Contributing
 

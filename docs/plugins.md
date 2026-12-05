@@ -156,7 +156,7 @@ Orca 插件 0.2 的本地实现（尚未发布）使用 skill 指导 Agent 操�
 
 交接默认使用项目默认 base 的独立 worktree，原目录未提交修改不会复制；Agent、工作区和其他选项遵循用户要求。回报真实 worktree ID、终端 handle 与接收阶段，提交后不默认监控完成。通用写操作先保存 requestID 检查点，未知结果不重放；原生 readback 返回 null，保留 pendingVerification，由 Agent 使用 `cli_query` 按具体命令核实目标。旧版交接 ID 仍可用 query_handoff / send_message。
 
-CLI 支持的能力通过实时文档发现，插件不自动合并或发布。0.2 的检查与当前安装边界见[验证记录](validation/2026-10-12-orca-cli-skill.md)；旧版真实交接验收见[插件验证](validation/2026-10-11-plugins.md)。
+CLI 支持的能力通过实时文档发现，插件不自动合并或发布。
 
 ## 飞书 / Lark
 
@@ -164,4 +164,4 @@ CLI 支持的能力通过实时文档发现，插件不自动合并或发布。0
 
 通过 `help` 浏览命令、`query` 读取内置 skills / schema 与业务资源、`execute` 执行确认后的写操作。业务查询前读取实时 CLI Risk；无法分类时拒绝执行。所有写入使用 always 确认，CLI exit 10 需用户进一步明确同意，不能自动加 --yes。
 
-写入先保存 requestID 检查点，未知结果不重放。通用写入口无法自动验证任意外部资源，readback 返回 null；模型随后用 query 回读真实对象。查询不自动清除历史 pendingVerification。首版不提供 raw api、登录、凭证或 CLI 更新管理。实际验证见 [飞书插件验证](validation/2026-10-11-lark-plugin.md)。
+写入先保存 requestID 检查点，未知结果不重放。通用写入口无法自动验证任意外部资源，readback 返回 null；模型随后用 query 回读真实对象。查询不自动清除历史 pendingVerification。首版不提供 raw api、登录、凭证或 CLI 更新管理。

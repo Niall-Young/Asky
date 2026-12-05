@@ -92,7 +92,7 @@ DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer xcrun swiftc -parse-as-
 build/outside-click-regression
 ```
 
-检查结果按实际运行情况记录在 `docs/validation/`。自动化检查与真实系统权限、模型和界面验收分别记录。
+只将实际运行通过的检查记为通过；自动化检查与真实系统权限、模型和界面验收分开确认。
 
 ### 启动器首帧诊断
 
@@ -118,7 +118,7 @@ App 界面资源位于 `App/Resources`；核心错误、工具说明及确定性
 
 ### 发布打包
 
-版本变更与发布结果见 [0.1.0 发布记录](validation/2026-10-14-release-0.1.0.md)。以下路径为该版本的打包示例；发布新版本时替换版本号、构建号及目录。
+以下路径为 0.1.0 版本的打包示例；发布新版本时替换版本号、构建号及目录。
 
 先运行本指南中的测试，使用 `xcodebuild` 的 `Release` 配置构建到 `build/Release010DerivedData`。Agent 随原生应用编译，不再准备 Node 或 npm 依赖目录。提交源码后，在干净工作区运行：
 
@@ -251,7 +251,7 @@ DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer xcrun swiftc -parse-as-
 build/outside-click-regression
 ```
 
-Record only checks actually executed in `docs/validation/`. Track automated checks separately from acceptance testing of real system permissions, models, and interfaces.
+Count only checks that were actually executed as passing; track automated checks separately from acceptance testing of real system permissions, models, and interfaces.
 
 ### Launcher First-Presentation Diagnostic
 
@@ -277,7 +277,7 @@ Internal confirmation field markers, input aliases, persisted fields and user co
 
 ### Release Packaging
 
-See the [0.1.0 release record](validation/2026-10-14-release-0.1.0.md) for changes and results. The paths below are examples for that version; replace the version, build number, and directories for a new release.
+The paths below are packaging examples for version 0.1.0; replace the version, build number, and directories for a new release.
 
 Run the tests in this guide and build with the `Release` configuration of `xcodebuild` into `build/Release010DerivedData`. The Agent is compiled into the native app; no Node distribution or npm dependency directory is required. Commit the source changes, then run from a clean working tree:
 
