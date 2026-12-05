@@ -213,7 +213,12 @@ enum AgentLayout {
     static let bubbleCornerRadius: CGFloat = 21.5
     static let composerBottomPadding: CGFloat = 10
     static let composerCornerRadius: CGFloat = radius - composerBottomPadding
-    static let compactComposerHeight: CGFloat = 44
+    static let composerButtonSize: CGFloat = 28
+    /// Collapsed composer is a true capsule: its ends stay concentric with the round buttons inside it
+    /// (24 pt capsule radius = 10 pt content inset + 14 pt button radius).
+    static let compactComposerHeight: CGFloat = 48
+    static let compactComposerContentInset: CGFloat = 10
+    static var compactComposerCornerRadius: CGFloat { compactComposerHeight / 2 }
     static var compactComposerOuterHeight: CGFloat { compactComposerHeight + composerBottomPadding }
     static let linkedBubbleCornerRadius: CGFloat = 4
     static let linkedBubbleSpacing: CGFloat = 4
@@ -3208,7 +3213,8 @@ private struct Composer: View {
         isCompact ? AgentLayout.compactComposerHeight : expandedEditorHeight + 54 + cardsExtraHeight
     }
     private var composerShape: RoundedRectangle {
-        RoundedRectangle(cornerRadius: AgentLayout.composerCornerRadius, style: .circular)
+        RoundedRectangle(cornerRadius: isCompact ? AgentLayout.compactComposerCornerRadius : AgentLayout.composerCornerRadius,
+                         style: .circular)
     }
     private var useNativeLiquidGlass: Bool {
         !SurfaceCompatibility.useLegacyMaterial && !reduceTransparency && contrast != .increased
@@ -3255,7 +3261,7 @@ private struct Composer: View {
         if #available(macOS 26, *), useNativeLiquidGlass {
             GlassEffectContainer {
                 // Keep one live Liquid Glass surface alive as its bounds morph smoothly
-                // between the rounded composer (with optional quote/media trays) and the 44 pt capsule.
+                // between the rounded composer (with optional quote/media trays) and the collapsed capsule.
                 composerShape
                     .fill(.clear)
                     .frame(height: targetHeight)
@@ -3339,16 +3345,17 @@ private struct Composer: View {
             )
             .environment(\.chatSelectionColor, model.brandColor.tint)
             .frame(height: activeEditorHeight)
-            .padding(.leading, isCompact ? 36 : 4)
-            .padding(.trailing, isCompact ? 36 : 4)
-            .padding(.bottom, isCompact ? 8 : 44)
+            .padding(.leading, isCompact ? AgentLayout.compactComposerContentInset + AgentLayout.composerButtonSize : 4)
+            .padding(.trailing, isCompact ? AgentLayout.compactComposerContentInset + AgentLayout.composerButtonSize : 4)
+            .padding(.bottom, isCompact ? AgentLayout.compactComposerContentInset : 44)
 
             HStack(spacing: 8) {
                 Button {
                     compactState.expand()
                     importing = true
                 } label: {
-                    Image(mingCute: "plus", size: 14).frame(width: 28, height: 28)
+                    Image(mingCute: "plus", size: 14)
+                        .frame(width: AgentLayout.composerButtonSize, height: AgentLayout.composerButtonSize)
                 }
                 .buttonStyle(AgentIconButtonStyle())
                 .accessibilityLabel(NSLocalizedString("选择文件或图片", comment: ""))
@@ -3365,14 +3372,15 @@ private struct Composer: View {
                 let primaryAction = model.composerPrimaryAction
                 let showsStop = primaryAction == .stop
                 Button { if showsStop { model.stop() } else { submitDraft() } } label: {
-                    Image(mingCute: showsStop ? "stop.fill" : "arrow.up", size: 14).frame(width: 28, height: 28)
+                    Image(mingCute: showsStop ? "stop.fill" : "arrow.up", size: 14)
+                        .frame(width: AgentLayout.composerButtonSize, height: AgentLayout.composerButtonSize)
                 }
                 .buttonStyle(ComposerSubmitButtonStyle(brand: model.brandColor))
                 .disabled(primaryAction == .send(enabled: false))
                 .accessibilityLabel(showsStop ? NSLocalizedString("停止生成", comment: "") : NSLocalizedString("发送消息", comment: ""))
             }
-            .padding(.horizontal, 8)
-            .padding(.bottom, 8)
+            .padding(.horizontal, isCompact ? AgentLayout.compactComposerContentInset : 8)
+            .padding(.bottom, isCompact ? AgentLayout.compactComposerContentInset : 8)
         }
     }
 

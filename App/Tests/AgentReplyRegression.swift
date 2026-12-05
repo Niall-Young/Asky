@@ -144,7 +144,7 @@ enum AgentReplyRegression {
         let maxY = max(0, (transcriptScroll.documentView?.bounds.height ?? 0) - transcriptScroll.contentView.bounds.height)
         precondition(maxY > 40, "Expected scrollable transcript for compact regression: maxY=\(maxY)")
 
-        // Unfocus composer, scroll up -> composer collapses (editor bottom padding drops from 44 to 8).
+        // Unfocus composer, scroll up -> composer collapses (editor bottom padding drops from 44 to the compact inset).
         window.makeFirstResponder(nil)
         try await Task.sleep(for: .milliseconds(150))
         let expandedY = composerEditorBottomY()
@@ -158,7 +158,7 @@ enum AgentReplyRegression {
         NotificationCenter.default.post(name: NSScrollView.didEndLiveScrollNotification, object: transcriptScroll)
         try await Task.sleep(for: .milliseconds(450))
         let collapsedY = composerEditorBottomY()
-        let expectedCollapsedY = AgentLayout.composerBottomPadding + 8
+        let expectedCollapsedY = AgentLayout.composerBottomPadding + AgentLayout.compactComposerContentInset
         precondition(abs(collapsedY - expectedCollapsedY) < 1.5,
                      "Expected collapsed composer editor bottomY ~\(expectedCollapsedY), got \(collapsedY)")
 
@@ -201,6 +201,11 @@ enum AgentReplyRegression {
                      "Outer radius must be concentric with composer horizontal inset")
         precondition(AgentLayout.radius == AgentLayout.headerControlSize / 2 + AgentLayout.headerControlInset,
                      "Outer radius must be concentric with header control radius and inset")
+        precondition(AgentLayout.compactComposerCornerRadius == AgentLayout.compactComposerHeight / 2,
+                     "Collapsed composer must be a true capsule")
+        precondition(AgentLayout.compactComposerCornerRadius
+                        == AgentLayout.compactComposerContentInset + AgentLayout.composerButtonSize / 2,
+                     "Collapsed capsule radius must stay concentric with the round composer buttons")
 
         let windowCornerRadius = window.contentView?.layer?.cornerRadius ?? -1
         precondition(abs(windowCornerRadius - AgentLayout.radius) < 0.5,
