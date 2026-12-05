@@ -26,7 +26,20 @@ final class ContentPreviewWindow: NSWindowController, NSWindowDelegate {
     static let shared = ContentPreviewWindow()
     static let quick = ContentPreviewWindow()
 
-    private static let cornerRadius: CGFloat = LauncherLayout.shellCornerRadius
+    static let cornerRadius: CGFloat = LauncherLayout.shellCornerRadius
+
+    /// Corner radius of a standard system window, so a zoomed preview reads exactly like a
+    /// window zoomed by double-clicking its title bar. Measured 16 pt for a plain titled
+    /// window on macOS 26/27 and 10 pt before; a global override wins when the user set one.
+    static var zoomedCornerRadius: CGFloat {
+        if let override = UserDefaults.standard.object(forKey: "NSConvolutionOverride1") as? NSNumber,
+           override.doubleValue > 0 {
+            return CGFloat(override.doubleValue)
+        }
+        if #available(macOS 26, *) { return 16 }
+        return 10
+    }
+
     private let presentation = WindowPresentation()
     private let chromeState = PreviewChromeState()
     private let zoomState = PreviewZoomState()
@@ -37,6 +50,15 @@ final class ContentPreviewWindow: NSWindowController, NSWindowDelegate {
     private weak var shortcutWindow: NSPanel?
     private var shouldRouteShortcut: ((NSEvent) -> Bool)?
     private var shortcutCapture: PreviewShortcutCapture?
+
+    private var activeCornerRadius: CGFloat {
+        chromeState.isExpanded ? Self.zoomedCornerRadius : Self.cornerRadius
+    }
+
+    private func applyCorners(on window: NSWindow) {
+        guard let surface = window.contentView else { return }
+        WindowSurface.updateCorners(of: surface, radius: activeCornerRadius, circular: true)
+    }
 
     private init() { super.init(window: nil) }
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
@@ -155,17 +177,18 @@ final class ContentPreviewWindow: NSWindowController, NSWindowDelegate {
     func toggleExpand() {
         guard let window else { return }
         let animate = !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        let target: NSRect
         if chromeState.isExpanded {
-            let target = restoredFrame ?? Self.centeredDefaultFrame(on: window.screen ?? NSScreen.main)
+            target = restoredFrame ?? Self.centeredDefaultFrame(on: window.screen ?? NSScreen.main)
             restoredFrame = nil
             chromeState.isExpanded = false
-            setWindowFrame(target.integral, on: window, animate: animate)
         } else {
             restoredFrame = window.frame
-            let target = Self.expandedFrame(for: window)
+            target = Self.expandedFrame(for: window)
             chromeState.isExpanded = true
-            setWindowFrame(target.integral, on: window, animate: animate)
         }
+        applyCorners(on: window)
+        setWindowFrame(target.integral, on: window, animate: animate)
     }
 
     private func setWindowFrame(_ target: NSRect, on window: NSWindow, animate: Bool) {
@@ -248,6 +271,7 @@ final class ContentPreviewWindow: NSWindowController, NSWindowDelegate {
         if abs(window.frame.width - target.width) > 4 || abs(window.frame.height - target.height) > 4 {
             chromeState.isExpanded = false
             restoredFrame = nil
+            applyCorners(on: window)
         }
     }
 
@@ -276,9 +300,11 @@ final class ContentPreviewWindow: NSWindowController, NSWindowDelegate {
     private static let frame = NSRect(x: 0, y: 0, width: 680, height: 560)
     private static let style: NSWindow.StyleMask = [.borderless, .resizable, .fullSizeContentView]
 
+    /// AppKit's own zoom fills the screen's visible frame exactly, with no inset and the
+    /// same window corners it draws unzoomed; a borderless window gets no `performZoom`,
+    /// so the zoomed preview reproduces both.
     private static func expandedFrame(for window: NSWindow) -> NSRect {
-        let area = (window.screen ?? NSScreen.main)?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1280, height: 800)
-        return area.insetBy(dx: 8, dy: 8)
+        (window.screen ?? NSScreen.main)?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1280, height: 800)
     }
 
     private static func centeredDefaultFrame(on screen: NSScreen?) -> NSRect {
@@ -368,14 +394,13 @@ final class ContentPreviewWindow: NSWindowController, NSWindowDelegate {
             content
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .windowSurfaceBackground(in: RoundedRectangle(cornerRadius: Self.cornerRadius, style: .circular))
         .ignoresSafeArea()
         let host = NSHostingView(rootView: root)
         host.sizingOptions = []
         host.frame = NSRect(origin: .zero, size: window.contentRect(forFrameRect: window.frame).size)
-        window.contentView = WindowSurface.glassContentView(host, cornerRadius: Self.cornerRadius)
+        window.contentView = WindowSurface.glassContentView(host, cornerRadius: activeCornerRadius)
         if let surface = window.contentView {
-            WindowSurface.updateCorners(of: surface, radius: Self.cornerRadius, circular: true)
+            WindowSurface.updateCorners(of: surface, radius: activeCornerRadius, circular: true)
         }
     }
 }
@@ -528,6 +553,15 @@ private struct PreviewWindowChrome<Content: View>: View {
             content
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .windowSurfaceBackground(
+            in: RoundedRectangle(
+                cornerRadius: chromeState.isExpanded
+                    ? ContentPreviewWindow.zoomedCornerRadius
+                    : ContentPreviewWindow.cornerRadius,
+                style: .circular
+            )
+        )
     }
 }
 
