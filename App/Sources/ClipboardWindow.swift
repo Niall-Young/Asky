@@ -83,6 +83,7 @@ enum ClipboardHistoryAction {
 
 @MainActor @Observable
 final class ClipboardController {
+    static let windowHeight: CGFloat = 560
     private let app: AppModel
     private let panel: ClipboardPanel
     private let dragSource = ClipboardDragSource()
@@ -135,7 +136,7 @@ final class ClipboardController {
     private func resizePanel() {
         guard let screen = panel.screen ?? NSScreen.main else { return }
         let available = screen.visibleFrame.insetBy(dx: 16, dy: 16)
-        let height = min(LauncherLayout.expandedHeight, available.height)
+        let height = min(Self.windowHeight, available.height)
         let width = min(WindowMetrics.launcherWidth, available.width)
         let x = min(max(panel.frame.minX, available.minX), available.maxX - width)
         let y = max(available.minY, min(panel.frame.maxY, available.maxY) - height)
@@ -189,7 +190,7 @@ final class ClipboardController {
         self.app = app
         self.pasteTargetProvider = pasteTargetProvider
         self.revealInFinder = revealInFinder
-        panel = ClipboardPanel(contentRect: NSRect(x: 0, y: 0, width: WindowMetrics.launcherWidth, height: LauncherLayout.expandedHeight),
+        panel = ClipboardPanel(contentRect: NSRect(x: 0, y: 0, width: WindowMetrics.launcherWidth, height: Self.windowHeight),
                                styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: true)
         for window in [panel] {
             window.isOpaque = false
@@ -268,7 +269,7 @@ final class ClipboardController {
         let screen = NSScreen.screens.first { $0.frame.contains(NSEvent.mouseLocation) } ?? NSScreen.main
         if let frame = screen?.visibleFrame {
             let width = min(WindowMetrics.launcherWidth, frame.width - 32)
-            let height = LauncherLayout.expandedHeight
+            let height = Self.windowHeight
             let x = (frame.midX - width / 2).rounded()
             let top = (frame.maxY - frame.height * LauncherLayout.topInsetFraction).rounded()
             panel.setFrame(NSRect(x: x, y: top - height, width: width, height: height), display: false)

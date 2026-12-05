@@ -27,7 +27,7 @@ enum LauncherLayout {
     static let currencyCardHeight: CGFloat = 146
     static let rowHeight: CGFloat = 38
     static let rowIconSize: CGFloat = 24
-    static let expandedHeight: CGFloat = 560
+    static let expandedHeight: CGFloat = 480
     static let sectionHeaderHeight: CGFloat = 30
     static let rowSpacing: CGFloat = 0
     static let listHorizontalPadding: CGFloat = 13

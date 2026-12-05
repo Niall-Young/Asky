@@ -2326,7 +2326,7 @@ enum LauncherWindowRegression {
             let expectedTop = (visibleFrame.maxY - visibleFrame.height * LauncherLayout.topInsetFraction).rounded()
             try require(abs(baseline.maxY - expectedTop) <= 1, "launcher must open at the unified screen anchor")
             let availableHeight = floor(visibleFrame.height * (1 - LauncherLayout.topInsetFraction) - LauncherLayout.bottomClearance)
-            // 52 pt field + 1 pt divider + 507 pt list; the window is exactly the shell.
+            // 52 pt field + 1 pt divider + 427 pt list; the window is exactly the shell.
             let expectedHeight = min(LauncherLayout.expandedHeight, availableHeight)
             try require(abs(baseline.height - expectedHeight) <= 1,
                         "long results must use the expanded height budget within screen bounds")
