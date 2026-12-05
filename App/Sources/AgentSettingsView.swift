@@ -498,96 +498,43 @@ private struct AgentIdentityCard: View {
 // MARK: - Clean Single-Surface Markdown Document Card
 
 private struct SettingsMarkdownDocumentCard: View {
-    let fileName: String
+    var fileName: String? = nil
     @Binding var draft: String
-    let savedContent: String
     let placeholder: String
     let accessibilityLabel: String
     let accessibilityIdentifier: String
     var minEditorHeight: CGFloat = 240
-    let saved: Bool
     let errorMessage: String?
     var footer: String? = nil
     var onRevealInFinder: (() -> Void)? = nil
-    var onDelete: (() -> Void)? = nil
-    let onCancel: () -> Void
-    let onSave: () -> Void
+    var trailingDestructiveTitle: String? = nil
+    var onTrailingDestructive: (() -> Void)? = nil
+    var onFocusLost: (() -> Void)? = nil
 
-    @State private var isEditing = false
     @State private var editorFocused = false
     @Environment(\.colorScheme) private var scheme
     @Environment(\.colorSchemeContrast) private var contrast
 
-    private var hasUnsavedChanges: Bool {
-        draft != savedContent
-    }
-
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 8) {
+            if let fileName, !fileName.isEmpty {
                 Text(fileName)
                     .font(.system(size: 14, weight: .medium))
                     .foregroundStyle(ThemeColor.kText)
-                if hasUnsavedChanges {
-                    Text(NSLocalizedString("有未保存的更改", comment: ""))
-                        .font(.system(size: 14))
-                        .foregroundStyle(ThemeColor.kTextSubtle)
-                }
-
-                Spacer(minLength: 12)
-
-                if isEditing {
-                    SettingsButton(NSLocalizedString("取消", comment: "")) {
-                        onCancel()
-                        isEditing = false
-                        editorFocused = false
-                    }
-                    SettingsButton(NSLocalizedString("保存", comment: ""), isComplete: saved) {
-                        onSave()
-                        isEditing = false
-                        editorFocused = false
-                    }
-                    .disabled(!hasUnsavedChanges || saved)
-                } else {
-                    if let onRevealInFinder {
-                        SettingsButton(NSLocalizedString("在访达中显示", comment: ""), action: onRevealInFinder)
-                    }
-                    if let onDelete {
-                        SettingsButton(NSLocalizedString("删除", comment: ""), role: .destructive, action: onDelete)
-                    }
-                    SettingsButton(NSLocalizedString("编辑", comment: "")) {
-                        isEditing = true
-                    }
-                }
+                    .padding(.horizontal, 4)
             }
-            .padding(.horizontal, 4)
 
-            Group {
-                if isEditing {
-                    SettingsMultilineTextEditor(
-                        text: $draft,
-                        isFocused: $editorFocused,
-                        isEditable: true,
-                        autoFocus: true,
-                        placeholder: placeholder,
-                        accessibilityLabel: accessibilityLabel,
-                        accessibilityIdentifier: accessibilityIdentifier,
-                        minHeight: minEditorHeight
-                    )
-                    .fixedSize(horizontal: false, vertical: true)
-                } else {
-                    Text(draft.isEmpty ? placeholder : draft)
-                        .font(.system(size: 14))
-                        .foregroundStyle(draft.isEmpty ? ThemeColor.kTextSubtlest : ThemeColor.kText)
-                        .lineSpacing(3)
-                        .textSelection(.enabled)
-                        .frame(maxWidth: .infinity, minHeight: max(minEditorHeight - 20, 0), alignment: .topLeading)
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 10)
-                        .accessibilityLabel(accessibilityLabel)
-                        .accessibilityIdentifier(accessibilityIdentifier)
-                }
-            }
+            SettingsMultilineTextEditor(
+                text: $draft,
+                isFocused: $editorFocused,
+                isEditable: true,
+                autoFocus: false,
+                placeholder: placeholder,
+                accessibilityLabel: accessibilityLabel,
+                accessibilityIdentifier: accessibilityIdentifier,
+                minHeight: minEditorHeight
+            )
+            .fixedSize(horizontal: false, vertical: true)
             .padding(.horizontal, 12)
             .padding(.vertical, 10)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -597,7 +544,7 @@ private struct SettingsMarkdownDocumentCard: View {
             )
             .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
             .overlay {
-                if isEditing && editorFocused {
+                if editorFocused {
                     RoundedRectangle(cornerRadius: 16, style: .continuous)
                         .strokeBorder(Color.accentColor.opacity(0.65), lineWidth: 1)
                         .allowsHitTesting(false)
@@ -620,6 +567,25 @@ private struct SettingsMarkdownDocumentCard: View {
                     .lineSpacing(2)
                     .padding(.horizontal, 4)
             }
+
+            if onRevealInFinder != nil || (trailingDestructiveTitle != nil && onTrailingDestructive != nil) {
+                HStack(spacing: 12) {
+                    if let onRevealInFinder {
+                        SettingsButton(NSLocalizedString("在访达中显示", comment: ""), action: onRevealInFinder)
+                    }
+                    Spacer(minLength: 12)
+                    if let title = trailingDestructiveTitle, let onTrailingDestructive {
+                        SettingsButton(title, role: .destructive, action: onTrailingDestructive)
+                    }
+                }
+                .padding(.horizontal, 4)
+                .padding(.top, 12)
+            }
+        }
+        .onChange(of: editorFocused) { wasFocused, isFocused in
+            if wasFocused && !isFocused {
+                onFocusLost?()
+            }
         }
     }
 }
@@ -632,7 +598,6 @@ private struct SoulEditorSubpage: View {
 
     @State private var draft: String
     @State private var savedContent: String
-    @State private var saved = false
     @State private var errorMessage: String?
     @State private var confirmingReset = false
 
@@ -643,64 +608,56 @@ private struct SoulEditorSubpage: View {
         _savedContent = State(initialValue: initialContent)
     }
 
-    private var hasUnsavedChanges: Bool {
-        draft != savedContent
-    }
-
     var body: some View {
         VStack(spacing: 0) {
             SettingsSubpageHeader(
-                title: NSLocalizedString("人设", comment: ""),
-                onBack: onBack
+                title: MarkdownMemoryFolder.soulName,
+                onBack: {
+                    flushSaveIfNeeded()
+                    onBack()
+                }
             )
 
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
                     SettingsMarkdownDocumentCard(
-                        fileName: "SOUL.md",
                         draft: $draft,
-                        savedContent: savedContent,
                         placeholder: NSLocalizedString("编写 Asky 的性格与长期原则…", comment: ""),
                         accessibilityLabel: NSLocalizedString("灵魂设定（SOUL.md）", comment: ""),
                         accessibilityIdentifier: "soulMarkdownEditor",
                         minEditorHeight: 280,
-                        saved: saved,
                         errorMessage: errorMessage,
                         onRevealInFinder: {
+                            flushSaveIfNeeded()
                             try? app.memory.ensureSoulExists(
                                 style: app.settings.agentPromptStyle.rawValue,
                                 customInstructions: app.settings.agentCustomInstructions
                             )
                             ToolService.revealInFinder(app.memory.soulURL)
                         },
-                        onCancel: {
-                            draft = savedContent
-                            saved = false
-                            errorMessage = nil
-                        },
-                        onSave: { saveSoul() }
-                    )
-
-                    HStack {
-                        SettingsButton(NSLocalizedString("恢复默认人设模板", comment: ""), role: .destructive) {
+                        trailingDestructiveTitle: NSLocalizedString("恢复默认人设模板", comment: ""),
+                        onTrailingDestructive: {
                             confirmingReset = true
+                        },
+                        onFocusLost: {
+                            flushSaveIfNeeded()
                         }
-                        Spacer()
-                    }
-                    .padding(.horizontal, 4)
+                    )
                 }
                 .padding(.horizontal, 24)
                 .padding(.vertical, 20)
                 .padding(.top, -2)
             }
         }
-        .onChange(of: draft) { _, _ in
-            if saved && hasUnsavedChanges { saved = false }
+        .task(id: draft) {
+            guard draft != savedContent else { return }
+            do {
+                try await Task.sleep(for: .milliseconds(400))
+                saveSoul()
+            } catch { }
         }
-        .task(id: saved) {
-            guard saved else { return }
-            do { try await Task.sleep(for: .milliseconds(1500)); saved = false }
-            catch { }
+        .onDisappear {
+            flushSaveIfNeeded()
         }
         .appDialog(
             NSLocalizedString("恢复默认人设模板？", comment: ""),
@@ -715,14 +672,16 @@ private struct SoulEditorSubpage: View {
         }
     }
 
+    private func flushSaveIfNeeded() {
+        guard draft != savedContent else { return }
+        saveSoul()
+    }
+
     private func saveSoul() {
         errorMessage = nil
         do {
             try app.memory.writeSoul(draft)
-            let reloaded = app.memory.readSoul()
-            savedContent = reloaded
-            draft = reloaded
-            saved = true
+            savedContent = draft
         } catch {
             errorMessage = error.localizedDescription
         }
@@ -739,7 +698,6 @@ private struct SoulEditorSubpage: View {
             let reloaded = app.memory.readSoul()
             savedContent = reloaded
             draft = reloaded
-            saved = true
         } catch {
             errorMessage = error.localizedDescription
         }
@@ -754,7 +712,6 @@ private struct MemoryManagerSubpage: View {
 
     @State private var indexDraft: String
     @State private var savedIndex: String
-    @State private var saved = false
     @State private var errorMessage: String?
     @Environment(\.colorScheme) private var scheme
     @Environment(\.colorSchemeContrast) private var contrast
@@ -766,15 +723,14 @@ private struct MemoryManagerSubpage: View {
         _savedIndex = State(initialValue: initialContent)
     }
 
-    private var hasUnsavedChanges: Bool {
-        indexDraft != savedIndex
-    }
-
     var body: some View {
         VStack(spacing: 0) {
             SettingsSubpageHeader(
-                title: NSLocalizedString("记忆", comment: ""),
-                onBack: onBack
+                title: MarkdownMemoryFolder.indexName,
+                onBack: {
+                    flushSaveIfNeeded()
+                    onBack()
+                }
             )
 
             ScrollView {
@@ -808,25 +764,20 @@ private struct MemoryManagerSubpage: View {
                     }
 
                     SettingsMarkdownDocumentCard(
-                        fileName: "MEMORY.md",
                         draft: $indexDraft,
-                        savedContent: savedIndex,
                         placeholder: NSLocalizedString("记忆索引内容…", comment: ""),
                         accessibilityLabel: NSLocalizedString("记忆索引（MEMORY.md）", comment: ""),
                         accessibilityIdentifier: "memoryIndexEditor",
                         minEditorHeight: 260,
-                        saved: saved,
                         errorMessage: errorMessage,
                         onRevealInFinder: {
+                            flushSaveIfNeeded()
                             try? app.memory.ensureExists()
                             ToolService.revealInFinder(app.memory.indexURL)
                         },
-                        onCancel: {
-                            indexDraft = savedIndex
-                            saved = false
-                            errorMessage = nil
-                        },
-                        onSave: { saveIndex() }
+                        onFocusLost: {
+                            flushSaveIfNeeded()
+                        }
                     )
                 }
                 .padding(.horizontal, 24)
@@ -834,24 +785,28 @@ private struct MemoryManagerSubpage: View {
                 .padding(.top, -2)
             }
         }
-        .onChange(of: indexDraft) { _, _ in
-            if saved && hasUnsavedChanges { saved = false }
+        .task(id: indexDraft) {
+            guard indexDraft != savedIndex else { return }
+            do {
+                try await Task.sleep(for: .milliseconds(400))
+                saveIndex()
+            } catch { }
         }
-        .task(id: saved) {
-            guard saved else { return }
-            do { try await Task.sleep(for: .milliseconds(1500)); saved = false }
-            catch { }
+        .onDisappear {
+            flushSaveIfNeeded()
         }
+    }
+
+    private func flushSaveIfNeeded() {
+        guard indexDraft != savedIndex else { return }
+        saveIndex()
     }
 
     private func saveIndex() {
         errorMessage = nil
         do {
             try app.memory.replaceFile(MarkdownMemoryFolder.indexName, content: indexDraft)
-            let reloaded = app.memory.read()
-            savedIndex = reloaded
-            indexDraft = reloaded
-            saved = true
+            savedIndex = indexDraft
         } catch {
             errorMessage = error.localizedDescription
         }
@@ -947,7 +902,8 @@ private struct MemoryTopicDocumentCard: View {
 
     @State private var draft: String
     @State private var savedContent: String
-    @State private var saved = false
+    @State private var savedDiskContent: String
+    @State private var deleted = false
     @State private var errorMessage: String?
     @State private var confirmingDelete = false
 
@@ -964,43 +920,39 @@ private struct MemoryTopicDocumentCard: View {
         self.onMetadataChanged = onMetadataChanged
         _draft = State(initialValue: initialContent)
         _savedContent = State(initialValue: initialContent)
-    }
-
-    private var hasUnsavedChanges: Bool {
-        draft != savedContent
+        _savedDiskContent = State(initialValue: initialContent)
     }
 
     var body: some View {
         SettingsMarkdownDocumentCard(
             fileName: file,
             draft: $draft,
-            savedContent: savedContent,
             placeholder: NSLocalizedString("主题记忆内容…", comment: ""),
             accessibilityLabel: file,
             accessibilityIdentifier: "memoryTopicEditor-\(file)",
             minEditorHeight: minEditorHeight,
-            saved: saved,
             errorMessage: errorMessage,
             onRevealInFinder: {
+                flushSaveIfNeeded()
                 ToolService.revealInFinder(app.memory.root.appendingPathComponent(file))
             },
-            onDelete: {
+            trailingDestructiveTitle: NSLocalizedString("删除", comment: ""),
+            onTrailingDestructive: {
                 confirmingDelete = true
             },
-            onCancel: {
-                draft = savedContent
-                saved = false
-                errorMessage = nil
-            },
-            onSave: { saveTopic() }
+            onFocusLost: {
+                flushSaveIfNeeded()
+            }
         )
-        .onChange(of: draft) { _, _ in
-            if saved && hasUnsavedChanges { saved = false }
+        .task(id: draft) {
+            guard !deleted, draft != savedContent else { return }
+            do {
+                try await Task.sleep(for: .milliseconds(400))
+                saveTopic()
+            } catch { }
         }
-        .task(id: saved) {
-            guard saved else { return }
-            do { try await Task.sleep(for: .milliseconds(1500)); saved = false }
-            catch { }
+        .onDisappear {
+            flushSaveIfNeeded()
         }
         .appDialog(
             NSLocalizedString("删除主题记忆？", comment: ""),
@@ -1015,15 +967,17 @@ private struct MemoryTopicDocumentCard: View {
         }
     }
 
+    private func flushSaveIfNeeded() {
+        guard !deleted, draft != savedContent else { return }
+        saveTopic()
+    }
+
     private func saveTopic() {
         errorMessage = nil
         do {
             try app.memory.replaceFile(file, content: draft)
-            let reloaded = app.memory.read(file)
-            savedContent = reloaded
-            draft = reloaded
-            saved = true
-            onMetadataChanged()
+            savedContent = draft
+            savedDiskContent = app.memory.read(file)
         } catch {
             errorMessage = error.localizedDescription
         }
@@ -1032,7 +986,9 @@ private struct MemoryTopicDocumentCard: View {
     private func deleteTopic() {
         errorMessage = nil
         do {
-            try app.memory.deleteTopicFile(file, ifMatching: savedContent)
+            flushSaveIfNeeded()
+            try app.memory.deleteTopicFile(file, ifMatching: savedDiskContent)
+            deleted = true
             onMetadataChanged()
         } catch {
             errorMessage = error.localizedDescription
