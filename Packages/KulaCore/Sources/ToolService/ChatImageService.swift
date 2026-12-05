@@ -22,6 +22,7 @@ public actor ChatImageService {
     public static let shared = ChatImageService()
     private let session: URLSession
     private let policy: PublicFetchPolicy
+    private let connector: any PublicFetchConnecting
     private var cache: [URL: CachedImage] = [:]
     private var order: [URL] = []
     private var cacheBytes = 0
@@ -39,13 +40,18 @@ public actor ChatImageService {
         configuration.httpCookieStorage = nil
         configuration.urlCredentialStorage = nil
         configuration.urlCache = nil
+        // Image URLs come from untrusted pages, so the connection itself must reach approved addresses only.
+        configuration.protocolClasses = [PinnedPublicFetchProtocol.self]
         session = URLSession(configuration: configuration, delegate: PublicPageRedirects(policy: .shared), delegateQueue: nil)
         policy = .shared
+        connector = SystemFetchConnector()
     }
 
-    init(session: URLSession, policy: PublicFetchPolicy = .shared) {
+    init(session: URLSession, policy: PublicFetchPolicy = .shared,
+         connector: any PublicFetchConnecting = SystemFetchConnector()) {
         self.session = session
         self.policy = policy
+        self.connector = connector
     }
 
     public static func supports(_ url: URL) -> Bool {
@@ -157,6 +163,8 @@ public actor ChatImageService {
         var request = URLRequest(url: url)
         request.setValue("Asky/1.0", forHTTPHeaderField: "User-Agent")
         request.setValue("image/*", forHTTPHeaderField: "Accept")
+        request = request.stamped(PublicFetchStamp(policy: policy, connector: connector,
+                                                   maxBodyBytes: Self.downloadLimit, timeout: .seconds(30)))
         let (bytes, response) = try await session.bytes(for: request)
         guard let response = response as? HTTPURLResponse,
               (200..<300).contains(response.statusCode),

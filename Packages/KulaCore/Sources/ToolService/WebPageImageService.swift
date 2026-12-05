@@ -27,12 +27,13 @@ public enum WebPageImageService {
     }
 
     static func images(from address: String, probe: DimensionProbe) async throws -> [Candidate] {
-        try await images(from: address, session: nil, policy: .shared, probe: probe)
+        try await images(from: address, session: nil, policy: .shared, connector: SystemFetchConnector(), probe: probe)
     }
 
     /// The first request, the Wikipedia fast path and every redirect hop are judged by one policy,
     /// and each gate runs immediately before its own connection attempt.
     static func images(from address: String, session injected: URLSession?, policy: PublicFetchPolicy,
+                       connector: any PublicFetchConnecting = SystemFetchConnector(),
                        probe: DimensionProbe) async throws -> [Candidate] {
         guard let url = publicURL(address) else { throw URLError(.unsupportedURL) }
         try policy.validate(url)
@@ -47,6 +48,8 @@ public enum WebPageImageService {
             configuration.urlCredentialStorage = nil
             configuration.urlCache = nil
             configuration.timeoutIntervalForResource = 3
+            // The pinned transport owns every connection, so the socket only reaches approved addresses.
+            configuration.protocolClasses = [PinnedPublicFetchProtocol.self]
             let created = URLSession(configuration: configuration, delegate: PublicPageRedirects(policy: policy), delegateQueue: nil)
             owned = created
             session = created
@@ -54,7 +57,8 @@ public enum WebPageImageService {
         defer { owned?.invalidateAndCancel() }
 
         if let wiki = wikipediaArticle(from: url) {
-            let wikiCandidates = await fetchWikipediaCandidates(wiki, sourceURL: url, session: session, policy: policy)
+            let jsonStamp = PublicFetchStamp(policy: policy, connector: connector, maxBodyBytes: 512 * 1024, timeout: .seconds(3))
+            let wikiCandidates = await fetchWikipediaCandidates(wiki, sourceURL: url, session: session, stamp: jsonStamp)
             if !wikiCandidates.isEmpty {
                 let verified = await filterByProbe(wikiCandidates, limit: 8, probe: probe)
                 if !verified.isEmpty { return verified }
@@ -64,6 +68,8 @@ public enum WebPageImageService {
         var request = URLRequest(url: url, timeoutInterval: 3)
         request.setValue("text/html,application/xhtml+xml", forHTTPHeaderField: "Accept")
         request.setValue("Asky/1.0", forHTTPHeaderField: "User-Agent")
+        request = request.stamped(PublicFetchStamp(policy: policy, connector: connector,
+                                                   maxBodyBytes: 2 * 1024 * 1024, timeout: .seconds(3)))
         let (bytes, response) = try await session.bytes(for: request)
         guard let response = response as? HTTPURLResponse, (200..<300).contains(response.statusCode),
               let finalURL = response.url, policy.allows(finalURL),
@@ -204,19 +210,20 @@ public enum WebPageImageService {
     }
 
     private static func fetchWikipediaCandidates(_ article: WikipediaArticle, sourceURL: URL,
-                                                 session: URLSession, policy: PublicFetchPolicy) async -> [Candidate] {
+                                                 session: URLSession, stamp: PublicFetchStamp) async -> [Candidate] {
         let summaryURL = URL(string: "https://\(article.lang).wikipedia.org/api/rest_v1/page/summary/\(article.encodedTitle)")
         let mediaListURL = URL(string: "https://\(article.lang).wikipedia.org/api/rest_v1/page/media-list/\(article.encodedTitle)")
-        async let summaryData = fetchJSON(summaryURL, session: session, policy: policy)
-        async let mediaListData = fetchJSON(mediaListURL, session: session, policy: policy)
+        async let summaryData = fetchJSON(summaryURL, session: session, stamp: stamp)
+        async let mediaListData = fetchJSON(mediaListURL, session: session, stamp: stamp)
         return wikipediaCandidates(mediaListData: await mediaListData, summaryData: await summaryData, sourceURL: sourceURL)
     }
 
-    private static func fetchJSON(_ url: URL?, session: URLSession, policy: PublicFetchPolicy) async -> Data? {
-        guard let url, policy.allows(url) else { return nil }
+    private static func fetchJSON(_ url: URL?, session: URLSession, stamp: PublicFetchStamp) async -> Data? {
+        guard let url, stamp.policy.allows(url) else { return nil }
         var request = URLRequest(url: url, timeoutInterval: 3)
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         request.setValue("Asky/1.0", forHTTPHeaderField: "User-Agent")
+        request = request.stamped(stamp)
         guard let (bytes, response) = try? await session.bytes(for: request),
               let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else { return nil }
         var data = Data()
