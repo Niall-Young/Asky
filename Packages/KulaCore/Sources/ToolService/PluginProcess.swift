@@ -4,8 +4,13 @@ import Darwin
 
 /// Owns only plugin workers and short-lived CLI clients, never the external Orca Agent.
 final class PluginProcessControl: @unchecked Sendable {
+    /// A process this control launched, with the identity it had at launch time.
+    private struct Registration {
+        let process: Process
+        let identity: PluginProcessTree.Entry?
+    }
     private let lock = NSLock()
-    private var processes: [Process] = []
+    private var processes: [Registration] = []
     private var children: [PluginProcessControl] = []
     private var cancelled = false
     private var timedOut = false
@@ -14,7 +19,7 @@ final class PluginProcessControl: @unchecked Sendable {
         if timedOut { throw ToolError(.timeout, CoreLocalization.text("进程执行超时")) }
         if cancelled { throw CancellationError() }
         try process.run()
-        processes.append(process)
+        processes.append(Registration(process: process, identity: PluginProcessTree.identity(of: process.processIdentifier)))
     }
     func check() throws {
         lock.lock(); defer { lock.unlock() }
@@ -36,15 +41,18 @@ final class PluginProcessControl: @unchecked Sendable {
         for child in nested { child.cancel(timedOut: timedOut) }
         // Every launched process, not only the running ones: a child that already exited on its
         // own still has a process group whose members keep our pipes open.
-        for p in launched {
-            let pid = p.processIdentifier
-            let tree = PluginProcessTree.members(ofGroup: pid)
+        for registration in launched {
+            let p = registration.process, pid = p.processIdentifier
+            // Registered once, here. The later SIGKILL escalates to exactly this set — never to a
+            // fresh scan of the old group id, which could hit processes this launch never started.
+            // Without a launch identity the group cannot be tied back to this launch, so nothing
+            // beyond the direct child is signalled.
+            let tree = registration.identity.map { PluginProcessTree.members(ofGroup: pid, startedAfter: $0) } ?? []
             if p.isRunning { p.terminate() }
             PluginProcessTree.signal(tree, SIGTERM)
             DispatchQueue.global().asyncAfter(deadline: .now() + 0.5) {
                 if p.isRunning { kill(pid, SIGKILL) }
                 PluginProcessTree.signal(tree, SIGKILL)
-                PluginProcessTree.signal(PluginProcessTree.members(ofGroup: pid), SIGKILL)
             }
         }
     }
@@ -80,11 +88,19 @@ enum PluginProcessTree {
         return pids.compactMap { $0 > 1 && $0 != getpid() ? entry(for: $0) : nil }
     }
 
+    /// Identity of a process as it is right now, used to bind a launch to what it started.
+    static func identity(of pid: pid_t) -> Entry? { entry(for: pid) }
+
     /// Live members of `group`, excluding the group leader itself, plus their descendants.
-    static func members(ofGroup group: pid_t) -> [Entry] {
+    /// `startedAfter` keeps a recycled group id from reaching processes older than this launch.
+    static func members(ofGroup group: pid_t, startedAfter bound: Entry? = nil) -> [Entry] {
         // Never touch the group this process itself belongs to.
         guard group > 1, group != getpgrp() else { return [] }
-        let all = allEntries()
+        let all = allEntries().filter { entry in
+            guard let bound else { return true }
+            return entry.startSeconds > bound.startSeconds
+                || (entry.startSeconds == bound.startSeconds && entry.startMicroseconds >= bound.startMicroseconds)
+        }
         var byParent: [pid_t: [Entry]] = [:]
         for snapshot in all { byParent[snapshot.parent, default: []].append(snapshot) }
         var found: [Entry] = [], seen: Set<pid_t> = [], queue: [pid_t] = []
@@ -121,6 +137,9 @@ enum PluginPipe {
         let fd = handle.fileDescriptor
         let flags = fcntl(fd, F_GETFL, 0)
         if flags >= 0 { _ = fcntl(fd, F_SETFL, flags | O_NONBLOCK) }
+        // Per-descriptor only: a peer that closed its read end must surface as EPIPE, never as a
+        // SIGPIPE that would take down the whole app. Process-wide signal handling stays untouched.
+        _ = fcntl(fd, F_SETNOSIGPIPE, 1)
         return fd
     }
 
@@ -181,6 +200,7 @@ enum PluginPipe {
                 if ready == 0 { continue }
                 let count = Darwin.write(fd, base.advanced(by: offset), raw.count - offset)
                 if count < 0 {
+                    // EPIPE means the reader is gone for good: report it instead of retrying.
                     if errno == EINTR || errno == EAGAIN { continue }
                     throw failure()
                 }

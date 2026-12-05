@@ -190,6 +190,58 @@ private func waitUntilGone(_ pid: pid_t, attempts: Int = 60) async -> Bool {
         #expect(next.exitCode == 0)
         #expect(next.stdout == "next\n")
     }
+    @Test func closedPipeReadEndFailsTheWriteInsteadOfKillingTheProcess() throws {
+        let pipe = Pipe()
+        try pipe.fileHandleForReading.close()
+        let control = PluginProcessControl()
+        // Without per-descriptor SIGPIPE suppression this write terminates the whole test process.
+        #expect(throws: ToolError.self) {
+            try PluginPipe.write(Data("payload".utf8), to: pipe.fileHandleForWriting, control: control)
+        }
+        try? pipe.fileHandleForWriting.close()
+    }
+    @Test func blockedWriteEndsOnCancellation() async throws {
+        let pipe = Pipe()
+        let control = PluginProcessControl()
+        let writing = Task.detached {
+            try PluginPipe.write(Data(repeating: 65, count: 4 * 1024 * 1024), to: pipe.fileHandleForWriting, control: control)
+        }
+        try await Task.sleep(for: .milliseconds(200))
+        control.cancel()
+        await #expect(throws: Error.self) { _ = try await writing.value }
+        try? pipe.fileHandleForWriting.close()
+    }
+    @Test func workerPayloadToAClosedStdinFailsInsteadOfKillingTheProcess() async throws {
+        let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        // Larger than a pipe buffer, so the write cannot finish before the plugin drops stdin.
+        let payload: JSONValue = ["tool": .string("run"), "padding": .string(String(repeating: "x", count: 4 * 1024 * 1024))]
+        await #expect(throws: Error.self) {
+            _ = try await PluginWorker.run(executable: "/bin/sh", arguments: ["-c", "exec 0<&-; sleep 5"],
+                                           directory: directory, payload: payload, saveState: { _ in })
+        }
+    }
+    @Test func cancellationNeverSignalsProcessesThatAppearedAfterIt() async throws {
+        let early = FileManager.default.temporaryDirectory.appending(path: "asky-early-\(UUID().uuidString).pid")
+        let late = FileManager.default.temporaryDirectory.appending(path: "asky-late-\(UUID().uuidString).pid")
+        defer { try? FileManager.default.removeItem(at: early); try? FileManager.default.removeItem(at: late) }
+        // SIGTERM is ignored so the group survives cancellation and can still start a new process.
+        let script = "trap \"\" TERM; sleep 30 & echo $! > \(early.path); sleep 0.6; sleep 30 & echo $! > \(late.path); wait"
+        let p = Process()
+        p.executableURL = URL(filePath: "/bin/sh"); p.arguments = ["-c", script]
+        p.standardOutput = FileHandle.nullDevice; p.standardError = FileHandle.nullDevice
+        let control = PluginProcessControl()
+        try control.launch(p)
+        try await Task.sleep(for: .milliseconds(300))
+        control.cancel()
+        try await Task.sleep(for: .milliseconds(1500))
+        let registered = try descendantPID(early), unregistered = try descendantPID(late)
+        // Registered at cancellation: reclaimed. Started afterwards: never signalled.
+        #expect(await waitUntilGone(registered, attempts: 20))
+        #expect(kill(unregistered, 0) == 0)
+        kill(unregistered, SIGKILL); kill(p.processIdentifier, SIGKILL)
+    }
     @Test func pluginTimeoutStillReleasesTheWriteLock() async throws {
         let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
