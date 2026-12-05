@@ -95,6 +95,37 @@ struct AgentMessageSplitTests {
         #expect(parts[0].contains("```asky-form"))
     }
 
+    @Test("Keeps non-empty XML asky-form replies intact with their closing tag")
+    func keepsXMLFormReplyIntact() {
+        let input = """
+        还需要补一下会议时间：
+        <asky-split/>
+        <asky-form>
+        {"title":"会议安排"}
+        {"id":"start","type":"time","label":"开始时间","required":true}
+        </asky-form>
+        """
+        let parts = AgentMessageSplit.split(input)
+        #expect(parts.count == 1)
+        #expect(!parts[0].contains(AgentMessageSplit.marker))
+        #expect(parts[0].contains("<asky-form>"))
+        #expect(parts[0].hasSuffix("</asky-form>"))
+        #expect(AgentMessageSplit.strippingEmptyFormTags(input).hasSuffix("</asky-form>"))
+    }
+
+    @Test("Never rewrites field lines inside an XML asky-form block")
+    func keepsFieldLinesInsideXMLForm() {
+        let input = """
+        <asky-form>
+        {"id":"note","type":"text","label":"备注 <asky-split/>"}
+        </asky-form>
+        """
+        let parts = AgentMessageSplit.split(input)
+        #expect(parts.count == 1)
+        #expect(parts[0].contains("备注 <asky-split/>"))
+        #expect(parts[0].hasSuffix("</asky-form>"))
+    }
+
     @Test("Strips empty asky-form XML tags and empty form fences outside code blocks")
     func stripsEmptyFormTags() {
         let multilineXML = """
