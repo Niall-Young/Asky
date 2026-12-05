@@ -59,25 +59,14 @@ public enum ClipboardAccess {
     }
 
     /// Deduplication keeps the stored row, so this call's files are surplus — unless that row lost its own
-    /// assets, in which case it is repointed at the fresh write instead of pointing at a missing resource.
+    /// assets, in which case the row is repointed at the fresh write instead of pointing at a missing
+    /// resource. The store decides and repoints in one transaction and reports exactly what it adopted,
+    /// so a row that was cleared, expired or repointed in the meantime can never orphan this write.
     nonisolated private static func reconcileDuplicateImage(written: [String], original: String, thumb: String?,
                                                             byteSize: Int, existingID: String, store: ClipboardStore) {
-        guard let existing = store.item(id: existingID), existing.kind == .image else {
-            removeFiles(written)
-            return
-        }
-        let originalUsable = existing.filePath.map { FileManager.default.isReadableFile(atPath: $0) } ?? false
-        let thumbUsable = existing.thumbPath.map { FileManager.default.isReadableFile(atPath: $0) } ?? false
-        let filePath = originalUsable ? (existing.filePath ?? original) : original
-        let thumbPath = thumbUsable ? existing.thumbPath : thumb
-        guard filePath != existing.filePath || thumbPath != existing.thumbPath else {
-            // The stored row still points at usable assets; release this surplus write.
-            removeFiles(written)
-            return
-        }
-        guard let superseded = try? store.replaceImageAssets(id: existingID, filePath: filePath,
-                                                             thumbPath: thumbPath, byteSize: byteSize) else {
-            // Repointing failed and nothing was adopted, so the whole write must go.
+        guard let adoption = try? store.adoptImageAssets(id: existingID, original: original, thumb: thumb, byteSize: byteSize),
+              case .adopted(let filePath, let thumbPath, let superseded) = adoption else {
+            // Nothing was adopted (or the repoint failed), so the whole write must go.
             removeFiles(written)
             return
         }

@@ -685,6 +685,16 @@ public enum ClipboardInsertOutcome: Sendable, Equatable {
     case deduplicated(existingID: String)
 }
 
+/// What `ClipboardStore.adoptImageAssets` did with the assets a duplicate copy just wrote.
+public enum ClipboardAssetAdoption: Sendable, Equatable {
+    /// Nothing from that write was adopted: the row is gone, is not an image, or already points at
+    /// usable assets. The caller must release every file it wrote.
+    case none
+    /// The row now points at the reported paths. The caller must release any other file it wrote and
+    /// remove the superseded paths.
+    case adopted(filePath: String, thumbPath: String?, superseded: [String])
+}
+
 public struct ClipboardStore: Sendable {
     public static let retention: TimeInterval = 3 * 24 * 3600
     public static let byteBudget = 200 * 1024 * 1024
@@ -728,24 +738,32 @@ public struct ClipboardStore: Sendable {
         }
     }
 
-    /// Points a deduplicated image row at freshly written owned assets and returns the superseded
-    /// owned paths the caller must remove. Paths another row still references are never returned,
-    /// so repointing can never delete an asset that is still in use.
+    /// Decides which freshly written assets a deduplicated image row should keep and repoints it in a
+    /// single transaction. Reading and updating cannot be split by a concurrent clear, expiry or
+    /// re-copy, so a row that disappeared reports `.none` instead of leaving the caller's files
+    /// orphaned, and a row that was repointed meanwhile is never sent back to a path it no longer has.
+    /// Superseded paths another row still references are never reported for removal.
     @discardableResult
-    public func replaceImageAssets(id: String, filePath: String, thumbPath: String?, byteSize: Int) throws -> [String] {
+    public func adoptImageAssets(id: String, original: String, thumb: String?, byteSize: Int) throws -> ClipboardAssetAdoption {
         try db.transaction {
             guard let row = try db.query("SELECT kind, file_path, thumb_path FROM clipboard WHERE id = ? LIMIT 1", [id]).first,
-                  row.string("kind") == ClipboardKind.image.rawValue else { return [] }
+                  row.string("kind") == ClipboardKind.image.rawValue else { return .none }
+            let storedOriginal = row.string("file_path")
+            let storedThumb = row.string("thumb_path")
+            let originalUsable = storedOriginal.map { FileManager.default.isReadableFile(atPath: $0) } ?? false
+            let thumbUsable = storedThumb.map { FileManager.default.isReadableFile(atPath: $0) } ?? false
+            let filePath = originalUsable ? (storedOriginal ?? original) : original
+            let thumbPath = thumbUsable ? storedThumb : thumb
+            guard filePath != storedOriginal || thumbPath != storedThumb else { return .none }
             let adopted = Set([filePath, thumbPath].compactMap { $0 })
-            let superseded = [row.string("file_path"), row.string("thumb_path")].compactMap { $0 }
-                .filter { !adopted.contains($0) }
+            let candidates = [storedOriginal, storedThumb].compactMap { $0 }.filter { !adopted.contains($0) }
             try db.run("UPDATE clipboard SET file_path = ?, thumb_path = ?, byte_size = ? WHERE id = ?",
                        [filePath, thumbPath, byteSize, id])
-            guard !superseded.isEmpty else { return [] }
-            return try superseded.filter { path in
+            let superseded = try candidates.filter { path in
                 try db.query("SELECT 1 FROM clipboard WHERE id != ? AND (file_path = ? OR thumb_path = ?) LIMIT 1",
                              [id, path, path]).isEmpty
             }
+            return .adopted(filePath: filePath, thumbPath: thumbPath, superseded: superseded)
         }
     }
 

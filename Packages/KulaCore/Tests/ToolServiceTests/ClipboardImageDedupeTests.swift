@@ -147,4 +147,34 @@ import LocalStore
             #expect(ClipboardAccess.isAvailable(row))
         }
     }
+
+    /// 复制与清空交错：去重命中的行若在改指向之前被清空或过期删除，本次写入必须整体释放，
+    /// 数据库也不得停在已被删除的资源上。
+    @Test func duplicateCopiesRacingWithClearLeaveNoOrphanFilesAndNoDanglingRows() async throws {
+        let fixture = try makeFixture()
+        defer { try? FileManager.default.removeItem(at: fixture.root) }
+        let png = fixture.png, dir = fixture.dir, store = fixture.store
+        // Seed one row so later copies deduplicate onto it while the clear removes it.
+        ClipboardAccess.storeImage(png, in: dir, store: store, sourceApp: "截屏",
+                                   sourceBundleID: nil, contentHash: "same-image")
+        for round in 0..<25 {
+            await withTaskGroup(of: Void.self) { group in
+                for _ in 0..<2 {
+                    group.addTask {
+                        ClipboardAccess.storeImage(png, in: dir, store: store, sourceApp: "截屏",
+                                                   sourceBundleID: nil, contentHash: "same-image")
+                    }
+                }
+                group.addTask {
+                    let owned = (try? store.clearAll()) ?? []
+                    ClipboardAccess.removeFiles(owned)
+                }
+            }
+            let rows = store.recent(limit: 50)
+            let referenced = Set(rows.flatMap { [$0.filePath, $0.thumbPath].compactMap { $0 } }
+                .map { URL(filePath: $0).lastPathComponent })
+            #expect(Set(files(in: dir)) == referenced, "round \(round)")
+            for row in rows { #expect(ClipboardAccess.isAvailable(row), "round \(round)") }
+        }
+    }
 }
