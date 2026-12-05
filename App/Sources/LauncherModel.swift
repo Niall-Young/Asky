@@ -114,6 +114,7 @@ struct TerminalSession: Identifiable {
 @MainActor @Observable
 final class LauncherModel {
     private let applicationOpener: @MainActor (URL) async throws -> Void
+    private let urlOpener: @MainActor (URL) -> Bool
     private(set) var filter = LauncherFilter.all
     private var filterText = ""
     private var pluginCommands: [PluginLauncherCommand] = []
@@ -325,9 +326,11 @@ final class LauncherModel {
     var onAskAI: (String) -> Void = { _ in }
 
     init(app: AppModel, searchProviders: [any SearchProvider]? = nil, chromeBookmarkAccessAllowed: Bool? = nil,
-         applicationOpener: @escaping @MainActor (URL) async throws -> Void = { try await ToolService.openLauncherApplication($0) }) {
+         applicationOpener: @escaping @MainActor (URL) async throws -> Void = { try await ToolService.openLauncherApplication($0) },
+         urlOpener: @escaping @MainActor (URL) -> Bool = { ToolService.openLauncherURL($0) }) {
         self.app = app
         self.applicationOpener = applicationOpener
+        self.urlOpener = urlOpener
         self.searchProviders = searchProviders
         self.chromeAccessOverride = chromeBookmarkAccessAllowed
         apps = AppsProvider(cacheURL: searchProviders == nil
@@ -585,6 +588,16 @@ final class LauncherModel {
 
     var isTerminalScope: Bool { inputState.terminal }
     private var canSearchBookmarks: Bool { chromeBookmarkAccessAllowed && app.settings.enabledSources.contains(.chrome) }
+    /// One rule for both display and execution: bookmarks, and links completed from Chrome
+    /// bookmark/tab data, need the Chrome grant. The standalone `link` command only opens the
+    /// URL the user typed, so it stays usable with the Chrome source off or unauthorized.
+    private func isPermitted(_ result: SearchResult) -> Bool {
+        switch result.source {
+        case .bookmark: return canSearchBookmarks
+        case .link: return canSearchBookmarks || inputState.links
+        default: return true
+        }
+    }
     var isTabScope: Bool { inputState.tabs }
     var isBookmarkScope: Bool { inputState.bookmarks }
     var isLinkScope: Bool { inputState.links }
@@ -1288,8 +1301,7 @@ final class LauncherModel {
             ask.title = String(format: NSLocalizedString("询问 AI：%@", comment: ""), query)
             merged.append(ask)
         }
-        merged = merged.filter { filter.includes($0.source) &&
-            (![.link, .bookmark].contains($0.source) || canSearchBookmarks || (inputState.links && $0.source == .link)) }
+        merged = merged.filter { filter.includes($0.source) && isPermitted($0) }
         let order: [SearchSource] = [.app, .link, .bookmark, .file, .chromeTab, .shortcut, .keyword, .calculator, .conversion, .currency, .timeZone, .terminal, .askAI]
         let priority = merged.filter { ($0.target.kind == "keyword-match" || $0.target.kind == "launcher-alias") || $0.source == .shortcut }
         let remaining = merged.filter { $0.target.kind != "keyword-match" && $0.target.kind != "launcher-alias" && $0.source != .shortcut }
@@ -1417,7 +1429,7 @@ final class LauncherModel {
     func execute(_ r: SearchResult, action: ResultAction?) {
         closeActionsMenu()
         guard let action else { return }
-        guard ![.link, .bookmark].contains(r.source) || canSearchBookmarks else { return }
+        guard isPermitted(r) else { return }
         if r.target.kind == "keyword-match", action == .open {
             guard let command = app.keywords.commands.first(where: {
                 $0.keyword.caseInsensitiveCompare(query.trimmingCharacters(in: .whitespacesAndNewlines)) == .orderedSame &&
@@ -1567,7 +1579,7 @@ final class LauncherModel {
             _ = ToolService.copyCalculatorResult(s)
             onHide()
         case .openURL(let url):
-            if ToolService.openLauncherURL(url) { onHide() }
+            if urlOpener(url) { onHide() }
             else { status = NSLocalizedString("无法打开链接，请检查网址或默认浏览器。", comment: "") }
         case .runTerminal(let command):
             runTerminal(command)
