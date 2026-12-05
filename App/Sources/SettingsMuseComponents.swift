@@ -4,7 +4,7 @@ import Theme
 
 // MARK: - Drill-Down Navigation Row
 
-/// Drill-down row with subtle hover fill, optional leading icon, trailing value, and chevron indicator.
+/// Drill-down row with optional leading icon, trailing value, and chevron indicator.
 struct SettingsNavigationRow<Leading: View>: View {
     let title: String
     var subtitle: String? = nil
@@ -13,7 +13,6 @@ struct SettingsNavigationRow<Leading: View>: View {
     var action: () -> Void
     @ViewBuilder var leading: () -> Leading
 
-    @State private var hovered = false
     @Environment(\.colorScheme) private var scheme
     @Environment(\.isEnabled) private var enabled
 
@@ -66,15 +65,6 @@ struct SettingsNavigationRow<Leading: View>: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .background {
-            Rectangle()
-                .fill(ThemeColor.kInteractionHover)
-                .padding(.horizontal, -16)
-                .padding(.vertical, -12)
-                .opacity(hovered && enabled ? 1 : 0)
-                .allowsHitTesting(false)
-        }
-        .onHover { hovered = $0 }
     }
 }
 

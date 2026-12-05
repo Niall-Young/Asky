@@ -572,24 +572,24 @@ enum SolidWindowPalette {
         scheme == .dark ? gray(0x17) : gray(0xFF)
     }
 
-    /// Unified Settings canvas: pure neutral soft gray in light mode, pure neutral deep gray in dark mode.
+    /// Unified Settings canvas: pure white in light mode, pure neutral deep gray in dark mode.
     static func settingsWindowBackground(_ scheme: ColorScheme) -> Color {
-        scheme == .dark ? gray(0x17) : gray(0xF6)
+        scheme == .dark ? gray(0x17) : gray(0xFF)
     }
 
-    /// Settings sidebar surface: unified with the Settings gray canvas in light mode, subtle elevation in dark mode.
+    /// Settings sidebar surface: unified white with the Settings canvas in light mode, subtle elevation in dark mode.
     static func sidebarBackground(_ scheme: ColorScheme) -> Color {
-        scheme == .dark ? gray(0x1C) : gray(0xF6)
+        scheme == .dark ? gray(0x1C) : gray(0xFF)
     }
 
     /// Selected sidebar row fill on the solid sidebar surface.
     static func sidebarSelected(_ scheme: ColorScheme) -> Color {
-        scheme == .dark ? gray(0x29) : gray(0xEB)
+        scheme == .dark ? gray(0x29) : gray(0xF2)
     }
 
-    /// Secondary grouped section cards in Settings: white on gray in light mode, elevated neutral gray in dark mode.
+    /// Secondary grouped section cards (cells) in Settings: soft neutral gray on white in light mode, elevated neutral gray in dark mode.
     static func cardBackground(_ scheme: ColorScheme) -> Color {
-        scheme == .dark ? gray(0x21) : gray(0xFF)
+        scheme == .dark ? gray(0x21) : gray(0xF6)
     }
 
     /// Subtle hairline border for solid cards and tool cards.
@@ -600,14 +600,45 @@ enum SolidWindowPalette {
         return scheme == .dark ? gray(0x2C) : gray(0xEB)
     }
 
-    /// Solid text/form input fill on gray surfaces (AI chat forms and top-level Settings search fields).
+    /// Solid text/form input fill on gray surfaces (AI chat forms).
     static func inputBackground(_ scheme: ColorScheme) -> Color {
         scheme == .dark ? gray(0x19) : gray(0xFF)
     }
 
-    /// Tertiary input and nested control fill inside white Settings cards: gray in light mode, recessed gray in dark mode.
-    static func settingsInputBackground(_ scheme: ColorScheme) -> Color {
+    /// Top-level Settings search field fill on the white Settings canvas in light mode, recessed gray in dark mode.
+    static func settingsSearchBackground(_ scheme: ColorScheme) -> Color {
         scheme == .dark ? gray(0x19) : gray(0xF6)
+    }
+
+    /// Tertiary input and nested control fill inside gray Settings cards: crisp white in light mode, recessed gray in dark mode.
+    static func settingsInputBackground(_ scheme: ColorScheme) -> Color {
+        scheme == .dark ? gray(0x19) : gray(0xFF)
+    }
+
+    /// Segmented control capsule track on the Settings canvas.
+    static func segmentedTrackBackground(_ scheme: ColorScheme) -> Color {
+        scheme == .dark ? gray(0x24) : gray(0xF0)
+    }
+
+    /// Segmented control capsule track border.
+    static func segmentedTrackBorder(_ scheme: ColorScheme, contrast: ColorSchemeContrast = .standard) -> Color {
+        if contrast == .increased {
+            return scheme == .dark ? gray(0x55) : gray(0xBC)
+        }
+        return scheme == .dark ? gray(0x33) : gray(0xE5)
+    }
+
+    /// Active pill fill inside the solid segmented control.
+    static func segmentedThumbBackground(_ scheme: ColorScheme) -> Color {
+        scheme == .dark ? gray(0x38) : gray(0xFF)
+    }
+
+    /// Subtle border around the active pill inside the solid segmented control.
+    static func segmentedThumbBorder(_ scheme: ColorScheme, contrast: ColorSchemeContrast = .standard) -> Color {
+        if contrast == .increased {
+            return scheme == .dark ? gray(0x66) : gray(0x9E)
+        }
+        return scheme == .dark ? Color.white.opacity(0.08) : Color.black.opacity(0.06)
     }
 
     /// Hairline border for solid text/form inputs.

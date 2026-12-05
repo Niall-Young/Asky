@@ -1503,19 +1503,18 @@ enum SettingsRegression {
             capture.waitUntilExit()
             precondition(capture.terminationStatus == 0, "failed to capture native command controls")
         }
-        guard let tabs = descendants(window.contentView!).compactMap({ $0 as? NSSegmentedControl })
+        guard let tabs = descendants(window.contentView!).compactMap({ $0 as? SettingsSolidSegmentedControlView })
             .first(where: { $0.accessibilityIdentifier() == "command-tabs" }) else {
-            fatalError("missing native command tabs")
+            fatalError("missing command tabs")
         }
         precondition(tabs.segmentCount == 2, "missing command tabs")
-        precondition(tabs.selectedSegment == 0, "first tab must start selected")
+        precondition(tabs.selectedIndex == 0, "first tab must start selected")
         precondition(keywords().contains("ql") && !keywords().contains("go"))
         precondition(AppModel.searchCommands.first { $0.0 == "quickLinks" }?.1 == "搜索指令")
         try capture("search")
-        tabs.selectedSegment = 1
-        _ = tabs.sendAction(tabs.action, to: tabs.target)
+        tabs.selectSegment(1)
         try await Task.sleep(for: .milliseconds(200))
-        precondition(tabs.selectedSegment == 1, "selected tab must move")
+        precondition(tabs.selectedIndex == 1, "selected tab must move")
         precondition(keywords().contains("go") && !keywords().contains("ql"))
         try capture("built-in")
         guard let search = fields().first(where: { $0.placeholderString == NSLocalizedString("搜索指令或名称", comment: "") }) else {

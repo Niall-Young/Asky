@@ -541,7 +541,7 @@ struct SettingsCheckbox: NSViewRepresentable {
     }
 }
 
-/// Native capsule tabs with a neutral selection, shared by commands and plugins.
+/// Solid capsule segmented tabs matching the Settings solid palette, shared by commands and plugins.
 struct SettingsSegmentedControl<Value: Hashable>: View {
     @Binding var selection: Value
     let options: [(Value, String)]
@@ -549,70 +549,226 @@ struct SettingsSegmentedControl<Value: Hashable>: View {
     var accessibilityLabel: String = ""
 
     var body: some View {
-        SettingsNativeSegmentedControl(selection: $selection, options: options,
-                                       identifier: identifier, accessibilityLabel: accessibilityLabel)
-            .controlSize(.large)
+        SettingsSolidSegmentedRepresentable(
+            selection: $selection,
+            options: options,
+            identifier: identifier,
+            accessibilityLabel: accessibilityLabel
+        )
+        .frame(height: 28)
     }
 }
 
-private struct SettingsNativeSegmentedControl<Value: Hashable>: NSViewRepresentable {
+private struct SettingsSolidSegmentedRepresentable<Value: Hashable>: NSViewRepresentable {
     @Binding var selection: Value
     let options: [(Value, String)]
     var identifier: String = ""
     var accessibilityLabel: String = ""
-    @Environment(\.isEnabled) private var enabled
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.isEnabled) private var enabled
 
-    private var legacySelectedColor: NSColor {
-        scheme == .dark
-            ? NSColor(srgbRed: 0.37, green: 0.37, blue: 0.37, alpha: 1)
-            : NSColor(srgbRed: 0.23, green: 0.23, blue: 0.23, alpha: 1)
+    func makeNSView(context: Context) -> SettingsSolidSegmentedControlView {
+        let view = SettingsSolidSegmentedControlView()
+        view.onSelect = { index in
+            guard options.indices.contains(index) else { return }
+            selection = options[index].0
+        }
+        return view
     }
 
-    func makeCoordinator() -> Coordinator { Coordinator(selection: $selection) }
-    func makeNSView(context: Context) -> NSSegmentedControl {
-        let control = NSSegmentedControl()
-        control.trackingMode = .selectOne
-        control.segmentStyle = .capsule
-        if #available(macOS 26, *), !SurfaceCompatibility.useLegacyMaterial {
-            control.selectedSegmentBezelColor = .controlColor
-        } else {
-            control.selectedSegmentBezelColor = legacySelectedColor
+    func updateNSView(_ view: SettingsSolidSegmentedControlView, context: Context) {
+        view.onSelect = { index in
+            guard options.indices.contains(index) else { return }
+            selection = options[index].0
         }
-        control.target = context.coordinator
-        control.action = #selector(Coordinator.select(_:))
-        return control
+        view.update(
+            titles: options.map(\.1),
+            selectedIndex: options.firstIndex { $0.0 == selection } ?? -1,
+            scheme: scheme,
+            contrast: contrast,
+            enabled: enabled,
+            reduceMotion: reduceMotion,
+            identifier: identifier,
+            accessibilityLabel: accessibilityLabel
+        )
     }
-    func updateNSView(_ control: NSSegmentedControl, context: Context) {
-        context.coordinator.selection = $selection
-        context.coordinator.values = options.map(\.0)
-        if #available(macOS 26, *), !SurfaceCompatibility.useLegacyMaterial {
-            control.selectedSegmentBezelColor = .controlColor
-        } else {
-            control.selectedSegmentBezelColor = legacySelectedColor
-        }
-        control.controlSize = .large
-        control.font = .systemFont(ofSize: 14)
-        control.segmentCount = options.count
-        for (index, option) in options.enumerated() {
-            control.setLabel(option.1, forSegment: index)
-        }
-        control.selectedSegment = options.firstIndex { $0.0 == selection } ?? -1
-        control.isEnabled = enabled
-        control.setAccessibilityIdentifier(identifier)
-        control.setAccessibilityLabel(accessibilityLabel)
-    }
-    func sizeThatFits(_ proposal: ProposedViewSize, nsView: NSSegmentedControl, context: Context) -> CGSize? {
+
+    func sizeThatFits(_ proposal: ProposedViewSize, nsView: SettingsSolidSegmentedControlView, context: Context) -> CGSize? {
         nsView.intrinsicContentSize
     }
+}
 
-    final class Coordinator: NSObject {
-        var selection: Binding<Value>
-        var values: [Value] = []
-        init(selection: Binding<Value>) { self.selection = selection }
-        @objc func select(_ sender: NSSegmentedControl) {
-            guard values.indices.contains(sender.selectedSegment) else { return }
-            selection.wrappedValue = values[sender.selectedSegment]
+final class SettingsSolidSegmentedControlView: NSView {
+    var onSelect: ((Int) -> Void)?
+    private(set) var selectedIndex: Int = -1
+    var segmentCount: Int { buttons.count }
+
+    private var titles: [String] = []
+    private var scheme: ColorScheme = .light
+    private var contrast: ColorSchemeContrast = .standard
+    private var enabled: Bool = true
+    private var reduceMotion: Bool = false
+    private var identifierPrefix: String = ""
+
+    private let thumbView = NSView()
+    private var buttons: [NSButton] = []
+    private var segmentWidths: [CGFloat] = []
+
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        wantsLayer = true
+        layer?.masksToBounds = false
+        thumbView.wantsLayer = true
+        thumbView.layer?.masksToBounds = false
+        addSubview(thumbView)
+    }
+    required init?(coder: NSCoder) { nil }
+
+    override var intrinsicContentSize: NSSize {
+        let contentWidth = segmentWidths.reduce(0, +) + CGFloat(max(0, segmentWidths.count - 1)) * 2
+        return NSSize(width: contentWidth + 4, height: 28)
+    }
+
+    override func layout() {
+        super.layout()
+        layer?.cornerRadius = bounds.height / 2
+        var x: CGFloat = 2
+        for (index, button) in buttons.enumerated() {
+            let width = segmentWidths.indices.contains(index) ? segmentWidths[index] : 0
+            button.frame = NSRect(x: x, y: 2, width: width, height: max(0, bounds.height - 4))
+            x += width + 2
+        }
+        updateThumbFrame(animated: false)
+    }
+
+    func selectSegment(_ index: Int) {
+        guard buttons.indices.contains(index) else { return }
+        if index != selectedIndex {
+            selectedIndex = index
+            onSelect?(index)
+        }
+        applyVisualState(animated: !reduceMotion)
+    }
+
+    func update(
+        titles: [String],
+        selectedIndex: Int,
+        scheme: ColorScheme,
+        contrast: ColorSchemeContrast,
+        enabled: Bool,
+        reduceMotion: Bool,
+        identifier: String,
+        accessibilityLabel: String
+    ) {
+        let selectionChanged = self.selectedIndex != selectedIndex && self.selectedIndex >= 0
+        self.scheme = scheme
+        self.contrast = contrast
+        self.enabled = enabled
+        self.reduceMotion = reduceMotion
+        self.identifierPrefix = identifier
+        self.selectedIndex = selectedIndex
+        setAccessibilityIdentifier(identifier)
+        setAccessibilityLabel(accessibilityLabel)
+        if self.titles != titles {
+            self.titles = titles
+            rebuildButtons()
+        } else {
+            updateIdentifiers()
+        }
+        applyVisualState(animated: selectionChanged && !reduceMotion)
+    }
+
+    private static func segmentWidth(_ title: String) -> CGFloat {
+        let regular = NSAttributedString(string: title, attributes: [.font: NSFont.systemFont(ofSize: 14, weight: .regular)]).size().width
+        let medium = NSAttributedString(string: title, attributes: [.font: NSFont.systemFont(ofSize: 14, weight: .medium)]).size().width
+        return ceil(max(regular, medium)) + 24
+    }
+
+    private func rebuildButtons() {
+        buttons.forEach { $0.removeFromSuperview() }
+        segmentWidths = titles.map(Self.segmentWidth)
+        buttons = titles.enumerated().map { index, title in
+            let button = NSButton(title: title, target: self, action: #selector(press(_:)))
+            button.isBordered = false
+            button.setButtonType(.momentaryChange)
+            button.focusRingType = .none
+            button.tag = index
+            button.setAccessibilityRole(.radioButton)
+            button.setAccessibilityLabel(title)
+            addSubview(button)
+            return button
+        }
+        updateIdentifiers()
+        invalidateIntrinsicContentSize()
+        needsLayout = true
+    }
+
+    private func updateIdentifiers() {
+        for (index, button) in buttons.enumerated() {
+            button.setAccessibilityIdentifier(identifierPrefix.isEmpty ? nil : "\(identifierPrefix)-\(index)")
+        }
+    }
+
+    @objc private func press(_ sender: NSButton) {
+        selectSegment(sender.tag)
+    }
+
+    private func applyVisualState(animated: Bool) {
+        let scale = window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 2
+        let borderWidth: CGFloat = contrast == .increased ? 1 : max(0.5, 1 / scale)
+        layer?.backgroundColor = NSColor(SolidWindowPalette.segmentedTrackBackground(scheme)).cgColor
+        layer?.borderColor = NSColor(SolidWindowPalette.segmentedTrackBorder(scheme, contrast: contrast)).cgColor
+        layer?.borderWidth = borderWidth
+
+        thumbView.layer?.backgroundColor = NSColor(SolidWindowPalette.segmentedThumbBackground(scheme)).cgColor
+        thumbView.layer?.borderColor = NSColor(SolidWindowPalette.segmentedThumbBorder(scheme, contrast: contrast)).cgColor
+        thumbView.layer?.borderWidth = borderWidth
+        if scheme == .light {
+            thumbView.layer?.shadowColor = NSColor.black.cgColor
+            thumbView.layer?.shadowOpacity = 0.08
+            thumbView.layer?.shadowRadius = 1.5
+            thumbView.layer?.shadowOffset = CGSize(width: 0, height: -0.5)
+        } else {
+            thumbView.layer?.shadowOpacity = 0
+        }
+
+        for (index, button) in buttons.enumerated() {
+            let selected = index == selectedIndex
+            button.isEnabled = enabled
+            button.state = selected ? .on : .off
+            button.setAccessibilitySelected(selected)
+            let textColor: Color = selected
+                ? (enabled ? ThemeColor.kText.color(for: scheme) : ThemeColor.kTextSubtlest.color(for: scheme))
+                : (enabled ? ThemeColor.kTextSubtle.color(for: scheme) : ThemeColor.kTextSubtlest.color(for: scheme))
+            let style = NSMutableParagraphStyle()
+            style.alignment = .center
+            button.attributedTitle = NSAttributedString(string: titles[index], attributes: [
+                .font: NSFont.systemFont(ofSize: 14, weight: selected ? .medium : .regular),
+                .foregroundColor: NSColor(textColor),
+                .paragraphStyle: style,
+            ])
+        }
+        updateThumbFrame(animated: animated)
+    }
+
+    private func updateThumbFrame(animated: Bool) {
+        guard buttons.indices.contains(selectedIndex) else {
+            thumbView.isHidden = true
+            return
+        }
+        thumbView.isHidden = false
+        let targetFrame = buttons[selectedIndex].frame
+        thumbView.layer?.cornerRadius = targetFrame.height / 2
+        if animated && thumbView.frame.width > 0 {
+            NSAnimationContext.runAnimationGroup { context in
+                context.duration = 0.18
+                context.timingFunction = CAMediaTimingFunction(name: .easeOut)
+                thumbView.animator().frame = targetFrame
+            }
+        } else {
+            thumbView.frame = targetFrame
         }
     }
 }

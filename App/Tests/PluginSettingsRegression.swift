@@ -69,14 +69,13 @@ private enum PluginSettingsRegression {
         guard let search = descendants(window.contentView!).compactMap({ $0 as? NSTextField }).first(where: { $0.placeholderString == NSLocalizedString("搜索插件或命令", comment: "") }) else {
             throw NSError(domain: "PluginSettings", code: 3, userInfo: [NSLocalizedDescriptionKey: "Missing shared search or tabs"])
         }
-        guard let tabs = descendants(window.contentView!).compactMap({ $0 as? NSSegmentedControl })
+        guard let tabs = descendants(window.contentView!).compactMap({ $0 as? SettingsSolidSegmentedControlView })
             .first(where: { $0.accessibilityIdentifier() == "plugin-tabs" }) else {
-            throw NSError(domain: "PluginSettings", code: 3, userInfo: [NSLocalizedDescriptionKey: "Missing native plugin tabs"])
+            throw NSError(domain: "PluginSettings", code: 3, userInfo: [NSLocalizedDescriptionKey: "Missing plugin tabs"])
         }
         try require(tabs.segmentCount == 2, "plugin page must expose exactly two category tabs")
         func select(_ index: Int) {
-            tabs.selectedSegment = index
-            _ = tabs.sendAction(tabs.action, to: tabs.target)
+            tabs.selectSegment(index)
         }
         func capture(_ suffix: String, in target: NSWindow? = nil) throws {
             let view = (target ?? window).contentView!
@@ -133,7 +132,7 @@ private enum PluginSettingsRegression {
         editor.insertText("")
         try await Task.sleep(for: .milliseconds(150))
         try await until { switches(window).count == 2 }
-        try require(tabs.selectedSegment == 0 && switches(window).count == 2,
+        try require(tabs.selectedIndex == 0 && switches(window).count == 2,
                     "clearing search must restore the selected tab")
         let buttons = descendants(window.contentView!).compactMap { $0 as? NSButton }
         try require(buttons.filter { $0.title == NSLocalizedString("安装", comment: "") }.count == 2,
@@ -320,12 +319,11 @@ private enum PluginSettingsRegression {
         emptyWindow.makeKeyAndOrderFront(nil)
         defer { emptyWindow.close() }
         try await until { switches(emptyWindow).count == 1 }
-        guard let emptyTabs = descendants(emptyWindow.contentView!).compactMap({ $0 as? NSSegmentedControl })
+        guard let emptyTabs = descendants(emptyWindow.contentView!).compactMap({ $0 as? SettingsSolidSegmentedControlView })
             .first(where: { $0.accessibilityIdentifier() == "plugin-tabs" }) else {
-            throw NSError(domain: "PluginSettings", code: 3, userInfo: [NSLocalizedDescriptionKey: "Missing native plugin tabs"])
+            throw NSError(domain: "PluginSettings", code: 3, userInfo: [NSLocalizedDescriptionKey: "Missing plugin tabs"])
         }
-        emptyTabs.selectedSegment = 1
-        _ = emptyTabs.sendAction(emptyTabs.action, to: emptyTabs.target)
+        emptyTabs.selectSegment(1)
         try await until { switches(emptyWindow).isEmpty }
         try capture("function-empty", in: emptyWindow)
         try require(descendants(emptyWindow.contentView!).compactMap { $0 as? NSButton }.filter { $0.title == NSLocalizedString("添加", comment: "") }.count == 1,
