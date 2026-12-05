@@ -57,12 +57,14 @@ final class ClipboardMonitor {
         // consumed here, so re-enabling recording or editing exclusions never backfills skipped content.
         let settings = app.settings
         guard settings.clipboardEnabled else { lastChange = changeCount; return }
-        let gate = ClipboardAccess.gate(from: pasteboard)
+        // Screening, reading and recording stay bound to one changeCount. A pasteboard that moves on while
+        // probing or reading is discarded and re-screened next round, so a newer version is never recorded
+        // against the older screening decision.
+        guard let gate = ClipboardAccess.gate(from: pasteboard) else { return }
         lastChange = gate.changeCount
         guard !gate.concealed, !gate.restoredFromHistory else { return }
         if let bid = gate.sourceBundleID, settings.clipboardExcludedApps.contains(bid) { return }
-        let snapshot = ClipboardAccess.snapshot(from: pasteboard, gate: gate)
-        lastChange = snapshot.changeCount
+        guard let snapshot = ClipboardAccess.snapshot(from: pasteboard, matching: gate) else { return }
         let sourceApp = snapshot.sourceName
         let sourceBundleID = snapshot.sourceBundleID
         let store = app.clipboardStore

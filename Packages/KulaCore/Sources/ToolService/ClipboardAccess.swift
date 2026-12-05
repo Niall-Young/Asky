@@ -89,20 +89,56 @@ public enum ClipboardAccess {
         public let sourceBundleID: String?
     }
 
-    public static func gate(from pb: NSPasteboard = .general) -> Gate {
+    /// Returns nil when the pasteboard moves on while probing, so the caller discards the round and
+    /// re-screens the newer change instead of screening one version and reading another.
+    public static func gate(from pb: NSPasteboard = .general) -> Gate? {
+        let changeCount = pb.changeCount
         let types = pb.types ?? []
         let concealed = !types.filter { excludedTypes.contains($0.rawValue) }.isEmpty
         // Only ask for the marker when the pasteboard declares it, so nothing else is materialised.
         let restored = types.contains(historyRestoreType) && pb.string(forType: historyRestoreType) != nil
         let app = NSWorkspace.shared.frontmostApplication
-        return Gate(changeCount: pb.changeCount, concealed: concealed, restoredFromHistory: restored,
+        guard pb.changeCount == changeCount else { return nil }
+        return Gate(changeCount: changeCount, concealed: concealed, restoredFromHistory: restored,
                     sourceName: app?.localizedName, sourceBundleID: app?.bundleIdentifier)
     }
 
-    /// `gate` is reused when it still describes the current change, so metadata is read once per change.
-    public static func snapshot(from pb: NSPasteboard = .general, gate: Gate? = nil) -> Snapshot {
-        let metadata = gate.flatMap { $0.changeCount == pb.changeCount ? $0 : nil } ?? Self.gate(from: pb)
-        let concealed = metadata.concealed
+    /// Content read bound to the screened change. It never starts on a newer pasteboard version, and every
+    /// step re-checks the version so a change arriving mid-read stops the read instead of being recorded
+    /// against the older screening decision.
+    public static func snapshot(from pb: NSPasteboard, matching gate: Gate) -> Snapshot? {
+        guard pb.changeCount == gate.changeCount else { return nil }
+        let urls = gate.concealed ? [] : fileURLs(from: pb)
+        guard pb.changeCount == gate.changeCount else { return nil }
+        // Chat apps can publish a temporary image file plus its filename instead of bitmap data.
+        // File selections can also advertise a bitmap of their icon or video preview.
+        // Only promote an actual image file; never let that bitmap replace a document/movie URL.
+        // Keep multi-file selections intact; snapshot a single image before the source removes it.
+        let image = gate.concealed || urls.count > 1 ? nil :
+            (urls.isEmpty ? imageData(from: pb, expecting: gate.changeCount) : imageFileData(from: urls))
+        guard pb.changeCount == gate.changeCount else { return nil }
+        let text = gate.concealed ? nil : pb.string(forType: .string)
+        guard pb.changeCount == gate.changeCount else { return nil }
+        return Snapshot(changeCount: gate.changeCount, text: text, image: image,
+                        fileURLs: image == nil ? urls : [],
+                        sourceFileURLs: urls,
+                        sourceName: gate.sourceName, sourceBundleID: gate.sourceBundleID,
+                        concealed: gate.concealed, restoredFromHistory: gate.restoredFromHistory)
+    }
+
+    /// Whole-pasteboard read for callers that already decided to read and do not record history.
+    public static func snapshot(from pb: NSPasteboard = .general) -> Snapshot {
+        let changeCount = pb.changeCount
+        let types = pb.types ?? []
+        let concealed = !types.filter { excludedTypes.contains($0.rawValue) }.isEmpty
+        let restored = types.contains(historyRestoreType) && pb.string(forType: historyRestoreType) != nil
+        let app = NSWorkspace.shared.frontmostApplication
+        return readSnapshot(from: pb, changeCount: changeCount, concealed: concealed, restoredFromHistory: restored,
+                            sourceName: app?.localizedName, sourceBundleID: app?.bundleIdentifier)
+    }
+
+    private static func readSnapshot(from pb: NSPasteboard, changeCount: Int, concealed: Bool,
+                                     restoredFromHistory: Bool, sourceName: String?, sourceBundleID: String?) -> Snapshot {
         let urls = concealed ? [] : fileURLs(from: pb)
         // Chat apps can publish a temporary image file plus its filename instead of bitmap data.
         // File selections can also advertise a bitmap of their icon or video preview.
@@ -110,20 +146,22 @@ public enum ClipboardAccess {
         // Keep multi-file selections intact; snapshot a single image before the source removes it.
         let image = concealed || urls.count > 1 ? nil :
             (urls.isEmpty ? imageData(from: pb) : imageFileData(from: urls))
-        return Snapshot(changeCount: metadata.changeCount, text: concealed ? nil : pb.string(forType: .string),
+        return Snapshot(changeCount: changeCount, text: concealed ? nil : pb.string(forType: .string),
                         image: image,
                         fileURLs: image == nil ? urls : [],
                         sourceFileURLs: urls,
-                        sourceName: metadata.sourceName, sourceBundleID: metadata.sourceBundleID,
-                        concealed: concealed, restoredFromHistory: metadata.restoredFromHistory)
+                        sourceName: sourceName, sourceBundleID: sourceBundleID,
+                        concealed: concealed, restoredFromHistory: restoredFromHistory)
     }
 
-    private static func imageData(from pasteboard: NSPasteboard) -> Data? {
+    private static func imageData(from pasteboard: NSPasteboard, expecting changeCount: Int? = nil) -> Data? {
         // Some chat clients publish JPEG/HEIC instead of the usual PNG/TIFF flavors.
         let types = [.png, .tiff] + (pasteboard.types ?? []).filter {
             $0 != .png && $0 != .tiff && UTType($0.rawValue)?.conforms(to: .image) == true
         }
         for type in types {
+            // Stop before touching content that belongs to a newer change than the one being read.
+            if let changeCount, pasteboard.changeCount != changeCount { return nil }
             guard let data = pasteboard.data(forType: type), isImageData(data) else { continue }
             return data
         }

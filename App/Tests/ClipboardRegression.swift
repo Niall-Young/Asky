@@ -1694,7 +1694,37 @@ enum ClipboardRegression {
         monitor.poll(pasteboard: board)
         precondition(!last.requestedTypes.isEmpty, "a later allowed change must still be read")
         precondition(rows() == 2, "a later allowed change must be recorded")
-        print("Clipboard read gate: disabled, excluded, concealed and restored changes read no content and are never backfilled")
+
+        // 8. A newer change published while screening must never be recorded against the older screening.
+        let screeningFollowUp = ClipboardReadProbe(image: png, text: "unscreened restore change")
+        let screeningRace = ClipboardRaceProbe(board: board, followUp: screeningFollowUp,
+                                               followUpTypes: [.string, restoreType])
+        let screeningItem = NSPasteboardItem()
+        screeningItem.setDataProvider(screeningRace, forTypes: [.string, restoreType])
+        board.clearContents()
+        precondition(board.writeObjects([screeningItem]))
+        monitor.poll(pasteboard: board)
+        precondition(rows() == 2, "a change that arrives while screening must not be recorded")
+        monitor.poll(pasteboard: board)
+        precondition(!screeningFollowUp.requestedTypes.contains(NSPasteboard.PasteboardType.string.rawValue),
+                     "the newer history-restore change must be re-screened without reading its content")
+        precondition(rows() == 2, "the newer history-restore change must not be recorded")
+
+        // 9. A newer change published while reading must be discarded and re-screened next round.
+        let readingFollowUp = ClipboardReadProbe(image: png, text: "unscreened restore change")
+        let readingRace = ClipboardRaceProbe(board: board, followUp: readingFollowUp,
+                                             followUpTypes: [.string, restoreType])
+        let readingItem = NSPasteboardItem()
+        readingItem.setDataProvider(readingRace, forTypes: [.string])
+        board.clearContents()
+        precondition(board.writeObjects([readingItem]))
+        monitor.poll(pasteboard: board)
+        precondition(rows() == 2, "content read across a pasteboard change must not be recorded")
+        monitor.poll(pasteboard: board)
+        precondition(!readingFollowUp.requestedTypes.contains(NSPasteboard.PasteboardType.string.rawValue),
+                     "the newer history-restore change must be re-screened without reading its content")
+        precondition(rows() == 2, "the newer history-restore change must not be recorded")
+        print("Clipboard read gate: disabled, excluded, concealed and restored changes read no content and are never backfilled; changes arriving mid-screen or mid-read are discarded and re-screened")
     }
 
     private static func verifyCommandGrouping() async throws {
@@ -1946,6 +1976,30 @@ final class ClipboardPasteOnlyTextView: NSTextView {
     override func performDragOperation(_ sender: any NSDraggingInfo) -> Bool { false }
 }
 
+/// Publishes a newer pasteboard change while one of its own reads is in flight, simulating another
+/// app writing between screening, reading and recording. It deliberately provides no data of its own,
+/// so the change being screened still looks recordable.
+final class ClipboardRaceProbe: NSObject, NSPasteboardItemDataProvider {
+    private(set) var requestedTypes: [String] = []
+    private let board: NSPasteboard
+    private let followUp: ClipboardReadProbe
+    private let followUpTypes: [NSPasteboard.PasteboardType]
+
+    init(board: NSPasteboard, followUp: ClipboardReadProbe, followUpTypes: [NSPasteboard.PasteboardType]) {
+        self.board = board
+        self.followUp = followUp
+        self.followUpTypes = followUpTypes
+    }
+
+    func pasteboard(_ pasteboard: NSPasteboard?, item: NSPasteboardItem,
+                    provideDataForType type: NSPasteboard.PasteboardType) {
+        requestedTypes.append(type.rawValue)
+        let next = NSPasteboardItem()
+        next.setDataProvider(followUp, forTypes: followUpTypes)
+        board.clearContents()
+        _ = board.writeObjects([next])
+    }
+}
 /// Publishes pasteboard data lazily and records every type a reader materialises.
 final class ClipboardReadProbe: NSObject, NSPasteboardItemDataProvider {
     private(set) var requestedTypes: [String] = []
