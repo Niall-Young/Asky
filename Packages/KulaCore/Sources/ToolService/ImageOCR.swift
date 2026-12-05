@@ -1,66 +1,121 @@
 import Foundation
 import LocalStore
-import Vision
+import TextRecognition
 
 /// On-device text recognition powered by Apple Vision (offline, zero external cost).
+///
+/// These run Vision in the calling process. Background clipboard indexing goes through
+/// `OCRHelperClient` instead so the recognition models never stay resident in the app.
 public enum ImageOCR {
     public nonisolated static func recognizeText(at url: URL) -> String? {
-        performRecognition(using: VNImageRequestHandler(url: url, options: [:]))
+        ImageTextRecognizer.recognizeText(at: url)
     }
 
     public nonisolated static func recognizeText(in data: Data) -> String? {
-        guard !data.isEmpty else { return nil }
-        return performRecognition(using: VNImageRequestHandler(data: data, options: [:]))
+        ImageTextRecognizer.recognizeText(in: data)
+    }
+}
+
+/// Runs OCR in the short-lived `asky-ocr` helper process.
+///
+/// Vision loads tens of megabytes of neural-network weights and Metal caches into whichever
+/// process performs recognition and never unloads them. Running it in a child process that exits
+/// after each batch returns that memory to the system instead of growing the menu-bar app.
+public enum OCRHelperClient {
+    /// The helper bundled next to the app executable (`Asky.app/Contents/MacOS/asky-ocr`), if present.
+    public nonisolated static var bundledExecutableURL: URL? {
+        guard let directory = Bundle.main.executableURL?.deletingLastPathComponent() else { return nil }
+        let url = directory.appending(path: OCRHelperProtocol.executableName)
+        return FileManager.default.isExecutableFile(atPath: url.path) ? url : nil
     }
 
-    private nonisolated static func performRecognition(using handler: VNImageRequestHandler) -> String? {
-        autoreleasepool {
-            let request = VNRecognizeTextRequest()
-            request.recognitionLevel = .accurate
-            request.usesLanguageCorrection = true
-            request.automaticallyDetectsLanguage = true
-            request.recognitionLanguages = ["zh-Hans", "zh-Hant", "en-US"]
-            do {
-                try handler.perform([request])
-            } catch {
-                return nil
-            }
-            let lines = (request.results ?? [])
-                .compactMap { $0.topCandidates(1).first?.string.trimmingCharacters(in: .whitespacesAndNewlines) }
-                .filter { !$0.isEmpty }
-            return lines.joined(separator: "\n")
+    /// Recognizes every image with one helper launch. Returns nil when the helper cannot be launched.
+    /// Images missing from the result failed (or the helper crashed or timed out before reaching them).
+    public nonisolated static func recognize(paths: [String], executable: URL) async -> [String: String]? {
+        guard !paths.isEmpty else { return [:] }
+        let process = Process(), output = Pipe()
+        process.executableURL = executable
+        process.arguments = paths
+        process.standardInput = FileHandle.nullDevice
+        process.standardOutput = output
+        process.standardError = FileHandle.nullDevice
+        do { try process.run() } catch { return nil }
+
+        // A no-op once the helper has exited; otherwise stops a hung recognition batch.
+        DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + timeoutSeconds(for: paths.count)) {
+            if process.isRunning { process.terminate() }
         }
+        let results = await withTaskCancellationHandler {
+            await withCheckedContinuation { (continuation: CheckedContinuation<[OCRHelperProtocol.Result], Never>) in
+                DispatchQueue.global(qos: .utility).async {
+                    let data = output.fileHandleForReading.readDataToEndOfFile()
+                    process.waitUntilExit()
+                    continuation.resume(returning: OCRHelperProtocol.decode(data))
+                }
+            }
+        } onCancel: {
+            if process.isRunning { process.terminate() }
+        }
+
+        var texts: [String: String] = [:]
+        for result in results {
+            if let text = result.text, texts[result.path] == nil { texts[result.path] = text }
+        }
+        return texts
+    }
+
+    static func timeoutSeconds(for imageCount: Int) -> TimeInterval {
+        30 + 10 * TimeInterval(imageCount)
     }
 }
 
 private actor ClipboardOCRIndexer {
     static let shared = ClipboardOCRIndexer()
 
-    func indexPending(in store: ClipboardStore, batchLimit: Int) async -> Int {
+    func indexPending(in store: ClipboardStore, batchLimit: Int, helper: URL?) async -> Int {
         var indexedCount = 0
         var attemptedIDs: Set<String> = []
         while !Task.isCancelled {
             let pending = store.imagesNeedingOCR(limit: batchLimit).filter { !attemptedIDs.contains($0.id) }
             if pending.isEmpty { break }
+            var jobs: [(id: String, path: String)] = []
             for item in pending {
-                guard !Task.isCancelled else { return indexedCount }
                 attemptedIDs.insert(item.id)
                 guard let path = item.filePath, ClipboardAccess.isAvailable(item) else { continue }
-                if let text = ImageOCR.recognizeText(at: URL(filePath: path)) {
-                    try? store.updateOCRText(text, for: item.id)
-                    indexedCount += 1
-                }
+                jobs.append((item.id, path))
+            }
+            guard !jobs.isEmpty else { continue }
+            let texts = await recognize(paths: jobs.map(\.path), helper: helper)
+            for job in jobs {
+                guard let text = texts[job.path] else { continue }
+                try? store.updateOCRText(text, for: job.id)
+                indexedCount += 1
             }
         }
         return indexedCount
+    }
+
+    private func recognize(paths: [String], helper: URL?) async -> [String: String] {
+        if let helper, let texts = await OCRHelperClient.recognize(paths: paths, executable: helper) {
+            return texts
+        }
+        // No bundled helper (e.g. package tests or a helper that failed to launch): recognize in-process.
+        var texts: [String: String] = [:]
+        for path in paths {
+            guard !Task.isCancelled else { break }
+            if let text = ImageTextRecognizer.recognizeText(at: URL(filePath: path)) { texts[path] = text }
+        }
+        return texts
     }
 }
 
 extension ClipboardAccess {
     /// Recognizes text for any non-expired clipboard images that have not been indexed yet.
-    /// Serialized across callers to avoid running concurrent Vision requests.
+    /// Serialized across callers to avoid running concurrent OCR batches. Uses the bundled
+    /// `asky-ocr` helper process when available so Vision's memory is released after each batch.
     @discardableResult
-    public nonisolated static func indexPendingImagesOCR(in store: ClipboardStore, batchLimit: Int = 50) async -> Int {
-        await ClipboardOCRIndexer.shared.indexPending(in: store, batchLimit: batchLimit)
+    public nonisolated static func indexPendingImagesOCR(in store: ClipboardStore, batchLimit: Int = 50,
+                                                         helper: URL? = OCRHelperClient.bundledExecutableURL) async -> Int {
+        await ClipboardOCRIndexer.shared.indexPending(in: store, batchLimit: batchLimit, helper: helper)
     }
 }

@@ -1,6 +1,7 @@
 import AppKit
 import Testing
 import LocalStore
+import TextRecognition
 @testable import ToolService
 
 @Suite @MainActor struct ClipboardSearchTests {
@@ -239,6 +240,55 @@ import LocalStore
         #expect(ClipboardAccess.search(in: store, query: "完全无关的关键词").isEmpty)
     }
 
+    @Test func indexesImageTextThroughShortLivedOCRHelperProcess() async throws {
+        let helper = try #require(Self.builtOCRHelper(), "asky-ocr must be built next to the test bundle")
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = ClipboardStore(try LocalStore(inMemoryWithRoot: root))
+        let imgDir = root.appending(path: "images")
+
+        ClipboardAccess.storeImage(try renderTextPNG("Helper Poster 4321"), in: imgDir, store: store,
+                                   sourceApp: "Preview", sourceBundleID: "com.apple.Preview",
+                                   contentHash: "helper-poster")
+        ClipboardAccess.storeImage(try renderTextPNG(""), in: imgDir, store: store,
+                                   sourceApp: "Preview", sourceBundleID: "com.apple.Preview",
+                                   contentHash: "helper-blank")
+
+        let indexed = await ClipboardAccess.indexPendingImagesOCR(in: store, helper: helper)
+        #expect(indexed == 2)
+        #expect(store.imagesNeedingOCR().isEmpty)
+        let poster = try #require(store.recent(limit: 10).first { $0.contentHash == "helper-poster" })
+        let blank = try #require(store.recent(limit: 10).first { $0.contentHash == "helper-blank" })
+        #expect(blank.ocrText == "")
+        #expect(poster.ocrText?.contains("4321") == true, "ocr=\(poster.ocrText ?? "nil")")
+        #expect(ClipboardAccess.search(in: store, query: "4321").map(\.id) == [poster.id])
+    }
+
+    @Test func ocrHelperOmitsUnreadableImagesAndReportsLaunchFailure() async throws {
+        let helper = try #require(Self.builtOCRHelper())
+        let missing = FileManager.default.temporaryDirectory.appending(path: "\(UUID().uuidString).png").path
+        let texts = try #require(await OCRHelperClient.recognize(paths: [missing], executable: helper))
+        #expect(texts.isEmpty)
+
+        let notExecutable = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        #expect(await OCRHelperClient.recognize(paths: [missing], executable: notExecutable) == nil)
+    }
+
+    @Test func ocrHelperProtocolSkipsTruncatedLines() {
+        var output = OCRHelperProtocol.encodeLine(.init(path: "/a.png", text: "hello"))
+        output.append(OCRHelperProtocol.encodeLine(.init(path: "/b.png", text: nil)))
+        output.append(Data("{\"path\":\"/c.png\",\"te".utf8))
+        #expect(OCRHelperProtocol.decode(output) == [.init(path: "/a.png", text: "hello"), .init(path: "/b.png", text: nil)])
+    }
+
+    /// SwiftPM places executable products next to the `.xctest` bundle.
+    private static func builtOCRHelper() -> URL? {
+        let url = Bundle(for: TestBundleMarker.self).bundleURL.deletingLastPathComponent()
+            .appending(path: OCRHelperProtocol.executableName)
+        return FileManager.default.isExecutableFile(atPath: url.path) ? url : nil
+    }
+
     private func renderTextPNG(_ text: String) throws -> Data {
         let width = 800
         let height = 320
@@ -267,3 +317,5 @@ import LocalStore
     }
 
 }
+
+private final class TestBundleMarker {}

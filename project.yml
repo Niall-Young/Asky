@@ -93,6 +93,10 @@ targets:
         copy:
           destination: executables
         link: false
+      - target: asky-ocr
+        copy:
+          destination: executables
+        link: false
 
   asky-mcp:
     type: tool
@@ -114,12 +118,34 @@ targets:
       - package: KulaCore
         products: [MCPLink, Contracts]
 
+  # Short-lived Vision OCR worker so recognition models never stay resident in Asky.
+  asky-ocr:
+    type: tool
+    platform: macOS
+    sources:
+      - path: Packages/KulaCore/Sources/asky-ocr
+    settings:
+      base:
+        PRODUCT_NAME: asky-ocr
+        ENABLE_HARDENED_RUNTIME: YES
+        CODE_SIGN_IDENTITY: "Developer ID Application: Niall Young (V8GVW783CK)"
+        DEVELOPMENT_TEAM: V8GVW783CK
+        CODE_SIGN_STYLE: Manual
+        SKIP_INSTALL: YES
+      configs:
+        Release:
+          OTHER_CODE_SIGN_FLAGS: "$(inherited) --timestamp"
+    dependencies:
+      - package: KulaCore
+        products: [TextRecognition]
+
 schemes:
   Asky:
     build:
       targets:
         Asky: all
         asky-mcp: all
+        asky-ocr: all
     run:
       config: Debug
     archive:
