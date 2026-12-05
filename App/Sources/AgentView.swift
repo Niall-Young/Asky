@@ -189,16 +189,16 @@ final class AgentWindowController {
 
 enum AgentLayout {
     // Figma UI page 22:293, new chat 43:1072, conversation 42:761.
-    // Concentric corner geometry anchored to the shared 26 pt window shell radius:
-    // - Outer window radius (26 pt, circular) = LauncherLayout.shellCornerRadius
-    // - Top controls (32 pt tall, 16 pt radius) + top/side inset (10 pt) = 26 pt
-    // - Bottom composer (16 pt radius) + horizontal/bottom inset (10 pt) = 26 pt
-    static let headerControlSize: CGFloat = 32
-    static let headerControlInset: CGFloat = 10
-    static let radius: CGFloat = LauncherLayout.shellCornerRadius
+    // Concentric corner geometry anchored to this window's own outer radius:
+    // - Outer window radius (36 pt, circular) = header control radius + top/side inset
+    // - Top controls (40 pt tall, 20 pt radius) + top/side inset (16 pt) = 36 pt
+    // - Bottom composer (26 pt radius) + horizontal/bottom inset (10 pt) = 36 pt
+    static let headerControlSize: CGFloat = 40
+    static let headerControlInset: CGFloat = 16
+    static let radius: CGFloat = headerControlSize / 2 + headerControlInset
     static let message = TextStyle(size: 14, weight: 400, mode: .default)
-    static let headerHeight: CGFloat = 54
-    static let toastTopInset: CGFloat = 42
+    static let headerHeight: CGFloat = headerControlSize + headerControlInset + 12
+    static let toastTopInset: CGFloat = headerControlSize + headerControlInset
     static let contentHorizontalPadding: CGFloat = 10
     static let contentMaxWidth: CGFloat = 600
     static let defaultContentWidth: CGFloat = WindowMetrics.agentWidth - contentHorizontalPadding * 2
@@ -693,7 +693,7 @@ private struct AgentToolbarControls: NSViewRepresentable {
             button.imageScaling = .scaleNone
             button.translatesAutoresizingMaskIntoConstraints = false
             NSLayoutConstraint.activate([
-                button.widthAnchor.constraint(equalToConstant: 44),
+                button.widthAnchor.constraint(equalToConstant: 52),
                 button.heightAnchor.constraint(equalToConstant: AgentLayout.headerControlSize)
             ])
             stack.addArrangedSubview(button)
@@ -713,7 +713,7 @@ private struct AgentToolbarControls: NSViewRepresentable {
             (button as? GlassPointerButton)?.onHoverChanged = { [weak coordinator = context.coordinator] hovered in
                 coordinator?.parent.onHoverChanged(index, hovered)
             }
-            button.image = MingCute.image(symbols[index], size: 18)
+            button.image = MingCute.image(symbols[index], size: 22)
             button.image?.accessibilityDescription = title
             button.toolTip = title
             button.setAccessibilityLabel(title)

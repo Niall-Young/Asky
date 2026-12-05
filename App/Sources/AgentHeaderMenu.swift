@@ -121,7 +121,7 @@ struct AgentHeaderMenu: View {
             focusedIndex = nil
             setShowing(true)
         } label: {
-            Image(mingCute: "line.2.horizontal", size: 18)
+            Image(mingCute: "line.2.horizontal", size: 22)
                 .foregroundStyle(ThemeColor.kIcon.color(for: scheme))
                 .frame(width: Self.triggerSize, height: Self.triggerSize)
                 .contentShape(Circle())

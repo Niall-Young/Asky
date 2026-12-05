@@ -193,8 +193,8 @@ enum AgentReplyRegression {
         func descendants(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(descendants) }
 
         // Concentric outer/inner corner invariants anchored to the shared 26 pt window shell radius.
-        precondition(AgentLayout.radius == LauncherLayout.shellCornerRadius,
-                     "AI window outer radius must match LauncherLayout.shellCornerRadius")
+        precondition(AgentLayout.radius == AgentLayout.headerControlSize / 2 + AgentLayout.headerControlInset,
+                     "AI window outer radius must stay concentric with the header controls")
         precondition(AgentLayout.radius == AgentLayout.composerCornerRadius + AgentLayout.composerBottomPadding,
                      "Outer radius must be concentric with composer bottom inset")
         precondition(AgentLayout.radius == AgentLayout.composerCornerRadius + AgentLayout.contentHorizontalPadding,
