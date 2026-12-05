@@ -367,9 +367,50 @@ public struct StoredMessage: Sendable, Hashable, Identifiable {
     public var presentation: MessagePresentation? = nil
 }
 
+/// Eligibility filters applied inside SQL, before `LIMIT`, so a bounded recall never spends its
+/// rows on messages the caller would discard anyway (ineligible role, the current conversation,
+/// or messages already present in the prompt). Filtering after `LIMIT` silently drops eligible
+/// older history whenever newer rows happen to be ineligible.
+public struct HistorySearchFilter: Sendable, Hashable {
+    public var roles: Set<String>
+    public var excludingConversationID: String?
+    public var excludingMessageIDs: Set<String>
+
+    public init(roles: Set<String> = [], excludingConversationID: String? = nil,
+                excludingMessageIDs: Set<String> = []) {
+        self.roles = roles
+        self.excludingConversationID = excludingConversationID
+        self.excludingMessageIDs = excludingMessageIDs
+    }
+
+    /// SQL predicates plus their bindings, in argument order. An empty filter keeps the original
+    /// unfiltered search semantics.
+    func predicates() -> (clauses: [String], args: [SQLBindable?]) {
+        var clauses: [String] = []
+        var args: [SQLBindable?] = []
+        if !roles.isEmpty {
+            let sorted = roles.sorted()
+            clauses.append("m.role IN (" + sorted.map { _ in "?" }.joined(separator: ",") + ")")
+            args.append(contentsOf: sorted.map { $0 as SQLBindable? })
+        }
+        if let excludingConversationID {
+            clauses.append("m.conversation_id != ?")
+            args.append(excludingConversationID)
+        }
+        if !excludingMessageIDs.isEmpty {
+            let sorted = excludingMessageIDs.sorted()
+            clauses.append("m.id NOT IN (" + sorted.map { _ in "?" }.joined(separator: ",") + ")")
+            args.append(contentsOf: sorted.map { $0 as SQLBindable? })
+        }
+        return (clauses, args)
+    }
+}
+
 public struct ConversationStore: Sendable {
     let db: Database
     public init(_ store: LocalStore) { db = store.db }
+    /// Reads through an already-open connection, e.g. an isolated background reader.
+    public init(database: Database) { db = database }
 
     public func create(title: String, now: Date = Date()) throws -> String {
         let id = UUID().uuidString
@@ -454,21 +495,56 @@ public struct ConversationStore: Sendable {
         return rows.reversed().map(Self.decode)
     }
 
-    public func search(_ text: String, limit: Int = 20) -> [StoredMessage] {
+    /// Keyword recall, newest first. Tokens shorter than 3 characters cannot use the trigram index
+    /// and fall back to a full `LIKE` scan; callers that must stay responsive run this off the main
+    /// actor. `filter` is applied before `LIMIT`, so ineligible rows never consume the result budget.
+    public func search(_ text: String, limit: Int = 20,
+                       filter: HistorySearchFilter = HistorySearchFilter()) -> [StoredMessage] {
         let tokens = FTSQuery.tokens(text)
-        guard !tokens.isEmpty else { return [] }
-        let rows: [Row]
-        if FTSQuery.canUseIndex(tokens) {
-            rows = (try? db.query("""
-                SELECT m.* FROM messages_fts f JOIN messages m ON m.id = f.id
-                WHERE messages_fts MATCH ? ORDER BY m.created_at DESC LIMIT ?
-                """, [FTSQuery.match(tokens), limit])) ?? []
+        guard !tokens.isEmpty, limit > 0 else { return [] }
+        var args: [SQLBindable?] = []
+        var conditions: [String] = []
+        let indexed = FTSQuery.canUseIndex(tokens)
+        if indexed {
+            conditions.append("messages_fts MATCH ?")
+            args.append(FTSQuery.match(tokens))
         } else {
-            let clause = tokens.map { _ in "text LIKE ? ESCAPE '\\'" }.joined(separator: " AND ")
-            let args: [SQLBindable?] = tokens.map { FTSQuery.likePattern($0) } + [limit]
-            rows = (try? db.query("SELECT * FROM messages WHERE \(clause) ORDER BY created_at DESC LIMIT ?", args)) ?? []
+            for token in tokens {
+                conditions.append("m.text LIKE ? ESCAPE '\\'")
+                args.append(FTSQuery.likePattern(token))
+            }
         }
+        let (clauses, filterArgs) = filter.predicates()
+        conditions.append(contentsOf: clauses)
+        args.append(contentsOf: filterArgs)
+        args.append(limit)
+        let source = indexed ? "messages_fts f JOIN messages m ON m.id = f.id" : "messages m"
+        let rows = (try? db.query("""
+            SELECT m.* FROM \(source) WHERE \(conditions.joined(separator: " AND "))
+            ORDER BY m.created_at DESC LIMIT ?
+            """, args)) ?? []
         return rows.map(Self.decode)
+    }
+
+    /// Keyword recall through an isolated read connection when the store is file-backed, so a long
+    /// short-token `LIKE` scan never holds the lock the main thread needs for its own reads and
+    /// writes. In-memory stores have no second connection and fall back to the shared one.
+    public func searchIsolated(_ text: String, limit: Int = 20,
+                               filter: HistorySearchFilter = HistorySearchFilter()) -> [StoredMessage] {
+        guard let reader = db.isolatedReader() else {
+            return search(text, limit: limit, filter: filter)
+        }
+        return ConversationStore(database: reader).search(text, limit: limit, filter: filter)
+    }
+
+    /// Subset of `ids` that still exists, so a recall computed on an isolated snapshot never
+    /// resurrects rows deleted while the background read was running.
+    public func existingMessageIDs(_ ids: [String]) -> Set<String> {
+        guard !ids.isEmpty else { return [] }
+        let placeholders = Array(repeating: "?", count: ids.count).joined(separator: ",")
+        let rows = (try? db.query("SELECT id FROM messages WHERE id IN (\(placeholders))",
+                                  ids.map { $0 as SQLBindable? })) ?? []
+        return Set(rows.compactMap { $0.string("id") })
     }
 
     /// Global transcript projection; IDs remain owned by their original storage segment.

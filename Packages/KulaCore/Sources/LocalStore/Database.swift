@@ -59,13 +59,19 @@ public final class Database: @unchecked Sendable {
     private var txDepth = 0
     public let path: String
 
-    public init(path: String) throws {
+    public convenience init(path: String) throws {
+        try self.init(path: path, creating: true)
+    }
+
+    /// `creating` opens an existing database only: no directory creation, no `journal_mode` switch,
+    /// and therefore no write lock taken at open time. Used for isolated read connections.
+    init(path: String, creating: Bool) throws {
         self.path = path
-        if path != ":memory:" {
+        if creating, path != ":memory:" {
             try FileManager.default.createDirectory(at: URL(fileURLWithPath: path).deletingLastPathComponent(),
                                                     withIntermediateDirectories: true)
         }
-        let flags = SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE | SQLITE_OPEN_FULLMUTEX
+        let flags = (creating ? SQLITE_OPEN_CREATE : 0) | SQLITE_OPEN_READWRITE | SQLITE_OPEN_FULLMUTEX
         guard sqlite3_open_v2(path, &handle, flags, nil) == SQLITE_OK else {
             let msg = handle.map { String(cString: sqlite3_errmsg($0)) } ?? "open failed"
             sqlite3_close(handle)
@@ -73,11 +79,23 @@ public final class Database: @unchecked Sendable {
         }
         try execute("PRAGMA foreign_keys = ON")
         if path != ":memory:" {
-            try execute("PRAGMA journal_mode = WAL")
-            try execute("PRAGMA synchronous = NORMAL")
+            if creating {
+                try execute("PRAGMA journal_mode = WAL")
+                try execute("PRAGMA synchronous = NORMAL")
+            }
             try execute("PRAGMA busy_timeout = 5000")
         }
         try execute("PRAGMA cache_size = -2048") // ~2 MiB page cache per connection; tune after measurement
+    }
+
+    /// A second connection to the same file, for long background reads. WAL lets readers run
+    /// concurrently with the writer, so a full `LIKE` scan here never holds `lock` and therefore
+    /// never blocks the primary connection's reads and writes on the main thread.
+    /// In-memory databases have no second connection: their data lives only in the original handle,
+    /// so callers must fall back to the shared connection.
+    public func isolatedReader() -> Database? {
+        guard path != ":memory:" else { return nil }
+        return try? Database(path: path, creating: false)
     }
 
     deinit { sqlite3_close_v2(handle) }
