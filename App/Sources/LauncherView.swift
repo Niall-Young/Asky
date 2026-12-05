@@ -36,7 +36,8 @@ enum LauncherLayout {
     static let listTopPadding: CGFloat = 12
     static let listBottomPadding: CGFloat = 12
     static let rowHorizontalPadding: CGFloat = 16
-    static let rowCornerRadius = CGFloat(Radius.values["radius16"] ?? 16)
+    static let rowCornerRadius: CGFloat = 10
+    static let cardCornerRadius = CGFloat(Radius.values["radius16"] ?? 16)
 }
 
 /// Floating, non-activating launcher panel that still takes key focus for the input field.
@@ -789,7 +790,7 @@ private struct CalculationView: View {
         .padding(16)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(ThemeColor.kBackgroundNeutral,
-                    in: RoundedRectangle(cornerRadius: LauncherLayout.rowCornerRadius))
+                    in: RoundedRectangle(cornerRadius: LauncherLayout.cardCornerRadius))
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(expression) = \(result)")
         .padding(.horizontal, LauncherLayout.inputLeadingPadding)
@@ -867,7 +868,7 @@ private struct ConversionValueCard: View {
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(ThemeColor.kBackgroundNeutral,
-                    in: RoundedRectangle(cornerRadius: LauncherLayout.rowCornerRadius))
+                    in: RoundedRectangle(cornerRadius: LauncherLayout.cardCornerRadius))
         .accessibilityElement(children: .combine)
     }
 }
