@@ -731,6 +731,14 @@ enum ChatFormParser {
         parse(text, streaming: false).compactMap { if case .form(let form) = $0.content { form } else { nil } }.first
     }
 
+    /// Single gate for binding answers and submission: true when the reply carries a form this
+    /// parser can render, in either legal syntax (```asky-form fence or `<asky-form>` XML).
+    /// Invalid schemas, code-fenced examples and empty tags stay plain Markdown and never bind.
+    static func hasForm(in text: String) -> Bool {
+        guard text.contains("```asky-form") || text.contains("<asky-form") else { return false }
+        return form(in: text) != nil
+    }
+
     // MARK: - Split Start/End Range Coalescing
 
     private enum RangeEndpoint { case start, end }
