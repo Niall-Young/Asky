@@ -676,6 +676,15 @@ public enum ClipboardRetention: Int, Codable, CaseIterable, Sendable {
     public var interval: TimeInterval { TimeInterval(rawValue) * 3600 }
 }
 
+/// What `ClipboardStore.insert` did with the item, so callers that already wrote owned files
+/// (clipboard image originals and thumbnails) know whether the database adopted them.
+public enum ClipboardInsertOutcome: Sendable, Equatable {
+    /// A new row was created; the item's own `id` and owned paths are now referenced by the database.
+    case inserted
+    /// An existing row with the same content hash was bumped instead; its `id` and owned paths stay authoritative.
+    case deduplicated(existingID: String)
+}
+
 public struct ClipboardStore: Sendable {
     public static let retention: TimeInterval = 3 * 24 * 3600
     public static let byteBudget = 200 * 1024 * 1024
@@ -687,9 +696,12 @@ public struct ClipboardStore: Sendable {
     }
 
     /// Inserts, or bumps the existing row with the same content hash to the top.
-    public func insert(_ item: ClipboardItem) throws {
+    /// Reports which row survived so callers can release owned files the database did not adopt.
+    @discardableResult
+    public func insert(_ item: ClipboardItem) throws -> ClipboardInsertOutcome {
         try db.transaction {
-            if let existingRow = try db.query("SELECT id, text, ocr_text FROM clipboard WHERE content_hash = ? LIMIT 1", [item.contentHash]).first,
+            // Newest row wins deterministically, so a re-copy never bumps a stale duplicate that lost its assets.
+            if let existingRow = try db.query("SELECT id, text, ocr_text FROM clipboard WHERE content_hash = ? ORDER BY created_at DESC, id DESC LIMIT 1", [item.contentHash]).first,
                let existing = existingRow.string("id") {
                 if !item.filePaths.isEmpty {
                     try db.run("UPDATE clipboard SET created_at = ?, source_app = ?, source_bundle_id = ?, file_paths_json = ? WHERE id = ?",
@@ -702,7 +714,7 @@ public struct ClipboardStore: Sendable {
                     try db.run("UPDATE clipboard SET ocr_text = ? WHERE id = ?", [ocrText, existing])
                     try rebuildFTS(id: existing, text: existingRow.string("text"), ocrText: ocrText)
                 }
-                return
+                return .deduplicated(existingID: existing)
             }
             try db.run("""
                 INSERT INTO clipboard(id, kind, text, ocr_text, file_path, thumb_path, byte_size, source_app, source_bundle_id, pinned, content_hash, created_at, file_paths_json)
@@ -711,6 +723,28 @@ public struct ClipboardStore: Sendable {
                       item.sourceBundleID, item.pinned, item.contentHash, item.createdAt, JSONText.encode(item.filePaths)])
             if let indexed = Self.indexedText(text: item.text, ocrText: item.ocrText) {
                 try db.run("INSERT INTO clipboard_fts(id, text) VALUES(?,?)", [item.id, indexed])
+            }
+            return .inserted
+        }
+    }
+
+    /// Points a deduplicated image row at freshly written owned assets and returns the superseded
+    /// owned paths the caller must remove. Paths another row still references are never returned,
+    /// so repointing can never delete an asset that is still in use.
+    @discardableResult
+    public func replaceImageAssets(id: String, filePath: String, thumbPath: String?, byteSize: Int) throws -> [String] {
+        try db.transaction {
+            guard let row = try db.query("SELECT kind, file_path, thumb_path FROM clipboard WHERE id = ? LIMIT 1", [id]).first,
+                  row.string("kind") == ClipboardKind.image.rawValue else { return [] }
+            let adopted = Set([filePath, thumbPath].compactMap { $0 })
+            let superseded = [row.string("file_path"), row.string("thumb_path")].compactMap { $0 }
+                .filter { !adopted.contains($0) }
+            try db.run("UPDATE clipboard SET file_path = ?, thumb_path = ?, byte_size = ? WHERE id = ?",
+                       [filePath, thumbPath, byteSize, id])
+            guard !superseded.isEmpty else { return [] }
+            return try superseded.filter { path in
+                try db.query("SELECT 1 FROM clipboard WHERE id != ? AND (file_path = ? OR thumb_path = ?) LIMIT 1",
+                             [id, path, path]).isEmpty
             }
         }
     }
