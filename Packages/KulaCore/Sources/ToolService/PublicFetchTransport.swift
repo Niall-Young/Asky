@@ -252,13 +252,21 @@ public protocol PublicFetchTransferring: Sendable {
 /// libcurl-backed transfer: the mature system client does the protocol work, and this type only
 /// binds it to an approved address, the user's proxy route and the caller's limits.
 public struct SystemFetchTransfer: PublicFetchTransferring {
-    public init() {}
+    /// Test seam: observes the option names and values handed to libcurl. Unused in production.
+    private let optionObserver: (@Sendable (String, String) -> Void)?
+
+    public init() { optionObserver = nil }
+
+    public init(optionObserver: @escaping @Sendable (String, String) -> Void) {
+        self.optionObserver = optionObserver
+    }
 
     public func perform(_ attempt: PublicFetchAttempt,
                         onResponse: @escaping @Sendable (HTTPURLResponse) -> Void,
                         streamsBody: @escaping @Sendable (HTTPURLResponse) -> Bool,
                         onBody: @escaping @Sendable (Data) -> Void) async throws -> PublicHTTPResult {
-        let run = CurlRun(attempt: attempt, onResponse: onResponse, streamsBody: streamsBody, onBody: onBody)
+        let run = CurlRun(attempt: attempt, onResponse: onResponse, streamsBody: streamsBody,
+                          onBody: onBody, optionObserver: optionObserver)
         return try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<PublicHTTPResult, Error>) in
                 DispatchQueue.global(qos: .userInitiated).async {
@@ -278,6 +286,7 @@ private final class CurlRun: @unchecked Sendable {
     private let onResponse: @Sendable (HTTPURLResponse) -> Void
     private let streamsBody: @Sendable (HTTPURLResponse) -> Bool
     private let onBody: @Sendable (Data) -> Void
+    private let optionObserver: (@Sendable (String, String) -> Void)?
     private let deadline: ContinuousClock.Instant
     private let lock = NSLock()
     private var cancelled = false
@@ -292,11 +301,13 @@ private final class CurlRun: @unchecked Sendable {
 
     init(attempt: PublicFetchAttempt, onResponse: @escaping @Sendable (HTTPURLResponse) -> Void,
          streamsBody: @escaping @Sendable (HTTPURLResponse) -> Bool,
-         onBody: @escaping @Sendable (Data) -> Void) {
+         onBody: @escaping @Sendable (Data) -> Void,
+         optionObserver: (@Sendable (String, String) -> Void)?) {
         self.attempt = attempt
         self.onResponse = onResponse
         self.streamsBody = streamsBody
         self.onBody = onBody
+        self.optionObserver = optionObserver
         deadline = ContinuousClock.now.advanced(by: attempt.timeout)
     }
 
@@ -342,13 +353,17 @@ private final class CurlRun: @unchecked Sendable {
 
         if let proxy = attempt.proxy {
             let scheme = proxy.kind == .http ? "http" : "socks5"
-            try apply(asky_curl_set_proxy(handle, "\(scheme)://\(proxy.address.curlLiteral):\(proxy.port)"))
+            let proxyURL = "\(scheme)://\(proxy.address.curlLiteral):\(proxy.port)"
+            note("PROXY", proxyURL)
+            try apply(asky_curl_set_proxy(handle, proxyURL))
             // CURLPROXY_SOCKS5 hands the proxy an address, never a name to resolve.
             try apply(asky_curl_set_proxy_type(handle, proxy.kind == .http ? ASKY_PROXY_HTTP : ASKY_PROXY_SOCKS5))
             // The route came from the system decision, so an inherited no_proxy/NO_PROXY must not skip it.
+            note("NOPROXY", "")
             try apply(asky_curl_set_no_proxy(handle, ""))
         } else {
             // An empty proxy keeps curl from picking one up from the environment.
+            note("PROXY", "")
             try apply(asky_curl_set_proxy(handle, ""))
         }
 
@@ -401,6 +416,10 @@ private final class CurlRun: @unchecked Sendable {
 
         let context = Unmanaged.passUnretained(self).toOpaque()
         try apply(asky_curl_set_callbacks(handle, curlWriteCallback, curlHeaderCallback, curlProgressCallback, context))
+    }
+
+    private func note(_ name: String, _ value: String) {
+        optionObserver?(name, value)
     }
 
     private func apply(_ code: Int32) throws {
@@ -467,6 +486,9 @@ private final class CurlRun: @unchecked Sendable {
         if line == "\r\n" || line == "\n" {
             let parsed: (String?, [String]) = lock.withLock { (statusLine, headerLines) }
             finishHeaders(statusLine: parsed.0, lines: parsed.1)
+            // A hop the caller follows itself is complete at its headers: end the transfer here
+            // instead of waiting for the next progress or body callback.
+            if lock.withLock({ suppressed }) { return 0 }
             return count
         }
         lock.withLock { headerLines.append(line) }

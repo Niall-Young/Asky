@@ -1177,7 +1177,9 @@ private func headerValue(_ head: String, _ name: String) -> String? {
         #expect(!result.truncated, "stopping on the headers is not a budget truncation")
     }
 
-    @Test func wireAnExplicitProxyIsNotBypassedByTheNoProxyEnvironment() async throws {
+    @Test func wireAnExplicitProxySetsAnEmptyNoProxyList() async throws {
+        // No environment variable is touched: the option handed to libcurl is asserted directly, so
+        // concurrent cases keep the process environment they started with.
         let proxy = try LoopbackProxyServer(directResponse: httpResponse(200, body: "proxied"))
         let url = try #require(URL(string: "http://page.example.com/a"))
         let attempt = PublicFetchAttempt(url: url, address: ResolvedAddress(literal: "127.0.0.1")!,
@@ -1185,20 +1187,26 @@ private func headerValue(_ head: String, _ name: String) -> String? {
                                                                    address: ResolvedAddress(literal: "127.0.0.1")!,
                                                                    port: proxy.port),
                                          maxBodyBytes: 64 * 1024, timeout: .seconds(10))
-        setenv("no_proxy", "*", 1)
-        setenv("NO_PROXY", "*", 1)
-        defer {
-            unsetenv("no_proxy")
-            unsetenv("NO_PROXY")
-        }
+        let options = RecordedOptions()
+        let transfer = SystemFetchTransfer(optionObserver: { name, value in options.append("\(name)=\(value)") })
 
-        let result = try await SystemFetchTransfer().perform(attempt, onResponse: { _ in },
-                                                             streamsBody: { _ in true }, onBody: { _ in })
-        #expect(result.response.statusCode == 200, "the explicit proxy must still carry the request")
-        let head = try #require(proxy.recordedRequestHeads.first,
-                                Comment(rawValue: "an inherited no_proxy must not skip the decided proxy"))
+        let result = try await transfer.perform(attempt, onResponse: { _ in },
+                                                streamsBody: { _ in true }, onBody: { _ in })
+        #expect(result.response.statusCode == 200, "the loopback proxy still carries the request")
+        let head = try #require(proxy.recordedRequestHeads.first)
         #expect(head.hasPrefix("GET http://127.0.0.1"),
                 "the proxy is asked for the approved address, never the domain")
         #expect(head.contains("Host: page.example.com"), "the original host stays in the Host header")
+        #expect(options.all.contains("NOPROXY="),
+                Comment(rawValue: "an inherited no_proxy must not skip the decided proxy: \(options.all)"))
     }
+}
+
+/// Records the option names and values a transfer handed to libcurl.
+private final class RecordedOptions: @unchecked Sendable {
+    private let lock = NSLock()
+    private var entries: [String] = []
+
+    func append(_ entry: String) { lock.withLock { entries.append(entry) } }
+    var all: [String] { lock.withLock { entries } }
 }
