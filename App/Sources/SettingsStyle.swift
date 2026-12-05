@@ -555,7 +555,7 @@ struct SettingsSegmentedControl<Value: Hashable>: View {
             identifier: identifier,
             accessibilityLabel: accessibilityLabel
         )
-        .frame(height: 28)
+        .frame(height: 29)
     }
 }
 
@@ -628,7 +628,7 @@ final class SettingsSolidSegmentedControlView: NSView {
 
     override var intrinsicContentSize: NSSize {
         let contentWidth = segmentWidths.reduce(0, +) + CGFloat(max(0, segmentWidths.count - 1)) * 2
-        return NSSize(width: contentWidth + 4, height: 28)
+        return NSSize(width: contentWidth + 4, height: 29)
     }
 
     override func layout() {
