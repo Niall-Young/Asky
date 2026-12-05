@@ -1,17 +1,27 @@
 import AppKit
+import CoreGraphics
 
 /// Foreground requests are one-shot. Ordinary windows never acquire a floating level.
 @MainActor
 final class WindowPresentation: NSObject {
+    private static let policyDowngradeGrace: TimeInterval = 1.5
+
     private weak var pendingWindow: NSWindow?
     private var pendingAlpha: CGFloat?
     private var pendingReveal: ((NSWindow, CGFloat) -> Void)?
+    /// Window presented while downgrading `.regular -> .accessory`. macOS asynchronously
+    /// deactivates the app when removing the Dock icon and hands focus back to the previous
+    /// regular app; reassert once if that happens without a new user click.
+    private weak var reassertWindow: NSWindow?
+    private var reassertArmedAt: TimeInterval = 0
+    private var reassertDeadline: TimeInterval = 0
+    private var policyDowngradeDeadline: TimeInterval = 0
 
     override init() {
         super.init()
         NotificationCenter.default.addObserver(self, selector: #selector(didBecomeActive),
                                                name: NSApplication.didBecomeActiveNotification, object: NSApp)
-        NotificationCenter.default.addObserver(self, selector: #selector(cancelPending),
+        NotificationCenter.default.addObserver(self, selector: #selector(didResignActive),
                                                name: NSApplication.didResignActiveNotification, object: NSApp)
         for name in [NSWindow.willCloseNotification, NSWindow.willMiniaturizeNotification] {
             NotificationCenter.default.addObserver(self, selector: #selector(windowDismissed(_:)),
@@ -19,8 +29,23 @@ final class WindowPresentation: NSObject {
         }
     }
 
+    /// Record a `.regular -> .accessory` policy downgrade so an immediately presented window
+    /// survives the delayed deactivation that macOS delivers while removing the Dock icon.
+    func notePolicyDowngradeToAccessory() {
+        policyDowngradeDeadline = ProcessInfo.processInfo.systemUptime + Self.policyDowngradeGrace
+    }
+
     func show(_ window: NSWindow, level: NSWindow.Level = .normal, reveal: ((NSWindow, CGFloat) -> Void)? = nil) {
         if pendingWindow !== window { cancelPending() }
+        let now = ProcessInfo.processInfo.systemUptime
+        let afterPolicyDowngrade = now < policyDowngradeDeadline
+        if afterPolicyDowngrade {
+            reassertWindow = window
+            reassertArmedAt = now
+            reassertDeadline = policyDowngradeDeadline
+        } else if reassertWindow !== window {
+            clearPolicyReassertion()
+        }
         let wasVisible = window.isVisible
         window.level = level
         window.hidesOnDeactivate = false
@@ -33,10 +58,13 @@ final class WindowPresentation: NSObject {
             pendingReveal = reveal
             window.alphaValue = 0
             window.orderFrontRegardless()
+        } else if afterPolicyDowngrade {
+            window.orderFrontRegardless()
         }
         WindowDiagnostics.shared.record("wp-show", window: window, extra: [
             ("wasVis", wasVisible ? "1" : "0"),
             ("pendingAlpha", pendingAlpha != nil ? "1" : "0"),
+            ("afterDowngrade", afterPolicyDowngrade ? "1" : "0"),
         ])
         // An explicit foreground request must also work from accessory mode.
         NSApp.activate(ignoringOtherApps: true)
@@ -46,6 +74,7 @@ final class WindowPresentation: NSObject {
     func yieldToAuthentication() {
         // A late activation notification must not take key focus from the
         // system password dialog once credential interaction has begun.
+        clearPolicyReassertion()
         cancelPending()
     }
 
@@ -78,6 +107,25 @@ final class WindowPresentation: NSObject {
         window.makeKeyAndOrderFront(nil)
     }
 
+    @objc private func didResignActive() {
+        let now = ProcessInfo.processInfo.systemUptime
+        if let window = reassertWindow, now < reassertDeadline,
+           window.isVisible, !window.isMiniaturized,
+           !Self.hadMouseDown(after: reassertArmedAt, now: now) {
+            clearPolicyReassertion()
+            WindowDiagnostics.shared.record("wp-reassert-after-policy", window: window)
+            if pendingWindow !== window {
+                pendingWindow = window
+            }
+            window.orderFrontRegardless()
+            NSApp.activate(ignoringOtherApps: true)
+            if NSApp.isActive { didBecomeActive() }
+            return
+        }
+        clearPolicyReassertion()
+        cancelPending()
+    }
+
     @objc private func cancelPending() {
         let window = pendingWindow
         let alpha = pendingAlpha
@@ -96,7 +144,28 @@ final class WindowPresentation: NSObject {
     }
 
     @objc private func windowDismissed(_ notification: Notification) {
-        if notification.object as? NSWindow === pendingWindow { cancelPending() }
+        guard let dismissed = notification.object as? NSWindow else { return }
+        if dismissed === reassertWindow {
+            clearPolicyReassertion()
+        }
+        if dismissed === pendingWindow { cancelPending() }
+    }
+
+    private func clearPolicyReassertion() {
+        reassertWindow = nil
+        reassertArmedAt = 0
+        reassertDeadline = 0
+        policyDowngradeDeadline = 0
+    }
+
+    private static func hadMouseDown(after armedAt: TimeInterval, now: TimeInterval) -> Bool {
+        for type in [CGEventType.leftMouseDown, .rightMouseDown, .otherMouseDown] {
+            let age = CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: type)
+            if age.isFinite, age >= 0, now - age > armedAt + 0.02 {
+                return true
+            }
+        }
+        return false
     }
 }
 

@@ -1799,6 +1799,7 @@ enum SettingsRegression {
         let controller = SettingsWindowController(app: model)
         controller.onOpenChange = { dock.settingsOpen = $0 }
         let presentation = WindowPresentation()
+        dock.onDowngradeToAccessory = { presentation.notePolicyDowngradeToAccessory() }
         let window = controller.show(presentation: presentation)
         window.setFrameOrigin(NSPoint(x: 420, y: 180))
         window.makeKeyAndOrderFront(nil)
@@ -1830,8 +1831,20 @@ enum SettingsRegression {
         for _ in 0..<50 where window.isMiniaturized { try await Task.sleep(for: .milliseconds(20)) }
         precondition(controller.isVisible, "Reopening must restore minimized Settings")
 
+        // Switching from Settings to AI window must survive the `.regular -> .accessory` policy downgrade.
+        let agent = AgentWindow(contentRect: NSRect(x: 460, y: 220, width: 420, height: 320),
+                                styleMask: [.borderless, .miniaturizable, .fullSizeContentView],
+                                backing: .buffered, defer: false)
+        agent.isReleasedWhenClosed = false
+        defer { agent.close() }
         controller.close()
         precondition(!controller.isOpen && NSApp.activationPolicy() == .accessory, "Closing Settings must hide the Dock icon")
+        presentation.show(agent)
+        try await Task.sleep(for: .milliseconds(800))
+        precondition(agent.isVisible && agent.alphaValue == 1 && agent.isKeyWindow,
+                     "AI window must stay visible and key after Settings closes and hides the Dock icon")
+        agent.close()
+
         dock.showDockIcon = true
         _ = controller.show(presentation: presentation)
         controller.close()

@@ -6,8 +6,17 @@ import AppKit
 final class DockVisibilityController {
     var showDockIcon = false { didSet { update() } }
     var settingsOpen = false { didSet { update() } }
+    /// Called right before downgrading from `.regular` to `.accessory` so foreground
+    /// window requests can recover from macOS's asynchronous deactivation.
+    var onDowngradeToAccessory: (() -> Void)?
 
     private func update() {
-        NSApp.setActivationPolicy(showDockIcon || settingsOpen ? .regular : .accessory)
+        let target: NSApplication.ActivationPolicy = (showDockIcon || settingsOpen) ? .regular : .accessory
+        let previous = NSApp.activationPolicy()
+        guard previous != target else { return }
+        if previous == .regular && target == .accessory {
+            onDowngradeToAccessory?()
+        }
+        NSApp.setActivationPolicy(target)
     }
 }

@@ -146,6 +146,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         settingsWindow.onOpenChange = { [weak self] open in
             self?.dockVisibility.settingsOpen = open
         }
+        dockVisibility.onDowngradeToAccessory = { [weak self] in
+            self?.windowPresentation.notePolicyDowngradeToAccessory()
+        }
         dockVisibility.showDockIcon = model.preferences.showDockIcon
         model.onDockIconVisibilityChange = { [weak self] visible in
             self?.dockVisibility.showDockIcon = visible
