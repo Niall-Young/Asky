@@ -252,7 +252,8 @@ struct ChatBubblePopoverPresentation: ViewModifier {
                     controller.dismiss()
                     onCopy()
                 } icon: {
-                    Image("ChatCopy").resizable().scaledToFit().frame(width: 14, height: 14)
+                    Image("ChatCopy").resizable().scaledToFit()
+                        .frame(width: AgentMenuLayout.iconSize, height: AgentMenuLayout.iconSize)
                 }
                 .accessibilityIdentifier("bubble-more-copy")
 
@@ -260,11 +261,12 @@ struct ChatBubblePopoverPresentation: ViewModifier {
                     controller.dismiss()
                     onShare()
                 } icon: {
-                    Image("ChatShare").resizable().scaledToFit().frame(width: 14, height: 14)
+                    Image("ChatShare").resizable().scaledToFit()
+                        .frame(width: AgentMenuLayout.iconSize, height: AgentMenuLayout.iconSize)
                 }
                 .accessibilityIdentifier("bubble-more-share")
             }
-            .nativeGlassBackground(in: RoundedRectangle(cornerRadius: 14))
+            .nativeGlassBackground(in: RoundedRectangle(cornerRadius: AgentMenuLayout.cornerRadius))
             .legacyFloatingShadow()
         case .userMore(let timestamp, let canDelete, let onReply, let onDelete):
             ChatBubbleMoreMenuView(timestamp: timestamp) {
@@ -272,7 +274,7 @@ struct ChatBubblePopoverPresentation: ViewModifier {
                     controller.dismiss()
                     onReply()
                 } icon: {
-                    Image(mingCute: "share_forward", size: 14)
+                    Image(mingCute: "share_forward", size: AgentMenuLayout.iconSize)
                 }
                 .accessibilityIdentifier("bubble-more-reply")
 
@@ -280,11 +282,11 @@ struct ChatBubblePopoverPresentation: ViewModifier {
                     controller.dismiss()
                     onDelete()
                 } icon: {
-                    Image(mingCute: "trash", size: 14)
+                    Image(mingCute: "trash", size: AgentMenuLayout.iconSize)
                 }
                 .accessibilityIdentifier("bubble-more-delete")
             }
-            .nativeGlassBackground(in: RoundedRectangle(cornerRadius: 14))
+            .nativeGlassBackground(in: RoundedRectangle(cornerRadius: AgentMenuLayout.cornerRadius))
             .legacyFloatingShadow()
         }
     }
@@ -295,7 +297,7 @@ struct ChatBubblePopoverPresentation: ViewModifier {
         case .emojiPicker:
             return CGSize(width: 244, height: 40)
         case .assistantMore, .userMore:
-            return CGSize(width: 196, height: 110)
+            return CGSize(width: AgentMenuLayout.width, height: 124)
         }
     }
 
@@ -717,7 +719,7 @@ private struct ChatBubbleMoreMenuView<Actions: View>: View {
     @ViewBuilder let actions: () -> Actions
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 2) {
+        VStack(alignment: .leading, spacing: AgentMenuLayout.rowSpacing) {
             if let timestamp {
                 TimelineView(BubbleTimestampSchedule(timestamp: timestamp)) { context in
                     Text(ChatCompletionTime.label(timestamp, now: context.date))
@@ -727,7 +729,7 @@ private struct ChatBubbleMoreMenuView<Actions: View>: View {
                         .foregroundStyle(ThemeColor.kTextSubtle)
                         .accessibilityIdentifier("bubble-more-timestamp")
                 }
-                .padding(.horizontal, 10)
+                .padding(.horizontal, AgentMenuLayout.rowHorizontalPadding)
                 .padding(.vertical, 6)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .contentShape(Rectangle())
@@ -741,8 +743,8 @@ private struct ChatBubbleMoreMenuView<Actions: View>: View {
             }
             actions()
         }
-        .padding(6)
-        .frame(width: 196)
+        .padding(AgentMenuLayout.padding)
+        .frame(width: AgentMenuLayout.width)
         .accessibilityIdentifier("bubble-more-menu")
     }
 }
@@ -756,18 +758,18 @@ private struct ChatBubbleMoreRow<Icon: View>: View {
 
     var body: some View {
         Button(action: action) {
-            HStack(spacing: 8) {
+            HStack(spacing: AgentMenuLayout.iconSpacing) {
                 icon()
-                    .frame(width: 16, height: 16)
+                    .frame(width: AgentMenuLayout.iconSlotWidth, height: AgentMenuLayout.iconSize)
                 Text(title)
-                    .font(.system(size: 13, weight: .medium))
+                    .font(AgentMenuLayout.rowFont)
                 Spacer(minLength: 8)
             }
             .foregroundStyle(destructive ? ThemeColor.kTextNegative : ThemeColor.kText)
-            .padding(.horizontal, 10)
-            .frame(height: 32)
+            .padding(.horizontal, AgentMenuLayout.rowHorizontalPadding)
+            .frame(height: AgentMenuLayout.rowHeight)
         }
-        .buttonStyle(GlassRowButtonStyle(cornerRadius: 8))
+        .buttonStyle(GlassRowButtonStyle(cornerRadius: AgentMenuLayout.rowCornerRadius))
         .disabled(disabled)
         .opacity(disabled ? 0.3 : 1)
     }

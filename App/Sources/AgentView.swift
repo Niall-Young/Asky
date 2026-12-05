@@ -3469,7 +3469,7 @@ private struct ApprovalModeMenu: View {
     @Binding var showing: Bool
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 2) {
+        VStack(alignment: .leading, spacing: AgentMenuLayout.rowSpacing) {
             ForEach(ApprovalMode.allCases, id: \.self) { option in
                 ApprovalModeRow(option: option, selected: option == model.approvalMode) {
                     model.approvalMode = option
@@ -3477,7 +3477,7 @@ private struct ApprovalModeMenu: View {
                 }
             }
         }
-        .padding(6).frame(width: 220)
+        .padding(AgentMenuLayout.padding).frame(width: AgentMenuLayout.width)
         .accessibilityIdentifier("approval-mode-menu")
     }
 }
@@ -3490,17 +3490,17 @@ private struct ApprovalModeRow: View {
     var body: some View {
         let tint = option == .fullAccess ? AnyShapeStyle(FullAccessTint()) : AnyShapeStyle(ThemeColor.kText)
         Button(action: action) {
-            HStack(spacing: 10) {
-                Image(mingCute: ApprovalModePicker.icon(option), size: ApprovalModePicker.iconSize)
-                    .frame(width: 20, height: ApprovalModePicker.iconSize)
-                Text(ApprovalModePicker.title(option)).font(.system(size: 13, weight: .medium))
+            HStack(spacing: AgentMenuLayout.iconSpacing) {
+                Image(mingCute: ApprovalModePicker.icon(option), size: AgentMenuLayout.iconSize)
+                    .frame(width: AgentMenuLayout.iconSlotWidth, height: AgentMenuLayout.iconSize)
+                Text(ApprovalModePicker.title(option)).font(AgentMenuLayout.rowFont)
                 Spacer(minLength: 8)
                 if selected { Image(mingCute: "checkmark", size: 12) }
             }
             .foregroundStyle(tint)
-            .padding(.horizontal, 10).frame(height: 36)
+            .padding(.horizontal, AgentMenuLayout.rowHorizontalPadding).frame(height: AgentMenuLayout.rowHeight)
         }
-        .buttonStyle(GlassRowButtonStyle())
+        .buttonStyle(GlassRowButtonStyle(cornerRadius: AgentMenuLayout.rowCornerRadius))
         .accessibilityLabel(ApprovalModePicker.title(option))
         .accessibilityIdentifier(option == .fullAccess ? "approval-mode-full" : "approval-mode-auto")
         .accessibilityAddTraits(selected ? .isSelected : [])
@@ -3522,8 +3522,13 @@ private struct ApprovalMenuPresentation<Menu: View>: ViewModifier {
                 if let anchor {
                     GeometryReader { geometry in
                         let trigger = geometry[anchor]
-                        let menuSize = CGSize(width: 220, height: 86)
-                        let centerX = min(geometry.size.width - 122, trigger.maxX + 40 - 110)
+                        let menuWidth = AgentMenuLayout.width
+                        let rowCount = CGFloat(ApprovalMode.allCases.count)
+                        let menuHeight = AgentMenuLayout.padding * 2
+                            + rowCount * AgentMenuLayout.rowHeight
+                            + max(0, rowCount - 1) * AgentMenuLayout.rowSpacing
+                        let menuSize = CGSize(width: menuWidth, height: menuHeight)
+                        let centerX = min(geometry.size.width - (12 + menuWidth / 2), trigger.maxX + 40 - menuWidth / 2)
                         let origin = CGPoint(
                             x: centerX - menuSize.width / 2,
                             y: trigger.minY - 8 - menuSize.height
@@ -3537,7 +3542,7 @@ private struct ApprovalMenuPresentation<Menu: View>: ViewModifier {
                         AnchoredOverlayLayout {
                             if showing {
                                 menu()
-                                    .nativeGlassBackground(in: RoundedRectangle(cornerRadius: 14))
+                                    .nativeGlassBackground(in: RoundedRectangle(cornerRadius: AgentMenuLayout.cornerRadius))
                                     .legacyFloatingShadow()
                                     .background(AppDialogViewReader(box: menuView).allowsHitTesting(false))
                                     .fixedSize()

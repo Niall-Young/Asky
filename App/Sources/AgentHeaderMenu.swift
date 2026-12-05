@@ -2,6 +2,22 @@ import AppKit
 import SwiftUI
 import Theme
 
+/// Shared geometry and typography for in-window glass action menus in the AI chat window
+/// (header menu, approval mode menu, and chat bubble more menus).
+enum AgentMenuLayout {
+    static let width: CGFloat = 220
+    static let cornerRadius: CGFloat = 14
+    static let padding: CGFloat = 6
+    static let rowHeight: CGFloat = 36
+    static let rowSpacing: CGFloat = 2
+    static let rowCornerRadius: CGFloat = 8
+    static let rowHorizontalPadding: CGFloat = 10
+    static let iconSize: CGFloat = 16
+    static let iconSlotWidth: CGFloat = 20
+    static let iconSpacing: CGFloat = 10
+    static let rowFont: Font = .system(size: 13, weight: .medium)
+}
+
 /// One row of the chat header menu.
 struct AgentHeaderMenuItem: Identifiable {
     let id: String
@@ -25,10 +41,10 @@ struct AgentHeaderMenu: View {
     @Environment(\.colorScheme) private var scheme
 
     static let triggerSize: CGFloat = AgentLayout.headerControlSize
-    static let menuWidth: CGFloat = 184
-    static let menuPadding: CGFloat = 6
-    static let rowHeight: CGFloat = 32
-    static let rowSpacing: CGFloat = 2
+    static let menuWidth: CGFloat = AgentMenuLayout.width
+    static let menuPadding: CGFloat = AgentMenuLayout.padding
+    static let rowHeight: CGFloat = AgentMenuLayout.rowHeight
+    static let rowSpacing: CGFloat = AgentMenuLayout.rowSpacing
 
     private var menuHeight: CGFloat {
         let count = CGFloat(items.count)
@@ -55,7 +71,7 @@ struct AgentHeaderMenu: View {
     }
 
     var body: some View {
-        let menuShape = RoundedRectangle(cornerRadius: 14, style: .continuous)
+        let menuShape = RoundedRectangle(cornerRadius: AgentMenuLayout.cornerRadius, style: .continuous)
         let triggerShape = Circle()
         ZStack(alignment: .topLeading) {
             trigger
@@ -217,19 +233,19 @@ private struct HeaderMenuRow: View {
     }
 
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: 9, style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: AgentMenuLayout.rowCornerRadius, style: .continuous)
         Button(action: action) {
-            HStack(spacing: 9) {
-                Image(mingCute: item.icon, size: 16)
-                    .frame(width: 18, height: 18)
+            HStack(spacing: AgentMenuLayout.iconSpacing) {
+                Image(mingCute: item.icon, size: AgentMenuLayout.iconSize)
+                    .frame(width: AgentMenuLayout.iconSlotWidth, height: AgentMenuLayout.iconSize)
                 Text(item.title)
-                    .font(.system(size: 13, weight: .medium))
+                    .font(AgentMenuLayout.rowFont)
                     .lineLimit(1)
                 Spacer(minLength: 0)
             }
             .foregroundStyle(foreground)
             .opacity(item.disabled ? 0.4 : 1)
-            .padding(.horizontal, 9)
+            .padding(.horizontal, AgentMenuLayout.rowHorizontalPadding)
             .frame(maxWidth: .infinity, minHeight: AgentHeaderMenu.rowHeight, maxHeight: AgentHeaderMenu.rowHeight)
             .background(highlightFill, in: shape)
             .contentShape(shape)
