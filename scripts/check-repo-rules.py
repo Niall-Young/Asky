@@ -1,0 +1,236 @@
+#!/usr/bin/env python3
+"""Mechanically enforceable repository invariants for Asky.
+
+Replaces prose rules previously maintained in AGENTS.md and .agent-guides/.
+Run from anywhere: `python3 scripts/check-repo-rules.py`
+"""
+from __future__ import annotations
+
+import argparse
+from pathlib import Path
+import re
+import sys
+
+ROOT = Path(__file__).resolve().parent.parent
+
+STRINGS_ENTRY = re.compile(r'^"((?:[^"\\]|\\.)*)"\s*=\s*"((?:[^"\\]|\\.)*)";', re.M)
+SWIFT_UI_CALL = re.compile(
+    r'\b(?:Text|Button|Label|Picker|Section|TextField|accessibilityLabel|accessibilityHint|help|CoreLocalization\.(?:text|format))\("((?:[^"\\]|\\.)*)"'
+)
+DOC_SCRIPT_REF = re.compile(r'\b((?:App/Tests|scripts)/[A-Za-z0-9_.-]+\.(?:py|sh))\b')
+
+
+def strip_swift_line_comments(text: str) -> str:
+    return re.sub(r'(?m)^\s*//.*$', '', text)
+
+
+def check_toolservice_boundary(root: Path) -> list[str]:
+    """Rule E1: App, AgentHost, and MCPBridge must not bypass ToolService to call system APIs directly."""
+    errors: list[str] = []
+    forbidden = [
+        (re.compile(r'\bEKEventStore\s*\('), 'direct EKEventStore instantiation'),
+        (re.compile(r'\bCNContactStore\s*\('), 'direct CNContactStore instantiation'),
+        (re.compile(r'\bNSAppleScript\s*\('), 'direct NSAppleScript instantiation'),
+        (re.compile(r'\bOSAScript\s*\('), 'direct OSAScript instantiation'),
+        (re.compile(r'\bProcess\s*\('), 'direct Foundation.Process instantiation'),
+    ]
+    roots = [
+        root / 'App/Sources',
+        root / 'Packages/KulaCore/Sources/AgentHost',
+        root / 'MCPBridge/Sources',
+    ]
+    for base in roots:
+        if not base.exists():
+            continue
+        for path in sorted(base.rglob('*.swift')):
+            source = strip_swift_line_comments(path.read_text(encoding='utf-8'))
+            for pattern, label in forbidden:
+                for match in pattern.finditer(source):
+                    line = source.count('\n', 0, match.start()) + 1
+                    errors.append(f'{path.relative_to(root)}:{line}: {label} bypasses ToolService')
+    return errors
+
+
+def check_no_trailing_chinese_period(root: Path) -> list[str]:
+    """Rule E2: User-visible Chinese system copy must not end with `。` (mid-sentence `。` allowed)."""
+    errors: list[str] = []
+    strings_files = sorted(
+        list(root.glob('App/Resources/zh-*.lproj/*.strings'))
+        + list(root.glob('Packages/KulaCore/Sources/Contracts/Resources/zh-*.lproj/*.strings'))
+    )
+    zh_hans_keys: set[str] = set()
+    for path in strings_files:
+        text = path.read_text(encoding='utf-8')
+        is_zh_hans = 'zh-Hans.lproj' in path.parts
+        for match in STRINGS_ENTRY.finditer(text):
+            key, val = match.group(1), match.group(2)
+            if is_zh_hans:
+                zh_hans_keys.add(key)
+            if val.endswith('。'):
+                line = text.count('\n', 0, match.start()) + 1
+                errors.append(f'{path.relative_to(root)}:{line}: trailing Chinese period in localization value for {key!r}')
+
+    for plist_like in (root / 'project.yml', root / 'App/Info.plist'):
+        if not plist_like.exists():
+            continue
+        for idx, line in enumerate(plist_like.read_text(encoding='utf-8').splitlines(), 1):
+            if 'UsageDescription' in line and re.search(r'。\s*(?:</string>|["\'])?\s*$', line):
+                errors.append(f'{plist_like.relative_to(root)}:{idx}: trailing Chinese period in usage description')
+
+    swift_roots = [root / 'App/Sources', root / 'Packages/KulaCore/Sources']
+    for base in swift_roots:
+        if not base.exists():
+            continue
+        for path in sorted(base.rglob('*.swift')):
+            source = strip_swift_line_comments(path.read_text(encoding='utf-8'))
+            for match in SWIFT_UI_CALL.finditer(source):
+                val = match.group(1)
+                if re.search(r'[\u4e00-\u9fff]', val) and val.endswith('。') and val not in zh_hans_keys:
+                    line = source.count('\n', 0, match.start()) + 1
+                    errors.append(f'{path.relative_to(root)}:{line}: trailing Chinese period in unmapped UI literal {val!r}')
+    return errors
+
+
+def check_plugin_settings_isolation(root: Path) -> list[str]:
+    """Rule E3: Plugin settings UI only manages host install/config/toggle APIs, never executes plugins/CLI directly."""
+    errors: list[str] = []
+    path = root / 'App/Sources/PluginSettings.swift'
+    if not path.exists():
+        return errors
+    source = strip_swift_line_comments(path.read_text(encoding='utf-8'))
+    forbidden = [
+        (re.compile(r'\bProcess\s*\('), 'direct Process execution'),
+        (re.compile(r'\bexecuteTool\b'), 'direct tool execution'),
+        (re.compile(r'\bcli_execute\b'), 'direct CLI execution'),
+        (re.compile(r'plugin-runner\.mjs'), 'direct plugin-runner.mjs invocation'),
+    ]
+    for pattern, label in forbidden:
+        for match in pattern.finditer(source):
+            line = source.count('\n', 0, match.start()) + 1
+            errors.append(f'{path.relative_to(root)}:{line}: PluginSettings must not perform {label}')
+    return errors
+
+
+def check_glass_surface_invariants(root: Path) -> list[str]:
+    """Rule E4: Floating glass surfaces route through SurfaceWindow and avoid destinationOut cutouts."""
+    errors: list[str] = []
+    app_sources = root / 'App/Sources'
+    if not app_sources.exists():
+        return errors
+    for path in sorted(app_sources.glob('*.swift')):
+        source = strip_swift_line_comments(path.read_text(encoding='utf-8'))
+        if path.name != 'SurfaceWindow.swift':
+            for match in re.finditer(r'\bNSGlassEffectView\s*\(', source):
+                line = source.count('\n', 0, match.start()) + 1
+                errors.append(
+                    f'{path.relative_to(root)}:{line}: instantiate glass surfaces via WindowSurface.glassContentView, not raw NSGlassEffectView'
+                )
+    floating_surface_files = [
+        'SurfaceWindow.swift',
+        'LauncherView.swift',
+        'ClipboardPanel.swift',
+        'ContentPreviewWindow.swift',
+        'ChatSourcePreview.swift',
+        'ChatShareCard.swift',
+        'ChatTextSelection.swift',
+    ]
+    for name in floating_surface_files:
+        path = app_sources / name
+        if not path.exists():
+            continue
+        source = strip_swift_line_comments(path.read_text(encoding='utf-8'))
+        for match in re.finditer(r'\.blendMode\(\s*\.destinationOut\s*\)', source):
+            line = source.count('\n', 0, match.start()) + 1
+            errors.append(f'{path.relative_to(root)}:{line}: .destinationOut is forbidden on floating glass surfaces')
+    return errors
+
+
+def check_launcher_icon_invariants(root: Path) -> list[str]:
+    """Rule E5: Built-in tool tiles use 5pt circular corners, ToolIconPalette, and preserve Agent brand icon."""
+    errors: list[str] = []
+    tile_path = root / 'App/Sources/LauncherIconTile.swift'
+    if tile_path.exists():
+        tile_src = tile_path.read_text(encoding='utf-8')
+        if not re.search(r'static\s+let\s+cornerRadius\s*:\s*CGFloat\s*=\s*5\b', tile_src):
+            errors.append('App/Sources/LauncherIconTile.swift: cornerRadius must remain 5 pt')
+        if '.continuous' in tile_src:
+            errors.append('App/Sources/LauncherIconTile.swift: must use circular corners, not .continuous superellipse')
+    func_path = root / 'App/Sources/LauncherFunctionIcon.swift'
+    if func_path.exists():
+        func_src = func_path.read_text(encoding='utf-8')
+        if '.continuous' in func_src:
+            errors.append('App/Sources/LauncherFunctionIcon.swift: must not use .continuous superellipse')
+        if not re.search(r'static\s+let\s+red\s*=\s*Color\(\.sRGB,\s*red:\s*1,\s*green:\s*0,\s*blue:\s*0,\s*opacity:\s*1\)', func_src):
+            errors.append('App/Sources/LauncherFunctionIcon.swift: ToolIconPalette.red must stay #FF0000')
+    agent_asset = root / 'App/Assets.xcassets/Agent.imageset'
+    if (root / 'App/Assets.xcassets').exists() and not agent_asset.is_dir():
+        errors.append('App/Assets.xcassets/Agent.imageset: AI brand icon asset must be preserved')
+    return errors
+
+
+def check_homebrew_cask(root: Path) -> list[str]:
+    """Rule E6: Casks/asky.rb pins version + sha256 and declares auto_updates true."""
+    errors: list[str] = []
+    cask = root / 'Casks/asky.rb'
+    if not cask.exists():
+        return errors
+    text = cask.read_text(encoding='utf-8')
+    if ':no_check' in text:
+        errors.append('Casks/asky.rb: must pin an explicit SHA-256, not :no_check')
+    if '/releases/latest/' in text:
+        errors.append('Casks/asky.rb: must pin a versioned release URL, not /releases/latest/')
+    if not re.search(r'^\s*auto_updates\s+true\b', text, re.M):
+        errors.append('Casks/asky.rb: must declare `auto_updates true`')
+    return errors
+
+
+def check_doc_script_references(root: Path) -> list[str]:
+    """Rule E7: Script paths referenced in active markdown docs must exist on disk."""
+    errors: list[str] = []
+    doc_candidates = [
+        root / 'AGENTS.md',
+        root / 'README.md',
+        root / 'docs/development.md',
+    ]
+    for doc in doc_candidates:
+        if not doc.exists():
+            continue
+        text = doc.read_text(encoding='utf-8')
+        for match in DOC_SCRIPT_REF.finditer(text):
+            rel = match.group(1)
+            if not (root / rel).exists():
+                line = text.count('\n', 0, match.start()) + 1
+                errors.append(f'{doc.relative_to(root)}:{line}: referenced script does not exist: {rel}')
+    return errors
+
+
+def run_all_checks(root: Path) -> list[str]:
+    checks = [
+        check_toolservice_boundary,
+        check_no_trailing_chinese_period,
+        check_plugin_settings_isolation,
+        check_glass_surface_invariants,
+        check_launcher_icon_invariants,
+        check_homebrew_cask,
+        check_doc_script_references,
+    ]
+    errors: list[str] = []
+    for check in checks:
+        errors.extend(check(root))
+    return errors
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description='Check mechanically enforceable Asky repository rules.')
+    parser.add_argument('--root', type=Path, default=ROOT, help='Repository root to validate')
+    args = parser.parse_args()
+    errors = run_all_checks(args.root.resolve())
+    if errors:
+        print('\n'.join(errors), file=sys.stderr)
+        return 1
+    print('PASS: all repository rule checks passed (E1-E7)')
+    return 0
+
+
+if __name__ == '__main__':
+    raise SystemExit(main())

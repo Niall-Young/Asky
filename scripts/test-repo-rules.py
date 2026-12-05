@@ -1,0 +1,93 @@
+#!/usr/bin/env python3
+"""Unit tests for scripts/check-repo-rules.py and scripts/release_version.py."""
+from __future__ import annotations
+
+import importlib.util
+from pathlib import Path
+import sys
+import tempfile
+import unittest
+
+SCRIPTS_DIR = Path(__file__).resolve().parent
+sys.path.insert(0, str(SCRIPTS_DIR))
+
+import release_version  # noqa: E402
+
+spec = importlib.util.spec_from_file_location('check_repo_rules', SCRIPTS_DIR / 'check-repo-rules.py')
+assert spec and spec.loader
+rules = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(rules)
+
+
+class RepoRulesTests(unittest.TestCase):
+    def test_e1_toolservice_boundary_catches_direct_system_calls(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            target = root / 'App/Sources/Bad.swift'
+            target.parent.mkdir(parents=True)
+            target.write_text('let s = EKEventStore()\nlet p = Process()\n', encoding='utf-8')
+            errs = rules.check_toolservice_boundary(root)
+            self.assertEqual(len(errs), 2)
+            self.assertTrue(any('EKEventStore' in e for e in errs))
+            self.assertTrue(any('Process' in e for e in errs))
+
+    def test_e2_trailing_chinese_period_caught_and_mid_sentence_allowed(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            strings = root / 'App/Resources/zh-Hans.lproj/Localizable.strings'
+            strings.parent.mkdir(parents=True)
+            strings.write_text(
+                '"ok" = "第一句。第二句";\n"bad" = "结尾有句号。";\n',
+                encoding='utf-8',
+            )
+            errs = rules.check_no_trailing_chinese_period(root)
+            self.assertEqual(len(errs), 1)
+            self.assertIn('bad', errs[0])
+
+    def test_e3_plugin_settings_isolation(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            ps = root / 'App/Sources/PluginSettings.swift'
+            ps.parent.mkdir(parents=True)
+            ps.write_text('let _ = executeTool("foo")\n', encoding='utf-8')
+            errs = rules.check_plugin_settings_isolation(root)
+            self.assertEqual(len(errs), 1)
+
+    def test_e4_glass_surface_invariants(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            bad = root / 'App/Sources/LauncherView.swift'
+            bad.parent.mkdir(parents=True)
+            bad.write_text('let g = NSGlassEffectView()\nview.blendMode(.destinationOut)\n', encoding='utf-8')
+            errs = rules.check_glass_surface_invariants(root)
+            self.assertEqual(len(errs), 2)
+
+    def test_e5_launcher_icon_invariants(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            tile = root / 'App/Sources/LauncherIconTile.swift'
+            tile.parent.mkdir(parents=True)
+            tile.write_text('enum LauncherIconTile { static let cornerRadius: CGFloat = 8 }\n// .continuous\n', encoding='utf-8')
+            errs = rules.check_launcher_icon_invariants(root)
+            self.assertEqual(len(errs), 2)
+
+    def test_e6_homebrew_cask(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            cask = root / 'Casks/asky.rb'
+            cask.parent.mkdir(parents=True)
+            cask.write_text('sha256 :no_check\nurl "https://example.com/releases/latest/a.dmg"\n', encoding='utf-8')
+            errs = rules.check_homebrew_cask(root)
+            self.assertEqual(len(errs), 3)
+
+    def test_release_version_patch_increment_without_carry(self):
+        self.assertEqual(release_version.next_patch_version('0.0.9'), '0.0.10')
+        self.assertEqual(release_version.next_patch_version('0.3.17'), '0.3.18')
+        release_version.validate_release_version('0.3.18', '0.3.17')
+        with self.assertRaises(ValueError):
+            release_version.validate_release_version('0.4.0', '0.3.17')
+        release_version.validate_release_version('0.4.0', '0.3.17', allow_version_jump=True)
+
+
+if __name__ == '__main__':
+    unittest.main()

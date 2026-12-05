@@ -3,10 +3,12 @@ import hashlib, json, plistlib, shutil, subprocess, tempfile
 
 from signing import RELEASE_IDENTITY, check_identity, sign_bundle
 from notarization import DEFAULT_PROFILE, check_profile, notarize, staple
+from release_version import latest_release_version, next_patch_version, validate_release_version
 
 import argparse
 parser = argparse.ArgumentParser(description="Package a built Asky release as DMG and updater ZIP")
-parser.add_argument('--version', required=True)
+parser.add_argument('--version', help='Explicit x.x.x version (defaults to next patch from latest git tag)')
+parser.add_argument('--allow-version-jump', action='store_true', help='Allow changing major/minor or skipping patch')
 parser.add_argument('--build', required=True)
 parser.add_argument('--derived-data', required=True, type=Path)
 parser.add_argument('--signing-identity', default=RELEASE_IDENTITY)
@@ -15,6 +17,15 @@ args = parser.parse_args()
 if not check_identity(args.signing_identity).startswith('Developer ID Application:'):
     raise SystemExit('Release packaging requires a Developer ID Application certificate.')
 repo = Path(__file__).resolve().parent.parent
+latest_ver = latest_release_version(repo)
+if not args.version:
+    if not latest_ver:
+        raise SystemExit('--version is required when no previous v*.*.* git tag exists')
+    args.version = next_patch_version(latest_ver)
+try:
+    validate_release_version(args.version, latest_ver, allow_version_jump=args.allow_version_jump)
+except ValueError as exc:
+    raise SystemExit(str(exc))
 root = repo / 'build'
 commit = subprocess.check_output(['git', '-C', str(repo), 'rev-parse', 'HEAD'], text=True).strip()
 if subprocess.check_output(['git', '-C', str(repo), 'status', '--porcelain'], text=True).strip():
