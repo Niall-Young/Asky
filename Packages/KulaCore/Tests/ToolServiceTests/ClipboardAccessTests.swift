@@ -300,4 +300,87 @@ struct ClipboardAccessTests {
         let storedScreenshot = try #require(store.recent(limit: 5).first { $0.contentHash == "screenshot-image" })
         #expect(ClipboardAccess.revealableFiles(for: storedScreenshot) == nil)
     }
+
+    @Test func gateReadsMetadataWithoutMaterialisingContent() throws {
+        let png = try fixturePNG()
+        let pb = NSPasteboard.withUniqueName()
+        defer { pb.releaseGlobally() }
+        let probe = LazyPasteboardProbe(image: png)
+        let item = NSPasteboardItem()
+        item.setDataProvider(probe, forTypes: [.png, .string])
+        pb.clearContents()
+        #expect(pb.writeObjects([item]))
+
+        let gate = ClipboardAccess.gate(from: pb)
+        #expect(gate.changeCount == pb.changeCount)
+        #expect(!gate.concealed && !gate.restoredFromHistory)
+        #expect(probe.requestedTypes.isEmpty, "the gate must never read image data, text or file URLs")
+
+        // A snapshot that reuses the gate still reads exactly the content the recorder needs.
+        let snapshot = ClipboardAccess.snapshot(from: pb, gate: gate)
+        #expect(NSBitmapImageRep(data: try #require(snapshot.image))?.pixelsWide == 64)
+        #expect(snapshot.sourceBundleID == gate.sourceBundleID)
+        #expect(probe.requestedTypes.contains(NSPasteboard.PasteboardType.png.rawValue))
+    }
+
+    @Test func gateSkipsConcealedAndHistoryRestoreWithoutReadingContent() throws {
+        let png = try fixturePNG()
+        let concealedType = NSPasteboard.PasteboardType("org.nspasteboard.ConcealedType")
+        let restoreType = NSPasteboard.PasteboardType("app.asky.clipboard-history-restore")
+
+        let concealedBoard = NSPasteboard.withUniqueName()
+        defer { concealedBoard.releaseGlobally() }
+        let concealedProbe = LazyPasteboardProbe(image: png)
+        let concealedItem = NSPasteboardItem()
+        concealedItem.setDataProvider(concealedProbe, forTypes: [.png, .string, concealedType])
+        concealedBoard.clearContents()
+        #expect(concealedBoard.writeObjects([concealedItem]))
+        let concealedGate = ClipboardAccess.gate(from: concealedBoard)
+        #expect(concealedGate.concealed && !concealedGate.restoredFromHistory)
+        #expect(concealedProbe.requestedTypes.isEmpty, "concealed content must stay unread")
+        let concealedSnapshot = ClipboardAccess.snapshot(from: concealedBoard, gate: concealedGate)
+        #expect(concealedSnapshot.image == nil && concealedSnapshot.text == nil)
+        #expect(concealedProbe.requestedTypes.isEmpty, "a concealed snapshot must read no content either")
+
+        let restoredBoard = NSPasteboard.withUniqueName()
+        defer { restoredBoard.releaseGlobally() }
+        let restoredProbe = LazyPasteboardProbe(image: png)
+        let restoredItem = NSPasteboardItem()
+        restoredItem.setDataProvider(restoredProbe, forTypes: [.png, .string, restoreType])
+        restoredBoard.clearContents()
+        #expect(restoredBoard.writeObjects([restoredItem]))
+        let restoredGate = ClipboardAccess.gate(from: restoredBoard)
+        #expect(restoredGate.restoredFromHistory && !restoredGate.concealed)
+        #expect(!restoredProbe.requestedTypes.contains(NSPasteboard.PasteboardType.png.rawValue),
+                "a history restore must be detected before any image data is read")
+    }
+
+    private func fixturePNG() throws -> Data {
+        let bitmap = try #require(NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 64, pixelsHigh: 36,
+            bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+            colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0))
+        return try #require(bitmap.representation(using: .png, properties: [:]))
+    }
+}
+
+/// Publishes pasteboard data lazily and records every type a reader materialises.
+final class LazyPasteboardProbe: NSObject, NSPasteboardItemDataProvider {
+    private(set) var requestedTypes: [String] = []
+    private let image: Data
+    private let text: String
+
+    init(image: Data, text: String = "provider text") {
+        self.image = image
+        self.text = text
+    }
+
+    func pasteboard(_ pasteboard: NSPasteboard?, item: NSPasteboardItem,
+                    provideDataForType type: NSPasteboard.PasteboardType) {
+        requestedTypes.append(type.rawValue)
+        if type == .png || type == .tiff {
+            item.setData(image, forType: type)
+        } else {
+            item.setString(text, forType: type)
+        }
+    }
 }
