@@ -73,6 +73,8 @@ enum LauncherWindowRegression {
                         try await checkCompactResults()
                     } else if CommandLine.arguments.contains("--bookmarks") {
                         try await checkBookmarks()
+                    } else if CommandLine.arguments.contains("--stale-selection") {
+                        try await checkStaleSelection()
                     } else if CommandLine.arguments.contains("--accessories-preview") {
                         try await previewAccessories()
                     } else if CommandLine.arguments.contains("--accessories") {
@@ -1017,6 +1019,86 @@ enum LauncherWindowRegression {
             try require(live.results.contains { $0.source == .link }, "authorized known-site link search must be restored")
         }
 
+    }
+
+    /// Slow scoped provider whose rows are query-specific, so a superseded query is
+    /// recognisable if it ever lands. Cancellation is deliberately ignored.
+    private struct ScopedDelayProvider: SearchProvider {
+        let source: SearchSource
+        let delay: Duration
+
+        func search(_ query: String, limit: Int) async -> [SearchResult] {
+            try? await Task.sleep(for: delay)
+            let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmed.isEmpty else { return [] }
+            return [SearchResult(source: source, target: TargetRef(kind: "scoped-fixture", identifier: "row-\(trimmed)"),
+                                 title: "row-\(trimmed)", subtitle: "https://example.com/\(trimmed)",
+                                 actions: [.copy("executed-\(trimmed)")], score: 1)]
+        }
+    }
+
+    /// Return must never run a row that belongs to a superseded query, and a late batch
+    /// from a superseded query must never replace the newest query's rows.
+    private static func checkStaleSelection() async throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: "Asky-stale-\(UUID())")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let app = try AppModel(root: root)
+        let pasteboard = NSPasteboard.general
+        func sentinel(_ value: String) {
+            pasteboard.clearContents()
+            _ = pasteboard.setString(value, forType: .string)
+        }
+        func settle(_ model: LauncherModel) async throws {
+            for _ in 0..<80 {
+                if !model.isSearching, !model.results.isEmpty { return }
+                try await Task.sleep(for: .milliseconds(25))
+            }
+            throw NSError(domain: "StaleSelection", code: 2,
+                          userInfo: [NSLocalizedDescriptionKey: "scoped search did not settle: \(model.results.map(\.title))"])
+        }
+        for (name, source, keyword) in [("bookmark", SearchSource.bookmark, app.commandKeyword("bookmark")),
+                                       ("tab", SearchSource.chromeTab, app.commandKeyword("tabs"))] {
+            let model = LauncherModel(app: app, searchProviders: [ScopedDelayProvider(source: source, delay: .milliseconds(300))])
+            model.query = "\(keyword) alpha"
+            try require(source == .bookmark ? model.isBookmarkScope : model.isTabScope, "\(name): token must enter its scope")
+            try await settle(model)
+            try require(model.results.map(\.title) == ["row-alpha"], "\(name): first scoped query must settle")
+            sentinel("sentinel")
+            model.submit(.executeSelection)
+            try require(pasteboard.string(forType: .string) == "executed-alpha", "\(name): a current row must still execute")
+
+            // Retype: the debounce and the provider wait are both still ahead of us.
+            model.inputText = "beta"
+            try require(model.results.isEmpty, "\(name): superseded rows must not survive a query change: \(model.results.map(\.title))")
+            try require(model.selectedActionResult == nil, "\(name): no superseded row may stay selected")
+            sentinel("sentinel")
+            model.submit(.executeSelection)
+            try require(pasteboard.string(forType: .string) == "sentinel",
+                        "\(name): Return during debounce/provider wait must not run the superseded row")
+
+            // Let the newest query finish and give any late batch a chance to land.
+            try await settle(model)
+            try await Task.sleep(for: .milliseconds(500))
+            try require(model.results.map(\.title) == ["row-beta"],
+                        "\(name): a late batch from the superseded query must not land: \(model.results.map(\.title))")
+            try require(pasteboard.string(forType: .string) == "sentinel", "\(name): the superseded row must not execute later either")
+            model.submit(.executeSelection)
+            try require(pasteboard.string(forType: .string) == "executed-beta", "\(name): the newest row must execute")
+
+            // Rapid retype: the superseded query is still inside its provider wait.
+            model.inputText = "gamma"
+            try await Task.sleep(for: .milliseconds(120))
+            model.inputText = "delta"
+            try require(model.results.isEmpty, "\(name): rapid retype must clear the previous rows: \(model.results.map(\.title))")
+            sentinel("sentinel")
+            model.submit(.executeSelection)
+            try require(pasteboard.string(forType: .string) == "sentinel", "\(name): Return mid-retype must not run a superseded row")
+            try await settle(model)
+            try await Task.sleep(for: .milliseconds(500))
+            try require(model.results.map(\.title) == ["row-delta"],
+                        "\(name): only the newest query may be published: \(model.results.map(\.title))")
+            print("\(name) scope: superseded rows dropped during debounce/provider wait, late batches discarded, Return safe")
+        }
     }
 
     private static func previewAccessories() async throws {
