@@ -2084,11 +2084,11 @@ enum AgentReplyRegression {
         try await Task.sleep(for: .milliseconds(250))
         precondition(model.formValues[form.id]?["goal"] == ["求和"], "重新唤起窗口必须保留未提交草稿")
 
-        // 3. A direct timeline reload keeps answers of forms still on the page.
+        // 3. A direct timeline reload keeps unsubmitted answers.
         model.resumeTimeline()
         precondition(model.formValues[form.id]?["goal"] == ["求和"], "resumeTimeline 必须保留未提交草稿")
 
-        // 4. Drafts whose form left the loaded page are still dropped.
+        // 4. Drafts whose form no longer exists are still dropped.
         model.formValues["missing-form"] = ["goal": ["过期草稿"]]
         model.resumeTimeline()
         precondition(model.formValues["missing-form"] == nil, "不在页面上的表单草稿必须被清理")
@@ -2139,7 +2139,58 @@ enum AgentReplyRegression {
         precondition(model.formValues[form.id] == nil, "提交后再次唤起不得恢复草稿")
         precondition(!model.formIsActive(form.id), "提交后再次唤起不得恢复可提交状态")
         precondition(model.formAnswers(form.id) == ["goal": ["求和"]], "提交后的答案必须保持已提交快照")
-        print("Agent form draft passed: visible re-show, close + re-show, timeline reload, pruning, deletion and submitted state")
+
+        // 7. A form older than the loaded page keeps its answers across reloads, hidden re-open,
+        //    showNewConversation and scrolling back; deleting it still drops the draft.
+        let older = try store.create(title: "较旧表单草稿回归")
+        let olderForm = try store.append(conversationID: older, role: "assistant", text: schema)
+        for index in 0..<(AgentModel.firstPage + 12) {
+            try store.append(conversationID: older, role: "user", text: "后续消息 \(index)")
+        }
+        model.resumeTimeline()
+        precondition(!model.items.contains { $0.id == olderForm.id }, "较旧表单必须落在已加载页面之外")
+        var pages = 0
+        while !model.items.contains(where: { $0.id == olderForm.id }), model.hasOlder, pages < 10 {
+            model.loadOlder()
+            pages += 1
+        }
+        precondition(model.items.contains { $0.id == olderForm.id }, "翻回后必须能再次看到较旧表单")
+        model.setFormAnswers(["goal": ["较旧答案"]], for: olderForm.id)
+        precondition(model.formValues[olderForm.id]?["goal"] == ["较旧答案"])
+        model.resumeTimeline()
+        precondition(!model.items.contains { $0.id == olderForm.id }, "重载后较旧表单仍在页面之外")
+        precondition(model.formValues[olderForm.id]?["goal"] == ["较旧答案"], "页面之外的草稿必须在重载后保留")
+        window.close()
+        try await Task.sleep(for: .milliseconds(150))
+        controller.show()
+        try await Task.sleep(for: .milliseconds(200))
+        precondition(model.formValues[olderForm.id]?["goal"] == ["较旧答案"], "隐藏重开必须保留页面之外的草稿")
+        controller.showNewConversation()
+        precondition(model.formValues[olderForm.id]?["goal"] == ["较旧答案"], "showNewConversation 必须保留页面之外的草稿")
+        pages = 0
+        while !model.items.contains(where: { $0.id == olderForm.id }), model.hasOlder, pages < 10 {
+            model.loadOlder()
+            pages += 1
+        }
+        precondition(model.items.contains { $0.id == olderForm.id }, "翻回后必须能再次看到较旧表单")
+        precondition(model.formAnswers(olderForm.id)["goal"] == ["较旧答案"], "翻回后必须恢复未提交草稿")
+        let deletedOlder = await app.deleteConversationHistory(older)
+        precondition(deletedOlder, "删除较旧会话必须成功")
+        precondition(model.formValues[olderForm.id] == nil, "删除会话必须清理页面之外表单的草稿")
+
+        // 8. Retention stays bounded while every kept draft remains valid.
+        let bounded = try store.create(title: "草稿上限回归")
+        var boundedIDs: [String] = []
+        for _ in 0..<(AgentModel.formDraftLimit + 6) {
+            boundedIDs.append(try store.append(conversationID: bounded, role: "assistant", text: schema).id)
+        }
+        model.open(bounded)
+        for id in boundedIDs { model.setFormAnswers(["goal": ["答案 \(id)"]], for: id) }
+        precondition(model.formValues.count == boundedIDs.count)
+        model.resumeTimeline()
+        precondition(model.formValues.count <= AgentModel.formDraftLimit, "保留的草稿必须受上限约束")
+        precondition(Set(model.formValues.keys).isSubset(of: Set(boundedIDs)), "保留的草稿必须仍然有效")
+        print("Agent form draft passed: visible re-show, close + re-show, timeline reload, invalidation, deletion, submitted state, off-page drafts and bounded retention")
     }
 
     static func singleFieldFormRegression(app: AppModel) async throws {
