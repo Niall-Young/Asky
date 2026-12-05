@@ -138,6 +138,7 @@ struct ChatFormView: View {
         .foregroundStyle(ThemeColor.kText)
         .frame(maxWidth: .infinity, alignment: .leading)
         .environment(\.settingsInputStyle, .solid)
+        .modifier(ChatFormInputFillModifier())
         .environment(\.settingsInputHeight, ChatFormMetrics.controlHeight)
         .environment(\.settingsInputCornerRadius, ChatFormMetrics.controlCornerRadius)
     }
@@ -538,6 +539,14 @@ private struct ChatCustomChoice: View {
 
 // MARK: - Shared Overlay Picker Field Shell
 
+private struct ChatFormInputFillModifier: ViewModifier {
+    @Environment(\.colorScheme) private var scheme
+
+    func body(content: Content) -> some View {
+        content.environment(\.settingsInputFill, SolidWindowPalette.inputBackground(scheme))
+    }
+}
+
 private struct ChatFormOverlayPickerField<Icon: View, Popover: View>: View {
     let field: ChatForm.Field
     @Binding var value: String
@@ -588,7 +597,8 @@ private struct ChatFormOverlayPickerField<Icon: View, Popover: View>: View {
                     active: active,
                     highlighted: true,
                     icon: icon
-                ))
+                )
+                .modifier(ChatFormInputFillModifier()))
             },
             content: {
                 AnyView(popover(box, overlay))
