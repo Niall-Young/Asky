@@ -7,6 +7,7 @@ import ToolService
 final class AgentWindow: NSWindow {
     private weak var composerTextView: NSTextView?
     private var onComposerFocusApplied: () -> Void = {}
+    private var onResetToolbarPointerState: () -> Void = {}
     private var pendingComposerFocus = false
 
     override var canBecomeKey: Bool { true }
@@ -33,9 +34,23 @@ final class AgentWindow: NSWindow {
         }
     }
 
+    func registerToolbarPointerStateReset(_ action: @escaping () -> Void) {
+        onResetToolbarPointerState = action
+    }
+
+    func resetToolbarPointerState() {
+        onResetToolbarPointerState()
+    }
+
     override func close() {
         pendingComposerFocus = false
+        resetToolbarPointerState()
         super.close()
+    }
+
+    override func orderOut(_ sender: Any?) {
+        resetToolbarPointerState()
+        super.orderOut(sender)
     }
 
     override func sendEvent(_ event: NSEvent) {
@@ -123,10 +138,14 @@ final class AgentWindowController {
         // animating from an empty greeting after the window is already visible.
         model.reloadConversations()
         model.resumeTimeline()
-        if window?.isVisible != true {
+        let wasVisible = window?.isVisible == true
+        if !wasVisible {
             model.clearToast()
         }
-        _ = ensureWindow()
+        let w = ensureWindow()
+        if !wasVisible {
+            w.resetToolbarPointerState()
+        }
         if model.pendingDeleteMessage == nil {
             window?.requestComposerFocus()
         }
@@ -546,8 +565,28 @@ struct AgentView: View {
             AgentToolbarControls(
                 pinned: pinned,
                 onPin: togglePin, onClose: close,
-                onPressChanged: { toolbarPressed = $0 },
-                onHoverChanged: { toolbarHovered = $0 })
+                onPressChanged: { index, pressed in
+                    if pressed {
+                        toolbarPressed = index
+                    } else if toolbarPressed == index {
+                        toolbarPressed = nil
+                    }
+                },
+                onHoverChanged: { index, hovered in
+                    if hovered {
+                        toolbarHovered = index
+                    } else if toolbarHovered == index {
+                        toolbarHovered = nil
+                    }
+                },
+                onResetPointerState: {
+                    var transaction = Transaction()
+                    transaction.disablesAnimations = true
+                    withTransaction(transaction) {
+                        toolbarPressed = nil
+                        toolbarHovered = nil
+                    }
+                })
                 .fixedSize()
                 .nativeGlassBackground(in: Capsule())
                 .overlay {
@@ -607,17 +646,31 @@ private struct AgentToolbarControls: NSViewRepresentable {
     var pinned: Bool
     var onPin: () -> Void
     var onClose: () -> Void
-    var onPressChanged: (Int?) -> Void
-    var onHoverChanged: (Int?) -> Void
+    var onPressChanged: (Int, Bool) -> Void
+    var onHoverChanged: (Int, Bool) -> Void
+    var onResetPointerState: () -> Void
+
+    final class ToolbarStackView: NSStackView {
+        var onMoveToWindow: ((NSWindow?) -> Void)?
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            onMoveToWindow?(window)
+        }
+    }
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
-    func makeNSView(context: Context) -> NSStackView {
-        let stack = NSStackView()
+    func makeNSView(context: Context) -> ToolbarStackView {
+        let stack = ToolbarStackView()
         stack.orientation = .horizontal
         stack.spacing = 0
         stack.alignment = .centerY
         stack.detachesHiddenViews = false
+        context.coordinator.stackView = stack
+        stack.onMoveToWindow = { [weak coordinator = context.coordinator] window in
+            coordinator?.attach(to: window)
+        }
         for index in 0..<2 {
             let button = GlassPointerButton(title: "", target: context.coordinator, action: #selector(Coordinator.activate(_:)))
             button.setButtonType(.momentaryPushIn)
@@ -637,27 +690,46 @@ private struct AgentToolbarControls: NSViewRepresentable {
         return stack
     }
 
-    func updateNSView(_ stack: NSStackView, context: Context) {
+    func updateNSView(_ stack: ToolbarStackView, context: Context) {
         context.coordinator.parent = self
+        context.coordinator.attach(to: stack.window)
         let symbols = [pinned ? "pin.fill" : "pin", "power"]
         let titles = [pinned ? "取消置顶" : "置顶窗口", "关闭对话窗口"]
         for (index, view) in stack.arrangedSubviews.enumerated() {
             guard let button = view as? NSButton else { continue }
             let title = NSLocalizedString(titles[index], comment: "")
-            (button as? GlassPointerButton)?.onPressChanged = { onPressChanged($0 ? index : nil) }
-            (button as? GlassPointerButton)?.onHoverChanged = { onHoverChanged($0 ? index : nil) }
+            (button as? GlassPointerButton)?.onPressChanged = { [weak coordinator = context.coordinator] pressed in
+                coordinator?.parent.onPressChanged(index, pressed)
+            }
+            (button as? GlassPointerButton)?.onHoverChanged = { [weak coordinator = context.coordinator] hovered in
+                coordinator?.parent.onHoverChanged(index, hovered)
+            }
             button.image = MingCute.image(symbols[index], size: 18)
             button.image?.accessibilityDescription = title
             button.toolTip = title
             button.setAccessibilityLabel(title)
             button.isEnabled = true
         }
-
     }
 
     @MainActor final class Coordinator: NSObject {
         var parent: AgentToolbarControls
+        weak var stackView: NSStackView?
         init(_ parent: AgentToolbarControls) { self.parent = parent }
+
+        func attach(to window: NSWindow?) {
+            (window as? AgentWindow)?.registerToolbarPointerStateReset { [weak self] in
+                self?.resetPointerState()
+            }
+        }
+
+        func resetPointerState() {
+            for view in stackView?.arrangedSubviews ?? [] {
+                (view as? GlassPointerButton)?.resetPointerState()
+            }
+            parent.onResetPointerState()
+        }
+
         @objc func activate(_ sender: NSButton) {
             if sender.tag == 0 { parent.onPin() }
             else if sender.tag == 1 { parent.onClose() }
