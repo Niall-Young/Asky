@@ -2,7 +2,7 @@ import AppKit
 import Metal
 import SwiftUI
 
-/// Native Metal GPU surface for the Soul & Memory identity cards.
+/// Native Metal GPU surface for the Soul, Memory & Topic identity cards.
 /// Compiles the MSL fragment shader via `MTLDevice.makeLibrary(source:)` at runtime so
 /// builds never require Xcode's optional offline MetalToolchain component, and renders
 /// on demand (0 idle frames at rest; silky 60/120fps fluid aurora + luminous halo on hover).
@@ -155,12 +155,28 @@ final class AgentCardMetalPipeline {
         float aspect = safeSize.x / safeSize.y;
         float2 p = (uv - 0.5) * float2(aspect, 1.0);
 
-        bool isMemory = u.variant >= 0.5;
+        int variantIndex = int(round(u.variant));
 
         // 1. Rest state: deep, quiet velvet-satin card with NO floating glow blobs.
-        float3 deepBase = isMemory ? float3(0.088, 0.158, 0.410) : float3(0.320, 0.054, 0.104);
-        float3 midBase  = isMemory ? float3(0.158, 0.264, 0.610) : float3(0.490, 0.090, 0.160);
-        float3 edgeTone = isMemory ? float3(0.064, 0.114, 0.308) : float3(0.228, 0.034, 0.072);
+        float3 deepBase;
+        float3 midBase;
+        float3 edgeTone;
+        if (variantIndex == 2) {
+            // Royal amethyst / velvet purple for Topic Memory
+            deepBase = float3(0.215, 0.092, 0.385);
+            midBase  = float3(0.355, 0.165, 0.595);
+            edgeTone = float3(0.148, 0.060, 0.282);
+        } else if (variantIndex == 1) {
+            // Cobalt / sapphire blue for Memory
+            deepBase = float3(0.088, 0.158, 0.410);
+            midBase  = float3(0.158, 0.264, 0.610);
+            edgeTone = float3(0.064, 0.114, 0.308);
+        } else {
+            // Crimson / ruby red for Persona
+            deepBase = float3(0.320, 0.054, 0.104);
+            midBase  = float3(0.490, 0.090, 0.160);
+            edgeTone = float3(0.228, 0.034, 0.072);
+        }
 
         float diag = smoothstep(0.0, 1.0, uv.x * 0.52 + (1.0 - uv.y) * 0.48);
         float3 col = mix(deepBase, midBase, diag);
@@ -194,9 +210,22 @@ final class AgentCardMetalPipeline {
             float dPtr = length(p - ptrP);
             float pointerHalo = exp(-dPtr * dPtr * 2.7);
 
-            float3 auroraPrimary = isMemory ? float3(0.26, 0.56, 1.00) : float3(0.96, 0.22, 0.34);
-            float3 auroraCrest   = isMemory ? float3(0.58, 0.85, 1.00) : float3(1.00, 0.58, 0.45);
-            float3 haloTint      = isMemory ? float3(0.76, 0.90, 1.00) : float3(1.00, 0.76, 0.64);
+            float3 auroraPrimary;
+            float3 auroraCrest;
+            float3 haloTint;
+            if (variantIndex == 2) {
+                auroraPrimary = float3(0.64, 0.32, 1.00);
+                auroraCrest   = float3(0.86, 0.60, 1.00);
+                haloTint      = float3(0.92, 0.78, 1.00);
+            } else if (variantIndex == 1) {
+                auroraPrimary = float3(0.26, 0.56, 1.00);
+                auroraCrest   = float3(0.58, 0.85, 1.00);
+                haloTint      = float3(0.76, 0.90, 1.00);
+            } else {
+                auroraPrimary = float3(0.96, 0.22, 0.34);
+                auroraCrest   = float3(1.00, 0.58, 0.45);
+                haloTint      = float3(1.00, 0.76, 0.64);
+            }
 
             float3 glow = auroraPrimary * (ribbon1 * 0.52 + auraBloom * 0.26)
                         + auroraCrest   * (ribbon2 * ribbon1 * 0.48)

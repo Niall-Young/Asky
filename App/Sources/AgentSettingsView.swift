@@ -10,15 +10,15 @@ import ToolService
 private enum AgentSettingsRoute: Hashable {
     case soul
     case memory
-    case memoryTopic(String)
+    case memoryTopics
 }
 
 struct AgentSettingsView: View {
     @Bindable var app: AppModel
     @State private var path: [AgentSettingsRoute] = []
-    @State private var memoryRefreshToken = 0
     @State private var soulDateText = ""
     @State private var memoryDateText = ""
+    @State private var topicsDateText = ""
     @State private var topicCount = 0
 
     private func push(_ route: AgentSettingsRoute) {
@@ -42,21 +42,13 @@ struct AgentSettingsView: View {
                     refreshCardMetadata()
                 }
             case .memory:
-                MemoryManagerSubpage(
-                    app: app,
-                    refreshToken: memoryRefreshToken,
-                    onBack: {
-                        popTop()
-                        refreshCardMetadata()
-                    },
-                    onOpenTopic: { file in
-                        push(.memoryTopic(file))
-                    }
-                )
-            case .memoryTopic(let file):
-                MemoryTopicEditorSubpage(app: app, file: file) {
+                MemoryManagerSubpage(app: app) {
                     popTop()
-                    memoryRefreshToken += 1
+                    refreshCardMetadata()
+                }
+            case .memoryTopics:
+                MemoryTopicsSubpage(app: app) {
+                    popTop()
                     refreshCardMetadata()
                 }
             }
@@ -75,6 +67,7 @@ struct AgentSettingsView: View {
             AgentIdentityCardsRow(
                 soulDateText: soulDateText,
                 memoryDateText: memoryDateText,
+                topicsDateText: topicsDateText,
                 memoryPaused: app.settings.memoryExtractionPaused,
                 topicCount: topicCount,
                 onOpenSoul: {
@@ -84,6 +77,10 @@ struct AgentSettingsView: View {
                 onOpenMemory: {
                     guard path.isEmpty else { return }
                     push(.memory)
+                },
+                onOpenTopics: {
+                    guard path.isEmpty else { return }
+                    push(.memoryTopics)
                 }
             )
         } content: {
@@ -124,17 +121,20 @@ struct AgentSettingsView: View {
         let soulDate = fileModificationDate(app.memory.soulURL)
         soulDateText = soulDate.map(Self.formatCardDate) ?? Self.formatCardDate(Date())
 
+        let indexDate = fileModificationDate(app.memory.indexURL)
+        memoryDateText = indexDate.map(Self.formatCardDate) ?? Self.formatCardDate(Date())
+
         let topics = app.memory.topicFiles()
         topicCount = topics.count
-        var latestMemoryDate = fileModificationDate(app.memory.indexURL)
+        var latestTopicDate: Date?
         for file in topics {
             if let date = fileModificationDate(app.memory.root.appendingPathComponent(file)) {
-                if latestMemoryDate == nil || date > latestMemoryDate! {
-                    latestMemoryDate = date
+                if latestTopicDate == nil || date > latestTopicDate! {
+                    latestTopicDate = date
                 }
             }
         }
-        memoryDateText = latestMemoryDate.map(Self.formatCardDate) ?? Self.formatCardDate(Date())
+        topicsDateText = (latestTopicDate ?? indexDate).map(Self.formatCardDate) ?? Self.formatCardDate(Date())
     }
 
     private func fileModificationDate(_ url: URL) -> Date? {
@@ -149,31 +149,37 @@ struct AgentSettingsView: View {
     }
 }
 
-// MARK: - Muse-Style Soul & Memory Gradient Cards
+// MARK: - Muse-Style Soul, Memory & Topic Gradient Cards
 
 private struct AgentIdentityCardsRow: View {
     let soulDateText: String
     let memoryDateText: String
+    let topicsDateText: String
     let memoryPaused: Bool
     let topicCount: Int
     let onOpenSoul: () -> Void
     let onOpenMemory: () -> Void
+    let onOpenTopics: () -> Void
 
     private var memorySubtitle: String {
         if memoryPaused {
             return NSLocalizedString("已暂停记录", comment: "")
         }
+        return NSLocalizedString("长期记忆索引", comment: "")
+    }
+
+    private var topicsSubtitle: String {
         if topicCount > 0 {
-            return String(format: NSLocalizedString("已记录 %d 份主题", comment: ""), topicCount)
+            return String(format: NSLocalizedString("已归档 %d 份主题", comment: ""), topicCount)
         }
-        return NSLocalizedString("请谨慎访问", comment: "")
+        return NSLocalizedString("按主题自动归档", comment: "")
     }
 
     var body: some View {
-        HStack(spacing: 16) {
+        HStack(spacing: 14) {
             AgentIdentityCard(
                 title: NSLocalizedString("人设", comment: ""),
-                subtitle: NSLocalizedString("请谨慎访问", comment: ""),
+                subtitle: NSLocalizedString("性格与原则", comment: ""),
                 dateText: soulDateText,
                 style: .soul,
                 accessibilityID: "agent-card-soul",
@@ -187,6 +193,14 @@ private struct AgentIdentityCardsRow: View {
                 accessibilityID: "agent-card-memory",
                 action: onOpenMemory
             )
+            AgentIdentityCard(
+                title: NSLocalizedString("主题记忆", comment: ""),
+                subtitle: topicsSubtitle,
+                dateText: topicsDateText,
+                style: .topics,
+                accessibilityID: "agent-card-topics",
+                action: onOpenTopics
+            )
         }
     }
 }
@@ -194,11 +208,13 @@ private struct AgentIdentityCardsRow: View {
 private enum AgentIdentityCardStyle {
     case soul
     case memory
+    case topics
 
     var shaderVariant: Float {
         switch self {
         case .soul: 0
         case .memory: 1
+        case .topics: 2
         }
     }
 
@@ -214,6 +230,11 @@ private enum AgentIdentityCardStyle {
                 Color(.sRGB, red: 0.162, green: 0.268, blue: 0.615, opacity: 1),
                 Color(.sRGB, red: 0.092, green: 0.162, blue: 0.415, opacity: 1)
             ]
+        case .topics:
+            [
+                Color(.sRGB, red: 0.360, green: 0.168, blue: 0.600, opacity: 1),
+                Color(.sRGB, red: 0.218, green: 0.094, blue: 0.390, opacity: 1)
+            ]
         }
     }
 
@@ -221,6 +242,7 @@ private enum AgentIdentityCardStyle {
         switch self {
         case .soul: Color(.sRGB, red: 0.85, green: 0.18, blue: 0.28, opacity: 1)
         case .memory: Color(.sRGB, red: 0.22, green: 0.44, blue: 0.95, opacity: 1)
+        case .topics: Color(.sRGB, red: 0.58, green: 0.26, blue: 0.94, opacity: 1)
         }
     }
 }
@@ -321,11 +343,13 @@ private struct AgentIdentityCard: View {
                 VStack(alignment: .leading, spacing: 0) {
                     VStack(alignment: .leading, spacing: 5) {
                         Text(title)
-                            .font(.system(size: 21, weight: .semibold))
+                            .font(.system(size: 20, weight: .semibold))
                             .foregroundStyle(Color.white.opacity(0.96))
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.85)
                         Text(subtitle)
-                            .font(.system(size: 14, weight: .regular))
-                            .foregroundStyle(Color.white.opacity(0.64))
+                            .font(.system(size: 13.5, weight: .regular))
+                            .foregroundStyle(Color.white.opacity(0.68))
                             .lineLimit(1)
                     }
 
@@ -333,17 +357,17 @@ private struct AgentIdentityCard: View {
 
                     HStack(alignment: .center) {
                         Text(dateText)
-                            .font(.system(size: 14, weight: .regular, design: .monospaced))
+                            .font(.system(size: 13.5, weight: .regular, design: .monospaced))
                             .foregroundStyle(Color.white.opacity(0.74))
                         Spacer(minLength: 8)
                         Image(systemName: "heart.fill")
-                            .font(.system(size: 18, weight: .regular))
+                            .font(.system(size: 17, weight: .regular))
                             .foregroundStyle(Color.white.opacity(0.46 + Double(driver.hoverIntensity) * 0.22))
                             .accessibilityHidden(true)
                     }
                 }
-                .padding(.horizontal, 20)
-                .padding(.vertical, 18)
+                .padding(.horizontal, 18)
+                .padding(.vertical, 16)
             }
             .frame(maxWidth: .infinity)
             .frame(height: 176)
@@ -421,6 +445,7 @@ private struct AgentIdentityCard: View {
 
 private struct SettingsMarkdownDocumentCard: View {
     let fileName: String
+    var subtitle: String? = nil
     @Binding var draft: String
     let savedContent: String
     let placeholder: String
@@ -431,6 +456,7 @@ private struct SettingsMarkdownDocumentCard: View {
     let errorMessage: String?
     var footer: String? = nil
     var onRevealInFinder: (() -> Void)? = nil
+    var onDelete: (() -> Void)? = nil
     let onCancel: () -> Void
     let onSave: () -> Void
 
@@ -445,14 +471,24 @@ private struct SettingsMarkdownDocumentCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 8) {
-                Text(fileName)
-                    .font(.system(size: 14, weight: .medium))
-                    .foregroundStyle(ThemeColor.kText)
-                if hasUnsavedChanges {
-                    Text(NSLocalizedString("有未保存的更改", comment: ""))
-                        .font(.system(size: 14))
-                        .foregroundStyle(ThemeColor.kTextSubtle)
+            HStack(alignment: .center, spacing: 8) {
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack(spacing: 8) {
+                        Text(fileName)
+                            .font(.system(size: 14, weight: .medium))
+                            .foregroundStyle(ThemeColor.kText)
+                        if hasUnsavedChanges {
+                            Text(NSLocalizedString("有未保存的更改", comment: ""))
+                                .font(.system(size: 14))
+                                .foregroundStyle(ThemeColor.kTextSubtle)
+                        }
+                    }
+                    if let subtitle, !subtitle.isEmpty {
+                        Text(subtitle)
+                            .font(.system(size: 14))
+                            .foregroundStyle(ThemeColor.kTextSubtle)
+                            .lineLimit(2)
+                    }
                 }
 
                 Spacer(minLength: 12)
@@ -472,6 +508,9 @@ private struct SettingsMarkdownDocumentCard: View {
                 } else {
                     if let onRevealInFinder {
                         SettingsButton(NSLocalizedString("在访达中显示", comment: ""), action: onRevealInFinder)
+                    }
+                    if let onDelete {
+                        SettingsButton(NSLocalizedString("删除", comment: ""), role: .destructive, action: onDelete)
                     }
                     SettingsButton(NSLocalizedString("编辑", comment: "")) {
                         isEditing = true
@@ -651,17 +690,14 @@ private struct SoulEditorSubpage: View {
     }
 }
 
-// MARK: - Sub-Page: Memory (MEMORY.md & Topic Files) Manager
+// MARK: - Sub-Page: Memory (MEMORY.md) Manager
 
 private struct MemoryManagerSubpage: View {
     @Bindable var app: AppModel
-    let refreshToken: Int
     let onBack: () -> Void
-    let onOpenTopic: (String) -> Void
 
     @State private var indexDraft = ""
     @State private var savedIndex = ""
-    @State private var topics: [MarkdownMemoryFolder.TopicMetadata] = []
     @State private var saved = false
     @State private var errorMessage: String?
     @Environment(\.colorScheme) private var scheme
@@ -713,7 +749,7 @@ private struct MemoryManagerSubpage: View {
                         placeholder: NSLocalizedString("记忆索引内容…", comment: ""),
                         accessibilityLabel: NSLocalizedString("记忆索引（MEMORY.md）", comment: ""),
                         accessibilityIdentifier: "memoryIndexEditor",
-                        minEditorHeight: 180,
+                        minEditorHeight: 260,
                         saved: saved,
                         errorMessage: errorMessage,
                         onRevealInFinder: {
@@ -727,55 +763,6 @@ private struct MemoryManagerSubpage: View {
                         },
                         onSave: { saveIndex() }
                     )
-
-                    VStack(alignment: .leading, spacing: 12) {
-                        Text(NSLocalizedString("主题记忆文件", comment: ""))
-                            .font(.system(size: 14, weight: .medium))
-
-                        VStack(spacing: 0) {
-                            if topics.isEmpty {
-                                Text(NSLocalizedString("暂无主题记忆文件", comment: ""))
-                                    .foregroundStyle(ThemeColor.kTextSubtle)
-                                    .frame(maxWidth: .infinity, alignment: .leading)
-                                    .padding(.horizontal, 16)
-                                    .padding(.vertical, 12)
-                            } else {
-                                ForEach(Array(topics.enumerated()), id: \.element.file) { index, topic in
-                                    if index > 0 {
-                                        Rectangle()
-                                            .fill(SettingsPalette.separator(scheme))
-                                            .frame(height: 1)
-                                            .padding(.horizontal, 16)
-                                    }
-                                    SettingsNavigationRow(
-                                        topic.file,
-                                        subtitle: topic.description.isEmpty ? nil : topic.description,
-                                        value: topic.updatedAt
-                                    ) {
-                                        onOpenTopic(topic.file)
-                                    } leading: {
-                                        Image(systemName: "doc.text")
-                                            .font(.system(size: 15, weight: .medium))
-                                            .foregroundStyle(ThemeColor.kTextSubtle)
-                                            .frame(width: 24, height: 24)
-                                    }
-                                    .frame(maxWidth: .infinity, alignment: .leading)
-                                    .padding(.horizontal, 16)
-                                    .padding(.vertical, 12)
-                                }
-                            }
-                        }
-                        .background(
-                            SolidWindowPalette.cardBackground(scheme),
-                            in: RoundedRectangle(cornerRadius: 16, style: .continuous)
-                        )
-                        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-                        .overlay {
-                            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                                .strokeBorder(SolidWindowPalette.cardBorder(scheme, contrast: contrast), lineWidth: 1)
-                                .allowsHitTesting(false)
-                        }
-                    }
                 }
                 .padding(.horizontal, 24)
                 .padding(.vertical, 20)
@@ -783,7 +770,6 @@ private struct MemoryManagerSubpage: View {
             }
         }
         .onAppear { reload() }
-        .onChange(of: refreshToken) { _, _ in reloadAfterChildPop() }
         .onChange(of: indexDraft) { _, _ in
             if saved && hasUnsavedChanges { saved = false }
         }
@@ -799,17 +785,6 @@ private struct MemoryManagerSubpage: View {
         let content = app.memory.read()
         savedIndex = content
         indexDraft = content
-        topics = app.memory.topicFiles().map { app.memory.topicMetadata($0) }
-    }
-
-    private func reloadAfterChildPop() {
-        try? app.memory.ensureExists()
-        topics = app.memory.topicFiles().map { app.memory.topicMetadata($0) }
-        if !hasUnsavedChanges {
-            let content = app.memory.read()
-            savedIndex = content
-            indexDraft = content
-        }
     }
 
     private func saveIndex() {
@@ -826,12 +801,82 @@ private struct MemoryManagerSubpage: View {
     }
 }
 
-// MARK: - Sub-Page: Individual Memory Topic Editor
+// MARK: - Sub-Page: Topic Memory Files (Inline 2nd-Level View)
 
-private struct MemoryTopicEditorSubpage: View {
+private struct MemoryTopicsSubpage: View {
     @Bindable var app: AppModel
-    let file: String
     let onBack: () -> Void
+
+    @State private var topics: [MarkdownMemoryFolder.TopicMetadata] = []
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.colorSchemeContrast) private var contrast
+
+    var body: some View {
+        VStack(spacing: 0) {
+            SettingsSubpageHeader(
+                title: NSLocalizedString("主题记忆", comment: ""),
+                onBack: onBack
+            )
+
+            ScrollView {
+                VStack(alignment: .leading, spacing: 20) {
+                    if topics.isEmpty {
+                        VStack(alignment: .leading, spacing: 12) {
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text(NSLocalizedString("暂无主题记忆", comment: ""))
+                                    .font(.system(size: 14, weight: .medium))
+                                    .foregroundStyle(ThemeColor.kText)
+                                Text(NSLocalizedString("对话中提到的项目、偏好与背景信息会自动按主题归档到这里", comment: ""))
+                                    .font(.system(size: 14))
+                                    .foregroundStyle(ThemeColor.kTextSubtle)
+                                    .lineSpacing(2)
+                            }
+                            SettingsButton(NSLocalizedString("在访达中打开目录", comment: "")) {
+                                try? app.memory.ensureExists()
+                                ToolService.revealInFinder(app.memory.root)
+                            }
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(16)
+                        .background(
+                            SolidWindowPalette.cardBackground(scheme),
+                            in: RoundedRectangle(cornerRadius: 16, style: .continuous)
+                        )
+                        .overlay {
+                            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                                .strokeBorder(SolidWindowPalette.cardBorder(scheme, contrast: contrast), lineWidth: 1)
+                                .allowsHitTesting(false)
+                        }
+                    } else {
+                        ForEach(topics, id: \.file) { topic in
+                            MemoryTopicDocumentCard(
+                                app: app,
+                                topic: topic,
+                                minEditorHeight: topics.count == 1 ? 260 : 180,
+                                onMetadataChanged: { reloadTopics() }
+                            )
+                        }
+                    }
+                }
+                .padding(.horizontal, 24)
+                .padding(.vertical, 20)
+                .padding(.top, -2)
+            }
+        }
+        .onAppear { reloadTopics() }
+    }
+
+    private func reloadTopics() {
+        try? app.memory.ensureExists()
+        topics = app.memory.topicFiles().map { app.memory.topicMetadata($0) }
+    }
+}
+
+private struct MemoryTopicDocumentCard: View {
+    @Bindable var app: AppModel
+    let topic: MarkdownMemoryFolder.TopicMetadata
+    let minEditorHeight: CGFloat
+    let onMetadataChanged: () -> Void
 
     @State private var draft = ""
     @State private var savedContent = ""
@@ -844,50 +889,32 @@ private struct MemoryTopicEditorSubpage: View {
     }
 
     var body: some View {
-        VStack(spacing: 0) {
-            SettingsSubpageHeader(
-                title: file,
-                onBack: onBack
-            )
-
-            ScrollView {
-                VStack(alignment: .leading, spacing: 20) {
-                    SettingsMarkdownDocumentCard(
-                        fileName: file,
-                        draft: $draft,
-                        savedContent: savedContent,
-                        placeholder: NSLocalizedString("主题记忆内容…", comment: ""),
-                        accessibilityLabel: file,
-                        accessibilityIdentifier: "memoryTopicEditor",
-                        minEditorHeight: 280,
-                        saved: saved,
-                        errorMessage: errorMessage,
-                        onRevealInFinder: {
-                            ToolService.revealInFinder(app.memory.root.appendingPathComponent(file))
-                        },
-                        onCancel: {
-                            draft = savedContent
-                            saved = false
-                            errorMessage = nil
-                        },
-                        onSave: { saveTopic() }
-                    )
-
-                    HStack {
-                        SettingsButton(NSLocalizedString("删除此主题文件", comment: ""), role: .destructive) {
-                            confirmingDelete = true
-                        }
-                        Spacer()
-                    }
-                    .padding(.horizontal, 4)
-                }
-                .padding(.horizontal, 24)
-                .padding(.vertical, 20)
-                .padding(.top, -2)
-            }
-        }
+        SettingsMarkdownDocumentCard(
+            fileName: topic.file,
+            subtitle: topic.description.isEmpty ? nil : topic.description,
+            draft: $draft,
+            savedContent: savedContent,
+            placeholder: NSLocalizedString("主题记忆内容…", comment: ""),
+            accessibilityLabel: topic.file,
+            accessibilityIdentifier: "memoryTopicEditor-\(topic.file)",
+            minEditorHeight: minEditorHeight,
+            saved: saved,
+            errorMessage: errorMessage,
+            onRevealInFinder: {
+                ToolService.revealInFinder(app.memory.root.appendingPathComponent(topic.file))
+            },
+            onDelete: {
+                confirmingDelete = true
+            },
+            onCancel: {
+                draft = savedContent
+                saved = false
+                errorMessage = nil
+            },
+            onSave: { saveTopic() }
+        )
         .onAppear {
-            let content = app.memory.read(file)
+            let content = app.memory.read(topic.file)
             savedContent = content
             draft = content
         }
@@ -900,9 +927,9 @@ private struct MemoryTopicEditorSubpage: View {
             catch { }
         }
         .appDialog(
-            NSLocalizedString("删除主题记忆文件？", comment: ""),
+            NSLocalizedString("删除主题记忆？", comment: ""),
             isPresented: $confirmingDelete,
-            message: file,
+            message: String(format: NSLocalizedString("删除后将移除 %@，并在备份文件夹中保留副本", comment: ""), topic.file),
             buttons: [NSLocalizedString("删除", comment: ""), NSLocalizedString("取消", comment: "")],
             destructive: true
         ) { response in
@@ -915,11 +942,12 @@ private struct MemoryTopicEditorSubpage: View {
     private func saveTopic() {
         errorMessage = nil
         do {
-            try app.memory.replaceFile(file, content: draft)
-            let reloaded = app.memory.read(file)
+            try app.memory.replaceFile(topic.file, content: draft)
+            let reloaded = app.memory.read(topic.file)
             savedContent = reloaded
             draft = reloaded
             saved = true
+            onMetadataChanged()
         } catch {
             errorMessage = error.localizedDescription
         }
@@ -928,8 +956,8 @@ private struct MemoryTopicEditorSubpage: View {
     private func deleteTopic() {
         errorMessage = nil
         do {
-            try app.memory.deleteTopicFile(file, ifMatching: savedContent)
-            onBack()
+            try app.memory.deleteTopicFile(topic.file, ifMatching: savedContent)
+            onMetadataChanged()
         } catch {
             errorMessage = error.localizedDescription
         }

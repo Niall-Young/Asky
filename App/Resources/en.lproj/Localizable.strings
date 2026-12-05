@@ -1223,3 +1223,13 @@
 "放大" = "Zoom In";
 "缩小" = "Zoom Out";
 "重置缩放" = "Reset Zoom";
+"性格与原则" = "Tone & principles";
+"长期记忆索引" = "Long-term index";
+"主题记忆" = "Topics";
+"已归档 %d 份主题" = "%d topics filed";
+"按主题自动归档" = "Filed by topic";
+"暂无主题记忆" = "No topic memories yet";
+"对话中提到的项目、偏好与背景信息会自动按主题归档到这里" = "Projects, preferences, and context from chats are automatically filed here by topic";
+"在访达中打开目录" = "Open Folder in Finder";
+"删除主题记忆？" = "Delete topic memory?";
+"删除后将移除 %@，并在备份文件夹中保留副本" = "Removes %@ and keeps a copy in the backup folder";

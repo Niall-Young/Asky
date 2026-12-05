@@ -1223,3 +1223,13 @@
 "放大" = "Ampliar";
 "缩小" = "Reduzir";
 "重置缩放" = "Redefinir zoom";
+"性格与原则" = "Tom e princípios";
+"长期记忆索引" = "Índice de memória";
+"主题记忆" = "Tópicos";
+"已归档 %d 份主题" = "%d tópicos arquivados";
+"按主题自动归档" = "Arquivado por tópico";
+"暂无主题记忆" = "Nenhuma memória por tópico";
+"对话中提到的项目、偏好与背景信息会自动按主题归档到这里" = "Projetos, preferências e contexto das conversas são arquivados aqui por tópico";
+"在访达中打开目录" = "Abrir pasta no Finder";
+"删除主题记忆？" = "Excluir memória do tópico?";
+"删除后将移除 %@，并在备份文件夹中保留副本" = "Remove %@ e mantém uma cópia na pasta de backup";
