@@ -143,6 +143,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         model.onOpenSettings = { [weak self] in self?.openSettings() }
         settingsWindow = SettingsWindowController(app: model)
+        settingsWindow.onOpenChange = { [weak self] open in
+            self?.dockVisibility.settingsOpen = open
+        }
         dockVisibility.showDockIcon = model.preferences.showDockIcon
         model.onDockIconVisibilityChange = { [weak self] visible in
             self?.dockVisibility.showDockIcon = visible
@@ -266,7 +269,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             ("hasVisible", flag ? "1" : "0"),
             ("settingsVisible", settingsWindow?.isVisible == true ? "1" : "0"),
         ])
-        if let settingsWindow, settingsWindow.isVisible {
+        if let settingsWindow, settingsWindow.isOpen {
             settingsWindow.show(presentation: windowPresentation)
         } else {
             openLauncher()

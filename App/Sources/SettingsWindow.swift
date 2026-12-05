@@ -90,20 +90,22 @@ enum SettingsWindow {
     }
 }
 
-/// Owns the live Settings window lifecycle and closes it when clicking outside,
-/// unless a modal sheet, file panel, dialog, or menu tracking loop is active.
+/// Owns the live Settings window lifecycle. Settings behaves like a regular app window:
+/// it stays open when clicking elsewhere and is reachable from the Dock while open.
 @MainActor
 final class SettingsWindowController {
     private let app: AppModel
-    private let outsideClickDismissal = OutsideClickDismissal()
     private var observers: [NSObjectProtocol] = []
     private(set) var window: NSWindow?
+    /// Reports whether Settings is open (visible or minimized), driving the Dock icon.
+    var onOpenChange: ((Bool) -> Void)?
 
     init(app: AppModel) {
         self.app = app
     }
 
     var isVisible: Bool { window?.isVisible == true }
+    var isOpen: Bool { window.map { $0.isVisible || $0.isMiniaturized } ?? false }
 
     private func makeAndStoreWindow() -> NSWindow {
         let made = SettingsWindow.make(app: app)
@@ -139,13 +141,12 @@ final class SettingsWindowController {
         }
         WindowDiagnostics.shared.record("open-settings", window: target, includeEvent: true,
                                         includeStack: true, extra: [("created", created ? "1" : "0")])
+        onOpenChange?(true)
         presentation.show(target)
-        updateOutsideClickDismissal()
         return target
     }
 
     func close() {
-        outsideClickDismissal.hide()
         guard let window, window.isVisible || window.isMiniaturized else { return }
         window.close()
     }
@@ -156,53 +157,16 @@ final class SettingsWindowController {
         controller.panes.updateChrome()
     }
 
-    func shouldKeepOpen(at point: NSPoint) -> Bool {
-        guard let window, window.isVisible, !window.isMiniaturized else { return false }
-        if window.attachedSheet != nil
-            || NSApp.modalWindow != nil
-            || RunLoop.current.currentMode == .eventTracking
-            || AppDialogPresenter.shared.isPresenting(in: window)
-            || AppDialogPresenter.shared.activeStandalonePanel != nil {
-            return true
-        }
-        // Preserve macOS resize-edge hit targets just outside the window frame.
-        if window.frame.insetBy(dx: -5, dy: -5).contains(point) { return true }
-        if let children = window.childWindows,
-           children.contains(where: { $0.isVisible && !$0.ignoresMouseEvents && $0.alphaValue > 0 && $0.frame.contains(point) }) {
-            return true
-        }
-        return false
-    }
-
     private func installObservers(for window: NSWindow) {
         let center = NotificationCenter.default
-        let hideNames: [Notification.Name] = [
-            NSWindow.willCloseNotification,
-            NSWindow.willMiniaturizeNotification,
+        observers = [
+            center.addObserver(forName: NSWindow.willCloseNotification, object: window, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.onOpenChange?(false) }
+            },
+            center.addObserver(forName: WindowSurface.materialDidChangeNotification, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.refreshAppearanceIfLoaded() }
+            },
         ]
-        observers = hideNames.map { name in
-            center.addObserver(forName: name, object: window, queue: .main) { [weak self] _ in
-                MainActor.assumeIsolated { self?.outsideClickDismissal.hide() }
-            }
-        }
-        observers.append(center.addObserver(forName: NSWindow.didDeminiaturizeNotification, object: window, queue: .main) { [weak self] _ in
-            MainActor.assumeIsolated { self?.updateOutsideClickDismissal() }
-        })
-        observers.append(center.addObserver(forName: WindowSurface.materialDidChangeNotification, object: nil, queue: .main) { [weak self] _ in
-            MainActor.assumeIsolated { self?.refreshAppearanceIfLoaded() }
-        })
-    }
-
-    private func updateOutsideClickDismissal() {
-        guard let window, window.isVisible, !window.isMiniaturized else {
-            outsideClickDismissal.hide()
-            return
-        }
-        outsideClickDismissal.show(contains: { [weak self] point in
-            self?.shouldKeepOpen(at: point) ?? false
-        }, dismiss: { [weak self] in
-            self?.close()
-        })
     }
 }
 
