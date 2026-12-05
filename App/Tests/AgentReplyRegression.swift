@@ -5727,18 +5727,14 @@ enum AgentReplyRegression {
         model.finishTask(conversationID: cid)
 
         try await Task.sleep(for: .milliseconds(60))
-        try capture("bubble1")
-        try await Task.sleep(for: .milliseconds(210))
-        try capture("bubble2")
-        try await Task.sleep(for: .milliseconds(210))
-        try capture("bubble3")
-        try await Task.sleep(for: .milliseconds(350))
+        try capture("arrived")
+        try await Task.sleep(for: .milliseconds(260))
         try capture("settled")
 
         precondition(!model.isRunning)
         let assistantTexts = model.items.filter { $0.kind == .assistant }.map(\.text)
         precondition(assistantTexts.count == 3, "Expected 3 split bubbles, got \(assistantTexts.count)")
-        print("Reply transition regression passed: captured thinking, bubble1, bubble2, bubble3, settled")
+        print("Reply transition regression passed: captured thinking, arrived, settled")
     }
 
     static func wideWindowLayoutRegression(app: AppModel, capturePrefix: String?) async throws {

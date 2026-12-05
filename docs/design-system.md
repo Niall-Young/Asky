@@ -38,7 +38,7 @@
 
 2026-11-25 气泡侧边悬停操作栏图标尺寸：AI 气泡侧边（贴表情 `ChatEmoji`、回复 `share_forward`、更多 `ellipsis.vertical`）与用户气泡侧边（更多、复制 `ChatCopy` / `checkmark`）图标统一由 14 pt 调整为 16 pt（复用 AI 输入框 `ApprovalModePicker.iconSize`），按钮本身点击与悬停区域保持 28 × 28 pt 不变，操作栏总宽与间距不变。
 
-2026-12-05 等待气泡到回复气泡逐条顶出动画（替代 2026-12-04 的整块延迟淡入过渡）：本轮回复完成后，视图层通过 `TranscriptReplyPacer` 按气泡逐条呈现（每条间隔 `210 ms`），彻底取消整块回复的延迟透明度过渡与缩放动画（避免与原生 `NSTextView` 叠加产生缩放畸变或闪屏）。等待三点气泡在首条回复出现时立即让位；每条新回复气泡以纯位移从左下方滑入落位（`offset: (-14, +12) → (0, 0)`，`.spring(duration: 0.24, bounce: 0)`，不叠加 `scaleEffect` 与 `opacity` 淡入），同时滚动视口通过 `smoothAlignLatestContent` 平滑将上方已有消息往上顶；历史加载与开启减少动态效果时跳过逐条延迟与位移。验证见[回复气泡逐条顶出动画验证](validation/2026-12-05-reply-bubble-stagger-reveal.md)。
+2026-12-05 回复气泡到达表现（对标微信 macOS / Telegram macOS / Chatbox 的稳态 IM 方案）：彻底移除单条气泡的缩放、斜向飞入、延迟透明度淡入与人为分批弹簧弹出（避免与原生 `NSTextView` 叠加产生闪烁或“duangduang”弹跳感）。等待三点气泡在回复完成时直接让位，回复气泡以实色稳态直接落在目标列；在可滚动会话中，仅由滚动视口通过 `smoothAlignLatestContent` 以无回弹 `easeOut` 平滑将上方已有消息往上推，开启减少动态效果时直接定位。验证见[回复气泡到达动画验证](validation/2026-12-05-reply-bubble-stagger-reveal.md)。
 
 2026-11-24 气泡表情回应样式与切换动效：去掉原有胶囊底板与白边描边容器，AI 对用户消息的表情回应（左下角）与用户对 AI 回复的表情回应（右下角）共用 `ChatReactionBadge`，直接以 18 pt emoji（24×24 pt 槽位，轻微悬浮阴影）跨气泡底边悬挂（横向外探 4 pt、纵向外探 12 pt，内侧仍完全位于底部留白内不遮挡正文）；可点击移除的用户表情保留悬停轻放大（1.12×）与按压缩放（0.88×）反馈。当用户将已有表情更换为另一个表情时，触发专属切换小动画：旧表情先斜向上剥离并微模糊淡出（180 ms），新表情紧随其后反向轻倾并经弹簧弹入落位（response 0.36 s / dampingFraction 0.46），同时背后由 `TimelineView` 逐帧绽放一圈随当前头像配色的柔和扩散环与 6 枚微光点（340 ms）；历史恢复与初始加载保持静止，开启减少动态效果时退化为短淡入淡出。
 
