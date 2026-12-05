@@ -829,10 +829,14 @@ private struct MemoryTopicsSubpage: View {
         _topics = State(initialValue: initialTopics)
     }
 
+    private var headerTitle: String {
+        topics.count == 1 ? topics[0].file : NSLocalizedString("主题记忆", comment: "")
+    }
+
     var body: some View {
         VStack(spacing: 0) {
             SettingsSubpageHeader(
-                title: NSLocalizedString("主题记忆", comment: ""),
+                title: headerTitle,
                 onBack: onBack
             )
 
@@ -872,6 +876,7 @@ private struct MemoryTopicsSubpage: View {
                             MemoryTopicDocumentCard(
                                 app: app,
                                 file: topic.file,
+                                showFileName: topics.count > 1,
                                 initialContent: topic.content,
                                 minEditorHeight: topics.count == 1 ? 260 : 180,
                                 onMetadataChanged: { reloadTopics() }
@@ -897,6 +902,7 @@ private struct MemoryTopicsSubpage: View {
 private struct MemoryTopicDocumentCard: View {
     @Bindable var app: AppModel
     let file: String
+    let showFileName: Bool
     let minEditorHeight: CGFloat
     let onMetadataChanged: () -> Void
 
@@ -910,12 +916,14 @@ private struct MemoryTopicDocumentCard: View {
     init(
         app: AppModel,
         file: String,
+        showFileName: Bool,
         initialContent: String,
         minEditorHeight: CGFloat,
         onMetadataChanged: @escaping () -> Void
     ) {
         self.app = app
         self.file = file
+        self.showFileName = showFileName
         self.minEditorHeight = minEditorHeight
         self.onMetadataChanged = onMetadataChanged
         _draft = State(initialValue: initialContent)
@@ -925,7 +933,7 @@ private struct MemoryTopicDocumentCard: View {
 
     var body: some View {
         SettingsMarkdownDocumentCard(
-            fileName: file,
+            fileName: showFileName ? file : nil,
             draft: $draft,
             placeholder: NSLocalizedString("主题记忆内容…", comment: ""),
             accessibilityLabel: file,

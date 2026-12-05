@@ -5,7 +5,7 @@
 ## 变更范围
 
 - `App/Sources/AgentSettingsView.swift`：
-  - `SoulEditorSubpage` 顶部导航标题直接显示 `SOUL.md`，`MemoryManagerSubpage` 顶部导航标题直接显示 `MEMORY.md`，并移除卡片上方重复的文件名标题行（`MemoryTopicsSubpage` 含多份主题文件，各卡片仍保留对应文件名）。
+  - `SoulEditorSubpage` 顶部导航标题直接显示 `SOUL.md`，`MemoryManagerSubpage` 顶部导航标题直接显示 `MEMORY.md`，`MemoryTopicsSubpage` 在仅有 1 份主题文件时顶栏直接显示该文件名（如 `projects.md`）并隐藏卡片上方重复的文件名标题行（多份主题文件时顶栏保持「主题记忆」，各卡片显示对应文件名）。
   - `SettingsMarkdownDocumentCard` 移除「编辑」切换按钮与只读态分支，默认打开即直接可编辑（使用 `SettingsMultilineTextEditor`，支持防抖自动保存、失焦/返回/退出时立即落盘）。
   - 将「在访达中显示」移至卡片下方左侧，将「恢复默认人设模板」（`SOUL.md`）与「删除」（主题记忆）移至卡片下方右侧。
 
