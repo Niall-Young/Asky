@@ -272,6 +272,11 @@ final class LauncherModel {
     }
     private(set) var results: [SearchResult] = []
     private(set) var isSearching = false
+    /// Bumped on every input change. Rows published for an older revision belong to a
+    /// superseded query, so they must neither stay on screen nor be executed.
+    private var inputRevision = 0
+    /// Revision the rows currently held in `results` were published for.
+    private var publishedRevision = 0
     private(set) var currencyConversion: CurrencyResult?
     private(set) var currencyConversions: [CurrencyResult] = []
     private(set) var currencyShowsAll = false
@@ -446,6 +451,7 @@ final class LauncherModel {
 
     /// Panel hidden: cancel work and drop result payloads (resource scope = panel).
     func reset() {
+        inputRevision += 1
         pluginCatalogTask?.cancel()
         pluginTask?.cancel()
         pluginRunID = nil
@@ -696,6 +702,7 @@ final class LauncherModel {
     }
 
     private func update() {
+        inputRevision += 1
         pluginTask?.cancel()
         pluginRunID = nil
         cachedRoute = .empty
@@ -964,12 +971,13 @@ final class LauncherModel {
             } else {
                 remainingSearchProviders = pendingCount
                 let text = query
+                let revision = inputRevision
                 searchTask = Task { [weak self] in
                     do { try await Task.sleep(for: .milliseconds(60)) }
                     catch { return }
-                    guard let self, !Task.isCancelled else { return }
+                    guard let self, !Task.isCancelled, revision == self.inputRevision else { return }
                     self.coordinator.query(text, excluding: excludedSources) { [weak self] batch in
-                        guard let self else { return }
+                        guard let self, revision == self.inputRevision else { return }
                         self.batches.removeAll { $0.provider == batch.provider }
                         self.batches.append(batch)
                         self.remainingSearchProviders = max(0, self.remainingSearchProviders - 1)
@@ -1027,9 +1035,11 @@ final class LauncherModel {
                 direct = commands
                 publish()
                 let appsProvider = apps
+                let revision = inputRevision
                 defaultAppsTask = Task { [weak self] in
                     let loadedApps = await appsProvider.defaultResults(limit: Self.defaultExpandedAppLimit)
                     guard !Task.isCancelled, let self,
+                          revision == self.inputRevision,
                           self.isShowingDefaultExpandedResults,
                           self.launcherWindowMode == .expanded,
                           self.filter == .all, !self.hasScope,
@@ -1088,19 +1098,20 @@ final class LauncherModel {
         guard pluginRunID == nil else { return }
         let text = pluginText
         let runID = UUID()
+        let revision = inputRevision
         pluginRunID = runID
         isSearching = true
-        if !debounce {
-            direct = []
-            publish()
-        }
+        // A debounced run must not leave the previous query's rows actionable either.
+        direct = []
+        publish()
         pluginTask = Task { [weak self] in
             guard let self else { return }
             if debounce {
                 do { try await Task.sleep(for: .milliseconds(80)) } catch { return }
             }
             let result = await self.app.tools.runPluginCommand(id: entry.id, query: text)
-            guard !Task.isCancelled, self.pluginRunID == runID, self.pluginScope == entry, self.pluginText == text else { return }
+            guard !Task.isCancelled, revision == self.inputRevision, self.pluginRunID == runID,
+                  self.pluginScope == entry, self.pluginText == text else { return }
             self.pluginRunID = nil
             self.isSearching = false
             if result.status == .completed, let output = result.output ?? result.readback {
@@ -1122,6 +1133,7 @@ final class LauncherModel {
 
     private func searchWindows() {
         let text = inputText
+        let revision = inputRevision
         batches = []
         if let cached = windowSnapshot {
             isSearching = false
@@ -1133,20 +1145,25 @@ final class LauncherModel {
         }
         isSearching = true
         remainingSearchProviders = 1
+        // The first snapshot needs accessibility access and takes time; drop the previous
+        // query's rows so Return cannot switch to a window that no longer matches the input.
+        direct = []
+        publish()
         searchTask = Task { [weak self] in
             do {
                 guard let self else { return }
                 let snapshot = try await ToolService.launcherWindows()
-                guard !Task.isCancelled, self.filter == .windows, self.inputText == text else { return }
+                guard !Task.isCancelled, revision == self.inputRevision,
+                      self.filter == .windows, self.inputText == text else { return }
                 self.windowSnapshot = snapshot
                 self.observeWindowTerminations()
                 self.direct = self.windowSearchResults(from: snapshot.entries, query: text)
                 self.status = self.direct.isEmpty ? NSLocalizedString("没有匹配的窗口", comment: "") : nil
             } catch {
-                guard let self, !Task.isCancelled, self.filter == .windows else { return }
+                guard let self, !Task.isCancelled, revision == self.inputRevision, self.filter == .windows else { return }
                 self.status = NSLocalizedString("请在系统设置中授予 Asky 辅助功能权限后重新搜索窗口", comment: "")
             }
-            guard let self, !Task.isCancelled else { return }
+            guard let self, !Task.isCancelled, revision == self.inputRevision else { return }
             self.isSearching = false
             self.remainingSearchProviders = 0
             self.publish()
@@ -1158,27 +1175,28 @@ final class LauncherModel {
     private func searchFolder(_ folder: URL) {
         let text = folderText
         let excluded = app.settings.excludedDirectories
-        let changedFolder = lastSearchedFolder != folder
+        let revision = inputRevision
         lastSearchedFolder = folder
         batches = []
         isSearching = true
         remainingSearchProviders = 1
-        if changedFolder {
-            direct = []
-            publish()
-        }
+        // Same rule as scoped browser search: rows from the previous query must not stay
+        // actionable while the replacement folder query is still debouncing.
+        direct = []
+        publish()
         searchTask = Task { [weak self] in
             do {
                 if !text.isEmpty { try await Task.sleep(for: .milliseconds(60)) }
                 let rows = try await ToolService.searchLauncherFolder(folder, query: text, excluded: excluded)
-                guard let self, !Task.isCancelled, self.folderScope == folder, self.folderText == text else { return }
+                guard let self, !Task.isCancelled, revision == self.inputRevision,
+                      self.folderScope == folder, self.folderText == text else { return }
                 self.direct = rows
                 self.isSearching = false
                 self.remainingSearchProviders = 0
                 self.status = rows.isEmpty ? NSLocalizedString("文件夹中没有匹配项目", comment: "") : nil
                 self.publish()
             } catch {
-                guard let self, !Task.isCancelled else { return }
+                guard let self, !Task.isCancelled, revision == self.inputRevision else { return }
                 self.isSearching = false
                 self.remainingSearchProviders = 0
                 self.status = NSLocalizedString("无法读取文件夹，请检查访问权限或文件夹是否已移动。", comment: "")
@@ -1190,6 +1208,7 @@ final class LauncherModel {
     private func searchScopedBrowser(_ text: String) {
         let searchingTabs = inputState.tabs
         let scopedCoordinator = searchingTabs ? tabCoordinator : bookmarkCoordinator
+        let revision = inputRevision
         direct = []
         let hasText = !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         if searchingTabs, hasText, searchProviders == nil, scopedCoordinator != nil,
@@ -1202,22 +1221,27 @@ final class LauncherModel {
         }
         isSearching = hasText && scopedCoordinator != nil
         remainingSearchProviders = isSearching ? 1 : 0
-        if isSearching, let coordinator = scopedCoordinator {
-            searchTask = Task { [weak self] in
-                do { try await Task.sleep(for: .milliseconds(60)) }
-                catch { return }
-                guard let self, !Task.isCancelled else { return }
-                coordinator.query(text) { [weak self] batch in
-                    guard let self, searchingTabs ? self.inputState.tabs : self.inputState.bookmarks else { return }
-                    self.batches = [batch]
-                    self.remainingSearchProviders = 0
-                    self.isSearching = false
-                    self.publish()
-                }
+        // Bookmarks and cache-missed tabs resolve asynchronously. Publish the empty state
+        // right away so the previous query's rows cannot be read as the new query's answer,
+        // and cannot be opened with Return while the debounce or the provider is still running.
+        batches = []
+        publish()
+        guard isSearching, let coordinator = scopedCoordinator else { return }
+        searchTask = Task { [weak self] in
+            do { try await Task.sleep(for: .milliseconds(60)) }
+            catch { return }
+            guard let self, !Task.isCancelled, revision == self.inputRevision else { return }
+            coordinator.query(text) { [weak self] batch in
+                // A batch that arrives after the query moved on belongs to a superseded
+                // search and must never replace the newer query's rows.
+                guard let self, revision == self.inputRevision,
+                      searchingTabs ? self.inputState.tabs : self.inputState.bookmarks,
+                      self.inputState.text == text else { return }
+                self.batches = [batch]
+                self.remainingSearchProviders = 0
+                self.isSearching = false
+                self.publish()
             }
-        } else {
-            batches = []
-            publish()
         }
     }
 
@@ -1264,6 +1288,7 @@ final class LauncherModel {
     }
 
     private func publish() {
+        publishedRevision = inputRevision
         var merged = direct + ResultMerger.merge(batches, limit: filter.displayLimit)
         if filter == .all, !hasScope, case .search(let text) = cachedRoute {
             let normalizedText = FuzzyMatch.normalize(text)
@@ -1409,7 +1434,9 @@ final class LauncherModel {
             guard !text.isEmpty else { return }
             onAskAI(text)
         case .executeSelection:
-            guard results.indices.contains(selection) else { return }
+            // A row that belongs to a superseded query must never be opened, even if the
+            // replacement search is still debouncing or waiting on its provider.
+            guard !hasStaleResults, results.indices.contains(selection) else { return }
             execute(results[selection], action: results[selection].primaryAction)
         }
     }
@@ -1760,8 +1787,12 @@ extension LauncherModel {
         return false
     }
 
+    /// True while a debounced or provider search for a newer query has not published yet,
+    /// so the rows still on screen describe an older query.
+    var hasStaleResults: Bool { publishedRevision != inputRevision }
+
     var selectedActionResult: SearchResult? {
-        guard terminal == nil, results.indices.contains(selection) else { return nil }
+        guard !hasStaleResults, terminal == nil, results.indices.contains(selection) else { return nil }
         return results[selection]
     }
 
