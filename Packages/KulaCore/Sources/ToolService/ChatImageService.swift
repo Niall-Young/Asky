@@ -21,6 +21,8 @@ public actor ChatImageService {
 
     public static let shared = ChatImageService()
     private let session: URLSession
+    private let policy: PublicFetchPolicy
+    private let transfer: any PublicFetchTransferring
     private var cache: [URL: CachedImage] = [:]
     private var order: [URL] = []
     private var cacheBytes = 0
@@ -38,10 +40,19 @@ public actor ChatImageService {
         configuration.httpCookieStorage = nil
         configuration.urlCredentialStorage = nil
         configuration.urlCache = nil
-        session = URLSession(configuration: configuration, delegate: PublicPageRedirects(), delegateQueue: nil)
+        // Image URLs come from untrusted pages, so the connection itself must reach approved addresses only.
+        configuration.protocolClasses = [PinnedPublicFetchProtocol.self]
+        session = URLSession(configuration: configuration, delegate: PublicPageRedirects(policy: .shared), delegateQueue: nil)
+        policy = .shared
+        transfer = SystemFetchTransfer()
     }
 
-    init(session: URLSession) { self.session = session }
+    init(session: URLSession, policy: PublicFetchPolicy = .shared,
+         transfer: any PublicFetchTransferring = SystemFetchTransfer()) {
+        self.session = session
+        self.policy = policy
+        self.transfer = transfer
+    }
 
     public static func supports(_ url: URL) -> Bool {
         ["https", "http"].contains(url.scheme?.lowercased() ?? "") && url.host != nil
@@ -146,13 +157,18 @@ public actor ChatImageService {
 
     private func remoteData(from url: URL) async throws -> Data {
         guard Self.supports(url) else { throw URLError(.unsupportedURL) }
+        // Image URLs come from untrusted page content, so the first request is gated exactly like
+        // every redirect hop, immediately before the connection attempt.
+        try policy.validate(url)
         var request = URLRequest(url: url)
         request.setValue("Asky/1.0", forHTTPHeaderField: "User-Agent")
         request.setValue("image/*", forHTTPHeaderField: "Accept")
+        request = request.stamped(PublicFetchStamp(policy: policy, transfer: transfer,
+                                                   maxBodyBytes: Self.downloadLimit, timeout: .seconds(30)))
         let (bytes, response) = try await session.bytes(for: request)
         guard let response = response as? HTTPURLResponse,
               (200..<300).contains(response.statusCode),
-              response.url.map(Self.supports) == true else { throw URLError(.badServerResponse) }
+              let finalURL = response.url, policy.allows(finalURL) else { throw URLError(.badServerResponse) }
         guard response.expectedContentLength <= Self.downloadLimit else { throw URLError(.dataLengthExceedsMaximum) }
         var data = Data()
         for try await byte in bytes {
