@@ -127,4 +127,66 @@ import LocalStore
         #expect(!page.hasMore)
     }
 
+    @Test func indexesCopiedImageTextWithVisionOCRForSearch() async throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = ClipboardStore(try LocalStore(inMemoryWithRoot: root))
+        let imgDir = root.appending(path: "images")
+
+        let posterPNG = try renderTextPNG("春季新品发布会\nHello Poster 9527")
+        let blankPNG = try renderTextPNG("")
+
+        ClipboardAccess.storeImage(posterPNG, in: imgDir, store: store,
+                                   sourceApp: "Preview", sourceBundleID: "com.apple.Preview",
+                                   contentHash: "poster-ocr")
+        ClipboardAccess.storeImage(blankPNG, in: imgDir, store: store,
+                                   sourceApp: "Preview", sourceBundleID: "com.apple.Preview",
+                                   contentHash: "blank-ocr")
+
+        #expect(store.imagesNeedingOCR().count == 2)
+        let indexed = await ClipboardAccess.indexPendingImagesOCR(in: store)
+        #expect(indexed == 2)
+        #expect(store.imagesNeedingOCR().isEmpty)
+
+        let poster = try #require(store.recent(limit: 10).first { $0.contentHash == "poster-ocr" })
+        let blank = try #require(store.recent(limit: 10).first { $0.contentHash == "blank-ocr" })
+        #expect(blank.ocrText == "")
+        let recognized = try #require(poster.ocrText)
+        #expect(!recognized.isEmpty)
+
+        for query in ["春季", "发布会", "Hello", "poster", "9527", "春季 Poster", "图片 发布会", "chunji", "fabuhui"] {
+            #expect(ClipboardAccess.search(in: store, query: query).map(\.id) == [poster.id],
+                    "query=\(query) ocr=\(recognized)")
+        }
+        #expect(ClipboardAccess.search(in: store, query: "完全无关的关键词").isEmpty)
+    }
+
+    private func renderTextPNG(_ text: String) throws -> Data {
+        let width = 800
+        let height = 320
+        let bitmap = try #require(NSBitmapImageRep(
+            bitmapDataPlanes: nil, pixelsWide: width, pixelsHigh: height,
+            bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+            colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0
+        ))
+        NSGraphicsContext.saveGraphicsState()
+        defer { NSGraphicsContext.restoreGraphicsState() }
+        NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: bitmap)
+        NSColor.white.setFill()
+        NSBezierPath.fill(NSRect(x: 0, y: 0, width: width, height: height))
+        if !text.isEmpty {
+            let paragraph = NSMutableParagraphStyle()
+            paragraph.lineSpacing = 14
+            let attributes: [NSAttributedString.Key: Any] = [
+                .font: NSFont.systemFont(ofSize: 48, weight: .semibold),
+                .foregroundColor: NSColor.black,
+                .paragraphStyle: paragraph,
+            ]
+            NSAttributedString(string: text, attributes: attributes)
+                .draw(in: NSRect(x: 40, y: 40, width: width - 80, height: height - 80))
+        }
+        return try #require(bitmap.representation(using: .png, properties: [:]))
+    }
+
 }

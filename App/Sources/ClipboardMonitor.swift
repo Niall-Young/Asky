@@ -12,6 +12,7 @@ final class ClipboardMonitor {
 
     private let app: AppModel
     private var timer: Timer?
+    private var ocrBackfillTask: Task<Void, Never>?
     private var lastCleanup = Date.distantPast
     private var lastChange = ClipboardAccess.changeCount
 
@@ -26,11 +27,19 @@ final class ClipboardMonitor {
         t.tolerance = 0.25
         RunLoop.main.add(t, forMode: .common)
         timer = t
+        if app.settings.clipboardEnabled {
+            let store = app.clipboardStore
+            ocrBackfillTask = Task.detached(priority: .background) {
+                await ClipboardAccess.indexPendingImagesOCR(in: store)
+            }
+        }
     }
 
     func stop() {
         timer?.invalidate()
         timer = nil
+        ocrBackfillTask?.cancel()
+        ocrBackfillTask = nil
     }
 
     private func poll() {
@@ -71,6 +80,7 @@ final class ClipboardMonitor {
                 ClipboardAccess.storeImage(data, in: dir, store: store, sourceApp: sourceApp,
                     sourceBundleID: sourceBundleID, contentHash: Self.hash(data),
                     sourceFilePaths: sourceFilePaths)
+                await ClipboardAccess.indexPendingImagesOCR(in: store)
             }
         }
     }

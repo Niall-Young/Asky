@@ -89,6 +89,8 @@ public enum Schema {
         CREATE INDEX IF NOT EXISTS conversations_updated ON conversations(updated_at DESC);
         CREATE INDEX IF NOT EXISTS executions_lookup ON executions(origin, tool, status, updated_at DESC);
         """,
+        // v9: locally recognized text extracted from clipboard images for search.
+        "ALTER TABLE clipboard ADD COLUMN ocr_text TEXT;",
     ]
 
     public static func migrate(_ db: Database) throws {

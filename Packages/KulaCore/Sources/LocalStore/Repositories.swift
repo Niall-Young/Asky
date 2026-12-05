@@ -622,6 +622,8 @@ public struct ClipboardItem: Sendable, Hashable, Identifiable {
     public var id: String
     public var kind: ClipboardKind
     public var text: String?
+    /// Locally recognized text extracted from image records for search (`nil` = pending, `""` = none found).
+    public var ocrText: String?
     public var filePath: String?
     /// Original file references; never owned or deleted by clipboard history.
     public var filePaths: [String]
@@ -649,12 +651,14 @@ public struct ClipboardItem: Sendable, Hashable, Identifiable {
         }
     }
 
-    public init(id: String = UUID().uuidString, kind: ClipboardKind, text: String? = nil, filePath: String? = nil,
-                thumbPath: String? = nil, filePaths: [String] = [], byteSize: Int, sourceApp: String? = nil, sourceBundleID: String? = nil,
+    public init(id: String = UUID().uuidString, kind: ClipboardKind, text: String? = nil, ocrText: String? = nil,
+                filePath: String? = nil, thumbPath: String? = nil, filePaths: [String] = [], byteSize: Int,
+                sourceApp: String? = nil, sourceBundleID: String? = nil,
                 pinned: Bool = false, contentHash: String, createdAt: Date = Date()) {
         self.id = id
         self.kind = kind
         self.text = text
+        self.ocrText = ocrText
         self.filePath = filePath
         self.thumbPath = thumbPath
         self.filePaths = filePaths.isEmpty && kind == .file ? filePath.map { [$0] } ?? [] : filePaths
@@ -685,7 +689,8 @@ public struct ClipboardStore: Sendable {
     /// Inserts, or bumps the existing row with the same content hash to the top.
     public func insert(_ item: ClipboardItem) throws {
         try db.transaction {
-            if let existing = try db.query("SELECT id FROM clipboard WHERE content_hash = ? LIMIT 1", [item.contentHash]).first?.string("id") {
+            if let existingRow = try db.query("SELECT id, text, ocr_text FROM clipboard WHERE content_hash = ? LIMIT 1", [item.contentHash]).first,
+               let existing = existingRow.string("id") {
                 if !item.filePaths.isEmpty {
                     try db.run("UPDATE clipboard SET created_at = ?, source_app = ?, source_bundle_id = ?, file_paths_json = ? WHERE id = ?",
                                [item.createdAt, item.sourceApp, item.sourceBundleID, JSONText.encode(item.filePaths), existing])
@@ -693,15 +698,53 @@ public struct ClipboardStore: Sendable {
                     try db.run("UPDATE clipboard SET created_at = ?, source_app = ?, source_bundle_id = ? WHERE id = ?",
                                [item.createdAt, item.sourceApp, item.sourceBundleID, existing])
                 }
+                if existingRow.string("ocr_text") == nil, let ocrText = item.ocrText {
+                    try db.run("UPDATE clipboard SET ocr_text = ? WHERE id = ?", [ocrText, existing])
+                    try rebuildFTS(id: existing, text: existingRow.string("text"), ocrText: ocrText)
+                }
                 return
             }
             try db.run("""
-                INSERT INTO clipboard(id, kind, text, file_path, thumb_path, byte_size, source_app, source_bundle_id, pinned, content_hash, created_at, file_paths_json)
-                VALUES(?,?,?,?,?,?,?,?,?,?,?,?)
-                """, [item.id, item.kind.rawValue, item.text, item.filePath, item.thumbPath, item.byteSize, item.sourceApp,
+                INSERT INTO clipboard(id, kind, text, ocr_text, file_path, thumb_path, byte_size, source_app, source_bundle_id, pinned, content_hash, created_at, file_paths_json)
+                VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)
+                """, [item.id, item.kind.rawValue, item.text, item.ocrText, item.filePath, item.thumbPath, item.byteSize, item.sourceApp,
                       item.sourceBundleID, item.pinned, item.contentHash, item.createdAt, JSONText.encode(item.filePaths)])
-            if let t = item.text { try db.run("INSERT INTO clipboard_fts(id, text) VALUES(?,?)", [item.id, t]) }
+            if let indexed = Self.indexedText(text: item.text, ocrText: item.ocrText) {
+                try db.run("INSERT INTO clipboard_fts(id, text) VALUES(?,?)", [item.id, indexed])
+            }
         }
+    }
+
+    /// Saves recognized OCR text for an image record and refreshes its full-text search entry.
+    public func updateOCRText(_ ocrText: String, for id: String) throws {
+        try db.transaction {
+            guard let row = try db.query("SELECT text FROM clipboard WHERE id = ? LIMIT 1", [id]).first else { return }
+            try db.run("UPDATE clipboard SET ocr_text = ? WHERE id = ?", [ocrText, id])
+            try rebuildFTS(id: id, text: row.string("text"), ocrText: ocrText)
+        }
+    }
+
+    /// Non-expired image records that have not yet been processed by local OCR, newest first.
+    public func imagesNeedingOCR(limit: Int = 50, now: Date = Date()) -> [ClipboardItem] {
+        guard limit > 0 else { return [] }
+        let cutoff = now.addingTimeInterval(-retentionInterval)
+        return ((try? db.query("""
+            SELECT * FROM clipboard
+            WHERE kind = 'image' AND ocr_text IS NULL AND created_at > ?
+            ORDER BY created_at DESC, id DESC LIMIT ?
+            """, [cutoff, limit])) ?? []).map(Self.decode)
+    }
+
+    private func rebuildFTS(id: String, text: String?, ocrText: String?) throws {
+        try db.run("DELETE FROM clipboard_fts WHERE id = ?", [id])
+        if let indexed = Self.indexedText(text: text, ocrText: ocrText) {
+            try db.run("INSERT INTO clipboard_fts(id, text) VALUES(?,?)", [id, indexed])
+        }
+    }
+
+    private static func indexedText(text: String?, ocrText: String?) -> String? {
+        let parts = [text, ocrText].compactMap { $0 }.filter { !$0.isEmpty }
+        return parts.isEmpty ? nil : parts.joined(separator: "\n")
     }
 
     public func item(id: String) -> ClipboardItem? {
@@ -752,12 +795,16 @@ public struct ClipboardStore: Sendable {
                 ORDER BY created_at DESC LIMIT ?
                 """, [FTSQuery.match(tokens), matchesImageTitle] + imageNameArguments + [limit])) ?? []
         } else {
-            let clause = tokens.map { _ in "text LIKE ? ESCAPE '\\'" }.joined(separator: " AND ")
+            let clause = tokens.map { _ in "(text LIKE ? ESCAPE '\\' OR ocr_text LIKE ? ESCAPE '\\')" }.joined(separator: " AND ")
+            let likeArgs = tokens.flatMap { token -> [String] in
+                let pattern = FTSQuery.likePattern(token)
+                return [pattern, pattern]
+            }
             rows = (try? db.query("""
                 SELECT c.* FROM clipboard c WHERE (\(clause))
                     OR (c.kind = 'image' AND (? OR (\(imageNameClause))))
                 ORDER BY created_at DESC LIMIT ?
-                """, tokens.map { FTSQuery.likePattern($0) } + [matchesImageTitle] + imageNameArguments + [limit])) ?? []
+                """, likeArgs + [matchesImageTitle] + imageNameArguments + [limit])) ?? []
         }
         return rows.map(Self.decode)
     }
@@ -820,7 +867,7 @@ public struct ClipboardStore: Sendable {
 
     static func decode(_ r: Row) -> ClipboardItem {
         ClipboardItem(id: r.string("id") ?? "", kind: ClipboardKind(rawValue: r.string("kind") ?? "") ?? .text,
-                      text: r.string("text"), filePath: r.string("file_path"), thumbPath: r.string("thumb_path"),
+                      text: r.string("text"), ocrText: r.string("ocr_text"), filePath: r.string("file_path"), thumbPath: r.string("thumb_path"),
                       filePaths: JSONText.decode(r.string("file_paths_json"), as: [String].self) ?? [],
                       byteSize: r.int("byte_size") ?? 0, sourceApp: r.string("source_app"),
                       sourceBundleID: r.string("source_bundle_id"), pinned: r.bool("pinned"),

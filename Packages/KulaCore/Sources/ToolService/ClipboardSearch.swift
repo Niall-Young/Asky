@@ -50,7 +50,7 @@ extension ClipboardAccess {
         case .image: kindNames = "图片 Image Images"
         case .file: kindNames = "文件 File Files"
         }
-        let basic = [item.text, item.kind == .image ? item.imageTitle : nil, item.sourceApp, kindNames]
+        let basic = [item.text, item.ocrText, item.kind == .image ? item.imageTitle : nil, item.sourceApp, kindNames]
             .compactMap { $0 }.joined(separator: " ")
         var unmatched = tokens.filter { !basic.localizedCaseInsensitiveContains($0.raw) }
         if unmatched.isEmpty { return true }
