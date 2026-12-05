@@ -4197,7 +4197,27 @@ enum AgentReplyRegression {
         let bodyPoint = NSPoint(x: content.bounds.midX, y: content.bounds.midY)
         let bodyHit = content.hitTest(bodyPoint)
         precondition(bodyHit.map { !String(describing: type(of: $0)).contains("DragView") } == true,
-                     "Body transcript below header must not be covered by DragView, got: \(String(describing: bodyHit))")
+                     "Body transcript text below header must not be covered by DragView, got: \(String(describing: bodyHit))")
+        // Verify blank transcript background in a short non-empty conversation is also draggable.
+        let shortRoot = FileManager.default.temporaryDirectory.appending(path: "Asky-header-drag-short-\(UUID())")
+        defer { try? FileManager.default.removeItem(at: shortRoot) }
+        let shortApp = try AppModel(root: shortRoot)
+        let shortStore = ConversationStore(shortApp.store)
+        let shortCID = try shortStore.create(title: "Short drag")
+        try shortStore.append(conversationID: shortCID, role: "user", text: "短消息")
+        let shortModel = AgentModel(app: shortApp)
+        shortModel.open(shortCID)
+        let shortController = AgentWindowController(model: shortModel, presentation: WindowPresentation())
+        shortController.show()
+        let shortWindow = NSApp.windows.last { $0.title == "Asky AI" && $0 !== window }!
+        defer { shortWindow.orderOut(nil) }
+        try await Task.sleep(for: .milliseconds(400))
+        let shortContent = shortWindow.contentView!
+        shortContent.layoutSubtreeIfNeeded()
+        let shortBlankPoint = NSPoint(x: shortContent.bounds.midX, y: shortContent.bounds.midY)
+        let shortBlankHit = shortContent.hitTest(shortBlankPoint)
+        precondition(shortBlankHit.map { String(describing: type(of: $0)).contains("DragView") } == true,
+                     "Blank transcript background in non-empty conversation must hit WindowDragArea.DragView, got: \(String(describing: shortBlankHit))")
         // Also verify empty conversation header dragging.
         let emptyRoot = FileManager.default.temporaryDirectory.appending(path: "Asky-header-drag-empty-\(UUID())")
         defer { try? FileManager.default.removeItem(at: emptyRoot) }
@@ -4205,7 +4225,7 @@ enum AgentReplyRegression {
         let emptyModel = AgentModel(app: emptyApp)
         let emptyController = AgentWindowController(model: emptyModel, presentation: WindowPresentation())
         emptyController.show()
-        let emptyWindow = NSApp.windows.last { $0.title == "Asky AI" && $0 !== window }!
+        let emptyWindow = NSApp.windows.last { $0.title == "Asky AI" && $0 !== window && $0 !== shortWindow }!
         defer { emptyWindow.orderOut(nil) }
         try await Task.sleep(for: .milliseconds(350))
         let emptyContent = emptyWindow.contentView!
@@ -4214,7 +4234,7 @@ enum AgentReplyRegression {
         let emptyHit = emptyContent.hitTest(emptyTopCenter)
         precondition(emptyHit.map { String(describing: type(of: $0)).contains("DragView") } == true,
                      "Header top-center must hit WindowDragArea.DragView in empty conversation, got: \(String(describing: emptyHit))")
-        print("Header drag passed: non-empty scrolled header, toolbar buttons, body transcript, and empty conversation header")
+        print("Header drag passed: non-empty scrolled header, toolbar buttons, body transcript, blank transcript area, and empty conversation header")
     }
 
     static func windowPresentationRegression() async throws {

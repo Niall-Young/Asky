@@ -1214,22 +1214,25 @@ private struct CompatibleTranscriptScroll<Content: View>: View {
     var body: some View {
         ScrollView {
             content.background {
-                TranscriptPosition(viewport: viewport, scrollActivity: scrollActivity,
-                                   initialReplyID: isWaiting ? nil : completedReplyID,
-                                   detectsScrollWheel: !useModernScroll,
-                                   onChange: { [bottomState] atBottom in
-                                       bottomState.update(atBottom)
-                                   },
-                                   onUserScroll: {
-                                       cancelAlignmentTasks()
-                                       viewport.followsLatestContent = false
-                                       viewport.readerMoved = true
-                                       if viewport.isScrollable {
-                                           composerCompact.collapse()
-                                       }
-                                   },
-                                   onNearTop: onNearTop,
-                                   onNearBottom: onNearBottom)
+                ZStack {
+                    WindowDragArea()
+                    TranscriptPosition(viewport: viewport, scrollActivity: scrollActivity,
+                                       initialReplyID: isWaiting ? nil : completedReplyID,
+                                       detectsScrollWheel: !useModernScroll,
+                                       onChange: { [bottomState] atBottom in
+                                           bottomState.update(atBottom)
+                                       },
+                                       onUserScroll: {
+                                           cancelAlignmentTasks()
+                                           viewport.followsLatestContent = false
+                                           viewport.readerMoved = true
+                                           if viewport.isScrollable {
+                                               composerCompact.collapse()
+                                           }
+                                       },
+                                       onNearTop: onNearTop,
+                                       onNearBottom: onNearBottom)
+                }
             }
         }
         .coordinateSpace(name: "transcriptScroll")
@@ -2225,6 +2228,8 @@ private struct TranscriptPosition: NSViewRepresentable {
         private weak var observedScroll: NSScrollView?
         nonisolated(unsafe) private var wheelMonitor: Any?
         private var updateScheduled = false
+
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
 
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
