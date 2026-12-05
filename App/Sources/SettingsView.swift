@@ -987,22 +987,12 @@ private struct SearchNavigationSettings: View {
                     value: String(format: NSLocalizedString("%d 个文件夹", comment: ""), app.settings.fileScopes.count)
                 ) {
                     route = .includedFolders
-                } leading: {
-                    Image(systemName: "folder")
-                        .font(.system(size: 15, weight: .medium))
-                        .foregroundStyle(ThemeColor.kTextSubtle)
-                        .frame(width: 24, height: 24)
                 }
                 SettingsNavigationRow(
                     NSLocalizedString("排除的目录名", comment: ""),
                     value: String(format: NSLocalizedString("%d 项", comment: ""), app.settings.excludedDirectories.count)
                 ) {
                     route = .excludedDirectories
-                } leading: {
-                    Image(systemName: "folder.badge.minus")
-                        .font(.system(size: 15, weight: .medium))
-                        .foregroundStyle(ThemeColor.kTextSubtle)
-                        .frame(width: 24, height: 24)
                 }
             } header: {
                 Text(NSLocalizedString("搜索范围", comment: ""))
