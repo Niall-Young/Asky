@@ -285,6 +285,7 @@ private final class CurlRun: @unchecked Sendable {
     private var headerLines: [String] = []
     private var response: HTTPURLResponse?
     private var streaming = true
+    private var suppressed = false
     private var delivered = 0
     private var truncated = false
     private var body = Data()
@@ -310,11 +311,13 @@ private final class CurlRun: @unchecked Sendable {
         defer { asky_curl_free(handle) }
         try configure(handle)
         let outcome = asky_curl_perform(handle)
-        let snapshot: (response: HTTPURLResponse?, body: Data, truncated: Bool, cancelled: Bool) = lock.withLock {
-            (response, body, truncated, cancelled)
+        let snapshot: (response: HTTPURLResponse?, body: Data, truncated: Bool, suppressed: Bool, cancelled: Bool) = lock.withLock {
+            (response, body, truncated, suppressed, cancelled)
         }
-        // A budget stop aborts the transfer on purpose: that is a truncated read, not a failure.
-        if outcome == ASKY_CURL_OK || (outcome == ASKY_CURL_WRITE_ERROR && snapshot.truncated) {
+        // A budget stop, or a stop on a hop the caller follows itself, aborts the transfer on purpose:
+        // both are usable results, not failures.
+        let endedEarly = snapshot.truncated || snapshot.suppressed
+        if outcome == ASKY_CURL_OK || (endedEarly && (outcome == ASKY_CURL_WRITE_ERROR || outcome == ASKY_CURL_ABORTED)) {
             guard let response = snapshot.response else { throw URLError(.badServerResponse) }
             return PublicHTTPResult(response: response, body: snapshot.body, truncated: snapshot.truncated)
         }
@@ -342,6 +345,8 @@ private final class CurlRun: @unchecked Sendable {
             try apply(asky_curl_set_proxy(handle, "\(scheme)://\(proxy.address.curlLiteral):\(proxy.port)"))
             // CURLPROXY_SOCKS5 hands the proxy an address, never a name to resolve.
             try apply(asky_curl_set_proxy_type(handle, proxy.kind == .http ? ASKY_PROXY_HTTP : ASKY_PROXY_SOCKS5))
+            // The route came from the system decision, so an inherited no_proxy/NO_PROXY must not skip it.
+            try apply(asky_curl_set_no_proxy(handle, ""))
         } else {
             // An empty proxy keeps curl from picking one up from the environment.
             try apply(asky_curl_set_proxy(handle, ""))
@@ -425,8 +430,10 @@ private final class CurlRun: @unchecked Sendable {
         var result = count
         lock.lock()
         if !streaming {
+            // The caller follows this hop itself: stop here instead of downloading a body nobody
+            // reads, which would burn the byte budget and the overall deadline before the redirect.
             lock.unlock()
-            return count
+            return 0
         }
         let room = attempt.maxBodyBytes - delivered
         if room <= 0 {
@@ -496,12 +503,14 @@ private final class CurlRun: @unchecked Sendable {
         lock.withLock {
             self.response = response
             streaming = streams
+            suppressed = !streams
         }
         onResponse(response)
     }
 
     func progress() -> Int32 {
-        if lock.withLock({ cancelled }) { return 1 }
+        let stop: Bool = lock.withLock { cancelled || suppressed }
+        if stop { return 1 }
         return ContinuousClock.now >= deadline ? 1 : 0
     }
 }

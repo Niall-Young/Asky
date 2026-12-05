@@ -55,6 +55,10 @@ int asky_curl_set_proxy_type(asky_curl_handle *handle, int kind) {
     return (int)curl_easy_setopt(handle->easy, CURLOPT_PROXYTYPE, value);
 }
 
+int asky_curl_set_no_proxy(asky_curl_handle *handle, const char *hosts) {
+    return (int)curl_easy_setopt(handle->easy, CURLOPT_NOPROXY, hosts);
+}
+
 int asky_curl_set_follow_location(asky_curl_handle *handle, int follow) {
     return (int)curl_easy_setopt(handle->easy, CURLOPT_FOLLOWLOCATION, (long)follow);
 }

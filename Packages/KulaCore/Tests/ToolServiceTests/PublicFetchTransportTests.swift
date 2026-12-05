@@ -1158,4 +1158,47 @@ private func headerValue(_ head: String, _ name: String) -> String? {
         #expect(head.hasPrefix("CONNECT 127.0.0.1:443 HTTP/1.1\r\n"),
                 "the tunnel asks for the approved address, not the domain")
     }
+
+    @Test func wireASuppressedHopEndsOnItsHeadersInsteadOfReadingTheBody() async throws {
+        // The caller follows this hop itself, so the transfer must stop at the redirect headers.
+        // The server declares far more body than it sends: reading it to the end would fail.
+        let server = try LoopbackServer { _, _ in
+            httpResponse(302, headers: ["Location": "http://other.example.com/next"],
+                         body: "moved", declaredLength: 1_000_000)
+        }
+        let url = try #require(URL(string: "http://page.example.com:\(server.port)/redirect"))
+        let attempt = PublicFetchAttempt(url: url, address: ResolvedAddress(literal: "127.0.0.1")!,
+                                         maxBodyBytes: 64 * 1024, timeout: .seconds(10))
+
+        let result = try await SystemFetchTransfer().perform(attempt, onResponse: { _ in },
+                                                             streamsBody: { _ in false }, onBody: { _ in })
+        #expect(result.response.statusCode == 302, "a followed hop still reports its redirect")
+        #expect(result.body.isEmpty, "no body is read for a hop the caller follows itself")
+        #expect(!result.truncated, "stopping on the headers is not a budget truncation")
+    }
+
+    @Test func wireAnExplicitProxyIsNotBypassedByTheNoProxyEnvironment() async throws {
+        let proxy = try LoopbackProxyServer(directResponse: httpResponse(200, body: "proxied"))
+        let url = try #require(URL(string: "http://page.example.com/a"))
+        let attempt = PublicFetchAttempt(url: url, address: ResolvedAddress(literal: "127.0.0.1")!,
+                                         proxy: PublicFetchProxyHop(kind: .http,
+                                                                   address: ResolvedAddress(literal: "127.0.0.1")!,
+                                                                   port: proxy.port),
+                                         maxBodyBytes: 64 * 1024, timeout: .seconds(10))
+        setenv("no_proxy", "*", 1)
+        setenv("NO_PROXY", "*", 1)
+        defer {
+            unsetenv("no_proxy")
+            unsetenv("NO_PROXY")
+        }
+
+        let result = try await SystemFetchTransfer().perform(attempt, onResponse: { _ in },
+                                                             streamsBody: { _ in true }, onBody: { _ in })
+        #expect(result.response.statusCode == 200, "the explicit proxy must still carry the request")
+        let head = try #require(proxy.recordedRequestHeads.first,
+                                Comment(rawValue: "an inherited no_proxy must not skip the decided proxy"))
+        #expect(head.hasPrefix("GET http://127.0.0.1"),
+                "the proxy is asked for the approved address, never the domain")
+        #expect(head.contains("Host: page.example.com"), "the original host stays in the Host header")
+    }
 }

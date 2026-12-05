@@ -37,6 +37,7 @@ int asky_curl_set_url(asky_curl_handle *handle, const char *url);
 int asky_curl_set_connect_to(asky_curl_handle *handle, const char *entry);
 int asky_curl_set_proxy(asky_curl_handle *handle, const char *proxy);
 int asky_curl_set_proxy_type(asky_curl_handle *handle, int kind);
+int asky_curl_set_no_proxy(asky_curl_handle *handle, const char *hosts);
 int asky_curl_set_follow_location(asky_curl_handle *handle, int follow);
 int asky_curl_set_ssl_verify(asky_curl_handle *handle, int verifyPeer, int verifyHost);
 int asky_curl_set_ca_info(asky_curl_handle *handle, const char *path);
