@@ -204,7 +204,7 @@ private struct HeaderMenuRow: View {
 
     private var foreground: Color {
         if item.destructive {
-            return Color(nsColor: .systemRed)
+            return ThemeColor.kTextNegative.color(for: scheme)
         }
         return ThemeColor.kText.color(for: scheme)
     }
@@ -212,7 +212,7 @@ private struct HeaderMenuRow: View {
     private var highlightFill: Color {
         guard !item.disabled, hovered || keyboardFocused else { return .clear }
         return item.destructive
-            ? Color(nsColor: .systemRed).opacity(scheme == .dark ? 0.18 : 0.10)
+            ? ThemeColor.kTextNegative.color(for: scheme).opacity(scheme == .dark ? 0.18 : 0.10)
             : ThemeColor.kInteractionHover.color(for: scheme)
     }
 
