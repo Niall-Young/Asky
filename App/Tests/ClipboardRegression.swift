@@ -4,6 +4,7 @@ import LocalStore
 import ToolService
 import AVKit
 import Search
+import Vision
 
 @main @MainActor
 enum ClipboardRegression {
@@ -1645,12 +1646,36 @@ enum ClipboardRegression {
             return findScrolls(content).first?.bounds.width ?? 0
         }
 
-        func snapshot(_ name: String) throws {
+        @discardableResult
+        func snapshot(_ name: String) throws -> NSBitmapImageRep {
             content.layoutSubtreeIfNeeded()
             let bitmap = content.bitmapImageRepForCachingDisplay(in: content.bounds)!
             content.cacheDisplay(in: content.bounds, to: bitmap)
             try bitmap.representation(using: .png, properties: [:])!.write(
                 to: URL(filePath: "build/\(name).png"))
+            return bitmap
+        }
+
+        func recognizedText(in bitmap: NSBitmapImageRep) throws -> String {
+            guard let cgImage = bitmap.cgImage else {
+                preconditionFailure("snapshot bitmap missing CGImage")
+            }
+            let request = VNRecognizeTextRequest()
+            request.recognitionLevel = .accurate
+            request.recognitionLanguages = ["zh-Hans", "en-US"]
+            let handler = VNImageRequestHandler(cgImage: cgImage, options: [:])
+            try handler.perform([request])
+            return (request.results ?? [])
+                .compactMap { $0.topCandidates(1).first?.string }
+                .joined(separator: "\n")
+        }
+
+        func assertCommandRowOmitsDescription(for command: ClipboardCommandSuggestion, in bitmap: NSBitmapImageRep) throws {
+            let text = try recognizedText(in: bitmap)
+            precondition(text.contains(command.title) && text.contains(command.keyword),
+                         "command row \(command.id) must keep title and keyword, OCR got:\n\(text)")
+            precondition(!text.contains(command.scope.localizedDescription),
+                         "command row \(command.id) must not render localizedDescription, OCR got:\n\(text)")
         }
 
         // 1. Only clipboard items: split view active, actions menu available.
@@ -1671,7 +1696,8 @@ enum ClipboardRegression {
         controller.toggleActionsMenu()
         precondition(!controller.isActionsMenuPresented, "actions menu must stay closed when a command is selected")
         precondition(listScrollWidth() > 400, "command selection must use full-width list without right pane, got \(listScrollWidth())")
-        try snapshot("clipboard-command-both-selected-cmd")
+        let txtFullWidth = try snapshot("clipboard-command-both-selected-cmd")
+        try assertCommandRowOmitsDescription(for: controller.selectedCommand!, in: txtFullWidth)
 
         // 3. Move selection down to the history item: split view and actions menu return.
         controller.moveSelection(1)
@@ -1682,9 +1708,10 @@ enum ClipboardRegression {
         controller.toggleActionsMenu()
         precondition(controller.isActionsMenuPresented, "actions menu must open when history item is selected")
         controller.isActionsMenuPresented = false
-        try snapshot("clipboard-command-both-selected-item")
+        let txtSplit = try snapshot("clipboard-command-both-selected-item")
+        try assertCommandRowOmitsDescription(for: controller.commandSuggestions.first!, in: txtSplit)
 
-        // 4. Query "img": only command group -> no actions menu, full-width list.
+        // 4. Query "img": only command group -> no actions menu, full-width list, no right-side description.
         controller.query = "img"
         try await waitForSearch(controller)
         try await Task.sleep(for: .milliseconds(250))
@@ -1693,7 +1720,22 @@ enum ClipboardRegression {
         controller.toggleActionsMenu()
         precondition(!controller.isActionsMenuPresented, "actions menu must stay closed when only command exists")
         precondition(listScrollWidth() > 400, "command-only view must use full-width list, got \(listScrollWidth())")
-        try snapshot("clipboard-command-only-cmd")
+        let imgOnly = try snapshot("clipboard-command-only-cmd")
+        try assertCommandRowOmitsDescription(for: controller.selectedCommand!, in: imgOnly)
+
+        // 5. Query "src": source command row omits right-side description; entering empty scope still uses localizedDescription.
+        controller.query = "src"
+        try await waitForSearch(controller)
+        try await Task.sleep(for: .milliseconds(250))
+        content.layoutSubtreeIfNeeded()
+        precondition(controller.selectedCommand?.scope == .source)
+        let srcOnly = try snapshot("clipboard-command-only-src")
+        try assertCommandRowOmitsDescription(for: controller.selectedCommand!, in: srcOnly)
+        controller.enterScope(.image)
+        try await waitForSearch(controller)
+        precondition(controller.scope == .image && controller.items.isEmpty)
+        precondition(controller.emptyStateDescription == ClipboardAccess.SearchScope.image.localizedDescription,
+                     "empty-state scope description must remain intact")
 
         controller.hide()
         print("Clipboard command grouping: headers, hidden more button and full-width command layout passed")
