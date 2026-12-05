@@ -1023,6 +1023,8 @@ enum LauncherWindowRegression {
 
     /// Slow scoped provider whose rows are query-specific, so a superseded query is
     /// recognisable if it ever lands. Cancellation is deliberately ignored.
+    /// The primary action is `askAI`, which only reaches the injected observer and therefore
+    /// never writes the pasteboard, opens a browser or changes any other user-visible state.
     private struct ScopedDelayProvider: SearchProvider {
         let source: SearchSource
         let delay: Duration
@@ -1033,8 +1035,16 @@ enum LauncherWindowRegression {
             guard !trimmed.isEmpty else { return [] }
             return [SearchResult(source: source, target: TargetRef(kind: "scoped-fixture", identifier: "row-\(trimmed)"),
                                  title: "row-\(trimmed)", subtitle: "https://example.com/\(trimmed)",
-                                 actions: [.copy("executed-\(trimmed)")], score: 1)]
+                                 actions: [.askAI(prompt: "executed-\(trimmed)")], score: 1)]
         }
+    }
+
+    /// Records executed prompts, so the check can assert which row ran without any system side effect.
+    private final class ExecuteRecorder: @unchecked Sendable {
+        private let lock = NSLock()
+        private var storage: [String] = []
+        func record(_ prompt: String) { lock.withLock { storage.append(prompt) } }
+        var prompts: [String] { lock.withLock { storage } }
     }
 
     /// Return must never run a row that belongs to a superseded query, and a late batch
@@ -1043,11 +1053,6 @@ enum LauncherWindowRegression {
         let root = FileManager.default.temporaryDirectory.appending(path: "Asky-stale-\(UUID())")
         defer { try? FileManager.default.removeItem(at: root) }
         let app = try AppModel(root: root)
-        let pasteboard = NSPasteboard.general
-        func sentinel(_ value: String) {
-            pasteboard.clearContents()
-            _ = pasteboard.setString(value, forType: .string)
-        }
         func settle(_ model: LauncherModel) async throws {
             for _ in 0..<80 {
                 if !model.isSearching, !model.results.isEmpty { return }
@@ -1059,44 +1064,49 @@ enum LauncherWindowRegression {
         for (name, source, keyword) in [("bookmark", SearchSource.bookmark, app.commandKeyword("bookmark")),
                                        ("tab", SearchSource.chromeTab, app.commandKeyword("tabs"))] {
             let model = LauncherModel(app: app, searchProviders: [ScopedDelayProvider(source: source, delay: .milliseconds(300))])
+            let recorder = ExecuteRecorder()
+            model.onAskAI = { recorder.record($0) }
             model.query = "\(keyword) alpha"
             try require(source == .bookmark ? model.isBookmarkScope : model.isTabScope, "\(name): token must enter its scope")
             try await settle(model)
             try require(model.results.map(\.title) == ["row-alpha"], "\(name): first scoped query must settle")
-            sentinel("sentinel")
+            try require(recorder.prompts.isEmpty, "\(name): nothing may execute before Return")
             model.submit(.executeSelection)
-            try require(pasteboard.string(forType: .string) == "executed-alpha", "\(name): a current row must still execute")
+            try require(recorder.prompts == ["executed-alpha"], "\(name): a current row must still execute")
 
             // Retype: the debounce and the provider wait are both still ahead of us.
             model.inputText = "beta"
             try require(model.results.isEmpty, "\(name): superseded rows must not survive a query change: \(model.results.map(\.title))")
             try require(model.selectedActionResult == nil, "\(name): no superseded row may stay selected")
-            sentinel("sentinel")
             model.submit(.executeSelection)
-            try require(pasteboard.string(forType: .string) == "sentinel",
-                        "\(name): Return during debounce/provider wait must not run the superseded row")
+            try require(recorder.prompts == ["executed-alpha"],
+                        "\(name): Return during debounce/provider wait must not run the superseded row: \(recorder.prompts)")
 
             // Let the newest query finish and give any late batch a chance to land.
             try await settle(model)
             try await Task.sleep(for: .milliseconds(500))
             try require(model.results.map(\.title) == ["row-beta"],
                         "\(name): a late batch from the superseded query must not land: \(model.results.map(\.title))")
-            try require(pasteboard.string(forType: .string) == "sentinel", "\(name): the superseded row must not execute later either")
+            try require(recorder.prompts == ["executed-alpha"],
+                        "\(name): the superseded row must not execute later either: \(recorder.prompts)")
             model.submit(.executeSelection)
-            try require(pasteboard.string(forType: .string) == "executed-beta", "\(name): the newest row must execute")
+            try require(recorder.prompts == ["executed-alpha", "executed-beta"], "\(name): the newest row must execute")
 
             // Rapid retype: the superseded query is still inside its provider wait.
             model.inputText = "gamma"
             try await Task.sleep(for: .milliseconds(120))
             model.inputText = "delta"
             try require(model.results.isEmpty, "\(name): rapid retype must clear the previous rows: \(model.results.map(\.title))")
-            sentinel("sentinel")
             model.submit(.executeSelection)
-            try require(pasteboard.string(forType: .string) == "sentinel", "\(name): Return mid-retype must not run a superseded row")
+            try require(recorder.prompts == ["executed-alpha", "executed-beta"],
+                        "\(name): Return mid-retype must not run a superseded row: \(recorder.prompts)")
             try await settle(model)
             try await Task.sleep(for: .milliseconds(500))
             try require(model.results.map(\.title) == ["row-delta"],
                         "\(name): only the newest query may be published: \(model.results.map(\.title))")
+            model.submit(.executeSelection)
+            try require(recorder.prompts == ["executed-alpha", "executed-beta", "executed-delta"],
+                        "\(name): only the newest row may execute after the rapid retype: \(recorder.prompts)")
             print("\(name) scope: superseded rows dropped during debounce/provider wait, late batches discarded, Return safe")
         }
     }
