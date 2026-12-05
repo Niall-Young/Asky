@@ -64,8 +64,13 @@ public enum OCRHelperClient {
         return texts
     }
 
+    /// Hang protection only, deliberately generous. The first run of a new or updated helper binary
+    /// waits for the system to compile Vision's networks for the Neural Engine (measured 10–30 s on
+    /// Apple silicon, longer under load). The compile cache is keyed per executable, and compilations
+    /// still in flight when the helper is killed are discarded, so a tight timeout would make every
+    /// launch restart the compile and never index anything.
     static func timeoutSeconds(for imageCount: Int) -> TimeInterval {
-        30 + 10 * TimeInterval(imageCount)
+        180 + 15 * TimeInterval(imageCount)
     }
 }
 

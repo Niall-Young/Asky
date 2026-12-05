@@ -275,6 +275,12 @@ import TextRecognition
         #expect(await OCRHelperClient.recognize(paths: [missing], executable: notExecutable) == nil)
     }
 
+    @Test func ocrHelperTimeoutLeavesRoomForColdNeuralEngineCompile() {
+        // A cold compile took up to ~30 s standalone; killing the helper mid-compile discards it.
+        #expect(OCRHelperClient.timeoutSeconds(for: 1) >= 120)
+        #expect(OCRHelperClient.timeoutSeconds(for: 50) > OCRHelperClient.timeoutSeconds(for: 1))
+    }
+
     @Test func ocrHelperProtocolSkipsTruncatedLines() {
         var output = OCRHelperProtocol.encodeLine(.init(path: "/a.png", text: "hello"))
         output.append(OCRHelperProtocol.encodeLine(.init(path: "/b.png", text: nil)))
