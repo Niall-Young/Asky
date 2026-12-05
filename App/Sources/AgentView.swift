@@ -407,7 +407,6 @@ struct AgentView: View {
     @State private var bubblePopover = ChatBubblePopoverController()
     @State private var formPickerOverlay = FormPickerOverlayController()
     @State private var pinned = false
-    @State private var toolbarPressed: Int?
     @State private var toolbarHovered: Int?
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -563,13 +562,6 @@ struct AgentView: View {
             AgentToolbarControls(
                 pinned: pinned,
                 onPin: togglePin, onClose: close,
-                onPressChanged: { index, pressed in
-                    if pressed {
-                        toolbarPressed = index
-                    } else if toolbarPressed == index {
-                        toolbarPressed = nil
-                    }
-                },
                 onHoverChanged: { index, hovered in
                     if hovered {
                         toolbarHovered = index
@@ -581,16 +573,15 @@ struct AgentView: View {
                     var transaction = Transaction()
                     transaction.disablesAnimations = true
                     withTransaction(transaction) {
-                        toolbarPressed = nil
                         toolbarHovered = nil
                     }
                 })
                 .fixedSize()
                 .nativeGlassBackground(in: Capsule())
                 .overlay {
-                    GlassCapsuleIllumination(pressedIndex: toolbarPressed, hoveredIndex: toolbarHovered)
+                    GlassCapsuleIllumination(hoveredIndex: toolbarHovered)
                 }
-                .glassPointerFeedback(pressed: toolbarPressed != nil, in: Capsule(), illumination: false)
+                .glassHoverFeedback(in: Capsule(), illumination: false)
         }
         .padding(.horizontal, AgentLayout.headerControlInset)
         .padding(.top, AgentLayout.headerControlInset)
@@ -663,7 +654,6 @@ private struct AgentToolbarControls: NSViewRepresentable {
     var pinned: Bool
     var onPin: () -> Void
     var onClose: () -> Void
-    var onPressChanged: (Int, Bool) -> Void
     var onHoverChanged: (Int, Bool) -> Void
     var onResetPointerState: () -> Void
 
@@ -715,9 +705,6 @@ private struct AgentToolbarControls: NSViewRepresentable {
         for (index, view) in stack.arrangedSubviews.enumerated() {
             guard let button = view as? NSButton else { continue }
             let title = NSLocalizedString(titles[index], comment: "")
-            (button as? GlassPointerButton)?.onPressChanged = { [weak coordinator = context.coordinator] pressed in
-                coordinator?.parent.onPressChanged(index, pressed)
-            }
             (button as? GlassPointerButton)?.onHoverChanged = { [weak coordinator = context.coordinator] hovered in
                 coordinator?.parent.onHoverChanged(index, hovered)
             }
@@ -760,7 +747,7 @@ private struct AgentHeaderButtonStyle: ButtonStyle {
         configuration.label.font(.system(size: 14)).foregroundStyle(ThemeColor.kTextSubtle.color(for: colorScheme))
             .nativeGlassBackground(in: Circle())
             .contentShape(.interaction, Circle())
-            .glassPointerFeedback(pressed: configuration.isPressed, in: Circle())
+            .glassHoverFeedback(in: Circle())
     }
 }
 
@@ -772,12 +759,12 @@ struct AgentIconButtonStyle: ButtonStyle {
         configuration.label
             .contentShape(Circle())
             .background {
-                if isEnabled && (hovering || configuration.isPressed) {
+                if isEnabled && hovering {
                     Circle().fill(ThemeColor.kInteractionHover)
                 }
             }
             .onHover { hovering = $0 }
-            .glassPointerFeedback(pressed: configuration.isPressed, in: Circle(), illumination: false)
+            .glassHoverFeedback(in: Circle(), illumination: false)
     }
 }
 
@@ -3445,7 +3432,7 @@ private struct ApprovalModeTriggerButtonStyle: ButtonStyle {
     @State private var hovering = false
 
     func makeBody(configuration: Configuration) -> some View {
-        let showsHover = isEnabled && (hovering || configuration.isPressed)
+        let showsHover = isEnabled && hovering
         configuration.label
             .background {
                 RoundedRectangle(cornerRadius: cornerRadius)
@@ -3600,6 +3587,6 @@ private struct ComposerSubmitButtonStyle: ButtonStyle {
             .foregroundStyle(brand.foreground(for: scheme).opacity(isEnabled ? 1 : 0.85))
             // Fade only the fill so the arrow keeps its contrast when disabled.
             .background(brand.color(for: scheme).opacity(isEnabled ? 1 : 0.35), in: .circle)
-            .glassPointerFeedback(pressed: configuration.isPressed, in: Circle())
+            .glassHoverFeedback(in: Circle())
     }
 }

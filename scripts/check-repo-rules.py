@@ -250,6 +250,34 @@ def check_core_localization_parity(root: Path) -> list[str]:
     return errors
 
 
+def check_no_press_feedback(root: Path) -> list[str]:
+    """Rule E9: Pressing a control must never change its color or size; only hover may."""
+    errors: list[str] = []
+    app_sources = root / 'App/Sources'
+    if not app_sources.exists():
+        return errors
+    forbidden = [
+        (re.compile(r'\bconfiguration\.isPressed\b'), 'pressed-state styling (configuration.isPressed)'),
+        (re.compile(r'\bisHighlighted\b'), 'AppKit pressed-state styling (isHighlighted)'),
+        (re.compile(r'\bpressFill\b'), 'press fill color'),
+        (re.compile(r'\bglassPointerFeedback\b'), 'removed press feedback modifier'),
+        (re.compile(r'\bpressedOpacity\b'), 'press opacity'),
+        (re.compile(r'\bpressedIndex\b'), 'press index tracking'),
+        (re.compile(r'\bsetPressedIndex\b'), 'press index tracking'),
+        (re.compile(r'\bGlassPressObserverStyle\b'), 'press observer style'),
+        (re.compile(r'\.buttonStyle\(\s*\.plain\s*\)'), '.plain dims its label while pressed (use .pressless)'),
+    ]
+    for path in sorted(app_sources.rglob('*.swift')):
+        source = strip_swift_line_comments(path.read_text(encoding='utf-8'))
+        for pattern, label in forbidden:
+            for match in pattern.finditer(source):
+                line = source.count('\n', 0, match.start()) + 1
+                errors.append(
+                    f'{path.relative_to(root)}:{line}: {label} is forbidden; pressing must not change color or size'
+                )
+    return errors
+
+
 def run_all_checks(root: Path) -> list[str]:
     checks = [
         check_toolservice_boundary,
@@ -260,6 +288,7 @@ def run_all_checks(root: Path) -> list[str]:
         check_homebrew_cask,
         check_doc_script_references,
         check_core_localization_parity,
+        check_no_press_feedback,
     ]
     errors: list[str] = []
     for check in checks:
@@ -275,7 +304,7 @@ def main() -> int:
     if errors:
         print('\n'.join(errors), file=sys.stderr)
         return 1
-    print('PASS: all repository rule checks passed (E1-E8)')
+    print('PASS: all repository rule checks passed (E1-E9)')
     return 0
 
 

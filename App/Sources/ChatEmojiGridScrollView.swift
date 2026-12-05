@@ -473,7 +473,6 @@ private final class EmojiGridDocumentView: NSView {
     private var isLiveScrolling = false
 
     private var hoveredIndex: Int?
-    private var pressedIndex: Int?
     private var trackingPressIndex: Int?
 
     private let selectionBackgroundLayer = CALayer()
@@ -726,14 +725,6 @@ private final class EmojiGridDocumentView: NSView {
         let localPoint = convert(event.locationInWindow, from: nil)
         guard let hit = layout.cellIndex(at: localPoint) else { return }
         trackingPressIndex = hit
-        setPressedIndex(hit)
-    }
-
-    override func mouseDragged(with event: NSEvent) {
-        guard let tracked = trackingPressIndex else { return }
-        let localPoint = convert(event.locationInWindow, from: nil)
-        let inside = layout.cells[tracked].frame.contains(localPoint)
-        setPressedIndex(inside ? tracked : nil)
     }
 
     override func mouseUp(with event: NSEvent) {
@@ -741,7 +732,6 @@ private final class EmojiGridDocumentView: NSView {
         let localPoint = convert(event.locationInWindow, from: nil)
         let confirmed = layout.cells[tracked].frame.contains(localPoint)
         trackingPressIndex = nil
-        setPressedIndex(nil)
         if confirmed {
             onSelect(layout.cells[tracked].emoji)
         }
@@ -878,22 +868,8 @@ private final class EmojiGridDocumentView: NSView {
         updateHoverBackgroundLayer()
     }
 
-    private func setPressedIndex(_ newIndex: Int?) {
-        guard pressedIndex != newIndex else { return }
-        let oldIndex = pressedIndex
-        pressedIndex = newIndex
-
-        if let oldIndex {
-            applyTransform(for: oldIndex, animated: true, duration: 0.08)
-        }
-        if let newIndex {
-            applyTransform(for: newIndex, animated: true, duration: 0.08)
-        }
-    }
-
     private func desiredScale(for cellIndex: Int) -> CGFloat {
         guard !reduceMotion else { return 1 }
-        if pressedIndex == cellIndex { return 0.92 }
         if hoveredIndex == cellIndex { return 1.14 }
         return 1
     }

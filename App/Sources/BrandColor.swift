@@ -103,7 +103,7 @@ struct BrandColorPicker: View {
                         }
                         .contentShape(Circle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.pressless)
                 .focusable(false)
                 .help(NSLocalizedString(item.title, comment: ""))
                 .accessibilityLabel(NSLocalizedString(item.title, comment: ""))

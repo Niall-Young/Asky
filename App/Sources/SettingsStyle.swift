@@ -370,7 +370,7 @@ struct SettingsIconButton: View {
                 .renderingMode(.template)
                 .foregroundStyle(.secondary)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.pressless)
         .fixedSize()
         .frame(width: 28, height: 28)
         .contentShape(Capsule())

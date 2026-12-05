@@ -151,16 +151,17 @@ extension AgentReplyRegression {
                 let exited = try snapshot("\(name)-exit-\(index)")
                 precondition(abs(light(idle, point: row) - light(exited, point: row)) < 0.006, "Hover must clear after leaving each row")
             }
-            // Capture pressed state on the lower row before releasing to confirm light press highlight.
+            // Pressing the lower row must not change it beyond the hover highlight it already shows.
             moveInWindow(rows[1])
             try await Task.sleep(for: .milliseconds(150))
+            let hoveredRow = try snapshot("\(name)-row-1-hovered")
             postMouse(.leftMouseDown, at: rows[1])
             try await Task.sleep(for: .milliseconds(180))
             let pressed = try snapshot("\(name)-press-1")
-            let pressDelta = (light(pressed, point: rows[1]) - light(idle, point: rows[1])) * direction
+            let pressDelta = abs(light(pressed, point: rows[1]) - light(hoveredRow, point: rows[1]))
             FileHandle.standardError.write(Data("press delta \(name)=\(pressDelta) (hover=\(hoverDeltas[1]))\n".utf8))
-            precondition(pressDelta > hoverDeltas[1] + 0.01 && pressDelta < 0.14,
-                         "Pressed row highlight should stay gently stronger than hover without becoming heavy")
+            precondition(pressDelta < 0.006,
+                         "Pressed row must not flash, dim, scale, or shift on press")
             postMouse(.leftMouseUp, at: rows[1])
             try await Task.sleep(for: .milliseconds(300))
             precondition(model.approvalMode == .fullAccess)
@@ -170,6 +171,6 @@ extension AgentReplyRegression {
             try await click(rows[0])
             precondition(model.approvalMode == .autoReview, "The upper row must receive clicks above the composer's bounds")
         }
-        print("Approval menu passed: trigger highlights on hover and stays static on press, both rows hover/exit and gently intensify on press in light and dark, isolated settings")
+        print("Approval menu passed: trigger and rows highlight on hover, clear on exit, and stay static on press in light and dark, isolated settings")
     }
 }

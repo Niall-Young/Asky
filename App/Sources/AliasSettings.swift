@@ -289,7 +289,7 @@ private struct AliasKindPicker: View {
                             in: RoundedRectangle(cornerRadius: 6))
                 .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.pressless)
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
 }

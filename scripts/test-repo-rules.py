@@ -88,6 +88,38 @@ class RepoRulesTests(unittest.TestCase):
             release_version.validate_release_version('0.4.0', '0.3.17')
         release_version.validate_release_version('0.4.0', '0.3.17', allow_version_jump=True)
 
+    def test_e9_press_feedback_is_forbidden(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            bad = root / 'App/Sources/Bad.swift'
+            bad.parent.mkdir(parents=True)
+            bad.write_text(
+                'struct S: ButtonStyle {\n'
+                '    func makeBody(configuration: Configuration) -> some View {\n'
+                '        configuration.label.opacity(configuration.isPressed ? 0.8 : 1)\n'
+                '    }\n'
+                '}\n'
+                'let a = view.buttonStyle(.plain)\n'
+                'let b = view.glassPointerFeedback(pressed: true, in: Circle())\n',
+                encoding='utf-8',
+            )
+            errs = rules.check_no_press_feedback(root)
+            self.assertEqual(len(errs), 3)
+
+    def test_e9_allows_hover_only_feedback(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            good = root / 'App/Sources/Good.swift'
+            good.parent.mkdir(parents=True)
+            good.write_text(
+                '// pressing must stay static\n'
+                'let a = view.buttonStyle(.pressless)\n'
+                'let b = view.glassHoverFeedback(in: Circle())\n'
+                'let c = view.scaleEffect(hovered ? 1.14 : 1)\n',
+                encoding='utf-8',
+            )
+            self.assertEqual(rules.check_no_press_feedback(root), [])
+
     def test_e8_core_localization_parity(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

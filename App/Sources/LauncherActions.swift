@@ -97,7 +97,7 @@ struct LauncherActionButtonStyle: ButtonStyle {
         configuration.label
             .nativeGlassBackground(in: Capsule(), clear: true, glassOpacity: 0.85)
             .contentShape(.interaction, Capsule())
-            .glassPointerFeedback(pressed: configuration.isPressed, in: Capsule())
+            .glassHoverFeedback(in: Capsule())
     }
 }
 
@@ -235,7 +235,7 @@ struct LauncherActionsMenu: View {
                     .frame(height: 36)
                     .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.pressless)
                 .focusable(false)
                 .background(model.actionSelection == index ? ThemeColor.kInteractionHover.color(for: colorScheme) : Color.clear,
                             in: RoundedRectangle(cornerRadius: 10))

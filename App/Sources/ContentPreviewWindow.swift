@@ -560,9 +560,9 @@ private struct PreviewHeaderDragArea: NSViewRepresentable {
 private struct PreviewGlassCircleButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .nativeGlassBackground(in: Circle(), interactive: true)
+            .nativeGlassBackground(in: Circle())
             .contentShape(.interaction, Circle())
-            .glassPointerFeedback(pressed: configuration.isPressed, in: Circle())
+            .glassHoverFeedback(in: Circle())
     }
 }
 
@@ -845,7 +845,7 @@ private struct PreviewZoomButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .contentShape(.rect)
-            .glassPointerFeedback(pressed: configuration.isPressed, in: Capsule(), scales: false)
+            .glassHoverFeedback(in: Capsule())
     }
 }
 

@@ -365,14 +365,6 @@ private final class AgentCardShaderDriver {
     }
 }
 
-private struct AgentIdentityCardButtonStyle: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .scaleEffect(configuration.isPressed ? 0.986 : 1.0)
-            .animation(.easeOut(duration: 0.14), value: configuration.isPressed)
-    }
-}
-
 private struct AgentIdentityCard: View {
     let title: String
     let subtitle: String
@@ -451,7 +443,7 @@ private struct AgentIdentityCard: View {
             }
             .contentShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
         }
-        .buttonStyle(AgentIdentityCardButtonStyle())
+        .buttonStyle(.pressless)
         .onContinuousHover(coordinateSpace: .local) { phase in
             guard isActivePage else { return }
             driver.handleHover(phase: phase, size: cardSize)

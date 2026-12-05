@@ -32,7 +32,6 @@ struct AgentHeaderMenuItem: Identifiable {
 struct AgentHeaderMenu: View {
     let items: [AgentHeaderMenuItem]
     @State private var showing = false
-    @State private var pressed = false
     @State private var focusedIndex: Int?
     @State private var monitor: Any?
     @State private var globalMonitor: Any?
@@ -76,7 +75,7 @@ struct AgentHeaderMenu: View {
         ZStack(alignment: .topLeading) {
             trigger
                 .nativeGlassBackground(in: triggerShape)
-                .glassPointerFeedback(pressed: pressed && !showing, in: triggerShape, illumination: !showing, scales: false)
+                .glassHoverFeedback(in: triggerShape, illumination: !showing)
                 .opacity(showing ? 0 : 1)
                 .allowsHitTesting(!showing)
                 .accessibilityHidden(showing)
@@ -127,7 +126,7 @@ struct AgentHeaderMenu: View {
                 .frame(width: Self.triggerSize, height: Self.triggerSize)
                 .contentShape(Circle())
         }
-        .buttonStyle(GlassPressObserverStyle(pressed: $pressed))
+        .buttonStyle(.pressless)
         .focusable(false)
         .help(NSLocalizedString("菜单", comment: ""))
         .accessibilityLabel(NSLocalizedString("菜单", comment: ""))
@@ -250,7 +249,7 @@ private struct HeaderMenuRow: View {
             .background(highlightFill, in: shape)
             .contentShape(shape)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.pressless)
         .focusable(false)
         .disabled(item.disabled)
         .onHover { hovered = $0 }

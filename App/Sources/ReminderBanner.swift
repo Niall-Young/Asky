@@ -572,11 +572,8 @@ private struct BannerCloseButtonStyle: ButtonStyle {
             .foregroundStyle(hovered ? ThemeColor.kText : ThemeColor.kTextSubtle)
             .frame(width: 20, height: 20)
             .background(fill, in: Circle())
-            .scaleEffect(configuration.isPressed && !reduceMotion ? 0.92 : 1)
-            .opacity(configuration.isPressed ? 0.8 : 1)
             .contentShape(Circle())
             .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: hovered)
-            .animation(reduceMotion ? nil : .easeOut(duration: 0.10), value: configuration.isPressed)
             .onHover { hovered = $0 }
             .actionArrowCursor()
     }
@@ -615,11 +612,8 @@ private struct BannerButtonStyle: ButtonStyle {
             .overlay {
                 Capsule().strokeBorder(border, lineWidth: 0.5)
             }
-            .scaleEffect(configuration.isPressed && !reduceMotion ? 0.97 : 1)
-            .opacity(configuration.isPressed ? 0.85 : 1)
             .contentShape(Capsule())
             .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: hovered)
-            .animation(reduceMotion ? nil : .easeOut(duration: 0.10), value: configuration.isPressed)
             .onHover { hovered = $0 }
             .actionArrowCursor()
     }

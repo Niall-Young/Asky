@@ -894,7 +894,7 @@ private struct ComposerQuoteRow: View {
                             )
                         )
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.pressless)
                 .onHover { hoveringClose = $0 }
                 .accessibilityLabel(NSLocalizedString("移除引用", comment: ""))
             }
@@ -995,7 +995,7 @@ private struct TileCloseBadge: View {
                         .overlay(Circle().strokeBorder(.white.opacity(0.2), lineWidth: 0.5))
                 )
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.pressless)
         .onHover { hovering = $0 }
         .padding(5)
         .accessibilityLabel(accessibilityLabel)
@@ -1414,7 +1414,7 @@ struct SentQuoteBubbleCard: View {
                     .allowsHitTesting(false)
                     .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.pressless)
                 .disabled(disabled)
                 .help(String(preview.plainText.prefix(180)))
                 .accessibilityLabel(isReply ? NSLocalizedString("查看原回复", comment: "") : preview.plainText)

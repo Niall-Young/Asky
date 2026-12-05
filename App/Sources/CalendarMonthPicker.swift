@@ -207,7 +207,7 @@ private struct CalendarDayCell: View {
                 }
                 .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.pressless)
         .disabled(disabled)
         .onHover { hovered = !disabled && $0 }
     }
@@ -229,7 +229,7 @@ private struct CalendarMonthNavButton: View {
                 .background(hovered ? ThemeColor.kInteractionHover.color(for: scheme) : .clear, in: Circle())
                 .contentShape(Circle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.pressless)
         .onHover { hovered = $0 }
         .accessibilityLabel(Text(NSLocalizedString(title, comment: "")))
     }
@@ -252,7 +252,7 @@ struct CalendarDateSelection: View {
                 dateLabel.padding(14).calendarEditorRow()
             }
         }
-        .buttonStyle(.plain).accessibilityLabel(label)
+        .buttonStyle(.pressless).accessibilityLabel(label)
         .popover(isPresented: $showingCalendar) {
             CalendarMonthPicker(selection: $selection)
                 .frame(width: 280).padding(16).fixedSize()

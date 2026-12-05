@@ -351,7 +351,7 @@ private struct ChatSelectionActions: View {
                 hoverWash
             }
         }
-        .glassPointerFeedback(pressed: false, in: Capsule(), illumination: false)
+        .glassHoverFeedback(in: Capsule(), illumination: false)
         .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: leadingLight)
         .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: trailingLight)
     }

@@ -1197,7 +1197,7 @@ private struct ClipboardActionsMenu: View {
                     .frame(height: 36)
                     .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.pressless)
                 .background(controller.actionSelection == index ? ThemeColor.kInteractionHover.color(for: scheme) : Color.clear,
                             in: RoundedRectangle(cornerRadius: 10))
                 .focusable(false)
@@ -1351,7 +1351,7 @@ private struct ClipboardCommandRow: View {
                         in: RoundedRectangle(cornerRadius: LauncherLayout.rowCornerRadius))
             .contentShape(RoundedRectangle(cornerRadius: LauncherLayout.rowCornerRadius))
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.pressless)
         .focusable(false)
         .onHover { hovering = $0 }
         .accessibilityIdentifier("clipboard-command-\(command.id)")
@@ -1395,7 +1395,7 @@ private struct ClipboardSourceRow: View {
                         in: RoundedRectangle(cornerRadius: LauncherLayout.rowCornerRadius))
             .contentShape(RoundedRectangle(cornerRadius: LauncherLayout.rowCornerRadius))
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.pressless)
         .focusable(false)
         .onHover { hovering = $0 }
         .accessibilityIdentifier("clipboard-source-\(source.id)")

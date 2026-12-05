@@ -479,9 +479,9 @@ struct MessageCalendarEditorView: View {
 private struct CalendarGlassCircleButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .nativeGlassBackground(in: Circle(), interactive: true)
+            .nativeGlassBackground(in: Circle())
             .contentShape(.interaction, Circle())
-            .glassPointerFeedback(pressed: configuration.isPressed, in: Circle())
+            .glassHoverFeedback(in: Circle())
     }
 }
 

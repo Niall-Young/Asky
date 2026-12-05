@@ -105,7 +105,7 @@ struct ComposerAttachmentCard: View {
                         .frame(width: 20, height: 20)
                         .background(ThemeColor.kBackgroundPrimary, in: .circle)
                 }
-                .buttonStyle(.plain).focused($deleteFocused)
+                .buttonStyle(.pressless).focused($deleteFocused)
                 .actionArrowCursor(enabled: active)
                 .accessibilityLabel(attachment == nil ? NSLocalizedString("移除引用", comment: "") : String(format: NSLocalizedString("删除附件：%@", comment: ""), name))
                 .opacity(active ? 1 : 0)

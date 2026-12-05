@@ -533,7 +533,7 @@ struct ChatFormPickerTrigger<Icon: View>: View {
             )
             .contentShape(RoundedRectangle(cornerRadius: ChatFormMetrics.controlCornerRadius, style: .continuous))
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.pressless)
         .disabled(!active)
         .opacity(isOpen ? 0 : 1)
         .onHover { hovered = $0 }

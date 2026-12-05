@@ -64,7 +64,7 @@ struct SettingsNavigationRow<Leading: View>: View {
             .frame(minHeight: 29)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.pressless)
     }
 }
 
@@ -154,19 +154,15 @@ private struct SettingsCircleBackButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         let fill: Color = {
             if scheme == .dark {
-                let alpha: Double = configuration.isPressed ? 0.08 : (hovered ? 0.16 : 0.10)
-                return Color.white.opacity(alpha)
+                return Color.white.opacity(hovered ? 0.16 : 0.10)
             } else {
-                let alpha: Double = configuration.isPressed ? 0.05 : (hovered ? 0.11 : 0.06)
-                return Color.black.opacity(alpha)
+                return Color.black.opacity(hovered ? 0.11 : 0.06)
             }
         }()
         configuration.label
             .frame(width: 26, height: 26)
             .background(Circle().fill(fill))
             .contentShape(Circle())
-            .scaleEffect(configuration.isPressed ? 0.94 : 1.0)
-            .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
     }
 }
 

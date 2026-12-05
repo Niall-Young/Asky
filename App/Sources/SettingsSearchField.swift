@@ -21,7 +21,7 @@ struct SettingsSearchField: View {
                 } label: {
                     Image(mingCute: "xmark.circle.fill").foregroundStyle(.secondary)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.pressless)
                 .accessibilityLabel(NSLocalizedString("清除搜索", comment: ""))
             }
         }

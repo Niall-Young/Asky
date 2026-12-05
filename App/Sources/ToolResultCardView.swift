@@ -431,7 +431,7 @@ struct ToolResultCardView: View {
                 }
                 .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.pressless)
         .onHover { actionHovered = $0 }
         .animation(.easeOut(duration: 0.12), value: actionHovered)
     }

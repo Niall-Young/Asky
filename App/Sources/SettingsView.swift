@@ -911,7 +911,7 @@ private struct LauncherWindowModeCard: View {
             }
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.pressless)
         .onHover { hovered = $0 }
         .animation(reduceMotion ? nil : .easeOut(duration: 0.16), value: selected)
         .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: hovered)

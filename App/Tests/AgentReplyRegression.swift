@@ -304,8 +304,8 @@ enum AgentReplyRegression {
             let closeCenter = NSPoint(x: closeRect.midX, y: closeRect.midY)
 
             // 1. Initial open (after prewarm) baseline at rest.
-            precondition(!pinButton.isHovered && !closeButton.isHovered && !pinButton.isPressed && !closeButton.isPressed,
-                         "[\(appearance.rawValue)] Toolbar buttons must start unhovered and unpressed on initial open")
+            precondition(!pinButton.isHovered && !closeButton.isHovered,
+                         "[\(appearance.rawValue)] Toolbar buttons must start unhovered on initial open")
             let initialBitmap = captureContent(window)
 
             // 2. Hover close button -> illumination must appear.
@@ -322,8 +322,8 @@ enum AgentReplyRegression {
             closeButton.performClick(nil)
             try await Task.sleep(for: .milliseconds(150))
             precondition(!window.isVisible, "[\(appearance.rawValue)] Expected window to close after close button click")
-            precondition(!closeButton.isHovered && !pinButton.isHovered && !closeButton.isPressed && !pinButton.isPressed,
-                         "[\(appearance.rawValue)] Closing window via close button must clear button hover/press state")
+            precondition(!closeButton.isHovered && !pinButton.isHovered,
+                         "[\(appearance.rawValue)] Closing window via close button must clear button hover state")
             // Spurious mouseEntered while closed/hidden must be ignored.
             closeButton.mouseEntered(with: makeEnterExitEvent(type: .mouseEntered, in: window, point: closeCenter))
             precondition(!closeButton.isHovered,
@@ -4165,8 +4165,8 @@ enum AgentReplyRegression {
                     Button { clicks += 1 } label: {
                         Image(systemName: "arrow.down").frame(width: 32, height: 32)
                     }
-                    .buttonStyle(.plain)
-                    .glassPointerFeedback(pressed: false, in: Circle())
+                    .buttonStyle(.pressless)
+                    .glassHoverFeedback(in: Circle())
                 }
                 .frame(width: 560, height: 260).clipped().padding(20))
         window.makeKeyAndOrderFront(nil)

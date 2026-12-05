@@ -510,7 +510,7 @@ private struct ChatEmojiExpandButton: View {
                 .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: hovered)
                 .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: isExpanded)
         }
-        .buttonStyle(ChatEmojiPressStyle())
+        .buttonStyle(.pressless)
         .onHover { hovered = $0 }
         .help(isExpanded ? NSLocalizedString("收起全部表情", comment: "") : NSLocalizedString("展开全部表情", comment: ""))
         .accessibilityLabel(isExpanded ? NSLocalizedString("收起全部表情", comment: "") : NSLocalizedString("展开全部表情", comment: ""))
@@ -620,7 +620,7 @@ private struct ChatEmojiCategoryTabButton: View {
                 .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: hovered)
                 .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: selected)
         }
-        .buttonStyle(ChatEmojiPressStyle())
+        .buttonStyle(.pressless)
         .onHover { hovered = $0 }
         .help(category.title)
         .accessibilityLabel(category.title)
@@ -659,21 +659,11 @@ private struct ChatEmojiOptionButton: View {
                 .contentShape(Circle())
                 .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: hovered)
         }
-        .buttonStyle(ChatEmojiPressStyle())
+        .buttonStyle(.pressless)
         .onHover { hovered = $0 }
         .accessibilityLabel(emoji)
         .accessibilityAddTraits(selected ? .isSelected : [])
         .accessibilityIdentifier("bubble-emoji-option-" + emoji)
-    }
-}
-
-private struct ChatEmojiPressStyle: ButtonStyle {
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .scaleEffect(!reduceMotion && configuration.isPressed ? 0.92 : 1)
-            .animation(reduceMotion ? nil : .easeOut(duration: 0.08), value: configuration.isPressed)
     }
 }
 

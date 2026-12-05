@@ -137,7 +137,7 @@ struct ChatReactionBadge: View {
                     .contentShape(Circle())
                     .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: hovered)
             }
-            .buttonStyle(ReactionBadgePressStyle())
+            .buttonStyle(.pressless)
             .onHover { hovered = $0 }
             .actionArrowCursor()
             .modifier(OptionalHelpModifier(text: helpText))
@@ -414,16 +414,6 @@ private struct ReactionSwapBurstCanvas: View {
                     )
             }
         }
-    }
-}
-
-private struct ReactionBadgePressStyle: ButtonStyle {
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .scaleEffect(!reduceMotion && configuration.isPressed ? 0.88 : 1)
-            .animation(reduceMotion ? nil : .easeOut(duration: 0.08), value: configuration.isPressed)
     }
 }
 

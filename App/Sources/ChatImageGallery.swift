@@ -104,7 +104,7 @@ private struct ChatImageTile: View {
                                 .frame(width: geometry.size.width, height: geometry.size.height)
                                 .clipped().contentShape(Rectangle())
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(.pressless)
                         .accessibilityLabel(photo.label.isEmpty ? NSLocalizedString("预览图片", comment: "") : photo.label)
                         .help("预览图片")
                     }
@@ -113,7 +113,7 @@ private struct ChatImageTile: View {
                         if failed {
                             Image(mingCute: "photo", size: 24)
                             Text("图片加载失败").font(.system(size: 12))
-                            Button("重试") { retry += 1 }.buttonStyle(.plain).underline()
+                            Button("重试") { retry += 1 }.buttonStyle(.pressless).underline()
                         } else { ProgressView().controlSize(.small) }
                     }
                     .foregroundStyle(ThemeColor.kTextSubtle)
@@ -164,21 +164,16 @@ private struct ChatImageActionIcon: View {
         .frame(width: 16, height: 16)
         .foregroundStyle(ThemeColor.kIcon)
         .frame(width: 32, height: 32)
-        .nativeGlassBackground(in: Circle(), interactive: true)
+        .nativeGlassBackground(in: Circle())
     }
 }
 
-/// On macOS 26+, `.glass.interactive()` handles hover/press natively.
-/// On macOS < 26 / legacy material, attach pointer feedback so image buttons remain interactive.
+/// Hover is the only pointer feedback: pressing never recolors or resizes the button.
 private struct ChatImageActionButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
-        if SurfaceCompatibility.useLegacyMaterial {
-            configuration.label
-                .contentShape(.interaction, Circle())
-                .glassPointerFeedback(pressed: configuration.isPressed, in: Circle())
-        } else {
-            configuration.label
-        }
+        configuration.label
+            .contentShape(.interaction, Circle())
+            .glassHoverFeedback(in: Circle())
     }
 }
 

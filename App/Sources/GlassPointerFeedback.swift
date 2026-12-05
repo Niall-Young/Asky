@@ -2,9 +2,10 @@ import AppKit
 import SwiftUI
 import Theme
 
-/// Unified hover & press surface fill shared across menus, popovers, and glass controls.
+/// Unified hover surface fill shared across menus, popovers, and glass controls.
 /// Light mode uses neutral dark tint (`ThemeColor.kInteractionHover` = black 6%) instead of
 /// additive white, matching Settings, Launcher, Clipboard, and AI surfaces consistently.
+/// Pressing never changes color or size anywhere in the app: only hover illuminates a surface.
 enum InteractionHighlight {
     static let lightInk = Color(.sRGB, red: 0x0E / 255.0, green: 0x0F / 255.0, blue: 0x11 / 255.0)
 
@@ -12,93 +13,77 @@ enum InteractionHighlight {
         ThemeColor.kInteractionHover.color(for: scheme)
     }
 
-    static func pressFill(for scheme: ColorScheme, lightOpacity: Double = 0.10, darkOpacity: Double = 0.14) -> Color {
-        scheme == .light ? lightInk.opacity(lightOpacity) : Color.white.opacity(darkOpacity)
-    }
-
     static func tintColor(for scheme: ColorScheme) -> Color {
         scheme == .light ? lightInk : .white
     }
 }
 
-/// Custom macOS feedback referenced to the supplied iOS recording, not a system animation.
-/// Hover changes light only; pressing expands the existing surface without changing layout.
-private struct GlassPointerFeedback<S: Shape>: ViewModifier {
-    let pressed: Bool
+/// Hover-only surface light. Press feedback is forbidden app-wide: a click must never
+/// recolor, dim, flash, or resize a control.
+private struct GlassHoverFeedback<S: Shape>: ViewModifier {
     let shape: S
     var illumination: Bool
-    var scales: Bool = true
-    var pressedOpacity: Double = 0.16
     @State private var hovered = false
-    @State private var size = CGSize.zero
     @Environment(\.isEnabled) private var enabled
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorScheme) private var scheme
 
     func body(content: Content) -> some View {
-        let active = pressed && enabled
-        let animatesScale = scales && !reduceMotion
         content
             .overlay {
-                if illumination {
-                    let fill: Color = !enabled ? .clear
-                        : active ? InteractionHighlight.pressFill(
-                            for: scheme,
-                            lightOpacity: min(pressedOpacity, 0.12),
-                            darkOpacity: pressedOpacity
-                        )
-                        : hovered ? InteractionHighlight.hoverFill(for: scheme)
-                        : .clear
-                    shape.fill(fill)
+                if illumination, enabled, hovered {
+                    shape.fill(InteractionHighlight.hoverFill(for: scheme))
                         .allowsHitTesting(false)
                         .accessibilityHidden(true)
                 }
             }
-            // Desktop feedback is deliberately subtler than the touch reference.
-            // Cap both relative growth and the total increase of a wide capsule.
-            // Track size only: a visualEffect proxy also reruns on every scroll offset change.
-            .scaleEffect(active && animatesScale ? 1 + min(0.06, 3 / max(size.width, size.height, 1)) : 1)
-            .onGeometryChange(for: CGSize.self) { $0.size } action: { size = $0 }
             .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: hovered)
-            .animation(reduceMotion ? nil : active
-                       ? .easeOut(duration: 0.10)
-                       : (scales ? .spring(response: 0.34, dampingFraction: 0.42) : .easeOut(duration: 0.12)), value: active)
             .onHover { hovered = $0 }
             .background(ActionArrowCursor())
     }
 }
 
 extension View {
-    /// Resolve action cursors without adding glass, illumination or press effects.
+    /// Resolve action cursors without adding glass or illumination.
     func actionArrowCursor(enabled: Bool = true) -> some View {
         background {
             if enabled { ActionArrowCursor() }
         }
     }
 
-    func glassPointerFeedback<S: Shape>(pressed: Bool, in shape: S, illumination: Bool = true, scales: Bool = true, pressedOpacity: Double = 0.16) -> some View {
-        modifier(GlassPointerFeedback(pressed: pressed, shape: shape, illumination: illumination, scales: scales, pressedOpacity: pressedOpacity))
+    func glassHoverFeedback<S: Shape>(in shape: S, illumination: Bool = true) -> some View {
+        modifier(GlassHoverFeedback(shape: shape, illumination: illumination))
     }
 }
 
+/// Label-only button style that renders unchanged while pressed. Replaces `.plain`, which
+/// dims its label on click, so label-only buttons stay static on press.
+struct PresslessButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+    }
+}
+
+extension ButtonStyle where Self == PresslessButtonStyle {
+    static var pressless: PresslessButtonStyle { PresslessButtonStyle() }
+}
+
 /// Rows inside a glass container (menus, source cards) light up in place like the
-/// selection actions: hover and press only brighten the row; it never grows.
+/// selection actions: hover only brightens the row; it never grows.
 struct GlassRowButtonStyle: ButtonStyle {
     var cornerRadius: CGFloat = 8
-    var pressedOpacity: Double = 0.14
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .frame(maxWidth: .infinity)
             .contentShape(.rect(cornerRadius: cornerRadius))
-            .glassPointerFeedback(pressed: configuration.isPressed, in: RoundedRectangle(cornerRadius: cornerRadius), scales: false, pressedOpacity: pressedOpacity)
+            .glassHoverFeedback(in: RoundedRectangle(cornerRadius: cornerRadius))
     }
 }
 
-/// A continuous pool of light around the active icon, fading across one shared
+/// A continuous pool of light around the hovered icon, fading across one shared
 /// glass surface. Separate clipped halves create an artificial seam at the center.
 struct GlassCapsuleIllumination: View {
-    var pressedIndex: Int?
     var hoveredIndex: Int?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorScheme) private var scheme
@@ -116,25 +101,21 @@ struct GlassCapsuleIllumination: View {
                             .init(color: tint.opacity(0), location: 1)
                         ], center: UnitPoint(x: index == 0 ? 0.25 : 0.75, y: 0.5),
                            startRadius: 0, endRadius: geometry.size.width * 0.70))
-                        .opacity(pressedIndex == index ? (scheme == .light ? 0.12 : 0.18)
-                            : pressedIndex == nil && hoveredIndex == index ? (scheme == .light ? 0.06 : 0.08) : 0)
+                        .opacity(hoveredIndex == index ? (scheme == .light ? 0.06 : 0.08) : 0)
                 }
             }
         }
         .allowsHitTesting(false)
         .accessibilityHidden(true)
-        .animation(reduceMotion ? nil : .easeOut(duration: 0.10), value: pressedIndex)
         .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: hoveredIndex)
     }
 }
 
-/// Reports pointer tracking while leaving action dispatch, keyboard activation and
+/// Reports pointer hover while leaving action dispatch, keyboard activation and
 /// drag-out cancellation with AppKit. The owner can illuminate each button separately.
 final class GlassPointerButton: NSButton {
-    var onPressChanged: ((Bool) -> Void)?
     var onHoverChanged: ((Bool) -> Void)?
     private(set) var isHovered = false
-    private(set) var isPressed = false
     private var hoverTrackingArea: NSTrackingArea?
     private weak var observedWindow: NSWindow?
 
@@ -183,15 +164,7 @@ final class GlassPointerButton: NSButton {
         setHovered(false)
     }
 
-    override func mouseDown(with event: NSEvent) {
-        guard isEnabled else { super.mouseDown(with: event); return }
-        setPressed(true)
-        defer { setPressed(false) }
-        super.mouseDown(with: event)
-    }
-
     func resetPointerState() {
-        setPressed(false)
         setHovered(false)
     }
 
@@ -206,12 +179,6 @@ final class GlassPointerButton: NSButton {
         guard isHovered != hovered else { return }
         isHovered = hovered
         onHoverChanged?(hovered)
-    }
-
-    private func setPressed(_ pressed: Bool) {
-        guard isPressed != pressed else { return }
-        isPressed = pressed
-        onPressChanged?(pressed)
     }
 
     private func installLifecycleObservers() {
@@ -248,17 +215,6 @@ final class GlassPointerButton: NSButton {
         if let window, !window.occlusionState.contains(.visible) {
             resetPointerState()
         }
-    }
-}
-
-/// A morphing button owns its glass outside the label, so observe the press and
-/// apply the feedback after that glass rather than scaling just the label.
-struct GlassPressObserverStyle: ButtonStyle {
-    @Binding var pressed: Bool
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .onChange(of: configuration.isPressed) { _, value in pressed = value }
-            .onDisappear { pressed = false }
     }
 }
 

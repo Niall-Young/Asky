@@ -2093,7 +2093,7 @@ private struct ShareScopeToggle: View {
                         }
                         .contentShape(Capsule())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.pressless)
                 .accessibilityIdentifier("share-scope-\(option.rawValue)")
             }
         }
@@ -2106,9 +2106,9 @@ private struct ShareScopeToggle: View {
 private struct ShareGlassCircleButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .nativeGlassBackground(in: Circle(), interactive: true)
+            .nativeGlassBackground(in: Circle())
             .contentShape(.interaction, Circle())
-            .glassPointerFeedback(pressed: configuration.isPressed, in: Circle())
+            .glassHoverFeedback(in: Circle())
     }
 }
 

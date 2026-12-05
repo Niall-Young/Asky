@@ -236,7 +236,7 @@ struct SettingsChoiceTriggerButtonStyle: ButtonStyle {
         configuration.label
             .nativeGlassBackground(in: Capsule())
             .contentShape(.interaction, Capsule())
-            .glassPointerFeedback(pressed: configuration.isPressed, in: Capsule(), scales: false, pressedOpacity: 0.10)
+            .glassHoverFeedback(in: Capsule())
             .opacity(enabled ? 1 : 0.55)
     }
 }
@@ -250,26 +250,19 @@ struct SettingsChoiceRowButtonStyle: ButtonStyle {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     func makeBody(configuration: Configuration) -> some View {
-        let active = configuration.isPressed && enabled
-        let highlighted = enabled && (active || hovered || keyboardHighlighted)
+        let highlighted = enabled && (hovered || keyboardHighlighted)
         let shape = RoundedRectangle(cornerRadius: cornerRadius)
-        let fill: Color = active
-            ? InteractionHighlight.pressFill(for: scheme)
-            : highlighted
-                ? InteractionHighlight.hoverFill(for: scheme)
-                : .clear
 
         configuration.label
             .frame(maxWidth: .infinity)
             .contentShape(.rect(cornerRadius: cornerRadius))
             .overlay {
                 if highlighted {
-                    shape.fill(fill)
+                    shape.fill(InteractionHighlight.hoverFill(for: scheme))
                         .allowsHitTesting(false)
                         .accessibilityHidden(true)
                 }
             }
-            .animation(reduceMotion ? nil : .easeOut(duration: 0.10), value: active)
             .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: highlighted)
             .onHover { hovered = $0 }
     }
@@ -727,7 +720,7 @@ private struct SettingsChoiceOverlayView: View {
                     Image(mingCute: "xmark.circle.fill", size: 13)
                         .foregroundStyle(ThemeColor.kIconSubtle)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.pressless)
                 .accessibilityLabel(NSLocalizedString("清除搜索", comment: ""))
                 .accessibilityIdentifier("settings-choice-search-clear")
             }

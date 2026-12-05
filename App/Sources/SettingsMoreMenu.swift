@@ -218,7 +218,7 @@ struct SettingsMoreMenu: View {
                 .renderingMode(.template)
                 .foregroundStyle(ThemeColor.kIconSubtle)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.pressless)
         .frame(width: SettingsMoreMenuLayout.triggerSize, height: SettingsMoreMenuLayout.triggerSize)
         .contentShape(Capsule())
         .settingsRowHoverFill(hovered && enabled)

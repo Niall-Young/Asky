@@ -951,7 +951,7 @@ private struct ResultList: View {
                                               applicationIconPath: model.windowApplicationPath(for: r))
                                 }
                             }
-                            .buttonStyle(.plain)
+                            .buttonStyle(.pressless)
                             .accessibilityLabel(r.title)
                             .accessibilityAddTraits(i == model.selection ? .isSelected : [])
                             .onHover { inside in

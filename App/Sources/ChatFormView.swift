@@ -409,7 +409,7 @@ private struct ChatFormOptionRow: View {
             }
             .contentShape(shape)
         }
-        .buttonStyle(ChatFormOptionButtonStyle(active: active, reduceMotion: reduceMotion))
+        .buttonStyle(.pressless)
         .disabled(!active)
         .opacity(!active && !selected ? 0.62 : 1)
         .onHover { hovered = $0 }
@@ -453,18 +453,6 @@ private struct ChatFormOptionRow: View {
             }
             .frame(width: ChatFormMetrics.optionIndicatorSize, height: ChatFormMetrics.optionIndicatorSize)
         }
-    }
-}
-
-private struct ChatFormOptionButtonStyle: ButtonStyle {
-    let active: Bool
-    let reduceMotion: Bool
-
-    func makeBody(configuration: Configuration) -> some View {
-        let pressed = active && configuration.isPressed
-        configuration.label
-            .opacity(pressed ? 0.92 : 1)
-            .animation(reduceMotion ? nil : .easeOut(duration: 0.09), value: pressed)
     }
 }
 
@@ -1422,7 +1410,7 @@ private struct ChatFormRangeTabPill: View {
                 }
                 .contentShape(shape)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.pressless)
         .onHover { hovered = $0 }
         .background(ChatFormControlMarker(id: identifier))
         .accessibilityLabel("\(accessibilityRole) \(value)")
