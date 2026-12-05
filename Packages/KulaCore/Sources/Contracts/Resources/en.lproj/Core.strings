@@ -53,7 +53,13 @@
 "信息数据库格式无法识别：%@" = "Unrecognized Messages database format: %@";
 "修改" = "Update ";
 "修改失败：%@" = "Update failed: %@";
-"修改已有日程（明确请求直接执行；重复日程仅修改本次）" = "Update an existing event (executes directly on explicit request; repeating events affect only this occurrence)";
+"修改已有日程（明确请求直接执行；重复日程须传 occurrence 指定场次，仅修改本次）" = "Update an existing event (executes directly on explicit request; repeating events require occurrence to select one, and only that occurrence is updated)";
+"日程 %@ 属于重复系列，只凭 ID 会命中首场；请传入 occurrence 指定要操作的场次（calendar_search_events 返回的 occurrence）。可选场次：%@" = "Event %@ belongs to a repeating series and its ID alone would hit the first occurrence; pass occurrence to select the one to change (the occurrence returned by calendar_search_events). Occurrences: %@";
+"找不到日程 %@ 在 %@ 的这一场，可能已被修改或删除；请重新调用 calendar_search_events 确认后再试" = "Event %@ has no occurrence at %@ any more; it may have been changed or deleted. Call calendar_search_events again to confirm, then retry";
+"日程 %@ 在 %@ 有多场匹配，无法确定目标；请重新调用 calendar_search_events 确认后再试" = "Event %@ has several occurrences matching %@, so the target cannot be determined. Call calendar_search_events again to confirm, then retry";
+"重复日程必填：calendar_search_events 返回的 occurrence，用于锁定同一系列中的具体场次" = "Required for repeating events: the occurrence returned by calendar_search_events, which pins the exact occurrence within the series";
+"重复日程：仅修改本次" = "Repeating event: only this occurrence is updated";
+"重复日程：仅删除本次" = "Repeating event: only this occurrence is deleted";
 "允许「%@」执行操作？" = "Allow “%@” to perform this operation?";
 "内容" = "Content";
 "内容不能为空" = "Content cannot be empty";
@@ -69,7 +75,7 @@
 "创建" = "Create";
 "删除" = "Delete";
 "删除失败：%@" = "Delete failed: %@";
-"删除日程（需用户确认；重复日程仅删除本次）" = "Delete an event (requires confirmation; repeating events affect only this occurrence)";
+"删除日程（需用户确认；重复日程须传 occurrence 指定场次，仅删除本次）" = "Delete an event (requires confirmation; repeating events require occurrence to select one, and only that occurrence is deleted)";
 "剪贴板 · %@" = "Clipboard · %@";
 "协议版本不匹配" = "Protocol version mismatch";
 "协议错误：%@" = "Protocol error: %@";
@@ -201,7 +207,7 @@
 "未获得日历完全访问权限" = "Full calendar access has not been granted";
 "未获得自动化授权（系统设置 › 隐私与安全性 › 自动化）" = "Automation access has not been granted (System Settings › Privacy & Security › Automation)";
 "未获得通讯录访问权限" = "Contacts access has not been granted";
-"查询时间范围内的日程，可按关键词过滤" = "Query events in a time range, optionally filtered by keyword";
+"查询时间范围内的日程，可按关键词过滤；重复日程返回 occurrence，用于指定具体场次" = "Query events in a time range, optionally filtered by keyword; repeating events return occurrence so a specific occurrence can be targeted";
 "标签标识无效" = "Invalid tab identifier";
 "标签页已变化" = "The tab has changed";
 "标题" = "Title";

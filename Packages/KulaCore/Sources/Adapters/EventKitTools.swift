@@ -63,15 +63,34 @@ public final class EventKitBridge: @unchecked Sendable {
             "account": .string(e.calendar?.source?.title ?? ""),
             "writable": .bool(e.calendar?.allowsContentModifications ?? false),
             "recurring": .bool(e.hasRecurrenceRules),
+            // Identity of this occurrence inside its series; required to modify or delete a non-first occurrence.
+            "occurrence": .string(Args.iso(e.occurrenceDate ?? e.startDate)),
         ]
         if let l = e.location, !l.isEmpty { o["location"] = .string(l) }
         if let tz = e.timeZone { o["timeZone"] = .string(tz.identifier) }
         return .object(o)
     }
 
-    func event(_ id: String) throws -> EKEvent {
-        guard let e = store.event(withIdentifier: id) else { throw ToolError(.targetNotFound, CoreLocalization.format("找不到日程 %@", String(describing: id))) }
+    /// Resolves the exact occurrence the caller selected. `event(withIdentifier:)` always returns the
+    /// first occurrence of a repeating series, so a later occurrence must be named by `occurrence`.
+    func event(id: String, occurrence: Date? = nil, covering: DateInterval? = nil) throws -> EKEvent {
+        let store = self.store
+        store.refreshSourcesIfNecessary()
+        let source = EventKitOccurrenceSource(store: store)
+        let chosen = try EventOccurrenceLocator(source: source).locate(id: id, occurrence: occurrence, covering: covering)
+        let window = EventOccurrenceLocator.window(around: chosen.occurrence, covering: covering)
+        guard let e = source.event(matching: chosen.identity, in: window) else {
+            throw ToolError(.targetNotFound, CoreLocalization.format("找不到日程 %@ 在 %@ 的这一场，可能已被修改或删除；请重新调用 calendar_search_events 确认后再试",
+                                                                   String(describing: id), Args.iso(chosen.occurrence)))
+        }
         return e
+    }
+
+    /// True when the selected occurrence no longer exists; the rest of a series may still be there.
+    func occurrenceIsGone(id: String, occurrence: Date?) -> Bool {
+        let store = self.store
+        store.refreshSourcesIfNecessary()
+        return EventOccurrenceLocator(source: EventKitOccurrenceSource(store: store)).isGone(id: id, occurrence: occurrence)
     }
 
     func overlapping(start: Date, end: Date, excluding: String? = nil) -> [EKEvent] {
@@ -80,7 +99,64 @@ public final class EventKitBridge: @unchecked Sendable {
     }
 }
 
+extension EventOccurrence {
+    init(_ e: EKEvent) {
+        self.init(id: e.eventIdentifier ?? "", occurrence: e.occurrenceDate ?? e.startDate,
+                  start: e.startDate, end: e.endDate, repeating: e.hasRecurrenceRules,
+                  title: e.title ?? "", location: e.location ?? "")
+    }
+}
+
+/// Maps the two reads target selection needs onto `EKEventStore`.
+struct EventKitOccurrenceSource: EventOccurrenceSource {
+    let store: EKEventStore
+
+    func firstOccurrence(ofID id: String) -> EventOccurrence? {
+        store.event(withIdentifier: id).map(EventOccurrence.init)
+    }
+
+    func occurrences(ofID id: String, in window: DateInterval) -> [EventOccurrence] {
+        events(ofID: id, in: window).map(EventOccurrence.init)
+    }
+
+    /// The concrete `EKEvent` of one already-selected occurrence, re-checked by identity.
+    func event(matching identity: EventOccurrenceIdentity, in window: DateInterval) -> EKEvent? {
+        events(ofID: identity.id, in: window).first { EventOccurrence($0).identity.matches(identity) }
+    }
+
+    private func events(ofID id: String, in window: DateInterval) -> [EKEvent] {
+        let predicate = store.predicateForEvents(withStart: window.start, end: window.end, calendars: nil)
+        return store.events(matching: predicate).filter { $0.eventIdentifier == id }
+    }
+}
+
 // MARK: Calendar
+
+/// Locks one occurrence of a repeating series; without it an id resolves to the first occurrence.
+private let occurrenceProp: JSONValue = ["type": "string", "description": .string(CoreLocalization.text("重复日程必填：calendar_search_events 返回的 occurrence，用于锁定同一系列中的具体场次"))]
+
+/// An unparsable occurrence is an error, never a silent fallback to the first occurrence.
+private func occurrenceArgument(_ a: JSONValue) throws -> Date? {
+    guard let raw = a["occurrence"], raw.stringValue?.isEmpty == false else { return nil }
+    guard let date = Args.date(raw) else {
+        throw ToolError(.invalidArguments, CoreLocalization.format("参数 %@ 不是有效日期时间", String(describing: "occurrence")))
+    }
+    return date
+}
+
+/// A range a resolved occurrence may have moved into, so read-back can still find it.
+private func requestedRange(_ a: JSONValue) -> DateInterval? {
+    guard let start = Args.date(a["start"]) ?? Args.date(a["occurrence"]) else { return nil }
+    let end = Args.date(a["end"]) ?? start
+    return DateInterval(start: min(start, end), end: max(start, end))
+}
+
+/// Confirmation target names the occurrence, so an approved change cannot drift to another one.
+private func occurrenceTarget(_ e: EKEvent) -> String {
+    let title = "日程「\(e.title ?? "")」"
+    guard e.hasRecurrenceRules else { return title }
+    return title + " · " + Args.iso(e.occurrenceDate ?? e.startDate)
+}
 
 public struct CalendarListTool: ToolAdapter {
     let ek: EventKitBridge
@@ -110,7 +186,7 @@ public struct CalendarSearchTool: ToolAdapter {
     public init(_ ek: EventKitBridge) { self.ek = ek }
 
     public var definition: ToolDefinition {
-        ToolDefinition(name: "calendar_search_events", summary: CoreLocalization.text("查询时间范围内的日程，可按关键词过滤"),
+        ToolDefinition(name: "calendar_search_events", summary: CoreLocalization.text("查询时间范围内的日程，可按关键词过滤；重复日程返回 occurrence，用于指定具体场次"),
                        inputSchema: Args.schema(["start": Args.isoDateProp, "end": Args.isoDateProp,
                                                  "query": Args.stringProp, "limit": Args.intProp], required: ["start", "end"]),
                        source: .calendar, effect: .read, confirmation: .never, externallyExposable: true)
@@ -207,15 +283,15 @@ public struct CalendarUpdateTool: ToolAdapter {
     public init(_ ek: EventKitBridge) { self.ek = ek }
 
     public var definition: ToolDefinition {
-        ToolDefinition(name: "calendar_update_event", summary: CoreLocalization.text("修改已有日程（明确请求直接执行；重复日程仅修改本次）"),
-                       inputSchema: Args.schema(["id": Args.stringProp, "title": Args.stringProp, "start": Args.isoDateProp,
-                                                 "end": Args.isoDateProp, "location": Args.stringProp], required: ["id"]),
+        ToolDefinition(name: "calendar_update_event", summary: CoreLocalization.text("修改已有日程（明确请求直接执行；重复日程须传 occurrence 指定场次，仅修改本次）"),
+                       inputSchema: Args.schema(["id": Args.stringProp, "occurrence": occurrenceProp, "title": Args.stringProp,
+                                                 "start": Args.isoDateProp, "end": Args.isoDateProp, "location": Args.stringProp], required: ["id"]),
                        source: .calendar, effect: .write, writeKind: .modify, confirmation: .explicitDirectOtherwiseConfirm, externallyExposable: true)
     }
 
     public func preview(_ a: JSONValue) async throws -> ConfirmationPreview {
         try ek.requireCalendar()
-        let e = try ek.event(try Args.requiredString(a, "id"))
+        let e = try ek.event(id: try Args.requiredString(a, "id"), occurrence: try occurrenceArgument(a), covering: requestedRange(a))
         guard e.calendar?.allowsContentModifications == true else { throw ToolError(.targetReadOnly, CoreLocalization.text("该日程所在日历只读")) }
         for key in ["start", "end"] where a[key] != nil { _ = try Args.requiredDate(a, key) }
         guard (Args.date(a["end"]) ?? e.endDate) > (Args.date(a["start"]) ?? e.startDate) else {
@@ -227,13 +303,14 @@ public struct CalendarUpdateTool: ToolAdapter {
         if let s = Args.date(a["end"]) { changes.append("结束：\(Args.iso(e.endDate)) → \(Args.iso(s))") }
         if let l = a["location"]?.stringValue { changes.append("地点：\(e.location ?? CoreLocalization.text("无")) → \(l)") }
         guard !changes.isEmpty else { throw ToolError(.invalidArguments, CoreLocalization.text("没有要修改的字段")) }
-        return ConfirmationPreview(target: "日程「\(e.title ?? "")」", changes: changes,
-                                   note: e.hasRecurrenceRules ? "重复日程：仅修改本次" : nil)
+        return ConfirmationPreview(target: occurrenceTarget(e), changes: changes,
+                                   note: e.hasRecurrenceRules ? CoreLocalization.text("重复日程：仅修改本次") : nil)
     }
 
     public func execute(_ a: JSONValue) async throws -> AdapterOutput {
         _ = try await preview(a)
-        let e = try ek.event(try Args.requiredString(a, "id"))
+        // Re-resolved by identity, so the write lands on the same occurrence the confirmation showed.
+        let e = try ek.event(id: try Args.requiredString(a, "id"), occurrence: try occurrenceArgument(a), covering: requestedRange(a))
         if let t = a["title"]?.stringValue { e.title = t }
         if let s = Args.date(a["start"]) { e.startDate = s }
         if let s = Args.date(a["end"]) { e.endDate = s }
@@ -246,13 +323,12 @@ public struct CalendarUpdateTool: ToolAdapter {
     }
 
     public func readback(_ a: JSONValue, output: AdapterOutput?) async -> JSONValue? {
-        ek.store.refreshSourcesIfNecessary()
-        guard let id = a["id"]?.stringValue, let e = ek.store.event(withIdentifier: id) else { return nil }
-        // Only report "completed" when the stored event really carries the requested values.
-        if let t = a["title"]?.stringValue, e.title != t { return nil }
-        if let s = Args.date(a["start"]), e.startDate != s { return nil }
-        if let end = Args.date(a["end"]), e.endDate != end { return nil }
-        if let location = a["location"]?.stringValue, (e.location ?? "") != location { return nil }
+        guard let id = a["id"]?.stringValue else { return nil }
+        // The selected occurrence only; the first occurrence of the series must never stand in for it.
+        guard let e = try? ek.event(id: id, occurrence: try? occurrenceArgument(a), covering: requestedRange(a)) else { return nil }
+        // Only report "completed" when that occurrence really carries the requested values.
+        guard EventOccurrenceVerification.carries(EventOccurrence(e), title: a["title"]?.stringValue, start: Args.date(a["start"]),
+                                                  end: Args.date(a["end"]), location: a["location"]?.stringValue) else { return nil }
         return ek.eventJSON(e)
     }
 }
@@ -262,23 +338,24 @@ public struct CalendarDeleteTool: ToolAdapter {
     public init(_ ek: EventKitBridge) { self.ek = ek }
 
     public var definition: ToolDefinition {
-        ToolDefinition(name: "calendar_delete_event", summary: CoreLocalization.text("删除日程（需用户确认；重复日程仅删除本次）"),
-                       inputSchema: Args.schema(["id": Args.stringProp], required: ["id"]),
+        ToolDefinition(name: "calendar_delete_event", summary: CoreLocalization.text("删除日程（需用户确认；重复日程须传 occurrence 指定场次，仅删除本次）"),
+                       inputSchema: Args.schema(["id": Args.stringProp, "occurrence": occurrenceProp], required: ["id"]),
                        source: .calendar, effect: .write, writeKind: .delete, confirmation: .always, externallyExposable: true)
     }
 
     public func preview(_ a: JSONValue) async throws -> ConfirmationPreview {
         try ek.requireCalendar()
-        let e = try ek.event(try Args.requiredString(a, "id"))
+        let e = try ek.event(id: try Args.requiredString(a, "id"), occurrence: try occurrenceArgument(a))
         guard e.calendar?.allowsContentModifications == true else { throw ToolError(.targetReadOnly, CoreLocalization.text("该日程所在日历只读")) }
-        return ConfirmationPreview(target: "日程「\(e.title ?? "")」", changes: ["删除 \(Args.iso(e.startDate)) 的这次日程"],
-                                   note: e.hasRecurrenceRules ? "重复日程：仅删除本次" : nil)
+        return ConfirmationPreview(target: occurrenceTarget(e), changes: ["删除 \(Args.iso(e.startDate)) 的这次日程"],
+                                   note: e.hasRecurrenceRules ? CoreLocalization.text("重复日程：仅删除本次") : nil)
     }
 
     public func execute(_ a: JSONValue) async throws -> AdapterOutput {
         _ = try await preview(a)
         let id = try Args.requiredString(a, "id")
-        let e = try ek.event(id)
+        // Re-resolved by identity, so the removal hits the same occurrence the confirmation showed.
+        let e = try ek.event(id: id, occurrence: try occurrenceArgument(a))
         do { try ek.store.remove(e, span: .thisEvent, commit: true) } catch {
             throw ToolError(.adapterFailure, CoreLocalization.format("删除失败：%@", String(describing: error.localizedDescription)))
         }
@@ -287,7 +364,9 @@ public struct CalendarDeleteTool: ToolAdapter {
 
     public func readback(_ a: JSONValue, output: AdapterOutput?) async -> JSONValue? {
         guard let id = a["id"]?.stringValue else { return nil }
-        return ek.store.event(withIdentifier: id) == nil ? ["deleted": .string(id), "verified": true] : nil
+        // Deleting one occurrence leaves the series in place, so only that occurrence proves the delete.
+        guard ek.occurrenceIsGone(id: id, occurrence: try? occurrenceArgument(a)) else { return nil }
+        return ["deleted": .string(id), "verified": true]
     }
 }
 
