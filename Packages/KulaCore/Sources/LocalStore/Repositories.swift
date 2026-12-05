@@ -676,6 +676,25 @@ public enum ClipboardRetention: Int, Codable, CaseIterable, Sendable {
     public var interval: TimeInterval { TimeInterval(rawValue) * 3600 }
 }
 
+/// What `ClipboardStore.insert` did with the item, so callers that already wrote owned files
+/// (clipboard image originals and thumbnails) know whether the database adopted them.
+public enum ClipboardInsertOutcome: Sendable, Equatable {
+    /// A new row was created; the item's own `id` and owned paths are now referenced by the database.
+    case inserted
+    /// An existing row with the same content hash was bumped instead; its `id` and owned paths stay authoritative.
+    case deduplicated(existingID: String)
+}
+
+/// What `ClipboardStore.adoptImageAssets` did with the assets a duplicate copy just wrote.
+public enum ClipboardAssetAdoption: Sendable, Equatable {
+    /// Nothing from that write was adopted: the row is gone, is not an image, or already points at
+    /// usable assets. The caller must release every file it wrote.
+    case none
+    /// The row now points at the reported paths. The caller must release any other file it wrote and
+    /// remove the superseded paths.
+    case adopted(filePath: String, thumbPath: String?, superseded: [String])
+}
+
 public struct ClipboardStore: Sendable {
     public static let retention: TimeInterval = 3 * 24 * 3600
     public static let byteBudget = 200 * 1024 * 1024
@@ -687,9 +706,12 @@ public struct ClipboardStore: Sendable {
     }
 
     /// Inserts, or bumps the existing row with the same content hash to the top.
-    public func insert(_ item: ClipboardItem) throws {
+    /// Reports which row survived so callers can release owned files the database did not adopt.
+    @discardableResult
+    public func insert(_ item: ClipboardItem) throws -> ClipboardInsertOutcome {
         try db.transaction {
-            if let existingRow = try db.query("SELECT id, text, ocr_text FROM clipboard WHERE content_hash = ? LIMIT 1", [item.contentHash]).first,
+            // Newest row wins deterministically, so a re-copy never bumps a stale duplicate that lost its assets.
+            if let existingRow = try db.query("SELECT id, text, ocr_text FROM clipboard WHERE content_hash = ? ORDER BY created_at DESC, id DESC LIMIT 1", [item.contentHash]).first,
                let existing = existingRow.string("id") {
                 if !item.filePaths.isEmpty {
                     try db.run("UPDATE clipboard SET created_at = ?, source_app = ?, source_bundle_id = ?, file_paths_json = ? WHERE id = ?",
@@ -702,7 +724,7 @@ public struct ClipboardStore: Sendable {
                     try db.run("UPDATE clipboard SET ocr_text = ? WHERE id = ?", [ocrText, existing])
                     try rebuildFTS(id: existing, text: existingRow.string("text"), ocrText: ocrText)
                 }
-                return
+                return .deduplicated(existingID: existing)
             }
             try db.run("""
                 INSERT INTO clipboard(id, kind, text, ocr_text, file_path, thumb_path, byte_size, source_app, source_bundle_id, pinned, content_hash, created_at, file_paths_json)
@@ -712,6 +734,36 @@ public struct ClipboardStore: Sendable {
             if let indexed = Self.indexedText(text: item.text, ocrText: item.ocrText) {
                 try db.run("INSERT INTO clipboard_fts(id, text) VALUES(?,?)", [item.id, indexed])
             }
+            return .inserted
+        }
+    }
+
+    /// Decides which freshly written assets a deduplicated image row should keep and repoints it in a
+    /// single transaction. Reading and updating cannot be split by a concurrent clear, expiry or
+    /// re-copy, so a row that disappeared reports `.none` instead of leaving the caller's files
+    /// orphaned, and a row that was repointed meanwhile is never sent back to a path it no longer has.
+    /// Superseded paths another row still references are never reported for removal.
+    @discardableResult
+    public func adoptImageAssets(id: String, original: String, thumb: String?, byteSize: Int) throws -> ClipboardAssetAdoption {
+        try db.transaction {
+            guard let row = try db.query("SELECT kind, file_path, thumb_path FROM clipboard WHERE id = ? LIMIT 1", [id]).first,
+                  row.string("kind") == ClipboardKind.image.rawValue else { return .none }
+            let storedOriginal = row.string("file_path")
+            let storedThumb = row.string("thumb_path")
+            let originalUsable = storedOriginal.map { FileManager.default.isReadableFile(atPath: $0) } ?? false
+            let thumbUsable = storedThumb.map { FileManager.default.isReadableFile(atPath: $0) } ?? false
+            let filePath = originalUsable ? (storedOriginal ?? original) : original
+            let thumbPath = thumbUsable ? storedThumb : thumb
+            guard filePath != storedOriginal || thumbPath != storedThumb else { return .none }
+            let adopted = Set([filePath, thumbPath].compactMap { $0 })
+            let candidates = [storedOriginal, storedThumb].compactMap { $0 }.filter { !adopted.contains($0) }
+            try db.run("UPDATE clipboard SET file_path = ?, thumb_path = ?, byte_size = ? WHERE id = ?",
+                       [filePath, thumbPath, byteSize, id])
+            let superseded = try candidates.filter { path in
+                try db.query("SELECT 1 FROM clipboard WHERE id != ? AND (file_path = ? OR thumb_path = ?) LIMIT 1",
+                             [id, path, path]).isEmpty
+            }
+            return .adopted(filePath: filePath, thumbPath: thumbPath, superseded: superseded)
         }
     }
 
