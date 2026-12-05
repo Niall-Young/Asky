@@ -189,17 +189,17 @@ final class AgentWindowController {
 
 enum AgentLayout {
     // Figma UI page 22:293, new chat 43:1072, conversation 42:761.
-    // Concentric corner geometry anchored to this window's own outer radius:
-    // - Outer window radius (36 pt, circular) = header control radius + top/side inset
-    // - Top controls (40 pt tall, 20 pt radius) + top/side inset (16 pt) = 36 pt
-    // - Bottom composer (26 pt radius) + horizontal/bottom inset (10 pt) = 36 pt
-    static let headerControlSize: CGFloat = 40
-    static let headerControlInset: CGFloat = 16
-    static let radius: CGFloat = headerControlSize / 2 + headerControlInset
+    // The window keeps the shared 26 pt shell radius. Edge margins are one global inset
+    // (header controls, transcript column and composer) instead of concentric corners,
+    // so the header, the bubbles and the composer share the same breathing room.
+    static let globalMargin: CGFloat = 16
+    static let headerControlSize: CGFloat = 36
+    static let headerControlInset: CGFloat = globalMargin
+    static let radius: CGFloat = LauncherLayout.shellCornerRadius
     static let message = TextStyle(size: 14, weight: 400, mode: .default)
-    static let headerHeight: CGFloat = headerControlSize + headerControlInset + 12
+    static let headerHeight: CGFloat = 54
     static let toastTopInset: CGFloat = headerControlSize + headerControlInset
-    static let contentHorizontalPadding: CGFloat = 10
+    static let contentHorizontalPadding: CGFloat = globalMargin
     static let contentMaxWidth: CGFloat = 600
     static let defaultContentWidth: CGFloat = WindowMetrics.agentWidth - contentHorizontalPadding * 2
     static let sideActionSpacing: CGFloat = 8
@@ -211,8 +211,10 @@ enum AgentLayout {
     /// Exact half of a single-line text bubble (19 pt optically centered text + 24 pt vertical padding = 43 pt),
     /// so single-line bubbles form a true capsule and multi-line bubbles reuse the same radius.
     static let bubbleCornerRadius: CGFloat = 21.5
-    static let composerBottomPadding: CGFloat = 10
-    static let composerCornerRadius: CGFloat = radius - composerBottomPadding
+    static let composerBottomPadding: CGFloat = globalMargin
+    /// Expanded composer keeps its original 16 pt radius; the larger global margin replaces
+    /// the concentric relationship with the window shell.
+    static let composerCornerRadius: CGFloat = 16
     static let composerButtonSize: CGFloat = 28
     /// Collapsed composer is a true capsule: its ends stay concentric with the round buttons inside it
     /// (24 pt capsule radius = 10 pt content inset + 14 pt button radius).
@@ -693,7 +695,7 @@ private struct AgentToolbarControls: NSViewRepresentable {
             button.imageScaling = .scaleNone
             button.translatesAutoresizingMaskIntoConstraints = false
             NSLayoutConstraint.activate([
-                button.widthAnchor.constraint(equalToConstant: 52),
+                button.widthAnchor.constraint(equalToConstant: 48),
                 button.heightAnchor.constraint(equalToConstant: AgentLayout.headerControlSize)
             ])
             stack.addArrangedSubview(button)
@@ -713,7 +715,7 @@ private struct AgentToolbarControls: NSViewRepresentable {
             (button as? GlassPointerButton)?.onHoverChanged = { [weak coordinator = context.coordinator] hovered in
                 coordinator?.parent.onHoverChanged(index, hovered)
             }
-            button.image = MingCute.image(symbols[index], size: 22)
+            button.image = MingCute.image(symbols[index], size: 20)
             button.image?.accessibilityDescription = title
             button.toolTip = title
             button.setAccessibilityLabel(title)

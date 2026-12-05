@@ -192,15 +192,18 @@ enum AgentReplyRegression {
 
         func descendants(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(descendants) }
 
-        // Concentric outer/inner corner invariants anchored to the shared 26 pt window shell radius.
-        precondition(AgentLayout.radius == AgentLayout.headerControlSize / 2 + AgentLayout.headerControlInset,
-                     "AI window outer radius must stay concentric with the header controls")
-        precondition(AgentLayout.radius == AgentLayout.composerCornerRadius + AgentLayout.composerBottomPadding,
-                     "Outer radius must be concentric with composer bottom inset")
-        precondition(AgentLayout.radius == AgentLayout.composerCornerRadius + AgentLayout.contentHorizontalPadding,
-                     "Outer radius must be concentric with composer horizontal inset")
-        precondition(AgentLayout.radius == AgentLayout.headerControlSize / 2 + AgentLayout.headerControlInset,
-                     "Outer radius must be concentric with header control radius and inset")
+        // The window shell keeps the shared 26 pt radius while header, content and composer
+        // share one global edge margin; the expanded composer keeps its original 16 pt radius.
+        precondition(AgentLayout.radius == LauncherLayout.shellCornerRadius,
+                     "AI window outer radius must match LauncherLayout.shellCornerRadius")
+        precondition(AgentLayout.composerCornerRadius == 16,
+                     "Expanded composer must keep its original 16 pt corner radius")
+        precondition(AgentLayout.headerControlInset == AgentLayout.globalMargin
+                        && AgentLayout.contentHorizontalPadding == AgentLayout.globalMargin
+                        && AgentLayout.composerBottomPadding == AgentLayout.globalMargin,
+                     "Header, transcript and composer margins must share one global inset")
+        precondition(AgentLayout.headerControlInset + AgentLayout.headerControlSize <= AgentLayout.headerHeight,
+                     "Header controls must fit inside the header band")
         precondition(AgentLayout.compactComposerCornerRadius == AgentLayout.compactComposerHeight / 2,
                      "Collapsed composer must be a true capsule")
         precondition(AgentLayout.compactComposerCornerRadius
