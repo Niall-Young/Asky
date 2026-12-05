@@ -73,6 +73,10 @@ enum ClipboardRegression {
                     try await verifySourceSearch()
                     exit(0)
                 }
+                if CommandLine.arguments.contains("--read-gate") {
+                    try await verifyClipboardReadGate()
+                    exit(0)
+                }
                 let root = FileManager.default.temporaryDirectory.appending(path: "Asky-clipboard-\(UUID())")
                 let app = try AppModel(root: root)
                 let store = ClipboardStore(app.store)
@@ -1613,6 +1617,116 @@ enum ClipboardRegression {
         print("Clipboard reveal in Finder: local file, local image, deleted file, screenshot, text and custom shortcut passed")
     }
 
+    /// Recording-off, excluded-source, concealed and history-restore changes must be decided from cheap
+    /// metadata, never materialise clipboard content, and never be backfilled after a setting change.
+    private static func verifyClipboardReadGate() async throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: "Asky-clipboard-gate-\(UUID())")
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let app = try AppModel(root: root.appending(path: "data"))
+        let store = app.clipboardStore
+        let monitor = ClipboardMonitor(app: app)
+        let bitmap = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 64, pixelsHigh: 36,
+                                       bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+                                       colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
+        let png = bitmap.representation(using: .png, properties: [:])!
+        let board = NSPasteboard.withUniqueName()
+        defer { board.releaseGlobally() }
+        let concealedType = NSPasteboard.PasteboardType("org.nspasteboard.ConcealedType")
+        let restoreType = NSPasteboard.PasteboardType("app.asky.clipboard-history-restore")
+
+        @MainActor func publish(_ text: String, types: [NSPasteboard.PasteboardType] = [.png, .string]) -> ClipboardReadProbe {
+            let probe = ClipboardReadProbe(image: png, text: text)
+            let item = NSPasteboardItem()
+            item.setDataProvider(probe, forTypes: types)
+            board.clearContents()
+            precondition(board.writeObjects([item]), "lazy pasteboard item must be published")
+            return probe
+        }
+        @MainActor func rows() -> Int { store.recent(limit: 20).count }
+
+        // 1. Recording off: the change is consumed without reading any content.
+        app.settings.clipboardEnabled = false
+        let disabled = publish("skipped while recording is off")
+        monitor.poll(pasteboard: board)
+        precondition(disabled.requestedTypes.isEmpty, "a disabled recorder must not read clipboard content")
+        precondition(rows() == 0, "a disabled recorder must not record")
+
+        // 2. Re-enabling recording must not backfill the skipped change.
+        app.settings.clipboardEnabled = true
+        monitor.poll(pasteboard: board)
+        precondition(disabled.requestedTypes.isEmpty, "re-enabling recording must not backfill skipped content")
+        precondition(rows() == 0, "re-enabling recording must not record skipped content")
+
+        // 3. A new allowed change is still read and recorded.
+        let allowed = publish("recorded while recording is on", types: [.string])
+        monitor.poll(pasteboard: board)
+        precondition(allowed.requestedTypes.contains(NSPasteboard.PasteboardType.string.rawValue),
+                     "an allowed change must still be read")
+        precondition(rows() == 1, "an allowed text change must be recorded")
+
+        // 4. Excluded source: exclude every running app so no frontmost app can slip through.
+        app.settings.clipboardExcludedApps = NSWorkspace.shared.runningApplications.compactMap(\.bundleIdentifier)
+        precondition(!app.settings.clipboardExcludedApps.isEmpty, "exclusion list must not be empty")
+        let excluded = publish("skipped because the source app is excluded")
+        monitor.poll(pasteboard: board)
+        precondition(excluded.requestedTypes.isEmpty, "an excluded source must not read clipboard content")
+        precondition(rows() == 1, "an excluded source must not be recorded")
+
+        // 5. Editing exclusions must not backfill the skipped change.
+        app.settings.clipboardExcludedApps = []
+        monitor.poll(pasteboard: board)
+        precondition(excluded.requestedTypes.isEmpty, "editing exclusions must not backfill skipped content")
+        precondition(rows() == 1, "editing exclusions must not record skipped content")
+
+        // 6. Concealed and history-restore payloads stay unread and unrecorded.
+        let concealed = publish("skipped because it is concealed", types: [.png, .string, concealedType])
+        monitor.poll(pasteboard: board)
+        precondition(concealed.requestedTypes.isEmpty, "concealed content must not be read")
+        let restored = publish("skipped because it restores history", types: [.png, .string, restoreType])
+        monitor.poll(pasteboard: board)
+        precondition(!restored.requestedTypes.contains(NSPasteboard.PasteboardType.png.rawValue),
+                     "a history restore must not read image data")
+        precondition(rows() == 1, "concealed and restored payloads must not be recorded")
+
+        // 7. A later allowed change still records, proving the gate does not over-block.
+        let last = publish("recorded after every skip", types: [.string])
+        monitor.poll(pasteboard: board)
+        precondition(!last.requestedTypes.isEmpty, "a later allowed change must still be read")
+        precondition(rows() == 2, "a later allowed change must be recorded")
+
+        // 8. A newer change published while screening must never be recorded against the older screening.
+        let screeningFollowUp = ClipboardReadProbe(image: png, text: "unscreened restore change")
+        let screeningRace = ClipboardRaceProbe(board: board, followUp: screeningFollowUp,
+                                               followUpTypes: [.string, restoreType])
+        let screeningItem = NSPasteboardItem()
+        screeningItem.setDataProvider(screeningRace, forTypes: [.string, restoreType])
+        board.clearContents()
+        precondition(board.writeObjects([screeningItem]))
+        monitor.poll(pasteboard: board)
+        precondition(rows() == 2, "a change that arrives while screening must not be recorded")
+        monitor.poll(pasteboard: board)
+        precondition(!screeningFollowUp.requestedTypes.contains(NSPasteboard.PasteboardType.string.rawValue),
+                     "the newer history-restore change must be re-screened without reading its content")
+        precondition(rows() == 2, "the newer history-restore change must not be recorded")
+
+        // 9. A newer change published while reading must be discarded and re-screened next round.
+        let readingFollowUp = ClipboardReadProbe(image: png, text: "unscreened restore change")
+        let readingRace = ClipboardRaceProbe(board: board, followUp: readingFollowUp,
+                                             followUpTypes: [.string, restoreType])
+        let readingItem = NSPasteboardItem()
+        readingItem.setDataProvider(readingRace, forTypes: [.string])
+        board.clearContents()
+        precondition(board.writeObjects([readingItem]))
+        monitor.poll(pasteboard: board)
+        precondition(rows() == 2, "content read across a pasteboard change must not be recorded")
+        monitor.poll(pasteboard: board)
+        precondition(!readingFollowUp.requestedTypes.contains(NSPasteboard.PasteboardType.string.rawValue),
+                     "the newer history-restore change must be re-screened without reading its content")
+        precondition(rows() == 2, "the newer history-restore change must not be recorded")
+        print("Clipboard read gate: disabled, excluded, concealed and restored changes read no content and are never backfilled; changes arriving mid-screen or mid-read are discarded and re-screened")
+    }
+
     private static func verifyCommandGrouping() async throws {
         let root = FileManager.default.temporaryDirectory.appending(path: "Asky-clipboard-cmd-group-\(UUID())")
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
@@ -1860,4 +1974,50 @@ final class ClipboardPasteOnlyTextView: NSTextView {
     override func draggingEntered(_ sender: any NSDraggingInfo) -> NSDragOperation { [] }
     override func draggingUpdated(_ sender: any NSDraggingInfo) -> NSDragOperation { [] }
     override func performDragOperation(_ sender: any NSDraggingInfo) -> Bool { false }
+}
+
+/// Publishes a newer pasteboard change while one of its own reads is in flight, simulating another
+/// app writing between screening, reading and recording. It deliberately provides no data of its own,
+/// so the change being screened still looks recordable.
+final class ClipboardRaceProbe: NSObject, NSPasteboardItemDataProvider {
+    private(set) var requestedTypes: [String] = []
+    private let board: NSPasteboard
+    private let followUp: ClipboardReadProbe
+    private let followUpTypes: [NSPasteboard.PasteboardType]
+
+    init(board: NSPasteboard, followUp: ClipboardReadProbe, followUpTypes: [NSPasteboard.PasteboardType]) {
+        self.board = board
+        self.followUp = followUp
+        self.followUpTypes = followUpTypes
+    }
+
+    func pasteboard(_ pasteboard: NSPasteboard?, item: NSPasteboardItem,
+                    provideDataForType type: NSPasteboard.PasteboardType) {
+        requestedTypes.append(type.rawValue)
+        let next = NSPasteboardItem()
+        next.setDataProvider(followUp, forTypes: followUpTypes)
+        board.clearContents()
+        _ = board.writeObjects([next])
+    }
+}
+/// Publishes pasteboard data lazily and records every type a reader materialises.
+final class ClipboardReadProbe: NSObject, NSPasteboardItemDataProvider {
+    private(set) var requestedTypes: [String] = []
+    private let image: Data
+    private let text: String
+
+    init(image: Data, text: String) {
+        self.image = image
+        self.text = text
+    }
+
+    func pasteboard(_ pasteboard: NSPasteboard?, item: NSPasteboardItem,
+                    provideDataForType type: NSPasteboard.PasteboardType) {
+        requestedTypes.append(type.rawValue)
+        if type == .png || type == .tiff {
+            item.setData(image, forType: type)
+        } else {
+            item.setString(text, forType: type)
+        }
+    }
 }

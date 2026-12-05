@@ -300,4 +300,176 @@ struct ClipboardAccessTests {
         let storedScreenshot = try #require(store.recent(limit: 5).first { $0.contentHash == "screenshot-image" })
         #expect(ClipboardAccess.revealableFiles(for: storedScreenshot) == nil)
     }
+
+    @Test func gateReadsMetadataWithoutMaterialisingContent() throws {
+        let png = try fixturePNG()
+        let pb = NSPasteboard.withUniqueName()
+        defer { pb.releaseGlobally() }
+        let probe = LazyPasteboardProbe(image: png)
+        let item = NSPasteboardItem()
+        item.setDataProvider(probe, forTypes: [.png, .string])
+        pb.clearContents()
+        #expect(pb.writeObjects([item]))
+
+        let gate = try #require(ClipboardAccess.gate(from: pb))
+        #expect(gate.changeCount == pb.changeCount)
+        #expect(!gate.concealed && !gate.restoredFromHistory)
+        #expect(probe.requestedTypes.isEmpty, "the gate must never read image data, text or file URLs")
+
+        // A snapshot bound to the gate still reads exactly the content the recorder needs.
+        let snapshot = try #require(ClipboardAccess.snapshot(from: pb, matching: gate))
+        #expect(snapshot.changeCount == gate.changeCount)
+        #expect(NSBitmapImageRep(data: try #require(snapshot.image))?.pixelsWide == 64)
+        #expect(snapshot.sourceBundleID == gate.sourceBundleID)
+        #expect(probe.requestedTypes.contains(NSPasteboard.PasteboardType.png.rawValue))
+    }
+
+    @Test func gateSkipsConcealedAndHistoryRestoreWithoutReadingContent() throws {
+        let png = try fixturePNG()
+        let concealedType = NSPasteboard.PasteboardType("org.nspasteboard.ConcealedType")
+        let restoreType = NSPasteboard.PasteboardType("app.asky.clipboard-history-restore")
+
+        let concealedBoard = NSPasteboard.withUniqueName()
+        defer { concealedBoard.releaseGlobally() }
+        let concealedProbe = LazyPasteboardProbe(image: png)
+        let concealedItem = NSPasteboardItem()
+        concealedItem.setDataProvider(concealedProbe, forTypes: [.png, .string, concealedType])
+        concealedBoard.clearContents()
+        #expect(concealedBoard.writeObjects([concealedItem]))
+        let concealedGate = try #require(ClipboardAccess.gate(from: concealedBoard))
+        #expect(concealedGate.concealed && !concealedGate.restoredFromHistory)
+        #expect(concealedProbe.requestedTypes.isEmpty, "concealed content must stay unread")
+        let concealedSnapshot = try #require(ClipboardAccess.snapshot(from: concealedBoard, matching: concealedGate))
+        #expect(concealedSnapshot.image == nil && concealedSnapshot.text == nil)
+        #expect(concealedProbe.requestedTypes.isEmpty, "a concealed snapshot must read no content either")
+
+        let restoredBoard = NSPasteboard.withUniqueName()
+        defer { restoredBoard.releaseGlobally() }
+        let restoredProbe = LazyPasteboardProbe(image: png)
+        let restoredItem = NSPasteboardItem()
+        restoredItem.setDataProvider(restoredProbe, forTypes: [.png, .string, restoreType])
+        restoredBoard.clearContents()
+        #expect(restoredBoard.writeObjects([restoredItem]))
+        let restoredGate = try #require(ClipboardAccess.gate(from: restoredBoard))
+        #expect(restoredGate.restoredFromHistory && !restoredGate.concealed)
+        #expect(!restoredProbe.requestedTypes.contains(NSPasteboard.PasteboardType.png.rawValue),
+                "a history restore must be detected before any image data is read")
+    }
+
+    @Test func snapshotBoundToGateNeverReadsANewerPasteboardVersion() throws {
+        let png = try fixturePNG()
+        let pb = NSPasteboard.withUniqueName()
+        defer { pb.releaseGlobally() }
+        let screened = LazyPasteboardProbe(image: png, text: "screened change")
+        let item = NSPasteboardItem()
+        item.setDataProvider(screened, forTypes: [.png, .string])
+        pb.clearContents()
+        #expect(pb.writeObjects([item]))
+        let gate = try #require(ClipboardAccess.gate(from: pb))
+
+        // Another app publishes a newer, unscreened change between screening and reading.
+        let newer = LazyPasteboardProbe(image: png, text: "unscreened change")
+        let next = NSPasteboardItem()
+        next.setDataProvider(newer, forTypes: [.png, .string])
+        pb.clearContents()
+        #expect(pb.writeObjects([next]))
+
+        #expect(ClipboardAccess.snapshot(from: pb, matching: gate) == nil,
+                "a stale gate must never read or return a newer pasteboard version")
+        #expect(newer.requestedTypes.isEmpty, "the newer version must stay unread")
+        #expect(screened.requestedTypes.isEmpty, "the superseded version must not be read either")
+        // The unbound read does see the newer version, which is why the recorder must never use it.
+        #expect(ClipboardAccess.snapshot(from: pb).text == "unscreened change")
+    }
+
+    @Test func gateAndSnapshotDiscardAPasteboardThatChangesMidRead() throws {
+        let png = try fixturePNG()
+        let restoreType = NSPasteboard.PasteboardType("app.asky.clipboard-history-restore")
+
+        // The pasteboard moves on while the gate probes the history marker.
+        let probingBoard = NSPasteboard.withUniqueName()
+        defer { probingBoard.releaseGlobally() }
+        let probingFollowUp = LazyPasteboardProbe(image: png, text: "unscreened change")
+        let probingRace = LazyPasteboardRaceProbe(board: probingBoard, text: "screened change",
+                                                  followUp: probingFollowUp, followUpTypes: [.png, .string])
+        let probingItem = NSPasteboardItem()
+        probingItem.setDataProvider(probingRace, forTypes: [.string, restoreType])
+        probingBoard.clearContents()
+        #expect(probingBoard.writeObjects([probingItem]))
+        #expect(ClipboardAccess.gate(from: probingBoard) == nil,
+                "a gate must not describe a change the pasteboard already left behind")
+        #expect(probingFollowUp.requestedTypes.isEmpty, "the newer version must stay unread")
+
+        // The pasteboard moves on while the screened content is being read.
+        let readingBoard = NSPasteboard.withUniqueName()
+        defer { readingBoard.releaseGlobally() }
+        let readingFollowUp = LazyPasteboardProbe(image: png, text: "unscreened change")
+        let readingRace = LazyPasteboardRaceProbe(board: readingBoard, text: "screened change",
+                                                  followUp: readingFollowUp, followUpTypes: [.png, .string])
+        let readingItem = NSPasteboardItem()
+        readingItem.setDataProvider(readingRace, forTypes: [.png, .string])
+        readingBoard.clearContents()
+        #expect(readingBoard.writeObjects([readingItem]))
+        let gate = try #require(ClipboardAccess.gate(from: readingBoard))
+        #expect(ClipboardAccess.snapshot(from: readingBoard, matching: gate) == nil,
+                "content read across a pasteboard change must be discarded instead of recorded")
+        #expect(readingFollowUp.requestedTypes.isEmpty, "the newer version must stay unread")
+    }
+
+    private func fixturePNG() throws -> Data {
+        let bitmap = try #require(NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 64, pixelsHigh: 36,
+            bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+            colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0))
+        return try #require(bitmap.representation(using: .png, properties: [:]))
+    }
+}
+
+/// Publishes pasteboard data lazily and records every type a reader materialises.
+final class LazyPasteboardProbe: NSObject, NSPasteboardItemDataProvider {
+    private(set) var requestedTypes: [String] = []
+    private let image: Data
+    private let text: String
+
+    init(image: Data, text: String = "provider text") {
+        self.image = image
+        self.text = text
+    }
+
+    func pasteboard(_ pasteboard: NSPasteboard?, item: NSPasteboardItem,
+                    provideDataForType type: NSPasteboard.PasteboardType) {
+        requestedTypes.append(type.rawValue)
+        if type == .png || type == .tiff {
+            item.setData(image, forType: type)
+        } else {
+            item.setString(text, forType: type)
+        }
+    }
+}
+
+/// Publishes a newer pasteboard change while one of its own reads is still in flight,
+/// simulating another app writing between screening, reading and recording.
+final class LazyPasteboardRaceProbe: NSObject, NSPasteboardItemDataProvider {
+    private(set) var requestedTypes: [String] = []
+    private let board: NSPasteboard
+    private let text: String
+    private let followUp: LazyPasteboardProbe
+    private let followUpTypes: [NSPasteboard.PasteboardType]
+
+    init(board: NSPasteboard, text: String, followUp: LazyPasteboardProbe,
+         followUpTypes: [NSPasteboard.PasteboardType]) {
+        self.board = board
+        self.text = text
+        self.followUp = followUp
+        self.followUpTypes = followUpTypes
+    }
+
+    func pasteboard(_ pasteboard: NSPasteboard?, item: NSPasteboardItem,
+                    provideDataForType type: NSPasteboard.PasteboardType) {
+        requestedTypes.append(type.rawValue)
+        let next = NSPasteboardItem()
+        next.setDataProvider(followUp, forTypes: followUpTypes)
+        board.clearContents()
+        _ = board.writeObjects([next])
+        item.setString(text, forType: type)
+    }
 }

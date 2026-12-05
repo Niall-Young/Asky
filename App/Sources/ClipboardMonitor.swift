@@ -42,19 +42,29 @@ final class ClipboardMonitor {
         ocrBackfillTask = nil
     }
 
-    private func poll() {
+    /// Exposed for regression checks that drive one poll against a private pasteboard.
+    func poll(pasteboard: NSPasteboard = .general) {
         let now = Date()
         if now.timeIntervalSince(lastCleanup) >= 60 {
             Self.cleanup(app.clipboardStore)
             ClipboardAccess.cleanExpiredDragFiles(now: now)
             lastCleanup = now
         }
-        guard ClipboardAccess.changeCount != lastChange else { return }
-        let snapshot = ClipboardAccess.snapshot()
-        lastChange = snapshot.changeCount
+        let changeCount = pasteboard.changeCount
+        guard changeCount != lastChange else { return }
+        // Decide with cheap metadata first: recording-off, concealed, history restores and excluded sources
+        // must never pay for reading image data or file contents on the main thread. Every skipped change is
+        // consumed here, so re-enabling recording or editing exclusions never backfills skipped content.
         let settings = app.settings
-        guard settings.clipboardEnabled, !snapshot.concealed, !snapshot.restoredFromHistory else { return }
-        if let bid = snapshot.sourceBundleID, settings.clipboardExcludedApps.contains(bid) { return }
+        guard settings.clipboardEnabled else { lastChange = changeCount; return }
+        // Screening, reading and recording stay bound to one changeCount. A pasteboard that moves on while
+        // probing or reading is discarded and re-screened next round, so a newer version is never recorded
+        // against the older screening decision.
+        guard let gate = ClipboardAccess.gate(from: pasteboard) else { return }
+        lastChange = gate.changeCount
+        guard !gate.concealed, !gate.restoredFromHistory else { return }
+        if let bid = gate.sourceBundleID, settings.clipboardExcludedApps.contains(bid) { return }
+        guard let snapshot = ClipboardAccess.snapshot(from: pasteboard, matching: gate) else { return }
         let sourceApp = snapshot.sourceName
         let sourceBundleID = snapshot.sourceBundleID
         let store = app.clipboardStore
