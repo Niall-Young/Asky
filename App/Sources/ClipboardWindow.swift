@@ -1245,7 +1245,7 @@ private struct ClipboardListView: View {
                                         .accessibilityIdentifier("clipboard-section-commands")
                                 }
                                 ForEach(controller.commandSuggestions) { command in
-                                    ClipboardCommandRow(command: command, controller: controller, showsDescription: !showsDetail)
+                                    ClipboardCommandRow(command: command, controller: controller)
                                         .id("cmd-\(command.id)")
                                 }
                             }
@@ -1327,7 +1327,6 @@ private struct ClipboardListView: View {
 private struct ClipboardCommandRow: View {
     let command: ClipboardCommandSuggestion
     let controller: ClipboardController
-    let showsDescription: Bool
     @State private var hovering = false
     private var selected: Bool { controller.selectedCommand == command }
 
@@ -1351,13 +1350,6 @@ private struct ClipboardCommandRow: View {
                     .frame(height: 20)
                     .background(ThemeColor.kBackgroundNeutral, in: RoundedRectangle(cornerRadius: 10))
                 Spacer(minLength: 12)
-                if showsDescription {
-                    Text(command.scope.localizedDescription)
-                        .font(.system(size: 12))
-                        .foregroundStyle(ThemeColor.kTextSubtlest)
-                        .lineLimit(1)
-                        .truncationMode(.tail)
-                }
             }
             .padding(.horizontal, LauncherLayout.rowHorizontalPadding)
             .frame(height: LauncherLayout.rowHeight)
