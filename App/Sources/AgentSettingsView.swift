@@ -445,7 +445,6 @@ private struct AgentIdentityCard: View {
 
 private struct SettingsMarkdownDocumentCard: View {
     let fileName: String
-    var subtitle: String? = nil
     @Binding var draft: String
     let savedContent: String
     let placeholder: String
@@ -471,24 +470,14 @@ private struct SettingsMarkdownDocumentCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            HStack(alignment: .center, spacing: 8) {
-                VStack(alignment: .leading, spacing: 2) {
-                    HStack(spacing: 8) {
-                        Text(fileName)
-                            .font(.system(size: 14, weight: .medium))
-                            .foregroundStyle(ThemeColor.kText)
-                        if hasUnsavedChanges {
-                            Text(NSLocalizedString("有未保存的更改", comment: ""))
-                                .font(.system(size: 14))
-                                .foregroundStyle(ThemeColor.kTextSubtle)
-                        }
-                    }
-                    if let subtitle, !subtitle.isEmpty {
-                        Text(subtitle)
-                            .font(.system(size: 14))
-                            .foregroundStyle(ThemeColor.kTextSubtle)
-                            .lineLimit(2)
-                    }
+            HStack(spacing: 8) {
+                Text(fileName)
+                    .font(.system(size: 14, weight: .medium))
+                    .foregroundStyle(ThemeColor.kText)
+                if hasUnsavedChanges {
+                    Text(NSLocalizedString("有未保存的更改", comment: ""))
+                        .font(.system(size: 14))
+                        .foregroundStyle(ThemeColor.kTextSubtle)
                 }
 
                 Spacer(minLength: 12)
@@ -891,7 +880,6 @@ private struct MemoryTopicDocumentCard: View {
     var body: some View {
         SettingsMarkdownDocumentCard(
             fileName: topic.file,
-            subtitle: topic.description.isEmpty ? nil : topic.description,
             draft: $draft,
             savedContent: savedContent,
             placeholder: NSLocalizedString("主题记忆内容…", comment: ""),
