@@ -4,7 +4,7 @@ import Contracts
 /// Tiered context budget & compaction engine for `NativeRuntime`.
 ///
 /// Layer 1 (request projection, 0 LLM cost, KV-cache friendly):
-///   - Delegates web tool results to `NativeWebContext` (48 KB sequential prose budget).
+///   - Delegates web tool results to `NativeWebContext` (48 KB prose budget, newest evidence first).
 ///   - Applies a sequential byte budget to large non-web read tool outputs without mutating earlier results.
 /// Layer 2 (micro-compact, 0 LLM cost):
 ///   - Folds bulky older tool outputs while keeping the most recent tool groups and write/verification states intact.
@@ -57,8 +57,9 @@ enum NativeContextCompactor {
     }
 
     /// Request-time projection: applies web prose budget plus a sequential byte budget for bulky
-    /// non-web tool results. Earlier tool results are never mutated as new ones arrive, preserving
-    /// prompt prefix caching across continuation rounds.
+    /// non-web tool results. Non-web results are never mutated as new ones arrive, preserving prompt
+    /// prefix caching across continuation rounds; web prose instead keeps the newest evidence, so an
+    /// appended web result may shrink older web excerpts that no longer fit the 48 KB budget.
     static func projectForRequest(_ messages: [JSONValue], aggressiveFold: Bool = false) -> [JSONValue] {
         var projected = NativeWebContext.messages(messages)
         projected = applySequentialToolBudget(projected)
