@@ -63,7 +63,8 @@ public final class EventKitBridge: @unchecked Sendable {
             "account": .string(e.calendar?.source?.title ?? ""),
             "writable": .bool(e.calendar?.allowsContentModifications ?? false),
             "recurring": .bool(e.hasRecurrenceRules),
-            // Identity of this occurrence inside its series; required to modify or delete a non-first occurrence.
+            // Identity of a series occurrence; required to modify or delete a non-first occurrence. A single
+            // event is identified by its id alone, so this value is only informational for it.
             "occurrence": .string(Args.iso(e.occurrenceDate ?? e.startDate)),
         ]
         if let l = e.location, !l.isEmpty { o["location"] = .string(l) }
@@ -78,10 +79,18 @@ public final class EventKitBridge: @unchecked Sendable {
         store.refreshSourcesIfNecessary()
         let source = EventKitOccurrenceSource(store: store)
         let chosen = try EventOccurrenceLocator(source: source).locate(id: id, occurrence: occurrence, covering: covering)
-        let window = EventOccurrenceLocator.window(around: chosen.occurrence, covering: covering)
+        // A single event is resolved by its id alone: no year-wide scan, and a start copied from an
+        // earlier search never blocks a read-back after a reschedule.
+        guard chosen.inSeries else {
+            guard let e = source.event(withID: id) else {
+                throw ToolError(.targetNotFound, CoreLocalization.format("找不到日程 %@", String(describing: id)))
+            }
+            return e
+        }
+        let window = EventOccurrenceLocator.window(around: chosen.identity.occurrence ?? chosen.start, covering: covering)
         guard let e = source.event(matching: chosen.identity, in: window) else {
             throw ToolError(.targetNotFound, CoreLocalization.format("找不到日程 %@ 在 %@ 的这一场，可能已被修改或删除；请重新调用 calendar_search_events 确认后再试",
-                                                                   String(describing: id), Args.iso(chosen.occurrence)))
+                                                                   String(describing: id), Args.iso(chosen.identity.occurrence ?? chosen.start)))
         }
         return e
     }
@@ -101,9 +110,8 @@ public final class EventKitBridge: @unchecked Sendable {
 
 extension EventOccurrence {
     init(_ e: EKEvent) {
-        self.init(id: e.eventIdentifier ?? "", occurrence: e.occurrenceDate ?? e.startDate,
-                  start: e.startDate, end: e.endDate, repeating: e.hasRecurrenceRules,
-                  title: e.title ?? "", location: e.location ?? "")
+        self.init(id: e.eventIdentifier ?? "", occurrence: e.occurrenceDate, start: e.startDate, end: e.endDate,
+                  repeating: e.hasRecurrenceRules, detached: e.isDetached, title: e.title ?? "", location: e.location ?? "")
     }
 }
 
@@ -111,8 +119,13 @@ extension EventOccurrence {
 struct EventKitOccurrenceSource: EventOccurrenceSource {
     let store: EKEventStore
 
+    /// The single lookup `event(withIdentifier:)` performs; correct for a single event, first occurrence for a series.
+    func event(withID id: String) -> EKEvent? {
+        store.event(withIdentifier: id)
+    }
+
     func firstOccurrence(ofID id: String) -> EventOccurrence? {
-        store.event(withIdentifier: id).map(EventOccurrence.init)
+        event(withID: id).map(EventOccurrence.init)
     }
 
     func occurrences(ofID id: String, in window: DateInterval) -> [EventOccurrence] {
