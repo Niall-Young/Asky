@@ -27,13 +27,13 @@ public enum WebPageImageService {
     }
 
     static func images(from address: String, probe: DimensionProbe) async throws -> [Candidate] {
-        try await images(from: address, session: nil, policy: .shared, connector: SystemFetchConnector(), probe: probe)
+        try await images(from: address, session: nil, policy: .shared, transfer: SystemFetchTransfer(), probe: probe)
     }
 
     /// The first request, the Wikipedia fast path and every redirect hop are judged by one policy,
     /// and each gate runs immediately before its own connection attempt.
     static func images(from address: String, session injected: URLSession?, policy: PublicFetchPolicy,
-                       connector: any PublicFetchConnecting = SystemFetchConnector(),
+                       transfer: any PublicFetchTransferring = SystemFetchTransfer(),
                        probe: DimensionProbe) async throws -> [Candidate] {
         guard let url = publicURL(address) else { throw URLError(.unsupportedURL) }
         try policy.validate(url)
@@ -57,7 +57,7 @@ public enum WebPageImageService {
         defer { owned?.invalidateAndCancel() }
 
         if let wiki = wikipediaArticle(from: url) {
-            let jsonStamp = PublicFetchStamp(policy: policy, connector: connector, maxBodyBytes: 512 * 1024, timeout: .seconds(3))
+            let jsonStamp = PublicFetchStamp(policy: policy, transfer: transfer, maxBodyBytes: 512 * 1024, timeout: .seconds(3))
             let wikiCandidates = await fetchWikipediaCandidates(wiki, sourceURL: url, session: session, stamp: jsonStamp)
             if !wikiCandidates.isEmpty {
                 let verified = await filterByProbe(wikiCandidates, limit: 8, probe: probe)
@@ -68,7 +68,7 @@ public enum WebPageImageService {
         var request = URLRequest(url: url, timeoutInterval: 3)
         request.setValue("text/html,application/xhtml+xml", forHTTPHeaderField: "Accept")
         request.setValue("Asky/1.0", forHTTPHeaderField: "User-Agent")
-        request = request.stamped(PublicFetchStamp(policy: policy, connector: connector,
+        request = request.stamped(PublicFetchStamp(policy: policy, transfer: transfer,
                                                    maxBodyBytes: 2 * 1024 * 1024, timeout: .seconds(3)))
         let (bytes, response) = try await session.bytes(for: request)
         guard let response = response as? HTTPURLResponse, (200..<300).contains(response.statusCode),

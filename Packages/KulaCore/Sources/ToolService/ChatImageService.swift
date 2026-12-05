@@ -22,7 +22,7 @@ public actor ChatImageService {
     public static let shared = ChatImageService()
     private let session: URLSession
     private let policy: PublicFetchPolicy
-    private let connector: any PublicFetchConnecting
+    private let transfer: any PublicFetchTransferring
     private var cache: [URL: CachedImage] = [:]
     private var order: [URL] = []
     private var cacheBytes = 0
@@ -44,14 +44,14 @@ public actor ChatImageService {
         configuration.protocolClasses = [PinnedPublicFetchProtocol.self]
         session = URLSession(configuration: configuration, delegate: PublicPageRedirects(policy: .shared), delegateQueue: nil)
         policy = .shared
-        connector = SystemFetchConnector()
+        transfer = SystemFetchTransfer()
     }
 
     init(session: URLSession, policy: PublicFetchPolicy = .shared,
-         connector: any PublicFetchConnecting = SystemFetchConnector()) {
+         transfer: any PublicFetchTransferring = SystemFetchTransfer()) {
         self.session = session
         self.policy = policy
-        self.connector = connector
+        self.transfer = transfer
     }
 
     public static func supports(_ url: URL) -> Bool {
@@ -163,7 +163,7 @@ public actor ChatImageService {
         var request = URLRequest(url: url)
         request.setValue("Asky/1.0", forHTTPHeaderField: "User-Agent")
         request.setValue("image/*", forHTTPHeaderField: "Accept")
-        request = request.stamped(PublicFetchStamp(policy: policy, connector: connector,
+        request = request.stamped(PublicFetchStamp(policy: policy, transfer: transfer,
                                                    maxBodyBytes: Self.downloadLimit, timeout: .seconds(30)))
         let (bytes, response) = try await session.bytes(for: request)
         guard let response = response as? HTTPURLResponse,

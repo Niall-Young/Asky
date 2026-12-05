@@ -42,7 +42,7 @@ public actor ChatLinkService {
     private let session: URLSession
     private let streamDelegate: LinkStreamDelegate
     private let policy: PublicFetchPolicy
-    private let connector: any PublicFetchConnecting
+    private let transfer: any PublicFetchTransferring
     private var requests: [URL: Task<Preview, Error>] = [:]
     private var waiters: [URL: [UUID: @Sendable (Preview) -> Void]] = [:]
     private var faviconTasks: [URL: Task<Data?, Never>] = [:]
@@ -61,18 +61,18 @@ public actor ChatLinkService {
         self.streamDelegate = delegate
         self.session = URLSession(configuration: configuration, delegate: delegate, delegateQueue: nil)
         self.policy = .shared
-        self.connector = SystemFetchConnector()
+        self.transfer = SystemFetchTransfer()
     }
 
     init(configuration: URLSessionConfiguration, policy: PublicFetchPolicy = .shared,
-         connector: any PublicFetchConnecting = SystemFetchConnector()) {
+         transfer: any PublicFetchTransferring = SystemFetchTransfer()) {
         var configuration = configuration
         configuration.protocolClasses = (configuration.protocolClasses ?? []) + [PinnedPublicFetchProtocol.self]
         let delegate = LinkStreamDelegate(policy: policy)
         self.streamDelegate = delegate
         self.session = URLSession(configuration: configuration, delegate: delegate, delegateQueue: nil)
         self.policy = policy
-        self.connector = connector
+        self.transfer = transfer
     }
 
     // MARK: - Synchronous Cache & Seeding
@@ -340,7 +340,7 @@ public actor ChatLinkService {
         request.setValue(Self.browserUserAgent, forHTTPHeaderField: "User-Agent")
         request.setValue(Self.htmlAccept, forHTTPHeaderField: "Accept")
         request.setValue(Self.acceptLanguage, forHTTPHeaderField: "Accept-Language")
-        request = request.stamped(PublicFetchStamp(policy: policy, connector: connector,
+        request = request.stamped(PublicFetchStamp(policy: policy, transfer: transfer,
                                                    maxBodyBytes: Self.maxHeadBytes, timeout: .seconds(6)))
         let (data, response) = try await streamDelegate.fetch(request: request, on: session, kind: .html(maxBytes: Self.maxHeadBytes))
         guard let base = response.url, policy.allows(base) else { throw URLError(.badServerResponse) }
@@ -352,7 +352,7 @@ public actor ChatLinkService {
         var request = URLRequest(url: url, timeoutInterval: 2.5)
         request.setValue(Self.browserUserAgent, forHTTPHeaderField: "User-Agent")
         request.setValue("image/png,image/webp,image/x-icon,image/vnd.microsoft.icon,image/*;q=0.8", forHTTPHeaderField: "Accept")
-        request = request.stamped(PublicFetchStamp(policy: policy, connector: connector,
+        request = request.stamped(PublicFetchStamp(policy: policy, transfer: transfer,
                                                    maxBodyBytes: Self.maxFaviconBytes, timeout: .seconds(4)))
         guard let (data, _) = try? await streamDelegate.fetch(request: request, on: session, kind: .image(maxBytes: Self.maxFaviconBytes)),
               !data.isEmpty else { return nil }
