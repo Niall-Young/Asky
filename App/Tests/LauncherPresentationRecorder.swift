@@ -59,7 +59,7 @@ enum LauncherPresentationRecorder {
         // Surround the launcher's final frame, including the region below its left corner.
         let visible = screen.visibleFrame
         let x = (visible.midX - 380 - screen.frame.minX).rounded()
-        let y = (screen.frame.maxY - (visible.maxY - visible.height * 0.18) - 48).rounded()
+        let y = (screen.frame.maxY - (visible.maxY - visible.height * 0.16) - 48).rounded()
         config.sourceRect = CGRect(x: max(0, x), y: max(0, y),
                                    width: min(760, screen.frame.width), height: min(560, screen.frame.height))
         config.width = Int(config.sourceRect.width * screen.backingScaleFactor)

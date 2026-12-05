@@ -2323,9 +2323,9 @@ enum LauncherWindowRegression {
         let screen = NSScreen.screens.first { $0.frame.contains(NSEvent.mouseLocation) } ?? NSScreen.main
         if let visibleFrame = screen?.visibleFrame {
             try require(abs(baseline.width - 640) <= 1, "expanded launcher must be 640 pt wide")
-            let expectedTop = visibleFrame.maxY - visibleFrame.height * 0.18
-            try require(abs(baseline.maxY - expectedTop) <= 1, "launcher must open at the lowered screen anchor")
-            let availableHeight = floor(visibleFrame.height * 0.82 - 24)
+            let expectedTop = (visibleFrame.maxY - visibleFrame.height * LauncherLayout.topInsetFraction).rounded()
+            try require(abs(baseline.maxY - expectedTop) <= 1, "launcher must open at the unified screen anchor")
+            let availableHeight = floor(visibleFrame.height * (1 - LauncherLayout.topInsetFraction) - LauncherLayout.bottomClearance)
             // 52 pt field + 1 pt divider + 507 pt list; the window is exactly the shell.
             let expectedHeight = min(LauncherLayout.expandedHeight, availableHeight)
             try require(abs(baseline.height - expectedHeight) <= 1,

@@ -269,8 +269,9 @@ final class ClipboardController {
         if let frame = screen?.visibleFrame {
             let width = min(WindowMetrics.launcherWidth, frame.width - 32)
             let height = LauncherLayout.expandedHeight
-            panel.setFrame(NSRect(x: frame.midX - width / 2, y: frame.maxY - frame.height * 0.16 - height,
-                                  width: width, height: height), display: false)
+            let x = (frame.midX - width / 2).rounded()
+            let top = (frame.maxY - frame.height * LauncherLayout.topInsetFraction).rounded()
+            panel.setFrame(NSRect(x: x, y: top - height, width: width, height: height), display: false)
         }
         updateLayout()
         let host = NSHostingView(rootView: ClipboardHistoryView(controller: self))

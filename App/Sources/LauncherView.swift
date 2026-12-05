@@ -9,7 +9,7 @@ import ToolService
 
 enum LauncherLayout {
     // Keep empty and populated fields aligned to the populated search layout.
-    static let topInsetFraction: CGFloat = 0.18
+    static let topInsetFraction: CGFloat = 0.16
     static let bottomClearance: CGFloat = 24
     static let inputHeight: CGFloat = 52
     static let toolbarWidth = WindowMetrics.launcherWidth
