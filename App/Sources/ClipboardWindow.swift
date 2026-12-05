@@ -1009,7 +1009,7 @@ private struct ClipboardListView: View {
                                 }
                         }
                     }.padding(.horizontal, LauncherLayout.listHorizontalPadding)
-                        .padding(.top, LauncherLayout.listBottomPadding)
+                        .padding(.top, LauncherLayout.listTopPadding)
                         .padding(.bottom, LauncherLayout.listBottomPadding + LauncherLayout.actionBarHeight)
                 }
                 .scrollIndicators(.hidden)

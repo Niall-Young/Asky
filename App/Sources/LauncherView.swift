@@ -34,6 +34,7 @@ enum LauncherLayout {
     static let listHorizontalPadding: CGFloat = 13
     static let actionBarHeight: CGFloat = 56
     static let actionsMenuWidth: CGFloat = 280
+    static let listTopPadding: CGFloat = 12
     static let listBottomPadding: CGFloat = 12
     static let rowHorizontalPadding: CGFloat = 16
     static let rowCornerRadius = CGFloat(Radius.values["radius16"] ?? 16)
@@ -916,6 +917,8 @@ private struct ResultList: View {
     private var bottomPadding: CGFloat { LauncherLayout.listBottomPadding + footerHeight }
 
     var body: some View {
+        let rows = self.rows
+        let topPadding: CGFloat = if case .header = rows.first { 0 } else { LauncherLayout.listTopPadding }
         ScrollViewReader { proxy in
             ScrollView {
                 LazyVStack(spacing: 0) {
@@ -958,6 +961,7 @@ private struct ResultList: View {
                         }
                     }
                 }
+                .padding(.top, topPadding)
                 .padding(.horizontal, LauncherLayout.listHorizontalPadding)
                 .overlay(alignment: .top) {
                     Color.clear.frame(height: 0).id("launcher-results-origin")
