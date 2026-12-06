@@ -246,12 +246,12 @@ final class ChatSelectionMenu {
         let host = FirstMouseHostingView(rootView: content)
         host.sizingOptions = []
         host.frame = NSRect(origin: .zero, size: size)
-        // On macOS 26+ Liquid Glass keeps its specular rim without an extra dark window shadow;
-        // on macOS < 26 / legacy material enable system shadow so the floating pill separates from chat bubbles.
-        panel.hasShadow = !WindowSurface.usesNativeGlass
+        // Keep system shadow on both Liquid Glass and legacy material so the floating pill separates from chat content.
+        panel.hasShadow = true
         panel.setContentSize(size)
         panel.contentView = WindowSurface.glassContentView(host, cornerRadius: size.height / 2)
         if let surface = panel.contentView { WindowSurface.updateCorners(of: surface, radius: size.height / 2, circular: true) }
+        panel.invalidateShadow()
         panel.appearance = parent.effectiveAppearance
         let anchor = parent.convertToScreen(textView.convert(rect, to: nil))
         let limits = screen.visibleFrame.intersection(parent.frame).insetBy(dx: 8, dy: 8)

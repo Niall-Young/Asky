@@ -4217,7 +4217,7 @@ enum AgentReplyRegression {
                 text.showSelectionMenu()
                 try await Task.sleep(for: .milliseconds(150))
                 let menu = window.childWindows!.first { $0 is SurfacePanel && $0.isVisible }!
-                precondition(!menu.hasShadow, "Selection actions must not add the heavy window shadow")
+                precondition(menu.hasShadow, "Selection actions must keep window shadow to separate from chat content")
                 precondition(menu.frame.height < 60 && menu.frame.width < 320, "Selection menu is one compact horizontal row")
                 precondition(window.screen!.visibleFrame.contains(menu.frame))
                 if color == .purple {
