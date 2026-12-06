@@ -657,6 +657,146 @@ enum AgentReplyRegression {
         print("Composer Backspace passed: cards removal and subsequent typing")
     }
 
+    static func composerQuoteDismissRegression(app: AppModel) async throws {
+        // 1. Verify ComposerCardMotion contract including accessibilityReduceMotion degradation.
+        precondition(ComposerCardMotion.dismissScale(isVisible: true, reduceMotion: false) == 1.0,
+                     "Visible quote banner must use unscaled 1.0 factor")
+        precondition(ComposerCardMotion.dismissScale(isVisible: false, reduceMotion: false) < 1.0,
+                     "Dismissing quote banner should gently scale down when reduceMotion is off")
+        precondition(ComposerCardMotion.dismissScale(isVisible: false, reduceMotion: true) == 1.0,
+                     "Reduce motion must disable dismiss scale displacement")
+        precondition(ComposerCardMotion.dismissCleanupDelay(reduceMotion: true)
+                     < ComposerCardMotion.dismissCleanupDelay(reduceMotion: false),
+                     "Reduce motion cleanup delay must be shorter than full spring dismiss delay")
+
+        let model = AgentModel(app: app)
+        let controller = AgentWindowController(model: model, presentation: WindowPresentation())
+        controller.show()
+        let window = NSApp.windows.first { $0.title == "Asky AI" }!
+        defer { window.orderOut(nil) }
+        try await Task.sleep(for: .milliseconds(350))
+
+        guard let contentView = window.contentView,
+              let editor = window.firstResponder as? NSTextView,
+              let editorScroll = editor.enclosingScrollView else {
+            preconditionFailure("Expected focused ComposerTextView with enclosing scroll view")
+        }
+
+        func descendants(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(descendants) }
+        func quotePreviewViews() -> [NSView] {
+            descendants(contentView).filter { String(describing: type(of: $0)) == "QuotePreviewNSView" }
+        }
+        func rectInWindow(_ view: NSView) -> NSRect {
+            contentView.convert(view.bounds, from: view)
+        }
+        func editorRect() -> NSRect {
+            rectInWindow(editorScroll)
+        }
+        func waitForQuoteViewCount(_ expected: Int, timeoutMs: Int = 1500) async throws -> [NSView] {
+            let deadline = ContinuousClock.now + .milliseconds(timeoutMs)
+            while ContinuousClock.now < deadline {
+                let current = quotePreviewViews()
+                if current.count == expected { return current }
+                try await Task.sleep(for: .milliseconds(25))
+            }
+            return quotePreviewViews()
+        }
+
+        let baselineEditorRect = editorRect()
+
+        // 2. Single quote dismissal (1 -> 0): layer-backed preview, zero editor overlap, focus preserved, clean unmount.
+        model.addQuote("JSP 全称 JavaServer Pages，是 Java 生态里的服务端页面技术", sourceMessageID: "reply-1", kind: .reply)
+        let singleViews = try await waitForQuoteViewCount(1)
+        try await Task.sleep(for: .milliseconds(350))
+        precondition(singleViews.count == 1, "Expected 1 QuotePreviewNSView for single quote, found \(singleViews.count)")
+        precondition(singleViews[0].wantsLayer, "QuotePreviewNSView must be layer-backed for synchronized fade/clip")
+        let singleQuoteRect = rectInWindow(singleViews[0])
+        let singleEditorRect = editorRect()
+        precondition(singleQuoteRect.minY >= singleEditorRect.maxY,
+                     "Quote preview must stay strictly above ComposerTextEditor: quote=\(singleQuoteRect), editor=\(singleEditorRect)")
+        precondition(abs(singleEditorRect.minY - baselineEditorRect.minY) < 1.0
+                     && abs(singleEditorRect.height - baselineEditorRect.height) < 1.0,
+                     "Adding single quote shifted ComposerTextEditor: baseline=\(baselineEditorRect), actual=\(singleEditorRect)")
+
+        model.removeQuote(model.quotes[0].id)
+        try await Task.sleep(for: .milliseconds(60))
+        let midDismissEditorRect = editorRect()
+        precondition(abs(midDismissEditorRect.minY - baselineEditorRect.minY) < 1.0,
+                     "ComposerTextEditor shifted during quote dismiss animation: baseline=\(baselineEditorRect), mid=\(midDismissEditorRect)")
+        precondition(window.firstResponder === editor, "Dismissing quote must not steal focus from ComposerTextEditor")
+
+        let afterSingleDismiss = try await waitForQuoteViewCount(0)
+        precondition(model.quotes.isEmpty, "Quotes should be empty after single-quote dismissal")
+        precondition(afterSingleDismiss.isEmpty, "Dismissed QuotePreviewNSView must unmount cleanly after animation settles")
+        let settledEditorRect = editorRect()
+        precondition(abs(settledEditorRect.minY - baselineEditorRect.minY) < 1.0
+                     && abs(settledEditorRect.height - baselineEditorRect.height) < 1.0,
+                     "ComposerTextEditor did not restore baseline geometry: baseline=\(baselineEditorRect), settled=\(settledEditorRect)")
+
+        // 3. Multi-quote dismissal (3 -> 2 -> 1 -> 0): scrollable banner down to empty.
+        model.addQuote("第一条引用内容", sourceMessageID: "m-1", kind: .reply)
+        model.addQuote("第二条划词引用内容", sourceMessageID: "m-2", kind: .selection)
+        model.addQuote("第三条划词引用内容", sourceMessageID: "m-3", kind: .selection)
+        let threeViews = try await waitForQuoteViewCount(3)
+        try await Task.sleep(for: .milliseconds(350))
+        precondition(model.quotes.count == 3, "Expected 3 quotes")
+        precondition(threeViews.count == 3, "Expected 3 QuotePreviewNSView instances, found \(threeViews.count)")
+
+        model.removeQuote(model.quotes.last!.id) // 3 -> 2
+        let twoViews = try await waitForQuoteViewCount(2)
+        precondition(model.quotes.count == 2 && twoViews.count == 2,
+                     "Expected 2 quote views after 3->2 dismissal, found \(twoViews.count)")
+
+        model.removeQuote(model.quotes.last!.id) // 2 -> 1
+        let oneView = try await waitForQuoteViewCount(1)
+        try await Task.sleep(for: .milliseconds(250))
+        precondition(model.quotes.count == 1 && oneView.count == 1,
+                     "Expected 1 quote view after 2->1 dismissal, found \(oneView.count)")
+        precondition(rectInWindow(oneView[0]).minY >= editorRect().maxY,
+                     "Remaining quote must stay strictly above ComposerTextEditor after 2->1 dismissal")
+
+        model.removeQuote(model.quotes[0].id) // 1 -> 0
+        let zeroViews = try await waitForQuoteViewCount(0)
+        precondition(model.quotes.isEmpty && zeroViews.isEmpty,
+                     "All quote views must unmount after 3->2->1->0 dismissal")
+        precondition(window.firstResponder === editor, "Focus must stay on ComposerTextEditor after multi-quote dismissal")
+
+        // 4. Quote + pasted text coexistence (quotes 1 -> 0 while media/pasted tray stays active).
+        let collapsed = model.collapsePastedTextIfNeeded(String(repeating: "长文本内容", count: 100))
+        precondition(collapsed, "Expected long pasted text to collapse into ComposerMediaTray")
+        model.addQuote("与粘贴卡片共存的引用", sourceMessageID: "coexist-1", kind: .reply)
+        let coexistViews = try await waitForQuoteViewCount(1)
+        try await Task.sleep(for: .milliseconds(350))
+        precondition(model.quotes.count == 1 && model.pastedTexts.count == 1 && coexistViews.count == 1)
+        precondition(rectInWindow(coexistViews[0]).minY >= editorRect().maxY,
+                     "Coexisting quote must stay strictly above ComposerTextEditor")
+
+        model.removeQuote(model.quotes[0].id)
+        let afterCoexistDismiss = try await waitForQuoteViewCount(0)
+        precondition(model.quotes.isEmpty && model.pastedTexts.count == 1 && afterCoexistDismiss.isEmpty,
+                     "Removing quote alongside media tray must cleanly dismiss quote while keeping media tray")
+        precondition(abs(editorRect().minY - baselineEditorRect.minY) < 1.0,
+                     "ComposerTextEditor shifted after removing quote alongside media tray")
+        model.removePastedText(model.pastedTexts[0].id)
+        try await Task.sleep(for: .milliseconds(200))
+        precondition(model.isComposerEmpty, "Composer should be empty after clearing pasted text")
+
+        // 5. Rapid re-add during dismissal cancels stale cleanup task.
+        model.addQuote("短暂引用", sourceMessageID: "rapid-1", kind: .reply)
+        _ = try await waitForQuoteViewCount(1)
+        model.removeQuote(model.quotes[0].id)
+        try await Task.sleep(for: .milliseconds(60))
+        model.addQuote("重新添加的引用", sourceMessageID: "rapid-2", kind: .reply)
+        try await Task.sleep(for: .milliseconds(450))
+        precondition(model.quotes.count == 1 && quotePreviewViews().count == 1,
+                     "Rapid re-add during dismissal must keep the new quote mounted")
+        model.removeQuote(model.quotes[0].id)
+        let afterRapidDismiss = try await waitForQuoteViewCount(0)
+        precondition(model.quotes.isEmpty && afterRapidDismiss.isEmpty)
+
+        print("Composer quote dismiss regression passed (reduceMotion, 1->0, 3->2->1->0, media coexist, rapid re-add)")
+    }
+
     static func midRunSendRegression(app: AppModel) async throws {
         actor ScriptedTurns {
             enum Step: Sendable {
@@ -4979,7 +5119,8 @@ enum AgentReplyRegression {
                 defer { try? FileManager.default.removeItem(at: root) }
                 do {
                     let app = try AppModel(root: root)
-                    try await formLifecycleRegression(app: app)
+                    try await composerQuoteDismissRegression(app: app)
+        try await formLifecycleRegression(app: app)
                     try await agentFormDraftRegression(app: app)
                     try await singleFieldFormRegression(app: app)
                     try await xmlFormRegression(app: app)
@@ -5120,6 +5261,10 @@ enum AgentReplyRegression {
             try await quoteMarkdownPreviewRegression(app: app)
             return
         }
+        if CommandLine.arguments.contains("--quote-dismiss") {
+            try await composerQuoteDismissRegression(app: app)
+            return
+        }
         if CommandLine.arguments.contains("--paging") {
             try pagingRegression(app: app)
             return
@@ -5152,6 +5297,7 @@ enum AgentReplyRegression {
             try await agentFormDraftRegression(app: app)
             return
         }
+        try await composerQuoteDismissRegression(app: app)
         try await formLifecycleRegression(app: app)
         let model = AgentModel(app: app)
         if CommandLine.arguments.contains("--liquid-glass-toggle") {

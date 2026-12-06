@@ -588,6 +588,8 @@ private final class QuotePreviewNSView: NSView {
 
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
+        wantsLayer = true
+        layerContentsRedrawPolicy = .onSetNeedsDisplay
         textContainer.lineFragmentPadding = 0
         textContainer.lineBreakMode = .byTruncatingTail
         storage.addLayoutManager(layoutManager)
@@ -798,11 +800,40 @@ enum ComposerCardMetrics {
     }
 }
 
+enum ComposerCardMotion {
+    static func heightAnimation(reduceMotion: Bool) -> Animation {
+        reduceMotion
+            ? .easeOut(duration: 0.14)
+            : .spring(response: 0.28, dampingFraction: 0.88)
+    }
+
+    static func dismissOpacityAnimation(reduceMotion: Bool) -> Animation {
+        reduceMotion
+            ? .easeOut(duration: 0.12)
+            : .easeOut(duration: 0.18)
+    }
+
+    static func rowAnimation(reduceMotion: Bool) -> Animation {
+        reduceMotion
+            ? .easeOut(duration: 0.14)
+            : .spring(response: 0.26, dampingFraction: 0.88)
+    }
+
+    static func dismissScale(isVisible: Bool, reduceMotion: Bool) -> CGFloat {
+        (isVisible || reduceMotion) ? 1.0 : 0.97
+    }
+
+    static func dismissCleanupDelay(reduceMotion: Bool) -> Duration {
+        reduceMotion ? .milliseconds(160) : .milliseconds(300)
+    }
+}
+
 struct ComposerQuoteBanner: View {
     let quotes: [MessageQuote]
     let titleForQuote: (MessageQuote, Int) -> String
     let onRemove: (String) -> Void
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
     private var surfaceFill: Color {
@@ -823,15 +854,13 @@ struct ComposerQuoteBanner: View {
     var body: some View {
         let bannerHeight = ComposerCardMetrics.quoteBannerHeight(count: quotes.count)
         let needsScroll = quotes.count > 2
-        Group {
-            if needsScroll {
-                ScrollView(.vertical) { rows }
-                    .scrollIndicators(.hidden)
-            } else {
-                rows
-            }
+        let quoteIDs = quotes.map(\.id)
+        ScrollView(.vertical) {
+            rows
         }
-        .frame(height: bannerHeight)
+        .scrollIndicators(.hidden)
+        .scrollDisabled(!needsScroll)
+        .frame(height: bannerHeight, alignment: .top)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(
             RoundedRectangle(cornerRadius: ComposerCardMetrics.innerCornerRadius, style: .continuous)
@@ -842,22 +871,30 @@ struct ComposerQuoteBanner: View {
                 .strokeBorder(borderStroke, lineWidth: 0.5)
         )
         .clipShape(RoundedRectangle(cornerRadius: ComposerCardMetrics.innerCornerRadius, style: .continuous))
+        .animation(ComposerCardMotion.rowAnimation(reduceMotion: reduceMotion), value: quoteIDs)
     }
 
     private var rows: some View {
         VStack(spacing: 0) {
             ForEach(Array(quotes.enumerated()), id: \.element.id) { index, quote in
-                ComposerQuoteRow(
-                    title: titleForQuote(quote, index),
-                    preview: ComposerTextPreview.quotePreviewContent(quote),
-                    onRemove: { onRemove(quote.id) }
-                )
-                if index + 1 < quotes.count {
-                    Rectangle()
-                        .fill(dividerColor)
-                        .frame(height: 1)
-                        .padding(.horizontal, 12)
+                VStack(spacing: 0) {
+                    ComposerQuoteRow(
+                        title: titleForQuote(quote, index),
+                        preview: ComposerTextPreview.quotePreviewContent(quote),
+                        onRemove: { onRemove(quote.id) }
+                    )
+                    if index + 1 < quotes.count {
+                        Rectangle()
+                            .fill(dividerColor)
+                            .frame(height: 1)
+                            .padding(.horizontal, 12)
+                    }
                 }
+                .transition(
+                    reduceMotion
+                        ? .opacity
+                        : .opacity.combined(with: .scale(scale: 0.98, anchor: .top))
+                )
             }
         }
     }

@@ -1,6 +1,7 @@
 import AppKit
 import SwiftUI
 import Contracts
+import LocalStore
 import Theme
 import ToolService
 
@@ -3372,16 +3373,21 @@ private struct Composer: View {
     @State private var editorHeight: CGFloat = 28
     @State private var editorFocused = false
     @State private var hasMarkedText = false
+    @State private var cachedQuotes: [MessageQuote] = []
+    @State private var quoteDismissTask: Task<Void, Never>?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.colorSchemeContrast) private var contrast
 
-    private var hasCards: Bool {
-        !model.quotes.isEmpty || !model.attachments.isEmpty || !model.pastedTexts.isEmpty
-    }
+    private var hasLiveQuotes: Bool { !model.quotes.isEmpty }
+    private var hasMediaCards: Bool { !model.attachments.isEmpty || !model.pastedTexts.isEmpty }
+    private var hasCards: Bool { hasLiveQuotes || hasMediaCards }
+    private var activeQuoteList: [MessageQuote] { hasLiveQuotes ? model.quotes : cachedQuotes }
+    private var showsCardsSlot: Bool { !isCompact && (hasCards || !cachedQuotes.isEmpty) }
     private var isCompact: Bool { compactState.isCompact && !hasCards }
     private var expandedEditorHeight: CGFloat { (model.draft.isEmpty && !hasMarkedText) ? 28 : editorHeight }
     private var activeEditorHeight: CGFloat { isCompact ? 28 : expandedEditorHeight }
+    private var baseExpandedHeight: CGFloat { expandedEditorHeight + 54 }
     private var cardsExtraHeight: CGFloat {
         guard !isCompact else { return 0 }
         return ComposerCardMetrics.extraComposerHeight(
@@ -3390,7 +3396,7 @@ private struct Composer: View {
         )
     }
     private var targetHeight: CGFloat {
-        isCompact ? AgentLayout.compactComposerHeight : expandedEditorHeight + 54 + cardsExtraHeight
+        isCompact ? AgentLayout.compactComposerHeight : baseExpandedHeight + cardsExtraHeight
     }
     private var composerShape: RoundedRectangle {
         RoundedRectangle(cornerRadius: isCompact ? AgentLayout.compactComposerCornerRadius : AgentLayout.composerCornerRadius,
@@ -3407,7 +3413,13 @@ private struct Composer: View {
             .padding(.horizontal, AgentLayout.contentHorizontalPadding)
             .padding(.bottom, AgentLayout.composerBottomPadding)
             .animation(ComposerMorphMotion.animation(isCompact: isCompact, reduceMotion: reduceMotion), value: isCompact)
-            .animation(reduceMotion ? nil : .spring(response: 0.28, dampingFraction: 0.86), value: cardsExtraHeight)
+            .animation(ComposerCardMotion.heightAnimation(reduceMotion: reduceMotion), value: cardsExtraHeight)
+            .onAppear {
+                cachedQuotes = model.quotes
+            }
+            .onChange(of: model.quotes) { _, newQuotes in
+                syncCachedQuotes(newQuotes)
+            }
             .onChange(of: editorFocused) { _, focused in
                 if focused { compactState.expand() }
             }
@@ -3424,10 +3436,14 @@ private struct Composer: View {
                 editorFocused = true
             }
             .onChange(of: isCompact) { _, compact in
-                if compact { cancelPendingImport() }
+                if compact {
+                    cancelPendingImport()
+                    clearDismissingQuotes()
+                }
             }
             .onDisappear {
                 cancelPendingImport()
+                clearDismissingQuotes()
             }
             .fileImporter(isPresented: $importing, allowedContentTypes: [.data, .image, .text], allowsMultipleSelection: true) { r in
                 switch r {
@@ -3478,18 +3494,38 @@ private struct Composer: View {
                     }
             }
 
-            if !isCompact && hasCards {
-                VStack(alignment: .leading, spacing: ComposerCardMetrics.sectionSpacing) {
-                    if !model.quotes.isEmpty {
+            if showsCardsSlot {
+                let liveQuoteBannerHeight = ComposerCardMetrics.quoteBannerHeight(count: model.quotes.count)
+                let renderedQuoteBannerHeight = ComposerCardMetrics.quoteBannerHeight(count: activeQuoteList.count)
+                VStack(alignment: .leading, spacing: 0) {
+                    if !activeQuoteList.isEmpty {
                         ComposerQuoteBanner(
-                            quotes: model.quotes,
+                            quotes: activeQuoteList,
                             titleForQuote: { quote, index in
                                 model.quoteBannerTitle(for: quote, index: index)
                             },
-                            onRemove: { model.removeQuote($0) }
+                            onRemove: { id in
+                                withAnimation(ComposerCardMotion.heightAnimation(reduceMotion: reduceMotion)) {
+                                    model.removeQuote(id)
+                                }
+                            }
                         )
+                        .frame(height: renderedQuoteBannerHeight, alignment: .top)
+                        .opacity(hasLiveQuotes ? 1 : 0)
+                        .animation(ComposerCardMotion.dismissOpacityAnimation(reduceMotion: reduceMotion), value: hasLiveQuotes)
+                        .scaleEffect(
+                            ComposerCardMotion.dismissScale(isVisible: hasLiveQuotes, reduceMotion: reduceMotion),
+                            anchor: .top
+                        )
+                        .animation(ComposerCardMotion.heightAnimation(reduceMotion: reduceMotion), value: hasLiveQuotes)
+                        .frame(height: liveQuoteBannerHeight, alignment: .top)
+                        .clipped()
+                        .animation(ComposerCardMotion.heightAnimation(reduceMotion: reduceMotion), value: liveQuoteBannerHeight)
+                        .allowsHitTesting(hasLiveQuotes)
+                        .padding(.bottom, (hasLiveQuotes && hasMediaCards) ? ComposerCardMetrics.sectionSpacing : 0)
+                        .animation(ComposerCardMotion.heightAnimation(reduceMotion: reduceMotion), value: hasLiveQuotes)
                     }
-                    if !model.attachments.isEmpty || !model.pastedTexts.isEmpty {
+                    if hasMediaCards {
                         ComposerMediaTray(
                             attachments: model.attachments,
                             thumbnails: model.attachmentThumbnails,
@@ -3498,12 +3534,14 @@ private struct Composer: View {
                             onRemovePastedText: { model.removePastedText($0) },
                             onExpandPastedText: { model.expandPastedTextToDraft($0) }
                         )
+                        .transition(.opacity.combined(with: .scale(scale: reduceMotion ? 1 : 0.97, anchor: .top)))
                     }
                 }
                 .padding(.top, ComposerCardMetrics.outerPadding)
                 .padding(.horizontal, ComposerCardMetrics.outerPadding)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                .transition(.opacity.combined(with: .scale(scale: 0.97, anchor: .top)))
+                .clipped()
+                .padding(.bottom, baseExpandedHeight)
             }
 
             ComposerTextEditor(
@@ -3566,6 +3604,31 @@ private struct Composer: View {
             }
             .padding(.horizontal, isCompact ? AgentLayout.compactComposerContentInset : 8)
             .padding(.bottom, isCompact ? AgentLayout.compactComposerContentInset : 8)
+        }
+    }
+
+    private func syncCachedQuotes(_ newQuotes: [MessageQuote]) {
+        quoteDismissTask?.cancel()
+        quoteDismissTask = nil
+        if !newQuotes.isEmpty {
+            cachedQuotes = newQuotes
+            return
+        }
+        guard !cachedQuotes.isEmpty else { return }
+        let delay = ComposerCardMotion.dismissCleanupDelay(reduceMotion: reduceMotion)
+        quoteDismissTask = Task { @MainActor in
+            defer { quoteDismissTask = nil }
+            try? await Task.sleep(for: delay)
+            guard !Task.isCancelled, model.quotes.isEmpty else { return }
+            cachedQuotes = []
+        }
+    }
+
+    private func clearDismissingQuotes() {
+        quoteDismissTask?.cancel()
+        quoteDismissTask = nil
+        if model.quotes.isEmpty {
+            cachedQuotes = []
         }
     }
 
