@@ -55,14 +55,11 @@ struct PermissionSettings: View {
             Section {
                 ForEach(SystemPermission.allCases.filter { $0 != .notifications }) { permission in
                     HStack(spacing: 12) {
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(NSLocalizedString(permission.title, comment: ""))
-                            Text(NSLocalizedString(model.states[permission]?.rawValue ?? "正在检查…", comment: ""))
-                                .font(.system(size: 14))
-                                .foregroundStyle(ThemeColor.kTextSubtlest)
-                                .fixedSize(horizontal: false, vertical: true)
-                        }
+                        Text(NSLocalizedString(permission.title, comment: ""))
                         Spacer(minLength: 12)
+                        PermissionStatusTag(title: tagTitle(model.states[permission]),
+                                            tone: tagTone(model.states[permission]))
+                            .accessibilityLabel(NSLocalizedString(model.states[permission]?.rawValue ?? "正在检查…", comment: ""))
                         if permission.supportsAppDrag {
                             SettingsButton(NSLocalizedString(model.states[permission] == .authorized ? "重新授权" : "去授权", comment: "")) {
                                 model.message = nil
@@ -82,15 +79,12 @@ struct PermissionSettings: View {
                     .padding(.vertical, 4)
                 }
                 HStack(spacing: 12) {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(NSLocalizedString("Chrome 书签与链接搜索", comment: ""))
-                        Text(NSLocalizedString(app.chromeBookmarkAccessState?.rawValue ?? "正在检查…", comment: ""))
-                            .font(.system(size: 14))
-                            .foregroundStyle(ThemeColor.kTextSubtlest)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                    .help(NSLocalizedString("授权 Chrome 文件夹后启用书签和链接搜索；不读取浏览历史。", comment: ""))
+                    Text(NSLocalizedString("Chrome 书签与链接搜索", comment: ""))
+                        .help(NSLocalizedString("授权 Chrome 文件夹后启用书签和链接搜索；不读取浏览历史。", comment: ""))
                     Spacer(minLength: 12)
+                    PermissionStatusTag(title: chromeTagTitle(app.chromeBookmarkAccessState),
+                                        tone: chromeTagTone(app.chromeBookmarkAccessState))
+                        .accessibilityLabel(NSLocalizedString(app.chromeBookmarkAccessState?.rawValue ?? "正在检查…", comment: ""))
                     SettingsButton(NSLocalizedString(requestingChrome ? "正在请求…" :
                         app.chromeBookmarkAccessState == .authorized ? "重新授权" : "去授权", comment: "")) {
                         requestingChrome = true
@@ -124,6 +118,40 @@ struct PermissionSettings: View {
         }
     }
 
+    /// Short tag copy; the full state sentence stays available to VoiceOver through the row's label.
+    private func tagTitle(_ state: PermissionState?) -> String {
+        switch state {
+        case .authorized: return NSLocalizedString("已授权", comment: "")
+        case .perTarget: return NSLocalizedString("按需授权", comment: "")
+        case .none: return NSLocalizedString("正在检查…", comment: "")
+        default: return NSLocalizedString("未授权", comment: "")
+        }
+    }
+
+    private func tagTone(_ state: PermissionState?) -> PermissionStatusTag.Tone {
+        switch state {
+        case .authorized, .perTarget: return .granted
+        case .none: return .checking
+        default: return .missing
+        }
+    }
+
+    private func chromeTagTitle(_ state: ChromeBookmarkService.AccessState?) -> String {
+        switch state {
+        case .authorized: return NSLocalizedString("已授权", comment: "")
+        case .none: return NSLocalizedString("正在检查…", comment: "")
+        default: return NSLocalizedString("未授权", comment: "")
+        }
+    }
+
+    private func chromeTagTone(_ state: ChromeBookmarkService.AccessState?) -> PermissionStatusTag.Tone {
+        switch state {
+        case .authorized: return .granted
+        case .none: return .checking
+        default: return .missing
+        }
+    }
+
     private func refresh() async {
         guard !requestingChrome else { return }
         await model.refresh()
@@ -133,5 +161,39 @@ struct PermissionSettings: View {
     private func openSettings(_ permission: SystemPermission) {
         do { try SystemPermissions.openSettings(permission) }
         catch { model.message = error.localizedDescription }
+    }
+}
+
+/// Trailing status pill of a permission row: green once access is granted, orange-yellow while it is missing.
+private struct PermissionStatusTag: View {
+    enum Tone { case granted, missing, checking }
+    let title: String
+    let tone: Tone
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        Text(title)
+            .font(.system(size: 13, weight: .medium))
+            .foregroundStyle(ink)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 3)
+            .background(fill, in: Capsule())
+            .fixedSize()
+    }
+
+    /// Both filled tones stay bright in light and dark appearances, so they always take a dark ink.
+    private var fill: Color {
+        switch tone {
+        case .granted: return ThemeColor.kTextPositive.color(for: scheme)
+        case .missing: return ThemeColor.kWarning.color(for: .dark)
+        case .checking: return ThemeColor.kBackgroundNeutral.color(for: scheme)
+        }
+    }
+
+    private var ink: Color {
+        switch tone {
+        case .granted, .missing: return ThemeColor.kText.color(for: .light)
+        case .checking: return ThemeColor.kTextSubtle.color(for: scheme)
+        }
     }
 }
