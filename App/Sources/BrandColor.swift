@@ -56,91 +56,90 @@ enum BrandColor: String, CaseIterable, Codable, Sendable {
     }
 
     struct StarlightPalette {
-        let stops: [Gradient.Stop]
-        let primaryGlow: Color
-        let secondaryGlow: Color
+        let baseStops: [Gradient.Stop]
+        let shimmerEdge: Color
+        let shimmerCore: Color
     }
 
-    /// Multi-stop cosmic nebula gradient used by the max reasoning effort slider track.
+    /// Deep cosmic base and chromatic shimmer pulse used by the max reasoning effort slider track.
     var starlightPalette: StarlightPalette {
         switch self {
         case .purple:
             return StarlightPalette(
-                stops: [
-                    .init(color: Self.color(0x174CE6), location: 0.00),
-                    .init(color: Self.color(0x4745F0), location: 0.24),
-                    .init(color: Self.color(0xA66BFC), location: 0.55),
-                    .init(color: Self.color(0x9163FA), location: 0.80),
-                    .init(color: Self.color(0x7D54F5), location: 1.00),
+                baseStops: [
+                    .init(color: Self.color(0x1447E0), location: 0.00),
+                    .init(color: Self.color(0x373CEB), location: 0.34),
+                    .init(color: Self.color(0x6C4BF2), location: 0.72),
+                    .init(color: Self.color(0x6345EB), location: 1.00),
                 ],
-                primaryGlow: Self.color(0xC78AFF),
-                secondaryGlow: Self.color(0x3D7AFF)
+                shimmerEdge: Self.color(0xA66BFF),
+                shimmerCore: Self.color(0xD4A8FF)
             )
         case .blue:
             return StarlightPalette(
-                stops: [
-                    .init(color: Self.color(0x0F38BD), location: 0.00),
-                    .init(color: Self.color(0x2166F0), location: 0.28),
-                    .init(color: Self.color(0x4FA8FF), location: 0.58),
-                    .init(color: Self.color(0x3882F7), location: 1.00),
+                baseStops: [
+                    .init(color: Self.color(0x0D33B3), location: 0.00),
+                    .init(color: Self.color(0x1956E0), location: 0.36),
+                    .init(color: Self.color(0x2B73F5), location: 0.74),
+                    .init(color: Self.color(0x2362EB), location: 1.00),
                 ],
-                primaryGlow: Self.color(0x8AD1FF),
-                secondaryGlow: Self.color(0x3370FF)
+                shimmerEdge: Self.color(0x52B2FF),
+                shimmerCore: Self.color(0xA3DCFF)
             )
         case .green:
             return StarlightPalette(
-                stops: [
-                    .init(color: Self.color(0x0D6B5C), location: 0.00),
-                    .init(color: Self.color(0x1A9970), location: 0.28),
-                    .init(color: Self.color(0x4DD99C), location: 0.58),
-                    .init(color: Self.color(0x29B37A), location: 1.00),
+                baseStops: [
+                    .init(color: Self.color(0x0B5E52), location: 0.00),
+                    .init(color: Self.color(0x148262), location: 0.36),
+                    .init(color: Self.color(0x20A676), location: 0.74),
+                    .init(color: Self.color(0x1A9468), location: 1.00),
                 ],
-                primaryGlow: Self.color(0x85F2BF),
-                secondaryGlow: Self.color(0x1FA394)
+                shimmerEdge: Self.color(0x52E6A8),
+                shimmerCore: Self.color(0xA6FAD4)
             )
         case .red:
             return StarlightPalette(
-                stops: [
-                    .init(color: Self.color(0x9E1F42), location: 0.00),
-                    .init(color: Self.color(0xD9384A), location: 0.28),
-                    .init(color: Self.color(0xFF707A), location: 0.58),
-                    .init(color: Self.color(0xE64557), location: 1.00),
+                baseStops: [
+                    .init(color: Self.color(0x8F1B3B), location: 0.00),
+                    .init(color: Self.color(0xC22D42), location: 0.36),
+                    .init(color: Self.color(0xDB4250), location: 0.74),
+                    .init(color: Self.color(0xCC3546), location: 1.00),
                 ],
-                primaryGlow: Self.color(0xFF9EA3),
-                secondaryGlow: Self.color(0xCC2E6B)
+                shimmerEdge: Self.color(0xFF7A85),
+                shimmerCore: Self.color(0xFFB8BF)
             )
         case .pink:
             return StarlightPalette(
-                stops: [
-                    .init(color: Self.color(0x592BC7), location: 0.00),
-                    .init(color: Self.color(0xBA3DA8), location: 0.28),
-                    .init(color: Self.color(0xF77AC2), location: 0.58),
-                    .init(color: Self.color(0xD957A6), location: 1.00),
+                baseStops: [
+                    .init(color: Self.color(0x4E24B8), location: 0.00),
+                    .init(color: Self.color(0x9E3199), location: 0.36),
+                    .init(color: Self.color(0xCC449C), location: 0.74),
+                    .init(color: Self.color(0xBD3A94), location: 1.00),
                 ],
-                primaryGlow: Self.color(0xFFA8DB),
-                secondaryGlow: Self.color(0x8A4DF0)
+                shimmerEdge: Self.color(0xFF7EC9),
+                shimmerCore: Self.color(0xFFC2E6)
             )
         case .orange:
             return StarlightPalette(
-                stops: [
-                    .init(color: Self.color(0xB53B14), location: 0.00),
-                    .init(color: Self.color(0xE66B1F), location: 0.28),
-                    .init(color: Self.color(0xFFB052), location: 0.58),
-                    .init(color: Self.color(0xF0802B), location: 1.00),
+                baseStops: [
+                    .init(color: Self.color(0xA63410), location: 0.00),
+                    .init(color: Self.color(0xD45A18), location: 0.36),
+                    .init(color: Self.color(0xEB7724), location: 0.74),
+                    .init(color: Self.color(0xDE681C), location: 1.00),
                 ],
-                primaryGlow: Self.color(0xFFD185),
-                secondaryGlow: Self.color(0xEB522E)
+                shimmerEdge: Self.color(0xFFB55C),
+                shimmerCore: Self.color(0xFFE0A8)
             )
         case .yellow:
             return StarlightPalette(
-                stops: [
-                    .init(color: Self.color(0xB86B0A), location: 0.00),
-                    .init(color: Self.color(0xDE9914), location: 0.28),
-                    .init(color: Self.color(0xFFD65E), location: 0.58),
-                    .init(color: Self.color(0xE8B324), location: 1.00),
+                baseStops: [
+                    .init(color: Self.color(0xA85F08), location: 0.00),
+                    .init(color: Self.color(0xCC8910), location: 0.36),
+                    .init(color: Self.color(0xE0A51C), location: 0.74),
+                    .init(color: Self.color(0xD49614), location: 1.00),
                 ],
-                primaryGlow: Self.color(0xFFEB94),
-                secondaryGlow: Self.color(0xE6851A)
+                shimmerEdge: Self.color(0xFFDA66),
+                shimmerCore: Self.color(0xFFF0B3)
             )
         }
     }
