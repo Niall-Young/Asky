@@ -1239,3 +1239,11 @@
 "极高" = "Muito alto";
 "最高" = "Máximo";
 "按需授权" = "Autorizado sob demanda";
+"搜索名称或别名" = "Buscar nome ou apelido";
+"未找到匹配的别名" = "Nenhum apelido correspondente";
+"暂无应用别名" = "Nenhum apelido de aplicativo ainda";
+"暂无快捷指令别名" = "Nenhum apelido de atalho ainda";
+"添加应用别名" = "Adicionar apelido de aplicativo";
+"添加快捷指令别名" = "Adicionar apelido de atalho";
+"编辑应用别名" = "Editar apelido de aplicativo";
+"编辑快捷指令别名" = "Editar apelido de atalho";

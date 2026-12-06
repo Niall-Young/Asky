@@ -1239,3 +1239,11 @@
 "极高" = "Très élevé";
 "最高" = "Maximum";
 "按需授权" = "Autorisation à la demande";
+"搜索名称或别名" = "Rechercher un nom ou un alias";
+"未找到匹配的别名" = "Aucun alias correspondant";
+"暂无应用别名" = "Aucun alias d’application";
+"暂无快捷指令别名" = "Aucun alias de raccourci";
+"添加应用别名" = "Ajouter un alias d’application";
+"添加快捷指令别名" = "Ajouter un alias de raccourci";
+"编辑应用别名" = "Modifier l’alias d’application";
+"编辑快捷指令别名" = "Modifier l’alias de raccourci";

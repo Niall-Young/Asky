@@ -4,24 +4,69 @@ import Contracts
 import ToolService
 import Theme
 
+enum AliasKind: String, CaseIterable, Identifiable {
+    case app
+    case shortcut
+
+    var id: String { rawValue }
+    var title: String { label(self == .app ? "应用" : "快捷指令") }
+    var emptyTitle: String { label(self == .app ? "暂无应用别名" : "暂无快捷指令别名") }
+    var addDialogTitle: String { label(self == .app ? "添加应用别名" : "添加快捷指令别名") }
+    var editDialogTitle: String { label(self == .app ? "编辑应用别名" : "编辑快捷指令别名") }
+}
+
 struct AliasSettings: View {
     @Bindable var app: AppModel
+    @State private var selectedKind: AliasKind = .app
+    @State private var query = ""
+    @FocusState private var searchFocused: Bool
     @State private var editor: AliasDraft?
+
+    private var isSearching: Bool {
+        !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    private var filteredAliases: [LauncherAlias] {
+        let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        return app.preferences.aliases.filter { item in
+            guard item.kind == selectedKind.rawValue else { return false }
+            guard !term.isEmpty else { return true }
+            let displayName = AliasDraft.displayName(kind: item.kind, target: item.target)
+            return displayName.localizedStandardContains(term)
+                || item.alias.localizedStandardContains(term)
+                || PinyinMatcher.matches(term, in: displayName)
+                || PinyinMatcher.matches(term, in: item.alias)
+        }
+    }
 
     var body: some View {
         SettingsForm {
+            HStack(spacing: 24) {
+                SettingsSegmentedControl(
+                    selection: $selectedKind,
+                    options: AliasKind.allCases.map { ($0, $0.title) },
+                    identifier: "alias-tabs",
+                    accessibilityLabel: label("类型")
+                )
+                .fixedSize(horizontal: true, vertical: false)
+                SettingsSearchField(
+                    query: $query,
+                    focus: $searchFocused,
+                    placeholder: "搜索名称或别名",
+                    identifier: "alias-search"
+                )
+            }
+        } content: {
             Section {
-                if app.preferences.aliases.isEmpty {
-                    Text(label("暂无别名")).foregroundStyle(ThemeColor.kTextSubtle)
+                if filteredAliases.isEmpty {
+                    Text(isSearching ? label("未找到匹配的别名") : selectedKind.emptyTitle)
+                        .foregroundStyle(ThemeColor.kTextSubtle)
                 }
-                ForEach(app.preferences.aliases) { item in
+                ForEach(filteredAliases) { item in
                     HStack(spacing: 12) {
                         AliasTargetIcon(kind: item.kind, target: item.target, size: 32)
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(AliasDraft.displayName(kind: item.kind, target: item.target)).lineLimit(1)
-                            Text(label(item.kind == "app" ? "应用" : "快捷指令"))
-                                .foregroundStyle(ThemeColor.kTextSubtlest)
-                        }
+                        Text(AliasDraft.displayName(kind: item.kind, target: item.target))
+                            .lineLimit(1)
                         Spacer(minLength: 12)
                         AliasChip(text: item.alias)
                         aliasMenu(item)
@@ -31,10 +76,10 @@ struct AliasSettings: View {
                 }
                 HStack {
                     Spacer()
-                    SettingsButton(label("添加别名"), systemImage: "plus") { editor = AliasDraft() }
+                    SettingsButton(label("添加别名"), systemImage: "plus") {
+                        editor = AliasDraft(kind: selectedKind.rawValue)
+                    }
                 }
-            } header: {
-                Text(label("应用与快捷指令别名"))
             }
         }
         .settingsDialog(isPresented: editor != nil) {
@@ -61,10 +106,10 @@ private struct AliasDraft: Identifiable {
     let id: UUID
     let isNew: Bool
     var alias = ""
-    var kind = "app"
+    var kind: String
     var target = ""
 
-    init() { id = UUID(); isNew = true }
+    init(kind: String) { id = UUID(); isNew = true; self.kind = kind }
     init(_ item: LauncherAlias) {
         id = item.id; isNew = false; alias = item.alias; kind = item.kind; target = item.target
     }
@@ -107,9 +152,14 @@ private struct AliasEditor: View {
     @State private var loadingShortcuts = false
     @Environment(\.colorScheme) private var scheme
 
+    private var dialogTitle: String {
+        let kind = AliasKind(rawValue: draft.kind) ?? .app
+        return draft.isNew ? kind.addDialogTitle : kind.editDialogTitle
+    }
+
     var body: some View {
         SettingsDialogScaffold(
-            title: label(draft.isNew ? "添加别名" : "编辑别名"),
+            title: dialogTitle,
             width: 480,
             primaryTitle: label("保存"),
             primaryDisabled: !canSave,
@@ -119,11 +169,6 @@ private struct AliasEditor: View {
         ) {
             VStack(alignment: .leading, spacing: 8) {
                 VStack(spacing: 0) {
-                    cardRow {
-                        LabeledContent(label("类型")) { AliasKindPicker(selection: $draft.kind) }
-                            .onChange(of: draft.kind) { _, _ in draft.target = "" }
-                    }
-                    cardSeparator
                     cardRow {
                         if draft.kind == "app" { appPicker } else { shortcutPicker }
                     }
@@ -142,7 +187,11 @@ private struct AliasEditor: View {
             }
         }
         .labeledContentStyle(AliasRowStyle())
-        .task { await refreshShortcuts() }
+        .task {
+            if draft.kind == "shortcut" {
+                await refreshShortcuts()
+            }
+        }
     }
 
     private var cardSeparator: some View {
@@ -248,48 +297,5 @@ private struct AliasRowStyle: LabeledContentStyle {
             Spacer(minLength: 24)
             configuration.content
         }
-    }
-}
-
-/// Matches the settings input surface instead of the system accent-filled segmented control.
-private struct AliasKindPicker: View {
-    @Binding var selection: String
-    @Environment(\.colorScheme) private var scheme
-    @Environment(\.displayScale) private var displayScale
-    @Environment(\.colorSchemeContrast) private var contrast
-
-    private var borderWidth: CGFloat {
-        contrast == .increased ? 1 : max(0.5, 1 / displayScale)
-    }
-
-    var body: some View {
-        HStack(spacing: 2) {
-            option("app", label("应用"))
-            option("shortcut", label("快捷指令"))
-        }
-        .padding(2)
-        .background(SolidWindowPalette.settingsInputBackground(scheme),
-                    in: RoundedRectangle(cornerRadius: 8))
-        .overlay {
-            RoundedRectangle(cornerRadius: 8)
-                .strokeBorder(SolidWindowPalette.inputBorder(scheme, contrast: contrast), lineWidth: borderWidth)
-                .allowsHitTesting(false)
-        }
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel(label("类型"))
-    }
-
-    private func option(_ value: String, _ title: String) -> some View {
-        let selected = selection == value
-        return Button { selection = value } label: {
-            Text(title).font(.system(size: 14))
-                .foregroundStyle(selected ? ThemeColor.kText : ThemeColor.kTextSubtle)
-                .padding(.horizontal, 12).frame(height: 25)
-                .background(selected ? ThemeColor.kBackgroundSelected.color(for: scheme) : .clear,
-                            in: RoundedRectangle(cornerRadius: 6))
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(.pressless)
-        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 }
