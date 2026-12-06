@@ -1416,6 +1416,7 @@ struct SentQuoteBubbleCard: View {
                 }
                 .buttonStyle(.pressless)
                 .disabled(disabled)
+                .pointingHandCursor(enabled: !disabled)
                 .help(String(preview.plainText.prefix(180)))
                 .accessibilityLabel(isReply ? NSLocalizedString("查看原回复", comment: "") : preview.plainText)
                 .accessibilityIdentifier(isReply ? "reply-reference-" + quote.id : "quote-reference-" + quote.id)

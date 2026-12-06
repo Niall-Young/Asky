@@ -51,6 +51,13 @@ extension View {
         }
     }
 
+    /// Resolve a pointing-hand cursor over clickable non-link surfaces (e.g. reply cards).
+    func pointingHandCursor(enabled: Bool = true) -> some View {
+        background {
+            if enabled { ActionArrowCursor(cursor: .pointingHand) }
+        }
+    }
+
     func glassHoverFeedback<S: Shape>(in shape: S, illumination: Bool = true) -> some View {
         modifier(GlassHoverFeedback(shape: shape, illumination: illumination))
     }
@@ -221,12 +228,19 @@ final class GlassPointerButton: NSButton {
 /// Native text consults these regions before handling cursor events, so covered
 /// text never briefly installs an I-beam before the deferred SwiftUI refresh.
 struct ActionArrowCursor: NSViewRepresentable {
-    func makeNSView(context: Context) -> CursorView { CursorView() }
-    func updateNSView(_ view: CursorView, context: Context) {}
+    var cursor: NSCursor = .arrow
+
+    func makeNSView(context: Context) -> CursorView { CursorView(cursor: cursor) }
+    func updateNSView(_ view: CursorView, context: Context) {
+        if view.cursor != cursor {
+            view.cursor = cursor
+            CursorView.refreshCursor()
+        }
+    }
 
     static func applyIfCovered(_ event: NSEvent, in window: NSWindow?) -> Bool {
-        guard let window, CursorView.contains(event.locationInWindow, in: window) else { return false }
-        NSCursor.arrow.set()
+        guard let window, let cursor = CursorView.cursor(at: event.locationInWindow, in: window) else { return false }
+        cursor.set()
         return true
     }
 
@@ -235,6 +249,15 @@ struct ActionArrowCursor: NSViewRepresentable {
         private static var regions: [Entry] = []
         private static var refreshPending = false
         private var cursorTrackingArea: NSTrackingArea?
+        var cursor: NSCursor
+
+        init(cursor: NSCursor = .arrow) {
+            self.cursor = cursor
+            super.init(frame: .zero)
+        }
+
+        @available(*, unavailable)
+        required init?(coder: NSCoder) { fatalError() }
 
         override func hitTest(_ point: NSPoint) -> NSView? { nil }
 
@@ -267,17 +290,54 @@ struct ActionArrowCursor: NSViewRepresentable {
         override func mouseMoved(with event: NSEvent) { Self.refreshCursor() }
         override func mouseExited(with event: NSEvent) { Self.refreshCursor() }
 
-        static func contains(_ location: NSPoint, in window: NSWindow) -> Bool {
+        static func cursor(at location: NSPoint, in window: NSWindow) -> NSCursor? {
             regions.removeAll { $0.view == nil }
-            return regions.contains { entry in
+            var best: CursorView?
+            for entry in regions {
                 guard let view = entry.view, view.window === window,
                       !view.visibleRect.isEmpty,
-                      !view.isHiddenOrHasHiddenAncestor else { return false }
-                return view.bounds.intersection(view.visibleRect).contains(view.convert(location, from: nil))
+                      !view.isHiddenOrHasHiddenAncestor,
+                      view.bounds.intersection(view.visibleRect).contains(view.convert(location, from: nil)) else {
+                    continue
+                }
+                if let current = best {
+                    if isInFront(view, of: current) { best = view }
+                } else {
+                    best = view
+                }
             }
+            return best?.cursor
         }
 
-        private static func refreshCursor() {
+        private static func isInFront(_ a: NSView, of b: NSView) -> Bool {
+            if a === b { return false }
+            if a.isDescendant(of: b) { return true }
+            if b.isDescendant(of: a) { return false }
+            var ancestorsA: [NSView] = []
+            var cur: NSView? = a
+            while let v = cur { ancestorsA.append(v); cur = v.superview }
+            var ancestorsB: [NSView] = []
+            cur = b
+            while let v = cur { ancestorsB.append(v); cur = v.superview }
+            var i = ancestorsA.count - 1
+            var j = ancestorsB.count - 1
+            guard i >= 0, j >= 0, ancestorsA[i] === ancestorsB[j] else { return false }
+            while i > 0, j > 0, ancestorsA[i - 1] === ancestorsB[j - 1] {
+                i -= 1
+                j -= 1
+            }
+            let childA = ancestorsA[i - 1]
+            let childB = ancestorsB[j - 1]
+            let zA = childA.layer?.zPosition ?? 0
+            let zB = childB.layer?.zPosition ?? 0
+            if zA != zB { return zA > zB }
+            let siblings = ancestorsA[i].subviews
+            guard let idxA = siblings.firstIndex(of: childA),
+                  let idxB = siblings.firstIndex(of: childB) else { return false }
+            return idxA > idxB
+        }
+
+        static func refreshCursor() {
             guard !refreshPending else { return }
             refreshPending = true
             DispatchQueue.main.async {
@@ -287,14 +347,17 @@ struct ActionArrowCursor: NSViewRepresentable {
                 guard let window = NSApp.window(withWindowNumber: number),
                       let content = window.contentView else { return }
                 let location = window.convertPoint(fromScreen: point)
-                if contains(location, in: window) {
+                if let cursor = cursor(at: location, in: window) {
+                    cursor.set()
+                } else {
                     NSCursor.arrow.set()
-                } else if let target = content.hitTest(location),
-                          let event = NSEvent.enterExitEvent(with: .cursorUpdate, location: location, modifierFlags: [],
-                              timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: number,
-                              context: nil, eventNumber: 0, trackingNumber: 0, userData: nil) {
-                    // Restore the actual view's cursor, including text and link cursors.
-                    target.cursorUpdate(with: event)
+                    if let target = content.hitTest(location),
+                       let event = NSEvent.enterExitEvent(with: .cursorUpdate, location: location, modifierFlags: [],
+                           timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: number,
+                           context: nil, eventNumber: 0, trackingNumber: 0, userData: nil) {
+                        // Restore the actual view's cursor, including text and link cursors.
+                        target.cursorUpdate(with: event)
+                    }
                 }
             }
         }
