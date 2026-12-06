@@ -120,6 +120,58 @@ struct CalendarMonthPicker: View {
         }
     }
 
+    struct DayCellStyle: Equatable {
+        let foreground: Color
+        let circleFill: Color
+        let border: Color?
+    }
+
+    static func dayCellStyle(
+        selected: Bool,
+        isRangeEndpoint: Bool,
+        isToday: Bool,
+        currentMonth: Bool,
+        disabled: Bool,
+        hovered: Bool,
+        monochrome: Bool,
+        scheme: ColorScheme,
+        brandColor: BrandColor
+    ) -> DayCellStyle {
+        let foreground: Color = if disabled {
+            monochrome ? ThemeColor("textDisabled").color(for: scheme) : Color.secondary.opacity(0.35)
+        } else if selected {
+            monochrome ? brandColor.foreground(for: scheme) : .white
+        } else if isRangeEndpoint {
+            monochrome ? ThemeColor.kText.color(for: scheme) : Color.primary
+        } else if isToday {
+            monochrome ? ThemeColor.kText.color(for: scheme) : Color.accentColor
+        } else if currentMonth {
+            monochrome ? ThemeColor.kText.color(for: scheme) : Color.primary
+        } else {
+            monochrome ? ThemeColor.kTextSubtlest.color(for: scheme).opacity(0.6) : Color.secondary.opacity(0.55)
+        }
+
+        let circleFill: Color = if disabled {
+            .clear
+        } else if selected {
+            monochrome ? brandColor.color(for: scheme) : Color.accentColor
+        } else if isRangeEndpoint {
+            scheme == .dark ? Color.white.opacity(0.12) : Color.black.opacity(0.08)
+        } else if hovered {
+            ThemeColor.kInteractionHover.color(for: scheme)
+        } else {
+            .clear
+        }
+
+        let border: Color? = if monochrome && isToday && !selected && !isRangeEndpoint {
+            ThemeColor("borderPrimary").color(for: scheme)
+        } else {
+            nil
+        }
+
+        return DayCellStyle(foreground: foreground, circleFill: circleFill, border: border)
+    }
+
     static func selecting(_ day: Date, preservingTimeFrom date: Date, calendar: Calendar) -> Date? {
         calendar.date(bySettingHour: calendar.component(.hour, from: date),
                       minute: calendar.component(.minute, from: date),
@@ -139,40 +191,6 @@ private struct CalendarDayCell: View {
     let action: () -> Void
     @State private var hovered = false
     @Environment(\.colorScheme) private var scheme
-    @Environment(\.colorSchemeContrast) private var contrast
-
-    private var foreground: Color {
-        if disabled {
-            return monochrome ? ThemeColor("textDisabled").color(for: scheme) : Color.secondary.opacity(0.35)
-        }
-        if selected {
-            return monochrome ? ThemeColor.kText.color(for: scheme) : .white
-        }
-        if isRangeEndpoint {
-            return monochrome ? ThemeColor.kText.color(for: scheme) : Color.primary
-        }
-        if isToday {
-            return monochrome ? ThemeColor.kText.color(for: scheme) : Color.accentColor
-        }
-        if currentMonth {
-            return monochrome ? ThemeColor.kText.color(for: scheme) : Color.primary
-        }
-        return monochrome ? ThemeColor.kTextSubtlest.color(for: scheme).opacity(0.6) : Color.secondary.opacity(0.55)
-    }
-
-    private var circleFill: Color {
-        if disabled { return .clear }
-        if selected {
-            return monochrome ? ChatFormPalette.selectedFill(scheme) : Color.accentColor
-        }
-        if isRangeEndpoint {
-            return scheme == .dark ? Color.white.opacity(0.12) : Color.black.opacity(0.08)
-        }
-        if hovered {
-            return ThemeColor.kInteractionHover.color(for: scheme)
-        }
-        return .clear
-    }
 
     private var rangeFill: Color {
         guard isInRange else { return .clear }
@@ -180,11 +198,23 @@ private struct CalendarDayCell: View {
     }
 
     var body: some View {
+        let brandColor = BrandTheme.shared.color
+        let style = CalendarMonthPicker.dayCellStyle(
+            selected: selected,
+            isRangeEndpoint: isRangeEndpoint,
+            isToday: isToday,
+            currentMonth: currentMonth,
+            disabled: disabled,
+            hovered: hovered,
+            monochrome: monochrome,
+            scheme: scheme,
+            brandColor: brandColor
+        )
         Button(action: action) {
             Text("\(dayNumber)")
                 .font(.system(size: 13.5, weight: selected || isRangeEndpoint || (monochrome && isToday) ? .semibold : .regular))
                 .monospacedDigit()
-                .foregroundStyle(foreground)
+                .foregroundStyle(style.foreground)
                 .frame(maxWidth: .infinity)
                 .frame(height: 32)
                 .background {
@@ -192,16 +222,12 @@ private struct CalendarDayCell: View {
                         RoundedRectangle(cornerRadius: 8, style: .continuous)
                             .fill(rangeFill)
                     }
-                    Circle().fill(circleFill)
+                    Circle().fill(style.circleFill)
                 }
                 .overlay {
-                    if monochrome && selected {
+                    if let border = style.border {
                         Circle()
-                            .strokeBorder(ChatFormPalette.pickerSelectedBorder(scheme, contrast: contrast), lineWidth: 1)
-                            .allowsHitTesting(false)
-                    } else if monochrome && isToday && !isRangeEndpoint {
-                        Circle()
-                            .strokeBorder(ThemeColor("borderPrimary").color(for: scheme), lineWidth: 1)
+                            .strokeBorder(border, lineWidth: 1)
                             .allowsHitTesting(false)
                     }
                 }
