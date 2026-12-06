@@ -3958,6 +3958,9 @@ private struct ReasoningEffortMenu: View {
     @State private var dragX: CGFloat?
     @State private var previewIndex: Int?
     @State private var hoveredIndex: Int?
+    @State private var surgeProgress: CGFloat = 0
+    @State private var surgeActive = false
+    @State private var surgeTask: Task<Void, Never>?
 
     private static let horizontalPadding: CGFloat = 14
     private static let topPadding: CGFloat = 12
@@ -3984,15 +3987,21 @@ private struct ReasoningEffortMenu: View {
         let currentIndex = model.reasoningEffort.flatMap { options.firstIndex(of: $0) } ?? 0
         let activeIndex = previewIndex ?? currentIndex
         let activeOption = options.indices.contains(activeIndex) ? options[activeIndex] : model.reasoningEffort
+        let isMax = options.count > 1 && activeIndex == options.count - 1
         let menuWidth = Self.width(for: options.count)
         let trackWidth = menuWidth - Self.horizontalPadding * 2
         let thumbRadius = Self.thumbDiameter / 2
+        let travelWidth = max(1, trackWidth - Self.thumbDiameter)
         let thumbCenterX = dragX ?? Self.centerX(
             for: activeIndex,
             count: options.count,
             trackWidth: trackWidth,
             thumbDiameter: Self.thumbDiameter
         )
+        let fillFraction = min(max((thumbCenterX - thumbRadius) / travelWidth, 0), 1)
+        let activeFillWidth = max(Self.thumbDiameter, thumbCenterX + thumbRadius)
+        let brandFill = model.brandColor.color(for: scheme)
+        let brandForeground = model.brandColor.foreground(for: scheme)
         let snapAnimation: Animation? = reduceMotion ? nil : .spring(response: 0.24, dampingFraction: 0.84)
 
         VStack(spacing: Self.titleTrackSpacing) {
@@ -4010,6 +4019,17 @@ private struct ReasoningEffortMenu: View {
                             .strokeBorder(ThemeColor.kBorder.color(for: scheme), lineWidth: 0.75)
                     }
 
+                Capsule()
+                    .fill(brandFill)
+                    .overlay {
+                        if surgeActive {
+                            photoelectricBeam(trackWidth: trackWidth)
+                        }
+                    }
+                    .clipShape(Capsule())
+                    .frame(width: activeFillWidth, height: Self.trackHeight)
+                    .opacity(min(1, fillFraction / 0.06))
+
                 ForEach(options.indices, id: \.self) { idx in
                     let dotX = Self.centerX(
                         for: idx,
@@ -4018,8 +4038,12 @@ private struct ReasoningEffortMenu: View {
                         thumbDiameter: Self.thumbDiameter
                     )
                     let isHovered = dragX == nil && hoveredIndex == idx && idx != activeIndex
+                    let isCoveredByBrandFill = dotX < thumbCenterX
+                    let dotColor = isCoveredByBrandFill
+                        ? brandForeground.opacity(isHovered ? 0.88 : 0.45)
+                        : ThemeColor.kTextSubtlest.color(for: scheme).opacity(isHovered ? 0.95 : 0.55)
                     Circle()
-                        .fill(ThemeColor.kTextSubtlest.color(for: scheme).opacity(isHovered ? 0.95 : 0.55))
+                        .fill(dotColor)
                         .frame(width: Self.dotDiameter, height: Self.dotDiameter)
                         .position(x: dotX, y: Self.trackHeight / 2)
                 }
@@ -4108,12 +4132,101 @@ private struct ReasoningEffortMenu: View {
         .padding(.top, Self.topPadding)
         .padding(.bottom, Self.bottomPadding)
         .frame(width: menuWidth, height: Self.height)
+        .onAppear {
+            if isMax {
+                triggerMaxSurge(delayMilliseconds: 120)
+            }
+        }
+        .onChange(of: isMax) { _, reachedMax in
+            if reachedMax {
+                triggerMaxSurge(delayMilliseconds: 40)
+            } else {
+                surgeTask?.cancel()
+                surgeTask = nil
+                surgeActive = false
+                surgeProgress = 0
+            }
+        }
         .onDisappear {
+            surgeTask?.cancel()
+            surgeTask = nil
+            surgeActive = false
+            surgeProgress = 0
             dragX = nil
             previewIndex = nil
             hoveredIndex = nil
         }
         .accessibilityIdentifier("reasoning-effort-menu")
+    }
+
+    @ViewBuilder
+    private func photoelectricBeam(trackWidth: CGFloat) -> some View {
+        let beamWidth = max(72, trackWidth * 0.56)
+        let travelStart = -beamWidth * 0.55
+        let travelEnd = trackWidth + beamWidth * 0.55
+        let centerX = travelStart + surgeProgress * (travelEnd - travelStart)
+
+        ZStack {
+            Rectangle()
+                .fill(
+                    LinearGradient(
+                        stops: [
+                            .init(color: .clear, location: 0.0),
+                            .init(color: Color.white.opacity(0.18), location: 0.30),
+                            .init(color: Color.white.opacity(0.55), location: 0.68),
+                            .init(color: Color.white.opacity(0.95), location: 0.86),
+                            .init(color: Color.white.opacity(0.32), location: 0.96),
+                            .init(color: .clear, location: 1.0),
+                        ],
+                        startPoint: .leading,
+                        endPoint: .trailing
+                    )
+                )
+                .frame(width: beamWidth, height: Self.trackHeight)
+
+            Capsule()
+                .fill(
+                    LinearGradient(
+                        stops: [
+                            .init(color: .clear, location: 0.0),
+                            .init(color: Color.white.opacity(0.75), location: 0.65),
+                            .init(color: Color.white, location: 0.90),
+                            .init(color: .clear, location: 1.0),
+                        ],
+                        startPoint: .leading,
+                        endPoint: .trailing
+                    )
+                )
+                .frame(width: beamWidth * 0.72, height: 6)
+                .blur(radius: 2.5)
+        }
+        .blendMode(.plusLighter)
+        .position(x: centerX, y: Self.trackHeight / 2)
+        .allowsHitTesting(false)
+    }
+
+    private func triggerMaxSurge(delayMilliseconds: Int) {
+        guard !reduceMotion else { return }
+        surgeTask?.cancel()
+        surgeActive = false
+        surgeProgress = 0
+        surgeTask = Task { @MainActor in
+            if delayMilliseconds > 0 {
+                try? await Task.sleep(for: .milliseconds(delayMilliseconds))
+            }
+            guard !Task.isCancelled else { return }
+            surgeActive = true
+            surgeProgress = 0
+            try? await Task.sleep(for: .milliseconds(16))
+            guard !Task.isCancelled else { return }
+            withAnimation(.timingCurve(0.22, 1.0, 0.36, 1.0, duration: 0.68)) {
+                surgeProgress = 1
+            }
+            try? await Task.sleep(for: .milliseconds(720))
+            guard !Task.isCancelled else { return }
+            surgeActive = false
+            surgeProgress = 0
+        }
     }
 
     private static func centerX(for index: Int, count: Int, trackWidth: CGFloat, thumbDiameter: CGFloat) -> CGFloat {
