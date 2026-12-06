@@ -55,7 +55,6 @@ struct PermissionSettings: View {
             Section {
                 ForEach(SystemPermission.allCases.filter { $0 != .notifications }) { permission in
                     HStack(spacing: 12) {
-                        permissionIcon(symbol(for: permission), color: iconColor(for: permission))
                         VStack(alignment: .leading, spacing: 4) {
                             Text(NSLocalizedString(permission.title, comment: ""))
                             Text(NSLocalizedString(model.states[permission]?.rawValue ?? "正在检查…", comment: ""))
@@ -83,7 +82,6 @@ struct PermissionSettings: View {
                     .padding(.vertical, 4)
                 }
                 HStack(spacing: 12) {
-                    permissionIcon("bookmark", color: ToolIconPalette.blue)
                     VStack(alignment: .leading, spacing: 4) {
                         Text(NSLocalizedString("Chrome 书签与链接搜索", comment: ""))
                         Text(NSLocalizedString(app.chromeBookmarkAccessState?.rawValue ?? "正在检查…", comment: ""))
@@ -135,41 +133,5 @@ struct PermissionSettings: View {
     private func openSettings(_ permission: SystemPermission) {
         do { try SystemPermissions.openSettings(permission) }
         catch { model.message = error.localizedDescription }
-    }
-
-    private func permissionIcon(_ symbol: String, color: Color) -> some View {
-        Image(mingCute: symbol, size: 18)
-            .resizable().scaledToFit()
-            .frame(width: 18, height: 18)
-            .foregroundStyle(.white)
-            .frame(width: 30, height: 30)
-            .background(color, in: RoundedRectangle(cornerRadius: 7))
-            .drawingGroup() // 字形与底色一起栅格化，避免小数坐标下分别取整导致图标偏 1px
-            .accessibilityHidden(true)
-    }
-
-    private func symbol(for permission: SystemPermission) -> String {
-        switch permission {
-        case .calendar: "calendar"
-        case .reminders: "checklist"
-        case .contacts: "person.crop.rectangle"
-        case .screenRecording: "video"
-        case .accessibility: "accessibility"
-        case .automation: "gearshape.2"
-        case .notifications: "bell.badge"
-        case .fullDiskAccess: "externaldrive.badge.checkmark"
-        }
-    }
-
-    private func iconColor(for permission: SystemPermission) -> Color {
-        switch permission {
-        case .calendar, .screenRecording: .red
-        case .reminders: .orange
-        case .contacts: .brown
-        case .automation: .gray
-        case .accessibility: .blue
-        case .notifications: .purple
-        case .fullDiskAccess: .green
-        }
     }
 }
