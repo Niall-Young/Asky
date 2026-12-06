@@ -144,6 +144,99 @@ enum BrandColor: String, CaseIterable, Codable, Sendable {
         }
     }
 
+    struct DitherPalette: Sendable {
+        struct RGB: Sendable {
+            let r: Double
+            let g: Double
+            let b: Double
+
+            init(hex: UInt32) {
+                self.r = Double((hex >> 16) & 0xFF) / 255
+                self.g = Double((hex >> 8) & 0xFF) / 255
+                self.b = Double(hex & 0xFF) / 255
+            }
+
+            init(r: Double, g: Double, b: Double) {
+                self.r = r
+                self.g = g
+                self.b = b
+            }
+
+            func interpolated(to other: RGB, t: Double) -> RGB {
+                let u = min(max(t, 0), 1)
+                return RGB(
+                    r: r + (other.r - r) * u,
+                    g: g + (other.g - g) * u,
+                    b: b + (other.b - b) * u
+                )
+            }
+
+            func color(opacity: Double = 1) -> Color {
+                Color(.sRGB, red: r, green: g, blue: b, opacity: opacity)
+            }
+        }
+
+        /// Luminous warm/analogous edge highlight (upper-left / crest of the dither dome).
+        let highlight: RGB
+        /// Primary brand hue (center of the dither dome).
+        let primary: RGB
+        /// Deeper resonant companion hue (lower-right / base of the dither dome).
+        let deep: RGB
+
+        /// Smoothly blends across the 3-tone chromatic gradient for a normalized parameter in `0...1`.
+        func color(at t: Double, opacity: Double) -> Color {
+            let clamped = min(max(t, 0), 1)
+            let rgb: RGB
+            if clamped < 0.5 {
+                rgb = highlight.interpolated(to: primary, t: clamped * 2)
+            } else {
+                rgb = primary.interpolated(to: deep, t: (clamped - 0.5) * 2)
+            }
+            return rgb.color(opacity: opacity)
+        }
+    }
+
+    /// Three-tone chromatic palette for the empty-chat composer dither backdrop, calibrated
+    /// separately for dark and light canvases so every brand hue feels atmospheric and crisp.
+    func ditherPalette(for scheme: ColorScheme) -> DitherPalette {
+        switch (self, scheme == .dark) {
+        case (.purple, true):
+            return DitherPalette(highlight: .init(hex: 0xD95CEB), primary: .init(hex: 0x8F6BFF), deep: .init(hex: 0x4563F2))
+        case (.purple, false):
+            return DitherPalette(highlight: .init(hex: 0xBA48D6), primary: .init(hex: 0x6A4FE0), deep: .init(hex: 0x4663E6))
+
+        case (.blue, true):
+            return DitherPalette(highlight: .init(hex: 0x4DD0F5), primary: .init(hex: 0x5B9BFF), deep: .init(hex: 0x4361EE))
+        case (.blue, false):
+            return DitherPalette(highlight: .init(hex: 0x26A3D9), primary: .init(hex: 0x2F6FEB), deep: .init(hex: 0x4259DB))
+
+        case (.green, true):
+            return DitherPalette(highlight: .init(hex: 0x45E6B8), primary: .init(hex: 0x4CC97F), deep: .init(hex: 0x219E94))
+        case (.green, false):
+            return DitherPalette(highlight: .init(hex: 0x1DB88A), primary: .init(hex: 0x23A15A), deep: .init(hex: 0x17857C))
+
+        case (.red, true):
+            return DitherPalette(highlight: .init(hex: 0xFF828F), primary: .init(hex: 0xFF6B60), deep: .init(hex: 0xE03E72))
+        case (.red, false):
+            return DitherPalette(highlight: .init(hex: 0xEB5E6B), primary: .init(hex: 0xE0453A), deep: .init(hex: 0xC93464))
+
+        case (.pink, true):
+            return DitherPalette(highlight: .init(hex: 0xFF94CC), primary: .init(hex: 0xF47BB4), deep: .init(hex: 0xA261F5))
+        case (.pink, false):
+            return DitherPalette(highlight: .init(hex: 0xEB6AA8), primary: .init(hex: 0xDE4A90), deep: .init(hex: 0x8750D9))
+
+        case (.orange, true):
+            return DitherPalette(highlight: .init(hex: 0xFFC252), primary: .init(hex: 0xFF9A45), deep: .init(hex: 0xF05E43))
+        case (.orange, false):
+            return DitherPalette(highlight: .init(hex: 0xE89B24), primary: .init(hex: 0xEB7A1F), deep: .init(hex: 0xDB5537))
+
+        case (.yellow, true):
+            return DitherPalette(highlight: .init(hex: 0xFFE26B), primary: .init(hex: 0xF2C33D), deep: .init(hex: 0xEB9426))
+        case (.yellow, false):
+            return DitherPalette(highlight: .init(hex: 0xD9AE1C), primary: .init(hex: 0xD49900), deep: .init(hex: 0xD67A18))
+        }
+    }
+
     private static func color(_ rgb: UInt32) -> Color {
         Color(.sRGB, red: Double((rgb >> 16) & 0xFF) / 255,
               green: Double((rgb >> 8) & 0xFF) / 255,

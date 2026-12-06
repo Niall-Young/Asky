@@ -433,8 +433,12 @@ struct AgentView: View {
     private var isComposerEmpty: Bool { model.isComposerEmpty }
     private var effectiveComposerHeight: CGFloat { isComposerEmpty ? emptyComposerHeight : composerHeight }
 
-    var body: some View {
+    private var mainStage: some View {
         ZStack(alignment: .bottom) {
+            if isEmptyConversation {
+                EmptyComposerDitherBackdrop(composerHeight: effectiveComposerHeight)
+                    .transition(.opacity)
+            }
             ZStack {
                 if isEmptyConversation {
                     AgentGreeting()
@@ -458,6 +462,8 @@ struct AgentView: View {
             .clipped()
             .animation(navigationAnimation, value: isEmptyConversation)
             ComposerBottomBackdrop(expandedHeight: effectiveComposerHeight, compactState: composerCompact)
+                .opacity(isEmptyConversation ? 0 : 1)
+                .animation(navigationAnimation, value: isEmptyConversation)
             Composer(model: model, showingApprovalMenu: $showingApprovalMenu,
                      showingReasoningMenu: $showingReasoningMenu, compactState: composerCompact)
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
@@ -466,6 +472,11 @@ struct AgentView: View {
                     if isComposerEmpty { emptyComposerHeight = height }
                 }
         }
+        .animation(navigationAnimation, value: isEmptyConversation)
+    }
+
+    var body: some View {
+        mainStage
         .overlay(alignment: .top) {
             EdgeFadeBackdrop(
                 edge: .top,
