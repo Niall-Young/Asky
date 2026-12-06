@@ -180,7 +180,7 @@ struct PluginSettings: View {
                     Text(officialName(source))
                     officialTag()
                 }
-                Text(officialDescription(source)).foregroundStyle(ThemeColor.kTextSubtle)
+                Text(officialDescription(source)).foregroundStyle(ThemeColor.kTextSubtlest)
             }
             Spacer(minLength: 12)
             SettingsButton(label("安装")) { requestInstall(source) }
@@ -283,10 +283,10 @@ struct PluginSettings: View {
     private func pluginSubtitle(_ plugin: InstalledPlugin) -> some View {
         HStack(spacing: 6) {
             Text(plugin.isOfficial ? "v\(plugin.manifest.version)" : "\(label("自行安装")) · v\(plugin.manifest.version)")
-                .foregroundStyle(ThemeColor.kTextSubtle)
+                .foregroundStyle(ThemeColor.kTextSubtlest)
             if let commands = plugin.manifest.commands, !commands.isEmpty {
                 Text(String(format: NSLocalizedString("%d 个命令", tableName: "Plugins", comment: ""), commands.count))
-                    .foregroundStyle(ThemeColor.kTextSubtle)
+                    .foregroundStyle(ThemeColor.kTextSubtlest)
             }
             if plugin.needsConfiguration { Text(label("需要配置")).foregroundStyle(ThemeColor.kWarning) }
         }

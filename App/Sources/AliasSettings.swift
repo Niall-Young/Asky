@@ -20,7 +20,7 @@ struct AliasSettings: View {
                         VStack(alignment: .leading, spacing: 2) {
                             Text(AliasDraft.displayName(kind: item.kind, target: item.target)).lineLimit(1)
                             Text(label(item.kind == "app" ? "应用" : "快捷指令"))
-                                .foregroundStyle(ThemeColor.kTextSubtle)
+                                .foregroundStyle(ThemeColor.kTextSubtlest)
                         }
                         Spacer(minLength: 12)
                         AliasChip(text: item.alias)

@@ -843,7 +843,7 @@ private struct MemoryTopicsSubpage: View {
                                     .foregroundStyle(ThemeColor.kText)
                                 Text(NSLocalizedString("对话中提到的项目、偏好与背景信息会自动按主题归档到这里", comment: ""))
                                     .font(.system(size: 14))
-                                    .foregroundStyle(ThemeColor.kTextSubtle)
+                                    .foregroundStyle(ThemeColor.kTextSubtlest)
                                     .lineSpacing(2)
                             }
                             SettingsButton(NSLocalizedString("在访达中打开目录", comment: "")) {
@@ -1096,7 +1096,7 @@ private struct AgentPersonalizationSection: View {
                         Text(NSLocalizedString("旧版系统提示词", comment: ""))
                         Text(NSLocalizedString("已保留升级前保存的文本，不会自动生效。可按需复制部分内容到上方自定义提示词", comment: ""))
                             .font(.system(size: 14))
-                            .foregroundStyle(ThemeColor.kTextSubtle)
+                            .foregroundStyle(ThemeColor.kTextSubtlest)
                     }
                     ScrollView {
                         Text(legacyPrompt)

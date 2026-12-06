@@ -43,7 +43,7 @@ struct SettingsNavigationRow<Leading: View>: View {
                     if let subtitle, !subtitle.isEmpty {
                         Text(subtitle)
                             .font(.system(size: 14))
-                            .foregroundStyle(ThemeColor.kTextSubtle)
+                            .foregroundStyle(ThemeColor.kTextSubtlest)
                             .fixedSize(horizontal: false, vertical: true)
                     }
                 }
