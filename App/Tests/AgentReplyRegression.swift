@@ -2118,6 +2118,154 @@ enum AgentReplyRegression {
         print("XML form passed: terminator preserved, binding gate, answers, submit, double-submit rejection and invalid fallback")
     }
 
+    /// Re-invoking the AI window (already visible, or after closing it) must never discard
+    /// answers the user typed into a form but has not submitted yet.
+    static func agentFormDraftRegression(app: AppModel) async throws {
+        let store = ConversationStore(app.store)
+        let application = NSApplication.shared
+        let model = AgentModel(app: app)
+        let controller = AgentWindowController(model: model, presentation: WindowPresentation())
+        let schema = """
+        ```asky-form
+        {"title":"公式需求"}
+        {"id":"goal","type":"text","label":"这个公式要算什么","required":true}
+        ```
+        """
+        let cid = try store.create(title: "唤起窗口草稿回归")
+        try store.append(conversationID: cid, role: "user", text: "帮我写公式")
+        let form = try store.append(conversationID: cid, role: "assistant", text: schema)
+
+        controller.show()
+        let window = application.windows.last { $0.title == "Asky AI" }!
+        defer { window.close() }
+        try await Task.sleep(for: .milliseconds(300))
+        precondition(model.items.contains { $0.id == form.id }, "首次唤起必须加载时间线上的待填表单")
+        model.setFormAnswers(["goal": ["求和"]], for: form.id)
+        precondition(model.formValues[form.id]?["goal"] == ["求和"], "未提交的答案必须记录为草稿")
+
+        // 1. An already visible window keeps the view it is showing and its unsubmitted answers.
+        controller.show()
+        try await Task.sleep(for: .milliseconds(150))
+        precondition(model.formValues[form.id]?["goal"] == ["求和"], "已可见窗口再次唤起必须保留未提交草稿")
+        precondition(model.formIsActive(form.id), "已可见窗口再次唤起必须保留可提交表单")
+
+        // 2. Closing and re-invoking the window must keep the same answers.
+        window.close()
+        try await Task.sleep(for: .milliseconds(150))
+        precondition(!window.isVisible, "关闭窗口后必须不可见")
+        controller.show()
+        try await Task.sleep(for: .milliseconds(250))
+        precondition(model.formValues[form.id]?["goal"] == ["求和"], "重新唤起窗口必须保留未提交草稿")
+
+        // 3. A direct timeline reload keeps unsubmitted answers.
+        model.resumeTimeline()
+        precondition(model.formValues[form.id]?["goal"] == ["求和"], "resumeTimeline 必须保留未提交草稿")
+
+        // 4. Drafts whose form no longer exists are still dropped.
+        model.formValues["missing-form"] = ["goal": ["过期草稿"]]
+        model.resumeTimeline()
+        precondition(model.formValues["missing-form"] == nil, "不在页面上的表单草稿必须被清理")
+
+        // 5. Deleting a conversation drops its form draft and never resurrects it.
+        let doomed = try store.create(title: "待删除表单会话")
+        let doomedForm = try store.append(conversationID: doomed, role: "assistant", text: schema)
+        model.resumeTimeline()
+        model.setFormAnswers(["goal": ["待删除答案"]], for: doomedForm.id)
+        precondition(model.formValues[doomedForm.id]?["goal"] == ["待删除答案"])
+        let deletedDoomed = await app.deleteConversationHistory(doomed)
+        precondition(deletedDoomed, "删除会话必须成功")
+        precondition(model.formValues[doomedForm.id] == nil, "删除会话必须清理其表单草稿")
+        precondition(!model.formIsActive(doomedForm.id) && !model.submitForm(doomedForm.id), "已删除表单不得提交")
+        controller.show()
+        model.resumeTimeline()
+        precondition(model.formValues[doomedForm.id] == nil && !model.formIsActive(doomedForm.id),
+                     "删除后再次唤起不得恢复已删除表单")
+        precondition(model.formValues[form.id]?["goal"] == ["求和"], "删除其他会话必须保留当前未提交草稿")
+
+        // 6. Submitting consumes the form: no draft lingers and no re-invocation revives it.
+        let storage = AgentSessionStorage(root: app.store.root.appending(path: "runtime"))
+        let host = AgentHost(
+            launcher: {
+                NativeRuntime(storage: storage, client: NativeModelClient(transport: { _, delta in
+                    delta("已收到表单")
+                    return NativeCompletion(text: "已收到表单")
+                }))
+            },
+            configProvider: { RuntimeLaunchConfig(baseURL: "https://example.test/v1", model: "mock", apiKey: "secret") },
+            toolsProvider: { [] },
+            toolHandler: { request in ExecutionResult(requestID: request.requestID, status: .completed, output: [:]) }
+        )
+        app.modelConfiguration = ModelConfiguration(baseURL: URL(string: "https://example.test/v1")!,
+                                                    modelName: "mock", credentialRef: "mock-key")
+        app.replaceAgentForTesting(host)
+        defer { Task { await host.shutdown() } }
+        precondition(model.submitForm(form.id), "填写完成的表单必须可以提交")
+        precondition(model.formValues[form.id] == nil, "提交后不得残留草稿")
+        for _ in 0..<200 where model.isRunning { try await Task.sleep(for: .milliseconds(25)) }
+        precondition(!model.isRunning, "提交后的任务必须结束")
+        precondition(!model.formIsActive(form.id) && !model.submitForm(form.id), "已提交表单不得重复提交")
+        controller.show()
+        window.close()
+        try await Task.sleep(for: .milliseconds(150))
+        controller.show()
+        try await Task.sleep(for: .milliseconds(200))
+        precondition(model.formValues[form.id] == nil, "提交后再次唤起不得恢复草稿")
+        precondition(!model.formIsActive(form.id), "提交后再次唤起不得恢复可提交状态")
+        precondition(model.formAnswers(form.id) == ["goal": ["求和"]], "提交后的答案必须保持已提交快照")
+
+        // 7. A form older than the loaded page keeps its answers across reloads, hidden re-open,
+        //    showNewConversation and scrolling back; deleting it still drops the draft.
+        let older = try store.create(title: "较旧表单草稿回归")
+        let olderForm = try store.append(conversationID: older, role: "assistant", text: schema)
+        for index in 0..<(AgentModel.firstPage + 12) {
+            try store.append(conversationID: older, role: "user", text: "后续消息 \(index)")
+        }
+        model.resumeTimeline()
+        precondition(!model.items.contains { $0.id == olderForm.id }, "较旧表单必须落在已加载页面之外")
+        var pages = 0
+        while !model.items.contains(where: { $0.id == olderForm.id }), model.hasOlder, pages < 10 {
+            model.loadOlder()
+            pages += 1
+        }
+        precondition(model.items.contains { $0.id == olderForm.id }, "翻回后必须能再次看到较旧表单")
+        model.setFormAnswers(["goal": ["较旧答案"]], for: olderForm.id)
+        precondition(model.formValues[olderForm.id]?["goal"] == ["较旧答案"])
+        model.resumeTimeline()
+        precondition(!model.items.contains { $0.id == olderForm.id }, "重载后较旧表单仍在页面之外")
+        precondition(model.formValues[olderForm.id]?["goal"] == ["较旧答案"], "页面之外的草稿必须在重载后保留")
+        window.close()
+        try await Task.sleep(for: .milliseconds(150))
+        controller.show()
+        try await Task.sleep(for: .milliseconds(200))
+        precondition(model.formValues[olderForm.id]?["goal"] == ["较旧答案"], "隐藏重开必须保留页面之外的草稿")
+        controller.showNewConversation()
+        precondition(model.formValues[olderForm.id]?["goal"] == ["较旧答案"], "showNewConversation 必须保留页面之外的草稿")
+        pages = 0
+        while !model.items.contains(where: { $0.id == olderForm.id }), model.hasOlder, pages < 10 {
+            model.loadOlder()
+            pages += 1
+        }
+        precondition(model.items.contains { $0.id == olderForm.id }, "翻回后必须能再次看到较旧表单")
+        precondition(model.formAnswers(olderForm.id)["goal"] == ["较旧答案"], "翻回后必须恢复未提交草稿")
+        let deletedOlder = await app.deleteConversationHistory(older)
+        precondition(deletedOlder, "删除较旧会话必须成功")
+        precondition(model.formValues[olderForm.id] == nil, "删除会话必须清理页面之外表单的草稿")
+
+        // 8. Retention stays bounded while every kept draft remains valid.
+        let bounded = try store.create(title: "草稿上限回归")
+        var boundedIDs: [String] = []
+        for _ in 0..<(AgentModel.formDraftLimit + 6) {
+            boundedIDs.append(try store.append(conversationID: bounded, role: "assistant", text: schema).id)
+        }
+        model.open(bounded)
+        for id in boundedIDs { model.setFormAnswers(["goal": ["答案 \(id)"]], for: id) }
+        precondition(model.formValues.count == boundedIDs.count)
+        model.resumeTimeline()
+        precondition(model.formValues.count <= AgentModel.formDraftLimit, "保留的草稿必须受上限约束")
+        precondition(Set(model.formValues.keys).isSubset(of: Set(boundedIDs)), "保留的草稿必须仍然有效")
+        print("Agent form draft passed: visible re-show, close + re-show, timeline reload, invalidation, deletion, submitted state, off-page drafts and bounded retention")
+    }
+
     static func singleFieldFormRegression(app: AppModel) async throws {
         let store = ConversationStore(app.store)
         let model = AgentModel(app: app)
@@ -4807,6 +4955,7 @@ enum AgentReplyRegression {
                 do {
                     let app = try AppModel(root: root)
                     try await formLifecycleRegression(app: app)
+                    try await agentFormDraftRegression(app: app)
                     try await singleFieldFormRegression(app: app)
                     try await xmlFormRegression(app: app)
                     let model = AgentModel(app: app)
@@ -4972,6 +5121,10 @@ enum AgentReplyRegression {
         }
         if CommandLine.arguments.contains("--prefill-preview") {
             try await formPrefillRegression(app: app)
+            return
+        }
+        if CommandLine.arguments.contains("--form-draft") {
+            try await agentFormDraftRegression(app: app)
             return
         }
         try await formLifecycleRegression(app: app)
