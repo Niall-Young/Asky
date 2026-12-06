@@ -3958,9 +3958,6 @@ private struct ReasoningEffortMenu: View {
     @State private var dragX: CGFloat?
     @State private var previewIndex: Int?
     @State private var hoveredIndex: Int?
-    @State private var surgeProgress: CGFloat = 0
-    @State private var surgeActive = false
-    @State private var surgeTask: Task<Void, Never>?
 
     private static let horizontalPadding: CGFloat = 14
     private static let topPadding: CGFloat = 12
@@ -4022,13 +4019,21 @@ private struct ReasoningEffortMenu: View {
                 Capsule()
                     .fill(brandFill)
                     .overlay {
-                        if surgeActive {
-                            photoelectricBeam(trackWidth: trackWidth)
+                        if isMax {
+                            ReasoningMaxElectricConduit(
+                                trackWidth: trackWidth,
+                                trackHeight: Self.trackHeight,
+                                thumbDiameter: Self.thumbDiameter,
+                                optionCount: options.count,
+                                reduceMotion: reduceMotion
+                            )
+                            .transition(.opacity)
                         }
                     }
                     .clipShape(Capsule())
                     .frame(width: activeFillWidth, height: Self.trackHeight)
                     .opacity(min(1, fillFraction / 0.06))
+                    .animation(reduceMotion ? nil : .easeInOut(duration: 0.28), value: isMax)
 
                 ForEach(options.indices, id: \.self) { idx in
                     let dotX = Self.centerX(
@@ -4132,101 +4137,12 @@ private struct ReasoningEffortMenu: View {
         .padding(.bottom, Self.bottomPadding)
         .frame(width: menuWidth, height: Self.height)
         .actionArrowCursor()
-        .onAppear {
-            if isMax {
-                triggerMaxSurge(delayMilliseconds: 120)
-            }
-        }
-        .onChange(of: isMax) { _, reachedMax in
-            if reachedMax {
-                triggerMaxSurge(delayMilliseconds: 40)
-            } else {
-                surgeTask?.cancel()
-                surgeTask = nil
-                surgeActive = false
-                surgeProgress = 0
-            }
-        }
         .onDisappear {
-            surgeTask?.cancel()
-            surgeTask = nil
-            surgeActive = false
-            surgeProgress = 0
             dragX = nil
             previewIndex = nil
             hoveredIndex = nil
         }
         .accessibilityIdentifier("reasoning-effort-menu")
-    }
-
-    @ViewBuilder
-    private func photoelectricBeam(trackWidth: CGFloat) -> some View {
-        let beamWidth = max(72, trackWidth * 0.56)
-        let travelStart = -beamWidth * 0.55
-        let travelEnd = trackWidth + beamWidth * 0.55
-        let centerX = travelStart + surgeProgress * (travelEnd - travelStart)
-
-        ZStack {
-            Rectangle()
-                .fill(
-                    LinearGradient(
-                        stops: [
-                            .init(color: .clear, location: 0.0),
-                            .init(color: Color.white.opacity(0.18), location: 0.30),
-                            .init(color: Color.white.opacity(0.55), location: 0.68),
-                            .init(color: Color.white.opacity(0.95), location: 0.86),
-                            .init(color: Color.white.opacity(0.32), location: 0.96),
-                            .init(color: .clear, location: 1.0),
-                        ],
-                        startPoint: .leading,
-                        endPoint: .trailing
-                    )
-                )
-                .frame(width: beamWidth, height: Self.trackHeight)
-
-            Capsule()
-                .fill(
-                    LinearGradient(
-                        stops: [
-                            .init(color: .clear, location: 0.0),
-                            .init(color: Color.white.opacity(0.75), location: 0.65),
-                            .init(color: Color.white, location: 0.90),
-                            .init(color: .clear, location: 1.0),
-                        ],
-                        startPoint: .leading,
-                        endPoint: .trailing
-                    )
-                )
-                .frame(width: beamWidth * 0.72, height: 6)
-                .blur(radius: 2.5)
-        }
-        .blendMode(.plusLighter)
-        .position(x: centerX, y: Self.trackHeight / 2)
-        .allowsHitTesting(false)
-    }
-
-    private func triggerMaxSurge(delayMilliseconds: Int) {
-        guard !reduceMotion else { return }
-        surgeTask?.cancel()
-        surgeActive = false
-        surgeProgress = 0
-        surgeTask = Task { @MainActor in
-            if delayMilliseconds > 0 {
-                try? await Task.sleep(for: .milliseconds(delayMilliseconds))
-            }
-            guard !Task.isCancelled else { return }
-            surgeActive = true
-            surgeProgress = 0
-            try? await Task.sleep(for: .milliseconds(16))
-            guard !Task.isCancelled else { return }
-            withAnimation(.timingCurve(0.22, 1.0, 0.36, 1.0, duration: 0.68)) {
-                surgeProgress = 1
-            }
-            try? await Task.sleep(for: .milliseconds(720))
-            guard !Task.isCancelled else { return }
-            surgeActive = false
-            surgeProgress = 0
-        }
     }
 
     private static func centerX(for index: Int, count: Int, trackWidth: CGFloat, thumbDiameter: CGFloat) -> CGFloat {
@@ -4243,6 +4159,252 @@ private struct ReasoningEffortMenu: View {
         let travelWidth = max(1, trackWidth - thumbDiameter)
         let normalized = min(max((x - thumbRadius) / travelWidth, 0), 1)
         return Int((normalized * CGFloat(count - 1)).rounded())
+    }
+}
+
+private struct ReasoningMaxElectricConduit: View {
+    let trackWidth: CGFloat
+    let trackHeight: CGFloat
+    let thumbDiameter: CGFloat
+    let optionCount: Int
+    let reduceMotion: Bool
+
+    private struct ParticleSpec {
+        let speed: Double
+        let phase: Double
+        let amplitude: CGFloat
+        let frequency: Double
+        let radius: CGFloat
+        let tailLength: CGFloat
+        let brightness: Double
+    }
+
+    private static let particles: [ParticleSpec] = [
+        .init(speed: 0.58, phase: 0.04, amplitude: 2.1, frequency: 5.4, radius: 1.45, tailLength: 18, brightness: 0.96),
+        .init(speed: 0.44, phase: 0.19, amplitude: -2.8, frequency: 4.1, radius: 1.10, tailLength: 12, brightness: 0.78),
+        .init(speed: 0.72, phase: 0.31, amplitude: 1.6, frequency: 6.8, radius: 1.30, tailLength: 16, brightness: 0.92),
+        .init(speed: 0.39, phase: 0.47, amplitude: -3.2, frequency: 3.6, radius: 0.95, tailLength: 10, brightness: 0.72),
+        .init(speed: 0.64, phase: 0.58, amplitude: 2.5, frequency: 5.9, radius: 1.35, tailLength: 15, brightness: 0.90),
+        .init(speed: 0.51, phase: 0.71, amplitude: -1.9, frequency: 4.8, radius: 1.15, tailLength: 13, brightness: 0.84),
+        .init(speed: 0.78, phase: 0.83, amplitude: 1.3, frequency: 7.2, radius: 1.25, tailLength: 17, brightness: 0.94),
+        .init(speed: 0.46, phase: 0.94, amplitude: -2.4, frequency: 4.4, radius: 1.05, tailLength: 11, brightness: 0.76),
+    ]
+
+    var body: some View {
+        Group {
+            if reduceMotion {
+                Canvas { context, size in
+                    drawConduit(in: &context, size: size, time: 0, animated: false)
+                }
+            } else {
+                TimelineView(.animation(minimumInterval: 1.0 / 60.0)) { timeline in
+                    let time = timeline.date.timeIntervalSinceReferenceDate
+                    Canvas { context, size in
+                        drawConduit(in: &context, size: size, time: time, animated: true)
+                    }
+                }
+            }
+        }
+        .frame(width: trackWidth, height: trackHeight)
+        .blendMode(.plusLighter)
+        .allowsHitTesting(false)
+    }
+
+    private func dotPositions() -> [CGFloat] {
+        guard optionCount > 1 else { return [trackWidth / 2] }
+        let thumbRadius = thumbDiameter / 2
+        let travelWidth = max(0, trackWidth - thumbDiameter)
+        return (0..<optionCount).map { idx in
+            thumbRadius + (CGFloat(idx) / CGFloat(optionCount - 1)) * travelWidth
+        }
+    }
+
+    private func pinFactor(at x: CGFloat, dots: [CGFloat]) -> CGFloat {
+        var nearestDist: CGFloat = .greatestFiniteMagnitude
+        for dot in dots {
+            let d = abs(x - dot)
+            if d < nearestDist { nearestDist = d }
+        }
+        return 1 - 0.68 * exp(-pow(nearestDist / 7.5, 2))
+    }
+
+    private func drawConduit(in context: inout GraphicsContext, size: CGSize, time: TimeInterval, animated: Bool) {
+        let thumbRadius = thumbDiameter / 2
+        let startX = thumbRadius
+        let endX = max(startX + 1, size.width - thumbRadius)
+        let span = endX - startX
+        let midY = size.height / 2
+        let dots = dotPositions()
+        let relayDots = Array(dots.dropLast())
+
+        // 1. Soft energized core glow along the conduit.
+        let breathe = animated ? (0.15 + 0.05 * sin(time * 2.6)) : 0.16
+        let coreBand = Path(roundedRect: CGRect(x: startX - 4, y: midY - 4.5, width: span + 8, height: 9), cornerRadius: 4.5)
+        context.fill(
+            coreBand,
+            with: .linearGradient(
+                Gradient(stops: [
+                    .init(color: Color.white.opacity(0.02), location: 0.0),
+                    .init(color: Color.white.opacity(breathe), location: 0.18),
+                    .init(color: Color.white.opacity(breathe * 1.25), location: 0.85),
+                    .init(color: Color.white.opacity(breathe * 1.5), location: 1.0),
+                ]),
+                startPoint: CGPoint(x: startX - 4, y: midY),
+                endPoint: CGPoint(x: endX + 4, y: midY)
+            )
+        )
+
+        // 2. Dual continuous electric filaments threading through each stop node.
+        let sampleCount = max(36, Int(span / 3))
+        var primaryPath = Path()
+        var secondaryPath = Path()
+        for step in 0...sampleCount {
+            let progress = CGFloat(step) / CGFloat(sampleCount)
+            let x = startX + progress * span
+            let pin = pinFactor(at: x, dots: dots)
+            let edgeEnvelope = min(1, progress / 0.08) * min(1, (1 - progress) / 0.06)
+            let y1: CGFloat
+            let y2: CGFloat
+            if animated {
+                let w1 = sin(Double(x) * 0.095 - time * 6.8) * 1.65
+                    + sin(Double(x) * 0.21 - time * 11.2) * 0.72
+                let w2 = sin(Double(x) * 0.135 - time * 5.1 + 2.2) * 2.35
+                    + cos(Double(x) * 0.075 - time * 8.4) * 0.85
+                y1 = midY + CGFloat(w1) * pin * edgeEnvelope
+                y2 = midY + CGFloat(w2) * (0.45 + 0.55 * pin) * edgeEnvelope
+            } else {
+                y1 = midY
+                y2 = midY
+            }
+            if step == 0 {
+                primaryPath.move(to: CGPoint(x: x, y: y1))
+                secondaryPath.move(to: CGPoint(x: x, y: y2))
+            } else {
+                primaryPath.addLine(to: CGPoint(x: x, y: y1))
+                secondaryPath.addLine(to: CGPoint(x: x, y: y2))
+            }
+        }
+
+        let filamentStyle = StrokeStyle(lineWidth: 4.2, lineCap: .round, lineJoin: .round)
+        context.stroke(primaryPath, with: .color(Color.white.opacity(0.20)), style: filamentStyle)
+        context.stroke(
+            primaryPath,
+            with: .color(Color.white.opacity(animated ? 0.62 : 0.45)),
+            style: StrokeStyle(lineWidth: 1.15, lineCap: .round, lineJoin: .round)
+        )
+        if animated {
+            context.stroke(
+                secondaryPath,
+                with: .color(Color.white.opacity(0.32)),
+                style: StrokeStyle(lineWidth: 0.85, lineCap: .round, lineJoin: .round)
+            )
+        }
+
+        // 3. Rhythmic traveling energy pulse & node relay resonance.
+        let pulsePeriod = 1.75
+        let pulseProgress = animated ? (time / pulsePeriod).truncatingRemainder(dividingBy: 1.0) : 0.5
+        let pulseX = (startX - 34) + CGFloat(pulseProgress) * (span + 68)
+
+        if animated {
+            let pulseRect = CGRect(x: pulseX - 30, y: midY - 7, width: 60, height: 14)
+            context.fill(
+                Path(ellipseIn: pulseRect),
+                with: .radialGradient(
+                    Gradient(stops: [
+                        .init(color: Color.white.opacity(0.42), location: 0.0),
+                        .init(color: Color.white.opacity(0.14), location: 0.48),
+                        .init(color: Color.white.opacity(0.0), location: 1.0),
+                    ]),
+                    center: CGPoint(x: pulseX, y: midY),
+                    startRadius: 0,
+                    endRadius: 30
+                )
+            )
+        }
+
+        for dotX in relayDots {
+            let resonance: Double
+            if animated {
+                let dist = abs(dotX - pulseX)
+                let wave = exp(-pow(Double(dist) / 22.0, 2))
+                resonance = 0.24 + 0.58 * wave
+            } else {
+                resonance = 0.30
+            }
+            let haloRadius: CGFloat = 8.5
+            let haloRect = CGRect(x: dotX - haloRadius, y: midY - haloRadius, width: haloRadius * 2, height: haloRadius * 2)
+            context.fill(
+                Path(ellipseIn: haloRect),
+                with: .radialGradient(
+                    Gradient(stops: [
+                        .init(color: Color.white.opacity(resonance * 0.72), location: 0.0),
+                        .init(color: Color.white.opacity(resonance * 0.22), location: 0.48),
+                        .init(color: Color.white.opacity(0.0), location: 1.0),
+                    ]),
+                    center: CGPoint(x: dotX, y: midY),
+                    startRadius: 0,
+                    endRadius: haloRadius
+                )
+            )
+        }
+
+        guard animated else { return }
+
+        // 4. Streaming electric light particles with luminous comet tails.
+        let travelStart = startX - 6
+        let travelSpan = max(1, (endX + 4) - travelStart)
+        for spec in Self.particles {
+            let progress = (time * spec.speed + spec.phase).truncatingRemainder(dividingBy: 1.0)
+            let p = progress < 0 ? progress + 1.0 : progress
+            let x = travelStart + CGFloat(p) * travelSpan
+            let pin = pinFactor(at: x, dots: dots)
+            let waveY = CGFloat(sin(time * spec.frequency + spec.phase * 19.0)) * spec.amplitude * (0.45 + 0.55 * pin)
+            let y = midY + waveY
+
+            let fadeIn = min(1.0, p / 0.12)
+            let fadeOut = min(1.0, (1.0 - p) / 0.10)
+            let pulseBoost = 1.0 + 0.35 * exp(-pow(Double(abs(x - pulseX)) / 24.0, 2))
+            let alpha = min(1.0, fadeIn * fadeOut * spec.brightness * pulseBoost)
+
+            // Comet tail
+            let tailStartX = max(travelStart, x - spec.tailLength)
+            let tailStartY = midY + CGFloat(sin((time - 0.05) * spec.frequency + spec.phase * 19.0)) * spec.amplitude * (0.45 + 0.55 * pinFactor(at: tailStartX, dots: dots))
+            var tailPath = Path()
+            tailPath.move(to: CGPoint(x: tailStartX, y: tailStartY))
+            tailPath.addLine(to: CGPoint(x: x, y: y))
+            context.stroke(
+                tailPath,
+                with: .linearGradient(
+                    Gradient(colors: [
+                        Color.white.opacity(0.0),
+                        Color.white.opacity(0.62 * alpha),
+                    ]),
+                    startPoint: CGPoint(x: tailStartX, y: tailStartY),
+                    endPoint: CGPoint(x: x, y: y)
+                ),
+                style: StrokeStyle(lineWidth: spec.radius * 1.15, lineCap: .round)
+            )
+
+            // Particle outer glow
+            let glowR = spec.radius * 3.0
+            let glowRect = CGRect(x: x - glowR, y: y - glowR, width: glowR * 2, height: glowR * 2)
+            context.fill(
+                Path(ellipseIn: glowRect),
+                with: .radialGradient(
+                    Gradient(stops: [
+                        .init(color: Color.white.opacity(0.45 * alpha), location: 0.0),
+                        .init(color: Color.white.opacity(0.0), location: 1.0),
+                    ]),
+                    center: CGPoint(x: x, y: y),
+                    startRadius: 0,
+                    endRadius: glowR
+                )
+            )
+
+            // Particle crisp bright core
+            let coreRect = CGRect(x: x - spec.radius, y: y - spec.radius, width: spec.radius * 2, height: spec.radius * 2)
+            context.fill(Path(ellipseIn: coreRect), with: .color(Color.white.opacity(alpha)))
+        }
     }
 }
 
