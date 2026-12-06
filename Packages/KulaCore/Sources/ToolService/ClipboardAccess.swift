@@ -38,10 +38,41 @@ public enum ClipboardAccess {
         let thumb = dir.appending(path: "\(id)-thumb.png")
         guard (try? data.write(to: file)) != nil else { return }
         let hasThumb = ThumbnailService.writeThumbnail(from: file, to: thumb, maxPixelSize: 160)
-        try? store.insert(ClipboardItem(id: id, kind: .image, filePath: file.path, thumbPath: hasThumb ? thumb.path : nil,
-                                        filePaths: sourceFilePaths,
-                                        byteSize: data.count, sourceApp: sourceApp, sourceBundleID: sourceBundleID,
-                                        contentHash: contentHash))
+        if !hasThumb { try? FileManager.default.removeItem(at: thumb) }
+        let thumbPath = hasThumb ? thumb.path : nil
+        // Every owned path this call wrote; anything the database does not adopt must not stay on disk.
+        let written = [file.path] + [thumbPath].compactMap { $0 }
+        let outcome: ClipboardInsertOutcome
+        do {
+            outcome = try store.insert(ClipboardItem(id: id, kind: .image, filePath: file.path, thumbPath: thumbPath,
+                                                     filePaths: sourceFilePaths,
+                                                     byteSize: data.count, sourceApp: sourceApp, sourceBundleID: sourceBundleID,
+                                                     contentHash: contentHash))
+        } catch {
+            // A rolled-back transaction owns nothing, so this write would otherwise leak forever.
+            removeFiles(written)
+            return
+        }
+        guard case .deduplicated(let existingID) = outcome else { return }
+        reconcileDuplicateImage(written: written, original: file.path, thumb: thumbPath,
+                                byteSize: data.count, existingID: existingID, store: store)
+    }
+
+    /// Deduplication keeps the stored row, so this call's files are surplus — unless that row lost its own
+    /// assets, in which case the row is repointed at the fresh write instead of pointing at a missing
+    /// resource. The store decides and repoints in one transaction and reports exactly what it adopted,
+    /// so a row that was cleared, expired or repointed in the meantime can never orphan this write.
+    nonisolated private static func reconcileDuplicateImage(written: [String], original: String, thumb: String?,
+                                                            byteSize: Int, existingID: String, store: ClipboardStore) {
+        guard let adoption = try? store.adoptImageAssets(id: existingID, original: original, thumb: thumb, byteSize: byteSize),
+              case .adopted(let filePath, let thumbPath, let superseded) = adoption else {
+            // Nothing was adopted (or the repoint failed), so the whole write must go.
+            removeFiles(written)
+            return
+        }
+        let adopted = Set([filePath, thumbPath].compactMap { $0 })
+        removeFiles(written.filter { !adopted.contains($0) })
+        removeFiles(superseded)
     }
 
     public nonisolated static func removeFiles(_ paths: [String]) {
