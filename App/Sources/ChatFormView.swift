@@ -138,7 +138,6 @@ struct ChatFormView: View {
         .foregroundStyle(ThemeColor.kText)
         .frame(maxWidth: .infinity, alignment: .leading)
         .environment(\.settingsInputStyle, .solid)
-        .environment(\.settingsInputIdleTransparent, true)
         .modifier(ChatFormInputFillModifier())
         .environment(\.settingsInputHeight, ChatFormMetrics.controlHeight)
         .environment(\.settingsInputCornerRadius, ChatFormMetrics.controlCornerRadius)
@@ -533,7 +532,6 @@ private struct ChatFormInputFillModifier: ViewModifier {
 
     func body(content: Content) -> some View {
         content.environment(\.settingsInputFill, SolidWindowPalette.inputBackground(scheme))
-            .environment(\.settingsInputIdleTransparent, true)
     }
 }
 
