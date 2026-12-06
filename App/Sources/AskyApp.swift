@@ -165,7 +165,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             self?.agentWindow.restoreAfterAuthentication()
         }
         launcherModel.onAskAI = { [weak self] prompt in
-            self?.settingsWindow.close()
             self?.launcher.hide()
             self?.agentWindow.show(prompt: prompt)
         }
@@ -326,7 +325,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func registerHotKey(code: UInt32, modifiers: UInt32) -> Bool {
         let previous = model.preferences
         let action: () -> Void = { [weak self] in
-            self?.settingsWindow.close()
             self?.clipboardWindow.hide()
             self?.launcher.toggle()
         }
@@ -353,7 +351,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func registerWindowSearchHotKey(code: UInt32, modifiers: UInt32) -> Bool {
         let previous = model.preferences
         let action: () -> Void = { [weak self] in
-            self?.settingsWindow.close()
             self?.clipboardWindow.hide()
             self?.launcher.toggleWindowSearch()
         }
@@ -390,7 +387,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func registerClipboardHotKey(code: UInt32, modifiers: UInt32) -> Bool {
         let previous = model.preferences
         let action: () -> Void = { [weak self] in
-            self?.settingsWindow.close()
             self?.launcher.hide()
             self?.clipboardWindow.toggle()
         }
@@ -564,21 +560,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     @objc private func openLauncher() {
-        settingsWindow.close()
         clipboardWindow.hide()
         if launcher.isVisible && launcherModel.filter == .windows { launcher.hide() }
         launcher.show()
     }
-    @objc private func openWindowSearch() { settingsWindow.close(); clipboardWindow.hide(); launcher.showWindowSearch() }
-    @objc private func openClipboard() { settingsWindow.close(); launcher.hide(); clipboardWindow.show() }
+    @objc private func openWindowSearch() { clipboardWindow.hide(); launcher.showWindowSearch() }
+    @objc private func openClipboard() { launcher.hide(); clipboardWindow.show() }
     @objc private func openAgent() {
-        settingsWindow.close()
         launcher.hide()
+        clipboardWindow.hide()
         agentWindow.show()
     }
 
     private func openNewAgentConversation() {
-        settingsWindow.close()
         launcher.hide()
         clipboardWindow.hide()
         agentWindow.showNewConversation()

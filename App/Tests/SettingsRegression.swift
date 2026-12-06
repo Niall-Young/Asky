@@ -1836,12 +1836,37 @@ enum SettingsRegression {
         for _ in 0..<50 where window.isMiniaturized { try await Task.sleep(for: .milliseconds(20)) }
         precondition(controller.isVisible, "Reopening must restore minimized Settings")
 
-        // Switching from Settings to AI window must survive the `.regular -> .accessory` policy downgrade.
+        // Triggering Launcher, Clipboard, or AI Chat while Settings is open must keep Settings open
+        // and present the requested surface cleanly.
+        try await Task.sleep(for: .milliseconds(250))
+        let launcher = LauncherController(model: LauncherModel(app: model, searchProviders: []))
+        defer { launcher.hide() }
+        launcher.show()
+        try await Task.sleep(for: .milliseconds(200))
+        precondition(controller.isVisible && launcher.isVisible,
+                     "Opening Launcher while Settings is open must keep Settings open and show Launcher (settingsVisible=\(controller.isVisible), launcherVisible=\(launcher.isVisible), key=\(String(describing: NSApp.keyWindow)))")
+        launcher.hide()
+
+        let clipboard = ClipboardController(app: model)
+        defer { clipboard.hide() }
+        clipboard.show()
+        try await Task.sleep(for: .milliseconds(200))
+        precondition(controller.isVisible && clipboard.isVisible,
+                     "Opening Clipboard while Settings is open must keep Settings open and show Clipboard (settingsVisible=\(controller.isVisible), clipboardVisible=\(clipboard.isVisible), key=\(String(describing: NSApp.keyWindow)))")
+        clipboard.hide()
+
         let agent = AgentWindow(contentRect: NSRect(x: 460, y: 220, width: 420, height: 320),
                                 styleMask: [.borderless, .miniaturizable, .fullSizeContentView],
                                 backing: .buffered, defer: false)
         agent.isReleasedWhenClosed = false
         defer { agent.close() }
+        presentation.show(agent)
+        try await Task.sleep(for: .milliseconds(250))
+        precondition(controller.isVisible && agent.isVisible && agent.alphaValue == 1 && agent.isKeyWindow,
+                     "Opening AI window while Settings is open must keep Settings open and make AI window key (settingsVisible=\(controller.isVisible), agentVisible=\(agent.isVisible), key=\(agent.isKeyWindow))")
+        agent.close()
+
+        // Closing Settings and then opening AI window must still survive the `.regular -> .accessory` policy downgrade.
         controller.close()
         precondition(!controller.isOpen && NSApp.activationPolicy() == .accessory, "Closing Settings must hide the Dock icon")
         presentation.show(agent)
