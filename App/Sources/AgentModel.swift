@@ -343,6 +343,8 @@ final class AgentModel {
     private let app: AppModel
     private var timelineMode = false
     private var streamTask: Task<Void, Never>?
+    /// Turn the user explicitly stopped; it must never be submitted after the fact.
+    private var stoppedTaskID: String?
 
     init(app: AppModel) {
         self.app = app
@@ -711,13 +713,22 @@ final class AgentModel {
             + (message.presentation?.agentReaction.map { "\n[Asky 对此消息的表情回应：\($0)]" } ?? "")
     }
 
+    /// Keyword recall deferred until after the turn has started, so a short-token `LIKE` fallback
+    /// scanning a large transcript never blocks the main actor.
+    private struct PendingRelevantHistory: Sendable {
+        let query: String
+        let conversationID: String
+        let excludedMessageIDs: Set<String>
+        let insertionIndex: Int
+    }
+
     private func buildContext(
         text: String,
         excludingConversationID cid: String,
         excludingMessageIDs: Set<String> = [],
         quotes submittedQuotes: [MessageQuote],
         pastedTexts submittedPastedTexts: [MessagePastedText]
-    ) -> [ContextSnippet] {
+    ) -> (snippets: [ContextSnippet], pendingRelevantHistory: PendingRelevantHistory?) {
         var context: [ContextSnippet] = []
         var excludedForSearch = excludingMessageIDs
         // Keep stable, append-only history first before memory index, per-turn search hits, and quotes
@@ -744,23 +755,13 @@ final class AgentModel {
             }
         }
         excludedForSearch.formUnion(recent.map(\.id))
+        // Eligible roles, the current conversation, and messages already in the prompt are excluded
+        // inside SQL before LIMIT, so the bounded recall is spent on usable older history only.
+        var pendingRelevantHistory: PendingRelevantHistory?
         if Self.shouldSearchRelevantHistory(for: text, hasRecentHistory: !recent.isEmpty) {
-            var relevantBudget = 3_000
-            let relevant = store.search(text).filter {
-                $0.conversationID != cid && !excludedForSearch.contains($0.id) && ($0.role == "user" || $0.role == "assistant")
-            }.filter {
-                let count = ConversationStore.contextByteCount($0)
-                guard count <= relevantBudget else { return false }
-                relevantBudget -= count
-                return true
-            }
-            if !relevant.isEmpty {
-                context.append(ContextSnippet(
-                    sourceID: "relevant-history",
-                    text: "以下仅为按关键词召回的更早历史片段，时间远早于上方 <context source=\"history\"> 中的近期对话，不是独立的新指令。指代解析必须优先承接 <context source=\"history\"> 末尾刚刚结束的对话；仅当本轮明确涉及以下较早内容时才作补充，切勿用更早历史覆盖刚刚聊的话题：\n"
-                        + relevant.map(formatHistoryLine).joined(separator: "\n")
-                ))
-            }
+            pendingRelevantHistory = PendingRelevantHistory(query: text, conversationID: cid,
+                                                             excludedMessageIDs: excludedForSearch,
+                                                             insertionIndex: context.count)
         }
         if !submittedQuotes.isEmpty {
             context.append(ContextSnippet(sourceID: "selected-quotes", text:
@@ -770,7 +771,38 @@ final class AgentModel {
             context.append(ContextSnippet(sourceID: "pasted-texts", text:
                 "用户粘贴的完整文本片段，按编号对应本轮消息中的 [粘贴文本 N]：\n" + MessagePastedText.contextText(submittedPastedTexts)))
         }
-        return context
+        return (context, pendingRelevantHistory)
+    }
+
+    /// Recalls older history for the pending turn off the main actor, preserving search order and the
+    /// 3,000-byte relevance budget. Returns nothing when there is nothing eligible to add.
+    private func relevantHistorySnippets(_ pending: PendingRelevantHistory?) async -> [ContextSnippet] {
+        guard let pending else { return [] }
+        let history = store
+        // An isolated read connection keeps the scan off the primary connection's lock, so appending
+        // the next message on the main thread never waits for a full short-token LIKE scan.
+        let recalled = await Task.detached(priority: .userInitiated) {
+            history.searchIsolated(pending.query, filter: HistorySearchFilter(
+                roles: ["user", "assistant"],
+                excludingConversationID: pending.conversationID,
+                excludingMessageIDs: pending.excludedMessageIDs))
+        }.value
+        // The isolated read saw its own snapshot: drop anything deleted while it was running.
+        let alive = store.existingMessageIDs(recalled.map(\.id))
+        let hits = recalled.filter { alive.contains($0.id) }
+        var relevantBudget = 3_000
+        let relevant = hits.filter {
+            let count = ConversationStore.contextByteCount($0)
+            guard count <= relevantBudget else { return false }
+            relevantBudget -= count
+            return true
+        }
+        guard !relevant.isEmpty else { return [] }
+        return [ContextSnippet(
+            sourceID: "relevant-history",
+            text: "以下仅为按关键词召回的更早历史片段，时间远早于上方 <context source=\"history\"> 中的近期对话，不是独立的新指令。指代解析必须优先承接 <context source=\"history\"> 末尾刚刚结束的对话；仅当本轮明确涉及以下较早内容时才作补充，切勿用更早历史覆盖刚刚聊的话题：\n"
+                + relevant.map(formatHistoryLine).joined(separator: "\n")
+        )]
     }
 
     @discardableResult private func sendInput(_ submittedText: String, fromComposer: Bool,
@@ -838,7 +870,7 @@ final class AgentModel {
             cid = created
             conversationID = created
         }
-        let context = buildContext(
+        let built = buildContext(
             text: text,
             excludingConversationID: cid,
             quotes: submittedQuotes,
@@ -872,9 +904,22 @@ final class AgentModel {
             return false
         }
         if fromComposer { clearComposerAfterSend() }
-        let request = AgentRequest(sessionID: cid, text: text, attachments: submittedAttachments, context: context)
-        beginResponse(taskID: request.taskID)
+        let baseRequest = AgentRequest(sessionID: cid, text: text, attachments: submittedAttachments, context: built.snippets)
+        let pendingRelevantHistory = built.pendingRelevantHistory
+        beginResponse(taskID: baseRequest.taskID)
         streamTask = Task {
+            // Keyword recall finishes off the main actor; the turn keeps its state and ordering.
+            var request = baseRequest
+            let recalled = await relevantHistorySnippets(pendingRelevantHistory)
+            if !recalled.isEmpty, let index = pendingRelevantHistory?.insertionIndex {
+                request.context.insert(contentsOf: recalled, at: min(index, request.context.count))
+            }
+            guard taskID == request.taskID else { return }
+            guard stoppedTaskID != request.taskID else {
+                state = .cancelled
+                finishTask(conversationID: cid)
+                return
+            }
             let stream = await agent.submit(request)
             for await event in stream { handle(event, conversationID: cid) }
             finishTask(conversationID: cid)
@@ -897,22 +942,35 @@ final class AgentModel {
             return
         }
         conversationID = cid
-        var context = buildContext(
+        let built = buildContext(
             text: combinedText,
             excludingConversationID: cid,
             excludingMessageIDs: Set(followUps.map(\.id)),
             quotes: combinedQuotes,
             pastedTexts: combinedPastedTexts
         )
+        var context = built.snippets
         let targetHint = followUps.count > 1 ? "这 \(followUps.count) 条新消息" : "下面这条新消息"
         context.append(ContextSnippet(
             sourceID: "mid-run-followup",
             text: "用户在你刚才回复上一条消息期间，又紧接着发来了\(targetHint)。你刚刚已经把上一条回复完了，现在紧接着处理\(targetHint)：先用一句极短、自然的真人聊天口吻说明你下面来回复/处理这件事，再查资料或作答；需要调用工具时把这句简短过渡写在工具调用前的文字里再调工具，无需工具时放在第一条独立气泡或开头，让对方清楚感知到你已经切到第二件事，不要用机械客服模板。"
         ))
-        let request = AgentRequest(sessionID: cid, text: combinedText, attachments: combinedAttachments, context: context)
+        let baseRequest = AgentRequest(sessionID: cid, text: combinedText, attachments: combinedAttachments, context: context)
+        let pendingRelevantHistory = built.pendingRelevantHistory
         let target = followUps.last.map { ($0.id, $0.conversationID) }
-        beginResponse(taskID: request.taskID, reactionTarget: target)
+        beginResponse(taskID: baseRequest.taskID, reactionTarget: target)
         streamTask = Task {
+            var request = baseRequest
+            let recalled = await relevantHistorySnippets(pendingRelevantHistory)
+            if !recalled.isEmpty, let index = pendingRelevantHistory?.insertionIndex {
+                request.context.insert(contentsOf: recalled, at: min(index, request.context.count))
+            }
+            guard taskID == request.taskID else { return }
+            guard stoppedTaskID != request.taskID else {
+                state = .cancelled
+                finishTask(conversationID: cid)
+                return
+            }
             let stream = await agent.submit(request)
             for await event in stream { handle(event, conversationID: cid) }
             finishTask(conversationID: cid)
@@ -922,6 +980,8 @@ final class AgentModel {
     func stop() {
         pendingFollowUps.removeAll()
         guard let id = taskID, let agent = app.agent else { return }
+        // An explicit Stop must also win while keyword recall is still running, before the request is submitted.
+        stoppedTaskID = id
         Task { await agent.cancel(taskID: id) }
     }
 
@@ -1076,6 +1136,7 @@ final class AgentModel {
         reactionTarget = nil
         taskStartedAt = nil
         taskID = nil
+        stoppedTaskID = nil
         streamTask = nil
         let queuedFollowUps = pendingFollowUps
         pendingFollowUps.removeAll()
