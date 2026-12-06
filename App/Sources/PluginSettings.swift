@@ -99,9 +99,10 @@ struct PluginSettings: View {
     }
     var body: some View {
         SettingsForm(slideIndex: selectedCategoryIndex) {
-            HStack(spacing: 24) {
+            HStack(spacing: 16) {
                 SettingsSearchField(query: $query, focus: $searchFocused,
                                     placeholder: "搜索插件或命令", identifier: "plugin-search")
+                Spacer(minLength: 16)
                 SettingsSegmentedControl(selection: $selectedCategory,
                                          options: PluginSettingsCategory.allCases.map { ($0, $0.title) },
                                          identifier: "plugin-tabs", accessibilityLabel: label("插件"))

@@ -836,6 +836,7 @@ final class SettingsSolidSegmentedControlView: NSView {
     private let thumbView = NSView()
     private var buttons: [NSButton] = []
     private var segmentWidths: [CGFloat] = []
+    private var animatingThumbTarget: NSRect?
 
     override init(frame: NSRect) {
         super.init(frame: frame)
@@ -1029,18 +1030,26 @@ final class SettingsSolidSegmentedControlView: NSView {
     private func updateThumbFrame(animated: Bool) {
         guard buttons.indices.contains(selectedIndex) else {
             thumbView.isHidden = true
+            animatingThumbTarget = nil
             return
         }
         thumbView.isHidden = false
         let targetFrame = buttons[selectedIndex].frame
         thumbView.layer?.cornerRadius = Metrics.thumbCornerRadius
-        if animated && thumbView.frame.width > 0 {
-            NSAnimationContext.runAnimationGroup { context in
+        if animated && thumbView.frame.width > 0 && thumbView.frame != targetFrame {
+            animatingThumbTarget = targetFrame
+            NSAnimationContext.runAnimationGroup({ context in
                 context.duration = SettingsSegmentedMotion.duration
                 context.timingFunction = CAMediaTimingFunction(name: .easeOut)
                 thumbView.animator().frame = targetFrame
-            }
-        } else {
+            }, completionHandler: { [weak self] in
+                Task { @MainActor [weak self] in
+                    guard let self, self.animatingThumbTarget == targetFrame else { return }
+                    self.animatingThumbTarget = nil
+                }
+            })
+        } else if animatingThumbTarget != targetFrame {
+            animatingThumbTarget = nil
             thumbView.frame = targetFrame
         }
     }

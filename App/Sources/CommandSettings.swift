@@ -45,9 +45,10 @@ struct CommandSettings: View {
     var body: some View {
         ScrollViewReader { proxy in
             SettingsForm(slideIndex: selectedTabIndex) {
-                HStack(spacing: 24) {
+                HStack(spacing: 16) {
                     SettingsSearchField(query: $query, focus: $searchFocused,
                                        placeholder: "搜索指令或名称", identifier: "command-search")
+                    Spacer(minLength: 16)
                     SettingsSegmentedControl(selection: $selectedTab, options: [
                         ("search", NSLocalizedString("搜索指令", comment: "")),
                         ("builtIn", NSLocalizedString("内置指令", comment: "")),

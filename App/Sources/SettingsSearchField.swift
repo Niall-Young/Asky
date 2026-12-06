@@ -2,10 +2,13 @@ import SwiftUI
 import Theme
 
 struct SettingsSearchField: View {
+    static let defaultWidth: CGFloat = 200
+
     @Binding var query: String
     let focus: FocusState<Bool>.Binding
     let placeholder: String
     let identifier: String
+    var width: CGFloat = SettingsSearchField.defaultWidth
     @Environment(\.colorScheme) private var scheme
 
     var body: some View {
@@ -29,5 +32,6 @@ struct SettingsSearchField: View {
         .font(.system(size: 14))
         .environment(\.settingsInputFill, SolidWindowPalette.settingsSearchBackground(scheme))
         .settingsInputSurface(scheme: scheme, focused: focus.wrappedValue)
+        .frame(width: width)
     }
 }

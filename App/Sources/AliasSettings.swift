@@ -26,6 +26,10 @@ struct AliasSettings: View {
         !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
+    private var selectedKindIndex: Int? {
+        AliasKind.allCases.firstIndex(of: selectedKind)
+    }
+
     private var filteredAliases: [LauncherAlias] {
         let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
         return app.preferences.aliases.filter { item in
@@ -40,8 +44,8 @@ struct AliasSettings: View {
     }
 
     var body: some View {
-        SettingsForm {
-            HStack(spacing: 24) {
+        SettingsForm(slideIndex: selectedKindIndex) {
+            HStack(spacing: 16) {
                 SettingsSegmentedControl(
                     selection: $selectedKind,
                     options: AliasKind.allCases.map { ($0, $0.title) },
@@ -49,6 +53,7 @@ struct AliasSettings: View {
                     accessibilityLabel: label("类型")
                 )
                 .fixedSize(horizontal: true, vertical: false)
+                Spacer(minLength: 16)
                 SettingsSearchField(
                     query: $query,
                     focus: $searchFocused,
