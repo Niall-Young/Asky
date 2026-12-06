@@ -135,6 +135,67 @@ class RepoRulesTests(unittest.TestCase):
             self.assertEqual(len(errs), 1)
             self.assertIn('format arguments differ', errs[0])
 
+    def test_e10_color_token_discipline_rejects_bare_and_raw_colors(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            bad = root / 'App/Sources/ChatFormView.swift'
+            bad.parent.mkdir(parents=True)
+            bad.write_text(
+                'let a = Text("x").foregroundStyle(.secondary)\n'
+                'let b = Text("y").foregroundStyle(.primary)\n'
+                'let c = Color.primary.opacity(0.08)\n'
+                'let d = Color(white: 0.22)\n'
+                'let e = Color(.sRGB, red: 0.1, green: 0.2, blue: 0.3)\n'
+                'let f = NSColor(srgbRed: 0.1, green: 0.2, blue: 0.3, alpha: 1)\n'
+                'let g = SettingsPalette.focusBorder(.light)\n',
+                encoding='utf-8',
+            )
+            errs = rules.check_color_token_discipline(root)
+            self.assertEqual(len(errs), 7)
+            self.assertTrue(any('.secondary' in e for e in errs))
+            self.assertTrue(any('.primary' in e for e in errs))
+            self.assertTrue(any('Color.primary.opacity' in e for e in errs))
+            self.assertTrue(any('Color(white:' in e for e in errs))
+            self.assertTrue(any('Color(.sRGB' in e for e in errs))
+            self.assertTrue(any('NSColor(srgbRed:' in e for e in errs))
+            self.assertTrue(any('SettingsPalette' in e for e in errs))
+
+    def test_e10_color_token_discipline_allows_tokens_and_scoped_exemptions(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            good = root / 'App/Sources/ChatFormView.swift'
+            good.parent.mkdir(parents=True)
+            good.write_text(
+                'let a = Text("x").foregroundStyle(ThemeColor.kTextSubtle)\n'
+                'let b = Text("y").foregroundStyle(ThemeColor.kText)\n'
+                'let c = SolidWindowPalette.focusBorder(.light)\n'
+                'let d = BrandTheme.shared.color.color(for: .light)\n',
+                encoding='utf-8',
+            )
+            palette = root / 'App/Sources/SurfaceWindow.swift'
+            palette.write_text(
+                'enum SolidWindowPalette { static let c = Color(.sRGB, red: 0.1, green: 0.1, blue: 0.1) }\n',
+                encoding='utf-8',
+            )
+            markdown = root / 'App/Sources/ChatMarkdownView.swift'
+            markdown.write_text(
+                'private enum ChatSyntaxPalette {\n'
+                '    static func hex() -> NSColor { NSColor(srgbRed: 0.5, green: 0.5, blue: 0.5, alpha: 1) }\n'
+                '}\n',
+                encoding='utf-8',
+            )
+            self.assertEqual(rules.check_color_token_discipline(root), [])
+
+            # Adding a raw color outside ChatSyntaxPalette in ChatMarkdownView.swift must still be caught.
+            markdown.write_text(
+                markdown.read_text(encoding='utf-8')
+                + 'let leaked = Color(red: 0.1, green: 0.2, blue: 0.3)\n',
+                encoding='utf-8',
+            )
+            errs = rules.check_color_token_discipline(root)
+            self.assertEqual(len(errs), 1)
+            self.assertIn('ChatMarkdownView.swift', errs[0])
+
 
 if __name__ == '__main__':
     unittest.main()

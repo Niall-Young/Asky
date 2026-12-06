@@ -588,20 +588,10 @@ private struct BannerButtonStyle: ButtonStyle {
 
     func makeBody(configuration: Configuration) -> some View {
         let foreground: Color = prominent
-            ? (colorScheme == .dark ? Color(white: 0.08) : .white)
+            ? ThemeColor.kTextInverted.color(for: colorScheme)
             : ThemeColor.kText.color(for: colorScheme)
-        let fill: Color = if prominent {
-            colorScheme == .dark
-                ? Color.white.opacity(hovered ? 0.98 : 0.90)
-                : Color(white: hovered ? 0.18 : 0.10).opacity(0.92)
-        } else {
-            colorScheme == .dark
-                ? Color.white.opacity(hovered ? 0.14 : 0.08)
-                : Color.black.opacity(hovered ? 0.09 : 0.055)
-        }
-        let border: Color = prominent
-            ? .clear
-            : (colorScheme == .dark ? Color.white.opacity(0.08) : Color.black.opacity(0.06))
+        let fill = SolidWindowPalette.bannerButtonFill(colorScheme, prominent: prominent, hovered: hovered)
+        let border = SolidWindowPalette.bannerButtonBorder(colorScheme, prominent: prominent)
 
         configuration.label
             .font(.system(size: 12.5, weight: .medium))

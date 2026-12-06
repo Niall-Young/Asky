@@ -293,12 +293,12 @@ struct TimeComponentsPicker: View {
 
     var body: some View {
         HStack(spacing: 8) {
-            Text(NSLocalizedString(duration ? "时长" : "时间", comment: "")).foregroundStyle(.secondary)
+            Text(NSLocalizedString(duration ? "时长" : "时间", comment: "")).foregroundStyle(ThemeColor.kTextSubtle)
             Spacer(minLength: 0)
             ForEach(Array(units.enumerated()), id: \.element) { index, unit in
                 SettingsChoice(selection: component(index), options: (0...maximum(index)).map { ($0, String(format: "%02d", $0)) })
                     .accessibilityLabel(NSLocalizedString(unit.label, comment: "")).frame(width: 60)
-                Text(NSLocalizedString(unit.label, comment: "")).font(.system(size: 12)).foregroundStyle(.secondary)
+                Text(NSLocalizedString(unit.label, comment: "")).font(.system(size: 12)).foregroundStyle(ThemeColor.kTextSubtle)
             }
         }.controlSize(.regular)
     }

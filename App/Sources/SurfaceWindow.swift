@@ -701,6 +701,100 @@ enum SolidWindowPalette {
         return inputBackground(scheme)
     }
 
+    /// Softened monochrome focus ring shared by focused inputs, active triggers, and selected controls.
+    static func focusBorder(_ scheme: ColorScheme, contrast: ColorSchemeContrast = .standard) -> Color {
+        let boost: Double = contrast == .increased ? 0.16 : 0
+        let base: Double = scheme == .dark ? 0.34 : 0.28
+        return (scheme == .dark ? Color.white : Color.black).opacity(min(1, base + boost))
+    }
+
+    /// Surface fill for Composer quote banners and attachment tiles across standard and reduce-transparency modes.
+    static func composerSurfaceFill(
+        _ scheme: ColorScheme,
+        reduceTransparency: Bool,
+        hovered: Bool = false,
+        lighterFallback: Bool = false
+    ) -> Color {
+        if reduceTransparency {
+            return scheme == .dark ? gray(0x38) : gray(lighterFallback ? 0xF0 : 0xEB)
+        }
+        if scheme == .dark {
+            return Color.white.opacity(hovered ? 0.12 : 0.085)
+        }
+        return Color.black.opacity(hovered ? 0.08 : 0.05)
+    }
+
+    /// Hairline border for Composer quote banners and attachment tiles.
+    static func composerSurfaceBorder(_ scheme: ColorScheme) -> Color {
+        scheme == .dark ? Color.white.opacity(0.08) : Color.black.opacity(0.06)
+    }
+
+    /// Internal row divider for Composer quote banners.
+    static func composerSurfaceDivider(_ scheme: ColorScheme) -> Color {
+        scheme == .dark ? Color.white.opacity(0.08) : Color.black.opacity(0.07)
+    }
+
+    /// Surface fill for sent file cards in chat bubbles.
+    static func sentFileCardFill(_ scheme: ColorScheme, hovered: Bool) -> Color {
+        if scheme == .dark {
+            return gray(hovered ? 0x38 : 0x2E)
+        }
+        return gray(hovered ? 0xFA : 0xF4)
+    }
+
+    /// Surface fill for sent dog-eared pasted-text note cards in chat bubbles.
+    static func sentNoteCardFill(_ scheme: ColorScheme) -> Color {
+        scheme == .dark ? gray(0x30) : gray(0xFC)
+    }
+
+    /// Surface fill for non-key ReminderBanner action capsules.
+    static func bannerButtonFill(_ scheme: ColorScheme, prominent: Bool, hovered: Bool) -> Color {
+        if prominent {
+            return scheme == .dark
+                ? Color.white.opacity(hovered ? 0.98 : 0.90)
+                : gray(hovered ? 0x2E : 0x1A, alpha: 0.92)
+        }
+        return scheme == .dark
+            ? Color.white.opacity(hovered ? 0.14 : 0.08)
+            : Color.black.opacity(hovered ? 0.09 : 0.055)
+    }
+
+    /// Hairline border for non-key ReminderBanner action capsules.
+    static func bannerButtonBorder(_ scheme: ColorScheme, prominent: Bool) -> Color {
+        prominent ? .clear : composerSurfaceBorder(scheme)
+    }
+
+    /// AppKit fill color for inline tag pills in the composer and chat bubbles.
+    static func inlineTagFill(for scheme: ColorScheme, inBubble: Bool, reduceTransparency: Bool) -> NSColor {
+        if reduceTransparency {
+            return ThemeColor.kBackground.nsColor(for: scheme)
+        }
+        let isDark = scheme == .dark
+        if inBubble {
+            return NSColor(white: 1, alpha: isDark ? 0.12 : 0.62)
+        }
+        return isDark
+            ? NSColor(white: 1, alpha: 0.10)
+            : ThemeColor.kBackgroundNeutral.nsColor(for: .light)
+    }
+
+    /// AppKit border color for inline tag pills when reduce-transparency is active.
+    static func inlineTagBorder(for scheme: ColorScheme, reduceTransparency: Bool) -> NSColor? {
+        reduceTransparency ? ThemeColor.kBorder.nsColor(for: scheme) : nil
+    }
+
+    /// AppKit label color for inline tag pills.
+    static func inlineTagText(for scheme: ColorScheme) -> NSColor {
+        ThemeColor.kText.nsColor(for: scheme).withAlphaComponent(scheme == .dark ? 0.86 : 0.84)
+    }
+
+    /// AppKit hairline border around inline image thumbnails.
+    static func inlineTagThumbBorder(for scheme: ColorScheme) -> NSColor {
+        scheme == .dark
+            ? NSColor(white: 1, alpha: 0.12)
+            : ThemeColor.kBorder.nsColor(for: .light)
+    }
+
     /// Subtle outer border for borderless solid windows so edges stay defined over similar desktops.
     static func windowBorder(_ scheme: ColorScheme, contrast: ColorSchemeContrast = .standard) -> Color {
         if contrast == .increased {

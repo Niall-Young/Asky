@@ -1101,7 +1101,7 @@ private struct AgentPersonalizationSection: View {
                     ScrollView {
                         Text(legacyPrompt)
                             .font(.system(size: 14))
-                            .foregroundStyle(.primary)
+                            .foregroundStyle(ThemeColor.kText)
                             .textSelection(.enabled)
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .padding(.horizontal, 12)

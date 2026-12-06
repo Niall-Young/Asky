@@ -30,9 +30,7 @@ enum SettingsPalette {
         brandTint(scheme)
     }
     static func focusBorder(_ scheme: ColorScheme, contrast: ColorSchemeContrast = .standard) -> Color {
-        let boost: Double = contrast == .increased ? 0.16 : 0
-        let base: Double = scheme == .dark ? 0.34 : 0.28
-        return (scheme == .dark ? Color.white : Color.black).opacity(min(1, base + boost))
+        SolidWindowPalette.focusBorder(scheme, contrast: contrast)
     }
 }
 
@@ -475,7 +473,7 @@ struct SettingsIconButton: View {
         Button(action: action) {
             Image(nsImage: MingCute.image(systemImage, size: 15, canvas: 28))
                 .renderingMode(.template)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(ThemeColor.kIconSubtle)
         }
         .buttonStyle(.pressless)
         .fixedSize()

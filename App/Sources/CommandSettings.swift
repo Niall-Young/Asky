@@ -58,7 +58,7 @@ struct CommandSettings: View {
                         Section {
                             if filteredSearchCommands.isEmpty {
                                 Text(NSLocalizedString("未找到匹配的指令", comment: ""))
-                                    .foregroundStyle(.secondary)
+                                    .foregroundStyle(ThemeColor.kTextSubtle)
                             }
                             ForEach(filteredSearchCommands, id: \.0) { item in
                                 LabeledContent {
@@ -90,7 +90,7 @@ struct CommandSettings: View {
                         Section {
                             if filteredCommands.isEmpty {
                                 Text(NSLocalizedString("未找到匹配的指令", comment: ""))
-                                    .foregroundStyle(.secondary)
+                                    .foregroundStyle(ThemeColor.kTextSubtle)
                             }
                             ForEach(filteredCommands) { command in
                                 LabeledContent {

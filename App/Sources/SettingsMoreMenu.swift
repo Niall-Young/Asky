@@ -461,7 +461,7 @@ private struct SettingsMoreMenuOverlayView: View {
                 switch entry.kind {
                 case .divider:
                     Rectangle()
-                        .fill(Color.primary.opacity(0.08))
+                        .fill(ThemeColor.kBorder)
                         .frame(height: SettingsMoreMenuLayout.dividerHeight)
                         .padding(.horizontal, SettingsMoreMenuLayout.dividerHorizontalInset)
                         .frame(height: SettingsMoreMenuLayout.dividerRowHeight)

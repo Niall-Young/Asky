@@ -974,15 +974,11 @@ struct ChatInlineText: View {
     }
 
     static func linkNSColor(for colorScheme: ColorScheme) -> NSColor {
-        colorScheme == .dark
-            ? NSColor(srgbRed: 0.45, green: 0.72, blue: 1.0, alpha: 1.0)
-            : NSColor(srgbRed: 0.08, green: 0.42, blue: 0.85, alpha: 1.0)
+        ThemeColor.kTextLink.nsColor(for: colorScheme)
     }
 
     static func linkSwiftUIColor(for colorScheme: ColorScheme) -> Color {
-        colorScheme == .dark
-            ? Color(red: 0.45, green: 0.72, blue: 1.0)
-            : Color(red: 0.08, green: 0.42, blue: 0.85)
+        ThemeColor.kTextLink.color(for: colorScheme)
     }
 
     var body: some View {
@@ -994,8 +990,8 @@ struct ChatInlineText: View {
         let resolvedSourceName = sources.first.flatMap { sourceNames[$0] ?? ChatLinkService.shared.cachedPreview(for: $0)?.siteName }
         ChatInlineBaselineLayout(baselineBox: baselineBox) {
             ChatInlineNativeText(content: content, monospaced: monospaced, monospacedDigits: monospacedDigits, shrinkToFit: shrinkToFit, weight: weight, bullet: bullet, syntaxLanguage: syntaxLanguage, monospacedMinWidth: monospacedMinWidth, fontSize: fontSize, nonInteractive: nonInteractive, colorScheme: colorScheme, baselineBox: baselineBox, images: images, sourceName: resolvedSourceName,
-                foreground: NSColor(foreground.color(for: colorScheme)),
-                background: NSColor(ThemeColor("backgroundNeutral").color(for: colorScheme)),
+                foreground: foreground.nsColor(for: colorScheme),
+                background: ThemeColor.kBackgroundNeutral.nsColor(for: colorScheme),
                 linkColor: Self.linkNSColor(for: colorScheme))
         }
         .modifier(ChatInlineImageLoader(imageURLs: imageURLs, images: $images))

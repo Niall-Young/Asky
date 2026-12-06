@@ -113,7 +113,7 @@ struct PluginSettings: View {
                     let entries = entries(in: category)
                     if !entries.isEmpty || !isSearching {
                         Section(sectionTitle(category)) {
-                            if entries.isEmpty { Text(category.emptyTitle).foregroundStyle(.secondary) }
+                            if entries.isEmpty { Text(category.emptyTitle).foregroundStyle(ThemeColor.kTextSubtle) }
                             ForEach(entries) { entry in
                                 if let plugin = entry.installed {
                                     installedRow(plugin, category: category)
@@ -127,7 +127,7 @@ struct PluginSettings: View {
                 if isSearching && categories.allSatisfy({ entries(in: $0).isEmpty }) {
                     Section {
                         Text(NSLocalizedString("未找到匹配的插件", tableName: "Plugins", comment: ""))
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(ThemeColor.kTextSubtle)
                             .accessibilityIdentifier("plugin-no-results")
                     }
                 }
@@ -180,7 +180,7 @@ struct PluginSettings: View {
                     Text(officialName(source))
                     officialTag()
                 }
-                Text(officialDescription(source)).foregroundStyle(.secondary)
+                Text(officialDescription(source)).foregroundStyle(ThemeColor.kTextSubtle)
             }
             Spacer(minLength: 12)
             SettingsButton(label("安装")) { requestInstall(source) }
@@ -283,10 +283,10 @@ struct PluginSettings: View {
     private func pluginSubtitle(_ plugin: InstalledPlugin) -> some View {
         HStack(spacing: 6) {
             Text(plugin.isOfficial ? "v\(plugin.manifest.version)" : "\(label("自行安装")) · v\(plugin.manifest.version)")
-                .foregroundStyle(.secondary)
+                .foregroundStyle(ThemeColor.kTextSubtle)
             if let commands = plugin.manifest.commands, !commands.isEmpty {
                 Text(String(format: NSLocalizedString("%d 个命令", tableName: "Plugins", comment: ""), commands.count))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(ThemeColor.kTextSubtle)
             }
             if plugin.needsConfiguration { Text(label("需要配置")).foregroundStyle(ThemeColor.kWarning) }
         }

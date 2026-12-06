@@ -1,4 +1,5 @@
 import SwiftUI
+import Theme
 import ToolService
 
 /// Adds exclusions through a picker and removes them individually.
@@ -29,7 +30,7 @@ struct SettingsEditableList: View {
         Section {
             if items.isEmpty {
                 Text(emptyText)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(ThemeColor.kTextSubtle)
                     .disabled(choosing)
             }
             ForEach(Array(items.enumerated()), id: \.offset) { _, item in
@@ -113,7 +114,7 @@ struct SettingsEditableListSubpage: View {
                 Section {
                     if items.isEmpty {
                         Text(emptyText)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(ThemeColor.kTextSubtle)
                             .disabled(choosing)
                     } else {
                         ForEach(Array(items.enumerated()), id: \.offset) { _, item in

@@ -276,27 +276,17 @@ final class InlineTagAttachment: NSTextAttachment {
         if let cached = imageCache[key] { return cached }
 
         let totalSize = NSSize(width: pillWidth + leadingMargin + trailingMargin, height: Self.pillHeight)
-        let isDark = appearance.colorScheme == .dark
-        let fillColor: NSColor
-        let borderColor: NSColor?
-        if appearance.reduceTransparency {
-            fillColor = NSColor(ThemeColor.kBackground.color(for: appearance.colorScheme))
-            borderColor = NSColor(ThemeColor.kBorder.color(for: appearance.colorScheme))
-        } else if appearance.inBubble {
-            fillColor = isDark
-                ? NSColor(white: 1, alpha: 0.12)
-                : NSColor(white: 1, alpha: 0.62)
-            borderColor = nil
-        } else {
-            fillColor = isDark
-                ? NSColor(white: 1, alpha: 0.10)
-                : NSColor(red: 14 / 255, green: 15 / 255, blue: 17 / 255, alpha: 0.06)
-            borderColor = nil
-        }
-        let textColor = isDark
-            ? NSColor(white: 1, alpha: 0.86)
-            : NSColor(red: 14 / 255, green: 15 / 255, blue: 17 / 255, alpha: 0.84)
-        let iconColor = NSColor(ThemeColor.kIconSubtle.color(for: appearance.colorScheme))
+        let fillColor = SolidWindowPalette.inlineTagFill(
+            for: appearance.colorScheme,
+            inBubble: appearance.inBubble,
+            reduceTransparency: appearance.reduceTransparency
+        )
+        let borderColor = SolidWindowPalette.inlineTagBorder(
+            for: appearance.colorScheme,
+            reduceTransparency: appearance.reduceTransparency
+        )
+        let textColor = SolidWindowPalette.inlineTagText(for: appearance.colorScheme)
+        let iconColor = ThemeColor.kIconSubtle.nsColor(for: appearance.colorScheme)
         let labelLine = Self.makeLabelLine(
             text: kind.label,
             color: textColor,
@@ -341,9 +331,7 @@ final class InlineTagAttachment: NSTextAttachment {
                 }
                 NSGraphicsContext.restoreGraphicsState()
 
-                let thumbBorder = isDark
-                    ? NSColor(white: 1, alpha: 0.12)
-                    : NSColor(red: 14 / 255, green: 15 / 255, blue: 17 / 255, alpha: 0.08)
+                let thumbBorder = SolidWindowPalette.inlineTagThumbBorder(for: self.appearance.colorScheme)
                 thumbBorder.setStroke()
                 let insetThumb = NSBezierPath(
                     roundedRect: thumbRect.insetBy(dx: 0.25, dy: 0.25),

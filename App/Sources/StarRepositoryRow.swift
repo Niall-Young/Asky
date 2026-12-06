@@ -13,7 +13,7 @@ struct StarRepositoryRow: View {
     var body: some View {
         HStack(spacing: 14) {
             Image(mingCute: starred ? "star.fill" : "star", size: 20)
-                .foregroundStyle(starred ? AnyShapeStyle(Color.yellow) : AnyShapeStyle(ThemeColor.kIconSubtle))
+                .foregroundStyle(starred ? AnyShapeStyle(BrandColor.yellow.tint) : AnyShapeStyle(ThemeColor.kIconSubtle))
                 .contentTransition(.symbolEffect(.replace))
                 .symbolEffect(.bounce, value: bounce)
                 .frame(width: 40, height: 40)
@@ -25,7 +25,7 @@ struct StarRepositoryRow: View {
                              : NSLocalizedString("喜欢 Asky？去 GitHub 点个 Star", comment: ""))
                 Text(starred ? NSLocalizedString("你的支持是持续更新的动力", comment: "")
                              : NSLocalizedString("Star 能让更多人发现这个项目", comment: ""))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(ThemeColor.kTextSubtle)
             }
             Spacer(minLength: 12)
             SettingsButton(starred ? NSLocalizedString("查看仓库", comment: "")
