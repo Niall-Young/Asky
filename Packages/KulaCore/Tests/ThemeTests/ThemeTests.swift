@@ -31,6 +31,10 @@ import Testing
         #expect(SemanticColors.color(native: "textWarning", .dark) == RGBA(hex: 0xE8AD52, alpha: 1))
         #expect(SemanticColors.color(native: "backgroundWarningSubtle", .light) == RGBA(hex: 0xAD690B, alpha: 0.10))
         #expect(SemanticColors.color(native: "backgroundWarningSubtle", .dark) == RGBA(hex: 0xE8AD52, alpha: 0.14))
+        #expect(SemanticColors.color(native: "textPositive", .light) == RGBA(hex: 0x157347, alpha: 1))
+        #expect(SemanticColors.color(native: "textPositive", .dark) == RGBA(hex: 0x4BD18B, alpha: 1))
+        #expect(SemanticColors.color(native: "backgroundPositiveSubtle", .light) == RGBA(hex: 0x1A9E5C, alpha: 0.12))
+        #expect(SemanticColors.color(native: "backgroundPositiveSubtle", .dark) == RGBA(hex: 0x4BD18B, alpha: 0.15))
 
         let lightRed = RGBA(hex: 0xB84542, alpha: 1)
         let darkRedText = RGBA(hex: 0xDC726E, alpha: 1)

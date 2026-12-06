@@ -56,10 +56,10 @@ struct PermissionSettings: View {
                 ForEach(SystemPermission.allCases.filter { $0 != .notifications }) { permission in
                     HStack(spacing: 12) {
                         Text(NSLocalizedString(permission.title, comment: ""))
-                        Spacer(minLength: 12)
                         PermissionStatusTag(title: tagTitle(model.states[permission]),
                                             tone: tagTone(model.states[permission]))
                             .accessibilityLabel(NSLocalizedString(model.states[permission]?.rawValue ?? "正在检查…", comment: ""))
+                        Spacer(minLength: 12)
                         if permission.supportsAppDrag {
                             SettingsButton(NSLocalizedString(model.states[permission] == .authorized ? "重新授权" : "去授权", comment: "")) {
                                 model.message = nil
@@ -81,10 +81,10 @@ struct PermissionSettings: View {
                 HStack(spacing: 12) {
                     Text(NSLocalizedString("Chrome 书签与链接搜索", comment: ""))
                         .help(NSLocalizedString("授权 Chrome 文件夹后启用书签和链接搜索；不读取浏览历史。", comment: ""))
-                    Spacer(minLength: 12)
                     PermissionStatusTag(title: chromeTagTitle(app.chromeBookmarkAccessState),
                                         tone: chromeTagTone(app.chromeBookmarkAccessState))
                         .accessibilityLabel(NSLocalizedString(app.chromeBookmarkAccessState?.rawValue ?? "正在检查…", comment: ""))
+                    Spacer(minLength: 12)
                     SettingsButton(NSLocalizedString(requestingChrome ? "正在请求…" :
                         app.chromeBookmarkAccessState == .authorized ? "重新授权" : "去授权", comment: "")) {
                         requestingChrome = true
@@ -164,36 +164,35 @@ struct PermissionSettings: View {
     }
 }
 
-/// Trailing status pill of a permission row: green once access is granted, orange-yellow while it is missing.
+/// Inline status pill next to a permission title: subtle green once access is granted, subtle amber while missing.
 private struct PermissionStatusTag: View {
     enum Tone { case granted, missing, checking }
     let title: String
     let tone: Tone
-    @Environment(\.colorScheme) private var scheme
 
     var body: some View {
         Text(title)
-            .font(.system(size: 13, weight: .medium))
+            .font(.system(size: 12, weight: .medium))
             .foregroundStyle(ink)
-            .padding(.horizontal, 10)
-            .padding(.vertical, 3)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 2)
             .background(fill, in: Capsule())
             .fixedSize()
     }
 
-    /// Both filled tones stay bright in light and dark appearances, so they always take a dark ink.
-    private var fill: Color {
+    private var fill: ThemeColor {
         switch tone {
-        case .granted: return ThemeColor.kTextPositive.color(for: scheme)
-        case .missing: return ThemeColor.kWarning.color(for: .dark)
-        case .checking: return ThemeColor.kBackgroundNeutral.color(for: scheme)
+        case .granted: return .kBackgroundPositiveSubtle
+        case .missing: return .kBackgroundWarningSubtle
+        case .checking: return .kBackgroundNeutral
         }
     }
 
-    private var ink: Color {
+    private var ink: ThemeColor {
         switch tone {
-        case .granted, .missing: return ThemeColor.kText.color(for: .light)
-        case .checking: return ThemeColor.kTextSubtle.color(for: scheme)
+        case .granted: return .kTextPositive
+        case .missing: return .kWarning
+        case .checking: return .kTextSubtle
         }
     }
 }

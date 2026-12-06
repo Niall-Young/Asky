@@ -35,6 +35,10 @@ public enum Palette {
         v["negativeLight"] = RGBA(hex: 0xB84542, alpha: 1)
         v["negativeDark"] = RGBA(hex: 0xDC726E, alpha: 1)
         v["negativeFillDark"] = RGBA(hex: 0xB54B48, alpha: 1)
+        v["positiveLight"] = RGBA(hex: 0x157347, alpha: 1)
+        v["positiveDark"] = RGBA(hex: 0x4BD18B, alpha: 1)
+        v["positiveSubtleLight"] = RGBA(hex: 0x1A9E5C, alpha: 0.12)
+        v["positiveSubtleDark"] = RGBA(hex: 0x4BD18B, alpha: 0.15)
         v["green"] = RGBA(hex: 0x28EEA5, alpha: 1)
         v["linkLight"] = RGBA(hex: 0x146BD9, alpha: 1)
         v["linkDark"] = RGBA(hex: 0x73B8FF, alpha: 1)
@@ -53,7 +57,7 @@ public enum SemanticColors {
         "textPrimary": ("Palette/black90", "Palette/white90"),
         "textWarning": ("Palette/warningLight", "Palette/warningDark"),
         "textNegative": ("Palette/negativeLight", "Palette/negativeDark"),
-        "textPositive": ("Palette/green", "Palette/green"),
+        "textPositive": ("Palette/positiveLight", "Palette/positiveDark"),
         "textLink": ("Palette/linkLight", "Palette/linkDark"),
         "textSelected": ("Colors/textPrimary", "Colors/textPrimary"),
         "icon": ("Palette/black80", "Palette/white80"),
@@ -80,6 +84,7 @@ public enum SemanticColors {
         "backgroundNegative": ("Palette/negativeLight", "Palette/negativeFillDark"),
         "backgroundWarningSubtle": ("Palette/warningSubtleLight", "Palette/warningSubtleDark"),
         "backgroundPositive": ("Palette/green", "Palette/green"),
+        "backgroundPositiveSubtle": ("Palette/positiveSubtleLight", "Palette/positiveSubtleDark"),
         "backgroundNeutral": ("Palette/black6", "Palette/white6"),
         "backgroundNeutralHover": ("Palette/black8", "Palette/white8"),
         "backgroundNeutralIntense": ("Palette/black20", "Palette/white20"),
