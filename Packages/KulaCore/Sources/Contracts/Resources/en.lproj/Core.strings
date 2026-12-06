@@ -34,7 +34,7 @@
 "「%@」没有电话或邮箱" = "“%@” has no phone number or email address";
 "「%@」结束后仅 %@ 分钟开始「%@」，路线约需 %@ 分钟" = "“%@” ends only %@ minutes before “%@” starts; travel takes about %@ minutes";
 "「账户 › 文件夹」或文件夹名" = "“Account › Folder” or a folder name";
-"一句完整、可独立理解的陈述，例如「用户的常用机场是浦东」" = "A complete, self-contained statement, such as “The user's usual airport is Pudong”";
+"一句完整、可独立理解的陈述，例如「用户的常用机场是浦东」" = "A complete, self-contained English statement, such as \"User's usual airport is Pudong\"";
 "与 Asky 的连接已断开。请重试。" = "The connection to Asky was closed. Try again.";
 "与已有日程冲突：" = "Conflicts with existing events: ";
 "云空间内容" = "Drive content";

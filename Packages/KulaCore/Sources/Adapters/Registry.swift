@@ -76,7 +76,7 @@ public struct MemorySaveTool: ToolAdapter {
                         "content": ["type": "string", "description": .string(CoreLocalization.text("一句完整、可独立理解的陈述，例如「用户的常用机场是浦东」"))],
                         "file": fileProp,
                         "section": ["type": "string", "enum": .array(MemoryFolder.sections.map(JSONValue.string)),
-                                    "description": .string(CoreLocalization.format("写入 MEMORY.md 时的分组：%@（稳定事实）或%@", "关于我", "偏好"))],
+                                    "description": .string(CoreLocalization.format("写入 MEMORY.md 时的分组：%@（稳定事实）或%@", MemoryFolder.sections[0], MemoryFolder.sections[1]))],
                         "description": ["type": "string", "description": .string(CoreLocalization.text("新建主题文件时，一句话说明它记什么，会登记到索引"))],
                         "type": ["type": "string", "enum": .array(MemoryFolder.MemoryType.allCases.map { .string($0.rawValue) }),
                                  "description": .string(CoreLocalization.text("新建主题文件时的分类：user（身份事实）、feedback（纠正与做事偏好）、project（持续事项）、reference（外部参考指针）"))],

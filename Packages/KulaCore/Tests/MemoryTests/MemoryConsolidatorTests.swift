@@ -75,8 +75,11 @@ import LocalStore
     }
 
     @Test func promptPrunesVolatileSystemState() {
-        #expect(MemoryConsolidator.systemPrompt.contains("当前日历名称列表"))
-        #expect(MemoryConsolidator.systemPrompt.contains("系统默认日历"))
+        #expect(MemoryConsolidator.systemPrompt.contains("current calendar name list"))
+        #expect(MemoryConsolidator.systemPrompt.contains("system default calendar"))
+        #expect(MemoryConsolidator.systemPrompt.contains("## About Me"))
+        #expect(MemoryConsolidator.systemPrompt.contains("## Preferences"))
+        #expect(MemoryConsolidator.systemPrompt.contains("## Topic Files"))
     }
 
     @Test func stripsThinkingAndNeverTouchesSoul() async throws {

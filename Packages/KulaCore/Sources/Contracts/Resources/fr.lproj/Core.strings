@@ -34,7 +34,7 @@
 "「%@」没有电话或邮箱" = "« %@ » n’a ni numéro de téléphone ni adresse e-mail";
 "「%@」结束后仅 %@ 分钟开始「%@」，路线约需 %@ 分钟" = "« %@ » se termine seulement %@ minutes avant le début de « %@ » ; le trajet dure environ %@ minutes";
 "「账户 › 文件夹」或文件夹名" = "« Compte › Dossier » ou nom de dossier";
-"一句完整、可独立理解的陈述，例如「用户的常用机场是浦东」" = "Une phrase complète et autonome, par exemple « L’aéroport habituel de l’utilisateur est Charles-de-Gaulle »";
+"一句完整、可独立理解的陈述，例如「用户的常用机场是浦东」" = "Une phrase complète et autonome en anglais, par exemple « User's usual airport is Pudong »";
 "与 Asky 的连接已断开。请重试。" = "La connexion à Asky a été interrompue. Veuillez réessayer.";
 "与已有日程冲突：" = "Conflit avec des événements existants : ";
 "云空间内容" = "contenu Drive";

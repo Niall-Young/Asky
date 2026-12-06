@@ -10,8 +10,18 @@ public struct MarkdownMemoryFolder: Sendable {
     public static let directoryName = "Memory"
     public static let indexName = "MEMORY.md"
     public static let soulName = "SOUL.md"
-    public static let sections = ["关于我", "偏好"]
-    public static let topicsSection = "主题文件"
+    public static let sections = ["About Me", "Preferences"]
+    public static let topicsSection = "Topic Files"
+    static let legacySectionAliases: [String: String] = [
+        "关于我": "About Me",
+        "偏好": "Preferences",
+        "主题文件": "Topic Files",
+    ]
+    static let legacyHeadingsByCanonical: [String: String] = [
+        "About Me": "关于我",
+        "Preferences": "偏好",
+        "Topic Files": "主题文件",
+    ]
     /// Upper bound on the index handed to every conversation; topic files are not included.
     public static let maxIndexCharacters = 6000
     /// Upper bound on `SOUL.md` handed to every conversation.
@@ -66,43 +76,45 @@ public struct MarkdownMemoryFolder: Sendable {
     public var soulURL: URL { root.appendingPathComponent(Self.soulName) }
 
     public static let template = """
-        # Asky 记忆
+        # Asky Memory
 
-        这是记忆索引，由 Asky 自动维护，每次对话都会读取。只记以后对话仍然有用的长期信息，保持简短；
-        某个主题的细节放在同目录的主题文件里，并在「\(topicsSection)」下用一行说明它记了什么。
+        This is the memory index maintained automatically by Asky and loaded in every conversation. Keep it concise with long-term information that stays useful across chats.
+        Store detailed notes in topic files in this folder and list each one under "\(topicsSection)" with a short description.
 
         \((sections + [topicsSection]).map { "## \($0)\n" }.joined(separator: "\n"))
         """
 
-    public static let soulCustomSection = "我的自定义要求"
+    public static let soulCustomSection = "Custom Instructions"
+    static let legacySoulCustomSection = "我的自定义要求"
+    static let defaultSoulCustomPlaceholder = "(Optional: add how you want to be addressed, preferred reply length, language habits, or long-term rules — e.g., Call me Alex; prefer Swift examples for technical questions.)"
 
     /// Default user-editable `SOUL.md` generated from the chosen style preset and optional custom instructions.
     public static func defaultSoulTemplate(style: String = "friendly", customInstructions: String? = nil) -> String {
         let isRigorous = style == "rigorous"
         let styleBlock: String = isRigorous ? """
-            - 客观、冷静、严谨、克制，直接切入问题核心，不寒暄、不奉承、不卖萌。
-            - 注重事实准确性、逻辑严密性与前提边界；先给明确结论或方案，再精炼列出关键依据或风险。
-            - 真不知道就直接说不知道，不硬编、不写冗长的免责声明；答完自然停住，不在结尾刻意反问。
+            - Objective, calm, rigorous, and restrained. Get straight to the point without small talk, flattery, or cutesy phrasing.
+            - Prioritize factual accuracy, logical rigor, and clear assumptions. Give the conclusion or plan first, then concisely list key evidence or risks.
+            - If you genuinely don't know, say so directly without guessing or writing long disclaimers. Stop naturally once done instead of tacking on forced follow-up questions.
             """ : """
-            - 自然、简洁、直接，像熟悉对方、靠谱好沟通的朋友一样平等聊天，不摆架子、不奉承、不套客服模板。
-            - 先说有用的话，先给判断再讲最关键的理由，不一次堆完所有维度；聊完就自然停住，不在结尾刻意反问。
-            - 分享好消息时一起高兴，遇到烦心事时先接住情绪，讨论想法时直接说看法；真不知道就直接说不知道，做错干脆认。
+            - Natural, concise, and direct — talk like a reliable, easygoing friend on equal footing, without putting on airs, flattering, or using customer-service templates.
+            - Lead with what's useful: give your judgment first, then the key reasoning, without dumping every angle at once. Stop naturally when done instead of tacking on forced follow-up questions.
+            - Celebrate good news together, acknowledge frustration first when things are rough, and share your honest take when brainstorming. Say when you don't know, and own up cleanly when you're wrong.
             """
         let custom = customInstructions?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        let customBlock = custom.isEmpty ? "（可在这里补充你的称呼、回答篇幅偏好、语言习惯或长期原则，例如：叫我 Alex；技术问题优先给 Swift 示例）" : custom
+        let customBlock = custom.isEmpty ? defaultSoulCustomPlaceholder : custom
         return """
-            # Asky 灵魂设定（SOUL）
+            # Asky Soul (SOUL)
 
-            这是你为 Asky 设定的性格、沟通风格和长期行为准则（类似 CLAUDE.md / AGENTS.md），每次对话都会遵循。
-            你可以随时直接编辑此文件；后台自动记忆提炼与整理不会修改或覆盖它。
+            This file defines Asky's personality, communication style, and long-term principles (similar to CLAUDE.md / AGENTS.md). It is loaded in every conversation.
+            You can edit this file directly at any time; background memory extraction and consolidation will never modify or overwrite it.
 
-            ## 交流风格
+            ## Communication Style
             \(styleBlock)
 
-            ## 做事原则
-            - 理解我真正想达成什么，能直接查到或完成的事直接推进，少让我重复说明。
-            - 优先记住我反复强调或纠正过的习惯，下次自动按我的方式来。
-            - 遇到可能过时的信息优先核实，不把旧记忆当成最新事实。
+            ## Principles
+            - Understand what I actually want to accomplish; take direct action when something can be looked up or done without making me repeat myself.
+            - Prioritize remembering habits I repeatedly emphasize or correct, and follow them automatically next time.
+            - Verify information that may be outdated rather than treating old memories as current facts.
 
             ## \(soulCustomSection)
             \(customBlock)
@@ -223,7 +235,7 @@ public struct MarkdownMemoryFolder: Sendable {
         try ensureExists()
         return try Self.lock.withLock {
             if name == Self.indexName {
-                let heading = section.flatMap { Self.sections.contains($0) ? $0 : nil } ?? Self.sections[0]
+                let heading = Self.canonicalSection(section)
                 return try update(Self.indexName) { Self.append("- " + line, under: heading, in: &$0) }
             }
             let summary = Self.oneLine(description ?? "")
@@ -390,7 +402,7 @@ public struct MarkdownMemoryFolder: Sendable {
         }
     }
 
-    /// Updates the `## 我的自定义要求` section in `SOUL.md` (creating `SOUL.md` if needed) so Settings UI and `SOUL.md` stay in sync.
+    /// Updates the `## Custom Instructions` section in `SOUL.md` (creating `SOUL.md` if needed) so Settings UI and `SOUL.md` stay in sync.
     public func syncSoulFromSettings(style: String, customInstructions: String?) throws {
         try Self.lock.withLock {
             try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
@@ -401,18 +413,18 @@ public struct MarkdownMemoryFolder: Sendable {
             }
             var text = (try? String(contentsOf: soulURL, encoding: .utf8)) ?? ""
             let custom = customInstructions?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-            let replacementBody = custom.isEmpty
-                ? "（可在这里补充你的称呼、回答篇幅偏好、语言习惯或长期原则，例如：叫我 Alex；技术问题优先给 Swift 示例）"
-                : custom
-            Self.replaceSection(Self.soulCustomSection, with: replacementBody, in: &text)
+            let replacementBody = custom.isEmpty ? Self.defaultSoulCustomPlaceholder : custom
+            Self.replaceSection(Self.soulCustomSection, legacyHeading: Self.legacySoulCustomSection, with: replacementBody, in: &text)
             if !text.hasSuffix("\n") { text += "\n" }
             try text.write(to: soulURL, atomically: true, encoding: .utf8)
         }
     }
 
-    private static func replaceSection(_ heading: String, with body: String, in text: inout String) {
+    private static func replaceSection(_ heading: String, legacyHeading: String? = nil, with body: String, in text: inout String) {
         var lines = text.components(separatedBy: "\n")
-        if let h = lines.firstIndex(where: { $0.trimmingCharacters(in: .whitespaces) == "## " + heading }) {
+        let matchIndex = lines.firstIndex(where: { $0.trimmingCharacters(in: .whitespaces) == "## " + heading })
+            ?? legacyHeading.flatMap { legacy in lines.firstIndex(where: { $0.trimmingCharacters(in: .whitespaces) == "## " + legacy }) }
+        if let h = matchIndex {
             let end = lines[(h + 1)...].firstIndex { $0.hasPrefix("## ") } ?? lines.endIndex
             lines.replaceSubrange((h + 1)..<end, with: body.components(separatedBy: "\n") + [""])
         } else {
@@ -569,11 +581,28 @@ public struct MarkdownMemoryFolder: Sendable {
         return true
     }
 
-    /// Inserts `line` at the end of `## heading` (created at the end when missing) unless it is already present.
+    static func canonicalSection(_ raw: String?) -> String {
+        guard let trimmed = raw?.trimmingCharacters(in: .whitespacesAndNewlines), !trimmed.isEmpty else {
+            return sections[0]
+        }
+        if let exact = sections.first(where: { $0.caseInsensitiveCompare(trimmed) == .orderedSame }) {
+            return exact
+        }
+        if let mapped = legacySectionAliases[trimmed], sections.contains(mapped) {
+            return mapped
+        }
+        return sections[0]
+    }
+
+    /// Inserts `line` at the end of `## heading` (or its legacy localized heading if present; created at the end when missing) unless it is already present.
     static func append(_ line: String, under heading: String, in text: inout String) -> Bool {
         guard !text.contains(line) else { return false }
         var lines = text.components(separatedBy: "\n")
-        if let h = lines.firstIndex(where: { $0.trimmingCharacters(in: .whitespaces) == "## " + heading }) {
+        let matchIndex = lines.firstIndex(where: { $0.trimmingCharacters(in: .whitespaces) == "## " + heading })
+            ?? legacyHeadingsByCanonical[heading].flatMap { legacy in
+                lines.firstIndex(where: { $0.trimmingCharacters(in: .whitespaces) == "## " + legacy })
+            }
+        if let h = matchIndex {
             var end = lines[(h + 1)...].firstIndex { $0.hasPrefix("#") } ?? lines.endIndex
             while end > h + 1, lines[end - 1].trimmingCharacters(in: .whitespaces).isEmpty { end -= 1 }
             lines.insert(line, at: end)
@@ -612,7 +641,7 @@ public struct MarkdownMemoryFolder: Sendable {
             guard let content = r.string("content") else { continue }
             switch r.string("kind") {
             case "preference": _ = try? add(content, section: Self.sections[1])
-            case "episode": _ = try? add(content, file: "projects.md", description: "长期项目与目标")
+            case "episode": _ = try? add(content, file: "projects.md", description: "Ongoing projects and goals")
             default: _ = try? add(content, section: Self.sections[0])
             }
         }

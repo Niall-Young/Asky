@@ -13,52 +13,56 @@ func tempMemoryFolder() -> MemoryFolder {
         let m = tempMemoryFolder()
         #expect(m.read().isEmpty && m.context() == nil)
         try m.ensureExists()
-        #expect(m.read().contains("## 偏好") && m.read().contains("## 主题文件") && m.context() == nil)
-        try m.add("用户希望默认用中文回复", section: "偏好")
-        #expect(m.context()?.contains("- 用户希望默认用中文回复") == true)
+        #expect(m.read().contains("## Preferences") && m.read().contains("## Topic Files") && m.context() == nil)
+        try m.add("User prefers concise replies", section: "Preferences")
+        #expect(m.context()?.contains("- User prefers concise replies") == true)
     }
 
     @Test func addAppendsUnderSectionAndSkipsDuplicates() throws {
         let m = tempMemoryFolder()
-        #expect(try m.add("用户住在杭州", section: "关于我"))
-        #expect(try m.add("用户是产品经理", section: "关于我"))
-        #expect(try m.add("用户喜欢靠窗座位", section: "偏好"))
-        #expect(try !m.add("用户住在杭州", section: "偏好"))
+        #expect(try m.add("User lives in Hangzhou", section: "About Me"))
+        #expect(try m.add("User is a product manager", section: "About Me"))
+        #expect(try m.add("User prefers window seats", section: "Preferences"))
+        #expect(try !m.add("User lives in Hangzhou", section: "Preferences"))
         let text = m.read()
-        let me = try #require(text.range(of: "## 关于我")), pref = try #require(text.range(of: "## 偏好"))
-        let hz = try #require(text.range(of: "- 用户住在杭州")), pm = try #require(text.range(of: "- 用户是产品经理"))
+        let me = try #require(text.range(of: "## About Me")), pref = try #require(text.range(of: "## Preferences"))
+        let hz = try #require(text.range(of: "- User lives in Hangzhou")), pm = try #require(text.range(of: "- User is a product manager"))
         #expect(me.upperBound < hz.lowerBound && hz.upperBound < pm.lowerBound && pm.upperBound < pref.lowerBound)
-        #expect(text.components(separatedBy: "用户住在杭州").count == 2)
+        #expect(text.components(separatedBy: "User lives in Hangzhou").count == 2)
         // Unknown sections fall back to the first one; headings the user deleted are recreated.
-        try String("# 我的记忆\n- 手写的一行\n").write(to: m.indexURL, atomically: true, encoding: .utf8)
-        try m.add("用户养了一只猫", section: "宠物")
-        #expect(m.read() == "# 我的记忆\n- 手写的一行\n\n## 关于我\n- 用户养了一只猫\n")
+        try String("# My Memory\n- Handwritten line\n").write(to: m.indexURL, atomically: true, encoding: .utf8)
+        try m.add("User has a cat", section: "Pets")
+        #expect(m.read() == "# My Memory\n- Handwritten line\n\n## About Me\n- User has a cat\n")
+        // Legacy Chinese headings in existing files are respected without duplicating sections.
+        try String("# Asky 记忆\n\n## 关于我\n- Existing fact\n\n## 偏好\n").write(to: m.indexURL, atomically: true, encoding: .utf8)
+        try m.add("User prefers dark mode", section: "Preferences")
+        #expect(m.read().contains("## 偏好\n- User prefers dark mode\n") && !m.read().contains("## Preferences"))
     }
 
     @Test func topicFilesAreRegisteredInIndexButNotInContext() throws {
         let m = tempMemoryFolder()
-        try m.add("用户在做 Orion 项目，目标年底上线", file: "projects", description: "长期项目与目标")
-        try m.add("Orion 用 Swift 写", file: "projects.md", description: "别的说明")
-        #expect(m.read("projects.md") == "# projects\n\n- 用户在做 Orion 项目，目标年底上线\n- Orion 用 Swift 写\n")
+        try m.add("User is working on Project Orion targeting year-end launch", file: "projects", description: "Ongoing projects and goals")
+        try m.add("Project Orion is written in Swift", file: "projects.md", description: "Other description")
+        #expect(m.read("projects.md") == "# projects\n\n- User is working on Project Orion targeting year-end launch\n- Project Orion is written in Swift\n")
         let index = m.read()
-        #expect(index.contains("## 主题文件\n- [projects.md](projects.md) — 长期项目与目标\n") && !index.contains("别的说明"))
+        #expect(index.contains("## Topic Files\n- [projects.md](projects.md) — Ongoing projects and goals\n") && !index.contains("Other description"))
         let ctx = try #require(m.context())
-        #expect(ctx.contains("projects.md") && !ctx.contains("年底上线"))
+        #expect(ctx.contains("projects.md") && !ctx.contains("year-end launch"))
         #expect(m.topicFiles() == ["projects.md"])
         #expect(throws: MemoryFolder.EditError.invalidFileName) { try m.add("x", file: "../secret") }
     }
 
     @Test func replaceAndRemoveNeedExactUniqueText() throws {
         let m = tempMemoryFolder()
-        try m.add("用户住在上海", section: "关于我")
-        try m.add("用户在做 Orion 项目", file: "projects.md")
-        try m.add("用户在上海工作", section: "关于我")
-        #expect(throws: MemoryFolder.EditError.notFound) { try m.replace("用户住在北京", with: "x") }
-        #expect(throws: MemoryFolder.EditError.ambiguous) { try m.replace("上海", with: "x") }
+        try m.add("User lives in Shanghai", section: "About Me")
+        try m.add("User is working on Project Orion", file: "projects.md")
+        try m.add("User works in Shanghai", section: "About Me")
+        #expect(throws: MemoryFolder.EditError.notFound) { try m.replace("User lives in Beijing", with: "x") }
+        #expect(throws: MemoryFolder.EditError.ambiguous) { try m.replace("Shanghai", with: "x") }
         #expect(throws: MemoryFolder.EditError.notFound) { try m.remove("Orion") }
-        try m.replace("用户住在上海", with: "用户住在杭州")
+        try m.replace("User lives in Shanghai", with: "User lives in Hangzhou")
         try m.remove("Orion", file: "projects.md")
-        #expect(m.read().contains("- 用户住在杭州\n") && !m.read("projects.md").contains("Orion"))
+        #expect(m.read().contains("- User lives in Hangzhou\n") && !m.read("projects.md").contains("Orion"))
     }
 
     @Test func longIndexIsTruncatedInContext() throws {
@@ -87,7 +91,7 @@ func tempMemoryFolder() -> MemoryFolder {
         let m = MemoryFolder(s)
         m.migrateLegacy(s)
         let text = m.read()
-        #expect(text.contains("## 偏好\n- 用户偏好中文回复") && text.contains("[projects.md](projects.md)"))
+        #expect(text.contains("## Preferences\n- 用户偏好中文回复") && text.contains("[projects.md](projects.md)"))
         #expect(m.read("projects.md").contains("- 用户在做 Orion 项目"))
         #expect(!text.contains("Codex") && !text.contains("病史"))
         try m.remove("Orion", file: "projects.md")
@@ -97,20 +101,28 @@ func tempMemoryFolder() -> MemoryFolder {
 
     @Test func soulFileIsProtectedFromMemoryOperationsAndSyncsSettings() throws {
         let m = tempMemoryFolder()
-        try m.ensureSoulExists(style: "friendly", customInstructions: "叫我 Alex")
-        #expect(m.soulContext()?.contains("叫我 Alex") == true)
+        try m.ensureSoulExists(style: "friendly", customInstructions: "Call me Alex")
+        #expect(m.soulContext()?.contains("# Asky Soul (SOUL)") == true)
+        #expect(m.soulContext()?.contains("## Custom Instructions") == true)
+        #expect(m.soulContext()?.contains("Call me Alex") == true)
         #expect(m.topicFiles().isEmpty)
         #expect(throws: MemoryFolder.EditError.invalidFileName) { try m.add("x", file: "SOUL.md") }
         #expect(throws: MemoryFolder.EditError.invalidFileName) { try m.replace("Alex", with: "Bob", file: "soul.md") }
         #expect(m.read("SOUL.md").isEmpty)
 
         // replaceAll must never delete SOUL.md
-        try m.add("用户住在杭州", section: "关于我")
-        try m.replaceAll(["MEMORY.md": "# Asky 记忆\n\n## 关于我\n- 用户住在杭州\n"])
-        #expect(m.soulContext()?.contains("叫我 Alex") == true)
+        try m.add("User lives in Hangzhou", section: "About Me")
+        try m.replaceAll(["MEMORY.md": "# Asky Memory\n\n## About Me\n- User lives in Hangzhou\n"])
+        #expect(m.soulContext()?.contains("Call me Alex") == true)
 
-        try m.syncSoulFromSettings(style: "friendly", customInstructions: "叫我 Niall")
-        #expect(m.soulContext()?.contains("叫我 Niall") == true)
+        try m.syncSoulFromSettings(style: "friendly", customInstructions: "Call me Niall")
+        #expect(m.soulContext()?.contains("Call me Niall") == true)
+
+        // Legacy Chinese custom section in an existing SOUL.md is updated in place without duplicating headings.
+        try m.writeSoul("# Asky 灵魂设定（SOUL）\n\n## 我的自定义要求\nOld custom\n")
+        try m.syncSoulFromSettings(style: "friendly", customInstructions: "Keep it brief")
+        let soul = m.readSoul()
+        #expect(soul.contains("## 我的自定义要求\nKeep it brief\n") && !soul.contains("## Custom Instructions"))
     }
 
     @Test func topicFrontmatterSearchAndRelevantPreRecall() throws {
