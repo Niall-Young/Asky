@@ -1232,3 +1232,5 @@
 "在访达中打开目录" = "Ouvrir le dossier dans le Finder";
 "删除主题记忆？" = "Supprimer cette mémoire de sujet ?";
 "删除后将移除 %@，并在备份文件夹中保留副本" = "Supprime %@ et conserve une copie dans le dossier de sauvegarde";
+"代码块" = "Bloc de code";
+"[图片]" = "[Image]";

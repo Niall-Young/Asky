@@ -1232,3 +1232,5 @@
 "在访达中打开目录" = "Open Folder in Finder";
 "删除主题记忆？" = "Delete topic memory?";
 "删除后将移除 %@，并在备份文件夹中保留副本" = "Removes %@ and keeps a copy in the backup folder";
+"代码块" = "Code block";
+"[图片]" = "[Image]";
