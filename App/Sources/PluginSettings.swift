@@ -48,6 +48,7 @@ struct PluginSettings: View {
     @State private var editing: InstalledPlugin?
     @State private var icons: [String: NSImage] = [:]
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.colorSchemeContrast) private var contrast
     private var manager: PluginManager { app.tools.plugins }
     private func label(_ key: String) -> String { NSLocalizedString(key, comment: "") }
     private var isSearching: Bool { !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
@@ -195,7 +196,12 @@ struct PluginSettings: View {
             .font(.system(size: 14, weight: .medium))
             .foregroundStyle(ThemeColor.kTextSubtle)
             .padding(.horizontal, 8).padding(.vertical, 1)
-            .background(ThemeColor.kBackgroundSelected.color(for: scheme), in: Capsule())
+            .background(SolidWindowPalette.settingsButtonBackground(scheme), in: Capsule())
+            .overlay {
+                Capsule()
+                    .strokeBorder(SolidWindowPalette.settingsButtonBorder(scheme, contrast: contrast), lineWidth: 1)
+                    .allowsHitTesting(false)
+            }
     }
     private func installedRow(_ plugin: InstalledPlugin, category: PluginSettingsCategory) -> some View {
         HStack(spacing: 12) {
