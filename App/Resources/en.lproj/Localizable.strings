@@ -1231,3 +1231,6 @@
 "删除后将移除 %@，并在备份文件夹中保留副本" = "Removes %@ and keeps a copy in the backup folder";
 "代码块" = "Code block";
 "[图片]" = "[Image]";
+"深度思考" = "Deep Thinking";
+"关闭时使用轻量思考以加快响应" = "Uses lightweight reasoning when off for faster responses";
+"按需授权" = "Authorized on demand";

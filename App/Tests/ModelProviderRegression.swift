@@ -43,6 +43,8 @@ enum ModelProviderRegression {
         let base = fresh.baseURL
         fresh.select("custom")
         assert(fresh.baseURL == base)
+        let withReasoning = ModelConfigurationDraft(provider: "minimax", baseURL: "https://api.minimax.cn/v1", model: "MiniMax-M4", reasoningEnabled: true)
+        assert(withReasoning.reasoningEnabled)
         print("Provider presets, legacy preservation, custom draft restoration and credential boundaries passed")
     }
 }

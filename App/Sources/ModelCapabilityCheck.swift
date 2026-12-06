@@ -20,6 +20,17 @@ enum ModelCapabilityCheck {
             var body: [String: Any] = ["model": model, tokenKey: maxTokens, "messages": messages]
             if ModelHTTPConnection.usesOpenAIReasoningEffortNone(endpoint: endpoint, model: model) {
                 body["reasoning_effort"] = "none"
+            } else {
+                switch ModelHTTPConnection.reasoningControl(endpoint: endpoint, model: model) {
+                case .deepSeekThinking:
+                    body["thinking"] = ["type": "disabled"]
+                case .qwenEnableThinking:
+                    body["enable_thinking"] = false
+                case .reasoningEffortLowOrDefault:
+                    body["reasoning_effort"] = "low"
+                case .unsupported:
+                    break
+                }
             }
             if let tools { body["tools"] = tools }
             return body

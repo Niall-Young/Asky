@@ -39,9 +39,11 @@ struct ModelConfigurationDraft {
     var provider: String
     var baseURL: String
     var model: String
+    var reasoningEnabled: Bool
     private var custom: (baseURL: String, model: String)?
 
-    init(provider: String, baseURL: String?, model: String?) {
+    init(provider: String, baseURL: String?, model: String?, reasoningEnabled: Bool = false) {
+        self.reasoningEnabled = reasoningEnabled
         if let baseURL, let model {
             self.baseURL = baseURL
             self.model = model

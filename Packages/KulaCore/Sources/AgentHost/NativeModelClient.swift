@@ -458,11 +458,22 @@ public struct NativeModelClient: Sendable {
         let tokenKey = ModelHTTPConnection.usesMaxCompletionTokens(endpoint: endpoint, model: config.model)
             ? "max_completion_tokens" : "max_tokens"
         body[tokenKey] = 8192
-        // Matches the former runtime's thinkingLevel=off. Custom endpoints are not given vendor flags.
-        if endpoint.host?.lowercased() == "api.deepseek.com" {
-            body["thinking"] = ["type": "disabled"]
-        } else if ModelHTTPConnection.usesOpenAIReasoningEffortNone(endpoint: endpoint, model: config.model) {
+        // Apply vendor reasoning flags only to recognized official endpoints; custom endpoints stay untouched.
+        if ModelHTTPConnection.usesOpenAIReasoningEffortNone(endpoint: endpoint, model: config.model) {
             body["reasoning_effort"] = "none"
+        } else {
+            switch ModelHTTPConnection.reasoningControl(endpoint: endpoint, model: config.model) {
+            case .deepSeekThinking:
+                body["thinking"] = ["type": config.reasoningEnabled ? "enabled" : "disabled"]
+            case .qwenEnableThinking:
+                body["enable_thinking"] = .bool(config.reasoningEnabled)
+            case .reasoningEffortLowOrDefault:
+                if !config.reasoningEnabled {
+                    body["reasoning_effort"] = "low"
+                }
+            case .unsupported:
+                break
+            }
         }
         if ModelHTTPConnection.supportsStreamIncludeUsage(endpoint: endpoint) {
             body["stream_options"] = ["include_usage": true]

@@ -301,9 +301,19 @@ public struct ChatCompletionClient: Sendable {
             "model": model, "temperature": 0.2, tokenKey: maxTokens,
             "messages": [["role": "system", "content": system], ["role": "user", "content": user]],
         ]
-        if baseURL.host?.lowercased() == "api.deepseek.com" { body["thinking"] = ["type": "disabled"] }
-        else if ModelHTTPConnection.usesOpenAIReasoningEffortNone(endpoint: endpoint, model: model) {
+        if ModelHTTPConnection.usesOpenAIReasoningEffortNone(endpoint: endpoint, model: model) {
             body["reasoning_effort"] = "none"
+        } else {
+            switch ModelHTTPConnection.reasoningControl(endpoint: endpoint, model: model) {
+            case .deepSeekThinking:
+                body["thinking"] = ["type": "disabled"]
+            case .qwenEnableThinking:
+                body["enable_thinking"] = false
+            case .reasoningEffortLowOrDefault:
+                body["reasoning_effort"] = "low"
+            case .unsupported:
+                break
+            }
         }
         req.httpBody = try JSONSerialization.data(withJSONObject: body)
         let (data, resp) = try await ModelHTTPConnection.data(for: req)

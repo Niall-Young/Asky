@@ -1455,7 +1455,9 @@ private struct ModelSettingsView: View {
             }
             .onAppear {
                 draft = ModelConfigurationDraft(provider: app.preferences.provider,
-                    baseURL: app.modelConfiguration?.baseURL.absoluteString, model: app.modelConfiguration?.modelName)
+                    baseURL: app.modelConfiguration?.baseURL.absoluteString,
+                    model: app.modelConfiguration?.modelName,
+                    reasoningEnabled: app.modelConfiguration?.reasoningEnabled ?? false)
             }
             if let preset = ModelProviderPreset.find(draft.provider) {
                 LabeledContent(NSLocalizedString("模型", comment: "")) {
@@ -1468,6 +1470,18 @@ private struct ModelSettingsView: View {
             } else {
                 SettingsTextField(NSLocalizedString("API 地址", comment: ""), text: $draft.baseURL, prompt: Text("https://api.example.com/v1"))
                 SettingsTextField(NSLocalizedString("模型名", comment: ""), text: $draft.model)
+            }
+            if reasoningControl.isSupported {
+                Toggle(isOn: $draft.reasoningEnabled) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(NSLocalizedString("深度思考", comment: ""))
+                        if reasoningControl == .reasoningEffortLowOrDefault {
+                            Text(NSLocalizedString("关闭时使用轻量思考以加快响应", comment: ""))
+                                .font(.system(size: 12))
+                                .foregroundStyle(ThemeColor.kTextSubtle)
+                        }
+                    }
+                }
             }
             SettingsSecureField(NSLocalizedString("API Key", comment: ""), text: $key,
                                 prompt: Text(NSLocalizedString(canReuseKey ? "已保存，留空不变" : "输入 API Key", comment: "")))
@@ -1493,13 +1507,18 @@ private struct ModelSettingsView: View {
         }
     }
 
+    private var reasoningControl: ModelHTTPConnection.ReasoningControl {
+        ModelHTTPConnection.reasoningControl(baseURL: draft.baseURL, model: draft.model)
+    }
+
     private var canReuseKey: Bool {
         draft.canReuseCredential(savedBaseURL: app.modelConfiguration?.baseURL.absoluteString)
     }
 
     private var matchesSavedConfiguration: Bool {
         guard let configuration = app.modelConfiguration else { return false }
-        return canReuseKey && draft.model == configuration.modelName && key.isEmpty
+        let reasoningMatches = !reasoningControl.isSupported || draft.reasoningEnabled == configuration.reasoningEnabled
+        return canReuseKey && draft.model == configuration.modelName && reasoningMatches && key.isEmpty
     }
 
     private var actionTitle: String {
@@ -1554,7 +1573,12 @@ private struct ModelSettingsView: View {
                 await app.credentialSession.remember(key, account: account)
             }
             app.preferences.provider = draft.provider
-            app.modelConfiguration = ModelConfiguration(baseURL: url, modelName: draft.model.trimmingCharacters(in: .whitespacesAndNewlines), credentialRef: account)
+            app.modelConfiguration = ModelConfiguration(
+                baseURL: url,
+                modelName: draft.model.trimmingCharacters(in: .whitespacesAndNewlines),
+                credentialRef: account,
+                reasoningEnabled: reasoningControl.isSupported ? draft.reasoningEnabled : false
+            )
             key = ""
             await app.agent?.shutdown()
             capabilities = nil

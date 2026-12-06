@@ -24,11 +24,28 @@ public struct ModelConfiguration: Sendable, Hashable, Codable {
     public var modelName: String
     public var credentialRef: String
     public var capabilities: ModelCapabilities
-    public init(baseURL: URL, modelName: String, credentialRef: String, capabilities: ModelCapabilities = .init()) {
+    public var reasoningEnabled: Bool
+
+    private enum CodingKeys: String, CodingKey {
+        case baseURL, modelName, credentialRef, capabilities, reasoningEnabled
+    }
+
+    public init(baseURL: URL, modelName: String, credentialRef: String, capabilities: ModelCapabilities = .init(),
+                reasoningEnabled: Bool = false) {
         self.baseURL = baseURL
         self.modelName = modelName
         self.credentialRef = credentialRef
         self.capabilities = capabilities
+        self.reasoningEnabled = reasoningEnabled
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        baseURL = try container.decode(URL.self, forKey: .baseURL)
+        modelName = try container.decode(String.self, forKey: .modelName)
+        credentialRef = try container.decode(String.self, forKey: .credentialRef)
+        capabilities = try container.decodeIfPresent(ModelCapabilities.self, forKey: .capabilities) ?? .init()
+        reasoningEnabled = try container.decodeIfPresent(Bool.self, forKey: .reasoningEnabled) ?? false
     }
 }
 

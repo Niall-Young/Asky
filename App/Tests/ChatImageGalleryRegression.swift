@@ -57,6 +57,26 @@ struct ChatImageGalleryRegression {
         let references = MarkdownContent("![照片][photo]\n\n[来源：网页][source]\n\n[photo]: https://example.com/a.jpg\n[source]: https://example.com/source").renderMarkdown()
         guard case .images(let resolved) = ChatImageGalleryContent.parts(references).first else { fatalError() }
         precondition(resolved.first?.sourceURL?.path == "/source")
+
+        // Single-tilde numeric ranges must not be parsed as GFM strikethrough.
+        let weather = "气温约 16~20℃，东北风 3~4 级，8 日 11~14℃"
+        let escapedWeather = ChatMarkdownView.escapeSingleTildes(weather)
+        precondition(escapedWeather == "气温约 16\\~20℃，东北风 3\\~4 级，8 日 11\\~14℃")
+        precondition(ChatMarkdownView.escapeSingleTildes(escapedWeather) == escapedWeather)
+        let parsedWeather = try! AttributedString(markdown: escapedWeather, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))
+        precondition(String(parsedWeather.characters) == weather)
+        precondition(!parsedWeather.runs.contains { $0.inlinePresentationIntent?.contains(.strikethrough) == true })
+
+        // Standard double-tilde strikethrough, code spans, fences, and URLs must stay intact.
+        let mixed = "16~20℃ ~~划掉~~ `a~b` [主页](https://example.com/~user) https://example.com/~raw <https://example.com/~auto>"
+        let escapedMixed = ChatMarkdownView.escapeSingleTildes(mixed)
+        precondition(escapedMixed == "16\\~20℃ ~~划掉~~ `a~b` [主页](https://example.com/~user) https://example.com/~raw <https://example.com/~auto>")
+        let parsedMixed = try! AttributedString(markdown: escapedMixed, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))
+        precondition(parsedMixed.runs.contains { $0.inlinePresentationIntent?.contains(.strikethrough) == true })
+
+        let fenced = "~~~\n16~20℃\n~~~\n```\n3~4 级\n```"
+        precondition(ChatMarkdownView.escapeSingleTildes(fenced) == fenced)
+
         print("Chat image gallery parsing passed")
         if CommandLine.arguments.contains("--preview") { preview() }
     }

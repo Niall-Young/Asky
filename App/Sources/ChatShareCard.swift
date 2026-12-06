@@ -217,7 +217,7 @@ struct ChatShareCardContent: View {
     /// Removes non-clickable source/citation links from share-card Markdown while preserving
     /// normal descriptive links, images, inline code, fenced code blocks, and surrounding punctuation.
     static func stripCitations(from markdown: String) -> String {
-        let canonical = MarkdownContent(markdown).renderMarkdown()
+        let canonical = MarkdownContent(ChatMarkdownView.escapeSingleTildes(markdown)).renderMarkdown()
         let lines = canonical.components(separatedBy: "\n")
         var output: [String] = []
         var fence = FenceTracker()
@@ -820,7 +820,7 @@ struct ChatShareCardContent: View {
     }
 
     private func markdownBlock(_ content: String) -> some View {
-        Markdown(content)
+        Markdown(ChatMarkdownView.escapeSingleTildes(content))
             .markdownTextStyle {
                 FontSize(14)
                 FontWeight(.regular)

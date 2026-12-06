@@ -13,7 +13,7 @@ public enum WireProtocol {
 public enum HostMessage: Sendable, Equatable {
     case hello(protocolVersion: Int)
     /// Credential is passed in-process via stdin once; never via argv, env or disk.
-    case configure(baseURL: String, model: String, apiKey: String, tools: [ToolDefinition], maxToolRounds: Int, pluginGuidance: [String] = [], promptConfig: AgentPromptConfiguration = .default)
+    case configure(baseURL: String, model: String, apiKey: String, reasoningEnabled: Bool = false, tools: [ToolDefinition], maxToolRounds: Int, pluginGuidance: [String] = [], promptConfig: AgentPromptConfiguration = .default)
     case resources(tools: [ToolDefinition], pluginGuidance: [String], promptConfig: AgentPromptConfiguration = .default)
     case prompt(AgentRequest, sessionFile: String?)
     case cancel(taskID: String)
@@ -25,8 +25,9 @@ public enum HostMessage: Sendable, Equatable {
         switch self {
         case .hello(let v):
             o = ["type": "hello", "protocol": .number(Double(v))]
-        case .configure(let url, let model, let key, let tools, let rounds, let guidance, let promptConfig):
+        case .configure(let url, let model, let key, let reasoningEnabled, let tools, let rounds, let guidance, let promptConfig):
             o = ["type": "configure", "baseURL": .string(url), "model": .string(model), "apiKey": .string(key),
+                 "reasoningEnabled": .bool(reasoningEnabled),
                  "tools": try Self.json(tools), "maxToolRounds": .number(Double(rounds)), "pluginGuidance": try Self.json(guidance),
                  "promptStyle": .string(promptConfig.style.rawValue)]
             if let custom = promptConfig.normalizedCustomInstructions { o["customInstructions"] = .string(custom) }

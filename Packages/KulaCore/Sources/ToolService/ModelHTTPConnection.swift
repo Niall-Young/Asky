@@ -57,12 +57,65 @@ public final class ModelHTTPConnection: Sendable {
             || (name.hasPrefix("o") && name.dropFirst().first?.isNumber == true)
     }
 
+    /// Describes whether a model exposes a safe reasoning/thinking toggle over Chat Completions.
+    public enum ReasoningControl: Sendable, Equatable {
+        /// No vendor reasoning toggle (unsupported model, custom endpoint, or fixed by API constraints).
+        case unsupported
+        /// Explicit on/off via DeepSeek `thinking: { "type": "enabled" | "disabled" }`.
+        case deepSeekThinking
+        /// Explicit on/off via DashScope `enable_thinking: true | false`.
+        case qwenEnableThinking
+        /// Always-on reasoning models that reject `disabled`/`none` and tune depth via `reasoning_effort`
+        /// (`"low"` when disabled, vendor default when enabled).
+        case reasoningEffortLowOrDefault
+
+        public var isSupported: Bool { self != .unsupported }
+    }
+
     /// OpenAI GPT-5.4+ and GPT-6 Luna require reasoning_effort="none" for Chat Completions tool calling.
     public static func usesOpenAIReasoningEffortNone(endpoint: URL, model: String) -> Bool {
         guard endpoint.host?.lowercased() == "api.openai.com" else { return false }
         let name = model.lowercased()
         return name == "gpt-6-luna" || name.hasPrefix("gpt-6-luna-")
             || name.hasPrefix("gpt-5.6") || name.hasPrefix("gpt-5.4")
+    }
+
+    public static func reasoningControl(baseURL: String, model: String) -> ReasoningControl {
+        guard let endpoint = try? endpoint(baseURL) else { return .unsupported }
+        return reasoningControl(endpoint: endpoint, model: model)
+    }
+
+    /// Returns the reasoning toggle mode supported by an official provider endpoint and model.
+    public static func reasoningControl(endpoint: URL, model: String) -> ReasoningControl {
+        guard let host = endpoint.host?.lowercased() else { return .unsupported }
+        let name = model.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard !name.isEmpty else { return .unsupported }
+        switch host {
+        case "api.deepseek.com":
+            return .deepSeekThinking
+        case "api.minimax.cn", "api.minimaxi.com", "api.minimax.io":
+            if name.hasPrefix("minimax-m4") || name.hasPrefix("minimax-m3.1-flash") {
+                return .reasoningEffortLowOrDefault
+            }
+            return .unsupported
+        case "open.bigmodel.cn":
+            if name.hasPrefix("glm-5.4") || name.hasPrefix("glm-5.3") || name.hasPrefix("glm-5.2") {
+                return .reasoningEffortLowOrDefault
+            }
+            return .unsupported
+        case "api.moonshot.ai", "api.moonshot.cn":
+            if name.hasPrefix("kimi-k3") {
+                return .reasoningEffortLowOrDefault
+            }
+            return .unsupported
+        case "dashscope.aliyuncs.com", "dashscope-intl.aliyuncs.com":
+            if name.hasPrefix("qwen") {
+                return .qwenEnableThinking
+            }
+            return .unsupported
+        default:
+            return .unsupported
+        }
     }
 
     /// Official endpoints confirmed to support OpenAI-compatible `stream_options.include_usage`.

@@ -15,10 +15,12 @@ public struct RuntimeLaunchConfig: Sendable {
     public var baseURL: String
     public var model: String
     public var apiKey: String
-    public init(baseURL: String, model: String, apiKey: String) {
+    public var reasoningEnabled: Bool
+    public init(baseURL: String, model: String, apiKey: String, reasoningEnabled: Bool = false) {
         self.baseURL = baseURL
         self.model = model
         self.apiKey = apiKey
+        self.reasoningEnabled = reasoningEnabled
     }
 }
 
@@ -197,6 +199,7 @@ public actor AgentHost {
             try await waitForReady()
             let tools = await toolsProvider()
             try p.write(HostMessage.configure(baseURL: cfg.baseURL, model: cfg.model, apiKey: cfg.apiKey,
+                                              reasoningEnabled: cfg.reasoningEnabled,
                                               tools: tools, maxToolRounds: config.maxToolRounds,
                                               pluginGuidance: await guidanceProvider(),
                                               promptConfig: await promptConfigProvider()).encoded())

@@ -59,6 +59,196 @@ struct ChatMarkdownView: View, Equatable {
         .environment(\.chatMarkdownCompactQuote, compactQuote)
     }
 
+    /// Escapes standalone single tildes (`~`) outside code blocks, inline code, and URLs so GFM
+    /// parsers do not misinterpret numeric ranges like `16~20℃` as strikethrough while preserving
+    /// standard `~~strikethrough~~` and tilde code fences.
+    static func escapeSingleTildes(_ markdown: String) -> String {
+        guard markdown.contains("~") else { return markdown }
+        let lines = markdown.split(separator: "\n", omittingEmptySubsequences: false)
+        var result: [String] = []
+        result.reserveCapacity(lines.count)
+        var activeFence: (char: Character, length: Int)?
+
+        for line in lines {
+            let lineStr = String(line)
+            if let fence = activeFence {
+                result.append(lineStr)
+                if isClosingFence(lineStr, char: fence.char, minLength: fence.length) {
+                    activeFence = nil
+                }
+                continue
+            }
+            if let opening = openingFence(lineStr) {
+                activeFence = opening
+                result.append(lineStr)
+                continue
+            }
+            result.append(escapeSingleTildesInLine(lineStr))
+        }
+        return result.joined(separator: "\n")
+    }
+
+    private static func openingFence(_ line: String) -> (char: Character, length: Int)? {
+        let leadingSpaces = line.prefix { $0 == " " }.count
+        guard leadingSpaces <= 3 else { return nil }
+        let rest = line.dropFirst(leadingSpaces)
+        guard let first = rest.first, first == "`" || first == "~" else { return nil }
+        let count = rest.prefix { $0 == first }.count
+        guard count >= 3 else { return nil }
+        if first == "`", rest.dropFirst(count).contains("`") { return nil }
+        return (first, count)
+    }
+
+    private static func isClosingFence(_ line: String, char: Character, minLength: Int) -> Bool {
+        let leadingSpaces = line.prefix { $0 == " " }.count
+        guard leadingSpaces <= 3 else { return false }
+        let rest = line.dropFirst(leadingSpaces)
+        let count = rest.prefix { $0 == char }.count
+        guard count >= minLength else { return false }
+        return rest.dropFirst(count).allSatisfy { $0 == " " || $0 == "\t" || $0 == "\r" }
+    }
+
+    private static func escapeSingleTildesInLine(_ line: String) -> String {
+        guard line.contains("~") else { return line }
+        let chars = Array(line)
+        let count = chars.count
+        var out = ""
+        out.reserveCapacity(count + 8)
+        var i = 0
+
+        while i < count {
+            let ch = chars[i]
+            // Preserve existing backslash escapes so `\~` is not double-escaped.
+            if ch == "\\", i + 1 < count {
+                out.append(ch)
+                out.append(chars[i + 1])
+                i += 2
+                continue
+            }
+            // Preserve inline code spans (`...`).
+            if ch == "`" {
+                var ticks = 0
+                while i + ticks < count, chars[i + ticks] == "`" { ticks += 1 }
+                if let closeStart = findClosingBackticks(in: chars, from: i + ticks, length: ticks) {
+                    out.append(contentsOf: chars[i..<(closeStart + ticks)])
+                    i = closeStart + ticks
+                    continue
+                }
+                out.append(contentsOf: chars[i..<(i + ticks)])
+                i += ticks
+                continue
+            }
+            // Preserve autolinks (`<https://...>`, `<http://...>`, `<mailto:...>`).
+            if ch == "<", hasURLScheme(in: chars, at: i + 1) {
+                var j = i + 1
+                while j < count, chars[j] != ">", !chars[j].isWhitespace { j += 1 }
+                if j < count, chars[j] == ">" {
+                    out.append(contentsOf: chars[i...j])
+                    i = j + 1
+                    continue
+                }
+            }
+            // Preserve Markdown link/image destinations `](...)`.
+            if ch == "]", i + 1 < count, chars[i + 1] == "(" {
+                if let closeParen = findLinkDestinationEnd(in: chars, openParen: i + 1) {
+                    out.append(contentsOf: chars[i...closeParen])
+                    i = closeParen + 1
+                    continue
+                }
+            }
+            // Preserve bare URLs (`https://...` / `http://...`).
+            if (ch == "h" || ch == "H"), hasBareHTTPURL(in: chars, at: i) {
+                var j = i
+                while j < count, isBareURLChar(chars[j]) { j += 1 }
+                out.append(contentsOf: chars[i..<j])
+                i = j
+                continue
+            }
+            // Escape standalone single `~`, preserve `~~` and longer runs.
+            if ch == "~" {
+                var run = 0
+                while i + run < count, chars[i + run] == "~" { run += 1 }
+                if run == 1 {
+                    out.append("\\~")
+                } else {
+                    out.append(contentsOf: chars[i..<(i + run)])
+                }
+                i += run
+                continue
+            }
+            out.append(ch)
+            i += 1
+        }
+        return out
+    }
+
+    private static func findClosingBackticks(in chars: [Character], from start: Int, length: Int) -> Int? {
+        var j = start
+        while j < chars.count {
+            if chars[j] == "`" {
+                var run = 0
+                while j + run < chars.count, chars[j + run] == "`" { run += 1 }
+                if run == length { return j }
+                j += run
+            } else {
+                j += 1
+            }
+        }
+        return nil
+    }
+
+    private static func findLinkDestinationEnd(in chars: [Character], openParen: Int) -> Int? {
+        var j = openParen + 1
+        var depth = 0
+        var inAngle = false
+        while j < chars.count {
+            let ch = chars[j]
+            if ch == "\\", j + 1 < chars.count { j += 2; continue }
+            if !inAngle, ch == "<", j == openParen + 1 { inAngle = true; j += 1; continue }
+            if inAngle {
+                if ch == ">" { inAngle = false }
+                j += 1
+                continue
+            }
+            if ch == "(" { depth += 1 }
+            else if ch == ")" {
+                if depth == 0 { return j }
+                depth -= 1
+            }
+            j += 1
+        }
+        return nil
+    }
+
+    private static func hasURLScheme(in chars: [Character], at index: Int) -> Bool {
+        hasPrefixCaseInsensitive("https://", in: chars, at: index)
+            || hasPrefixCaseInsensitive("http://", in: chars, at: index)
+            || hasPrefixCaseInsensitive("mailto:", in: chars, at: index)
+    }
+
+    private static func hasBareHTTPURL(in chars: [Character], at index: Int) -> Bool {
+        hasPrefixCaseInsensitive("https://", in: chars, at: index)
+            || hasPrefixCaseInsensitive("http://", in: chars, at: index)
+    }
+
+    private static func hasPrefixCaseInsensitive(_ prefix: String, in chars: [Character], at index: Int) -> Bool {
+        let target = Array(prefix)
+        guard index + target.count <= chars.count else { return false }
+        for offset in 0..<target.count {
+            if chars[index + offset].lowercased() != String(target[offset]) { return false }
+        }
+        return true
+    }
+
+    private static func isBareURLChar(_ ch: Character) -> Bool {
+        guard !ch.isWhitespace else { return false }
+        if let scalar = ch.unicodeScalars.first, ch.unicodeScalars.count == 1 {
+            return scalar.value >= 0x21 && scalar.value <= 0x7E
+                && !["<", ">", "\"", "'", ")"].contains(ch)
+        }
+        return false
+    }
+
     static func isStandaloneCodeBlock(_ markdown: String) -> Bool {
         let lines = markdown.trimmingCharacters(in: .whitespacesAndNewlines).components(separatedBy: .newlines)
         guard lines.count >= 2 else { return false }
@@ -260,7 +450,7 @@ private final class ChatMarkdownCache {
 
     func markdownContent(for content: String) -> MarkdownContent {
         if let hit = markdownContentCache[content] { return hit }
-        let parsed = MarkdownContent(content)
+        let parsed = MarkdownContent(ChatMarkdownView.escapeSingleTildes(content))
         if markdownContentCache.count >= 256 { markdownContentCache.removeAll(keepingCapacity: true) }
         markdownContentCache[content] = parsed
         return parsed
@@ -272,7 +462,9 @@ private final class ChatMarkdownCache {
             ? ChatMath.markdown(text) : text
         let parts: [ChatGalleryPart]
         if mathMarkdown.contains("![") || mathMarkdown.contains("<!-- end list -->") {
-            parts = ChatImageGalleryContent.parts(MarkdownContent(mathMarkdown).renderMarkdown())
+            parts = ChatImageGalleryContent.parts(
+                MarkdownContent(ChatMarkdownView.escapeSingleTildes(mathMarkdown)).renderMarkdown()
+            )
         } else {
             let trimmed = mathMarkdown.trimmingCharacters(in: .newlines)
             parts = trimmed.isEmpty ? [] : [.markdown(trimmed)]
@@ -284,7 +476,8 @@ private final class ChatMarkdownCache {
 
     func parsedInline(_ markdown: String) -> AttributedString {
         if let hit = inlineCache[markdown] { return hit }
-        let parsed = (try? AttributedString(markdown: markdown,
+        let sanitized = ChatMarkdownView.escapeSingleTildes(markdown)
+        let parsed = (try? AttributedString(markdown: sanitized,
             options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))) ?? AttributedString(markdown)
         if inlineCache.count >= 1024 { inlineCache.removeAll(keepingCapacity: true) }
         inlineCache[markdown] = parsed

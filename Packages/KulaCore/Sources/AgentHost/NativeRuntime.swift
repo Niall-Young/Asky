@@ -125,7 +125,8 @@ private actor NativeAgentEngine {
             case "configure":
                 guard let url = value["baseURL"]?.stringValue, let model = value["model"]?.stringValue,
                       let key = value["apiKey"]?.stringValue else { throw AgentHostError.notConfigured }
-                config = RuntimeLaunchConfig(baseURL: url, model: model, apiKey: key)
+                let reasoningEnabled = value["reasoningEnabled"]?.boolValue ?? false
+                config = RuntimeLaunchConfig(baseURL: url, model: model, apiKey: key, reasoningEnabled: reasoningEnabled)
                 maxToolCalls = max(1, Int(value["maxToolRounds"]?.numberValue ?? 50))
                 try resources(value)
             case "resources": try resources(value)

@@ -555,7 +555,8 @@ final class AppModel {
             guard let self else { return nil }
             let key = try await self.readModelCredential(account: cfg.credentialRef)
             guard let key, !key.isEmpty else { throw AgentHostError.credentialMissing }
-            return RuntimeLaunchConfig(baseURL: cfg.baseURL.absoluteString, model: cfg.modelName, apiKey: key)
+            return RuntimeLaunchConfig(baseURL: cfg.baseURL.absoluteString, model: cfg.modelName, apiKey: key,
+                                       reasoningEnabled: cfg.reasoningEnabled)
         }, toolsProvider: {
             await tools.definitions(for: .agent(sessionID: ""))
         }, guidanceProvider: { await tools.plugins.guidance() }, promptConfigProvider: { [memory] in
