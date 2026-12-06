@@ -1237,16 +1237,22 @@ private struct SourceSettings: View {
     @State private var foldersLoaded = false
     @State private var folderError: String?
 
+    private var isNotesConnected: Bool {
+        foldersLoaded || !app.settings.notesFolders.isEmpty
+    }
+
     private var displayedFolders: [NotesFolder] {
         availableFolders + app.settings.notesFolders.filter { !availableFolders.contains($0) }
     }
 
-    private func connectNotes() async {
+    private func connectNotes(enableSource: Bool = true) async {
         guard !loadingFolders else { return }
         loadingFolders = true
         folderError = nil
         defer { loadingFolders = false }
-        app.settings.enabledSources.insert(.notes)
+        if enableSource {
+            app.settings.enabledSources.insert(.notes)
+        }
         let result = await app.tools.submit(ActionRequest(tool: "notes_list_folders", arguments: .object([:]),
                                                          origin: .launcher, intent: .explicitRequest))
         guard result.status == .completed, let output = result.output else {
@@ -1396,14 +1402,19 @@ private struct SourceSettings: View {
                 } header: {
                     SettingsListHeader(title: NSLocalizedString("授权的备忘录文件夹", comment: "")) {
                         if loadingFolders { ProgressView().controlSize(.small) }
-                        SettingsButton(NSLocalizedString(foldersLoaded ? "刷新" : "连接", comment: ""),
-                                       systemImage: foldersLoaded ? "arrow.clockwise" : "link") {
+                        SettingsButton(NSLocalizedString(isNotesConnected ? "刷新" : "连接", comment: ""),
+                                       systemImage: isNotesConnected ? "arrow.clockwise" : "link") {
                             Task { await connectNotes() }
                         }
-                        .accessibilityLabel(NSLocalizedString(foldersLoaded ? "刷新文件夹" : "连接备忘录", comment: ""))
+                        .accessibilityLabel(NSLocalizedString(isNotesConnected ? "刷新文件夹" : "连接备忘录", comment: ""))
                         .disabled(loadingFolders)
                     }
                 }
+            }
+        }
+        .task {
+            if !foldersLoaded && !app.settings.notesFolders.isEmpty && app.settings.enabledSources.contains(.notes) {
+                await connectNotes(enableSource: false)
             }
         }
     }
