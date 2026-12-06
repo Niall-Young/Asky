@@ -2045,6 +2045,79 @@ enum AgentReplyRegression {
         print("Form lifecycle passed: completion cleanup, draft preservation, timeline reopen, unrelated deletion, later input and deleted form rejection")
     }
 
+    /// XML `asky-form` replies must be fillable and submittable exactly like fenced forms,
+    /// while invalid XML schemas keep falling back to plain Markdown.
+    static func xmlFormRegression(app: AppModel) async throws {
+        let store = ConversationStore(app.store)
+        let model = AgentModel(app: app)
+        let cid = try store.create(title: "XML 表单回归")
+        try store.append(conversationID: cid, role: "user", text: "帮我安排会议")
+        model.open(cid)
+        let schema = """
+        请补充会议信息：
+        <asky-form>
+        {"title":"会议安排"}
+        {"id":"title","type":"text","label":"会议名称","required":true}
+        {"id":"duration","type":"radio","label":"会议时长","options":["30 分钟","60 分钟"],"required":true}
+        </asky-form>
+        """
+        model.beginResponse(taskID: "xml-form")
+        model.handle(.message(taskID: "xml-form", schema), conversationID: cid)
+        model.finishTask(conversationID: cid)
+        let messageID = model.items.last!.id
+        let stored = model.items.last!.text
+        precondition(stored.hasSuffix("</asky-form>"), "the stored bubble must keep the XML form terminator")
+        precondition(ChatFormParser.hasForm(in: stored), "an XML form must reach the binding gate")
+        let form = ChatFormParser.form(in: stored)!
+        precondition(form.isComplete && form.fields.count == 2 && model.formIsActive(messageID))
+        precondition(!model.submitForm(messageID), "an unanswered required XML form must not submit")
+        let answers = ["title": ["项目周会"], "duration": ["30 分钟"]]
+        model.setFormAnswers(answers, for: messageID)
+        precondition(model.formAnswers(messageID) == answers, "XML form answers must be editable while active")
+        precondition(form.accepts(model.formAnswers(messageID)))
+
+        // An invalid XML schema stays ordinary Markdown: no binding, no submission.
+        let invalidCID = try store.create(title: "无效 XML 表单")
+        let invalidSchema = """
+        正文
+        <asky-form>
+        {"id":"a","type":"html","label":"值"}
+        </asky-form>
+        """
+        try store.append(conversationID: invalidCID, role: "assistant", text: invalidSchema)
+        model.open(invalidCID)
+        let invalidID = model.items.last!.id
+        precondition(!ChatFormParser.hasForm(in: model.items.last!.text), "an invalid XML form must never bind")
+        precondition(!model.submitForm(invalidID), "an invalid XML form must never submit")
+        model.open(cid)
+        precondition(model.formIsActive(messageID) && ChatFormParser.hasForm(in: model.items.last!.text),
+                     "reopening the source history must keep the XML form available")
+        // Switching conversations drops the in-memory draft, so re-enter the answers before submitting.
+        model.setFormAnswers(answers, for: messageID)
+        precondition(model.formAnswers(messageID) == answers)
+
+        if app.agent == nil {
+            app.preferences.automaticUpdates = false
+            await app.start()
+        }
+        app.modelConfiguration = ModelConfiguration(baseURL: URL(string: "http://127.0.0.1:1/v1")!,
+            modelName: "xml-form-regression", credentialRef: "Asky-xml-unset-" + UUID().uuidString)
+        let reply = form.reply(answers)
+        precondition(model.submitForm(messageID), "a completed XML form must enter the normal submit path")
+        precondition(!model.submitForm(messageID), "double submission must be rejected")
+        precondition(model.formAnswers(messageID) == answers, "submission must retain the exact selected answers")
+        model.setFormAnswers(["title": ["不能覆盖"]], for: messageID)
+        precondition(model.formAnswers(messageID) == answers, "submitted answers must be immutable")
+        precondition(model.items.filter { $0.kind == .user && $0.text == reply }.count == 1,
+                     "the XML form reply must reach history exactly once")
+        for _ in 0..<100 where model.isRunning { try await Task.sleep(for: .milliseconds(20)) }
+        precondition(!model.isRunning)
+        precondition(!model.formIsActive(messageID) && !model.submitForm(messageID),
+                     "a submitted XML form must never unlock again")
+        precondition(model.formAnswers(messageID) == answers)
+        print("XML form passed: terminator preserved, binding gate, answers, submit, double-submit rejection and invalid fallback")
+    }
+
     /// Re-invoking the AI window (already visible, or after closing it) must never discard
     /// answers the user typed into a form but has not submitted yet.
     static func agentFormDraftRegression(app: AppModel) async throws {
@@ -4855,6 +4928,25 @@ enum AgentReplyRegression {
             precondition(completed, "Share card and user reply regression must run to completion")
             return
         }
+        if CommandLine.arguments.contains("--xml-form-only") {
+            var completed = false
+            Task { @MainActor in
+                let root = FileManager.default.temporaryDirectory.appending(path: "Asky-reply-\(UUID())")
+                defer { try? FileManager.default.removeItem(at: root) }
+                do {
+                    let app = try AppModel(root: root)
+                    try await xmlFormRegression(app: app)
+                } catch { preconditionFailure("XML form regression failed: \(error)") }
+                completed = true
+                application.stop(nil)
+                application.postEvent(NSEvent.otherEvent(with: .applicationDefined, location: .zero,
+                    modifierFlags: [], timestamp: 0, windowNumber: 0, context: nil,
+                    subtype: 0, data1: 0, data2: 0)!, atStart: true)
+            }
+            application.run()
+            precondition(completed, "XML form regression must run to completion")
+            return
+        }
         if CommandLine.arguments.contains("--forms-only") {
             var completed = false
             Task { @MainActor in
@@ -4865,6 +4957,7 @@ enum AgentReplyRegression {
                     try await formLifecycleRegression(app: app)
                     try await agentFormDraftRegression(app: app)
                     try await singleFieldFormRegression(app: app)
+                    try await xmlFormRegression(app: app)
                     let model = AgentModel(app: app)
                     try await formPreview(app: app, model: model)
                 } catch { preconditionFailure("Form regression failed: \(error)") }

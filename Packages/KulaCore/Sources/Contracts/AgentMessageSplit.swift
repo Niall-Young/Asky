@@ -4,7 +4,7 @@ import Foundation
 /// - Explicit `<asky-split/>` markers outside fenced code blocks trigger a split (capped at `maxBubbles`).
 /// - Top-level fenced code blocks and Markdown tables are always extracted into their own standalone bubbles
 ///   so heavy structured blocks render cleanly like dedicated cards.
-/// - Replies containing a top-level `asky-form` fence always stay intact in a single bubble.
+/// - Replies containing a top-level form (`asky-form` fence or `<asky-form>` XML block) always stay intact in a single bubble.
 /// - Single-topic prose replies without heavy blocks or explicit markers stay in one cohesive bubble.
 public enum AgentMessageSplit {
     public static let marker = "<asky-split/>"
@@ -15,7 +15,7 @@ public enum AgentMessageSplit {
         let trimmedSource = cleaned.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmedSource.isEmpty else { return [] }
 
-        if containsTopLevelFormFence(trimmedSource) {
+        if containsTopLevelForm(trimmedSource) {
             return [strippingMarkersOutsideFences(trimmedSource)]
         }
 
@@ -47,6 +47,7 @@ public enum AgentMessageSplit {
         let lines = source.components(separatedBy: .newlines)
         var output: [String] = []
         var fenceMarker: (char: Character, length: Int)? = nil
+        var insideXMLForm = false
         var strippedAny = false
         var index = 0
 
@@ -59,6 +60,15 @@ public enum AgentMessageSplit {
                 if isClosingFence(stripped, char: fence.char, minLength: fence.length) {
                     fenceMarker = nil
                 }
+                index += 1
+                continue
+            }
+
+            // A non-empty `<asky-form>` block is a real form: keep its body and closing tag,
+            // otherwise the form would lose its terminator and never become submittable.
+            if insideXMLForm {
+                output.append(line)
+                if stripped == "</asky-form>" { insideXMLForm = false }
                 index += 1
                 continue
             }
@@ -114,6 +124,7 @@ public enum AgentMessageSplit {
                     index = closed ? scan + 1 : lines.count
                     continue
                 }
+                insideXMLForm = true
             }
 
             output.append(line)
@@ -136,6 +147,7 @@ public enum AgentMessageSplit {
         guard source.contains(marker) else { return source }
         var output: [String] = []
         var fenceMarker: (char: Character, length: Int)? = nil
+        var insideXMLForm = false
         for line in source.components(separatedBy: .newlines) {
             let stripped = line.trimmingCharacters(in: .whitespaces)
             if let fence = fenceMarker {
@@ -145,8 +157,19 @@ public enum AgentMessageSplit {
                 }
                 continue
             }
+            // Field lines inside an XML form must never lose characters to marker stripping.
+            if insideXMLForm {
+                output.append(line)
+                if stripped == "</asky-form>" { insideXMLForm = false }
+                continue
+            }
             if let opened = openingFence(stripped) {
                 fenceMarker = opened
+                output.append(line)
+                continue
+            }
+            if stripped == "<asky-form>" {
+                insideXMLForm = true
                 output.append(line)
                 continue
             }
@@ -216,7 +239,9 @@ public enum AgentMessageSplit {
         return parts.isEmpty ? nil : parts
     }
 
-    private static func containsTopLevelFormFence(_ source: String) -> Bool {
+    /// True when the reply carries a top-level form in either legal syntax: an `asky-form`
+    /// fence or an `<asky-form>` XML block. Empty tags are already removed by `split`.
+    private static func containsTopLevelForm(_ source: String) -> Bool {
         var fenceMarker: (char: Character, length: Int)? = nil
         for line in source.components(separatedBy: .newlines) {
             let stripped = line.trimmingCharacters(in: .whitespaces)
@@ -226,6 +251,7 @@ public enum AgentMessageSplit {
                 }
                 continue
             }
+            if stripped == "<asky-form>" { return true }
             if let opened = openingFence(stripped) {
                 let info = stripped.dropFirst(opened.length).trimmingCharacters(in: .whitespaces).lowercased()
                 if opened.length == 3 && info == "asky-form" {

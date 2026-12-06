@@ -53,7 +53,13 @@
 "信息数据库格式无法识别：%@" = "Formato de banco de dados do Mensagens não reconhecido: %@";
 "修改" = "Atualizar ";
 "修改失败：%@" = "Falha ao atualizar: %@";
-"修改已有日程（明确请求直接执行；重复日程仅修改本次）" = "Atualizar um evento existente (executa diretamente mediante solicitação explícita; eventos recorrentes afetam apenas esta ocorrência)";
+"修改已有日程（明确请求直接执行；重复日程须传 occurrence 指定场次，仅修改本次）" = "Atualizar um evento existente (executa diretamente mediante solicitação explícita; eventos recorrentes exigem occurrence e apenas essa ocorrência é alterada)";
+"日程 %@ 属于重复系列，只凭 ID 会命中首场；请传入 occurrence 指定要操作的场次（calendar_search_events 返回的 occurrence）。可选场次：%@" = "O evento %@ pertence a uma série recorrente e somente o ID atingiria a primeira ocorrência; informe occurrence para escolher a ocorrência (o occurrence retornado por calendar_search_events). Ocorrências: %@";
+"找不到日程 %@ 在 %@ 的这一场，可能已被修改或删除；请重新调用 calendar_search_events 确认后再试" = "O evento %@ não tem mais uma ocorrência em %@; ela pode ter sido alterada ou apagada. Chame calendar_search_events novamente para confirmar e tente de novo";
+"日程 %@ 在 %@ 有多场匹配，无法确定目标；请重新调用 calendar_search_events 确认后再试" = "O evento %@ tem várias ocorrências correspondentes a %@, então o alvo não pode ser determinado. Chame calendar_search_events novamente para confirmar e tente de novo";
+"重复日程必填：calendar_search_events 返回的 occurrence，用于锁定同一系列中的具体场次" = "Obrigatório para eventos recorrentes: o occurrence retornado por calendar_search_events, que fixa a ocorrência exata dentro da série";
+"重复日程：仅修改本次" = "Evento recorrente: apenas esta ocorrência é alterada";
+"重复日程：仅删除本次" = "Evento recorrente: apenas esta ocorrência é apagada";
 "允许「%@」执行操作？" = "Permitir que “%@” execute esta operação?";
 "内容" = "Conteúdo";
 "内容不能为空" = "O conteúdo não pode ficar vazio";
@@ -69,7 +75,7 @@
 "创建" = "Criar";
 "删除" = "Apagar";
 "删除失败：%@" = "Falha ao apagar: %@";
-"删除日程（需用户确认；重复日程仅删除本次）" = "Apagar um evento (requer confirmação; eventos recorrentes afetam apenas esta ocorrência)";
+"删除日程（需用户确认；重复日程须传 occurrence 指定场次，仅删除本次）" = "Apagar um evento (requer confirmação; eventos recorrentes exigem occurrence e apenas essa ocorrência é apagada)";
 "剪贴板 · %@" = "Área de Transferência · %@";
 "协议版本不匹配" = "Versão do protocolo incompatível";
 "协议错误：%@" = "Erro de protocolo: %@";
@@ -201,7 +207,7 @@
 "未获得日历完全访问权限" = "O acesso total ao Calendário não foi concedido";
 "未获得自动化授权（系统设置 › 隐私与安全性 › 自动化）" = "O acesso à Automação não foi concedido (Ajustes do Sistema › Privacidade e Segurança › Automação)";
 "未获得通讯录访问权限" = "O acesso aos Contatos não foi concedido";
-"查询时间范围内的日程，可按关键词过滤" = "Consultar eventos em um intervalo de tempo, opcionalmente filtrados por palavra-chave";
+"查询时间范围内的日程，可按关键词过滤；重复日程返回 occurrence，用于指定具体场次" = "Consultar eventos em um intervalo de tempo, opcionalmente filtrados por palavra-chave; eventos recorrentes retornam occurrence para escolher uma ocorrência específica";
 "标签标识无效" = "Identificador de aba inválido";
 "标签页已变化" = "A aba foi alterada";
 "标题" = "Título";

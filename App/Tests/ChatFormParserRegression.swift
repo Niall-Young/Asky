@@ -402,6 +402,44 @@ enum ChatFormParserRegression {
         let codeFencedXML = "示例：\n```xml\n<asky-form>\n</asky-form>\n```"
         precondition(ChatFormParser.parse(codeFencedXML, streaming: false) == [.init(id: 0, content: .markdown(codeFencedXML))])
 
+        // The binding gate must accept both legal syntaxes and refuse everything that falls back to Markdown.
+        let fenceValidForm = "```asky-form\n{\"id\":\"pick\",\"type\":\"radio\",\"label\":\"选择\",\"options\":[\"A\",\"B\"]}\n```"
+        precondition(ChatFormParser.hasForm(in: fenceValidForm) && ChatFormParser.hasForm(in: xmlValidForm))
+        for invalid in [codeFencedXML,
+                        "正文\n<asky-form>\n{\"id\":\"a\",\"type\":\"html\",\"label\":\"值\"}\n</asky-form>",
+                        "正文\n<asky-form>\nnot json\n</asky-form>",
+                        "正文内容\n<asky-form/>",
+                        "正文内容\n<asky-form>\n</asky-form>",
+                        "ordinary **Markdown**"] {
+            precondition(!ChatFormParser.hasForm(in: invalid), "Invalid or example forms must never bind: \(invalid)")
+        }
+
+        // XML and fenced forms fill and submit identically.
+        let xmlForm = parsedXMLForm!
+        precondition(xmlForm.accepts(["pick": ["A"]]) && xmlForm.reply(["pick": ["A"]]) == "A")
+        precondition(!xmlForm.accepts(["pick": ["C"]]), "an option outside the schema must block submission")
+        let requiredXMLForm = ChatFormParser.form(in: "请确认：\n<asky-form>\n{\"id\":\"pick\",\"type\":\"radio\",\"label\":\"选择\",\"options\":[\"A\",\"B\"],\"required\":true}\n</asky-form>")!
+        precondition(requiredXMLForm.accepts(["pick": ["B"]]) && !requiredXMLForm.accepts([:]),
+                     "a required XML field must block submission until it is answered")
+        precondition(ChatFormParser.parse(xmlValidForm, streaming: false).last?.content == .form(xmlForm))
+
+        // An unfinished XML form still binds so the bubble can explain itself, but never accepts answers.
+        let unclosedXML = "请确认：\n<asky-form>\n{\"id\":\"pick\",\"type\":\"radio\",\"label\":\"选择\",\"options\":[\"A\",\"B\"]}"
+        let unclosedXMLForm = ChatFormParser.form(in: unclosedXML)!
+        precondition(ChatFormParser.hasForm(in: unclosedXML) && !unclosedXMLForm.isComplete)
+        precondition(!unclosedXMLForm.accepts(["pick": ["A"]]))
+
+        var xmlPrefix = ""
+        for ch in xmlValidForm {
+            xmlPrefix.append(ch)
+            for part in ChatFormParser.parse(xmlPrefix, streaming: true) {
+                if case .markdown(let body) = part.content {
+                    precondition(!body.contains("\"id\"") && !body.contains("<asky-form") && !body.contains("</asky-form>"),
+                                 "XML form JSON and tags must not flash in Markdown while streaming: \(body)")
+                }
+            }
+        }
+
         print("Native forms: every-character streaming, early field rendering, schema validation, invalid/unfinished fallback, code fences and answer validation passed (\(start.duration(to: clock.now)))")
     }
 }

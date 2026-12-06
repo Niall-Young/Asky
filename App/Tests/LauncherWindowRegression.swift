@@ -73,6 +73,8 @@ enum LauncherWindowRegression {
                         try await checkCompactResults()
                     } else if CommandLine.arguments.contains("--bookmarks") {
                         try await checkBookmarks()
+                    } else if CommandLine.arguments.contains("--stale-selection") {
+                        try await checkStaleSelection()
                     } else if CommandLine.arguments.contains("--accessories-preview") {
                         try await previewAccessories()
                     } else if CommandLine.arguments.contains("--accessories") {
@@ -984,6 +986,23 @@ enum LauncherWindowRegression {
             target: TargetRef(kind: "bookmark-search", identifier: "deepseek"), title: "搜索书签", actions: [.open])
         denied.execute(staleEntry, action: .open)
         try require(!denied.isBookmarkScope, "stale bookmark entry cannot bypass authorization")
+        // The standalone link command needs no Chrome grant: what it shows must also open.
+        var openedWithoutGrant: [URL] = []
+        let linkOnly = LauncherModel(app: app, searchProviders: [provider], chromeBookmarkAccessAllowed: false,
+                                     urlOpener: { openedWithoutGrant.append($0); return true })
+        linkOnly.query = "link https://example.com/docs?q=1"
+        try await Task.sleep(for: .milliseconds(250))
+        try require(linkOnly.isLinkScope, "link token must enter link scope without the bookmark grant")
+        try require(linkOnly.results.count == 1 && linkOnly.results[0].source == .link,
+                    "a typed URL must stay visible in the link command")
+        linkOnly.submit(.executeSelection)
+        try require(openedWithoutGrant.map(\.absoluteString) == ["https://example.com/docs?q=1"],
+                    "a plain link must open while bookmarks are unauthorized")
+        let staleBookmark = SearchResult(source: .bookmark,
+            target: TargetRef(kind: "url", identifier: "https://example.com/docs?q=1"),
+            title: "书签", actions: [.openURL(URL(string: "https://example.com/docs?q=1")!)])
+        linkOnly.execute(staleBookmark, action: staleBookmark.primaryAction)
+        try require(openedWithoutGrant.count == 1, "bookmark results must stay blocked without the bookmark grant")
         let model = LauncherModel(app: app, searchProviders: [provider,
             WindowSearchProvider(source: .app, delay: .milliseconds(10), count: 1)])
         let controller = LauncherController(model: model)
@@ -1016,7 +1035,116 @@ enum LauncherWindowRegression {
             try await Task.sleep(for: .milliseconds(500))
             try require(live.results.contains { $0.source == .link }, "authorized known-site link search must be restored")
         }
+        // Turning the Chrome data source off must not break the link command either.
+        let offRoot = FileManager.default.temporaryDirectory.appending(path: "Asky-link-source-off-\(UUID())")
+        defer { try? FileManager.default.removeItem(at: offRoot) }
+        let offApp = try AppModel(root: offRoot)
+        offApp.settings.enabledSources.remove(.chrome)
+        var openedWithSourceOff: [URL] = []
+        let sourceOff = LauncherModel(app: offApp, searchProviders: [provider], chromeBookmarkAccessAllowed: true,
+                                      urlOpener: { openedWithSourceOff.append($0); return true })
+        sourceOff.query = "link example.com"
+        try await Task.sleep(for: .milliseconds(250))
+        try require(sourceOff.isLinkScope && sourceOff.results.count == 1 && sourceOff.results[0].source == .link,
+                    "link command must show a typed URL with the Chrome source off")
+        sourceOff.submit(.executeSelection)
+        try require(openedWithSourceOff.map(\.absoluteString) == ["https://example.com"],
+                    "a plain link must open while the Chrome data source is off")
+        let offBookmark = SearchResult(source: .bookmark,
+            target: TargetRef(kind: "url", identifier: "https://example.com"), title: "书签",
+            actions: [.openURL(URL(string: "https://example.com")!)])
+        sourceOff.execute(offBookmark, action: offBookmark.primaryAction)
+        try require(openedWithSourceOff.count == 1, "bookmark results must stay blocked with the Chrome source off")
+    }
 
+    /// Slow scoped provider whose rows are query-specific, so a superseded query is
+    /// recognisable if it ever lands. Cancellation is deliberately ignored.
+    /// The primary action is `askAI`, which only reaches the injected observer and therefore
+    /// never writes the pasteboard, opens a browser or changes any other user-visible state.
+    private struct ScopedDelayProvider: SearchProvider {
+        let source: SearchSource
+        let delay: Duration
+
+        func search(_ query: String, limit: Int) async -> [SearchResult] {
+            try? await Task.sleep(for: delay)
+            let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmed.isEmpty else { return [] }
+            return [SearchResult(source: source, target: TargetRef(kind: "scoped-fixture", identifier: "row-\(trimmed)"),
+                                 title: "row-\(trimmed)", subtitle: "https://example.com/\(trimmed)",
+                                 actions: [.askAI(prompt: "executed-\(trimmed)")], score: 1)]
+        }
+    }
+
+    /// Records executed prompts, so the check can assert which row ran without any system side effect.
+    private final class ExecuteRecorder: @unchecked Sendable {
+        private let lock = NSLock()
+        private var storage: [String] = []
+        func record(_ prompt: String) { lock.withLock { storage.append(prompt) } }
+        var prompts: [String] { lock.withLock { storage } }
+    }
+
+    /// Return must never run a row that belongs to a superseded query, and a late batch
+    /// from a superseded query must never replace the newest query's rows.
+    private static func checkStaleSelection() async throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: "Asky-stale-\(UUID())")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let app = try AppModel(root: root)
+        func settle(_ model: LauncherModel) async throws {
+            for _ in 0..<80 {
+                if !model.isSearching, !model.results.isEmpty { return }
+                try await Task.sleep(for: .milliseconds(25))
+            }
+            throw NSError(domain: "StaleSelection", code: 2,
+                          userInfo: [NSLocalizedDescriptionKey: "scoped search did not settle: \(model.results.map(\.title))"])
+        }
+        for (name, source, keyword) in [("bookmark", SearchSource.bookmark, app.commandKeyword("bookmark")),
+                                       ("tab", SearchSource.chromeTab, app.commandKeyword("tabs"))] {
+            let model = LauncherModel(app: app, searchProviders: [ScopedDelayProvider(source: source, delay: .milliseconds(300))])
+            let recorder = ExecuteRecorder()
+            model.onAskAI = { recorder.record($0) }
+            model.query = "\(keyword) alpha"
+            try require(source == .bookmark ? model.isBookmarkScope : model.isTabScope, "\(name): token must enter its scope")
+            try await settle(model)
+            try require(model.results.map(\.title) == ["row-alpha"], "\(name): first scoped query must settle")
+            try require(recorder.prompts.isEmpty, "\(name): nothing may execute before Return")
+            model.submit(.executeSelection)
+            try require(recorder.prompts == ["executed-alpha"], "\(name): a current row must still execute")
+
+            // Retype: the debounce and the provider wait are both still ahead of us.
+            model.inputText = "beta"
+            try require(model.results.isEmpty, "\(name): superseded rows must not survive a query change: \(model.results.map(\.title))")
+            try require(model.selectedActionResult == nil, "\(name): no superseded row may stay selected")
+            model.submit(.executeSelection)
+            try require(recorder.prompts == ["executed-alpha"],
+                        "\(name): Return during debounce/provider wait must not run the superseded row: \(recorder.prompts)")
+
+            // Let the newest query finish and give any late batch a chance to land.
+            try await settle(model)
+            try await Task.sleep(for: .milliseconds(500))
+            try require(model.results.map(\.title) == ["row-beta"],
+                        "\(name): a late batch from the superseded query must not land: \(model.results.map(\.title))")
+            try require(recorder.prompts == ["executed-alpha"],
+                        "\(name): the superseded row must not execute later either: \(recorder.prompts)")
+            model.submit(.executeSelection)
+            try require(recorder.prompts == ["executed-alpha", "executed-beta"], "\(name): the newest row must execute")
+
+            // Rapid retype: the superseded query is still inside its provider wait.
+            model.inputText = "gamma"
+            try await Task.sleep(for: .milliseconds(120))
+            model.inputText = "delta"
+            try require(model.results.isEmpty, "\(name): rapid retype must clear the previous rows: \(model.results.map(\.title))")
+            model.submit(.executeSelection)
+            try require(recorder.prompts == ["executed-alpha", "executed-beta"],
+                        "\(name): Return mid-retype must not run a superseded row: \(recorder.prompts)")
+            try await settle(model)
+            try await Task.sleep(for: .milliseconds(500))
+            try require(model.results.map(\.title) == ["row-delta"],
+                        "\(name): only the newest query may be published: \(model.results.map(\.title))")
+            model.submit(.executeSelection)
+            try require(recorder.prompts == ["executed-alpha", "executed-beta", "executed-delta"],
+                        "\(name): only the newest row may execute after the rapid retype: \(recorder.prompts)")
+            print("\(name) scope: superseded rows dropped during debounce/provider wait, late batches discarded, Return safe")
+        }
     }
 
     private static func previewAccessories() async throws {

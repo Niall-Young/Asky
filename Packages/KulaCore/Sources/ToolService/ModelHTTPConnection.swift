@@ -1,10 +1,37 @@
 import Foundation
 
 public final class ModelHTTPConnection: Sendable {
+    /// Timeouts for a single model HTTP call.
+    ///
+    /// - `stall`: how long a call may stay idle without receiving new data. URLSession resets this
+    ///   timer whenever new data arrives, so a reply that keeps producing data never trips it.
+    /// - `total`: cap for the whole transfer, counted from the moment the request starts. `nil`
+    ///   means no fixed cap, which is what streaming calls use: a healthy SSE reply that keeps
+    ///   producing data must not be cut off after a fixed number of seconds. The stall timer and
+    ///   explicit cancellation remain the only ways such a stream ends early.
+    public struct Timeouts: Sendable, Equatable {
+        public var stall: TimeInterval
+        public var total: TimeInterval?
+
+        public init(stall: TimeInterval, total: TimeInterval?) {
+            self.stall = stall
+            self.total = total
+        }
+
+        /// Buffered, non-streaming calls keep a finite budget for the whole transfer.
+        public static let buffered = Timeouts(stall: 120, total: 120)
+        /// Streaming SSE calls keep the stall timer and drop the fixed total cap.
+        public static let streaming = Timeouts(stall: 120, total: nil)
+    }
+
+    /// URLSession's own default resource cap, used when a call has no total budget of its own.
+    static let uncappedResourceTimeout: TimeInterval = 7 * 24 * 60 * 60
+
     public let session: URLSession
+    public let timeouts: Timeouts
 
     public static func data(for request: URLRequest) async throws -> (Data, URLResponse) {
-        let connection = ModelHTTPConnection()
+        let connection = ModelHTTPConnection(timeouts: .buffered)
         defer { connection.session.finishTasksAndInvalidate() }
         return try await connection.session.data(for: request)
     }
@@ -44,11 +71,13 @@ public final class ModelHTTPConnection: Sendable {
         return ["api.deepseek.com", "api.minimax.cn", "api.minimaxi.com", "api.minimax.io", "api.openai.com"].contains(host)
     }
 
-    public init() {
+    public init(timeouts: Timeouts = .buffered) {
+        self.timeouts = timeouts
         let configuration = URLSessionConfiguration.ephemeral
         configuration.httpCookieStorage = nil; configuration.urlCredentialStorage = nil; configuration.urlCache = nil
-        configuration.timeoutIntervalForRequest = 120
-        configuration.timeoutIntervalForResource = 120
+        // The request timer only bounds idle time between data; the resource timer bounds the whole transfer.
+        configuration.timeoutIntervalForRequest = timeouts.stall
+        configuration.timeoutIntervalForResource = timeouts.total ?? Self.uncappedResourceTimeout
         session = URLSession(configuration: configuration, delegate: NoModelRedirects(), delegateQueue: nil)
     }
     deinit { session.invalidateAndCancel() }

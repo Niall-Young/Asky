@@ -356,7 +356,49 @@ private func host(root: URL, script: ModelScript, tools: [ToolDefinition] = [],
         await agent.shutdown()
     }
 
-    @Test func webProjectionPreservesEarlierResultsAcrossAppendedWebCalls() throws {
+    @Test func webBudgetKeepsNewestEvidenceWhenFiveResultsExceedTheProseBudget() throws {
+        let pageText = String(repeating: "甲", count: 4_000) // 12,000 UTF-8 bytes
+        #expect(pageText.utf8.count == NativeWebContext.perResultBudget)
+        func makeRound(_ id: String) -> [JSONValue] {
+            let output: JSONValue = ["status": "completed",
+                "output": ["text": .string(pageText), "url": .string("https://example.com/\(id)"),
+                           "images": .array([["url": .string("https://example.com/\(id).jpg")]])]]
+            return [
+                NativeCompletion(calls: [call("web_read_page", id: id)]).message,
+                ["role": "tool", "tool_call_id": .string(id), "content": .string(String(decoding: output.canonicalData(), as: UTF8.self))]
+            ]
+        }
+        func webOutput(_ projected: [JSONValue], _ id: String) throws -> JSONValue {
+            let message = try #require(projected.first { $0["role"] == "tool" && $0["tool_call_id"]?.stringValue == id })
+            let content = try #require(message["content"]?.stringValue)
+            return try #require(JSONDecoder().decode(JSONValue.self, from: Data(content.utf8))["output"])
+        }
+        let rounds = (0..<5).flatMap { makeRound("p\($0)") }
+        let projected = NativeWebContext.messages(rounds)
+        var prose = 0
+        for id in ["p0", "p1", "p2", "p3", "p4"] {
+            let output = try webOutput(projected, id)
+            prose += output["text"]?.stringValue?.utf8.count ?? 0
+            #expect(output["url"]?.stringValue == "https://example.com/\(id)", "Source URLs survive every budget decision")
+            #expect(output["images"]?.arrayValue?.first?["url"]?.stringValue == "https://example.com/\(id).jpg",
+                    "Image candidates survive every budget decision")
+        }
+        #expect(prose <= NativeWebContext.proseBudget)
+        for id in ["p1", "p2", "p3", "p4"] {
+            #expect(try webOutput(projected, id)["text"] == .string(pageText),
+                    "The four newest results keep their full excerpt")
+        }
+        let newest = try webOutput(projected, "p4")
+        #expect(newest["contextTruncated"] == nil, "Untouched newest evidence stays byte-identical")
+        #expect(projected.last == rounds.last, "The newest result is never rewritten by older ones")
+        let oldest = try webOutput(projected, "p0")
+        #expect(oldest["text"] == .string(""))
+        #expect(oldest["truncated"] == true)
+        #expect(oldest["contextTruncated"] == true)
+        #expect(oldest["contextNotice"]?.stringValue == NativeWebContext.contextNotice)
+    }
+
+    @Test func appendedWebResultYieldsBudgetFromTheOldestEvidence() throws {
         let longText = String(repeating: "网页正文片段。", count: 3_000)
         func makeRound(_ id: String) -> [JSONValue] {
             let output: JSONValue = ["status": "completed", "output": ["text": .string(longText), "url": .string("https://example.com/\(id)")]]
@@ -365,12 +407,154 @@ private func host(root: URL, script: ModelScript, tools: [ToolDefinition] = [],
                 ["role": "tool", "tool_call_id": .string(id), "content": .string(String(decoding: output.canonicalData(), as: UTF8.self))]
             ]
         }
+        func text(_ projected: [JSONValue], _ id: String) throws -> String {
+            let message = try #require(projected.first { $0["role"] == "tool" && $0["tool_call_id"]?.stringValue == id })
+            let content = try #require(message["content"]?.stringValue)
+            return try #require(JSONDecoder().decode(JSONValue.self, from: Data(content.utf8))["output"]?["text"]?.stringValue)
+        }
         let firstFour = (0..<4).flatMap { makeRound("p\($0)") }
         let projectedFour = NativeWebContext.messages(firstFour)
-        let withFifth = firstFour + makeRound("p4")
-        let projectedFive = NativeWebContext.messages(withFifth)
-        #expect(Array(projectedFive.prefix(projectedFour.count)) == projectedFour,
-                "Appending a fifth web tool result must not mutate earlier projected messages")
+        let projectedFive = NativeWebContext.messages(firstFour + makeRound("p4"))
+        #expect(try text(projectedFour, "p0").utf8.count == NativeWebContext.perResultBudget)
+        #expect(try text(projectedFive, "p0").utf8.count == 0, "The oldest excerpt yields its budget to the newest evidence")
+        #expect(try text(projectedFive, "p4").utf8.count == NativeWebContext.perResultBudget)
+        #expect(projectedFive.last == NativeWebContext.messages(makeRound("p4")).last,
+                "Older results never shorten the newest evidence beyond its own per-result allowance")
+    }
+
+    @Test func webSearchSnippetsShareTheResultBudgetWithoutWastingShortRows() throws {
+        let short = String(repeating: "短", count: 30) // 90 bytes
+        let long = String(repeating: "长", count: 12_000) // 36,000 bytes
+        let rows: [JSONValue] = [
+            ["url": .string("https://example.com/a"), "title": .string("A"), "snippet": .string(short)],
+            ["url": .string("https://example.com/b"), "title": .string("B"), "snippet": .string(short)],
+            ["url": .string("https://example.com/c"), "title": .string("C"), "snippet": .string(long)]
+        ]
+        let output: JSONValue = ["status": "matched", "output": ["results": .array(rows)]]
+        let messages: [JSONValue] = [NativeCompletion(calls: [call("web_search")]).message,
+            ["role": "tool", "tool_call_id": "call_1", "content": .string(String(decoding: output.canonicalData(), as: UTF8.self))]]
+        let projected = NativeWebContext.messages(messages)
+        let content = try #require(projected[1]["content"]?.stringValue)
+        let decoded = try JSONDecoder().decode(JSONValue.self, from: Data(content.utf8))
+        let kept = try #require(decoded["output"]?["results"]?.arrayValue)
+        #expect(kept.count == 3)
+        #expect(kept[0]["snippet"] == .string(short))
+        #expect(kept[1]["snippet"] == .string(short))
+        #expect(kept[0]["truncated"] == nil && kept[1]["truncated"] == nil)
+        #expect(kept[2]["truncated"] == true)
+        #expect(kept[2]["url"]?.stringValue == "https://example.com/c")
+        #expect(kept[2]["title"]?.stringValue == "C")
+        let total = kept.reduce(0) { $0 + ($1["snippet"]?.stringValue?.utf8.count ?? 0) }
+        #expect(total == NativeWebContext.perResultBudget, "Budget left by short rows flows to the row that needs it")
+        #expect(decoded["output"]?["truncated"] == true)
+        #expect(decoded["output"]?["contextTruncated"] == true)
+        #expect(decoded["output"]?["contextNotice"]?.stringValue == NativeWebContext.contextNotice)
+    }
+
+    @Test func webSnippetsReserveShortRowsBeforeSharingTheSurplus() throws {
+        let long = String(repeating: "a", count: 11_000)
+        let short = String(repeating: "b", count: 1_000)
+        let medium = String(repeating: "c", count: 5_000)
+        func row(_ url: String, _ snippet: String) -> JSONValue {
+            ["url": .string(url), "snippet": .string(snippet)]
+        }
+        func project(_ rows: [JSONValue]) throws -> JSONValue {
+            let output: JSONValue = ["status": "matched", "output": ["results": .array(rows)]]
+            let messages: [JSONValue] = [NativeCompletion(calls: [call("web_search")]).message,
+                ["role": "tool", "tool_call_id": "call_1", "content": .string(String(decoding: output.canonicalData(), as: UTF8.self))]]
+            let projected = NativeWebContext.messages(messages)
+            let content = try #require(projected[1]["content"]?.stringValue)
+            return try #require(JSONDecoder().decode(JSONValue.self, from: Data(content.utf8))["output"])
+        }
+        // 11,000 + 1,000 fits the 12,000 allowance in either order, so nothing may be cut at all.
+        let orders: [[JSONValue]] = [[row("https://example.com/a", long), row("https://example.com/b", short)],
+                                     [row("https://example.com/b", short), row("https://example.com/a", long)]]
+        for rows in orders {
+            let output = try project(rows)
+            #expect(output["contextTruncated"] == nil, "A result that fits its budget is never rewritten")
+            #expect(output["results"]?.arrayValue?.count == 2)
+        }
+        // Over budget: rows that fit keep their full snippet and only the longest row is capped.
+        let output = try project([row("https://example.com/a", long), row("https://example.com/b", short),
+                                  row("https://example.com/c", medium)])
+        let kept = try #require(output["results"]?.arrayValue)
+        #expect(kept[1]["snippet"] == .string(short))
+        #expect(kept[2]["snippet"] == .string(medium))
+        #expect(kept[1]["truncated"] == nil && kept[2]["truncated"] == nil)
+        #expect(kept[0]["truncated"] == true)
+        #expect(kept[0]["snippet"]?.stringValue?.utf8.count == 6_000)
+        #expect(kept.reduce(0) { $0 + ($1["snippet"]?.stringValue?.utf8.count ?? 0) } == NativeWebContext.perResultBudget)
+        #expect(output["contextTruncated"] == true)
+    }
+
+    @Test func webTruncationNeverSplitsAUTF8Character() throws {
+        let pageText = String(repeating: "甲", count: 3_996) // 11,988 bytes, leaves 12 bytes for snippets
+        let emoji = String(repeating: "🙂", count: 1_000) // 4,000 bytes per row
+        let rows: [JSONValue] = [
+            ["url": .string("https://example.com/a"), "snippet": .string(emoji)],
+            ["url": .string("https://example.com/b"), "snippet": .string(emoji)]
+        ]
+        let output: JSONValue = ["status": "completed", "output": ["text": .string(pageText), "results": .array(rows)]]
+        let messages: [JSONValue] = [NativeCompletion(calls: [call("web_search")]).message,
+            ["role": "tool", "tool_call_id": "call_1", "content": .string(String(decoding: output.canonicalData(), as: UTF8.self))]]
+        let projected = NativeWebContext.messages(messages)
+        let content = try #require(projected[1]["content"]?.stringValue)
+        let decoded = try JSONDecoder().decode(JSONValue.self, from: Data(content.utf8))
+        let kept = try #require(decoded["output"]?["results"]?.arrayValue)
+        #expect(decoded["output"]?["text"] == .string(pageText))
+        var prose = pageText.utf8.count
+        for row in kept {
+            let snippet = try #require(row["snippet"]?.stringValue)
+            #expect(snippet.contains("\u{FFFD}") == false, "A multi-byte character is never cut in half")
+            #expect(emoji.hasPrefix(snippet))
+            #expect(snippet.isEmpty == false, "The cap of 6 bytes still keeps one whole character")
+            prose += snippet.utf8.count
+        }
+        #expect(prose <= NativeWebContext.perResultBudget)
+        #expect(kept.allSatisfy { $0["truncated"] == true })
+    }
+
+    @Test func webResultsThatFitTheBudgetStayByteIdentical() throws {
+        let small: JSONValue = ["status": "completed", "output": ["text": .string("短页面"), "url": .string("https://example.com/a")]]
+        let messages: [JSONValue] = [NativeCompletion(calls: [call("web_read_page", id: "p0")]).message,
+            ["role": "tool", "tool_call_id": "p0", "content": .string(String(decoding: small.canonicalData(), as: UTF8.self))],
+            NativeCompletion(calls: [call("web_search", id: "p1")]).message,
+            ["role": "tool", "tool_call_id": "p1", "content": .string(String(decoding: small.canonicalData(), as: UTF8.self))]]
+        #expect(NativeWebContext.messages(messages) == messages, "Nothing is rewritten when every excerpt already fits")
+    }
+
+    @Test func mixedPageTextAndSnippetsStayWithinTheTotalProseBudget() throws {
+        let pageText = String(repeating: "页", count: 2_000) // 6,000 bytes
+        let snippet = String(repeating: "摘", count: 1_500) // 4,500 bytes per row
+        func makeRound(_ id: String) -> [JSONValue] {
+            let rows: [JSONValue] = (0..<3).map { i in
+                ["url": .string("https://example.com/\(id)/\(i)"), "snippet": .string(snippet)] as JSONValue
+            }
+            let output: JSONValue = ["status": "completed", "output": ["text": .string(pageText), "results": .array(rows)]]
+            return [NativeCompletion(calls: [call("web_read_page", id: id)]).message,
+                ["role": "tool", "tool_call_id": .string(id), "content": .string(String(decoding: output.canonicalData(), as: UTF8.self))]]
+        }
+        let rounds = (0..<6).flatMap { makeRound("p\($0)") }
+        let projected = NativeWebContext.messages(rounds)
+        var prose = 0
+        var truncatedCount = 0
+        for message in projected where message["role"] == "tool" {
+            let content = try #require(message["content"]?.stringValue)
+            let output = try #require(JSONDecoder().decode(JSONValue.self, from: Data(content.utf8))["output"])
+            prose += output["text"]?.stringValue?.utf8.count ?? 0
+            for row in output["results"]?.arrayValue ?? [] { prose += row["snippet"]?.stringValue?.utf8.count ?? 0 }
+            if output["contextTruncated"] == true { truncatedCount += 1 }
+        }
+        #expect(prose <= NativeWebContext.proseBudget)
+        #expect(truncatedCount == 6, "Every over-budget result carries an explicit context marker")
+        let newest = try #require(projected.last?["content"]?.stringValue)
+        let newestOutput = try #require(JSONDecoder().decode(JSONValue.self, from: Data(newest.utf8))["output"])
+        #expect(newestOutput["text"] == .string(pageText), "The newest page keeps its body excerpt")
+        let newestSnippets = (newestOutput["results"]?.arrayValue ?? []).reduce(0) { $0 + ($1["snippet"]?.stringValue?.utf8.count ?? 0) }
+        let snippetBudget = NativeWebContext.perResultBudget - pageText.utf8.count
+        #expect(newestSnippets <= snippetBudget)
+        #expect(newestSnippets >= snippetBudget - 3 * 2,
+                "Snippets use the budget the page text leaves behind, minus UTF-8 character-boundary backoff")
     }
 
     @Test func streamsReplyAndPublishesOnlyTheFinalMessage() async throws {
@@ -1178,6 +1362,167 @@ server.serve_forever()
         #expect(emptyCorrection != nil)
         #expect(emptyCorrection?.contains("没有可写日历") == true)
     }
+
+    @Test func repeatedToolRoundsReadEachImageOnceAndWriteOncePerRound() async throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        let image = root.appending(path: "photo.png")
+        try Data(repeating: 7, count: 4096).write(to: image)
+        let storage = AgentSessionStorage(root: root)
+        let rounds = 3
+        let script = ModelScript((0..<rounds).map { NativeCompletion(calls: [call("lookup", id: "round-\($0)")]) }
+            + [NativeCompletion(text: "完成")])
+        let definition = ToolDefinition(name: "lookup", summary: "read", source: .calendar, effect: .read,
+                                        confirmation: .never, externallyExposable: false)
+        let agent = AgentHost(launcher: {
+            NativeRuntime(storage: storage,
+                          client: NativeModelClient(transport: { request, delta in try await script.respond(request, delta: delta) }),
+                          imageValidator: { Set($0) })
+        }, configProvider: { RuntimeLaunchConfig(baseURL: "https://example.test/v1", model: "mock", apiKey: "secret-not-persisted") },
+            toolsProvider: { [definition] },
+            toolHandler: { request in ExecutionResult(requestID: request.requestID, status: .completed, output: ["value": 1]) })
+        let events = await collect(agent, AgentRequest(sessionID: "s", text: "看图", attachments: [
+            AttachmentRef(kind: .image, path: image.path, mimeType: "image/png", byteSize: 4096, temporary: false)
+        ]))
+        await agent.shutdown()
+        #expect(events.contains { if case .message(_, "完成") = $0 { true } else { false } })
+
+        // Every round still receives the expanded image; only the disk read and encoding repeat no more.
+        let requests = await script.requests
+        #expect(requests.count == rounds + 1)
+        for request in requests {
+            let messages = try #require(request["messages"]?.arrayValue)
+            #expect(messages.contains { message in
+                (message["content"]?.arrayValue ?? []).contains {
+                    $0["image_url"]?["url"]?.stringValue?.hasPrefix("data:image/png;base64,") == true
+                }
+            })
+        }
+        let statistics = await storage.statistics()
+        #expect(statistics.imageReads == 1)
+        #expect(statistics.imageEncodes == 1)
+        #expect(statistics.imageCacheHits == rounds)
+        // User turn + per round (tool-call message, then its results) + final reply.
+        #expect(statistics.sessionWrites == 1 + rounds * 2 + 1)
+        #expect(statistics.encodedMessages == 2 + rounds * 2, "Appended rounds must not re-encode the transcript")
+
+        // Recovery stays complete: every tool call keeps its result and the reply is last.
+        let saved = try await storage.load(sessionID: "s", legacyPath: nil)
+        #expect(saved.filter { $0["role"] == "tool" }.compactMap { $0["tool_call_id"]?.stringValue } == (0..<rounds).map { "round-\($0)" })
+        #expect(saved.last?["content"] == "完成")
+        #expect(saved.first?["content"]?.arrayValue?.last?["type"] == "asky_image", "References stay in the session file")
+    }
+
+    @Test func completedWriteSurvivesAnUnexpectedExitDuringTheNextTool() async throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let storage = AgentSessionStorage(root: root)
+        let probe = ReopenedSessionProbe()
+        let (started, signal) = AsyncStream<Void>.makeStream()
+        let script = ModelScript([NativeCompletion(calls: [call("write", id: "w"), call("lookup", id: "r")])])
+        let definitions = [
+            ToolDefinition(name: "write", summary: "write", source: .calendar, effect: .write, confirmation: .never, externallyExposable: false),
+            ToolDefinition(name: "lookup", summary: "read", source: .calendar, effect: .read, confirmation: .never, externallyExposable: false)
+        ]
+        let agent = AgentHost(launcher: {
+            NativeRuntime(storage: storage,
+                          client: NativeModelClient(transport: { request, delta in try await script.respond(request, delta: delta) }),
+                          imageValidator: { Set($0) })
+        }, configProvider: { RuntimeLaunchConfig(baseURL: "https://example.test/v1", model: "mock", apiKey: "secret-not-persisted") },
+            toolsProvider: { definitions },
+            toolHandler: { request in
+                if request.tool == "write" {
+                    return ExecutionResult(requestID: request.requestID, status: .completed,
+                                           output: ["created": true], readback: ["id": "event-1"])
+                }
+                // The next operation is already running. An exit that no catch block can observe
+                // must still leave the completed write readable from the session file.
+                let reopened = (try? await AgentSessionStorage(root: root).load(sessionID: "s", legacyPath: nil)) ?? []
+                await probe.record(reopened)
+                signal.yield(())
+                do { try await Task.sleep(for: .seconds(30)) } catch { }
+                return .failure(request.requestID, .cancelled, "cancelled", status: .cancelled)
+            })
+        let task = Task { await collect(agent, AgentRequest(sessionID: "s", taskID: "t", text: "写入后查询")) }
+        for await _ in started { break }
+        await agent.cancel(taskID: "t")
+        _ = await task.value
+        await agent.shutdown()
+
+        let reopened = await probe.snapshot
+        let writeResult = reopened.first { $0["role"] == "tool" && $0["tool_call_id"]?.stringValue == "w" }
+        #expect(writeResult != nil, "A completed write must already be in the session file")
+        #expect(writeResult?["content"]?.stringValue?.contains("event-1") == true)
+    }
+
+    @Test func pureReadResultsStillBatchToTheRoundBoundary() async throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let storage = AgentSessionStorage(root: root)
+        let probe = ReopenedSessionProbe()
+        let (started, signal) = AsyncStream<Void>.makeStream()
+        let script = ModelScript([NativeCompletion(calls: [call("lookup", ["n": .number(1)], id: "a"),
+                                                            call("lookup", ["n": .number(2)], id: "b")])])
+        let definition = ToolDefinition(name: "lookup", summary: "read", source: .calendar, effect: .read,
+                                        confirmation: .never, externallyExposable: false)
+        let agent = AgentHost(launcher: {
+            NativeRuntime(storage: storage,
+                          client: NativeModelClient(transport: { request, delta in try await script.respond(request, delta: delta) }),
+                          imageValidator: { Set($0) })
+        }, configProvider: { RuntimeLaunchConfig(baseURL: "https://example.test/v1", model: "mock", apiKey: "secret-not-persisted") },
+            toolsProvider: { [definition] },
+            toolHandler: { request in
+                if request.arguments["n"]?.numberValue == 2 {
+                    let reopened = (try? await AgentSessionStorage(root: root).load(sessionID: "s", legacyPath: nil)) ?? []
+                    await probe.record(reopened, writes: await storage.statistics().sessionWrites)
+                    signal.yield(())
+                    do { try await Task.sleep(for: .seconds(30)) } catch { }
+                    return .failure(request.requestID, .cancelled, "cancelled", status: .cancelled)
+                }
+                return ExecutionResult(requestID: request.requestID, status: .completed, output: ["value": 1])
+            })
+        let task = Task { await collect(agent, AgentRequest(sessionID: "s", taskID: "t", text: "查询两次")) }
+        for await _ in started { break }
+        await agent.cancel(taskID: "t")
+        _ = await task.value
+        await agent.shutdown()
+        // Reads carry no side effect, so they are still not written one by one.
+        #expect(await probe.writes == 2, "User turn and the tool-call message only")
+        // Only repair-generated unknown outcomes may exist: no real read result was persisted.
+        let persisted = await probe.snapshot.filter { $0["role"] == "tool" }
+        #expect(persisted.allSatisfy { $0["content"]?.stringValue?.contains("pendingVerification") == true })
+    }
+
+    @Test func interruptedRoundStillRestoresEveryToolPair() async throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let storage = AgentSessionStorage(root: root)
+        let (started, signal) = AsyncStream<Void>.makeStream()
+        let script = ModelScript([NativeCompletion(calls: [call("lookup", id: "first"), call("write", id: "second")])])
+        let definitions = [ToolDefinition(name: "lookup", summary: "read", source: .calendar, effect: .read, confirmation: .never, externallyExposable: false),
+                           ToolDefinition(name: "write", summary: "write", source: .calendar, effect: .write, confirmation: .never, externallyExposable: false)]
+        let agent = AgentHost(launcher: {
+            NativeRuntime(storage: storage,
+                          client: NativeModelClient(transport: { request, delta in try await script.respond(request, delta: delta) }),
+                          imageValidator: { Set($0) })
+        }, configProvider: { RuntimeLaunchConfig(baseURL: "https://example.test/v1", model: "mock", apiKey: "secret-not-persisted") },
+            toolsProvider: { definitions },
+            toolHandler: { request in
+                signal.yield(())
+                do { try await Task.sleep(for: .seconds(30)) } catch { }
+                return .failure(request.requestID, .cancelled, "cancelled", status: .cancelled)
+            })
+        let task = Task { await collect(agent, AgentRequest(sessionID: "s", taskID: "t", text: "查询后写入")) }
+        for await _ in started { break }
+        await agent.cancel(taskID: "t")
+        _ = await task.value
+        await agent.shutdown()
+        // The round-end write never happened, so the exit flush must close both pairs without replay.
+        let saved = try await storage.load(sessionID: "s", legacyPath: nil)
+        #expect(saved.filter { $0["role"] == "tool" }.compactMap { $0["tool_call_id"]?.stringValue } == ["first", "second"])
+        #expect(saved.last?["content"]?.stringValue?.contains("pendingVerification") == true)
+    }
 }
 
 private actor PromptBox {
@@ -1202,6 +1547,12 @@ private actor WebOverlapProbe {
         }
         return ExecutionResult(requestID: request.requestID, status: .completed)
     }
+}
+
+private actor ReopenedSessionProbe {
+    var snapshot: [JSONValue] = []
+    var writes = 0
+    func record(_ messages: [JSONValue], writes: Int = 0) { snapshot = messages; self.writes = writes }
 }
 
 private actor RollingWebProbe {

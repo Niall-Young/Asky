@@ -75,4 +75,70 @@ import Contracts
         try FileManager.default.removeItem(at: image)
         #expect(try await storage.materialize(messages).first?["content"]?.arrayValue?.last?["type"] == "text")
     }
+
+    @Test func repeatedMaterializationEncodesEachImageOnceAndStillDetectsLoss() async throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        let image = root.appending(path: "image.png")
+        try Data([1, 2, 3]).write(to: image)
+        let storage = AgentSessionStorage(root: root)
+        let messages: [JSONValue] = [["role": "user", "content": [
+            ["type": "text", "text": "看图"],
+            ["type": "asky_image", "path": .string(image.path), "mimeType": "image/png"]
+        ]]]
+        // Repeated tool rounds re-materialize the same reference; only the first one may touch disk.
+        for _ in 0..<4 {
+            let expanded = try await storage.materialize(messages)
+            #expect(expanded.first?["content"]?.arrayValue?.last?["image_url"]?["url"] == "data:image/png;base64,AQID")
+        }
+        var statistics = await storage.statistics()
+        #expect(statistics.imageReads == 1)
+        #expect(statistics.imageEncodes == 1)
+        #expect(statistics.imageCacheHits == 3)
+
+        // A replaced attachment must never be served from the cache.
+        try Data([4, 5, 6, 7]).write(to: image)
+        let replaced = try await storage.materialize(messages)
+        #expect(replaced.first?["content"]?.arrayValue?.last?["image_url"]?["url"] == "data:image/png;base64,BAUGBw==")
+        statistics = await storage.statistics()
+        #expect(statistics.imageReads == 2)
+        #expect(statistics.imageEncodes == 2)
+
+        // A lost attachment still degrades to the notice instead of a stale encoding.
+        try FileManager.default.removeItem(at: image)
+        #expect(try await storage.materialize(messages).first?["content"]?.arrayValue?.last?["type"] == "text")
+    }
+
+    @Test func appendedSessionsReuseEncodedPrefixAndSkipUnchangedWrites() async throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let storage = AgentSessionStorage(root: root)
+        let first: [JSONValue] = [["role": "user", "content": "第一轮"]]
+        let path = try await storage.save(sessionID: "s", messages: first)
+        let appended = first + [["role": "assistant", "content": "回复"],
+                                ["role": "tool", "tool_call_id": "c", "content": "结果"]]
+        try await storage.save(sessionID: "s", messages: appended)
+        // The incremental envelope must stay byte-identical to the canonical whole-session encoding.
+        let expected = JSONValue.object(["version": 1, "sessionID": "s", "messages": .array(appended)]).canonicalData()
+        #expect(try Data(contentsOf: URL(filePath: path)) == expected)
+        var statistics = await storage.statistics()
+        #expect(statistics.sessionWrites == 2)
+        #expect(statistics.encodedMessages == 3, "Only the appended messages may be encoded again")
+
+        try await storage.save(sessionID: "s", messages: appended)
+        statistics = await storage.statistics()
+        #expect(statistics.sessionWrites == 2)
+        #expect(statistics.sessionWriteSkips == 1)
+
+        // Compaction rewrites a shorter transcript; the file must follow it exactly.
+        let compacted: [JSONValue] = [first[0], ["role": "assistant", "content": "摘要"]]
+        try await storage.save(sessionID: "s", messages: compacted)
+        #expect(try Data(contentsOf: URL(filePath: path)) == JSONValue.object(["version": 1, "sessionID": "s", "messages": .array(compacted)]).canonicalData())
+
+        // A file removed behind the runtime's back must be rewritten, never assumed present.
+        try FileManager.default.removeItem(at: URL(filePath: path))
+        try await storage.save(sessionID: "s", messages: compacted)
+        #expect(try await storage.load(sessionID: "s", legacyPath: nil) == compacted)
+    }
 }
