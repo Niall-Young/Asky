@@ -3953,46 +3953,183 @@ private struct ReasoningEffortMenuAnchorKey: PreferenceKey {
 private struct ReasoningEffortMenu: View {
     @Bindable var model: AgentModel
     @Binding var showing: Bool
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var dragX: CGFloat?
+    @State private var previewIndex: Int?
+    @State private var hoveredIndex: Int?
 
-    static let width: CGFloat = 148
+    private static let horizontalPadding: CGFloat = 14
+    private static let topPadding: CGFloat = 12
+    private static let bottomPadding: CGFloat = 14
+    private static let titleHeight: CGFloat = 20
+    private static let titleTrackSpacing: CGFloat = 10
+    private static let trackHeight: CGFloat = 26
+    private static let thumbDiameter: CGFloat = 26
+    private static let dotDiameter: CGFloat = 4.5
+
+    static func width(for optionCount: Int) -> CGFloat {
+        switch optionCount {
+        case ...2: 128
+        case 3: 164
+        case 4: 196
+        default: 224
+        }
+    }
+
+    static let height: CGFloat = topPadding + titleHeight + titleTrackSpacing + trackHeight + bottomPadding
 
     var body: some View {
         let options = model.availableReasoningEfforts
-        let current = model.reasoningEffort
-        VStack(alignment: .leading, spacing: AgentMenuLayout.rowSpacing) {
-            ForEach(options, id: \.self) { option in
-                ReasoningEffortRow(option: option, selected: option == current) {
-                    model.reasoningEffort = option
-                    showing = false
+        let currentIndex = model.reasoningEffort.flatMap { options.firstIndex(of: $0) } ?? 0
+        let activeIndex = previewIndex ?? currentIndex
+        let activeOption = options.indices.contains(activeIndex) ? options[activeIndex] : model.reasoningEffort
+        let menuWidth = Self.width(for: options.count)
+        let trackWidth = menuWidth - Self.horizontalPadding * 2
+        let thumbRadius = Self.thumbDiameter / 2
+        let thumbCenterX = dragX ?? Self.centerX(
+            for: activeIndex,
+            count: options.count,
+            trackWidth: trackWidth,
+            thumbDiameter: Self.thumbDiameter
+        )
+        let snapAnimation: Animation? = reduceMotion ? nil : .spring(response: 0.24, dampingFraction: 0.84)
+
+        VStack(spacing: Self.titleTrackSpacing) {
+            Text(activeOption?.localizedTitle ?? "")
+                .font(.system(size: 14, weight: .medium))
+                .foregroundStyle(ThemeColor.kText)
+                .lineLimit(1)
+                .frame(height: Self.titleHeight)
+
+            ZStack(alignment: .leading) {
+                Capsule()
+                    .fill(ThemeColor.kInteractionHover.color(for: scheme))
+                    .overlay {
+                        Capsule()
+                            .strokeBorder(ThemeColor.kBorder.color(for: scheme), lineWidth: 0.75)
+                    }
+
+                ForEach(options.indices, id: \.self) { idx in
+                    let dotX = Self.centerX(
+                        for: idx,
+                        count: options.count,
+                        trackWidth: trackWidth,
+                        thumbDiameter: Self.thumbDiameter
+                    )
+                    let isHovered = dragX == nil && hoveredIndex == idx && idx != activeIndex
+                    Circle()
+                        .fill(ThemeColor.kTextSubtlest.color(for: scheme).opacity(isHovered ? 0.95 : 0.55))
+                        .frame(width: Self.dotDiameter, height: Self.dotDiameter)
+                        .position(x: dotX, y: Self.trackHeight / 2)
+                }
+
+                Circle()
+                    .fill(Color.white)
+                    .overlay {
+                        Circle()
+                            .strokeBorder(ThemeColor.kBorder.color(for: scheme), lineWidth: 0.5)
+                    }
+                    .shadow(color: Color.black.opacity(scheme == .dark ? 0.35 : 0.14), radius: 2.5, x: 0, y: 1)
+                    .frame(width: Self.thumbDiameter, height: Self.thumbDiameter)
+                    .position(x: thumbCenterX, y: Self.trackHeight / 2)
+            }
+            .frame(width: trackWidth, height: Self.trackHeight)
+            .contentShape(Capsule())
+            .actionArrowCursor()
+            .onContinuousHover { phase in
+                switch phase {
+                case .active(let location):
+                    hoveredIndex = Self.index(
+                        for: location.x,
+                        count: options.count,
+                        trackWidth: trackWidth,
+                        thumbDiameter: Self.thumbDiameter
+                    )
+                case .ended:
+                    hoveredIndex = nil
+                }
+            }
+            .gesture(
+                DragGesture(minimumDistance: 0, coordinateSpace: .local)
+                    .onChanged { value in
+                        guard !options.isEmpty else { return }
+                        let clampedX = min(max(value.location.x, thumbRadius), trackWidth - thumbRadius)
+                        let idx = Self.index(
+                            for: clampedX,
+                            count: options.count,
+                            trackWidth: trackWidth,
+                            thumbDiameter: Self.thumbDiameter
+                        )
+                        if abs(value.translation.width) > 2 || dragX != nil {
+                            dragX = clampedX
+                            if previewIndex != idx {
+                                if previewIndex != nil {
+                                    NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
+                                }
+                                previewIndex = idx
+                            }
+                        }
+                    }
+                    .onEnded { value in
+                        guard !options.isEmpty else { return }
+                        let clampedX = min(max(value.location.x, thumbRadius), trackWidth - thumbRadius)
+                        let idx = Self.index(
+                            for: clampedX,
+                            count: options.count,
+                            trackWidth: trackWidth,
+                            thumbDiameter: Self.thumbDiameter
+                        )
+                        let target = options[idx]
+                        withAnimation(snapAnimation) {
+                            dragX = nil
+                            previewIndex = nil
+                            model.reasoningEffort = target
+                        }
+                    }
+            )
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(NSLocalizedString("思考强度", comment: ""))
+            .accessibilityValue(activeOption?.localizedTitle ?? "")
+            .accessibilityAdjustableAction { direction in
+                guard !options.isEmpty else { return }
+                let next: Int
+                switch direction {
+                case .increment: next = min(options.count - 1, currentIndex + 1)
+                case .decrement: next = max(0, currentIndex - 1)
+                @unknown default: return
+                }
+                withAnimation(snapAnimation) {
+                    model.reasoningEffort = options[next]
                 }
             }
         }
-        .padding(AgentMenuLayout.padding)
-        .frame(width: Self.width)
+        .padding(.horizontal, Self.horizontalPadding)
+        .padding(.top, Self.topPadding)
+        .padding(.bottom, Self.bottomPadding)
+        .frame(width: menuWidth, height: Self.height)
+        .onDisappear {
+            dragX = nil
+            previewIndex = nil
+            hoveredIndex = nil
+        }
         .accessibilityIdentifier("reasoning-effort-menu")
     }
-}
 
-private struct ReasoningEffortRow: View {
-    let option: ReasoningEffort
-    let selected: Bool
-    let action: () -> Void
+    private static func centerX(for index: Int, count: Int, trackWidth: CGFloat, thumbDiameter: CGFloat) -> CGFloat {
+        guard count > 1 else { return trackWidth / 2 }
+        let thumbRadius = thumbDiameter / 2
+        let travelWidth = max(0, trackWidth - thumbDiameter)
+        let fraction = CGFloat(min(max(index, 0), count - 1)) / CGFloat(count - 1)
+        return thumbRadius + fraction * travelWidth
+    }
 
-    var body: some View {
-        Button(action: action) {
-            HStack(spacing: AgentMenuLayout.iconSpacing) {
-                Text(option.localizedTitle).font(AgentMenuLayout.rowFont)
-                Spacer(minLength: 8)
-                if selected { Image(mingCute: "checkmark", size: 12) }
-            }
-            .foregroundStyle(ThemeColor.kText)
-            .padding(.horizontal, AgentMenuLayout.rowHorizontalPadding)
-            .frame(height: AgentMenuLayout.rowHeight)
-        }
-        .buttonStyle(GlassRowButtonStyle(cornerRadius: AgentMenuLayout.rowCornerRadius))
-        .accessibilityLabel(option.localizedTitle)
-        .accessibilityIdentifier("reasoning-effort-\(option.rawValue)")
-        .accessibilityAddTraits(selected ? .isSelected : [])
+    private static func index(for x: CGFloat, count: Int, trackWidth: CGFloat, thumbDiameter: CGFloat) -> Int {
+        guard count > 1 else { return 0 }
+        let thumbRadius = thumbDiameter / 2
+        let travelWidth = max(1, trackWidth - thumbDiameter)
+        let normalized = min(max((x - thumbRadius) / travelWidth, 0), 1)
+        return Int((normalized * CGFloat(count - 1)).rounded())
     }
 }
 
@@ -4010,11 +4147,8 @@ private struct ReasoningEffortMenuPresentation<Menu: View>: ViewModifier {
                 if let anchor, optionCount > 0 {
                     GeometryReader { geometry in
                         let trigger = geometry[anchor]
-                        let menuWidth = ReasoningEffortMenu.width
-                        let rows = CGFloat(optionCount)
-                        let menuHeight = AgentMenuLayout.padding * 2
-                            + rows * AgentMenuLayout.rowHeight
-                            + max(0, rows - 1) * AgentMenuLayout.rowSpacing
+                        let menuWidth = ReasoningEffortMenu.width(for: optionCount)
+                        let menuHeight = ReasoningEffortMenu.height
                         let menuSize = CGSize(width: menuWidth, height: menuHeight)
                         let originX = max(12, min(geometry.size.width - 12 - menuWidth, trigger.maxX - menuWidth))
                         let origin = CGPoint(
@@ -4030,7 +4164,7 @@ private struct ReasoningEffortMenuPresentation<Menu: View>: ViewModifier {
                         AnchoredOverlayLayout {
                             if showing {
                                 menu()
-                                    .nativeGlassBackground(in: RoundedRectangle(cornerRadius: AgentMenuLayout.cornerRadius))
+                                    .nativeGlassBackground(in: RoundedRectangle(cornerRadius: AgentMenuLayout.cornerRadius, style: .continuous))
                                     .legacyFloatingShadow()
                                     .background(AppDialogViewReader(box: menuView).allowsHitTesting(false))
                                     .fixedSize()
