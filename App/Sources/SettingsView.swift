@@ -771,28 +771,35 @@ private struct GeneralSettings: View {
             Section(NSLocalizedString("启动", comment: "")) {
                 Toggle(NSLocalizedString("显示菜单栏图标", comment: ""), isOn: $app.preferences.showMenuBarIcon)
                 Toggle(NSLocalizedString("在 Dock 栏显示", comment: ""), isOn: $app.preferences.showDockIcon)
-                Toggle(NSLocalizedString("登录时启动", comment: ""), isOn: Binding(
-                    get: { loginStatus == .enabled },
-                    set: { on in
-                        do { try ToolService.setLaunchAtLogin(on); loginError = nil }
-                        catch { loginError = error.localizedDescription }
-                        loginStatus = ToolService.launchAtLoginStatus
+                VStack(alignment: .leading, spacing: 8) {
+                    Toggle(isOn: Binding(
+                        get: { loginStatus == .enabled },
+                        set: { on in
+                            do { try ToolService.setLaunchAtLogin(on); loginError = nil }
+                            catch { loginError = error.localizedDescription }
+                            loginStatus = ToolService.launchAtLoginStatus
+                        }
+                    )) {
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(NSLocalizedString("登录时启动", comment: ""))
+                            if let loginStatusSubtitle {
+                                Text(loginStatusSubtitle.text)
+                                    .foregroundStyle(loginStatusSubtitle.color)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
+                            if let loginError {
+                                Text(loginError)
+                                    .foregroundStyle(ThemeColor.kTextNegative)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
+                        }
                     }
-                ))
-                if loginStatus == .requiresApproval {
-                    Text(NSLocalizedString("请在系统设置中允许 Asky 登录时启动。", comment: ""))
-                        .foregroundStyle(ThemeColor.kTextSubtlest)
-                    SettingsButton(NSLocalizedString("打开登录项设置…", comment: "")) {
-                        ToolService.openLoginItemSettings()
-                    }
-                } else if loginStatus == .notFound || loginStatus == .unknown {
-                    Text(NSLocalizedString("无法确认登录项状态，请在系统设置中检查。", comment: ""))
-                        .foregroundStyle(ThemeColor.kWarning)
-                    SettingsButton(NSLocalizedString("打开登录项设置…", comment: "")) {
-                        ToolService.openLoginItemSettings()
+                    if showsLoginItemSettingsButton {
+                        SettingsButton(NSLocalizedString("打开登录项设置…", comment: "")) {
+                            ToolService.openLoginItemSettings()
+                        }
                     }
                 }
-                if let loginError { Text(loginError).foregroundStyle(ThemeColor.kTextNegative) }
             }
             Section(NSLocalizedString("外观", comment: "")) {
                 LabeledContent(NSLocalizedString("应用主题", comment: "")) {
@@ -836,6 +843,21 @@ private struct GeneralSettings: View {
         .onReceive(NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification)) { _ in
             refreshLoginStatus()
         }
+    }
+
+    private var loginStatusSubtitle: (text: String, color: ThemeColor)? {
+        switch loginStatus {
+        case .requiresApproval:
+            return (NSLocalizedString("请在系统设置中允许 Asky 登录时启动。", comment: ""), .kTextSubtlest)
+        case .notFound, .unknown:
+            return (NSLocalizedString("无法确认登录项状态，请在系统设置中检查。", comment: ""), .kWarning)
+        case .enabled, .notRegistered:
+            return nil
+        }
+    }
+
+    private var showsLoginItemSettingsButton: Bool {
+        loginStatus == .requiresApproval || loginStatus == .notFound || loginStatus == .unknown
     }
 
     private func refreshLoginStatus() {
