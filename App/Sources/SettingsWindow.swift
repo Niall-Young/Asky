@@ -324,7 +324,7 @@ private struct SettingsSidebar: View {
 
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
-                    sidebarGroup("通用", pages: [.general, .search, .clipboard, .hotkey, .permissions])
+                    sidebarGroup("通用", pages: [.general, .search, .clipboard, .hotkey, .permissions], isFirst: true)
                     sidebarGroup("智能配置", pages: [.model, .data, .sources, .mcp])
                     sidebarGroup("Tools", pages: [.aliases, .keywords, .terminal, .plugins])
                     sidebarGroup("Others", pages: [.about, .author])
@@ -340,11 +340,13 @@ private struct SettingsSidebar: View {
         .onChange(of: app.preferences.appearance) { _, _ in updateChrome() }
     }
 
-    private func sidebarGroup(_ title: String, pages: [SettingsPage]) -> some View {
+    private func sidebarGroup(_ title: String, pages: [SettingsPage], isFirst: Bool = false) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             Text(NSLocalizedString(title, comment: ""))
                 .font(.system(size: 14)).foregroundStyle(ThemeColor.kTextSubtlest)
-                .padding(.horizontal, 10).padding(.top, 9).padding(.bottom, 5)
+                .padding(.horizontal, 10)
+                .padding(.top, isFirst ? 8 : 18)
+                .padding(.bottom, 4)
             ForEach(pages) { page in
                 let isSelected = app.settingsTab == page.rawValue
                 let isHovered = hoveredPage == page && !isSelected
