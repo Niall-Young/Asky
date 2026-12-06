@@ -4,11 +4,25 @@ import CoreGraphics
 /// Foreground requests are one-shot. Ordinary windows never acquire a floating level.
 @MainActor
 final class WindowPresentation: NSObject {
+    struct WindowListEntry {
+        let windowNumber: Int
+        let ownerPID: pid_t
+        let layer: Int
+        let alpha: Double
+        let bounds: CGRect
+    }
+
+    private struct BackgroundWindowAnchor {
+        weak var window: NSWindow?
+        let anchorWindowNumber: Int
+    }
+
     private static let policyDowngradeGrace: TimeInterval = 1.5
 
     private weak var pendingWindow: NSWindow?
     private var pendingAlpha: CGFloat?
     private var pendingReveal: ((NSWindow, CGFloat) -> Void)?
+    private var pendingBackgroundAnchors: [BackgroundWindowAnchor] = []
     /// Window presented while downgrading `.regular -> .accessory`. macOS asynchronously
     /// deactivates the app when removing the Dock icon and hands focus back to the previous
     /// regular app; reassert once if that happens without a new user click.
@@ -37,6 +51,9 @@ final class WindowPresentation: NSObject {
 
     func show(_ window: NSWindow, level: NSWindow.Level = .normal, reveal: ((NSWindow, CGFloat) -> Void)? = nil) {
         if pendingWindow !== window { cancelPending() }
+        if pendingBackgroundAnchors.isEmpty {
+            pendingBackgroundAnchors = captureBackgroundWindowAnchors(excluding: window)
+        }
         let now = ProcessInfo.processInfo.systemUptime
         let afterPolicyDowngrade = now < policyDowngradeDeadline
         if afterPolicyDowngrade {
@@ -65,6 +82,7 @@ final class WindowPresentation: NSObject {
             ("wasVis", wasVisible ? "1" : "0"),
             ("pendingAlpha", pendingAlpha != nil ? "1" : "0"),
             ("afterDowngrade", afterPolicyDowngrade ? "1" : "0"),
+            ("bgAnchors", "\(pendingBackgroundAnchors.count)"),
         ])
         // An explicit foreground request must also work from accessory mode.
         NSApp.activate(ignoringOtherApps: true)
@@ -82,12 +100,15 @@ final class WindowPresentation: NSObject {
         let window = pendingWindow
         let alpha = pendingAlpha
         let reveal = pendingReveal
+        let anchors = pendingBackgroundAnchors
         pendingWindow = nil
         pendingAlpha = nil
         pendingReveal = nil
+        pendingBackgroundAnchors = []
         guard let window else { return }
         WindowDiagnostics.shared.record("wp-did-become-active", window: window, extra: [
             ("hadAlpha", alpha != nil ? "1" : "0"),
+            ("restoredBg", "\(anchors.count)"),
         ])
         guard window.isVisible, !window.isMiniaturized else {
             if let alpha { window.alphaValue = alpha }
@@ -105,6 +126,7 @@ final class WindowPresentation: NSObject {
             }
         }
         window.makeKeyAndOrderFront(nil)
+        restoreBackgroundWindows(anchors)
     }
 
     @objc private func didResignActive() {
@@ -116,6 +138,9 @@ final class WindowPresentation: NSObject {
             WindowDiagnostics.shared.record("wp-reassert-after-policy", window: window)
             if pendingWindow !== window {
                 pendingWindow = window
+            }
+            if pendingBackgroundAnchors.isEmpty {
+                pendingBackgroundAnchors = captureBackgroundWindowAnchors(excluding: window)
             }
             window.orderFrontRegardless()
             NSApp.activate(ignoringOtherApps: true)
@@ -132,6 +157,7 @@ final class WindowPresentation: NSObject {
         pendingWindow = nil
         pendingAlpha = nil
         pendingReveal = nil
+        pendingBackgroundAnchors = []
         if let window {
             WindowDiagnostics.shared.record("wp-cancel-pending", window: window, extra: [
                 ("hadAlpha", alpha != nil ? "1" : "0"),
@@ -156,6 +182,78 @@ final class WindowPresentation: NSObject {
         reassertArmedAt = 0
         reassertDeadline = 0
         policyDowngradeDeadline = 0
+    }
+
+    /// Snapshots other visible normal-level windows of this app that are currently tucked
+    /// behind an external app's window so activating the app for `target` does not pull
+    /// unrelated background windows (such as Settings) up right beneath `target`.
+    private func captureBackgroundWindowAnchors(excluding target: NSWindow) -> [BackgroundWindowAnchor] {
+        Self.backgroundWindowAnchors(
+            for: NSApp.windows,
+            excluding: target,
+            in: Self.currentWindowList()
+        ).map { BackgroundWindowAnchor(window: $0.window, anchorWindowNumber: $0.anchorWindowNumber) }
+    }
+
+    private func restoreBackgroundWindows(_ anchors: [BackgroundWindowAnchor]) {
+        for entry in anchors.reversed() {
+            guard let other = entry.window,
+                  other.isVisible,
+                  !other.isMiniaturized,
+                  !other.isKeyWindow else { continue }
+            other.order(.below, relativeTo: entry.anchorWindowNumber)
+        }
+    }
+
+    static func backgroundWindowAnchors(
+        for candidates: [NSWindow],
+        excluding target: NSWindow,
+        in listing: [WindowListEntry],
+        currentPID: pid_t = ProcessInfo.processInfo.processIdentifier
+    ) -> [(window: NSWindow, anchorWindowNumber: Int)] {
+        var candidatesByNumber: [Int: NSWindow] = [:]
+        for other in candidates where other !== target
+            && other.isVisible
+            && !other.isMiniaturized
+            && other.level == .normal
+            && other.parent == nil
+            && !other.isSheet {
+            candidatesByNumber[other.windowNumber] = other
+        }
+        guard !candidatesByNumber.isEmpty else { return [] }
+
+        var lastExternalWindowNumber: Int?
+        var anchors: [(window: NSWindow, anchorWindowNumber: Int)] = []
+        for entry in listing where entry.layer == 0 {
+            if let candidate = candidatesByNumber.removeValue(forKey: entry.windowNumber) {
+                if let lastExternalWindowNumber {
+                    anchors.append((candidate, lastExternalWindowNumber))
+                }
+                if candidatesByNumber.isEmpty { break }
+            } else if entry.ownerPID != currentPID,
+                      entry.alpha > 0,
+                      entry.bounds.width > 0,
+                      entry.bounds.height > 0 {
+                lastExternalWindowNumber = entry.windowNumber
+            }
+        }
+        return anchors
+    }
+
+    private static func currentWindowList() -> [WindowListEntry] {
+        let options: CGWindowListOption = [.optionOnScreenOnly, .excludeDesktopElements]
+        guard let listing = CGWindowListCopyWindowInfo(options, kCGNullWindowID) as? [[String: Any]] else {
+            return []
+        }
+        return listing.compactMap { info in
+            guard let number = info[kCGWindowNumber as String] as? Int,
+                  let pid = info[kCGWindowOwnerPID as String] as? pid_t,
+                  let layer = info[kCGWindowLayer as String] as? Int else { return nil }
+            let alpha = (info[kCGWindowAlpha as String] as? Double) ?? 1
+            let bounds = (info[kCGWindowBounds as String] as? NSDictionary)
+                .flatMap { CGRect(dictionaryRepresentation: $0) } ?? .zero
+            return WindowListEntry(windowNumber: number, ownerPID: pid, layer: layer, alpha: alpha, bounds: bounds)
+        }
     }
 
     private static func hadMouseDown(after armedAt: TimeInterval, now: TimeInterval) -> Bool {

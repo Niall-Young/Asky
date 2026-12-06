@@ -1864,6 +1864,40 @@ enum SettingsRegression {
         try await Task.sleep(for: .milliseconds(250))
         precondition(controller.isVisible && agent.isVisible && agent.alphaValue == 1 && agent.isKeyWindow,
                      "Opening AI window while Settings is open must keep Settings open and make AI window key (settingsVisible=\(controller.isVisible), agentVisible=\(agent.isVisible), key=\(agent.isKeyWindow))")
+
+        // When Settings is tucked behind an external app's window, activating for AI must anchor
+        // Settings below that external window rather than pulling it up behind AI; when Settings
+        // is already above all external windows, it must not be pushed down.
+        let ownPID = ProcessInfo.processInfo.processIdentifier
+        let externalPID: pid_t = ownPID + 1
+        let externalRect = CGRect(x: 0, y: 0, width: 800, height: 600)
+        let behindExternalAnchors = WindowPresentation.backgroundWindowAnchors(
+            for: [window, agent],
+            excluding: agent,
+            in: [
+                .init(windowNumber: 9001, ownerPID: externalPID, layer: 0, alpha: 1, bounds: externalRect),
+                .init(windowNumber: 9002, ownerPID: externalPID, layer: 0, alpha: 0, bounds: externalRect),
+                .init(windowNumber: agent.windowNumber, ownerPID: ownPID, layer: 0, alpha: 1, bounds: externalRect),
+                .init(windowNumber: window.windowNumber, ownerPID: ownPID, layer: 0, alpha: 1, bounds: externalRect),
+            ],
+            currentPID: ownPID
+        )
+        precondition(behindExternalAnchors.count == 1
+                     && behindExternalAnchors[0].window === window
+                     && behindExternalAnchors[0].anchorWindowNumber == 9001,
+                     "Settings behind an external window must anchor below that external window")
+
+        let frontmostAnchors = WindowPresentation.backgroundWindowAnchors(
+            for: [window, agent],
+            excluding: agent,
+            in: [
+                .init(windowNumber: window.windowNumber, ownerPID: ownPID, layer: 0, alpha: 1, bounds: externalRect),
+                .init(windowNumber: 9001, ownerPID: externalPID, layer: 0, alpha: 1, bounds: externalRect),
+            ],
+            currentPID: ownPID
+        )
+        precondition(frontmostAnchors.isEmpty,
+                     "Settings already above external windows must not be pushed behind them")
         agent.close()
 
         // Closing Settings and then opening AI window must still survive the `.regular -> .accessory` policy downgrade.
