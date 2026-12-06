@@ -1247,3 +1247,11 @@
 "添加快捷指令别名" = "Añadir alias de atajo";
 "编辑应用别名" = "Editar alias de aplicación";
 "编辑快捷指令别名" = "Editar alias de atajo";
+"已配置模型" = "Modelos configurados";
+"添加模型" = "Añadir modelo";
+"编辑模型" = "Editar modelo";
+"删除此模型配置？" = "¿Eliminar esta configuración de modelo?";
+"将移除「%@」（%@）及其保存在钥匙串中的 API Key" = "Se eliminará \"%@\" (%@) y su clave API guardada en el Llavero.";
+"请等待当前 AI 任务结束后切换模型" = "Espera a que termine la tarea de IA actual antes de cambiar de modelo.";
+"请等待当前 AI 任务结束后删除当前模型" = "Espera a que termine la tarea de IA actual antes de eliminar el modelo activo.";
+"新模型配置" = "Nueva configuración de modelo";

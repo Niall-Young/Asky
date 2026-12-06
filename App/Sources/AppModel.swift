@@ -110,7 +110,12 @@ struct SettingsReader: Sendable {
 
 enum ModelSettings {
     static let configKey = "model.config"
+    static let profilesKey = "model.profiles"
     static let keyAccount = "model-api-key"
+
+    static func keyAccount(forProfileID id: String) -> String {
+        "\(keyAccount).\(id)"
+    }
 }
 
 @MainActor @Observable
@@ -582,10 +587,98 @@ final class AppModel {
             return store.codableSetting(ModelSettings.configKey, as: ModelConfiguration.self)
         }
         set {
-            if let newValue { store.setCodableSetting(ModelSettings.configKey, newValue) }
-            else { store.setSetting(ModelSettings.configKey, nil) }
+            if let newValue {
+                store.setCodableSetting(ModelSettings.configKey, newValue)
+                if var catalog = store.codableSetting(ModelSettings.profilesKey, as: ModelProfileCatalog.self),
+                   let activeID = catalog.activeID,
+                   let index = catalog.profiles.firstIndex(where: { $0.id == activeID }),
+                   catalog.profiles[index].configuration.credentialRef == newValue.credentialRef {
+                    catalog.profiles[index].configuration = newValue
+                    store.setCodableSetting(ModelSettings.profilesKey, catalog)
+                }
+            } else {
+                store.setSetting(ModelSettings.configKey, nil)
+            }
             modelConfigurationRevision &+= 1
         }
+    }
+
+    var modelProfileCatalog: ModelProfileCatalog {
+        get {
+            _ = modelConfigurationRevision
+            if let saved = store.codableSetting(ModelSettings.profilesKey, as: ModelProfileCatalog.self) {
+                return saved
+            }
+            if let legacy = store.codableSetting(ModelSettings.configKey, as: ModelConfiguration.self) {
+                let draft = ModelConfigurationDraft(
+                    provider: preferences.provider,
+                    baseURL: legacy.baseURL.absoluteString,
+                    model: legacy.modelName,
+                    reasoningEffortRaw: legacy.reasoningEffort?.rawValue
+                )
+                let migrated = ModelProfile(provider: draft.provider, configuration: legacy)
+                let catalog = ModelProfileCatalog(profiles: [migrated], activeID: migrated.id)
+                store.setCodableSetting(ModelSettings.profilesKey, catalog)
+                return catalog
+            }
+            return ModelProfileCatalog()
+        }
+        set {
+            var normalized = newValue
+            if let activeID = normalized.activeID,
+               !normalized.profiles.contains(where: { $0.id == activeID }) {
+                normalized.activeID = normalized.profiles.first?.id
+            }
+            store.setCodableSetting(ModelSettings.profilesKey, normalized)
+            if let active = normalized.activeProfile {
+                preferences.provider = active.provider
+                store.setCodableSetting(ModelSettings.configKey, active.configuration)
+            } else {
+                store.setSetting(ModelSettings.configKey, nil)
+            }
+            modelConfigurationRevision &+= 1
+        }
+    }
+
+    func upsertModelProfile(_ profile: ModelProfile, activateIfNone: Bool = true) {
+        var catalog = modelProfileCatalog
+        if let index = catalog.profiles.firstIndex(where: { $0.id == profile.id }) {
+            catalog.profiles[index] = profile
+        } else {
+            catalog.profiles.append(profile)
+            if activateIfNone && catalog.activeID == nil {
+                catalog.activeID = profile.id
+            }
+        }
+        modelProfileCatalog = catalog
+    }
+
+    func selectModelProfile(id: String) {
+        var catalog = modelProfileCatalog
+        guard catalog.profiles.contains(where: { $0.id == id }), catalog.activeID != id else { return }
+        catalog.activeID = id
+        modelProfileCatalog = catalog
+    }
+
+    @discardableResult
+    func deleteModelProfile(id: String) -> (wasActive: Bool, removedCredentialRef: String?) {
+        var catalog = modelProfileCatalog
+        guard let index = catalog.profiles.firstIndex(where: { $0.id == id }) else {
+            return (false, nil)
+        }
+        let removed = catalog.profiles.remove(at: index)
+        let wasActive = catalog.activeID == id
+        if wasActive {
+            catalog.activeID = catalog.profiles.first?.id
+        }
+        modelProfileCatalog = catalog
+        let ref = removed.configuration.credentialRef
+        let stillReferenced = catalog.profiles.contains { $0.configuration.credentialRef == ref }
+        if !stillReferenced {
+            keychain.delete(account: ref)
+            return (wasActive, ref)
+        }
+        return (wasActive, nil)
     }
 
     var isModelConfigured: Bool {

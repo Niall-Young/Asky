@@ -165,6 +165,11 @@ actor ModelCredentialSession {
         values[account] = value
     }
 
+    func forget(account: String) {
+        generations[account, default: 0] += 1
+        values.removeValue(forKey: account)
+    }
+
     func read(account: String, keychain: Keychain,
               started: @escaping @Sendable () async -> Void,
               finished: @escaping @Sendable () async -> Void) async throws -> String? {

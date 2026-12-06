@@ -18,6 +18,8 @@ struct SettingsView: View {
         let page = SettingsPage.resolve(app.settingsTab)
         Group {
             switch page {
+            case .model:
+                ModelSettingsView(app: app)
             case .data:
                 AgentSettingsView(app: app)
             case .search:
@@ -31,7 +33,6 @@ struct SettingsView: View {
                     SettingsPageHeader(title: page.title)
                 } content: {
                     switch page {
-                    case .model: SettingsForm { ModelSettingsView(app: app) }
                     case .mcp: MCPSettings(app: app)
                     case .hotkey: HotKeySettings(app: app)
                     case .aliases: AliasSettings(app: app)
@@ -42,7 +43,7 @@ struct SettingsView: View {
                     case .plugins: PluginSettings(app: app)
                     case .about: AboutSettings(app: app)
                     case .author: AuthorSettings()
-                    case .data, .search, .clipboard, .sources: EmptyView()
+                    case .model, .data, .search, .clipboard, .sources: EmptyView()
                     }
                 }
             }
@@ -1439,8 +1440,285 @@ private struct SourceSettings: View {
 
 // MARK: Model
 
+private enum ModelSettingsRoute: Equatable {
+    case add
+    case edit(String)
+}
+
 private struct ModelSettingsView: View {
     let app: AppModel
+    @State private var route: ModelSettingsRoute?
+    @State private var listMessage: String?
+    @State private var pendingDelete: ModelProfile?
+    @State private var checkingActive = false
+    @State private var checkedActive = false
+    @State private var activeCheckFailed = false
+    @State private var activeCheckMessage: String?
+
+    private var catalog: ModelProfileCatalog {
+        app.modelProfileCatalog
+    }
+
+    var body: some View {
+        SettingsSubpageContainer(route: $route) {
+            listPage
+        } detail: { activeRoute in
+            switch activeRoute {
+            case .add:
+                ModelProfileEditorView(app: app, initialProfileID: nil) {
+                    route = nil
+                }
+            case .edit(let id):
+                ModelProfileEditorView(app: app, initialProfileID: id) {
+                    route = nil
+                }
+            }
+        }
+        .onChange(of: app.settingsTab) { _, _ in route = nil }
+        .onChange(of: catalog.activeID) { _, _ in
+            activeCheckFailed = false
+            activeCheckMessage = nil
+            checkedActive = false
+        }
+        .appDialog(
+            NSLocalizedString("删除此模型配置？", comment: ""),
+            isPresented: Binding(
+                get: { pendingDelete != nil },
+                set: { if !$0 { pendingDelete = nil } }
+            ),
+            message: pendingDelete.map {
+                String(
+                    format: NSLocalizedString("将移除「%@」（%@）及其保存在钥匙串中的 API Key", comment: ""),
+                    $0.configuration.modelName,
+                    $0.providerDisplayName
+                )
+            } ?? "",
+            buttons: [
+                NSLocalizedString("删除", comment: ""),
+                NSLocalizedString("取消", comment: ""),
+            ],
+            destructive: true
+        ) { response in
+            let target = pendingDelete
+            pendingDelete = nil
+            if response == 0, let target {
+                Task { await deleteProfile(target) }
+            }
+        }
+    }
+
+    private var listPage: some View {
+        SettingsPageScaffold {
+            SettingsPageHeader(title: SettingsPage.model.title)
+        } content: {
+            SettingsForm {
+                Section(NSLocalizedString("已配置模型", comment: "")) {
+                    if catalog.profiles.isEmpty {
+                        Text(NSLocalizedString("尚未配置模型", comment: ""))
+                            .foregroundStyle(ThemeColor.kTextSubtle)
+                    } else {
+                        ForEach(catalog.profiles) { profile in
+                            ModelProfileRow(
+                                profile: profile,
+                                isSelected: profile.id == catalog.activeID,
+                                onSelect: { Task { await selectProfile(profile) } },
+                                onEdit: {
+                                    listMessage = nil
+                                    route = .edit(profile.id)
+                                },
+                                onDelete: {
+                                    listMessage = nil
+                                    pendingDelete = profile
+                                }
+                            )
+                        }
+                    }
+                    HStack(spacing: 12) {
+                        if let listMessage {
+                            Text(listMessage)
+                                .font(.system(size: 13))
+                                .foregroundStyle(ThemeColor.kTextNegative)
+                        }
+                        Spacer(minLength: 12)
+                        SettingsButton(NSLocalizedString("添加模型", comment: ""), systemImage: "plus") {
+                            listMessage = nil
+                            route = .add
+                        }
+                    }
+                }
+                .task(id: checkedActive) {
+                    guard checkedActive else { return }
+                    do { try await Task.sleep(for: .milliseconds(1500)); checkedActive = false }
+                    catch { }
+                }
+
+                if let active = catalog.activeProfile {
+                    let capabilities = active.configuration.capabilities
+                    Section(NSLocalizedString("模型能力", comment: "")) {
+                        LabeledContent(NSLocalizedString("文本", comment: ""), value: modelCapabilityLabel(capabilities.text, checkFailed: activeCheckFailed))
+                        LabeledContent(NSLocalizedString("工具调用", comment: ""), value: modelCapabilityLabel(capabilities.tools, checkFailed: activeCheckFailed))
+                        LabeledContent(NSLocalizedString("图像输入", comment: ""), value: modelCapabilityLabel(capabilities.image, checkFailed: activeCheckFailed))
+                        HStack {
+                            Text(active.configuration.modelName)
+                                .font(.system(size: 14))
+                                .foregroundStyle(ThemeColor.kTextSubtle)
+                                .lineLimit(1)
+                            Spacer()
+                            SettingsButton(
+                                NSLocalizedString("重新检查", comment: ""),
+                                isLoading: checkingActive,
+                                isComplete: checkedActive,
+                                loadingTitle: NSLocalizedString("检查中…", comment: "")
+                            ) {
+                                Task { await recheckActive(active) }
+                            }
+                            .disabled(checkingActive || checkedActive)
+                            .accessibilityLabel(checkedActive ? NSLocalizedString("检查完成", comment: "") : NSLocalizedString("重新检查", comment: ""))
+                        }
+                        if let activeCheckMessage {
+                            Text(activeCheckMessage).foregroundStyle(ThemeColor.kTextNegative)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private func selectProfile(_ profile: ModelProfile) async {
+        guard catalog.activeID != profile.id else { return }
+        listMessage = nil
+        if let agent = app.agent, await agent.state == .busy {
+            listMessage = NSLocalizedString("请等待当前 AI 任务结束后切换模型", comment: "")
+            return
+        }
+        app.selectModelProfile(id: profile.id)
+        await app.agent?.shutdown()
+    }
+
+    private func deleteProfile(_ profile: ModelProfile) async {
+        listMessage = nil
+        if catalog.activeID == profile.id, let agent = app.agent, await agent.state == .busy {
+            listMessage = NSLocalizedString("请等待当前 AI 任务结束后删除当前模型", comment: "")
+            return
+        }
+        let result = app.deleteModelProfile(id: profile.id)
+        if let ref = result.removedCredentialRef {
+            await app.credentialSession.forget(account: ref)
+        }
+        if result.wasActive {
+            await app.agent?.shutdown()
+        }
+    }
+
+    private func recheckActive(_ profile: ModelProfile) async {
+        activeCheckMessage = nil
+        checkingActive = true
+        defer { checkingActive = false }
+        do {
+            guard let key = try await app.readModelCredential(account: profile.configuration.credentialRef) else {
+                activeCheckMessage = NSLocalizedString("请先保存 API Key", comment: "")
+                return
+            }
+            let report = await ModelCapabilityCheck.run(
+                baseURL: profile.configuration.baseURL,
+                model: profile.configuration.modelName,
+                apiKey: key
+            )
+            var updated = profile
+            updated.configuration.capabilities = report.capabilities
+            app.upsertModelProfile(updated, activateIfNone: false)
+            activeCheckFailed = !report.failures.isEmpty
+            activeCheckMessage = report.failures.isEmpty ? nil : report.failures.joined(separator: "\n")
+            checkedActive = true
+        } catch {
+            activeCheckMessage = error.localizedDescription
+        }
+    }
+}
+
+private struct ModelProfileRow: View {
+    let profile: ModelProfile
+    let isSelected: Bool
+    let onSelect: () -> Void
+    let onEdit: () -> Void
+    let onDelete: () -> Void
+
+    @State private var rowHovered = false
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Button(action: onSelect) {
+                HStack(spacing: 12) {
+                    radioIndicator
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(profile.configuration.modelName)
+                            .font(.system(size: 14, weight: isSelected ? .medium : .regular))
+                            .foregroundStyle(ThemeColor.kText)
+                            .lineLimit(1)
+                        HStack(spacing: 6) {
+                            Text(profile.providerDisplayName)
+                                .font(.system(size: 12.5))
+                                .foregroundStyle(ThemeColor.kTextSubtle)
+                                .lineLimit(1)
+                            Text("·")
+                                .font(.system(size: 12.5))
+                                .foregroundStyle(ThemeColor.kTextSubtlest)
+                            Text(profile.configuration.baseURL.absoluteString)
+                                .font(.system(size: 12.5, design: .monospaced))
+                                .foregroundStyle(ThemeColor.kTextSubtlest)
+                                .lineLimit(1)
+                                .truncationMode(.middle)
+                        }
+                    }
+                    Spacer(minLength: 12)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.pressless)
+            .onHover { rowHovered = $0 }
+            .accessibilityLabel("\(profile.configuration.modelName), \(profile.providerDisplayName)")
+            .accessibilityAddTraits(isSelected ? .isSelected : [])
+
+            HStack(spacing: 4) {
+                SettingsIconButton(systemImage: "pencil", action: onEdit)
+                    .help(NSLocalizedString("编辑", comment: ""))
+                    .accessibilityLabel(NSLocalizedString("编辑", comment: ""))
+                SettingsIconButton(systemImage: "trash", action: onDelete)
+                    .help(NSLocalizedString("删除", comment: ""))
+                    .accessibilityLabel(NSLocalizedString("删除", comment: ""))
+            }
+        }
+    }
+
+    private var radioIndicator: some View {
+        ZStack {
+            if isSelected {
+                Circle()
+                    .fill(SettingsPalette.brandTint(scheme))
+                    .frame(width: 18, height: 18)
+                Circle()
+                    .fill(SettingsPalette.brandForeground(scheme))
+                    .frame(width: 7, height: 7)
+            } else {
+                Circle()
+                    .strokeBorder(
+                        rowHovered ? ThemeColor.kTextSubtle.color(for: scheme) : ThemeColor.kBorder.color(for: scheme),
+                        lineWidth: 1.5
+                    )
+                    .frame(width: 18, height: 18)
+            }
+        }
+        .accessibilityHidden(true)
+    }
+}
+
+private struct ModelProfileEditorView: View {
+    let app: AppModel
+    let initialProfileID: String?
+    let onBack: () -> Void
+
+    @State private var profileID: String?
     @State private var draft = ModelConfigurationDraft(provider: "custom", baseURL: nil, model: nil)
     @State private var key = ""
     @State private var message: String?
@@ -1449,77 +1727,104 @@ private struct ModelSettingsView: View {
     @State private var saving = false
     @State private var checked = false
     @State private var checkFailed = false
+    @State private var loaded = false
+
+    private var savedProfile: ModelProfile? {
+        guard let profileID else { return nil }
+        return app.modelProfileCatalog.profiles.first { $0.id == profileID }
+    }
+
+    private var isNew: Bool { savedProfile == nil }
 
     var body: some View {
-        Section(NSLocalizedString("供应商与模型", comment: "")) {
-            LabeledContent(NSLocalizedString("供应商", comment: "")) {
-                SettingsChoice(selection: Binding(get: { draft.provider }, set: { value in
-                    draft.select(value)
-                    key = ""
-                    message = nil
-                    checked = false
-                }), options: ModelProviderPreset.all.map { ($0.id, NSLocalizedString($0.name, comment: "")) } + [
-                    ("custom", NSLocalizedString("完全自定义", comment: ""))
-                ])
-            }
-            // Lifecycle lives on a row: modifiers on this multi-section body would repeat per section.
-            .task(id: checked) {
-                guard checked else { return }
-                do { try await Task.sleep(for: .milliseconds(1500)); checked = false }
-                catch { }
-            }
-            .onAppear {
-                loadDraftFromSavedConfiguration()
-            }
-            .onChange(of: app.modelConfigurationRevision) { _, _ in
-                if let saved = app.modelConfiguration,
-                   canReuseKey, draft.model == saved.modelName {
-                    draft.reasoningEffortRaw = saved.reasoningEffort?.rawValue
-                }
-            }
-            if let preset = ModelProviderPreset.find(draft.provider) {
-                LabeledContent(NSLocalizedString("模型", comment: "")) {
-                    SettingsChoice(selection: $draft.model, options: preset.models.map { ($0, $0) })
-                }
-                LabeledContent(NSLocalizedString("API 地址", comment: "")) {
-                    Text(preset.baseURL).font(.system(size: 14, design: .monospaced))
-                        .foregroundStyle(ThemeColor.kTextSubtle).textSelection(.enabled)
-                }
-            } else {
-                SettingsTextField(NSLocalizedString("API 地址", comment: ""), text: $draft.baseURL, prompt: Text("https://api.example.com/v1"))
-                SettingsTextField(NSLocalizedString("模型名", comment: ""), text: $draft.model)
-            }
-            if let resolvedEffort = effectiveReasoningEffort {
-                LabeledContent(NSLocalizedString("思考强度", comment: "")) {
-                    SettingsChoice(
-                        selection: Binding(
-                            get: { resolvedEffort },
-                            set: { draft.reasoningEffortRaw = $0.rawValue }
-                        ),
-                        options: reasoningControl.supportedEfforts.map { ($0, $0.localizedTitle) }
+        SettingsPageScaffold {
+            SettingsSubpageHeader(
+                title: NSLocalizedString(isNew ? "添加模型" : "编辑模型", comment: ""),
+                onBack: onBack
+            )
+        } content: {
+            SettingsForm {
+                Section(NSLocalizedString("供应商与模型", comment: "")) {
+                    LabeledContent(NSLocalizedString("供应商", comment: "")) {
+                        SettingsChoice(selection: Binding(get: { draft.provider }, set: { value in
+                            draft.select(value)
+                            key = ""
+                            message = nil
+                            checked = false
+                        }), options: ModelProviderPreset.all.map { ($0.id, NSLocalizedString($0.name, comment: "")) } + [
+                            ("custom", NSLocalizedString("完全自定义", comment: ""))
+                        ])
+                    }
+                    .task(id: checked) {
+                        guard checked else { return }
+                        do { try await Task.sleep(for: .milliseconds(1500)); checked = false }
+                        catch { }
+                    }
+                    .onAppear {
+                        guard !loaded else { return }
+                        loaded = true
+                        profileID = initialProfileID
+                        loadDraftFromSavedProfile()
+                    }
+                    .onChange(of: app.modelConfigurationRevision) { _, _ in
+                        if let saved = savedProfile,
+                           canReuseKey, draft.model == saved.configuration.modelName {
+                            draft.reasoningEffortRaw = saved.configuration.reasoningEffort?.rawValue
+                        }
+                    }
+                    if let preset = ModelProviderPreset.find(draft.provider) {
+                        LabeledContent(NSLocalizedString("模型", comment: "")) {
+                            SettingsChoice(selection: $draft.model, options: preset.models.map { ($0, $0) })
+                        }
+                        LabeledContent(NSLocalizedString("API 地址", comment: "")) {
+                            Text(preset.baseURL).font(.system(size: 14, design: .monospaced))
+                                .foregroundStyle(ThemeColor.kTextSubtle).textSelection(.enabled)
+                        }
+                    } else {
+                        SettingsTextField(NSLocalizedString("API 地址", comment: ""), text: $draft.baseURL, prompt: Text("https://api.example.com/v1"))
+                        SettingsTextField(NSLocalizedString("模型名", comment: ""), text: $draft.model)
+                    }
+                    if let resolvedEffort = effectiveReasoningEffort {
+                        LabeledContent(NSLocalizedString("思考强度", comment: "")) {
+                            SettingsChoice(
+                                selection: Binding(
+                                    get: { resolvedEffort },
+                                    set: { draft.reasoningEffortRaw = $0.rawValue }
+                                ),
+                                options: reasoningControl.supportedEfforts.map { ($0, $0.localizedTitle) }
+                            )
+                        }
+                    }
+                    SettingsSecureField(
+                        NSLocalizedString("API Key", comment: ""),
+                        text: $key,
+                        prompt: Text(NSLocalizedString(canReuseKey ? "已保存，留空不变" : "输入 API Key", comment: ""))
                     )
+                    HStack {
+                        Text(statusText).font(.system(size: 14)).foregroundStyle(ThemeColor.kTextSubtle)
+                        Spacer()
+                        SettingsButton(
+                            actionTitle,
+                            isLoading: saving || checking,
+                            isComplete: checked,
+                            loadingTitle: NSLocalizedString(saving ? "保存中…" : "检查中…", comment: "")
+                        ) {
+                            Task { await saveAndCheck() }
+                        }
+                        .disabled(saving || checking || checked)
+                        .accessibilityLabel(checked ? NSLocalizedString("检查完成", comment: "") : actionTitle)
+                    }
+                    if let message { Text(message).foregroundStyle(ThemeColor.kTextNegative) }
                 }
-            }
-            SettingsSecureField(NSLocalizedString("API Key", comment: ""), text: $key,
-                                prompt: Text(NSLocalizedString(canReuseKey ? "已保存，留空不变" : "输入 API Key", comment: "")))
-            HStack {
-                Text(statusText).font(.system(size: 14)).foregroundStyle(ThemeColor.kTextSubtle)
-                Spacer()
-                SettingsButton(actionTitle, isLoading: saving || checking, isComplete: checked,
-                               loadingTitle: NSLocalizedString(saving ? "保存中…" : "检查中…", comment: "")) {
-                    Task { await saveAndCheck() }
+                .disabled(saving || checking)
+
+                if matchesSavedProfile, let c = capabilities ?? savedProfile?.configuration.capabilities {
+                    Section(NSLocalizedString("模型能力", comment: "")) {
+                        LabeledContent(NSLocalizedString("文本", comment: ""), value: modelCapabilityLabel(c.text, checkFailed: checkFailed))
+                        LabeledContent(NSLocalizedString("工具调用", comment: ""), value: modelCapabilityLabel(c.tools, checkFailed: checkFailed))
+                        LabeledContent(NSLocalizedString("图像输入", comment: ""), value: modelCapabilityLabel(c.image, checkFailed: checkFailed))
+                    }
                 }
-                .disabled(saving || checking || checked)
-                .accessibilityLabel(checked ? NSLocalizedString("检查完成", comment: "") : actionTitle)
-            }
-            if let message { Text(message).foregroundStyle(ThemeColor.kTextNegative) }
-        }
-        .disabled(saving || checking)
-        if matchesSavedConfiguration, let c = capabilities ?? app.modelConfiguration?.capabilities {
-            Section(NSLocalizedString("模型能力", comment: "")) {
-                LabeledContent(NSLocalizedString("文本", comment: ""), value: capabilityLabel(c.text))
-                LabeledContent(NSLocalizedString("工具调用", comment: ""), value: capabilityLabel(c.tools))
-                LabeledContent(NSLocalizedString("图像输入", comment: ""), value: capabilityLabel(c.image))
             }
         }
     }
@@ -1532,48 +1837,52 @@ private struct ModelSettingsView: View {
         reasoningControl.resolvedEffort(draft.reasoningEffortRaw.flatMap(ReasoningEffort.init(rawValue:)))
     }
 
-    private func loadDraftFromSavedConfiguration() {
-        draft = ModelConfigurationDraft(
-            provider: app.preferences.provider,
-            baseURL: app.modelConfiguration?.baseURL.absoluteString,
-            model: app.modelConfiguration?.modelName,
-            reasoningEffortRaw: app.modelConfiguration?.reasoningEffort?.rawValue
-        )
+    private func loadDraftFromSavedProfile() {
+        if let saved = savedProfile {
+            draft = ModelConfigurationDraft(
+                provider: saved.provider,
+                baseURL: saved.configuration.baseURL.absoluteString,
+                model: saved.configuration.modelName,
+                reasoningEffortRaw: saved.configuration.reasoningEffort?.rawValue
+            )
+        } else {
+            draft = ModelConfigurationDraft(provider: "custom", baseURL: nil, model: nil)
+        }
     }
 
     private var canReuseKey: Bool {
-        draft.canReuseCredential(savedBaseURL: app.modelConfiguration?.baseURL.absoluteString)
+        guard let saved = savedProfile else { return false }
+        return draft.canReuseCredential(savedBaseURL: saved.configuration.baseURL.absoluteString)
+            && app.keychain.contains(account: saved.configuration.credentialRef)
     }
 
-    private var matchesSavedConfiguration: Bool {
-        guard let configuration = app.modelConfiguration else { return false }
+    private var matchesSavedProfile: Bool {
+        guard let saved = savedProfile else { return false }
+        let configuration = saved.configuration
         let savedEffort = reasoningControl.resolvedEffort(configuration.reasoningEffort)
         let reasoningMatches = !reasoningControl.isSupported || effectiveReasoningEffort == savedEffort
-        return canReuseKey && draft.model == configuration.modelName && reasoningMatches && key.isEmpty
+        return draft.canReuseCredential(savedBaseURL: configuration.baseURL.absoluteString)
+            && draft.model == configuration.modelName
+            && reasoningMatches
+            && key.isEmpty
     }
 
     private var actionTitle: String {
-        NSLocalizedString(matchesSavedConfiguration ? "重新检查" : "保存并检查", comment: "")
+        NSLocalizedString(matchesSavedProfile ? "重新检查" : "保存并检查", comment: "")
     }
 
     private var statusText: String {
-        if app.modelConfiguration == nil { return NSLocalizedString("尚未配置模型", comment: "") }
-        return NSLocalizedString(matchesSavedConfiguration ? "当前配置已生效" : "有未保存的更改", comment: "")
+        guard let saved = savedProfile else { return NSLocalizedString("新模型配置", comment: "") }
+        if !matchesSavedProfile { return NSLocalizedString("有未保存的更改", comment: "") }
+        let isActive = app.modelProfileCatalog.activeID == saved.id
+        return NSLocalizedString(isActive ? "当前配置已生效" : "已保存", comment: "")
     }
 
     private func saveAndCheck() async {
-        if !matchesSavedConfiguration {
+        if !matchesSavedProfile {
             guard await save() else { return }
         }
         await check()
-    }
-
-    private func capabilityLabel(_ value: CapabilityStatus) -> String {
-        switch value {
-        case .available: NSLocalizedString("可用", comment: "")
-        case .unavailable: NSLocalizedString("不可用", comment: "")
-        case .unknown: checkFailed ? NSLocalizedString("检查失败", comment: "") : NSLocalizedString("未检查", comment: "")
-        }
     }
 
     @discardableResult
@@ -1590,28 +1899,37 @@ private struct ModelSettingsView: View {
             return false
         }
         do {
-            if let agent = app.agent, await agent.state == .busy {
-                message = NSLocalizedString("请等待当前 AI 任务结束后保存模型设置。", comment: ""); return false
+            let targetID = savedProfile?.id ?? UUID().uuidString
+            let willAffectActive = app.modelProfileCatalog.activeID == targetID || app.modelProfileCatalog.activeID == nil
+            if willAffectActive, let agent = app.agent, await agent.state == .busy {
+                message = NSLocalizedString("请等待当前 AI 任务结束后保存模型设置。", comment: "")
+                return false
             }
-            let account = app.modelConfiguration?.credentialRef ?? ModelSettings.keyAccount
-            guard !key.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || (canReuseKey && app.keychain.contains(account: account)) else {
+            let account = savedProfile?.configuration.credentialRef ?? ModelSettings.keyAccount(forProfileID: targetID)
+            guard !key.isEmpty || canReuseKey else {
                 message = NSLocalizedString("请填写此服务商的 API Key；切换 API 地址后不能沿用原来的 Key。", comment: "")
                 return false
             }
             if !key.isEmpty {
-                key = key.trimmingCharacters(in: .whitespacesAndNewlines)
                 try app.keychain.set(key, account: account)
                 await app.credentialSession.remember(key, account: account)
             }
-            app.preferences.provider = draft.provider
-            app.modelConfiguration = ModelConfiguration(
-                baseURL: url,
-                modelName: draft.model.trimmingCharacters(in: .whitespacesAndNewlines),
-                credentialRef: account,
-                reasoningEffort: effectiveReasoningEffort
+            let profile = ModelProfile(
+                id: targetID,
+                provider: draft.provider,
+                configuration: ModelConfiguration(
+                    baseURL: url,
+                    modelName: draft.model.trimmingCharacters(in: .whitespacesAndNewlines),
+                    credentialRef: account,
+                    reasoningEffort: effectiveReasoningEffort
+                )
             )
+            app.upsertModelProfile(profile, activateIfNone: true)
+            profileID = targetID
             key = ""
-            await app.agent?.shutdown()
+            if app.modelProfileCatalog.activeID == targetID {
+                await app.agent?.shutdown()
+            }
             capabilities = nil
             checkFailed = false
             return true
@@ -1622,24 +1940,38 @@ private struct ModelSettingsView: View {
     }
 
     private func check() async {
-        guard var cfg = app.modelConfiguration else { return }
+        guard var profile = savedProfile else { return }
         message = nil
         checking = true
         defer { checking = false }
         do {
-            guard let key = try await app.readModelCredential(account: cfg.credentialRef) else {
-                message = NSLocalizedString("请先保存 API Key。", comment: ""); return
+            guard let key = try await app.readModelCredential(account: profile.configuration.credentialRef) else {
+                message = NSLocalizedString("请先保存 API Key。", comment: "")
+                return
             }
-            let report = await ModelCapabilityCheck.run(baseURL: cfg.baseURL, model: cfg.modelName, apiKey: key)
-            cfg.capabilities = report.capabilities
-            app.modelConfiguration = cfg
+            let report = await ModelCapabilityCheck.run(
+                baseURL: profile.configuration.baseURL,
+                model: profile.configuration.modelName,
+                apiKey: key
+            )
+            profile.configuration.capabilities = report.capabilities
+            app.upsertModelProfile(profile, activateIfNone: false)
             capabilities = report.capabilities
             checkFailed = !report.failures.isEmpty
             message = report.failures.isEmpty ? nil : report.failures.joined(separator: "\n")
             checked = true
-        } catch { message = error.localizedDescription }
+        } catch {
+            message = error.localizedDescription
+        }
     }
+}
 
+private func modelCapabilityLabel(_ value: CapabilityStatus, checkFailed: Bool) -> String {
+    switch value {
+    case .available: NSLocalizedString("可用", comment: "")
+    case .unavailable: NSLocalizedString("不可用", comment: "")
+    case .unknown: checkFailed ? NSLocalizedString("检查失败", comment: "") : NSLocalizedString("未检查", comment: "")
+    }
 }
 
 // MARK: External MCP

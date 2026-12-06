@@ -1247,3 +1247,11 @@
 "添加快捷指令别名" = "Add Shortcut Alias";
 "编辑应用别名" = "Edit App Alias";
 "编辑快捷指令别名" = "Edit Shortcut Alias";
+"已配置模型" = "Configured Models";
+"添加模型" = "Add Model";
+"编辑模型" = "Edit Model";
+"删除此模型配置？" = "Delete this model configuration?";
+"将移除「%@」（%@）及其保存在钥匙串中的 API Key" = "This will remove \"%@\" (%@) and its API key saved in Keychain.";
+"请等待当前 AI 任务结束后切换模型" = "Wait for the current AI task to finish before switching models.";
+"请等待当前 AI 任务结束后删除当前模型" = "Wait for the current AI task to finish before deleting the active model.";
+"新模型配置" = "New model configuration";

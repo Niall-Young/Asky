@@ -29,8 +29,9 @@ enum SettingsRegression {
         Task { @MainActor in
             do {
                 try await assertModelCheckFailures()
+                try assertModelProfileCatalog()
                 if CommandLine.arguments.contains("--model-check-only") {
-                    print("Model capability HTTP diagnostics regression passed")
+                    print("Model capability HTTP diagnostics & profile catalog regression passed")
                     exit(0)
                 }
                 if CommandLine.arguments.contains("--button-states") {
@@ -1277,6 +1278,93 @@ enum SettingsRegression {
         }
     }
 
+    private static func assertModelProfileCatalog() throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: "Asky-model-profiles-\(UUID())")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let seedStore = try LocalStore(root: root)
+        let legacyConfig = ModelConfiguration(
+            baseURL: URL(string: "https://api.minimax.cn/v1")!,
+            modelName: "MiniMax-M4",
+            credentialRef: ModelSettings.keyAccount,
+            reasoningEffort: .high
+        )
+        seedStore.setCodableSetting(ModelSettings.configKey, legacyConfig)
+
+        let model = try AppModel(root: root)
+        model.preferences.provider = "minimax"
+
+        // 1. Legacy single model.config migrates cleanly into a 1-item catalog.
+        let migrated = model.modelProfileCatalog
+        guard migrated.profiles.count == 1,
+              let first = migrated.profiles.first,
+              migrated.activeID == first.id,
+              first.provider == "minimax",
+              first.configuration == legacyConfig else {
+            fatalError("legacy model.config must migrate into active ModelProfile")
+        }
+
+        // 2. Adding a second profile keeps the existing active profile selected.
+        let secondID = UUID().uuidString
+        let second = ModelProfile(
+            id: secondID,
+            provider: "deepseek",
+            configuration: ModelConfiguration(
+                baseURL: URL(string: "https://api.deepseek.com")!,
+                modelName: "deepseek-flash",
+                credentialRef: ModelSettings.keyAccount(forProfileID: secondID)
+            )
+        )
+        model.upsertModelProfile(second, activateIfNone: true)
+        guard model.modelProfileCatalog.profiles.count == 2,
+              model.modelProfileCatalog.activeID == first.id,
+              model.modelConfiguration?.modelName == "MiniMax-M4" else {
+            fatalError("adding a second profile must preserve active selection")
+        }
+
+        // 3. Single-selecting the second profile switches modelConfiguration and provider.
+        model.selectModelProfile(id: secondID)
+        guard model.modelProfileCatalog.activeID == secondID,
+              model.modelConfiguration?.modelName == "deepseek-flash",
+              model.preferences.provider == "deepseek" else {
+            fatalError("selecting a profile must update active configuration")
+        }
+
+        // 4. Direct modelConfiguration mutation (e.g. reasoning effort change) syncs into active profile.
+        var updatedConfig = model.modelConfiguration!
+        updatedConfig.reasoningEffort = .medium
+        model.modelConfiguration = updatedConfig
+        guard model.modelProfileCatalog.activeProfile?.configuration.reasoningEffort == .medium else {
+            fatalError("updating modelConfiguration must sync back to active profile")
+        }
+
+        // 5. Editing the active profile updates it in place.
+        var editedSecond = second
+        editedSecond.configuration.modelName = "deepseek-v4-pro"
+        model.upsertModelProfile(editedSecond, activateIfNone: false)
+        guard model.modelProfileCatalog.profiles.count == 2,
+              model.modelConfiguration?.modelName == "deepseek-v4-pro" else {
+            fatalError("editing active profile must update catalog and active modelConfiguration")
+        }
+
+        // 6. Deleting the active profile falls back to the remaining profile.
+        let deleteActive = model.deleteModelProfile(id: secondID)
+        guard deleteActive.wasActive,
+              model.modelProfileCatalog.profiles.count == 1,
+              model.modelProfileCatalog.activeID == first.id,
+              model.modelConfiguration?.modelName == "MiniMax-M4" else {
+            fatalError("deleting active profile must fall back to remaining profile")
+        }
+
+        // 7. Deleting the last remaining profile clears activeID and modelConfiguration.
+        let deleteLast = model.deleteModelProfile(id: first.id)
+        guard deleteLast.wasActive,
+              model.modelProfileCatalog.profiles.isEmpty,
+              model.modelProfileCatalog.activeID == nil,
+              model.modelConfiguration == nil else {
+            fatalError("deleting last profile must clear active selection and modelConfiguration")
+        }
+    }
+
     private static func assertNativeCardDrag(parent: NSWindow) async throws {
         var started = 0
         var accepted: [Bool] = []
@@ -1898,6 +1986,34 @@ enum SettingsRegression {
         )
         precondition(frontmostAnchors.isEmpty,
                      "Settings already above external windows must not be pushed behind them")
+
+        let otherDisplayRect = CGRect(x: -2560, y: -362, width: 2560, height: 1318)
+        let otherDisplayAnchors = WindowPresentation.backgroundWindowAnchors(
+            for: [window, agent],
+            excluding: agent,
+            in: [
+                .init(windowNumber: 9010, ownerPID: externalPID, layer: 0, alpha: 1, bounds: otherDisplayRect),
+                .init(windowNumber: window.windowNumber, ownerPID: ownPID, layer: 0, alpha: 1, bounds: externalRect),
+            ],
+            currentPID: ownPID
+        )
+        precondition(otherDisplayAnchors.isEmpty,
+                     "An external window on another display must not demote Settings")
+
+        let mixedDisplayAnchors = WindowPresentation.backgroundWindowAnchors(
+            for: [window, agent],
+            excluding: agent,
+            in: [
+                .init(windowNumber: 9011, ownerPID: externalPID, layer: 0, alpha: 1, bounds: externalRect),
+                .init(windowNumber: 9012, ownerPID: externalPID, layer: 0, alpha: 1, bounds: otherDisplayRect),
+                .init(windowNumber: window.windowNumber, ownerPID: ownPID, layer: 0, alpha: 1, bounds: externalRect),
+            ],
+            currentPID: ownPID
+        )
+        precondition(mixedDisplayAnchors.count == 1
+                     && mixedDisplayAnchors[0].window === window
+                     && mixedDisplayAnchors[0].anchorWindowNumber == 9011,
+                     "Settings covered on its own display must anchor below the covering window, not a window on another display")
         agent.close()
 
         // Closing Settings and then opening AI window must still survive the `.regular -> .accessory` policy downgrade.
