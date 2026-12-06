@@ -296,6 +296,7 @@
 "运行：%@" = "Ejecutar: %@";
 "这段文字在记忆文件里出现了多次，请多带一些上下文" = "Este fragmento aparece varias veces en el archivo de memoria. Incluye más texto de contexto";
 "进程执行超时" = "Se agotó el tiempo de espera del proceso";
+"进程管道读写失败" = "Error de lectura o escritura de la tubería del proceso";
 "进程输出超出 512 KiB 上限" = "La salida del proceso supera el límite de 512 KiB";
 "退出码 %@" = "Código de salida %@";
 "选择 Chrome 文件夹以允许读取书签。Asky 只读取书签文件，不读取浏览历史。" = "Selecciona la carpeta de Chrome para permitir la lectura de marcadores. Asky solo lee archivos de marcadores, no el historial de navegación.";
