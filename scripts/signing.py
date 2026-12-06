@@ -24,11 +24,11 @@ def sign_bundle(app, identity=DEFAULT_IDENTITY):
     name = check_identity(identity)
     timestamp = '--timestamp' if name.startswith('Developer ID Application:') else '--timestamp=none'
     repo = Path(__file__).resolve().parent.parent
-    for name in ('asky-mcp', 'kulahere-mcp'):
-        bridge = app / 'Contents/MacOS' / name
-        if bridge.exists() and not bridge.is_symlink():
+    for executable_name in ('asky-mcp', 'kulahere-mcp', 'asky-ocr'):
+        executable = app / 'Contents/MacOS' / executable_name
+        if executable.exists() and not executable.is_symlink():
             subprocess.run(['codesign', '--force', '--sign', identity, timestamp,
-                            '--options', 'runtime', str(bridge)], check=True)
+                            '--options', 'runtime', str(executable)], check=True)
     subprocess.run(['codesign', '--force', '--sign', identity, timestamp, '--options', 'runtime',
                     '--entitlements', str(repo / 'App/Asky.entitlements'), str(app)], check=True)
     subprocess.run(['codesign', '--verify', '--deep', '--strict', '--verbose=2', str(app)], check=True)
