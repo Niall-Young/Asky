@@ -3921,9 +3921,7 @@ private struct ReasoningEffortPicker: View {
 
     var body: some View {
         let effort = model.reasoningEffort
-        let label = effort.map {
-            String(format: NSLocalizedString("思考 · %@", comment: ""), $0.localizedTitle)
-        } ?? NSLocalizedString("思考强度", comment: "")
+        let label = effort?.localizedTitle ?? NSLocalizedString("思考强度", comment: "")
         Button { showing.toggle() } label: {
             HStack(alignment: .center, spacing: 4) {
                 Text(label)
