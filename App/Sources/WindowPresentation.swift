@@ -23,6 +23,13 @@ final class WindowPresentation: NSObject {
     private var pendingAlpha: CGFloat?
     private var pendingReveal: ((NSWindow, CGFloat) -> Void)?
     private var pendingBackgroundAnchors: [BackgroundWindowAnchor] = []
+    /// The window most recently presented while transitioning from another app.
+    private weak var presentedFromExternalAppWindow: NSWindow?
+    /// The external app that was frontmost right before `presentedFromExternalAppWindow` activated Asky.
+    private weak var previousExternalApp: NSRunningApplication?
+    /// Windows temporarily barred from AppKit's automatic key/main promotion while another
+    /// window is dismissing, so background windows stay where they are instead of jumping front.
+    private static var suppressedPromotionWindowIDs: Set<ObjectIdentifier> = []
     /// Window presented while downgrading `.regular -> .accessory`. macOS asynchronously
     /// deactivates the app when removing the Dock icon and hands focus back to the previous
     /// regular app; reassert once if that happens without a new user click.
@@ -41,6 +48,12 @@ final class WindowPresentation: NSObject {
             NotificationCenter.default.addObserver(self, selector: #selector(windowDismissed(_:)),
                                                    name: name, object: nil)
         }
+        NotificationCenter.default.addObserver(self, selector: #selector(windowDidBecomeKey(_:)),
+                                               name: NSWindow.didBecomeKeyNotification, object: nil)
+    }
+
+    static func allowsAutomaticKeyPromotion(for window: NSWindow) -> Bool {
+        !suppressedPromotionWindowIDs.contains(ObjectIdentifier(window))
     }
 
     /// Record a `.regular -> .accessory` policy downgrade so an immediately presented window
@@ -50,11 +63,23 @@ final class WindowPresentation: NSObject {
     }
 
     func show(_ window: NSWindow, level: NSWindow.Level = .normal, reveal: ((NSWindow, CGFloat) -> Void)? = nil) {
+        Self.suppressedPromotionWindowIDs.remove(ObjectIdentifier(window))
         if pendingWindow !== window { cancelPending() }
         // Only snapshot background windows when transitioning from another app; when Asky is
         // already active, ordering `window` front does not pull background windows up.
-        if !NSApp.isActive && pendingBackgroundAnchors.isEmpty {
-            pendingBackgroundAnchors = captureBackgroundWindowAnchors(excluding: window)
+        if !NSApp.isActive {
+            if pendingBackgroundAnchors.isEmpty {
+                pendingBackgroundAnchors = captureBackgroundWindowAnchors(excluding: window)
+            }
+            let currentPID = ProcessInfo.processInfo.processIdentifier
+            if let frontmost = NSWorkspace.shared.frontmostApplication,
+               frontmost.processIdentifier != currentPID {
+                previousExternalApp = frontmost
+            }
+            presentedFromExternalAppWindow = window
+        } else if window !== presentedFromExternalAppWindow {
+            presentedFromExternalAppWindow = nil
+            previousExternalApp = nil
         }
         let now = ProcessInfo.processInfo.systemUptime
         let afterPolicyDowngrade = now < policyDowngradeDeadline
@@ -95,6 +120,8 @@ final class WindowPresentation: NSObject {
         // A late activation notification must not take key focus from the
         // system password dialog once credential interaction has begun.
         clearPolicyReassertion()
+        presentedFromExternalAppWindow = nil
+        previousExternalApp = nil
         cancelPending()
     }
 
@@ -150,6 +177,8 @@ final class WindowPresentation: NSObject {
             return
         }
         clearPolicyReassertion()
+        presentedFromExternalAppWindow = nil
+        previousExternalApp = nil
         cancelPending()
     }
 
@@ -171,12 +200,119 @@ final class WindowPresentation: NSObject {
         }
     }
 
+    @objc private func windowDidBecomeKey(_ notification: Notification) {
+        guard pendingWindow == nil,
+              let keyWindow = notification.object as? NSWindow,
+              keyWindow !== presentedFromExternalAppWindow,
+              keyWindow.level == .normal,
+              keyWindow.parent == nil,
+              !keyWindow.isSheet else { return }
+        presentedFromExternalAppWindow = nil
+        previousExternalApp = nil
+    }
+
     @objc private func windowDismissed(_ notification: Notification) {
         guard let dismissed = notification.object as? NSWindow else { return }
         if dismissed === reassertWindow {
             clearPolicyReassertion()
         }
         if dismissed === pendingWindow { cancelPending() }
+        preserveBackgroundWindowsOnDismiss(of: dismissed)
+    }
+
+    private func preserveBackgroundWindowsOnDismiss(of dismissed: NSWindow) {
+        let wasPresentedFromExternalApp = (dismissed === presentedFromExternalAppWindow)
+        let rememberedExternalApp = wasPresentedFromExternalApp ? previousExternalApp : nil
+        if wasPresentedFromExternalApp {
+            presentedFromExternalAppWindow = nil
+            previousExternalApp = nil
+        }
+
+        guard NSApp.isActive,
+              dismissed.parent == nil,
+              !dismissed.isSheet,
+              dismissed.isKeyWindow || dismissed.isMainWindow || wasPresentedFromExternalApp else { return }
+
+        let otherVisibleNormalWindows = NSApp.windows.filter { other in
+            other !== dismissed
+                && other.isVisible
+                && !other.isMiniaturized
+                && other.level == .normal
+                && other.parent == nil
+                && !other.isSheet
+        }
+        guard !otherVisibleNormalWindows.isEmpty else { return }
+
+        let listing = Self.currentWindowList()
+        let anchors = Self.backgroundWindowAnchors(
+            for: otherVisibleNormalWindows,
+            excluding: dismissed,
+            in: listing
+        )
+        guard Self.shouldSuppressBackgroundPromotionOnDismiss(
+            wasPresentedFromExternalApp: wasPresentedFromExternalApp,
+            otherVisibleNormalWindowCount: otherVisibleNormalWindows.count,
+            anchoredBackgroundWindowCount: anchors.count
+        ) else { return }
+
+        let suppressedIDs = otherVisibleNormalWindows.map(ObjectIdentifier.init)
+        Self.suppressedPromotionWindowIDs.formUnion(suppressedIDs)
+
+        let targetApp: NSRunningApplication? = {
+            if let rememberedExternalApp, !rememberedExternalApp.isTerminated {
+                return rememberedExternalApp
+            }
+            guard let pid = Self.frontmostExternalOwnerPID(
+                in: listing,
+                isEligibleApp: { NSRunningApplication(processIdentifier: $0)?.activationPolicy == .regular }
+            ) else { return nil }
+            return NSRunningApplication(processIdentifier: pid)
+        }()
+        if let targetApp {
+            NSApp.yieldActivation(to: targetApp)
+            targetApp.activate()
+        }
+
+        WindowDiagnostics.shared.record("wp-dismiss-preserve-bg", window: dismissed, extra: [
+            ("fromExt", wasPresentedFromExternalApp ? "1" : "0"),
+            ("suppressed", "\(suppressedIDs.count)"),
+            ("anchors", "\(anchors.count)"),
+            ("yieldPID", targetApp.map { "\($0.processIdentifier)" } ?? "none"),
+        ])
+
+        let anchorEntries = anchors.map {
+            BackgroundWindowAnchor(window: $0.window, anchorWindowNumber: $0.anchorWindowNumber)
+        }
+        DispatchQueue.main.async { [weak self] in
+            for id in suppressedIDs {
+                Self.suppressedPromotionWindowIDs.remove(id)
+            }
+            self?.restoreBackgroundWindows(anchorEntries)
+        }
+    }
+
+    static func shouldSuppressBackgroundPromotionOnDismiss(
+        wasPresentedFromExternalApp: Bool,
+        otherVisibleNormalWindowCount: Int,
+        anchoredBackgroundWindowCount: Int
+    ) -> Bool {
+        guard otherVisibleNormalWindowCount > 0 else { return false }
+        return wasPresentedFromExternalApp || anchoredBackgroundWindowCount == otherVisibleNormalWindowCount
+    }
+
+    static func frontmostExternalOwnerPID(
+        in listing: [WindowListEntry],
+        currentPID: pid_t = ProcessInfo.processInfo.processIdentifier,
+        isEligibleApp: (pid_t) -> Bool = { _ in true }
+    ) -> pid_t? {
+        listing.first { entry in
+            entry.layer == 0
+                && entry.ownerPID != currentPID
+                && entry.alpha > 0
+                && entry.bounds.width > 0
+                && entry.bounds.height > 0
+                && isEligibleApp(entry.ownerPID)
+        }?.ownerPID
     }
 
     private func clearPolicyReassertion() {

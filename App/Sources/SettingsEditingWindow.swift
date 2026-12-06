@@ -18,6 +18,14 @@ extension NSWindow {
 /// End editing before dispatching an outside click, preserving the clicked control's action.
 @MainActor
 final class SettingsEditingWindow: NSWindow {
+    override var canBecomeKey: Bool {
+        super.canBecomeKey && WindowPresentation.allowsAutomaticKeyPromotion(for: self)
+    }
+
+    override var canBecomeMain: Bool {
+        super.canBecomeMain && WindowPresentation.allowsAutomaticKeyPromotion(for: self)
+    }
+
     override func performClose(_ sender: Any?) {
         if delegate?.windowShouldClose?(self) ?? true {
             close()

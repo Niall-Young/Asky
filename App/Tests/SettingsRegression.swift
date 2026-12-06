@@ -2014,6 +2014,62 @@ enum SettingsRegression {
                      && mixedDisplayAnchors[0].window === window
                      && mixedDisplayAnchors[0].anchorWindowNumber == 9011,
                      "Settings covered on its own display must anchor below the covering window, not a window on another display")
+
+        precondition(
+            WindowPresentation.shouldSuppressBackgroundPromotionOnDismiss(
+                wasPresentedFromExternalApp: true,
+                otherVisibleNormalWindowCount: 1,
+                anchoredBackgroundWindowCount: 1
+            ),
+            "Closing a window opened from an external app must suppress promoting a background Settings window"
+        )
+        precondition(
+            WindowPresentation.shouldSuppressBackgroundPromotionOnDismiss(
+                wasPresentedFromExternalApp: true,
+                otherVisibleNormalWindowCount: 1,
+                anchoredBackgroundWindowCount: 0
+            ),
+            "Closing a window opened from an external app must suppress promoting a Settings window on another display"
+        )
+        precondition(
+            WindowPresentation.shouldSuppressBackgroundPromotionOnDismiss(
+                wasPresentedFromExternalApp: false,
+                otherVisibleNormalWindowCount: 1,
+                anchoredBackgroundWindowCount: 1
+            ),
+            "Closing a window when all remaining normal windows are tucked behind external windows must suppress promoting them"
+        )
+        precondition(
+            !WindowPresentation.shouldSuppressBackgroundPromotionOnDismiss(
+                wasPresentedFromExternalApp: false,
+                otherVisibleNormalWindowCount: 1,
+                anchoredBackgroundWindowCount: 0
+            ),
+            "Closing AI window opened from foreground Settings must still allow Settings to regain key focus"
+        )
+        precondition(
+            !WindowPresentation.shouldSuppressBackgroundPromotionOnDismiss(
+                wasPresentedFromExternalApp: true,
+                otherVisibleNormalWindowCount: 0,
+                anchoredBackgroundWindowCount: 0
+            ),
+            "Suppression is unnecessary when no other visible normal windows exist"
+        )
+
+        let helperPID: pid_t = ownPID + 2
+        let frontmostExternal = WindowPresentation.frontmostExternalOwnerPID(
+            in: [
+                .init(windowNumber: 9100, ownerPID: ownPID, layer: 0, alpha: 1, bounds: externalRect),
+                .init(windowNumber: 9101, ownerPID: helperPID, layer: 0, alpha: 1, bounds: externalRect),
+                .init(windowNumber: 9102, ownerPID: externalPID, layer: 25, alpha: 1, bounds: externalRect),
+                .init(windowNumber: 9103, ownerPID: externalPID, layer: 0, alpha: 0, bounds: externalRect),
+                .init(windowNumber: 9104, ownerPID: externalPID, layer: 0, alpha: 1, bounds: externalRect),
+            ],
+            currentPID: ownPID,
+            isEligibleApp: { $0 == externalPID }
+        )
+        precondition(frontmostExternal == externalPID,
+                     "Dismissal handoff must pick the frontmost visible layer-0 regular external app")
         agent.close()
 
         // Closing Settings and then opening AI window must still survive the `.regular -> .accessory` policy downgrade.

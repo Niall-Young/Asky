@@ -11,8 +11,8 @@ final class AgentWindow: NSWindow {
     private var onResetToolbarPointerState: () -> Void = {}
     private var pendingComposerFocus = false
 
-    override var canBecomeKey: Bool { true }
-    override var canBecomeMain: Bool { true }
+    override var canBecomeKey: Bool { WindowPresentation.allowsAutomaticKeyPromotion(for: self) }
+    override var canBecomeMain: Bool { WindowPresentation.allowsAutomaticKeyPromotion(for: self) }
 
     func registerComposerTextView(_ textView: NSTextView, onFocusApplied: @escaping () -> Void = {}) {
         composerTextView = textView
