@@ -11,7 +11,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         switch self {
         case .search: NSLocalizedString("搜索与导航", comment: "")
         case .clipboard: NSLocalizedString("剪贴板", comment: "")
-        case .general: NSLocalizedString("通用", comment: "")
+        case .general: NSLocalizedString("基础设置", comment: "")
         case .model: NSLocalizedString("模型配置", comment: "")
         case .mcp: "MCP"
         case .data: NSLocalizedString("智能体", comment: "")
@@ -310,14 +310,27 @@ private struct SettingsSidebar: View {
     @Environment(\.colorScheme) private var scheme
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 0) {
-                sidebarGroup("Settings", pages: [.general, .search, .clipboard, .hotkey, .permissions])
-                sidebarGroup("智能配置", pages: [.model, .data, .sources, .mcp])
-                sidebarGroup("Tools", pages: [.aliases, .keywords, .terminal, .plugins])
-                sidebarGroup("Others", pages: [.about, .author])
+        VStack(spacing: 0) {
+            ZStack(alignment: .leading) {
+                SettingsTitlebarDragArea()
+                Text(NSLocalizedString("Settings", comment: ""))
+                    .font(.system(size: 16, weight: .medium))
+                    .foregroundStyle(ThemeColor.kText)
+                    .lineLimit(1)
+                    .padding(.horizontal, 26)
+                    .allowsHitTesting(false)
             }
-            .padding(.horizontal, 16).padding(.top, 8).padding(.bottom, 16)
+            .frame(height: 52)
+
+            ScrollView {
+                VStack(alignment: .leading, spacing: 0) {
+                    sidebarGroup("通用", pages: [.general, .search, .clipboard, .hotkey, .permissions])
+                    sidebarGroup("智能配置", pages: [.model, .data, .sources, .mcp])
+                    sidebarGroup("Tools", pages: [.aliases, .keywords, .terminal, .plugins])
+                    sidebarGroup("Others", pages: [.about, .author])
+                }
+                .padding(.horizontal, 16).padding(.top, 0).padding(.bottom, 16)
+            }
         }
         .background(SolidWindowPalette.sidebarBackground(scheme).ignoresSafeArea())
         .onChange(of: app.settingsTab) { _, _ in

@@ -140,7 +140,7 @@ final class SettingsSubpageChrome {
 }
 
 /// Transparent background drag area so empty header space drags the Settings window.
-private struct SettingsTitlebarDragArea: NSViewRepresentable {
+struct SettingsTitlebarDragArea: NSViewRepresentable {
     func makeNSView(context: Context) -> DragNSView { DragNSView() }
     func updateNSView(_ nsView: DragNSView, context: Context) {}
 

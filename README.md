@@ -37,7 +37,7 @@ Asky 是用 SwiftUI 与 AppKit 构建的 macOS 原生效率入口。搜索与剪
 - **剪贴板历史**：记录文本、富文本、图片与文件，支持本地 OCR 识别图片内文字，默认按名称/内容与 OCR 检索，并支持独立的 `txt` / `img` / `file` / `vid` / `src` 快捷指令筛选（可在“设置 › 剪贴板”中自定义）；支持颜色预览、自动粘贴、拖拽和自定义保留期限。
 - **AI 助手**：Swift 原生 Agent，支持兼容 OpenAI 的模型服务、联网检索、本地 Markdown 记忆（含用户可编辑的 `SOUL.md` 灵魂设定、`MEMORY.md` 索引与主题预召回）和持续对话。对话中可继续发送消息（先完成当前回复，再承接下一条）、添加附件、回复与引用、自然分条回复、填写原生表单，并展示 macOS 原生能力结果卡片（可一键跳转对应应用）或生成磨砂玻璃分享卡片；对话窗口左上角菜单可直达模型配置、人设、记忆和清空历史对话。
 - **系统与扩展**：按授权访问日历、提醒事项、备忘录、通讯录和地图；短信以草稿交给用户发送。支持 MCP 与 GitHub 插件，包括[飞书](https://github.com/Niall-Young/asky-plugin-lark)和 [Orca](https://github.com/Niall-Young/asky-plugin-orca)。
-- **原生体验与隐私**：适配系统外观和“减少动态效果”，macOS 26+ 支持液态玻璃；品牌色默认紫色，可在“设置 › 通用 › 外观”中切换为蓝、绿、红、粉、橙、黄；界面支持简体中文、繁體中文、English、日本語、한국어、Español、Français、Português 共 8 种语言。不向作者服务器上传用户数据，API Key 存于系统钥匙串。使用模型或外部工具时的数据处理见[隐私政策](PRIVACY.md)。
+- **原生体验与隐私**：适配系统外观和“减少动态效果”，macOS 26+ 支持液态玻璃；品牌色默认紫色，可在“设置 › 基础设置 › 外观”中切换为蓝、绿、红、粉、橙、黄；界面支持简体中文、繁體中文、English、日本語、한국어、Español、Français、Português 共 8 种语言。不向作者服务器上传用户数据，API Key 存于系统钥匙串。使用模型或外部工具时的数据处理见[隐私政策](PRIVACY.md)。
 
 <details>
 <summary><b>联网检索与 AI 配图</b></summary>
@@ -66,7 +66,7 @@ brew install --cask niall-young/asky/asky
 3. 在“设置 › 触发快捷键”中确认或录制全局快捷键（支持组合键，或双击 `⌃` / `⌥` / `⇧` / `⌘`）。
 4. 需要使用 AI 时，在“设置 › 智能配置 › 模型配置”填写 API Key，或配置兼容 OpenAI 的 Base URL 与模型名。
 
-界面语言可在“设置 › 通用 › 应用语言”中切换，重启后生效。不配置模型也能使用搜索、剪贴板与预览。日历、提醒事项、备忘录等系统功能会在首次使用时申请授权。Agent 不依赖 Node.js 或 Pi；只有旧版 JavaScript 插件需要本机 Node.js 22+，详见[插件开发](docs/plugins.md)。
+界面语言可在“设置 › 基础设置 › 应用语言”中切换，重启后生效。不配置模型也能使用搜索、剪贴板与预览。日历、提醒事项、备忘录等系统功能会在首次使用时申请授权。Agent 不依赖 Node.js 或 Pi；只有旧版 JavaScript 插件需要本机 Node.js 22+，详见[插件开发](docs/plugins.md)。
 
 ### 常用入口
 
@@ -157,7 +157,7 @@ Asky is a native macOS launcher built with SwiftUI and AppKit. Search and clipbo
 - **Clipboard history**: Save text, rich text, images, and files; run on-device OCR to index text inside images, search names/content and OCR by default, and filter with dedicated `txt` / `img` / `file` / `vid` / `src` commands (customizable in Settings › Clipboard); preview colors, paste automatically, drag items, and choose a retention period.
 - **AI assistant**: A native Swift agent with OpenAI-compatible model support, web research, local Markdown memory (including a user-editable `SOUL.md` persona file, `MEMORY.md` index, and topic pre-recall), and continuous conversation. Send follow-ups while a reply is generating (finishing the current reply first, then answering the next), attach files, reply to or quote messages, receive natural multi-bubble replies, fill out native forms in chat, view macOS capability result cards with one-click app handoff, and export frosted-glass share cards. The chat window’s top-left menu jumps straight to model settings, the persona, memory, or clearing chat history.
 - **System integration and extensions**: Authorized access to Calendar, Reminders, Notes, Contacts, and Maps; Messages are handed off as drafts for you to send. Supports MCP and GitHub plugins, including [Feishu](https://github.com/Niall-Young/asky-plugin-lark) and [Orca](https://github.com/Niall-Young/asky-plugin-orca).
-- **Native experience and privacy**: Follows system appearance and Reduce Motion, with Liquid Glass on macOS 26+. The brand color defaults to purple and can be switched to blue, green, red, pink, orange, or yellow in Settings › General › Appearance. The interface is available in Simplified Chinese, Traditional Chinese, English, Japanese, Korean, Spanish, French, and Portuguese. No user data is uploaded to author servers; API keys stay in Keychain. See the [Privacy Policy](PRIVACY.md) for data handling when using models or external tools.
+- **Native experience and privacy**: Follows system appearance and Reduce Motion, with Liquid Glass on macOS 26+. The brand color defaults to purple and can be switched to blue, green, red, pink, orange, or yellow in Settings › Basic Settings › Appearance. The interface is available in Simplified Chinese, Traditional Chinese, English, Japanese, Korean, Spanish, French, and Portuguese. No user data is uploaded to author servers; API keys stay in Keychain. See the [Privacy Policy](PRIVACY.md) for data handling when using models or external tools.
 
 <details>
 <summary><b>Web research and AI images</b></summary>
@@ -186,7 +186,7 @@ Once launched, Asky stays in the menu bar. Finish initial setup in Settings as n
 3. Confirm or record global shortcuts in Settings › Keyboard Shortcuts (key combinations, or double-tapping `⌃` / `⌥` / `⇧` / `⌘`).
 4. To use AI, enter your API key in Settings › AI Settings › Model Configuration, or configure an OpenAI-compatible Base URL and model name.
 
-Change the interface language in Settings › General › App language; it takes effect after restart. Search, clipboard, and preview work without a model. Calendar, Reminders, Notes, and other system integrations request authorization on first use. The Agent requires neither Node.js nor Pi; only legacy JavaScript plugins need local Node.js 22+, as described in the [plugin guide](docs/plugins.md).
+Change the interface language in Settings › Basic Settings › App language; it takes effect after restart. Search, clipboard, and preview work without a model. Calendar, Reminders, Notes, and other system integrations request authorization on first use. The Agent requires neither Node.js nor Pi; only legacy JavaScript plugins need local Node.js 22+, as described in the [plugin guide](docs/plugins.md).
 
 ### Common Shortcuts
 

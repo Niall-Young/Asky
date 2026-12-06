@@ -153,7 +153,7 @@ enum ApplicationLanguageRegression {
                       UserDefaults.standard.persistentDomain(forName: identifier)?["AppleLanguages"] == nil else {
                     fatalError("Follow System retained an app-specific override")
                 }
-                guard SettingsPage.general.title == (english ? "General" : "通用"),
+                guard SettingsPage.general.title == (english ? "Basic Settings" : "基础设置"),
                       NSLocalizedString("应用语言", comment: "") == (english ? "App language" : "应用语言"),
                       NSLocalizedString("退出 Asky", comment: "") == (english ? "Quit Asky" : "退出 Asky") else {
                     fatalError("native bundle localization mismatch")
