@@ -7,7 +7,7 @@ struct ChatImageTests {
     @Test func publicationChecksDecodeAllImagesRejectTinyIconsAndPopulateTheDisplayCache() async throws {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.protocolClasses = [ImageFixtureProtocol.self]
-        let service = ChatImageService(session: URLSession(configuration: configuration))
+        let service = ChatImageService(session: URLSession(configuration: configuration), policy: PublicFetchFixture.allowing())
         let root = "https://images.example/" + UUID().uuidString + "/"
         let good = URL(string: root + "good.png")!
         let tiny = URL(string: root + "tiny.png")!
@@ -26,7 +26,7 @@ struct ChatImageTests {
     @Test func probeIllustrationsReturnsRealDimensionsAndSeparatesRejectionsFromTimeouts() async throws {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.protocolClasses = [ImageFixtureProtocol.self]
-        let service = ChatImageService(session: URLSession(configuration: configuration))
+        let service = ChatImageService(session: URLSession(configuration: configuration), policy: PublicFetchFixture.allowing())
         let root = "https://images.example/" + UUID().uuidString + "/"
         let good = URL(string: root + "good.png")!
         let tiny = URL(string: root + "tiny.png")!
@@ -53,7 +53,7 @@ struct ChatImageTests {
     @Test func publicationDeadlineKeepsGoodImagesAndCancelsSlowReads() async throws {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.protocolClasses = [ImageFixtureProtocol.self]
-        let service = ChatImageService(session: URLSession(configuration: configuration))
+        let service = ChatImageService(session: URLSession(configuration: configuration), policy: PublicFetchFixture.allowing())
         let good = URL(string: "https://images.example/good.png")!
         let slow = URL(string: "https://images.example/slow.png")!
         let start = ContinuousClock.now

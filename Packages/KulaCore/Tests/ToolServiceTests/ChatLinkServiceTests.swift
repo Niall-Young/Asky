@@ -99,7 +99,7 @@ final class ChatLinkServiceTests: XCTestCase {
         LinkFixtureProtocol.reset()
         let config = URLSessionConfiguration.ephemeral
         config.protocolClasses = [LinkFixtureProtocol.self]
-        let service = ChatLinkService(configuration: config)
+        let service = ChatLinkService(configuration: config, policy: PublicFetchFixture.allowing(shapeAllows: { _ in true }))
 
         let url1 = URL(string: "https://fast.example.test/post-1")!
         let url2 = URL(string: "https://fast.example.test/post-2")!
@@ -120,7 +120,7 @@ final class ChatLinkServiceTests: XCTestCase {
         LinkFixtureProtocol.reset()
         let config = URLSessionConfiguration.ephemeral
         config.protocolClasses = [LinkFixtureProtocol.self]
-        let service = ChatLinkService(configuration: config)
+        let service = ChatLinkService(configuration: config, policy: PublicFetchFixture.allowing(shapeAllows: { _ in true }))
 
         let url = URL(string: "https://m.kr-fixture.test/p/4024942758268804")!
         service.seed(fromTool: "web_search", output: [
