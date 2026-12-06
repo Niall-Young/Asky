@@ -1098,7 +1098,7 @@ struct ChatFormTemporalPopover: View {
         case 2: 172
         default: 236
         }
-        return CGSize(width: width, height: 236)
+        return CGSize(width: width, height: 238)
     }
 
     var body: some View {
@@ -1157,7 +1157,7 @@ struct ChatFormTimeRangePopover: View {
         case 2: 204
         default: 248
         }
-        return CGSize(width: width, height: 286)
+        return CGSize(width: width, height: 288)
     }
 
     private var currentRange: (start: [Int], end: [Int]?) {
@@ -1444,7 +1444,9 @@ private struct ChatFormRangeTabPill: View {
     }
 }
 
-private struct ChatFormTimeColumn: View {
+struct ChatFormTimeColumn: View {
+    static let headerFontSize: CGFloat = 13
+
     let unit: ChatForm.TimeUnit
     let range: ClosedRange<Int>
     let selected: Int?
@@ -1461,9 +1463,12 @@ private struct ChatFormTimeColumn: View {
         let brandColor = BrandTheme.shared.color
         VStack(spacing: 6) {
             Text(NSLocalizedString(unit.label, comment: ""))
-                .font(.system(size: 11, weight: .medium))
+                .font(.system(size: Self.headerFontSize, weight: .medium))
                 .foregroundStyle(ThemeColor.kTextSubtlest)
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
                 .frame(maxWidth: .infinity)
+                .background(ChatFormControlMarker(id: "chat-form-time-header-\(unit.rawValue)"))
 
             ChatFormTimeScrollList(
                 unit: unit,

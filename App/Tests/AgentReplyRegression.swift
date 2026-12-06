@@ -2745,6 +2745,29 @@ enum AgentReplyRegression {
             precondition(shot.terminationStatus == 0)
         }
         if testingTime {
+            func verifyTimeColumnHeaders(_ units: [String], in root: NSView, context: String) {
+                precondition(ChatFormTimeColumn.headerFontSize == 13,
+                             "\(context): ChatFormTimeColumn header font size must be 13pt (got \(ChatFormTimeColumn.headerFontSize))")
+                let overlay = findMarker("form-picker-overlay", in: root)
+                let overlayRect = overlay.convert(overlay.bounds, to: nil)
+                for unit in units {
+                    let header = findMarker("chat-form-time-header-\(unit)", in: root)
+                    let headerRect = header.convert(header.bounds, to: nil)
+                    let headerHeight = header.bounds.height
+                    precondition(headerHeight >= 15 && headerHeight <= 22,
+                                 "\(context): \(unit) header must render as a single 13pt line (height=\(headerHeight))")
+                    precondition(overlayRect.insetBy(dx: -1, dy: -1).contains(headerRect),
+                                 "\(context): \(unit) header \(headerRect) must stay inside overlay \(overlayRect)")
+                    if let cell = allViews(root).first(where: { $0.identifier?.rawValue.hasPrefix("chat-form-unit-\(unit)-") == true }),
+                       let scroll = cell.enclosingScrollView {
+                        let scrollRect = scroll.convert(scroll.bounds, to: nil)
+                        precondition(headerRect.minY >= scrollRect.maxY - 1,
+                                     "\(context): \(unit) header \(headerRect) must sit above scroll list \(scrollRect) without overlap")
+                        precondition(overlayRect.insetBy(dx: -1, dy: -1).contains(scrollRect),
+                                     "\(context): \(unit) scroll list \(scrollRect) must not be clipped by overlay \(overlayRect)")
+                    }
+                }
+            }
             if testingComponents {
                 model.formValues[messageID]?["time"] = ["14:30:45"]
                 model.formValues[messageID]?["countdown"] = ["03:30"]
@@ -2786,6 +2809,7 @@ enum AgentReplyRegression {
                     let dtTriggerRect = dtTrigger.convert(dtTrigger.bounds, to: nil)
                     precondition(abs(dtOverlayRect.minX - dtTriggerRect.minX) <= 2.5,
                                  "Datetime picker overlay must be left-aligned with its trigger (overlay=\(dtOverlayRect.minX), trigger=\(dtTriggerRect.minX))")
+                    verifyTimeColumnHeaders(["hour", "minute"], in: window.contentView!, context: "ChatFormDateTimePopover(\(schemeName))")
                     if schemeName == "dark" {
                         let content = window.contentView!
                         let day26 = findMarker("chat-form-day-2026-11-26", in: content)
@@ -2814,6 +2838,7 @@ enum AgentReplyRegression {
                     try await Task.sleep(for: .milliseconds(380))
                     precondition(!hasPopoverWindow(), "Datetime range picker must use in-window morphing glass overlay, not NSPopover")
                     precondition(hasOverlay(in: window.contentView!), "Clicking range trigger must open morphing glass overlay")
+                    verifyTimeColumnHeaders(["hour", "minute"], in: window.contentView!, context: "ChatFormDateTimeRangePopover(\(schemeName))")
                     if schemeName == "dark" {
                         let content = window.contentView!
                         // Picking a start time >= existing end (14:00 – 15:00 -> start 16:00) must accept start and clear end.
@@ -2916,6 +2941,7 @@ enum AgentReplyRegression {
                     try await Task.sleep(for: .milliseconds(380))
                     precondition(!hasPopoverWindow(), "Time picker must use in-window morphing glass overlay, not NSPopover")
                     precondition(hasOverlay(in: window.contentView!), "Clicking time trigger must open morphing glass overlay")
+                    verifyTimeColumnHeaders(["hour", "minute", "second"], in: window.contentView!, context: "ChatFormTemporalPopover(\(schemeName))")
                     if schemeName == "dark" {
                         let content = window.contentView!
                         let minuteCell = findMarker("chat-form-unit-minute-31", in: content)
