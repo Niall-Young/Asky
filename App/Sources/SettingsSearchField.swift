@@ -1,4 +1,5 @@
 import SwiftUI
+import Theme
 
 struct SettingsSearchField: View {
     @Binding var query: String
@@ -9,7 +10,7 @@ struct SettingsSearchField: View {
 
     var body: some View {
         HStack(spacing: 8) {
-            Image(mingCute: "magnifyingglass").foregroundStyle(.secondary)
+            Image(mingCute: "magnifyingglass").foregroundStyle(ThemeColor.kIconSubtle)
                 .accessibilityHidden(true)
             TextField(NSLocalizedString(placeholder, comment: ""), text: $query)
                 .textFieldStyle(.plain)
@@ -19,7 +20,7 @@ struct SettingsSearchField: View {
                 Button {
                     query = ""
                 } label: {
-                    Image(mingCute: "xmark.circle.fill").foregroundStyle(.secondary)
+                    Image(mingCute: "xmark.circle.fill").foregroundStyle(ThemeColor.kIconSubtle)
                 }
                 .buttonStyle(.pressless)
                 .accessibilityLabel(NSLocalizedString("清除搜索", comment: ""))

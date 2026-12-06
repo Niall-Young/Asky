@@ -2,6 +2,7 @@
 import AppKit
 import Contracts
 import SwiftUI
+import Theme
 import ToolService
 
 /// Exercises real confirmation UI with adapter-shaped fixtures, without initializing tools.
@@ -16,7 +17,7 @@ enum ConfirmationPreviews {
         let host = NSHostingView(rootView: VStack(alignment: .leading, spacing: 24) {
             Text("asky").font(.title2)
             Divider()
-            Text("APP 应用").foregroundStyle(.secondary)
+            Text("APP 应用").foregroundStyle(ThemeColor.kTextSubtle)
             Text("关闭 Asky").font(.title3)
             Spacer()
         }.padding(28).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)

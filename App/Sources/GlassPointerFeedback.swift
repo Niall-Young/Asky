@@ -7,7 +7,7 @@ import Theme
 /// additive white, matching Settings, Launcher, Clipboard, and AI surfaces consistently.
 /// Pressing never changes color or size anywhere in the app: only hover illuminates a surface.
 enum InteractionHighlight {
-    static let lightInk = Color(.sRGB, red: 0x0E / 255.0, green: 0x0F / 255.0, blue: 0x11 / 255.0)
+    static let lightInk = ThemeColor.kText.color(for: .light, opaque: true)
 
     static func hoverFill(for scheme: ColorScheme) -> Color {
         ThemeColor.kInteractionHover.color(for: scheme)

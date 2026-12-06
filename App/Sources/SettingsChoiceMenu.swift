@@ -672,7 +672,7 @@ private struct SettingsChoiceOverlayView: View {
             VStack(spacing: 0) {
                 searchHeader
                 Rectangle()
-                    .fill(Color.primary.opacity(0.08))
+                    .fill(ThemeColor.kBorder)
                     .frame(height: SettingsChoiceLayout.searchDividerHeight)
                     .accessibilityHidden(true)
                 searchableListContent
@@ -751,7 +751,7 @@ private struct SettingsChoiceOverlayView: View {
         .frame(height: SettingsChoiceLayout.searchBarHeight)
         .background(
             RoundedRectangle(cornerRadius: SettingsChoiceLayout.rowCornerRadius)
-                .fill(Color.primary.opacity(0.06))
+                .fill(ThemeColor.kBackgroundNeutral)
         )
         .padding(.horizontal, SettingsChoiceLayout.menuPadding)
         .padding(.top, SettingsChoiceLayout.menuPadding)

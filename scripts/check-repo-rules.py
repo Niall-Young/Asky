@@ -278,6 +278,117 @@ def check_no_press_feedback(root: Path) -> list[str]:
     return errors
 
 
+COLOR_RAW_ALLOWLIST_FILES = {
+    'BrandColor.swift',
+    'SurfaceWindow.swift',
+    'LauncherFunctionIcon.swift',
+    'ChatShareCard.swift',
+    'ClipboardColor.swift',
+}
+
+# Minimal symbol/block-scoped exemptions for visual-domain palettes embedded inside larger files.
+COLOR_RAW_ALLOWLIST_BLOCKS: dict[str, tuple[re.Pattern[str], ...]] = {
+    'ChatMarkdownView.swift': (re.compile(r'\bprivate\s+enum\s+ChatSyntaxPalette\b'),),
+    'AgentSettingsView.swift': (re.compile(r'\bvar\s+fallbackBaseColors\s*:\s*\[Color\]'),),
+    'ContentPreviewWindow.swift': (re.compile(r'\bprivate\s+static\s+func\s+dynamic\s*\(\s*_\s+light\s*:\s*UInt32'),),
+}
+
+SETTINGS_PALETTE_ALLOWED_FILES = {
+    'AboutSettings.swift',
+    'AgentSettingsView.swift',
+    'AliasSettings.swift',
+    'CommandSettings.swift',
+    'PermissionSettings.swift',
+    'PluginSettings.swift',
+    'SettingsChoiceMenu.swift',
+    'SettingsDialog.swift',
+    'SettingsExclusionList.swift',
+    'SettingsMoreMenu.swift',
+    'SettingsSearchField.swift',
+    'SettingsStyle.swift',
+    'SettingsView.swift',
+}
+
+
+def _find_brace_block_spans(source: str, header_patterns: tuple[re.Pattern[str], ...]) -> list[tuple[int, int]]:
+    spans: list[tuple[int, int]] = []
+    for pattern in header_patterns:
+        for match in pattern.finditer(source):
+            open_idx = source.find('{', match.end())
+            if open_idx == -1:
+                continue
+            depth = 0
+            idx = open_idx
+            while idx < len(source):
+                ch = source[idx]
+                if ch == '{':
+                    depth += 1
+                elif ch == '}':
+                    depth -= 1
+                    if depth == 0:
+                        spans.append((open_idx, idx + 1))
+                        break
+                idx += 1
+    return spans
+
+
+def check_color_token_discipline(root: Path) -> list[str]:
+    """Rule E10: Enforce ThemeColor / SolidWindowPalette / BrandTheme layering and block stray hardcoded colors."""
+    errors: list[str] = []
+    app_sources = root / 'App/Sources'
+    if not app_sources.exists():
+        return errors
+
+    unconditional_forbidden = [
+        (re.compile(r'\.foregroundStyle\(\s*\.secondary\s*\)'),
+         'bare .foregroundStyle(.secondary) (use ThemeColor.kTextSubtle / kTextSubtlest / kIconSubtle)'),
+        (re.compile(r'\.foregroundStyle\(\s*\.primary\s*\)'),
+         'bare .foregroundStyle(.primary) (use ThemeColor.kText)'),
+        (re.compile(r'\bColor\.primary\.opacity\s*\('),
+         'bare Color.primary.opacity(...) (use ThemeColor.kInteractionHover / kBorder / kBackgroundNeutral)'),
+    ]
+    raw_color_forbidden = [
+        (re.compile(r'\bColor\(\s*\.sRGB\b'), 'raw Color(.sRGB, ...)'),
+        (re.compile(r'\bColor\(\s*red\s*:'), 'raw Color(red: ...)'),
+        (re.compile(r'\bColor\(\s*white\s*:'), 'raw Color(white: ...)'),
+        (re.compile(r'\bNSColor\(\s*srgbRed\s*:'), 'raw NSColor(srgbRed: ...)'),
+        (re.compile(r'\bNSColor\(\s*red\s*:'), 'raw NSColor(red: ...)'),
+        (re.compile(r'\bNSColor\(\s*white\s*:'), 'raw NSColor(white: ...)'),
+        (re.compile(r'\bNSColor\(\s*(?:calibrated|device)(?:Red|White)\s*:'), 'raw calibrated/device NSColor(...)'),
+    ]
+    settings_palette_re = re.compile(r'\bSettingsPalette\b')
+
+    for path in sorted(app_sources.rglob('*.swift')):
+        source = strip_swift_line_comments(path.read_text(encoding='utf-8'))
+        rel = path.relative_to(root)
+
+        for pattern, label in unconditional_forbidden:
+            for match in pattern.finditer(source):
+                line = source.count('\n', 0, match.start()) + 1
+                errors.append(f'{rel}:{line}: {label} is forbidden')
+
+        if path.name not in SETTINGS_PALETTE_ALLOWED_FILES:
+            for match in settings_palette_re.finditer(source):
+                line = source.count('\n', 0, match.start()) + 1
+                errors.append(
+                    f'{rel}:{line}: non-Settings module must not depend on SettingsPalette (use SolidWindowPalette or BrandTheme)'
+                )
+
+        if path.name in COLOR_RAW_ALLOWLIST_FILES:
+            continue
+
+        exempt_spans = _find_brace_block_spans(source, COLOR_RAW_ALLOWLIST_BLOCKS.get(path.name, ()))
+        for pattern, label in raw_color_forbidden:
+            for match in pattern.finditer(source):
+                if any(start <= match.start() < end for start, end in exempt_spans):
+                    continue
+                line = source.count('\n', 0, match.start()) + 1
+                errors.append(
+                    f'{rel}:{line}: {label} is forbidden outside allowlisted palette domains (use ThemeColor / SolidWindowPalette / BrandTheme)'
+                )
+    return errors
+
+
 def run_all_checks(root: Path) -> list[str]:
     checks = [
         check_toolservice_boundary,
@@ -289,6 +400,7 @@ def run_all_checks(root: Path) -> list[str]:
         check_doc_script_references,
         check_core_localization_parity,
         check_no_press_feedback,
+        check_color_token_discipline,
     ]
     errors: list[str] = []
     for check in checks:
@@ -304,7 +416,7 @@ def main() -> int:
     if errors:
         print('\n'.join(errors), file=sys.stderr)
         return 1
-    print('PASS: all repository rule checks passed (E1-E9)')
+    print('PASS: all repository rule checks passed (E1-E10)')
     return 0
 
 

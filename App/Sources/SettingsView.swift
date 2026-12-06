@@ -150,7 +150,7 @@ private struct HotKeySettings: View {
                 SettingsButton(NSLocalizedString("恢复默认", comment: "")) { _ = reset() }
             }
             if !status.isEmpty, status != NSLocalizedString("已注册", comment: "") {
-                Text(status).font(.system(size: 14)).foregroundStyle(.secondary)
+                Text(status).font(.system(size: 14)).foregroundStyle(ThemeColor.kTextSubtle)
             }
         }
     }
@@ -689,10 +689,7 @@ final class HotKeyRecorderField: NSView {
     }
 
     override func draw(_ dirtyRect: NSRect) {
-        let isDark = effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
-        let ink = isDark
-            ? NSColor(srgbRed: 0.95, green: 0.95, blue: 0.97, alpha: 1)
-            : NSColor(srgbRed: 0.09, green: 0.095, blue: 0.11, alpha: 1)
+        let ink = ThemeColor.kText.nsColor(for: effectiveAppearance, opaque: true)
 
         // Parse active modifiers & key from stored label (or live flags while recording)
         let parsed = Self.parse(label)
@@ -700,9 +697,7 @@ final class HotKeyRecorderField: NSView {
         let keyText: String = recording ? "" : parsed.key
 
         let accent = ink
-        let muted = isDark
-            ? NSColor.white.withAlphaComponent(0.26)
-            : NSColor.black.withAlphaComponent(0.26)
+        let muted = ThemeColor.kTextDisabled.nsColor(for: effectiveAppearance)
         let font = NSFont.systemFont(ofSize: 13.5, weight: .medium)
 
         var x = bounds.minX + 14
@@ -784,7 +779,7 @@ private struct GeneralSettings: View {
                 ))
                 if loginStatus == .requiresApproval {
                     Text(NSLocalizedString("请在系统设置中允许 Asky 登录时启动。", comment: ""))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(ThemeColor.kTextSubtle)
                     SettingsButton(NSLocalizedString("打开登录项设置…", comment: "")) {
                         ToolService.openLoginItemSettings()
                     }
@@ -827,7 +822,7 @@ private struct GeneralSettings: View {
                 }
                 if app.preferences.language != app.launchLanguage {
                     Text(NSLocalizedString("已保存，下次启动生效。", comment: ""))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(ThemeColor.kTextSubtle)
                 }
             }
         }
@@ -1358,7 +1353,7 @@ private struct SourceSettings: View {
                 Section {
                     if displayedFolders.isEmpty {
                         Text(NSLocalizedString(foldersLoaded ? "未找到文件夹，请先在 Apple 备忘录中添加账户或创建文件夹，再刷新" : "连接备忘录后，选择允许 AI 访问的文件夹", comment: ""))
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(ThemeColor.kTextSubtle)
                     }
                     let accounts = Array(Set(displayedFolders.map(\.account))).sorted()
                     ForEach(accounts, id: \.self) { account in
@@ -1373,11 +1368,11 @@ private struct SourceSettings: View {
                                     HStack {
                                         Label { Text(folder.folder) } icon: { Image(mingCute: "folder") }
                                         if foldersLoaded && !availableFolders.contains(folder) {
-                                            Text(NSLocalizedString("未找到，请取消选择或刷新", comment: "")).foregroundStyle(.secondary)
+                                            Text(NSLocalizedString("未找到，请取消选择或刷新", comment: "")).foregroundStyle(ThemeColor.kTextSubtle)
                                         }
                                     }
                                     if !account.isEmpty {
-                                        Text(account).font(.system(size: 14)).foregroundStyle(.secondary)
+                                        Text(account).font(.system(size: 14)).foregroundStyle(ThemeColor.kTextSubtle)
                                     }
                                 }
                             }
@@ -1468,7 +1463,7 @@ private struct ModelSettingsView: View {
                 }
                 LabeledContent(NSLocalizedString("API 地址", comment: "")) {
                     Text(preset.baseURL).font(.system(size: 14, design: .monospaced))
-                        .foregroundStyle(.secondary).textSelection(.enabled)
+                        .foregroundStyle(ThemeColor.kTextSubtle).textSelection(.enabled)
                 }
             } else {
                 SettingsTextField(NSLocalizedString("API 地址", comment: ""), text: $draft.baseURL, prompt: Text("https://api.example.com/v1"))
@@ -1477,7 +1472,7 @@ private struct ModelSettingsView: View {
             SettingsSecureField(NSLocalizedString("API Key", comment: ""), text: $key,
                                 prompt: Text(NSLocalizedString(canReuseKey ? "已保存，留空不变" : "输入 API Key", comment: "")))
             HStack {
-                Text(statusText).font(.system(size: 14)).foregroundStyle(.secondary)
+                Text(statusText).font(.system(size: 14)).foregroundStyle(ThemeColor.kTextSubtle)
                 Spacer()
                 SettingsButton(actionTitle, isLoading: saving || checking, isComplete: checked,
                                loadingTitle: NSLocalizedString(saving ? "保存中…" : "检查中…", comment: "")) {

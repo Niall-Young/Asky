@@ -24,7 +24,7 @@ enum ChatFormPalette {
     /// Softened monochrome border shared by focused inputs, active triggers, and selected options.
     static func selectedBorder(_ scheme: ColorScheme, contrast: ColorSchemeContrast = .standard, active: Bool = true) -> Color {
         if active {
-            return SettingsPalette.focusBorder(scheme, contrast: contrast)
+            return SolidWindowPalette.focusBorder(scheme, contrast: contrast)
         }
         let boost: Double = contrast == .increased ? 0.16 : 0
         let base: Double = scheme == .dark ? 0.16 : 0.14
@@ -355,7 +355,7 @@ private struct ChatFormOptionRow: View {
         if !active {
             return selected
                 ? ThemeColor.kTextSubtle.color(for: scheme)
-                : ThemeColor("textDisabled").color(for: scheme)
+                : ThemeColor.kTextDisabled.color(for: scheme)
         }
         if selected || hovered {
             return ThemeColor.kText.color(for: scheme)
@@ -370,11 +370,11 @@ private struct ChatFormOptionRow: View {
         if !active {
             return (scheme == .dark ? Color.white : Color.black).opacity(0.32)
         }
-        return SettingsPalette.brandTint(scheme)
+        return BrandTheme.shared.color.color(for: scheme)
     }
 
     private var selectedBadgeForeground: Color {
-        active ? SettingsPalette.brandForeground(scheme) : ThemeColor("textInverted").color(for: scheme)
+        active ? BrandTheme.shared.color.foreground(for: scheme) : ThemeColor.kTextInverted.color(for: scheme)
     }
 
     var body: some View {
@@ -1977,13 +1977,13 @@ private struct ChatFormSubmitButton: View {
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: ChatFormMetrics.submitCornerRadius, style: ChatFormMetrics.submitCornerStyle)
         let isHovered = hovered && enabled
-        let tint = SettingsPalette.brandTint(scheme)
+        let tint = BrandTheme.shared.color.color(for: scheme)
         let fillOpacity: Double = enabled ? (isHovered ? 0.90 : 1) : 0.45
 
         Button(action: action) {
             Text(title)
                 .font(.system(size: 14, weight: .medium))
-                .foregroundStyle(SettingsPalette.brandForeground(scheme).opacity(enabled ? 1 : 0.65))
+                .foregroundStyle(BrandTheme.shared.color.foreground(for: scheme).opacity(enabled ? 1 : 0.65))
                 .padding(.horizontal, 16)
                 .frame(minWidth: 96)
                 .frame(height: ChatFormMetrics.controlHeight)

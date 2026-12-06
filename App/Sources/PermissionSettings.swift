@@ -83,7 +83,7 @@ struct PermissionSettings: View {
                     .padding(.vertical, 4)
                 }
                 HStack(spacing: 12) {
-                    permissionIcon("bookmark", color: .blue)
+                    permissionIcon("bookmark", color: ToolIconPalette.blue)
                     VStack(alignment: .leading, spacing: 4) {
                         Text(NSLocalizedString("Chrome 书签与链接搜索", comment: ""))
                         Text(NSLocalizedString(app.chromeBookmarkAccessState?.rawValue ?? "正在检查…", comment: ""))

@@ -12,7 +12,7 @@ struct AliasSettings: View {
         SettingsForm {
             Section {
                 if app.preferences.aliases.isEmpty {
-                    Text(label("暂无别名")).foregroundStyle(.secondary)
+                    Text(label("暂无别名")).foregroundStyle(ThemeColor.kTextSubtle)
                 }
                 ForEach(app.preferences.aliases) { item in
                     HStack(spacing: 12) {
@@ -20,7 +20,7 @@ struct AliasSettings: View {
                         VStack(alignment: .leading, spacing: 2) {
                             Text(AliasDraft.displayName(kind: item.kind, target: item.target)).lineLimit(1)
                             Text(label(item.kind == "app" ? "应用" : "快捷指令"))
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(ThemeColor.kTextSubtle)
                         }
                         Spacer(minLength: 12)
                         AliasChip(text: item.alias)
@@ -170,7 +170,7 @@ private struct AliasEditor: View {
         LabeledContent(label("快捷指令")) {
             HStack(spacing: 8) {
                 if shortcutChoices.isEmpty && !loadingShortcuts {
-                    Text(label("暂无快捷指令")).foregroundStyle(.secondary)
+                    Text(label("暂无快捷指令")).foregroundStyle(ThemeColor.kTextSubtle)
                 } else {
                     SettingsChoice(selection: $draft.target, options:
                         [("", label("请选择"))] + shortcutChoices.map { ($0, $0) },

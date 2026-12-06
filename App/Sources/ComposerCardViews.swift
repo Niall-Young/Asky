@@ -837,18 +837,15 @@ struct ComposerQuoteBanner: View {
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
     private var surfaceFill: Color {
-        if reduceTransparency {
-            return colorScheme == .dark ? Color(white: 0.22) : Color(white: 0.92)
-        }
-        return colorScheme == .dark ? Color.white.opacity(0.085) : Color.black.opacity(0.05)
+        SolidWindowPalette.composerSurfaceFill(colorScheme, reduceTransparency: reduceTransparency)
     }
 
     private var borderStroke: Color {
-        colorScheme == .dark ? Color.white.opacity(0.08) : Color.black.opacity(0.06)
+        SolidWindowPalette.composerSurfaceBorder(colorScheme)
     }
 
     private var dividerColor: Color {
-        colorScheme == .dark ? Color.white.opacity(0.08) : Color.black.opacity(0.07)
+        SolidWindowPalette.composerSurfaceDivider(colorScheme)
     }
 
     var body: some View {
@@ -1096,13 +1093,11 @@ private struct MuseFileTile: View {
     private var fileName: String { URL(filePath: attachment.path).lastPathComponent }
 
     private var surfaceFill: Color {
-        if reduceTransparency {
-            return colorScheme == .dark ? Color(white: 0.22) : Color(white: 0.92)
-        }
-        if colorScheme == .dark {
-            return Color.white.opacity(hovering ? 0.12 : 0.085)
-        }
-        return Color.black.opacity(hovering ? 0.08 : 0.05)
+        SolidWindowPalette.composerSurfaceFill(
+            colorScheme,
+            reduceTransparency: reduceTransparency,
+            hovered: hovering
+        )
     }
 
     var body: some View {
@@ -1147,13 +1142,12 @@ private struct MusePastedTextTile: View {
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
     private var surfaceFill: Color {
-        if reduceTransparency {
-            return colorScheme == .dark ? Color(white: 0.22) : Color(white: 0.94)
-        }
-        if colorScheme == .dark {
-            return Color.white.opacity(hovering ? 0.12 : 0.085)
-        }
-        return Color.black.opacity(hovering ? 0.075 : 0.048)
+        SolidWindowPalette.composerSurfaceFill(
+            colorScheme,
+            reduceTransparency: reduceTransparency,
+            hovered: hovering,
+            lighterFallback: true
+        )
     }
 
     private var trimmedSnippet: String {
@@ -1749,9 +1743,7 @@ private struct SentTactileFileCard: View {
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: 14, style: .continuous)
-        let cardFill = colorScheme == .dark
-            ? Color(white: hovering ? 0.22 : 0.18)
-            : Color(white: hovering ? 0.98 : 0.955)
+        let cardFill = SolidWindowPalette.sentFileCardFill(colorScheme, hovered: hovering)
         let neutralIconColor = ThemeColor.kIconSubtle.color(for: colorScheme)
         let neutralBadgeTextColor = ThemeColor.kTextSubtle.color(for: colorScheme)
         let neutralBadgeFill = colorScheme == .dark ? Color.white.opacity(0.08) : Color.black.opacity(0.06)
@@ -1848,9 +1840,7 @@ private struct SentDogEarNoteCard: View {
         let height: CGFloat = compact ? 86 : 94
         let dogEarSize: CGFloat = compact ? 15 : 18
         let shape = DogEarCardShape(cornerRadius: 14, foldSize: dogEarSize)
-        let paperFill = colorScheme == .dark
-            ? Color(.sRGB, red: 0.19, green: 0.19, blue: 0.19)
-            : Color(red: 0.995, green: 0.992, blue: 0.978)
+        let paperFill = SolidWindowPalette.sentNoteCardFill(colorScheme)
 
         ZStack(alignment: .bottomLeading) {
             Text(trimmed)

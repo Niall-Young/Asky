@@ -185,7 +185,7 @@ private struct CompatibleGlassButtonStyle: ViewModifier {
 
     @ViewBuilder
     func body(content: Content) -> some View {
-        let tint = SettingsPalette.brandTint(scheme)
+        let tint = BrandTheme.shared.color.color(for: scheme)
         if #available(macOS 26, *), !SurfaceCompatibility.useLegacyMaterial {
             if prominent { content.buttonStyle(.glassProminent).tint(tint) }
             else { content.buttonStyle(.glass) }
@@ -207,9 +207,9 @@ private struct LegacyProminentButtonStyle: ButtonStyle {
     @State private var hovered = false
 
     func makeBody(configuration: Configuration) -> some View {
-        let baseFill = SettingsPalette.brandTint(scheme)
+        let baseFill = BrandTheme.shared.color.color(for: scheme)
         let fillOpacity: Double = !enabled ? 0.35 : hovered ? 0.90 : 1.0
-        let labelColor = SettingsPalette.brandForeground(scheme).opacity(enabled ? 0.98 : 0.65)
+        let labelColor = BrandTheme.shared.color.foreground(for: scheme).opacity(enabled ? 0.98 : 0.65)
         configuration.label
             .font(.system(size: 13, weight: .medium))
             .foregroundStyle(labelColor)
@@ -303,18 +303,18 @@ final class LegacyCompatibleButton: NSButton {
         case .none:
             return
         case .prominent:
-            let base = NSColor(SettingsPalette.brandTint(legacyScheme))
-            let foreground = NSColor(SettingsPalette.brandForeground(legacyScheme))
+            let base = NSColor(BrandTheme.shared.color.color(for: legacyScheme))
+            let foreground = NSColor(BrandTheme.shared.color.foreground(for: legacyScheme))
             let alpha: CGFloat = !isEnabled ? 0.35 : hovered ? 0.90 : 1.0
             fillColor = base.withAlphaComponent(alpha)
             borderColor = nil
             titleColor = foreground.withAlphaComponent(isEnabled ? 1 : 0.65)
         case .destructive:
-            let base = NSColor(ThemeColor.kBackgroundNegative.color(for: legacyScheme))
+            let base = ThemeColor.kBackgroundNegative.nsColor(for: legacyScheme)
             let alpha: CGFloat = !isEnabled ? 0.35 : hovered ? 0.92 : 1.0
             fillColor = base.withAlphaComponent(alpha)
             borderColor = nil
-            titleColor = NSColor(srgbRed: 1, green: 1, blue: 1, alpha: isEnabled ? 1 : 0.65)
+            titleColor = NSColor.white.withAlphaComponent(isEnabled ? 1 : 0.65)
         case .neutral:
             let alpha: CGFloat = !isEnabled ? 0.04 : hovered ? (isDark ? 0.13 : 0.09) : (isDark ? 0.08 : 0.06)
             fillColor = (isDark ? NSColor.white : NSColor.black).withAlphaComponent(alpha)

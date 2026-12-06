@@ -17,7 +17,7 @@ struct AboutSettings: View {
                     VStack(alignment: .leading, spacing: 4) {
                         Text(verbatim: "Asky").font(.title2.weight(.semibold))
                         Text(NSLocalizedString("搜索、剪贴板与 AI，一个快捷键呼出", comment: ""))
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(ThemeColor.kTextSubtle)
                     }
                 }
                 .padding(.vertical, 4)
@@ -53,37 +53,37 @@ struct AboutSettings: View {
         switch updater.status {
         case .idle:
             Text(NSLocalizedString("尚未检查更新", comment: ""))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(ThemeColor.kTextSubtle)
         case .checking:
             HStack(spacing: 6) {
                 ProgressView().controlSize(.small)
                 Text(NSLocalizedString("检查中…", comment: ""))
             }
-            .foregroundStyle(.secondary)
+            .foregroundStyle(ThemeColor.kTextSubtle)
         case .upToDate:
             Text(NSLocalizedString("已是最新版本", comment: ""))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(ThemeColor.kTextSubtle)
         case .available(let release):
             Text(String(format: NSLocalizedString("发现新版本 %@", comment: ""), release.version))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(ThemeColor.kTextSubtle)
                 .fixedSize(horizontal: false, vertical: true)
         case .downloading(_, let step):
             HStack(spacing: 6) {
                 ProgressView().controlSize(.small)
                 Text(step)
             }
-            .foregroundStyle(.secondary)
+            .foregroundStyle(ThemeColor.kTextSubtle)
         case .ready(let staged):
             Text(String(format: NSLocalizedString("新版本 %@ 已就绪，将在你不使用 Asky 时自动完成更新", comment: ""),
                         staged.release.version))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(ThemeColor.kTextSubtle)
                 .fixedSize(horizontal: false, vertical: true)
         case .installing:
             HStack(spacing: 6) {
                 ProgressView().controlSize(.small)
                 Text(NSLocalizedString("正在安装…", comment: ""))
             }
-            .foregroundStyle(.secondary)
+            .foregroundStyle(ThemeColor.kTextSubtle)
         case .failed(let message):
             Text(message)
                 .foregroundStyle(ThemeColor.kTextNegative)

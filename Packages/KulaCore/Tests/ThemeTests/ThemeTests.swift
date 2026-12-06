@@ -42,4 +42,19 @@ import Testing
         #expect(SemanticColors.color(native: "backgroundNegative", .light) == lightRed)
         #expect(SemanticColors.color(native: "backgroundNegative", .dark) == darkRedFill)
     }
+
+    @Test func linkAndExtendedSemanticTokensResolveInBothModes() {
+        #expect(SemanticColors.color(native: "textLink", .light) == RGBA(hex: 0x146BD9, alpha: 1))
+        #expect(SemanticColors.color(native: "textLink", .dark) == RGBA(hex: 0x73B8FF, alpha: 1))
+        #expect(ThemeColor.kTextLink.rgba(for: .light) == RGBA(hex: 0x146BD9, alpha: 1))
+        #expect(ThemeColor.kTextLink.rgba(for: .dark) == RGBA(hex: 0x73B8FF, alpha: 1))
+        #expect(ThemeColor.kTextDisabled.rgba(for: .light)?.alpha == 0.3)
+        #expect(ThemeColor.kTextDisabled.rgba(for: .dark)?.alpha == 0.3)
+        #expect(ThemeColor.kTextInverted.rgba(for: .light) == RGBA(hex: 0xFFFFFF, alpha: 1))
+        #expect(ThemeColor.kTextInverted.rgba(for: .dark) == RGBA(hex: 0x0E0F11, alpha: 1))
+        #expect(ThemeColor.kIconDisabled.rgba(for: .light)?.alpha == 0.3)
+        #expect(ThemeColor.kBackgroundDisabled.rgba(for: .light)?.alpha == 0.02)
+        #expect(ThemeColor.kBackgroundNeutralHover.rgba(for: .dark)?.alpha == 0.08)
+        #expect(ThemeColor.kOverlay.rgba(for: .dark)?.alpha == 0.6)
+    }
 }
