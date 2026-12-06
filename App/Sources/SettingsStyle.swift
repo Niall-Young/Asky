@@ -247,6 +247,7 @@ private struct SettingsInputSurface: ViewModifier {
 enum SettingsInputStyle {
     case glass
     case solid
+    case borderlessSolid
 }
 
 private struct SettingsInputStyleKey: EnvironmentKey {
@@ -315,6 +316,13 @@ private struct SettingsInputChrome: ViewModifier {
                 .overlay {
                     shape.strokeBorder(focused || error ? activeBorder : border,
                                        lineWidth: focused || error ? 1 : borderWidth)
+                        .allowsHitTesting(false)
+                }
+        case .borderlessSolid:
+            content.background(fill ?? SolidWindowPalette.settingsInputBackground(scheme), in: shape)
+                .overlay {
+                    shape.strokeBorder(activeBorder, lineWidth: 1)
+                        .opacity(focused || error ? 1 : 0)
                         .allowsHitTesting(false)
                 }
         }

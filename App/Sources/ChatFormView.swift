@@ -137,7 +137,7 @@ struct ChatFormView: View {
         .font(.system(size: 14))
         .foregroundStyle(ThemeColor.kText)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .environment(\.settingsInputStyle, .solid)
+        .environment(\.settingsInputStyle, .borderlessSolid)
         .modifier(ChatFormInputFillModifier())
         .environment(\.settingsInputHeight, ChatFormMetrics.controlHeight)
         .environment(\.settingsInputCornerRadius, ChatFormMetrics.controlCornerRadius)
@@ -146,8 +146,7 @@ struct ChatFormView: View {
     @ViewBuilder private func control(_ field: ChatForm.Field) -> some View {
         switch field.type {
         case .text:
-            SettingsInputField(field.label, text: scalar(field.id))
-                .disabled(!active)
+            ChatFormTextField(title: field.label, text: scalar(field.id), active: active)
                 .onSubmit {
                     if isSingleField, active, form.accepts(values) { submit() }
                 }
@@ -343,16 +342,9 @@ private struct ChatFormOptionRow: View {
         ChatFormPalette.selectedBorder(scheme, contrast: contrast, active: active)
     }
 
-    private var unselectedBorderColor: Color {
+    private var unselectedHoverBorderColor: Color {
         let boost: Double = contrast == .increased ? 0.16 : 0
-        let base: Double
-        if hovered && active {
-            base = scheme == .dark ? 0.36 : 0.34
-        } else if dimmed || !active {
-            base = scheme == .dark ? 0.10 : 0.09
-        } else {
-            base = scheme == .dark ? 0.15 : 0.14
-        }
+        let base: Double = scheme == .dark ? 0.36 : 0.34
         return (scheme == .dark ? Color.white : Color.black).opacity(min(1, base + boost))
     }
 
@@ -404,7 +396,8 @@ private struct ChatFormOptionRow: View {
                     shape.strokeBorder(selectedBorderColor, lineWidth: 1)
                         .allowsHitTesting(false)
                 } else {
-                    shape.strokeBorder(unselectedBorderColor, style: StrokeStyle(lineWidth: 1, dash: [4, 3]))
+                    shape.strokeBorder(unselectedHoverBorderColor, style: StrokeStyle(lineWidth: 1, dash: [4, 3]))
+                        .opacity(hovered && active ? 1 : 0)
                         .allowsHitTesting(false)
                 }
             }
@@ -508,11 +501,14 @@ private struct ChatCustomChoice: View {
         VStack(alignment: .leading, spacing: ChatFormMetrics.optionSpacing) {
             ChatFormRadioGroup(label: field.label, options: (field.options ?? []) + [customOption], selection: selection, active: active)
             if usingCustom {
-                SettingsInputField(NSLocalizedString("输入你的回答", comment: ""), text: Binding(get: { customDraft }, set: {
-                    customDraft = String($0.prefix(4000))
-                    answer = customDraft
-                }))
-                .disabled(!active)
+                ChatFormTextField(
+                    title: NSLocalizedString("输入你的回答", comment: ""),
+                    text: Binding(get: { customDraft }, set: {
+                        customDraft = String($0.prefix(4000))
+                        answer = customDraft
+                    }),
+                    active: active
+                )
                 .onSubmit {
                     if let submit = onImmediateSelect, active, field.accepts([customDraft]) {
                         submit()
@@ -523,6 +519,36 @@ private struct ChatCustomChoice: View {
         .onAppear {
             onCustomExpandedChange?(usingCustom)
         }
+    }
+}
+
+// MARK: - Borderless-Resting Form Text Input
+
+private struct ChatFormTextField: View {
+    let title: String
+    @Binding var text: String
+    let active: Bool
+
+    @State private var hovered = false
+    @FocusState private var focused: Bool
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        TextField(
+            title,
+            text: $text,
+            prompt: Text(title).foregroundStyle(ThemeColor.kTextSubtlest)
+        )
+        .labelsHidden()
+        .textFieldStyle(.plain)
+        .focused($focused)
+        .settingsInputSurface(scheme: scheme, focused: focused || (hovered && active))
+        .contentShape(RoundedRectangle(cornerRadius: ChatFormMetrics.controlCornerRadius, style: .continuous))
+        .disabled(!active)
+        .onHover { hovered = $0 }
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.10), value: hovered)
+        .accessibilityLabel(title)
     }
 }
 
