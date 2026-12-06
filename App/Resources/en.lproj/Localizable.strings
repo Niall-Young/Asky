@@ -1256,3 +1256,4 @@
 "请等待当前 AI 任务结束后切换模型" = "Wait for the current AI task to finish before switching models.";
 "请等待当前 AI 任务结束后删除当前模型" = "Wait for the current AI task to finish before deleting the active model.";
 "新模型配置" = "New model configuration";
+"你说，我在听" = "Go ahead, I’m listening";

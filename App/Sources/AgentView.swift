@@ -657,13 +657,14 @@ struct AgentView: View {
 }
 
 private struct AgentGreeting: View {
-    private let greeting = "Hey，what’s up?"
+    private let greeting = NSLocalizedString("你说，我在听", comment: "")
     @State private var visibleCount = 0
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var revealedText: AttributedString {
         var text = AttributedString(greeting)
-        let boundary = text.characters.index(text.startIndex, offsetBy: visibleCount)
+        let clampedCount = min(visibleCount, text.characters.count)
+        let boundary = text.characters.index(text.startIndex, offsetBy: clampedCount)
         text[boundary..<text.endIndex].foregroundColor = .clear
         return text
     }
@@ -675,7 +676,7 @@ private struct AgentGreeting: View {
             .accessibilityLabel(greeting)
             .task(id: reduceMotion) {
                 visibleCount = reduceMotion ? greeting.count : 0
-                guard !reduceMotion else { return }
+                guard !reduceMotion, !greeting.isEmpty else { return }
                 for count in 1...greeting.count {
                     do { try await Task.sleep(for: .milliseconds(38)) }
                     catch { return }
