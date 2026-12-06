@@ -12,6 +12,9 @@ enum PluginSettingsCategory: String, CaseIterable, Identifiable {
     var emptyTitle: String {
         NSLocalizedString(self == .ai ? "尚未安装 AI 插件" : "尚未安装功能插件", tableName: "Plugins", comment: "")
     }
+    var addTitle: String {
+        NSLocalizedString(self == .ai ? "添加 AI 插件" : "添加功能插件", tableName: "Plugins", comment: "")
+    }
     func includes(_ manifest: PluginManifest) -> Bool {
         let hasCommands = !(manifest.commands ?? []).isEmpty
         switch self {
@@ -100,10 +103,6 @@ struct PluginSettings: View {
                                          options: PluginSettingsCategory.allCases.map { ($0, $0.title) },
                                          identifier: "plugin-tabs", accessibilityLabel: label("插件"))
                     .fixedSize(horizontal: true, vertical: false)
-                SettingsButton(label("添加"), systemImage: "plus") { openAddDialog() }
-                    .accessibilityLabel(label("添加插件"))
-                    .accessibilityIdentifier("plugin-add")
-                    .disabled(busy)
             }
         } content: {
             ForEach(categories) { category in
@@ -116,6 +115,15 @@ struct PluginSettings: View {
                                 installedRow(plugin, category: category)
                             } else {
                                 catalogRow(entry.repository)
+                            }
+                        }
+                        if !isSearching {
+                            HStack {
+                                Spacer()
+                                SettingsButton(category.addTitle, systemImage: "plus") { openAddDialog() }
+                                    .accessibilityLabel(category.addTitle)
+                                    .accessibilityIdentifier("plugin-add")
+                                    .disabled(busy)
                             }
                         }
                     }
@@ -245,7 +253,7 @@ struct PluginSettings: View {
     }
     private var addDialog: some View {
         SettingsDialogScaffold(
-            title: label("添加插件"),
+            title: selectedCategory.addTitle,
             width: 480,
             primaryTitle: label("安装"),
             primaryDisabled: busy || trimmedRepository.isEmpty,

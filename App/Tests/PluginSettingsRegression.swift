@@ -137,8 +137,8 @@ private enum PluginSettingsRegression {
         let buttons = descendants(window.contentView!).compactMap { $0 as? NSButton }
         try require(buttons.filter { $0.title == NSLocalizedString("安装", comment: "") }.count == 2,
                     "AI catalog must offer one install button per uninstalled official plugin")
-        guard let add = buttons.first(where: { $0.title == NSLocalizedString("添加", comment: "") }) else {
-            throw NSError(domain: "PluginSettings", code: 4, userInfo: [NSLocalizedDescriptionKey: "Missing add button"])
+        guard let add = buttons.first(where: { $0.title == PluginSettingsCategory.ai.addTitle }) else {
+            throw NSError(domain: "PluginSettings", code: 4, userInfo: [NSLocalizedDescriptionKey: "Missing add AI plugin button"])
         }
         add.performClick(nil)
         // SwiftUI renders a styled prompt as an attributed placeholder, not `placeholderString`.
@@ -326,8 +326,8 @@ private enum PluginSettingsRegression {
         emptyTabs.selectSegment(1)
         try await until { switches(emptyWindow).isEmpty }
         try capture("function-empty", in: emptyWindow)
-        try require(descendants(emptyWindow.contentView!).compactMap { $0 as? NSButton }.filter { $0.title == NSLocalizedString("添加", comment: "") }.count == 1,
-                    "empty functional tab must retain the single add button")
+        try require(descendants(emptyWindow.contentView!).compactMap { $0 as? NSButton }.filter { $0.title == PluginSettingsCategory.function.addTitle }.count == 1,
+                    "empty functional tab must retain the single add function plugin button")
 
         // Verify Liquid Glass SettingsMoreMenu on both Plugins and Aliases pages.
         let menuApp = try AppModel(root: root)
