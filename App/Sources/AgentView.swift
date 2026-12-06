@@ -956,6 +956,10 @@ private enum ComposerMorphMotion {
             ? .spring(response: 0.25, dampingFraction: 0.64)
             : .spring(response: 0.24, dampingFraction: 0.60)
     }
+
+    static func expandSettleDelay(reduceMotion: Bool) -> Duration {
+        reduceMotion ? .milliseconds(160) : .milliseconds(320)
+    }
 }
 
 private struct EdgeFadeBackdrop: View {
@@ -3195,6 +3199,7 @@ private struct Composer: View {
     @Binding var showingApprovalMenu: Bool
     let compactState: ComposerCompactState
     @State private var importing = false
+    @State private var pendingImportTask: Task<Void, Never>?
     @State private var editorHeight: CGFloat = 28
     @State private var editorFocused = false
     @State private var hasMarkedText = false
@@ -3248,6 +3253,12 @@ private struct Composer: View {
             .onChange(of: model.quoteFocusRevision) { _, _ in
                 compactState.expand()
                 editorFocused = true
+            }
+            .onChange(of: isCompact) { _, compact in
+                if compact { cancelPendingImport() }
+            }
+            .onDisappear {
+                cancelPendingImport()
             }
             .fileImporter(isPresented: $importing, allowedContentTypes: [.data, .image, .text], allowsMultipleSelection: true) { r in
                 switch r {
@@ -3357,8 +3368,7 @@ private struct Composer: View {
 
             HStack(spacing: 8) {
                 Button {
-                    compactState.expand()
-                    importing = true
+                    triggerFileImport()
                 } label: {
                     Image(mingCute: "plus", size: 14)
                         .frame(width: AgentLayout.composerButtonSize, height: AgentLayout.composerButtonSize)
@@ -3388,6 +3398,33 @@ private struct Composer: View {
             .padding(.horizontal, isCompact ? AgentLayout.compactComposerContentInset : 8)
             .padding(.bottom, isCompact ? AgentLayout.compactComposerContentInset : 8)
         }
+    }
+
+    private func triggerFileImport() {
+        guard !importing, pendingImportTask == nil else { return }
+        if isCompact {
+            compactState.expand()
+            let delay = ComposerMorphMotion.expandSettleDelay(reduceMotion: reduceMotion)
+            // Defer the modal NSOpenPanel until the expand morph settles so macOS fileImporter
+            // does not freeze the composer spring mid-flight.
+            pendingImportTask = Task { @MainActor in
+                defer { pendingImportTask = nil }
+                do {
+                    try await Task.sleep(for: delay)
+                } catch {
+                    return
+                }
+                guard !Task.isCancelled, !isCompact else { return }
+                importing = true
+            }
+        } else {
+            importing = true
+        }
+    }
+
+    private func cancelPendingImport() {
+        pendingImportTask?.cancel()
+        pendingImportTask = nil
     }
 
     private func submitDraft() {
