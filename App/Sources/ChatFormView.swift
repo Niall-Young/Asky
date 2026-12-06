@@ -334,13 +334,10 @@ private struct ChatFormOptionRow: View {
         RoundedRectangle(cornerRadius: ChatFormMetrics.optionCornerRadius, style: .continuous)
     }
 
+    /// Resting surface only: hover never tints the fill, the border is the sole hover cue.
     private var backgroundFill: Color {
         SolidWindowPalette.chatFormOptionFill(scheme, selected: selected)
     }
-
-    /// Hover lights the resting surface with the app-wide interaction fill so the row reads as
-    /// clickable at a glance; pressing never changes color or size.
-    private var showsHoverFill: Bool { hovered && active && !selected }
 
     private var selectedBorderColor: Color {
         ChatFormPalette.selectedBorder(scheme, contrast: contrast, active: active)
@@ -401,14 +398,7 @@ private struct ChatFormOptionRow: View {
             .padding(.horizontal, ChatFormMetrics.controlHorizontalPadding)
             .padding(.vertical, ChatFormMetrics.optionVerticalPadding)
             .frame(maxWidth: .infinity, minHeight: ChatFormMetrics.optionMinHeight, alignment: .leading)
-            .background {
-                ZStack {
-                    shape.fill(backgroundFill)
-                    if showsHoverFill {
-                        shape.fill(ThemeColor.kInteractionHover.color(for: scheme))
-                    }
-                }
-            }
+            .background(backgroundFill, in: shape)
             .overlay {
                 if selected {
                     shape.strokeBorder(selectedBorderColor, lineWidth: 1)
