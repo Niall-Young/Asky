@@ -355,10 +355,13 @@ final class LauncherModel {
     private func prewarm() {
         apps.prewarm()
         files.prewarm()
-        let apps = apps
-        Task.detached(priority: .utility) {
+        Task.detached(priority: .userInitiated) {
             PinyinMatcher.prewarm()
             CurrencyQuery.prewarm()
+            TimeZoneConverter.prewarm()
+        }
+        let apps = apps
+        Task.detached(priority: .utility) {
             ToolService.prewarmLauncherIcons(filePaths: Array(apps.applicationPaths().prefix(12)))
         }
     }

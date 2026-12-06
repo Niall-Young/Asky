@@ -310,7 +310,9 @@ public enum TimeZoneConverter {
         ]
         let styles: [TimeZone.NameStyle] = [.generic, .standard, .daylightSaving]
         // Seed presets first so canonical preset zones win over obscure aliases sharing a localized name.
-        let orderedIDs = TimeZonePresentation.presets.map(\.identifier) + TimeZone.knownTimeZoneIdentifiers
+        var seenIDs = Set<String>()
+        let orderedIDs = (TimeZonePresentation.presets.map(\.identifier) + TimeZone.knownTimeZoneIdentifiers)
+            .filter { seenIDs.insert($0).inserted }
         for id in orderedIDs {
             guard let tz = TimeZoneSpec(identifier: id).resolveTimeZone() else { continue }
             for locale in locales {
@@ -340,6 +342,17 @@ public enum TimeZoneConverter {
     ]
 
     // MARK: - Public Entry Points
+
+    /// Prewarms timezone lookup tables and regexes off the main thread so the first launcher keystroke never stalls.
+    public static func prewarm() {
+        _ = aliases
+        _ = ianaCities
+        _ = countryZones
+        _ = localizedZoneNames
+        _ = fixedOffsetRegex
+        _ = timeTokenRegex
+        _ = chineseTimeRegex
+    }
 
     /// Parses timezone conversion queries.
     /// Examples: "UTC 8", "时区 南非", "南非现在几点", "时差 纽约 东京", "东京, 纽约, 南非", "UTC 8 to Tokyo".
@@ -669,7 +682,7 @@ public enum TimeZoneConverter {
         }
 
         // Split whitespace tokens, or glued Chinese zone + time like "东京9点" / "南非14:00"
-        let rawTokens = tokenize(text)
+        let rawTokens = tokenize(text, knownNonZone: true)
         let tokens = mergeMeridiemTokens(rawTokens)
         guard tokens.count >= 2 else { return nil }
 
@@ -692,21 +705,22 @@ public enum TimeZoneConverter {
         return nil
     }
 
-    private static func tokenize(_ text: String) -> [String] {
+    private static func tokenize(_ text: String, knownNonZone: Bool = false) -> [String] {
         let parts = text.split(whereSeparator: \.isWhitespace).map(String.init)
         if parts.count > 1 { return parts }
         guard let only = parts.first else { return [] }
 
-        if parseZone(only) != nil { return [only] }
+        if !knownNonZone, parseZone(only) != nil { return [only] }
 
-        // Try splitting glued zone+time or time+zone like "东京9点" or "南非8:30"
+        // Try splitting glued zone+time or time+zone like "东京9点" or "南非8:30".
+        // Check the cheap time/now predicate before running full zone lookups.
         for idx in only.indices.dropFirst() {
             let left = String(only[..<idx])
             let right = String(only[idx...])
-            if parseZone(left) != nil, isNowKeyword(right) || parseTime(right) != nil {
+            if (isNowKeyword(right) || parseTime(right) != nil), parseZone(left) != nil {
                 return [left, right]
             }
-            if parseZone(right) != nil, isNowKeyword(left) || parseTime(left) != nil {
+            if (isNowKeyword(left) || parseTime(left) != nil), parseZone(right) != nil {
                 return [left, right]
             }
         }
@@ -796,6 +810,7 @@ public enum TimeZoneConverter {
     }
 
     private static func lookupIdentifier(folded: String, compact: String) -> String? {
+        guard folded.count >= 2 else { return nil }
         if let id = aliases[folded] ?? aliases[compact] { return id }
         if let id = ianaCities[folded] ?? ianaCities[compact] { return id }
         if let id = countryZones[folded] ?? countryZones[compact] { return id }

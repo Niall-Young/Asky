@@ -227,8 +227,20 @@ import Testing
         #expect(multiRows.map(\.target.identifier) == ["America/New_York", "Africa/Johannesburg"])
     }
 
-    @Test(arguments: ["UTC", "北京", "Tokyo", "太平洋", "南非", "巴西", "South Africa", "8", "UTC 25", "UTC 8:60", "UTC 8 extra", "100 USD", "1,000 USD", "1+1", "UTC to UTC"])
+    @Test(arguments: ["a", "s", "safari", "UTC", "北京", "Tokyo", "太平洋", "南非", "巴西", "South Africa", "8", "UTC 25", "UTC 8:60", "UTC 8 extra", "100 USD", "1,000 USD", "1+1", "UTC to UTC"])
     func nonTimeZoneQueriesStayNil(_ input: String) {
         #expect(TimeZoneConverter.parse(input) == nil)
+    }
+
+    @Test func prewarmAndGluedZoneTimeParsing() throws {
+        TimeZoneConverter.prewarm()
+        let glued1 = try #require(TimeZoneConverter.parse("东京9点"))
+        #expect(glued1.source.identifier == "Asia/Tokyo" && glued1.hour == 9 && glued1.minute == 0)
+
+        let glued2 = try #require(TimeZoneConverter.parse("南非8:30"))
+        #expect(glued2.source.identifier == "Africa/Johannesburg" && glued2.hour == 8 && glued2.minute == 30)
+
+        let glued3 = try #require(TimeZoneConverter.parse("9点东京"))
+        #expect(glued3.source.identifier == "Asia/Tokyo" && glued3.hour == 9 && glued3.minute == 0)
     }
 }
