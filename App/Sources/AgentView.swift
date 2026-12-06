@@ -1151,7 +1151,7 @@ private struct Transcript: View {
                     ForEach(Array(allGroups.enumerated()), id: \.element.id) { index, group in
                         let layout = groupLayouts[index]
                         let formStates = group.items.compactMap { item -> ResponseGroupView.FormSnapshot? in
-                            guard item.kind == .assistant, item.text.contains("```asky-form") else { return nil }
+                            guard item.kind == .assistant, ChatFormParser.hasForm(in: item.text) else { return nil }
                             return ResponseGroupView.FormSnapshot(
                                 id: item.id,
                                 answers: model.formAnswers(item.id),
@@ -3009,7 +3009,7 @@ private struct ChatBubble: View {
         case .assistant:
             let contextActions = item.id == "streaming" ? nil : assistantContextActions
             let bubbleShape = grouping.shape(for: .leading)
-            let hasForm = item.text.contains("```asky-form")
+            let hasForm = ChatFormParser.hasForm(in: item.text)
             HStack(alignment: .center, spacing: AgentLayout.sideActionSpacing) {
                 MaxWidthLayout(maxWidth: AgentLayout.assistantBubbleMaxWidth) {
                     ChatReplyView(text: item.text, isStreaming: item.id == "streaming",
