@@ -2007,6 +2007,10 @@ enum AgentReplyRegression {
     }
 
     static func formLifecycleRegression(app: AppModel) async throws {
+        precondition(ChatFormMetrics.submitCornerRadius == ChatFormMetrics.controlCornerRadius,
+                     "Submit button corner radius (\(ChatFormMetrics.submitCornerRadius)) must match form control corner radius (\(ChatFormMetrics.controlCornerRadius))")
+        precondition(ChatFormMetrics.submitCornerStyle == .continuous,
+                     "Submit button corner style must be .continuous to match form controls")
         let store = ConversationStore(app.store)
         let model = AgentModel(app: app)
         let cid = try store.create(title: "表单生命周期")

@@ -6,8 +6,9 @@ enum ChatFormMetrics {
     static let controlHeight: CGFloat = 34
     static let controlHorizontalPadding: CGFloat = 12
     static let controlCornerRadius: CGFloat = 10
-    /// Concentric with the assistant bubble's bottom-trailing circular corner (21.5 - 16 = 5.5).
-    static let submitCornerRadius: CGFloat = max(4, AgentLayout.bubbleCornerRadius - AgentLayout.messageHorizontalInset)
+    /// Matches form inputs and option rows so controls inside the bubble share one corner geometry.
+    static let submitCornerRadius: CGFloat = controlCornerRadius
+    static let submitCornerStyle: RoundedCornerStyle = .continuous
     static let trailingIconSize: CGFloat = 15
     static let optionIndicatorSize: CGFloat = 14
     static let optionMinHeight: CGFloat = controlHeight
@@ -1945,7 +1946,7 @@ private struct ChatFormTimeScrollList: NSViewRepresentable {
 
 // MARK: - Shared Form Trigger, Submit & Popover Controls
 
-/// Prominent rounded-rectangle submit button whose corner radius stays concentric with the chat bubble.
+/// Prominent rounded-rectangle submit button matching the chat form controls' corner geometry.
 private struct ChatFormSubmitButton: View {
     let title: String
     let action: () -> Void
@@ -1969,7 +1970,7 @@ private struct ChatFormSubmitButton: View {
     }
 
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: ChatFormMetrics.submitCornerRadius, style: .circular)
+        let shape = RoundedRectangle(cornerRadius: ChatFormMetrics.submitCornerRadius, style: ChatFormMetrics.submitCornerStyle)
         let isHovered = hovered && enabled
         let tint = SettingsPalette.brandTint(scheme)
         let fillOpacity: Double = enabled ? (isHovered ? 0.90 : 1) : 0.45
