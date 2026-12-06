@@ -99,7 +99,6 @@ struct PluginSettings: View {
                                          options: PluginSettingsCategory.allCases.map { ($0, $0.title) },
                                          identifier: "plugin-tabs", accessibilityLabel: label("插件"))
                     .fixedSize(horizontal: true, vertical: false)
-                    .frame(height: 29)
                 SettingsButton(label("添加"), systemImage: "plus") { openAddDialog() }
                     .accessibilityLabel(label("添加插件"))
                     .accessibilityIdentifier("plugin-add")

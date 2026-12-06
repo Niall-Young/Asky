@@ -49,7 +49,6 @@ struct CommandSettings: View {
                         ("builtIn", NSLocalizedString("内置指令", comment: "")),
                     ], identifier: "command-tabs", accessibilityLabel: NSLocalizedString("指令", comment: ""))
                     .fixedSize(horizontal: true, vertical: false)
-                    .frame(height: 29)
                 }
                 .padding(.horizontal, 20)
                 .padding(.top, 16)

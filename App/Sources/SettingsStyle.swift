@@ -642,7 +642,7 @@ struct SettingsCheckbox: NSViewRepresentable {
     }
 }
 
-/// Solid capsule segmented tabs matching the Settings solid palette, shared by commands and plugins.
+/// Solid rounded-rect segmented tabs matching the 32pt Settings solid controls, shared by commands and plugins.
 struct SettingsSegmentedControl<Value: Hashable>: View {
     @Binding var selection: Value
     let options: [(Value, String)]
@@ -656,7 +656,7 @@ struct SettingsSegmentedControl<Value: Hashable>: View {
             identifier: identifier,
             accessibilityLabel: accessibilityLabel
         )
-        .frame(height: 29)
+        .frame(height: 32)
     }
 }
 
@@ -702,6 +702,14 @@ private struct SettingsSolidSegmentedRepresentable<Value: Hashable>: NSViewRepre
 }
 
 final class SettingsSolidSegmentedControlView: NSView {
+    private enum Metrics {
+        static let height: CGFloat = 32
+        static let outerCornerRadius: CGFloat = 8
+        static let thumbCornerRadius: CGFloat = 5.5
+        static let inset: CGFloat = 3
+        static let segmentGap: CGFloat = 2
+    }
+
     var onSelect: ((Int) -> Void)?
     private(set) var selectedIndex: Int = -1
     var segmentCount: Int { buttons.count }
@@ -712,6 +720,7 @@ final class SettingsSolidSegmentedControlView: NSView {
     private var enabled: Bool = true
     private var reduceMotion: Bool = false
     private var identifierPrefix: String = ""
+    private var hoveredIndex: Int?
 
     private let thumbView = NSView()
     private var buttons: [NSButton] = []
@@ -721,25 +730,66 @@ final class SettingsSolidSegmentedControlView: NSView {
         super.init(frame: frame)
         wantsLayer = true
         layer?.masksToBounds = false
+        layer?.cornerCurve = .continuous
         thumbView.wantsLayer = true
         thumbView.layer?.masksToBounds = false
+        thumbView.layer?.cornerCurve = .continuous
         addSubview(thumbView)
     }
     required init?(coder: NSCoder) { nil }
 
     override var intrinsicContentSize: NSSize {
-        let contentWidth = segmentWidths.reduce(0, +) + CGFloat(max(0, segmentWidths.count - 1)) * 2
-        return NSSize(width: contentWidth + 4, height: 29)
+        let contentWidth = segmentWidths.reduce(0, +)
+            + CGFloat(max(0, segmentWidths.count - 1)) * Metrics.segmentGap
+        return NSSize(width: contentWidth + Metrics.inset * 2, height: Metrics.height)
+    }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        trackingAreas.forEach(removeTrackingArea)
+        addTrackingArea(NSTrackingArea(
+            rect: bounds,
+            options: [.mouseEnteredAndExited, .mouseMoved, .activeInKeyWindow, .inVisibleRect],
+            owner: self,
+            userInfo: nil
+        ))
+    }
+
+    override func mouseMoved(with event: NSEvent) {
+        updateHover(at: convert(event.locationInWindow, from: nil))
+    }
+
+    override func mouseEntered(with event: NSEvent) {
+        updateHover(at: convert(event.locationInWindow, from: nil))
+    }
+
+    override func mouseExited(with event: NSEvent) {
+        if hoveredIndex != nil {
+            hoveredIndex = nil
+            applySegmentTypography()
+        }
+    }
+
+    private func updateHover(at point: NSPoint) {
+        let next = enabled ? buttons.firstIndex(where: { $0.frame.contains(point) }) : nil
+        guard next != hoveredIndex else { return }
+        hoveredIndex = next
+        applySegmentTypography()
     }
 
     override func layout() {
         super.layout()
-        layer?.cornerRadius = bounds.height / 2
-        var x: CGFloat = 2
+        layer?.cornerRadius = Metrics.outerCornerRadius
+        var x = Metrics.inset
         for (index, button) in buttons.enumerated() {
             let width = segmentWidths.indices.contains(index) ? segmentWidths[index] : 0
-            button.frame = NSRect(x: x, y: 2, width: width, height: max(0, bounds.height - 4))
-            x += width + 2
+            button.frame = NSRect(
+                x: x,
+                y: Metrics.inset,
+                width: width,
+                height: max(0, bounds.height - Metrics.inset * 2)
+            )
+            x += width + Metrics.segmentGap
         }
         updateThumbFrame(animated: false)
     }
@@ -770,6 +820,7 @@ final class SettingsSolidSegmentedControlView: NSView {
         self.reduceMotion = reduceMotion
         self.identifierPrefix = identifier
         self.selectedIndex = selectedIndex
+        if !enabled { hoveredIndex = nil }
         setAccessibilityIdentifier(identifier)
         setAccessibilityLabel(accessibilityLabel)
         if self.titles != titles {
@@ -794,6 +845,7 @@ final class SettingsSolidSegmentedControlView: NSView {
             let button = NSButton(title: title, target: self, action: #selector(press(_:)))
             button.isBordered = false
             button.setButtonType(.momentaryChange)
+            (button.cell as? NSButtonCell)?.highlightsBy = []
             button.focusRingType = .none
             button.tag = index
             button.setAccessibilityRole(.radioButton)
@@ -818,31 +870,41 @@ final class SettingsSolidSegmentedControlView: NSView {
 
     private func applyVisualState(animated: Bool) {
         let scale = window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 2
-        let borderWidth: CGFloat = contrast == .increased ? 1 : max(0.5, 1 / scale)
+        let thumbBorderWidth: CGFloat = contrast == .increased ? 1 : max(0.5, 1 / scale)
         layer?.backgroundColor = NSColor(SolidWindowPalette.segmentedTrackBackground(scheme)).cgColor
         layer?.borderColor = NSColor(SolidWindowPalette.segmentedTrackBorder(scheme, contrast: contrast)).cgColor
-        layer?.borderWidth = borderWidth
+        layer?.borderWidth = 1
 
         thumbView.layer?.backgroundColor = NSColor(SolidWindowPalette.segmentedThumbBackground(scheme)).cgColor
         thumbView.layer?.borderColor = NSColor(SolidWindowPalette.segmentedThumbBorder(scheme, contrast: contrast)).cgColor
-        thumbView.layer?.borderWidth = borderWidth
+        thumbView.layer?.borderWidth = thumbBorderWidth
         if scheme == .light {
             thumbView.layer?.shadowColor = NSColor.black.cgColor
-            thumbView.layer?.shadowOpacity = 0.08
+            thumbView.layer?.shadowOpacity = 0.06
             thumbView.layer?.shadowRadius = 1.5
             thumbView.layer?.shadowOffset = CGSize(width: 0, height: -0.5)
         } else {
             thumbView.layer?.shadowOpacity = 0
         }
 
+        applySegmentTypography()
+        updateThumbFrame(animated: animated)
+    }
+
+    private func applySegmentTypography() {
         for (index, button) in buttons.enumerated() {
             let selected = index == selectedIndex
+            let hovered = index == hoveredIndex
             button.isEnabled = enabled
             button.state = selected ? .on : .off
             button.setAccessibilitySelected(selected)
-            let textColor: Color = selected
-                ? (enabled ? ThemeColor.kText.color(for: scheme) : ThemeColor.kTextSubtlest.color(for: scheme))
-                : (enabled ? ThemeColor.kTextSubtle.color(for: scheme) : ThemeColor.kTextSubtlest.color(for: scheme))
+            let textColor: Color = if !enabled {
+                ThemeColor.kTextSubtlest.color(for: scheme)
+            } else if selected || hovered {
+                ThemeColor.kText.color(for: scheme)
+            } else {
+                ThemeColor.kTextSubtle.color(for: scheme)
+            }
             let style = NSMutableParagraphStyle()
             style.alignment = .center
             button.attributedTitle = NSAttributedString(string: titles[index], attributes: [
@@ -851,7 +913,6 @@ final class SettingsSolidSegmentedControlView: NSView {
                 .paragraphStyle: style,
             ])
         }
-        updateThumbFrame(animated: animated)
     }
 
     private func updateThumbFrame(animated: Bool) {
@@ -861,7 +922,7 @@ final class SettingsSolidSegmentedControlView: NSView {
         }
         thumbView.isHidden = false
         let targetFrame = buttons[selectedIndex].frame
-        thumbView.layer?.cornerRadius = targetFrame.height / 2
+        thumbView.layer?.cornerRadius = Metrics.thumbCornerRadius
         if animated && thumbView.frame.width > 0 {
             NSAnimationContext.runAnimationGroup { context in
                 context.duration = 0.18

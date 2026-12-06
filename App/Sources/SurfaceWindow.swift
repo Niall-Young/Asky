@@ -623,28 +623,28 @@ enum SolidWindowPalette {
         scheme == .dark ? gray(0x19) : gray(0xFF)
     }
 
-    /// Segmented control capsule track on the Settings canvas.
+    /// Segmented control rounded-rect track on the Settings canvas.
     static func segmentedTrackBackground(_ scheme: ColorScheme) -> Color {
-        scheme == .dark ? gray(0x24) : gray(0xF0)
+        scheme == .dark ? gray(0x22) : gray(0xF3)
     }
 
-    /// Segmented control capsule track border.
+    /// Segmented control rounded-rect track border.
     static func segmentedTrackBorder(_ scheme: ColorScheme, contrast: ColorSchemeContrast = .standard) -> Color {
         if contrast == .increased {
-            return scheme == .dark ? gray(0x55) : gray(0xBC)
+            return scheme == .dark ? gray(0x55) : gray(0xA5)
         }
-        return scheme == .dark ? gray(0x33) : gray(0xE5)
+        return scheme == .dark ? gray(0x30) : gray(0xE6)
     }
 
-    /// Active pill fill inside the solid segmented control.
+    /// Active segment thumb fill inside the solid segmented control.
     static func segmentedThumbBackground(_ scheme: ColorScheme) -> Color {
-        scheme == .dark ? gray(0x38) : gray(0xFF)
+        scheme == .dark ? gray(0x34) : gray(0xFF)
     }
 
-    /// Subtle border around the active pill inside the solid segmented control.
+    /// Subtle border around the active segment thumb inside the solid segmented control.
     static func segmentedThumbBorder(_ scheme: ColorScheme, contrast: ColorSchemeContrast = .standard) -> Color {
         if contrast == .increased {
-            return scheme == .dark ? gray(0x66) : gray(0x9E)
+            return scheme == .dark ? gray(0x66) : gray(0x9A)
         }
         return scheme == .dark ? Color.white.opacity(0.08) : Color.black.opacity(0.06)
     }
