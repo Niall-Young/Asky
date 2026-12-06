@@ -13,6 +13,7 @@ import ToolService
 struct SettingsView: View {
     @Bindable var app: AppModel
     @Environment(\.colorScheme) private var scheme
+    @Environment(SettingsSubpageChrome.self) private var chrome: SettingsSubpageChrome?
     var body: some View {
         let page = SettingsPage.resolve(app.settingsTab)
         Group {
@@ -48,6 +49,15 @@ struct SettingsView: View {
         .toggleStyle(.settingsSwitch)
         .tint(SettingsPalette.switchTint(scheme))
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .overlay(alignment: .topTrailing) {
+            if let chrome, chrome.onClose != nil {
+                SettingsWindowCloseButton {
+                    chrome.closeWindow()
+                }
+                .padding(.top, 10)
+                .padding(.trailing, 12)
+            }
+        }
     }
 }
 

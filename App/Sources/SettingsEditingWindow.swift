@@ -18,6 +18,12 @@ extension NSWindow {
 /// End editing before dispatching an outside click, preserving the clicked control's action.
 @MainActor
 final class SettingsEditingWindow: NSWindow {
+    override func performClose(_ sender: Any?) {
+        if delegate?.windowShouldClose?(self) ?? true {
+            close()
+        }
+    }
+
     override func sendEvent(_ event: NSEvent) {
         if event.type == .keyDown,
            let recorder = firstResponder as? HotKeyRecorderField,

@@ -1094,6 +1094,11 @@ enum SettingsRegression {
                       window.contentMinSize == SettingsWindow.minimumSize else {
                     fatalError("missing native settings sidebar or resize constraints")
                 }
+                for buttonType: NSWindow.ButtonType in [.closeButton, .miniaturizeButton, .zoomButton] {
+                    guard window.standardWindowButton(buttonType)?.isHidden == true else {
+                        fatalError("settings traffic light button must be hidden: \(buttonType)")
+                    }
+                }
                 window.center()
                 window.makeKeyAndOrderFront(nil)
                 if CommandLine.arguments.contains("--permissions-only") {

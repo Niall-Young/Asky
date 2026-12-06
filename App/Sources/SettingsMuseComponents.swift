@@ -99,6 +99,11 @@ final class SettingsSubpageChrome {
     private(set) var resetCount = 0
     private var titleStack: [(id: UUID, title: String)] = []
     var onTitleChange: ((String?) -> Void)?
+    var onClose: (() -> Void)?
+
+    func closeWindow() {
+        onClose?()
+    }
 
     func setTitle(_ title: String?) {
         onTitleChange?(title)
@@ -147,7 +152,8 @@ private struct SettingsTitlebarDragArea: NSViewRepresentable {
     }
 }
 
-private struct SettingsCircleBackButtonStyle: ButtonStyle {
+private struct SettingsCircleHeaderButtonStyle: ButtonStyle {
+    let size: CGFloat
     let hovered: Bool
     let scheme: ColorScheme
 
@@ -160,9 +166,28 @@ private struct SettingsCircleBackButtonStyle: ButtonStyle {
             }
         }()
         configuration.label
-            .frame(width: 26, height: 26)
+            .frame(width: size, height: size)
             .background(Circle().fill(fill))
             .contentShape(Circle())
+    }
+}
+
+/// Circular close button pinned to the top-right of the Settings header.
+struct SettingsWindowCloseButton: View {
+    let action: () -> Void
+    @State private var hovered = false
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        Button(action: action) {
+            Image(mingCute: "xmark", size: 16)
+                .foregroundStyle(ThemeColor.kIconSubtle)
+        }
+        .buttonStyle(SettingsCircleHeaderButtonStyle(size: 32, hovered: hovered, scheme: scheme))
+        .onHover { hovered = $0 }
+        .help(NSLocalizedString("关闭", comment: ""))
+        .accessibilityLabel(NSLocalizedString("关闭", comment: ""))
+        .accessibilityIdentifier("settings-window-close")
     }
 }
 
@@ -186,7 +211,7 @@ struct SettingsPageHeader: View {
                         Image(nsImage: MingCute.image("chevron.left", size: 12))
                             .foregroundStyle(ThemeColor.kText)
                     }
-                    .buttonStyle(SettingsCircleBackButtonStyle(hovered: backHovered, scheme: scheme))
+                    .buttonStyle(SettingsCircleHeaderButtonStyle(size: 26, hovered: backHovered, scheme: scheme))
                     .onHover { backHovered = $0 }
                     .help(NSLocalizedString("返回", comment: ""))
                     .accessibilityLabel(NSLocalizedString("返回", comment: ""))
@@ -204,7 +229,8 @@ struct SettingsPageHeader: View {
                         .disabled(trailingAction.isDisabled)
                 }
             }
-            .padding(.horizontal, 20)
+            .padding(.leading, 20)
+            .padding(.trailing, 54)
         }
         .frame(height: 52)
         .overlay(alignment: .bottom) {

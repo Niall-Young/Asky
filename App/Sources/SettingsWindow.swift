@@ -79,14 +79,16 @@ enum SettingsWindow {
         window.contentMinSize = minimumSize
         window.titleVisibility = .hidden
         window.titlebarAppearsTransparent = true
-        window.toolbarStyle = .unified
-        let toolbar = NSToolbar(identifier: "AskySettings")
-        toolbar.allowsUserCustomization = false
-        toolbar.displayMode = .iconOnly
-        window.toolbar = toolbar
+        hideStandardWindowButtons(on: window)
         window.setContentSize(initialSize)
         controller.panes.updateChrome()
         return window
+    }
+
+    static func hideStandardWindowButtons(on window: NSWindow) {
+        for buttonType: NSWindow.ButtonType in [.closeButton, .miniaturizeButton, .zoomButton] {
+            window.standardWindowButton(buttonType)?.isHidden = true
+        }
     }
 }
 
@@ -230,10 +232,14 @@ private final class SettingsSplitViewController: NSSplitViewController {
             self?.subpageTitle = title
             self?.updateChrome()
         }
+        subpageChrome.onClose = { [weak self] in
+            self?.view.window?.performClose(nil)
+        }
 
         let sidebar = NSHostingController(rootView: SettingsSidebar(app: app, subpageChrome: subpageChrome) { [weak self] in
             self?.updateChrome()
         })
+        sidebar.safeAreaRegions = []
         let sidebarItem = NSSplitViewItem(viewController: sidebar)
         sidebarItem.minimumThickness = 220
         sidebarItem.maximumThickness = 220
@@ -242,6 +248,9 @@ private final class SettingsSplitViewController: NSSplitViewController {
         sidebarItem.holdingPriority = .defaultHigh
         sidebarItem.allowsFullHeightLayout = true
         sidebarItem.titlebarSeparatorStyle = .none
+        if #available(macOS 26, *) {
+            sidebarItem.automaticallyAdjustsSafeAreaInsets = false
+        }
         addSplitViewItem(sidebarItem)
 
         let detail = SettingsDetailViewController(app: app, subpageChrome: subpageChrome)
@@ -259,6 +268,9 @@ private final class SettingsSplitViewController: NSSplitViewController {
         let displayTitle = subpageTitle ?? SettingsPage.resolve(app.settingsTab).title
         view.window?.title = "\(displayTitle) — \(NSLocalizedString("Asky 设置", comment: ""))"
         view.window?.appearance = AppAppearance.windowAppearance(for: app.preferences.appearance)
+        if let window = view.window {
+            SettingsWindow.hideStandardWindowButtons(on: window)
+        }
     }
 }
 
@@ -305,7 +317,7 @@ private struct SettingsSidebar: View {
                 sidebarGroup("Tools", pages: [.aliases, .keywords, .terminal, .plugins])
                 sidebarGroup("Others", pages: [.about, .author])
             }
-            .padding(.horizontal, 16).padding(.top, 0).padding(.bottom, 16)
+            .padding(.horizontal, 16).padding(.top, 8).padding(.bottom, 16)
         }
         .background(SolidWindowPalette.sidebarBackground(scheme).ignoresSafeArea())
         .onChange(of: app.settingsTab) { _, _ in
