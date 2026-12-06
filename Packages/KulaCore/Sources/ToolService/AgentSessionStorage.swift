@@ -4,9 +4,60 @@ import Contracts
 /// Runtime file access belongs to ToolService, including migration of the former Pi journal.
 /// The model key and expanded image data are never written to the session file.
 public actor AgentSessionStorage {
+    /// Observable IO accounting, so repeated tool rounds can be verified without re-reading disk.
+    public struct IOStatistics: Sendable, Equatable {
+        public let imageReads: Int
+        public let imageEncodes: Int
+        public let imageCacheHits: Int
+        public let sessionWrites: Int
+        public let sessionWriteSkips: Int
+        public let encodedMessages: Int
+    }
+
     private let root: URL
     private let maxSessionBytes = 32 * 1024 * 1024
+    private let maxImageBytes = 20 * 1024 * 1024
+    // Every model round re-materializes the same attachment references. Keep the expanded form
+    // bounded so caching replaces repeated reads and base64 work instead of doubling memory.
+    private let maxCachedImages = 16
+    private let maxCachedImageBytes = 64 * 1024 * 1024
+    private let maxTrackedSessions = 4
+
+    private struct EncodedImage {
+        let base64: String
+        let cost: Int
+        let byteSize: Int
+        let modified: Date
+        var lastUse: UInt64
+    }
+
+    /// Encoded fragments of the last written transcript, so appending one message never
+    /// re-encodes the whole session.
+    private struct SessionEncoding {
+        let messages: [JSONValue]
+        let fragments: [Data]
+        let path: String
+        var lastUse: UInt64
+    }
+
+    private var images: [String: EncodedImage] = [:]
+    private var imageBytes = 0
+    private var sessions: [String: SessionEncoding] = [:]
+    private var clock: UInt64 = 0
+    private var imageReads = 0
+    private var imageEncodes = 0
+    private var imageCacheHits = 0
+    private var sessionWrites = 0
+    private var sessionWriteSkips = 0
+    private var encodedMessages = 0
+
     public init(root: URL) { self.root = root }
+
+    public func statistics() -> IOStatistics {
+        IOStatistics(imageReads: imageReads, imageEncodes: imageEncodes, imageCacheHits: imageCacheHits,
+                     sessionWrites: sessionWrites, sessionWriteSkips: sessionWriteSkips,
+                     encodedMessages: encodedMessages)
+    }
 
     private func directory() throws -> URL {
         let directory = root.appending(path: "native-sessions")
@@ -42,6 +93,8 @@ public actor AgentSessionStorage {
     }
 
     public func load(sessionID: String, legacyPath: String?) throws -> [JSONValue] {
+        // The file may have been written by another process; never reuse stale fragments for it.
+        sessions[sessionID] = nil
         let native = try file(sessionID)
         if FileManager.default.fileExists(atPath: native.path) {
             let value = try JSONDecoder().decode(JSONValue.self, from: read(native, limit: maxSessionBytes))
@@ -120,11 +173,56 @@ public actor AgentSessionStorage {
 
     @discardableResult public func save(sessionID: String, messages: [JSONValue]) throws -> String {
         let file = try file(sessionID)
-        let data = JSONValue.object(["version": 1, "sessionID": .string(sessionID), "messages": .array(messages)]).canonicalData()
+        let previous = sessions[sessionID]
+        // Nothing changed and the transcript is still on disk: keep the existing file untouched.
+        if let previous, previous.path == file.path, previous.messages == messages,
+           FileManager.default.fileExists(atPath: file.path) {
+            sessionWriteSkips += 1
+            return previous.path
+        }
+        // Only the diverging suffix is encoded again; an append-only turn reuses every earlier fragment.
+        var fragments: [Data] = []
+        if let previous {
+            let shared = min(previous.messages.count, messages.count)
+            var index = 0
+            while index < shared, previous.messages[index] == messages[index] { index += 1 }
+            fragments = Array(previous.fragments.prefix(index))
+        }
+        for message in messages[fragments.count...] {
+            fragments.append(message.canonicalData())
+            encodedMessages += 1
+        }
+        var data = Data(Self.sessionHead.utf8)
+        for (index, fragment) in fragments.enumerated() {
+            if index > 0 { data.append(0x2C) }
+            data.append(fragment)
+        }
+        data.append(Self.sessionTail(sessionID))
         guard data.count <= maxSessionBytes else { throw ToolError(.invalidArguments, CoreLocalization.text("会话超过保存上限")) }
         try data.write(to: file, options: .atomic)
         try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: file.path)
+        sessionWrites += 1
+        track(sessionID, messages: messages, fragments: fragments, path: file.path)
         return file.path
+    }
+
+    /// Sorted-key envelope of the session file, byte-identical to encoding the whole object.
+    private static let sessionHead = "{\"messages\":["
+    private static func sessionTail(_ sessionID: String) -> Data {
+        var data = Data("],\"sessionID\":".utf8)
+        // Encode through JSONEncoder so string escaping stays exactly the canonical form.
+        data.append(JSONValue.array([.string(sessionID)]).canonicalData().dropFirst().dropLast())
+        data.append(Data(",\"version\":1}".utf8))
+        return data
+    }
+
+    private func track(_ sessionID: String, messages: [JSONValue], fragments: [Data], path: String) {
+        clock += 1
+        sessions[sessionID] = SessionEncoding(messages: messages, fragments: fragments, path: path, lastUse: clock)
+        while sessions.count > maxTrackedSessions,
+              let oldest = sessions.min(by: { $0.value.lastUse < $1.value.lastUse })?.key {
+            sessions[oldest] = nil
+        }
     }
 
     public func input(_ request: AgentRequest, now: Date = Date()) throws -> JSONValue {
@@ -160,19 +258,73 @@ public actor AgentSessionStorage {
     }
 
     public func materialize(_ messages: [JSONValue]) throws -> [JSONValue] {
-        messages.map { message in
-            guard var object = message.objectValue, let parts = message["content"]?.arrayValue else { return message }
+        // Turns without an attachment reference are returned untouched instead of rebuilt.
+        guard messages.contains(where: { Self.referencesImage($0) }) else { return messages }
+        return messages.map { message in
+            guard var object = message.objectValue, let parts = message["content"]?.arrayValue,
+                  parts.contains(where: { $0["type"]?.stringValue == "asky_image" }) else { return message }
             object["content"] = .array(parts.map { part in
                 guard part["type"]?.stringValue == "asky_image", let path = part["path"]?.stringValue,
                       let mime = part["mimeType"]?.stringValue else { return part }
-                do {
-                    let bytes = try read(URL(filePath: path), limit: 20 * 1024 * 1024)
-                    return ["type": "image_url", "image_url": ["url": .string("data:\(mime);base64," + bytes.base64EncodedString())]]
-                } catch {
-                    return ["type": "text", "text": "此前图片附件已不可读取；如需查看请用户重新提供。"]
-                }
+                return expanded(path: path, mime: mime)
             })
             return .object(object)
         }
+    }
+
+    private static func referencesImage(_ message: JSONValue) -> Bool {
+        guard let parts = message["content"]?.arrayValue else { return false }
+        return parts.contains { $0["type"]?.stringValue == "asky_image" }
+    }
+
+    /// Expands one attachment reference. A cached encoding is reused only while the file on disk
+    /// is unchanged, so a replaced or deleted attachment still degrades to the lost-image notice.
+    private func expanded(path: String, mime: String) -> JSONValue {
+        let key = mime + "\n" + path
+        guard let attributes = try? FileManager.default.attributesOfItem(atPath: path),
+              let byteSize = (attributes[.size] as? NSNumber)?.intValue,
+              let modified = attributes[.modificationDate] as? Date else {
+            forget(key)
+            return Self.lostAttachment
+        }
+        clock += 1
+        if var cached = images[key], cached.byteSize == byteSize, cached.modified == modified {
+            imageCacheHits += 1
+            cached.lastUse = clock
+            images[key] = cached
+            return ["type": "image_url", "image_url": ["url": .string("data:\(mime);base64," + cached.base64)]]
+        }
+        do {
+            let bytes = try read(URL(filePath: path), limit: maxImageBytes)
+            imageReads += 1
+            let base64 = bytes.base64EncodedString()
+            imageEncodes += 1
+            remember(key, base64: base64, byteSize: byteSize, modified: modified)
+            return ["type": "image_url", "image_url": ["url": .string("data:\(mime);base64," + base64)]]
+        } catch {
+            forget(key)
+            return Self.lostAttachment
+        }
+    }
+
+    private static let lostAttachment: JSONValue = ["type": "text", "text": "此前图片附件已不可读取；如需查看请用户重新提供。"]
+
+    private func remember(_ key: String, base64: String, byteSize: Int, modified: Date) {
+        let cost = base64.utf8.count
+        guard cost <= maxCachedImageBytes else { return }
+        clock += 1
+        if let replaced = images[key] { imageBytes -= replaced.cost }
+        images[key] = EncodedImage(base64: base64, cost: cost, byteSize: byteSize, modified: modified, lastUse: clock)
+        imageBytes += cost
+        while images.count > maxCachedImages || imageBytes > maxCachedImageBytes,
+              let oldest = images.min(by: { $0.value.lastUse < $1.value.lastUse })?.key,
+              let dropped = images.removeValue(forKey: oldest) {
+            imageBytes -= dropped.cost
+        }
+    }
+
+    private func forget(_ key: String) {
+        guard let dropped = images.removeValue(forKey: key) else { return }
+        imageBytes -= dropped.cost
     }
 }
