@@ -539,7 +539,7 @@ private struct SettingsMarkdownDocumentCard: View {
             .overlay {
                 if editorFocused {
                     RoundedRectangle(cornerRadius: 12, style: .continuous)
-                        .strokeBorder(Color.accentColor.opacity(0.65), lineWidth: 1)
+                        .strokeBorder(SettingsPalette.focusBorder(scheme, contrast: contrast), lineWidth: 1)
                         .allowsHitTesting(false)
                 } else if contrast == .increased {
                     RoundedRectangle(cornerRadius: 12, style: .continuous)
