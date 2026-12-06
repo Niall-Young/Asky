@@ -52,7 +52,7 @@ struct PermissionSettings: View {
 
     var body: some View {
         SettingsForm {
-            Section(NSLocalizedString("系统权限", comment: "")) {
+            Section {
                 ForEach(SystemPermission.allCases.filter { $0 != .notifications }) { permission in
                     HStack(spacing: 12) {
                         permissionIcon(symbol(for: permission), color: iconColor(for: permission))
@@ -104,12 +104,15 @@ struct PermissionSettings: View {
                     }.disabled(requestingChrome || model.requesting != nil)
                 }
                 .padding(.vertical, 4)
-                SettingsButton(NSLocalizedString("刷新权限状态", comment: "")) { Task { await refresh() } }
                 if let message = model.message {
                     Text(message)
                         .font(.system(size: 14))
                         .foregroundStyle(ThemeColor.kTextSubtle)
                         .textSelection(.enabled)
+                }
+            } header: {
+                SettingsListHeader(title: NSLocalizedString("系统权限", comment: "")) {
+                    SettingsButton(NSLocalizedString("刷新权限状态", comment: "")) { Task { await refresh() } }
                 }
             }
         }
