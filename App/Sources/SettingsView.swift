@@ -1607,7 +1607,7 @@ private struct MCPSettings: View {
     var body: some View {
         SettingsForm {
             Section(NSLocalizedString("外部 MCP", comment: "")) {
-                LabeledContent(NSLocalizedString("本地连接", comment: ""), value: app.isMCPListening ? NSLocalizedString("监听中", comment: "") : NSLocalizedString("未监听（无已启用实例）", comment: ""))
+                LabeledContent(NSLocalizedString("本地连接", comment: ""), value: app.isMCPListening ? NSLocalizedString("监听中", comment: "") : NSLocalizedString("未监听", comment: ""))
                     .onAppear(perform: reload)
                 if let e = app.mcpServerError { Text(e).foregroundStyle(ThemeColor.kTextNegative) }
             }

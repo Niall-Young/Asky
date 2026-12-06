@@ -160,7 +160,7 @@
 "未执行" = "No ejecutado";
 "未授权，请到系统设置开启" = "Sin autorización. Actívalo en Ajustes del Sistema.";
 "未检查" = "Sin comprobar";
-"未监听（无已启用实例）" = "Sin escucha (no hay instancias activadas)";
+"未监听" = "Sin escucha";
 "未知来源" = "Origen desconocido";
 "未置顶" = "Sin fijar";
 "本地连接" = "Conexión local";

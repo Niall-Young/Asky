@@ -160,7 +160,7 @@
 "未执行" = "Not executed";
 "未授权，请到系统设置开启" = "Not authorized. Enable in System Settings.";
 "未检查" = "Not checked";
-"未监听（无已启用实例）" = "Not listening (no enabled instances)";
+"未监听" = "Not listening";
 "未知来源" = "Unknown source";
 "未置顶" = "Unpinned";
 "本地连接" = "Local Connection";

@@ -14,8 +14,11 @@ struct TerminalSettings: View {
                 HStack(spacing: 10) {
                     CommandIcon(terminalIcon: ToolService.launcherTerminalIcon(selectedTerminal))
                         .accessibilityHidden(true)
-                    SettingsTextField(NSLocalizedString("触发指令", comment: ""), text: keyword,
-                                      prompt: Text(LauncherInputState.defaultTerminalKeyword))
+                    Text(NSLocalizedString("触发指令", comment: ""))
+                    Spacer(minLength: 24)
+                    SettingsInputField(NSLocalizedString("触发指令", comment: ""), text: keyword,
+                                       prompt: Text(LauncherInputState.defaultTerminalKeyword))
+                        .frame(width: 90)
                     SettingsButton(NSLocalizedString("恢复默认", comment: "")) {
                         app.settings.terminalKeyword = nil
                     }

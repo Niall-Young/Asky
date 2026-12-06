@@ -160,7 +160,7 @@
 "未执行" = "Non exécuté";
 "未授权，请到系统设置开启" = "Non autorisé. Activez l’accès dans Réglages Système.";
 "未检查" = "Non vérifié";
-"未监听（无已启用实例）" = "En veille (aucune instance activée)";
+"未监听" = "En veille";
 "未知来源" = "Source inconnue";
 "未置顶" = "Non épinglé";
 "本地连接" = "Connexion locale";
