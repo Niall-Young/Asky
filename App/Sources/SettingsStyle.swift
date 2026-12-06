@@ -381,16 +381,7 @@ private struct SettingsSwitchRow: View {
     let configuration: ToggleStyleConfiguration
     let showsLabel: Bool
     @State private var hovered = false
-    @Environment(\.colorScheme) private var scheme
-    @Environment(\.colorSchemeContrast) private var contrast
-    @Environment(\.controlSize) private var controlSize
     @Environment(\.isEnabled) private var enabled
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    private var trackWidth: CGFloat { controlSize == .small ? 40 : 48 }
-    private var trackHeight: CGFloat { controlSize == .small ? 24 : 28 }
-    private var knobSize: CGFloat { controlSize == .small ? 16 : 20 }
-    private var inset: CGFloat { 4 }
 
     var body: some View {
         if showsLabel {
@@ -408,33 +399,60 @@ private struct SettingsSwitchRow: View {
         Button {
             configuration.isOn.toggle()
         } label: {
-            ZStack(alignment: configuration.isOn ? .trailing : .leading) {
-                Capsule()
-                    .fill(configuration.isOn
-                          ? SettingsPalette.switchTint(scheme)
-                          : SolidWindowPalette.switchOffTrack(scheme, hovered: hovered && enabled))
-                    .overlay {
-                        if contrast == .increased && !configuration.isOn {
-                            Capsule()
-                                .strokeBorder(SolidWindowPalette.inputBorder(scheme, contrast: contrast), lineWidth: 1)
-                                .allowsHitTesting(false)
-                        }
-                    }
-
-                Circle()
-                    .fill(Color.white)
-                    .frame(width: knobSize, height: knobSize)
-                    .padding(inset)
-            }
-            .frame(width: trackWidth, height: trackHeight)
-            .contentShape(Capsule())
+            SettingsSwitchTrack(isOn: configuration.isOn, hovered: hovered && enabled)
         }
         .buttonStyle(.pressless)
         .opacity(enabled ? 1 : 0.45)
-        .animation(reduceMotion ? nil : .spring(response: 0.22, dampingFraction: 0.82), value: configuration.isOn)
-        .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: hovered)
         .onHover { hovered = $0 }
         .accessibilityAddTraits(.isButton)
+    }
+}
+
+private struct SettingsSwitchTrack: View {
+    let isOn: Bool
+    let hovered: Bool
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.controlSize) private var controlSize
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private var trackWidth: CGFloat { controlSize == .small ? 40 : 48 }
+    private var trackHeight: CGFloat { controlSize == .small ? 24 : 28 }
+    private var knobSize: CGFloat { controlSize == .small ? 16 : 20 }
+    private var inset: CGFloat { 4 }
+    private var knobTravel: CGFloat { trackWidth - knobSize - inset * 2 }
+    private var toggleAnimation: Animation? {
+        reduceMotion ? nil : .spring(response: 0.22, dampingFraction: 0.82)
+    }
+    private var hoverAnimation: Animation? {
+        reduceMotion ? nil : .easeOut(duration: 0.12)
+    }
+
+    var body: some View {
+        ZStack(alignment: .leading) {
+            Capsule()
+                .fill(isOn
+                      ? SettingsPalette.switchTint(scheme)
+                      : SolidWindowPalette.switchOffTrack(scheme, hovered: hovered))
+                .overlay {
+                    if contrast == .increased && !isOn {
+                        Capsule()
+                            .strokeBorder(SolidWindowPalette.inputBorder(scheme, contrast: contrast), lineWidth: 1)
+                            .allowsHitTesting(false)
+                    }
+                }
+                .animation(hoverAnimation, value: hovered)
+                .animation(toggleAnimation, value: isOn)
+
+            Circle()
+                .fill(Color.white)
+                .frame(width: knobSize, height: knobSize)
+                .padding(inset)
+                .offset(x: isOn ? knobTravel : 0)
+                .animation(toggleAnimation, value: isOn)
+        }
+        .frame(width: trackWidth, height: trackHeight)
+        .contentShape(Capsule())
     }
 }
 
