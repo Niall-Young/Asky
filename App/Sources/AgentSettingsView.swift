@@ -22,6 +22,22 @@ private enum AgentSettingsRoute: Hashable {
     case soul(initialContent: String)
     case memory(initialContent: String)
     case memoryTopics(initialTopics: [LoadedMemoryTopic])
+
+    private var kind: Int {
+        switch self {
+        case .soul: 0
+        case .memory: 1
+        case .memoryTopics: 2
+        }
+    }
+
+    static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.kind == rhs.kind
+    }
+
+    func hash(into hasher: inout Hasher) {
+        hasher.combine(kind)
+    }
 }
 
 struct AgentSettingsView: View {
@@ -99,8 +115,15 @@ struct AgentSettingsView: View {
             consumePendingRoute()
         }
         .onChange(of: app.pendingAgentSettingsRoute) { _, _ in consumePendingRoute() }
-        .onChange(of: path) { _, newValue in
-            if newValue.isEmpty { refreshCardMetadata() }
+        .task(id: path.isEmpty) {
+            guard path.isEmpty, !soulDateText.isEmpty else { return }
+            do {
+                try await Task.sleep(for: .milliseconds(240))
+            } catch {
+                return
+            }
+            guard path.isEmpty else { return }
+            refreshCardMetadata()
         }
     }
 
@@ -156,13 +179,15 @@ struct AgentSettingsView: View {
 
     private func refreshCardMetadata() {
         let soulDate = fileModificationDate(app.memory.soulURL)
-        soulDateText = soulDate.map(Self.formatCardDate) ?? Self.formatCardDate(Date())
+        let nextSoulDate = soulDate.map(Self.formatCardDate) ?? Self.formatCardDate(Date())
+        if soulDateText != nextSoulDate { soulDateText = nextSoulDate }
 
         let indexDate = fileModificationDate(app.memory.indexURL)
-        memoryDateText = indexDate.map(Self.formatCardDate) ?? Self.formatCardDate(Date())
+        let nextMemoryDate = indexDate.map(Self.formatCardDate) ?? Self.formatCardDate(Date())
+        if memoryDateText != nextMemoryDate { memoryDateText = nextMemoryDate }
 
         let topics = app.memory.topicFiles()
-        topicCount = topics.count
+        if topicCount != topics.count { topicCount = topics.count }
         var latestTopicDate: Date?
         for file in topics {
             if let date = fileModificationDate(app.memory.root.appendingPathComponent(file)) {
@@ -171,7 +196,8 @@ struct AgentSettingsView: View {
                 }
             }
         }
-        topicsDateText = (latestTopicDate ?? indexDate).map(Self.formatCardDate) ?? Self.formatCardDate(Date())
+        let nextTopicsDate = (latestTopicDate ?? indexDate).map(Self.formatCardDate) ?? Self.formatCardDate(Date())
+        if topicsDateText != nextTopicsDate { topicsDateText = nextTopicsDate }
     }
 
     private func fileModificationDate(_ url: URL) -> Date? {
@@ -377,6 +403,7 @@ private struct AgentIdentityCard: View {
 
     @State private var driver = AgentCardShaderDriver()
     @State private var cardSize: CGSize = CGSize(width: 280, height: 176)
+    @State private var hoverEnabled = true
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -446,14 +473,38 @@ private struct AgentIdentityCard: View {
         }
         .buttonStyle(.pressless)
         .onContinuousHover(coordinateSpace: .local) { phase in
-            guard isActivePage else { return }
+            guard isActivePage, hoverEnabled else { return }
             driver.handleHover(phase: phase, size: cardSize)
         }
         .onChange(of: isActivePage) { _, active in
-            if active {
-                driver.resetAfterReturn()
-            } else {
+            if !active {
+                hoverEnabled = false
                 driver.suspend()
+            }
+        }
+        .task(id: isActivePage) {
+            if isActivePage {
+                guard !hoverEnabled else { return }
+                if !reduceMotion {
+                    do {
+                        try await Task.sleep(for: .milliseconds(240))
+                    } catch {
+                        return
+                    }
+                }
+                guard isActivePage else { return }
+                driver.resetAfterReturn()
+                hoverEnabled = true
+            } else {
+                if !reduceMotion {
+                    do {
+                        try await Task.sleep(for: .milliseconds(240))
+                    } catch {
+                        return
+                    }
+                }
+                guard !isActivePage else { return }
+                driver.resetAfterReturn()
             }
         }
         .accessibilityElement(children: .combine)

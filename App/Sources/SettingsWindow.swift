@@ -265,12 +265,17 @@ private final class SettingsSplitViewController: NSSplitViewController {
     }
 
     func updateChrome() {
+        guard let window = view.window else { return }
         let displayTitle = subpageTitle ?? SettingsPage.resolve(app.settingsTab).title
-        view.window?.title = "\(displayTitle) — \(NSLocalizedString("Asky 设置", comment: ""))"
-        view.window?.appearance = AppAppearance.windowAppearance(for: app.preferences.appearance)
-        if let window = view.window {
-            SettingsWindow.hideStandardWindowButtons(on: window)
+        let fullTitle = "\(displayTitle) — \(NSLocalizedString("Asky 设置", comment: ""))"
+        if window.title != fullTitle {
+            window.title = fullTitle
         }
+        let desiredAppearance = AppAppearance.windowAppearance(for: app.preferences.appearance)
+        if window.appearance != desiredAppearance {
+            window.appearance = desiredAppearance
+        }
+        SettingsWindow.hideStandardWindowButtons(on: window)
     }
 }
 

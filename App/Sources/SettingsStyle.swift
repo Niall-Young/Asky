@@ -1226,7 +1226,8 @@ struct SettingsMultilineTextEditor: NSViewRepresentable {
         context.coordinator.editor = editor
         context.coordinator.lastColorScheme = colorScheme
         context.coordinator.lastEditable = canEdit
-        applyStyling(to: editor, replacingText: true, refreshStorageAttributes: true)
+        context.coordinator.lastPlaceholder = placeholder
+        applyStyling(to: editor, replacingText: true, refreshStorageAttributes: true, updateTypography: true)
         if autoFocus && canEdit {
             DispatchQueue.main.async { [weak editor] in
                 guard let editor, editor.isEditable, let window = editor.window else { return }
@@ -1275,9 +1276,17 @@ struct SettingsMultilineTextEditor: NSViewRepresentable {
         }
         let shouldReplace = editor.string != text && !editor.hasMarkedText()
         let schemeChanged = context.coordinator.lastColorScheme != colorScheme
+        let placeholderChanged = context.coordinator.lastPlaceholder != placeholder
         if schemeChanged { context.coordinator.lastColorScheme = colorScheme }
-        applyStyling(to: editor, replacingText: shouldReplace,
-                     refreshStorageAttributes: shouldReplace || (schemeChanged && !editor.hasMarkedText()))
+        if placeholderChanged { context.coordinator.lastPlaceholder = placeholder }
+        if shouldReplace || schemeChanged || placeholderChanged {
+            applyStyling(
+                to: editor,
+                replacingText: shouldReplace,
+                refreshStorageAttributes: shouldReplace || (schemeChanged && !editor.hasMarkedText()),
+                updateTypography: shouldReplace || schemeChanged
+            )
+        }
     }
 
     /// Sizes the editor to its full text height so the surrounding Settings page owns scrolling.
@@ -1288,7 +1297,7 @@ struct SettingsMultilineTextEditor: NSViewRepresentable {
         let width = proposal.width ?? scroll.frame.width
         guard width.isFinite, width > 0 else { return nil }
         if editor.string != text, !editor.hasMarkedText() {
-            applyStyling(to: editor, replacingText: true, refreshStorageAttributes: true)
+            applyStyling(to: editor, replacingText: true, refreshStorageAttributes: true, updateTypography: true)
         }
         let inset = editor.textContainerInset
         container.containerSize = NSSize(width: max(width - inset.width * 2, 1),
@@ -1298,7 +1307,12 @@ struct SettingsMultilineTextEditor: NSViewRepresentable {
         return CGSize(width: width, height: max(minHeight, contentHeight))
     }
 
-    private func applyStyling(to editor: SettingsPromptTextView, replacingText: Bool, refreshStorageAttributes: Bool) {
+    private func applyStyling(
+        to editor: SettingsPromptTextView,
+        replacingText: Bool,
+        refreshStorageAttributes: Bool,
+        updateTypography: Bool
+    ) {
         let font = NSFont.systemFont(ofSize: 14)
         let color = NSColor(ThemeColor.kText.color(for: colorScheme))
         let paragraph = NSMutableParagraphStyle()
@@ -1309,14 +1323,18 @@ struct SettingsMultilineTextEditor: NSViewRepresentable {
             .foregroundColor: color,
             .paragraphStyle: paragraph
         ]
-        editor.font = font
-        editor.textColor = color
-        editor.insertionPointColor = color
-        editor.defaultParagraphStyle = paragraph
-        editor.typingAttributes = attributes
-        editor.placeholder = placeholder
-        editor.placeholderColor = NSColor(ThemeColor.kTextSubtlest.color(for: colorScheme))
-        editor.setAccessibilityPlaceholderValue(placeholder.isEmpty ? nil : placeholder)
+        if updateTypography {
+            editor.font = font
+            editor.textColor = color
+            editor.insertionPointColor = color
+            editor.defaultParagraphStyle = paragraph
+            editor.typingAttributes = attributes
+            editor.placeholderColor = NSColor(ThemeColor.kTextSubtlest.color(for: colorScheme))
+        }
+        if editor.placeholder != placeholder {
+            editor.placeholder = placeholder
+            editor.setAccessibilityPlaceholderValue(placeholder.isEmpty ? nil : placeholder)
+        }
 
         if replacingText {
             editor.string = text
@@ -1334,6 +1352,7 @@ struct SettingsMultilineTextEditor: NSViewRepresentable {
         weak var editor: NSTextView?
         var lastColorScheme: ColorScheme?
         var lastEditable: Bool?
+        var lastPlaceholder: String?
         init(_ parent: SettingsMultilineTextEditor) { self.parent = parent }
         func textDidChange(_ notification: Notification) {
             guard let editor else { return }
