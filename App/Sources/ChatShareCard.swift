@@ -2062,12 +2062,21 @@ private struct ShareScopeToggle: View {
     let isDark: Bool
     let reduceMotion: Bool
 
+    @Namespace private var indicator
+
+    private var indicatorFill: Color {
+        if SurfaceCompatibility.useLegacyMaterial && !isDark {
+            return Color.black.opacity(0.09)
+        }
+        return isDark ? Color.white.opacity(0.18) : Color.white.opacity(0.68)
+    }
+
     var body: some View {
         HStack(spacing: 2) {
             ForEach(ShareCardScope.allCases) { option in
                 let isSelected = selection == option
                 Button {
-                    withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.16)) {
+                    withAnimation(reduceMotion ? nil : .spring(response: 0.26, dampingFraction: 0.86)) {
                         selection = option
                     }
                 } label: {
@@ -2082,13 +2091,9 @@ private struct ShareScopeToggle: View {
                         .frame(height: 22)
                         .background {
                             if isSelected {
-                                if SurfaceCompatibility.useLegacyMaterial && !isDark {
-                                    Capsule()
-                                        .fill(Color.black.opacity(0.09))
-                                } else {
-                                    Capsule()
-                                        .fill(isDark ? Color.white.opacity(0.18) : Color.white.opacity(0.68))
-                                }
+                                Capsule()
+                                    .fill(indicatorFill)
+                                    .matchedGeometryEffect(id: "share-scope-indicator", in: indicator)
                             }
                         }
                         .contentShape(Capsule())
