@@ -19,10 +19,10 @@ public enum SystemPermission: String, CaseIterable, Identifiable, Sendable {
         case .reminders: CoreLocalization.text("提醒事项")
         case .contacts: CoreLocalization.text("通讯录")
         case .screenRecording: CoreLocalization.text("屏幕录制")
-        case .accessibility: CoreLocalization.text("辅助功能（自动粘贴）")
-        case .automation: CoreLocalization.text("自动化（Chrome、备忘录）")
+        case .accessibility: CoreLocalization.text("辅助功能")
+        case .automation: CoreLocalization.text("自动化")
         case .notifications: CoreLocalization.text("通知")
-        case .fullDiskAccess: CoreLocalization.text("完全磁盘访问（读取信息）")
+        case .fullDiskAccess: CoreLocalization.text("完全磁盘访问")
         }
     }
     var pane: String {

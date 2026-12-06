@@ -95,7 +95,7 @@
 "安装包中没有有效的 Asky.app。" = "The package doesn't contain a valid Asky.app.";
 "安装包校验失败，已停止安装。" = "The package failed verification. Installation stopped.";
 "安装失败：%@" = "Installation failed: %@";
-"完全磁盘访问（读取信息）" = "Full Disk Access (read Messages)";
+"完全磁盘访问" = "Full Disk Access";
 "将通过「%@」%@。" = "%2$@ via “%1$@”.";
 "将通过「%@」插件执行操作。" = "This operation will run through the “%@” plugin.";
 "小红书搜索" = "Xiaohongshu Search";
@@ -261,7 +261,7 @@
 "聊天内容" = "chat content";
 "联网搜索服务暂不可用，请稍后重试" = "Web search is temporarily unavailable. Try again later";
 "脚本无法编译" = "The script could not be compiled";
-"自动化（Chrome、备忘录）" = "Automation (Chrome, Notes)";
+"自动化" = "Automation";
 "花瓣搜索" = "Huaban Search";
 "记忆内容过长，请精简为一句话" = "The memory content is too long. Shorten it to one sentence";
 "记忆文件名；省略或 MEMORY.md 表示索引，主题文件如 projects.md" = "Memory filename; omit it or use MEMORY.md for the index, or a topic filename such as projects.md";
@@ -290,7 +290,7 @@
 "读取模型 Key 失败（钥匙串状态码 %@）。请检查钥匙串授权或在设置 › 模型中重新保存 Key" = "Could not read the model key (Keychain status %@). Check Keychain access or save the key again in Settings › AI Settings.";
 "读取记忆索引中列出的主题文件全文" = "Read the full text of a topic file listed in the memory index";
 "路径" = "Path";
-"辅助功能（自动粘贴）" = "Accessibility (automatic paste)";
+"辅助功能" = "Accessibility";
 "运行指定快捷指令（需确认；报告开始与结束状态）" = "Run a specified shortcut (requires confirmation; reports start and completion states)";
 "运行时协议错误：%@" = "Runtime protocol error: %@";
 "运行：%@" = "Run: %@";

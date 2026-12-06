@@ -220,7 +220,7 @@
 "网址（如 chatgpt.com）" = "Website (e.g. chatgpt.com)";
 "网页关键词" = "Website Keywords";
 "置顶窗口" = "Pin window on top";
-"自动化（Chrome、备忘录）" = "Automation (Chrome, Notes)";
+"自动化" = "Automation";
 "自定义（OpenAI 兼容）" = "Custom (OpenAI compatible)";
 "触发快捷键" = "Keyboard Shortcuts";
 "计算与换算" = "Calculations and Conversions";
@@ -241,7 +241,6 @@
 "账户（如 iCloud）" = "Account (e.g. iCloud)";
 "跟随系统" = "Follow System";
 "路线时间（MapKit）" = "Travel time (MapKit)";
-"辅助功能（自动粘贴）" = "Accessibility (automatic paste)";
 "输入你的任务" = "Enter your task";
 "这个关键词已存在，请换一个。" = "This keyword already exists. Choose another one.";
 "这个别名已被应用或快捷指令使用。" = "This alias is already used by an app or shortcut.";
@@ -460,7 +459,7 @@
 
 "允许 AI 搜索公开网页" = "Allow AI to search public webpages";
 
-"完全磁盘访问（读取信息）" = "Full Disk Access (read Messages)";
+"完全磁盘访问" = "Full Disk Access";
 "让 AI 读取短信与 iMessage" = "Let AI read SMS and iMessage";
 "读取时间范围" = "Time range";
 "最近 %d 天" = "Last %d days";
@@ -520,14 +519,12 @@
 "完全访问权限" = "Full access";
 
 
-"完全自定义（OpenAI 兼容）" = "Fully custom (OpenAI compatible)";
+"完全自定义" = "Fully custom";
 
 "模型" = "Model";
 
 
-"GLM（智谱）" = "GLM (Zhipu)";
 
-"Qwen（通义千问 · 北京）" = "Qwen (Alibaba Cloud · Beijing)";
 
 
 

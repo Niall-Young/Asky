@@ -95,7 +95,7 @@
 "安装包中没有有效的 Asky.app。" = "Le paquet ne contient pas de fichier Asky.app valide.";
 "安装包校验失败，已停止安装。" = "La vérification du paquet a échoué. Installation interrompue.";
 "安装失败：%@" = "Échec de l’installation : %@";
-"完全磁盘访问（读取信息）" = "Accès complet au disque (lecture de Messages)";
+"完全磁盘访问" = "Accès complet au disque";
 "将通过「%@」%@。" = "%2$@ via « %1$@ ».";
 "将通过「%@」插件执行操作。" = "Cette opération sera exécutée via l’extension « %@ ».";
 "小红书搜索" = "Recherche Xiaohongshu";
@@ -261,7 +261,7 @@
 "聊天内容" = "contenu de la discussion";
 "联网搜索服务暂不可用，请稍后重试" = "La recherche web est temporairement indisponible. Réessayez plus tard";
 "脚本无法编译" = "Impossible de compiler le script";
-"自动化（Chrome、备忘录）" = "Automatisation (Chrome, Notes)";
+"自动化" = "Automatisation";
 "花瓣搜索" = "Recherche Huaban";
 "记忆内容过长，请精简为一句话" = "Le contenu de mémoire est trop long. Résumez-le en une phrase";
 "记忆文件名；省略或 MEMORY.md 表示索引，主题文件如 projects.md" = "Nom du fichier de mémoire ; omettez-le ou utilisez MEMORY.md pour l’index, ou un fichier thématique comme projects.md";
@@ -290,7 +290,7 @@
 "读取模型 Key 失败（钥匙串状态码 %@）。请检查钥匙串授权或在设置 › 模型中重新保存 Key" = "Impossible de lire la clé du modèle (statut Trousseau %@). Vérifiez l’accès au Trousseau ou enregistrez la clé à nouveau dans Réglages › Configuration IA.";
 "读取记忆索引中列出的主题文件全文" = "Lire le texte complet d’un fichier thématique répertorié dans l’index de mémoire";
 "路径" = "Chemin";
-"辅助功能（自动粘贴）" = "Accessibilité (collage automatique)";
+"辅助功能" = "Accessibilité";
 "运行指定快捷指令（需确认；报告开始与结束状态）" = "Exécuter un raccourci spécifique (confirmation requise ; signale le début et la fin)";
 "运行时协议错误：%@" = "Erreur de protocole d’exécution : %@";
 "运行：%@" = "Exécuter : %@";

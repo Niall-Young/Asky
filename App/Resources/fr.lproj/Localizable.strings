@@ -220,7 +220,7 @@
 "网址（如 chatgpt.com）" = "Site web (ex. chatgpt.com)";
 "网页关键词" = "Mots-clés web";
 "置顶窗口" = "Épingler la fenêtre au premier plan";
-"自动化（Chrome、备忘录）" = "Automatisation (Chrome, Notes)";
+"自动化" = "Automatisation";
 "自定义（OpenAI 兼容）" = "Personnalisé (compatible OpenAI)";
 "触发快捷键" = "Raccourcis clavier";
 "计算与换算" = "Calculs et conversions";
@@ -241,7 +241,6 @@
 "账户（如 iCloud）" = "Compte (ex. iCloud)";
 "跟随系统" = "Suivre le système";
 "路线时间（MapKit）" = "Temps de trajet (MapKit)";
-"辅助功能（自动粘贴）" = "Accessibilité (collage automatique)";
 "输入你的任务" = "Saisissez votre tâche";
 "这个关键词已存在，请换一个。" = "Ce mot-clé existe déjà. Choisissez-en un autre.";
 "这个别名已被应用或快捷指令使用。" = "Cet alias est déjà utilisé par une application ou un raccourci.";
@@ -460,7 +459,7 @@
 
 "允许 AI 搜索公开网页" = "Autoriser l’IA à rechercher sur des pages web publiques";
 
-"完全磁盘访问（读取信息）" = "Accès complet au disque (lecture de Messages)";
+"完全磁盘访问" = "Accès complet au disque";
 "让 AI 读取短信与 iMessage" = "Autoriser l’IA à lire les SMS et iMessage";
 "读取时间范围" = "Plage temporelle";
 "最近 %d 天" = "%d derniers jours";
@@ -520,14 +519,12 @@
 "完全访问权限" = "Accès complet";
 
 
-"完全自定义（OpenAI 兼容）" = "Entièrement personnalisé (compatible OpenAI)";
+"完全自定义" = "Entièrement personnalisé";
 
 "模型" = "Modèle";
 
 
-"GLM（智谱）" = "GLM (Zhipu)";
 
-"Qwen（通义千问 · 北京）" = "Qwen (Alibaba Cloud · Pékin)";
 
 
 

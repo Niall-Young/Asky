@@ -1449,7 +1449,7 @@ private struct ModelSettingsView: View {
                     message = nil
                     checked = false
                 }), options: ModelProviderPreset.all.map { ($0.id, NSLocalizedString($0.name, comment: "")) } + [
-                    ("custom", NSLocalizedString("完全自定义（OpenAI 兼容）", comment: ""))
+                    ("custom", NSLocalizedString("完全自定义", comment: ""))
                 ])
             }
             // Lifecycle lives on a row: modifiers on this multi-section body would repeat per section.

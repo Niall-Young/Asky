@@ -95,7 +95,7 @@
 "安装包中没有有效的 Asky.app。" = "El paquete no contiene una app Asky.app válida.";
 "安装包校验失败，已停止安装。" = "Error al verificar el paquete. Se detuvo la instalación.";
 "安装失败：%@" = "Error de instalación: %@";
-"完全磁盘访问（读取信息）" = "Acceso total al disco (leer Mensajes)";
+"完全磁盘访问" = "Acceso total al disco";
 "将通过「%@」%@。" = "%2$@ mediante “%1$@”.";
 "将通过「%@」插件执行操作。" = "Esta operación se ejecutará a través del plugin “%@”.";
 "小红书搜索" = "Buscar en Xiaohongshu";
@@ -261,7 +261,7 @@
 "聊天内容" = "contenido del chat";
 "联网搜索服务暂不可用，请稍后重试" = "La búsqueda web no está disponible temporalmente. Inténtalo más tarde";
 "脚本无法编译" = "No se pudo compilar el script";
-"自动化（Chrome、备忘录）" = "Automatización (Chrome, Notas)";
+"自动化" = "Automatización";
 "花瓣搜索" = "Buscar en Huaban";
 "记忆内容过长，请精简为一句话" = "El contenido de memoria es demasiado largo. Resúmelo en una frase";
 "记忆文件名；省略或 MEMORY.md 表示索引，主题文件如 projects.md" = "Nombre del archivo de memoria; omítelo o usa MEMORY.md para el índice, o un archivo temático como projects.md";
@@ -290,7 +290,7 @@
 "读取模型 Key 失败（钥匙串状态码 %@）。请检查钥匙串授权或在设置 › 模型中重新保存 Key" = "No se pudo leer la clave del modelo (estado del Llavero: %@). Comprueba el acceso al Llavero o vuelve a guardar la clave en Ajustes › Ajustes de IA.";
 "读取记忆索引中列出的主题文件全文" = "Leer el texto completo de un archivo temático incluido en el índice de memoria";
 "路径" = "Ruta";
-"辅助功能（自动粘贴）" = "Accesibilidad (pegado automático)";
+"辅助功能" = "Accesibilidad";
 "运行指定快捷指令（需确认；报告开始与结束状态）" = "Ejecutar un atajo especificado (requiere confirmación; informa de los estados de inicio y finalización)";
 "运行时协议错误：%@" = "Error del protocolo de ejecución: %@";
 "运行：%@" = "Ejecutar: %@";
