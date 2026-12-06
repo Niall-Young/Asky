@@ -1232,7 +1232,8 @@
 "代码块" = "Code block";
 "[图片]" = "[Image]";
 "思考强度" = "Reasoning Effort";
-"开启" = "On";
+"不思考" = "No thinking";
+"思考" = "Thinking";
 "低" = "Low";
 "中" = "Medium";
 "高" = "High";

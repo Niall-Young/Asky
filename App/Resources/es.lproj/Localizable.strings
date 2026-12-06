@@ -1232,7 +1232,8 @@
 "代码块" = "Bloque de código";
 "[图片]" = "[Imagen]";
 "思考强度" = "Nivel de razonamiento";
-"开启" = "Activado";
+"不思考" = "Sin razonamiento";
+"思考" = "Razonamiento";
 "低" = "Bajo";
 "中" = "Medio";
 "高" = "Alto";

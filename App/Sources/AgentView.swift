@@ -3904,8 +3904,8 @@ private struct ApprovalMenuPresentation<Menu: View>: ViewModifier {
 extension ReasoningEffort {
     var localizedTitle: String {
         switch self {
-        case .off: NSLocalizedString("关闭", comment: "")
-        case .on: NSLocalizedString("开启", comment: "")
+        case .off: NSLocalizedString("不思考", comment: "")
+        case .on: NSLocalizedString("思考", comment: "")
         case .low: NSLocalizedString("低", comment: "")
         case .medium: NSLocalizedString("中", comment: "")
         case .high: NSLocalizedString("高", comment: "")
