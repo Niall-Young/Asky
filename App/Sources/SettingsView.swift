@@ -1653,7 +1653,8 @@ private struct MCPSettings: View {
                     }
                 }
                 HStack(alignment: .settingsInput) {
-                    SettingsTextField(NSLocalizedString("实例名称（如 Claude Desktop）", comment: ""), text: $newName)
+                    SettingsTextField(NSLocalizedString("实例名称", comment: ""), text: $newName,
+                                      prompt: Text(String(format: NSLocalizedString("留空则命名为“%@”", comment: ""), NSLocalizedString("MCP 客户端", comment: ""))))
                     SettingsButton(NSLocalizedString("创建", comment: "")) {
                         do {
                             let (inst, cred) = try app.gateway.register(name: newName.isEmpty ? NSLocalizedString("MCP 客户端", comment: "") : newName)

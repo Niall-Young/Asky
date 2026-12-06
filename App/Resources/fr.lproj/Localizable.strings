@@ -80,7 +80,8 @@
 "外部 MCP 客户端" = "Client MCP externe";
 "失败" = "Échec";
 "MCP 实例" = "Instances MCP";
-"实例名称（如 Claude Desktop）" = "Nom de l’instance (ex. Claude Desktop)";
+"实例名称" = "Nom de l’instance";
+"留空则命名为“%@”" = "Si vide : « %@ »";
 "尚未请求" = "Non demandé";
 "尚未选择" = "Aucune sélection";
 "尚未配置模型。请在 设置 › 模型 中填写 API 地址、模型名与 Key" = "Aucun modèle n’est configuré. Saisissez l’URL de l’API, le nom du modèle et la clé dans Réglages › Modèle.";
