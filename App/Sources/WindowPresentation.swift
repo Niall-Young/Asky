@@ -51,7 +51,9 @@ final class WindowPresentation: NSObject {
 
     func show(_ window: NSWindow, level: NSWindow.Level = .normal, reveal: ((NSWindow, CGFloat) -> Void)? = nil) {
         if pendingWindow !== window { cancelPending() }
-        if pendingBackgroundAnchors.isEmpty {
+        // Only snapshot background windows when transitioning from another app; when Asky is
+        // already active, ordering `window` front does not pull background windows up.
+        if !NSApp.isActive && pendingBackgroundAnchors.isEmpty {
             pendingBackgroundAnchors = captureBackgroundWindowAnchors(excluding: window)
         }
         let now = ProcessInfo.processInfo.systemUptime
@@ -222,19 +224,19 @@ final class WindowPresentation: NSObject {
         }
         guard !candidatesByNumber.isEmpty else { return [] }
 
-        var lastExternalWindowNumber: Int?
+        var externalEntries: [WindowListEntry] = []
         var anchors: [(window: NSWindow, anchorWindowNumber: Int)] = []
         for entry in listing where entry.layer == 0 {
             if let candidate = candidatesByNumber.removeValue(forKey: entry.windowNumber) {
-                if let lastExternalWindowNumber {
-                    anchors.append((candidate, lastExternalWindowNumber))
+                if let covering = externalEntries.last(where: { $0.bounds.intersects(entry.bounds) }) {
+                    anchors.append((candidate, covering.windowNumber))
                 }
                 if candidatesByNumber.isEmpty { break }
             } else if entry.ownerPID != currentPID,
                       entry.alpha > 0,
                       entry.bounds.width > 0,
                       entry.bounds.height > 0 {
-                lastExternalWindowNumber = entry.windowNumber
+                externalEntries.append(entry)
             }
         }
         return anchors
