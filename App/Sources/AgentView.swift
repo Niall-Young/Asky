@@ -3181,6 +3181,7 @@ private struct ChatBubble: View {
                         active: hasForm && model.formIsActive(item.id), submit: { model.submitForm(item.id) })
                         .environment(\.chatSelectionColor, model.brandColor.tint)
                         .environment(\.chatQuoteAction, { model.addQuote($0, sourceMessageID: item.id) })
+                        .environment(\.chatCopyFeedbackAction, selectionCopyFeedbackAction)
                         .environment(\.chatBubbleContextActions, contextActions)
                         .environment(\.chatMarkdownInBubble, true)
                         .multilineTextAlignment(.leading)
@@ -3243,6 +3244,7 @@ private struct ChatBubble: View {
                     ChatMarkdownView(text: item.text).equatable()
                         .environment(\.chatSelectionColor, model.brandColor.tint)
                         .environment(\.chatQuoteAction, { model.addQuote($0, sourceMessageID: item.id) })
+                        .environment(\.chatCopyFeedbackAction, selectionCopyFeedbackAction)
                         .environment(\.chatBubbleContextActions, contextActions)
                         .environment(\.chatMarkdownInBubble, true)
                         .multilineTextAlignment(.leading)
@@ -3336,6 +3338,10 @@ private struct ChatBubble: View {
         )
     }
 
+    private var selectionCopyFeedbackAction: () -> Void {
+        { model.showToast(NSLocalizedString("已复制", comment: "")) }
+    }
+
     private var assistantContextActions: ChatBubbleContextActions {
         ChatBubbleContextActions(
             copy: {
@@ -3359,6 +3365,7 @@ private struct ChatBubble: View {
         ChatInlineText(markdown: text, literal: true, shrinkToFit: true)
             .environment(\.chatSelectionColor, model.brandColor.tint)
             .environment(\.chatQuoteAction, { model.addQuote($0, sourceMessageID: item.id) })
+            .environment(\.chatCopyFeedbackAction, selectionCopyFeedbackAction)
             .fixedSize(horizontal: false, vertical: true)
     }
 }

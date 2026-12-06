@@ -1218,6 +1218,7 @@ private struct ChatInlineNativeText: NSViewRepresentable {
     let baselineBox: ChatInlineBaselineBox
     @Environment(\.chatSelectionColor) private var selectionColor
     @Environment(\.chatQuoteAction) private var quoteAction
+    @Environment(\.chatCopyFeedbackAction) private var copyFeedbackAction
     @Environment(\.chatBubbleContextActions) private var bubbleContextActions
     @Environment(\.chatSelectionGroup) private var selectionGroup
     let images: [URL: Data]
@@ -1314,6 +1315,7 @@ private final class ChatSourceTextViewPool {
         guard let sourceView = view as? ChatSourceTextView, available.count < Self.maxPoolSize else { return }
         sourceView.hasSourceBadges = false
         sourceView.quoteAction = nil
+        sourceView.copyFeedbackAction = nil
         sourceView.contextActions = nil
         sourceView.selectionGroup = nil
         sourceView.isSelectable = true
@@ -1339,10 +1341,12 @@ private final class ChatSourceTextViewPool {
         if let selectable = view as? ChatSelectableTextView {
             if nonInteractive {
                 selectable.quoteAction = nil
+                selectable.copyFeedbackAction = nil
                 selectable.contextActions = nil
                 selectable.selectionGroup = nil
             } else {
                 selectable.quoteAction = quoteAction
+                selectable.copyFeedbackAction = copyFeedbackAction
                 selectable.contextActions = bubbleContextActions
                 selectable.selectionGroup = selectionGroup
                 selectionGroup?.register(selectable)

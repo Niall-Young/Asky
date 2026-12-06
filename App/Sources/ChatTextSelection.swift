@@ -15,6 +15,9 @@ private struct ChatSelectionColorKey: EnvironmentKey {
 private struct ChatQuoteActionKey: EnvironmentKey {
     static var defaultValue: ((String) -> Void)? { nil }
 }
+private struct ChatCopyFeedbackActionKey: EnvironmentKey {
+    static var defaultValue: (() -> Void)? { nil }
+}
 private struct ChatBubbleContextActionsKey: EnvironmentKey {
     static var defaultValue: ChatBubbleContextActions? { nil }
 }
@@ -26,6 +29,10 @@ extension EnvironmentValues {
     var chatQuoteAction: ((String) -> Void)? {
         get { self[ChatQuoteActionKey.self] }
         set { self[ChatQuoteActionKey.self] = newValue }
+    }
+    var chatCopyFeedbackAction: (() -> Void)? {
+        get { self[ChatCopyFeedbackActionKey.self] }
+        set { self[ChatCopyFeedbackActionKey.self] = newValue }
     }
     var chatBubbleContextActions: ChatBubbleContextActions? {
         get { self[ChatBubbleContextActionsKey.self] }
@@ -39,6 +46,7 @@ extension NSAttributedString.Key {
 /// Attachment glyphs retain readable source when copied or quoted.
 class ChatSelectableTextView: NSTextView {
     var quoteAction: ((String) -> Void)?
+    var copyFeedbackAction: (() -> Void)?
     var contextActions: ChatBubbleContextActions?
     weak var selectionGroup: ChatSelectionGroup?
     private var selectionMenu: ChatSelectionMenu?
@@ -205,6 +213,7 @@ class ChatSelectableTextView: NSTextView {
 @MainActor
 final class ChatSelectionMenu {
     private static weak var active: ChatSelectionMenu?
+    static var copyToClipboard: (String) -> Bool = { MessageClipboard.copy($0) }
     let panel = SurfacePanel()
     private weak var textView: ChatSelectableTextView?
     private var monitor: Any?
@@ -230,11 +239,13 @@ final class ChatSelectionMenu {
         Self.active = self
         let selection = textView.selectedContent
         let action = textView.quoteAction
+        let copyFeedback = textView.copyFeedbackAction
         let content = ChatSelectionActions(copy: { [weak self] in
             guard let self, !self.activated else { return }
-            if MessageClipboard.copy(selection) {
+            if Self.copyToClipboard(selection) {
                 self.activated = true
                 self.close()
+                copyFeedback?()
             }
         }, quote: { [weak self] in
             guard let self, !self.activated else { return }

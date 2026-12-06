@@ -1,6 +1,7 @@
 import AppKit
 import Contracts
 import LocalStore
+import SwiftUI
 
 extension AgentReplyRegression {
     static func reactionRegression(app: AppModel, capture: Bool) async throws {
@@ -835,5 +836,154 @@ extension AgentReplyRegression {
         try await Task.sleep(for: .milliseconds(1300))
         precondition(model.toast == nil, "Toast must disappear automatically 3s after the latest copy")
         print("Copy toast regression passed in light and dark (48pt top offset, 3s lifetime, reset on repeat)")
+    }
+
+    static func selectionCopyToastRegression() async throws {
+        func descendants(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(descendants) }
+        func clickPanel(_ panel: NSWindow, xFraction: CGFloat) async throws {
+            let point = NSPoint(x: panel.frame.width * xFraction, y: panel.frame.height / 2)
+            for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+                let event = NSEvent.mouseEvent(with: type, location: point, modifierFlags: [],
+                    timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: panel.windowNumber,
+                    context: nil, eventNumber: 1, clickCount: 1, pressure: type == .leftMouseUp ? 0 : 1)!
+                NSApp.sendEvent(event)
+                try await Task.sleep(for: .milliseconds(60))
+            }
+            try await Task.sleep(for: .milliseconds(200))
+        }
+
+        let root = FileManager.default.temporaryDirectory.appending(path: "Asky-selection-copy-toast-\(UUID())")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let app = try AppModel(root: root)
+        let store = ConversationStore(app.store)
+        let cid = try store.create(title: "划词复制提示回归")
+        let userText = "请帮我总结一下划词复制的交互反馈"
+        let replyText = "划词复制成功后，顶部应展示与整条消息复制一致的已复制提示，并在三秒后自动消失。"
+        try store.append(conversationID: cid, role: "user", text: userText)
+        try store.append(conversationID: cid, role: "assistant", text: replyText)
+
+        let model = AgentModel(app: app)
+        model.open(cid)
+        model.brandColor = .purple
+
+        let controller = AgentWindowController(model: model, presentation: WindowPresentation())
+        controller.show()
+        let window = NSApp.windows.first { $0.title == "Asky AI" && $0.isVisible }!
+        defer { window.orderOut(nil) }
+        window.makeKeyAndOrderFront(nil)
+        NSApp.activate(ignoringOtherApps: true)
+        try await Task.sleep(for: .milliseconds(400))
+
+        let expectedToast = NSLocalizedString("已复制", comment: "")
+        let surface = window.contentView!
+        let selectableViews = descendants(surface).compactMap { $0 as? ChatSelectableTextView }
+        let replySelectable = selectableViews.first { $0.string.contains("划词复制成功后") }!
+        let userSelectable = selectableViews.first { $0.string.contains("请帮我总结一下") }!
+
+        // 1. Assistant bubble selection copy -> pasteboard updated, menu closed, selection cleared, toast shown.
+        func triggerSelectionCopy(on textView: ChatSelectableTextView, length: Int) async throws -> String {
+            let range = NSRange(location: 0, length: min(length, (textView.string as NSString).length))
+            let expected = (textView.string as NSString).substring(with: range)
+            window.makeFirstResponder(textView)
+            textView.setSelectedRange(range)
+            textView.showSelectionMenu()
+            try await Task.sleep(for: .milliseconds(160))
+            guard let panel = window.childWindows?.first(where: { $0 is SurfacePanel && $0.isVisible }) else {
+                fatalError("ChatSelectionMenu must appear for selected text")
+            }
+            try await clickPanel(panel, xFraction: 0.25)
+            precondition(!panel.isVisible, "ChatSelectionMenu must close after successful copy")
+            return expected
+        }
+
+        model.clearToast()
+        NSPasteboard.general.clearContents()
+        let copiedReply = try await triggerSelectionCopy(on: replySelectable, length: 12)
+        precondition(NSPasteboard.general.string(forType: .string) == copiedReply,
+                     "Assistant selection copy must write selected text to pasteboard")
+        precondition(replySelectable.selectedRange().length == 0,
+                     "Assistant selection must clear after successful copy")
+        precondition(model.toast == expectedToast,
+                     "Assistant selection copy must show '\(expectedToast)' toast (got \(String(describing: model.toast)))")
+        precondition(descendants(surface).contains { $0.accessibilityIdentifier() == "agent-status-toast-surface" },
+                     "Toast surface view must be rendered after selection copy")
+
+        // 2. Repeated selection copy resets the 3s auto-dismiss timer (also covers user bubble entry).
+        try await Task.sleep(for: .milliseconds(1500))
+        precondition(model.toast == expectedToast, "Toast must remain visible 1.5s after selection copy")
+        NSPasteboard.general.clearContents()
+        let copiedUser = try await triggerSelectionCopy(on: userSelectable, length: 8)
+        precondition(NSPasteboard.general.string(forType: .string) == copiedUser,
+                     "User bubble selection copy must write selected text to pasteboard")
+        precondition(userSelectable.selectedRange().length == 0,
+                     "User bubble selection must clear after successful copy")
+        precondition(model.toast == expectedToast, "Repeated selection copy must keep '\(expectedToast)' toast visible")
+        try await Task.sleep(for: .milliseconds(2000))
+        precondition(model.toast == expectedToast, "Repeated selection copy must reset the 3s toast timer")
+        try await Task.sleep(for: .milliseconds(1300))
+        precondition(model.toast == nil, "Selection copy toast must disappear automatically 3s after latest copy")
+
+        // 3. Failed clipboard write in ChatSelectionMenu must not show the toast.
+        do {
+            let previousCopy = ChatSelectionMenu.copyToClipboard
+            defer { ChatSelectionMenu.copyToClipboard = previousCopy }
+            ChatSelectionMenu.copyToClipboard = { _ in false }
+            model.clearToast()
+            window.makeFirstResponder(replySelectable)
+            replySelectable.setSelectedRange(NSRange(location: 0, length: 6))
+            replySelectable.showSelectionMenu()
+            try await Task.sleep(for: .milliseconds(160))
+            let panel = window.childWindows!.first { $0 is SurfacePanel && $0.isVisible }!
+            try await clickPanel(panel, xFraction: 0.25)
+            precondition(model.toast == nil, "Failed selection copy must not show '\(expectedToast)' toast")
+            let escape = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [],
+                timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+                context: nil, characters: "\u{1b}", charactersIgnoringModifiers: "\u{1b}", isARepeat: false, keyCode: 53)!
+            replySelectable.keyDown(with: escape)
+        }
+
+        // 4. Selection quote action ("添加到对话") remains intact.
+        do {
+            let quotesBefore = model.quotes.count
+            window.makeFirstResponder(replySelectable)
+            replySelectable.setSelectedRange(NSRange(location: 0, length: 8))
+            replySelectable.showSelectionMenu()
+            try await Task.sleep(for: .milliseconds(160))
+            let panel = window.childWindows!.first { $0 is SurfacePanel && $0.isVisible }!
+            try await clickPanel(panel, xFraction: 0.72)
+            precondition(model.quotes.count == quotesBefore + 1, "Selection quote action must still append a quote")
+        }
+
+        // 5. nonInteractive and ChatSourceTextViewPool reuse clear copyFeedbackAction.
+        do {
+            var staleFired = false
+            let hostWindow = NSWindow(contentRect: NSRect(x: 100, y: 100, width: 320, height: 120),
+                styleMask: [.titled], backing: .buffered, defer: false)
+            hostWindow.isReleasedWhenClosed = false
+            let host = NSHostingView(rootView: ChatInlineText(markdown: "回收测试文本", literal: true, nonInteractive: false)
+                .environment(\.chatCopyFeedbackAction, { staleFired = true }))
+            hostWindow.contentView = host
+            host.layoutSubtreeIfNeeded()
+            let interactiveText = descendants(host).compactMap { $0 as? ChatSelectableTextView }.first!
+            precondition(interactiveText.copyFeedbackAction != nil, "Interactive ChatInlineText must bind copyFeedbackAction")
+
+            host.rootView = ChatInlineText(markdown: "回收测试文本", literal: true, nonInteractive: true)
+                .environment(\.chatCopyFeedbackAction, { staleFired = true })
+            host.layoutSubtreeIfNeeded()
+            let nonInteractiveText = descendants(host).compactMap { $0 as? ChatSelectableTextView }.first!
+            precondition(nonInteractiveText.copyFeedbackAction == nil, "nonInteractive ChatInlineText must clear copyFeedbackAction")
+
+            hostWindow.contentView = nil
+            let recycledHost = NSHostingView(rootView: ChatInlineText(markdown: "复用测试文本", literal: true, nonInteractive: false))
+            hostWindow.contentView = recycledHost
+            recycledHost.layoutSubtreeIfNeeded()
+            let recycledText = descendants(recycledHost).compactMap { $0 as? ChatSelectableTextView }.first!
+            precondition(recycledText.copyFeedbackAction == nil, "Recycled ChatSelectableTextView must not retain stale copyFeedbackAction")
+            recycledText.copyFeedbackAction?()
+            precondition(!staleFired, "Stale copyFeedbackAction closure must never fire after recycle")
+            hostWindow.contentView = nil
+        }
+
+        print("Selection copy toast regression passed: assistant/user selection copy, 3s reset & auto-dismiss, copy failure no-toast, quote intact, nonInteractive & pool cleanup")
     }
 }
