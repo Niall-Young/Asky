@@ -55,6 +55,9 @@ struct PluginSettings: View {
     private var manager: PluginManager { app.tools.plugins }
     private func label(_ key: String) -> String { NSLocalizedString(key, comment: "") }
     private var isSearching: Bool { !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+    private var selectedCategoryIndex: Int? {
+        isSearching ? nil : PluginSettingsCategory.allCases.firstIndex(of: selectedCategory)
+    }
     private var categories: [PluginSettingsCategory] { isSearching ? PluginSettingsCategory.allCases : [selectedCategory] }
     private var trimmedRepository: String { repository.trimmingCharacters(in: .whitespacesAndNewlines) }
 
@@ -95,7 +98,7 @@ struct PluginSettings: View {
         isSearching ? category.title : label("插件")
     }
     var body: some View {
-        SettingsForm {
+        SettingsForm(slideIndex: selectedCategoryIndex) {
             HStack(spacing: 24) {
                 SettingsSearchField(query: $query, focus: $searchFocused,
                                     placeholder: "搜索插件或命令", identifier: "plugin-search")

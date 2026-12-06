@@ -38,9 +38,13 @@ struct CommandSettings: View {
         !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
+    private var selectedTabIndex: Int? {
+        isSearching ? nil : (selectedTab == "search" ? 0 : 1)
+    }
+
     var body: some View {
         ScrollViewReader { proxy in
-            SettingsForm {
+            SettingsForm(slideIndex: selectedTabIndex) {
                 HStack(spacing: 24) {
                     SettingsSearchField(query: $query, focus: $searchFocused,
                                        placeholder: "搜索指令或名称", identifier: "command-search")

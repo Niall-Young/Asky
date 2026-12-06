@@ -39,6 +39,8 @@ struct SettingsForm<Hero: View, Content: View>: View {
     @ViewBuilder var hero: Hero
     @ViewBuilder var content: Content
     private let hasHero: Bool
+    private let slideIndex: Int?
+    private let slidesContent: Bool
     @Environment(\.colorScheme) private var scheme
     @Environment(\.colorSchemeContrast) private var contrast
     /// Set by `SettingsPageScaffold` so content starts below a header it scrolls beneath.
@@ -48,6 +50,16 @@ struct SettingsForm<Hero: View, Content: View>: View {
         self.hero = hero()
         self.content = content()
         self.hasHero = true
+        self.slideIndex = nil
+        self.slidesContent = false
+    }
+
+    init(slideIndex: Int?, @ViewBuilder hero: () -> Hero, @ViewBuilder content: () -> Content) {
+        self.hero = hero()
+        self.content = content()
+        self.hasHero = true
+        self.slideIndex = slideIndex
+        self.slidesContent = true
     }
 
     var body: some View {
@@ -85,41 +97,54 @@ struct SettingsForm<Hero: View, Content: View>: View {
                 if hasHero {
                     hero
                 }
-                ForEach(sections: content) { section in
-                    VStack(alignment: .leading, spacing: 12) {
-                        if !section.header.isEmpty {
-                            section.header
-                                .font(.system(size: 14, weight: .medium))
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                        }
-                        VStack(spacing: 0) {
-                            ForEach(subviews: section.content) { row in
-                                if row.id != section.content.first?.id {
-                                    Rectangle().fill(SettingsPalette.separator(scheme))
-                                        .frame(height: 1).padding(.horizontal, 16)
-                                }
-                                row
-                                    .frame(maxWidth: .infinity, minHeight: 38, alignment: .leading)
-                                    .padding(.horizontal, 16).padding(.vertical, 12)
-                            }
-                        }
-                        .background(SolidWindowPalette.cardBackground(scheme),
-                                    in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-                        .overlay {
-                            if contrast == .increased {
-                                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                    .strokeBorder(SolidWindowPalette.cardBorder(scheme, contrast: contrast), lineWidth: 1)
-                                    .allowsHitTesting(false)
-                            }
-                        }
-                        if !section.footer.isEmpty {
-                            section.footer.font(.system(size: 14)).foregroundStyle(ThemeColor.kTextSubtlest)
-                        }
+                if slidesContent {
+                    SettingsSegmentedSlideDeck(index: slideIndex) {
+                        sectionsStack
                     }
+                } else {
+                    sectionsStack
                 }
             }
             .padding(20).padding(.top, topInset - 4)
+        }
+    }
+
+    @available(macOS 15, *)
+    private var sectionsStack: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            ForEach(sections: content) { section in
+                VStack(alignment: .leading, spacing: 12) {
+                    if !section.header.isEmpty {
+                        section.header
+                            .font(.system(size: 14, weight: .medium))
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    VStack(spacing: 0) {
+                        ForEach(subviews: section.content) { row in
+                            if row.id != section.content.first?.id {
+                                Rectangle().fill(SettingsPalette.separator(scheme))
+                                    .frame(height: 1).padding(.horizontal, 16)
+                            }
+                            row
+                                .frame(maxWidth: .infinity, minHeight: 38, alignment: .leading)
+                                .padding(.horizontal, 16).padding(.vertical, 12)
+                        }
+                    }
+                    .background(SolidWindowPalette.cardBackground(scheme),
+                                in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    .overlay {
+                        if contrast == .increased {
+                            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                .strokeBorder(SolidWindowPalette.cardBorder(scheme, contrast: contrast), lineWidth: 1)
+                                .allowsHitTesting(false)
+                        }
+                    }
+                    if !section.footer.isEmpty {
+                        section.footer.font(.system(size: 14)).foregroundStyle(ThemeColor.kTextSubtlest)
+                    }
+                }
+            }
         }
     }
 }
@@ -129,6 +154,78 @@ extension SettingsForm where Hero == EmptyView {
         self.hero = EmptyView()
         self.content = content()
         self.hasHero = false
+        self.slideIndex = nil
+        self.slidesContent = false
+    }
+}
+
+/// Shared timing for the segmented thumb and its directional content slide.
+private enum SettingsSegmentedMotion {
+    static let duration: Double = 0.18
+}
+
+/// Mutable direction box read by `SettingsSegmentSlideEffect` on every animation frame so
+/// both the incoming and outgoing panes always follow the latest segment direction.
+private final class SettingsSegmentSlideState: @unchecked Sendable {
+    var lastIndex: Int?
+    var forward = true
+}
+
+private struct SettingsSegmentSlideEffect: GeometryEffect {
+    var progress: CGFloat
+    let isInsertion: Bool
+    let state: SettingsSegmentSlideState
+
+    var animatableData: CGFloat {
+        get { progress }
+        set { progress = newValue }
+    }
+
+    func effectValue(size: CGSize) -> ProjectionTransform {
+        let sign: CGFloat = (state.forward == isInsertion) ? 1 : -1
+        return ProjectionTransform(CGAffineTransform(translationX: sign * progress * size.width, y: 0))
+    }
+}
+
+private struct SettingsSegmentedSlideDeck<Content: View>: View {
+    let index: Int?
+    @ViewBuilder var content: () -> Content
+    @State private var slideState = SettingsSegmentSlideState()
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        let animation = resolveAnimation()
+        ZStack(alignment: .top) {
+            content()
+                .id(index)
+                .transition(slideTransition)
+        }
+        .clipped()
+        .animation(animation, value: index)
+    }
+
+    private func resolveAnimation() -> Animation? {
+        let previous = slideState.lastIndex
+        defer { slideState.lastIndex = index }
+        guard !reduceMotion, let previous, let current = index else { return nil }
+        if previous != current {
+            slideState.forward = current > previous
+        }
+        return .easeOut(duration: SettingsSegmentedMotion.duration)
+    }
+
+    private var slideTransition: AnyTransition {
+        if reduceMotion { return .identity }
+        return .asymmetric(
+            insertion: .modifier(
+                active: SettingsSegmentSlideEffect(progress: 1, isInsertion: true, state: slideState),
+                identity: SettingsSegmentSlideEffect(progress: 0, isInsertion: true, state: slideState)
+            ).combined(with: .opacity),
+            removal: .modifier(
+                active: SettingsSegmentSlideEffect(progress: 1, isInsertion: false, state: slideState),
+                identity: SettingsSegmentSlideEffect(progress: 0, isInsertion: false, state: slideState)
+            ).combined(with: .opacity)
+        )
     }
 }
 
@@ -939,7 +1036,7 @@ final class SettingsSolidSegmentedControlView: NSView {
         thumbView.layer?.cornerRadius = Metrics.thumbCornerRadius
         if animated && thumbView.frame.width > 0 {
             NSAnimationContext.runAnimationGroup { context in
-                context.duration = 0.18
+                context.duration = SettingsSegmentedMotion.duration
                 context.timingFunction = CAMediaTimingFunction(name: .easeOut)
                 thumbView.animator().frame = targetFrame
             }
