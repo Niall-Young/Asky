@@ -16,7 +16,6 @@
 "不可用" = "Unavailable";
 "不执行" = "Don't Run";
 "个人记忆" = "Personal memory";
-"主动提醒（冲突、出行准备、重要日期）" = "Proactive reminders (conflicts, travel, important dates)";
 "书签" = "Bookmarks";
 "仅允许写入，需要完全访问" = "Write only. Full access is required.";
 "任务中断，涉及写入的结果待核实；请勿假定已完成。" = "The task was interrupted. Results involving writes need verification; don't assume they completed.";
@@ -58,7 +57,7 @@
 "只读" = "Read only";
 "可用" = "Available";
 "名称" = "Name";
-"后台 AI 判断（默认关闭）" = "Background AI evaluation (off by default)";
+"后台 AI 判断" = "Background AI evaluation";
 "启动" = "Startup";
 "启动器" = "Launcher";
 "启用" = "Enable";

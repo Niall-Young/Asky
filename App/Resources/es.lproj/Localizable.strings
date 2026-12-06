@@ -16,7 +16,6 @@
 "不可用" = "No disponible";
 "不执行" = "No ejecutar";
 "个人记忆" = "Memoria personal";
-"主动提醒（冲突、出行准备、重要日期）" = "Recordatorios proactivos (conflictos, viajes, fechas importantes)";
 "书签" = "Marcadores";
 "仅允许写入，需要完全访问" = "Solo escritura. Se requiere acceso completo.";
 "任务中断，涉及写入的结果待核实；请勿假定已完成。" = "La tarea se interrumpió. Los resultados con cambios deben verificarse; no asumas que se completaron.";
@@ -58,7 +57,7 @@
 "只读" = "Solo lectura";
 "可用" = "Disponible";
 "名称" = "Nombre";
-"后台 AI 判断（默认关闭）" = "Evaluación de IA en segundo plano (desactivada por omisión)";
+"后台 AI 判断" = "Evaluación de IA en segundo plano";
 "启动" = "Inicio";
 "启动器" = "Lanzador";
 "启用" = "Activar";
