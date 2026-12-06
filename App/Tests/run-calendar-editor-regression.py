@@ -35,7 +35,7 @@ bundle = root / "build/CalendarEditorRegression.app/Contents"
 (bundle / "Resources").mkdir(exist_ok=True)
 copy_core_resources(products, bundle / "Resources")
 executable = bundle / "MacOS/CalendarEditorRegression"
-command += ["-lsqlite3", "-o", str(executable)]
+command += ["-lsqlite3", "-lcurl", "-o", str(executable)]
 subprocess.run(command, env=environment, cwd=root, check=True)
 for name in ["Assets.car", "AskyNative.icns"]:
     shutil.copy2(products / "Asky.app/Contents/Resources" / name, bundle / "Resources" / name)

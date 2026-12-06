@@ -2,6 +2,7 @@ import AppKit
 import Contracts
 import Scheduler
 import SwiftUI
+import Theme
 
 @main @MainActor
 enum CalendarEditorRegression {
@@ -73,6 +74,8 @@ enum CalendarEditorRegression {
             ["id": "read-only", "name": "生日", "writable": false],
             ["id": "work", "name": "工作", "writable": true]
         ]).map(\.id) == ["work"])
+
+        validateDayCellStyles()
         print("Calendar editor model validation passed")
 
         if let dirIndex = CommandLine.arguments.firstIndex(of: "--snapshot-dir"),
@@ -111,6 +114,85 @@ enum CalendarEditorRegression {
             exit(0)
         }
         app.run()
+    }
+
+    private static func validateDayCellStyles() {
+        let originalBrand = BrandTheme.shared.color
+        defer { BrandTheme.shared.color = originalBrand }
+
+        for scheme in [ColorScheme.light, ColorScheme.dark] {
+            for brand in BrandColor.allCases {
+                BrandTheme.shared.color = brand
+                let selected = CalendarMonthPicker.dayCellStyle(
+                    selected: true,
+                    isRangeEndpoint: false,
+                    isToday: false,
+                    currentMonth: true,
+                    disabled: false,
+                    hovered: false,
+                    monochrome: true,
+                    scheme: scheme,
+                    brandColor: BrandTheme.shared.color
+                )
+                precondition(selected.circleFill == brand.color(for: scheme), "Selected day circle must use brand fill for \(brand) in \(scheme)")
+                precondition(selected.foreground == brand.foreground(for: scheme), "Selected day text must use brand foreground for \(brand) in \(scheme)")
+                precondition(selected.border == nil, "Selected day must not draw a border")
+
+                let selectedToday = CalendarMonthPicker.dayCellStyle(
+                    selected: true,
+                    isRangeEndpoint: false,
+                    isToday: true,
+                    currentMonth: true,
+                    disabled: false,
+                    hovered: false,
+                    monochrome: true,
+                    scheme: scheme,
+                    brandColor: BrandTheme.shared.color
+                )
+                precondition(selectedToday == selected, "Selected today must use selected brand fill with no today border")
+            }
+
+            let yellowSelected = CalendarMonthPicker.dayCellStyle(
+                selected: true, isRangeEndpoint: false, isToday: false, currentMonth: true,
+                disabled: false, hovered: false, monochrome: true, scheme: scheme, brandColor: .yellow
+            )
+            let purpleSelected = CalendarMonthPicker.dayCellStyle(
+                selected: true, isRangeEndpoint: false, isToday: false, currentMonth: true,
+                disabled: false, hovered: false, monochrome: true, scheme: scheme, brandColor: .purple
+            )
+            precondition(yellowSelected.circleFill != purpleSelected.circleFill, "Brand color switch must update selected fill")
+            precondition(yellowSelected.foreground != purpleSelected.foreground, "Yellow brand color must use contrasting dark foreground")
+
+            let unselectedToday = CalendarMonthPicker.dayCellStyle(
+                selected: false, isRangeEndpoint: false, isToday: true, currentMonth: true,
+                disabled: false, hovered: false, monochrome: true, scheme: scheme, brandColor: .purple
+            )
+            precondition(unselectedToday.border == ThemeColor("borderPrimary").color(for: scheme), "Unselected today must keep borderPrimary stroke")
+            precondition(unselectedToday.circleFill == .clear, "Unselected today must have clear fill")
+            precondition(unselectedToday.foreground == ThemeColor.kText.color(for: scheme), "Unselected today must keep primary text color")
+
+            let rangeEndpointToday = CalendarMonthPicker.dayCellStyle(
+                selected: false, isRangeEndpoint: true, isToday: true, currentMonth: true,
+                disabled: false, hovered: false, monochrome: true, scheme: scheme, brandColor: .purple
+            )
+            precondition(rangeEndpointToday.border == nil, "Range endpoint today must not draw today border")
+            precondition(rangeEndpointToday.circleFill != .clear, "Range endpoint must keep endpoint fill")
+
+            let hoveredDay = CalendarMonthPicker.dayCellStyle(
+                selected: false, isRangeEndpoint: false, isToday: false, currentMonth: true,
+                disabled: false, hovered: true, monochrome: true, scheme: scheme, brandColor: .purple
+            )
+            precondition(hoveredDay.circleFill == ThemeColor.kInteractionHover.color(for: scheme), "Hovered day must keep kInteractionHover fill")
+            precondition(hoveredDay.border == nil, "Hovered day must not draw border")
+
+            let disabledDay = CalendarMonthPicker.dayCellStyle(
+                selected: true, isRangeEndpoint: false, isToday: false, currentMonth: true,
+                disabled: true, hovered: true, monochrome: true, scheme: scheme, brandColor: .purple
+            )
+            precondition(disabledDay.circleFill == .clear, "Disabled day must have clear fill")
+            precondition(disabledDay.foreground == ThemeColor("textDisabled").color(for: scheme), "Disabled day must keep textDisabled foreground")
+            precondition(disabledDay.border == nil, "Disabled day must not draw border")
+        }
     }
 
     private static func captureSnapshots(to directory: URL, draft: MessageCalendarDraft, choices: [MessageCalendarChoice]) async throws {
