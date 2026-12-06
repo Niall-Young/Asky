@@ -237,9 +237,9 @@ struct HotKeyRecorder: View {
                                   rejected = isRejected
                               },
                               apply: apply)
-            .frame(width: 172, height: 29)
+            .frame(width: 172, height: 32)
             .settingsInputChrome(scheme: scheme, focused: recording, error: recording && rejected,
-                                 cornerRadius: 14.5)
+                                 cornerRadius: 10)
     }
 }
 
@@ -432,7 +432,7 @@ final class HotKeyRecorderField: NSView {
 
     override var acceptsFirstResponder: Bool { true }
     override var isFlipped: Bool { true }
-    override var intrinsicContentSize: NSSize { NSSize(width: 172, height: 29) }
+    override var intrinsicContentSize: NSSize { NSSize(width: 172, height: 32) }
 
     init(label: String, allowsPlainKey: Bool, allowsDoubleTapModifier: Bool = false,
          onRecordingChange: ((Bool) -> Void)? = nil,

@@ -210,9 +210,9 @@ extension View {
         modifier(SettingsInputSurface(scheme: scheme, focused: focused))
     }
 
-    /// Translucent field fill with a focus ring, shared by fields of any height.
+    /// Solid or translucent field fill with a focus ring, shared by fields of any height.
     func settingsInputChrome(scheme: ColorScheme, focused: Bool, error: Bool = false,
-                             cornerRadius: CGFloat = 14.5, borderWidth: CGFloat = 1) -> some View {
+                             cornerRadius: CGFloat = 10, borderWidth: CGFloat = 1) -> some View {
         modifier(SettingsInputChrome(scheme: scheme, focused: focused, error: error,
                                      cornerRadius: cornerRadius, borderWidth: borderWidth))
     }
@@ -250,7 +250,7 @@ enum SettingsInputStyle {
 }
 
 private struct SettingsInputStyleKey: EnvironmentKey {
-    static let defaultValue: SettingsInputStyle = .glass
+    static let defaultValue: SettingsInputStyle = .solid
 }
 
 private struct SettingsInputFillKey: EnvironmentKey {
@@ -258,11 +258,11 @@ private struct SettingsInputFillKey: EnvironmentKey {
 }
 
 private struct SettingsInputHeightKey: EnvironmentKey {
-    static let defaultValue: CGFloat = 29
+    static let defaultValue: CGFloat = 32
 }
 
 private struct SettingsInputCornerRadiusKey: EnvironmentKey {
-    static let defaultValue: CGFloat = 14.5
+    static let defaultValue: CGFloat = 10
 }
 
 extension EnvironmentValues {
@@ -471,7 +471,7 @@ extension View {
     }
 }
 
-/// A native AppKit push button, including the system bezel, focus and disabled states.
+/// Solid rounded-square button matching the Settings redesign (white in light mode, elevated neutral in dark mode).
 struct SettingsButton: View {
     let title: String
     let action: () -> Void
@@ -482,149 +482,117 @@ struct SettingsButton: View {
     var isComplete: Bool
     var loadingTitle: String?
     var isBordered: Bool
+    var isProminent: Bool
+
+    @State private var hovered = false
+    @Environment(\.isEnabled) private var enabled
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
     init(_ title: String, role: ButtonRole? = nil, systemImage: String? = nil, assetImage: String? = nil,
          isLoading: Bool = false, isComplete: Bool = false, loadingTitle: String? = nil,
-         isBordered: Bool = true, action: @escaping () -> Void) {
+         isBordered: Bool = true, isProminent: Bool = false, action: @escaping () -> Void) {
         self.title = title; self.role = role; self.systemImage = systemImage; self.assetImage = assetImage; self.action = action
         self.isLoading = isLoading; self.isComplete = isComplete; self.loadingTitle = loadingTitle
-        self.isBordered = isBordered
+        self.isBordered = isBordered; self.isProminent = isProminent
     }
+
+    private var foregroundColor: Color {
+        if isProminent {
+            return SettingsPalette.brandForeground(scheme).opacity(enabled ? 1 : 0.65)
+        }
+        if role == .destructive {
+            return ThemeColor.kTextNegative.color(for: scheme).opacity(enabled ? 1 : 0.4)
+        }
+        return enabled ? ThemeColor.kText.color(for: scheme) : ThemeColor.kTextSubtlest.color(for: scheme)
+    }
+
     var body: some View {
         let activeLoadingTitle = (!isComplete && isLoading) ? loadingTitle : nil
         let hidesContent = isComplete || (isLoading && loadingTitle == nil)
-        SettingsPushButton(title: title,
-                           displayedTitle: hidesContent ? nil : (activeLoadingTitle ?? title),
-                           role: role,
-                           systemImage: hidesContent || activeLoadingTitle != nil ? nil : systemImage,
-                           assetImage: hidesContent || activeLoadingTitle != nil ? nil : assetImage,
-                           baseSystemImage: systemImage,
-                           baseAssetImage: assetImage,
-                           preservesBaseSize: isLoading || isComplete,
-                           isBordered: isBordered,
-                           action: action)
-            .controlSize(.large)
-            .fixedSize()
-            .overlay {
-                Group {
-                    if isComplete { Image(mingCute: "checkmark").accessibilityHidden(true) }
-                    else if isLoading, loadingTitle == nil {
-                        ProgressView().controlSize(.small)
-                    }
+        let shape = RoundedRectangle(cornerRadius: 8, style: .continuous)
+        let isHovered = hovered && enabled
+        let iconOnly = title.isEmpty && activeLoadingTitle == nil
+
+        Button(role: role, action: action) {
+            ZStack {
+                // Keep width stable while transitioning to spinner or checkmark.
+                if isLoading || isComplete {
+                    buttonLabel(title: title, systemImage: systemImage, assetImage: assetImage)
+                        .opacity(0)
+                        .accessibilityHidden(true)
                 }
-                .allowsHitTesting(false)
+
+                if isComplete {
+                    Image(mingCute: "checkmark", size: 14)
+                        .accessibilityHidden(true)
+                } else if isLoading, loadingTitle == nil {
+                    ProgressView()
+                        .controlSize(.small)
+                } else {
+                    buttonLabel(
+                        title: activeLoadingTitle ?? title,
+                        systemImage: hidesContent || activeLoadingTitle != nil ? nil : systemImage,
+                        assetImage: hidesContent || activeLoadingTitle != nil ? nil : assetImage
+                    )
+                }
             }
+            .foregroundStyle(foregroundColor)
+            .padding(.horizontal, iconOnly ? 0 : 12)
+            .frame(minWidth: iconOnly ? 32 : nil, minHeight: 32)
+            .frame(height: 32)
+            .background {
+                if isProminent {
+                    shape
+                        .fill(SettingsPalette.brandTint(scheme).opacity(enabled ? (isHovered ? 0.90 : 1) : 0.45))
+                        .allowsHitTesting(false)
+                } else if isBordered {
+                    shape
+                        .fill(SolidWindowPalette.settingsButtonBackground(scheme, hovered: isHovered))
+                        .allowsHitTesting(false)
+                } else if isHovered {
+                    shape
+                        .fill(ThemeColor.kInteractionHover)
+                        .allowsHitTesting(false)
+                }
+            }
+            .overlay {
+                if isBordered && !isProminent {
+                    shape
+                        .strokeBorder(
+                            SolidWindowPalette.settingsButtonBorder(scheme, contrast: contrast, hovered: isHovered),
+                            lineWidth: 1
+                        )
+                        .allowsHitTesting(false)
+                }
+            }
+            .contentShape(shape)
+        }
+        .buttonStyle(.pressless)
+        .fixedSize()
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: isHovered)
+        .onHover { hovered = $0 }
     }
-}
 
-private extension NSImage {
-    /// Adds transparent trailing space so a leading template image does not sit flush
-    /// against the button title; the artwork itself keeps its size and baseline.
-    func paddedForTitleGap(_ gap: CGFloat) -> NSImage {
-        let contentSize = size
-        let padded = NSImage(size: NSSize(width: contentSize.width + gap, height: contentSize.height),
-                             flipped: false) { _ in
-            self.draw(in: NSRect(origin: .zero, size: contentSize))
-            return true
+    @ViewBuilder
+    private func buttonLabel(title: String, systemImage: String?, assetImage: String?) -> some View {
+        HStack(spacing: 6) {
+            if let assetImage {
+                Image(assetImage)
+                    .renderingMode(.template)
+                    .resizable()
+                    .scaledToFit()
+                    .frame(width: 14, height: 14)
+            } else if let systemImage {
+                Image(mingCute: systemImage, size: title.isEmpty ? 13 : 14)
+            }
+            if !title.isEmpty {
+                Text(title)
+                    .font(.system(size: 14))
+                    .lineLimit(1)
+            }
         }
-        padded.isTemplate = isTemplate
-        return padded
-    }
-}
-
-private struct SettingsPushButton: NSViewRepresentable {
-    let title: String
-    let displayedTitle: String?
-    let role: ButtonRole?
-    let systemImage: String?
-    let assetImage: String?
-    let baseSystemImage: String?
-    let baseAssetImage: String?
-    let preservesBaseSize: Bool
-    let isBordered: Bool
-    let action: () -> Void
-    @Environment(\.isEnabled) private var enabled
-    @Environment(\.controlSize) private var controlSize
-    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
-    @Environment(\.colorSchemeContrast) private var contrast
-    @Environment(\.colorScheme) private var scheme
-    func makeCoordinator() -> Coordinator { Coordinator(action: action) }
-    func makeNSView(context: Context) -> NSButton {
-        let button = NSButton(title: title, target: context.coordinator, action: #selector(Coordinator.press))
-        button.bezelStyle = .rounded
-        button.controlSize = .regular
-        button.font = .systemFont(ofSize: 14)
-        return button
-    }
-    func updateNSView(_ button: NSButton, context: Context) {
-        applyChrome(to: button)
-        applyContent(to: button, title: displayedTitle, systemImage: systemImage, assetImage: assetImage)
-        button.isEnabled = enabled
-        context.coordinator.action = action
-    }
-    func sizeThatFits(_ proposal: ProposedViewSize, nsView: NSButton, context: Context) -> CGSize? {
-        let current = nsView.intrinsicContentSize
-        var width = current.width
-        var height = current.height
-        if preservesBaseSize {
-            let sizingButton = context.coordinator.sizingButton
-            applyChrome(to: sizingButton)
-            applyContent(to: sizingButton, title: title, systemImage: baseSystemImage, assetImage: baseAssetImage)
-            let base = sizingButton.intrinsicContentSize
-            width = max(width, base.width)
-            height = max(height, base.height)
-        }
-        return CGSize(width: width, height: isBordered ? 28 : height)
-    }
-    private func applyChrome(to button: NSButton) {
-        if #available(macOS 26, *), !SurfaceCompatibility.useLegacyMaterial,
-           isBordered, !reduceTransparency, contrast != .increased {
-            button.bezelStyle = .glass
-            button.borderShape = .capsule
-        } else {
-            button.bezelStyle = .rounded
-            if #available(macOS 26, *) { button.borderShape = .automatic }
-        }
-        button.controlSize = isBordered || controlSize == .large || controlSize == .extraLarge ? .large : .regular
-        let destructiveColor = NSColor(ThemeColor.kTextNegative.color(for: scheme))
-        button.contentTintColor = role == .destructive ? destructiveColor : nil
-        button.isBordered = isBordered
-    }
-    private func applyContent(to button: NSButton, title: String?, systemImage: String?, assetImage: String?) {
-        let text = title ?? ""
-        button.title = text
-        if text.isEmpty {
-            button.attributedTitle = NSAttributedString()
-        } else {
-            let destructiveColor = NSColor(ThemeColor.kTextNegative.color(for: scheme))
-            button.attributedTitle = NSAttributedString(string: text, attributes: [
-                .font: NSFont.systemFont(ofSize: 14),
-                .foregroundColor: role == .destructive
-                    ? (enabled ? destructiveColor : destructiveColor.withAlphaComponent(0.38))
-                    : enabled ? NSColor.controlTextColor : NSColor.disabledControlTextColor
-            ])
-        }
-        var leadingImage = systemImage.map { MingCute.image($0, size: text.isEmpty ? 12 : 14) }
-        if let assetImage, let image = NSImage(named: assetImage)?.copy() as? NSImage {
-            image.size = NSSize(width: 14, height: 14)
-            image.isTemplate = true
-            leadingImage = image
-        }
-        // The native gap is only about 2.5 pt, so artwork that fills its canvas reads as
-        // touching the title. Pad the image instead of the title to keep labels, tests and
-        // accessibility names exact.
-        button.image = text.isEmpty ? leadingImage : leadingImage.map { $0.paddedForTitleGap(4) }
-        button.imagePosition = button.image == nil ? .noImage : text.isEmpty ? .imageOnly : .imageLeading
-    }
-    @MainActor
-    final class Coordinator: NSObject {
-        var action: () -> Void
-        lazy var sizingButton: NSButton = {
-            let button = NSButton(title: "", target: nil, action: nil)
-            button.font = .systemFont(ofSize: 14)
-            return button
-        }()
-        init(action: @escaping () -> Void) { self.action = action }
-        @objc func press() { action() }
     }
 }
 

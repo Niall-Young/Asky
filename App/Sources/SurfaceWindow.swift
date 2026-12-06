@@ -657,6 +657,25 @@ enum SolidWindowPalette {
         return scheme == .dark ? gray(0x35) : gray(0xDE)
     }
 
+    /// Solid surface fill for Settings push buttons: crisp white in light mode, elevated neutral gray in dark mode.
+    static func settingsButtonBackground(_ scheme: ColorScheme, hovered: Bool = false) -> Color {
+        if scheme == .dark {
+            return hovered ? gray(0x34) : gray(0x2C)
+        }
+        return hovered ? gray(0xF5) : gray(0xFF)
+    }
+
+    /// Solid border for Settings push buttons, matching solid inputs with subtle hover strengthening.
+    static func settingsButtonBorder(_ scheme: ColorScheme, contrast: ColorSchemeContrast = .standard, hovered: Bool = false) -> Color {
+        if contrast == .increased {
+            return scheme == .dark ? gray(0x62) : gray(0x9A)
+        }
+        if scheme == .dark {
+            return hovered ? gray(0x45) : gray(0x38)
+        }
+        return hovered ? gray(0xCC) : gray(0xDE)
+    }
+
     /// Solid divider inside grouped cards and code blocks.
     static func separator(_ scheme: ColorScheme) -> Color {
         scheme == .dark ? gray(0x2C) : gray(0xEB)

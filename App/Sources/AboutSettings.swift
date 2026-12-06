@@ -114,10 +114,9 @@ struct AboutSettings: View {
     @ViewBuilder private var actionButton: some View {
         switch updater.status {
         case .available(let release):
-            SettingsButton(NSLocalizedString("下载更新", comment: "")) { updater.startDownload(release) }
-                .compatibleGlassButtonStyle(prominent: true)
+            SettingsButton(NSLocalizedString("下载更新", comment: ""), isProminent: true) { updater.startDownload(release) }
         case .ready:
-            SettingsButton(NSLocalizedString("立即重启", comment: "")) { confirmingInstall = true }.compatibleGlassButtonStyle(prominent: true)
+            SettingsButton(NSLocalizedString("立即重启", comment: ""), isProminent: true) { confirmingInstall = true }
         case .checking:
             SettingsButton(NSLocalizedString("取消", comment: "")) { updater.cancel() }
         case .downloading:
