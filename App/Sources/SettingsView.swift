@@ -27,8 +27,9 @@ struct SettingsView: View {
             case .sources:
                 SourceSettings(app: app)
             default:
-                VStack(spacing: 0) {
+                SettingsPageScaffold(behavior: page.keepsFixedToolbarBelowHeader ? .fixedBelowHeader : .scrollsUnderHeader) {
                     SettingsPageHeader(title: page.title)
+                } content: {
                     switch page {
                     case .model: SettingsForm { ModelSettingsView(app: app) }
                     case .mcp: MCPSettings(app: app)
@@ -59,6 +60,11 @@ struct SettingsView: View {
             }
         }
     }
+}
+
+private extension SettingsPage {
+    /// Pages that render their own non-scrolling toolbar right under the header cannot scroll beneath it.
+    var keepsFixedToolbarBelowHeader: Bool { self == .keywords || self == .plugins }
 }
 
 private struct HotKeySettings: View {
@@ -974,8 +980,9 @@ private struct SearchNavigationSettings: View {
     }
 
     private var rootView: some View {
-        VStack(spacing: 0) {
+        SettingsPageScaffold {
             SettingsPageHeader(title: SettingsPage.search.title)
+        } content: {
             SettingsForm {
             Section {
                 SettingsNavigationRow(
@@ -1103,8 +1110,9 @@ private struct ClipboardSettings: View {
     }
 
     private var rootView: some View {
-        VStack(spacing: 0) {
+        SettingsPageScaffold {
             SettingsPageHeader(title: SettingsPage.clipboard.title)
+        } content: {
             SettingsForm {
             Section(NSLocalizedString("剪贴板", comment: "")) {
                 Toggle(NSLocalizedString("记录剪贴板历史", comment: ""), isOn: $app.settings.clipboardEnabled)
@@ -1287,8 +1295,9 @@ private struct SourceSettings: View {
     }
 
     private var rootView: some View {
-        VStack(spacing: 0) {
+        SettingsPageScaffold {
             SettingsPageHeader(title: SettingsPage.sources.title)
+        } content: {
             SettingsForm {
             Section {
                 ForEach(Self.labels, id: \.0) { id, label in
@@ -1343,12 +1352,12 @@ private struct SourceSettings: View {
     }
 
     private var notesFoldersSubpage: some View {
-        VStack(spacing: 0) {
+        SettingsPageScaffold {
             SettingsSubpageHeader(
                 title: NSLocalizedString("授权的备忘录文件夹", comment: ""),
                 onBack: { route = nil }
             )
-
+        } content: {
             SettingsForm {
                 Section {
                     if displayedFolders.isEmpty {

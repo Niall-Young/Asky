@@ -191,6 +191,97 @@ struct SettingsWindowCloseButton: View {
     }
 }
 
+/// Shared metrics for Settings pages whose content scrolls beneath a pinned header.
+enum SettingsPageLayout {
+    static let headerHeight: CGFloat = 52
+    /// Height of the band below the header where scrolling content dissolves into the canvas.
+    static let topFadeHeight: CGFloat = 28
+}
+
+private struct SettingsScrollTopInsetKey: EnvironmentKey {
+    static let defaultValue: CGFloat = 0
+}
+
+extension EnvironmentValues {
+    /// Top padding a `SettingsForm` keeps so its first row starts below the pinned page header
+    /// while still scrolling beneath it.
+    var settingsScrollTopInset: CGFloat {
+        get { self[SettingsScrollTopInsetKey.self] }
+        set { self[SettingsScrollTopInsetKey.self] = newValue }
+    }
+}
+
+/// Solid-then-fading backdrop behind the pinned page header: content scrolling up dissolves into
+/// the Settings canvas instead of stopping at a divider line, matching the AI window's top edge.
+struct SettingsTopEdgeFade: View {
+    var fadeHeight: CGFloat
+    @Environment(\.colorScheme) private var scheme
+
+    init(fadeHeight: CGFloat = SettingsPageLayout.topFadeHeight) {
+        self.fadeHeight = fadeHeight
+    }
+
+    private static let fadeCurve: [(progress: CGFloat, opacity: CGFloat)] = [
+        (0.00, 1.00),
+        (0.18, 0.90),
+        (0.38, 0.68),
+        (0.58, 0.40),
+        (0.76, 0.16),
+        (0.90, 0.04),
+        (1.00, 0.00),
+    ]
+
+    var body: some View {
+        let base = SolidWindowPalette.settingsWindowBackground(scheme)
+        let total = SettingsPageLayout.headerHeight + max(fadeHeight, 0)
+        let solidRatio = SettingsPageLayout.headerHeight / total
+        let fadeRatio = 1 - solidRatio
+        let stops: [Gradient.Stop] = [.init(color: base, location: 0)] + Self.fadeCurve.map {
+            .init(color: base.opacity($0.opacity), location: solidRatio + $0.progress * fadeRatio)
+        }
+        LinearGradient(stops: stops, startPoint: .top, endPoint: .bottom)
+            .frame(height: total)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+    }
+}
+
+/// Hosts a Settings page whose header floats above its content: scrolling content travels beneath
+/// the header and fades out, instead of being clipped below a divider line.
+struct SettingsPageScaffold<Header: View, Content: View>: View {
+    /// `.scrollsUnderHeader` lets the page's scroll views pass beneath the header;
+    /// `.fixedBelowHeader` keeps the page's own non-scrolling toolbar directly under it.
+    enum Behavior {
+        case scrollsUnderHeader
+        case fixedBelowHeader
+    }
+
+    var behavior: Behavior
+    @ViewBuilder var header: Header
+    @ViewBuilder var content: Content
+
+    init(behavior: Behavior = .scrollsUnderHeader,
+         @ViewBuilder header: () -> Header,
+         @ViewBuilder content: () -> Content) {
+        self.behavior = behavior
+        self.header = header()
+        self.content = content()
+    }
+
+    var body: some View {
+        let scrollsUnder = behavior == .scrollsUnderHeader
+        content
+            .environment(\.settingsScrollTopInset,
+                         scrollsUnder ? SettingsPageLayout.headerHeight : 0)
+            .padding(.top, scrollsUnder ? 0 : SettingsPageLayout.headerHeight)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .overlay(alignment: .top) {
+                SettingsTopEdgeFade(fadeHeight: scrollsUnder ? SettingsPageLayout.topFadeHeight : 0)
+            }
+            .overlay(alignment: .top) { header }
+    }
+}
+
 /// Unified 52pt page header rendered inside each Settings page so the circular back button
 /// and title slide together seamlessly with the page content.
 struct SettingsPageHeader: View {
@@ -232,14 +323,7 @@ struct SettingsPageHeader: View {
             .padding(.leading, onBack == nil ? 20 : 14)
             .padding(.trailing, 54)
         }
-        .frame(height: 52)
-        .overlay(alignment: .bottom) {
-            Rectangle()
-                .fill(ThemeColor.kBorder)
-                .frame(height: 1)
-                .allowsHitTesting(false)
-                .accessibilityHidden(true)
-        }
+        .frame(height: SettingsPageLayout.headerHeight)
     }
 }
 

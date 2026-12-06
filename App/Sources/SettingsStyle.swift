@@ -41,6 +41,8 @@ struct SettingsForm<Hero: View, Content: View>: View {
     private let hasHero: Bool
     @Environment(\.colorScheme) private var scheme
     @Environment(\.colorSchemeContrast) private var contrast
+    /// Set by `SettingsPageScaffold` so content starts below a header it scrolls beneath.
+    @Environment(\.settingsScrollTopInset) private var topInset
 
     init(@ViewBuilder hero: () -> Hero, @ViewBuilder content: () -> Content) {
         self.hero = hero()
@@ -54,6 +56,12 @@ struct SettingsForm<Hero: View, Content: View>: View {
                 sectionCards
             } else {
                 Form {
+                    if topInset > 0 {
+                        Color.clear
+                            .frame(height: topInset)
+                            .listRowInsets(EdgeInsets())
+                            .listRowBackground(Color.clear)
+                    }
                     if hasHero {
                         hero
                     }
@@ -111,7 +119,7 @@ struct SettingsForm<Hero: View, Content: View>: View {
                     }
                 }
             }
-            .padding(20).padding(.top, -4)
+            .padding(20).padding(.top, topInset - 4)
         }
     }
 }

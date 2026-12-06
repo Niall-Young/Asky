@@ -105,8 +105,9 @@ struct AgentSettingsView: View {
     }
 
     private var rootView: some View {
-        VStack(spacing: 0) {
+        SettingsPageScaffold {
             SettingsPageHeader(title: SettingsPage.data.title)
+        } content: {
             SettingsForm {
             AgentIdentityCardsRow(
                 soulDateText: soulDateText,
@@ -602,7 +603,7 @@ private struct SoulEditorSubpage: View {
     }
 
     var body: some View {
-        VStack(spacing: 0) {
+        SettingsPageScaffold {
             SettingsSubpageHeader(
                 title: MarkdownMemoryFolder.soulName,
                 onBack: {
@@ -610,7 +611,7 @@ private struct SoulEditorSubpage: View {
                     onBack()
                 }
             )
-
+        } content: {
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
                     SettingsMarkdownDocumentCard(
@@ -639,7 +640,7 @@ private struct SoulEditorSubpage: View {
                 }
                 .padding(.horizontal, 24)
                 .padding(.vertical, 20)
-                .padding(.top, -2)
+                .padding(.top, SettingsPageLayout.headerHeight - 2)
             }
         }
         .task(id: draft) {
@@ -717,7 +718,7 @@ private struct MemoryManagerSubpage: View {
     }
 
     var body: some View {
-        VStack(spacing: 0) {
+        SettingsPageScaffold {
             SettingsSubpageHeader(
                 title: MarkdownMemoryFolder.indexName,
                 onBack: {
@@ -725,7 +726,7 @@ private struct MemoryManagerSubpage: View {
                     onBack()
                 }
             )
-
+        } content: {
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
                     HStack(spacing: 24) {
@@ -775,7 +776,7 @@ private struct MemoryManagerSubpage: View {
                 }
                 .padding(.horizontal, 24)
                 .padding(.vertical, 20)
-                .padding(.top, -2)
+                .padding(.top, SettingsPageLayout.headerHeight - 2)
             }
         }
         .task(id: indexDraft) {
@@ -827,12 +828,12 @@ private struct MemoryTopicsSubpage: View {
     }
 
     var body: some View {
-        VStack(spacing: 0) {
+        SettingsPageScaffold {
             SettingsSubpageHeader(
                 title: headerTitle,
                 onBack: onBack
             )
-
+        } content: {
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
                     if topics.isEmpty {
@@ -879,7 +880,7 @@ private struct MemoryTopicsSubpage: View {
                 }
                 .padding(.horizontal, 24)
                 .padding(.vertical, 20)
-                .padding(.top, -2)
+                .padding(.top, SettingsPageLayout.headerHeight - 2)
             }
         }
     }

@@ -107,9 +107,9 @@ struct SettingsEditableListSubpage: View {
     @State private var confirmingRemoval = false
 
     var body: some View {
-        VStack(spacing: 0) {
+        SettingsPageScaffold {
             SettingsSubpageHeader(title: title, onBack: onBack)
-
+        } content: {
             SettingsForm {
                 Section {
                     if items.isEmpty {
