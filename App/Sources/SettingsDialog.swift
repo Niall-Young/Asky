@@ -273,6 +273,7 @@ private struct SettingsDialogAnchor: NSViewRepresentable {
             DispatchQueue.main.async { [weak self, weak overlay] in
                 guard let self, let overlay, self.overlay === overlay else { return }
                 window.makeFirstResponder(overlay.initialFocusControl ?? overlay.card)
+                overlay.scheduleCursorRefresh()
             }
         }
 
@@ -294,6 +295,9 @@ private struct SettingsDialogAnchor: NSViewRepresentable {
 /// A full-window hit target with a naturally sized card at the window's center.
 final class SettingsDialogOverlay: NSView {
     let card: NSHostingView<AnyView>
+    private var cursorTrackingArea: NSTrackingArea?
+    private var cursorRefreshPending = false
+
     init(content: AnyView) {
         card = NSHostingView(rootView: content)
         super.init(frame: .zero)
@@ -308,6 +312,91 @@ final class SettingsDialogOverlay: NSView {
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
     override func mouseDown(with event: NSEvent) {}
     override func scrollWheel(with event: NSEvent) {}
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let cursorTrackingArea { removeTrackingArea(cursorTrackingArea) }
+        let area = NSTrackingArea(
+            rect: bounds,
+            options: [.cursorUpdate, .mouseEnteredAndExited, .mouseMoved, .activeAlways, .inVisibleRect],
+            owner: self,
+            userInfo: nil
+        )
+        addTrackingArea(area)
+        cursorTrackingArea = area
+        scheduleCursorRefresh()
+    }
+
+    override func resetCursorRects() {
+        super.resetCursorRects()
+        addCursorRect(bounds, cursor: .arrow)
+    }
+
+    override func cursorUpdate(with event: NSEvent) {
+        updateCursor(at: event.locationInWindow)
+        scheduleCursorRefresh()
+    }
+
+    override func mouseEntered(with event: NSEvent) {
+        updateCursor(at: event.locationInWindow)
+        scheduleCursorRefresh()
+    }
+
+    override func mouseMoved(with event: NSEvent) {
+        updateCursor(at: event.locationInWindow)
+        scheduleCursorRefresh()
+    }
+
+    override func mouseExited(with event: NSEvent) {
+        scheduleCursorRefresh()
+    }
+
+    func scheduleCursorRefresh() {
+        guard !cursorRefreshPending else { return }
+        cursorRefreshPending = true
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            self.cursorRefreshPending = false
+            self.refreshCursorForCurrentMouseLocation()
+        }
+    }
+
+    private func refreshCursorForCurrentMouseLocation() {
+        guard let window, window.isVisible else { return }
+        let screenPoint = NSEvent.mouseLocation
+        let topWindowNumber = NSWindow.windowNumber(at: screenPoint, belowWindowWithWindowNumber: 0)
+        guard topWindowNumber == window.windowNumber else { return }
+        let locationInWindow = window.convertPoint(fromScreen: screenPoint)
+        updateCursor(at: locationInWindow)
+    }
+
+    private func updateCursor(at locationInWindow: NSPoint) {
+        guard let window, let content = window.contentView else { return }
+        guard bounds.contains(convert(locationInWindow, from: nil)) else { return }
+        guard let hit = content.hitTest(locationInWindow),
+              hit === self || hit.isDescendant(of: self) else { return }
+        if isTextCursorTarget(hit) {
+            NSCursor.iBeam.set()
+        } else {
+            NSCursor.arrow.set()
+        }
+    }
+
+    private func isTextCursorTarget(_ view: NSView) -> Bool {
+        var current: NSView? = view
+        while let candidate = current, candidate !== self {
+            if let textView = candidate as? NSTextView,
+               textView.isEditable || textView.isSelectable {
+                return true
+            }
+            if let textField = candidate as? NSTextField,
+               textField.isEditable || textField.isSelectable {
+                return true
+            }
+            current = candidate.superview
+        }
+        return false
+    }
 
     func moveFocus(backwards: Bool) {
         let controls = keyControls
