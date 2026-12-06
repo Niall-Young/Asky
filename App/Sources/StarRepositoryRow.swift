@@ -25,7 +25,7 @@ struct StarRepositoryRow: View {
                              : NSLocalizedString("喜欢 Asky？去 GitHub 点个 Star", comment: ""))
                 Text(starred ? NSLocalizedString("你的支持是持续更新的动力", comment: "")
                              : NSLocalizedString("Star 能让更多人发现这个项目", comment: ""))
-                    .foregroundStyle(ThemeColor.kTextSubtle)
+                    .foregroundStyle(ThemeColor.kTextSubtlest)
             }
             Spacer(minLength: 12)
             SettingsButton(starred ? NSLocalizedString("查看仓库", comment: "")

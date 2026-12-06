@@ -59,7 +59,7 @@ struct PermissionSettings: View {
                             Text(NSLocalizedString(permission.title, comment: ""))
                             Text(NSLocalizedString(model.states[permission]?.rawValue ?? "正在检查…", comment: ""))
                                 .font(.system(size: 14))
-                                .foregroundStyle(ThemeColor.kTextSubtle)
+                                .foregroundStyle(ThemeColor.kTextSubtlest)
                                 .fixedSize(horizontal: false, vertical: true)
                         }
                         Spacer(minLength: 12)
@@ -86,7 +86,7 @@ struct PermissionSettings: View {
                         Text(NSLocalizedString("Chrome 书签与链接搜索", comment: ""))
                         Text(NSLocalizedString(app.chromeBookmarkAccessState?.rawValue ?? "正在检查…", comment: ""))
                             .font(.system(size: 14))
-                            .foregroundStyle(ThemeColor.kTextSubtle)
+                            .foregroundStyle(ThemeColor.kTextSubtlest)
                             .fixedSize(horizontal: false, vertical: true)
                     }
                     .help(NSLocalizedString("授权 Chrome 文件夹后启用书签和链接搜索；不读取浏览历史。", comment: ""))
@@ -105,7 +105,7 @@ struct PermissionSettings: View {
                 if let message = model.message {
                     Text(message)
                         .font(.system(size: 14))
-                        .foregroundStyle(ThemeColor.kTextSubtle)
+                        .foregroundStyle(ThemeColor.kTextSubtlest)
                         .textSelection(.enabled)
                 }
             } header: {

@@ -150,7 +150,7 @@ private struct HotKeySettings: View {
                 SettingsButton(NSLocalizedString("恢复默认", comment: "")) { _ = reset() }
             }
             if !status.isEmpty, status != NSLocalizedString("已注册", comment: "") {
-                Text(status).font(.system(size: 14)).foregroundStyle(ThemeColor.kTextSubtle)
+                Text(status).font(.system(size: 14)).foregroundStyle(ThemeColor.kTextSubtlest)
             }
         }
     }
@@ -779,7 +779,7 @@ private struct GeneralSettings: View {
                 ))
                 if loginStatus == .requiresApproval {
                     Text(NSLocalizedString("请在系统设置中允许 Asky 登录时启动。", comment: ""))
-                        .foregroundStyle(ThemeColor.kTextSubtle)
+                        .foregroundStyle(ThemeColor.kTextSubtlest)
                     SettingsButton(NSLocalizedString("打开登录项设置…", comment: "")) {
                         ToolService.openLoginItemSettings()
                     }
@@ -822,7 +822,7 @@ private struct GeneralSettings: View {
                 }
                 if app.preferences.language != app.launchLanguage {
                     Text(NSLocalizedString("已保存，下次启动生效。", comment: ""))
-                        .foregroundStyle(ThemeColor.kTextSubtle)
+                        .foregroundStyle(ThemeColor.kTextSubtlest)
                 }
             }
         }
@@ -1368,11 +1368,11 @@ private struct SourceSettings: View {
                                     HStack {
                                         Label { Text(folder.folder) } icon: { Image(mingCute: "folder") }
                                         if foldersLoaded && !availableFolders.contains(folder) {
-                                            Text(NSLocalizedString("未找到，请取消选择或刷新", comment: "")).foregroundStyle(ThemeColor.kTextSubtle)
+                                            Text(NSLocalizedString("未找到，请取消选择或刷新", comment: "")).foregroundStyle(ThemeColor.kTextSubtlest)
                                         }
                                     }
                                     if !account.isEmpty {
-                                        Text(account).font(.system(size: 14)).foregroundStyle(ThemeColor.kTextSubtle)
+                                        Text(account).font(.system(size: 14)).foregroundStyle(ThemeColor.kTextSubtlest)
                                     }
                                 }
                             }
