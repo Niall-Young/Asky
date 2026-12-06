@@ -623,15 +623,6 @@ private struct CalendarEditorDateTimeRangeField: View {
             id: pickerID,
             anchor: anchor,
             preferredSize: ChatFormDateTimeRangePopover.preferredSize(for: Self.rangeField),
-            trigger: {
-                AnyView(ChatFormPickerTriggerContent(
-                    text: Self.rangeField.displayRangeValue(box.value),
-                    active: active,
-                    highlighted: true
-                ) {
-                    ChatFormClockGlyph(size: 15)
-                })
-            },
             content: {
                 AnyView(ChatFormDateTimeRangePopover(field: Self.rangeField, value: box.binding))
             }

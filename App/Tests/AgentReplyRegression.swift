@@ -2762,12 +2762,26 @@ enum AgentReplyRegression {
                     window.makeKeyAndOrderFront(nil)
                     try await Task.sleep(for: .milliseconds(250))
 
-                    // 1. Combined datetime morphing glass overlay
+                    // Verify single date/time/datetime triggers use compact widths while range triggers stay full-width.
                     let dtTrigger = findMarker("chat-form-picker-when_dt", in: window.contentView!)
+                    let dayTrigger = findMarker("chat-form-picker-day", in: window.contentView!)
+                    let timeFieldTrigger = findMarker("chat-form-picker-time", in: window.contentView!)
+                    let slotFieldTrigger = findMarker("chat-form-picker-slot", in: window.contentView!)
+                    let slotWidth = slotFieldTrigger.bounds.width
+                    precondition(dayTrigger.bounds.width < slotWidth - 40, "Date trigger must be compact rather than full-width")
+                    precondition(timeFieldTrigger.bounds.width < slotWidth - 40, "Time trigger must be compact rather than full-width")
+                    precondition(dtTrigger.bounds.width < slotWidth - 40, "Datetime trigger must be compact rather than full-width")
+
+                    // 1. Combined datetime anchored glass overlay (left-aligned to trigger)
                     clickView(dtTrigger, in: window)
                     try await Task.sleep(for: .milliseconds(380))
-                    precondition(!hasPopoverWindow(), "Datetime picker must use in-window morphing glass overlay, not NSPopover")
-                    precondition(hasOverlay(in: window.contentView!), "Clicking datetime trigger must open morphing glass overlay")
+                    precondition(!hasPopoverWindow(), "Datetime picker must use in-window glass overlay, not NSPopover")
+                    precondition(hasOverlay(in: window.contentView!), "Clicking datetime trigger must open glass overlay")
+                    let dtOverlay = findMarker("form-picker-overlay", in: window.contentView!)
+                    let dtOverlayRect = dtOverlay.convert(dtOverlay.bounds, to: nil)
+                    let dtTriggerRect = dtTrigger.convert(dtTrigger.bounds, to: nil)
+                    precondition(abs(dtOverlayRect.minX - dtTriggerRect.minX) <= 2.5,
+                                 "Datetime picker overlay must be left-aligned with its trigger (overlay=\(dtOverlayRect.minX), trigger=\(dtTriggerRect.minX))")
                     if schemeName == "dark" {
                         let content = window.contentView!
                         let day26 = findMarker("chat-form-day-2026-11-26", in: content)

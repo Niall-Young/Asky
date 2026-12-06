@@ -2,22 +2,10 @@ import AppKit
 import SwiftUI
 import Theme
 
-enum FormPickerMorphMotion {
-    static let collapsedCornerRadius: CGFloat = ChatFormMetrics.controlCornerRadius
-    static let expandedCornerRadius: CGFloat = 18
+enum FormPickerOverlayMetrics {
+    static let cornerRadius: CGFloat = 18
     static let edgeMargin: CGFloat = 12
-    static let openFrameDelay: TimeInterval = 0.016
-    static let openDuration: TimeInterval = 0.16
-    static let closeDuration: TimeInterval = 0.13
-    static let closeTeardownDelay: TimeInterval = closeDuration + 0.04
-
-    static var openAnimation: Animation {
-        .spring(response: openDuration, dampingFraction: 0.84)
-    }
-
-    static var closeAnimation: Animation {
-        .spring(response: closeDuration, dampingFraction: 0.88)
-    }
+    static let triggerGap: CGFloat = 6
 }
 
 /// Observable live value box for morphing picker overlays.
@@ -45,8 +33,8 @@ final class FormPickerValueBox<Value> {
     }
 }
 
-/// Coordinates in-window Liquid Glass date/time pickers that morph in-place
-/// between their input-styled trigger button and the expanded glass picker surface.
+/// Coordinates in-window Liquid Glass date/time pickers anchored directly to
+/// their read-only input-styled trigger button without replacing the trigger.
 @MainActor @Observable
 final class FormPickerOverlayController {
     weak static var active: FormPickerOverlayController?
@@ -55,10 +43,7 @@ final class FormPickerOverlayController {
     private(set) var sessionID: UUID?
     private(set) var anchorRect: CGRect?
     private(set) var preferredSize: CGSize = .zero
-    private(set) var isExpanded: Bool = false
-    private(set) var isClosing: Bool = false
     private(set) var revision: Int = 0
-    @ObservationIgnored private var triggerBuilder: (() -> AnyView)?
     @ObservationIgnored private var contentBuilder: (() -> AnyView)?
     @ObservationIgnored weak var panelView: NSView?
 
@@ -72,72 +57,50 @@ final class FormPickerOverlayController {
         id: String,
         anchor: CGRect,
         preferredSize: CGSize,
-        trigger: @escaping () -> AnyView,
         content: @escaping () -> AnyView
     ) {
-        if targetID == id, !isClosing {
+        if targetID == id {
             dismiss(animated: true)
             return
         }
 
-        let newSessionID = UUID()
-        sessionID = newSessionID
-        targetID = id
-        anchorRect = anchor
-        self.preferredSize = preferredSize
-        triggerBuilder = trigger
-        contentBuilder = content
-        isClosing = false
-        revision &+= 1
-        Self.active = self
+        let present = {
+            self.sessionID = UUID()
+            self.targetID = id
+            self.anchorRect = anchor
+            self.preferredSize = preferredSize
+            self.contentBuilder = content
+            self.revision &+= 1
+            Self.active = self
+        }
 
         if NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
-            isExpanded = true
+            present()
         } else {
-            isExpanded = false
-            // Let Core Animation commit the collapsed trigger frame before morphing
-            // the Liquid Glass surface into the expanded picker.
-            DispatchQueue.main.asyncAfter(deadline: .now() + FormPickerMorphMotion.openFrameDelay) { [weak self] in
-                guard let self, self.sessionID == newSessionID, !self.isClosing else { return }
-                withAnimation(FormPickerMorphMotion.openAnimation) {
-                    self.isExpanded = true
-                }
+            withAnimation(AnchoredPopoverMotion.openAnimation) {
+                present()
             }
         }
     }
 
     func dismiss(animated: Bool = true) {
-        guard let currentSession = sessionID else { return }
-        if isClosing {
-            if !animated { teardownImmediately() }
-            return
+        guard sessionID != nil else { return }
+        let teardown = {
+            self.targetID = nil
+            self.sessionID = nil
+            self.anchorRect = nil
+            self.preferredSize = .zero
+            self.contentBuilder = nil
+            if Self.active === self {
+                Self.active = nil
+            }
         }
         if !animated || NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
-            teardownImmediately()
-            return
-        }
-
-        isClosing = true
-        withAnimation(FormPickerMorphMotion.closeAnimation) {
-            isExpanded = false
-        }
-        DispatchQueue.main.asyncAfter(deadline: .now() + FormPickerMorphMotion.closeTeardownDelay) { [weak self] in
-            guard let self, self.sessionID == currentSession else { return }
-            self.teardownImmediately()
-        }
-    }
-
-    private func teardownImmediately() {
-        targetID = nil
-        sessionID = nil
-        anchorRect = nil
-        preferredSize = .zero
-        isExpanded = false
-        isClosing = false
-        triggerBuilder = nil
-        contentBuilder = nil
-        if Self.active === self {
-            Self.active = nil
+            teardown()
+        } else {
+            withAnimation(AnchoredPopoverMotion.closeAnimation) {
+                teardown()
+            }
         }
     }
 
@@ -145,20 +108,15 @@ final class FormPickerOverlayController {
         revision &+= 1
     }
 
-    func buildTrigger() -> AnyView? {
-        _ = revision
-        return triggerBuilder?()
-    }
-
     func buildContent() -> AnyView? {
         _ = revision
         return contentBuilder?()
     }
 
-    /// Handles mouse, scroll, and Escape events for an open morphing picker overlay.
+    /// Handles mouse, scroll, and Escape events for an open picker overlay.
     /// Returns `true` when the event should be consumed.
     func handleLocalEvent(_ event: NSEvent) -> Bool {
-        guard isPresented, !isClosing else { return false }
+        guard isPresented else { return false }
         let point = event.locationInWindow
         let window = event.window
         if event.type == .scrollWheel {
@@ -200,8 +158,8 @@ extension EnvironmentValues {
     }
 }
 
-/// Presents the active form date/time picker by morphing its trigger in-place into
-/// an in-window Liquid Glass surface.
+/// Presents the active form date/time picker as an anchored in-window Liquid Glass menu
+/// left-aligned to its trigger without replacing or hiding the trigger.
 struct FormPickerOverlayPresentation: ViewModifier {
     var controller: FormPickerOverlayController
     var topInset: CGFloat = 12
@@ -210,63 +168,63 @@ struct FormPickerOverlayPresentation: ViewModifier {
     @State private var monitor: Any?
     @State private var measuredSize: CGSize = .zero
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
-    @Environment(\.colorSchemeContrast) private var contrast
-
-    private var useNativeLiquidGlass: Bool {
-        if #available(macOS 26, *) {
-            return !SurfaceCompatibility.useLegacyMaterial && !reduceTransparency && contrast != .increased
-        }
-        return false
-    }
-
-    private var morphAnimation: Animation? {
-        guard !reduceMotion else { return nil }
-        return controller.isExpanded ? FormPickerMorphMotion.openAnimation : FormPickerMorphMotion.closeAnimation
-    }
 
     func body(content: Content) -> some View {
         content
             .overlay {
                 GeometryReader { geometry in
-                    ZStack(alignment: .topLeading) {
-                        Color.clear
+                    AnchoredOverlayLayout {
                         if let sessionID = controller.sessionID,
                            let trigger = controller.anchorRect {
                             let panelSize = effectiveSize
-                            let panelRect = layout(
+                            let placement = layout(
                                 trigger: trigger,
                                 panelSize: panelSize,
                                 container: geometry.size
                             )
-                            let isExpanded = controller.isExpanded
-                            let currentWidth = isExpanded ? panelRect.width : trigger.width
-                            let currentHeight = isExpanded ? panelRect.height : trigger.height
-                            let currentCornerRadius = isExpanded
-                                ? FormPickerMorphMotion.expandedCornerRadius
-                                : FormPickerMorphMotion.collapsedCornerRadius
-                            let currentMidX = isExpanded ? panelRect.midX : trigger.midX
-                            let currentMidY = isExpanded ? panelRect.midY : trigger.midY
-                            let shape = RoundedRectangle(cornerRadius: currentCornerRadius, style: .continuous)
-
-                            morphSurface(
-                                shape: shape,
-                                triggerSize: trigger.size,
-                                currentWidth: currentWidth,
-                                currentHeight: currentHeight,
-                                isExpanded: isExpanded
+                            let overlapTrigger = CGRect(
+                                x: placement.origin.x,
+                                y: trigger.minY,
+                                width: min(trigger.width, panelSize.width),
+                                height: trigger.height
                             )
-                            .background(ChatFormControlMarker(id: "form-picker-overlay"))
-                            .background(FormPickerViewReader(controller: controller).allowsHitTesting(false))
-                            .position(x: currentMidX, y: currentMidY)
-                            .animation(morphAnimation, value: isExpanded)
-                            .allowsHitTesting(!controller.isClosing)
-                            .id(sessionID)
+                            let anchorPoint = AnchoredPopoverMotion.anchor(
+                                for: overlapTrigger,
+                                menuOrigin: placement.origin,
+                                menuSize: panelSize,
+                                placedAbove: placement.placedAbove
+                            )
+                            let shape = RoundedRectangle(
+                                cornerRadius: FormPickerOverlayMetrics.cornerRadius,
+                                style: .continuous
+                            )
+
+                            FormPickerOverlayContent(controller: controller)
+                                .nativeGlassBackground(in: shape)
+                                .legacyFloatingShadow()
+                                .background(ChatFormControlMarker(id: "form-picker-overlay"))
+                                .background(FormPickerViewReader(controller: controller).allowsHitTesting(false))
+                                .fixedSize()
+                                .onGeometryChange(for: CGSize.self) { $0.size } action: { newSize in
+                                    if abs(newSize.width - effectiveSize.width) > 1
+                                        || abs(newSize.height - effectiveSize.height) > 1 {
+                                        measuredSize = newSize
+                                    }
+                                }
+                                .anchoredOverlayOrigin(placement.origin)
+                                .transition(
+                                    AnchoredPopoverMotion.transition(
+                                        anchor: anchorPoint,
+                                        placedAbove: placement.placedAbove,
+                                        reduceMotion: reduceMotion
+                                    )
+                                )
+                                .id(sessionID)
                         }
                     }
                     .frame(width: geometry.size.width, height: geometry.size.height, alignment: .topLeading)
                 }
-                .allowsHitTesting(controller.isPresented && !controller.isClosing)
+                .allowsHitTesting(controller.isPresented)
                 .zIndex(20)
             }
             .onChange(of: controller.sessionID) { _, newSession in
@@ -294,79 +252,6 @@ struct FormPickerOverlayPresentation: ViewModifier {
             }
     }
 
-    @ViewBuilder
-    private func morphSurface(
-        shape: RoundedRectangle,
-        triggerSize: CGSize,
-        currentWidth: CGFloat,
-        currentHeight: CGFloat,
-        isExpanded: Bool
-    ) -> some View {
-        if #available(macOS 26, *), useNativeLiquidGlass {
-            GlassEffectContainer {
-                shape
-                    .fill(.clear)
-                    .frame(width: currentWidth, height: currentHeight)
-                    .glassEffect(.regular, in: shape)
-                    .overlay {
-                        morphForeground(
-                            triggerSize: triggerSize,
-                            currentWidth: currentWidth,
-                            currentHeight: currentHeight,
-                            isExpanded: isExpanded,
-                            shape: shape
-                        )
-                    }
-                    .glassEffect(.identity)
-            }
-        } else {
-            let fg = morphForeground(
-                triggerSize: triggerSize,
-                currentWidth: currentWidth,
-                currentHeight: currentHeight,
-                isExpanded: isExpanded,
-                shape: shape
-            )
-            if isExpanded {
-                fg
-                    .nativeGlassBackground(in: shape)
-                    .legacyFloatingShadow()
-            } else {
-                // Collapsed trigger snapshot already draws settingsInputSurface; avoid stacking
-                // a second legacy material layer during the initial/closing frame.
-                fg
-            }
-        }
-    }
-
-    private func morphForeground(
-        triggerSize: CGSize,
-        currentWidth: CGFloat,
-        currentHeight: CGFloat,
-        isExpanded: Bool,
-        shape: RoundedRectangle
-    ) -> some View {
-        ZStack {
-            if isExpanded {
-                FormPickerOverlayContent(controller: controller)
-                    .fixedSize()
-                    .onGeometryChange(for: CGSize.self) { $0.size } action: { newSize in
-                        if abs(newSize.width - effectiveSize.width) > 1
-                            || abs(newSize.height - effectiveSize.height) > 1 {
-                            measuredSize = newSize
-                        }
-                    }
-                    .transition(.opacity)
-            } else {
-                FormPickerOverlayTriggerSnapshot(controller: controller)
-                    .frame(width: triggerSize.width, height: triggerSize.height)
-                    .transition(.opacity)
-            }
-        }
-        .frame(width: currentWidth, height: currentHeight)
-        .clipShape(shape)
-    }
-
     private var effectiveSize: CGSize {
         if measuredSize.width > 0, measuredSize.height > 0 {
             return measuredSize
@@ -374,43 +259,32 @@ struct FormPickerOverlayPresentation: ViewModifier {
         return controller.preferredSize
     }
 
-    private func layout(trigger: CGRect, panelSize: CGSize, container: CGSize) -> CGRect {
-        let edgeMargin = FormPickerMorphMotion.edgeMargin
+    private func layout(trigger: CGRect, panelSize: CGSize, container: CGSize) -> (origin: CGPoint, placedAbove: Bool) {
+        let edgeMargin = FormPickerOverlayMetrics.edgeMargin
+        let gap = FormPickerOverlayMetrics.triggerGap
         let topLimit = max(edgeMargin, topInset)
         let bottomLimit = container.height - edgeMargin
 
-        // Right-align with the trigger's trailing edge (icon side) when it fits; otherwise
-        // left-align with the trigger's leading edge, clamping inside the window bounds.
-        let rightAlignedX = trigger.maxX - panelSize.width
+        // Left-align with the trigger's leading edge, clamping inside the window bounds.
         let maxX = max(edgeMargin, container.width - edgeMargin - panelSize.width)
-        let preferredX: CGFloat
-        if rightAlignedX >= edgeMargin {
-            preferredX = rightAlignedX
-        } else if trigger.minX + panelSize.width <= container.width - edgeMargin {
-            preferredX = trigger.minX
-        } else {
-            preferredX = rightAlignedX
-        }
-        let x = min(max(edgeMargin, preferredX), maxX)
+        let x = min(max(edgeMargin, trigger.minX), maxX)
 
-        // Expand in-place from the trigger's top edge downward, or from its bottom edge upward.
-        let spaceBelow = bottomLimit - trigger.minY
-        let spaceAbove = trigger.maxY - topLimit
+        // Open directly below the trigger; flip above when space below is insufficient and above has more room.
+        let spaceBelow = bottomLimit - (trigger.maxY + gap)
+        let spaceAbove = (trigger.minY - gap) - topLimit
+        let placedAbove: Bool
         let rawY: CGFloat
         if panelSize.height <= spaceBelow || spaceBelow >= spaceAbove {
-            rawY = trigger.minY
+            placedAbove = false
+            rawY = trigger.maxY + gap
         } else {
-            rawY = trigger.maxY - panelSize.height
+            placedAbove = true
+            rawY = trigger.minY - gap - panelSize.height
         }
         let maxY = max(topLimit, bottomLimit - panelSize.height)
         let y = min(max(topLimit, rawY), maxY)
 
-        return CGRect(
-            x: round(x),
-            y: round(y),
-            width: ceil(panelSize.width),
-            height: ceil(panelSize.height)
-        )
+        return (CGPoint(x: round(x), y: round(y)), placedAbove)
     }
 
     private func startMonitoring() {
@@ -437,20 +311,6 @@ private struct FormPickerOverlayContent: View {
         let _ = controller.revision
         if let content = controller.buildContent() {
             content
-        }
-    }
-}
-
-private struct FormPickerOverlayTriggerSnapshot: View {
-    var controller: FormPickerOverlayController
-
-    var body: some View {
-        let _ = controller.revision
-        if let trigger = controller.buildTrigger() {
-            trigger
-                .environment(\.settingsInputStyle, .solid)
-                .environment(\.settingsInputHeight, ChatFormMetrics.controlHeight)
-                .environment(\.settingsInputCornerRadius, ChatFormMetrics.controlCornerRadius)
         }
     }
 }
@@ -505,11 +365,12 @@ struct ChatFormPickerTriggerContent<Icon: View>: View {
     }
 }
 
-/// Pure trigger button keeping Asky's input-field styling, morphing in-place into
-/// a Liquid Glass picker overlay when activated.
+/// Read-only trigger button keeping Asky's input-field styling, opening an anchored
+/// Liquid Glass picker menu left-aligned to the field when activated.
 struct ChatFormPickerTrigger<Icon: View>: View {
     let text: String
     var unitSuffix: String? = nil
+    var maxWidth: CGFloat? = nil
     let isOpen: Bool
     let active: Bool
     let fieldLabel: String
@@ -535,8 +396,8 @@ struct ChatFormPickerTrigger<Icon: View>: View {
         }
         .buttonStyle(.pressless)
         .disabled(!active)
-        .opacity(isOpen ? 0 : 1)
         .onHover { hovered = $0 }
+        .frame(maxWidth: maxWidth ?? .infinity, alignment: .leading)
         .background(ChatFormControlMarker(id: fieldMarkerID))
         .background(ChatFormControlMarker(id: pickerID))
         .background(ChatBubbleAnchorReader(box: anchorBox).allowsHitTesting(false))

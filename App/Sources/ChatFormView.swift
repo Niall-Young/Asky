@@ -569,6 +569,7 @@ private struct ChatFormOverlayPickerField<Icon: View, Popover: View>: View {
     @Binding var value: String
     let active: Bool
     var unitSuffix: String? = nil
+    var triggerWidth: CGFloat? = nil
     let preferredSize: CGSize
     let displayText: (String) -> String
     @ViewBuilder let icon: () -> Icon
@@ -584,6 +585,7 @@ private struct ChatFormOverlayPickerField<Icon: View, Popover: View>: View {
         ChatFormPickerTrigger(
             text: displayText(value),
             unitSuffix: unitSuffix,
+            maxWidth: triggerWidth,
             isOpen: isPickerOpen,
             active: active,
             fieldLabel: field.label,
@@ -607,16 +609,6 @@ private struct ChatFormOverlayPickerField<Icon: View, Popover: View>: View {
             id: pickerID,
             anchor: anchor,
             preferredSize: preferredSize,
-            trigger: {
-                AnyView(ChatFormPickerTriggerContent(
-                    text: displayText(box.value),
-                    unitSuffix: unitSuffix,
-                    active: active,
-                    highlighted: true,
-                    icon: icon
-                )
-                .modifier(ChatFormInputFillModifier()))
-            },
             content: {
                 AnyView(popover(box, overlay))
             }
@@ -624,7 +616,7 @@ private struct ChatFormOverlayPickerField<Icon: View, Popover: View>: View {
     }
 }
 
-// MARK: - Combined Date & Time Field (Input-Styled Morphing Trigger + Liquid Glass Picker)
+// MARK: - Combined Date & Time Field (Read-Only Input Trigger + Anchored Liquid Glass Picker)
 
 private struct ChatFormDateTimeField: View {
     let field: ChatForm.Field
@@ -636,6 +628,7 @@ private struct ChatFormDateTimeField: View {
             field: field,
             value: $value,
             active: active,
+            triggerWidth: field.timeUnits.count >= 3 ? 232 : 212,
             preferredSize: ChatFormDateTimePopover.preferredSize(for: field),
             displayText: { $0.isEmpty ? field.initialDateTime() : $0 },
             icon: { ChatFormClockGlyph(size: 15) }
@@ -903,7 +896,7 @@ struct ChatFormDateTimeRangePopover: View {
     }
 }
 
-// MARK: - Date Field (Input-Styled Morphing Trigger + Liquid Glass Calendar Picker)
+// MARK: - Date Field (Read-Only Input Trigger + Anchored Liquid Glass Calendar Picker)
 
 private struct ChatFormDateField: View {
     let field: ChatForm.Field
@@ -915,6 +908,7 @@ private struct ChatFormDateField: View {
             field: field,
             value: $value,
             active: active,
+            triggerWidth: 164,
             preferredSize: ChatFormDatePopover.preferredSize,
             displayText: { $0.isEmpty ? ChatForm.dateString(Date()) : $0 },
             icon: { Image(mingCute: "calendar", size: 15) }
@@ -1056,7 +1050,7 @@ struct ChatFormDateRangePopover: View {
     }
 }
 
-// MARK: - Time & Duration Field (Input-Styled Morphing Trigger + Liquid Glass Picker)
+// MARK: - Time & Duration Field (Read-Only Input Trigger + Anchored Liquid Glass Picker)
 
 private struct ChatFormTemporalField: View {
     let field: ChatForm.Field
@@ -1076,6 +1070,7 @@ private struct ChatFormTemporalField: View {
             value: $value,
             active: active,
             unitSuffix: unitSuffix,
+            triggerWidth: field.timeUnits.count >= 3 ? 156 : 140,
             preferredSize: ChatFormTemporalPopover.preferredSize(for: field),
             displayText: { $0.isEmpty ? field.temporalString(field.initialTemporalValues()) : $0 },
             icon: { ChatFormClockGlyph(size: 15) }
@@ -1462,6 +1457,7 @@ private struct ChatFormTimeColumn: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
+        let brandColor = BrandTheme.shared.color
         VStack(spacing: 6) {
             Text(NSLocalizedString(unit.label, comment: ""))
                 .font(.system(size: 11, weight: .medium))
@@ -1476,14 +1472,11 @@ private struct ChatFormTimeColumn: View {
                 isDisabled: isDisabled,
                 scheme: scheme,
                 contrast: contrast,
+                brandColor: brandColor,
                 reduceMotion: reduceMotion,
                 onSelect: onSelect
             )
             .frame(height: columnHeight)
-            .background(
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .fill(scheme == .dark ? Color.white.opacity(0.03) : Color.black.opacity(0.03))
-            )
             .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
         }
         .frame(maxWidth: .infinity)
@@ -1500,6 +1493,7 @@ private struct ChatFormTimeScrollList: NSViewRepresentable {
     let isDisabled: (Int) -> Bool
     let scheme: ColorScheme
     let contrast: ColorSchemeContrast
+    let brandColor: BrandColor
     let reduceMotion: Bool
     let onSelect: (Int) -> Void
 
@@ -1518,6 +1512,7 @@ private struct ChatFormTimeScrollList: NSViewRepresentable {
             isDisabled: isDisabled,
             scheme: scheme,
             contrast: contrast,
+            brandColor: brandColor,
             reduceMotion: reduceMotion,
             onSelect: onSelect
         )
@@ -1533,6 +1528,7 @@ private struct ChatFormTimeScrollList: NSViewRepresentable {
             isDisabled: isDisabled,
             scheme: scheme,
             contrast: contrast,
+            brandColor: brandColor,
             reduceMotion: reduceMotion,
             onSelect: onSelect
         )
@@ -1640,6 +1636,7 @@ private struct ChatFormTimeScrollList: NSViewRepresentable {
         private var isTrackingPress = false
         private var scheme: ColorScheme = .light
         private var contrast: ColorSchemeContrast = .standard
+        private var brandColor: BrandColor = .purple
 
         override var isFlipped: Bool { true }
         override var mouseDownCanMoveWindow: Bool { false }
@@ -1678,12 +1675,13 @@ private struct ChatFormTimeScrollList: NSViewRepresentable {
             )
         }
 
-        func configure(selected: Bool, disabled: Bool, hovered: Bool, scheme: ColorScheme, contrast: ColorSchemeContrast) {
+        func configure(selected: Bool, disabled: Bool, hovered: Bool, scheme: ColorScheme, contrast: ColorSchemeContrast, brandColor: BrandColor) {
             self.isSelected = selected
             self.isDisabled = disabled
             self.isHovered = hovered
             self.scheme = scheme
             self.contrast = contrast
+            self.brandColor = brandColor
             setAccessibilitySelected(selected)
             setAccessibilityEnabled(!disabled)
             applyStyle()
@@ -1697,7 +1695,9 @@ private struct ChatFormTimeScrollList: NSViewRepresentable {
         private func applyStyle() {
             let fg: Color = if isDisabled {
                 ThemeColor("textDisabled").color(for: scheme)
-            } else if isSelected || isHovered {
+            } else if isSelected {
+                brandColor.foreground(for: scheme)
+            } else if isHovered {
                 ThemeColor.kText.color(for: scheme)
             } else {
                 ThemeColor.kTextSubtle.color(for: scheme)
@@ -1706,7 +1706,7 @@ private struct ChatFormTimeScrollList: NSViewRepresentable {
             label.textColor = NSColor(fg)
 
             let fill: Color = if isSelected {
-                ChatFormPalette.selectedFill(scheme)
+                brandColor.color(for: scheme)
             } else if !isDisabled && isHovered {
                 ThemeColor.kInteractionHover.color(for: scheme)
             } else {
@@ -1715,13 +1715,8 @@ private struct ChatFormTimeScrollList: NSViewRepresentable {
 
             effectiveAppearance.performAsCurrentDrawingAppearance {
                 layer?.backgroundColor = NSColor(fill).cgColor
-                if isSelected {
-                    layer?.borderWidth = 1
-                    layer?.borderColor = NSColor(ChatFormPalette.pickerSelectedBorder(scheme, contrast: contrast)).cgColor
-                } else {
-                    layer?.borderWidth = 0
-                    layer?.borderColor = nil
-                }
+                layer?.borderWidth = 0
+                layer?.borderColor = nil
             }
             needsLayout = true
         }
@@ -1765,6 +1760,7 @@ private struct ChatFormTimeScrollList: NSViewRepresentable {
         private var hasPerformedInitialScroll = false
         private var scheme: ColorScheme = .light
         private var contrast: ColorSchemeContrast = .standard
+        private var brandColor: BrandColor = .purple
         private var reduceMotion: Bool = false
         private var isDisabled: (Int) -> Bool = { _ in false }
         private var onSelect: (Int) -> Void = { _ in }
@@ -1803,6 +1799,7 @@ private struct ChatFormTimeScrollList: NSViewRepresentable {
             isDisabled: @escaping (Int) -> Bool,
             scheme: ColorScheme,
             contrast: ColorSchemeContrast,
+            brandColor: BrandColor,
             reduceMotion: Bool,
             onSelect: @escaping (Int) -> Void
         ) {
@@ -1815,6 +1812,7 @@ private struct ChatFormTimeScrollList: NSViewRepresentable {
             self.isDisabled = isDisabled
             self.scheme = scheme
             self.contrast = contrast
+            self.brandColor = brandColor
             self.reduceMotion = reduceMotion
             self.onSelect = onSelect
 
@@ -1854,7 +1852,8 @@ private struct ChatFormTimeScrollList: NSViewRepresentable {
                     disabled: disabled,
                     hovered: hovered,
                     scheme: scheme,
-                    contrast: contrast
+                    contrast: contrast,
+                    brandColor: brandColor
                 )
             }
         }
