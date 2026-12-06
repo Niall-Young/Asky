@@ -5869,6 +5869,54 @@ enum AgentReplyRegression {
         try multiPhotoPNG.write(to: URL(filePath: "build/share-card-multi-image.png"))
         print("Share card multi-image: \(multiPhotoRep.pixelsWide)x\(multiPhotoRep.pixelsHigh) (samples: teal=\(multiTeal), coral=\(multiCoral), amber=\(multiAmber))")
 
+        // 2d. Verify share card parses and renders inline/display LaTeX formulas synchronously in exported PNGs.
+        let mathReply = #"""
+        **公式**
+
+        次日留存率，以及第 $n$ 日留存率的通用定义：[来源](https://example.com/retention)
+
+        $$ \text{次日留存率} = \frac{\text{次日仍活跃的新用户数}}{\text{当日新增用户数}} \times 100\% $$
+
+        $$ R_n = \frac{\left| U_0 \cap U_n \right|}{\left| U_0 \right|} \times 100\% $$
+
+        其中 $U_0$ 是当日新增用户集合，$U_n$ 是第 $n$ 天仍活跃的用户集合。若用指数衰减近似，衰减系数 $\lambda$ 满足：
+
+        $$ R_n \approx R_1 \cdot \lambda^{n-1}, \qquad \lambda \in (0, 1] $$
+
+        > 当 $\lambda = 0.85$ 时，价格区间 $20 到 $30 的商品留存表现更稳健。
+
+        行内代码 `$x + y$` 保持原样。
+
+        **指标表格**
+
+        | 指标 | 符号 | 数值 |
+        | --- | --- | --- |
+        | 7 日留存率 | $R_7$ | 24.8% |
+        """#
+        let formattedMathMarkdown = ChatShareCardContent.formattedMarkdown(from: mathReply)
+        precondition(formattedMathMarkdown.contains("asky-math://display/"),
+                     "Expected display math formulas to be converted in share card Markdown:\n\(formattedMathMarkdown)")
+        precondition(formattedMathMarkdown.contains("asky-math://inline/"),
+                     "Expected inline math formulas to be converted in share card Markdown:\n\(formattedMathMarkdown)")
+        precondition(!formattedMathMarkdown.contains("https://example.com/retention"),
+                     "Expected citation stripped alongside math formulas:\n\(formattedMathMarkdown)")
+        precondition(formattedMathMarkdown.contains("$20 到 $30"),
+                     "Expected currency amounts preserved in share card Markdown:\n\(formattedMathMarkdown)")
+        precondition(formattedMathMarkdown.contains("`$x + y$`"),
+                     "Expected inline code math preserved verbatim:\n\(formattedMathMarkdown)")
+        precondition(ChatShareCardContent.imageURLs(in: mathReply).isEmpty,
+                     "Expected asky-math:// URLs not to be treated as remote images")
+        for appearance in ShareCardAppearance.allCases {
+            guard let mathPNG = ChatShareCardRenderer.renderPNG(text: mathReply, appearance: appearance),
+                  let mathRep = NSBitmapImageRep(data: mathPNG) else {
+                preconditionFailure("Expected non-nil math share card PNG for \(appearance.rawValue)")
+            }
+            precondition(mathRep.pixelsWide >= 1190 && mathRep.pixelsHigh >= 900,
+                         "Expected Retina math share card dimensions for \(appearance.rawValue), got \(mathRep.pixelsWide)x\(mathRep.pixelsHigh)")
+            try mathPNG.write(to: URL(filePath: "build/share-card-math-\(appearance.rawValue).png"))
+            print("Share card math (\(appearance.rawValue)): \(mathRep.pixelsWide)x\(mathRep.pixelsHigh) (\(mathPNG.count) bytes)")
+        }
+
         // 3. Open the actual share preview window for both short and long replies to inspect layout, entrance settle, and bottom fade.
         let longReply = sampleReply + "\n\n" + (1...6).map { index in
             "### 第 \(index) 项补充说明\n\n这是用于验证长图预览在固定高度截断后，底部是否通过平滑渐变自然融合到窗口背景中的长段落示例文本。"

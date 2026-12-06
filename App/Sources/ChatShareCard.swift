@@ -163,7 +163,9 @@ struct ChatShareCardContent: View {
         return parts.map { part in
             switch part.content {
             case .markdown(let body):
-                return stripCitations(from: body)
+                let mathPrepared = (body.contains("$") || body.contains("\\(") || body.contains("\\["))
+                    ? ChatMath.markdown(body) : body
+                return stripCitations(from: mathPrepared)
             case .form(let form):
                 var lines: [String] = []
                 if let title = form.title, !title.isEmpty { lines.append("**\(title)**") }
@@ -838,13 +840,27 @@ struct ChatShareCardContent: View {
                 ForegroundColor(primaryTextColor)
             }
             .markdownBlockStyle(\.heading1) { configuration in
-                configuration.label
-                    .markdownTextStyle {
-                        FontSize(15.5)
-                        FontWeight(.semibold)
-                        ForegroundColor(primaryTextColor)
+                let rendered = configuration.content.renderMarkdown()
+                Group {
+                    if rendered.contains("asky-math://") {
+                        ShareCardInlineText(
+                            markdown: Self.stripHeadingPrefix(rendered),
+                            fontSize: 15.5,
+                            weight: .semibold,
+                            fallbackColor: primaryTextColor,
+                            codeBackgroundColor: codeBackgroundColor,
+                            images: images
+                        )
+                    } else {
+                        configuration.label
+                            .markdownTextStyle {
+                                FontSize(15.5)
+                                FontWeight(.semibold)
+                                ForegroundColor(primaryTextColor)
+                            }
                     }
-                    .markdownMargin(top: 14, bottom: 6)
+                }
+                .markdownMargin(top: 14, bottom: 6)
             }
             .markdownBlockStyle(\.heading2, body: sectionHeading)
             .markdownBlockStyle(\.heading3, body: sectionHeading)
@@ -852,10 +868,24 @@ struct ChatShareCardContent: View {
             .markdownBlockStyle(\.heading5, body: sectionHeading)
             .markdownBlockStyle(\.heading6, body: sectionHeading)
             .markdownBlockStyle(\.paragraph) { configuration in
-                configuration.label
-                    .lineSpacing(5)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .markdownMargin(top: 0, bottom: 10)
+                let rendered = configuration.content.renderMarkdown()
+                Group {
+                    if rendered.contains("asky-math://"), !ChatInlineText.isImageOnly(rendered) {
+                        ShareCardInlineText(
+                            markdown: rendered,
+                            fontSize: 14,
+                            weight: .regular,
+                            fallbackColor: primaryTextColor,
+                            codeBackgroundColor: codeBackgroundColor,
+                            images: images
+                        )
+                    } else {
+                        configuration.label
+                    }
+                }
+                .lineSpacing(5)
+                .fixedSize(horizontal: false, vertical: true)
+                .markdownMargin(top: 0, bottom: 10)
             }
             .markdownBlockStyle(\.listItem) { configuration in
                 configuration.label
@@ -885,6 +915,7 @@ struct ChatShareCardContent: View {
                         .fill(subtleTextColor.opacity(0.45))
                         .frame(width: 3)
                     configuration.label
+                        .environment(\.shareCardTextColor, subtleTextColor)
                         .markdownTextStyle {
                             ForegroundColor(subtleTextColor)
                         }
@@ -908,12 +939,26 @@ struct ChatShareCardContent: View {
                     .markdownMargin(top: 4, bottom: 12)
             }
             .markdownBlockStyle(\.tableCell) { configuration in
-                configuration.label
-                    .markdownTextStyle {
-                        FontSize(12.5)
+                let rendered = configuration.content.renderMarkdown()
+                Group {
+                    if rendered.contains("asky-math://") {
+                        ShareCardInlineText(
+                            markdown: rendered,
+                            fontSize: 12.5,
+                            weight: configuration.row == 0 ? .semibold : .regular,
+                            fallbackColor: primaryTextColor,
+                            codeBackgroundColor: codeBackgroundColor,
+                            images: images
+                        )
+                    } else {
+                        configuration.label
+                            .markdownTextStyle {
+                                FontSize(12.5)
+                            }
                     }
-                    .padding(.horizontal, 9)
-                    .padding(.vertical, 6)
+                }
+                .padding(.horizontal, 9)
+                .padding(.vertical, 6)
             }
             .markdownBlockStyle(\.thematicBreak) {
                 Rectangle()
@@ -925,24 +970,56 @@ struct ChatShareCardContent: View {
                 ShareCardMarkdownImageProvider(
                     images: images,
                     isLoading: isLoadingImages,
+                    textColor: primaryTextColor,
                     borderColor: borderColor,
                     placeholderColor: codeBackgroundColor
                 )
             )
             .markdownInlineImageProvider(
-                ShareCardInlineImageProvider(images: images)
+                ShareCardInlineImageProvider(
+                    images: images,
+                    textColor: NSColor(primaryTextColor)
+                )
             )
             .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private func sectionHeading(_ configuration: BlockConfiguration) -> some View {
-        configuration.label
-            .markdownTextStyle {
-                FontSize(14)
-                FontWeight(.semibold)
-                ForegroundColor(primaryTextColor)
+        let rendered = configuration.content.renderMarkdown()
+        return Group {
+            if rendered.contains("asky-math://") {
+                ShareCardInlineText(
+                    markdown: Self.stripHeadingPrefix(rendered),
+                    fontSize: 14,
+                    weight: .semibold,
+                    fallbackColor: primaryTextColor,
+                    codeBackgroundColor: codeBackgroundColor,
+                    images: images
+                )
+            } else {
+                configuration.label
+                    .markdownTextStyle {
+                        FontSize(14)
+                        FontWeight(.semibold)
+                        ForegroundColor(primaryTextColor)
+                    }
             }
-            .markdownMargin(top: 14, bottom: 6)
+        }
+        .markdownMargin(top: 14, bottom: 6)
+    }
+
+    private static func stripHeadingPrefix(_ raw: String) -> String {
+        var idx = raw.startIndex
+        var hashes = 0
+        while idx < raw.endIndex, raw[idx] == "#", hashes < 6 {
+            idx = raw.index(after: idx)
+            hashes += 1
+        }
+        guard hashes > 0, idx < raw.endIndex, raw[idx] == " " else { return raw }
+        while idx < raw.endIndex, raw[idx] == " " {
+            idx = raw.index(after: idx)
+        }
+        return String(raw[idx...])
     }
 }
 
@@ -1045,15 +1122,115 @@ private struct ShareCardImageGrid: View {
     }
 }
 
+private struct ShareCardTextColorKey: EnvironmentKey {
+    static let defaultValue: Color? = nil
+}
+
+private extension EnvironmentValues {
+    var shareCardTextColor: Color? {
+        get { self[ShareCardTextColorKey.self] }
+        set { self[ShareCardTextColorKey.self] = newValue }
+    }
+}
+
+private struct ShareCardMathBlock: View {
+    let formula: ChatMath.Formula
+    let fallbackColor: Color
+    @Environment(\.shareCardTextColor) private var envTextColor
+
+    var body: some View {
+        let color = envTextColor ?? fallbackColor
+        let fontSize: CGFloat = formula.display ? 17 : 14
+        if let rendered = ChatMathRenderer.render(formula, color: NSColor(color), fontSize: fontSize) {
+            Image(nsImage: rendered.image)
+                .resizable()
+                .aspectRatio(contentMode: .fit)
+                .frame(maxWidth: rendered.image.size.width, alignment: .leading)
+                .accessibilityLabel(formula.source)
+        } else {
+            Text(formula.source)
+                .font(.system(size: 13, design: .monospaced))
+                .foregroundStyle(color)
+        }
+    }
+}
+
+private struct ShareCardInlineText: View {
+    let markdown: String
+    let fontSize: CGFloat
+    let weight: Font.Weight
+    let fallbackColor: Color
+    let codeBackgroundColor: Color
+    let images: [URL: CGImage]
+    @Environment(\.shareCardTextColor) private var envTextColor
+
+    var body: some View {
+        let textColor = envTextColor ?? fallbackColor
+        let nsColor = NSColor(textColor)
+        let parsed = ChatInlineText.parsed(markdown)
+        let segments: [Text] = parsed.runs.compactMap { run in
+            if let url = run.imageURL {
+                if let formula = ChatMath.formula(url) {
+                    let mathFontSize: CGFloat = formula.display ? (fontSize + 2.5) : fontSize
+                    if let rendered = ChatMathRenderer.render(formula, color: nsColor, fontSize: mathFontSize) {
+                        return Text(Image(nsImage: rendered.image))
+                            .baselineOffset(-rendered.descent)
+                    }
+                    return Text(formula.source)
+                        .font(.system(size: fontSize, design: .monospaced))
+                        .foregroundStyle(textColor)
+                }
+                if let cgImage = images[url] {
+                    let width = CGFloat(max(1, cgImage.width))
+                    let height = CGFloat(max(1, cgImage.height))
+                    let nsImage = NSImage(cgImage: cgImage, size: NSSize(width: fontSize * width / height, height: fontSize))
+                    return Text(Image(nsImage: nsImage))
+                        .baselineOffset(-2)
+                }
+                return nil
+            }
+
+            let runText = String(parsed[run.range].characters)
+            guard !runText.isEmpty else { return nil }
+            let intent = run.inlinePresentationIntent ?? []
+            if intent.contains(.code) {
+                var attr = AttributedString(runText)
+                attr.font = .system(size: max(11, fontSize - 1.5), design: .monospaced)
+                attr.foregroundColor = textColor
+                attr.backgroundColor = codeBackgroundColor
+                return Text(attr)
+            }
+
+            let resolvedWeight: Font.Weight = intent.contains(.stronglyEmphasized) ? .semibold : weight
+            var segment = Text(runText)
+                .font(.system(size: fontSize, weight: resolvedWeight))
+                .foregroundStyle(textColor)
+            if intent.contains(.emphasized) {
+                segment = segment.italic()
+            }
+            if intent.contains(.strikethrough) {
+                segment = segment.strikethrough()
+            }
+            return segment
+        }
+        segments.reduce(Text("")) { combined, segment in
+            Text("\(combined)\(segment)")
+        }
+    }
+}
+
 private struct ShareCardMarkdownImageProvider: ImageProvider {
     let images: [URL: CGImage]
     let isLoading: Bool
+    let textColor: Color
     let borderColor: Color
     let placeholderColor: Color
 
     @ViewBuilder
     func makeImage(url: URL?) -> some View {
-        if let url, let cgImage = images[url] {
+        if let formula = ChatMath.formula(url) {
+            ShareCardMathBlock(formula: formula, fallbackColor: textColor)
+        } else if let url, let cgImage = images[url] {
             ShareCardSingleImage(
                 cgImage: cgImage,
                 maxHeight: 320,
@@ -1076,8 +1253,18 @@ private struct ShareCardMarkdownImageProvider: ImageProvider {
 
 private struct ShareCardInlineImageProvider: InlineImageProvider {
     let images: [URL: CGImage]
+    let textColor: NSColor
 
     func image(with url: URL, label: String) async throws -> Image {
+        if let formula = ChatMath.formula(url) {
+            let mathSize: CGFloat = formula.display ? 16.5 : 14
+            return await MainActor.run {
+                if let rendered = ChatMathRenderer.render(formula, color: textColor, fontSize: mathSize) {
+                    return Image(nsImage: rendered.image)
+                }
+                return Image(nsImage: ChatMathRenderer.sourceImage(formula.source, color: textColor))
+            }
+        }
         if let cgImage = images[url] {
             return await MainActor.run {
                 let width = CGFloat(max(1, cgImage.width))
