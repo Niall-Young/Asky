@@ -148,7 +148,7 @@ enum AgentReplyRegression {
         window.makeFirstResponder(nil)
         try await Task.sleep(for: .milliseconds(150))
         let expandedY = composerEditorBottomY()
-        let expectedExpandedY = AgentLayout.composerBottomPadding + 44
+        let expectedExpandedY = AgentLayout.composerBottomPadding + AgentLayout.expandedComposerEditorBottomPadding
         precondition(abs(expandedY - expectedExpandedY) < 1.5,
                      "Expected expanded composer editor bottomY ~\(expectedExpandedY), got \(expandedY)")
 
@@ -196,8 +196,9 @@ enum AgentReplyRegression {
         // share one global edge margin; the expanded composer keeps its original 16 pt radius.
         precondition(AgentLayout.radius == LauncherLayout.shellCornerRadius,
                      "AI window outer radius must match LauncherLayout.shellCornerRadius")
-        precondition(AgentLayout.composerCornerRadius == 16,
-                     "Expanded composer must keep its original 16 pt corner radius")
+        precondition(AgentLayout.composerCornerRadius
+                        == AgentLayout.expandedComposerToolbarInset + AgentLayout.composerButtonSize / 2,
+                     "Expanded composer corner radius must stay concentric with the round composer buttons")
         precondition(AgentLayout.headerControlInset == AgentLayout.globalMargin
                         && AgentLayout.contentHorizontalPadding == AgentLayout.globalMargin
                         && AgentLayout.composerBottomPadding == AgentLayout.globalMargin,

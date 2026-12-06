@@ -70,6 +70,7 @@ private final class ComposerTextView: NSTextView {
     var pasteLongText: (String) -> Bool = { _ in false }
     var onMarkedTextChanged: ((Bool) -> Void)?
     var onUserInteract: () -> Void = {}
+    var onProgrammaticFocus: () -> Void = {}
     var isCompact = false
     var shortcuts = SettingsPreferences()
     var submit: () -> Void = {}
@@ -85,7 +86,7 @@ private final class ComposerTextView: NSTextView {
     static let lineSpacing: CGFloat = 3
     static let verticalInset: CGFloat = 3
     static let minEditorHeight: CGFloat = lineHeight + verticalInset * 2
-    static let maxEditorHeight: CGFloat = 160
+    static let maxEditorHeight: CGFloat = 200
     static let bodyFont = NSFont.systemFont(ofSize: 14, weight: .regular)
     static let maxCaretHeight: CGFloat = ceil(bodyFont.ascender - bodyFont.descender) + 1
     static let lineBaseline: CGFloat = {
@@ -378,7 +379,7 @@ private final class ComposerTextView: NSTextView {
         super.viewDidMoveToWindow()
         if let agentWindow = window as? AgentWindow {
             agentWindow.registerComposerTextView(self) { [weak self] in
-                self?.onUserInteract()
+                self?.onProgrammaticFocus()
             }
         }
     }
@@ -473,6 +474,7 @@ struct ComposerTextEditor: NSViewRepresentable {
     var onTextChanged: (String) -> Void
     var onMarkedTextChanged: (Bool) -> Void = { _ in }
     var onUserInteract: () -> Void = {}
+    var onProgrammaticFocus: () -> Void = {}
     var pasteAttachment: () -> Bool
     var pasteLongText: (String) -> Bool
     var submit: () -> Void
@@ -544,6 +546,7 @@ struct ComposerTextEditor: NSViewRepresentable {
         editor.pasteAttachment = pasteAttachment
         editor.pasteLongText = pasteLongText
         editor.onUserInteract = onUserInteract
+        editor.onProgrammaticFocus = onProgrammaticFocus
         editor.isCompact = isCompact
         editor.shortcuts = shortcuts
         editor.submit = submit

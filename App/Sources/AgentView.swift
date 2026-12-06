@@ -198,12 +198,12 @@ enum AgentLayout {
     // The window keeps the shared 26 pt shell radius. Edge margins are one global inset
     // (header controls, transcript column and composer) instead of concentric corners,
     // so the header, the bubbles and the composer share the same breathing room.
-    static let globalMargin: CGFloat = 16
+    static let globalMargin: CGFloat = 24
     static let headerControlSize: CGFloat = 36
     static let headerControlInset: CGFloat = globalMargin
     static let radius: CGFloat = LauncherLayout.shellCornerRadius
     static let message = TextStyle(size: 14, weight: 400, mode: .default)
-    static let headerHeight: CGFloat = 54
+    static let headerHeight: CGFloat = 60
     static let toastTopInset: CGFloat = headerControlSize + headerControlInset
     static let contentHorizontalPadding: CGFloat = globalMargin
     static let contentMaxWidth: CGFloat = 600
@@ -218,13 +218,18 @@ enum AgentLayout {
     /// so single-line bubbles form a true capsule and multi-line bubbles reuse the same radius.
     static let bubbleCornerRadius: CGFloat = 21.5
     static let composerBottomPadding: CGFloat = globalMargin
-    /// Expanded composer keeps its original 16 pt radius; the larger global margin replaces
-    /// the concentric relationship with the window shell.
-    static let composerCornerRadius: CGFloat = 16
+    /// Expanded composer keeps concentric corners with the round buttons inside it
+    /// (24 pt outer radius = 10 pt toolbar inset + 14 pt button radius).
     static let composerButtonSize: CGFloat = 28
+    static let expandedComposerToolbarInset: CGFloat = 10
+    static var composerCornerRadius: CGFloat { expandedComposerToolbarInset + composerButtonSize / 2 }
+    static let expandedComposerMinEditorHeight: CGFloat = 48
+    static let expandedComposerTopPadding: CGFloat = 14
+    static let expandedComposerEditorBottomPadding: CGFloat = 48
     /// Collapsed composer is a true capsule: its ends stay concentric with the round buttons inside it
     /// (24 pt capsule radius = 10 pt content inset + 14 pt button radius).
     static let compactComposerHeight: CGFloat = 48
+    static let compactComposerMaxWidth: CGFloat = 380
     static let compactComposerContentInset: CGFloat = 10
     static var compactComposerCornerRadius: CGFloat { compactComposerHeight / 2 }
     static var compactComposerOuterHeight: CGFloat { compactComposerHeight + composerBottomPadding }
@@ -413,12 +418,14 @@ struct AgentView: View {
     @Bindable var model: AgentModel
     var close: () -> Void = {}
     var setPinned: (Bool) -> Void = { _ in }
-    @State private var composerHeight: CGFloat = 94
-    @State private var emptyComposerHeight: CGFloat = 94
+    @State private var composerHeight: CGFloat = 134
+    @State private var emptyComposerHeight: CGFloat = 134
     @State private var stageHeight: CGFloat = WindowMetrics.agentInitialSize.height
     @State private var composerCompact = ComposerCompactState()
     @State private var showingApprovalMenu = false
+    @State private var approvalOverlayMounted = false
     @State private var showingReasoningMenu = false
+    @State private var reasoningOverlayMounted = false
     @State private var bubblePopover = ChatBubblePopoverController()
     @State private var formPickerOverlay = FormPickerOverlayController()
     @State private var pinned = false
@@ -437,13 +444,19 @@ struct AgentView: View {
     private var isEmptyConversation: Bool { model.items.isEmpty && !model.isRunning }
     private var isComposerEmpty: Bool { model.isComposerEmpty }
     private var effectiveComposerHeight: CGFloat { isComposerEmpty ? emptyComposerHeight : composerHeight }
+    private var isComposerCompactInEmpty: Bool {
+        composerCompact.isCompact && model.quotes.isEmpty && model.attachments.isEmpty && model.pastedTexts.isEmpty
+    }
+    private var activeEmptyComposerHeight: CGFloat {
+        isComposerCompactInEmpty ? AgentLayout.compactComposerOuterHeight : effectiveComposerHeight
+    }
     private var emptyRevealID: Int {
         model.windowPresentationRevision &* 10_000 &+ model.newConversationRevision
     }
     private var emptyComposerBottomOffset: CGFloat {
         let greetingHeight: CGFloat = 34
         let greetingGap: CGFloat = 24
-        let heroHeight = greetingHeight + greetingGap + emptyComposerHeight
+        let heroHeight = greetingHeight + greetingGap + activeEmptyComposerHeight
         let targetBottom = stageHeight * 0.52 - heroHeight * 0.5
         return max(0, targetBottom - AgentLayout.composerBottomPadding)
     }
@@ -452,7 +465,7 @@ struct AgentView: View {
         ZStack(alignment: .bottom) {
             if isEmptyConversation {
                 EmptyComposerDitherBackdrop(
-                    composerHeight: effectiveComposerHeight,
+                    composerHeight: activeEmptyComposerHeight,
                     composerBottomOffset: emptyComposerBottomOffset,
                     revealID: emptyRevealID
                 )
@@ -462,7 +475,11 @@ struct AgentView: View {
                 if isEmptyConversation {
                     AgentGreeting(revealID: emptyRevealID)
                         .padding(.top, AgentLayout.headerHeight)
-                        .padding(.bottom, emptyComposerBottomOffset + effectiveComposerHeight + 24)
+                        .padding(.bottom, emptyComposerBottomOffset + activeEmptyComposerHeight + 24)
+                        .animation(
+                            ComposerMorphMotion.animation(isCompact: isComposerCompactInEmpty, reduceMotion: reduceMotion),
+                            value: isComposerCompactInEmpty
+                        )
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
                         .background(WindowDragArea())
                         .transition(conversationTransition).zIndex(1)
@@ -484,7 +501,11 @@ struct AgentView: View {
                 .opacity(isEmptyConversation ? 0 : 1)
                 .animation(navigationAnimation, value: isEmptyConversation)
             Composer(model: model, showingApprovalMenu: $showingApprovalMenu,
-                     showingReasoningMenu: $showingReasoningMenu, compactState: composerCompact)
+                     hideApprovalTrigger: showingApprovalMenu || approvalOverlayMounted,
+                     showingReasoningMenu: $showingReasoningMenu,
+                     hideReasoningTrigger: showingReasoningMenu || reasoningOverlayMounted,
+                     isEmptyConversation: isEmptyConversation,
+                     compactState: composerCompact)
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
                     guard !composerCompact.isCompact else { return }
                     composerHeight = height
@@ -492,6 +513,10 @@ struct AgentView: View {
                 }
                 .padding(.bottom, isEmptyConversation ? emptyComposerBottomOffset : 0)
                 .animation(composerDockAnimation, value: isEmptyConversation)
+                .animation(
+                    ComposerMorphMotion.animation(isCompact: isComposerCompactInEmpty, reduceMotion: reduceMotion),
+                    value: isComposerCompactInEmpty
+                )
         }
         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
             if height > 0 { stageHeight = height }
@@ -514,15 +539,16 @@ struct AgentView: View {
                 .padding(.leading, AgentLayout.headerControlInset)
                 .padding(.top, AgentLayout.headerControlInset)
         }
-        .modifier(ApprovalMenuPresentation(showing: $showingApprovalMenu) {
-            ApprovalModeMenu(model: model, showing: $showingApprovalMenu)
-        })
+        .modifier(ApprovalMenuPresentation(
+            model: model,
+            showing: $showingApprovalMenu,
+            isOverlayMounted: $approvalOverlayMounted
+        ))
         .modifier(ReasoningEffortMenuPresentation(
+            model: model,
             showing: $showingReasoningMenu,
-            optionCount: model.availableReasoningEfforts.count
-        ) {
-            ReasoningEffortMenu(model: model, showing: $showingReasoningMenu)
-        })
+            isOverlayMounted: $reasoningOverlayMounted
+        ))
         .modifier(ChatBubblePopoverPresentation(
             controller: bubblePopover,
             showingApprovalMenu: $showingApprovalMenu,
@@ -553,7 +579,18 @@ struct AgentView: View {
             }
         }
         .onChange(of: isEmptyConversation) { _, empty in
-            if empty { composerCompact.expand() }
+            if empty {
+                if isComposerEmpty && !showingApprovalMenu && !showingReasoningMenu {
+                    composerCompact.collapse()
+                }
+            } else {
+                composerCompact.expand()
+            }
+        }
+        .onChange(of: emptyRevealID) { _, _ in
+            if isEmptyConversation && isComposerEmpty && !showingApprovalMenu && !showingReasoningMenu {
+                composerCompact.collapse()
+            }
         }
         .onChange(of: composerCompact.isCompact) { _, compact in
             if compact {
@@ -1040,7 +1077,7 @@ private struct TranscriptHistoryLoadingRow: View {
 
 @MainActor @Observable
 private final class ComposerCompactState {
-    private(set) var isCompact = false
+    private(set) var isCompact = true
     var canCollapse = true
 
     func collapse() {
@@ -3477,12 +3514,16 @@ private struct ChatBubble: View {
 private struct Composer: View {
     @Bindable var model: AgentModel
     @Binding var showingApprovalMenu: Bool
+    var hideApprovalTrigger: Bool = false
     @Binding var showingReasoningMenu: Bool
+    var hideReasoningTrigger: Bool = false
+    var isEmptyConversation: Bool = false
     let compactState: ComposerCompactState
     @State private var importing = false
     @State private var pendingImportTask: Task<Void, Never>?
     @State private var editorHeight: CGFloat = 28
     @State private var editorFocused = false
+    @State private var isComposerHovered = false
     @State private var hasMarkedText = false
     @State private var cachedQuotes: [MessageQuote] = []
     @State private var quoteDismissTask: Task<Void, Never>?
@@ -3496,9 +3537,14 @@ private struct Composer: View {
     private var activeQuoteList: [MessageQuote] { hasLiveQuotes ? model.quotes : cachedQuotes }
     private var showsCardsSlot: Bool { !isCompact && (hasCards || !cachedQuotes.isEmpty) }
     private var isCompact: Bool { compactState.isCompact && !hasCards }
-    private var expandedEditorHeight: CGFloat { (model.draft.isEmpty && !hasMarkedText) ? 28 : editorHeight }
+    private var expandedEditorHeight: CGFloat {
+        let contentHeight = (model.draft.isEmpty && !hasMarkedText) ? 28 : editorHeight
+        return max(AgentLayout.expandedComposerMinEditorHeight, contentHeight)
+    }
     private var activeEditorHeight: CGFloat { isCompact ? 28 : expandedEditorHeight }
-    private var baseExpandedHeight: CGFloat { expandedEditorHeight + 54 }
+    private var baseExpandedHeight: CGFloat {
+        expandedEditorHeight + AgentLayout.expandedComposerEditorBottomPadding + AgentLayout.expandedComposerTopPadding
+    }
     private var cardsExtraHeight: CGFloat {
         guard !isCompact else { return 0 }
         return ComposerCardMetrics.extraComposerHeight(
@@ -3520,19 +3566,38 @@ private struct Composer: View {
     var body: some View {
         glassShell
             .accessibilityIdentifier("agent-composer-shell")
-            .frame(maxWidth: AgentLayout.contentMaxWidth)
+            .onHover { isComposerHovered = $0 }
+            .frame(maxWidth: isCompact ? AgentLayout.compactComposerMaxWidth : AgentLayout.contentMaxWidth)
             .padding(.horizontal, AgentLayout.contentHorizontalPadding)
             .padding(.bottom, AgentLayout.composerBottomPadding)
             .animation(ComposerMorphMotion.animation(isCompact: isCompact, reduceMotion: reduceMotion), value: isCompact)
             .animation(ComposerCardMotion.heightAnimation(reduceMotion: reduceMotion), value: cardsExtraHeight)
             .onAppear {
                 cachedQuotes = model.quotes
+                if !isEmptyConversation || !model.isComposerEmpty || hasCards {
+                    compactState.expand()
+                }
             }
             .onChange(of: model.quotes) { _, newQuotes in
                 syncCachedQuotes(newQuotes)
             }
             .onChange(of: editorFocused) { _, focused in
-                if focused { compactState.expand() }
+                if focused {
+                    if !isEmptyConversation {
+                        compactState.expand()
+                    }
+                } else if !isComposerHovered
+                            && isEmptyConversation
+                            && model.isComposerEmpty
+                            && !showingApprovalMenu
+                            && !hideApprovalTrigger
+                            && !showingReasoningMenu
+                            && !hideReasoningTrigger
+                            && !importing
+                            && !hasMarkedText
+                            && !hasCards {
+                    compactState.collapse()
+                }
             }
             .onChange(of: hasMarkedText) { _, composing in
                 compactState.canCollapse = !composing && !hasCards
@@ -3666,6 +3731,9 @@ private struct Composer: View {
                 onTextChanged: { model.syncDraftText($0) },
                 onMarkedTextChanged: { hasMarkedText = $0 },
                 onUserInteract: { compactState.expand() },
+                onProgrammaticFocus: {
+                    if !isEmptyConversation { compactState.expand() }
+                },
                 pasteAttachment: {
                     compactState.expand()
                     return model.pasteAttachments()
@@ -3680,9 +3748,9 @@ private struct Composer: View {
             )
             .environment(\.chatSelectionColor, model.brandColor.tint)
             .frame(height: activeEditorHeight)
-            .padding(.leading, isCompact ? AgentLayout.compactComposerContentInset + AgentLayout.composerButtonSize : 4)
-            .padding(.trailing, isCompact ? AgentLayout.compactComposerContentInset + AgentLayout.composerButtonSize : 4)
-            .padding(.bottom, isCompact ? AgentLayout.compactComposerContentInset : 44)
+            .padding(.leading, isCompact ? AgentLayout.compactComposerContentInset + AgentLayout.composerButtonSize : 8)
+            .padding(.trailing, isCompact ? AgentLayout.compactComposerContentInset + AgentLayout.composerButtonSize : 8)
+            .padding(.bottom, isCompact ? AgentLayout.compactComposerContentInset : AgentLayout.expandedComposerEditorBottomPadding)
 
             HStack(spacing: 8) {
                 Button {
@@ -3694,7 +3762,11 @@ private struct Composer: View {
                 .buttonStyle(AgentIconButtonStyle())
                 .accessibilityLabel(NSLocalizedString("选择文件或图片", comment: ""))
 
-                ApprovalModePicker(model: model, showing: $showingApprovalMenu)
+                ApprovalModePicker(
+                    model: model,
+                    showing: $showingApprovalMenu,
+                    isHiddenForOverlay: hideApprovalTrigger
+                )
                     .opacity(isCompact ? 0 : 1)
                     .scaleEffect(isCompact ? 0.86 : 1, anchor: .leading)
                     .blur(radius: isCompact && !reduceMotion ? 3 : 0)
@@ -3704,7 +3776,11 @@ private struct Composer: View {
                 Spacer(minLength: 0)
 
                 if !model.availableReasoningEfforts.isEmpty {
-                    ReasoningEffortPicker(model: model, showing: $showingReasoningMenu)
+                    ReasoningEffortPicker(
+                        model: model,
+                        showing: $showingReasoningMenu,
+                        isHiddenForOverlay: hideReasoningTrigger
+                    )
                         .opacity(isCompact ? 0 : 1)
                         .scaleEffect(isCompact ? 0.86 : 1, anchor: .trailing)
                         .blur(radius: isCompact && !reduceMotion ? 3 : 0)
@@ -3722,8 +3798,8 @@ private struct Composer: View {
                 .disabled(primaryAction == .send(enabled: false))
                 .accessibilityLabel(showsStop ? NSLocalizedString("停止生成", comment: "") : NSLocalizedString("发送消息", comment: ""))
             }
-            .padding(.horizontal, isCompact ? AgentLayout.compactComposerContentInset : 8)
-            .padding(.bottom, isCompact ? AgentLayout.compactComposerContentInset : 8)
+            .padding(.horizontal, isCompact ? AgentLayout.compactComposerContentInset : AgentLayout.expandedComposerToolbarInset)
+            .padding(.bottom, isCompact ? AgentLayout.compactComposerContentInset : AgentLayout.expandedComposerToolbarInset)
         }
     }
 
@@ -3786,26 +3862,45 @@ private struct Composer: View {
     }
 }
 
+private struct ApprovalModeTriggerLabel: View {
+    let mode: ApprovalMode
+
+    var body: some View {
+        HStack(alignment: .center, spacing: 4) {
+            Image(mingCute: ApprovalModePicker.icon(mode), size: ApprovalModePicker.iconSize)
+                .frame(width: ApprovalModePicker.iconSize, height: ApprovalModePicker.iconSize)
+            Text(ApprovalModePicker.shortTitle(mode))
+                .font(.system(size: 13))
+                .lineLimit(1)
+        }
+        .foregroundStyle(mode == .fullAccess ? AnyShapeStyle(FullAccessTint()) : AnyShapeStyle(ThemeColor.kTextSubtle))
+        .padding(.horizontal, 10)
+        .frame(height: 28)
+        .contentShape(.rect(cornerRadius: 14))
+    }
+}
+
 private struct ApprovalModePicker: View {
     @Bindable var model: AgentModel
     @Binding var showing: Bool
+    var isHiddenForOverlay: Bool = false
 
     static let iconSize: CGFloat = 16
 
     var body: some View {
         let mode = model.approvalMode
-        Button { showing.toggle() } label: {
-            HStack(alignment: .center, spacing: 4) {
-                Image(mingCute: Self.icon(mode), size: Self.iconSize)
-                    .frame(width: Self.iconSize, height: Self.iconSize)
-                Text(Self.shortTitle(mode)).font(.system(size: 13))
+        Button {
+            if !isHiddenForOverlay {
+                showing = true
             }
-            .foregroundStyle(mode == .fullAccess ? AnyShapeStyle(FullAccessTint()) : AnyShapeStyle(ThemeColor.kTextSubtle))
-            .padding(.horizontal, 10).frame(height: 28)
-            .contentShape(.rect(cornerRadius: 14))
+        } label: {
+            ApprovalModeTriggerLabel(mode: mode)
         }
         .buttonStyle(ApprovalModeTriggerButtonStyle())
         .actionArrowCursor()
+        .opacity(isHiddenForOverlay ? 0 : 1)
+        .allowsHitTesting(!isHiddenForOverlay)
+        .accessibilityHidden(isHiddenForOverlay)
         .accessibilityLabel(NSLocalizedString("审批模式", comment: ""))
         .accessibilityValue(Self.title(mode))
         .anchorPreference(key: ApprovalMenuAnchorKey.self, value: .bounds) { $0 }
@@ -3855,19 +3950,28 @@ private struct ApprovalMenuAnchorKey: PreferenceKey {
 }
 
 private struct ApprovalModeMenu: View {
-    @Bindable var model: AgentModel
-    @Binding var showing: Bool
+    let selectedMode: ApprovalMode
+    let highlightedIndex: Int
+    let keyboardNavigationActive: Bool
+    let onSelect: (ApprovalMode) -> Void
+    let onHover: (Int) -> Void
 
     var body: some View {
+        let options = ApprovalMode.allCases
         VStack(alignment: .leading, spacing: AgentMenuLayout.rowSpacing) {
-            ForEach(ApprovalMode.allCases, id: \.self) { option in
-                ApprovalModeRow(option: option, selected: option == model.approvalMode) {
-                    model.approvalMode = option
-                    showing = false
-                }
+            ForEach(Array(options.enumerated()), id: \.element) { index, option in
+                ApprovalModeRow(
+                    option: option,
+                    selected: option == selectedMode,
+                    keyboardHighlighted: keyboardNavigationActive && highlightedIndex == index,
+                    action: { onSelect(option) },
+                    onHover: { onHover(index) }
+                )
             }
         }
-        .padding(AgentMenuLayout.padding).frame(width: AgentMenuLayout.width)
+        .padding(AgentMenuLayout.padding)
+        .actionArrowCursor()
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("approval-mode-menu")
     }
 }
@@ -3875,7 +3979,9 @@ private struct ApprovalModeMenu: View {
 private struct ApprovalModeRow: View {
     let option: ApprovalMode
     let selected: Bool
+    let keyboardHighlighted: Bool
     let action: () -> Void
+    let onHover: () -> Void
 
     var body: some View {
         let tint = option == .fullAccess ? AnyShapeStyle(FullAccessTint()) : AnyShapeStyle(ThemeColor.kText)
@@ -3883,100 +3989,371 @@ private struct ApprovalModeRow: View {
             HStack(spacing: AgentMenuLayout.iconSpacing) {
                 Image(mingCute: ApprovalModePicker.icon(option), size: AgentMenuLayout.iconSize)
                     .frame(width: AgentMenuLayout.iconSlotWidth, height: AgentMenuLayout.iconSize)
-                Text(ApprovalModePicker.title(option)).font(AgentMenuLayout.rowFont)
+                Text(ApprovalModePicker.title(option))
+                    .font(AgentMenuLayout.rowFont)
+                    .lineLimit(1)
                 Spacer(minLength: 8)
                 if selected { Image(mingCute: "checkmark", size: 12) }
             }
             .foregroundStyle(tint)
-            .padding(.horizontal, AgentMenuLayout.rowHorizontalPadding).frame(height: AgentMenuLayout.rowHeight)
+            .padding(.horizontal, AgentMenuLayout.rowHorizontalPadding)
+            .frame(height: AgentMenuLayout.rowHeight)
         }
-        .buttonStyle(GlassRowButtonStyle(cornerRadius: AgentMenuLayout.rowCornerRadius))
+        .buttonStyle(SettingsChoiceRowButtonStyle(
+            keyboardHighlighted: keyboardHighlighted,
+            cornerRadius: SettingsChoiceLayout.rowCornerRadius
+        ))
+        .onHover { hovering in
+            if hovering {
+                onHover()
+            }
+        }
         .accessibilityLabel(ApprovalModePicker.title(option))
         .accessibilityIdentifier(option == .fullAccess ? "approval-mode-full" : "approval-mode-auto")
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
 }
 
-/// An in-window menu instead of NSPopover, whose chrome is always system Liquid Glass on macOS 26
-/// and so ignores the Liquid Glass setting.
-private struct ApprovalMenuPresentation<Menu: View>: ViewModifier {
+@MainActor
+private final class ApprovalMenuEventMonitor {
+    private var monitor: Any?
+
+    func start(
+        menuView: @escaping @MainActor () -> NSView?,
+        onDismiss: @escaping @MainActor () -> Void,
+        onMoveHighlight: @escaping @MainActor (Int) -> Void,
+        onConfirm: @escaping @MainActor () -> Void
+    ) {
+        stop()
+        let mask: NSEvent.EventTypeMask = [.leftMouseDown, .rightMouseDown, .scrollWheel, .keyDown]
+        monitor = NSEvent.addLocalMonitorForEvents(matching: mask) { event in
+            let consumed: Bool = MainActor.assumeIsolated {
+                let view = menuView()
+                let sameWindow = event.window != nil && view?.window === event.window
+                let inside = LocalPopoverDismissMonitor.contains(
+                    point: event.locationInWindow,
+                    in: event.window,
+                    views: [view]
+                )
+
+                switch event.type {
+                case .leftMouseDown, .rightMouseDown:
+                    if inside {
+                        return false
+                    }
+                    onDismiss()
+                    return sameWindow
+
+                case .scrollWheel:
+                    if inside {
+                        return true
+                    }
+                    onDismiss()
+                    return false
+
+                case .keyDown:
+                    guard sameWindow || event.window == nil else { return false }
+                    switch event.keyCode {
+                    case 53, 48: // Escape, Tab
+                        onDismiss()
+                        return true
+                    case 126: // Up arrow
+                        onMoveHighlight(-1)
+                        return true
+                    case 125: // Down arrow
+                        onMoveHighlight(1)
+                        return true
+                    case 36, 76, 49: // Return, Keypad Enter, Space
+                        onConfirm()
+                        return true
+                    default:
+                        return false
+                    }
+
+                default:
+                    return false
+                }
+            }
+            return consumed ? nil : event
+        }
+    }
+
+    func stop() {
+        if let monitor {
+            NSEvent.removeMonitor(monitor)
+            self.monitor = nil
+        }
+    }
+}
+
+/// Morphs the approval mode trigger pill itself into an in-window glass menu,
+/// matching the Settings select (`SettingsChoice`) interaction and motion.
+private struct ApprovalMenuPresentation: ViewModifier {
+    @Bindable var model: AgentModel
     @Binding var showing: Bool
-    @ViewBuilder let menu: () -> Menu
-    @State private var dismissMonitor = LocalPopoverDismissMonitor()
+    @Binding var isOverlayMounted: Bool
+    @State private var isExpanded = false
+    @State private var isClosing = false
+    @State private var sessionID = UUID()
+    @State private var highlightedIndex = 0
+    @State private var keyboardNavigationActive = false
+    @State private var lastHoveredIndex: Int?
+    @State private var eventMonitor = ApprovalMenuEventMonitor()
     @State private var menuView = AppDialogWeakViewBox()
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.colorSchemeContrast) private var contrast
+
+    private var useNativeLiquidGlass: Bool {
+        if #available(macOS 26, *) {
+            return !SurfaceCompatibility.useLegacyMaterial && !reduceTransparency && contrast != .increased
+        }
+        return false
+    }
+
+    private var morphAnimation: Animation? {
+        guard !reduceMotion else { return nil }
+        return isExpanded ? SettingsChoiceLayout.openAnimation : SettingsChoiceLayout.closeAnimation
+    }
 
     func body(content: Content) -> some View {
         content
             .overlayPreferenceValue(ApprovalMenuAnchorKey.self) { anchor in
-                if let anchor {
+                if let anchor, isOverlayMounted {
                     GeometryReader { geometry in
                         let trigger = geometry[anchor]
-                        let menuWidth = AgentMenuLayout.width
-                        let rowCount = CGFloat(ApprovalMode.allCases.count)
-                        let menuHeight = AgentMenuLayout.padding * 2
-                            + rowCount * AgentMenuLayout.rowHeight
-                            + max(0, rowCount - 1) * AgentMenuLayout.rowSpacing
-                        let menuSize = CGSize(width: menuWidth, height: menuHeight)
-                        let originX = max(12, min(geometry.size.width - 12 - menuWidth, trigger.minX))
-                        let origin = CGPoint(
-                            x: originX,
-                            y: trigger.minY - 8 - menuSize.height
-                        )
-                        let anchorPoint = AnchoredPopoverMotion.anchor(
-                            for: trigger,
-                            menuOrigin: origin,
-                            menuSize: menuSize,
-                            placedAbove: true
-                        )
-                        AnchoredOverlayLayout {
-                            if showing {
-                                menu()
-                                    .nativeGlassBackground(in: RoundedRectangle(cornerRadius: AgentMenuLayout.cornerRadius))
+                        let placement = computePlacement(trigger: trigger, containerSize: geometry.size)
+                        let targetWidth = isExpanded ? placement.menuRect.width : trigger.width
+                        let targetHeight = isExpanded ? placement.menuRect.height : trigger.height
+                        let shape = RoundedRectangle(cornerRadius: SettingsChoiceLayout.menuCornerRadius)
+
+                        ZStack(alignment: .topLeading) {
+                            Color.clear.allowsHitTesting(false)
+                            Group {
+                                if #available(macOS 26, *), useNativeLiquidGlass {
+                                    GlassEffectContainer {
+                                        // Keep a single live Liquid Glass surface whose bounds morph smoothly
+                                        // between the 28 pt pill (radius 14 = capsule) and the 14 pt rounded menu.
+                                        shape
+                                            .fill(.clear)
+                                            .frame(width: targetWidth, height: targetHeight)
+                                            .glassEffect(.regular, in: shape)
+                                            .overlay(alignment: placement.alignment) {
+                                                ZStack(alignment: placement.alignment) {
+                                                    if isExpanded {
+                                                        menuContent(size: placement.menuRect.size)
+                                                            .transition(.opacity)
+                                                    } else {
+                                                        ApprovalModeTriggerLabel(mode: model.approvalMode)
+                                                            .frame(width: trigger.width, height: trigger.height)
+                                                            .transition(.opacity)
+                                                    }
+                                                }
+                                                .frame(width: targetWidth, height: targetHeight, alignment: placement.alignment)
+                                                .clipShape(shape)
+                                            }
+                                            .glassEffect(.identity)
+                                    }
+                                    .frame(width: placement.menuRect.width, height: placement.menuRect.height, alignment: placement.alignment)
+                                } else {
+                                    ZStack(alignment: placement.alignment) {
+                                        if isExpanded {
+                                            menuContent(size: placement.menuRect.size)
+                                                .transition(.opacity)
+                                        } else {
+                                            ApprovalModeTriggerLabel(mode: model.approvalMode)
+                                                .frame(width: trigger.width, height: trigger.height)
+                                                .transition(.opacity)
+                                        }
+                                    }
+                                    .frame(width: targetWidth, height: targetHeight, alignment: placement.alignment)
+                                    .clipShape(shape)
+                                    .nativeGlassBackground(in: shape)
                                     .legacyFloatingShadow()
-                                    .background(AppDialogViewReader(box: menuView).allowsHitTesting(false))
-                                    .fixedSize()
-                                    // Present in the full window, outside the composer's glass/hover bounds.
-                                    .anchoredOverlayOrigin(origin)
-                                    .transition(
-                                        AnchoredPopoverMotion.transition(
-                                            anchor: anchorPoint,
-                                            placedAbove: true,
-                                            reduceMotion: reduceMotion
-                                        )
-                                    )
+                                    .frame(width: placement.menuRect.width, height: placement.menuRect.height, alignment: placement.alignment)
+                                }
                             }
+                            .background(AppDialogViewReader(box: menuView).allowsHitTesting(false))
+                            .position(x: placement.menuRect.midX, y: placement.menuRect.midY)
+                            .animation(morphAnimation, value: isExpanded)
                         }
                         .frame(width: geometry.size.width, height: geometry.size.height, alignment: .topLeading)
-                        .animation(
-                            AnchoredPopoverMotion.animation(
-                                isPresented: showing,
-                                reduceMotion: reduceMotion
-                            ),
-                            value: showing
-                        )
                     }
-                    .allowsHitTesting(showing)
+                    .allowsHitTesting(!isClosing)
                 }
             }
-            .onChange(of: showing) { _, shown in shown ? startMonitoring() : stopMonitoring() }
+            .onChange(of: showing) { _, shown in
+                if shown {
+                    open()
+                } else if isOverlayMounted && !isClosing {
+                    dismiss(animated: true)
+                }
+            }
             .onReceive(NotificationCenter.default.publisher(for: NSWindow.didResignKeyNotification)) { event in
-                if let owner = menuView.view?.window, event.object as? NSWindow === owner { showing = false; stopMonitoring() }
+                if let owner = menuView.view?.window, event.object as? NSWindow === owner {
+                    dismiss(animated: false)
+                }
             }
             .onReceive(NotificationCenter.default.publisher(for: NSWindow.willCloseNotification)) { event in
-                if let owner = menuView.view?.window, event.object as? NSWindow === owner { showing = false; stopMonitoring() }
+                if let owner = menuView.view?.window, event.object as? NSWindow === owner {
+                    dismiss(animated: false)
+                }
             }
-            .onDisappear { showing = false; stopMonitoring() }
+            .onReceive(NotificationCenter.default.publisher(for: NSWindow.didResizeNotification)) { event in
+                if let owner = menuView.view?.window, event.object as? NSWindow === owner {
+                    dismiss(animated: false)
+                }
+            }
+            .onDisappear {
+                dismiss(animated: false)
+            }
+    }
+
+    private func computePlacement(trigger: CGRect, containerSize: CGSize) -> (menuRect: CGRect, alignment: Alignment) {
+        let margin = SettingsChoiceLayout.edgeMargin
+        let menuWidth = max(AgentMenuLayout.width, trigger.width)
+        let rowCount = CGFloat(ApprovalMode.allCases.count)
+        let menuHeight = AgentMenuLayout.padding * 2
+            + rowCount * AgentMenuLayout.rowHeight
+            + max(0, rowCount - 1) * AgentMenuLayout.rowSpacing
+
+        let horizontal: HorizontalAlignment
+        let originX: CGFloat
+        if trigger.minX + menuWidth <= containerSize.width - margin {
+            horizontal = .leading
+            originX = trigger.minX
+        } else if trigger.maxX - menuWidth >= margin {
+            horizontal = .trailing
+            originX = trigger.maxX - menuWidth
+        } else {
+            horizontal = .leading
+            originX = max(margin, min(containerSize.width - margin - menuWidth, trigger.minX))
+        }
+
+        let rawOriginY = trigger.maxY - menuHeight
+        let originY = max(margin, min(containerSize.height - margin - menuHeight, rawOriginY))
+
+        return (
+            menuRect: CGRect(x: round(originX), y: round(originY), width: ceil(menuWidth), height: ceil(menuHeight)),
+            alignment: Alignment(horizontal: horizontal, vertical: .bottom)
+        )
+    }
+
+    private func menuContent(size: CGSize) -> some View {
+        ApprovalModeMenu(
+            selectedMode: model.approvalMode,
+            highlightedIndex: highlightedIndex,
+            keyboardNavigationActive: keyboardNavigationActive,
+            onSelect: { option in
+                select(option)
+            },
+            onHover: { index in
+                lastHoveredIndex = index
+                if keyboardNavigationActive {
+                    keyboardNavigationActive = false
+                }
+            }
+        )
+        .frame(width: size.width, height: size.height)
+    }
+
+    private func open() {
+        let newSessionID = UUID()
+        sessionID = newSessionID
+        isClosing = false
+        isExpanded = false
+        keyboardNavigationActive = false
+        lastHoveredIndex = nil
+        highlightedIndex = ApprovalMode.allCases.firstIndex(of: model.approvalMode) ?? 0
+        isOverlayMounted = true
+        startMonitoring()
+
+        if reduceMotion {
+            isExpanded = true
+        } else {
+            // Wait one display frame so Core Animation commits the collapsed glass
+            // capsule before GlassEffectContainer morphs it into the menu.
+            DispatchQueue.main.asyncAfter(deadline: .now() + SettingsChoiceLayout.openFrameDelay) {
+                guard sessionID == newSessionID, !isClosing, showing else { return }
+                withAnimation(SettingsChoiceLayout.openAnimation) {
+                    isExpanded = true
+                }
+            }
+        }
+    }
+
+    private func select(_ option: ApprovalMode) {
+        guard !isClosing else { return }
+        model.approvalMode = option
+        highlightedIndex = ApprovalMode.allCases.firstIndex(of: option) ?? 0
+        dismiss(animated: true)
+    }
+
+    private func dismiss(animated: Bool) {
+        stopMonitoring()
+        if showing {
+            showing = false
+        }
+        guard isOverlayMounted else { return }
+
+        let shouldAnimate = animated && !reduceMotion
+        if !shouldAnimate {
+            sessionID = UUID()
+            isClosing = false
+            isExpanded = false
+            isOverlayMounted = false
+            return
+        }
+        guard !isClosing else { return }
+
+        let closingSessionID = sessionID
+        isClosing = true
+        withAnimation(SettingsChoiceLayout.closeAnimation) {
+            isExpanded = false
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + SettingsChoiceLayout.closeTeardownDelay) {
+            guard sessionID == closingSessionID, isClosing else { return }
+            isClosing = false
+            isOverlayMounted = false
+        }
+    }
+
+    private func moveHighlight(delta: Int) {
+        let options = ApprovalMode.allCases
+        guard !options.isEmpty else { return }
+        let anchorIndex: Int
+        if keyboardNavigationActive {
+            anchorIndex = highlightedIndex
+        } else if let hovered = lastHoveredIndex, options.indices.contains(hovered) {
+            anchorIndex = hovered
+        } else {
+            anchorIndex = options.firstIndex(of: model.approvalMode) ?? 0
+        }
+        keyboardNavigationActive = true
+        highlightedIndex = (anchorIndex + delta + options.count) % options.count
+    }
+
+    private func confirmHighlighted() {
+        let options = ApprovalMode.allCases
+        guard options.indices.contains(highlightedIndex) else {
+            dismiss(animated: true)
+            return
+        }
+        select(options[highlightedIndex])
     }
 
     private func startMonitoring() {
         let box = menuView
-        let dismiss = $showing
-        dismissMonitor.start(views: { [box.view] }, dismiss: { dismiss.wrappedValue = false })
+        eventMonitor.start(
+            menuView: { box.view },
+            onDismiss: { dismiss(animated: true) },
+            onMoveHighlight: { moveHighlight(delta: $0) },
+            onConfirm: { confirmHighlighted() }
+        )
     }
 
     private func stopMonitoring() {
-        dismissMonitor.stop()
+        eventMonitor.stop()
     }
 }
 
@@ -3994,27 +4371,43 @@ extension ReasoningEffort {
     }
 }
 
+private struct ReasoningEffortTriggerLabel: View {
+    let title: String
+
+    var body: some View {
+        HStack(alignment: .center, spacing: 4) {
+            Text(title)
+                .font(.system(size: 13))
+                .lineLimit(1)
+            Image(mingCute: "chevron.down", size: 12)
+                .frame(width: 12, height: 12)
+        }
+        .foregroundStyle(ThemeColor.kTextSubtle)
+        .padding(.horizontal, 10)
+        .frame(height: 28)
+        .contentShape(Capsule())
+    }
+}
+
 private struct ReasoningEffortPicker: View {
     @Bindable var model: AgentModel
     @Binding var showing: Bool
+    var isHiddenForOverlay: Bool = false
 
     var body: some View {
         let effort = model.reasoningEffort
         let label = effort?.localizedTitle ?? NSLocalizedString("思考强度", comment: "")
-        Button { showing.toggle() } label: {
-            HStack(alignment: .center, spacing: 4) {
-                Text(label)
-                    .font(.system(size: 13))
-                Image(mingCute: "chevron.down", size: 12)
-                    .frame(width: 12, height: 12)
+        Button {
+            if !isHiddenForOverlay {
+                showing = true
             }
-            .foregroundStyle(ThemeColor.kTextSubtle)
-            .padding(.horizontal, 10)
-            .frame(height: 28)
-            .contentShape(.rect(cornerRadius: 14))
+        } label: {
+            ReasoningEffortTriggerLabel(title: label)
         }
         .buttonStyle(ApprovalModeTriggerButtonStyle())
         .actionArrowCursor()
+        .opacity(isHiddenForOverlay ? 0 : 1)
+        .allowsHitTesting(!isHiddenForOverlay)
         .accessibilityLabel(NSLocalizedString("思考强度", comment: ""))
         .accessibilityValue(effort?.localizedTitle ?? "")
         .anchorPreference(key: ReasoningEffortMenuAnchorKey.self, value: .bounds) { $0 }
@@ -4031,169 +4424,208 @@ private struct ReasoningEffortMenuAnchorKey: PreferenceKey {
 
 private struct ReasoningEffortMenu: View {
     @Bindable var model: AgentModel
-    @Binding var showing: Bool
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var dragX: CGFloat?
     @State private var previewIndex: Int?
     @State private var hoveredIndex: Int?
 
-    private static let horizontalPadding: CGFloat = 14
-    private static let topPadding: CGFloat = 12
-    private static let bottomPadding: CGFloat = 14
-    private static let titleHeight: CGFloat = 20
-    private static let titleTrackSpacing: CGFloat = 10
-    private static let trackHeight: CGFloat = 26
-    private static let thumbDiameter: CGFloat = 26
-    private static let dotDiameter: CGFloat = 4
+    static let horizontalPadding: CGFloat = 12
+    static let topPadding: CGFloat = 10
+    static let bottomPadding: CGFloat = 12
+    static let titleHeight: CGFloat = 18
+    static let titleTrackSpacing: CGFloat = 10
+    static let outerRingPadding: CGFloat = 4
+    static let trackHeight: CGFloat = 26
+    static let thumbInset: CGFloat = 2
+    static let thumbDiameter: CGFloat = trackHeight - thumbInset * 2
+    static let dotDiameter: CGFloat = 5
+    static let outerCapsuleHeight: CGFloat = trackHeight + outerRingPadding * 2
+
+    static let height: CGFloat = topPadding + titleHeight + titleTrackSpacing + outerCapsuleHeight + bottomPadding
 
     static func width(for optionCount: Int) -> CGFloat {
         switch optionCount {
-        case ...2: 128
-        case 3: 164
-        case 4: 196
-        default: 224
+        case ...2: 148
+        case 3: 184
+        case 4: 216
+        default: 244
         }
     }
-
-    static let height: CGFloat = topPadding + titleHeight + titleTrackSpacing + trackHeight + bottomPadding
 
     var body: some View {
         let options = model.availableReasoningEfforts
         let currentIndex = model.reasoningEffort.flatMap { options.firstIndex(of: $0) } ?? 0
         let activeIndex = previewIndex ?? currentIndex
         let activeOption = options.indices.contains(activeIndex) ? options[activeIndex] : model.reasoningEffort
+        let isOff = activeOption == .off
         let isMax = options.count > 1 && activeIndex == options.count - 1
         let menuWidth = Self.width(for: options.count)
-        let trackWidth = menuWidth - Self.horizontalPadding * 2
+        let outerCapsuleWidth = menuWidth - Self.horizontalPadding * 2
+        let trackWidth = outerCapsuleWidth - Self.outerRingPadding * 2
+        let endCapRadius = Self.trackHeight / 2
         let thumbRadius = Self.thumbDiameter / 2
-        let travelWidth = max(1, trackWidth - Self.thumbDiameter)
         let thumbCenterX = dragX ?? Self.centerX(
             for: activeIndex,
             count: options.count,
             trackWidth: trackWidth,
-            thumbDiameter: Self.thumbDiameter
+            endCapRadius: endCapRadius
         )
-        let fillFraction = min(max((thumbCenterX - thumbRadius) / travelWidth, 0), 1)
-        let activeFillWidth = max(Self.thumbDiameter, thumbCenterX + thumbRadius)
+        let activeFillWidth = min(trackWidth, max(Self.trackHeight, thumbCenterX + endCapRadius))
         let brandFill = model.brandColor.color(for: scheme)
+        let offFill = scheme == .dark ? Color.white.opacity(0.16) : Color.black.opacity(0.11)
         let snapAnimation: Animation? = reduceMotion ? nil : .spring(response: 0.24, dampingFraction: 0.84)
 
         VStack(spacing: Self.titleTrackSpacing) {
             Text(activeOption?.localizedTitle ?? "")
-                .font(.system(size: 14, weight: .medium))
+                .font(.system(size: 13, weight: .medium))
                 .foregroundStyle(ThemeColor.kText)
                 .lineLimit(1)
                 .frame(height: Self.titleHeight)
 
-            ZStack(alignment: .leading) {
-                Capsule()
-                    .fill(ThemeColor.kInteractionHover.color(for: scheme))
-                    .overlay {
-                        Capsule()
-                            .strokeBorder(ThemeColor.kBorder.color(for: scheme), lineWidth: 0.75)
-                    }
+            // Outer smoked-glass bezel capsule wrapping the inner track with concentric padding.
+            ZStack {
+                outerRingCapsule
 
-                Capsule()
-                    .fill(brandFill)
-                    .overlay {
-                        if isMax {
-                            ReasoningMaxStarlightTrack(
-                                brandColor: model.brandColor,
-                                trackWidth: trackWidth,
-                                trackHeight: Self.trackHeight,
-                                thumbDiameter: Self.thumbDiameter,
-                                reduceMotion: reduceMotion
-                            )
-                            .transition(.opacity)
-                        }
-                    }
-                    .clipShape(Capsule())
-                    .frame(width: activeFillWidth, height: Self.trackHeight)
-                    .opacity(min(1, fillFraction / 0.06))
-                    .animation(reduceMotion ? nil : .easeInOut(duration: 0.28), value: isMax)
+                ZStack(alignment: .leading) {
+                    // Anchor ZStack bounds strictly to trackWidth x trackHeight at leading edge.
+                    Color.clear
+                        .frame(width: trackWidth, height: Self.trackHeight)
 
-                ForEach(options.indices, id: \.self) { idx in
-                    let dotX = Self.centerX(
-                        for: idx,
-                        count: options.count,
-                        trackWidth: trackWidth,
-                        thumbDiameter: Self.thumbDiameter
-                    )
-                    let isHovered = dragX == nil && hoveredIndex == idx && idx != activeIndex
-                    let isCoveredByBrandFill = dotX < thumbCenterX
-                    let dotColor = isCoveredByBrandFill
-                        ? Color.white.opacity(isMax && !isHovered ? 0.0 : 1.0)
-                        : ThemeColor.kTextSubtlest.color(for: scheme).opacity(isHovered ? 0.95 : 0.55)
-                    Circle()
-                        .fill(dotColor)
-                        .frame(width: Self.dotDiameter, height: Self.dotDiameter)
-                        .offset(x: dotX - Self.dotDiameter / 2)
-                }
-
-                Circle()
-                    .fill(Color.white)
-                    .overlay {
-                        Circle()
-                            .strokeBorder(ThemeColor.kBorder.color(for: scheme), lineWidth: 0.5)
-                    }
-                    .frame(width: Self.thumbDiameter, height: Self.thumbDiameter)
-                    .shadow(color: Color.black.opacity(scheme == .dark ? 0.35 : 0.14), radius: 2, x: 0, y: 0)
-                    .offset(x: thumbCenterX - thumbRadius)
-            }
-            .frame(width: trackWidth, height: Self.trackHeight)
-            .contentShape(Capsule())
-            .onContinuousHover { phase in
-                switch phase {
-                case .active(let location):
-                    hoveredIndex = Self.index(
-                        for: location.x,
-                        count: options.count,
-                        trackWidth: trackWidth,
-                        thumbDiameter: Self.thumbDiameter
-                    )
-                case .ended:
-                    hoveredIndex = nil
-                }
-            }
-            .gesture(
-                DragGesture(minimumDistance: 0, coordinateSpace: .local)
-                    .onChanged { value in
-                        guard !options.isEmpty else { return }
-                        let clampedX = min(max(value.location.x, thumbRadius), trackWidth - thumbRadius)
-                        let idx = Self.index(
-                            for: clampedX,
-                            count: options.count,
-                            trackWidth: trackWidth,
-                            thumbDiameter: Self.thumbDiameter
-                        )
-                        if abs(value.translation.width) > 2 || dragX != nil {
-                            dragX = clampedX
-                            if previewIndex != idx {
-                                if previewIndex != nil {
-                                    NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
-                                }
-                                previewIndex = idx
+                    // Active colored capsule nestled inside the outer bezel.
+                    Capsule()
+                        .fill(isOff ? offFill : brandFill)
+                        .overlay {
+                            if isMax && !isOff {
+                                ReasoningMaxStarlightTrack(
+                                    brandColor: model.brandColor,
+                                    trackWidth: trackWidth,
+                                    trackHeight: Self.trackHeight,
+                                    thumbDiameter: Self.trackHeight,
+                                    reduceMotion: reduceMotion
+                                )
+                                .transition(.opacity)
                             }
                         }
-                    }
-                    .onEnded { value in
-                        guard !options.isEmpty else { return }
-                        let clampedX = min(max(value.location.x, thumbRadius), trackWidth - thumbRadius)
-                        let idx = Self.index(
-                            for: clampedX,
+                        .overlay {
+                            if !isOff {
+                                Capsule()
+                                    .fill(
+                                        LinearGradient(
+                                            colors: [
+                                                Color.white.opacity(scheme == .dark ? 0.16 : 0.22),
+                                                Color.clear,
+                                            ],
+                                            startPoint: .top,
+                                            endPoint: .center
+                                        )
+                                    )
+                                    .allowsHitTesting(false)
+                            }
+                        }
+                        .clipShape(Capsule())
+                        .frame(width: activeFillWidth, height: Self.trackHeight)
+                        .animation(reduceMotion ? nil : .easeInOut(duration: 0.24), value: isMax)
+
+                    // Detent dots along the inner track.
+                    ForEach(options.indices, id: \.self) { idx in
+                        let dotX = Self.centerX(
+                            for: idx,
                             count: options.count,
                             trackWidth: trackWidth,
-                            thumbDiameter: Self.thumbDiameter
+                            endCapRadius: endCapRadius
                         )
-                        let target = options[idx]
-                        withAnimation(snapAnimation) {
-                            dragX = nil
-                            previewIndex = nil
-                            model.reasoningEffort = target
-                        }
+                        let isHovered = dragX == nil && hoveredIndex == idx && idx != activeIndex
+                        let isCoveredByFill = dotX < thumbCenterX
+                        let dotColor: Color = {
+                            if isCoveredByFill {
+                                if isMax && !isOff && !isHovered {
+                                    return .clear
+                                }
+                                if isOff {
+                                    return ThemeColor.kTextSubtlest.color(for: scheme).opacity(isHovered ? 0.72 : 0.45)
+                                }
+                                return Color.white.opacity(isHovered ? 1.0 : 0.78)
+                            }
+                            return scheme == .dark
+                                ? Color.white.opacity(isHovered ? 0.50 : 0.26)
+                                : Color.black.opacity(isHovered ? 0.42 : 0.20)
+                        }()
+                        Circle()
+                            .fill(dotColor)
+                            .frame(width: Self.dotDiameter, height: Self.dotDiameter)
+                            .offset(x: dotX - Self.dotDiameter / 2)
                     }
-            )
+
+                    // Crisp white circular thumb inset 2pt inside the active capsule.
+                    Circle()
+                        .fill(Color.white)
+                        .overlay {
+                            Circle()
+                                .strokeBorder(
+                                    Color.black.opacity(scheme == .dark ? 0.08 : 0.06),
+                                    lineWidth: 0.5
+                                )
+                        }
+                        .frame(width: Self.thumbDiameter, height: Self.thumbDiameter)
+                        .shadow(color: Color.black.opacity(scheme == .dark ? 0.28 : 0.16), radius: 3, x: 0, y: 1)
+                        .offset(x: thumbCenterX - thumbRadius)
+                }
+                .frame(width: trackWidth, height: Self.trackHeight, alignment: .leading)
+                .contentShape(Capsule())
+                .onContinuousHover { phase in
+                    switch phase {
+                    case .active(let location):
+                        hoveredIndex = Self.index(
+                            for: location.x,
+                            count: options.count,
+                            trackWidth: trackWidth,
+                            endCapRadius: endCapRadius
+                        )
+                    case .ended:
+                        hoveredIndex = nil
+                    }
+                }
+                .gesture(
+                    DragGesture(minimumDistance: 0, coordinateSpace: .local)
+                        .onChanged { value in
+                            guard !options.isEmpty else { return }
+                            let clampedX = min(max(value.location.x, endCapRadius), trackWidth - endCapRadius)
+                            let idx = Self.index(
+                                for: clampedX,
+                                count: options.count,
+                                trackWidth: trackWidth,
+                                endCapRadius: endCapRadius
+                            )
+                            if abs(value.translation.width) > 2 || dragX != nil {
+                                dragX = clampedX
+                                if previewIndex != idx {
+                                    if previewIndex != nil {
+                                        NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
+                                    }
+                                    previewIndex = idx
+                                }
+                            }
+                        }
+                        .onEnded { value in
+                            guard !options.isEmpty else { return }
+                            let clampedX = min(max(value.location.x, endCapRadius), trackWidth - endCapRadius)
+                            let idx = Self.index(
+                                for: clampedX,
+                                count: options.count,
+                                trackWidth: trackWidth,
+                                endCapRadius: endCapRadius
+                            )
+                            let target = options[idx]
+                            withAnimation(snapAnimation) {
+                                dragX = nil
+                                previewIndex = nil
+                                model.reasoningEffort = target
+                            }
+                        }
+                )
+            }
+            .frame(width: outerCapsuleWidth, height: Self.outerCapsuleHeight)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(NSLocalizedString("思考强度", comment: ""))
             .accessibilityValue(activeOption?.localizedTitle ?? "")
@@ -4223,19 +4655,28 @@ private struct ReasoningEffortMenu: View {
         .accessibilityIdentifier("reasoning-effort-menu")
     }
 
-    private static func centerX(for index: Int, count: Int, trackWidth: CGFloat, thumbDiameter: CGFloat) -> CGFloat {
-        guard count > 1 else { return trackWidth / 2 }
-        let thumbRadius = thumbDiameter / 2
-        let travelWidth = max(0, trackWidth - thumbDiameter)
-        let fraction = CGFloat(min(max(index, 0), count - 1)) / CGFloat(count - 1)
-        return thumbRadius + fraction * travelWidth
+    @ViewBuilder
+    private var outerRingCapsule: some View {
+        Capsule()
+            .fill(ThemeColor.kInteractionHover.color(for: scheme))
+            .overlay {
+                Capsule()
+                    .strokeBorder(ThemeColor.kBorder.color(for: scheme), lineWidth: 0.75)
+            }
+            .allowsHitTesting(false)
     }
 
-    private static func index(for x: CGFloat, count: Int, trackWidth: CGFloat, thumbDiameter: CGFloat) -> Int {
+    private static func centerX(for index: Int, count: Int, trackWidth: CGFloat, endCapRadius: CGFloat) -> CGFloat {
+        guard count > 1 else { return trackWidth / 2 }
+        let travelWidth = max(0, trackWidth - endCapRadius * 2)
+        let fraction = CGFloat(min(max(index, 0), count - 1)) / CGFloat(count - 1)
+        return endCapRadius + fraction * travelWidth
+    }
+
+    private static func index(for x: CGFloat, count: Int, trackWidth: CGFloat, endCapRadius: CGFloat) -> Int {
         guard count > 1 else { return 0 }
-        let thumbRadius = thumbDiameter / 2
-        let travelWidth = max(1, trackWidth - thumbDiameter)
-        let normalized = min(max((x - thumbRadius) / travelWidth, 0), 1)
+        let travelWidth = max(1, trackWidth - endCapRadius * 2)
+        let normalized = min(max((x - endCapRadius) / travelWidth, 0), 1)
         return Int((normalized * CGFloat(count - 1)).rounded())
     }
 }
@@ -4412,77 +4853,216 @@ private struct ReasoningMaxStarlightTrack: View {
     }
 }
 
-private struct ReasoningEffortMenuPresentation<Menu: View>: ViewModifier {
+private struct ReasoningEffortMenuPresentation: ViewModifier {
+    @Bindable var model: AgentModel
     @Binding var showing: Bool
-    let optionCount: Int
-    @ViewBuilder let menu: () -> Menu
+    @Binding var isOverlayMounted: Bool
+    @State private var isExpanded = false
+    @State private var isClosing = false
+    @State private var sessionID = UUID()
     @State private var dismissMonitor = LocalPopoverDismissMonitor()
     @State private var menuView = AppDialogWeakViewBox()
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.colorSchemeContrast) private var contrast
+
+    private var useNativeLiquidGlass: Bool {
+        if #available(macOS 26, *) {
+            return !SurfaceCompatibility.useLegacyMaterial && !reduceTransparency && contrast != .increased
+        }
+        return false
+    }
+
+    private var morphAnimation: Animation? {
+        guard !reduceMotion else { return nil }
+        return isExpanded ? SettingsChoiceLayout.openAnimation : SettingsChoiceLayout.closeAnimation
+    }
 
     func body(content: Content) -> some View {
+        let options = model.availableReasoningEfforts
+        let collapsedTitle = model.reasoningEffort?.localizedTitle ?? NSLocalizedString("思考强度", comment: "")
+
         content
             .overlayPreferenceValue(ReasoningEffortMenuAnchorKey.self) { anchor in
-                if let anchor, optionCount > 0 {
+                if let anchor, !options.isEmpty, isOverlayMounted {
                     GeometryReader { geometry in
                         let trigger = geometry[anchor]
-                        let menuWidth = ReasoningEffortMenu.width(for: optionCount)
-                        let menuHeight = ReasoningEffortMenu.height
-                        let menuSize = CGSize(width: menuWidth, height: menuHeight)
-                        let originX = max(12, min(geometry.size.width - 12 - menuWidth, trigger.maxX - menuWidth))
-                        let origin = CGPoint(
-                            x: originX,
-                            y: trigger.minY - 8 - menuSize.height
+                        let placement = computePlacement(
+                            trigger: trigger,
+                            containerSize: geometry.size,
+                            optionCount: options.count
                         )
-                        let anchorPoint = AnchoredPopoverMotion.anchor(
-                            for: trigger,
-                            menuOrigin: origin,
-                            menuSize: menuSize,
-                            placedAbove: true
-                        )
-                        AnchoredOverlayLayout {
-                            if showing {
-                                menu()
-                                    .nativeGlassBackground(in: RoundedRectangle(cornerRadius: AgentMenuLayout.cornerRadius, style: .continuous))
+                        let targetWidth = isExpanded ? placement.menuRect.width : trigger.width
+                        let targetHeight = isExpanded ? placement.menuRect.height : trigger.height
+                        let shape = RoundedRectangle(cornerRadius: SettingsChoiceLayout.menuCornerRadius)
+
+                        ZStack(alignment: .topLeading) {
+                            Color.clear.allowsHitTesting(false)
+                            Group {
+                                if #available(macOS 26, *), useNativeLiquidGlass {
+                                    GlassEffectContainer {
+                                        // Keep a single live Liquid Glass surface whose bounds morph smoothly
+                                        // between the 28 pt pill (radius 14 = capsule) and the 14 pt rounded menu.
+                                        shape
+                                            .fill(.clear)
+                                            .frame(width: targetWidth, height: targetHeight)
+                                            .glassEffect(.regular, in: shape)
+                                            .overlay(alignment: placement.alignment) {
+                                                ZStack(alignment: placement.alignment) {
+                                                    if isExpanded {
+                                                        ReasoningEffortMenu(model: model)
+                                                            .transition(.opacity)
+                                                    } else {
+                                                        ReasoningEffortTriggerLabel(title: collapsedTitle)
+                                                            .frame(width: trigger.width, height: trigger.height)
+                                                            .transition(.opacity)
+                                                    }
+                                                }
+                                                .frame(width: targetWidth, height: targetHeight, alignment: placement.alignment)
+                                                .clipShape(shape)
+                                            }
+                                            .glassEffect(.identity)
+                                    }
+                                    .frame(width: placement.menuRect.width, height: placement.menuRect.height, alignment: placement.alignment)
+                                } else {
+                                    ZStack(alignment: placement.alignment) {
+                                        if isExpanded {
+                                            ReasoningEffortMenu(model: model)
+                                                .transition(.opacity)
+                                        } else {
+                                            ReasoningEffortTriggerLabel(title: collapsedTitle)
+                                                .frame(width: trigger.width, height: trigger.height)
+                                                .transition(.opacity)
+                                        }
+                                    }
+                                    .frame(width: targetWidth, height: targetHeight, alignment: placement.alignment)
+                                    .clipShape(shape)
+                                    .nativeGlassBackground(in: shape)
                                     .legacyFloatingShadow()
-                                    .background(AppDialogViewReader(box: menuView).allowsHitTesting(false))
-                                    .fixedSize()
-                                    .anchoredOverlayOrigin(origin)
-                                    .transition(
-                                        AnchoredPopoverMotion.transition(
-                                            anchor: anchorPoint,
-                                            placedAbove: true,
-                                            reduceMotion: reduceMotion
-                                        )
-                                    )
+                                    .frame(width: placement.menuRect.width, height: placement.menuRect.height, alignment: placement.alignment)
+                                }
                             }
+                            .background(AppDialogViewReader(box: menuView).allowsHitTesting(false))
+                            .position(x: placement.menuRect.midX, y: placement.menuRect.midY)
+                            .animation(morphAnimation, value: isExpanded)
                         }
                         .frame(width: geometry.size.width, height: geometry.size.height, alignment: .topLeading)
-                        .animation(
-                            AnchoredPopoverMotion.animation(
-                                isPresented: showing,
-                                reduceMotion: reduceMotion
-                            ),
-                            value: showing
-                        )
                     }
-                    .allowsHitTesting(showing)
+                    .allowsHitTesting(!isClosing)
                 }
             }
-            .onChange(of: showing) { _, shown in shown ? startMonitoring() : stopMonitoring() }
+            .onChange(of: showing) { _, shown in
+                if shown {
+                    openOverlay()
+                } else if isOverlayMounted && !isClosing {
+                    closeOverlay(animated: true)
+                }
+            }
             .onReceive(NotificationCenter.default.publisher(for: NSWindow.didResignKeyNotification)) { event in
-                if let owner = menuView.view?.window, event.object as? NSWindow === owner { showing = false; stopMonitoring() }
+                if let owner = menuView.view?.window, event.object as? NSWindow === owner {
+                    closeOverlay(animated: false)
+                }
             }
             .onReceive(NotificationCenter.default.publisher(for: NSWindow.willCloseNotification)) { event in
-                if let owner = menuView.view?.window, event.object as? NSWindow === owner { showing = false; stopMonitoring() }
+                if let owner = menuView.view?.window, event.object as? NSWindow === owner {
+                    closeOverlay(animated: false)
+                }
             }
-            .onDisappear { showing = false; stopMonitoring() }
+            .onReceive(NotificationCenter.default.publisher(for: NSWindow.didResizeNotification)) { event in
+                if let owner = menuView.view?.window, event.object as? NSWindow === owner {
+                    closeOverlay(animated: false)
+                }
+            }
+            .onDisappear {
+                closeOverlay(animated: false)
+            }
+    }
+
+    private func computePlacement(
+        trigger: CGRect,
+        containerSize: CGSize,
+        optionCount: Int
+    ) -> (menuRect: CGRect, alignment: Alignment) {
+        let margin = SettingsChoiceLayout.edgeMargin
+        let menuWidth = max(ReasoningEffortMenu.width(for: optionCount), trigger.width)
+        let menuHeight = ReasoningEffortMenu.height
+
+        let horizontal: HorizontalAlignment
+        let originX: CGFloat
+        if trigger.maxX - menuWidth >= margin {
+            horizontal = .trailing
+            originX = trigger.maxX - menuWidth
+        } else if trigger.minX + menuWidth <= containerSize.width - margin {
+            horizontal = .leading
+            originX = trigger.minX
+        } else {
+            horizontal = .trailing
+            originX = max(margin, min(containerSize.width - margin - menuWidth, trigger.maxX - menuWidth))
+        }
+
+        let rawOriginY = trigger.maxY - menuHeight
+        let originY = max(margin, min(containerSize.height - margin - menuHeight, rawOriginY))
+
+        return (
+            menuRect: CGRect(x: round(originX), y: round(originY), width: ceil(menuWidth), height: ceil(menuHeight)),
+            alignment: Alignment(horizontal: horizontal, vertical: .bottom)
+        )
+    }
+
+    private func openOverlay() {
+        let nextID = UUID()
+        sessionID = nextID
+        isClosing = false
+        isExpanded = false
+        isOverlayMounted = true
+        startMonitoring()
+
+        if reduceMotion {
+            isExpanded = true
+        } else {
+            // Wait one display frame so Core Animation commits the collapsed glass
+            // capsule before GlassEffectContainer morphs it into the menu.
+            DispatchQueue.main.asyncAfter(deadline: .now() + SettingsChoiceLayout.openFrameDelay) {
+                guard sessionID == nextID, showing, !isClosing else { return }
+                withAnimation(SettingsChoiceLayout.openAnimation) {
+                    isExpanded = true
+                }
+            }
+        }
+    }
+
+    private func closeOverlay(animated: Bool) {
+        stopMonitoring()
+        if showing {
+            showing = false
+        }
+        guard isOverlayMounted else { return }
+
+        let shouldAnimate = animated && !reduceMotion
+        if !shouldAnimate {
+            sessionID = UUID()
+            isExpanded = false
+            isClosing = false
+            isOverlayMounted = false
+            return
+        }
+        guard !isClosing else { return }
+
+        let closingID = sessionID
+        isClosing = true
+        withAnimation(SettingsChoiceLayout.closeAnimation) {
+            isExpanded = false
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + SettingsChoiceLayout.closeTeardownDelay) {
+            guard sessionID == closingID, isClosing else { return }
+            isClosing = false
+            isOverlayMounted = false
+        }
     }
 
     private func startMonitoring() {
         let box = menuView
-        let dismiss = $showing
-        dismissMonitor.start(views: { [box.view] }, dismiss: { dismiss.wrappedValue = false })
+        dismissMonitor.start(views: { [box.view] }, dismiss: { closeOverlay(animated: true) })
     }
 
     private func stopMonitoring() {
