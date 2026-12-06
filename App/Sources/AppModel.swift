@@ -451,6 +451,8 @@ final class AppModel {
         memory.migrateLegacy(store)
         let initialSettings = reader.load()
         try? memory.ensureSoulExists(style: initialSettings.agentPromptStyle.rawValue, customInstructions: initialSettings.agentCustomInstructions)
+        memory.migrateLegacyChineseTemplatesIfNeeded()
+        MemoryConsolidator.scheduleEnglishMigrationIfNeeded(store: store, memory: memory)
         let instances = MCPInstanceStore(store)
         tools = ToolService(store: store, policy: {
             let s = reader.load()

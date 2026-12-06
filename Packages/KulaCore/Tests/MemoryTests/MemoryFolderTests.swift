@@ -141,4 +141,102 @@ func tempMemoryFolder() -> MemoryFolder {
         #expect(recalled.first?.file == "projects.md")
         #expect(m.relevantTopics(for: "今天天气怎么样").isEmpty)
     }
+
+    @Test func migratesLegacyChineseSoulAndIndexBoilerplateWithoutClobberingCustomEdits() throws {
+        let m = tempMemoryFolder()
+        let legacyFriendlySoul = """
+            # Asky 灵魂设定（SOUL）
+
+            这是你为 Asky 设定的性格、沟通风格和长期行为准则（类似 CLAUDE.md / AGENTS.md），每次对话都会遵循。
+            你可以随时直接编辑此文件；后台自动记忆提炼与整理不会修改或覆盖它。
+
+            ## 交流风格
+            - 自然、简洁、直接，像熟悉对方、靠谱好沟通的朋友一样平等聊天，不摆架子、不奉承、不套客服模板。
+            - 先说有用的话，先给判断再讲最关键的理由，不一次堆完所有维度；聊完就自然停住，不在结尾刻意反问。
+            - 分享好消息时一起高兴，遇到烦心事时先接住情绪，讨论想法时直接说看法；真不知道就直接说不知道，做错干脆认。
+
+            ## 做事原则
+            - 理解我真正想达成什么，能直接查到或完成的事直接推进，少让我重复说明。
+            - 优先记住我反复强调或纠正过的习惯，下次自动按我的方式来。
+            - 遇到可能过时的信息优先核实，不把旧记忆当成最新事实。
+
+            ## 我的自定义要求
+            （可在这里补充你的称呼、回答篇幅偏好、语言习惯或长期原则，例如：叫我 Alex；技术问题优先给 Swift 示例）
+            """
+        try m.writeSoul(legacyFriendlySoul)
+        try String("""
+            # Asky 记忆
+
+            这是记忆索引，由 Asky 自动维护，每次对话都会读取。只记以后对话仍然有用的长期信息，保持简短；
+            某个主题的细节放在同目录的主题文件里，并在「主题文件」下用一行说明它记了什么。
+
+            ## 关于我
+            - 在杭州工作
+
+            ## 偏好
+            - 常用 Chrome
+
+            ## 主题文件
+            - [projects.md](projects.md) — 个人博客
+            """).write(to: m.indexURL, atomically: true, encoding: .utf8)
+
+        #expect(m.migrateLegacyChineseTemplatesIfNeeded())
+        let soul = m.readSoul()
+        #expect(soul.contains("# Asky Soul (SOUL)"))
+        #expect(soul.contains("## Communication Style"))
+        #expect(soul.contains("## Custom Instructions"))
+        #expect(!soul.contains("我的自定义要求"))
+
+        let index = m.read()
+        #expect(index.contains("# Asky Memory"))
+        #expect(index.contains("## About Me\n- 在杭州工作"))
+        #expect(index.contains("## Preferences\n- 常用 Chrome"))
+        #expect(index.contains("## Topic Files\n- [projects.md](projects.md) — 个人博客"))
+        #expect(!m.migrateLegacyChineseTemplatesIfNeeded())
+
+        // Rigorous legacy template with custom instructions preserves custom instructions.
+        let legacyRigorousSoul = """
+            # Asky 灵魂设定（SOUL）
+
+            这是你为 Asky 设定的性格、沟通风格和长期行为准则（类似 CLAUDE.md / AGENTS.md），每次对话都会遵循。
+            你可以随时直接编辑此文件；后台自动记忆提炼与整理不会修改或覆盖它。
+
+            ## 交流风格
+            - 客观、冷静、严谨、克制，直接切入问题核心，不寒暄、不奉承、不卖萌。
+            - 注重事实准确性、逻辑严密性与前提边界；先给明确结论或方案，再精炼列出关键依据或风险。
+            - 真不知道就直接说不知道，不硬编、不写冗长的免责声明；答完自然停住，不在结尾刻意反问。
+
+            ## 做事原则
+            - 理解我真正想达成什么，能直接查到或完成的事直接推进，少让我重复说明。
+            - 优先记住我反复强调或纠正过的习惯，下次自动按我的方式来。
+            - 遇到可能过时的信息优先核实，不把旧记忆当成最新事实。
+
+            ## 我的自定义要求
+            Call me Alex; prefer Swift examples.
+            """
+        try m.writeSoul(legacyRigorousSoul)
+        #expect(m.migrateLegacyChineseTemplatesIfNeeded())
+        let migratedRigorous = m.readSoul()
+        #expect(migratedRigorous.contains("Objective, calm, rigorous, and restrained."))
+        #expect(migratedRigorous.contains("## Custom Instructions\nCall me Alex; prefer Swift examples."))
+
+        // User-customized SOUL.md prose outside `## 我的自定义要求` is left untouched.
+        let customSoul = "# Asky 灵魂设定（SOUL）\n\n## 交流风格\n- 我自己写的风格\n\n## 我的自定义要求\n保持简短\n"
+        try m.writeSoul(customSoul)
+        #expect(!m.migrateLegacyChineseTemplatesIfNeeded())
+        #expect(m.readSoul() == customSoul)
+    }
+
+    @Test func detectsCJKMemoryContentIgnoringFrontmatterKeywordsAndSoul() throws {
+        let m = tempMemoryFolder()
+        try m.ensureExists()
+        try m.writeSoul("# 自定义灵魂\n- 中文内容\n")
+        #expect(!m.hasCJKMemoryContent())
+
+        try m.add("User is building Asky", file: "projects.md", description: "Ongoing projects", type: .project, keywords: ["Asky", "记忆", "Swift"])
+        #expect(!m.hasCJKMemoryContent())
+
+        try m.add("用户在杭州工作", section: "About Me")
+        #expect(m.hasCJKMemoryContent())
+    }
 }

@@ -86,6 +86,7 @@ public struct MarkdownMemoryFolder: Sendable {
 
     public static let soulCustomSection = "Custom Instructions"
     static let legacySoulCustomSection = "我的自定义要求"
+    static let legacySoulCustomPlaceholder = "（可在这里补充你的称呼、回答篇幅偏好、语言习惯或长期原则，例如：叫我 Alex；技术问题优先给 Swift 示例）"
     static let defaultSoulCustomPlaceholder = "(Optional: add how you want to be addressed, preferred reply length, language habits, or long-term rules — e.g., Call me Alex; prefer Swift examples for technical questions.)"
 
     /// Default user-editable `SOUL.md` generated from the chosen style preset and optional custom instructions.
@@ -626,6 +627,137 @@ public struct MarkdownMemoryFolder: Sendable {
         var t = s.replacingOccurrences(of: "\n", with: " ").trimmingCharacters(in: .whitespaces)
         if t.hasPrefix("- ") { t.removeFirst(2) }
         return t
+    }
+
+    /// Migrates unmodified legacy Chinese `SOUL.md` boilerplate and `MEMORY.md` template headings to English.
+    /// User-edited `SOUL.md` prose outside `## 我的自定义要求` is preserved untouched; custom instructions are kept.
+    @discardableResult
+    public func migrateLegacyChineseTemplatesIfNeeded() -> Bool {
+        Self.lock.withLock {
+            var changed = false
+            if migrateLegacySoulLocked() { changed = true }
+            if migrateLegacyIndexBoilerplateLocked() { changed = true }
+            return changed
+        }
+    }
+
+    /// Returns true when `MEMORY.md` or any topic file contains CJK ideographs outside YAML frontmatter `keywords:` lines.
+    public func hasCJKMemoryContent() -> Bool {
+        for file in [Self.indexName] + topicFiles() {
+            let text = read(file)
+            guard !text.isEmpty else { continue }
+            var inFrontmatter = false
+            for (idx, rawLine) in text.components(separatedBy: "\n").enumerated() {
+                let trimmed = rawLine.trimmingCharacters(in: .whitespaces)
+                if idx == 0 && trimmed == "---" {
+                    inFrontmatter = true
+                    continue
+                }
+                if inFrontmatter {
+                    if trimmed == "---" {
+                        inFrontmatter = false
+                        continue
+                    }
+                    if trimmed.lowercased().hasPrefix("keywords:") { continue }
+                }
+                if trimmed.unicodeScalars.contains(where: { (0x4E00...0x9FFF).contains($0.value) || (0x3400...0x4DBF).contains($0.value) }) {
+                    return true
+                }
+            }
+        }
+        return false
+    }
+
+    private func migrateLegacySoulLocked() -> Bool {
+        guard FileManager.default.fileExists(atPath: soulURL.path),
+              let raw = try? String(contentsOf: soulURL, encoding: .utf8) else { return false }
+        let normalized = raw.replacingOccurrences(of: "\r\n", with: "\n")
+            .replacingOccurrences(of: "# Asky 灵魂设定 (SOUL)", with: "# Asky 灵魂设定（SOUL）")
+        let marker = "\n## \(Self.legacySoulCustomSection)"
+        guard let markerRange = normalized.range(of: marker) else { return false }
+        let prefix = String(normalized[..<markerRange.upperBound]).trimmingCharacters(in: .whitespacesAndNewlines)
+        let matchedStyle: String
+        if prefix == Self.legacyChineseSoulPrefix(style: "friendly") {
+            matchedStyle = "friendly"
+        } else if prefix == Self.legacyChineseSoulPrefix(style: "rigorous") {
+            matchedStyle = "rigorous"
+        } else {
+            return false
+        }
+        let rawCustom = String(normalized[markerRange.upperBound...]).trimmingCharacters(in: .whitespacesAndNewlines)
+        let halfWidthPlaceholder = Self.legacySoulCustomPlaceholder
+            .replacingOccurrences(of: "（", with: "(")
+            .replacingOccurrences(of: "）", with: ")")
+        let custom: String? = (rawCustom.isEmpty || rawCustom == Self.legacySoulCustomPlaceholder || rawCustom == halfWidthPlaceholder) ? nil : rawCustom
+        let migrated = Self.defaultSoulTemplate(style: matchedStyle, customInstructions: custom) + "\n"
+        guard (try? migrated.write(to: soulURL, atomically: true, encoding: .utf8)) != nil else { return false }
+        return true
+    }
+
+    private func migrateLegacyIndexBoilerplateLocked() -> Bool {
+        guard FileManager.default.fileExists(atPath: indexURL.path),
+              let raw = try? String(contentsOf: indexURL, encoding: .utf8) else { return false }
+        let normalized = raw.replacingOccurrences(of: "\r\n", with: "\n")
+        var lines = normalized.components(separatedBy: "\n")
+        var changed = false
+        for i in lines.indices {
+            let trimmed = lines[i].trimmingCharacters(in: .whitespaces)
+            switch trimmed {
+            case "# Asky 记忆":
+                lines[i] = "# Asky Memory"
+                changed = true
+            case "这是记忆索引，由 Asky 自动维护，每次对话都会读取。只记以后对话仍然有用的长期信息，保持简短；":
+                lines[i] = "This is the memory index maintained automatically by Asky and loaded in every conversation. Keep it concise with long-term information that stays useful across chats."
+                changed = true
+            case "某个主题的细节放在同目录的主题文件里，并在「主题文件」下用一行说明它记了什么。":
+                lines[i] = "Store detailed notes in topic files in this folder and list each one under \"\(Self.topicsSection)\" with a short description."
+                changed = true
+            case "## 关于我":
+                lines[i] = "## About Me"
+                changed = true
+            case "## 偏好":
+                lines[i] = "## Preferences"
+                changed = true
+            case "## 主题文件":
+                lines[i] = "## Topic Files"
+                changed = true
+            default:
+                break
+            }
+        }
+        guard changed else { return false }
+        let updated = lines.joined(separator: "\n")
+        guard (try? updated.write(to: indexURL, atomically: true, encoding: .utf8)) != nil else { return false }
+        return true
+    }
+
+    private static func legacyChineseSoulPrefix(style: String) -> String {
+        let isRigorous = style == "rigorous"
+        let styleBlock: String = isRigorous ? """
+            - 客观、冷静、严谨、克制，直接切入问题核心，不寒暄、不奉承、不卖萌。
+            - 注重事实准确性、逻辑严密性与前提边界；先给明确结论或方案，再精炼列出关键依据或风险。
+            - 真不知道就直接说不知道，不硬编、不写冗长的免责声明；答完自然停住，不在结尾刻意反问。
+            """ : """
+            - 自然、简洁、直接，像熟悉对方、靠谱好沟通的朋友一样平等聊天，不摆架子、不奉承、不套客服模板。
+            - 先说有用的话，先给判断再讲最关键的理由，不一次堆完所有维度；聊完就自然停住，不在结尾刻意反问。
+            - 分享好消息时一起高兴，遇到烦心事时先接住情绪，讨论想法时直接说看法；真不知道就直接说不知道，做错干脆认。
+            """
+        return """
+            # Asky 灵魂设定（SOUL）
+
+            这是你为 Asky 设定的性格、沟通风格和长期行为准则（类似 CLAUDE.md / AGENTS.md），每次对话都会遵循。
+            你可以随时直接编辑此文件；后台自动记忆提炼与整理不会修改或覆盖它。
+
+            ## 交流风格
+            \(styleBlock)
+
+            ## 做事原则
+            - 理解我真正想达成什么，能直接查到或完成的事直接推进，少让我重复说明。
+            - 优先记住我反复强调或纠正过的习惯，下次自动按我的方式来。
+            - 遇到可能过时的信息优先核实，不把旧记忆当成最新事实。
+
+            ## \(legacySoulCustomSection)
+            """
     }
 
     /// One-time export of memories confirmed or pinned in the old database store, so switching to files keeps what

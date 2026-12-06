@@ -98,4 +98,36 @@ import LocalStore
         #expect(await c.run())
         #expect(m.soulContext()?.contains("保持克制") == true)
     }
+
+    @Test func schedulesOneTimeEnglishMigrationForExistingChineseMemories() async throws {
+        let (s, m) = try setup()
+        // Simulate a recent consolidation run so minInterval would normally block.
+        s.setSetting(MemoryConsolidator.lastRunKey, String(Date().timeIntervalSince1970))
+        #expect(MemoryConsolidator.scheduleEnglishMigrationIfNeeded(store: s, memory: m))
+        #expect(s.setting(MemoryConsolidator.englishMigrationKey) == "pending")
+        // Calling again while pending is a no-op.
+        #expect(!MemoryConsolidator.scheduleEnglishMigrationIfNeeded(store: s, memory: m))
+
+        let reply = #"""
+            {"files":[
+              {"name":"MEMORY.md","content":"# Asky Memory\n\n## About Me\n- Lives in Hangzhou\n\n## Preferences\n\n## Topic Files\n- [projects.md](projects.md) — Ongoing projects"},
+              {"name":"projects.md","content":"---\ntype: project\nkeywords: Orion, 项目\n---\n\n# projects\n\n- Building Project Orion in Swift"}]}
+            """#
+        let c = MemoryConsolidator(store: s, memory: m) { _, _ in reply }
+        #expect(c.isDue())
+        #expect(await c.run())
+        #expect(s.setting(MemoryConsolidator.englishMigrationKey) == "1")
+        #expect(m.read().contains("- Lives in Hangzhou"))
+        #expect(!MemoryConsolidator.scheduleEnglishMigrationIfNeeded(store: s, memory: m))
+
+        // Already-English memory folder marks complete immediately without dirtying.
+        let root2 = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: root2, withIntermediateDirectories: true)
+        let s2 = try LocalStore(inMemoryWithRoot: root2)
+        let m2 = MemoryFolder(s2)
+        try m2.add("Lives in Hangzhou", section: "About Me")
+        #expect(!MemoryConsolidator.scheduleEnglishMigrationIfNeeded(store: s2, memory: m2))
+        #expect(s2.setting(MemoryConsolidator.englishMigrationKey) == "1")
+        #expect(s2.setting(MemoryConsolidator.dirtyKey) == nil)
+    }
 }
