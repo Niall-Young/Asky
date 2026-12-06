@@ -52,7 +52,7 @@ struct PermissionSettings: View {
 
     var body: some View {
         SettingsForm {
-            Section {
+            Section(NSLocalizedString("系统权限", comment: "")) {
                 ForEach(SystemPermission.allCases.filter { $0 != .notifications }) { permission in
                     HStack(spacing: 12) {
                         Text(NSLocalizedString(permission.title, comment: ""))
@@ -102,8 +102,8 @@ struct PermissionSettings: View {
                         .foregroundStyle(ThemeColor.kTextSubtlest)
                         .textSelection(.enabled)
                 }
-            } header: {
-                SettingsListHeader(title: NSLocalizedString("系统权限", comment: "")) {
+                HStack {
+                    Spacer()
                     SettingsButton(NSLocalizedString("刷新权限状态", comment: "")) { Task { await refresh() } }
                 }
             }
