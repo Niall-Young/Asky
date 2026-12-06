@@ -207,6 +207,13 @@ struct SettingsPageHeader: View {
             .padding(.horizontal, 20)
         }
         .frame(height: 52)
+        .overlay(alignment: .bottom) {
+            Rectangle()
+                .fill(ThemeColor.kBorder)
+                .frame(height: 1)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+        }
     }
 }
 

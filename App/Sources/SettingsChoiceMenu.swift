@@ -5,7 +5,8 @@ import SwiftUI
 import Theme
 
 enum SettingsChoiceLayout {
-    static let triggerHeight: CGFloat = 28
+    static let triggerHeight: CGFloat = 32
+    static let triggerCornerRadius: CGFloat = 8
     static let menuCornerRadius: CGFloat = 14
     static let menuPadding: CGFloat = 6
     static let rowSpacing: CGFloat = 2
@@ -193,9 +194,9 @@ struct SettingsChoiceMenuPlacement: Equatable {
     private static func naturalTriggerWidth(for option: SettingsChoiceOption?) -> CGFloat {
         guard let option else { return 64 }
         let titleWidth = ceil((option.title as NSString).size(withAttributes: [.font: NSFont.systemFont(ofSize: 14)]).width)
-        let iconWidth: CGFloat = option.image != nil ? (SettingsChoiceLayout.iconSize + 6) : 0
-        // leading 12 + icon + title + spacing 6 + chevron 12 + trailing 10
-        return 12 + iconWidth + titleWidth + 6 + 12 + 10
+        let iconWidth: CGFloat = option.image != nil ? (SettingsChoiceLayout.iconSize + 4) : 0
+        // leading 8 + icon + title + spacing 4 + chevron 16 + trailing 5
+        return 8 + iconWidth + titleWidth + 4 + 16 + 5
     }
 }
 
@@ -205,7 +206,7 @@ struct SettingsChoiceTriggerLabel: View {
     let enabled: Bool
 
     var body: some View {
-        HStack(spacing: 6) {
+        HStack(spacing: 4) {
             if let image {
                 Image(nsImage: image)
                     .resizable()
@@ -218,26 +219,47 @@ struct SettingsChoiceTriggerLabel: View {
                 .foregroundStyle(enabled ? ThemeColor.kText : ThemeColor.kTextSubtlest)
                 .lineLimit(1)
                 .truncationMode(.tail)
-            Image(mingCute: "chevron.down", size: 12)
+            Image(mingCute: "chevron.down", size: 14)
                 .foregroundStyle(enabled ? ThemeColor.kIconSubtle : ThemeColor.kTextSubtlest)
+                .frame(width: 16, height: 16)
                 .accessibilityHidden(true)
         }
-        .padding(.leading, 12)
-        .padding(.trailing, 10)
+        .padding(.leading, 8)
+        .padding(.trailing, 5)
         .frame(height: SettingsChoiceLayout.triggerHeight)
-        .contentShape(Capsule())
+        .contentShape(RoundedRectangle(cornerRadius: SettingsChoiceLayout.triggerCornerRadius, style: .continuous))
     }
 }
 
 struct SettingsChoiceTriggerButtonStyle: ButtonStyle {
+    @State private var hovered = false
     @Environment(\.isEnabled) private var enabled
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     func makeBody(configuration: Configuration) -> some View {
+        let shape = RoundedRectangle(cornerRadius: SettingsChoiceLayout.triggerCornerRadius, style: .continuous)
+        let showHover = hovered && enabled
+
         configuration.label
-            .nativeGlassBackground(in: Capsule())
-            .contentShape(.interaction, Capsule())
-            .glassHoverFeedback(in: Capsule())
+            .background {
+                shape
+                    .fill(ThemeColor.kInteractionHover)
+                    .opacity(showHover ? 1 : 0)
+                    .allowsHitTesting(false)
+            }
+            .overlay {
+                if contrast == .increased && showHover {
+                    shape
+                        .strokeBorder(SolidWindowPalette.inputBorder(scheme, contrast: contrast), lineWidth: 1)
+                        .allowsHitTesting(false)
+                }
+            }
+            .contentShape(.interaction, shape)
             .opacity(enabled ? 1 : 0.55)
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: showHover)
+            .onHover { hovered = $0 }
     }
 }
 

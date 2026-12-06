@@ -589,7 +589,15 @@ enum SolidWindowPalette {
 
     /// Secondary grouped section cards (cells) in Settings: whisper-light neutral gray on white in light mode, elevated neutral gray in dark mode.
     static func cardBackground(_ scheme: ColorScheme) -> Color {
-        scheme == .dark ? gray(0x21) : gray(0xF9)
+        scheme == .dark ? gray(0x21) : gray(0xF8)
+    }
+
+    /// Off-state track fill for the Settings pill switch, calibrated against cardBackground in light and dark modes.
+    static func switchOffTrack(_ scheme: ColorScheme, hovered: Bool = false) -> Color {
+        if scheme == .dark {
+            return Color.white.opacity(hovered ? 0.16 : 0.12)
+        }
+        return Color(.sRGB, red: 14.0 / 255, green: 15.0 / 255, blue: 17.0 / 255, opacity: hovered ? 0.11 : 0.06)
     }
 
     /// Subtle hairline border for solid cards and tool cards.

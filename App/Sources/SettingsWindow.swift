@@ -294,6 +294,7 @@ private struct SettingsSidebar: View {
     @Bindable var app: AppModel
     let subpageChrome: SettingsSubpageChrome
     let updateChrome: () -> Void
+    @State private var hoveredPage: SettingsPage?
     @Environment(\.colorScheme) private var scheme
 
     var body: some View {
@@ -304,7 +305,7 @@ private struct SettingsSidebar: View {
                 sidebarGroup("Tools", pages: [.aliases, .keywords, .terminal, .plugins])
                 sidebarGroup("Others", pages: [.about, .author])
             }
-            .padding(.horizontal, 12).padding(.top, 0).padding(.bottom, 16)
+            .padding(.horizontal, 16).padding(.top, 0).padding(.bottom, 16)
         }
         .background(SolidWindowPalette.sidebarBackground(scheme).ignoresSafeArea())
         .onChange(of: app.settingsTab) { _, _ in
@@ -320,8 +321,10 @@ private struct SettingsSidebar: View {
                 .font(.system(size: 14)).foregroundStyle(ThemeColor.kTextSubtlest)
                 .padding(.horizontal, 10).padding(.top, 9).padding(.bottom, 5)
             ForEach(pages) { page in
+                let isSelected = app.settingsTab == page.rawValue
+                let isHovered = hoveredPage == page && !isSelected
                 Button {
-                    if app.settingsTab == page.rawValue {
+                    if isSelected {
                         subpageChrome.popToRoot()
                     } else {
                         app.settingsTab = page.rawValue
@@ -334,16 +337,27 @@ private struct SettingsSidebar: View {
                         Spacer(minLength: 0)
                     }
                     .font(.system(size: 14))
-                    .foregroundStyle(app.settingsTab == page.rawValue ? ThemeColor.kText : ThemeColor.kTextSubtle)
+                    .foregroundStyle(isSelected ? ThemeColor.kText : ThemeColor.kTextSubtle)
                     .padding(.horizontal, 10).padding(.vertical, 5)
                     .frame(minHeight: 32)
-                    .background(app.settingsTab == page.rawValue ? SolidWindowPalette.sidebarSelected(scheme) : Color.clear,
-                                in: RoundedRectangle(cornerRadius: 8))
+                    .background(
+                        isSelected
+                            ? SolidWindowPalette.sidebarSelected(scheme)
+                            : (isHovered ? ThemeColor.kInteractionHover.color(for: scheme) : Color.clear),
+                        in: RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    )
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(SettingsSidebarButtonStyle())
+                .onHover { hovering in
+                    if hovering {
+                        hoveredPage = page
+                    } else if hoveredPage == page {
+                        hoveredPage = nil
+                    }
+                }
                 .accessibilityLabel(page.title)
-                .accessibilityAddTraits(app.settingsTab == page.rawValue ? .isSelected : [])
+                .accessibilityAddTraits(isSelected ? .isSelected : [])
             }
         }
     }

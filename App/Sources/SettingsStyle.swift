@@ -93,16 +93,16 @@ struct SettingsForm<Hero: View, Content: View>: View {
                                         .frame(height: 1).padding(.horizontal, 16)
                                 }
                                 row
-                                    .frame(maxWidth: .infinity, minHeight: 29, alignment: .leading)
+                                    .frame(maxWidth: .infinity, minHeight: 38, alignment: .leading)
                                     .padding(.horizontal, 16).padding(.vertical, 12)
                             }
                         }
                         .background(SolidWindowPalette.cardBackground(scheme),
-                                    in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-                        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                                    in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                         .overlay {
                             if contrast == .increased {
-                                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                                RoundedRectangle(cornerRadius: 12, style: .continuous)
                                     .strokeBorder(SolidWindowPalette.cardBorder(scheme, contrast: contrast), lineWidth: 1)
                                     .allowsHitTesting(false)
                             }
@@ -352,8 +352,89 @@ private struct SettingsCardSurface: ViewModifier {
 }
 
 extension View {
-    func settingsCardSurface(cornerRadius: CGFloat = 16, style: RoundedCornerStyle = .continuous) -> some View {
+    func settingsCardSurface(cornerRadius: CGFloat = 12, style: RoundedCornerStyle = .continuous) -> some View {
         modifier(SettingsCardSurface(cornerRadius: cornerRadius, style: style))
+    }
+}
+
+/// Custom pill switch matching the Settings redesign (48×28 pt track, 20 pt circular knob),
+/// adapting its off-track and brand-tinted on-track cleanly across light and dark appearances.
+struct SettingsSwitchToggleStyle: ToggleStyle {
+    var showsLabel: Bool = true
+
+    func makeBody(configuration: Configuration) -> some View {
+        SettingsSwitchRow(configuration: configuration, showsLabel: showsLabel)
+    }
+}
+
+extension ToggleStyle where Self == SettingsSwitchToggleStyle {
+    static var settingsSwitch: SettingsSwitchToggleStyle {
+        SettingsSwitchToggleStyle()
+    }
+
+    static func settingsSwitch(showsLabel: Bool) -> SettingsSwitchToggleStyle {
+        SettingsSwitchToggleStyle(showsLabel: showsLabel)
+    }
+}
+
+private struct SettingsSwitchRow: View {
+    let configuration: ToggleStyleConfiguration
+    let showsLabel: Bool
+    @State private var hovered = false
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.controlSize) private var controlSize
+    @Environment(\.isEnabled) private var enabled
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private var trackWidth: CGFloat { controlSize == .small ? 40 : 48 }
+    private var trackHeight: CGFloat { controlSize == .small ? 24 : 28 }
+    private var knobSize: CGFloat { controlSize == .small ? 16 : 20 }
+    private var inset: CGFloat { 4 }
+
+    var body: some View {
+        if showsLabel {
+            HStack(spacing: 24) {
+                configuration.label
+                Spacer(minLength: 24)
+                switchButton
+            }
+        } else {
+            switchButton
+        }
+    }
+
+    private var switchButton: some View {
+        Button {
+            configuration.isOn.toggle()
+        } label: {
+            ZStack(alignment: configuration.isOn ? .trailing : .leading) {
+                Capsule()
+                    .fill(configuration.isOn
+                          ? SettingsPalette.switchTint(scheme)
+                          : SolidWindowPalette.switchOffTrack(scheme, hovered: hovered && enabled))
+                    .overlay {
+                        if contrast == .increased && !configuration.isOn {
+                            Capsule()
+                                .strokeBorder(SolidWindowPalette.inputBorder(scheme, contrast: contrast), lineWidth: 1)
+                                .allowsHitTesting(false)
+                        }
+                    }
+
+                Circle()
+                    .fill(Color.white)
+                    .frame(width: knobSize, height: knobSize)
+                    .padding(inset)
+            }
+            .frame(width: trackWidth, height: trackHeight)
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.pressless)
+        .opacity(enabled ? 1 : 0.45)
+        .animation(reduceMotion ? nil : .spring(response: 0.22, dampingFraction: 0.82), value: configuration.isOn)
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: hovered)
+        .onHover { hovered = $0 }
+        .accessibilityAddTraits(.isButton)
     }
 }
 

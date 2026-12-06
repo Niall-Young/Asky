@@ -212,7 +212,7 @@ struct PluginSettings: View {
             Toggle(label("启用"), isOn: Binding(get: { plugin.enabled }, set: { value in
                 Task { await manager.setEnabled(plugin.id, value); await reload() }
             }))
-            .labelsHidden().toggleStyle(.switch).controlSize(.small).fixedSize()
+            .labelsHidden().toggleStyle(.settingsSwitch(showsLabel: false)).controlSize(.small).fixedSize()
             .accessibilityLabel(label("启用"))
             .accessibilityIdentifier("plugin-enabled-" + category.rawValue + "-" + plugin.id)
             .help(label("启用")).disabled(busy)
@@ -404,7 +404,7 @@ struct PluginConfigurationEditor: View {
                 Text(field.label)
                 Spacer(minLength: 24)
                 Toggle(field.label, isOn: Binding(get: { values[field.key]?.boolValue ?? false }, set: { values[field.key] = .bool($0) }))
-                    .labelsHidden().toggleStyle(.switch).controlSize(.small).fixedSize()
+                    .labelsHidden().toggleStyle(.settingsSwitch(showsLabel: false)).controlSize(.small).fixedSize()
             }
         } else if field.type == "enum" {
             HStack(spacing: 24) {

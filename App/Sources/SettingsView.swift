@@ -45,7 +45,7 @@ struct SettingsView: View {
                 }
             }
         }
-        .toggleStyle(.switch)
+        .toggleStyle(.settingsSwitch)
         .tint(SettingsPalette.switchTint(scheme))
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
@@ -1371,7 +1371,7 @@ private struct SourceSettings: View {
                                     }
                                 }
                             }
-                            .toggleStyle(.switch)
+                            .toggleStyle(.settingsSwitch)
                             .controlSize(.small)
                         }
                     }

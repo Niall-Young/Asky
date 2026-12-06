@@ -533,16 +533,16 @@ private struct SettingsMarkdownDocumentCard: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(
                 SolidWindowPalette.cardBackground(scheme),
-                in: RoundedRectangle(cornerRadius: 16, style: .continuous)
+                in: RoundedRectangle(cornerRadius: 12, style: .continuous)
             )
-            .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
             .overlay {
                 if editorFocused {
-                    RoundedRectangle(cornerRadius: 16, style: .continuous)
+                    RoundedRectangle(cornerRadius: 12, style: .continuous)
                         .strokeBorder(Color.accentColor.opacity(0.65), lineWidth: 1)
                         .allowsHitTesting(false)
                 } else if contrast == .increased {
-                    RoundedRectangle(cornerRadius: 16, style: .continuous)
+                    RoundedRectangle(cornerRadius: 12, style: .continuous)
                         .strokeBorder(SolidWindowPalette.cardBorder(scheme, contrast: contrast), lineWidth: 1)
                         .allowsHitTesting(false)
                 }
@@ -738,19 +738,19 @@ private struct MemoryManagerSubpage: View {
                             set: { app.settings.memoryExtractionPaused = !$0 }
                         ))
                         .labelsHidden()
-                        .toggleStyle(.switch)
+                        .toggleStyle(.settingsSwitch(showsLabel: false))
                         .fixedSize()
                     }
-                    .frame(maxWidth: .infinity, minHeight: 24, alignment: .leading)
+                    .frame(maxWidth: .infinity, minHeight: 38, alignment: .leading)
                     .padding(.horizontal, 16)
                     .padding(.vertical, 12)
                     .background(
                         SolidWindowPalette.cardBackground(scheme),
-                        in: RoundedRectangle(cornerRadius: 16, style: .continuous)
+                        in: RoundedRectangle(cornerRadius: 12, style: .continuous)
                     )
                     .overlay {
                         if contrast == .increased {
-                            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                            RoundedRectangle(cornerRadius: 12, style: .continuous)
                                 .strokeBorder(SolidWindowPalette.cardBorder(scheme, contrast: contrast), lineWidth: 1)
                                 .allowsHitTesting(false)
                         }
@@ -855,11 +855,11 @@ private struct MemoryTopicsSubpage: View {
                         .padding(16)
                         .background(
                             SolidWindowPalette.cardBackground(scheme),
-                            in: RoundedRectangle(cornerRadius: 16, style: .continuous)
+                            in: RoundedRectangle(cornerRadius: 12, style: .continuous)
                         )
                         .overlay {
                             if contrast == .increased {
-                                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                                RoundedRectangle(cornerRadius: 12, style: .continuous)
                                     .strokeBorder(SolidWindowPalette.cardBorder(scheme, contrast: contrast), lineWidth: 1)
                                     .allowsHitTesting(false)
                             }
