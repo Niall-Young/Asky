@@ -265,6 +265,10 @@ private struct SettingsInputCornerRadiusKey: EnvironmentKey {
     static let defaultValue: CGFloat = 10
 }
 
+private struct SettingsInputIdleTransparentKey: EnvironmentKey {
+    static let defaultValue: Bool = false
+}
+
 extension EnvironmentValues {
     var settingsInputStyle: SettingsInputStyle {
         get { self[SettingsInputStyleKey.self] }
@@ -282,6 +286,11 @@ extension EnvironmentValues {
         get { self[SettingsInputCornerRadiusKey.self] }
         set { self[SettingsInputCornerRadiusKey.self] = newValue }
     }
+    /// Fields that stay colorless at rest: no fill and no border until hover, focus, or an error reveals them.
+    var settingsInputIdleTransparent: Bool {
+        get { self[SettingsInputIdleTransparentKey.self] }
+        set { self[SettingsInputIdleTransparentKey.self] = newValue }
+    }
 }
 
 private struct SettingsInputChrome: ViewModifier {
@@ -292,7 +301,10 @@ private struct SettingsInputChrome: ViewModifier {
     let borderWidth: CGFloat
     @Environment(\.settingsInputStyle) private var style
     @Environment(\.settingsInputFill) private var fill
+    @Environment(\.settingsInputIdleTransparent) private var idleTransparent
     @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.isEnabled) private var isEnabled
+    @State private var hovered = false
 
     func body(content: Content) -> some View {
         let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
@@ -311,12 +323,25 @@ private struct SettingsInputChrome: ViewModifier {
                 }
         case .solid:
             let border = SolidWindowPalette.inputBorder(scheme, contrast: contrast)
-            content.background(fill ?? SolidWindowPalette.settingsInputBackground(scheme), in: shape)
-                .overlay {
-                    shape.strokeBorder(focused || error ? activeBorder : border,
-                                       lineWidth: focused || error ? 1 : borderWidth)
-                        .allowsHitTesting(false)
-                }
+            if idleTransparent {
+                let revealed = focused || error || (hovered && isEnabled)
+                content.background(revealed ? (fill ?? SolidWindowPalette.settingsInputBackground(scheme)) : Color.clear, in: shape)
+                    .overlay {
+                        if revealed {
+                            shape.strokeBorder(focused || error ? activeBorder : border,
+                                               lineWidth: focused || error ? 1 : borderWidth)
+                                .allowsHitTesting(false)
+                        }
+                    }
+                    .onHover { hovered = $0 }
+            } else {
+                content.background(fill ?? SolidWindowPalette.settingsInputBackground(scheme), in: shape)
+                    .overlay {
+                        shape.strokeBorder(focused || error ? activeBorder : border,
+                                           lineWidth: focused || error ? 1 : borderWidth)
+                            .allowsHitTesting(false)
+                    }
+            }
         }
     }
 }
