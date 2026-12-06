@@ -40,7 +40,7 @@ struct CommandSettings: View {
 
     var body: some View {
         ScrollViewReader { proxy in
-            VStack(spacing: 0) {
+            SettingsForm {
                 HStack(spacing: 24) {
                     SettingsSearchField(query: $query, focus: $searchFocused,
                                        placeholder: "搜索指令或名称", identifier: "command-search")
@@ -50,73 +50,69 @@ struct CommandSettings: View {
                     ], identifier: "command-tabs", accessibilityLabel: NSLocalizedString("指令", comment: ""))
                     .fixedSize(horizontal: true, vertical: false)
                 }
-                .padding(.horizontal, 20)
-                .padding(.top, 16)
-                .padding(.bottom, 16)
-                SettingsForm {
-                    if isSearching || selectedTab == "search" {
-                        Section {
-                            if filteredSearchCommands.isEmpty {
-                                Text(NSLocalizedString("未找到匹配的指令", comment: ""))
-                                    .foregroundStyle(ThemeColor.kTextSubtle)
-                            }
-                            ForEach(filteredSearchCommands, id: \.0) { item in
-                                LabeledContent {
-                                    CommandKeywordEditor(app: app, id: item.0, focus: $focusedCommand)
-                                        .id(item.0)
-                                } label: {
-                                    HStack(spacing: 10) {
-                                        Toggle(NSLocalizedString(item.1, comment: ""), isOn: Binding(
-                                            get: { app.isSearchCommandEnabled(item.0) },
-                                            set: { enabled in
-                                                if enabled { app.preferences.disabledSearchCommands.remove(item.0) }
-                                                else { app.preferences.disabledSearchCommands.insert(item.0) }
-                                            }
-                                        ))
-                                        .toggleStyle(.checkbox)
-                                        .labelsHidden()
-                                        .accessibilityIdentifier("search-command-enabled-" + item.0)
-                                        LauncherFunctionIcon(kind: .searchCommand(item.0))
-                                            .accessibilityHidden(true)
-                                        Text(NSLocalizedString(item.1, comment: ""))
-                                    }
+            } content: {
+                if isSearching || selectedTab == "search" {
+                    Section {
+                        if filteredSearchCommands.isEmpty {
+                            Text(NSLocalizedString("未找到匹配的指令", comment: ""))
+                                .foregroundStyle(ThemeColor.kTextSubtle)
+                        }
+                        ForEach(filteredSearchCommands, id: \.0) { item in
+                            LabeledContent {
+                                CommandKeywordEditor(app: app, id: item.0, focus: $focusedCommand)
+                                    .id(item.0)
+                            } label: {
+                                HStack(spacing: 10) {
+                                    Toggle(NSLocalizedString(item.1, comment: ""), isOn: Binding(
+                                        get: { app.isSearchCommandEnabled(item.0) },
+                                        set: { enabled in
+                                            if enabled { app.preferences.disabledSearchCommands.remove(item.0) }
+                                            else { app.preferences.disabledSearchCommands.insert(item.0) }
+                                        }
+                                    ))
+                                    .toggleStyle(.checkbox)
+                                    .labelsHidden()
+                                    .accessibilityIdentifier("search-command-enabled-" + item.0)
+                                    LauncherFunctionIcon(kind: .searchCommand(item.0))
+                                        .accessibilityHidden(true)
+                                    Text(NSLocalizedString(item.1, comment: ""))
                                 }
                             }
-                        } header: {
-                            if isSearching { Text(NSLocalizedString("搜索指令", comment: "")) }
                         }
+                    } header: {
+                        if isSearching { Text(NSLocalizedString("搜索指令", comment: "")) }
                     }
-                    if isSearching || selectedTab == "builtIn" {
-                        Section {
-                            if filteredCommands.isEmpty {
-                                Text(NSLocalizedString("未找到匹配的指令", comment: ""))
-                                    .foregroundStyle(ThemeColor.kTextSubtle)
-                            }
-                            ForEach(filteredCommands) { command in
-                                LabeledContent {
-                                    CommandKeywordEditor(app: app, id: command.keyword, focus: $focusedCommand)
-                                        .id(command.keyword)
-                                } label: {
-                                    HStack(spacing: 10) {
-                                        Toggle(NSLocalizedString(command.name, comment: ""), isOn: Binding(
-                                            get: { !app.preferences.disabledBuiltInCommands.contains(command.keyword) },
-                                            set: { enabled in
-                                                if enabled { app.preferences.disabledBuiltInCommands.remove(command.keyword) }
-                                                else { app.preferences.disabledBuiltInCommands.insert(command.keyword) }
-                                            }
-                                        ))
-                                        .toggleStyle(.checkbox)
-                                        .labelsHidden()
-                                        .accessibilityIdentifier("command-enabled-" + command.keyword)
-                                        CommandIcon(keyword: command.keyword)
-                                            .accessibilityHidden(true)
-                                        Text(NSLocalizedString(command.name, comment: ""))
-                                    }
+                }
+                if isSearching || selectedTab == "builtIn" {
+                    Section {
+                        if filteredCommands.isEmpty {
+                            Text(NSLocalizedString("未找到匹配的指令", comment: ""))
+                                .foregroundStyle(ThemeColor.kTextSubtle)
+                        }
+                        ForEach(filteredCommands) { command in
+                            LabeledContent {
+                                CommandKeywordEditor(app: app, id: command.keyword, focus: $focusedCommand)
+                                    .id(command.keyword)
+                            } label: {
+                                HStack(spacing: 10) {
+                                    Toggle(NSLocalizedString(command.name, comment: ""), isOn: Binding(
+                                        get: { !app.preferences.disabledBuiltInCommands.contains(command.keyword) },
+                                        set: { enabled in
+                                            if enabled { app.preferences.disabledBuiltInCommands.remove(command.keyword) }
+                                            else { app.preferences.disabledBuiltInCommands.insert(command.keyword) }
+                                        }
+                                    ))
+                                    .toggleStyle(.checkbox)
+                                    .labelsHidden()
+                                    .accessibilityIdentifier("command-enabled-" + command.keyword)
+                                    CommandIcon(keyword: command.keyword)
+                                        .accessibilityHidden(true)
+                                    Text(NSLocalizedString(command.name, comment: ""))
                                 }
                             }
-                        } header: {
-                            if isSearching { Text(NSLocalizedString("内置指令", comment: "")) }
                         }
+                    } header: {
+                        if isSearching { Text(NSLocalizedString("内置指令", comment: "")) }
                     }
                 }
             }

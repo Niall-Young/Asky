@@ -249,34 +249,21 @@ struct SettingsTopEdgeFade: View {
 /// Hosts a Settings page whose header floats above its content: scrolling content travels beneath
 /// the header and fades out, instead of being clipped below a divider line.
 struct SettingsPageScaffold<Header: View, Content: View>: View {
-    /// `.scrollsUnderHeader` lets the page's scroll views pass beneath the header;
-    /// `.fixedBelowHeader` keeps the page's own non-scrolling toolbar directly under it.
-    enum Behavior {
-        case scrollsUnderHeader
-        case fixedBelowHeader
-    }
-
-    var behavior: Behavior
     @ViewBuilder var header: Header
     @ViewBuilder var content: Content
 
-    init(behavior: Behavior = .scrollsUnderHeader,
-         @ViewBuilder header: () -> Header,
+    init(@ViewBuilder header: () -> Header,
          @ViewBuilder content: () -> Content) {
-        self.behavior = behavior
         self.header = header()
         self.content = content()
     }
 
     var body: some View {
-        let scrollsUnder = behavior == .scrollsUnderHeader
         content
-            .environment(\.settingsScrollTopInset,
-                         scrollsUnder ? SettingsPageLayout.headerHeight : 0)
-            .padding(.top, scrollsUnder ? 0 : SettingsPageLayout.headerHeight)
+            .environment(\.settingsScrollTopInset, SettingsPageLayout.headerHeight)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .overlay(alignment: .top) {
-                SettingsTopEdgeFade(fadeHeight: scrollsUnder ? SettingsPageLayout.topFadeHeight : 0)
+                SettingsTopEdgeFade()
             }
             .overlay(alignment: .top) { header }
     }

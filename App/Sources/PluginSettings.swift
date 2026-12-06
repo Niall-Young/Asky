@@ -92,7 +92,7 @@ struct PluginSettings: View {
         isSearching ? category.title : label("插件")
     }
     var body: some View {
-        VStack(spacing: 0) {
+        SettingsForm {
             HStack(spacing: 24) {
                 SettingsSearchField(query: $query, focus: $searchFocused,
                                     placeholder: "搜索插件或命令", identifier: "plugin-search")
@@ -105,52 +105,48 @@ struct PluginSettings: View {
                     .accessibilityIdentifier("plugin-add")
                     .disabled(busy)
             }
-            .padding(.horizontal, 20)
-            .padding(.top, 16)
-            .padding(.bottom, 16)
-            SettingsForm {
-                ForEach(categories) { category in
-                    let entries = entries(in: category)
-                    if !entries.isEmpty || !isSearching {
-                        Section(sectionTitle(category)) {
-                            if entries.isEmpty { Text(category.emptyTitle).foregroundStyle(ThemeColor.kTextSubtle) }
-                            ForEach(entries) { entry in
-                                if let plugin = entry.installed {
-                                    installedRow(plugin, category: category)
-                                } else {
-                                    catalogRow(entry.repository)
-                                }
+        } content: {
+            ForEach(categories) { category in
+                let entries = entries(in: category)
+                if !entries.isEmpty || !isSearching {
+                    Section(sectionTitle(category)) {
+                        if entries.isEmpty { Text(category.emptyTitle).foregroundStyle(ThemeColor.kTextSubtle) }
+                        ForEach(entries) { entry in
+                            if let plugin = entry.installed {
+                                installedRow(plugin, category: category)
+                            } else {
+                                catalogRow(entry.repository)
                             }
                         }
                     }
                 }
-                if isSearching && categories.allSatisfy({ entries(in: $0).isEmpty }) {
-                    Section {
-                        Text(NSLocalizedString("未找到匹配的插件", tableName: "Plugins", comment: ""))
+            }
+            if isSearching && categories.allSatisfy({ entries(in: $0).isEmpty }) {
+                Section {
+                    Text(NSLocalizedString("未找到匹配的插件", tableName: "Plugins", comment: ""))
+                        .foregroundStyle(ThemeColor.kTextSubtle)
+                        .accessibilityIdentifier("plugin-no-results")
+                }
+            }
+            if busy || !status.isEmpty {
+                Section {
+                    HStack(spacing: 8) {
+                        if busy {
+                            ProgressView()
+                                .controlSize(.small)
+                                .frame(width: 16, height: 16)
+                                .accessibilityHidden(true)
+                        }
+                        Text(status)
+                            .font(.system(size: 14))
                             .foregroundStyle(ThemeColor.kTextSubtle)
-                            .accessibilityIdentifier("plugin-no-results")
+                            .textSelection(.enabled)
+                            .fixedSize(horizontal: false, vertical: true)
+                        Spacer(minLength: 0)
                     }
-                }
-                if busy || !status.isEmpty {
-                    Section {
-                        HStack(spacing: 8) {
-                            if busy {
-                                ProgressView()
-                                    .controlSize(.small)
-                                    .frame(width: 16, height: 16)
-                                    .accessibilityHidden(true)
-                            }
-                            Text(status)
-                                .font(.system(size: 14))
-                                .foregroundStyle(ThemeColor.kTextSubtle)
-                                .textSelection(.enabled)
-                                .fixedSize(horizontal: false, vertical: true)
-                            Spacer(minLength: 0)
-                        }
-                        .frame(minHeight: 20)
-                        .accessibilityElement(children: .combine)
-                        .accessibilityIdentifier("plugin-operation-status")
-                    }
+                    .frame(minHeight: 20)
+                    .accessibilityElement(children: .combine)
+                    .accessibilityIdentifier("plugin-operation-status")
                 }
             }
         }

@@ -27,7 +27,7 @@ struct SettingsView: View {
             case .sources:
                 SourceSettings(app: app)
             default:
-                SettingsPageScaffold(behavior: page.keepsFixedToolbarBelowHeader ? .fixedBelowHeader : .scrollsUnderHeader) {
+                SettingsPageScaffold {
                     SettingsPageHeader(title: page.title)
                 } content: {
                     switch page {
@@ -60,11 +60,6 @@ struct SettingsView: View {
             }
         }
     }
-}
-
-private extension SettingsPage {
-    /// Pages that render their own non-scrolling toolbar right under the header cannot scroll beneath it.
-    var keepsFixedToolbarBelowHeader: Bool { self == .keywords || self == .plugins }
 }
 
 private struct HotKeySettings: View {
