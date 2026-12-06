@@ -3966,7 +3966,7 @@ private struct ReasoningEffortMenu: View {
     private static let titleTrackSpacing: CGFloat = 10
     private static let trackHeight: CGFloat = 26
     private static let thumbDiameter: CGFloat = 26
-    private static let dotDiameter: CGFloat = 4.5
+    private static let dotDiameter: CGFloat = 4
 
     static func width(for optionCount: Int) -> CGFloat {
         switch optionCount {
@@ -3998,7 +3998,6 @@ private struct ReasoningEffortMenu: View {
         let fillFraction = min(max((thumbCenterX - thumbRadius) / travelWidth, 0), 1)
         let activeFillWidth = max(Self.thumbDiameter, thumbCenterX + thumbRadius)
         let brandFill = model.brandColor.color(for: scheme)
-        let brandForeground = model.brandColor.foreground(for: scheme)
         let snapAnimation: Animation? = reduceMotion ? nil : .spring(response: 0.24, dampingFraction: 0.84)
 
         VStack(spacing: Self.titleTrackSpacing) {
@@ -4045,12 +4044,12 @@ private struct ReasoningEffortMenu: View {
                     let isHovered = dragX == nil && hoveredIndex == idx && idx != activeIndex
                     let isCoveredByBrandFill = dotX < thumbCenterX
                     let dotColor = isCoveredByBrandFill
-                        ? brandForeground.opacity(isHovered ? 0.88 : (isMax ? 0.0 : 0.45))
+                        ? Color.white.opacity(isMax && !isHovered ? 0.0 : 1.0)
                         : ThemeColor.kTextSubtlest.color(for: scheme).opacity(isHovered ? 0.95 : 0.55)
                     Circle()
                         .fill(dotColor)
                         .frame(width: Self.dotDiameter, height: Self.dotDiameter)
-                        .position(x: dotX, y: Self.trackHeight / 2)
+                        .offset(x: dotX - Self.dotDiameter / 2)
                 }
 
                 Circle()
@@ -4059,9 +4058,9 @@ private struct ReasoningEffortMenu: View {
                         Circle()
                             .strokeBorder(ThemeColor.kBorder.color(for: scheme), lineWidth: 0.5)
                     }
-                    .shadow(color: Color.black.opacity(scheme == .dark ? 0.35 : 0.14), radius: 2.5, x: 0, y: 1)
                     .frame(width: Self.thumbDiameter, height: Self.thumbDiameter)
-                    .position(x: thumbCenterX, y: Self.trackHeight / 2)
+                    .shadow(color: Color.black.opacity(scheme == .dark ? 0.35 : 0.14), radius: 2, x: 0, y: 0)
+                    .offset(x: thumbCenterX - thumbRadius)
             }
             .frame(width: trackWidth, height: Self.trackHeight)
             .contentShape(Capsule())
