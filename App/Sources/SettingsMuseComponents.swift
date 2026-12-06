@@ -229,7 +229,7 @@ struct SettingsPageHeader: View {
                         .disabled(trailingAction.isDisabled)
                 }
             }
-            .padding(.leading, 20)
+            .padding(.leading, onBack == nil ? 20 : 14)
             .padding(.trailing, 54)
         }
         .frame(height: 52)
