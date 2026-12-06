@@ -55,6 +55,96 @@ enum BrandColor: String, CaseIterable, Codable, Sendable {
         color(for: scheme).opacity(scheme == .dark ? 0.16 : 0.08)
     }
 
+    struct StarlightPalette {
+        let stops: [Gradient.Stop]
+        let primaryGlow: Color
+        let secondaryGlow: Color
+    }
+
+    /// Multi-stop cosmic nebula gradient used by the max reasoning effort slider track.
+    var starlightPalette: StarlightPalette {
+        switch self {
+        case .purple:
+            return StarlightPalette(
+                stops: [
+                    .init(color: Self.color(0x174CE6), location: 0.00),
+                    .init(color: Self.color(0x4745F0), location: 0.24),
+                    .init(color: Self.color(0xA66BFC), location: 0.55),
+                    .init(color: Self.color(0x9163FA), location: 0.80),
+                    .init(color: Self.color(0x7D54F5), location: 1.00),
+                ],
+                primaryGlow: Self.color(0xC78AFF),
+                secondaryGlow: Self.color(0x3D7AFF)
+            )
+        case .blue:
+            return StarlightPalette(
+                stops: [
+                    .init(color: Self.color(0x0F38BD), location: 0.00),
+                    .init(color: Self.color(0x2166F0), location: 0.28),
+                    .init(color: Self.color(0x4FA8FF), location: 0.58),
+                    .init(color: Self.color(0x3882F7), location: 1.00),
+                ],
+                primaryGlow: Self.color(0x8AD1FF),
+                secondaryGlow: Self.color(0x3370FF)
+            )
+        case .green:
+            return StarlightPalette(
+                stops: [
+                    .init(color: Self.color(0x0D6B5C), location: 0.00),
+                    .init(color: Self.color(0x1A9970), location: 0.28),
+                    .init(color: Self.color(0x4DD99C), location: 0.58),
+                    .init(color: Self.color(0x29B37A), location: 1.00),
+                ],
+                primaryGlow: Self.color(0x85F2BF),
+                secondaryGlow: Self.color(0x1FA394)
+            )
+        case .red:
+            return StarlightPalette(
+                stops: [
+                    .init(color: Self.color(0x9E1F42), location: 0.00),
+                    .init(color: Self.color(0xD9384A), location: 0.28),
+                    .init(color: Self.color(0xFF707A), location: 0.58),
+                    .init(color: Self.color(0xE64557), location: 1.00),
+                ],
+                primaryGlow: Self.color(0xFF9EA3),
+                secondaryGlow: Self.color(0xCC2E6B)
+            )
+        case .pink:
+            return StarlightPalette(
+                stops: [
+                    .init(color: Self.color(0x592BC7), location: 0.00),
+                    .init(color: Self.color(0xBA3DA8), location: 0.28),
+                    .init(color: Self.color(0xF77AC2), location: 0.58),
+                    .init(color: Self.color(0xD957A6), location: 1.00),
+                ],
+                primaryGlow: Self.color(0xFFA8DB),
+                secondaryGlow: Self.color(0x8A4DF0)
+            )
+        case .orange:
+            return StarlightPalette(
+                stops: [
+                    .init(color: Self.color(0xB53B14), location: 0.00),
+                    .init(color: Self.color(0xE66B1F), location: 0.28),
+                    .init(color: Self.color(0xFFB052), location: 0.58),
+                    .init(color: Self.color(0xF0802B), location: 1.00),
+                ],
+                primaryGlow: Self.color(0xFFD185),
+                secondaryGlow: Self.color(0xEB522E)
+            )
+        case .yellow:
+            return StarlightPalette(
+                stops: [
+                    .init(color: Self.color(0xB86B0A), location: 0.00),
+                    .init(color: Self.color(0xDE9914), location: 0.28),
+                    .init(color: Self.color(0xFFD65E), location: 0.58),
+                    .init(color: Self.color(0xE8B324), location: 1.00),
+                ],
+                primaryGlow: Self.color(0xFFEB94),
+                secondaryGlow: Self.color(0xE6851A)
+            )
+        }
+    }
+
     private static func color(_ rgb: UInt32) -> Color {
         Color(.sRGB, red: Double((rgb >> 16) & 0xFF) / 255,
               green: Double((rgb >> 8) & 0xFF) / 255,

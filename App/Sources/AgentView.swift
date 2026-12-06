@@ -4020,11 +4020,11 @@ private struct ReasoningEffortMenu: View {
                     .fill(brandFill)
                     .overlay {
                         if isMax {
-                            ReasoningMaxElectricConduit(
+                            ReasoningMaxStarlightTrack(
+                                brandColor: model.brandColor,
                                 trackWidth: trackWidth,
                                 trackHeight: Self.trackHeight,
                                 thumbDiameter: Self.thumbDiameter,
-                                optionCount: options.count,
                                 reduceMotion: reduceMotion
                             )
                             .transition(.opacity)
@@ -4045,7 +4045,7 @@ private struct ReasoningEffortMenu: View {
                     let isHovered = dragX == nil && hoveredIndex == idx && idx != activeIndex
                     let isCoveredByBrandFill = dotX < thumbCenterX
                     let dotColor = isCoveredByBrandFill
-                        ? brandForeground.opacity(isHovered ? 0.88 : 0.45)
+                        ? brandForeground.opacity(isHovered ? 0.88 : (isMax ? 0.0 : 0.45))
                         : ThemeColor.kTextSubtlest.color(for: scheme).opacity(isHovered ? 0.95 : 0.55)
                     Circle()
                         .fill(dotColor)
@@ -4162,247 +4162,176 @@ private struct ReasoningEffortMenu: View {
     }
 }
 
-private struct ReasoningMaxElectricConduit: View {
+private struct ReasoningMaxStarlightTrack: View {
+    let brandColor: BrandColor
     let trackWidth: CGFloat
     let trackHeight: CGFloat
     let thumbDiameter: CGFloat
-    let optionCount: Int
     let reduceMotion: Bool
 
-    private struct ParticleSpec {
-        let speed: Double
+    private struct StarSpec {
+        let x: Double         // normalized 0...1 along visible fill
+        let y: Double         // normalized 0...1 across track height
+        let radius: CGFloat   // crisp core radius in pt
+        let baseOpacity: Double
+        let driftSpeed: Double
+        let floatAmplitude: CGFloat
+        let floatSpeed: Double
+        let twinkleSpeed: Double
         let phase: Double
-        let amplitude: CGFloat
-        let frequency: Double
-        let radius: CGFloat
-        let tailLength: CGFloat
-        let brightness: Double
     }
 
-    private static let particles: [ParticleSpec] = [
-        .init(speed: 0.58, phase: 0.04, amplitude: 2.1, frequency: 5.4, radius: 1.45, tailLength: 18, brightness: 0.96),
-        .init(speed: 0.44, phase: 0.19, amplitude: -2.8, frequency: 4.1, radius: 1.10, tailLength: 12, brightness: 0.78),
-        .init(speed: 0.72, phase: 0.31, amplitude: 1.6, frequency: 6.8, radius: 1.30, tailLength: 16, brightness: 0.92),
-        .init(speed: 0.39, phase: 0.47, amplitude: -3.2, frequency: 3.6, radius: 0.95, tailLength: 10, brightness: 0.72),
-        .init(speed: 0.64, phase: 0.58, amplitude: 2.5, frequency: 5.9, radius: 1.35, tailLength: 15, brightness: 0.90),
-        .init(speed: 0.51, phase: 0.71, amplitude: -1.9, frequency: 4.8, radius: 1.15, tailLength: 13, brightness: 0.84),
-        .init(speed: 0.78, phase: 0.83, amplitude: 1.3, frequency: 7.2, radius: 1.25, tailLength: 17, brightness: 0.94),
-        .init(speed: 0.46, phase: 0.94, amplitude: -2.4, frequency: 4.4, radius: 1.05, tailLength: 11, brightness: 0.76),
+    private static let stars: [StarSpec] = [
+        .init(x: 0.08, y: 0.68, radius: 0.85, baseOpacity: 0.88, driftSpeed: 0.012, floatAmplitude: 1.1, floatSpeed: 0.9, twinkleSpeed: 1.7, phase: 0.3),
+        .init(x: 0.10, y: 0.72, radius: 0.70, baseOpacity: 0.72, driftSpeed: 0.010, floatAmplitude: 0.9, floatSpeed: 1.1, twinkleSpeed: 2.3, phase: 1.4),
+        .init(x: 0.14, y: 0.34, radius: 1.25, baseOpacity: 0.95, driftSpeed: 0.015, floatAmplitude: 1.3, floatSpeed: 0.8, twinkleSpeed: 1.5, phase: 2.1),
+        .init(x: 0.21, y: 0.48, radius: 0.85, baseOpacity: 0.78, driftSpeed: 0.011, floatAmplitude: 1.0, floatSpeed: 1.0, twinkleSpeed: 2.1, phase: 3.0),
+        .init(x: 0.32, y: 0.54, radius: 0.95, baseOpacity: 0.84, driftSpeed: 0.014, floatAmplitude: 1.2, floatSpeed: 0.7, twinkleSpeed: 1.9, phase: 0.9),
+        .init(x: 0.44, y: 0.56, radius: 1.10, baseOpacity: 0.92, driftSpeed: 0.013, floatAmplitude: 1.1, floatSpeed: 0.95, twinkleSpeed: 1.6, phase: 4.2),
+        .init(x: 0.50, y: 0.41, radius: 0.95, baseOpacity: 0.86, driftSpeed: 0.016, floatAmplitude: 1.3, floatSpeed: 1.05, twinkleSpeed: 2.4, phase: 1.8),
+        .init(x: 0.52, y: 0.59, radius: 1.05, baseOpacity: 0.88, driftSpeed: 0.012, floatAmplitude: 0.9, floatSpeed: 0.85, twinkleSpeed: 1.8, phase: 5.1),
+        .init(x: 0.54, y: 0.27, radius: 0.75, baseOpacity: 0.65, driftSpeed: 0.009, floatAmplitude: 0.8, floatSpeed: 1.2, twinkleSpeed: 2.6, phase: 2.7),
+        .init(x: 0.61, y: 0.53, radius: 0.90, baseOpacity: 0.80, driftSpeed: 0.014, floatAmplitude: 1.1, floatSpeed: 0.9, twinkleSpeed: 2.0, phase: 3.6),
+        .init(x: 0.65, y: 0.59, radius: 0.95, baseOpacity: 0.85, driftSpeed: 0.011, floatAmplitude: 1.0, floatSpeed: 1.15, twinkleSpeed: 1.7, phase: 0.5),
+        .init(x: 0.76, y: 0.44, radius: 1.40, baseOpacity: 0.96, driftSpeed: 0.015, floatAmplitude: 1.2, floatSpeed: 0.75, twinkleSpeed: 1.4, phase: 4.8),
+        .init(x: 0.86, y: 0.30, radius: 0.75, baseOpacity: 0.62, driftSpeed: 0.010, floatAmplitude: 0.9, floatSpeed: 1.0, twinkleSpeed: 2.2, phase: 1.1),
+        .init(x: 0.92, y: 0.52, radius: 1.00, baseOpacity: 0.76, driftSpeed: 0.013, floatAmplitude: 1.0, floatSpeed: 0.88, twinkleSpeed: 1.9, phase: 3.9),
     ]
 
     var body: some View {
         Group {
             if reduceMotion {
                 Canvas { context, size in
-                    drawConduit(in: &context, size: size, time: 0, animated: false)
+                    drawStarlight(in: &context, size: size, time: 0, animated: false)
                 }
             } else {
                 TimelineView(.animation(minimumInterval: 1.0 / 60.0)) { timeline in
                     let time = timeline.date.timeIntervalSinceReferenceDate
                     Canvas { context, size in
-                        drawConduit(in: &context, size: size, time: time, animated: true)
+                        drawStarlight(in: &context, size: size, time: time, animated: true)
                     }
                 }
             }
         }
         .frame(width: trackWidth, height: trackHeight)
-        .blendMode(.plusLighter)
         .allowsHitTesting(false)
     }
 
-    private func dotPositions() -> [CGFloat] {
-        guard optionCount > 1 else { return [trackWidth / 2] }
-        let thumbRadius = thumbDiameter / 2
-        let travelWidth = max(0, trackWidth - thumbDiameter)
-        return (0..<optionCount).map { idx in
-            thumbRadius + (CGFloat(idx) / CGFloat(optionCount - 1)) * travelWidth
-        }
-    }
+    private func drawStarlight(in context: inout GraphicsContext, size: CGSize, time: TimeInterval, animated: Bool) {
+        let bounds = CGRect(origin: .zero, size: size)
+        let palette = brandColor.starlightPalette
 
-    private func pinFactor(at x: CGFloat, dots: [CGFloat]) -> CGFloat {
-        var nearestDist: CGFloat = .greatestFiniteMagnitude
-        for dot in dots {
-            let d = abs(x - dot)
-            if d < nearestDist { nearestDist = d }
-        }
-        return 1 - 0.68 * exp(-pow(nearestDist / 7.5, 2))
-    }
-
-    private func drawConduit(in context: inout GraphicsContext, size: CGSize, time: TimeInterval, animated: Bool) {
-        let thumbRadius = thumbDiameter / 2
-        let startX = thumbRadius
-        let endX = max(startX + 1, size.width - thumbRadius)
-        let span = endX - startX
-        let midY = size.height / 2
-        let dots = dotPositions()
-        let relayDots = Array(dots.dropLast())
-
-        // 1. Soft energized core glow along the conduit.
-        let breathe = animated ? (0.15 + 0.05 * sin(time * 2.6)) : 0.16
-        let coreBand = Path(roundedRect: CGRect(x: startX - 4, y: midY - 4.5, width: span + 8, height: 9), cornerRadius: 4.5)
+        // 1. Rich horizontal cosmic nebula gradient.
         context.fill(
-            coreBand,
+            Path(bounds),
+            with: .linearGradient(
+                Gradient(stops: palette.stops),
+                startPoint: CGPoint(x: 0, y: size.height * 0.5),
+                endPoint: CGPoint(x: size.width, y: size.height * 0.5)
+            )
+        )
+
+        // 2. Soft slowly drifting nebula clouds for subtle atmospheric depth.
+        let drift1 = animated ? sin(time * 0.45) : 0.0
+        let drift2 = animated ? cos(time * 0.36 + 1.2) : 0.0
+
+        let cloud1Center = CGPoint(
+            x: size.width * (0.54 + 0.09 * drift1),
+            y: size.height * (0.42 + 0.10 * drift2)
+        )
+        let cloud1Radius = size.width * 0.36
+        context.fill(
+            Path(bounds),
+            with: .radialGradient(
+                Gradient(stops: [
+                    .init(color: palette.primaryGlow.opacity(0.32), location: 0.0),
+                    .init(color: palette.primaryGlow.opacity(0.10), location: 0.52),
+                    .init(color: palette.primaryGlow.opacity(0.0), location: 1.0),
+                ]),
+                center: cloud1Center,
+                startRadius: 0,
+                endRadius: cloud1Radius
+            )
+        )
+
+        let cloud2Center = CGPoint(
+            x: size.width * (0.18 + 0.07 * drift2),
+            y: size.height * (0.60 - 0.10 * drift1)
+        )
+        let cloud2Radius = size.width * 0.30
+        context.fill(
+            Path(bounds),
+            with: .radialGradient(
+                Gradient(stops: [
+                    .init(color: palette.secondaryGlow.opacity(0.28), location: 0.0),
+                    .init(color: palette.secondaryGlow.opacity(0.0), location: 1.0),
+                ]),
+                center: cloud2Center,
+                startRadius: 0,
+                endRadius: cloud2Radius
+            )
+        )
+
+        // 3. Subtle vertical depth shading so the pill feels smooth and plush.
+        context.fill(
+            Path(bounds),
             with: .linearGradient(
                 Gradient(stops: [
-                    .init(color: Color.white.opacity(0.02), location: 0.0),
-                    .init(color: Color.white.opacity(breathe), location: 0.18),
-                    .init(color: Color.white.opacity(breathe * 1.25), location: 0.85),
-                    .init(color: Color.white.opacity(breathe * 1.5), location: 1.0),
+                    .init(color: Color.white.opacity(0.08), location: 0.0),
+                    .init(color: Color.clear, location: 0.38),
+                    .init(color: Color.clear, location: 0.68),
+                    .init(color: Color.black.opacity(0.14), location: 1.0),
                 ]),
-                startPoint: CGPoint(x: startX - 4, y: midY),
-                endPoint: CGPoint(x: endX + 4, y: midY)
+                startPoint: CGPoint(x: 0, y: 0),
+                endPoint: CGPoint(x: 0, y: size.height)
             )
         )
 
-        // 2. Dual continuous electric filaments threading through each stop node.
-        let sampleCount = max(36, Int(span / 3))
-        var primaryPath = Path()
-        var secondaryPath = Path()
-        for step in 0...sampleCount {
-            let progress = CGFloat(step) / CGFloat(sampleCount)
-            let x = startX + progress * span
-            let pin = pinFactor(at: x, dots: dots)
-            let edgeEnvelope = min(1, progress / 0.08) * min(1, (1 - progress) / 0.06)
-            let y1: CGFloat
-            let y2: CGFloat
+        // 4. Delicate scattered starlight particles across the visible track before the thumb.
+        let leftInset: CGFloat = 10
+        let rightInset: CGFloat = thumbDiameter + 2
+        let usableWidth = max(1, size.width - leftInset - rightInset)
+        let verticalInset: CGFloat = 4.5
+        let usableHeight = max(1, size.height - verticalInset * 2)
+
+        for star in Self.stars {
+            let rawX: Double
             if animated {
-                let w1 = sin(Double(x) * 0.095 - time * 6.8) * 1.65
-                    + sin(Double(x) * 0.21 - time * 11.2) * 0.72
-                let w2 = sin(Double(x) * 0.135 - time * 5.1 + 2.2) * 2.35
-                    + cos(Double(x) * 0.075 - time * 8.4) * 0.85
-                y1 = midY + CGFloat(w1) * pin * edgeEnvelope
-                y2 = midY + CGFloat(w2) * (0.45 + 0.55 * pin) * edgeEnvelope
+                let shifted = (star.x + time * star.driftSpeed).truncatingRemainder(dividingBy: 1.0)
+                rawX = shifted < 0 ? shifted + 1.0 : shifted
             } else {
-                y1 = midY
-                y2 = midY
+                rawX = star.x
             }
-            if step == 0 {
-                primaryPath.move(to: CGPoint(x: x, y: y1))
-                secondaryPath.move(to: CGPoint(x: x, y: y2))
-            } else {
-                primaryPath.addLine(to: CGPoint(x: x, y: y1))
-                secondaryPath.addLine(to: CGPoint(x: x, y: y2))
-            }
-        }
 
-        let filamentStyle = StrokeStyle(lineWidth: 4.2, lineCap: .round, lineJoin: .round)
-        context.stroke(primaryPath, with: .color(Color.white.opacity(0.20)), style: filamentStyle)
-        context.stroke(
-            primaryPath,
-            with: .color(Color.white.opacity(animated ? 0.62 : 0.45)),
-            style: StrokeStyle(lineWidth: 1.15, lineCap: .round, lineJoin: .round)
-        )
-        if animated {
-            context.stroke(
-                secondaryPath,
-                with: .color(Color.white.opacity(0.32)),
-                style: StrokeStyle(lineWidth: 0.85, lineCap: .round, lineJoin: .round)
-            )
-        }
+            let x = leftInset + CGFloat(rawX) * usableWidth
+            let floatY = animated ? CGFloat(sin(time * star.floatSpeed + star.phase)) * star.floatAmplitude : 0
+            let y = min(max(verticalInset + CGFloat(star.y) * usableHeight + floatY, 3), size.height - 3)
 
-        // 3. Rhythmic traveling energy pulse & node relay resonance.
-        let pulsePeriod = 1.75
-        let pulseProgress = animated ? (time / pulsePeriod).truncatingRemainder(dividingBy: 1.0) : 0.5
-        let pulseX = (startX - 34) + CGFloat(pulseProgress) * (span + 68)
+            let edgeFade = min(1.0, rawX / 0.08) * min(1.0, (1.0 - rawX) / 0.08)
+            let twinkle = animated
+                ? (0.48 + 0.52 * (0.5 + 0.5 * sin(time * star.twinkleSpeed + star.phase)))
+                : 0.90
+            let alpha = min(1.0, star.baseOpacity * edgeFade * twinkle)
+            guard alpha > 0.02 else { continue }
 
-        if animated {
-            let pulseRect = CGRect(x: pulseX - 30, y: midY - 7, width: 60, height: 14)
-            context.fill(
-                Path(ellipseIn: pulseRect),
-                with: .radialGradient(
-                    Gradient(stops: [
-                        .init(color: Color.white.opacity(0.42), location: 0.0),
-                        .init(color: Color.white.opacity(0.14), location: 0.48),
-                        .init(color: Color.white.opacity(0.0), location: 1.0),
-                    ]),
-                    center: CGPoint(x: pulseX, y: midY),
-                    startRadius: 0,
-                    endRadius: 30
-                )
-            )
-        }
-
-        for dotX in relayDots {
-            let resonance: Double
-            if animated {
-                let dist = abs(dotX - pulseX)
-                let wave = exp(-pow(Double(dist) / 22.0, 2))
-                resonance = 0.24 + 0.58 * wave
-            } else {
-                resonance = 0.30
-            }
-            let haloRadius: CGFloat = 8.5
-            let haloRect = CGRect(x: dotX - haloRadius, y: midY - haloRadius, width: haloRadius * 2, height: haloRadius * 2)
+            // Tight, subtle star halo.
+            let haloRadius = star.radius * 2.5
+            let haloRect = CGRect(x: x - haloRadius, y: y - haloRadius, width: haloRadius * 2, height: haloRadius * 2)
             context.fill(
                 Path(ellipseIn: haloRect),
                 with: .radialGradient(
                     Gradient(stops: [
-                        .init(color: Color.white.opacity(resonance * 0.72), location: 0.0),
-                        .init(color: Color.white.opacity(resonance * 0.22), location: 0.48),
-                        .init(color: Color.white.opacity(0.0), location: 1.0),
-                    ]),
-                    center: CGPoint(x: dotX, y: midY),
-                    startRadius: 0,
-                    endRadius: haloRadius
-                )
-            )
-        }
-
-        guard animated else { return }
-
-        // 4. Streaming electric light particles with luminous comet tails.
-        let travelStart = startX - 6
-        let travelSpan = max(1, (endX + 4) - travelStart)
-        for spec in Self.particles {
-            let progress = (time * spec.speed + spec.phase).truncatingRemainder(dividingBy: 1.0)
-            let p = progress < 0 ? progress + 1.0 : progress
-            let x = travelStart + CGFloat(p) * travelSpan
-            let pin = pinFactor(at: x, dots: dots)
-            let waveY = CGFloat(sin(time * spec.frequency + spec.phase * 19.0)) * spec.amplitude * (0.45 + 0.55 * pin)
-            let y = midY + waveY
-
-            let fadeIn = min(1.0, p / 0.12)
-            let fadeOut = min(1.0, (1.0 - p) / 0.10)
-            let pulseBoost = 1.0 + 0.35 * exp(-pow(Double(abs(x - pulseX)) / 24.0, 2))
-            let alpha = min(1.0, fadeIn * fadeOut * spec.brightness * pulseBoost)
-
-            // Comet tail
-            let tailStartX = max(travelStart, x - spec.tailLength)
-            let tailStartY = midY + CGFloat(sin((time - 0.05) * spec.frequency + spec.phase * 19.0)) * spec.amplitude * (0.45 + 0.55 * pinFactor(at: tailStartX, dots: dots))
-            var tailPath = Path()
-            tailPath.move(to: CGPoint(x: tailStartX, y: tailStartY))
-            tailPath.addLine(to: CGPoint(x: x, y: y))
-            context.stroke(
-                tailPath,
-                with: .linearGradient(
-                    Gradient(colors: [
-                        Color.white.opacity(0.0),
-                        Color.white.opacity(0.62 * alpha),
-                    ]),
-                    startPoint: CGPoint(x: tailStartX, y: tailStartY),
-                    endPoint: CGPoint(x: x, y: y)
-                ),
-                style: StrokeStyle(lineWidth: spec.radius * 1.15, lineCap: .round)
-            )
-
-            // Particle outer glow
-            let glowR = spec.radius * 3.0
-            let glowRect = CGRect(x: x - glowR, y: y - glowR, width: glowR * 2, height: glowR * 2)
-            context.fill(
-                Path(ellipseIn: glowRect),
-                with: .radialGradient(
-                    Gradient(stops: [
-                        .init(color: Color.white.opacity(0.45 * alpha), location: 0.0),
+                        .init(color: Color.white.opacity(0.32 * alpha), location: 0.0),
                         .init(color: Color.white.opacity(0.0), location: 1.0),
                     ]),
                     center: CGPoint(x: x, y: y),
                     startRadius: 0,
-                    endRadius: glowR
+                    endRadius: haloRadius
                 )
             )
 
-            // Particle crisp bright core
-            let coreRect = CGRect(x: x - spec.radius, y: y - spec.radius, width: spec.radius * 2, height: spec.radius * 2)
+            // Crisp pure-white star core.
+            let coreRect = CGRect(x: x - star.radius, y: y - star.radius, width: star.radius * 2, height: star.radius * 2)
             context.fill(Path(ellipseIn: coreRect), with: .color(Color.white.opacity(alpha)))
         }
     }
