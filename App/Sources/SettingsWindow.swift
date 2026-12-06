@@ -317,7 +317,7 @@ private struct SettingsSidebar: View {
                     .font(.system(size: 16, weight: .medium))
                     .foregroundStyle(ThemeColor.kText)
                     .lineLimit(1)
-                    .padding(.horizontal, 26)
+                    .padding(.horizontal, 20)
                     .allowsHitTesting(false)
             }
             .frame(height: 52)
@@ -329,7 +329,7 @@ private struct SettingsSidebar: View {
                     sidebarGroup("Tools", pages: [.aliases, .keywords, .terminal, .plugins])
                     sidebarGroup("Others", pages: [.about, .author])
                 }
-                .padding(.horizontal, 16).padding(.top, 0).padding(.bottom, 16)
+                .padding(.horizontal, 10).padding(.top, 0).padding(.bottom, 12)
             }
         }
         .background(SolidWindowPalette.sidebarBackground(scheme).ignoresSafeArea())
