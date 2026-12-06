@@ -150,6 +150,7 @@ final class AgentWindowController {
         let w = ensureWindow()
         if !wasVisible {
             w.resetToolbarPointerState()
+            model.markWindowPresented()
         }
         if model.pendingDeleteMessage == nil {
             window?.requestComposerFocus()
@@ -414,6 +415,7 @@ struct AgentView: View {
     var setPinned: (Bool) -> Void = { _ in }
     @State private var composerHeight: CGFloat = 94
     @State private var emptyComposerHeight: CGFloat = 94
+    @State private var stageHeight: CGFloat = WindowMetrics.agentInitialSize.height
     @State private var composerCompact = ComposerCompactState()
     @State private var showingApprovalMenu = false
     @State private var showingReasoningMenu = false
@@ -426,25 +428,42 @@ struct AgentView: View {
 
     private var shape: RoundedRectangle { RoundedRectangle(cornerRadius: AgentLayout.radius, style: .circular) }
     private var navigationAnimation: Animation { .easeInOut(duration: reduceMotion ? 0.15 : 0.24) }
+    private var composerDockAnimation: Animation {
+        reduceMotion ? .easeOut(duration: 0.16) : .spring(response: 0.44, dampingFraction: 0.86)
+    }
     private var conversationTransition: AnyTransition {
         reduceMotion ? .opacity : .opacity.combined(with: .offset(y: 8))
     }
     private var isEmptyConversation: Bool { model.items.isEmpty && !model.isRunning }
     private var isComposerEmpty: Bool { model.isComposerEmpty }
     private var effectiveComposerHeight: CGFloat { isComposerEmpty ? emptyComposerHeight : composerHeight }
+    private var emptyRevealID: Int {
+        model.windowPresentationRevision &* 10_000 &+ model.newConversationRevision
+    }
+    private var emptyComposerBottomOffset: CGFloat {
+        let greetingHeight: CGFloat = 34
+        let greetingGap: CGFloat = 24
+        let heroHeight = greetingHeight + greetingGap + emptyComposerHeight
+        let targetBottom = stageHeight * 0.52 - heroHeight * 0.5
+        return max(0, targetBottom - AgentLayout.composerBottomPadding)
+    }
 
     private var mainStage: some View {
         ZStack(alignment: .bottom) {
             if isEmptyConversation {
-                EmptyComposerDitherBackdrop(composerHeight: effectiveComposerHeight)
+                EmptyComposerDitherBackdrop(
+                    composerHeight: effectiveComposerHeight,
+                    composerBottomOffset: emptyComposerBottomOffset,
+                    revealID: emptyRevealID
+                )
                     .transition(.opacity)
             }
             ZStack {
                 if isEmptyConversation {
-                    AgentGreeting()
+                    AgentGreeting(revealID: emptyRevealID)
                         .padding(.top, AgentLayout.headerHeight)
-                        .padding(.bottom, effectiveComposerHeight)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .padding(.bottom, emptyComposerBottomOffset + effectiveComposerHeight + 24)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
                         .background(WindowDragArea())
                         .transition(conversationTransition).zIndex(1)
                 } else {
@@ -471,6 +490,11 @@ struct AgentView: View {
                     composerHeight = height
                     if isComposerEmpty { emptyComposerHeight = height }
                 }
+                .padding(.bottom, isEmptyConversation ? emptyComposerBottomOffset : 0)
+                .animation(composerDockAnimation, value: isEmptyConversation)
+        }
+        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
+            if height > 0 { stageHeight = height }
         }
         .animation(navigationAnimation, value: isEmptyConversation)
     }
@@ -668,32 +692,75 @@ struct AgentView: View {
 }
 
 private struct AgentGreeting: View {
+    let revealID: Int
     private let greeting = NSLocalizedString("你说，我在听", comment: "")
     @State private var visibleCount = 0
+    @State private var showCursor = false
+    @State private var cursorLit = true
+    @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    private var revealedText: AttributedString {
-        var text = AttributedString(greeting)
-        let clampedCount = min(visibleCount, text.characters.count)
-        let boundary = text.characters.index(text.startIndex, offsetBy: clampedCount)
-        text[boundary..<text.endIndex].foregroundColor = .clear
-        return text
+    private var taskKey: String { "\(revealID)-\(reduceMotion)" }
+
+    private var visiblePrefix: String {
+        let clampedCount = min(visibleCount, greeting.count)
+        return String(greeting.prefix(clampedCount))
+    }
+
+    private var hiddenSuffix: String {
+        let clampedCount = min(visibleCount, greeting.count)
+        return String(greeting.dropFirst(clampedCount))
     }
 
     var body: some View {
-        // Transparent unrevealed characters reserve the final line's width.
-        Text(revealedText)
-            .textStyle(TextStyle(size: 24, weight: 500, mode: .default))
-            .accessibilityLabel(greeting)
-            .task(id: reduceMotion) {
-                visibleCount = reduceMotion ? greeting.count : 0
-                guard !reduceMotion, !greeting.isEmpty else { return }
-                for count in 1...greeting.count {
-                    do { try await Task.sleep(for: .milliseconds(38)) }
-                    catch { return }
-                    visibleCount = count
+        // Hidden suffix reserves the final line width so the greeting never shifts horizontally while typing.
+        HStack(spacing: 0) {
+            Text(visiblePrefix)
+                .overlay(alignment: .trailing) {
+                    if showCursor {
+                        RoundedRectangle(cornerRadius: 1, style: .continuous)
+                            .fill(BrandTheme.shared.color.color(for: colorScheme))
+                            .frame(width: 2, height: 22)
+                            .opacity(cursorLit ? 0.92 : 0.12)
+                            .offset(x: 4)
+                            .animation(.easeInOut(duration: 0.24), value: cursorLit)
+                    }
                 }
+            Text(hiddenSuffix)
+                .opacity(0)
+        }
+        .textStyle(TextStyle(size: 24, weight: 500, mode: .default))
+        .accessibilityLabel(greeting)
+        .task(id: taskKey) {
+            if reduceMotion || greeting.isEmpty {
+                visibleCount = greeting.count
+                showCursor = false
+                return
             }
+            visibleCount = 0
+            cursorLit = true
+            showCursor = true
+            do {
+                try await Task.sleep(for: .milliseconds(110))
+                let chars = Array(greeting)
+                for index in chars.indices {
+                    visibleCount = index + 1
+                    let pauseMs = (chars[index] == "，" || chars[index] == "," || chars[index] == "。") ? 190 : 78
+                    try await Task.sleep(for: .milliseconds(pauseMs))
+                }
+                for _ in 0..<2 {
+                    cursorLit = false
+                    try await Task.sleep(for: .milliseconds(260))
+                    cursorLit = true
+                    try await Task.sleep(for: .milliseconds(260))
+                }
+                withAnimation(.easeOut(duration: 0.22)) {
+                    showCursor = false
+                }
+            } catch {
+                return
+            }
+        }
     }
 }
 

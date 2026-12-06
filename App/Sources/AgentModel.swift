@@ -208,7 +208,12 @@ final class AgentModel {
     private(set) var hasNewer = false
     private(set) var hasOlder = false
     private(set) var newConversationRevision = 0
+    private(set) var windowPresentationRevision = 0
     private var startingNewConversation = false
+
+    func markWindowPresented() {
+        windowPresentationRevision += 1
+    }
     private(set) var pendingDeleteMessage: ChatItem?
     static let toastDuration: Duration = .seconds(3)
     private(set) var toast: String?
