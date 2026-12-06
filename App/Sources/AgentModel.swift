@@ -122,6 +122,31 @@ final class AgentModel {
         set { app.settings.approvalMode = newValue }
     }
 
+    /// Supported reasoning effort levels for the currently configured model; empty when unsupported.
+    var availableReasoningEfforts: [ReasoningEffort] {
+        guard let cfg = app.modelConfiguration else { return [] }
+        return ModelHTTPConnection.reasoningControl(baseURL: cfg.baseURL.absoluteString, model: cfg.modelName).supportedEfforts
+    }
+
+    /// Active reasoning effort synced two-way with Settings › 模型 and pushed to the live runtime.
+    var reasoningEffort: ReasoningEffort? {
+        get {
+            guard let cfg = app.modelConfiguration else { return nil }
+            let control = ModelHTTPConnection.reasoningControl(baseURL: cfg.baseURL.absoluteString, model: cfg.modelName)
+            return control.resolvedEffort(cfg.reasoningEffort)
+        }
+        set {
+            guard var cfg = app.modelConfiguration else { return }
+            let control = ModelHTTPConnection.reasoningControl(baseURL: cfg.baseURL.absoluteString, model: cfg.modelName)
+            guard let resolved = control.resolvedEffort(newValue) else { return }
+            guard cfg.reasoningEffort != resolved else { return }
+            cfg.reasoningEffort = resolved
+            app.modelConfiguration = cfg
+            let agent = app.agent
+            Task { await agent?.setReasoningEffort(resolved) }
+        }
+    }
+
     static let firstPage = 40
     static let scrollPage = 24
     static let window = 120

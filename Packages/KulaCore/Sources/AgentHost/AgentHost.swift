@@ -15,12 +15,12 @@ public struct RuntimeLaunchConfig: Sendable {
     public var baseURL: String
     public var model: String
     public var apiKey: String
-    public var reasoningEnabled: Bool
-    public init(baseURL: String, model: String, apiKey: String, reasoningEnabled: Bool = false) {
+    public var reasoningEffort: ReasoningEffort?
+    public init(baseURL: String, model: String, apiKey: String, reasoningEffort: ReasoningEffort? = nil) {
         self.baseURL = baseURL
         self.model = model
         self.apiKey = apiKey
-        self.reasoningEnabled = reasoningEnabled
+        self.reasoningEffort = reasoningEffort
     }
 }
 
@@ -142,6 +142,12 @@ public actor AgentHost {
         finish(taskID, uncertain ? .pendingVerification : .cancelled)
     }
 
+    /// Updates reasoning effort on the live runtime immediately without restarting the helper.
+    public func setReasoningEffort(_ effort: ReasoningEffort?) {
+        guard let p = process, state != .stopping, state != .starting else { return }
+        try? p.write(HostMessage.reasoningEffort(effort).encoded())
+    }
+
     /// App quit: cancel everything and make sure no helper process survives.
     public func shutdown() async {
         for id in Array(tasks.keys) { await cancel(taskID: id) }
@@ -199,7 +205,7 @@ public actor AgentHost {
             try await waitForReady()
             let tools = await toolsProvider()
             try p.write(HostMessage.configure(baseURL: cfg.baseURL, model: cfg.model, apiKey: cfg.apiKey,
-                                              reasoningEnabled: cfg.reasoningEnabled,
+                                              reasoningEffort: cfg.reasoningEffort,
                                               tools: tools, maxToolRounds: config.maxToolRounds,
                                               pluginGuidance: await guidanceProvider(),
                                               promptConfig: await promptConfigProvider()).encoded())

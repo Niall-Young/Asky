@@ -556,7 +556,7 @@ final class AppModel {
             let key = try await self.readModelCredential(account: cfg.credentialRef)
             guard let key, !key.isEmpty else { throw AgentHostError.credentialMissing }
             return RuntimeLaunchConfig(baseURL: cfg.baseURL.absoluteString, model: cfg.modelName, apiKey: key,
-                                       reasoningEnabled: cfg.reasoningEnabled)
+                                       reasoningEffort: cfg.reasoningEffort)
         }, toolsProvider: {
             await tools.definitions(for: .agent(sessionID: ""))
         }, guidanceProvider: { await tools.plugins.guidance() }, promptConfigProvider: { [memory] in
@@ -574,9 +574,18 @@ final class AppModel {
             finished: { [weak self] in await MainActor.run { self?.onModelAuthenticationFinished?() } })
     }
 
+    private(set) var modelConfigurationRevision = 0
+
     var modelConfiguration: ModelConfiguration? {
-        get { store.codableSetting(ModelSettings.configKey, as: ModelConfiguration.self) }
-        set { if let newValue { store.setCodableSetting(ModelSettings.configKey, newValue) } else { store.setSetting(ModelSettings.configKey, nil) } }
+        get {
+            _ = modelConfigurationRevision
+            return store.codableSetting(ModelSettings.configKey, as: ModelConfiguration.self)
+        }
+        set {
+            if let newValue { store.setCodableSetting(ModelSettings.configKey, newValue) }
+            else { store.setSetting(ModelSettings.configKey, nil) }
+            modelConfigurationRevision &+= 1
+        }
     }
 
     var isModelConfigured: Bool {

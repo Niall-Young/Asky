@@ -462,17 +462,23 @@ public struct NativeModelClient: Sendable {
         if ModelHTTPConnection.usesOpenAIReasoningEffortNone(endpoint: endpoint, model: config.model) {
             body["reasoning_effort"] = "none"
         } else {
-            switch ModelHTTPConnection.reasoningControl(endpoint: endpoint, model: config.model) {
-            case .deepSeekThinking:
-                body["thinking"] = ["type": config.reasoningEnabled ? "enabled" : "disabled"]
-            case .qwenEnableThinking:
-                body["enable_thinking"] = .bool(config.reasoningEnabled)
-            case .reasoningEffortLowOrDefault:
-                if !config.reasoningEnabled {
-                    body["reasoning_effort"] = "low"
+            let control = ModelHTTPConnection.reasoningControl(endpoint: endpoint, model: config.model)
+            if let effort = control.resolvedEffort(config.reasoningEffort) {
+                switch control {
+                case .deepSeekThinking:
+                    if effort == .off {
+                        body["thinking"] = ["type": "disabled"]
+                    } else {
+                        body["thinking"] = ["type": "enabled"]
+                        body["reasoning_effort"] = .string(effort.rawValue)
+                    }
+                case .qwenEnableThinking:
+                    body["enable_thinking"] = .bool(effort != .off)
+                case .miniMaxReasoningEffort, .standardReasoningEffort:
+                    body["reasoning_effort"] = .string(effort.rawValue)
+                case .unsupported:
+                    break
                 }
-            case .unsupported:
-                break
             }
         }
         if ModelHTTPConnection.supportsStreamIncludeUsage(endpoint: endpoint) {

@@ -309,7 +309,7 @@ public struct ChatCompletionClient: Sendable {
                 body["thinking"] = ["type": "disabled"]
             case .qwenEnableThinking:
                 body["enable_thinking"] = false
-            case .reasoningEffortLowOrDefault:
+            case .miniMaxReasoningEffort, .standardReasoningEffort:
                 body["reasoning_effort"] = "low"
             case .unsupported:
                 break

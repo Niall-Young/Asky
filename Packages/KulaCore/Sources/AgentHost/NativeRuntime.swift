@@ -125,10 +125,12 @@ private actor NativeAgentEngine {
             case "configure":
                 guard let url = value["baseURL"]?.stringValue, let model = value["model"]?.stringValue,
                       let key = value["apiKey"]?.stringValue else { throw AgentHostError.notConfigured }
-                let reasoningEnabled = value["reasoningEnabled"]?.boolValue ?? false
-                config = RuntimeLaunchConfig(baseURL: url, model: model, apiKey: key, reasoningEnabled: reasoningEnabled)
+                let effort = value["reasoningEffort"]?.stringValue.flatMap(ReasoningEffort.init(rawValue:))
+                config = RuntimeLaunchConfig(baseURL: url, model: model, apiKey: key, reasoningEffort: effort)
                 maxToolCalls = max(1, Int(value["maxToolRounds"]?.numberValue ?? 50))
                 try resources(value)
+            case "reasoningEffort":
+                config?.reasoningEffort = value["reasoningEffort"]?.stringValue.flatMap(ReasoningEffort.init(rawValue:))
             case "resources": try resources(value)
             case "prompt":
                 let request = try JSONDecoder().decode(AgentRequest.self, from: (value["request"] ?? [:]).canonicalData())

@@ -416,6 +416,7 @@ struct AgentView: View {
     @State private var emptyComposerHeight: CGFloat = 94
     @State private var composerCompact = ComposerCompactState()
     @State private var showingApprovalMenu = false
+    @State private var showingReasoningMenu = false
     @State private var bubblePopover = ChatBubblePopoverController()
     @State private var formPickerOverlay = FormPickerOverlayController()
     @State private var pinned = false
@@ -457,7 +458,8 @@ struct AgentView: View {
             .clipped()
             .animation(navigationAnimation, value: isEmptyConversation)
             ComposerBottomBackdrop(expandedHeight: effectiveComposerHeight, compactState: composerCompact)
-            Composer(model: model, showingApprovalMenu: $showingApprovalMenu, compactState: composerCompact)
+            Composer(model: model, showingApprovalMenu: $showingApprovalMenu,
+                     showingReasoningMenu: $showingReasoningMenu, compactState: composerCompact)
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
                     guard !composerCompact.isCompact else { return }
                     composerHeight = height
@@ -480,6 +482,12 @@ struct AgentView: View {
         .modifier(ApprovalMenuPresentation(showing: $showingApprovalMenu) {
             ApprovalModeMenu(model: model, showing: $showingApprovalMenu)
         })
+        .modifier(ReasoningEffortMenuPresentation(
+            showing: $showingReasoningMenu,
+            optionCount: model.availableReasoningEfforts.count
+        ) {
+            ReasoningEffortMenu(model: model, showing: $showingReasoningMenu)
+        })
         .modifier(ChatBubblePopoverPresentation(
             controller: bubblePopover,
             showingApprovalMenu: $showingApprovalMenu,
@@ -490,12 +498,21 @@ struct AgentView: View {
             topInset: AgentLayout.headerHeight + 4,
             onWillOpen: {
                 if showingApprovalMenu { showingApprovalMenu = false }
+                if showingReasoningMenu { showingReasoningMenu = false }
                 if bubblePopover.target != nil { bubblePopover.dismiss() }
             }
         ))
         .environment(\.formPickerOverlay, formPickerOverlay)
         .onChange(of: showingApprovalMenu) { _, shown in
             if shown {
+                showingReasoningMenu = false
+                formPickerOverlay.dismiss()
+                composerCompact.expand()
+            }
+        }
+        .onChange(of: showingReasoningMenu) { _, shown in
+            if shown {
+                showingApprovalMenu = false
                 formPickerOverlay.dismiss()
                 composerCompact.expand()
             }
@@ -504,10 +521,16 @@ struct AgentView: View {
             if empty { composerCompact.expand() }
         }
         .onChange(of: composerCompact.isCompact) { _, compact in
-            if compact, showingApprovalMenu { showingApprovalMenu = false }
+            if compact {
+                if showingApprovalMenu { showingApprovalMenu = false }
+                if showingReasoningMenu { showingReasoningMenu = false }
+            }
         }
         .onChange(of: bubblePopover.target) { _, target in
-            if target != nil { formPickerOverlay.dismiss() }
+            if target != nil {
+                showingReasoningMenu = false
+                formPickerOverlay.dismiss()
+            }
         }
         .modifier(ChatDeleteConfirmPresentation(
             isPresented: model.pendingDeleteMessage != nil,
@@ -542,6 +565,7 @@ struct AgentView: View {
         .onChange(of: model.pendingDeleteMessage != nil) { _, presented in
             if presented {
                 showingApprovalMenu = false
+                showingReasoningMenu = false
                 bubblePopover.dismiss()
             }
         }
@@ -3374,6 +3398,7 @@ private struct ChatBubble: View {
 private struct Composer: View {
     @Bindable var model: AgentModel
     @Binding var showingApprovalMenu: Bool
+    @Binding var showingReasoningMenu: Bool
     let compactState: ComposerCompactState
     @State private var importing = false
     @State private var pendingImportTask: Task<Void, Never>?
@@ -3590,14 +3615,23 @@ private struct Composer: View {
                 .buttonStyle(AgentIconButtonStyle())
                 .accessibilityLabel(NSLocalizedString("选择文件或图片", comment: ""))
 
-                Spacer(minLength: 0)
-
                 ApprovalModePicker(model: model, showing: $showingApprovalMenu)
                     .opacity(isCompact ? 0 : 1)
-                    .scaleEffect(isCompact ? 0.86 : 1, anchor: .trailing)
+                    .scaleEffect(isCompact ? 0.86 : 1, anchor: .leading)
                     .blur(radius: isCompact && !reduceMotion ? 3 : 0)
                     .allowsHitTesting(!isCompact)
                     .accessibilityHidden(isCompact)
+
+                Spacer(minLength: 0)
+
+                if !model.availableReasoningEfforts.isEmpty {
+                    ReasoningEffortPicker(model: model, showing: $showingReasoningMenu)
+                        .opacity(isCompact ? 0 : 1)
+                        .scaleEffect(isCompact ? 0.86 : 1, anchor: .trailing)
+                        .blur(radius: isCompact && !reduceMotion ? 3 : 0)
+                        .allowsHitTesting(!isCompact)
+                        .accessibilityHidden(isCompact)
+                }
 
                 let primaryAction = model.composerPrimaryAction
                 let showsStop = primaryAction == .stop
@@ -3805,9 +3839,9 @@ private struct ApprovalMenuPresentation<Menu: View>: ViewModifier {
                             + rowCount * AgentMenuLayout.rowHeight
                             + max(0, rowCount - 1) * AgentMenuLayout.rowSpacing
                         let menuSize = CGSize(width: menuWidth, height: menuHeight)
-                        let centerX = min(geometry.size.width - (12 + menuWidth / 2), trigger.maxX + 40 - menuWidth / 2)
+                        let originX = max(12, min(geometry.size.width - 12 - menuWidth, trigger.minX))
                         let origin = CGPoint(
-                            x: centerX - menuSize.width / 2,
+                            x: originX,
                             y: trigger.minY - 8 - menuSize.height
                         )
                         let anchorPoint = AnchoredPopoverMotion.anchor(
@@ -3824,6 +3858,184 @@ private struct ApprovalMenuPresentation<Menu: View>: ViewModifier {
                                     .background(AppDialogViewReader(box: menuView).allowsHitTesting(false))
                                     .fixedSize()
                                     // Present in the full window, outside the composer's glass/hover bounds.
+                                    .anchoredOverlayOrigin(origin)
+                                    .transition(
+                                        AnchoredPopoverMotion.transition(
+                                            anchor: anchorPoint,
+                                            placedAbove: true,
+                                            reduceMotion: reduceMotion
+                                        )
+                                    )
+                            }
+                        }
+                        .frame(width: geometry.size.width, height: geometry.size.height, alignment: .topLeading)
+                        .animation(
+                            AnchoredPopoverMotion.animation(
+                                isPresented: showing,
+                                reduceMotion: reduceMotion
+                            ),
+                            value: showing
+                        )
+                    }
+                    .allowsHitTesting(showing)
+                }
+            }
+            .onChange(of: showing) { _, shown in shown ? startMonitoring() : stopMonitoring() }
+            .onReceive(NotificationCenter.default.publisher(for: NSWindow.didResignKeyNotification)) { event in
+                if let owner = menuView.view?.window, event.object as? NSWindow === owner { showing = false; stopMonitoring() }
+            }
+            .onReceive(NotificationCenter.default.publisher(for: NSWindow.willCloseNotification)) { event in
+                if let owner = menuView.view?.window, event.object as? NSWindow === owner { showing = false; stopMonitoring() }
+            }
+            .onDisappear { showing = false; stopMonitoring() }
+    }
+
+    private func startMonitoring() {
+        let box = menuView
+        let dismiss = $showing
+        dismissMonitor.start(views: { [box.view] }, dismiss: { dismiss.wrappedValue = false })
+    }
+
+    private func stopMonitoring() {
+        dismissMonitor.stop()
+    }
+}
+
+extension ReasoningEffort {
+    var localizedTitle: String {
+        switch self {
+        case .off: NSLocalizedString("关闭", comment: "")
+        case .on: NSLocalizedString("开启", comment: "")
+        case .low: NSLocalizedString("低", comment: "")
+        case .medium: NSLocalizedString("中", comment: "")
+        case .high: NSLocalizedString("高", comment: "")
+        case .xhigh: NSLocalizedString("极高", comment: "")
+        case .max: NSLocalizedString("最高", comment: "")
+        }
+    }
+}
+
+private struct ReasoningEffortPicker: View {
+    @Bindable var model: AgentModel
+    @Binding var showing: Bool
+
+    var body: some View {
+        let effort = model.reasoningEffort
+        let label = effort.map {
+            String(format: NSLocalizedString("思考 · %@", comment: ""), $0.localizedTitle)
+        } ?? NSLocalizedString("思考强度", comment: "")
+        Button { showing.toggle() } label: {
+            HStack(alignment: .center, spacing: 4) {
+                Text(label)
+                    .font(.system(size: 13))
+                Image(mingCute: "chevron.down", size: 12)
+                    .frame(width: 12, height: 12)
+            }
+            .foregroundStyle(ThemeColor.kTextSubtle)
+            .padding(.horizontal, 10)
+            .frame(height: 28)
+            .contentShape(.rect(cornerRadius: 14))
+        }
+        .buttonStyle(ApprovalModeTriggerButtonStyle())
+        .actionArrowCursor()
+        .accessibilityLabel(NSLocalizedString("思考强度", comment: ""))
+        .accessibilityValue(effort?.localizedTitle ?? "")
+        .anchorPreference(key: ReasoningEffortMenuAnchorKey.self, value: .bounds) { $0 }
+        .accessibilityIdentifier("reasoning-effort-trigger")
+    }
+}
+
+private struct ReasoningEffortMenuAnchorKey: PreferenceKey {
+    static let defaultValue: Anchor<CGRect>? = nil
+    static func reduce(value: inout Anchor<CGRect>?, nextValue: () -> Anchor<CGRect>?) {
+        value = nextValue() ?? value
+    }
+}
+
+private struct ReasoningEffortMenu: View {
+    @Bindable var model: AgentModel
+    @Binding var showing: Bool
+
+    static let width: CGFloat = 148
+
+    var body: some View {
+        let options = model.availableReasoningEfforts
+        let current = model.reasoningEffort
+        VStack(alignment: .leading, spacing: AgentMenuLayout.rowSpacing) {
+            ForEach(options, id: \.self) { option in
+                ReasoningEffortRow(option: option, selected: option == current) {
+                    model.reasoningEffort = option
+                    showing = false
+                }
+            }
+        }
+        .padding(AgentMenuLayout.padding)
+        .frame(width: Self.width)
+        .accessibilityIdentifier("reasoning-effort-menu")
+    }
+}
+
+private struct ReasoningEffortRow: View {
+    let option: ReasoningEffort
+    let selected: Bool
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: AgentMenuLayout.iconSpacing) {
+                Text(option.localizedTitle).font(AgentMenuLayout.rowFont)
+                Spacer(minLength: 8)
+                if selected { Image(mingCute: "checkmark", size: 12) }
+            }
+            .foregroundStyle(ThemeColor.kText)
+            .padding(.horizontal, AgentMenuLayout.rowHorizontalPadding)
+            .frame(height: AgentMenuLayout.rowHeight)
+        }
+        .buttonStyle(GlassRowButtonStyle(cornerRadius: AgentMenuLayout.rowCornerRadius))
+        .accessibilityLabel(option.localizedTitle)
+        .accessibilityIdentifier("reasoning-effort-\(option.rawValue)")
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+}
+
+private struct ReasoningEffortMenuPresentation<Menu: View>: ViewModifier {
+    @Binding var showing: Bool
+    let optionCount: Int
+    @ViewBuilder let menu: () -> Menu
+    @State private var dismissMonitor = LocalPopoverDismissMonitor()
+    @State private var menuView = AppDialogWeakViewBox()
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func body(content: Content) -> some View {
+        content
+            .overlayPreferenceValue(ReasoningEffortMenuAnchorKey.self) { anchor in
+                if let anchor, optionCount > 0 {
+                    GeometryReader { geometry in
+                        let trigger = geometry[anchor]
+                        let menuWidth = ReasoningEffortMenu.width
+                        let rows = CGFloat(optionCount)
+                        let menuHeight = AgentMenuLayout.padding * 2
+                            + rows * AgentMenuLayout.rowHeight
+                            + max(0, rows - 1) * AgentMenuLayout.rowSpacing
+                        let menuSize = CGSize(width: menuWidth, height: menuHeight)
+                        let originX = max(12, min(geometry.size.width - 12 - menuWidth, trigger.maxX - menuWidth))
+                        let origin = CGPoint(
+                            x: originX,
+                            y: trigger.minY - 8 - menuSize.height
+                        )
+                        let anchorPoint = AnchoredPopoverMotion.anchor(
+                            for: trigger,
+                            menuOrigin: origin,
+                            menuSize: menuSize,
+                            placedAbove: true
+                        )
+                        AnchoredOverlayLayout {
+                            if showing {
+                                menu()
+                                    .nativeGlassBackground(in: RoundedRectangle(cornerRadius: AgentMenuLayout.cornerRadius))
+                                    .legacyFloatingShadow()
+                                    .background(AppDialogViewReader(box: menuView).allowsHitTesting(false))
+                                    .fixedSize()
                                     .anchoredOverlayOrigin(origin)
                                     .transition(
                                         AnchoredPopoverMotion.transition(

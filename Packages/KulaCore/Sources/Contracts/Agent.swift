@@ -18,25 +18,36 @@ public struct ModelCapabilities: Sendable, Hashable, Codable {
     }
 }
 
+/// User-selectable reasoning/thinking depth for models that support tuning it.
+public enum ReasoningEffort: String, Sendable, Hashable, Codable, CaseIterable {
+    case off
+    case on
+    case low
+    case medium
+    case high
+    case xhigh
+    case max
+}
+
 /// The API key itself never lives here — only a Keychain account reference.
 public struct ModelConfiguration: Sendable, Hashable, Codable {
     public var baseURL: URL
     public var modelName: String
     public var credentialRef: String
     public var capabilities: ModelCapabilities
-    public var reasoningEnabled: Bool
+    public var reasoningEffort: ReasoningEffort?
 
     private enum CodingKeys: String, CodingKey {
-        case baseURL, modelName, credentialRef, capabilities, reasoningEnabled
+        case baseURL, modelName, credentialRef, capabilities, reasoningEffort, reasoningEnabled
     }
 
     public init(baseURL: URL, modelName: String, credentialRef: String, capabilities: ModelCapabilities = .init(),
-                reasoningEnabled: Bool = false) {
+                reasoningEffort: ReasoningEffort? = nil) {
         self.baseURL = baseURL
         self.modelName = modelName
         self.credentialRef = credentialRef
         self.capabilities = capabilities
-        self.reasoningEnabled = reasoningEnabled
+        self.reasoningEffort = reasoningEffort
     }
 
     public init(from decoder: Decoder) throws {
@@ -45,7 +56,22 @@ public struct ModelConfiguration: Sendable, Hashable, Codable {
         modelName = try container.decode(String.self, forKey: .modelName)
         credentialRef = try container.decode(String.self, forKey: .credentialRef)
         capabilities = try container.decodeIfPresent(ModelCapabilities.self, forKey: .capabilities) ?? .init()
-        reasoningEnabled = try container.decodeIfPresent(Bool.self, forKey: .reasoningEnabled) ?? false
+        if let effort = try container.decodeIfPresent(ReasoningEffort.self, forKey: .reasoningEffort) {
+            reasoningEffort = effort
+        } else if (try container.decodeIfPresent(Bool.self, forKey: .reasoningEnabled)) == true {
+            reasoningEffort = .high
+        } else {
+            reasoningEffort = nil
+        }
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(baseURL, forKey: .baseURL)
+        try container.encode(modelName, forKey: .modelName)
+        try container.encode(credentialRef, forKey: .credentialRef)
+        try container.encode(capabilities, forKey: .capabilities)
+        try container.encodeIfPresent(reasoningEffort, forKey: .reasoningEffort)
     }
 }
 

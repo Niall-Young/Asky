@@ -1463,10 +1463,13 @@ private struct ModelSettingsView: View {
                 catch { }
             }
             .onAppear {
-                draft = ModelConfigurationDraft(provider: app.preferences.provider,
-                    baseURL: app.modelConfiguration?.baseURL.absoluteString,
-                    model: app.modelConfiguration?.modelName,
-                    reasoningEnabled: app.modelConfiguration?.reasoningEnabled ?? false)
+                loadDraftFromSavedConfiguration()
+            }
+            .onChange(of: app.modelConfigurationRevision) { _, _ in
+                if let saved = app.modelConfiguration,
+                   canReuseKey, draft.model == saved.modelName {
+                    draft.reasoningEffortRaw = saved.reasoningEffort?.rawValue
+                }
             }
             if let preset = ModelProviderPreset.find(draft.provider) {
                 LabeledContent(NSLocalizedString("模型", comment: "")) {
@@ -1480,16 +1483,15 @@ private struct ModelSettingsView: View {
                 SettingsTextField(NSLocalizedString("API 地址", comment: ""), text: $draft.baseURL, prompt: Text("https://api.example.com/v1"))
                 SettingsTextField(NSLocalizedString("模型名", comment: ""), text: $draft.model)
             }
-            if reasoningControl.isSupported {
-                Toggle(isOn: $draft.reasoningEnabled) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(NSLocalizedString("深度思考", comment: ""))
-                        if reasoningControl == .reasoningEffortLowOrDefault {
-                            Text(NSLocalizedString("关闭时使用轻量思考以加快响应", comment: ""))
-                                .font(.system(size: 12))
-                                .foregroundStyle(ThemeColor.kTextSubtle)
-                        }
-                    }
+            if let resolvedEffort = effectiveReasoningEffort {
+                LabeledContent(NSLocalizedString("思考强度", comment: "")) {
+                    SettingsChoice(
+                        selection: Binding(
+                            get: { resolvedEffort },
+                            set: { draft.reasoningEffortRaw = $0.rawValue }
+                        ),
+                        options: reasoningControl.supportedEfforts.map { ($0, $0.localizedTitle) }
+                    )
                 }
             }
             SettingsSecureField(NSLocalizedString("API Key", comment: ""), text: $key,
@@ -1520,13 +1522,27 @@ private struct ModelSettingsView: View {
         ModelHTTPConnection.reasoningControl(baseURL: draft.baseURL, model: draft.model)
     }
 
+    private var effectiveReasoningEffort: ReasoningEffort? {
+        reasoningControl.resolvedEffort(draft.reasoningEffortRaw.flatMap(ReasoningEffort.init(rawValue:)))
+    }
+
+    private func loadDraftFromSavedConfiguration() {
+        draft = ModelConfigurationDraft(
+            provider: app.preferences.provider,
+            baseURL: app.modelConfiguration?.baseURL.absoluteString,
+            model: app.modelConfiguration?.modelName,
+            reasoningEffortRaw: app.modelConfiguration?.reasoningEffort?.rawValue
+        )
+    }
+
     private var canReuseKey: Bool {
         draft.canReuseCredential(savedBaseURL: app.modelConfiguration?.baseURL.absoluteString)
     }
 
     private var matchesSavedConfiguration: Bool {
         guard let configuration = app.modelConfiguration else { return false }
-        let reasoningMatches = !reasoningControl.isSupported || draft.reasoningEnabled == configuration.reasoningEnabled
+        let savedEffort = reasoningControl.resolvedEffort(configuration.reasoningEffort)
+        let reasoningMatches = !reasoningControl.isSupported || effectiveReasoningEffort == savedEffort
         return canReuseKey && draft.model == configuration.modelName && reasoningMatches && key.isEmpty
     }
 
@@ -1586,7 +1602,7 @@ private struct ModelSettingsView: View {
                 baseURL: url,
                 modelName: draft.model.trimmingCharacters(in: .whitespacesAndNewlines),
                 credentialRef: account,
-                reasoningEnabled: reasoningControl.isSupported ? draft.reasoningEnabled : false
+                reasoningEffort: effectiveReasoningEffort
             )
             key = ""
             await app.agent?.shutdown()

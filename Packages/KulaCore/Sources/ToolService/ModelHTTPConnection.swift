@@ -1,4 +1,5 @@
 import Foundation
+import Contracts
 
 public final class ModelHTTPConnection: Sendable {
     /// Timeouts for a single model HTTP call.
@@ -57,19 +58,69 @@ public final class ModelHTTPConnection: Sendable {
             || (name.hasPrefix("o") && name.dropFirst().first?.isNumber == true)
     }
 
-    /// Describes whether a model exposes a safe reasoning/thinking toggle over Chat Completions.
+    /// Describes whether a model exposes reasoning/thinking tuning over Chat Completions.
     public enum ReasoningControl: Sendable, Equatable {
-        /// No vendor reasoning toggle (unsupported model, custom endpoint, or fixed by API constraints).
+        /// No vendor reasoning control (unsupported model, custom endpoint, or fixed by API constraints).
         case unsupported
-        /// Explicit on/off via DeepSeek `thinking: { "type": "enabled" | "disabled" }`.
+        /// DeepSeek `thinking` + `reasoning_effort` (`off`, `low`, `high`, `max`).
         case deepSeekThinking
-        /// Explicit on/off via DashScope `enable_thinking: true | false`.
+        /// DashScope Qwen `enable_thinking: true | false` (`off`, `on`).
         case qwenEnableThinking
-        /// Always-on reasoning models that reject `disabled`/`none` and tune depth via `reasoning_effort`
-        /// (`"low"` when disabled, vendor default when enabled).
-        case reasoningEffortLowOrDefault
+        /// MiniMax M4 / M3.1-Flash `reasoning_effort` (`low`, `medium`, `high`, `xhigh`, `max`).
+        case miniMaxReasoningEffort
+        /// GLM-5.2+ and Kimi K3 `reasoning_effort` (`low`, `high`, `max`).
+        case standardReasoningEffort
 
         public var isSupported: Bool { self != .unsupported }
+
+        public var supportedEfforts: [ReasoningEffort] {
+            switch self {
+            case .unsupported: []
+            case .deepSeekThinking: [.off, .low, .high, .max]
+            case .qwenEnableThinking: [.off, .on]
+            case .miniMaxReasoningEffort: [.low, .medium, .high, .xhigh, .max]
+            case .standardReasoningEffort: [.low, .high, .max]
+            }
+        }
+
+        public var defaultEffort: ReasoningEffort? {
+            supportedEfforts.first
+        }
+
+        /// Normalizes any saved or draft effort to a valid option for this control.
+        public func resolvedEffort(_ requested: ReasoningEffort?) -> ReasoningEffort? {
+            let options = supportedEfforts
+            guard let fallback = options.first else { return nil }
+            guard let requested else { return fallback }
+            if options.contains(requested) { return requested }
+            switch self {
+            case .unsupported:
+                return nil
+            case .qwenEnableThinking:
+                return requested == .off ? .off : .on
+            case .deepSeekThinking:
+                switch requested {
+                case .off: return .off
+                case .low, .medium: return .low
+                case .on, .high: return .high
+                case .xhigh, .max: return .max
+                }
+            case .miniMaxReasoningEffort:
+                switch requested {
+                case .off, .low: return .low
+                case .medium: return .medium
+                case .on, .high: return .high
+                case .xhigh: return .xhigh
+                case .max: return .max
+                }
+            case .standardReasoningEffort:
+                switch requested {
+                case .off, .low: return .low
+                case .medium, .on, .high: return .high
+                case .xhigh, .max: return .max
+                }
+            }
+        }
     }
 
     /// OpenAI GPT-5.4+ and GPT-6 Luna require reasoning_effort="none" for Chat Completions tool calling.
@@ -85,7 +136,7 @@ public final class ModelHTTPConnection: Sendable {
         return reasoningControl(endpoint: endpoint, model: model)
     }
 
-    /// Returns the reasoning toggle mode supported by an official provider endpoint and model.
+    /// Returns the reasoning control mode supported by an official provider endpoint and model.
     public static func reasoningControl(endpoint: URL, model: String) -> ReasoningControl {
         guard let host = endpoint.host?.lowercased() else { return .unsupported }
         let name = model.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
@@ -95,17 +146,17 @@ public final class ModelHTTPConnection: Sendable {
             return .deepSeekThinking
         case "api.minimax.cn", "api.minimaxi.com", "api.minimax.io":
             if name.hasPrefix("minimax-m4") || name.hasPrefix("minimax-m3.1-flash") {
-                return .reasoningEffortLowOrDefault
+                return .miniMaxReasoningEffort
             }
             return .unsupported
         case "open.bigmodel.cn":
             if name.hasPrefix("glm-5.4") || name.hasPrefix("glm-5.3") || name.hasPrefix("glm-5.2") {
-                return .reasoningEffortLowOrDefault
+                return .standardReasoningEffort
             }
             return .unsupported
         case "api.moonshot.ai", "api.moonshot.cn":
             if name.hasPrefix("kimi-k3") {
-                return .reasoningEffortLowOrDefault
+                return .standardReasoningEffort
             }
             return .unsupported
         case "dashscope.aliyuncs.com", "dashscope-intl.aliyuncs.com":

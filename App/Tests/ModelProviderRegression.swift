@@ -25,13 +25,13 @@ enum ModelProviderRegression {
         assert(glmLegacy.provider == "glm" && glmLegacy.model == "glm-5.3")
         let qwenLegacy = ModelConfigurationDraft(provider: "qwen", baseURL: "https://dashscope.aliyuncs.com/compatible-mode/v1", model: "qwen-plus")
         assert(qwenLegacy.provider == "qwen" && qwenLegacy.model == "qwen-plus")
-        let retiredMiniMax = ModelConfigurationDraft(provider: "minimax", baseURL: "https://api.minimax.cn/v1", model: "MiniMax-M2.7")
-        assert(retiredMiniMax.provider == "custom" && retiredMiniMax.model == "MiniMax-M2.7")
+        let retiredMiniMax = ModelConfigurationDraft(provider: "minimax", baseURL: "https://api.minimax.cn/v1", model: "MiniMax-M3")
+        assert(retiredMiniMax.provider == "custom" && retiredMiniMax.model == "MiniMax-M3")
         let minimaxLegacy = ModelConfigurationDraft(provider: "minimax", baseURL: "https://api.minimax.cn/v1", model: "MiniMax-M3.1-Flash")
         assert(minimaxLegacy.provider == "minimax" && minimaxLegacy.model == "MiniMax-M3.1-Flash")
         let retiredOpenAI = ModelConfigurationDraft(provider: "openai", baseURL: "https://api.openai.com/v1", model: "gpt-4.1")
         assert(retiredOpenAI.provider == "custom" && retiredOpenAI.model == "gpt-4.1")
-        assert(ModelProviderPreset.find("minimax")?.models == ["MiniMax-M4", "MiniMax-M3.1-Flash", "MiniMax-M3"])
+        assert(ModelProviderPreset.find("minimax")?.models == ["MiniMax-M4", "MiniMax-M3.1-Flash"])
         assert(ModelProviderPreset.find("glm")?.models == ["glm-5.3-flash", "glm-5.3-flashx", "glm-5.3", "glm-5.4"])
         assert(ModelProviderPreset.find("kimi")?.models == ["kimi-k3.1-pro", "kimi-k3.1-pro-highspeed", "kimi-k3"])
         assert(ModelProviderPreset.find("qwen")?.models == ["qwen3.8-flash", "qwen3.7-plus", "qwen4-max", "qwen3.8-max", "qwen-plus"])
@@ -43,8 +43,8 @@ enum ModelProviderRegression {
         let base = fresh.baseURL
         fresh.select("custom")
         assert(fresh.baseURL == base)
-        let withReasoning = ModelConfigurationDraft(provider: "minimax", baseURL: "https://api.minimax.cn/v1", model: "MiniMax-M4", reasoningEnabled: true)
-        assert(withReasoning.reasoningEnabled)
+        let withReasoning = ModelConfigurationDraft(provider: "minimax", baseURL: "https://api.minimax.cn/v1", model: "MiniMax-M4", reasoningEffortRaw: "medium")
+        assert(withReasoning.reasoningEffortRaw == "medium")
         print("Provider presets, legacy preservation, custom draft restoration and credential boundaries passed")
     }
 }

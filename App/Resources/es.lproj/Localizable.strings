@@ -1231,6 +1231,12 @@
 "删除后将移除 %@，并在备份文件夹中保留副本" = "Elimina %@ y conserva una copia en la carpeta de respaldo";
 "代码块" = "Bloque de código";
 "[图片]" = "[Imagen]";
-"深度思考" = "Pensamiento profundo";
-"关闭时使用轻量思考以加快响应" = "Usa razonamiento ligero cuando está desactivado para responder más rápido";
+"思考强度" = "Nivel de razonamiento";
+"思考 · %@" = "Razonamiento · %@";
+"开启" = "Activado";
+"低" = "Bajo";
+"中" = "Medio";
+"高" = "Alto";
+"极高" = "Muy alto";
+"最高" = "Máximo";
 "按需授权" = "Autorizado bajo demanda";
