@@ -3322,7 +3322,18 @@ enum AgentReplyRegression {
         precondition(model.revealReply(oldReply.id))
         precondition(model.conversationID == cid && model.items.contains { $0.id == oldReply.id })
         precondition(!model.revealReply(long.id), "Scoped history must not switch conversations")
-        print("Reply navigation passed: actual card click, cross-segment history, short/long top alignment, repeated jumps, manual scroll, return to latest, missing source and active response protection")
+        // Verify the arrival ripple border curve (standard + reduceMotion).
+        let startFrame = ReplyRevealRippleFrame.evaluate(elapsed: 0, isDark: false, reduceMotion: false)
+        let peakFrame = ReplyRevealRippleFrame.evaluate(elapsed: 0.11, isDark: false, reduceMotion: false)
+        let midFrame = ReplyRevealRippleFrame.evaluate(elapsed: 0.35, isDark: false, reduceMotion: false)
+        let endFrame = ReplyRevealRippleFrame.evaluate(elapsed: ReplyRevealRippleFrame.duration, isDark: false, reduceMotion: false)
+        let reducedPeak = ReplyRevealRippleFrame.evaluate(elapsed: 0.11, isDark: true, reduceMotion: true)
+        precondition(startFrame.borderOpacity == 0 && startFrame.rippleOpacity == 0 && startFrame.rippleSpread == 0)
+        precondition(peakFrame.borderOpacity > 0.7 && peakFrame.rippleOpacity > 0.35 && peakFrame.rippleSpread > 0)
+        precondition(midFrame.rippleSpread > peakFrame.rippleSpread && midFrame.rippleLineWidth < peakFrame.rippleLineWidth)
+        precondition(endFrame.borderOpacity == 0 && endFrame.rippleOpacity == 0)
+        precondition(reducedPeak.borderOpacity > 0.7 && reducedPeak.rippleOpacity == 0 && reducedPeak.rippleSpread == 0)
+        print("Reply navigation passed: actual card click, cross-segment history, short/long top alignment, repeated jumps, manual scroll, return to latest, missing source, active response protection and arrival ripple curve")
     }
 
     static func scrollStabilityRegression(app: AppModel) async throws {

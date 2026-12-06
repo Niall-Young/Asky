@@ -6,6 +6,8 @@ enum ChatFormMetrics {
     static let controlHeight: CGFloat = 34
     static let controlHorizontalPadding: CGFloat = 12
     static let controlCornerRadius: CGFloat = 10
+    /// Concentric with the assistant bubble's bottom-trailing circular corner (21.5 - 16 = 5.5).
+    static let submitCornerRadius: CGFloat = max(4, AgentLayout.bubbleCornerRadius - AgentLayout.messageHorizontalInset)
     static let trailingIconSize: CGFloat = 15
     static let optionIndicatorSize: CGFloat = 14
     static let optionMinHeight: CGFloat = controlHeight
@@ -1944,34 +1946,63 @@ private struct ChatFormTimeScrollList: NSViewRepresentable {
 
 // MARK: - Shared Form Trigger, Submit & Popover Controls
 
-/// Prominent native Liquid Glass submit button matching Asky's primary controls.
+/// Prominent rounded-rectangle submit button whose corner radius stays concentric with the chat bubble.
 private struct ChatFormSubmitButton: View {
     let title: String
     let action: () -> Void
     @Environment(\.isEnabled) private var enabled
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var hovered = false
 
     init(_ title: String, action: @escaping () -> Void) {
         self.title = title
         self.action = action
     }
 
+    private var useNativeGlass: Bool {
+        if #available(macOS 26, *) {
+            return !SurfaceCompatibility.useLegacyMaterial && !reduceTransparency && contrast != .increased
+        }
+        return false
+    }
+
     var body: some View {
-        // Deterministic sizing avoids macOS 26 .glass/.extraLarge NSButton's unstable intrinsicContentSize
-        // across key/firstResponder transitions (1pt vertical jitter on focus change).
-        AppDialogActionButton(
-            title,
-            role: .prominent,
-            accessibilityID: "chat-form-submit",
-            sizing: .deterministic(
-                glassPadding: 32,
-                legacyPadding: 40,
-                minWidth: 96,
-                glassHeight: 36,
-                legacyHeight: ChatFormMetrics.controlHeight
-            ),
-            action: action
-        )
+        let shape = RoundedRectangle(cornerRadius: ChatFormMetrics.submitCornerRadius, style: .circular)
+        let isHovered = hovered && enabled
+        let tint = SettingsPalette.brandTint(scheme)
+        let fillOpacity: Double = enabled ? (isHovered ? 0.90 : 1) : 0.45
+
+        Button(action: action) {
+            Text(title)
+                .font(.system(size: 14, weight: .medium))
+                .foregroundStyle(SettingsPalette.brandForeground(scheme).opacity(enabled ? 1 : 0.65))
+                .padding(.horizontal, 16)
+                .frame(minWidth: 96)
+                .frame(height: ChatFormMetrics.controlHeight)
+                .background {
+                    if #available(macOS 26, *), useNativeGlass {
+                        shape
+                            .fill(tint.opacity(fillOpacity))
+                            .glassEffect(.regular.tint(tint.opacity(enabled ? 0.85 : 0.40)), in: shape)
+                            .allowsHitTesting(false)
+                    } else {
+                        shape
+                            .fill(tint.opacity(fillOpacity))
+                            .allowsHitTesting(false)
+                    }
+                }
+                .background { ChatFormControlMarker(id: "chat-form-submit") }
+                .contentShape(shape)
+        }
+        .buttonStyle(.pressless)
         .fixedSize()
+        .accessibilityLabel(title)
+        .accessibilityIdentifier("chat-form-submit")
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: isHovered)
+        .onHover { hovered = $0 }
         .actionArrowCursor(enabled: enabled)
     }
 }

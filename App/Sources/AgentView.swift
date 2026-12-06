@@ -1545,8 +1545,154 @@ private extension EnvironmentValues {
     }
 }
 
+private struct ReplyRevealHighlight: Equatable {
+    let messageID: String
+    let token: UUID
+    let triggeredAt: Date
+}
+
+@MainActor @Observable
+private final class ReplyRevealHighlightState {
+    private(set) var current: ReplyRevealHighlight?
+
+    func trigger(messageID: String) {
+        current = ReplyRevealHighlight(messageID: messageID, token: UUID(), triggeredAt: Date())
+    }
+
+    func clear() {
+        current = nil
+    }
+}
+
+struct ReplyRevealRippleFrame: Equatable {
+    let borderOpacity: Double
+    let rippleOpacity: Double
+    let rippleSpread: CGFloat
+    let rippleLineWidth: CGFloat
+
+    static let duration: TimeInterval = 0.80
+
+    static func evaluate(elapsed: TimeInterval, isDark: Bool, reduceMotion: Bool) -> Self {
+        let t = max(0, min(1, elapsed / duration))
+        let borderEnvelope: Double
+        if t < 0.14 {
+            borderEnvelope = sin((t / 0.14) * (.pi / 2))
+        } else if t < 0.88 {
+            let decay = (t - 0.14) / 0.74
+            borderEnvelope = (1 - decay) * (1 - decay)
+        } else {
+            borderEnvelope = 0
+        }
+        let borderPeak = isDark ? 0.88 : 0.78
+        let borderOpacity = borderEnvelope * borderPeak
+
+        guard !reduceMotion else {
+            return Self(borderOpacity: borderOpacity, rippleOpacity: 0, rippleSpread: 0, rippleLineWidth: 0)
+        }
+
+        let eased = 1 - pow(1 - t, 3)
+        let rippleEnvelope: Double
+        if t < 0.10 {
+            rippleEnvelope = t / 0.10
+        } else {
+            let decay = (t - 0.10) / 0.90
+            rippleEnvelope = pow(1 - decay, 1.8)
+        }
+        let ripplePeak = isDark ? 0.56 : 0.46
+        return Self(
+            borderOpacity: borderOpacity,
+            rippleOpacity: rippleEnvelope * ripplePeak,
+            rippleSpread: CGFloat(eased) * 7,
+            rippleLineWidth: CGFloat(1.75 - eased * 1.0)
+        )
+    }
+}
+
+/// Brand-colored edge flash and concentric ripple ring played once after scrolling to a replied message.
+private struct ReplyRevealRippleOverlay: View {
+    let messageID: String
+    let cornerRadii: RectangleCornerRadii
+    let brandColor: BrandColor
+
+    @Environment(\.transcriptViewport) private var viewport
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var activeToken: UUID?
+    @State private var activeStartDate: Date?
+    @State private var lastPlayedToken: UUID?
+
+    private var matchedHighlight: ReplyRevealHighlight? {
+        guard let highlight = viewport?.revealHighlight.current,
+              highlight.messageID == messageID else { return nil }
+        return highlight
+    }
+
+    var body: some View {
+        let matched = matchedHighlight
+        Group {
+            if let startDate = activeStartDate {
+                TimelineView(.animation(minimumInterval: 1.0 / 60, paused: false)) { context in
+                    let elapsed = max(0, context.date.timeIntervalSince(startDate))
+                    let frame = ReplyRevealRippleFrame.evaluate(
+                        elapsed: elapsed,
+                        isDark: scheme == .dark,
+                        reduceMotion: reduceMotion
+                    )
+                    let tint = brandColor.color(for: scheme)
+                    ZStack {
+                        if frame.rippleOpacity > 0.002 {
+                            let expandedRadii = RectangleCornerRadii(
+                                topLeading: cornerRadii.topLeading + frame.rippleSpread,
+                                bottomLeading: cornerRadii.bottomLeading + frame.rippleSpread,
+                                bottomTrailing: cornerRadii.bottomTrailing + frame.rippleSpread,
+                                topTrailing: cornerRadii.topTrailing + frame.rippleSpread
+                            )
+                            UnevenRoundedRectangle(cornerRadii: expandedRadii, style: .circular)
+                                .stroke(tint.opacity(frame.rippleOpacity), lineWidth: frame.rippleLineWidth)
+                                .padding(-frame.rippleSpread)
+                        }
+                        if frame.borderOpacity > 0.002 {
+                            UnevenRoundedRectangle(cornerRadii: cornerRadii, style: .circular)
+                                .strokeBorder(tint.opacity(frame.borderOpacity), lineWidth: 1.5)
+                        }
+                    }
+                    .accessibilityIdentifier("reply-reveal-ripple-" + messageID)
+                }
+            }
+        }
+        .allowsHitTesting(false)
+        .onAppear {
+            if let matched, matched.token != lastPlayedToken,
+               Date().timeIntervalSince(matched.triggeredAt) < 0.25 {
+                startRipple(token: matched.token)
+            }
+        }
+        .onChange(of: matched?.token) { _, newToken in
+            guard let newToken, newToken != lastPlayedToken else { return }
+            startRipple(token: newToken)
+        }
+        .task(id: activeToken) {
+            guard activeToken != nil else { return }
+            do {
+                try await Task.sleep(for: .milliseconds(Int((ReplyRevealRippleFrame.duration + 0.05) * 1000)))
+            } catch {
+                return
+            }
+            activeStartDate = nil
+            activeToken = nil
+        }
+    }
+
+    private func startRipple(token: UUID) {
+        lastPlayedToken = token
+        activeStartDate = Date()
+        activeToken = token
+    }
+}
+
 @MainActor
 private final class TranscriptViewport {
+    let revealHighlight = ReplyRevealHighlightState()
     enum AutoLoadDirection {
         case older
         case newer
@@ -1782,6 +1928,7 @@ private final class TranscriptViewport {
 
     func revealReply(_ id: String, reduceMotion: Bool) {
         cancelReadingAnchor()
+        revealHighlight.clear()
         followsLatestContent = false
         readerMoved = true
         isLiveScrolling = false
@@ -1803,6 +1950,7 @@ private final class TranscriptViewport {
             guard !Task.isCancelled else { return }
             self.animatingReply = false
             self.restoreReadingPosition(layoutIfNeeded: true)
+            self.revealHighlight.trigger(messageID: id)
             for _ in 0..<30 {
                 do { try await Task.sleep(for: .milliseconds(30)) } catch { return }
                 self.restoreReadingPosition(layoutIfNeeded: true)
@@ -2979,6 +3127,13 @@ private struct ChatBubble: View {
                                                 bubbleShape.fill(model.brandColor.userBubbleTint(for: scheme))
                                             }
                                     }
+                                    .overlay {
+                                        ReplyRevealRippleOverlay(
+                                            messageID: item.id,
+                                            cornerRadii: grouping.cornerRadii(for: .trailing),
+                                            brandColor: model.brandColor
+                                        )
+                                    }
                                     .overlay(alignment: .bottomLeading) {
                                         ChatReactionBadge(
                                             emoji: item.agentReaction,
@@ -3037,6 +3192,13 @@ private struct ChatBubble: View {
                         .background {
                             bubbleShape.fill(SolidWindowPalette.chatBubble(scheme))
                         }
+                        .overlay {
+                            ReplyRevealRippleOverlay(
+                                messageID: item.id,
+                                cornerRadii: grouping.cornerRadii(for: .leading),
+                                brandColor: model.brandColor
+                            )
+                        }
                         .overlay(alignment: .bottomTrailing) {
                             userReactionBadge
                         }
@@ -3089,6 +3251,13 @@ private struct ChatBubble: View {
                         .padding(.vertical, AgentLayout.messageVerticalInset)
                         .background {
                             bubbleShape.fill(SolidWindowPalette.chatBubble(scheme))
+                        }
+                        .overlay {
+                            ReplyRevealRippleOverlay(
+                                messageID: item.id,
+                                cornerRadii: grouping.cornerRadii(for: .leading),
+                                brandColor: model.brandColor
+                            )
                         }
                         .overlay(alignment: .bottomTrailing) {
                             userReactionBadge
