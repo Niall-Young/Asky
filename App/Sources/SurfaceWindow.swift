@@ -692,20 +692,16 @@ enum SolidWindowPalette {
     }
 
     /// Interactive option rows inside solid assistant form bubbles.
+    /// Unselected rows use the same crisp fill as form inputs so they never read as washed out;
+    /// only hover tints the surface, and selected rows stay elevated in dark mode.
     static func chatFormOptionFill(_ scheme: ColorScheme, active: Bool, selected: Bool, hovered: Bool) -> Color {
-        if !active {
-            if selected {
-                return scheme == .dark ? gray(0x2A) : gray(0xFF)
-            }
-            return scheme == .dark ? gray(0x1F) : gray(0xF9)
-        }
         if selected {
             return scheme == .dark ? gray(0x2F) : gray(0xFF)
         }
-        if hovered {
-            return scheme == .dark ? gray(0x2A) : gray(0xFB)
+        if hovered && active {
+            return scheme == .dark ? gray(0x2A) : gray(0xF6)
         }
-        return scheme == .dark ? gray(0x1F) : gray(0xF9)
+        return inputBackground(scheme)
     }
 
     /// Subtle outer border for borderless solid windows so edges stay defined over similar desktops.

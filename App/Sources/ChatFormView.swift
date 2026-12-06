@@ -346,7 +346,7 @@ private struct ChatFormOptionRow: View {
         let boost: Double = contrast == .increased ? 0.16 : 0
         let base: Double
         if hovered && active {
-            base = scheme == .dark ? 0.24 : 0.22
+            base = scheme == .dark ? 0.36 : 0.34
         } else if dimmed || !active {
             base = scheme == .dark ? 0.10 : 0.09
         } else {
