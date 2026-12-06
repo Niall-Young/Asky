@@ -1245,6 +1245,16 @@ private final class SettingsPromptTextView: NSTextView {
         return accepted
     }
 
+    override func cursorUpdate(with event: NSEvent) {
+        guard !ActionArrowCursor.applyIfCovered(event, in: window) else { return }
+        super.cursorUpdate(with: event)
+    }
+
+    override func mouseMoved(with event: NSEvent) {
+        guard !ActionArrowCursor.applyIfCovered(event, in: window) else { return }
+        super.mouseMoved(with: event)
+    }
+
     override func draw(_ dirtyRect: NSRect) {
         super.draw(dirtyRect)
         guard string.isEmpty, !hasMarkedText(), !placeholder.isEmpty else { return }

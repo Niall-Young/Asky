@@ -4060,7 +4060,6 @@ private struct ReasoningEffortMenu: View {
             }
             .frame(width: trackWidth, height: Self.trackHeight)
             .contentShape(Capsule())
-            .actionArrowCursor()
             .onContinuousHover { phase in
                 switch phase {
                 case .active(let location):
@@ -4132,6 +4131,7 @@ private struct ReasoningEffortMenu: View {
         .padding(.top, Self.topPadding)
         .padding(.bottom, Self.bottomPadding)
         .frame(width: menuWidth, height: Self.height)
+        .actionArrowCursor()
         .onAppear {
             if isMax {
                 triggerMaxSurge(delayMilliseconds: 120)

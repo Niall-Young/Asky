@@ -461,7 +461,16 @@ private final class UserInlineTagTextView: NSTextView {
         return (attachment, rect)
     }
 
+    override func cursorUpdate(with event: NSEvent) {
+        guard !ActionArrowCursor.applyIfCovered(event, in: window) else { return }
+        super.cursorUpdate(with: event)
+    }
+
     override func mouseMoved(with event: NSEvent) {
+        if ActionArrowCursor.applyIfCovered(event, in: window) {
+            toolTip = nil
+            return
+        }
         if let (tag, _) = tagAt(windowPoint: event.locationInWindow) {
             toolTip = tag.kind.helpText
             if tag.kind.supportsBubbleAction {

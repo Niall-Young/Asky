@@ -313,6 +313,11 @@ private final class ComposerTextView: NSTextView {
         super.cursorUpdate(with: event)
     }
 
+    override func mouseMoved(with event: NSEvent) {
+        guard !ActionArrowCursor.applyIfCovered(event, in: window) else { return }
+        super.mouseMoved(with: event)
+    }
+
     override func mouseDown(with event: NSEvent) {
         onUserInteract()
         super.mouseDown(with: event)
