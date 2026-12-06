@@ -183,20 +183,21 @@ private enum PluginSettingsRegression {
                   let cancel = dialogButtons.first(where: { $0.title == cancelTitle }) else {
                 throw NSError(domain: "PluginSettings", code: 5, userInfo: [NSLocalizedDescriptionKey: "Missing primary/cancel dialog buttons"])
             }
-            let primaryFrame = primary.convert(primary.bounds, to: nil)
-            let cancelFrame = cancel.convert(cancel.bounds, to: nil)
+            let primaryFrame = primary.convert(primary.bounds, to: targetWindow.contentView)
+            let cancelFrame = cancel.convert(cancel.bounds, to: targetWindow.contentView)
             try require(abs(primaryFrame.midY - cancelFrame.midY) < 1,
                         "dialog action buttons must align horizontally")
             try require(cancelFrame.maxX < primaryFrame.minX,
                         "cancel button must sit to the left of primary action")
-            try require(abs((primaryFrame.minX - cancelFrame.maxX) - AppDialogLayout.buttonRowSpacing) < 2,
-                        "horizontal dialog buttons must keep 12pt spacing")
-            try require(abs(primaryFrame.width - cancelFrame.width) < 1.5,
-                        "horizontal dialog buttons must share equal width")
-            try require(abs((cancelFrame.width + primaryFrame.width + AppDialogLayout.buttonRowSpacing) - (card.width - 40)) < 4,
-                        "horizontal dialog buttons must span the dialog content width")
-            try require(primaryFrame.height >= 35 && cancelFrame.height >= 35,
-                        "dialog action buttons must use the larger 36pt height")
+            try require(abs((primaryFrame.minX - cancelFrame.maxX) - AppDialogLayout.cardButtonRowSpacing) < 2,
+                        "horizontal dialog buttons must keep 10pt spacing")
+            try require(abs(primaryFrame.maxX - (card.maxX - 20)) < 2,
+                        "primary dialog button must align to the trailing edge")
+            try require(cancelFrame.minX > card.midX,
+                        "dialog action buttons must sit compactly in the bottom-right corner rather than spanning full width")
+            try require(abs(primaryFrame.height - AppDialogLayout.cardButtonHeight) < 2 &&
+                        abs(cancelFrame.height - AppDialogLayout.cardButtonHeight) < 2,
+                        "dialog action buttons must use the compact 32pt height")
         }
         try checkDialogCenter()
         try checkDialogChrome(in: overlay, in: window,

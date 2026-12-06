@@ -241,10 +241,12 @@ private struct AppDialogNativeGlassActionButton: NSViewRepresentable {
     @Environment(\.colorScheme) private var scheme
 
     private var isCompact: Bool {
-        if case .flexible(_, let height) = sizing {
+        switch sizing {
+        case .flexible(_, let height):
             return height <= 34
+        case .deterministic(_, _, _, let glassHeight, _):
+            return glassHeight <= 34
         }
-        return false
     }
 
     private var buttonFont: NSFont {
@@ -317,10 +319,12 @@ private struct AppDialogLegacyActionButton: NSViewRepresentable {
     @Environment(\.colorScheme) private var scheme
 
     private var isCompact: Bool {
-        if case .flexible(_, let height) = sizing {
+        switch sizing {
+        case .flexible(_, let height):
             return height <= 34
+        case .deterministic(_, _, _, _, let legacyHeight):
+            return legacyHeight <= 34
         }
-        return false
     }
 
     private var buttonFont: NSFont {

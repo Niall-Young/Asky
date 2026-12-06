@@ -13,7 +13,7 @@ extension View {
     }
 }
 
-/// Shared layout for centered Settings dialogs: circular glass close header, body, and horizontal native actions.
+/// Shared layout for centered Settings dialogs: circular close header, body, and trailing native actions.
 struct SettingsDialogScaffold<Content: View>: View {
     let title: String
     let width: CGFloat
@@ -61,7 +61,7 @@ struct SettingsDialogHeader: View {
     }
 }
 
-/// Horizontal row of equal-width native dialog actions: neutral cancel on the left, prominent primary on the right.
+/// Trailing-aligned row of compact native dialog actions: neutral cancel on the left, prominent primary on the right.
 struct SettingsDialogActions: View {
     let primaryTitle: String
     var primaryDisabled: Bool = false
@@ -70,12 +70,11 @@ struct SettingsDialogActions: View {
     let cancelAction: () -> Void
 
     var body: some View {
-        HStack(spacing: AppDialogLayout.buttonRowSpacing) {
+        HStack(spacing: AppDialogLayout.cardButtonRowSpacing) {
+            Spacer(minLength: 0)
             SettingsDialogActionButton(cancelTitle, prominent: false, keyEquivalent: "\u{1b}", action: cancelAction)
-                .frame(maxWidth: .infinity)
                 .accessibilityLabel(cancelTitle)
             SettingsDialogActionButton(primaryTitle, prominent: true, keyEquivalent: "\r", action: primaryAction)
-                .frame(maxWidth: .infinity)
                 .disabled(primaryDisabled)
                 .accessibilityLabel(primaryTitle)
         }
@@ -194,6 +193,13 @@ private struct SettingsDialogActionButton: View {
             title,
             role: prominent ? .prominent : .neutral,
             keyEquivalent: keyEquivalent,
+            sizing: .deterministic(
+                glassPadding: 36,
+                legacyPadding: 36,
+                minWidth: 76,
+                glassHeight: AppDialogLayout.cardButtonHeight,
+                legacyHeight: AppDialogLayout.cardButtonHeight
+            ),
             action: action
         )
     }
@@ -204,6 +210,7 @@ private struct SettingsDialogSurface: ViewModifier {
     @Environment(\.colorScheme) private var scheme
 
     func body(content: Content) -> some View {
+        let shape = RoundedRectangle(cornerRadius: 24, style: .continuous)
         content
             .padding(.horizontal, 20)
             .padding(.top, 18)
@@ -212,8 +219,13 @@ private struct SettingsDialogSurface: ViewModifier {
             .font(.system(size: 14))
             .foregroundStyle(ThemeColor.kText)
             .tint(SettingsPalette.switchTint(scheme))
-            .nativeGlassBackground(in: RoundedRectangle(cornerRadius: 24, style: .continuous))
-            .legacyFloatingShadow(radius: 22, y: 10)
+            .solidWindowBackground(in: shape)
+            .shadow(
+                color: Color.black.opacity(scheme == .dark ? 0.45 : 0.14),
+                radius: 22,
+                x: 0,
+                y: 10
+            )
     }
 }
 
