@@ -195,17 +195,20 @@ final class AgentWindowController {
 
 enum AgentLayout {
     // Figma UI page 22:293, new chat 43:1072, conversation 42:761.
-    // The window keeps the shared 26 pt shell radius. Edge margins are one global inset
-    // (header controls, transcript column and composer) instead of concentric corners,
-    // so the header, the bubbles and the composer share the same breathing room.
-    static let globalMargin: CGFloat = 24
+    // Concentric shell geometry:
+    // - Window outer radius: 36 pt
+    // - Header controls: 36 pt circle/capsule (r = 18) + 18 pt inset = 36 pt
+    // - Transcript column: shares the 18 pt horizontal inset with header controls
+    // - Expanded composer: 28 pt buttons (r = 14) + 10 pt toolbar inset = 24 pt corner radius,
+    //   with 12 pt edge inset (horizontal & bottom) -> 24 + 12 = 36 pt concentric with the window
+    // - Collapsed empty-state composer: 48 pt true capsule (r = 24), matching the expanded radius
+    static let radius: CGFloat = 36
     static let headerControlSize: CGFloat = 36
-    static let headerControlInset: CGFloat = globalMargin
-    static let radius: CGFloat = LauncherLayout.shellCornerRadius
+    static let headerControlInset: CGFloat = radius - headerControlSize / 2
     static let message = TextStyle(size: 14, weight: 400, mode: .default)
     static let headerHeight: CGFloat = 60
     static let toastTopInset: CGFloat = headerControlSize + headerControlInset
-    static let contentHorizontalPadding: CGFloat = globalMargin
+    static let contentHorizontalPadding: CGFloat = headerControlInset
     static let contentMaxWidth: CGFloat = 600
     static let defaultContentWidth: CGFloat = WindowMetrics.agentWidth - contentHorizontalPadding * 2
     static let sideActionSpacing: CGFloat = 8
@@ -217,12 +220,14 @@ enum AgentLayout {
     /// Exact half of a single-line text bubble (19 pt optically centered text + 24 pt vertical padding = 43 pt),
     /// so single-line bubbles form a true capsule and multi-line bubbles reuse the same radius.
     static let bubbleCornerRadius: CGFloat = 21.5
-    static let composerBottomPadding: CGFloat = globalMargin
-    /// Expanded composer keeps concentric corners with the round buttons inside it
-    /// (24 pt outer radius = 10 pt toolbar inset + 14 pt button radius).
+    /// Expanded composer keeps concentric corners with both the round buttons inside it
+    /// (24 pt outer radius = 10 pt toolbar inset + 14 pt button radius) and the 36 pt window shell
+    /// (12 pt edge inset + 24 pt composer radius = 36 pt).
     static let composerButtonSize: CGFloat = 28
     static let expandedComposerToolbarInset: CGFloat = 10
     static var composerCornerRadius: CGFloat { expandedComposerToolbarInset + composerButtonSize / 2 }
+    static var composerEdgeInset: CGFloat { radius - composerCornerRadius }
+    static var composerBottomPadding: CGFloat { composerEdgeInset }
     static let expandedComposerMinEditorHeight: CGFloat = 48
     static let expandedComposerTopPadding: CGFloat = 14
     static let expandedComposerEditorBottomPadding: CGFloat = 48
@@ -3636,7 +3641,7 @@ private struct Composer: View {
             .accessibilityIdentifier("agent-composer-shell")
             .onHover { isComposerHovered = $0 }
             .frame(maxWidth: isCompact ? AgentLayout.compactComposerMaxWidth : AgentLayout.contentMaxWidth)
-            .padding(.horizontal, AgentLayout.contentHorizontalPadding)
+            .padding(.horizontal, AgentLayout.composerEdgeInset)
             .padding(.bottom, AgentLayout.composerBottomPadding)
             .animation(ComposerMorphMotion.animation(isCompact: isCompact, reduceMotion: reduceMotion), value: isCompact)
             .animation(ComposerCardMotion.heightAnimation(reduceMotion: reduceMotion), value: cardsExtraHeight)
