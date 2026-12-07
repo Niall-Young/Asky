@@ -2991,6 +2991,7 @@ private struct ChatSideIconButton<Icon: View>: View {
 
 private struct ChatMoreButton: View {
     let isActive: Bool
+    var isHiddenForOverlay: Bool = false
     let action: () -> Void
 
     var body: some View {
@@ -2998,6 +2999,8 @@ private struct ChatMoreButton: View {
             Image(mingCute: "ellipsis.vertical", size: ChatSideActionButtonLayout.iconSize)
                 .rotationEffect(.degrees(90))
         }
+        .opacity(isHiddenForOverlay ? 0 : 1)
+        .allowsHitTesting(!isHiddenForOverlay)
     }
 }
 
@@ -3092,11 +3095,12 @@ private struct AssistantSideActionBar: View {
     private var moreTarget: ChatBubblePopoverTarget { .assistantMore(messageID: messageID) }
     private var isEmojiOpen: Bool { bubblePopover.isActive(emojiTarget) }
     private var isMoreOpen: Bool { bubblePopover.isActive(moreTarget) }
+    private var isMoreOverlayMounted: Bool { bubblePopover.isMorphOverlayMounted(moreTarget) }
 
     var body: some View {
         ChatBubbleSideActionShell(
             width: Self.width, height: Self.height,
-            forceVisible: isEmojiOpen || isMoreOpen || actionFocused,
+            forceVisible: isEmojiOpen || isMoreOpen || isMoreOverlayMounted || actionFocused,
             hoverState: hoverState
         ) {
             ChatSideIconButton(label: NSLocalizedString("贴表情", comment: ""), isActive: isEmojiOpen) {
@@ -3123,8 +3127,8 @@ private struct AssistantSideActionBar: View {
             }
             .focused($actionFocused)
 
-            ChatMoreButton(isActive: isMoreOpen) {
-                guard let anchor = moreAnchor.swiftUIFrameInWindow() else { return }
+            ChatMoreButton(isActive: isMoreOpen, isHiddenForOverlay: isMoreOpen || isMoreOverlayMounted) {
+                guard !isMoreOverlayMounted, let anchor = moreAnchor.swiftUIFrameInWindow() else { return }
                 bubblePopover.toggle(
                     moreTarget,
                     anchor: anchor,
@@ -3156,15 +3160,16 @@ private struct UserSideActionBar: View {
 
     private var moreTarget: ChatBubblePopoverTarget { .userMore(messageID: messageID) }
     private var isMoreOpen: Bool { bubblePopover.isActive(moreTarget) }
+    private var isMoreOverlayMounted: Bool { bubblePopover.isMorphOverlayMounted(moreTarget) }
 
     var body: some View {
         ChatBubbleSideActionShell(
             width: Self.width, height: Self.height,
-            forceVisible: isMoreOpen || actionFocused || copyFeedbackID != nil,
+            forceVisible: isMoreOpen || isMoreOverlayMounted || actionFocused || copyFeedbackID != nil,
             hoverState: hoverState
         ) {
-            ChatMoreButton(isActive: isMoreOpen) {
-                guard let anchor = moreAnchor.swiftUIFrameInWindow() else { return }
+            ChatMoreButton(isActive: isMoreOpen, isHiddenForOverlay: isMoreOpen || isMoreOverlayMounted) {
+                guard !isMoreOverlayMounted, let anchor = moreAnchor.swiftUIFrameInWindow() else { return }
                 bubblePopover.toggle(
                     moreTarget,
                     anchor: anchor,

@@ -50,6 +50,7 @@ final class LocalPopoverDismissMonitor {
     func start(
         views: @escaping @MainActor () -> [NSView?],
         dismissOnScroll: Bool = false,
+        onScrollDismiss: (@MainActor () -> Void)? = nil,
         dismiss: @escaping @MainActor () -> Void
     ) {
         stop()
@@ -60,7 +61,9 @@ final class LocalPopoverDismissMonitor {
             let window = event.window
             if event.type == .scrollWheel {
                 MainActor.assumeIsolated {
-                    if !Self.contains(point: point, in: window, views: views()) { dismiss() }
+                    if !Self.contains(point: point, in: window, views: views()) {
+                        (onScrollDismiss ?? dismiss)()
+                    }
                 }
                 return event
             }

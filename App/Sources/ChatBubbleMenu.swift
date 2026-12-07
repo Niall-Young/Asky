@@ -12,6 +12,13 @@ enum ChatBubblePopoverTarget: Hashable {
         case .emojiPicker(let id), .assistantMore(let id), .userMore(let id): id
         }
     }
+
+    var isMoreMenu: Bool {
+        switch self {
+        case .assistantMore, .userMore: true
+        case .emojiPicker: false
+        }
+    }
 }
 
 enum ChatBubblePopoverPayload {
@@ -25,6 +32,9 @@ final class ChatBubblePopoverController {
     private(set) var target: ChatBubblePopoverTarget?
     private(set) var anchorRect: CGRect?
     @ObservationIgnored private(set) var payload: ChatBubblePopoverPayload?
+    /// Tracks a morphing "more" menu while mounted (including its close contraction)
+    /// so the underlying trigger stays hidden until teardown completes.
+    private(set) var mountedMoreTarget: ChatBubblePopoverTarget?
 
     func toggle(_ target: ChatBubblePopoverTarget, anchor: CGRect, payload: ChatBubblePopoverPayload) {
         if self.target == target {
@@ -42,12 +52,20 @@ final class ChatBubblePopoverController {
         payload = nil
     }
 
+    func setMorphOverlayMounted(_ target: ChatBubblePopoverTarget?) {
+        mountedMoreTarget = target
+    }
+
     func isActive(_ target: ChatBubblePopoverTarget) -> Bool {
         self.target == target
     }
 
+    func isMorphOverlayMounted(_ target: ChatBubblePopoverTarget) -> Bool {
+        mountedMoreTarget == target
+    }
+
     func isActive(for messageID: String) -> Bool {
-        target?.messageID == messageID
+        target?.messageID == messageID || mountedMoreTarget?.messageID == messageID
     }
 }
 
@@ -95,109 +113,160 @@ struct ChatBubblePopoverPresentation: ViewModifier {
     @State private var expandedPanelView = AppDialogWeakViewBox()
     @State private var measuredSize: CGSize = .zero
     @State private var emojiPickerExpanded = false
+    @State private var morphTarget: ChatBubblePopoverTarget?
+    @State private var morphAnchor: CGRect?
+    @State private var morphPayload: ChatBubblePopoverPayload?
+    @State private var isMorphExpanded = false
+    @State private var isMorphClosing = false
+    @State private var morphSessionID = UUID()
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.colorSchemeContrast) private var contrast
+
+    private var useNativeLiquidGlass: Bool {
+        if #available(macOS 26, *) {
+            return !SurfaceCompatibility.useLegacyMaterial && !reduceTransparency && contrast != .increased
+        }
+        return false
+    }
+
+    private var morphAnimation: Animation? {
+        guard !reduceMotion else { return nil }
+        return isMorphExpanded ? SettingsChoiceLayout.openAnimation : SettingsChoiceLayout.closeAnimation
+    }
+
+    private var isEmojiTargetActive: Bool {
+        if case .emojiPicker = controller.target { return true }
+        return false
+    }
 
     func body(content: Content) -> some View {
         content
             .overlay {
                 GeometryReader { geometry in
-                    AnchoredOverlayLayout {
-                        if let target = controller.target,
-                           let payload = controller.payload,
-                           let trigger = controller.anchorRect {
-                            let menuSize = effectiveSize(for: target)
-                            let placement = menuPlacement(
-                                for: target,
-                                trigger: trigger,
-                                menuSize: menuSize,
-                                container: geometry.size
-                            )
-                            let anchorPoint = AnchoredPopoverMotion.anchor(
-                                for: trigger,
-                                menuOrigin: placement.origin,
-                                menuSize: menuSize,
-                                placedAbove: placement.placedAbove
-                            )
-
-                            if case .emojiPicker(let selectedEmoji, let accentColor, let onSelect) = payload,
-                               emojiPickerExpanded {
-                                let panelLayout = expandedEmojiPanelLayout(
-                                    quickBarOrigin: placement.origin,
-                                    quickBarSize: menuSize,
+                    ZStack(alignment: .topLeading) {
+                        AnchoredOverlayLayout {
+                            if let target = controller.target,
+                               !target.isMoreMenu,
+                               let payload = controller.payload,
+                               let trigger = controller.anchorRect {
+                                let menuSize = effectiveSize(for: target)
+                                let placement = menuPlacement(
+                                    for: target,
+                                    trigger: trigger,
+                                    menuSize: menuSize,
                                     container: geometry.size
                                 )
-                                let panelAnchor = AnchoredPopoverMotion.anchor(
-                                    for: CGRect(origin: placement.origin, size: menuSize),
-                                    menuOrigin: panelLayout.origin,
-                                    menuSize: panelLayout.size,
-                                    placedAbove: panelLayout.placedAbove
+                                let anchorPoint = AnchoredPopoverMotion.anchor(
+                                    for: trigger,
+                                    menuOrigin: placement.origin,
+                                    menuSize: menuSize,
+                                    placedAbove: placement.placedAbove
                                 )
-                                ChatEmojiFullPickerView(
-                                    selectedEmoji: selectedEmoji,
-                                    accentColor: accentColor,
-                                    panelHeight: panelLayout.size.height,
-                                    onSelect: { emoji in
-                                        controller.dismiss()
-                                        onSelect(emoji)
-                                    }
-                                )
-                                .nativeGlassBackground(in: RoundedRectangle(cornerRadius: 18))
-                                .legacyFloatingShadow()
-                                .background(AppDialogViewReader(box: expandedPanelView).allowsHitTesting(false))
-                                .fixedSize()
-                                .anchoredOverlayOrigin(panelLayout.origin)
-                                .transition(
-                                    AnchoredPopoverMotion.transition(
-                                        anchor: panelAnchor,
-                                        placedAbove: panelLayout.placedAbove,
-                                        reduceMotion: reduceMotion
-                                    )
-                                )
-                                .zIndex(1)
-                            }
 
-                            popoverContent(for: payload)
-                                .background(AppDialogViewReader(box: menuView).allowsHitTesting(false))
-                                .fixedSize()
-                                .onGeometryChange(for: CGSize.self) { $0.size } action: { measuredSize = $0 }
-                                .anchoredOverlayOrigin(placement.origin)
-                                .transition(
-                                    AnchoredPopoverMotion.transition(
-                                        anchor: anchorPoint,
-                                        placedAbove: placement.placedAbove,
-                                        reduceMotion: reduceMotion
+                                if case .emojiPicker(let selectedEmoji, let accentColor, let onSelect) = payload,
+                                   emojiPickerExpanded {
+                                    let panelLayout = expandedEmojiPanelLayout(
+                                        quickBarOrigin: placement.origin,
+                                        quickBarSize: menuSize,
+                                        container: geometry.size
                                     )
-                                )
-                                .id(target)
-                                .zIndex(2)
+                                    let panelAnchor = AnchoredPopoverMotion.anchor(
+                                        for: CGRect(origin: placement.origin, size: menuSize),
+                                        menuOrigin: panelLayout.origin,
+                                        menuSize: panelLayout.size,
+                                        placedAbove: panelLayout.placedAbove
+                                    )
+                                    ChatEmojiFullPickerView(
+                                        selectedEmoji: selectedEmoji,
+                                        accentColor: accentColor,
+                                        panelHeight: panelLayout.size.height,
+                                        onSelect: { emoji in
+                                            controller.dismiss()
+                                            onSelect(emoji)
+                                        }
+                                    )
+                                    .nativeGlassBackground(in: RoundedRectangle(cornerRadius: 18))
+                                    .legacyFloatingShadow()
+                                    .background(AppDialogViewReader(box: expandedPanelView).allowsHitTesting(false))
+                                    .fixedSize()
+                                    .anchoredOverlayOrigin(panelLayout.origin)
+                                    .transition(
+                                        AnchoredPopoverMotion.transition(
+                                            anchor: panelAnchor,
+                                            placedAbove: panelLayout.placedAbove,
+                                            reduceMotion: reduceMotion
+                                        )
+                                    )
+                                    .zIndex(1)
+                                }
+
+                                popoverContent(for: payload)
+                                    .background(AppDialogViewReader(box: menuView).allowsHitTesting(false))
+                                    .fixedSize()
+                                    .onGeometryChange(for: CGSize.self) { $0.size } action: { measuredSize = $0 }
+                                    .anchoredOverlayOrigin(placement.origin)
+                                    .transition(
+                                        AnchoredPopoverMotion.transition(
+                                            anchor: anchorPoint,
+                                            placedAbove: placement.placedAbove,
+                                            reduceMotion: reduceMotion
+                                        )
+                                    )
+                                    .id(target)
+                                    .zIndex(2)
+                            }
+                        }
+                        .frame(width: geometry.size.width, height: geometry.size.height, alignment: .topLeading)
+                        .animation(
+                            AnchoredPopoverMotion.animation(
+                                isPresented: isEmojiTargetActive,
+                                reduceMotion: reduceMotion
+                            ),
+                            value: isEmojiTargetActive
+                        )
+                        .animation(
+                            AnchoredPopoverMotion.animation(
+                                isPresented: emojiPickerExpanded,
+                                reduceMotion: reduceMotion
+                            ),
+                            value: emojiPickerExpanded
+                        )
+
+                        if let target = morphTarget,
+                           let payload = morphPayload,
+                           let trigger = morphAnchor {
+                            morphingMoreMenuOverlay(
+                                target: target,
+                                payload: payload,
+                                trigger: trigger,
+                                containerSize: geometry.size
+                            )
                         }
                     }
                     .frame(width: geometry.size.width, height: geometry.size.height, alignment: .topLeading)
-                    .animation(
-                        AnchoredPopoverMotion.animation(
-                            isPresented: controller.target != nil,
-                            reduceMotion: reduceMotion
-                        ),
-                        value: controller.target
-                    )
-                    .animation(
-                        AnchoredPopoverMotion.animation(
-                            isPresented: emojiPickerExpanded,
-                            reduceMotion: reduceMotion
-                        ),
-                        value: emojiPickerExpanded
-                    )
                 }
-                .allowsHitTesting(controller.target != nil)
+                .allowsHitTesting(isEmojiTargetActive || (morphTarget != nil && !isMorphClosing))
             }
             .onChange(of: controller.target) { _, newTarget in
                 measuredSize = .zero
                 emojiPickerExpanded = false
-                if newTarget != nil {
+                if let newTarget {
                     if showingApprovalMenu { showingApprovalMenu = false }
-                    startMonitoring()
+                    if newTarget.isMoreMenu,
+                       let anchor = controller.anchorRect,
+                       let payload = controller.payload {
+                        openMorphMenu(target: newTarget, anchor: anchor, payload: payload)
+                    } else {
+                        teardownMorphMenuImmediately()
+                        startEmojiMonitoring()
+                    }
                 } else {
-                    stopMonitoring()
+                    if morphTarget != nil {
+                        dismissMorphMenu(animated: true)
+                    } else {
+                        stopMonitoring()
+                    }
                 }
             }
             .onChange(of: showingApprovalMenu) { _, shown in
@@ -207,18 +276,141 @@ struct ChatBubblePopoverPresentation: ViewModifier {
             }
             .onReceive(NotificationCenter.default.publisher(for: NSWindow.didResignKeyNotification)) { event in
                 if let owner = menuView.view?.window, event.object as? NSWindow === owner {
-                    controller.dismiss()
+                    dismissImmediately()
                 }
             }
             .onReceive(NotificationCenter.default.publisher(for: NSWindow.willCloseNotification)) { event in
                 if let owner = menuView.view?.window, event.object as? NSWindow === owner {
-                    controller.dismiss()
+                    dismissImmediately()
+                }
+            }
+            .onReceive(NotificationCenter.default.publisher(for: NSWindow.didResizeNotification)) { event in
+                if let owner = menuView.view?.window, event.object as? NSWindow === owner {
+                    dismissImmediately()
                 }
             }
             .onDisappear {
-                controller.dismiss()
-                stopMonitoring()
+                dismissImmediately()
             }
+    }
+
+    @ViewBuilder
+    private func morphingMoreMenuOverlay(
+        target: ChatBubblePopoverTarget,
+        payload: ChatBubblePopoverPayload,
+        trigger: CGRect,
+        containerSize: CGSize
+    ) -> some View {
+        let placement = morphMoreMenuPlacement(
+            for: target,
+            payload: payload,
+            trigger: trigger,
+            containerSize: containerSize
+        )
+        let targetWidth = isMorphExpanded ? placement.menuRect.width : trigger.width
+        let targetHeight = isMorphExpanded ? placement.menuRect.height : trigger.height
+        let shape = RoundedRectangle(cornerRadius: SettingsChoiceLayout.menuCornerRadius)
+
+        Group {
+            if #available(macOS 26, *), useNativeLiquidGlass {
+                GlassEffectContainer {
+                    // Keep a single live Liquid Glass surface whose bounds morph smoothly
+                    // between the 28 pt circular trigger (radius 14) and the 14 pt rounded menu.
+                    shape
+                        .fill(.clear)
+                        .frame(width: targetWidth, height: targetHeight)
+                        .glassEffect(.regular, in: shape)
+                        .overlay(alignment: placement.alignment) {
+                            ZStack(alignment: placement.alignment) {
+                                if isMorphExpanded {
+                                    morphMoreMenuContent(for: payload, size: placement.menuRect.size)
+                                        .transition(.opacity)
+                                } else {
+                                    collapsedMoreTrigger(size: trigger.size)
+                                        .transition(.opacity)
+                                }
+                            }
+                            .frame(width: targetWidth, height: targetHeight, alignment: placement.alignment)
+                            .clipShape(shape)
+                        }
+                        .glassEffect(.identity)
+                }
+                .frame(width: placement.menuRect.width, height: placement.menuRect.height, alignment: placement.alignment)
+            } else {
+                ZStack(alignment: placement.alignment) {
+                    if isMorphExpanded {
+                        morphMoreMenuContent(for: payload, size: placement.menuRect.size)
+                            .transition(.opacity)
+                    } else {
+                        collapsedMoreTrigger(size: trigger.size)
+                            .transition(.opacity)
+                    }
+                }
+                .frame(width: targetWidth, height: targetHeight, alignment: placement.alignment)
+                .clipShape(shape)
+                .nativeGlassBackground(in: shape)
+                .legacyFloatingShadow()
+                .frame(width: placement.menuRect.width, height: placement.menuRect.height, alignment: placement.alignment)
+            }
+        }
+        .background(AppDialogViewReader(box: menuView).allowsHitTesting(false))
+        .position(x: placement.menuRect.midX, y: placement.menuRect.midY)
+        .animation(morphAnimation, value: isMorphExpanded)
+    }
+
+    private func collapsedMoreTrigger(size: CGSize) -> some View {
+        Image(mingCute: "ellipsis.vertical", size: AgentMenuLayout.iconSize)
+            .rotationEffect(.degrees(90))
+            .foregroundStyle(ThemeColor("iconSubtlest"))
+            .frame(width: size.width, height: size.height)
+    }
+
+    @ViewBuilder
+    private func morphMoreMenuContent(for payload: ChatBubblePopoverPayload, size: CGSize) -> some View {
+        switch payload {
+        case .assistantMore(let timestamp, let onCopy, let onShare):
+            ChatBubbleMoreMenuView(timestamp: timestamp) {
+                ChatBubbleMoreRow(title: NSLocalizedString("复制", comment: "")) {
+                    dismissMorphMenu(animated: true)
+                    onCopy()
+                } icon: {
+                    Image("ChatCopy").resizable().scaledToFit()
+                        .frame(width: AgentMenuLayout.iconSize, height: AgentMenuLayout.iconSize)
+                }
+                .accessibilityIdentifier("bubble-more-copy")
+
+                ChatBubbleMoreRow(title: NSLocalizedString("分享", comment: "")) {
+                    dismissMorphMenu(animated: true)
+                    onShare()
+                } icon: {
+                    Image("ChatShare").resizable().scaledToFit()
+                        .frame(width: AgentMenuLayout.iconSize, height: AgentMenuLayout.iconSize)
+                }
+                .accessibilityIdentifier("bubble-more-share")
+            }
+            .frame(width: size.width, height: size.height)
+        case .userMore(let timestamp, let canDelete, let onReply, let onDelete):
+            ChatBubbleMoreMenuView(timestamp: timestamp) {
+                ChatBubbleMoreRow(title: NSLocalizedString("回复", comment: "")) {
+                    dismissMorphMenu(animated: true)
+                    onReply()
+                } icon: {
+                    Image(mingCute: "share_forward", size: AgentMenuLayout.iconSize)
+                }
+                .accessibilityIdentifier("bubble-more-reply")
+
+                ChatBubbleMoreRow(title: NSLocalizedString("删除", comment: ""), destructive: true, disabled: !canDelete) {
+                    dismissMorphMenu(animated: true)
+                    onDelete()
+                } icon: {
+                    Image(mingCute: "trash", size: AgentMenuLayout.iconSize)
+                }
+                .accessibilityIdentifier("bubble-more-delete")
+            }
+            .frame(width: size.width, height: size.height)
+        case .emojiPicker:
+            EmptyView()
+        }
     }
 
     @ViewBuilder
@@ -246,48 +438,8 @@ struct ChatBubblePopoverPresentation: ViewModifier {
             )
             .nativeGlassBackground(in: Capsule())
             .legacyFloatingShadow()
-        case .assistantMore(let timestamp, let onCopy, let onShare):
-            ChatBubbleMoreMenuView(timestamp: timestamp) {
-                ChatBubbleMoreRow(title: NSLocalizedString("复制", comment: "")) {
-                    controller.dismiss()
-                    onCopy()
-                } icon: {
-                    Image("ChatCopy").resizable().scaledToFit()
-                        .frame(width: AgentMenuLayout.iconSize, height: AgentMenuLayout.iconSize)
-                }
-                .accessibilityIdentifier("bubble-more-copy")
-
-                ChatBubbleMoreRow(title: NSLocalizedString("分享", comment: "")) {
-                    controller.dismiss()
-                    onShare()
-                } icon: {
-                    Image("ChatShare").resizable().scaledToFit()
-                        .frame(width: AgentMenuLayout.iconSize, height: AgentMenuLayout.iconSize)
-                }
-                .accessibilityIdentifier("bubble-more-share")
-            }
-            .nativeGlassBackground(in: RoundedRectangle(cornerRadius: AgentMenuLayout.cornerRadius))
-            .legacyFloatingShadow()
-        case .userMore(let timestamp, let canDelete, let onReply, let onDelete):
-            ChatBubbleMoreMenuView(timestamp: timestamp) {
-                ChatBubbleMoreRow(title: NSLocalizedString("回复", comment: "")) {
-                    controller.dismiss()
-                    onReply()
-                } icon: {
-                    Image(mingCute: "share_forward", size: AgentMenuLayout.iconSize)
-                }
-                .accessibilityIdentifier("bubble-more-reply")
-
-                ChatBubbleMoreRow(title: NSLocalizedString("删除", comment: ""), destructive: true, disabled: !canDelete) {
-                    controller.dismiss()
-                    onDelete()
-                } icon: {
-                    Image(mingCute: "trash", size: AgentMenuLayout.iconSize)
-                }
-                .accessibilityIdentifier("bubble-more-delete")
-            }
-            .nativeGlassBackground(in: RoundedRectangle(cornerRadius: AgentMenuLayout.cornerRadius))
-            .legacyFloatingShadow()
+        case .assistantMore, .userMore:
+            EmptyView()
         }
     }
 
@@ -297,8 +449,138 @@ struct ChatBubblePopoverPresentation: ViewModifier {
         case .emojiPicker:
             return CGSize(width: 244, height: 40)
         case .assistantMore, .userMore:
-            return CGSize(width: AgentMenuLayout.width, height: 124)
+            return CGSize(width: AgentMenuLayout.width, height: ChatBubbleMoreMenuLayout.menuHeight(hasTimestamp: true, rowCount: 2))
         }
+    }
+
+    private func morphMoreMenuPlacement(
+        for target: ChatBubblePopoverTarget,
+        payload: ChatBubblePopoverPayload,
+        trigger: CGRect,
+        containerSize: CGSize
+    ) -> (menuRect: CGRect, alignment: Alignment) {
+        let margin = SettingsChoiceLayout.edgeMargin
+        let menuWidth = max(AgentMenuLayout.width, trigger.width)
+        let hasTimestamp: Bool
+        switch payload {
+        case .assistantMore(let timestamp, _, _), .userMore(let timestamp, _, _, _):
+            hasTimestamp = timestamp != nil
+        case .emojiPicker:
+            hasTimestamp = false
+        }
+        let menuHeight = max(trigger.height, ChatBubbleMoreMenuLayout.menuHeight(hasTimestamp: hasTimestamp, rowCount: 2))
+
+        let horizontal: HorizontalAlignment
+        let originX: CGFloat
+        if case .assistantMore = target {
+            if trigger.maxX - menuWidth >= margin {
+                horizontal = .trailing
+                originX = trigger.maxX - menuWidth
+            } else if trigger.minX + menuWidth <= containerSize.width - margin {
+                horizontal = .leading
+                originX = trigger.minX
+            } else {
+                horizontal = .trailing
+                originX = max(margin, min(containerSize.width - margin - menuWidth, trigger.maxX - menuWidth))
+            }
+        } else {
+            if trigger.minX + menuWidth <= containerSize.width - margin {
+                horizontal = .leading
+                originX = trigger.minX
+            } else if trigger.maxX - menuWidth >= margin {
+                horizontal = .trailing
+                originX = trigger.maxX - menuWidth
+            } else {
+                horizontal = .leading
+                originX = max(margin, min(containerSize.width - margin - menuWidth, trigger.minX))
+            }
+        }
+
+        let topLimit = max(margin, headerHeight + 4)
+        let bottomLimit = containerSize.height - margin
+        let spaceBelow = max(trigger.height, bottomLimit - trigger.minY)
+        let spaceAbove = max(trigger.height, trigger.maxY - topLimit)
+        let expandsUpward = !(menuHeight <= spaceBelow || spaceBelow >= spaceAbove)
+        let vertical: VerticalAlignment = expandsUpward ? .bottom : .top
+        let rawOriginY = expandsUpward ? (trigger.maxY - menuHeight) : trigger.minY
+        let originY = max(topLimit, min(bottomLimit - menuHeight, rawOriginY))
+
+        return (
+            menuRect: CGRect(x: round(originX), y: round(originY), width: ceil(menuWidth), height: ceil(menuHeight)),
+            alignment: Alignment(horizontal: horizontal, vertical: vertical)
+        )
+    }
+
+    private func openMorphMenu(target: ChatBubblePopoverTarget, anchor: CGRect, payload: ChatBubblePopoverPayload) {
+        let nextID = UUID()
+        morphSessionID = nextID
+        isMorphClosing = false
+        isMorphExpanded = false
+        morphTarget = target
+        morphAnchor = anchor
+        morphPayload = payload
+        controller.setMorphOverlayMounted(target)
+        startMorphMonitoring()
+
+        if reduceMotion {
+            isMorphExpanded = true
+        } else {
+            // Wait one display frame so Core Animation commits the collapsed glass
+            // circle before GlassEffectContainer morphs it into the menu.
+            DispatchQueue.main.asyncAfter(deadline: .now() + SettingsChoiceLayout.openFrameDelay) {
+                guard morphSessionID == nextID, !isMorphClosing, morphTarget == target else { return }
+                withAnimation(SettingsChoiceLayout.openAnimation) {
+                    isMorphExpanded = true
+                }
+            }
+        }
+    }
+
+    private func dismissMorphMenu(animated: Bool) {
+        stopMonitoring()
+        if controller.target != nil {
+            controller.dismiss()
+        }
+        guard morphTarget != nil else { return }
+
+        let shouldAnimate = animated && !reduceMotion
+        if !shouldAnimate {
+            teardownMorphMenuImmediately()
+            return
+        }
+        guard !isMorphClosing else { return }
+
+        let closingID = morphSessionID
+        isMorphClosing = true
+        withAnimation(SettingsChoiceLayout.closeAnimation) {
+            isMorphExpanded = false
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + SettingsChoiceLayout.closeTeardownDelay) {
+            guard morphSessionID == closingID, isMorphClosing else { return }
+            isMorphClosing = false
+            morphTarget = nil
+            morphAnchor = nil
+            morphPayload = nil
+            controller.setMorphOverlayMounted(nil)
+        }
+    }
+
+    private func teardownMorphMenuImmediately() {
+        morphSessionID = UUID()
+        isMorphExpanded = false
+        isMorphClosing = false
+        morphTarget = nil
+        morphAnchor = nil
+        morphPayload = nil
+        controller.setMorphOverlayMounted(nil)
+    }
+
+    private func dismissImmediately() {
+        stopMonitoring()
+        if controller.target != nil {
+            controller.dismiss()
+        }
+        teardownMorphMenuImmediately()
     }
 
     private struct ExpandedEmojiPanelLayout {
@@ -406,7 +688,7 @@ struct ChatBubblePopoverPresentation: ViewModifier {
         return BubbleMenuPlacement(origin: CGPoint(x: x, y: y), placedAbove: placedAbove)
     }
 
-    private func startMonitoring() {
+    private func startEmojiMonitoring() {
         let box = menuView
         let panelBox = expandedPanelView
         let controller = self.controller
@@ -414,6 +696,16 @@ struct ChatBubblePopoverPresentation: ViewModifier {
             views: { [box.view, panelBox.view] },
             dismissOnScroll: true,
             dismiss: { controller.dismiss() }
+        )
+    }
+
+    private func startMorphMonitoring() {
+        let box = menuView
+        dismissMonitor.start(
+            views: { [box.view] },
+            dismissOnScroll: true,
+            onScrollDismiss: { dismissMorphMenu(animated: false) },
+            dismiss: { dismissMorphMenu(animated: true) }
         )
     }
 
@@ -704,6 +996,22 @@ private struct BubbleTimestampSchedule: TimelineSchedule {
     }
 }
 
+private enum ChatBubbleMoreMenuLayout {
+    static let timestampHeight: CGFloat = 28
+    static let dividerHeight: CGFloat = 1
+    static let dividerVerticalPadding: CGFloat = 3
+    static var dividerTotalHeight: CGFloat { dividerHeight + dividerVerticalPadding * 2 }
+
+    static func menuHeight(hasTimestamp: Bool, rowCount: Int) -> CGFloat {
+        let rows = CGFloat(rowCount)
+        let rowsHeight = rows * AgentMenuLayout.rowHeight + max(0, rows - 1) * AgentMenuLayout.rowSpacing
+        let headerHeight: CGFloat = hasTimestamp
+            ? (timestampHeight + dividerTotalHeight + AgentMenuLayout.rowSpacing * 2)
+            : 0
+        return AgentMenuLayout.padding * 2 + headerHeight + rowsHeight
+    }
+}
+
 private struct ChatBubbleMoreMenuView<Actions: View>: View {
     let timestamp: Date?
     @ViewBuilder let actions: () -> Actions
@@ -720,21 +1028,27 @@ private struct ChatBubbleMoreMenuView<Actions: View>: View {
                         .accessibilityIdentifier("bubble-more-timestamp")
                 }
                 .padding(.horizontal, AgentMenuLayout.rowHorizontalPadding)
-                .padding(.vertical, 6)
-                .frame(maxWidth: .infinity, alignment: .leading)
+                .frame(
+                    maxWidth: .infinity,
+                    minHeight: ChatBubbleMoreMenuLayout.timestampHeight,
+                    maxHeight: ChatBubbleMoreMenuLayout.timestampHeight,
+                    alignment: .leading
+                )
                 .contentShape(Rectangle())
                 .help(ChatCompletionTime.exact(timestamp))
 
                 Rectangle()
                     .fill(ThemeColor.kBorder)
-                    .frame(height: 1)
+                    .frame(height: ChatBubbleMoreMenuLayout.dividerHeight)
                     .padding(.horizontal, 8)
-                    .padding(.vertical, 3)
+                    .padding(.vertical, ChatBubbleMoreMenuLayout.dividerVerticalPadding)
             }
             actions()
         }
         .padding(AgentMenuLayout.padding)
         .frame(width: AgentMenuLayout.width)
+        .actionArrowCursor()
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("bubble-more-menu")
     }
 }
@@ -753,13 +1067,17 @@ private struct ChatBubbleMoreRow<Icon: View>: View {
                     .frame(width: AgentMenuLayout.iconSlotWidth, height: AgentMenuLayout.iconSize)
                 Text(title)
                     .font(AgentMenuLayout.rowFont)
+                    .lineLimit(1)
                 Spacer(minLength: 8)
             }
             .foregroundStyle(destructive ? ThemeColor.kTextNegative : ThemeColor.kText)
             .padding(.horizontal, AgentMenuLayout.rowHorizontalPadding)
             .frame(height: AgentMenuLayout.rowHeight)
         }
-        .buttonStyle(GlassRowButtonStyle(cornerRadius: AgentMenuLayout.rowCornerRadius))
+        .buttonStyle(SettingsChoiceRowButtonStyle(
+            keyboardHighlighted: false,
+            cornerRadius: SettingsChoiceLayout.rowCornerRadius
+        ))
         .disabled(disabled)
         .opacity(disabled ? 0.3 : 1)
     }
