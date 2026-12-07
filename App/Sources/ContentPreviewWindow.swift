@@ -5,6 +5,7 @@ import QuartzCore
 import SwiftUI
 import Theme
 import ToolService
+import WebKit
 
 /// An item in a multi-image gallery presented by `ContentPreviewWindow`.
 struct PreviewGalleryItem: Identifiable {
@@ -81,6 +82,8 @@ final class ContentPreviewWindow: NSWindowController, NSWindowDelegate {
         chromeState.fileURL = nil
         chromeState.canCopy = false
         chromeState.copiedFeedback = false
+        chromeState.supportsHTMLRender = false
+        chromeState.showingHTMLSource = false
         window.title = title
         zoomState.reset()
         install(PreviewImage(image: image, label: label, zoomState: zoomState), title: title, in: window)
@@ -125,9 +128,11 @@ final class ContentPreviewWindow: NSWindowController, NSWindowDelegate {
         chromeState.fileURL = file.url
         chromeState.canCopy = file.url.map(GeneratedFileService.canCopyTextContent(of:)) ?? false
         chromeState.copiedFeedback = false
+        chromeState.supportsHTMLRender = Self.isHTMLFile(file.url)
+        chromeState.showingHTMLSource = false
         window.title = title
         zoomState.reset()
-        install(PreviewFileView(file: file, label: title, zoomState: zoomState), title: title, in: window)
+        install(PreviewFileView(file: file, label: title, zoomState: zoomState, chromeState: chromeState), title: title, in: window)
         presentation.show(window, level: level)
     }
 
@@ -144,6 +149,8 @@ final class ContentPreviewWindow: NSWindowController, NSWindowDelegate {
         chromeState.fileURL = file.url
         chromeState.canCopy = file.url.map(GeneratedFileService.canCopyTextContent(of:)) ?? false
         chromeState.copiedFeedback = false
+        chromeState.supportsHTMLRender = Self.isHTMLFile(file.url)
+        chromeState.showingHTMLSource = false
         restoredFrame = nil
         zoomState.reset()
         panel.shortcut = shortcut
@@ -157,7 +164,7 @@ final class ContentPreviewWindow: NSWindowController, NSWindowDelegate {
             frame.origin = NSPoint(x: area.midX - frame.width / 2, y: area.midY - frame.height / 2)
             panel.setFrame(frame.integral, display: false)
         }
-        install(PreviewFileView(file: file, label: label, zoomState: zoomState), title: label, in: panel)
+        install(PreviewFileView(file: file, label: label, zoomState: zoomState, chromeState: chromeState), title: label, in: panel)
         owner.addChildWindow(panel, ordered: .above)
         panel.orderFrontRegardless()
         panel.makeKey()
@@ -182,6 +189,8 @@ final class ContentPreviewWindow: NSWindowController, NSWindowDelegate {
         chromeState.fileURL = item.file?.url
         chromeState.canCopy = false
         chromeState.copiedFeedback = false
+        chromeState.supportsHTMLRender = false
+        chromeState.showingHTMLSource = false
         window.title = title
     }
 
@@ -267,6 +276,8 @@ final class ContentPreviewWindow: NSWindowController, NSWindowDelegate {
         chromeState.fileURL = nil
         chromeState.canCopy = false
         chromeState.copiedFeedback = false
+        chromeState.supportsHTMLRender = false
+        chromeState.showingHTMLSource = false
         galleryState.clear()
         restoredFrame = nil
         zoomState.reset()
@@ -311,6 +322,11 @@ final class ContentPreviewWindow: NSWindowController, NSWindowDelegate {
         if let window { originPanel?.removeChildWindow(window) }
         originPanel = nil
         onBlur = nil
+    }
+
+    private static func isHTMLFile(_ url: URL?) -> Bool {
+        guard let ext = url?.pathExtension.lowercased() else { return false }
+        return ext == "html" || ext == "htm"
     }
 
     private static let frame = NSRect(x: 0, y: 0, width: 680, height: 560)
@@ -457,6 +473,8 @@ private final class PreviewChromeState {
     var fileURL: URL?
     var canCopy = false
     var copiedFeedback = false
+    var supportsHTMLRender = false
+    var showingHTMLSource = false
 }
 
 @MainActor
@@ -567,6 +585,25 @@ private struct PreviewWindowChrome<Content: View>: View {
                 .frame(maxWidth: .infinity, minHeight: 28, alignment: .leading)
                 .contentShape(.rect)
                 .background(PreviewHeaderDragArea(onDoubleClick: toggleExpand))
+
+                if chromeState.supportsHTMLRender {
+                    Button {
+                        chromeState.showingHTMLSource.toggle()
+                    } label: {
+                        Image(systemName: chromeState.showingHTMLSource ? "globe" : "chevron.left.forwardslash.chevron.right")
+                            .font(.system(size: 11.5, weight: .semibold))
+                            .foregroundStyle(ThemeColor.kIcon)
+                            .frame(width: 28, height: 28)
+                    }
+                    .buttonStyle(GlassCircleButtonStyle())
+                    .help(chromeState.showingHTMLSource
+                          ? NSLocalizedString("切换网页预览", comment: "")
+                          : NSLocalizedString("切换源码视图", comment: ""))
+                    .accessibilityLabel(chromeState.showingHTMLSource
+                                        ? NSLocalizedString("切换网页预览", comment: "")
+                                        : NSLocalizedString("切换源码视图", comment: ""))
+                    .accessibilityIdentifier("content-preview-html-toggle")
+                }
 
                 if chromeState.canCopy {
                     Button(action: copyContent) {
@@ -680,12 +717,14 @@ private struct PreviewFileView: View {
     let file: PreviewFile
     let label: String
     let zoomState: PreviewZoomState
+    var chromeState: PreviewChromeState? = nil
     @State private var result: Result<PreviewFile.Content, Error>?
 
-    init(file: PreviewFile, label: String, zoomState: PreviewZoomState) {
+    init(file: PreviewFile, label: String, zoomState: PreviewZoomState, chromeState: PreviewChromeState? = nil) {
         self.file = file
         self.label = label
         self.zoomState = zoomState
+        self.chromeState = chromeState
         if case .text(let text) = file {
             _result = State(initialValue: .success(.wrappedText(text)))
         }
@@ -693,39 +732,49 @@ private struct PreviewFileView: View {
 
     var body: some View {
         Group {
-            switch result {
-            case .success(.image(let image)):
-                PreviewImage(image: NSImage(cgImage: image, size: .zero), label: label, zoomState: zoomState)
-            case .success(.video(let url)):
-                NativeVideoPreview(url: url, autoPlay: true)
+            if let chromeState, chromeState.supportsHTMLRender, !chromeState.showingHTMLSource, let url = file.url {
+                NativeHTMLPreview(url: url)
                     .id(url)
-                    .clipShape(RoundedRectangle(cornerRadius: 12))
+                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .padding(.horizontal, 20)
                     .padding(.top, 4)
                     .padding(.bottom, 20)
-            case .success(.pdf(let url)):
-                NativePDFPreview(url: url)
-                    .id(url)
-                    .clipShape(RoundedRectangle(cornerRadius: 12))
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .padding(.horizontal, 20)
-                    .padding(.top, 4)
-                    .padding(.bottom, 20)
-            case .success(.richDocument(let url)):
-                PreviewRichDocument(url: url)
-                    .id(url)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-            case .success(.markdown(let text, let directory)):
-                PreviewMarkdown(text: text, directory: directory)
-            case .success(.plainText(let text, let highlights)):
-                PreviewPlainText(text: text, highlights: highlights)
-            case .success(.wrappedText(let text)):
-                PreviewWrappedText(text: text)
-            case .failure:
-                Text(NSLocalizedString("无法预览此文件", comment: ""))
-            case nil:
-                ProgressView().controlSize(.small)
+            } else {
+                switch result {
+                case .success(.image(let image)):
+                    PreviewImage(image: NSImage(cgImage: image, size: .zero), label: label, zoomState: zoomState)
+                case .success(.video(let url)):
+                    NativeVideoPreview(url: url, autoPlay: true)
+                        .id(url)
+                        .clipShape(RoundedRectangle(cornerRadius: 12))
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .padding(.horizontal, 20)
+                        .padding(.top, 4)
+                        .padding(.bottom, 20)
+                case .success(.pdf(let url)):
+                    NativePDFPreview(url: url)
+                        .id(url)
+                        .clipShape(RoundedRectangle(cornerRadius: 12))
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .padding(.horizontal, 20)
+                        .padding(.top, 4)
+                        .padding(.bottom, 20)
+                case .success(.richDocument(let url)):
+                    PreviewRichDocument(url: url)
+                        .id(url)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                case .success(.markdown(let text, let directory)):
+                    PreviewMarkdown(text: text, directory: directory)
+                case .success(.plainText(let text, let highlights)):
+                    PreviewPlainText(text: text, highlights: highlights)
+                case .success(.wrappedText(let text)):
+                    PreviewWrappedText(text: text)
+                case .failure:
+                    Text(NSLocalizedString("无法预览此文件", comment: ""))
+                case nil:
+                    ProgressView().controlSize(.small)
+                }
             }
         }
         .task {
@@ -1232,6 +1281,55 @@ struct NativeVideoPreview: NSViewRepresentable {
         view.player?.pause()
         view.player?.replaceCurrentItem(with: nil)
         view.player = nil
+    }
+}
+
+/// Sandboxed local WebKit viewer for `.html` / `.htm` files.
+private struct NativeHTMLPreview: NSViewRepresentable {
+    let url: URL
+
+    func makeNSView(context: Context) -> WKWebView {
+        let config = WKWebViewConfiguration()
+        config.websiteDataStore = .nonPersistent()
+        let view = WKWebView(frame: .zero, configuration: config)
+        view.navigationDelegate = context.coordinator
+        view.setValue(true, forKey: "drawsBackground")
+        context.coordinator.loadedURL = url
+        view.loadFileURL(url, allowingReadAccessTo: url.deletingLastPathComponent())
+        return view
+    }
+
+    func updateNSView(_ view: WKWebView, context: Context) {
+        guard context.coordinator.loadedURL != url else { return }
+        context.coordinator.loadedURL = url
+        view.loadFileURL(url, allowingReadAccessTo: url.deletingLastPathComponent())
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator() }
+
+    final class Coordinator: NSObject, WKNavigationDelegate {
+        var loadedURL: URL?
+
+        func webView(
+            _ webView: WKWebView,
+            decidePolicyFor navigationAction: WKNavigationAction,
+            decisionHandler: @escaping @MainActor @Sendable (WKNavigationActionPolicy) -> Void
+        ) {
+            guard let targetURL = navigationAction.request.url else {
+                decisionHandler(.allow)
+                return
+            }
+            let scheme = targetURL.scheme?.lowercased() ?? ""
+            if scheme == "file" || scheme == "about" || scheme == "data" || scheme == "blob" {
+                decisionHandler(.allow)
+            } else if navigationAction.navigationType == .linkActivated,
+                      ["http", "https", "mailto"].contains(scheme) {
+                _ = ToolService.openLauncherURL(targetURL)
+                decisionHandler(.cancel)
+            } else {
+                decisionHandler(.cancel)
+            }
+        }
     }
 }
 

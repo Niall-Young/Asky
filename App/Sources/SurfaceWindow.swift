@@ -588,6 +588,16 @@ enum SolidWindowPalette {
         return Color(.sRGB, red: value, green: value, blue: value, opacity: alpha)
     }
 
+    private static func srgb(_ hex: UInt32, alpha: Double = 1) -> Color {
+        Color(
+            .sRGB,
+            red: Double((hex >> 16) & 0xFF) / 255,
+            green: Double((hex >> 8) & 0xFF) / 255,
+            blue: Double(hex & 0xFF) / 255,
+            opacity: alpha
+        )
+    }
+
     /// Primary window canvas for AI chat: soft off-white (#FCFCFC) in light mode, lifted neutral dark gray (#1C1C1C) in dark mode.
     static func windowBackground(_ scheme: ColorScheme) -> Color {
         scheme == .dark ? gray(0x1C) : gray(0xFC)
@@ -772,6 +782,61 @@ enum SolidWindowPalette {
     /// Surface fill for sent dog-eared pasted-text note cards in chat bubbles.
     static func sentNoteCardFill(_ scheme: ColorScheme) -> Color {
         scheme == .dark ? gray(0x30) : gray(0xFC)
+    }
+
+    // MARK: - Generated File Cards
+
+    /// Soft lifted preview surface inside generated file cards (`backgroundPrimarySubtle` over `chatBubble`):
+    /// gentle light gray in Light Mode and warm lifted charcoal in Dark Mode (never pitch-black).
+    static func generatedFilePreviewFill(_ scheme: ColorScheme) -> Color {
+        scheme == .dark ? gray(0x31) : gray(0xEA)
+    }
+
+    /// Inline code pill fill inside miniature Markdown previews.
+    static func generatedFileInlineCodeFill(_ scheme: ColorScheme) -> Color {
+        scheme == .dark ? Color.white.opacity(0.09) : Color.black.opacity(0.06)
+    }
+
+    /// Subtle code-block well inside miniature Markdown previews.
+    static func generatedFileMarkdownCodeBlockFill(_ scheme: ColorScheme) -> Color {
+        scheme == .dark ? Color.white.opacity(0.05) : Color.black.opacity(0.04)
+    }
+
+    /// Muted line-number gutter ink inside source-code previews.
+    static func generatedFileCodeGutter(_ scheme: ColorScheme) -> Color {
+        scheme == .dark ? srgb(0x88909C) : srgb(0x76808C)
+    }
+
+    /// Subtle header shading and gridlines for CSV/TSV miniature table previews.
+    static func generatedFileTableHeaderFill(_ scheme: ColorScheme) -> Color {
+        scheme == .dark ? Color.white.opacity(0.06) : Color.black.opacity(0.045)
+    }
+
+    static func generatedFileTableGridBorder(_ scheme: ColorScheme) -> Color {
+        scheme == .dark ? Color.white.opacity(0.09) : Color.black.opacity(0.08)
+    }
+
+    /// Xcode-inspired syntax colors calibrated for light (`#EAEAEA`) and lifted dark (`#313131`) preview surfaces.
+    enum CodePreviewTokenRole: Sendable, Hashable {
+        case plain, comment, string, number, keyword, type, function, attribute, property, inserted, deleted, meta
+    }
+
+    static func codePreviewColor(for role: CodePreviewTokenRole, scheme: ColorScheme) -> Color {
+        let dark = scheme == .dark
+        switch role {
+        case .plain: return dark ? srgb(0xECEEF2) : srgb(0x1C1F24)
+        case .comment: return dark ? srgb(0x94A0AD) : srgb(0x636E7B)
+        case .string: return dark ? srgb(0x8CE09A) : srgb(0x1A7F37)
+        case .number: return dark ? srgb(0xE5D47A) : srgb(0x1C00CF)
+        case .keyword: return dark ? srgb(0xFF7AB2) : srgb(0x9B2393)
+        case .type: return dark ? srgb(0x6CE0FF) : srgb(0x0A5885)
+        case .function: return dark ? srgb(0xC39BFF) : srgb(0x6639BA)
+        case .attribute: return dark ? srgb(0xFFA657) : srgb(0x8A6300)
+        case .property: return dark ? srgb(0x82CCF0) : srgb(0x0E639C)
+        case .inserted: return dark ? srgb(0x75DC8A) : srgb(0x1A7F37)
+        case .deleted: return dark ? srgb(0xFF8B82) : srgb(0xB3261E)
+        case .meta: return dark ? srgb(0xC39BFF) : srgb(0x6639BA)
+        }
     }
 
     /// Surface fill for non-key ReminderBanner action capsules.

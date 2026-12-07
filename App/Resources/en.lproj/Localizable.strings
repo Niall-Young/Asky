@@ -967,3 +967,6 @@
 "无法复制此文件内容" = "Unable to copy file content";
 "生成文件目录" = "Generated files folder";
 "更改" = "Change";
+"切换源码视图" = "View Source";
+"切换网页预览" = "View Rendered Page";
+"访达中显示" = "Show in Finder";

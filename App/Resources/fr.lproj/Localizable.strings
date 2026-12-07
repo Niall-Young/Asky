@@ -967,3 +967,6 @@
 "无法复制此文件内容" = "Impossible de copier le contenu du fichier";
 "生成文件目录" = "Dossier des fichiers générés";
 "更改" = "Modifier";
+"切换源码视图" = "Afficher le code source";
+"切换网页预览" = "Afficher l’aperçu web";
+"访达中显示" = "Afficher dans le Finder";
