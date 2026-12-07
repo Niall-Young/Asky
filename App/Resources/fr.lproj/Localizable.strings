@@ -304,7 +304,7 @@
 "更多操作" = "Plus d’actions";
 "卸载" = "Désinstaller";
 "安装可信插件" = "Installer une extension de confiance";
-"此仓库的插件将能够在本机执行代码。安装表示你信任该来源" = "Cette extension pourra exécuter du code sur cet ordinateur. L’installer signifie que vous faites confiance à sa source.";
+"插件将在本机执行代码，安装即表示信任该来源" = "Cette extension peut exécuter du code sur ce Mac. L’installer signifie que vous faites confiance à sa source.";
 "更新插件" = "Mise à jour de l’extension";
 "回退插件" = "Restauration de l’extension";
 "卸载插件" = "Désinstallation de l’extension";

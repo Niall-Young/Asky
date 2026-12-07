@@ -82,14 +82,7 @@ struct PluginSettings: View {
         addSource == .github ? !trimmedRepository.isEmpty : !trimmedLocalDirectory.isEmpty
     }
     private var confirmInstallMessage: String {
-        switch pendingInstall {
-        case .local(let path):
-            return pluginLabel("此文件夹中的插件将能够在本机执行代码。安装表示你信任该来源") + "\n\n" + path
-        case .github(let url):
-            return label("此仓库的插件将能够在本机执行代码。安装表示你信任该来源") + "\n\n" + url
-        case nil:
-            return ""
-        }
+        label("插件将在本机执行代码，安装即表示信任该来源")
     }
 
     /// One showcase row per repository: official catalog entries appear whether or not they are installed.

@@ -304,7 +304,7 @@
 "更多操作" = "More Actions";
 "卸载" = "Uninstall";
 "安装可信插件" = "Install Trusted Plugin";
-"此仓库的插件将能够在本机执行代码。安装表示你信任该来源" = "This plugin can execute code on this computer. Installing it means you trust its source.";
+"插件将在本机执行代码，安装即表示信任该来源" = "This plugin can run code on your Mac. Installing means you trust its source.";
 "更新插件" = "Updating plugin";
 "回退插件" = "Rolling back plugin";
 "卸载插件" = "Uninstalling plugin";

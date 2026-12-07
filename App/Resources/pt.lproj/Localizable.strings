@@ -304,7 +304,7 @@
 "更多操作" = "Mais Ações";
 "卸载" = "Desinstalar";
 "安装可信插件" = "Instalar Plugin Confiável";
-"此仓库的插件将能够在本机执行代码。安装表示你信任该来源" = "Este plugin pode executar código neste computador. Instalá-lo significa que você confia em sua origem.";
+"插件将在本机执行代码，安装即表示信任该来源" = "Este plugin pode executar código neste Mac. Instalá-lo significa que você confia em sua origem.";
 "更新插件" = "Atualizando plugin";
 "回退插件" = "Revertendo plugin";
 "卸载插件" = "Desinstalando plugin";
