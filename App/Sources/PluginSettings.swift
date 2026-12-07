@@ -422,12 +422,15 @@ struct PluginSettings: View {
         return SettingsMoreMenu(items: items)
             .accessibilityLabel(label("更多操作")).help(label("更多操作")).disabled(busy)
     }
+    private func fallbackPluginAsset(_ repository: String) -> String {
+        repository.lowercased().hasSuffix("/asky-plugin-web") ? "PluginWebFetch" : "Plugin"
+    }
     private func pluginIcon(repository: String) -> some View {
         Group {
             if let icon = icons[repository] {
-                Image(nsImage: icon).resizable().scaledToFit()
+                Image(nsImage: icon).renderingMode(.original).resizable().scaledToFit()
             } else {
-                Image("Plugin").resizable().scaledToFit()
+                Image(fallbackPluginAsset(repository)).renderingMode(.original).resizable().scaledToFit()
             }
         }
         .frame(width: 36, height: 36)

@@ -77,7 +77,6 @@
   },
   "assets": {
     "Calculator": "counter_2",
-    "Plugin": "tool",
     "ChatCopy": "custom/copy",
     "Settings-advanced": "settings_3",
     "Settings-model": "ai",
