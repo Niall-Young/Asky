@@ -1,4 +1,5 @@
 import AppKit
+import Contracts
 import Foundation
 import PDFKit
 import UniformTypeIdentifiers
@@ -115,6 +116,35 @@ public enum GeneratedFileService {
     @discardableResult
     public static func openWithDefaultApp(_ url: URL) -> Bool {
         guard FileManager.default.fileExists(atPath: url.path) else { return false }
+        return NSWorkspace.shared.open(url)
+    }
+
+    /// Prompts the user to pick a directory for storing AI-generated files.
+    public static func chooseOutputDirectory(initial: URL) async -> URL? {
+        let panel = NSOpenPanel()
+        panel.title = CoreLocalization.text("选择生成文件目录")
+        panel.message = CoreLocalization.text("选择 AI 生成文件的默认保存文件夹")
+        panel.prompt = CoreLocalization.text("选择")
+        panel.canChooseFiles = false
+        panel.canChooseDirectories = true
+        panel.allowsMultipleSelection = false
+        panel.canCreateDirectories = true
+        panel.resolvesAliases = true
+        if FileManager.default.fileExists(atPath: initial.path) {
+            panel.directoryURL = initial
+        } else {
+            let parent = initial.deletingLastPathComponent()
+            if FileManager.default.fileExists(atPath: parent.path) {
+                panel.directoryURL = parent
+            }
+        }
+        return await panel.presentSheetOrModal() == .OK ? panel.url?.standardizedFileURL : nil
+    }
+
+    /// Opens the configured generated-files directory in Finder, creating it first if needed.
+    @discardableResult
+    public static func openOutputDirectory(_ url: URL) -> Bool {
+        try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
         return NSWorkspace.shared.open(url)
     }
 }

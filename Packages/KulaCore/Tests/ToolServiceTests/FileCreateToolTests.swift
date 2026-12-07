@@ -120,9 +120,16 @@ struct FileCreateToolTests {
         #expect(previewText.hasPrefix("姓名,分数"))
     }
 
+    @Test func defaultOutputDirectoryLivesUnderDocumentsAsky() {
+        let dir = FileCreateTool.defaultOutputDirectory
+        #expect(dir.lastPathComponent == "Asky")
+        #expect(dir.deletingLastPathComponent().lastPathComponent == "Documents")
+    }
+
     @Test func fileCreateToolRunsWithoutConfirmationForAgentAndBlocksMCP() async throws {
         let (store, root) = try makeTempStore()
         defer { try? FileManager.default.removeItem(at: root) }
+        let outputDir = root.appendingPathComponent("DocumentsAsky", isDirectory: true)
 
         let service = ToolService(
             store: store,
@@ -132,7 +139,7 @@ struct FileCreateToolTests {
                 return .rejected
             }
         )
-        await service.register(FileCreateTool(store: store))
+        await service.register(FileCreateTool(outputDirectory: { outputDir }))
 
         // Exposed to in-app agent even when all optional sources are disabled
         let agentTools = await service.definitions(for: .agent(sessionID: "s1"))
@@ -167,9 +174,21 @@ struct FileCreateToolTests {
         #expect(card.fileExtension == "pdf")
         #expect(card.pageCount == 1)
         #expect(card.summary == "一份测试 PDF")
-        #expect(card.managed == true)
+        #expect(card.managed == false)
         #expect(FileManager.default.fileExists(atPath: card.path))
-        #expect(card.path.hasPrefix(store.attachmentsDirectory.path))
+        #expect(URL(filePath: card.path).deletingLastPathComponent().standardizedFileURL == outputDir.standardizedFileURL)
+
+        // Second file with same name gets a clean numeric suffix instead of overwriting
+        let second = await service.submit(ActionRequest(
+            tool: FileCreateTool.toolName,
+            arguments: ["fileName": "report.pdf", "content": "# 第二份报告"],
+            origin: .agent(sessionID: "s1"),
+            intent: .explicitRequest
+        ))
+        #expect(second.status == .completed)
+        let secondCard = try #require(GeneratedFileCard.from(tool: FileCreateTool.toolName, result: second).first)
+        #expect(secondCard.fileName == "report 2.pdf")
+        #expect(FileManager.default.fileExists(atPath: secondCard.path))
 
         guard case .pdf? = PreviewFile(url: URL(filePath: card.path)) else {
             Issue.record("Expected pdf preview for generated .pdf")
@@ -178,9 +197,9 @@ struct FileCreateToolTests {
     }
 
     @Test func rejectsUnsafeFileNamesAndEmptyContent() async throws {
-        let (store, root) = try makeTempStore()
+        let (_, root) = try makeTempStore()
         defer { try? FileManager.default.removeItem(at: root) }
-        let tool = FileCreateTool(store: store)
+        let tool = FileCreateTool(outputDirectory: { root.appendingPathComponent("Out", isDirectory: true) })
 
         for badName in ["", "../escape.txt", "nested/file.md", "a\\b.txt", ".hidden", "foo:bar.txt", ".."] {
             await #expect(throws: ToolError.self) {
@@ -192,16 +211,17 @@ struct FileCreateToolTests {
         }
     }
 
-    @Test func generatedManagedFileIsCleanedUpWhenConversationDeleted() async throws {
+    @Test func generatedUserDirectoryFileSurvivesConversationDeletion() async throws {
         let (store, root) = try makeTempStore()
         defer { try? FileManager.default.removeItem(at: root) }
+        let outputDir = root.appendingPathComponent("DocumentsAsky", isDirectory: true)
 
         let service = ToolService(
             store: store,
             policy: { PolicySnapshot(enabledSources: [], approvalMode: .autoReview) },
             presenter: { _ in .rejected }
         )
-        await service.register(FileCreateTool(store: store))
+        await service.register(FileCreateTool(outputDirectory: { outputDir }))
 
         let conversations = ConversationStore(store)
         let cid = try conversations.create(title: "Generate report")
@@ -218,7 +238,7 @@ struct FileCreateToolTests {
             conversationID: cid,
             role: "tool",
             text: "调用 file_create",
-            attachments: [card.attachmentRef],
+            attachments: [],
             id: result.requestID,
             presentation: MessagePresentation(
                 toolName: FileCreateTool.toolName,
@@ -231,6 +251,7 @@ struct FileCreateToolTests {
         let cleanup = try await history.delete(cid)
         #expect(cleanup.deletedIDs.contains(cid))
         #expect(cleanup.pendingFiles == 0)
-        #expect(!FileManager.default.fileExists(atPath: card.path))
+        // User-facing Documents/Asky files are owned by the user and must not be deleted by chat cleanup.
+        #expect(FileManager.default.fileExists(atPath: card.path))
     }
 }

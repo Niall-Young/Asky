@@ -181,6 +181,38 @@ struct AgentSettingsView: View {
                     }
                 }
 
+                LabeledContent(NSLocalizedString("生成文件目录", comment: "")) {
+                    HStack(spacing: 8) {
+                        let folderURL = app.settings.resolvedGeneratedFilesDirectory
+                        let displayPath = (folderURL.path as NSString).abbreviatingWithTildeInPath
+                        Text(displayPath)
+                            .font(.system(size: 13))
+                            .foregroundStyle(ThemeColor.kTextSubtle)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                            .help(folderURL.path)
+                        SettingsButton(NSLocalizedString("打开", comment: "")) {
+                            GeneratedFileService.openOutputDirectory(folderURL)
+                        }
+                        SettingsButton(NSLocalizedString("更改", comment: "")) {
+                            Task { @MainActor in
+                                if let chosen = await GeneratedFileService.chooseOutputDirectory(initial: folderURL) {
+                                    if chosen.standardizedFileURL.path == FileCreateTool.defaultOutputDirectory.standardizedFileURL.path {
+                                        app.settings.generatedFilesDirectory = nil
+                                    } else {
+                                        app.settings.generatedFilesDirectory = chosen.path
+                                    }
+                                }
+                            }
+                        }
+                        if app.settings.hasCustomGeneratedFilesDirectory {
+                            SettingsButton(NSLocalizedString("恢复默认", comment: "")) {
+                                app.settings.generatedFilesDirectory = nil
+                            }
+                        }
+                    }
+                }
+
                 if let error = app.conversationCleanupError {
                     Text(error).foregroundStyle(ThemeColor.kTextNegative)
                 }

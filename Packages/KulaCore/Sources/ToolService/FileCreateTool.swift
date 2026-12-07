@@ -1,17 +1,27 @@
 import Foundation
 import Contracts
-import LocalStore
 
-/// Built-in agent-only tool that generates a local file inside Asky's managed `Attachments/Generated/`
-/// storage and returns verified metadata so the chat transcript renders an interactive file card.
+/// Built-in agent-only tool that generates a local file inside the user's configured output directory
+/// (defaulting to `~/Documents/Asky`) and returns verified metadata so the chat transcript renders
+/// an interactive file card.
 public struct FileCreateTool: ToolAdapter {
     public static let toolName = "file_create"
     public static let maxContentBytes = 2 * 1024 * 1024 // 2 MiB
 
-    private let store: LocalStore
+    public static var defaultOutputDirectory: URL {
+        if let documents = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first {
+            return documents.appendingPathComponent("Asky", isDirectory: true).standardizedFileURL
+        }
+        return FileManager.default.homeDirectoryForCurrentUser
+            .appendingPathComponent("Documents", isDirectory: true)
+            .appendingPathComponent("Asky", isDirectory: true)
+            .standardizedFileURL
+    }
 
-    public init(store: LocalStore) {
-        self.store = store
+    private let outputDirectory: @Sendable () -> URL
+
+    public init(outputDirectory: @escaping @Sendable () -> URL = { FileCreateTool.defaultOutputDirectory }) {
+        self.outputDirectory = outputDirectory
     }
 
     public var deduplicatesArguments: Bool { false }
@@ -83,28 +93,29 @@ public struct FileCreateTool: ToolAdapter {
             throw ToolError(.adapterFailure, CoreLocalization.format("文件生成失败：%@", error.localizedDescription))
         }
 
-        let managedRoot = store.attachmentsDirectory
-            .appendingPathComponent("Generated", isDirectory: true)
-        let folder = managedRoot.appendingPathComponent(UUID().uuidString, isDirectory: true)
-        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let folder = outputDirectory().standardizedFileURL
+        do {
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        } catch {
+            throw ToolError(.adapterFailure, CoreLocalization.format("文件生成失败：%@", error.localizedDescription))
+        }
 
-        let destination = folder.appendingPathComponent(fileName)
+        let (destination, resolvedFileName) = Self.uniqueDestination(in: folder, fileName: fileName)
         do {
             try generated.data.write(to: destination, options: .atomic)
             try FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: destination.path)
         } catch {
-            try? FileManager.default.removeItem(at: folder)
             throw ToolError(.adapterFailure, CoreLocalization.format("文件生成失败：%@", error.localizedDescription))
         }
 
         let mimeType = GeneratedFileCard.inferredMimeType(forExtension: fileExtension)
         var payload: [String: JSONValue] = [
-            "fileName": .string(fileName),
+            "fileName": .string(resolvedFileName),
             "path": .string(destination.path),
             "fileExtension": .string(fileExtension),
             "mimeType": .string(mimeType),
             "byteSize": .number(Double(generated.data.count)),
-            "managed": true
+            "managed": false
         ]
         if let summary { payload["summary"] = .string(summary) }
         if let pageCount = generated.pageCount { payload["pageCount"] = .number(Double(pageCount)) }
@@ -150,5 +161,25 @@ public struct FileCreateTool: ToolAdapter {
             throw ToolError(.invalidArguments, CoreLocalization.text("文件名无效，请提供不含路径分隔符的合法文件名"))
         }
         return cleaned
+    }
+
+    /// Picks a collision-free flat file path inside `directory` (e.g. `report.pdf`, `report 2.pdf`, `report 3.pdf`).
+    public static func uniqueDestination(in directory: URL, fileName: String) -> (url: URL, fileName: String) {
+        let initial = directory.appendingPathComponent(fileName)
+        if !FileManager.default.fileExists(atPath: initial.path) {
+            return (initial, fileName)
+        }
+        let ext = initial.pathExtension
+        let stem = ext.isEmpty ? fileName : initial.deletingPathExtension().lastPathComponent
+        for suffix in 2...1000 {
+            let candidateName = ext.isEmpty ? "\(stem) \(suffix)" : "\(stem) \(suffix).\(ext)"
+            let candidateURL = directory.appendingPathComponent(candidateName)
+            if !FileManager.default.fileExists(atPath: candidateURL.path) {
+                return (candidateURL, candidateName)
+            }
+        }
+        let stamp = Int(Date().timeIntervalSince1970)
+        let fallbackName = ext.isEmpty ? "\(stem)-\(stamp)" : "\(stem)-\(stamp).\(ext)"
+        return (directory.appendingPathComponent(fallbackName), fallbackName)
     }
 }

@@ -476,3 +476,6 @@
 "文件内容超过大小上限" = "O conteúdo do arquivo excede o tamanho máximo permitido";
 "文件生成失败：%@" = "Falha ao gerar o arquivo: %@";
 "生成文件仅向应用内 Agent 开放" = "A geração de arquivos está disponível apenas para o Agent interno";
+"选择生成文件目录" = "Escolher pasta de arquivos gerados";
+"选择 AI 生成文件的默认保存文件夹" = "Escolha a pasta padrão para os arquivos gerados pela IA";
+"选择" = "Escolher";

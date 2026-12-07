@@ -55,6 +55,8 @@ struct AppSettings: Codable, Equatable, Sendable {
     var agentCustomInstructions: String?
     /// Preserved v0.3.9 custom system prompt for read-only viewing/copying; never auto-applied.
     var agentSystemPrompt: String?
+    /// Custom folder where AI-generated files are saved; nil defaults to `~/Documents/Asky`.
+    var generatedFilesDirectory: String?
 
     static let key = "app.settings"
     static let messagesLookbackChoices = [3, 7, 30]
@@ -86,6 +88,20 @@ struct AppSettings: Codable, Equatable, Sendable {
         guard let raw = agentSystemPrompt,
               !raw.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
         return raw
+    }
+
+    var resolvedGeneratedFilesDirectory: URL {
+        guard let raw = generatedFilesDirectory?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !raw.isEmpty else {
+            return FileCreateTool.defaultOutputDirectory
+        }
+        return URL(filePath: (raw as NSString).expandingTildeInPath, directoryHint: .isDirectory).standardizedFileURL
+    }
+
+    var hasCustomGeneratedFilesDirectory: Bool {
+        guard let raw = generatedFilesDirectory?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !raw.isEmpty else { return false }
+        return resolvedGeneratedFilesDirectory.path != FileCreateTool.defaultOutputDirectory.standardizedFileURL.path
     }
 }
 
@@ -484,9 +500,12 @@ final class AppModel {
         await native.register(into: tools, memory: memory, onMemoryMutation: { [store] in
             MemoryConsolidator.markDirty(store)
         })
+        let settingsReader = SettingsReader(store: store)
         await tools.register(HistoryTool(store: store))
         await tools.register(HistoryTool(store: store, reading: true))
-        await tools.register(FileCreateTool(store: store))
+        await tools.register(FileCreateTool(outputDirectory: {
+            settingsReader.load().resolvedGeneratedFilesDirectory
+        }))
         agent = makeAgentHost()
         refreshMCPServer()
         ClipboardMonitor.cleanup(clipboardStore)
