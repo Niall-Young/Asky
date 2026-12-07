@@ -306,24 +306,29 @@ struct ChatBubblePopoverPresentation: ViewModifier {
 
         Group {
             if #available(macOS 26, *), useNativeLiquidGlass {
-                let anchor = SettingsChoiceLayout.scaleAnchor(for: placement.alignment)
                 GlassEffectContainer {
-                    ZStack(alignment: placement.alignment) {
-                        if !isMorphExpanded {
-                            collapsedMoreTrigger(size: trigger.size)
-                                .glassEffect(.regular, in: Circle())
-                                .glassEffectTransition(.materialize)
+                    // Keep a single live Liquid Glass surface whose bounds morph smoothly
+                    // between the circular trigger and the rounded menu.
+                    shape
+                        .fill(.clear)
+                        .frame(width: targetWidth, height: targetHeight)
+                        .glassEffect(.regular, in: shape)
+                        .overlay(alignment: placement.alignment) {
+                            ZStack(alignment: placement.alignment) {
+                                if isMorphExpanded {
+                                    morphMoreMenuContent(for: payload, size: placement.menuRect.size)
+                                        .transition(.opacity)
+                                } else {
+                                    collapsedMoreTrigger(size: trigger.size)
+                                        .transition(.opacity)
+                                }
+                            }
+                            .frame(width: targetWidth, height: targetHeight, alignment: placement.alignment)
+                            .clipShape(shape)
                         }
-                        if isMorphExpanded {
-                            morphMoreMenuContent(for: payload, size: placement.menuRect.size)
-                                .frame(width: placement.menuRect.width, height: placement.menuRect.height, alignment: placement.alignment)
-                                .glassEffect(.regular, in: shape)
-                                .glassEffectTransition(.materialize)
-                                .transition(reduceMotion ? .opacity : .scale(scale: 0.32, anchor: anchor))
-                        }
-                    }
-                    .frame(width: placement.menuRect.width, height: placement.menuRect.height, alignment: placement.alignment)
+                        .glassEffect(.identity)
                 }
+                .frame(width: placement.menuRect.width, height: placement.menuRect.height, alignment: placement.alignment)
             } else {
                 ZStack(alignment: placement.alignment) {
                     if isMorphExpanded {

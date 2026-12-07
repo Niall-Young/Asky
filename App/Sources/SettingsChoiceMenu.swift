@@ -24,36 +24,22 @@ enum SettingsChoiceLayout {
     static let searchHeaderBottomPadding: CGFloat = 4
     static let searchDividerHeight: CGFloat = 0.5
     static let edgeMargin: CGFloat = 12
-    static let openAnimationDuration: TimeInterval = 0.34
-    static let closeAnimationDuration: TimeInterval = 0.26
+    static let openAnimationDuration: TimeInterval = 0.28
+    static let closeAnimationDuration: TimeInterval = 0.22
     static let animationDuration: TimeInterval = openAnimationDuration
     static let openFrameDelay: TimeInterval = 0.016
-    static let closeTeardownDelay: TimeInterval = closeAnimationDuration + 0.06
+    static let closeTeardownDelay: TimeInterval = closeAnimationDuration + 0.04
 
     static var searchHeaderTotalHeight: CGFloat {
         menuPadding + searchBarHeight + searchHeaderBottomPadding + searchDividerHeight
     }
 
     static var openAnimation: Animation {
-        .spring(response: openAnimationDuration, dampingFraction: 0.76)
+        .spring(response: openAnimationDuration, dampingFraction: 0.84)
     }
 
     static var closeAnimation: Animation {
-        .spring(response: closeAnimationDuration, dampingFraction: 0.84)
-    }
-
-    static func scaleAnchor(for alignment: Alignment) -> UnitPoint {
-        switch alignment {
-        case .topLeading: return .topLeading
-        case .topTrailing: return .topTrailing
-        case .bottomLeading: return .bottomLeading
-        case .bottomTrailing: return .bottomTrailing
-        case .top: return .top
-        case .bottom: return .bottom
-        case .leading: return .leading
-        case .trailing: return .trailing
-        default: return .center
-        }
+        .spring(response: closeAnimationDuration, dampingFraction: 0.88)
     }
 }
 
@@ -623,24 +609,29 @@ private struct SettingsChoiceOverlayView: View {
             Color.clear
             Group {
                 if #available(macOS 26, *), useNativeLiquidGlass {
-                    let anchor = SettingsChoiceLayout.scaleAnchor(for: placement.alignment)
                     GlassEffectContainer {
-                        ZStack(alignment: placement.alignment) {
-                            if !model.isExpanded {
-                                collapsedTrigger(width: placement.collapsedTriggerWidth)
-                                    .glassEffect(.regular, in: Capsule())
-                                    .glassEffectTransition(.materialize)
+                        // Keep a single live Liquid Glass surface whose bounds morph smoothly
+                        // between the 28 pt pill (radius 14 = capsule) and the 14 pt rounded menu.
+                        shape
+                            .fill(.clear)
+                            .frame(width: targetWidth, height: targetHeight)
+                            .glassEffect(.regular, in: shape)
+                            .overlay(alignment: placement.alignment) {
+                                ZStack(alignment: placement.alignment) {
+                                    if model.isExpanded {
+                                        menuContainer(placement: placement)
+                                            .transition(.opacity)
+                                    } else {
+                                        collapsedTrigger(width: placement.collapsedTriggerWidth)
+                                            .transition(.opacity)
+                                    }
+                                }
+                                .frame(width: targetWidth, height: targetHeight, alignment: placement.alignment)
+                                .clipShape(shape)
                             }
-                            if model.isExpanded {
-                                menuContainer(placement: placement)
-                                    .frame(width: placement.menuRect.width, height: placement.menuRect.height, alignment: placement.alignment)
-                                    .glassEffect(.regular, in: shape)
-                                    .glassEffectTransition(.materialize)
-                                    .transition(reduceMotion ? .opacity : .scale(scale: 0.35, anchor: anchor))
-                            }
-                        }
-                        .frame(width: placement.menuRect.width, height: placement.menuRect.height, alignment: placement.alignment)
+                            .glassEffect(.identity)
                     }
+                    .frame(width: placement.menuRect.width, height: placement.menuRect.height, alignment: placement.alignment)
                 } else {
                     ZStack(alignment: placement.alignment) {
                         if model.isExpanded {

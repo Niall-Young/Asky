@@ -181,6 +181,7 @@ struct EmptyComposerDitherBackdrop: View {
             }
         }
         .scaleEffect(bloomScale, anchor: UnitPoint(x: 0.5, y: centerYRatio))
+        .drawingGroup(opaque: false)
     }
 
     private func ditherMatrix(

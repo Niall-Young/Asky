@@ -81,24 +81,37 @@ struct AgentHeaderMenu: View {
     var body: some View {
         let menuShape = RoundedRectangle(cornerRadius: AgentMenuLayout.cornerRadius, style: .continuous)
         let triggerShape = Circle()
+        let targetWidth = showing ? Self.menuWidth : Self.triggerSize
+        let targetHeight = showing ? menuHeight : Self.triggerSize
+        let surfaceShape = RoundedRectangle(
+            cornerRadius: showing ? AgentMenuLayout.cornerRadius : Self.triggerSize / 2,
+            style: .continuous
+        )
         Group {
             if #available(macOS 26, *), useNativeLiquidGlass {
                 GlassEffectContainer {
-                    ZStack(alignment: .topLeading) {
-                        if !showing {
-                            trigger
-                                .glassEffect(.regular, in: triggerShape)
-                                .glassHoverFeedback(in: triggerShape)
-                                .glassEffectTransition(.materialize)
+                    // Keep a single live Liquid Glass surface whose bounds morph smoothly
+                    // between the circular trigger button and the rounded header menu.
+                    surfaceShape
+                        .fill(.clear)
+                        .frame(width: targetWidth, height: targetHeight)
+                        .glassEffect(.regular, in: surfaceShape)
+                        .glassHoverFeedback(in: surfaceShape, illumination: !showing)
+                        .overlay(alignment: .topLeading) {
+                            ZStack(alignment: .topLeading) {
+                                if showing {
+                                    menu
+                                        .actionArrowCursor()
+                                        .transition(.opacity)
+                                } else {
+                                    trigger
+                                        .transition(.opacity)
+                                }
+                            }
+                            .frame(width: targetWidth, height: targetHeight, alignment: .topLeading)
+                            .clipShape(surfaceShape)
                         }
-                        if showing {
-                            menu
-                                .actionArrowCursor()
-                                .glassEffect(.regular, in: menuShape)
-                                .glassEffectTransition(.materialize)
-                                .transition(reduceMotion ? .opacity : .scale(scale: 0.32, anchor: menuPivot))
-                        }
-                    }
+                        .glassEffect(.identity)
                 }
             } else {
                 ZStack(alignment: .topLeading) {

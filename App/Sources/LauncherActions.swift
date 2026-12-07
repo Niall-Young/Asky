@@ -264,6 +264,7 @@ struct LauncherMoreAnchorKey: PreferenceKey {
 struct LauncherMorphingActions: View {
     @Bindable var model: LauncherModel
     let availableHeight: CGFloat
+    @State private var buttonSize: CGSize = .zero
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.colorSchemeContrast) private var contrast
@@ -285,24 +286,44 @@ struct LauncherMorphingActions: View {
     }
 
     var body: some View {
+        let isPresented = model.isActionsMenuPresented
         let menuShape = RoundedRectangle(cornerRadius: 18, style: .continuous)
+        let menuWidth = LauncherLayout.actionsMenuWidth
+        let menuHeight = min(availableHeight, Self.menuHeight(actionCount: model.secondaryActions.count))
+        let surfaceShape = RoundedRectangle(
+            cornerRadius: isPresented ? 18 : max(14, buttonSize.height / 2),
+            style: .continuous
+        )
         Group {
             if #available(macOS 26, *), useNativeLiquidGlass {
                 GlassEffectContainer {
                     ZStack(alignment: .bottomTrailing) {
-                        if !model.isActionsMenuPresented {
-                            nativeButton
-                                .glassEffect(.regular, in: Capsule())
-                                .glassHoverFeedback(in: Capsule())
-                                .glassEffectTransition(.materialize)
-                        }
-                        if model.isActionsMenuPresented {
+                        if isPresented {
                             menu
-                                .glassEffect(.regular, in: menuShape)
-                                .glassEffectTransition(.materialize)
-                                .transition(reduceMotion ? .opacity : .scale(scale: 0.35, anchor: .bottomTrailing))
+                                .transition(.opacity)
+                        } else {
+                            nativeButton
+                                .onGeometryChange(for: CGSize.self) { $0.size } action: { size in
+                                    if size.width > 0, size.height > 0 {
+                                        buttonSize = size
+                                    }
+                                }
+                                .transition(.opacity)
                         }
                     }
+                    .frame(
+                        width: isPresented ? menuWidth : (buttonSize.width > 0 ? buttonSize.width : nil),
+                        height: isPresented ? menuHeight : (buttonSize.height > 0 ? buttonSize.height : nil),
+                        alignment: .bottomTrailing
+                    )
+                    .clipShape(surfaceShape)
+                    .background {
+                        surfaceShape
+                            .fill(.clear)
+                            .glassEffect(.regular, in: surfaceShape)
+                            .glassHoverFeedback(in: surfaceShape, illumination: !isPresented)
+                    }
+                    .glassEffect(.identity)
                 }
             } else {
                 ZStack(alignment: .bottomTrailing) {
