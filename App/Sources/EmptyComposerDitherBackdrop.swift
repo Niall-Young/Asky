@@ -192,7 +192,7 @@ struct EmptyComposerDitherBackdrop: View {
         vanishProgress: Double,
         time: Double
     ) -> some View {
-        Canvas(opaque: false, colorMode: .linear, rendersAsynchronously: false) { context, size in
+        Canvas(opaque: false, colorMode: .linear, rendersAsynchronously: true) { context, size in
             guard size.width > 1, size.height > 1, reveal > 0.002, vanishProgress < 0.999 else { return }
 
             // 45°-rotated lattice: horizontal pitch 13 pt, staggered row step 6.5 pt.

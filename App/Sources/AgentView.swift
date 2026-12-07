@@ -731,71 +731,134 @@ struct AgentView: View {
 private struct AgentGreeting: View {
     let revealID: Int
     private let greeting = NSLocalizedString("你说，我在听", comment: "")
-    @State private var visibleCount = 0
-    @State private var showCursor = false
-    @State private var cursorLit = true
+    @State private var animationStartDate: Date = .now
+    @State private var isAnimating = true
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var taskKey: String { "\(revealID)-\(reduceMotion)" }
 
-    private var visiblePrefix: String {
-        let clampedCount = min(visibleCount, greeting.count)
-        return String(greeting.prefix(clampedCount))
+    private var revealStartDelay: Double { 0.04 }
+    private var revealDuration: Double {
+        min(max(0.42 + Double(greeting.count) * 0.014, 0.48), 0.78)
     }
-
-    private var hiddenSuffix: String {
-        let clampedCount = min(visibleCount, greeting.count)
-        return String(greeting.dropFirst(clampedCount))
+    private var blinkDuration: Double { 0.92 }
+    private var fadeOutDuration: Double { 0.24 }
+    private var totalDuration: Double {
+        revealStartDelay + revealDuration + blinkDuration + fadeOutDuration
     }
 
     var body: some View {
-        // Hidden suffix reserves the final line width so the greeting never shifts horizontally while typing.
-        HStack(spacing: 0) {
-            Text(visiblePrefix)
-                .overlay(alignment: .trailing) {
-                    if showCursor {
-                        RoundedRectangle(cornerRadius: 1, style: .continuous)
-                            .fill(BrandTheme.shared.color.color(for: colorScheme))
-                            .frame(width: 2, height: 22)
-                            .opacity(cursorLit ? 0.92 : 0.12)
-                            .offset(x: 4)
-                            .animation(.easeInOut(duration: 0.24), value: cursorLit)
-                    }
+        Group {
+            if isAnimating && !reduceMotion && !greeting.isEmpty {
+                TimelineView(.animation) { timeline in
+                    let elapsed = max(0, timeline.date.timeIntervalSince(animationStartDate))
+                    let progress = revealProgress(at: elapsed)
+                    let cursorAlpha = cursorOpacity(at: elapsed)
+
+                    greetingText
+                        .mask {
+                            revealMask(progress: progress)
+                        }
+                        .overlay(alignment: .leading) {
+                            if cursorAlpha > 0.004 {
+                                GeometryReader { proxy in
+                                    let width = proxy.size.width
+                                    let feather = min(22.0, max(12.0, width * 0.16))
+                                    let maskRight = progress * (width + feather)
+                                    let cursorX = min(width, max(0, maskRight - feather * 0.35))
+
+                                    RoundedRectangle(cornerRadius: 1, style: .continuous)
+                                        .fill(BrandTheme.shared.color.color(for: colorScheme))
+                                        .frame(width: 2, height: 22)
+                                        .opacity(cursorAlpha)
+                                        .position(x: cursorX + 4, y: proxy.size.height * 0.5)
+                                }
+                                .allowsHitTesting(false)
+                            }
+                        }
                 }
-            Text(hiddenSuffix)
-                .opacity(0)
+            } else {
+                greetingText
+            }
         }
-        .textStyle(TextStyle(size: 24, weight: 500, mode: .default))
         .accessibilityLabel(greeting)
         .task(id: taskKey) {
-            if reduceMotion || greeting.isEmpty {
-                visibleCount = greeting.count
-                showCursor = false
+            guard !reduceMotion, !greeting.isEmpty else {
+                isAnimating = false
                 return
             }
-            visibleCount = 0
-            cursorLit = true
-            showCursor = true
+            animationStartDate = .now
+            isAnimating = true
             do {
-                try await Task.sleep(for: .milliseconds(110))
-                let chars = Array(greeting)
-                for index in chars.indices {
-                    visibleCount = index + 1
-                    let pauseMs = (chars[index] == "，" || chars[index] == "," || chars[index] == "。") ? 190 : 78
-                    try await Task.sleep(for: .milliseconds(pauseMs))
-                }
-                for _ in 0..<2 {
-                    cursorLit = false
-                    try await Task.sleep(for: .milliseconds(260))
-                    cursorLit = true
-                    try await Task.sleep(for: .milliseconds(260))
-                }
-                withAnimation(.easeOut(duration: 0.22)) {
-                    showCursor = false
-                }
+                try await Task.sleep(for: .seconds(totalDuration + 0.05))
+                isAnimating = false
             } catch {
                 return
+            }
+        }
+    }
+
+    private var greetingText: some View {
+        Text(greeting)
+            .textStyle(TextStyle(size: 24, weight: 500, mode: .default))
+    }
+
+    private func revealProgress(at elapsed: Double) -> Double {
+        let raw = min(max((elapsed - revealStartDelay) / revealDuration, 0), 1)
+        guard raw > 0 else { return 0 }
+        guard raw < 1 else { return 1 }
+        let easeOut = 1.0 - pow(1.0 - raw, 2.0)
+        let smooth = raw * raw * (3.0 - 2.0 * raw)
+        return 0.35 * smooth + 0.65 * easeOut
+    }
+
+    private func cursorOpacity(at elapsed: Double) -> Double {
+        let revealEnd = revealStartDelay + revealDuration
+        let fadeStart = revealEnd + blinkDuration
+        if elapsed < 0.06 {
+            return (elapsed / 0.06) * 0.92
+        }
+        if elapsed < revealEnd {
+            return 0.92
+        }
+        if elapsed < fadeStart {
+            let t = elapsed - revealEnd
+            let wave = 0.5 + 0.5 * cos(t * .pi * 2.0 / 0.46)
+            return 0.14 + 0.78 * wave
+        }
+        let fadeT = min(max((elapsed - fadeStart) / fadeOutDuration, 0), 1)
+        let fadeStartAlpha = 0.14 + 0.78 * (0.5 + 0.5 * cos(blinkDuration * .pi * 2.0 / 0.46))
+        return fadeStartAlpha * (1.0 - fadeT)
+    }
+
+    @ViewBuilder
+    private func revealMask(progress: Double) -> some View {
+        if progress <= 0.0001 {
+            Color.clear
+        } else if progress >= 0.9999 {
+            Color.black
+        } else {
+            GeometryReader { proxy in
+                let width = max(proxy.size.width, 1)
+                let feather = min(22.0, max(12.0, width * 0.16))
+                let maskRight = progress * (width + feather)
+                let maskLeft = maskRight - feather
+                let leftAlpha = min(max(maskRight / feather, 0), 1)
+                let rightAlpha = min(max((maskRight - width) / feather, 0), 1)
+                let startLoc = min(max(maskLeft / width, 0), 1)
+                let endLoc = min(max(maskRight / width, startLoc), 1)
+
+                LinearGradient(
+                    stops: [
+                        .init(color: .black.opacity(leftAlpha), location: 0),
+                        .init(color: .black.opacity(leftAlpha), location: startLoc),
+                        .init(color: .black.opacity(rightAlpha), location: endLoc),
+                        .init(color: .black.opacity(rightAlpha), location: 1),
+                    ],
+                    startPoint: .leading,
+                    endPoint: .trailing
+                )
             }
         }
     }
