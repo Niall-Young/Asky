@@ -13,10 +13,11 @@ struct ComposerAttachmentCard: View {
     private var replyPreview: String? = nil
     var remove: (() -> Void)? = nil
     var imageSize: CGFloat = 52
-    @State private var loadedThumbnail: Data?
+    @State private var loadedImage: NSImage?
     @State private var hovering = false
     @FocusState private var deleteFocused: Bool
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.displayScale) private var displayScale
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
     init(attachment: AttachmentRef, thumbnail: Data?, remove: (() -> Void)? = nil, imageSize: CGFloat = 52) {
@@ -58,8 +59,9 @@ struct ComposerAttachmentCard: View {
     var body: some View {
         Group {
             if attachment?.kind == .image {
+                let previewImage = loadedImage ?? thumbnail.flatMap(NSImage.init(data:))
                 ZStack {
-                    if let data = thumbnail ?? loadedThumbnail, let image = NSImage(data: data) {
+                    if let image = previewImage {
                         Image(nsImage: image).resizable().scaledToFill()
                     } else {
                         Image(mingCute: "photo", size: 28)
@@ -116,12 +118,13 @@ struct ComposerAttachmentCard: View {
         .padding(.top, remove == nil ? 0 : 6)
         .contentShape(.rect)
         .onHover { hovering = $0 }
-        .task(id: attachment) {
+        .task(id: "\(attachment?.id ?? "")#\(attachment?.path ?? "")#\(Int(imageSize.rounded()))#\(displayScale)") {
             guard let attachment, thumbnail == nil, attachment.kind == .image else { return }
-            let reference = attachment
-            loadedThumbnail = await Task.detached(priority: .utility) {
-                ComposerAttachmentService.preview(reference).thumbnail
-            }.value
+            loadedImage = await AttachmentThumbnailLoader.load(
+                for: attachment,
+                pointSize: CGSize(width: imageSize, height: imageSize),
+                displayScale: displayScale
+            )
         }
         .help(name)
         .accessibilityElement(children: .contain)

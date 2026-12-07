@@ -1036,15 +1036,17 @@ private struct MuseImageTile: View {
     let attachment: AttachmentRef
     let thumbnail: Data?
     let onRemove: () -> Void
-    @State private var loadedThumbnail: Data?
+    @State private var loadedImage: NSImage?
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.displayScale) private var displayScale
 
     private var fileName: String { URL(filePath: attachment.path).lastPathComponent }
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: ComposerCardMetrics.innerCornerRadius, style: .continuous)
+        let previewImage = loadedImage ?? thumbnail.flatMap(NSImage.init(data:))
         ZStack {
-            if let data = thumbnail ?? loadedThumbnail, let image = NSImage(data: data) {
+            if let image = previewImage {
                 Image(nsImage: image)
                     .resizable()
                     .scaledToFill()
@@ -1060,7 +1062,7 @@ private struct MuseImageTile: View {
         .overlay(shape.strokeBorder(colorScheme == .dark ? .white.opacity(0.1) : .black.opacity(0.08), lineWidth: 0.5))
         .contentShape(shape)
         .onTapGesture {
-            AttachmentPreviewOpener.openImage(attachment, fallbackData: thumbnail ?? loadedThumbnail)
+            AttachmentPreviewOpener.openImage(attachment, fallbackImage: loadedImage, fallbackData: thumbnail)
         }
         .overlay(alignment: .topTrailing) {
             TileCloseBadge(
@@ -1068,12 +1070,16 @@ private struct MuseImageTile: View {
                 action: onRemove
             )
         }
-        .task(id: attachment.id) {
-            guard thumbnail == nil, loadedThumbnail == nil else { return }
-            let ref = attachment
-            loadedThumbnail = await Task.detached(priority: .utility) {
-                ComposerAttachmentService.preview(ref).thumbnail
-            }.value
+        .task(id: "\(attachment.id)#\(attachment.path)#\(displayScale)") {
+            guard thumbnail == nil, loadedImage == nil else { return }
+            loadedImage = await AttachmentThumbnailLoader.load(
+                for: attachment,
+                pointSize: CGSize(
+                    width: ComposerCardMetrics.mediaCardWidth,
+                    height: ComposerCardMetrics.mediaCardHeight
+                ),
+                displayScale: displayScale
+            )
         }
         .help(fileName)
     }
@@ -1212,6 +1218,22 @@ private struct MusePastedTextTile: View {
 }
 
 // MARK: - Shared Attachment Preview Routing
+
+enum AttachmentThumbnailLoader {
+    static func load(for attachment: AttachmentRef, pointSize: CGSize, displayScale: CGFloat) async -> NSImage? {
+        let scale = max(displayScale, 1)
+        let targetPixelSize = CGSize(width: pointSize.width * scale, height: pointSize.height * scale)
+        return await Task.detached(priority: .utility) { () -> NSImage? in
+            if let cgImage = ComposerAttachmentService.thumbnailCGImage(
+                for: attachment,
+                targetPixelSize: targetPixelSize
+            ) {
+                return NSImage(cgImage: cgImage, size: NSSize(width: cgImage.width, height: cgImage.height))
+            }
+            return NSImage(contentsOfFile: attachment.path)
+        }.value
+    }
+}
 
 @MainActor
 private enum AttachmentPreviewOpener {
@@ -1625,6 +1647,7 @@ private struct SentGridImageTile: View {
     @State private var loadedImage: NSImage?
     @State private var hovering = false
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.displayScale) private var displayScale
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
@@ -1663,14 +1686,12 @@ private struct SentGridImageTile: View {
                 ? String(format: NSLocalizedString("查看全部图片，还有 %d 张", comment: ""), overflowCount)
                 : URL(filePath: attachment.path).lastPathComponent
         )
-        .task(id: attachment.id) {
-            let ref = attachment
-            let image = await Task.detached(priority: .utility) { () -> NSImage? in
-                if let thumb = ComposerAttachmentService.preview(ref).thumbnail, let img = NSImage(data: thumb) {
-                    return img
-                }
-                return NSImage(contentsOfFile: ref.path)
-            }.value
+        .task(id: "\(attachment.id)#\(attachment.path)#\(Int(size.rounded()))#\(displayScale)") {
+            let image = await AttachmentThumbnailLoader.load(
+                for: attachment,
+                pointSize: CGSize(width: size, height: size),
+                displayScale: displayScale
+            )
             if let image {
                 loadedImage = image
                 onLoaded(image)
@@ -1684,6 +1705,7 @@ private struct SentHeroImageCard: View {
     @State private var loadedImage: NSImage?
     @State private var hovering = false
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.displayScale) private var displayScale
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
@@ -1713,14 +1735,12 @@ private struct SentHeroImageCard: View {
         .onTapGesture {
             AttachmentPreviewOpener.openImage(attachment, fallbackImage: loadedImage)
         }
-        .task(id: attachment.path) {
-            let ref = attachment
-            loadedImage = await Task.detached(priority: .utility) {
-                if let thumb = ComposerAttachmentService.preview(ref).thumbnail, let img = NSImage(data: thumb) {
-                    return img
-                }
-                return NSImage(contentsOfFile: ref.path)
-            }.value
+        .task(id: "\(attachment.path)#\(displayScale)") {
+            loadedImage = await AttachmentThumbnailLoader.load(
+                for: attachment,
+                pointSize: CGSize(width: 168, height: 126),
+                displayScale: displayScale
+            )
         }
     }
 }

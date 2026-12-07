@@ -49,15 +49,68 @@ public enum ComposerAttachmentService {
         return preview(AttachmentRef(kind: .image, path: url.path, mimeType: "image/png", byteSize: size, temporary: false))
     }
 
-    public static func preview(_ reference: AttachmentRef) -> Preview {
+    public static let defaultThumbnailTargetPixelSize = CGSize(width: 252, height: 228)
+    public static let maximumThumbnailPixelSize = 4096
+
+    /// Computes the ImageIO `maxPixelSize` (longest edge) needed so an aspect-fill container of
+    /// `targetPixelSize` receives at least 1:1 physical pixels on its constrained axis without
+    /// upscaling smaller sources or exceeding `maximumAllowedPixels`.
+    public static func aspectFillMaxPixelSize(
+        sourceSize: CGSize,
+        targetPixelSize: CGSize,
+        maximumAllowedPixels: Int = maximumThumbnailPixelSize
+    ) -> Int {
+        let cap = max(1, maximumAllowedPixels)
+        let targetWidth = max(1, targetPixelSize.width)
+        let targetHeight = max(1, targetPixelSize.height)
+        let fallback = min(cap, Int(ceil(max(targetWidth, targetHeight))))
+        guard sourceSize.width > 0, sourceSize.height > 0 else { return fallback }
+        let scale = min(1.0, max(targetWidth / sourceSize.width, targetHeight / sourceSize.height))
+        let longEdge = max(sourceSize.width, sourceSize.height)
+        let needed = Int(ceil(longEdge * scale))
+        return max(1, min(needed, cap))
+    }
+
+    public static func thumbnailCGImage(
+        for reference: AttachmentRef,
+        targetPixelSize: CGSize = defaultThumbnailTargetPixelSize,
+        maximumAllowedPixels: Int = maximumThumbnailPixelSize
+    ) -> CGImage? {
+        guard reference.kind == .image else { return nil }
+        return thumbnailCGImage(
+            at: URL(filePath: reference.path),
+            targetPixelSize: targetPixelSize,
+            maximumAllowedPixels: maximumAllowedPixels
+        )
+    }
+
+    public static func thumbnailCGImage(
+        at url: URL,
+        targetPixelSize: CGSize = defaultThumbnailTargetPixelSize,
+        maximumAllowedPixels: Int = maximumThumbnailPixelSize
+    ) -> CGImage? {
+        let sourceOptions = [kCGImageSourceShouldCache: false] as CFDictionary
+        guard let source = CGImageSourceCreateWithURL(url as CFURL, sourceOptions) else { return nil }
+        let sourceSize = orientedPixelSize(of: source) ?? .zero
+        let maxPixelSize = aspectFillMaxPixelSize(
+            sourceSize: sourceSize,
+            targetPixelSize: targetPixelSize,
+            maximumAllowedPixels: maximumAllowedPixels
+        )
+        return CGImageSourceCreateThumbnailAtIndex(source, 0, [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceShouldCacheImmediately: true,
+            kCGImageSourceThumbnailMaxPixelSize: maxPixelSize,
+        ] as CFDictionary)
+    }
+
+    public static func preview(
+        _ reference: AttachmentRef,
+        targetPixelSize: CGSize = defaultThumbnailTargetPixelSize
+    ) -> Preview {
         var thumbnail: Data?
-        if reference.kind == .image,
-           let source = CGImageSourceCreateWithURL(URL(filePath: reference.path) as CFURL, nil),
-           let image = CGImageSourceCreateThumbnailAtIndex(source, 0, [
-                kCGImageSourceCreateThumbnailFromImageAlways: true,
-                kCGImageSourceCreateThumbnailWithTransform: true,
-                kCGImageSourceThumbnailMaxPixelSize: 200
-           ] as CFDictionary) {
+        if let image = thumbnailCGImage(for: reference, targetPixelSize: targetPixelSize) {
             let data = NSMutableData()
             if let output = CGImageDestinationCreateWithData(data, UTType.png.identifier as CFString, 1, nil) {
                 CGImageDestinationAddImage(output, image, nil)
@@ -65,6 +118,22 @@ public enum ComposerAttachmentService {
             }
         }
         return Preview(reference: reference, thumbnail: thumbnail)
+    }
+
+    private static func orientedPixelSize(of source: CGImageSource) -> CGSize? {
+        guard let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+              let width = (properties[kCGImagePropertyPixelWidth] as? NSNumber)?.doubleValue,
+              let height = (properties[kCGImagePropertyPixelHeight] as? NSNumber)?.doubleValue,
+              width > 0, height > 0 else {
+            return nil
+        }
+        let orientation = (properties[kCGImagePropertyOrientation] as? NSNumber)?.intValue
+            ?? ((properties[kCGImagePropertyTIFFDictionary] as? [CFString: Any])?[kCGImagePropertyTIFFOrientation] as? NSNumber)?.intValue
+            ?? 1
+        if (5...8).contains(orientation) {
+            return CGSize(width: height, height: width)
+        }
+        return CGSize(width: width, height: height)
     }
 
     public static func removeDraft(_ reference: AttachmentRef, from directory: URL) {
