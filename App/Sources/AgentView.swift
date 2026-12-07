@@ -4503,14 +4503,12 @@ private struct ReasoningEffortMenu: View {
     static let bottomPadding: CGFloat = 12
     static let titleHeight: CGFloat = 18
     static let titleTrackSpacing: CGFloat = 10
-    static let outerRingPadding: CGFloat = 4
-    static let trackHeight: CGFloat = 26
-    static let thumbInset: CGFloat = 2
+    static let trackHeight: CGFloat = 28
+    static let thumbInset: CGFloat = 3
     static let thumbDiameter: CGFloat = trackHeight - thumbInset * 2
     static let dotDiameter: CGFloat = 5
-    static let outerCapsuleHeight: CGFloat = trackHeight + outerRingPadding * 2
 
-    static let height: CGFloat = topPadding + titleHeight + titleTrackSpacing + outerCapsuleHeight + bottomPadding
+    static let height: CGFloat = topPadding + titleHeight + titleTrackSpacing + trackHeight + bottomPadding
 
     static func width(for optionCount: Int) -> CGFloat {
         switch optionCount {
@@ -4529,8 +4527,7 @@ private struct ReasoningEffortMenu: View {
         let isOff = activeOption == .off
         let isMax = options.count > 1 && activeIndex == options.count - 1
         let menuWidth = Self.width(for: options.count)
-        let outerCapsuleWidth = menuWidth - Self.horizontalPadding * 2
-        let trackWidth = outerCapsuleWidth - Self.outerRingPadding * 2
+        let trackWidth = menuWidth - Self.horizontalPadding * 2
         let endCapRadius = Self.trackHeight / 2
         let thumbRadius = Self.thumbDiameter / 2
         let thumbCenterX = dragX ?? Self.centerX(
@@ -4541,7 +4538,6 @@ private struct ReasoningEffortMenu: View {
         )
         let activeFillWidth = min(trackWidth, max(Self.trackHeight, thumbCenterX + endCapRadius))
         let brandFill = model.brandColor.color(for: scheme)
-        let offFill = scheme == .dark ? Color.white.opacity(0.16) : Color.black.opacity(0.11)
         let snapAnimation: Animation? = reduceMotion ? nil : .spring(response: 0.24, dampingFraction: 0.84)
 
         VStack(spacing: Self.titleTrackSpacing) {
@@ -4551,149 +4547,142 @@ private struct ReasoningEffortMenu: View {
                 .lineLimit(1)
                 .frame(height: Self.titleHeight)
 
-            // Outer smoked-glass bezel capsule wrapping the inner track with concentric padding.
-            ZStack {
-                outerRingCapsule
+            // Single flush track capsule — active fill shares the exact outer edge with no nested bezel.
+            ZStack(alignment: .leading) {
+                trackCapsule
+                    .frame(width: trackWidth, height: Self.trackHeight)
 
-                ZStack(alignment: .leading) {
-                    // Anchor ZStack bounds strictly to trackWidth x trackHeight at leading edge.
-                    Color.clear
-                        .frame(width: trackWidth, height: Self.trackHeight)
-
-                    // Active colored capsule nestled inside the outer bezel.
-                    Capsule()
-                        .fill(isOff ? offFill : brandFill)
-                        .overlay {
-                            if isMax && !isOff {
-                                ReasoningMaxStarlightTrack(
-                                    brandColor: model.brandColor,
-                                    trackWidth: trackWidth,
-                                    trackHeight: Self.trackHeight,
-                                    thumbDiameter: Self.trackHeight,
-                                    reduceMotion: reduceMotion
-                                )
-                                .transition(.opacity)
-                            }
+                // Active colored fill flush with the track capsule.
+                Capsule()
+                    .fill(brandFill)
+                    .overlay {
+                        if isMax && !isOff {
+                            ReasoningMaxStarlightTrack(
+                                brandColor: model.brandColor,
+                                trackWidth: trackWidth,
+                                trackHeight: Self.trackHeight,
+                                thumbDiameter: Self.trackHeight,
+                                reduceMotion: reduceMotion
+                            )
+                            .transition(.opacity)
                         }
-                        .overlay {
-                            if !isOff {
-                                Capsule()
-                                    .fill(
-                                        LinearGradient(
-                                            colors: [
-                                                Color.white.opacity(scheme == .dark ? 0.16 : 0.22),
-                                                Color.clear,
-                                            ],
-                                            startPoint: .top,
-                                            endPoint: .center
-                                        )
-                                    )
-                                    .allowsHitTesting(false)
-                            }
-                        }
-                        .clipShape(Capsule())
-                        .frame(width: activeFillWidth, height: Self.trackHeight)
-                        .animation(reduceMotion ? nil : .easeInOut(duration: 0.24), value: isMax)
-
-                    // Detent dots along the inner track.
-                    ForEach(options.indices, id: \.self) { idx in
-                        let dotX = Self.centerX(
-                            for: idx,
-                            count: options.count,
-                            trackWidth: trackWidth,
-                            endCapRadius: endCapRadius
-                        )
-                        let isHovered = dragX == nil && hoveredIndex == idx && idx != activeIndex
-                        let isCoveredByFill = dotX < thumbCenterX
-                        let dotColor: Color = {
-                            if isCoveredByFill {
-                                if isMax && !isOff && !isHovered {
-                                    return .clear
-                                }
-                                if isOff {
-                                    return ThemeColor.kTextSubtlest.color(for: scheme).opacity(isHovered ? 0.72 : 0.45)
-                                }
-                                return Color.white.opacity(isHovered ? 1.0 : 0.78)
-                            }
-                            return scheme == .dark
-                                ? Color.white.opacity(isHovered ? 0.50 : 0.26)
-                                : Color.black.opacity(isHovered ? 0.42 : 0.20)
-                        }()
-                        Circle()
-                            .fill(dotColor)
-                            .frame(width: Self.dotDiameter, height: Self.dotDiameter)
-                            .offset(x: dotX - Self.dotDiameter / 2)
                     }
+                    .overlay {
+                        Capsule()
+                            .fill(
+                                LinearGradient(
+                                    colors: [
+                                        Color.white.opacity(scheme == .dark ? 0.16 : 0.22),
+                                        Color.clear,
+                                    ],
+                                    startPoint: .top,
+                                    endPoint: .center
+                                )
+                            )
+                            .allowsHitTesting(false)
+                    }
+                    .clipShape(Capsule())
+                    .frame(width: activeFillWidth, height: Self.trackHeight)
+                    .opacity(isOff ? 0 : 1)
+                    .animation(reduceMotion ? nil : .easeInOut(duration: 0.24), value: isMax)
 
-                    // Crisp white circular thumb inset 2pt inside the active capsule.
+                // Detent dots along the track.
+                ForEach(options.indices, id: \.self) { idx in
+                    let dotX = Self.centerX(
+                        for: idx,
+                        count: options.count,
+                        trackWidth: trackWidth,
+                        endCapRadius: endCapRadius
+                    )
+                    let isHovered = dragX == nil && hoveredIndex == idx && idx != activeIndex
+                    let isCoveredByFill = dotX < thumbCenterX
+                    let dotColor: Color = {
+                        if isCoveredByFill {
+                            if isMax && !isOff && !isHovered {
+                                return .clear
+                            }
+                            if isOff {
+                                return ThemeColor.kTextSubtlest.color(for: scheme).opacity(isHovered ? 0.72 : 0.45)
+                            }
+                            return Color.white.opacity(isHovered ? 1.0 : 0.78)
+                        }
+                        return scheme == .dark
+                            ? Color.white.opacity(isHovered ? 0.50 : 0.26)
+                            : Color.black.opacity(isHovered ? 0.42 : 0.20)
+                    }()
                     Circle()
-                        .fill(Color.white)
-                        .overlay {
-                            Circle()
-                                .strokeBorder(
-                                    Color.black.opacity(scheme == .dark ? 0.08 : 0.06),
-                                    lineWidth: 0.5
-                                )
-                        }
-                        .frame(width: Self.thumbDiameter, height: Self.thumbDiameter)
-                        .shadow(color: Color.black.opacity(scheme == .dark ? 0.28 : 0.16), radius: 3, x: 0, y: 1)
-                        .offset(x: thumbCenterX - thumbRadius)
+                        .fill(dotColor)
+                        .frame(width: Self.dotDiameter, height: Self.dotDiameter)
+                        .offset(x: dotX - Self.dotDiameter / 2)
                 }
-                .frame(width: trackWidth, height: Self.trackHeight, alignment: .leading)
-                .contentShape(Capsule())
-                .onContinuousHover { phase in
-                    switch phase {
-                    case .active(let location):
-                        hoveredIndex = Self.index(
-                            for: location.x,
+
+                // Crisp white circular thumb inset inside the track.
+                Circle()
+                    .fill(Color.white)
+                    .overlay {
+                        Circle()
+                            .strokeBorder(
+                                Color.black.opacity(scheme == .dark ? 0.08 : 0.06),
+                                lineWidth: 0.5
+                            )
+                    }
+                    .frame(width: Self.thumbDiameter, height: Self.thumbDiameter)
+                    .shadow(color: Color.black.opacity(scheme == .dark ? 0.28 : 0.16), radius: 3, x: 0, y: 1)
+                    .offset(x: thumbCenterX - thumbRadius)
+            }
+            .frame(width: trackWidth, height: Self.trackHeight, alignment: .leading)
+            .contentShape(Capsule())
+            .onContinuousHover { phase in
+                switch phase {
+                case .active(let location):
+                    hoveredIndex = Self.index(
+                        for: location.x,
+                        count: options.count,
+                        trackWidth: trackWidth,
+                        endCapRadius: endCapRadius
+                    )
+                case .ended:
+                    hoveredIndex = nil
+                }
+            }
+            .gesture(
+                DragGesture(minimumDistance: 0, coordinateSpace: .local)
+                    .onChanged { value in
+                        guard !options.isEmpty else { return }
+                        let clampedX = min(max(value.location.x, endCapRadius), trackWidth - endCapRadius)
+                        let idx = Self.index(
+                            for: clampedX,
                             count: options.count,
                             trackWidth: trackWidth,
                             endCapRadius: endCapRadius
                         )
-                    case .ended:
-                        hoveredIndex = nil
-                    }
-                }
-                .gesture(
-                    DragGesture(minimumDistance: 0, coordinateSpace: .local)
-                        .onChanged { value in
-                            guard !options.isEmpty else { return }
-                            let clampedX = min(max(value.location.x, endCapRadius), trackWidth - endCapRadius)
-                            let idx = Self.index(
-                                for: clampedX,
-                                count: options.count,
-                                trackWidth: trackWidth,
-                                endCapRadius: endCapRadius
-                            )
-                            if abs(value.translation.width) > 2 || dragX != nil {
-                                dragX = clampedX
-                                if previewIndex != idx {
-                                    if previewIndex != nil {
-                                        NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
-                                    }
-                                    previewIndex = idx
+                        if abs(value.translation.width) > 2 || dragX != nil {
+                            dragX = clampedX
+                            if previewIndex != idx {
+                                if previewIndex != nil {
+                                    NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
                                 }
+                                previewIndex = idx
                             }
                         }
-                        .onEnded { value in
-                            guard !options.isEmpty else { return }
-                            let clampedX = min(max(value.location.x, endCapRadius), trackWidth - endCapRadius)
-                            let idx = Self.index(
-                                for: clampedX,
-                                count: options.count,
-                                trackWidth: trackWidth,
-                                endCapRadius: endCapRadius
-                            )
-                            let target = options[idx]
-                            withAnimation(snapAnimation) {
-                                dragX = nil
-                                previewIndex = nil
-                                model.reasoningEffort = target
-                            }
+                    }
+                    .onEnded { value in
+                        guard !options.isEmpty else { return }
+                        let clampedX = min(max(value.location.x, endCapRadius), trackWidth - endCapRadius)
+                        let idx = Self.index(
+                            for: clampedX,
+                            count: options.count,
+                            trackWidth: trackWidth,
+                            endCapRadius: endCapRadius
+                        )
+                        let target = options[idx]
+                        withAnimation(snapAnimation) {
+                            dragX = nil
+                            previewIndex = nil
+                            model.reasoningEffort = target
                         }
-                )
-            }
-            .frame(width: outerCapsuleWidth, height: Self.outerCapsuleHeight)
+                    }
+            )
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(NSLocalizedString("思考强度", comment: ""))
             .accessibilityValue(activeOption?.localizedTitle ?? "")
@@ -4724,7 +4713,7 @@ private struct ReasoningEffortMenu: View {
     }
 
     @ViewBuilder
-    private var outerRingCapsule: some View {
+    private var trackCapsule: some View {
         Capsule()
             .fill(ThemeColor.kInteractionHover.color(for: scheme))
             .overlay {
