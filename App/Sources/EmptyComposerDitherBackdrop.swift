@@ -1,9 +1,9 @@
 import SwiftUI
 
 /// Theme-tinted halftone/dither glow centered behind the empty-chat hero greeting and composer.
-/// On appearance, blooms crisply outward from the center, holds a brief airy shimmer,
-/// then cleanly snaps out in place via Bayer-staggered starlight dissipation as an
-/// independent multi-lobe diffused aurora glow blooms smoothly behind the hero.
+/// On appearance, the dither lattice blooms outward first, the diffused aurora glow expands
+/// right behind it, and then the dither stars scatter and dissolve like fireworks into
+/// lingering glints — leaving only the softly breathing aurora glow.
 struct EmptyComposerDitherBackdrop: View {
     let composerHeight: CGFloat
     var composerBottomOffset: CGFloat = 0
@@ -31,13 +31,19 @@ struct EmptyComposerDitherBackdrop: View {
 
             TimelineView(.animation(minimumInterval: 1.0 / 60, paused: reduceMotion)) { timeline in
                 let elapsed = reduceMotion ? 10.0 : max(0, timeline.date.timeIntervalSince(animationStartDate))
-                // Snappy cubic-out bloom synchronized with the greeting typewriter (~0.72s).
-                let revealRaw = min(elapsed / 0.72, 1.0)
-                let reveal = 1.0 - pow(1.0 - revealRaw, 3.0)
-                // Crisp, rapid in-place dissipation (~0.46s) with zero sideways pushing.
-                let vanishProgress = reduceMotion ? 1.0 : min(max((elapsed - 0.92) / 0.46, 0.0), 1.0)
-                // Diffused aurora blooms cleanly on its own right as the dots clear out.
-                let glowBloom = reduceMotion ? 1.0 : Self.smoothstep(edge0: 0.98, edge1: 1.56, x: elapsed)
+
+                // 1. Dither starlight expands outward first with a velvety cubic-out bloom.
+                let revealRaw = min(elapsed / 0.85, 1.0)
+                let reveal = 1.0 - pow(1.0 - revealRaw, 3.2)
+
+                // 2. Aurora glow follows closely behind the dither wavefront, expanding outward from the core.
+                let glowPresence = reduceMotion ? 1.0 : Self.smootherstep(edge0: 0.18, edge1: 1.28, x: elapsed)
+                let glowSpread = reduceMotion ? 1.0 : Self.smootherstep(edge0: 0.22, edge1: 1.48, x: elapsed)
+                let orbitUnfurl = reduceMotion ? 0.0 : Self.smootherstep(edge0: 0.36, edge1: 1.72, x: elapsed)
+                let ribbonReveal = reduceMotion ? 0.0 : Self.smootherstep(edge0: 0.62, edge1: 1.65, x: elapsed)
+
+                // 3. Dither stars burst and dissipate outward like fireworks into fading sparks.
+                let vanishProgress = reduceMotion ? 1.0 : min(max((elapsed - 0.72) / 1.33, 0.0), 1.0)
                 let motionTime = reduceMotion ? 0.0 : elapsed
 
                 ZStack {
@@ -47,8 +53,10 @@ struct EmptyComposerDitherBackdrop: View {
                         isDark: isDark,
                         contrastScale: contrastScale,
                         centerYRatio: centerYRatio,
-                        reveal: reveal,
-                        glowBloom: glowBloom,
+                        glowPresence: glowPresence,
+                        glowSpread: glowSpread,
+                        orbitUnfurl: orbitUnfurl,
+                        ribbonReveal: ribbonReveal,
                         time: motionTime
                     )
                     if !reduceMotion && vanishProgress < 0.999 {
@@ -83,13 +91,15 @@ struct EmptyComposerDitherBackdrop: View {
         isDark: Bool,
         contrastScale: Double,
         centerYRatio: Double,
-        reveal: Double,
-        glowBloom: Double,
+        glowPresence: Double,
+        glowSpread: Double,
+        orbitUnfurl: Double,
+        ribbonReveal: Double,
         time: Double
     ) -> some View {
-        // Stay barely perceptible under the crisp dither stars, then bloom cleanly into full aurora flow.
-        let stagePresence = (0.14 * reveal + 0.86 * glowBloom) * contrastScale
-        let orbitAmp = reduceMotion ? 0.0 : (0.45 + 0.55 * glowBloom)
+        // Smooth, continuous C2 bloom from compact core behind the hero out to full living aurora.
+        let stagePresence = glowPresence * contrastScale
+        let orbitAmp = reduceMotion ? 0.0 : orbitUnfurl
 
         // Lively, clearly perceptible aurora breathing and counter-orbiting Lissajous motion (~4–6s periods).
         let breath = reduceMotion ? 1.0 : (1.0 + 0.16 * sin(time * 1.18))
@@ -98,28 +108,29 @@ struct EmptyComposerDitherBackdrop: View {
         let ribbonPulse = reduceMotion ? 0.0 : (0.58 + 0.52 * (0.5 + 0.5 * sin(time * 1.62 - 0.5)))
 
         let warmX = 0.50 + orbitAmp * (0.24 * sin(time * 1.04) - 0.05 * cos(time * 0.62))
-        let warmY = centerYRatio - 0.05 + orbitAmp * (0.095 * sin(time * 1.46 + 0.8))
+        let warmY = centerYRatio - 0.05 * orbitAmp + orbitAmp * (0.095 * sin(time * 1.46 + 0.8))
 
         let coolX = 0.50 - orbitAmp * (0.25 * cos(time * 0.92 + 0.45))
-        let coolY = centerYRatio + 0.05 + orbitAmp * (0.090 * sin(time * 1.24 - 0.4))
+        let coolY = centerYRatio + 0.05 * orbitAmp + orbitAmp * (0.090 * sin(time * 1.24 - 0.4))
 
         let coreX = 0.50 + orbitAmp * (0.11 * sin(time * 0.82 + 1.2))
         let coreY = centerYRatio + orbitAmp * (0.045 * cos(time * 1.08))
 
         // Independent gliding luminous sheen ribbon that flows across the diffused aurora.
-        let ribbonX = reduceMotion ? 0.50 : (0.50 + 0.28 * sin(time * 1.34 - 0.6))
+        let ribbonX = reduceMotion ? 0.50 : (0.50 + orbitAmp * 0.28 * sin(time * 1.34 - 0.6))
         let ribbonY = centerYRatio + orbitAmp * (0.065 * cos(time * 1.72 + 0.3))
 
         let baseRadius = min(max(min(size.width, size.height) * 0.42, 165), 270)
         let coreBreathScale = reduceMotion ? 1.0 : (0.88 + 0.18 * (0.5 + 0.5 * sin(time * 1.12)))
         let warmScale = reduceMotion ? 1.0 : (0.86 + 0.22 * (0.5 + 0.5 * sin(time * 1.28 + 1.1)))
         let coolScale = reduceMotion ? 1.0 : (0.86 + 0.22 * (0.5 + 0.5 * cos(time * 1.06 + 0.4)))
-        let bloomScale = 0.86 + 0.14 * glowBloom
+        // Genuine outward radial diffusion following the dither wave (from tight core 0.22x to full 1.0x).
+        let bloomScale = 0.22 + 0.78 * (1.0 - pow(1.0 - glowSpread, 2.2))
 
         let primaryOpacity = (isDark ? 0.28 : 0.19) * stagePresence * breath
         let highlightOpacity = (isDark ? 0.38 : 0.26) * stagePresence * warmPulse
         let deepOpacity = (isDark ? 0.36 : 0.24) * stagePresence * coolPulse
-        let ribbonOpacity = (isDark ? 0.32 : 0.23) * stagePresence * ribbonPulse * glowBloom
+        let ribbonOpacity = (isDark ? 0.32 : 0.23) * stagePresence * ribbonPulse * ribbonReveal
 
         let warmTilt = Angle.degrees(reduceMotion ? -8 : (-10 + 18 * sin(time * 0.78)))
         let coolTilt = Angle.degrees(reduceMotion ? 10 : (12 + 16 * cos(time * 0.72)))
@@ -206,9 +217,11 @@ struct EmptyComposerDitherBackdrop: View {
             let cols = Int(ceil(size.width / colStep)) + 2
             let rows = Int(ceil(size.height / rowStep)) + 2
 
+            let centerPxX = size.width * 0.50
+            let centerPxY = size.height * CGFloat(centerYRatio)
             let aspectY = Double(size.height / size.width)
-            let front = reveal * 0.96
-            let crestDecay = 1.0 - reveal * 0.72
+            let front = reveal * 1.04
+            let crestDecay = 1.0 - reveal * 0.76
 
             for row in 0..<rows {
                 let py = CGFloat(row) * rowStep
@@ -236,27 +249,90 @@ struct EmptyComposerDitherBackdrop: View {
                     let angle = atan2(oy, ox)
                     let organicRipple = 0.042 * sin(angle * 3.0 + 0.6) + 0.024 * cos(angle * 5.0 - 0.9)
                     let originDist = max(0.0, rawOriginDist + organicRipple)
-                    let cellReveal = Self.smoothstep(edge0: originDist - 0.20, edge1: originDist + 0.04, x: front)
+                    let cellReveal = Self.smoothstep(edge0: originDist - 0.22, edge1: originDist + 0.04, x: front)
                     if cellReveal <= 0.002 { continue }
 
                     let bayerVal = Self.bayer4x4[bayerRow + (col & 3)]
+                    let cellPhase = Double((col &* 73 ^ row &* 151) & 255) * (Double.pi * 2.0 / 256.0)
 
-                    // Crisp in-place Bayer + radial pop-out: each star shrinks cleanly to zero in ~100ms.
-                    let exitMask: Double
+                    // Firework dissipation: staggered center-outward scatter with air drag,
+                    // subtle gravity arc, brief ember flash, and delicate lingering sparks.
+                    var drawX = px
+                    var drawY = py
+                    var exitOpacity = 1.0
+                    var exitScale = 1.0
+                    var sparkFlare = 0.0
+                    var sparkShimmer = 1.0
+
                     if vanishProgress > 0.0 {
-                        let normDist = min(rawOriginDist / 0.85, 1.0)
-                        let exitStart = normDist * 0.42 + bayerVal * 0.34
-                        let exitEnd = exitStart + 0.22
-                        exitMask = 1.0 - Self.smoothstep(edge0: exitStart, edge1: exitEnd, x: vanishProgress)
-                        if exitMask <= 0.005 { continue }
-                    } else {
-                        exitMask = 1.0
+                        let seed = Self.cellHash(col: col, row: row)
+                        let hash1 = Double(seed & 0xFF) / 255.0
+                        let hash2 = Double((seed >> 8) & 0xFF) / 255.0
+                        let hash3 = Double((seed >> 16) & 0xFF) / 255.0
+
+                        let normDist = min(rawOriginDist / 0.88, 1.0)
+                        let isLingeringSpark = hash3 > 0.82
+
+                        // Max burstStart (0.65) + max burstDuration (0.35) == 1.00,
+                        // guaranteeing every star completes its fade cleanly before unmount.
+                        let burstStart = normDist * 0.22
+                            + bayerVal * 0.18
+                            + hash1 * 0.16
+                            + (isLingeringSpark ? 0.09 : 0.0)
+                        let burstDuration = isLingeringSpark
+                            ? (0.28 + hash2 * 0.07)
+                            : (0.22 + hash2 * 0.07)
+
+                        let localP = min(max((vanishProgress - burstStart) / burstDuration, 0.0), 1.0)
+                        if localP >= 0.999 { continue }
+
+                        if localP > 0.0 {
+                            // Outward radial unit vector from hero center.
+                            let vx = Double(px - centerPxX)
+                            let vy = Double(py - centerPxY)
+                            let vLen = sqrt(vx * vx + vy * vy)
+                            let dirX: Double
+                            let dirY: Double
+                            if vLen > 0.5 {
+                                dirX = vx / vLen
+                                dirY = vy / vLen
+                            } else {
+                                dirX = cos(cellPhase)
+                                dirY = sin(cellPhase)
+                            }
+
+                            // Air-resistance ease-out: lively initial outward scatter that floats to rest.
+                            let burstEase = 1.0 - pow(1.0 - localP, 2.6)
+                            let radialTravel = (11.0 + 26.0 * normDist)
+                                * (0.68 + 0.64 * hash2)
+                                * (isLingeringSpark ? 1.25 : 1.0)
+                            let tangentJitter = (hash1 - 0.5) * 9.0 * burstEase
+                            let gravityDrop = (4.5 + 9.5 * hash3) * localP * localP
+
+                            drawX = px + CGFloat(dirX * radialTravel * burstEase - dirY * tangentJitter)
+                            drawY = py + CGFloat(dirY * radialTravel * burstEase + dirX * tangentJitter + gravityDrop)
+
+                            // Brief bright ember pop right as the star ignites into dissipation.
+                            let flarePhase = min(localP / 0.28, 1.0)
+                            sparkFlare = sin(flarePhase * Double.pi) * (isLingeringSpark ? 1.2 : 0.85)
+
+                            // Delicate rapid scintillation for lingering firework sparks as they burn out.
+                            if isLingeringSpark {
+                                let twinkleWave = 0.65 + 0.35 * sin(time * 16.0 + cellPhase * 3.0)
+                                sparkShimmer = 1.0 - localP * 0.35 + localP * 0.35 * twinkleWave
+                            }
+
+                            // Smoothly taper size and opacity down to a pinpoint glint.
+                            let sizeTaper = pow(max(0.0, 1.0 - localP), 1.15)
+                            exitScale = sizeTaper * (1.0 + 0.24 * sparkFlare)
+                            exitOpacity = (1.0 - Self.smootherstep(edge0: 0.10, edge1: 1.0, x: localP)) * sparkShimmer
+                            if exitOpacity <= 0.004 || exitScale <= 0.02 { continue }
+                        }
                     }
 
                     let dome = pow(max(0.0, 1.0 - dist), 1.52)
 
                     // Delicate in-place starlight shimmer while dots are visible.
-                    let cellPhase = Double((col &* 73 ^ row &* 151) & 255) * (Double.pi * 2.0 / 256.0)
                     let twinkle = 0.10 * sin(time * 3.8 + cellPhase)
 
                     // Crisp luminous bloom crest as the lattice unfurls.
@@ -271,22 +347,21 @@ struct EmptyComposerDitherBackdrop: View {
                     let strength = min(max(dithered * cellReveal, 0.0), 1.0)
                     if strength < 0.048 { continue }
 
-                    // Snap radius crisply down in place during exit; subtle pop on initial bloom crest.
-                    let exitScale = pow(exitMask, 0.72)
                     let radius = maxRadius * CGFloat(pow(strength, 0.76) * (1.0 + revealCrest * 0.22) * exitScale)
-                    if radius < 0.50 { continue }
+                    if radius < 0.42 { continue }
 
                     let spatialGrad = 0.48 * nx + 0.38 * (ny - centerYRatio + 0.5)
-                    let colorT = max(0.0, spatialGrad - revealCrest * 0.35)
-                    let luminousBoost = 1.0 + revealCrest * 0.30
+                    // Nudge spark color slightly toward the bright highlight hue during the ember flash.
+                    let colorT = max(0.0, spatialGrad - revealCrest * 0.35 - sparkFlare * 0.32)
+                    let luminousBoost = 1.0 + revealCrest * 0.30 + sparkFlare * 0.42
                     let alpha: Double
                     if isDark {
-                        alpha = min((0.09 + 0.46 * pow(strength, 0.88)) * luminousBoost, 0.72) * exitMask * contrastScale
+                        alpha = min((0.09 + 0.46 * pow(strength, 0.88)) * luminousBoost, 0.78) * exitOpacity * contrastScale
                     } else {
-                        alpha = min((0.05 + 0.24 * pow(strength, 0.96)) * luminousBoost, 0.42) * exitMask * contrastScale
+                        alpha = min((0.05 + 0.24 * pow(strength, 0.96)) * luminousBoost, 0.48) * exitOpacity * contrastScale
                     }
 
-                    let path = Self.starPath(centerX: px, centerY: py, radius: radius, strength: strength)
+                    let path = Self.starPath(centerX: drawX, centerY: drawY, radius: radius, strength: strength)
                     context.fill(path, with: .color(palette.color(at: colorT, opacity: alpha)))
                 }
             }
@@ -324,6 +399,17 @@ struct EmptyComposerDitherBackdrop: View {
     private static func smoothstep(edge0: Double, edge1: Double, x: Double) -> Double {
         let t = min(max((x - edge0) / (edge1 - edge0), 0.0), 1.0)
         return t * t * (3.0 - 2.0 * t)
+    }
+
+    private static func smootherstep(edge0: Double, edge1: Double, x: Double) -> Double {
+        let t = min(max((x - edge0) / (edge1 - edge0), 0.0), 1.0)
+        return t * t * t * (t * (t * 6.0 - 15.0) + 10.0)
+    }
+
+    private static func cellHash(col: Int, row: Int) -> UInt32 {
+        var h = UInt32(truncatingIfNeeded: col &* 374_761_393 &+ row &* 668_265_263)
+        h = (h ^ (h >> 13)) &* 1_274_126_177
+        return h ^ (h >> 16)
     }
 
     private static let bayer4x4: [Double] = [
