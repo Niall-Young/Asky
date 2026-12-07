@@ -208,6 +208,7 @@ private struct SettingsDialogActionButton: View {
 private struct SettingsDialogSurface: ViewModifier {
     let width: CGFloat
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.colorSchemeContrast) private var contrast
 
     func body(content: Content) -> some View {
         let shape = RoundedRectangle(cornerRadius: 24, style: .continuous)
@@ -219,13 +220,25 @@ private struct SettingsDialogSurface: ViewModifier {
             .font(.system(size: 14))
             .foregroundStyle(ThemeColor.kText)
             .tint(SettingsPalette.switchTint(scheme))
-            .solidWindowBackground(in: shape)
-            .shadow(
-                color: Color.black.opacity(scheme == .dark ? 0.45 : 0.14),
-                radius: 22,
-                x: 0,
-                y: 10
-            )
+            .background {
+                shape.fill(SolidWindowPalette.settingsWindowBackground(scheme))
+                    .shadow(
+                        color: Color.black.opacity(scheme == .dark ? 0.45 : 0.14),
+                        radius: 22,
+                        x: 0,
+                        y: 10
+                    )
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+            }
+            .overlay {
+                shape.strokeBorder(
+                    SolidWindowPalette.windowBorder(scheme, contrast: contrast),
+                    lineWidth: 1
+                )
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+            }
     }
 }
 
