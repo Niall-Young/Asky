@@ -4173,6 +4173,7 @@ private struct ApprovalMenuPresentation: ViewModifier {
     @State private var lastHoveredIndex: Int?
     @State private var eventMonitor = ApprovalMenuEventMonitor()
     @State private var menuView = AppDialogWeakViewBox()
+    @Namespace private var glassNamespace
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.colorSchemeContrast) private var contrast
@@ -4198,36 +4199,30 @@ private struct ApprovalMenuPresentation: ViewModifier {
                         let placement = computePlacement(trigger: trigger, containerSize: geometry.size)
                         let targetWidth = isExpanded ? placement.menuRect.width : trigger.width
                         let targetHeight = isExpanded ? placement.menuRect.height : trigger.height
-                        let shape = RoundedRectangle(cornerRadius: SettingsChoiceLayout.menuCornerRadius)
+                        let shape = RoundedRectangle(cornerRadius: SettingsChoiceLayout.menuCornerRadius, style: .continuous)
 
                         ZStack(alignment: .topLeading) {
                             Color.clear.allowsHitTesting(false)
                             Group {
                                 if #available(macOS 26, *), useNativeLiquidGlass {
                                     GlassEffectContainer {
-                                        // Keep a single live Liquid Glass surface whose bounds morph smoothly
-                                        // between the 28 pt pill (radius 14 = capsule) and the 14 pt rounded menu.
-                                        shape
-                                            .fill(.clear)
-                                            .frame(width: targetWidth, height: targetHeight)
-                                            .glassEffect(.regular, in: shape)
-                                            .overlay(alignment: placement.alignment) {
-                                                ZStack(alignment: placement.alignment) {
-                                                    if isExpanded {
-                                                        menuContent(size: placement.menuRect.size)
-                                                            .transition(.opacity)
-                                                    } else {
-                                                        ApprovalModeTriggerLabel(mode: model.approvalMode)
-                                                            .frame(width: trigger.width, height: trigger.height)
-                                                            .transition(.opacity)
-                                                    }
-                                                }
-                                                .frame(width: targetWidth, height: targetHeight, alignment: placement.alignment)
-                                                .clipShape(shape)
+                                        ZStack(alignment: placement.alignment) {
+                                            if isExpanded {
+                                                menuContent(size: placement.menuRect.size)
+                                                    .frame(width: placement.menuRect.width, height: placement.menuRect.height, alignment: placement.alignment)
+                                                    .glassEffect(.regular, in: shape)
+                                                    .glassEffectID("approval-mode", in: glassNamespace)
+                                                    .glassEffectTransition(.matchedGeometry)
+                                            } else {
+                                                ApprovalModeTriggerLabel(mode: model.approvalMode)
+                                                    .frame(width: trigger.width, height: trigger.height)
+                                                    .glassEffect(.regular, in: Capsule())
+                                                    .glassEffectID("approval-mode", in: glassNamespace)
+                                                    .glassEffectTransition(.matchedGeometry)
                                             }
-                                            .glassEffect(.identity)
+                                        }
+                                        .frame(width: placement.menuRect.width, height: placement.menuRect.height, alignment: placement.alignment)
                                     }
-                                    .frame(width: placement.menuRect.width, height: placement.menuRect.height, alignment: placement.alignment)
                                 } else {
                                     ZStack(alignment: placement.alignment) {
                                         if isExpanded {
@@ -5206,6 +5201,7 @@ private struct ReasoningEffortMenuPresentation: ViewModifier {
     @State private var sessionID = UUID()
     @State private var dismissMonitor = LocalPopoverDismissMonitor()
     @State private var menuView = AppDialogWeakViewBox()
+    @Namespace private var glassNamespace
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.colorSchemeContrast) private var contrast
@@ -5238,36 +5234,30 @@ private struct ReasoningEffortMenuPresentation: ViewModifier {
                         )
                         let targetWidth = isExpanded ? placement.menuRect.width : trigger.width
                         let targetHeight = isExpanded ? placement.menuRect.height : trigger.height
-                        let shape = RoundedRectangle(cornerRadius: SettingsChoiceLayout.menuCornerRadius)
+                        let shape = RoundedRectangle(cornerRadius: SettingsChoiceLayout.menuCornerRadius, style: .continuous)
 
                         ZStack(alignment: .topLeading) {
                             Color.clear.allowsHitTesting(false)
                             Group {
                                 if #available(macOS 26, *), useNativeLiquidGlass {
                                     GlassEffectContainer {
-                                        // Keep a single live Liquid Glass surface whose bounds morph smoothly
-                                        // between the 28 pt pill (radius 14 = capsule) and the 14 pt rounded menu.
-                                        shape
-                                            .fill(.clear)
-                                            .frame(width: targetWidth, height: targetHeight)
-                                            .glassEffect(.regular, in: shape)
-                                            .overlay(alignment: placement.alignment) {
-                                                ZStack(alignment: placement.alignment) {
-                                                    if isExpanded {
-                                                        ReasoningEffortMenu(model: model)
-                                                            .transition(.opacity)
-                                                    } else {
-                                                        ReasoningEffortTriggerLabel(title: collapsedTitle)
-                                                            .frame(width: trigger.width, height: trigger.height)
-                                                            .transition(.opacity)
-                                                    }
-                                                }
-                                                .frame(width: targetWidth, height: targetHeight, alignment: placement.alignment)
-                                                .clipShape(shape)
+                                        ZStack(alignment: placement.alignment) {
+                                            if isExpanded {
+                                                ReasoningEffortMenu(model: model)
+                                                    .frame(width: placement.menuRect.width, height: placement.menuRect.height, alignment: placement.alignment)
+                                                    .glassEffect(.regular, in: shape)
+                                                    .glassEffectID("reasoning-effort", in: glassNamespace)
+                                                    .glassEffectTransition(.matchedGeometry)
+                                            } else {
+                                                ReasoningEffortTriggerLabel(title: collapsedTitle)
+                                                    .frame(width: trigger.width, height: trigger.height)
+                                                    .glassEffect(.regular, in: Capsule())
+                                                    .glassEffectID("reasoning-effort", in: glassNamespace)
+                                                    .glassEffectTransition(.matchedGeometry)
                                             }
-                                            .glassEffect(.identity)
+                                        }
+                                        .frame(width: placement.menuRect.width, height: placement.menuRect.height, alignment: placement.alignment)
                                     }
-                                    .frame(width: placement.menuRect.width, height: placement.menuRect.height, alignment: placement.alignment)
                                 } else {
                                     ZStack(alignment: placement.alignment) {
                                         if isExpanded {

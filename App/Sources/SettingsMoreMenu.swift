@@ -374,6 +374,7 @@ private struct SettingsMoreMenuRowView: View {
 
 private struct SettingsMoreMenuOverlayView: View {
     @Bindable var model: SettingsMoreMenuOverlayModel
+    @Namespace private var glassNamespace
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.colorSchemeContrast) private var contrast
@@ -394,35 +395,29 @@ private struct SettingsMoreMenuOverlayView: View {
         let placement = model.placement
         let targetWidth = model.isExpanded ? placement.menuRect.width : model.triggerRect.width
         let targetHeight = model.isExpanded ? placement.menuRect.height : model.triggerRect.height
-        let shape = RoundedRectangle(cornerRadius: SettingsChoiceLayout.menuCornerRadius)
+        let shape = RoundedRectangle(cornerRadius: SettingsChoiceLayout.menuCornerRadius, style: .continuous)
 
         ZStack(alignment: .topLeading) {
             Color.clear
             Group {
                 if #available(macOS 26, *), useNativeLiquidGlass {
                     GlassEffectContainer {
-                        // Morph smoothly between the 28 pt circular trigger (radius 14) and the
-                        // 14 pt rounded Liquid Glass action menu.
-                        shape
-                            .fill(.clear)
-                            .frame(width: targetWidth, height: targetHeight)
-                            .glassEffect(.regular, in: shape)
-                            .overlay(alignment: placement.alignment) {
-                                ZStack(alignment: placement.alignment) {
-                                    if model.isExpanded {
-                                        menuContainer(placement: placement)
-                                            .transition(.opacity)
-                                    } else {
-                                        collapsedTrigger
-                                            .transition(.opacity)
-                                    }
-                                }
-                                .frame(width: targetWidth, height: targetHeight, alignment: placement.alignment)
-                                .clipShape(shape)
+                        ZStack(alignment: placement.alignment) {
+                            if model.isExpanded {
+                                menuContainer(placement: placement)
+                                    .frame(width: placement.menuRect.width, height: placement.menuRect.height, alignment: placement.alignment)
+                                    .glassEffect(.regular, in: shape)
+                                    .glassEffectID("settings-more", in: glassNamespace)
+                                    .glassEffectTransition(.matchedGeometry)
+                            } else {
+                                collapsedTrigger
+                                    .glassEffect(.regular, in: Circle())
+                                    .glassEffectID("settings-more", in: glassNamespace)
+                                    .glassEffectTransition(.matchedGeometry)
                             }
-                            .glassEffect(.identity)
+                        }
+                        .frame(width: placement.menuRect.width, height: placement.menuRect.height, alignment: placement.alignment)
                     }
-                    .frame(width: placement.menuRect.width, height: placement.menuRect.height, alignment: placement.alignment)
                 } else {
                     ZStack(alignment: placement.alignment) {
                         if model.isExpanded {

@@ -36,7 +36,10 @@ struct AgentHeaderMenu: View {
     @State private var monitor: Any?
     @State private var globalMonitor: Any?
     @State private var menuAnchor = HeaderMenuAnchor()
+    @Namespace private var glassNamespace
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.colorScheme) private var scheme
 
     static let triggerSize: CGFloat = AgentLayout.headerControlSize
@@ -56,9 +59,16 @@ struct AgentHeaderMenu: View {
         UnitPoint(x: (Self.triggerSize / 2) / Self.menuWidth, y: (Self.triggerSize / 2) / menuHeight)
     }
 
+    private var useNativeLiquidGlass: Bool {
+        if #available(macOS 26, *) {
+            return !SurfaceCompatibility.useLegacyMaterial && !reduceTransparency && contrast != .increased
+        }
+        return false
+    }
+
     private func morphAnimation(isShowing: Bool) -> Animation? {
         guard !reduceMotion else { return nil }
-        return isShowing ? .smooth(duration: 0.16) : .smooth(duration: 0.14)
+        return isShowing ? SettingsChoiceLayout.openAnimation : SettingsChoiceLayout.closeAnimation
     }
 
     private var menuTransition: AnyTransition {
@@ -72,25 +82,47 @@ struct AgentHeaderMenu: View {
     var body: some View {
         let menuShape = RoundedRectangle(cornerRadius: AgentMenuLayout.cornerRadius, style: .continuous)
         let triggerShape = Circle()
-        ZStack(alignment: .topLeading) {
-            trigger
-                .nativeGlassBackground(in: triggerShape)
-                .glassHoverFeedback(in: triggerShape, illumination: !showing)
-                .opacity(showing ? 0 : 1)
-                .allowsHitTesting(!showing)
-                .accessibilityHidden(showing)
+        Group {
+            if #available(macOS 26, *), useNativeLiquidGlass {
+                GlassEffectContainer {
+                    ZStack(alignment: .topLeading) {
+                        if showing {
+                            menu
+                                .actionArrowCursor()
+                                .glassEffect(.regular, in: menuShape)
+                                .glassEffectID("agent-header-menu", in: glassNamespace)
+                                .glassEffectTransition(.matchedGeometry)
+                        } else {
+                            trigger
+                                .glassEffect(.regular, in: triggerShape)
+                                .glassHoverFeedback(in: triggerShape)
+                                .glassEffectID("agent-header-menu", in: glassNamespace)
+                                .glassEffectTransition(.matchedGeometry)
+                        }
+                    }
+                }
+            } else {
+                ZStack(alignment: .topLeading) {
+                    trigger
+                        .nativeGlassBackground(in: triggerShape)
+                        .glassHoverFeedback(in: triggerShape, illumination: !showing)
+                        .opacity(showing ? 0 : 1)
+                        .allowsHitTesting(!showing)
+                        .accessibilityHidden(showing)
 
-            ZStack(alignment: .topLeading) {
-                if showing {
-                    menu
-                        .actionArrowCursor()
-                        .nativeGlassBackground(in: menuShape)
-                        .legacyFloatingShadow(radius: 18, y: 8)
-                        .transition(menuTransition)
+                    ZStack(alignment: .topLeading) {
+                        if showing {
+                            menu
+                                .actionArrowCursor()
+                                .nativeGlassBackground(in: menuShape)
+                                .legacyFloatingShadow(radius: 18, y: 8)
+                                .transition(menuTransition)
+                        }
+                    }
+                    .allowsHitTesting(showing)
+                    .zIndex(1)
                 }
             }
-            .allowsHitTesting(showing)
-            .zIndex(1)
         }
         .animation(morphAnimation(isShowing: showing), value: showing)
         .frame(

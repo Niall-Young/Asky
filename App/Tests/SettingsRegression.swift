@@ -165,7 +165,7 @@ enum SettingsRegression {
                         try captureWindow("settings-choice-data-closed-\(appearance)")
 
                         styleChoice.openMenu()
-                        try await Task.sleep(for: .milliseconds(380))
+                        try await Task.sleep(for: .milliseconds(440))
                         guard let overlay = SettingsChoicePresenter.shared.activeOverlay else {
                             fatalError("Opening SettingsChoice must mount SettingsChoiceOverlay")
                         }
@@ -175,17 +175,17 @@ enum SettingsRegression {
                         try captureWindow("settings-choice-data-open-\(appearance)")
 
                         overlay.model.onSelect(1)
-                        try await Task.sleep(for: .milliseconds(380))
+                        try await Task.sleep(for: .milliseconds(450))
                         precondition(model.settings.agentPromptStyle == .rigorous)
                         precondition(SettingsChoicePresenter.shared.activeOverlay == nil, "Selecting an option must tear down overlay after closing morph")
                         precondition(!styleChoice.isMenuOpen, "In-place trigger must restore after closing morph")
 
                         // Reset back to friendly via open + dismiss verification
                         styleChoice.openMenu()
-                        try await Task.sleep(for: .milliseconds(350))
+                        try await Task.sleep(for: .milliseconds(440))
                         precondition(SettingsChoicePresenter.shared.activeOverlay != nil)
                         styleChoice.closeMenu()
-                        try await Task.sleep(for: .milliseconds(360))
+                        try await Task.sleep(for: .milliseconds(450))
                         precondition(SettingsChoicePresenter.shared.activeOverlay == nil, "Closing menu must remove overlay")
                         model.settings.agentPromptStyle = .friendly
 
@@ -195,11 +195,11 @@ enum SettingsRegression {
                         precondition(findPopUp(in: window.contentView!) == nil)
                         let themeChoice = findChoice(titles: themeLabels, in: window.contentView!)!
                         themeChoice.openMenu()
-                        try await Task.sleep(for: .milliseconds(350))
+                        try await Task.sleep(for: .milliseconds(440))
                         precondition(SettingsChoicePresenter.shared.activeOverlay?.model.isExpanded == true)
                         try captureWindow("settings-choice-general-open-\(appearance)")
                         themeChoice.closeMenu()
-                        try await Task.sleep(for: .milliseconds(300))
+                        try await Task.sleep(for: .milliseconds(450))
 
                         // Terminal page (icons in trigger & menu)
                         model.settingsTab = SettingsPage.terminal.rawValue
@@ -207,11 +207,11 @@ enum SettingsRegression {
                         precondition(findPopUp(in: window.contentView!) == nil)
                         if let terminalChoice = firstChoice(in: window.contentView!) {
                             terminalChoice.openMenu()
-                            try await Task.sleep(for: .milliseconds(350))
+                            try await Task.sleep(for: .milliseconds(440))
                             precondition(SettingsChoicePresenter.shared.activeOverlay?.model.isExpanded == true)
                             try captureWindow("settings-choice-terminal-open-\(appearance)")
                             terminalChoice.closeMenu()
-                            try await Task.sleep(for: .milliseconds(300))
+                            try await Task.sleep(for: .milliseconds(450))
                         }
 
                         // Search & Navigation page (searchable timezone + currency menus)

@@ -1109,19 +1109,36 @@ private struct ClipboardMorphingActions: View {
     let availableHeight: CGFloat
     @Namespace private var glassNamespace
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.colorSchemeContrast) private var contrast
+
+    private var useNativeLiquidGlass: Bool {
+        if #available(macOS 26, *) {
+            return !SurfaceCompatibility.useLegacyMaterial && !reduceTransparency && contrast != .increased
+        }
+        return false
+    }
+
+    private var morphAnimation: Animation? {
+        guard !reduceMotion else { return nil }
+        return controller.isActionsMenuPresented ? SettingsChoiceLayout.openAnimation : SettingsChoiceLayout.closeAnimation
+    }
 
     var body: some View {
+        let menuShape = RoundedRectangle(cornerRadius: 18, style: .continuous)
         Group {
-            if #available(macOS 26, *), !SurfaceCompatibility.useLegacyMaterial {
+            if #available(macOS 26, *), useNativeLiquidGlass {
                 GlassEffectContainer {
                     ZStack(alignment: .bottomTrailing) {
                         if controller.isActionsMenuPresented {
                             menu
-                                .nativeGlassBackground(in: RoundedRectangle(cornerRadius: 18))
+                                .glassEffect(.regular, in: menuShape)
                                 .glassEffectID("more", in: glassNamespace)
                                 .glassEffectTransition(.matchedGeometry)
                         } else {
-                            button
+                            nativeButton
+                                .glassEffect(.regular, in: Capsule())
+                                .glassHoverFeedback(in: Capsule())
                                 .glassEffectID("more", in: glassNamespace)
                                 .glassEffectTransition(.matchedGeometry)
                         }
@@ -1131,7 +1148,7 @@ private struct ClipboardMorphingActions: View {
                 ZStack(alignment: .bottomTrailing) {
                     if controller.isActionsMenuPresented {
                         menu
-                            .nativeGlassBackground(in: RoundedRectangle(cornerRadius: 18))
+                            .nativeGlassBackground(in: menuShape)
                             .legacyFloatingShadow()
                             .transition(
                                 reduceMotion
@@ -1146,7 +1163,19 @@ private struct ClipboardMorphingActions: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
-        .animation(reduceMotion ? nil : .smooth(duration: 0.18), value: controller.isActionsMenuPresented)
+        .animation(morphAnimation, value: controller.isActionsMenuPresented)
+    }
+
+    private var nativeButton: some View {
+        Button { controller.toggleActionsMenu() } label: {
+            LauncherActionLabel(title: "更多", shortcut: controller.shortcutPreferences.shortcut(.clipboardMore).label)
+        }
+        .buttonStyle(.pressless)
+        .contentShape(.interaction, Capsule())
+        .fixedSize()
+        .focusable(false)
+        .accessibilityIdentifier("clipboard-more-button")
+        .accessibilityValue("Off")
     }
 
     private var button: some View {

@@ -119,6 +119,7 @@ struct ChatBubblePopoverPresentation: ViewModifier {
     @State private var isMorphExpanded = false
     @State private var isMorphClosing = false
     @State private var morphSessionID = UUID()
+    @Namespace private var glassNamespace
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.colorSchemeContrast) private var contrast
@@ -309,33 +310,27 @@ struct ChatBubblePopoverPresentation: ViewModifier {
         )
         let targetWidth = isMorphExpanded ? placement.menuRect.width : trigger.width
         let targetHeight = isMorphExpanded ? placement.menuRect.height : trigger.height
-        let shape = RoundedRectangle(cornerRadius: SettingsChoiceLayout.menuCornerRadius)
+        let shape = RoundedRectangle(cornerRadius: SettingsChoiceLayout.menuCornerRadius, style: .continuous)
 
         Group {
             if #available(macOS 26, *), useNativeLiquidGlass {
                 GlassEffectContainer {
-                    // Keep a single live Liquid Glass surface whose bounds morph smoothly
-                    // between the 28 pt circular trigger (radius 14) and the 14 pt rounded menu.
-                    shape
-                        .fill(.clear)
-                        .frame(width: targetWidth, height: targetHeight)
-                        .glassEffect(.regular, in: shape)
-                        .overlay(alignment: placement.alignment) {
-                            ZStack(alignment: placement.alignment) {
-                                if isMorphExpanded {
-                                    morphMoreMenuContent(for: payload, size: placement.menuRect.size)
-                                        .transition(.opacity)
-                                } else {
-                                    collapsedMoreTrigger(size: trigger.size)
-                                        .transition(.opacity)
-                                }
-                            }
-                            .frame(width: targetWidth, height: targetHeight, alignment: placement.alignment)
-                            .clipShape(shape)
+                    ZStack(alignment: placement.alignment) {
+                        if isMorphExpanded {
+                            morphMoreMenuContent(for: payload, size: placement.menuRect.size)
+                                .frame(width: placement.menuRect.width, height: placement.menuRect.height, alignment: placement.alignment)
+                                .glassEffect(.regular, in: shape)
+                                .glassEffectID("bubble-more", in: glassNamespace)
+                                .glassEffectTransition(.matchedGeometry)
+                        } else {
+                            collapsedMoreTrigger(size: trigger.size)
+                                .glassEffect(.regular, in: Circle())
+                                .glassEffectID("bubble-more", in: glassNamespace)
+                                .glassEffectTransition(.matchedGeometry)
                         }
-                        .glassEffect(.identity)
+                    }
+                    .frame(width: placement.menuRect.width, height: placement.menuRect.height, alignment: placement.alignment)
                 }
-                .frame(width: placement.menuRect.width, height: placement.menuRect.height, alignment: placement.alignment)
             } else {
                 ZStack(alignment: placement.alignment) {
                     if isMorphExpanded {
