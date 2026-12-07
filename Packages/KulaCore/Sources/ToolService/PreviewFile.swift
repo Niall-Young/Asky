@@ -7,6 +7,8 @@ import UniformTypeIdentifiers
 public enum PreviewFile: Sendable {
     case image(URL)
     case video(URL)
+    case pdf(URL)
+    case richDocument(URL)
     case markdown(URL)
     case plainText(URL)
     case text(String)
@@ -14,6 +16,8 @@ public enum PreviewFile: Sendable {
     public enum Content: Sendable {
         case image(CGImage)
         case video(URL)
+        case pdf(URL)
+        case richDocument(URL)
         case markdown(String, directory: URL)
         /// Highlights are empty for prose, data files, unknown languages, and files above `SyntaxHighlighter.maxLength`.
         case plainText(String, highlights: [SyntaxHighlight])
@@ -23,14 +27,14 @@ public enum PreviewFile: Sendable {
 
     public var url: URL? {
         switch self {
-        case .image(let url), .video(let url), .markdown(let url), .plainText(let url): url
+        case .image(let url), .video(let url), .pdf(let url), .richDocument(let url), .markdown(let url), .plainText(let url): url
         case .text: nil
         }
     }
 
     public var isAvailable: Bool {
         switch self {
-        case .image, .video, .markdown, .plainText:
+        case .image, .video, .pdf, .richDocument, .markdown, .plainText:
             isRegularFile
         case .text(let text):
             !text.isEmpty
@@ -63,6 +67,10 @@ public enum PreviewFile: Sendable {
         let type = UTType(filenameExtension: ext)
         if ["md", "markdown", "mdown", "mkd", "mkdn", "mdwn"].contains(ext) {
             self = .markdown(url)
+        } else if ext == "pdf" || type?.conforms(to: .pdf) == true {
+            self = .pdf(url)
+        } else if ext == "docx" || ext == "rtf" {
+            self = .richDocument(url)
         } else if type?.conforms(to: .image) == true {
             self = .image(url)
         } else if type?.conforms(to: .movie) == true {
@@ -107,6 +115,10 @@ public enum PreviewFile: Sendable {
                 return .image(image)
             case .video:
                 return .video(url)
+            case .pdf:
+                return .pdf(url)
+            case .richDocument:
+                return .richDocument(url)
             case .markdown, .plainText:
                 let limit = 2 * 1024 * 1024
                 let handle = try FileHandle(forReadingFrom: url)
@@ -115,9 +127,10 @@ public enum PreviewFile: Sendable {
                 guard data.count <= limit else { throw CocoaError(.fileReadTooLarge) }
                 let encoding: String.Encoding = data.starts(with: [0xFF, 0xFE]) || data.starts(with: [0xFE, 0xFF])
                     ? .utf16 : .utf8
-                guard let text = String(data: data, encoding: encoding), !text.utf8.contains(0) else {
+                guard var text = String(data: data, encoding: encoding), !text.utf8.contains(0) else {
                     throw CocoaError(.fileReadInapplicableStringEncoding)
                 }
+                if text.hasPrefix("\u{FEFF}") { text.removeFirst() }
                 if case .markdown = self {
                     return .markdown(text, directory: url.deletingLastPathComponent())
                 }

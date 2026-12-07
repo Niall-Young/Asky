@@ -486,6 +486,7 @@ final class AppModel {
         })
         await tools.register(HistoryTool(store: store))
         await tools.register(HistoryTool(store: store, reading: true))
+        await tools.register(FileCreateTool(store: store))
         agent = makeAgentHost()
         refreshMCPServer()
         ClipboardMonitor.cleanup(clipboardStore)

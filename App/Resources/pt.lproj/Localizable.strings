@@ -955,3 +955,11 @@
 "请等待当前 AI 任务结束后切换模型" = "Aguarde a conclusão da tarefa de IA atual antes de trocar de modelo.";
 "请等待当前 AI 任务结束后删除当前模型" = "Aguarde a conclusão da tarefa de IA atual antes de excluir o modelo ativo.";
 "你说，我在听" = "Pode falar, estou ouvindo";
+"文件已移除" = "Arquivo removido";
+"%d 页" = "%d páginas";
+"另存为" = "Salvar como";
+"另存为 %@" = "Salvar %@ como";
+"用默认应用打开" = "Abrir com o app padrão";
+"复制内容" = "Copiar conteúdo";
+"保存失败" = "Falha ao salvar";
+"无法复制此文件内容" = "Não é possível copiar o conteúdo deste arquivo";

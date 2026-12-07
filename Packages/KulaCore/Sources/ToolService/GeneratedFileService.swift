@@ -1,0 +1,120 @@
+import AppKit
+import Foundation
+import PDFKit
+import UniformTypeIdentifiers
+
+/// Explicit user-initiated actions on AI-generated files: save copy, copy text content,
+/// drag out to Finder/other apps, and open with the system default application.
+@MainActor
+public enum GeneratedFileService {
+    /// Opens an `NSSavePanel` defaulting to `~/Downloads` and atomically copies the file to the chosen path.
+    @discardableResult
+    public static func saveCopy(
+        of sourceURL: URL,
+        suggestedName: String? = nil,
+        for window: NSWindow? = nil
+    ) async throws -> URL? {
+        guard FileManager.default.fileExists(atPath: sourceURL.path) else {
+            throw CocoaError(.fileNoSuchFile)
+        }
+        let name = (suggestedName?.isEmpty == false) ? suggestedName! : sourceURL.lastPathComponent
+        let panel = NSSavePanel()
+        panel.canCreateDirectories = true
+        panel.isExtensionHidden = false
+        panel.nameFieldStringValue = name
+        let ext = URL(filePath: name).pathExtension
+        if !ext.isEmpty, let type = UTType(filenameExtension: ext) {
+            panel.allowedContentTypes = [type]
+        }
+        if let downloads = try? FileManager.default.url(
+            for: .downloadsDirectory,
+            in: .userDomainMask,
+            appropriateFor: nil,
+            create: true
+        ) {
+            panel.directoryURL = downloads
+        }
+        let response: NSApplication.ModalResponse
+        if let window {
+            response = await withCheckedContinuation { continuation in
+                panel.beginSheetModal(for: window) { result in
+                    continuation.resume(returning: result)
+                }
+            }
+        } else {
+            response = panel.runModal()
+        }
+        guard response == .OK, let destination = panel.url else { return nil }
+        let data = try Data(contentsOf: sourceURL)
+        try data.write(to: destination, options: .atomic)
+        return destination
+    }
+
+    /// Extracts and copies human-readable text content from plain/markdown/code, PDF, DOCX, or RTF files.
+    @discardableResult
+    public static func copyTextContent(of url: URL) -> Bool {
+        guard let text = extractCopyableText(of: url), !text.isEmpty else { return false }
+        return MessageClipboard.copy(text)
+    }
+
+    public static func canCopyTextContent(of url: URL) -> Bool {
+        guard FileManager.default.fileExists(atPath: url.path) else { return false }
+        let ext = url.pathExtension.lowercased()
+        if ["pdf", "docx", "rtf"].contains(ext) { return true }
+        if case .markdown? = PreviewFile(url: url) { return true }
+        if case .plainText? = PreviewFile(url: url) { return true }
+        return false
+    }
+
+    public static func extractCopyableText(of url: URL) -> String? {
+        guard FileManager.default.fileExists(atPath: url.path) else { return nil }
+        let ext = url.pathExtension.lowercased()
+        if ext == "pdf" {
+            guard let doc = PDFDocument(url: url) else { return nil }
+            let text = doc.string?.trimmingCharacters(in: .whitespacesAndNewlines)
+            return (text?.isEmpty == false) ? text : nil
+        }
+        if ext == "docx" || ext == "rtf" {
+            guard let attr = try? NSAttributedString(url: url, options: [:], documentAttributes: nil) else {
+                return nil
+            }
+            let text = attr.string.trimmingCharacters(in: .whitespacesAndNewlines)
+            return text.isEmpty ? nil : text
+        }
+        guard let data = try? Data(contentsOf: url), data.count <= 2 * 1024 * 1024 else { return nil }
+        let encoding: String.Encoding = data.starts(with: [0xFF, 0xFE]) || data.starts(with: [0xFE, 0xFF])
+            ? .utf16 : .utf8
+        guard var text = String(data: data, encoding: encoding), !text.utf8.contains(0) else { return nil }
+        if text.hasPrefix("\u{FEFF}") { text.removeFirst() }
+        return text
+    }
+
+    /// Creates an `NSItemProvider` that allows dragging the generated file directly onto Desktop, Finder, Mail, or chat apps.
+    public static func dragItemProvider(for url: URL, fileName: String? = nil) -> NSItemProvider {
+        guard FileManager.default.fileExists(atPath: url.path) else { return NSItemProvider() }
+        let provider = NSItemProvider()
+        provider.suggestedName = (fileName?.isEmpty == false) ? fileName! : url.lastPathComponent
+        let fileURLData = Data(url.absoluteString.utf8)
+        provider.registerDataRepresentation(forTypeIdentifier: UTType.fileURL.identifier, visibility: .all) { completion in
+            completion(fileURLData, nil)
+            return nil
+        }
+        if let type = UTType(filenameExtension: url.pathExtension) {
+            provider.registerFileRepresentation(
+                forTypeIdentifier: type.identifier,
+                fileOptions: [],
+                visibility: .all
+            ) { completion in
+                completion(url, false, nil)
+                return nil
+            }
+        }
+        return provider
+    }
+
+    @discardableResult
+    public static func openWithDefaultApp(_ url: URL) -> Bool {
+        guard FileManager.default.fileExists(atPath: url.path) else { return false }
+        return NSWorkspace.shared.open(url)
+    }
+}

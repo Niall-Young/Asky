@@ -35,7 +35,7 @@ Asky 是用 SwiftUI 与 AppKit 构建的 macOS 原生效率入口。搜索与剪
 - **快速搜索**：应用、文件、Chrome 标签页与书签、应用窗口，支持中文拼音（全拼、首字母与混合）检索、分类过滤、文件夹浏览、网页搜索和终端命令。
 - **计算、换算与取色**：单位、汇率与时区换算（可设置默认目标）、计算历史和屏幕取色，都在同一个输入框完成。
 - **剪贴板历史**：记录文本、富文本、图片与文件，支持本地 OCR 识别图片内文字，默认按名称/内容与 OCR 检索，并支持独立的 `txt` / `img` / `file` / `vid` / `src` 快捷指令筛选（可在“设置 › 剪贴板”中自定义）；支持颜色预览、自动粘贴、拖拽和自定义保留期限。
-- **AI 助手**：Swift 原生 Agent，支持兼容 OpenAI 的模型服务、联网检索、本地 Markdown 记忆（含用户可编辑的 `SOUL.md` 灵魂设定、`MEMORY.md` 索引与主题预召回）和持续对话。对话中可继续发送消息（先完成当前回复，再承接下一条）、添加附件、回复与引用、自然分条回复、填写原生表单，并展示 macOS 原生能力结果卡片（可一键跳转对应应用）或生成磨砂玻璃分享卡片；对话窗口左上角菜单可直达模型配置、人设、记忆和清空历史对话。消息里的第一条网页链接会生成预览卡片（封面图、标题与域名，点击即可打开），抓不到封面图时退化为标题加域名的文字卡片；AI 回复只为刻意给出的直达链接生成卡片并支持复制链接，来源引用仍显示为来源标签。
+- **AI 助手**：Swift 原生 Agent，支持兼容 OpenAI 的模型服务、联网检索、本地 Markdown 记忆（含用户可编辑的 `SOUL.md` 灵魂设定、`MEMORY.md` 索引与主题预召回）和持续对话。对话中可继续发送消息（先完成当前回复，再承接下一条）、添加附件、回复与引用、自然分条回复、填写原生表单，并展示 macOS 原生能力结果卡片（可一键跳转对应应用）、AI 生成的文件卡片（支持 PDF、DOCX、RTF、HTML、CSV、Markdown 与代码文件，默认保存在受管目录，可点击预览、另存为、复制内容或直接拖出）或磨砂玻璃分享卡片；对话窗口左上角菜单可直达模型配置、人设、记忆和清空历史对话。消息里的第一条网页链接会生成预览卡片（封面图、标题与域名，点击即可打开），抓不到封面图时退化为标题加域名的文字卡片；AI 回复只为刻意给出的直达链接生成卡片并支持复制链接，来源引用仍显示为来源标签。
 - **系统与扩展**：按授权访问日历、提醒事项、备忘录、通讯录和地图；短信以草稿交给用户发送。支持 MCP 与 GitHub 插件，包括[飞书](https://github.com/Niall-Young/asky-plugin-lark)和 [Orca](https://github.com/Niall-Young/asky-plugin-orca)。
 - **原生体验与隐私**：适配系统外观和“减少动态效果”，macOS 26+ 支持液态玻璃；品牌色默认紫色，可在“设置 › 基础设置 › 外观”中切换为蓝、绿、红、粉、橙、黄；界面支持简体中文、繁體中文、English、日本語、한국어、Español、Français、Português 共 8 种语言。不向作者服务器上传用户数据，API Key 存于系统钥匙串。使用模型或外部工具时的数据处理见[隐私政策](PRIVACY.md)。
 
@@ -78,7 +78,7 @@ brew install --cask niall-young/asky/asky
 | 搜索窗口 | `⌃⇧W`、菜单栏图标，或在启动器输入 `sw`；`Esc` 关闭 |
 | 窗口排序与操作 | 结果按最近使用排序、最小化窗口排后；`⇧←` / `⇧→` 跨屏移动并跳过全屏屏幕，`⌃⇧M` 最小化、`⌃⇧H` 隐藏应用、`⌃⇧Q` 退出应用 |
 | 剪贴板历史 | `⌃⇧C`；`Return` 粘贴，`⌥Return` 粘贴并保持窗口开启，`⌘Return` 仅复制，`⌘F` 在访达中显示本地文件 |
-| 快速预览 | 在快速搜索或剪贴板历史中选中图片、视频、Markdown、单个文本文件、剪贴板文本或源码文件，按 `⌃Space`；再按一次或按 `Esc` 关闭 |
+| 快速预览 | 在快速搜索或剪贴板历史中选中图片、视频、PDF、DOCX/RTF、Markdown、单个文本文件、剪贴板文本或源码文件，按 `⌃Space`；再按一次或按 `Esc` 关闭 |
 | AI 对话 | `⌃⇧A` |
 | 分类检索 | `app ` / `file ` / `ql ` / `sc `（应用 / 文件 / 快捷方式 / 快捷指令） |
 | 文件夹浏览 | 选中文件夹后按 `Tab` |
@@ -155,7 +155,7 @@ Asky is a native macOS launcher built with SwiftUI and AppKit. Search and clipbo
 - **Quick search**: Find apps, local files, Chrome tabs and bookmarks, and app windows, with Chinese Pinyin matching (full Pinyin, initials, and mixed queries), category filters, folder browsing, web search, and terminal commands.
 - **Calculations, conversions, and color picking**: Unit, currency, and time-zone conversions with configurable defaults, calculation history, and a screen color picker — all from the same input field.
 - **Clipboard history**: Save text, rich text, images, and files; run on-device OCR to index text inside images, search names/content and OCR by default, and filter with dedicated `txt` / `img` / `file` / `vid` / `src` commands (customizable in Settings › Clipboard); preview colors, paste automatically, drag items, and choose a retention period.
-- **AI assistant**: A native Swift agent with OpenAI-compatible model support, web research, local Markdown memory (including a user-editable `SOUL.md` persona file, `MEMORY.md` index, and topic pre-recall), and continuous conversation. Send follow-ups while a reply is generating (finishing the current reply first, then answering the next), attach files, reply to or quote messages, receive natural multi-bubble replies, fill out native forms in chat, view macOS capability result cards with one-click app handoff, and export frosted-glass share cards. The chat window’s top-left menu jumps straight to model settings, the persona, memory, or clearing chat history. The first web link in a message becomes a preview card with cover image, title, and domain that opens the page, falling back to a title-and-domain text card when no cover image is available; AI replies only card deliberate direct links and let you copy the address, while source citations stay as source badges.
+- **AI assistant**: A native Swift agent with OpenAI-compatible model support, web research, local Markdown memory (including a user-editable `SOUL.md` persona file, `MEMORY.md` index, and topic pre-recall), and continuous conversation. Send follow-ups while a reply is generating (finishing the current reply first, then answering the next), attach files, reply to or quote messages, receive natural multi-bubble replies, fill out native forms in chat, view macOS capability result cards with one-click app handoff, receive AI-generated file cards (PDF, DOCX, RTF, HTML, CSV, Markdown, and code saved in managed storage with click-to-preview, Save As, copy content, and drag-out), and export frosted-glass share cards. The chat window’s top-left menu jumps straight to model settings, the persona, memory, or clearing chat history. The first web link in a message becomes a preview card with cover image, title, and domain that opens the page, falling back to a title-and-domain text card when no cover image is available; AI replies only card deliberate direct links and let you copy the address, while source citations stay as source badges.
 - **System integration and extensions**: Authorized access to Calendar, Reminders, Notes, Contacts, and Maps; Messages are handed off as drafts for you to send. Supports MCP and GitHub plugins, including [Feishu](https://github.com/Niall-Young/asky-plugin-lark) and [Orca](https://github.com/Niall-Young/asky-plugin-orca).
 - **Native experience and privacy**: Follows system appearance and Reduce Motion, with Liquid Glass on macOS 26+. The brand color defaults to purple and can be switched to blue, green, red, pink, orange, or yellow in Settings › Basic Settings › Appearance. The interface is available in Simplified Chinese, Traditional Chinese, English, Japanese, Korean, Spanish, French, and Portuguese. No user data is uploaded to author servers; API keys stay in Keychain. See the [Privacy Policy](PRIVACY.md) for data handling when using models or external tools.
 
@@ -198,7 +198,7 @@ Change the interface language in Settings › Basic Settings › App language; i
 | Search windows | `⌃⇧W`, menu bar icon, or `sw` in the launcher; `Esc` to close |
 | Window sorting and actions | Results sort by recency with minimized windows last; `⇧←` / `⇧→` move across displays while skipping full-screen displays; `⌃⇧M` minimize, `⌃⇧H` hide app, `⌃⇧Q` quit app |
 | Clipboard history | `⌃⇧C`; `Return` to paste, `⌥Return` to paste and keep the window open, `⌘Return` to copy, `⌘F` to reveal local files in Finder |
-| Quick preview | Select an image, video, Markdown document, text file, clipboard text entry, or source file in Quick Search or Clipboard History and press `⌃Space`; press it again or press `Esc` to close |
+| Quick preview | Select an image, video, PDF, DOCX/RTF, Markdown document, text file, clipboard text entry, or source file in Quick Search or Clipboard History and press `⌃Space`; press it again or press `Esc` to close |
 | AI conversation | `⌃⇧A` |
 | Category search | `app ` / `file ` / `ql ` / `sc ` (apps / files / quick links / shortcuts) |
 | Folder browsing | Select a folder and press `Tab` |

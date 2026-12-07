@@ -1,5 +1,6 @@
 import AppKit
 import AVKit
+import PDFKit
 import QuartzCore
 import SwiftUI
 import Theme
@@ -77,6 +78,9 @@ final class ContentPreviewWindow: NSWindowController, NSWindowDelegate {
         let title = label.isEmpty ? NSLocalizedString("图片预览", comment: "") : label
         chromeState.title = title
         chromeState.counter = nil
+        chromeState.fileURL = nil
+        chromeState.canCopy = false
+        chromeState.copiedFeedback = false
         window.title = title
         zoomState.reset()
         install(PreviewImage(image: image, label: label, zoomState: zoomState), title: title, in: window)
@@ -118,6 +122,9 @@ final class ContentPreviewWindow: NSWindowController, NSWindowDelegate {
         let title = label.isEmpty ? (file.url?.lastPathComponent ?? NSLocalizedString("预览", comment: "")) : label
         chromeState.title = title
         chromeState.counter = nil
+        chromeState.fileURL = file.url
+        chromeState.canCopy = file.url.map(GeneratedFileService.canCopyTextContent(of:)) ?? false
+        chromeState.copiedFeedback = false
         window.title = title
         zoomState.reset()
         install(PreviewFileView(file: file, label: title, zoomState: zoomState), title: title, in: window)
@@ -134,6 +141,9 @@ final class ContentPreviewWindow: NSWindowController, NSWindowDelegate {
         galleryState.clear()
         chromeState.title = label
         chromeState.counter = nil
+        chromeState.fileURL = file.url
+        chromeState.canCopy = file.url.map(GeneratedFileService.canCopyTextContent(of:)) ?? false
+        chromeState.copiedFeedback = false
         restoredFrame = nil
         zoomState.reset()
         panel.shortcut = shortcut
@@ -169,6 +179,9 @@ final class ContentPreviewWindow: NSWindowController, NSWindowDelegate {
         chromeState.counter = galleryState.items.count > 1
             ? "\(galleryState.currentIndex + 1) / \(galleryState.items.count)"
             : nil
+        chromeState.fileURL = item.file?.url
+        chromeState.canCopy = false
+        chromeState.copiedFeedback = false
         window.title = title
     }
 
@@ -251,6 +264,9 @@ final class ContentPreviewWindow: NSWindowController, NSWindowDelegate {
         }
         chromeState.isExpanded = false
         chromeState.counter = nil
+        chromeState.fileURL = nil
+        chromeState.canCopy = false
+        chromeState.copiedFeedback = false
         galleryState.clear()
         restoredFrame = nil
         zoomState.reset()
@@ -388,6 +404,9 @@ final class ContentPreviewWindow: NSWindowController, NSWindowDelegate {
         let root = PreviewWindowChrome(
             title: title,
             chromeState: chromeState,
+            copyContent: { [weak self] in self?.copyCurrentFileContent() },
+            saveCopy: { [weak self] in self?.saveCurrentFileCopy() },
+            openExternal: { [weak self] in self?.openCurrentFileExternally() },
             toggleExpand: { [weak self] in self?.toggleExpand() },
             close: { [weak window] in window?.close() }
         ) {
@@ -403,6 +422,30 @@ final class ContentPreviewWindow: NSWindowController, NSWindowDelegate {
             WindowSurface.updateCorners(of: surface, radius: activeCornerRadius, circular: true)
         }
     }
+    private func copyCurrentFileContent() {
+        guard let url = chromeState.fileURL else { return }
+        if GeneratedFileService.copyTextContent(of: url) {
+            chromeState.copiedFeedback = true
+            Task { @MainActor [weak self] in
+                try? await Task.sleep(for: .seconds(1.5))
+                self?.chromeState.copiedFeedback = false
+            }
+        }
+    }
+
+    private func saveCurrentFileCopy() {
+        guard let url = chromeState.fileURL else { return }
+        let name = chromeState.title.isEmpty ? url.lastPathComponent : chromeState.title
+        let hostWindow = window
+        Task { @MainActor in
+            _ = try? await GeneratedFileService.saveCopy(of: url, suggestedName: name, for: hostWindow)
+        }
+    }
+
+    private func openCurrentFileExternally() {
+        guard let url = chromeState.fileURL else { return }
+        _ = GeneratedFileService.openWithDefaultApp(url)
+    }
 }
 
 @MainActor
@@ -411,6 +454,9 @@ private final class PreviewChromeState {
     var isExpanded = false
     var title = ""
     var counter: String?
+    var fileURL: URL?
+    var canCopy = false
+    var copiedFeedback = false
 }
 
 @MainActor
@@ -494,6 +540,9 @@ private final class PreviewWindow: NSWindow {
 private struct PreviewWindowChrome<Content: View>: View {
     let title: String
     let chromeState: PreviewChromeState
+    let copyContent: () -> Void
+    let saveCopy: () -> Void
+    let openExternal: () -> Void
     let toggleExpand: () -> Void
     let close: () -> Void
     @ViewBuilder let content: Content
@@ -518,6 +567,42 @@ private struct PreviewWindowChrome<Content: View>: View {
                 .frame(maxWidth: .infinity, minHeight: 28, alignment: .leading)
                 .contentShape(.rect)
                 .background(PreviewHeaderDragArea(onDoubleClick: toggleExpand))
+
+                if chromeState.canCopy {
+                    Button(action: copyContent) {
+                        Image(mingCute: chromeState.copiedFeedback ? "checkmark" : "doc.on.clipboard", size: 13)
+                            .foregroundStyle(ThemeColor.kIcon)
+                            .frame(width: 28, height: 28)
+                    }
+                    .buttonStyle(GlassCircleButtonStyle())
+                    .help(chromeState.copiedFeedback
+                          ? NSLocalizedString("已复制", comment: "")
+                          : NSLocalizedString("复制内容", comment: ""))
+                    .accessibilityLabel(NSLocalizedString("复制内容", comment: ""))
+                    .accessibilityIdentifier("content-preview-copy")
+                }
+
+                if chromeState.fileURL != nil {
+                    Button(action: saveCopy) {
+                        Image(mingCute: "arrow.down.to.line", size: 13)
+                            .foregroundStyle(ThemeColor.kIcon)
+                            .frame(width: 28, height: 28)
+                    }
+                    .buttonStyle(GlassCircleButtonStyle())
+                    .help(NSLocalizedString("另存为", comment: ""))
+                    .accessibilityLabel(NSLocalizedString("另存为", comment: ""))
+                    .accessibilityIdentifier("content-preview-save")
+
+                    Button(action: openExternal) {
+                        Image(mingCute: "arrow.up.right", size: 13)
+                            .foregroundStyle(ThemeColor.kIcon)
+                            .frame(width: 28, height: 28)
+                    }
+                    .buttonStyle(GlassCircleButtonStyle())
+                    .help(NSLocalizedString("用默认应用打开", comment: ""))
+                    .accessibilityLabel(NSLocalizedString("用默认应用打开", comment: ""))
+                    .accessibilityIdentifier("content-preview-open-external")
+                }
 
                 Button(action: toggleExpand) {
                     Image(systemName: chromeState.isExpanded
@@ -619,6 +704,18 @@ private struct PreviewFileView: View {
                     .padding(.horizontal, 20)
                     .padding(.top, 4)
                     .padding(.bottom, 20)
+            case .success(.pdf(let url)):
+                NativePDFPreview(url: url)
+                    .id(url)
+                    .clipShape(RoundedRectangle(cornerRadius: 12))
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .padding(.horizontal, 20)
+                    .padding(.top, 4)
+                    .padding(.bottom, 20)
+            case .success(.richDocument(let url)):
+                PreviewRichDocument(url: url)
+                    .id(url)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
             case .success(.markdown(let text, let directory)):
                 PreviewMarkdown(text: text, directory: directory)
             case .success(.plainText(let text, let highlights)):
@@ -1135,5 +1232,84 @@ struct NativeVideoPreview: NSViewRepresentable {
         view.player?.pause()
         view.player?.replaceCurrentItem(with: nil)
         view.player = nil
+    }
+}
+
+/// Native PDFKit viewer for generated and attached PDF documents.
+private struct NativePDFPreview: NSViewRepresentable {
+    let url: URL
+
+    func makeNSView(context: Context) -> PDFView {
+        let view = PDFView()
+        view.autoScales = true
+        view.displayMode = .singlePageContinuous
+        view.displayDirection = .vertical
+        view.displaysPageBreaks = true
+        view.backgroundColor = .clear
+        view.document = PDFDocument(url: url)
+        return view
+    }
+
+    func updateNSView(_ view: PDFView, context: Context) {
+        if view.document?.documentURL != url {
+            view.document = PDFDocument(url: url)
+        }
+    }
+}
+
+/// Read-only rich document preview for DOCX and RTF files, adapting text color to Light/Dark appearance.
+private struct PreviewRichDocument: NSViewRepresentable {
+    let url: URL
+
+    func makeNSView(context: Context) -> NSScrollView {
+        let scroll = NSTextView.scrollableTextView()
+        scroll.drawsBackground = false
+        scroll.hasHorizontalScroller = false
+        scroll.autohidesScrollers = true
+        let view = scroll.documentView as! NSTextView
+        view.drawsBackground = false
+        view.isEditable = false
+        view.isSelectable = true
+        view.isRichText = true
+        view.textContainerInset = NSSize(width: 24, height: 14)
+        view.isHorizontallyResizable = false
+        view.isVerticallyResizable = true
+        view.autoresizingMask = [.width]
+        view.textContainer?.widthTracksTextView = true
+        view.textContainer?.containerSize = NSSize(width: 0, height: CGFloat.greatestFiniteMagnitude)
+        load(url, into: view)
+        return scroll
+    }
+
+    func updateNSView(_ scroll: NSScrollView, context: Context) {
+        guard context.coordinator.loadedURL != url,
+              let view = scroll.documentView as? NSTextView else { return }
+        context.coordinator.loadedURL = url
+        load(url, into: view)
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator(loadedURL: url) }
+
+    final class Coordinator {
+        var loadedURL: URL
+        init(loadedURL: URL) { self.loadedURL = loadedURL }
+    }
+
+    private func load(_ url: URL, into view: NSTextView) {
+        guard let loaded = try? NSMutableAttributedString(url: url, options: [:], documentAttributes: nil) else {
+            view.string = NSLocalizedString("无法预览此文件", comment: "")
+            return
+        }
+        let fullRange = NSRange(location: 0, length: loaded.length)
+        loaded.beginEditing()
+        loaded.enumerateAttribute(.link, in: fullRange) { link, range, _ in
+            if link == nil {
+                loaded.addAttribute(.foregroundColor, value: NSColor.labelColor, range: range)
+            }
+        }
+        loaded.removeAttribute(.backgroundColor, range: fullRange)
+        loaded.endEditing()
+        view.textStorage?.setAttributedString(loaded)
+        view.scrollToBeginningOfDocument(nil)
     }
 }

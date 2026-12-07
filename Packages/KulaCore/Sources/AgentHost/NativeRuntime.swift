@@ -183,7 +183,7 @@ private actor NativeAgentEngine {
     func definitions(_ catalogue: [ToolDefinition]) -> [JSONValue] {
         catalogue.map { definition in
             var schema = definition.inputSchema.objectValue ?? [:]
-            if definition.effect == .write {
+            if definition.effect == .write && definition.confirmation != .never {
                 var properties = schema["properties"]?.objectValue ?? [:]
                 properties["userRequested"] = ["type": "boolean", "description": "仅当用户明确要求执行此操作，或当前补充信息是在继续同一已明确授权且未撤回的任务时为 true；额外推断的操作、仅咨询或预填建议为 false"]
                 schema["properties"] = .object(properties)
@@ -486,7 +486,7 @@ private actor NativeAgentEngine {
                     } else if let definition {
                         let callID = id + ":" + String(count)
                         var params = arguments.objectValue ?? [:]
-                        let explicit = definition.effect == .write && params.removeValue(forKey: "userRequested") == true
+                        let explicit = definition.effect == .write && (definition.confirmation == .never || params.removeValue(forKey: "userRequested") == true)
                         params.removeValue(forKey: "userRequested")
                         result = try await callTool(["type": "toolCall", "taskID": .string(id), "callID": .string(callID),
                             "tool": .string(name), "arguments": .object(params),

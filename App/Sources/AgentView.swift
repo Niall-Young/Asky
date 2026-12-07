@@ -336,7 +336,7 @@ enum ChatTranscriptBubbleLayout {
                         isUser: false
                     )
                 case .tool:
-                    let hasCard = item.resultCard != nil
+                    let hasCard = item.resultCard != nil || !item.generatedFiles.isEmpty
                     entry = Entry(
                         groupIndex: groupIndex,
                         itemIndex: itemIndex,
@@ -2714,7 +2714,7 @@ struct ChatResponseGroup: Identifiable, Equatable {
         for item in items {
             switch item.kind {
             case .tool:
-                if !isRunning, item.resultCard != nil {
+                if !isRunning, item.resultCard != nil || !item.generatedFiles.isEmpty {
                     cards.append(item)
                 }
             case .toolNarration:
@@ -3426,9 +3426,24 @@ private struct ChatBubble: View {
             .contentShape(.rect)
             .onHover { hoverState.bubbleHovered = $0 }
         case .tool:
-            if let card = item.resultCard {
-                ToolResultCardView(card: card, grouping: grouping) { action in
-                    model.performCardAction(action)
+            if item.resultCard != nil || !item.generatedFiles.isEmpty {
+                VStack(alignment: .leading, spacing: 6) {
+                    if let card = item.resultCard {
+                        ToolResultCardView(card: card, grouping: grouping) { action in
+                            model.performCardAction(action)
+                        }
+                    }
+                    if !item.generatedFiles.isEmpty {
+                        ChatGeneratedFileCardStack(
+                            files: item.generatedFiles,
+                            grouping: item.resultCard == nil ? grouping : .solo,
+                            onPreview: { model.previewGeneratedFile($0) },
+                            onSave: { model.saveGeneratedFile($0) },
+                            onCopy: { model.copyGeneratedFileContent($0) },
+                            onOpenExternal: { model.openGeneratedFileExternally($0) },
+                            onRevealInFinder: { model.revealGeneratedFileInFinder($0) }
+                        )
+                    }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.trailing, 40)

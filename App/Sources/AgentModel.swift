@@ -28,6 +28,7 @@ struct ChatItem: Identifiable, Hashable {
     var agentReaction: String? = nil
     var userReaction: String? = nil
     var resultCard: ToolResultCard? = nil
+    var generatedFiles: [GeneratedFileCard] = []
 
     var storedRole: String {
         switch kind {
@@ -59,7 +60,8 @@ struct ChatItem: Identifiable, Hashable {
             segments: segments,
             agentReaction: agentReaction,
             userReaction: userReaction,
-            resultCard: resultCard)
+            resultCard: resultCard,
+            generatedFiles: generatedFiles.isEmpty ? nil : generatedFiles)
     }
 
     var toolSource: DataSourceID? {
@@ -85,6 +87,7 @@ struct ChatItem: Identifiable, Hashable {
         case let n where n.hasPrefix("shortcuts_"): return "square.stack.3d.up"
         case let n where n.hasPrefix("plugin_"): return "tool"
         case "web_search": return "magnifyingglass"
+        case FileCreateTool.toolName: return "text.document"
         case "memory_read", "memory_search", "memory_save", "memory_correct", "memory_forget": return "brain"
         default: return "gearshape"
         }
@@ -566,7 +569,8 @@ final class AgentModel {
             pastedTexts: p?.pastedTexts ?? [], segments: p?.segments,
             agentReaction: p?.agentReaction.flatMap { AgentReactionReply.isEmoji($0) ? $0 : nil },
             userReaction: p?.userReaction.flatMap { AgentReactionReply.isEmoji($0) ? $0 : nil },
-            resultCard: p?.resultCard?.normalizedForDisplay())
+            resultCard: p?.resultCard?.normalizedForDisplay(),
+            generatedFiles: p?.generatedFiles ?? [])
     }
 
     /// Attach or clear the user's emoji reaction on an AI-generated bubble without invoking the agent.
@@ -1058,7 +1062,7 @@ final class AgentModel {
             // Never attach a reaction from an interrupted turn or to a different user message.
             body = reply.text.isEmpty ? emoji : reply.text
         }
-        let bubbles = AgentMessageSplit.split(body)
+        let bubbles = AgentMessageSplit.split(body, autoSplitLongProse: app.settings.agentPromptStyle == .friendly)
         guard !bubbles.isEmpty else { return }
         for bubble in bubbles {
             let item = ChatItem(id: UUID().uuidString, kind: .assistant, text: bubble)
@@ -1067,7 +1071,13 @@ final class AgentModel {
     }
 
     private func savePresentation(_ item: ChatItem, conversationID: String) {
-        try? store.updateMessage(item.id, conversationID: conversationID, text: item.text, presentation: item.presentation)
+        try? store.updateMessage(
+            item.id,
+            conversationID: conversationID,
+            text: item.text,
+            presentation: item.presentation,
+            attachments: item.attachments.isEmpty ? nil : item.attachments
+        )
     }
 
     func handle(_ event: AgentEvent, conversationID cid: String) {
@@ -1098,27 +1108,41 @@ final class AgentModel {
             if let i = items.lastIndex(where: { $0.id == r.requestID }) {
                 let toolName = request?.tool ?? items[i].toolName ?? ""
                 let card = ToolResultCard.from(tool: toolName, arguments: request?.arguments, result: r)
+                let files = GeneratedFileCard.from(tool: toolName, result: r)
                 items[i].needsPermissionSettings = r.error?.code == .permissionDenied || r.error?.code == .sourceDisabled
                 items[i].kind = .tool(r.status)
                 items[i].text = items[i].text.replacingOccurrences(of: "…", with: "")
                 items[i].toolError = r.error?.message
                 items[i].resultCard = card
+                items[i].generatedFiles = files
+                let managedAttachments = files.filter(\.managed).map(\.attachmentRef)
+                if !managedAttachments.isEmpty {
+                    items[i].attachments = managedAttachments
+                }
                 savePresentation(items[i], conversationID: cid)
             } else if let saved = store.message(r.requestID, conversationID: cid) {
                 // A long response may have evicted the original call from the visible window.
                 var item = Self.item(saved)
                 let toolName = request?.tool ?? item.toolName ?? ""
                 let card = ToolResultCard.from(tool: toolName, arguments: request?.arguments, result: r)
+                let files = GeneratedFileCard.from(tool: toolName, result: r)
                 item.kind = .tool(r.status)
                 item.text = item.text.replacingOccurrences(of: "…", with: "")
                 item.needsPermissionSettings = r.error?.code == .permissionDenied || r.error?.code == .sourceDisabled
                 item.toolError = r.error?.message
                 item.resultCard = card
+                item.generatedFiles = files
+                let managedAttachments = files.filter(\.managed).map(\.attachmentRef)
+                if !managedAttachments.isEmpty {
+                    item.attachments = managedAttachments
+                }
                 savePresentation(item, conversationID: cid)
             } else {
                 let toolName = request?.tool ?? ""
                 let card = ToolResultCard.from(tool: toolName, arguments: request?.arguments, result: r)
-                appendTrimmed(ChatItem(id: r.requestID, kind: .tool(r.status), text: NSLocalizedString("工具调用", comment: ""), needsPermissionSettings: r.error?.code == .permissionDenied || r.error?.code == .sourceDisabled, toolName: toolName.isEmpty ? nil : toolName, toolError: r.error?.message, resultCard: card))
+                let files = GeneratedFileCard.from(tool: toolName, result: r)
+                let managedAttachments = files.filter(\.managed).map(\.attachmentRef)
+                appendTrimmed(ChatItem(id: r.requestID, kind: .tool(r.status), text: NSLocalizedString("工具调用", comment: ""), needsPermissionSettings: r.error?.code == .permissionDenied || r.error?.code == .sourceDisabled, toolName: toolName.isEmpty ? nil : toolName, toolError: r.error?.message, attachments: managedAttachments, resultCard: card, generatedFiles: files))
             }
         case .clarification(_, let q):
             pendingReply = q
@@ -1229,5 +1253,65 @@ final class AgentModel {
 
     func reportAttachmentError(_ error: Error) {
         appendTrimmed(ChatItem(id: UUID().uuidString, kind: .error, text: String(format: NSLocalizedString("添加附件失败：%@", comment: ""), error.localizedDescription)))
+    }
+
+    // MARK: Generated File Card Actions
+
+    func previewGeneratedFile(_ card: GeneratedFileCard) {
+        let url = URL(filePath: card.path)
+        guard FileManager.default.fileExists(atPath: url.path) else {
+            showToast(NSLocalizedString("文件已移除", comment: ""))
+            return
+        }
+        if let preview = PreviewFile(url: url), preview.isAvailable {
+            ContentPreviewWindow.shared.show(file: preview, label: card.fileName)
+        } else if !GeneratedFileService.openWithDefaultApp(url) {
+            ToolService.revealInFinder(url)
+        }
+    }
+
+    func saveGeneratedFile(_ card: GeneratedFileCard) {
+        let url = URL(filePath: card.path)
+        guard FileManager.default.fileExists(atPath: url.path) else {
+            showToast(NSLocalizedString("文件已移除", comment: ""))
+            return
+        }
+        let hostWindow = NSApp.keyWindow
+        Task { @MainActor [weak self] in
+            do {
+                if try await GeneratedFileService.saveCopy(of: url, suggestedName: card.fileName, for: hostWindow) != nil {
+                    self?.showToast(NSLocalizedString("已保存", comment: ""))
+                }
+            } catch {
+                self?.showToast(NSLocalizedString("保存失败", comment: ""))
+            }
+        }
+    }
+
+    func copyGeneratedFileContent(_ card: GeneratedFileCard) {
+        let url = URL(filePath: card.path)
+        if GeneratedFileService.copyTextContent(of: url) {
+            showToast(NSLocalizedString("已复制", comment: ""))
+        } else {
+            showToast(NSLocalizedString("无法复制此文件内容", comment: ""))
+        }
+    }
+
+    func openGeneratedFileExternally(_ card: GeneratedFileCard) {
+        let url = URL(filePath: card.path)
+        guard FileManager.default.fileExists(atPath: url.path) else {
+            showToast(NSLocalizedString("文件已移除", comment: ""))
+            return
+        }
+        _ = GeneratedFileService.openWithDefaultApp(url)
+    }
+
+    func revealGeneratedFileInFinder(_ card: GeneratedFileCard) {
+        let url = URL(filePath: card.path)
+        guard FileManager.default.fileExists(atPath: url.path) else {
+            showToast(NSLocalizedString("文件已移除", comment: ""))
+            return
+        }
+        ToolService.revealInFinder(url)
     }
 }

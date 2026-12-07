@@ -1,0 +1,236 @@
+import AppKit
+import Contracts
+import Foundation
+import LocalStore
+import PDFKit
+import Testing
+import ToolService
+
+struct FileCreateToolTests {
+    private func makeTempStore() throws -> (LocalStore, URL) {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("AskyFileCreate-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        let store = try LocalStore(root: root)
+        return (store, root)
+    }
+
+    @Test func generatesValidMultiPagePDFWithCJKAndTables() throws {
+        var markdown = """
+        # 第三季度产品复盘报告
+
+        这是一份由 **Asky** 自动生成的 *PDF* 测试文档，包含 `inline code`、列表与表格。
+
+        ## 核心指标
+
+        | 指标 | Q2 | Q3 | 环比 |
+        | --- | --- | --- | --- |
+        | 活跃用户 | 12,400 | 18,900 | +52.4% |
+        | 留存率 | 64% | 71% | +7% |
+
+        > 关键结论：原生桌面体验显著提升了高频用户粘性。
+
+        ```swift
+        struct Metric {
+            let name: String
+            let value: Double
+        }
+        ```
+
+        ---
+
+        ## 行动项
+
+        - [x] 完成 PDF 原生渲染引擎
+        - [ ] 持续优化排版细节
+        """
+        // Add enough paragraphs to trigger multi-page pagination
+        for index in 1...40 {
+            markdown += "\n\n### 章节 \(index)\n\n第 \(index) 段详细记录了产品迭代过程中的关键里程碑、性能指标以及下一阶段的交付计划。"
+        }
+
+        let output = try DocumentFileGenerator.generate(content: markdown, fileExtension: "pdf", title: "Q3 复盘")
+        #expect(output.data.starts(with: Data("%PDF-".utf8)))
+        #expect((output.pageCount ?? 0) >= 2)
+
+        let pdf = try #require(PDFDocument(data: output.data))
+        #expect(pdf.pageCount == output.pageCount)
+        let extracted = pdf.string ?? ""
+        #expect(extracted.contains("第三季度产品复盘报告"))
+        #expect(extracted.contains("活跃用户"))
+        #expect(extracted.contains("章节 40"))
+    }
+
+    @Test func generatesValidDOCXAndRTFAndHTMLAndCSV() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("AskyDocGen-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        let sampleMarkdown = """
+        # 周报
+
+        本周完成 **文件卡片** 功能，包含以下内容：
+
+        1. PDF 导出
+        2. DOCX 导出
+        """
+
+        // DOCX
+        let docxOut = try DocumentFileGenerator.generate(content: sampleMarkdown, fileExtension: "docx", title: "周报")
+        #expect(docxOut.data.starts(with: Data([0x50, 0x4B]))) // ZIP / OOXML header
+        let docxURL = root.appendingPathComponent("weekly.docx")
+        try docxOut.data.write(to: docxURL)
+        let docxAttr = try NSAttributedString(url: docxURL, options: [:], documentAttributes: nil)
+        #expect(docxAttr.string.contains("周报"))
+        #expect(docxAttr.string.contains("文件卡片"))
+        guard case .richDocument? = PreviewFile(url: docxURL) else {
+            Issue.record("Expected richDocument preview for .docx")
+            return
+        }
+
+        // RTF
+        let rtfOut = try DocumentFileGenerator.generate(content: sampleMarkdown, fileExtension: "rtf", title: "周报")
+        #expect(rtfOut.data.starts(with: Data("{\\rtf".utf8)))
+        let rtfURL = root.appendingPathComponent("weekly.rtf")
+        try rtfOut.data.write(to: rtfURL)
+        guard case .richDocument? = PreviewFile(url: rtfURL) else {
+            Issue.record("Expected richDocument preview for .rtf")
+            return
+        }
+
+        // HTML from Markdown vs raw HTML
+        let htmlFromMD = try DocumentFileGenerator.generate(content: "# Hello\n\nWorld", fileExtension: "html", title: "Hello")
+        let htmlString = String(decoding: htmlFromMD.data, as: UTF8.self)
+        #expect(htmlString.contains("<!DOCTYPE html>"))
+        #expect(htmlString.contains("<h1>Hello</h1>"))
+
+        let rawHTML = "<!DOCTYPE html><html><body>Custom</body></html>"
+        let htmlVerbatim = try DocumentFileGenerator.generate(content: rawHTML, fileExtension: "html")
+        #expect(String(decoding: htmlVerbatim.data, as: UTF8.self) == rawHTML)
+
+        // CSV with BOM + PreviewFile strips BOM
+        let csvOut = try DocumentFileGenerator.generate(content: "姓名,分数\n张三,98", fileExtension: "csv")
+        #expect(csvOut.data.starts(with: Data([0xEF, 0xBB, 0xBF])))
+        let csvURL = root.appendingPathComponent("scores.csv")
+        try csvOut.data.write(to: csvURL)
+        guard case .plainText(let previewText, _)? = try await PreviewFile(url: csvURL)?.load() else {
+            Issue.record("Expected plainText preview for .csv")
+            return
+        }
+        #expect(!previewText.hasPrefix("\u{FEFF}"))
+        #expect(previewText.hasPrefix("姓名,分数"))
+    }
+
+    @Test func fileCreateToolRunsWithoutConfirmationForAgentAndBlocksMCP() async throws {
+        let (store, root) = try makeTempStore()
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        let service = ToolService(
+            store: store,
+            policy: { PolicySnapshot(enabledSources: [], approvalMode: .autoReview) },
+            presenter: { _ in
+                Issue.record("file_create should never trigger a confirmation prompt")
+                return .rejected
+            }
+        )
+        await service.register(FileCreateTool(store: store))
+
+        // Exposed to in-app agent even when all optional sources are disabled
+        let agentTools = await service.definitions(for: .agent(sessionID: "s1"))
+        #expect(agentTools.contains { $0.name == FileCreateTool.toolName })
+
+        // Never exposed to external MCP
+        let mcpResult = await service.submit(ActionRequest(
+            tool: FileCreateTool.toolName,
+            arguments: ["fileName": "a.md", "content": "# hi"],
+            origin: .mcp(instanceID: "ext"),
+            intent: .explicitRequest
+        ))
+        #expect(mcpResult.status == .rejected)
+        #expect(mcpResult.error?.code == .notExposed)
+
+        // Executes directly for agent (even if intent is aiSuggested) and passes readback
+        let result = await service.submit(ActionRequest(
+            tool: FileCreateTool.toolName,
+            arguments: [
+                "fileName": "report.pdf",
+                "content": "# 测试报告\n\n正文内容。",
+                "summary": "一份测试 PDF"
+            ],
+            origin: .agent(sessionID: "s1"),
+            intent: .aiSuggested
+        ))
+        #expect(result.status == .completed)
+        let cards = GeneratedFileCard.from(tool: FileCreateTool.toolName, result: result)
+        #expect(cards.count == 1)
+        let card = cards[0]
+        #expect(card.fileName == "report.pdf")
+        #expect(card.fileExtension == "pdf")
+        #expect(card.pageCount == 1)
+        #expect(card.summary == "一份测试 PDF")
+        #expect(card.managed == true)
+        #expect(FileManager.default.fileExists(atPath: card.path))
+        #expect(card.path.hasPrefix(store.attachmentsDirectory.path))
+
+        guard case .pdf? = PreviewFile(url: URL(filePath: card.path)) else {
+            Issue.record("Expected pdf preview for generated .pdf")
+            return
+        }
+    }
+
+    @Test func rejectsUnsafeFileNamesAndEmptyContent() async throws {
+        let (store, root) = try makeTempStore()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let tool = FileCreateTool(store: store)
+
+        for badName in ["", "../escape.txt", "nested/file.md", "a\\b.txt", ".hidden", "foo:bar.txt", ".."] {
+            await #expect(throws: ToolError.self) {
+                _ = try await tool.execute(["fileName": .string(badName), "content": "hello"])
+            }
+        }
+        await #expect(throws: ToolError.self) {
+            _ = try await tool.execute(["fileName": "empty.txt", "content": "   \n  "])
+        }
+    }
+
+    @Test func generatedManagedFileIsCleanedUpWhenConversationDeleted() async throws {
+        let (store, root) = try makeTempStore()
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        let service = ToolService(
+            store: store,
+            policy: { PolicySnapshot(enabledSources: [], approvalMode: .autoReview) },
+            presenter: { _ in .rejected }
+        )
+        await service.register(FileCreateTool(store: store))
+
+        let conversations = ConversationStore(store)
+        let cid = try conversations.create(title: "Generate report")
+        let result = await service.submit(ActionRequest(
+            tool: FileCreateTool.toolName,
+            arguments: ["fileName": "notes.md", "content": "# Hello"],
+            origin: .agent(sessionID: cid),
+            intent: .explicitRequest
+        ))
+        let card = try #require(GeneratedFileCard.from(tool: FileCreateTool.toolName, result: result).first)
+        #expect(FileManager.default.fileExists(atPath: card.path))
+
+        try conversations.append(
+            conversationID: cid,
+            role: "tool",
+            text: "调用 file_create",
+            attachments: [card.attachmentRef],
+            id: result.requestID,
+            presentation: MessagePresentation(
+                toolName: FileCreateTool.toolName,
+                toolStatus: .completed,
+                generatedFiles: [card]
+            )
+        )
+
+        let history = ConversationHistoryService(store: store)
+        let cleanup = try await history.delete(cid)
+        #expect(cleanup.deletedIDs.contains(cid))
+        #expect(cleanup.pendingFiles == 0)
+        #expect(!FileManager.default.fileExists(atPath: card.path))
+    }
+}

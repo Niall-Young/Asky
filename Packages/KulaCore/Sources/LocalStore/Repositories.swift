@@ -279,13 +279,16 @@ public struct MessagePresentation: Sendable, Hashable, Codable {
     public var userReaction: String?
     /// Native capability result card derived from a completed tool execution.
     public var resultCard: ToolResultCard?
+    /// Generated file cards produced by `file_create` or compatible plugins.
+    public var generatedFiles: [GeneratedFileCard]?
 
     public init(responseID: String? = nil, toolName: String? = nil, toolStatus: ExecutionStatus? = nil,
                 toolError: String? = nil, needsPermissionSettings: Bool = false,
                 workSeconds: Int? = nil, completedAt: Date? = nil,
                 submittedFormValues: [String: [String]]? = nil, quotes: [MessageQuote]? = nil,
                 pastedTexts: [MessagePastedText]? = nil, segments: [MessageSegment]? = nil,
-                agentReaction: String? = nil, userReaction: String? = nil, resultCard: ToolResultCard? = nil) {
+                agentReaction: String? = nil, userReaction: String? = nil, resultCard: ToolResultCard? = nil,
+                generatedFiles: [GeneratedFileCard]? = nil) {
         self.responseID = responseID
         self.toolName = toolName
         self.toolStatus = toolStatus
@@ -300,6 +303,7 @@ public struct MessagePresentation: Sendable, Hashable, Codable {
         self.agentReaction = agentReaction
         self.userReaction = userReaction
         self.resultCard = resultCard
+        self.generatedFiles = generatedFiles
     }
 
     /// Serialize inline segments into prompt text with positional anchors matching attachments and context.
@@ -467,10 +471,17 @@ public struct ConversationStore: Sendable {
     }
 
     /// Update a recorded step without changing its ordering or duplicating its search entry.
-    public func updateMessage(_ id: String, conversationID: String, text: String, presentation: MessagePresentation) throws {
+    public func updateMessage(_ id: String, conversationID: String, text: String, presentation: MessagePresentation,
+                              attachments: [AttachmentRef]? = nil) throws {
         try db.transaction {
-            try db.run("UPDATE messages SET text = ?, presentation_json = ? WHERE id = ? AND conversation_id = ?",
-                       [text, JSONText.encode(presentation), id, conversationID])
+            if let attachments {
+                let attachmentJSON = String(decoding: try JSONEncoder().encode(attachments), as: UTF8.self)
+                try db.run("UPDATE messages SET text = ?, attachments_json = ?, presentation_json = ? WHERE id = ? AND conversation_id = ?",
+                           [text, attachmentJSON, JSONText.encode(presentation), id, conversationID])
+            } else {
+                try db.run("UPDATE messages SET text = ?, presentation_json = ? WHERE id = ? AND conversation_id = ?",
+                           [text, JSONText.encode(presentation), id, conversationID])
+            }
             try db.run("UPDATE messages_fts SET text = ? WHERE id = ? AND conversation_id = ?", [text, id, conversationID])
         }
     }

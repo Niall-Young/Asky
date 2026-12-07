@@ -466,3 +466,13 @@
 "最多返回条数，默认 8" = "Nombre maximal de résultats (8 par défaut)";
 "新建主题文件时的分类：user（身份事实）、feedback（纠正与做事偏好）、project（持续事项）、reference（外部参考指针）" = "Catégorie pour un nouveau fichier : user (faits d'identité), feedback (préférences), project (sujets en cours), reference (références externes)";
 "可选检索关键词列表，方便后续按话题自动召回" = "Liste facultative de mots-clés pour le rappel automatique par sujet";
+"生成本地文件并在对话中展示文件卡片，支持 Markdown、PDF、DOCX、RTF、HTML、CSV、JSON、TXT 及常见代码文件" = "Génère un fichier local et affiche une carte de fichier dans la conversation (Markdown, PDF, DOCX, RTF, HTML, CSV, JSON, TXT et code)";
+"文件名（含扩展名），如 report.pdf、周报.docx、notes.md、data.csv，不能包含路径分隔符" = "Nom du fichier avec extension (ex. report.pdf, weekly.docx, notes.md, data.csv), sans séparateur de chemin";
+"文件内容；生成 PDF/DOCX/RTF 时用结构化 Markdown 撰写正文，文本与代码文件直接写入对应内容" = "Contenu du fichier ; rédigez du Markdown structuré pour PDF/DOCX/RTF, ou le contenu brut pour les fichiers texte et code";
+"可选文档标题，用于 PDF/DOCX/RTF 元数据" = "Titre de document facultatif pour les métadonnées PDF/DOCX/RTF";
+"可选的一句话简介（不超过 80 字），显示在文件卡片上" = "Résumé facultatif en une ligne (80 caractères max.) affiché sur la carte";
+"文件名无效，请提供不含路径分隔符的合法文件名" = "Nom de fichier invalide ; fournissez un nom sans séparateur de chemin";
+"文件内容不能为空" = "Le contenu du fichier ne peut pas être vide";
+"文件内容超过大小上限" = "Le contenu du fichier dépasse la taille maximale autorisée";
+"文件生成失败：%@" = "Échec de la génération du fichier : %@";
+"生成文件仅向应用内 Agent 开放" = "La génération de fichiers est réservée à l’Agent intégré";

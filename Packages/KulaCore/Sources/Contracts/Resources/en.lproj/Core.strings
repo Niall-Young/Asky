@@ -466,3 +466,13 @@
 "最多返回条数，默认 8" = "Maximum results to return (default 8)";
 "新建主题文件时的分类：user（身份事实）、feedback（纠正与做事偏好）、project（持续事项）、reference（外部参考指针）" = "Category for new topic files: user (identity facts), feedback (corrections and preferences), project (ongoing work), reference (external pointers)";
 "可选检索关键词列表，方便后续按话题自动召回" = "Optional list of search keywords for automatic topic recall";
+"生成本地文件并在对话中展示文件卡片，支持 Markdown、PDF、DOCX、RTF、HTML、CSV、JSON、TXT 及常见代码文件" = "Generate a local file and show a file card in chat (supports Markdown, PDF, DOCX, RTF, HTML, CSV, JSON, TXT, and common code files)";
+"文件名（含扩展名），如 report.pdf、周报.docx、notes.md、data.csv，不能包含路径分隔符" = "File name with extension (e.g. report.pdf, weekly.docx, notes.md, data.csv); must not contain path separators";
+"文件内容；生成 PDF/DOCX/RTF 时用结构化 Markdown 撰写正文，文本与代码文件直接写入对应内容" = "File content; write structured Markdown for PDF/DOCX/RTF, or raw content for text and code files";
+"可选文档标题，用于 PDF/DOCX/RTF 元数据" = "Optional document title for PDF/DOCX/RTF metadata";
+"可选的一句话简介（不超过 80 字），显示在文件卡片上" = "Optional one-line summary (up to 80 characters) shown on the file card";
+"文件名无效，请提供不含路径分隔符的合法文件名" = "Invalid file name; provide a valid name without path separators";
+"文件内容不能为空" = "File content cannot be empty";
+"文件内容超过大小上限" = "File content exceeds the maximum size limit";
+"文件生成失败：%@" = "Failed to generate file: %@";
+"生成文件仅向应用内 Agent 开放" = "File generation is only available to the in-app Agent";
