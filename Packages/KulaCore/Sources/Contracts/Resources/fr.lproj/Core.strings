@@ -479,3 +479,8 @@
 "选择生成文件目录" = "Choisir le dossier des fichiers générés";
 "选择 AI 生成文件的默认保存文件夹" = "Choisissez le dossier par défaut pour les fichiers générés par l’IA";
 "选择" = "Choisir";
+
+"请选择有效的本地插件文件夹" = "Sélectionnez un dossier de module local valide";
+"本地插件文件夹不存在" = "Le dossier de module local n'existe pas";
+"所选文件夹根目录缺少 asky-plugin.json" = "Le fichier asky-plugin.json est manquant à la racine du dossier sélectionné";
+"不能从 Asky 插件安装目录内安装插件" = "Impossible d'installer un module depuis le répertoire de modules d'Asky";

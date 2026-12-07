@@ -479,3 +479,8 @@
 "选择生成文件目录" = "Escolher pasta de arquivos gerados";
 "选择 AI 生成文件的默认保存文件夹" = "Escolha a pasta padrão para os arquivos gerados pela IA";
 "选择" = "Escolher";
+
+"请选择有效的本地插件文件夹" = "Selecione uma pasta de plugin local válida";
+"本地插件文件夹不存在" = "A pasta de plugin local não existe";
+"所选文件夹根目录缺少 asky-plugin.json" = "Falta asky-plugin.json na raiz da pasta selecionada";
+"不能从 Asky 插件安装目录内安装插件" = "Não é possível instalar um plugin de dentro do diretório de plugins do Asky";

@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 import Contracts
 import ToolService
@@ -37,14 +38,29 @@ enum PluginSettingsCategory: String, CaseIterable, Identifiable {
 
 struct PluginSettings: View {
     @Bindable var app: AppModel
+    private enum AddSource: String, CaseIterable, Identifiable {
+        case github, local
+        var id: String { rawValue }
+    }
+    private enum PendingInstall: Equatable {
+        case github(String)
+        case local(String)
+        var source: String {
+            switch self {
+            case .github(let value), .local(let value): return value
+            }
+        }
+    }
     @State private var selectedCategory = PluginSettingsCategory.ai
     @State private var query = ""
     @FocusState private var searchFocused: Bool
     @State private var plugins: [InstalledPlugin] = []
     @State private var adding = false
+    @State private var addSource = AddSource.github
     @State private var repository = ""
+    @State private var localDirectory = ""
     @State private var repositoryError = ""
-    @State private var pendingRepository = ""
+    @State private var pendingInstall: PendingInstall?
     @State private var confirmInstall = false
     @State private var busy = false
     @State private var status = ""
@@ -54,12 +70,27 @@ struct PluginSettings: View {
     @Environment(\.colorSchemeContrast) private var contrast
     private var manager: PluginManager { app.tools.plugins }
     private func label(_ key: String) -> String { NSLocalizedString(key, comment: "") }
+    private func pluginLabel(_ key: String) -> String { NSLocalizedString(key, tableName: "Plugins", comment: "") }
     private var isSearching: Bool { !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
     private var selectedCategoryIndex: Int? {
         isSearching ? nil : PluginSettingsCategory.allCases.firstIndex(of: selectedCategory)
     }
     private var categories: [PluginSettingsCategory] { isSearching ? PluginSettingsCategory.allCases : [selectedCategory] }
     private var trimmedRepository: String { repository.trimmingCharacters(in: .whitespacesAndNewlines) }
+    private var trimmedLocalDirectory: String { localDirectory.trimmingCharacters(in: .whitespacesAndNewlines) }
+    private var canSubmitAddDialog: Bool {
+        addSource == .github ? !trimmedRepository.isEmpty : !trimmedLocalDirectory.isEmpty
+    }
+    private var confirmInstallMessage: String {
+        switch pendingInstall {
+        case .local(let path):
+            return pluginLabel("此文件夹中的插件将能够在本机执行代码。安装表示你信任该来源") + "\n\n" + path
+        case .github(let url):
+            return label("此仓库的插件将能够在本机执行代码。安装表示你信任该来源") + "\n\n" + url
+        case nil:
+            return ""
+        }
+    }
 
     /// One showcase row per repository: official catalog entries appear whether or not they are installed.
     private struct PluginEntry: Identifiable {
@@ -165,11 +196,15 @@ struct PluginSettings: View {
         .task { await reload() }
         .settingsDialog(isPresented: adding) { addDialog }
         .appDialog(label("安装可信插件"), isPresented: $confirmInstall,
-                   message: label("此仓库的插件将能够在本机执行代码。安装表示你信任该来源") + "\n\n" + pendingRepository,
+                   message: confirmInstallMessage,
                    buttons: [label("安装"), label("取消")]) { response in
-            if response == 0 {
-                let source = pendingRepository
-                perform("安装插件", selectInstalledRepository: source) { try await manager.install(repository: source) }
+            if response == 0, let pending = pendingInstall {
+                perform("安装插件", selectInstalledRepository: pending.source) {
+                    switch pending {
+                    case .github(let url): try await manager.install(repository: url)
+                    case .local(let path): try await manager.install(localDirectory: path)
+                    }
+                }
             }
         }
         .settingsDialog(isPresented: editing != nil) {
@@ -236,21 +271,44 @@ struct PluginSettings: View {
         .accessibilityIdentifier("plugin-installed-" + category.rawValue + "-" + plugin.id)
     }
     private func requestInstall(_ url: String) {
-        do { pendingRepository = try PluginManager.repositoryURL(url); confirmInstall = true }
+        do { pendingInstall = .github(try PluginManager.repositoryURL(url)); confirmInstall = true }
         catch { status = error.localizedDescription }
     }
     private func openAddDialog() {
+        addSource = .github
         repository = ""
+        localDirectory = ""
         repositoryError = ""
         adding = true
     }
+    private func chooseLocalDirectory() {
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = false
+        panel.canChooseDirectories = true
+        panel.allowsMultipleSelection = false
+        panel.canCreateDirectories = false
+        if !trimmedLocalDirectory.isEmpty {
+            panel.directoryURL = URL(filePath: trimmedLocalDirectory).deletingLastPathComponent()
+        }
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        localDirectory = url.path
+        repositoryError = ""
+    }
     private func installFromDialog() {
         do {
-            let source = try PluginManager.repositoryURL(trimmedRepository)
+            let pending: PendingInstall
+            switch addSource {
+            case .github:
+                pending = .github(try PluginManager.repositoryURL(trimmedRepository))
+            case .local:
+                pending = .local(try PluginManager.localDirectoryPath(trimmedLocalDirectory))
+            }
             adding = false
             repository = ""
+            localDirectory = ""
             repositoryError = ""
-            requestInstall(source)
+            pendingInstall = pending
+            confirmInstall = true
         } catch {
             repositoryError = error.localizedDescription
         }
@@ -260,25 +318,66 @@ struct PluginSettings: View {
             title: selectedCategory.addTitle,
             width: 480,
             primaryTitle: label("安装"),
-            primaryDisabled: busy || trimmedRepository.isEmpty,
+            primaryDisabled: busy || !canSubmitAddDialog,
             primaryAction: installFromDialog,
             cancelTitle: label("取消"),
             close: { adding = false }
         ) {
-            VStack(alignment: .leading, spacing: 8) {
-                SettingsTextField(
-                    label("仓库链接"),
-                    text: $repository,
-                    prompt: Text(verbatim: "https://github.com/owner/repo")
-                        .foregroundStyle(ThemeColor.kTextSubtlest)
+            VStack(alignment: .leading, spacing: 12) {
+                SettingsSegmentedControl(
+                    selection: $addSource,
+                    options: [
+                        (.github, pluginLabel("GitHub")),
+                        (.local, pluginLabel("本地文件夹")),
+                    ],
+                    identifier: "plugin-add-source",
+                    accessibilityLabel: pluginLabel("安装来源")
                 )
-                .onSubmit {
-                    if !busy && !trimmedRepository.isEmpty { installFromDialog() }
+                .fixedSize(horizontal: true, vertical: false)
+                if addSource == .github {
+                    SettingsTextField(
+                        label("仓库链接"),
+                        text: $repository,
+                        prompt: Text(verbatim: "https://github.com/owner/repo")
+                            .foregroundStyle(ThemeColor.kTextSubtlest)
+                    )
+                    .onSubmit {
+                        if !busy && canSubmitAddDialog { installFromDialog() }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 16).padding(.vertical, 12)
+                    .settingsCardSurface(cornerRadius: 12, style: .continuous)
+                    .accessibilityIdentifier("plugin-repository")
+                } else {
+                    VStack(alignment: .leading, spacing: 6) {
+                        LabeledContent(pluginLabel("插件目录")) {
+                            HStack(spacing: 8) {
+                                if !trimmedLocalDirectory.isEmpty {
+                                    Text(URL(filePath: trimmedLocalDirectory).lastPathComponent)
+                                        .lineLimit(1)
+                                        .truncationMode(.middle)
+                                        .help(trimmedLocalDirectory)
+                                }
+                                SettingsButton(trimmedLocalDirectory.isEmpty ? pluginLabel("选择文件夹…") : label("更换…")) {
+                                    chooseLocalDirectory()
+                                }
+                                .accessibilityIdentifier("plugin-choose-local-directory")
+                            }
+                        }
+                        .labeledContentStyle(SettingsLabelStyle())
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, 16).padding(.vertical, 12)
+                        .settingsCardSurface(cornerRadius: 12, style: .continuous)
+                        if !trimmedLocalDirectory.isEmpty {
+                            Text(trimmedLocalDirectory)
+                                .font(.system(size: 12))
+                                .foregroundStyle(ThemeColor.kTextSubtlest)
+                                .lineLimit(1)
+                                .truncationMode(.middle)
+                                .padding(.horizontal, 4)
+                        }
+                    }
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, 16).padding(.vertical, 12)
-                .settingsCardSurface(cornerRadius: 12, style: .continuous)
-                .accessibilityIdentifier("plugin-repository")
                 if !repositoryError.isEmpty {
                     Text(repositoryError).font(.system(size: 14))
                         .foregroundStyle(ThemeColor.kTextNegative)
@@ -286,12 +385,19 @@ struct PluginSettings: View {
                 }
             }
         }
+        .onChange(of: addSource) { _, _ in repositoryError = "" }
         .accessibilityIdentifier("plugin-add-dialog")
     }
     private func pluginSubtitle(_ plugin: InstalledPlugin) -> some View {
         HStack(spacing: 6) {
-            Text(plugin.isOfficial ? "v\(plugin.manifest.version)" : "\(label("自行安装")) · v\(plugin.manifest.version)")
-                .foregroundStyle(ThemeColor.kTextSubtlest)
+            if plugin.isOfficial {
+                Text("v\(plugin.manifest.version)")
+                    .foregroundStyle(ThemeColor.kTextSubtlest)
+            } else {
+                let source = plugin.isLocal ? pluginLabel("本地安装") : label("自行安装")
+                Text("\(source) · v\(plugin.manifest.version)")
+                    .foregroundStyle(ThemeColor.kTextSubtlest)
+            }
             if let commands = plugin.manifest.commands, !commands.isEmpty {
                 Text(String(format: NSLocalizedString("%d 个命令", tableName: "Plugins", comment: ""), commands.count))
                     .foregroundStyle(ThemeColor.kTextSubtlest)
@@ -305,11 +411,16 @@ struct PluginSettings: View {
         if !(plugin.manifest.configuration ?? []).isEmpty {
             items.append(.action(label("配置")) { editing = plugin })
         }
-        items.append(.action(label("更新")) { perform("更新插件") { try await manager.install(repository: plugin.repository) } })
+        items.append(.action(label("更新")) { perform("更新插件") { try await manager.update(plugin.id) } })
         items.append(.action(label("回退"), disabled: plugin.previousCommit == nil) {
             perform("回退插件") { try await manager.rollback(plugin.id) }
         })
-        if let url = URL(string: plugin.repository) {
+        if plugin.isLocal {
+            let folder = URL(filePath: plugin.repository)
+            items.append(.action(label("在访达中显示"), disabled: !FileManager.default.fileExists(atPath: folder.path)) {
+                ToolService.revealInFinder(folder)
+            })
+        } else if let url = URL(string: plugin.repository) {
             items.append(.action(label("在 GitHub 查看项目")) { _ = ToolService.openLauncherURL(url) })
         }
         items.append(.divider)

@@ -368,5 +368,97 @@ private func waitUntilGone(_ pid: pid_t, attempts: Int = 60) async -> Bool {
         #expect(repos.allSatisfy { $0["id"]?.stringValue != nil && $0["path"]?.stringValue != nil })
         print("Live Orca discovery: \(repos.count) projects; AGUI found: \(repos.contains { $0["displayName"]?.stringValue == "AGUI project" })")
     }
+    @Test func localDirectoryValidation() throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: "asky-local-validate-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: root) }
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        let missingManifest = root.appending(path: "empty-dir")
+        try FileManager.default.createDirectory(at: missingManifest, withIntermediateDirectories: true)
+        let plainFile = root.appending(path: "not-a-dir")
+        try "hello".write(to: plainFile, atomically: true, encoding: .utf8)
+        for bad in ["", "   ", "relative/path", root.appending(path: "does-not-exist").path, plainFile.path, missingManifest.path] {
+            #expect(throws: Error.self) { _ = try PluginManager.localDirectoryPath(bad) }
+        }
+        let validDir = root.appending(path: "valid-plugin")
+        try prepareFixture(validDir)
+        let resolved = try PluginManager.localDirectoryPath(validDir.path)
+        #expect(resolved == validDir.resolvingSymlinksInPath().standardizedFileURL.path)
+    }
+    @Test func installUpdateRollbackAndUninstallFromLocalDirectory() async throws {
+        let temp = FileManager.default.temporaryDirectory.appending(path: "asky-local-install-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: temp) }
+        let storeRoot = temp.appending(path: "store")
+        let sourceDir = temp.appending(path: "my-local-plugin")
+        let otherDir = temp.appending(path: "other-local-plugin")
+        func writeLocalNativePlugin(at dir: URL, version: String, responseText: String) throws {
+            try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            let manifest = """
+            {"id":"local_echo","name":"Local Echo","version":"\(version)","apiVersion":2,"entry":"run.sh",
+            "tools":[{"name":"say","description":"Say","effect":"read","confirmation":"never","timeoutSeconds":10,
+            "inputSchema":{"type":"object","properties":{},"additionalProperties":false}}]}
+            """
+            try manifest.write(to: dir.appending(path: "asky-plugin.json"), atomically: true, encoding: .utf8)
+            let script = dir.appending(path: "run.sh")
+            try "#!/bin/sh\nread -r _line\nprintf '%s\\n' '{\"type\":\"result\",\"value\":{\"text\":\"\(responseText)\"}}'\n"
+                .write(to: script, atomically: true, encoding: .utf8)
+            try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: script.path)
+        }
+        try writeLocalNativePlugin(at: sourceDir, version: "1.0.0", responseText: "v1")
+        try FileManager.default.createDirectory(at: sourceDir.appending(path: ".git"), withIntermediateDirectories: true)
+        try "secret".write(to: sourceDir.appending(path: ".git/config"), atomically: true, encoding: .utf8)
+
+        let store = try LocalStore(root: storeRoot)
+        let service = ToolService(store: store, policy: { PolicySnapshot(enabledSources: [.plugins]) }, presenter: { _ in .rejected })
+        // Local folder install must not invoke git or any external installer command.
+        await service.plugins.setInstallationCommand { executable, _, _, _ in
+            throw ToolError(.adapterFailure, "unexpected command: \(executable)")
+        }
+
+        try await service.plugins.install(localDirectory: sourceDir.path)
+        let first = try #require(await service.plugins.installed().first)
+        #expect(first.id == "local_echo")
+        #expect(first.isLocal == true)
+        #expect(first.isOfficial == false)
+        #expect(first.enabled == false)
+        #expect(first.repository == sourceDir.resolvingSymlinksInPath().standardizedFileURL.path)
+        #expect(!FileManager.default.fileExists(atPath: storeRoot.appending(path: "plugins/local_echo/.git").path))
+
+        await service.plugins.setEnabled("local_echo", true)
+        let r1 = await service.submit(ActionRequest(tool: "plugin_local_echo__say", arguments: [:], origin: .agent(sessionID: "s"), intent: .explicitRequest))
+        #expect(r1.status == .completed)
+        #expect(r1.output?["text"] == .string("v1"))
+
+        // Update from the same local directory preserves enabled state and enables rollback.
+        try writeLocalNativePlugin(at: sourceDir, version: "2.0.0", responseText: "v2")
+        try await service.plugins.update("local_echo")
+        let updated = try #require(await service.plugins.installed().first)
+        #expect(updated.manifest.version == "2.0.0")
+        #expect(updated.enabled == true)
+        #expect(updated.previousCommit == first.commit)
+        let r2 = await service.submit(ActionRequest(tool: "plugin_local_echo__say", arguments: [:], origin: .agent(sessionID: "s"), intent: .explicitRequest))
+        #expect(r2.status == .completed)
+        #expect(r2.output?["text"] == .string("v2"))
+
+        // Rollback restores previous snapshot.
+        try await service.plugins.rollback("local_echo")
+        let rolled = try #require(await service.plugins.installed().first)
+        #expect(rolled.manifest.version == "1.0.0")
+        let r3 = await service.submit(ActionRequest(tool: "plugin_local_echo__say", arguments: [:], origin: .agent(sessionID: "s"), intent: .explicitRequest))
+        #expect(r3.status == .completed)
+        #expect(r3.output?["text"] == .string("v1"))
+
+        // Another local folder with the same plugin ID is rejected.
+        try writeLocalNativePlugin(at: otherDir, version: "3.0.0", responseText: "other")
+        await #expect(throws: Error.self) { try await service.plugins.install(localDirectory: otherDir.path) }
+
+        // Installing from inside Asky's own plugin install directory is rejected.
+        let installedCopy = storeRoot.appending(path: "plugins/local_echo")
+        await #expect(throws: Error.self) { try await service.plugins.install(localDirectory: installedCopy.path) }
+
+        // Uninstalling removes Asky's copy without touching the user's source directory.
+        try await service.plugins.uninstall("local_echo")
+        #expect(await service.plugins.installed().isEmpty)
+        #expect(FileManager.default.fileExists(atPath: sourceDir.appending(path: "asky-plugin.json").path))
+    }
 
 }

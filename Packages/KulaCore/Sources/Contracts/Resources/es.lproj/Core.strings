@@ -479,3 +479,8 @@
 "选择生成文件目录" = "Elegir carpeta de archivos generados";
 "选择 AI 生成文件的默认保存文件夹" = "Elige la carpeta predeterminada para los archivos generados por la IA";
 "选择" = "Elegir";
+
+"请选择有效的本地插件文件夹" = "Selecciona una carpeta de complemento local válida";
+"本地插件文件夹不存在" = "La carpeta de complemento local no existe";
+"所选文件夹根目录缺少 asky-plugin.json" = "Falta asky-plugin.json en la raíz de la carpeta seleccionada";
+"不能从 Asky 插件安装目录内安装插件" = "No se puede instalar un complemento desde el directorio de complementos de Asky";

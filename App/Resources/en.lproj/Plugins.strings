@@ -13,3 +13,10 @@
 "添加 AI 插件" = "Add AI Plugin";
 "添加功能插件" = "Add Function Plugin";
 "未找到匹配的插件" = "No matching plugins";
+"GitHub" = "GitHub";
+"本地文件夹" = "Local Folder";
+"安装来源" = "Install Source";
+"插件目录" = "Plugin Folder";
+"选择文件夹…" = "Choose Folder…";
+"本地安装" = "Local";
+"此文件夹中的插件将能够在本机执行代码。安装表示你信任该来源" = "The plugin in this folder can run code on your Mac. Installing means you trust this source.";

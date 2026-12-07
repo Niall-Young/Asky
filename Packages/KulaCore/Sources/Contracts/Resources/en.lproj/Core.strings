@@ -479,3 +479,8 @@
 "选择生成文件目录" = "Choose Generated Files Folder";
 "选择 AI 生成文件的默认保存文件夹" = "Choose the default folder for AI-generated files";
 "选择" = "Choose";
+
+"请选择有效的本地插件文件夹" = "Select a valid local plugin folder";
+"本地插件文件夹不存在" = "The local plugin folder does not exist";
+"所选文件夹根目录缺少 asky-plugin.json" = "The selected folder does not contain asky-plugin.json at its root";
+"不能从 Asky 插件安装目录内安装插件" = "Cannot install a plugin from inside Asky's plugin directory";

@@ -122,6 +122,7 @@ public struct InstalledPlugin: Codable, Sendable, Hashable, Identifiable {
     public var configuration: [String: JSONValue]
     public var previousCommit: String?
     public var isOfficial: Bool { PluginManager.officialRepositories.contains(repository) }
+    public var isLocal: Bool { repository.hasPrefix("/") }
     public var needsConfiguration: Bool {
         (manifest.configuration ?? []).contains { field in
             field.required == true && (configuration[field.key] == nil || configuration[field.key]?.stringValue == "")

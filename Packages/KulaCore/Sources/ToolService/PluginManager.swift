@@ -46,6 +46,25 @@ public actor PluginManager {
         let url = "https://github.com/\(pieces[0])/\(repo)"
         return officialRepositories.first { $0.lowercased() == url.lowercased() } ?? url
     }
+    public static func localDirectoryPath(_ input: String) throws -> String {
+        let trimmed = input.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else {
+            throw ToolError(.invalidArguments, CoreLocalization.text("请选择有效的本地插件文件夹"))
+        }
+        let expanded = (trimmed as NSString).expandingTildeInPath
+        guard expanded.hasPrefix("/") else {
+            throw ToolError(.invalidArguments, CoreLocalization.text("请选择有效的本地插件文件夹"))
+        }
+        let url = URL(filePath: expanded).resolvingSymlinksInPath().standardizedFileURL
+        guard FileManager.default.fileExists(atPath: url.path),
+              (try? url.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory == true else {
+            throw ToolError(.invalidArguments, CoreLocalization.text("本地插件文件夹不存在"))
+        }
+        guard FileManager.default.fileExists(atPath: url.appending(path: "asky-plugin.json").path) else {
+            throw ToolError(.invalidArguments, CoreLocalization.text("所选文件夹根目录缺少 asky-plugin.json"))
+        }
+        return url.path
+    }
     private func beginChange() throws {
         guard !changing else { throw ToolError(.conflict, CoreLocalization.text("已有插件安装或更新正在进行")) }
         changing = true
@@ -64,16 +83,56 @@ public actor PluginManager {
         try manifest.validate(at: directory)
         return manifest
     }
+    private static func copyLocalDirectory(_ source: URL, to staging: URL) throws {
+        let fm = FileManager.default
+        try fm.createDirectory(at: staging, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        let items = try fm.contentsOfDirectory(at: source, includingPropertiesForKeys: nil)
+        for item in items where item.lastPathComponent != ".git" && item.lastPathComponent != ".DS_Store" {
+            try fm.copyItem(at: item, to: staging.appending(path: item.lastPathComponent))
+        }
+    }
     public func install(repository: String) async throws {
         let source = try Self.repositoryURL(repository)
+        try await installPrepared(source: source) { staging in
+            _ = try self.checked(await self.installationCommand("git", ["clone", "--depth", "1", "--", source + ".git", staging.path], nil, 120))
+        } revision: { staging in
+            try self.checked(await self.installationCommand("git", ["rev-parse", "HEAD"], staging, 60))
+        }
+    }
+    public func install(localDirectory: String) async throws {
+        let source = try Self.localDirectoryPath(localDirectory)
+        let resolvedRoot = root.resolvingSymlinksInPath().standardizedFileURL.path
+        if source == resolvedRoot || source.hasPrefix(resolvedRoot + "/") || resolvedRoot.hasPrefix(source + "/") {
+            throw ToolError(.invalidArguments, CoreLocalization.text("不能从 Asky 插件安装目录内安装插件"))
+        }
+        let sourceURL = URL(filePath: source)
+        try await installPrepared(source: source) { staging in
+            try await Task.detached { try Self.copyLocalDirectory(sourceURL, to: staging) }.value
+        } revision: { _ in
+            "local-" + UUID().uuidString.prefix(8).lowercased()
+        }
+    }
+    public func update(_ id: String) async throws {
+        guard let plugin = records.first(where: { $0.id == id }) else {
+            throw ToolError(.targetNotFound, CoreLocalization.text("插件未安装"))
+        }
+        if plugin.isLocal {
+            try await install(localDirectory: plugin.repository)
+        } else {
+            try await install(repository: plugin.repository)
+        }
+    }
+    private func installPrepared(source: String, populate: (URL) async throws -> Void,
+                                 revision: (URL) async throws -> String) async throws {
         try beginChange(); defer { changing = false }
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
         let staging = root.appending(path: ".install-" + UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: staging) }
-        _ = try checked(await installationCommand("git", ["clone", "--depth", "1", "--", source + ".git", staging.path], nil, 120))
+        try await populate(staging)
         let m = try manifest(at: staging)
         if let existing = records.first(where: { $0.id == m.id }) {
-            guard existing.repository.lowercased() == source.lowercased() else { throw ToolError(.conflict, CoreLocalization.text("插件 ID 已被另一个仓库占用")) }
+            let sameSource = existing.isLocal ? existing.repository == source : existing.repository.lowercased() == source.lowercased()
+            guard sameSource else { throw ToolError(.conflict, CoreLocalization.text("插件 ID 已被另一个仓库占用")) }
             try await waitUntilIdle(m.id)
         }
         let package = staging.appending(path: "package.json")
@@ -86,7 +145,7 @@ public actor PluginManager {
         }
         // Revalidate after installing dependencies; do not execute plugin code during installation.
         try m.validate(at: staging)
-        let commit = try checked(await installationCommand("git", ["rev-parse", "HEAD"], staging, 60))
+        let commit = try await revision(staging)
         let destination = root.appending(path: m.id), previous = root.appending(path: m.id + ".previous")
         let old = records.first { $0.id == m.id }
         let hasPrevious = old != nil && FileManager.default.fileExists(atPath: destination.path)

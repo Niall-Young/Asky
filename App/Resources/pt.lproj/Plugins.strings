@@ -13,3 +13,10 @@
 "添加 AI 插件" = "Adicionar plugin de IA";
 "添加功能插件" = "Adicionar plugin de função";
 "未找到匹配的插件" = "Nenhum plugin correspondente";
+"GitHub" = "GitHub";
+"本地文件夹" = "Pasta local";
+"安装来源" = "Origem da instalação";
+"插件目录" = "Pasta do plugin";
+"选择文件夹…" = "Escolher pasta…";
+"本地安装" = "Local";
+"此文件夹中的插件将能够在本机执行代码。安装表示你信任该来源" = "O plugin nesta pasta pode executar código no seu Mac. Instalar significa que você confia nesta origem.";
