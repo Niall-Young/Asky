@@ -253,7 +253,8 @@ struct ChatLinkCard: View {
                 .clipShape(shape)
             }
             .buttonStyle(.pressless)
-            .glassHoverFeedback(in: shape)
+            // Hover never recolors a link card: only the action cursor responds to the pointer.
+            .glassHoverFeedback(in: shape, illumination: false)
 
             if allowsCopy {
                 copyButton
