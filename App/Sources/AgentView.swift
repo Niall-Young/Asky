@@ -3863,7 +3863,7 @@ private struct ReasoningEffortTriggerLabel: View {
             Image(mingCute: "chevron.down", size: 12)
                 .frame(width: 12, height: 12)
         }
-        .foregroundStyle(ThemeColor.kTextSubtle)
+        .foregroundStyle(ThemeColor.kTextSubtlest)
         .padding(.horizontal, 10)
         .frame(height: 28)
         .contentShape(Capsule())
