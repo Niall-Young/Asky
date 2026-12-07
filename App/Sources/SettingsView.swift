@@ -815,7 +815,7 @@ private struct GeneralSettings: View {
                     Toggle(NSLocalizedString("液态玻璃", comment: ""), isOn: $app.preferences.liquidGlass)
                 }
                 LauncherWindowModeSetting(selection: $app.preferences.launcherWindowMode)
-                LabeledContent(NSLocalizedString("应用语言", comment: "")) {
+                LabeledContent {
                     SettingsChoice(selection: $app.preferences.language, options: [
                         (ApplicationLanguage.system, NSLocalizedString("跟随系统", comment: "")),
                         (ApplicationLanguage.simplifiedChinese, "简体中文"),
@@ -827,10 +827,15 @@ private struct GeneralSettings: View {
                         (ApplicationLanguage.french, "Français"),
                         (ApplicationLanguage.portuguese, "Português")
                     ]).fixedSize()
-                }
-                if app.preferences.language != app.launchLanguage {
-                    Text(NSLocalizedString("已保存，下次启动生效。", comment: ""))
-                        .foregroundStyle(ThemeColor.kTextSubtlest)
+                } label: {
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(NSLocalizedString("应用语言", comment: ""))
+                        if app.preferences.language != app.launchLanguage {
+                            Text(NSLocalizedString("已保存，下次启动生效。", comment: ""))
+                                .foregroundStyle(ThemeColor.kTextSubtlest)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
                 }
             }
         }
