@@ -4820,10 +4820,10 @@ private struct ReasoningMaxStarlightTrack: View {
 
     // Rare hero 4-point diamond glints that bloom momentarily when caught by the sheen.
     private static let heroGlints: [GlintSpec] = [
-        .init(startU: 0.18, baseY: 0.42, armLength: 3.4, driftSpeed: 0.025, waveAmp: 1.4, pulseSpeed: 0.72, phase: 0.8),
-        .init(startU: 0.44, baseY: 0.58, armLength: 4.1, driftSpeed: 0.029, waveAmp: 1.6, pulseSpeed: 0.64, phase: 2.7),
-        .init(startU: 0.69, baseY: 0.36, armLength: 3.8, driftSpeed: 0.023, waveAmp: 1.5, pulseSpeed: 0.78, phase: 4.4),
-        .init(startU: 0.88, baseY: 0.52, armLength: 3.2, driftSpeed: 0.027, waveAmp: 1.3, pulseSpeed: 0.68, phase: 1.6),
+        .init(startU: 0.18, baseY: 0.42, armLength: 2.4, driftSpeed: 0.025, waveAmp: 1.4, pulseSpeed: 0.72, phase: 0.8),
+        .init(startU: 0.44, baseY: 0.58, armLength: 2.8, driftSpeed: 0.029, waveAmp: 1.6, pulseSpeed: 0.64, phase: 2.7),
+        .init(startU: 0.69, baseY: 0.36, armLength: 2.6, driftSpeed: 0.023, waveAmp: 1.5, pulseSpeed: 0.78, phase: 4.4),
+        .init(startU: 0.88, baseY: 0.52, armLength: 2.2, driftSpeed: 0.027, waveAmp: 1.3, pulseSpeed: 0.68, phase: 1.6),
     ]
 
     var body: some View {
@@ -4938,9 +4938,9 @@ private struct ReasoningMaxStarlightTrack: View {
             )
         )
 
-        // 4. Cadenced optical specular sheen (eased glide + calm resting breath).
-        let sheenCycle = 4.4
-        let sweepFraction = 0.56
+        // 4. Broad, gossamer-soft optical sheen (unhurried glide + calm resting breath).
+        let sheenCycle = 5.0
+        let sweepFraction = 0.62
         let sheenProgress: Double
         let sheenEnvelope: Double
         if animated {
@@ -4956,49 +4956,50 @@ private struct ReasoningMaxStarlightTrack: View {
             }
         } else {
             sheenProgress = 0.54
-            sheenEnvelope = 0.65
+            sheenEnvelope = 0.55
         }
 
-        let bloomHalfWidth = size.width * 0.24
-        let filamentHalfWidth = size.width * 0.085
-        let travelStart = -bloomHalfWidth * 1.15
-        let travelEnd = size.width + bloomHalfWidth * 1.15
+        let bloomHalfWidth = size.width * 0.46
+        let coreHalfWidth = size.width * 0.24
+        let travelStart = -bloomHalfWidth * 1.05
+        let travelEnd = size.width + bloomHalfWidth * 1.05
         let sheenCenterX = travelStart + CGFloat(sheenProgress) * (travelEnd - travelStart)
 
         if sheenEnvelope > 0.005 {
             context.drawLayer { sheenLayer in
                 sheenLayer.blendMode = .plusLighter
 
-                // Soft chromatic caustic bloom.
+                // Wide, silky chromatic light veil with smooth bell-curve falloff (no hard diagonal edges).
                 sheenLayer.fill(
                     Path(bounds),
                     with: .linearGradient(
                         Gradient(stops: [
                             .init(color: palette.sheenTint.opacity(0.0), location: 0.00),
-                            .init(color: palette.sheenTint.opacity(0.10 * sheenEnvelope), location: 0.28),
-                            .init(color: palette.sheenTint.opacity(0.26 * sheenEnvelope), location: 0.50),
-                            .init(color: palette.sheenTint.opacity(0.10 * sheenEnvelope), location: 0.72),
+                            .init(color: palette.sheenTint.opacity(0.025 * sheenEnvelope), location: 0.18),
+                            .init(color: palette.sheenTint.opacity(0.085 * sheenEnvelope), location: 0.36),
+                            .init(color: palette.sheenTint.opacity(0.145 * sheenEnvelope), location: 0.50),
+                            .init(color: palette.sheenTint.opacity(0.085 * sheenEnvelope), location: 0.64),
+                            .init(color: palette.sheenTint.opacity(0.025 * sheenEnvelope), location: 0.82),
                             .init(color: palette.sheenTint.opacity(0.0), location: 1.00),
                         ]),
-                        startPoint: CGPoint(x: sheenCenterX - bloomHalfWidth, y: size.height * 0.10),
-                        endPoint: CGPoint(x: sheenCenterX + bloomHalfWidth, y: size.height * 0.90)
+                        startPoint: CGPoint(x: sheenCenterX - bloomHalfWidth, y: size.height * 0.36),
+                        endPoint: CGPoint(x: sheenCenterX + bloomHalfWidth, y: size.height * 0.64)
                     )
                 )
 
-                // Razor-fine pearlescent glass specular filament.
-                let filamentCenterX = sheenCenterX + 2.5
+                // Whisper-light pearlescent inner glow, wide enough to stay completely diffused.
                 sheenLayer.fill(
                     Path(bounds),
                     with: .linearGradient(
                         Gradient(stops: [
                             .init(color: Color.white.opacity(0.0), location: 0.00),
-                            .init(color: palette.sheenTint.opacity(0.12 * sheenEnvelope), location: 0.30),
-                            .init(color: Color.white.opacity(0.32 * sheenEnvelope), location: 0.50),
-                            .init(color: palette.sheenTint.opacity(0.12 * sheenEnvelope), location: 0.70),
+                            .init(color: palette.sheenTint.opacity(0.03 * sheenEnvelope), location: 0.24),
+                            .init(color: Color.white.opacity(0.075 * sheenEnvelope), location: 0.50),
+                            .init(color: palette.sheenTint.opacity(0.03 * sheenEnvelope), location: 0.76),
                             .init(color: Color.white.opacity(0.0), location: 1.00),
                         ]),
-                        startPoint: CGPoint(x: filamentCenterX - filamentHalfWidth, y: size.height * 0.05),
-                        endPoint: CGPoint(x: filamentCenterX + filamentHalfWidth, y: size.height * 0.95)
+                        startPoint: CGPoint(x: sheenCenterX - coreHalfWidth, y: size.height * 0.34),
+                        endPoint: CGPoint(x: sheenCenterX + coreHalfWidth, y: size.height * 0.66)
                     )
                 )
             }
@@ -5115,11 +5116,11 @@ private struct ReasoningMaxStarlightTrack: View {
                 )
 
                 // Tapered 4-point diamond star rays when blooming.
-                if flare > 0.12 {
+                if flare > 0.14 {
                     let arm = glint.armLength * CGFloat(0.35 + 0.65 * flare)
-                    let waist = max(0.28, arm * 0.11)
+                    let waist = max(0.20, arm * 0.09)
                     let starPath = Self.fourPointStarPath(center: CGPoint(x: x, y: y), arm: arm, waist: waist)
-                    particleLayer.fill(starPath, with: .color(Color.white.opacity(0.88 * flare)))
+                    particleLayer.fill(starPath, with: .color(Color.white.opacity(0.68 * flare)))
                 }
 
                 // Crisp pinpoint core.
@@ -5150,7 +5151,7 @@ private struct ReasoningMaxStarlightTrack: View {
         )
 
         if sheenEnvelope > 0.01 {
-            let rimGlintHalf = size.width * 0.16
+            let rimGlintHalf = size.width * 0.32
             context.drawLayer { rimLayer in
                 rimLayer.blendMode = .plusLighter
                 rimLayer.stroke(
@@ -5158,15 +5159,15 @@ private struct ReasoningMaxStarlightTrack: View {
                     with: .linearGradient(
                         Gradient(stops: [
                             .init(color: Color.white.opacity(0.0), location: 0.00),
-                            .init(color: palette.sheenTint.opacity(0.26 * sheenEnvelope), location: 0.30),
-                            .init(color: Color.white.opacity(0.56 * sheenEnvelope), location: 0.50),
-                            .init(color: palette.sheenTint.opacity(0.26 * sheenEnvelope), location: 0.70),
+                            .init(color: palette.sheenTint.opacity(0.10 * sheenEnvelope), location: 0.25),
+                            .init(color: Color.white.opacity(0.26 * sheenEnvelope), location: 0.50),
+                            .init(color: palette.sheenTint.opacity(0.10 * sheenEnvelope), location: 0.75),
                             .init(color: Color.white.opacity(0.0), location: 1.00),
                         ]),
                         startPoint: CGPoint(x: sheenCenterX - rimGlintHalf, y: 0),
                         endPoint: CGPoint(x: sheenCenterX + rimGlintHalf, y: 0)
                     ),
-                    lineWidth: 0.95
+                    lineWidth: 0.85
                 )
             }
         }
