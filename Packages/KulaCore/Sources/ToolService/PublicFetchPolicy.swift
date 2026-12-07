@@ -1,5 +1,6 @@
 import Foundation
 import Darwin
+import CFNetwork
 
 /// Address-level gate for outbound public web fetches.
 ///
@@ -144,6 +145,34 @@ public protocol PublicHostResolving: Sendable {
     func addresses(for host: String) -> [ResolvedAddress]
 }
 
+/// Injectable system-proxy state so the gate can be verified offline.
+public protocol SystemProxyInspecting: Sendable {
+    /// True when the user has any system proxy switched on.
+    var isEnabled: Bool { get }
+}
+
+/// Reads the live macOS proxy configuration without changing it.
+public struct SystemProxyState: SystemProxyInspecting {
+    public init() {}
+
+    public var isEnabled: Bool {
+        guard let settings = CFNetworkCopySystemProxySettings()?.takeRetainedValue() as? [String: Any] else {
+            return false
+        }
+        let flags = [
+            kCFNetworkProxiesHTTPEnable, kCFNetworkProxiesHTTPSEnable, kCFNetworkProxiesSOCKSEnable,
+            kCFNetworkProxiesProxyAutoConfigEnable, kCFNetworkProxiesProxyAutoDiscoveryEnable
+        ]
+        return flags.contains { (settings[$0 as String] as? Bool) == true }
+    }
+}
+
+/// The offline default: no proxy, so the address gate stays fully in force.
+public struct NoSystemProxy: SystemProxyInspecting {
+    public init() {}
+    public var isEnabled: Bool { false }
+}
+
 public struct SystemHostResolver: PublicHostResolving {
     public init() {}
 
@@ -200,15 +229,20 @@ public struct PublicFetchDecision: Sendable, Equatable {
 public struct PublicFetchPolicy: Sendable {
     public typealias ShapeRule = @Sendable (URL) -> Bool
 
-    public static let shared = PublicFetchPolicy()
+    /// Production gate: it also honours the user's system proxy, because a fake-IP proxy answers every
+    /// name with its own reserved range and the proxy performs the real lookup.
+    public static let shared = PublicFetchPolicy(proxyState: SystemProxyState())
 
     private let shapeAllows: ShapeRule
     private let resolver: any PublicHostResolving
+    private let proxyState: any SystemProxyInspecting
 
     public init(shapeAllows: @escaping ShapeRule = PublicFetchPolicy.standardShapeAllows,
-                resolver: any PublicHostResolving = SystemHostResolver()) {
+                resolver: any PublicHostResolving = SystemHostResolver(),
+                proxyState: any SystemProxyInspecting = NoSystemProxy()) {
         self.shapeAllows = shapeAllows
         self.resolver = resolver
+        self.proxyState = proxyState
     }
 
     /// Public HTTP(S) URL without credentials, without a bare IP literal and without an
@@ -232,6 +266,11 @@ public struct PublicFetchPolicy: Sendable {
             addresses = resolver.addresses(for: host)
         }
         guard !addresses.isEmpty else { return .denied(.unresolvedHost) }
+        // Behind an enabled system proxy the local resolver answers with the proxy's own reserved
+        // range (fake-IP), and the proxy performs the real lookup, so the address class says nothing
+        // about the real destination. The shape gate above still refuses bare IP literals,
+        // credentials and internal-only host suffixes.
+        if proxyState.isEnabled { return .allowed(addresses) }
         for address in addresses {
             if let rejection = address.classification.rejection {
                 // One non-public answer poisons the whole host: never connect to a mixed record set.

@@ -21,6 +21,10 @@ struct FixedResolver: PublicHostResolving {
     func addresses(for host: String) -> [ResolvedAddress] { values }
 }
 
+struct EnabledProxy: SystemProxyInspecting {
+    var isEnabled: Bool { true }
+}
+
 private struct TableResolver: PublicHostResolving {
     let table: [String: [ResolvedAddress]]
     func addresses(for host: String) -> [ResolvedAddress] { table[host] ?? [] }
@@ -139,6 +143,37 @@ private func denial(_ decision: PublicFetchDecision) -> PublicFetchDenial? {
         #expect(denial(policy.decision(for: unresolved)) == PublicFetchDenial.unresolvedHost)
         #expect(!policy.allows(unresolved))
         #expect(throws: URLError.self) { try policy.validate(unresolved) }
+    }
+
+    @Test func enabledSystemProxyTrustsShapeOnly() throws {
+        // A fake-IP proxy answers every name with its own reserved range; the proxy does the real lookup.
+        let fakeIP = try address("198.18.1.54")
+        let url = try #require(URL(string: "https://x.com/servasyy_ai/status/1"))
+        let proxied = PublicFetchPolicy(resolver: TableResolver(table: ["x.com": [fakeIP]]),
+                                        proxyState: EnabledProxy())
+        let decision = proxied.decision(for: url)
+        #expect(decision.isAllowed)
+        // The transport needs the resolved addresses to dial, so they must survive the relaxed gate.
+        #expect(decision.addresses == [fakeIP])
+        #expect(try proxied.validate(url) == url)
+
+        // The shape gate still carries the whole protection while a proxy is on.
+        for value in ["file:///etc/passwd", "http://127.0.0.1/p", "http://[::1]/p", "https://a.local/p",
+                      "https://user:pass@example.com/p", "https://intranet.test/p", "https://service.internal/p"] {
+            let denied = try #require(URL(string: value), Comment(rawValue: value))
+            #expect(denial(proxied.decision(for: denied)) == PublicFetchDenial.malformedURL, Comment(rawValue: value))
+        }
+        // An unresolvable name still fails closed instead of reaching the proxy.
+        let unresolved = try #require(URL(string: "https://nx.example.com/p"))
+        #expect(denial(proxied.decision(for: unresolved)) == PublicFetchDenial.unresolvedHost)
+    }
+
+    @Test func disabledProxyKeepsTheFullAddressGate() throws {
+        let fakeIP = try address("198.18.1.54")
+        let url = try #require(URL(string: "https://x.com/servasyy_ai/status/1"))
+        let direct = PublicFetchPolicy(resolver: TableResolver(table: ["x.com": [fakeIP]]))
+        #expect(denial(direct.decision(for: url)) == PublicFetchDenial.nonPublicAddress(fakeIP, .benchmarking))
+        #expect(!direct.allows(url))
     }
 
     @Test func requiresEveryResolvedAddressToBePublic() throws {
