@@ -264,7 +264,6 @@ struct LauncherMoreAnchorKey: PreferenceKey {
 struct LauncherMorphingActions: View {
     @Bindable var model: LauncherModel
     let availableHeight: CGFloat
-    @Namespace private var glassNamespace
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.colorSchemeContrast) private var contrast
@@ -291,17 +290,17 @@ struct LauncherMorphingActions: View {
             if #available(macOS 26, *), useNativeLiquidGlass {
                 GlassEffectContainer {
                     ZStack(alignment: .bottomTrailing) {
-                        if model.isActionsMenuPresented {
-                            menu
-                                .glassEffect(.regular, in: menuShape)
-                                .glassEffectID("more", in: glassNamespace)
-                                .glassEffectTransition(.matchedGeometry)
-                        } else {
+                        if !model.isActionsMenuPresented {
                             nativeButton
                                 .glassEffect(.regular, in: Capsule())
                                 .glassHoverFeedback(in: Capsule())
-                                .glassEffectID("more", in: glassNamespace)
-                                .glassEffectTransition(.matchedGeometry)
+                                .glassEffectTransition(.materialize)
+                        }
+                        if model.isActionsMenuPresented {
+                            menu
+                                .glassEffect(.regular, in: menuShape)
+                                .glassEffectTransition(.materialize)
+                                .transition(reduceMotion ? .opacity : .scale(scale: 0.35, anchor: .bottomTrailing))
                         }
                     }
                 }

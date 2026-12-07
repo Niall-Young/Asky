@@ -1107,7 +1107,6 @@ private struct ClipboardActionBar: View {
 private struct ClipboardMorphingActions: View {
     @Bindable var controller: ClipboardController
     let availableHeight: CGFloat
-    @Namespace private var glassNamespace
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.colorSchemeContrast) private var contrast
@@ -1130,17 +1129,17 @@ private struct ClipboardMorphingActions: View {
             if #available(macOS 26, *), useNativeLiquidGlass {
                 GlassEffectContainer {
                     ZStack(alignment: .bottomTrailing) {
-                        if controller.isActionsMenuPresented {
-                            menu
-                                .glassEffect(.regular, in: menuShape)
-                                .glassEffectID("more", in: glassNamespace)
-                                .glassEffectTransition(.matchedGeometry)
-                        } else {
+                        if !controller.isActionsMenuPresented {
                             nativeButton
                                 .glassEffect(.regular, in: Capsule())
                                 .glassHoverFeedback(in: Capsule())
-                                .glassEffectID("more", in: glassNamespace)
-                                .glassEffectTransition(.matchedGeometry)
+                                .glassEffectTransition(.materialize)
+                        }
+                        if controller.isActionsMenuPresented {
+                            menu
+                                .glassEffect(.regular, in: menuShape)
+                                .glassEffectTransition(.materialize)
+                                .transition(reduceMotion ? .opacity : .scale(scale: 0.35, anchor: .bottomTrailing))
                         }
                     }
                 }

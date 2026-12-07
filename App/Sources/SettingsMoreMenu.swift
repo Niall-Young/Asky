@@ -374,7 +374,6 @@ private struct SettingsMoreMenuRowView: View {
 
 private struct SettingsMoreMenuOverlayView: View {
     @Bindable var model: SettingsMoreMenuOverlayModel
-    @Namespace private var glassNamespace
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.colorSchemeContrast) private var contrast
@@ -401,19 +400,20 @@ private struct SettingsMoreMenuOverlayView: View {
             Color.clear
             Group {
                 if #available(macOS 26, *), useNativeLiquidGlass {
+                    let anchor = SettingsChoiceLayout.scaleAnchor(for: placement.alignment)
                     GlassEffectContainer {
                         ZStack(alignment: placement.alignment) {
+                            if !model.isExpanded {
+                                collapsedTrigger
+                                    .glassEffect(.regular, in: Circle())
+                                    .glassEffectTransition(.materialize)
+                            }
                             if model.isExpanded {
                                 menuContainer(placement: placement)
                                     .frame(width: placement.menuRect.width, height: placement.menuRect.height, alignment: placement.alignment)
                                     .glassEffect(.regular, in: shape)
-                                    .glassEffectID("settings-more", in: glassNamespace)
-                                    .glassEffectTransition(.matchedGeometry)
-                            } else {
-                                collapsedTrigger
-                                    .glassEffect(.regular, in: Circle())
-                                    .glassEffectID("settings-more", in: glassNamespace)
-                                    .glassEffectTransition(.matchedGeometry)
+                                    .glassEffectTransition(.materialize)
+                                    .transition(reduceMotion ? .opacity : .scale(scale: 0.32, anchor: anchor))
                             }
                         }
                         .frame(width: placement.menuRect.width, height: placement.menuRect.height, alignment: placement.alignment)

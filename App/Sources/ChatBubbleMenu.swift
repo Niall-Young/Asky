@@ -119,7 +119,6 @@ struct ChatBubblePopoverPresentation: ViewModifier {
     @State private var isMorphExpanded = false
     @State private var isMorphClosing = false
     @State private var morphSessionID = UUID()
-    @Namespace private var glassNamespace
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.colorSchemeContrast) private var contrast
@@ -314,19 +313,20 @@ struct ChatBubblePopoverPresentation: ViewModifier {
 
         Group {
             if #available(macOS 26, *), useNativeLiquidGlass {
+                let anchor = SettingsChoiceLayout.scaleAnchor(for: placement.alignment)
                 GlassEffectContainer {
                     ZStack(alignment: placement.alignment) {
+                        if !isMorphExpanded {
+                            collapsedMoreTrigger(size: trigger.size)
+                                .glassEffect(.regular, in: Circle())
+                                .glassEffectTransition(.materialize)
+                        }
                         if isMorphExpanded {
                             morphMoreMenuContent(for: payload, size: placement.menuRect.size)
                                 .frame(width: placement.menuRect.width, height: placement.menuRect.height, alignment: placement.alignment)
                                 .glassEffect(.regular, in: shape)
-                                .glassEffectID("bubble-more", in: glassNamespace)
-                                .glassEffectTransition(.matchedGeometry)
-                        } else {
-                            collapsedMoreTrigger(size: trigger.size)
-                                .glassEffect(.regular, in: Circle())
-                                .glassEffectID("bubble-more", in: glassNamespace)
-                                .glassEffectTransition(.matchedGeometry)
+                                .glassEffectTransition(.materialize)
+                                .transition(reduceMotion ? .opacity : .scale(scale: 0.32, anchor: anchor))
                         }
                     }
                     .frame(width: placement.menuRect.width, height: placement.menuRect.height, alignment: placement.alignment)

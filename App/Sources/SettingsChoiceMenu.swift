@@ -41,6 +41,20 @@ enum SettingsChoiceLayout {
     static var closeAnimation: Animation {
         .spring(response: closeAnimationDuration, dampingFraction: 0.84)
     }
+
+    static func scaleAnchor(for alignment: Alignment) -> UnitPoint {
+        switch alignment {
+        case .topLeading: return .topLeading
+        case .topTrailing: return .topTrailing
+        case .bottomLeading: return .bottomLeading
+        case .bottomTrailing: return .bottomTrailing
+        case .top: return .top
+        case .bottom: return .bottom
+        case .leading: return .leading
+        case .trailing: return .trailing
+        default: return .center
+        }
+    }
 }
 
 struct SettingsChoiceOption: Identifiable {
@@ -583,7 +597,6 @@ private struct SettingsChoiceRowView: View {
 private struct SettingsChoiceOverlayView: View {
     @Bindable var model: SettingsChoiceOverlayModel
     @FocusState private var searchFocused: Bool
-    @Namespace private var glassNamespace
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.colorSchemeContrast) private var contrast
@@ -610,19 +623,20 @@ private struct SettingsChoiceOverlayView: View {
             Color.clear
             Group {
                 if #available(macOS 26, *), useNativeLiquidGlass {
+                    let anchor = SettingsChoiceLayout.scaleAnchor(for: placement.alignment)
                     GlassEffectContainer {
                         ZStack(alignment: placement.alignment) {
+                            if !model.isExpanded {
+                                collapsedTrigger(width: placement.collapsedTriggerWidth)
+                                    .glassEffect(.regular, in: Capsule())
+                                    .glassEffectTransition(.materialize)
+                            }
                             if model.isExpanded {
                                 menuContainer(placement: placement)
                                     .frame(width: placement.menuRect.width, height: placement.menuRect.height, alignment: placement.alignment)
                                     .glassEffect(.regular, in: shape)
-                                    .glassEffectID("settings-choice", in: glassNamespace)
-                                    .glassEffectTransition(.matchedGeometry)
-                            } else {
-                                collapsedTrigger(width: placement.collapsedTriggerWidth)
-                                    .glassEffect(.regular, in: Capsule())
-                                    .glassEffectID("settings-choice", in: glassNamespace)
-                                    .glassEffectTransition(.matchedGeometry)
+                                    .glassEffectTransition(.materialize)
+                                    .transition(reduceMotion ? .opacity : .scale(scale: 0.35, anchor: anchor))
                             }
                         }
                         .frame(width: placement.menuRect.width, height: placement.menuRect.height, alignment: placement.alignment)

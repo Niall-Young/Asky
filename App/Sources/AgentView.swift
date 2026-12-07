@@ -5201,7 +5201,6 @@ private struct ReasoningEffortMenuPresentation: ViewModifier {
     @State private var sessionID = UUID()
     @State private var dismissMonitor = LocalPopoverDismissMonitor()
     @State private var menuView = AppDialogWeakViewBox()
-    @Namespace private var glassNamespace
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.colorSchemeContrast) private var contrast
@@ -5240,20 +5239,21 @@ private struct ReasoningEffortMenuPresentation: ViewModifier {
                             Color.clear.allowsHitTesting(false)
                             Group {
                                 if #available(macOS 26, *), useNativeLiquidGlass {
+                                    let anchor = SettingsChoiceLayout.scaleAnchor(for: placement.alignment)
                                     GlassEffectContainer {
                                         ZStack(alignment: placement.alignment) {
+                                            if !isExpanded {
+                                                ReasoningEffortTriggerLabel(title: collapsedTitle)
+                                                    .frame(width: trigger.width, height: trigger.height)
+                                                    .glassEffect(.regular, in: Capsule())
+                                                    .glassEffectTransition(.materialize)
+                                            }
                                             if isExpanded {
                                                 ReasoningEffortMenu(model: model)
                                                     .frame(width: placement.menuRect.width, height: placement.menuRect.height, alignment: placement.alignment)
                                                     .glassEffect(.regular, in: shape)
-                                                    .glassEffectID("reasoning-effort", in: glassNamespace)
-                                                    .glassEffectTransition(.matchedGeometry)
-                                            } else {
-                                                ReasoningEffortTriggerLabel(title: collapsedTitle)
-                                                    .frame(width: trigger.width, height: trigger.height)
-                                                    .glassEffect(.regular, in: Capsule())
-                                                    .glassEffectID("reasoning-effort", in: glassNamespace)
-                                                    .glassEffectTransition(.matchedGeometry)
+                                                    .glassEffectTransition(.materialize)
+                                                    .transition(reduceMotion ? .opacity : .scale(scale: 0.35, anchor: anchor))
                                             }
                                         }
                                         .frame(width: placement.menuRect.width, height: placement.menuRect.height, alignment: placement.alignment)

@@ -36,7 +36,6 @@ struct AgentHeaderMenu: View {
     @State private var monitor: Any?
     @State private var globalMonitor: Any?
     @State private var menuAnchor = HeaderMenuAnchor()
-    @Namespace private var glassNamespace
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.colorSchemeContrast) private var contrast
@@ -86,18 +85,18 @@ struct AgentHeaderMenu: View {
             if #available(macOS 26, *), useNativeLiquidGlass {
                 GlassEffectContainer {
                     ZStack(alignment: .topLeading) {
+                        if !showing {
+                            trigger
+                                .glassEffect(.regular, in: triggerShape)
+                                .glassHoverFeedback(in: triggerShape)
+                                .glassEffectTransition(.materialize)
+                        }
                         if showing {
                             menu
                                 .actionArrowCursor()
                                 .glassEffect(.regular, in: menuShape)
-                                .glassEffectID("agent-header-menu", in: glassNamespace)
-                                .glassEffectTransition(.matchedGeometry)
-                        } else {
-                            trigger
-                                .glassEffect(.regular, in: triggerShape)
-                                .glassHoverFeedback(in: triggerShape)
-                                .glassEffectID("agent-header-menu", in: glassNamespace)
-                                .glassEffectTransition(.matchedGeometry)
+                                .glassEffectTransition(.materialize)
+                                .transition(reduceMotion ? .opacity : .scale(scale: 0.32, anchor: menuPivot))
                         }
                     }
                 }
