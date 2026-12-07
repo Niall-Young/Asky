@@ -29,13 +29,13 @@ struct EmptyComposerDitherBackdrop: View {
 
             TimelineView(.animation(minimumInterval: 1.0 / 60, paused: reduceMotion)) { timeline in
                 let elapsed = reduceMotion ? 10.0 : max(0, timeline.date.timeIntervalSince(animationStartDate))
-                // Snappy cubic-out bloom synchronized with the greeting typewriter (~0.85s).
-                let revealRaw = min(elapsed / 0.88, 1.0)
+                // Snappy cubic-out bloom synchronized with the greeting typewriter (~0.82s).
+                let revealRaw = min(elapsed / 0.82, 1.0)
                 let reveal = 1.0 - pow(1.0 - revealRaw, 3.0)
-                // Flowing left-to-right wave that lifts and dissolves the dots into diffused light.
-                let sweepRaw = reduceMotion ? 1.0 : min(max((elapsed - 0.78) / 1.72, 0.0), 1.0)
-                let sweepProgress = Self.smootherstep(edge0: 0.0, edge1: 1.0, x: sweepRaw)
-                let pureGlowMix = Self.smoothstep(edge0: 0.08, edge1: 0.92, x: sweepProgress)
+                // Crisp, decisive left-to-right luminous sweep that clears the dots cleanly (~0.92s).
+                let sweepRaw = reduceMotion ? 1.0 : min(max((elapsed - 0.80) / 0.92, 0.0), 1.0)
+                let sweepProgress = Self.crispSweep(sweepRaw)
+                let pureGlowMix = Self.smoothstep(edge0: 0.08, edge1: 0.82, x: sweepProgress)
                 let sweepSurge = sin(sweepProgress * Double.pi)
                 let motionTime = reduceMotion ? 0.0 : elapsed
 
@@ -214,8 +214,8 @@ struct EmptyComposerDitherBackdrop: View {
             let front = reveal * 0.96
             let crestDecay = 1.0 - reveal * 0.68
 
-            // Left-to-right undulating luminous sweep that activates after reveal and dissolves the dots.
-            let sweepX = -0.28 + sweepProgress * 1.66
+            // Crisp left-to-right undulating luminous sweep that slices through and clears the dots cleanly.
+            let sweepX = -0.14 + sweepProgress * 1.38
             let sweepActive = sweepProgress > 0.001 && sweepProgress < 0.999
 
             for row in 0..<rows {
@@ -226,17 +226,17 @@ struct EmptyComposerDitherBackdrop: View {
 
                 let xOffset: CGFloat = (row & 1) == 1 ? colStep * 0.5 : 0
                 let bayerRow = (row & 3) * 4
-                let rowWaveBend = 0.065 * sin(ny * 7.5 - time * 3.4) + (ny - centerYRatio) * 0.16
+                let rowWaveBend = 0.048 * sin(ny * 7.5 - time * 4.2) + (ny - centerYRatio) * 0.14
 
                 for col in 0..<cols {
                     let px = CGFloat(col) * colStep + xOffset - colStep * 0.5
                     if px < -maxRadius || px > size.width + maxRadius { continue }
                     let nx = Double(px / size.width)
 
-                    // Behind the undulating sweep, dots smoothly dissolve into the diffused aurora glow.
-                    let sweptCoord = nx + rowWaveBend * 0.55
-                    let dissolveMask = Self.smoothstep(edge0: sweepX - 0.30, edge1: sweepX - 0.01, x: sweptCoord)
-                    if dissolveMask <= 0.002 { continue }
+                    // Tight, decisive dissolve directly behind the wave crest with zero lingering tail.
+                    let sweptCoord = nx + rowWaveBend
+                    let dissolveMask = Self.smoothstep(edge0: sweepX - 0.10, edge1: sweepX + 0.01, x: sweptCoord)
+                    if dissolveMask <= 0.004 { continue }
 
                     // Symmetrical elliptical halo centered behind the composer.
                     let dx = (nx - 0.50) / 0.56
@@ -255,9 +255,9 @@ struct EmptyComposerDitherBackdrop: View {
 
                     let dome = pow(max(0.0, 1.0 - dist), 1.52)
 
-                    // Undulating left-to-right wave crest: lifts, swells, and glints each dot before dissolve.
-                    let dxSweep = (nx - sweepX) + rowWaveBend
-                    let waveCrest = sweepActive ? exp(-(dxSweep * dxSweep) * 28.0) : 0.0
+                    // Focused luminous wave crest right ahead of the clean dissolve edge.
+                    let dxSweep = sweptCoord - sweepX
+                    let waveCrest = sweepActive ? exp(-(dxSweep * dxSweep) * 52.0) : 0.0
 
                     // Living starlight shimmer + diagonal micro-ripple while dots are visible.
                     let cellPhase = Double((col &* 73 ^ row &* 151) & 255) * (Double.pi * 2.0 / 256.0)
@@ -271,13 +271,14 @@ struct EmptyComposerDitherBackdrop: View {
                     // 4x4 ordered Bayer matrix softens the outer fringe with authentic halftone texture.
                     let bayer = Self.bayer4x4[bayerRow + (col & 3)] - 0.5
                     let fringeFactor = 0.35 + 0.65 * (1.0 - dome)
-                    let baseField = dome + twinkle * dome + revealCrest + waveCrest * 0.48 * (0.35 + 0.65 * dome)
+                    let baseField = dome + twinkle * dome + revealCrest + waveCrest * 0.52 * (0.35 + 0.65 * dome)
                     let dithered = baseField + bayer * 0.12 * fringeFactor
                     let strength = min(max(dithered * cellReveal * dissolveMask, 0.0), 1.0)
                     if strength < 0.048 { continue }
 
-                    // Elastic swell on bloom & wave crests for a lively, springy feel.
-                    let crestScale = 1.0 + revealCrest * 0.24 + waveCrest * 0.30
+                    // Elastic pop on bloom/wave crests, snapping cleanly down as dissolveMask closes.
+                    let dissolvePinch = pow(dissolveMask, 0.65)
+                    let crestScale = (1.0 + revealCrest * 0.24 + waveCrest * 0.34) * dissolvePinch
                     let radius = maxRadius * CGFloat(pow(strength, 0.76) * crestScale)
                     if radius < 0.50 { continue }
 
@@ -339,9 +340,10 @@ struct EmptyComposerDitherBackdrop: View {
         return t * t * (3.0 - 2.0 * t)
     }
 
-    private static func smootherstep(edge0: Double, edge1: Double, x: Double) -> Double {
-        let t = min(max((x - edge0) / (edge1 - edge0), 0.0), 1.0)
-        return t * t * t * (t * (t * 6.0 - 15.0) + 10.0)
+    /// Brisk ease-in with a clean, non-stalling finish so the sweep clears the lattice decisively.
+    private static func crispSweep(_ x: Double) -> Double {
+        let t = min(max(x, 0.0), 1.0)
+        return t * t * (1.85 - 0.85 * t)
     }
 
     private static let bayer4x4: [Double] = [
