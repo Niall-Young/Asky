@@ -210,12 +210,15 @@ private struct AliasEditor: View {
 
     private var appPicker: some View {
         LabeledContent(label("应用")) {
-            HStack(spacing: 8) {
+            SettingsFilePicker(
+                value: draft.target.isEmpty ? nil : AliasDraft.displayName(kind: "app", target: draft.target),
+                emptyButtonTitle: label("选择应用…"),
+                changeButtonTitle: label("更换…"),
+                onChoose: chooseApp
+            ) {
                 if !draft.target.isEmpty {
                     AliasTargetIcon(kind: "app", target: draft.target, size: 22)
-                    Text(AliasDraft.displayName(kind: "app", target: draft.target)).lineLimit(1)
                 }
-                SettingsButton(label(draft.target.isEmpty ? "选择应用…" : "更换…")) { chooseApp() }
             }
         }
     }

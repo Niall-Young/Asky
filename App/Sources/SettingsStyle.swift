@@ -711,6 +711,78 @@ struct SettingsButton: View {
     }
 }
 
+/// Shared trailing picker control for selecting a file, folder, or application in Settings rows:
+/// optional leading icon + truncated value text, a `SettingsButton` to choose/change, and an
+/// optional `SettingsMoreMenu` for secondary actions such as revealing in Finder or resetting.
+struct SettingsFilePicker<Leading: View>: View {
+    let value: String?
+    var helpText: String? = nil
+    var valueColor: ThemeColor = .kText
+    let emptyButtonTitle: String
+    let changeButtonTitle: String
+    var buttonIdentifier: String? = nil
+    var moreMenuItems: [SettingsMoreMenuItem] = []
+    let onChoose: () -> Void
+    @ViewBuilder var leading: () -> Leading
+
+    private var hasValue: Bool {
+        if let value { return !value.isEmpty }
+        return false
+    }
+
+    var body: some View {
+        HStack(spacing: 8) {
+            if let value, !value.isEmpty {
+                leading()
+                Text(value)
+                    .foregroundStyle(valueColor)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                    .layoutPriority(-1)
+                    .help(helpText ?? value)
+            }
+            if let buttonIdentifier {
+                SettingsButton(hasValue ? changeButtonTitle : emptyButtonTitle, action: onChoose)
+                    .accessibilityIdentifier(buttonIdentifier)
+            } else {
+                SettingsButton(hasValue ? changeButtonTitle : emptyButtonTitle, action: onChoose)
+            }
+            if !moreMenuItems.isEmpty {
+                SettingsMoreMenu(items: moreMenuItems)
+                    .help(NSLocalizedString("更多操作", comment: ""))
+                    .accessibilityLabel(NSLocalizedString("更多操作", comment: ""))
+            }
+        }
+        .layoutPriority(-1)
+    }
+}
+
+extension SettingsFilePicker where Leading == EmptyView {
+    init(
+        value: String?,
+        helpText: String? = nil,
+        valueColor: ThemeColor = .kText,
+        emptyButtonTitle: String,
+        changeButtonTitle: String = NSLocalizedString("更换…", comment: ""),
+        buttonIdentifier: String? = nil,
+        moreMenuItems: [SettingsMoreMenuItem] = [],
+        onChoose: @escaping () -> Void
+    ) {
+        self.init(
+            value: value,
+            helpText: helpText,
+            valueColor: valueColor,
+            emptyButtonTitle: emptyButtonTitle,
+            changeButtonTitle: changeButtonTitle,
+            buttonIdentifier: buttonIdentifier,
+            moreMenuItems: moreMenuItems,
+            onChoose: onChoose
+        ) {
+            EmptyView()
+        }
+    }
+}
+
 struct SettingsCheckbox: NSViewRepresentable {
     let title: String
     @Binding var isOn: Bool

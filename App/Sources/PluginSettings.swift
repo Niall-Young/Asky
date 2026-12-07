@@ -351,18 +351,14 @@ struct PluginSettings: View {
                 } else {
                     VStack(alignment: .leading, spacing: 6) {
                         LabeledContent(pluginLabel("插件目录")) {
-                            HStack(spacing: 8) {
-                                if !trimmedLocalDirectory.isEmpty {
-                                    Text(URL(filePath: trimmedLocalDirectory).lastPathComponent)
-                                        .lineLimit(1)
-                                        .truncationMode(.middle)
-                                        .help(trimmedLocalDirectory)
-                                }
-                                SettingsButton(trimmedLocalDirectory.isEmpty ? pluginLabel("选择文件夹…") : label("更换…")) {
-                                    chooseLocalDirectory()
-                                }
-                                .accessibilityIdentifier("plugin-choose-local-directory")
-                            }
+                            SettingsFilePicker(
+                                value: trimmedLocalDirectory.isEmpty ? nil : URL(filePath: trimmedLocalDirectory).lastPathComponent,
+                                helpText: trimmedLocalDirectory.isEmpty ? nil : trimmedLocalDirectory,
+                                emptyButtonTitle: pluginLabel("选择文件夹…"),
+                                changeButtonTitle: label("更换…"),
+                                buttonIdentifier: "plugin-choose-local-directory",
+                                onChoose: chooseLocalDirectory
+                            )
                         }
                         .labeledContentStyle(SettingsLabelStyle())
                         .frame(maxWidth: .infinity, alignment: .leading)
