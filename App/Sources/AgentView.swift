@@ -3284,6 +3284,10 @@ private struct ChatBubble: View {
                         .zIndex(1)
                     }
                 }
+                if let link = ChatLinkCardCandidate.firstLink(in: bodyText.isEmpty ? item.text : bodyText,
+                                                              skippingCitations: false) {
+                    ChatLinkCard(url: link)
+                }
             }
             .frame(maxWidth: .infinity, alignment: .trailing)
             // Include the leading side action bar and the gap next to the bubble in
@@ -3296,6 +3300,7 @@ private struct ChatBubble: View {
             let contextActions = item.id == "streaming" ? nil : assistantContextActions
             let bubbleShape = grouping.shape(for: .leading)
             let hasForm = ChatFormParser.hasForm(in: item.text)
+            VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .center, spacing: AgentLayout.sideActionSpacing) {
                 MaxWidthLayout(maxWidth: AgentLayout.assistantBubbleMaxWidth) {
                     ChatReplyView(text: item.text, isStreaming: item.id == "streaming",
@@ -3353,6 +3358,12 @@ private struct ChatBubble: View {
                         onShare: actions.share
                     )
                 }
+            }
+            if let link = ChatLinkCardCandidate.firstLink(in: item.text, skippingCitations: true) {
+                ChatLinkCard(url: link, allowsCopy: true) {
+                    model.showToast(NSLocalizedString("已复制链接", comment: ""))
+                }
+            }
             }
             .padding(.bottom, item.userReaction == nil ? 0 : ChatReactionBadgeLayout.verticalOverhang)
             .animation(reduceMotion ? nil : .spring(response: 0.28, dampingFraction: 0.85), value: item.userReaction != nil)

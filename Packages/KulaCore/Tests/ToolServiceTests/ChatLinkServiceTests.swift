@@ -179,6 +179,55 @@ final class ChatLinkServiceTests: XCTestCase {
         XCTAssertEqual(cached?.siteName, "36氪")
         XCTAssertEqual(cached?.publishedAt, "2026-11-18")
     }
+
+    func testCoverImagePrefersOpenGraphAndResolvesRelativeURLs() {
+        let base = URL(string: "https://news.example.com/article/1")!
+        let html = """
+        <meta property="twitter:image" content="https://cdn.example.com/twitter.jpg">
+        <meta property="og:image" content="/covers/og.png">
+        """
+        let page = ChatLinkService.parseHTML(html, base: base, fallbackURL: base)
+        XCTAssertEqual(page.preview.image, URL(string: "https://news.example.com/covers/og.png"))
+
+        // Protocol-relative covers inherit the page scheme.
+        let protocolRelative = ChatLinkService.parseHTML(
+            #"<meta property="og:image" content="//cdn.example.com/a.jpg">"#,
+            base: base, fallbackURL: base)
+        XCTAssertEqual(protocolRelative.preview.image, URL(string: "https://cdn.example.com/a.jpg"))
+
+        // Twitter cards still apply when Open Graph is absent.
+        let twitterOnly = ChatLinkService.parseHTML(html, base: base, fallbackURL: base)
+        XCTAssertNotNil(twitterOnly.preview.image)
+    }
+
+    func testCoverImageRejectsIconsTrackersAndDataURLs() {
+        let base = URL(string: "https://news.example.com/article/1")!
+        for raw in ["data:image/png;base64,AAAA", "/logo.svg", "/favicon.ico",
+                    "https://www.google-analytics.com/collect.gif", "   "] {
+            let html = "<meta property=\"og:image\" content=\"\(raw)\">"
+            XCTAssertNil(ChatLinkService.parseHTML(html, base: base, fallbackURL: base).preview.image, raw)
+        }
+    }
+
+    func testCoverImageFromJSONLD() {
+        let base = URL(string: "https://news.example.com/article/1")!
+        let html = """
+        <script type="application/ld+json">
+        {"headline":"JSON-LD Cover","image":{"url":"https://cdn.example.com/ld.jpg"}}
+        </script>
+        """
+        let page = ChatLinkService.parseHTML(html, base: base, fallbackURL: base)
+        XCTAssertEqual(page.preview.title, "JSON-LD Cover")
+        XCTAssertEqual(page.preview.image, URL(string: "https://cdn.example.com/ld.jpg"))
+    }
+
+    func testSeedKeepsRicherHTMLCoverImage() {
+        let service = ChatLinkService(configuration: .ephemeral)
+        let url = URL(string: "https://news.example.com/article/1")!
+        service.seed(url: url, title: "Seeded Title")
+        XCTAssertNil(service.cachedPreview(for: url)?.image)
+        XCTAssertEqual(service.cachedPreview(for: url)?.title, "Seeded Title")
+    }
 }
 
 private final class LinkFixtureProtocol: URLProtocol, @unchecked Sendable {

@@ -26,9 +26,13 @@ for path in sorted(maps.glob("*.modulemap")):
 for relative in ["swift-cmark/src/include", "swift-cmark/extensions/include"]:
     command += ["-I", str(derived_data / "SourcePackages/checkouts" / relative)]
 command += [str(root / "App/Sources" / (name + ".swift")) for name in sources]
-test_source = "ChatImageGalleryRegression.swift" if "--image-gallery" in sys.argv else "AgentReplyRegression.swift"
+test_source = "AgentReplyRegression.swift"
+if "--image-gallery" in sys.argv:
+    test_source = "ChatImageGalleryRegression.swift"
+elif "--link-card" in sys.argv:
+    test_source = "ChatLinkCardRegression.swift"
 command += [str(root / "App/Tests" / test_source)]
-if "--image-gallery" not in sys.argv:
+if "--image-gallery" not in sys.argv and "--link-card" not in sys.argv:
     command += [str(root / "App/Tests/AgentReactionRegression.swift")]
     command += [str(root / "App/Tests/ApprovalMenuRegression.swift")]
 command += [str(path) for path in sorted(products.glob("*.o"))]
