@@ -29,7 +29,7 @@ command += [str(root / "App/Tests/ClipboardRegression.swift")]
 command += [str(path) for path in sorted(products.glob("*.o"))]
 video_test = "--video-preview" in sys.argv
 binary = root / ("build/clipboard-video-regression" if video_test else "build/clipboard-regression")
-command += ["-lsqlite3", "-o", str(binary)]
+command += ["-lsqlite3", "-lcurl", "-o", str(binary)]
 environment = os.environ.copy()
 environment.setdefault("DEVELOPER_DIR", "/Applications/Xcode.app/Contents/Developer")
 sdk = subprocess.check_output(["xcrun", "--sdk", "macosx", "--show-sdk-path"], env=environment, text=True).strip()

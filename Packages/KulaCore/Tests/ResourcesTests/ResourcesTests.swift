@@ -59,6 +59,17 @@ import Foundation
         let img = try #require(ThumbnailService.decode(url: url, maxPixelSize: 256))
         #expect(max(img.width, img.height) <= 256)
     }
+
+    @Test func cachedThumbnailReturnsSynchronouslyAfterLoad() async throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID()).png")
+        defer { try? FileManager.default.removeItem(at: url) }
+        try makePNG(width: 400, height: 200, to: url)
+        let service = ThumbnailService()
+        #expect(service.cachedThumbnail(for: url, maxPixelSize: 256) == nil)
+        let loaded = try #require(await service.thumbnail(for: url, maxPixelSize: 256))
+        let cached = try #require(service.cachedThumbnail(for: url, maxPixelSize: 256))
+        #expect(cached.width == loaded.width && cached.height == loaded.height)
+    }
 }
 
 final class Peak: @unchecked Sendable {

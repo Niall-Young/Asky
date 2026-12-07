@@ -77,6 +77,10 @@ enum ClipboardRegression {
                     try await verifyClipboardReadGate()
                     exit(0)
                 }
+                if CommandLine.arguments.contains("--detail-image-loading") {
+                    try await verifyDetailImageLoading()
+                    exit(0)
+                }
                 let root = FileManager.default.temporaryDirectory.appending(path: "Asky-clipboard-\(UUID())")
                 let app = try AppModel(root: root)
                 let store = ClipboardStore(app.store)
@@ -1949,6 +1953,105 @@ enum ClipboardRegression {
 
         controller.hide()
         print("Clipboard two-step source search passed")
+    }
+
+    static func verifyDetailImageLoading() async throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: "Asky-clipboard-detail-image-\(UUID())")
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        let imageURL = root.appending(path: "valid.png")
+        let image = NSImage(size: NSSize(width: 320, height: 180))
+        image.lockFocus()
+        NSColor.systemBlue.setFill()
+        NSRect(x: 0, y: 0, width: 320, height: 180).fill()
+        image.unlockFocus()
+        try image.tiffRepresentation!.write(to: imageURL)
+
+        let validItem = ClipboardItem(kind: .image, filePath: imageURL.path, byteSize: 1000, contentHash: "valid-img")
+        let missingPathItem = ClipboardItem(kind: .image, filePath: nil, byteSize: 1000, contentHash: "nil-path")
+        let deletedFileItem = ClipboardItem(kind: .image, filePath: root.appending(path: "missing.img").path,
+                                            byteSize: 1000, contentHash: "deleted-img")
+
+        // 1. State resolution: uncached image with path starts in .loading, never .unavailable.
+        if case .loading = ClipboardDetailImageState.resolve(item: validItem, loadedKey: nil, loadedState: nil, cachedImage: nil) {
+        } else { preconditionFailure("uncached image with filePath must start in .loading") }
+
+        if case .unavailable = ClipboardDetailImageState.resolve(item: missingPathItem, loadedKey: nil, loadedState: nil, cachedImage: nil) {
+        } else { preconditionFailure("image without filePath must be .unavailable") }
+
+        // 2. Host ClipboardListDetail for an uncached valid image and check frame 0 BEFORE .task completes.
+        let unavailableText = NSLocalizedString("原始图片已不可用", comment: "")
+        func containsText(_ rootView: NSView, _ needle: String) -> Bool {
+            var visited = Set<ObjectIdentifier>()
+            func inspect(_ node: AnyObject) -> Bool {
+                guard visited.insert(ObjectIdentifier(node)).inserted else { return false }
+                if let element = node as? NSAccessibilityProtocol {
+                    if let label = element.accessibilityLabel(), label.contains(needle) { return true }
+                    if let value = element.accessibilityValue() as? String, value.contains(needle) { return true }
+                    if let title = element.accessibilityTitle(), title.contains(needle) { return true }
+                    if let children = element.accessibilityChildren() as? [AnyObject] {
+                        for child in children where inspect(child) { return true }
+                    }
+                }
+                if let field = node as? NSTextField, field.stringValue.contains(needle) { return true }
+                if let text = node as? NSTextView, text.string.contains(needle) { return true }
+                if let view = node as? NSView {
+                    for subview in view.subviews where inspect(subview) { return true }
+                }
+                return false
+            }
+            return inspect(rootView)
+        }
+
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 420, height: 480),
+                              styleMask: [.borderless], backing: .buffered, defer: false)
+        let validHost = NSHostingView(rootView: ClipboardListDetail(item: validItem))
+        validHost.frame = NSRect(x: 0, y: 0, width: 420, height: 480)
+        window.contentView = validHost
+        validHost.layoutSubtreeIfNeeded()
+        precondition(!containsText(validHost, unavailableText),
+                     "valid uncached image must never flash unavailable text on initial frame")
+
+        // Wait for async thumbnail load and verify cache population + immediate synchronous cache hit.
+        for _ in 0..<40 {
+            if ClipboardAccess.cachedThumbnail(at: imageURL.path, maxPixelSize: 1600) != nil { break }
+            try await Task.sleep(for: .milliseconds(25))
+        }
+        let cached = ClipboardAccess.cachedThumbnail(at: imageURL.path, maxPixelSize: 1600)
+        precondition(cached != nil, "detail view must decode and cache valid image")
+        validHost.layoutSubtreeIfNeeded()
+        precondition(!containsText(validHost, unavailableText),
+                     "valid image must not show unavailable text after loading")
+
+        if case .loaded = ClipboardDetailImageState.resolve(item: validItem, loadedKey: nil, loadedState: nil, cachedImage: cached) {
+        } else { preconditionFailure("cached image must resolve immediately to .loaded on frame 0") }
+
+        // Changing filePath on the same item id invalidates a previous unavailable state.
+        let repointed = ClipboardItem(id: deletedFileItem.id, kind: .image, filePath: imageURL.path,
+                                      byteSize: 1000, contentHash: deletedFileItem.contentHash)
+        let oldKey = ClipboardDetailImageState.loadKey(for: deletedFileItem)
+        if case .loaded = ClipboardDetailImageState.resolve(item: repointed, loadedKey: oldKey,
+                                                            loadedState: .unavailable, cachedImage: cached) {
+        } else { preconditionFailure("repointed filePath must invalidate stale unavailable state") }
+
+        // 3. Genuinely missing image file shows unavailable text once async load completes.
+        let deletedHost = NSHostingView(rootView: ClipboardListDetail(item: deletedFileItem))
+        deletedHost.frame = NSRect(x: 0, y: 0, width: 420, height: 480)
+        window.contentView = deletedHost
+        deletedHost.layoutSubtreeIfNeeded()
+        var showedUnavailable = false
+        for _ in 0..<40 {
+            try await Task.sleep(for: .milliseconds(25))
+            deletedHost.layoutSubtreeIfNeeded()
+            if containsText(deletedHost, unavailableText) {
+                showedUnavailable = true
+                break
+            }
+        }
+        precondition(showedUnavailable, "missing original image file must show unavailable text after load fails")
+        window.orderOut(nil)
+        print("Clipboard detail image loading & unavailable state passed")
     }
 }
 

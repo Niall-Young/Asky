@@ -1355,11 +1355,19 @@ private struct ClipboardSourceRow: View {
 }
 
 private struct ClipboardHistoryRow: View {
-    @State private var image: CGImage?
+    @State private var loadedKey: String?
+    @State private var loadedImage: CGImage?
     let item: ClipboardItem
     let controller: ClipboardController
     @State private var hovering = false
     private var selected: Bool { controller.selectedItem?.id == item.id }
+    private var thumbPath: String? { item.thumbPath ?? item.filePath }
+    private var thumbLoadKey: String { "\(item.id)|\(thumbPath ?? "")" }
+    private var displayImage: CGImage? {
+        guard item.kind == .image else { return nil }
+        if loadedKey == thumbLoadKey { return loadedImage }
+        return thumbPath.flatMap { ClipboardAccess.cachedThumbnail(at: $0, maxPixelSize: 160) }
+    }
     private var title: String {
         if item.kind == .image { return item.imageTitle }
         return item.text ?? item.filePaths.map { URL(filePath: $0).lastPathComponent }.joined(separator: ", ")
@@ -1374,8 +1382,12 @@ private struct ClipboardHistoryRow: View {
     var body: some View {
         HStack(spacing: 12) {
             Group {
-                if item.kind == .image, let image {
-                    Image(decorative: image, scale: 1).resizable().scaledToFill()
+                if item.kind == .image {
+                    if let image = displayImage {
+                        Image(decorative: image, scale: 1).resizable().scaledToFill()
+                    } else {
+                        RoundedRectangle(cornerRadius: 6).fill(ThemeColor.kBackgroundNeutral)
+                    }
                 } else if let value = ClipboardColor(item: item) {
                     Circle().fill(value.color)
                         .overlay { Circle().strokeBorder(ThemeColor.kBorderIntense, lineWidth: 1) }
@@ -1415,26 +1427,80 @@ private struct ClipboardHistoryRow: View {
         .accessibilityAddTraits(selected ? [.isSelected, .isButton] : [.isButton])
         .accessibilityAction { controller.select(item) }
         .accessibilityAction(named: NSLocalizedString("复制", comment: "")) { controller.copy(item) }
-        .task(id: item.id) {
-            image = nil
-            guard item.kind == .image, let path = item.thumbPath ?? item.filePath else { return }
+        .task(id: thumbLoadKey) {
+            guard item.kind == .image else { return }
+            let key = thumbLoadKey
+            guard let path = thumbPath else {
+                loadedKey = key
+                loadedImage = nil
+                return
+            }
+            if let cached = ClipboardAccess.cachedThumbnail(at: path, maxPixelSize: 160) {
+                loadedKey = key
+                loadedImage = cached
+                return
+            }
             let thumbnail = await ClipboardAccess.thumbnail(at: path, maxPixelSize: 160)
-            if !Task.isCancelled { image = thumbnail }
+            guard !Task.isCancelled else { return }
+            loadedKey = key
+            loadedImage = thumbnail
         }
     }
 }
 
-private struct ClipboardListDetail: View {
-    @State private var image: CGImage?
+enum ClipboardDetailImageState {
+    case loading
+    case loaded(CGImage)
+    case unavailable
+
+    static func loadKey(for item: ClipboardItem) -> String {
+        "\(item.id)|\(item.filePath ?? "")"
+    }
+
+    static func resolve(item: ClipboardItem,
+                        loadedKey: String?,
+                        loadedState: ClipboardDetailImageState?,
+                        cachedImage: CGImage?) -> ClipboardDetailImageState {
+        let key = loadKey(for: item)
+        if loadedKey == key, let loadedState { return loadedState }
+        if let cachedImage { return .loaded(cachedImage) }
+        return item.filePath == nil ? .unavailable : .loading
+    }
+}
+
+struct ClipboardListDetail: View {
+    @State private var loadedKey: String?
+    @State private var loadedState: ClipboardDetailImageState?
     let item: ClipboardItem
+
+    private var imageLoadKey: String { ClipboardDetailImageState.loadKey(for: item) }
+    private var imageState: ClipboardDetailImageState {
+        let cached = item.kind == .image
+            ? item.filePath.flatMap { ClipboardAccess.cachedThumbnail(at: $0, maxPixelSize: 1600) }
+            : nil
+        return ClipboardDetailImageState.resolve(item: item, loadedKey: loadedKey, loadedState: loadedState, cachedImage: cached)
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             Group {
-                if item.kind == .image, let image {
-                    Image(decorative: image, scale: 1).resizable().scaledToFit()
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        .clipShape(RoundedRectangle(cornerRadius: 16))
-                        .padding(.horizontal, 24)
+                if item.kind == .image {
+                    switch imageState {
+                    case .loaded(let image):
+                        Image(decorative: image, scale: 1).resizable().scaledToFit()
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                            .clipShape(RoundedRectangle(cornerRadius: 16))
+                            .padding(.horizontal, 24)
+                    case .loading:
+                        Color.clear.frame(maxWidth: .infinity, maxHeight: .infinity)
+                    case .unavailable:
+                        ScrollView {
+                            Text(item.text ?? NSLocalizedString("原始图片已不可用", comment: ""))
+                                .textStyle(.resultPrimary).textSelection(.enabled)
+                                .frame(maxWidth: .infinity, alignment: .topLeading)
+                                .padding(.horizontal, 24)
+                        }
+                    }
                 } else if let url = ClipboardAccess.videoPreviewURL(for: item) {
                     NativeVideoPreview(url: url).id(url)
                         .clipShape(RoundedRectangle(cornerRadius: 16))
@@ -1454,7 +1520,7 @@ private struct ClipboardListDetail: View {
                     .padding(.horizontal, 24)
                 } else {
                     ScrollView {
-                        Text(item.text ?? (item.kind == .image ? NSLocalizedString("原始图片已不可用", comment: "") : item.filePaths.joined(separator: "\n")))
+                        Text(item.text ?? item.filePaths.joined(separator: "\n"))
                             .textStyle(.resultPrimary).textSelection(.enabled)
                             .frame(maxWidth: .infinity, alignment: .topLeading)
                             .padding(.horizontal, 24)
@@ -1466,11 +1532,23 @@ private struct ClipboardListDetail: View {
         }
         // Inset the content, not the scroll viewport, so the native scroller stays at the pane edge.
         .padding(.vertical, 24).frame(maxWidth: .infinity, maxHeight: .infinity)
-        .task(id: item.id) {
-            image = nil
-            guard item.kind == .image, let path = item.filePath else { return }
+        .task(id: imageLoadKey) {
+            guard item.kind == .image else { return }
+            let key = imageLoadKey
+            guard let path = item.filePath else {
+                loadedKey = key
+                loadedState = .unavailable
+                return
+            }
+            if let cached = ClipboardAccess.cachedThumbnail(at: path, maxPixelSize: 1600) {
+                loadedKey = key
+                loadedState = .loaded(cached)
+                return
+            }
             let thumbnail = await ClipboardAccess.thumbnail(at: path, maxPixelSize: 1600)
-            if !Task.isCancelled { image = thumbnail }
+            guard !Task.isCancelled else { return }
+            loadedKey = key
+            loadedState = thumbnail.map(ClipboardDetailImageState.loaded) ?? .unavailable
         }
     }
 }

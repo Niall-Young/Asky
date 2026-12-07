@@ -19,8 +19,16 @@ public final class ThumbnailService: Sendable {
         limiter = ConcurrencyLimiter(limit: concurrency)
     }
 
+    private static func cacheKey(for url: URL, maxPixelSize: Int) -> String {
+        "\(url.path)#\(maxPixelSize)"
+    }
+
+    public func cachedThumbnail(for url: URL, maxPixelSize: Int) -> CGImage? {
+        cache.value(for: Self.cacheKey(for: url, maxPixelSize: maxPixelSize))?.image
+    }
+
     public func thumbnail(for url: URL, maxPixelSize: Int) async -> CGImage? {
-        let key = "\(url.path)#\(maxPixelSize)"
+        let key = Self.cacheKey(for: url, maxPixelSize: maxPixelSize)
         if let hit = cache.value(for: key) { return hit.image }
         let image: CGImage? = await limiter.withPermit {
             if Task.isCancelled { return nil }

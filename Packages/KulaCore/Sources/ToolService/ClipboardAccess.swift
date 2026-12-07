@@ -25,6 +25,10 @@ public enum ClipboardAccess {
     }
 
     private static let thumbnails = ThumbnailService()
+    public static func cachedThumbnail(at path: String, maxPixelSize: Int) -> CGImage? {
+        thumbnails.cachedThumbnail(for: URL(fileURLWithPath: path), maxPixelSize: maxPixelSize)
+    }
+
     public static func thumbnail(at path: String, maxPixelSize: Int) async -> CGImage? {
         await thumbnails.thumbnail(for: URL(fileURLWithPath: path), maxPixelSize: maxPixelSize)
     }
