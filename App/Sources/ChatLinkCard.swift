@@ -157,6 +157,12 @@ struct ChatLinkCard: View {
     static let titleFontSize: CGFloat = 14
     static let metaFontSize: CGFloat = 12
     static let descriptionFontSize: CGFloat = 12.5
+    /// Gap between the card's stacked text rows (domain / title / description) so blocks breathe.
+    static let textBlockSpacing: CGFloat = 8
+    /// Extra leading inside a wrapped title; default line height packs CJK lines too tightly.
+    static let titleLineSpacing: CGFloat = 2.5
+    /// Extra leading inside the wrapped description, which reads worst at 12.5pt.
+    static let descriptionLineSpacing: CGFloat = 4
     private static let coverFaviconSize: CGFloat = 14
     private static let compactFaviconSize: CGFloat = 16
     private static let copyIconSize: CGFloat = 14
@@ -292,11 +298,12 @@ struct ChatLinkCard: View {
                 .padding(.top, Self.coverInset)
                 .padding(.horizontal, Self.coverInset)
 
-            VStack(alignment: .leading, spacing: 5) {
+            VStack(alignment: .leading, spacing: Self.textBlockSpacing) {
                 if let title = preview?.title {
                     Text(title)
                         .font(.system(size: Self.titleFontSize, weight: .medium))
                         .foregroundStyle(ThemeColor.kText)
+                        .lineSpacing(Self.titleLineSpacing)
                         .lineLimit(2)
                         .multilineTextAlignment(.leading)
                         .fixedSize(horizontal: false, vertical: true)
@@ -329,7 +336,7 @@ struct ChatLinkCard: View {
         }()
         let fallbackBody = title == nil ? Self.displayAddress(for: url) : nil
 
-        return VStack(alignment: .leading, spacing: 6) {
+        return VStack(alignment: .leading, spacing: Self.textBlockSpacing) {
             HStack(spacing: 7) {
                 faviconView(size: Self.compactFaviconSize)
                 Text(domain)
@@ -344,6 +351,7 @@ struct ChatLinkCard: View {
                 Text(title)
                     .font(.system(size: Self.titleFontSize, weight: .medium))
                     .foregroundStyle(ThemeColor.kText)
+                    .lineSpacing(Self.titleLineSpacing)
                     .lineLimit(2)
                     .multilineTextAlignment(.leading)
                     .fixedSize(horizontal: false, vertical: true)
@@ -353,6 +361,7 @@ struct ChatLinkCard: View {
                 Text(subtitle)
                     .font(.system(size: Self.descriptionFontSize))
                     .foregroundStyle(ThemeColor.kTextSubtle)
+                    .lineSpacing(Self.descriptionLineSpacing)
                     .lineLimit(2)
                     .multilineTextAlignment(.leading)
                     .fixedSize(horizontal: false, vertical: true)
@@ -360,6 +369,7 @@ struct ChatLinkCard: View {
                 Text(fallbackBody)
                     .font(.system(size: Self.titleFontSize, weight: .medium))
                     .foregroundStyle(ThemeColor.kText)
+                    .lineSpacing(Self.titleLineSpacing)
                     .lineLimit(2)
                     .truncationMode(.middle)
                     .multilineTextAlignment(.leading)
