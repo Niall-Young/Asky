@@ -209,8 +209,12 @@ final class ChatLinkServiceTests: XCTestCase {
         }
     }
 
-    func testCoverImageFromJSONLD() {
+    func testCoverImageFromItempropAndJSONLD() {
         let base = URL(string: "https://news.example.com/article/1")!
+        let itempropHTML = #"<meta itemprop="image" content="https://cdn.example.com/itemprop.jpg">"#
+        XCTAssertEqual(ChatLinkService.parseHTML(itempropHTML, base: base, fallbackURL: base).preview.image,
+                       URL(string: "https://cdn.example.com/itemprop.jpg"))
+
         let html = """
         <script type="application/ld+json">
         {"headline":"JSON-LD Cover","image":{"url":"https://cdn.example.com/ld.jpg"}}

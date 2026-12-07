@@ -36,7 +36,7 @@ public actor ChatLinkService {
 
     private static let maxPreviewCache = 256
     private static let maxFaviconCache = 128
-    private static let maxHeadBytes = 128 * 1024
+    private static let maxHeadBytes = 256 * 1024
     private static let maxFaviconBytes = 256 * 1024
     private static let browserUserAgent = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15"
     private static let htmlAccept = "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"
@@ -53,8 +53,8 @@ public actor ChatLinkService {
 
     public init() {
         let configuration = URLSessionConfiguration.ephemeral
-        configuration.timeoutIntervalForRequest = 4
-        configuration.timeoutIntervalForResource = 6
+        configuration.timeoutIntervalForRequest = 8
+        configuration.timeoutIntervalForResource = 12
         configuration.httpMaximumConnectionsPerHost = 6
         configuration.httpCookieStorage = nil
         configuration.urlCredentialStorage = nil
@@ -344,12 +344,12 @@ public actor ChatLinkService {
     private func fetchHeadHTML(from url: URL) async throws -> (String, URL) {
         // Link previews come from untrusted chat and tool output: gate the first request like a redirect hop.
         try policy.validate(url)
-        var request = URLRequest(url: url, timeoutInterval: 4)
+        var request = URLRequest(url: url, timeoutInterval: 8)
         request.setValue(Self.browserUserAgent, forHTTPHeaderField: "User-Agent")
         request.setValue(Self.htmlAccept, forHTTPHeaderField: "Accept")
         request.setValue(Self.acceptLanguage, forHTTPHeaderField: "Accept-Language")
         request = request.stamped(PublicFetchStamp(policy: policy, transfer: transfer,
-                                                   maxBodyBytes: Self.maxHeadBytes, timeout: .seconds(6)))
+                                                   maxBodyBytes: Self.maxHeadBytes, timeout: .seconds(10)))
         let (data, response) = try await streamDelegate.fetch(request: request, on: session, kind: .html(maxBytes: Self.maxHeadBytes))
         guard let base = response.url, policy.allows(base) else { throw URLError(.badServerResponse) }
         return (Self.decodeHTML(data, textEncodingName: response.textEncodingName), base)
@@ -569,7 +569,7 @@ public actor ChatLinkService {
                           iconURLs: icons)
     }
 
-    /// Social cover image in the order platforms publish it: Open Graph first, then Twitter cards, then JSON-LD.
+    /// Social cover image in the order platforms publish it: Open Graph first, then Twitter cards, itemprop, then JSON-LD.
     static func firstCoverImage(in metas: [String: String], jsonLD: JSONLDMetadata, base: URL?) -> URL? {
         let rawCandidates: [String?] = [
             metas["og:image"],
@@ -577,6 +577,7 @@ public actor ChatLinkService {
             metas["og:image:secure_url"],
             metas["twitter:image"],
             metas["twitter:image:src"],
+            metas["image"],
             jsonLD.image
         ]
         for raw in rawCandidates.compactMap({ $0 }) {

@@ -155,14 +155,16 @@ public actor ChatImageService {
         return try Self.saveImage(data, source: url, directory: directory)
     }
 
+    private static let browserUserAgent = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15"
+
     private func remoteData(from url: URL) async throws -> Data {
         guard Self.supports(url) else { throw URLError(.unsupportedURL) }
         // Image URLs come from untrusted page content, so the first request is gated exactly like
         // every redirect hop, immediately before the connection attempt.
         try policy.validate(url)
         var request = URLRequest(url: url)
-        request.setValue("Asky/1.0", forHTTPHeaderField: "User-Agent")
-        request.setValue("image/*", forHTTPHeaderField: "Accept")
+        request.setValue(Self.browserUserAgent, forHTTPHeaderField: "User-Agent")
+        request.setValue("image/avif,image/webp,image/png,image/jpeg,image/*;q=0.8", forHTTPHeaderField: "Accept")
         request = request.stamped(PublicFetchStamp(policy: policy, transfer: transfer,
                                                    maxBodyBytes: Self.downloadLimit, timeout: .seconds(30)))
         let (bytes, response) = try await session.bytes(for: request)

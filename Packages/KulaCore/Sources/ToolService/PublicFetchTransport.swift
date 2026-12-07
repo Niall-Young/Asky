@@ -326,9 +326,9 @@ private final class CurlRun: @unchecked Sendable {
             (response, body, truncated, suppressed, cancelled)
         }
         // A budget stop, or a stop on a hop the caller follows itself, aborts the transfer on purpose:
-        // both are usable results, not failures.
+        // both are usable results, not failures (over HTTP/2 curl may also report a stream error).
         let endedEarly = snapshot.truncated || snapshot.suppressed
-        if outcome == ASKY_CURL_OK || (endedEarly && (outcome == ASKY_CURL_WRITE_ERROR || outcome == ASKY_CURL_ABORTED)) {
+        if outcome == ASKY_CURL_OK || (endedEarly && !snapshot.cancelled && snapshot.response != nil) {
             guard let response = snapshot.response else { throw URLError(.badServerResponse) }
             return PublicHTTPResult(response: response, body: snapshot.body, truncated: snapshot.truncated)
         }
@@ -497,7 +497,8 @@ private final class CurlRun: @unchecked Sendable {
 
     private func finishHeaders(statusLine: String?, lines: [String]) {
         guard let statusLine else { return }
-        let parts = statusLine.split(separator: " ", maxSplits: 2, omittingEmptySubsequences: true)
+        let trimmedStatus = statusLine.trimmingCharacters(in: .whitespacesAndNewlines)
+        let parts = trimmedStatus.split(separator: " ", maxSplits: 2, omittingEmptySubsequences: true)
         guard parts.count >= 2, let status = Int(parts[1]) else { return }
         // An informational block is not the response the caller asked for.
         if (100..<200).contains(status), status != 101 {
@@ -510,8 +511,8 @@ private final class CurlRun: @unchecked Sendable {
         var fields: [String: String] = [:]
         for line in lines {
             guard let separator = line.firstIndex(of: ":") else { continue }
-            let name = String(line[line.startIndex..<separator]).trimmingCharacters(in: .whitespaces)
-            let value = String(line[line.index(after: separator)...]).trimmingCharacters(in: .whitespaces)
+            let name = String(line[line.startIndex..<separator]).trimmingCharacters(in: .whitespacesAndNewlines)
+            let value = String(line[line.index(after: separator)...]).trimmingCharacters(in: .whitespacesAndNewlines)
             guard !name.isEmpty else { continue }
             if let existing = fields[name] {
                 fields[name] = existing + ", " + value

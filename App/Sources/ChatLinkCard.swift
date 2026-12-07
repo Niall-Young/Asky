@@ -13,8 +13,10 @@ enum ChatLinkCardCandidate {
     private static let inlineCodeRegex = try! NSRegularExpression(pattern: #"`[^`\n]*`"#)
     private static let imageSyntaxRegex = try! NSRegularExpression(pattern: #"!\[[^\]]*\]\([^)]*\)"#)
     private static let linkSyntaxRegex = try! NSRegularExpression(pattern: #"\[([^\]]*)\]\(\s*<?([^()\s>]+)>?[^)]*\)"#)
-    private static let bareURLRegex = try! NSRegularExpression(pattern: #"https?://[^\s<>()\[\]"'\`]+"#)
-    private static let trailingPunctuation = CharacterSet(charactersIn: ".,;:!?、。，；！？)]}»\"'")
+    /// ASCII RFC-3986 URL characters so immediately-following CJK prose/punctuation (without a space)
+    /// is never swallowed into the URL.
+    private static let bareURLRegex = try! NSRegularExpression(pattern: #"https?://[A-Za-z0-9\-._~:/?#@!$&'()*+,;=%]+"#)
+    private static let trailingPunctuation = CharacterSet(charactersIn: ".,;:!?]}»\"'")
     private static let imageExtensions: Set<String> = [
         "png", "jpg", "jpeg", "gif", "webp", "heic", "heif", "bmp", "svg", "ico", "avif", "tif", "tiff"
     ]
@@ -45,11 +47,7 @@ enum ChatLinkCardCandidate {
         working = blanking(linkSyntaxRegex, in: working)
         for match in bareURLRegex.matches(in: working, range: NSRange(location: 0, length: (working as NSString).length)) {
             guard let range = Range(match.range, in: working) else { continue }
-            var raw = String(working[range])
-            while let last = raw.last, let scalar = last.unicodeScalars.first,
-                  trailingPunctuation.contains(scalar) {
-                raw.removeLast()
-            }
+            let raw = trimTrailingPunctuation(String(working[range]))
             guard let url = eligible(raw) else { continue }
             candidates.append((match.range.location, url, false))
         }
@@ -59,6 +57,29 @@ enum ChatLinkCardCandidate {
             return candidate.url
         }
         return nil
+    }
+
+    /// Strips sentence-ending punctuation and unmatched closing parentheses while keeping balanced
+    /// parentheses such as Wikipedia article URLs intact.
+    private static func trimTrailingPunctuation(_ candidate: String) -> String {
+        var raw = candidate
+        while let last = raw.last {
+            if last == ")" {
+                let opens = raw.filter { $0 == "(" }.count
+                let closes = raw.filter { $0 == ")" }.count
+                if closes > opens {
+                    raw.removeLast()
+                    continue
+                }
+                break
+            }
+            if let scalar = last.unicodeScalars.first, trailingPunctuation.contains(scalar) {
+                raw.removeLast()
+                continue
+            }
+            break
+        }
+        return raw
     }
 
     private static func eligible(_ raw: String) -> URL? {
@@ -79,9 +100,38 @@ enum ChatLinkCardCandidate {
     }
 }
 
+/// Small main-actor LRU cache for decoded link cover images so scrolling back never flashes.
+@MainActor
+private final class ChatLinkCoverCache {
+    static let shared = ChatLinkCoverCache()
+    private static let limit = 48
+    private var images: [URL: NSImage] = [:]
+    private var order: [URL] = []
+
+    func image(for url: URL) -> NSImage? { images[url] }
+
+    func store(_ image: NSImage, for url: URL) {
+        if images[url] == nil { order.append(url) }
+        images[url] = image
+        while order.count > Self.limit {
+            let oldest = order.removeFirst()
+            images.removeValue(forKey: oldest)
+        }
+    }
+}
+
+/// Visual surface tone for a link preview card so user-sent links inherit the user bubble tint.
+enum ChatLinkCardTone: Equatable {
+    case assistant
+    case user(BrandColor)
+}
+
 /// Preview card for the first link in a message: cover image, title and domain, like Muse and Feishu.
 struct ChatLinkCard: View {
     let url: URL
+    var tone: ChatLinkCardTone = .assistant
+    /// Applied only while the card is visible so hidden/failed fetches add zero gap to parent stacks.
+    var topSpacing: CGFloat = 0
     /// AI replies need a way to take the address with them; the user's own message already has the text.
     var allowsCopy: Bool = false
     var onCopy: (() -> Void)? = nil
@@ -89,71 +139,144 @@ struct ChatLinkCard: View {
     static let width: CGFloat = 320
     static let cornerRadius: CGFloat = 16
     static let coverHeight: CGFloat = 168
+    static let minCoverHeight: CGFloat = 112
+    static let coverInset: CGFloat = 6
+    static var coverCornerRadius: CGFloat { cornerRadius - coverInset }
     static let titleFontSize: CGFloat = 14
     static let metaFontSize: CGFloat = 12
+    private static let faviconSize: CGFloat = 14
     private static let copyButtonSize: CGFloat = 28
 
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var preview: ChatLinkService.Preview?
     @State private var cover: NSImage?
+    @State private var isHovered = false
+
+    init(url: URL, tone: ChatLinkCardTone = .assistant, topSpacing: CGFloat = 0,
+         allowsCopy: Bool = false, onCopy: (() -> Void)? = nil) {
+        self.url = url
+        self.tone = tone
+        self.topSpacing = topSpacing
+        self.allowsCopy = allowsCopy
+        self.onCopy = onCopy
+        let cached = ChatLinkService.shared.cachedPreview(for: url)
+        _preview = State(initialValue: cached)
+        _cover = State(initialValue: cached?.image.flatMap { ChatLinkCoverCache.shared.image(for: $0) })
+    }
+
+    private var showsCard: Bool {
+        guard let preview else { return false }
+        return preview.title != nil || cover != nil
+    }
 
     var body: some View {
-        Group {
-            if let preview, preview.title != nil || cover != nil {
+        ZStack(alignment: .topLeading) {
+            // Concrete zero-size anchor guarantees `.task(id:)` fires even inside LazyVStack
+            // when `preview` starts nil (SwiftUI drops modifiers attached to an empty Group).
+            Color.clear.frame(width: 0, height: 0)
+            if showsCard, let preview {
                 card(preview: preview)
+                    .padding(.top, topSpacing)
+                    .transition(.opacity)
             }
         }
-        .task(id: url) { await load() }
+        .task(id: url) { await loadPreview() }
+        .task(id: preview?.image) { await loadCover(from: preview?.image) }
     }
 
     private func card(preview: ChatLinkService.Preview) -> some View {
-        Button {
+        let shape = RoundedRectangle(cornerRadius: Self.cornerRadius, style: .continuous)
+        let coverShape = RoundedRectangle(cornerRadius: Self.coverCornerRadius, style: .continuous)
+        let coverWidth = Self.width - Self.coverInset * 2
+        return Button {
             _ = ToolService.openLauncherURL(url)
         } label: {
             VStack(alignment: .leading, spacing: 0) {
                 if let cover {
+                    let fittedHeight = Self.fittedCoverHeight(for: cover.size, width: coverWidth)
                     Image(nsImage: cover)
                         .resizable()
                         .interpolation(.high)
                         .aspectRatio(contentMode: .fill)
-                        .frame(width: Self.width, height: Self.coverHeight)
+                        .frame(width: coverWidth, height: fittedHeight)
                         .clipped()
+                        .clipShape(coverShape)
+                        .overlay {
+                            coverShape.strokeBorder(ThemeColor.kBorder, lineWidth: 0.5)
+                        }
+                        .padding(.top, Self.coverInset)
+                        .padding(.horizontal, Self.coverInset)
                 }
-                VStack(alignment: .leading, spacing: 4) {
+                VStack(alignment: .leading, spacing: 5) {
                     if let title = preview.title {
                         Text(title)
-                            .font(.system(size: Self.titleFontSize))
+                            .font(.system(size: Self.titleFontSize, weight: .medium))
                             .foregroundStyle(ThemeColor.kText)
                             .lineLimit(2)
                             .multilineTextAlignment(.leading)
                             .fixedSize(horizontal: false, vertical: true)
                     }
-                    Text(ChatSourceTextView.domain(url))
-                        .font(.system(size: Self.metaFontSize))
-                        .foregroundStyle(ThemeColor.kTextSubtle)
-                        .lineLimit(1)
-                        .truncationMode(.tail)
+                    HStack(spacing: 6) {
+                        if let data = preview.favicon, let icon = NSImage(data: data) {
+                            Image(nsImage: icon)
+                                .resizable()
+                                .interpolation(.high)
+                                .aspectRatio(contentMode: .fit)
+                                .frame(width: Self.faviconSize, height: Self.faviconSize)
+                                .clipShape(RoundedRectangle(cornerRadius: 3, style: .continuous))
+                        }
+                        Text(ChatSourceTextView.domain(url))
+                            .font(.system(size: Self.metaFontSize))
+                            .foregroundStyle(ThemeColor.kTextSubtle)
+                            .lineLimit(1)
+                            .truncationMode(.tail)
+                    }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, 12)
-                .padding(.vertical, 10)
+                .padding(.top, cover != nil ? 10 : 12)
+                .padding(.bottom, 11)
             }
             .frame(width: Self.width, alignment: .leading)
-            .background(SolidWindowPalette.chatBubble(scheme))
-            .clipShape(RoundedRectangle(cornerRadius: Self.cornerRadius))
+            .background { cardBackground(in: shape) }
+            .clipShape(shape)
             .overlay {
-                RoundedRectangle(cornerRadius: Self.cornerRadius)
-                    .strokeBorder(ThemeColor.kBorder, lineWidth: 1)
+                shape.strokeBorder(ThemeColor.kBorder, lineWidth: 1)
             }
         }
         .buttonStyle(.pressless)
-        .glassHoverFeedback(in: RoundedRectangle(cornerRadius: Self.cornerRadius))
+        .glassHoverFeedback(in: shape)
         .overlay(alignment: .topTrailing) {
-            if allowsCopy {
-                copyButton.padding(8)
+            if allowsCopy, isHovered {
+                copyButton
+                    .padding(cover != nil ? Self.coverInset + 6 : 8)
+                    .transition(.opacity)
+            }
+        }
+        .onHover { isHovered = $0 }
+        .contextMenu {
+            Button(NSLocalizedString("打开链接", comment: "")) {
+                _ = ToolService.openLauncherURL(url)
+            }
+            Button(NSLocalizedString("复制链接", comment: "")) {
+                if MessageClipboard.copy(url.absoluteString) { onCopy?() }
             }
         }
         .accessibilityLabel(preview.title ?? ChatSourceTextView.domain(url))
+    }
+
+    @ViewBuilder
+    private func cardBackground(in shape: RoundedRectangle) -> some View {
+        switch tone {
+        case .assistant:
+            shape.fill(SolidWindowPalette.chatBubble(scheme))
+        case .user(let brandColor):
+            shape.fill(SolidWindowPalette.chatBubble(scheme))
+                .overlay {
+                    shape.fill(brandColor.userBubbleTint(for: scheme))
+                }
+        }
     }
 
     private var copyButton: some View {
@@ -171,17 +294,52 @@ struct ChatLinkCard: View {
         .help(NSLocalizedString("复制链接", comment: ""))
     }
 
-    private func load() async {
-        preview = nil
-        cover = nil
-        if let cached = ChatLinkService.shared.cachedPreview(for: url) { preview = cached }
-        guard let fetched = try? await ChatLinkService.shared.preview(for: url) else { return }
-        preview = fetched
-        guard let image = fetched.image else { return }
+    private func loadPreview() async {
+        let targetURL = url
+        let cached = ChatLinkService.shared.cachedPreview(for: targetURL)
+        preview = cached
+        cover = cached?.image.flatMap { ChatLinkCoverCache.shared.image(for: $0) }
+        guard !ChatLinkService.shared.hasCompletedLookup(for: targetURL) else { return }
+        guard let fetched = try? await ChatLinkService.shared.preview(for: targetURL, onUpdate: { partial in
+            Task { @MainActor in
+                guard url == targetURL else { return }
+                apply(partial)
+            }
+        }) else { return }
+        guard !Task.isCancelled, url == targetURL else { return }
+        apply(fetched)
+    }
+
+    private func loadCover(from imageURL: URL?) async {
+        guard let imageURL else {
+            cover = nil
+            return
+        }
+        if let cached = ChatLinkCoverCache.shared.image(for: imageURL) {
+            cover = cached
+            return
+        }
         // The dimension gate rejects icons and tracking pixels and warms the shared image cache.
-        guard (try? await ChatImageService.shared.illustrationDimensions(from: image)) != nil,
-              let data = try? await ChatImageService.shared.imageData(from: image),
+        guard (try? await ChatImageService.shared.illustrationDimensions(from: imageURL)) != nil,
+              !Task.isCancelled,
+              let data = try? await ChatImageService.shared.imageData(from: imageURL),
+              !Task.isCancelled,
               let decoded = NSImage(data: data) else { return }
-        cover = decoded
+        ChatLinkCoverCache.shared.store(decoded, for: imageURL)
+        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.16)) {
+            cover = decoded
+        }
+    }
+
+    static func fittedCoverHeight(for imageSize: NSSize, width: CGFloat) -> CGFloat {
+        guard imageSize.width > 0, imageSize.height > 0 else { return coverHeight }
+        let natural = (width * imageSize.height / imageSize.width).rounded()
+        return min(coverHeight, max(minCoverHeight, natural))
+    }
+
+    private func apply(_ incoming: ChatLinkService.Preview) {
+        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.16)) {
+            preview = incoming
+        }
     }
 }

@@ -1173,8 +1173,34 @@ private func headerValue(_ head: String, _ name: String) -> String? {
         let result = try await SystemFetchTransfer().perform(attempt, onResponse: { _ in },
                                                              streamsBody: { _ in false }, onBody: { _ in })
         #expect(result.response.statusCode == 302, "a followed hop still reports its redirect")
+        #expect(result.response.value(forHTTPHeaderField: "Location") == "http://other.example.com/next",
+                "CRLF-terminated response headers must survive into HTTPURLResponse")
         #expect(result.body.isEmpty, "no body is read for a hop the caller follows itself")
         #expect(!result.truncated, "stopping on the headers is not a budget truncation")
+    }
+
+    @Test func wireHeadersSurviveCRLFAndRedirectsFollowLocation() async throws {
+        let server = try LoopbackServer { _, head in
+            if head.hasPrefix("GET /old ") {
+                return httpResponse(301, headers: ["Location": "/new", "Content-Type": "text/html; charset=utf-8"], body: "")
+            }
+            return httpResponse(200, headers: ["Content-Type": "text/html; charset=utf-8"],
+                                body: "<html><head><title>Redirected</title></head></html>")
+        }
+        let loopback = try #require(ResolvedAddress(literal: "127.0.0.1"))
+        let policy = PublicFetchPolicy(resolver: HostTableResolver(table: ["page.example.com": [loopback]]),
+                                       proxyState: EnabledProxy())
+        let stamp = PublicFetchStamp(policy: policy, transfer: SystemFetchTransfer(),
+                                     proxyResolver: FixedRouteProxyResolver(route: .direct),
+                                     maxBodyBytes: 64 * 1024, timeout: .seconds(10))
+        let request = URLRequest(url: try #require(URL(string: "http://page.example.com:\(server.port)/old")))
+
+        let result = try await PublicFetchExchange.perform(request, stamp: stamp)
+        #expect(result.response.statusCode == 200)
+        #expect(result.response.url?.path == "/new")
+        #expect(result.response.mimeType == "text/html")
+        #expect(result.response.textEncodingName?.lowercased() == "utf-8")
+        #expect(String(decoding: result.body, as: UTF8.self).contains("Redirected"))
     }
 
     @Test func wireAnExplicitProxySetsAnEmptyNoProxyList() async throws {

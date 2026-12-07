@@ -12,6 +12,11 @@ struct ChatLinkCardRegression {
             in: "https://x.com/servasyy_ai/status/2129886436451356963?s=46 这篇文章放到优秀好文知识库",
             skippingCitations: false)?.host == "x.com")
 
+        // Immediately-following CJK text without a space must not corrupt the URL.
+        precondition(ChatLinkCardCandidate.firstLink(
+            in: "https://x.com/servasyy_ai/status/2129886436451356963这篇文章讲了什么",
+            skippingCitations: false)?.absoluteString == "https://x.com/servasyy_ai/status/2129886436451356963")
+
         // Only the first link becomes a card.
         precondition(ChatLinkCardCandidate.firstLink(
             in: "https://a.example.com/1 和 https://b.example.com/2",
@@ -21,6 +26,11 @@ struct ChatLinkCardRegression {
         precondition(ChatLinkCardCandidate.firstLink(
             in: "去看看 https://example.com/a。",
             skippingCitations: false)?.absoluteString == "https://example.com/a")
+
+        // Balanced parentheses in URLs stay intact while unmatched enclosing parens are stripped.
+        precondition(ChatLinkCardCandidate.firstLink(
+            in: "看 (https://en.wikipedia.org/wiki/Swift_(programming_language))",
+            skippingCitations: false)?.absoluteString == "https://en.wikipedia.org/wiki/Swift_(programming_language)")
 
         // Code, inline code, Markdown images and image files never qualify.
         for text in ["```\nhttps://example.com/a\n```",
@@ -51,8 +61,14 @@ struct ChatLinkCardRegression {
         // Card geometry stays shared with the transcript layout.
         precondition(ChatLinkCard.width == 320 && ChatLinkCard.cornerRadius == 16 && ChatLinkCard.coverHeight == 168)
         precondition(ChatLinkCard.titleFontSize == 14 && ChatLinkCard.metaFontSize == 12)
+        // Wide banners (e.g. X article 2048x819) adapt height so text isn't cropped on the sides;
+        // tall/square images clamp to coverHeight.
+        precondition(ChatLinkCard.fittedCoverHeight(for: NSSize(width: 2048, height: 819), width: 308) == 123)
+        precondition(ChatLinkCard.fittedCoverHeight(for: NSSize(width: 1200, height: 1200), width: 308) == ChatLinkCard.coverHeight)
+        precondition(ChatLinkCard.fittedCoverHeight(for: NSSize(width: 2000, height: 400), width: 308) == ChatLinkCard.minCoverHeight)
 
         renderSmokeTest()
+        lazyVStackLifecycleTest()
         print("ChatLinkCardRegression passed")
     }
 
@@ -60,15 +76,52 @@ struct ChatLinkCardRegression {
     private static func renderSmokeTest() {
         let url = URL(string: "https://example.com/post")!
         ChatLinkService.shared.seed(url: url, title: "示例标题", siteName: "Example")
-        let host = NSHostingView(rootView: ChatLinkCard(url: url, allowsCopy: true))
+        let host = NSHostingView(rootView: ChatLinkCard(url: url, tone: .user(.purple), allowsCopy: true))
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 420, height: 420),
                               styleMask: [.titled], backing: .buffered, defer: false)
         window.contentView = host
-        window.makeKeyAndOrderFront(nil)
-        RunLoop.main.run(until: Date().addingTimeInterval(1.5))
+        window.orderBack(nil)
+        RunLoop.main.run(until: Date().addingTimeInterval(0.6))
         precondition(host.fittingSize.width == ChatLinkCard.width,
                      "Card width \(host.fittingSize.width) != \(ChatLinkCard.width)")
         precondition(host.fittingSize.height > 0, "Card rendered with zero height")
+        window.close()
+    }
+
+    /// Mounting ChatLinkCard inside ScrollView + LazyVStack while unseeded must still run its
+    /// `.task(id: url)` lifecycle and expand once preview metadata is available.
+    private static func lazyVStackLifecycleTest() {
+        let unseeded = URL(string: "https://unseeded.invalid/post")!
+        let hiddenHost = NSHostingView(rootView: ChatLinkCard(url: unseeded, topSpacing: 6))
+        precondition(hiddenHost.fittingSize.height == 0,
+                     "Hidden card should not reserve topSpacing, got \(hiddenHost.fittingSize.height)")
+
+        // Mount an initially-unseeded card (preview == nil) inside a LazyVStack (just like
+        // AgentView's transcript): with an empty Group, SwiftUI drops `.task` completely;
+        // with a concrete zero-size anchor, `.task` fires reliably.
+        final class Counter: @unchecked Sendable { var ticks = 0 }
+        let counter = Counter()
+        struct TranscriptProbe: View {
+            let url: URL
+            let onTask: () -> Void
+            var body: some View {
+                ScrollView {
+                    LazyVStack(alignment: .trailing, spacing: 0) {
+                        Text("消息正文")
+                        ChatLinkCard(url: url, tone: .user(.blue), topSpacing: 6)
+                            .task { onTask() }
+                    }
+                    .frame(width: 400)
+                }
+            }
+        }
+        let host = NSHostingView(rootView: TranscriptProbe(url: unseeded, onTask: { counter.ticks += 1 }))
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 420, height: 420),
+                              styleMask: [.titled], backing: .buffered, defer: false)
+        window.contentView = host
+        window.orderBack(nil)
+        RunLoop.main.run(until: Date().addingTimeInterval(0.6))
+        precondition(counter.ticks > 0, "Unseeded ChatLinkCard inside LazyVStack never ran its task lifecycle")
         window.close()
     }
 }
