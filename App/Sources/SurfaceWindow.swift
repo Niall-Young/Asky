@@ -269,8 +269,22 @@ enum WindowSurface {
 
 /// Container for solid-canvas windows (AI chat) that never swaps into Liquid Glass
 /// when appearance or accessibility material settings change.
+/// Paints its clipped backing layer with the opaque canvas color so borderless
+/// transparent windows keep WindowServer hit-testing solid across the full rounded
+/// shape (including the top/bottom corner-radius bands where SwiftUI-only fills
+/// would otherwise become click-through).
 final class SolidSurfaceContainerView: NSView {
     private(set) weak var hostedContent: NSView?
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        updateBackgroundColor()
+    }
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        updateBackgroundColor()
+    }
 
     func install(_ content: NSView, cornerRadius: CGFloat, circular: Bool) {
         let curve: CALayerCornerCurve = circular ? .circular : .continuous
@@ -279,6 +293,7 @@ final class SolidSurfaceContainerView: NSView {
         layer?.cornerRadius = cornerRadius
         layer?.cornerCurve = curve
         layer?.masksToBounds = true
+        updateBackgroundColor()
         content.frame = bounds
         content.autoresizingMask = [.width, .height]
         addSubview(content)
@@ -290,12 +305,18 @@ final class SolidSurfaceContainerView: NSView {
         layer?.cornerRadius = radius
         layer?.cornerCurve = curve
         layer?.masksToBounds = true
+        updateBackgroundColor()
         if let hostedContent {
             hostedContent.wantsLayer = true
             hostedContent.layer?.cornerRadius = radius
             hostedContent.layer?.cornerCurve = curve
             hostedContent.layer?.masksToBounds = true
         }
+    }
+
+    private func updateBackgroundColor() {
+        let isDark = effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+        layer?.backgroundColor = SolidWindowPalette.windowBackgroundNSColor(isDark: isDark).cgColor
     }
 }
 
@@ -570,6 +591,12 @@ enum SolidWindowPalette {
     /// Primary window canvas for AI chat: soft off-white (#FCFCFC) in light mode, lifted neutral dark gray (#1C1C1C) in dark mode.
     static func windowBackground(_ scheme: ColorScheme) -> Color {
         scheme == .dark ? gray(0x1C) : gray(0xFC)
+    }
+
+    /// AppKit counterpart for `SolidSurfaceContainerView`'s backing layer so WindowServer hit-testing covers the full rounded surface.
+    static func windowBackgroundNSColor(isDark: Bool) -> NSColor {
+        let value: CGFloat = CGFloat(isDark ? 0x1C : 0xFC) / 255
+        return NSColor(srgbRed: value, green: value, blue: value, alpha: 1)
     }
 
     /// Unified Settings canvas: pure white in light mode, pure neutral deep gray in dark mode.

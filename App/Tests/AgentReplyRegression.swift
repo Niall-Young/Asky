@@ -215,6 +215,31 @@ enum AgentReplyRegression {
         let windowCornerRadius = window.contentView?.layer?.cornerRadius ?? -1
         precondition(abs(windowCornerRadius - AgentLayout.radius) < 0.5,
                      "Expected AI window cornerRadius=\(AgentLayout.radius), got \(windowCornerRadius)")
+        let backingAlpha = window.contentView?.layer?.backgroundColor?.alpha ?? 0
+        precondition(backingAlpha >= 0.99,
+                     "Expected SolidSurfaceContainerView backing layer to be opaque so header/edge clicks never pass through, got alpha=\(backingAlpha)")
+        let originalLevel = window.level
+        let originalAlpha = window.alphaValue
+        window.alphaValue = 1
+        window.level = .floating
+        window.orderFrontRegardless()
+        defer {
+            window.level = originalLevel
+            window.alphaValue = originalAlpha
+        }
+        try await Task.sleep(for: .milliseconds(150))
+        let headerDragPoint = NSPoint(x: window.frame.midX, y: window.frame.maxY - 20)
+        let bottomBandPoint = NSPoint(x: window.frame.midX, y: window.frame.minY + 16)
+        let outsideCornerPoint = NSPoint(x: window.frame.minX + 4, y: window.frame.maxY - 4)
+        let hitHeader = NSWindow.windowNumber(at: headerDragPoint, belowWindowWithWindowNumber: 0)
+        let hitBottom = NSWindow.windowNumber(at: bottomBandPoint, belowWindowWithWindowNumber: 0)
+        let hitCorner = NSWindow.windowNumber(at: outsideCornerPoint, belowWindowWithWindowNumber: 0)
+        precondition(hitHeader == window.windowNumber,
+                     "AI window header drag band must receive WindowServer mouse hits (expected \(window.windowNumber), got \(hitHeader))")
+        precondition(hitBottom == window.windowNumber,
+                     "AI window bottom band must receive WindowServer mouse hits (expected \(window.windowNumber), got \(hitBottom))")
+        precondition(hitCorner != window.windowNumber,
+                     "Transparent area outside AI window's 36pt rounded corner must remain click-through (got \(hitCorner))")
 
         let toolbarButtons = descendants(window.contentView!).compactMap { $0 as? GlassPointerButton }
         precondition(toolbarButtons.count == 2, "Expected 2 header toolbar buttons, got \(toolbarButtons.count)")
