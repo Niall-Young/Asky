@@ -39,6 +39,11 @@ enum SettingsRegression {
                     print("Settings button state regression passed")
                     exit(0)
                 }
+                if CommandLine.arguments.contains("--toast") {
+                    try await assertSettingsToasts()
+                    print("Settings toast regression passed")
+                    exit(0)
+                }
                 let root = FileManager.default.temporaryDirectory.appending(path: "Asky-settings-\(UUID())")
                 let legacyStore = try LocalStore(root: root)
                 if CommandLine.arguments.contains("--plugin-icons") {
@@ -1870,7 +1875,8 @@ enum SettingsRegression {
             try capture(name)
         }
         overlay.button(at: 1)!.performClick(nil)
-        await cancelTask.value
+        let cancelOutcome = await cancelTask.value
+        precondition(cancelOutcome == .cancelled, "Cancel must report .cancelled outcome")
         precondition(!conversations.list(limit: 10).isEmpty, "Cancel must preserve conversation history")
 
         // Re-open and confirm clears conversation history.
@@ -1878,7 +1884,8 @@ enum SettingsRegression {
         let secondOverlay = try await waitForOverlay()
         try await Task.sleep(for: .milliseconds(250))
         secondOverlay.button(at: 0)!.performClick(nil)
-        await confirmTask.value
+        let confirmOutcome = await confirmTask.value
+        precondition(confirmOutcome == .cleared, "Confirming must report .cleared outcome")
         precondition(conversations.list(limit: 10).isEmpty, "Confirming must clear conversation history")
         window.close()
         print("Settings clear-history Liquid Glass dialog regression passed in light and dark")
@@ -2167,5 +2174,71 @@ enum SettingsRegression {
                      "Pop to Level 1 title mismatch: \(window.title)")
 
         print("Settings multi-level subpage stack transitions regression passed")
+    }
+
+    private static func assertSettingsToasts() async throws {
+        // 1. Unit assertions for SettingsToastModel lifecycle
+        let toast = SettingsToastModel()
+        precondition(toast.current == nil)
+
+        let firstID = toast.showSuccess("插件已安装", duration: .milliseconds(120))
+        precondition(toast.current?.id == firstID && toast.current?.kind == .success && toast.current?.message == "插件已安装")
+        try await Task.sleep(for: .milliseconds(220))
+        precondition(toast.current == nil, "Success toast must auto-dismiss after its duration")
+
+        let loadingID = toast.showLoading("更新插件")
+        precondition(toast.current?.id == loadingID && toast.current?.kind == .loading)
+        toast.dismissNonLoading()
+        precondition(toast.current?.id == loadingID, "dismissNonLoading must keep active loading toast")
+        try await Task.sleep(for: .milliseconds(150))
+        precondition(toast.current?.id == loadingID, "Loading toast must not auto-dismiss")
+
+        let errorID = toast.showError("无法打开链接", duration: .milliseconds(120))
+        precondition(toast.current?.id == errorID && toast.current?.kind == .error)
+        toast.dismiss(id: loadingID)
+        precondition(toast.current?.id == errorID, "Dismissing an older toast id must not dismiss the newer toast")
+        toast.dismissNonLoading()
+        precondition(toast.current == nil, "dismissNonLoading must clear error toast")
+
+        // 2. Render verification on SettingsWindow (dark & light)
+        let root = FileManager.default.temporaryDirectory.appending(path: "Asky-toast-\(UUID())")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let app = try AppModel(root: root)
+        app.settingsTab = SettingsPage.plugins.rawValue
+        let window = SettingsWindow.make(app: app)
+        window.isReleasedWhenClosed = false
+        window.center()
+        window.makeKeyAndOrderFront(nil)
+        defer { window.close() }
+
+        @MainActor func capture(_ name: String) throws {
+            window.contentView?.layoutSubtreeIfNeeded()
+            let view = window.contentView!
+            guard let bitmap = view.bitmapImageRepForCachingDisplay(in: view.bounds) else {
+                fatalError("capture failed for \(name)")
+            }
+            view.cacheDisplay(in: view.bounds, to: bitmap)
+            try bitmap.representation(using: .png, properties: [:])!.write(to: URL(filePath: "build/\(name).png"))
+        }
+
+        app.preferences.appearance = "dark"
+        window.appearance = NSAppearance(named: .darkAqua)
+        app.settingsToast.showSuccess(NSLocalizedString("插件已安装", comment: ""), duration: .seconds(10))
+        try await Task.sleep(for: .milliseconds(350))
+        try capture("settings-toast-success-dark")
+
+        app.settingsToast.showLoading(NSLocalizedString("安装插件", comment: ""))
+        try await Task.sleep(for: .milliseconds(350))
+        try capture("settings-toast-loading-dark")
+
+        app.preferences.appearance = "light"
+        window.appearance = NSAppearance(named: .aqua)
+        app.settingsToast.showError(NSLocalizedString("无法打开链接，请检查默认浏览器或邮件应用。", comment: ""), duration: .seconds(10))
+        try await Task.sleep(for: .milliseconds(350))
+        try capture("settings-toast-error-light")
+
+        app.settingsToast.dismiss()
+        try await Task.sleep(for: .milliseconds(250))
+        precondition(app.settingsToast.current == nil)
     }
 }

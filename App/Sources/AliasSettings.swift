@@ -99,7 +99,10 @@ struct AliasSettings: View {
         SettingsMoreMenu(items: [
             .action(label("编辑")) { editor = AliasDraft(item) },
             .divider,
-            .action(label("删除"), destructive: true) { app.preferences.aliases.removeAll { $0.id == item.id } }
+            .action(label("删除"), destructive: true) {
+                app.preferences.aliases.removeAll { $0.id == item.id }
+                app.settingsToast.showSuccess(label("已删除"))
+            }
         ])
         .accessibilityLabel(label("更多操作") + " " + item.alias).help(label("更多操作"))
     }
@@ -294,6 +297,7 @@ private struct AliasEditor: View {
         } else {
             app.preferences.aliases.append(item)
         }
+        app.settingsToast.showSuccess(label("已保存"))
         close()
     }
 }

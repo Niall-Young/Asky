@@ -59,6 +59,10 @@ struct SettingsView: View {
                 .padding(.trailing, 12)
             }
         }
+        .overlay(alignment: .bottom) {
+            SettingsToastOverlay(toast: app.settingsToast.current)
+        }
+        .environment(app.settingsToast)
     }
 }
 
@@ -131,7 +135,13 @@ private struct HotKeySettings: View {
                     ? .accepted
                     : .rejected(NSLocalizedString("组合键已被占用，请换一个", comment: ""))
             }, reset: {
-                app.preferences.setShortcut(action, action.defaultShortcut) ? .accepted : .rejected("")
+                let target = action.defaultShortcut
+                if let conflict = app.preferences.conflictingShortcutTitle(for: action, shortcut: target) {
+                    return .rejected(String(format: NSLocalizedString("与「%@」冲突", comment: ""), conflict))
+                }
+                return app.preferences.setShortcut(action, target)
+                    ? .accepted
+                    : .rejected(NSLocalizedString("组合键已被占用，请换一个", comment: ""))
             })
         }
     }
@@ -148,7 +158,15 @@ private struct HotKeySettings: View {
                                allowsDoubleTapModifier: allowsDoubleTapModifier,
                                onRecordingChange: { app.onHotKeyRecordingChange?($0) },
                                apply: apply).frame(width: 180, height: 33)
-                SettingsButton(NSLocalizedString("恢复默认", comment: "")) { _ = reset() }
+                SettingsButton(NSLocalizedString("恢复默认", comment: "")) {
+                    switch reset() {
+                    case .accepted:
+                        app.settingsToast.showSuccess(NSLocalizedString("已恢复默认", comment: ""))
+                    case .rejected(let message):
+                        let fallback = NSLocalizedString("组合键已被占用，请换一个", comment: "")
+                        app.settingsToast.showError(message.isEmpty ? fallback : message)
+                    }
+                }
             }
             if !status.isEmpty, status != NSLocalizedString("已注册", comment: "") {
                 Text(status).font(.system(size: 14)).foregroundStyle(ThemeColor.kTextSubtlest)
@@ -762,7 +780,6 @@ private enum LaunchAtLoginStatusCache {
 private struct GeneralSettings: View {
     @Bindable var app: AppModel
     @State private var loginStatus: LaunchAtLoginStatus = LaunchAtLoginStatusCache.latest ?? .enabled
-    @State private var loginError: String?
     @State private var loginRefreshTask: Task<Void, Never>?
 
     var body: some View {
@@ -774,8 +791,8 @@ private struct GeneralSettings: View {
                     Toggle(isOn: Binding(
                         get: { loginStatus == .enabled },
                         set: { on in
-                            do { try ToolService.setLaunchAtLogin(on); loginError = nil }
-                            catch { loginError = error.localizedDescription }
+                            do { try ToolService.setLaunchAtLogin(on) }
+                            catch { app.settingsToast.showError(error.localizedDescription) }
                             loginStatus = ToolService.launchAtLoginStatus
                         }
                     )) {
@@ -784,11 +801,6 @@ private struct GeneralSettings: View {
                             if let loginStatusSubtitle {
                                 Text(loginStatusSubtitle.text)
                                     .foregroundStyle(loginStatusSubtitle.color)
-                                    .fixedSize(horizontal: false, vertical: true)
-                            }
-                            if let loginError {
-                                Text(loginError)
-                                    .foregroundStyle(ThemeColor.kTextNegative)
                                     .fixedSize(horizontal: false, vertical: true)
                             }
                         }
@@ -872,7 +884,6 @@ private struct GeneralSettings: View {
             }.value
             guard !Task.isCancelled else { return }
             LaunchAtLoginStatusCache.latest = current
-            if current != loginStatus { loginError = nil }
             loginStatus = current
         }
     }
@@ -1148,7 +1159,13 @@ private struct ClipboardSettings: View {
                             (ClipboardRetention.thirtyDays, NSLocalizedString("30 天", comment: ""))
                         ]).fixedSize()
                         SettingsButton(NSLocalizedString("清空历史", comment: ""), role: .destructive) {
-                            ClipboardMonitor.removeFiles((try? app.clipboardStore.clearAll()) ?? [])
+                            do {
+                                let files = try app.clipboardStore.clearAll()
+                                ClipboardMonitor.removeFiles(files)
+                                app.settingsToast.showSuccess(NSLocalizedString("已清空剪贴板历史", comment: ""))
+                            } catch {
+                                app.settingsToast.showError(NSLocalizedString("无法清空剪贴板历史", tableName: "Clipboard", comment: ""))
+                            }
                         }
                     }
                 }
@@ -1244,9 +1261,13 @@ private struct ClipboardCommandKeywordEditor: View {
             error = problem
             return
         }
+        let changed = app.preferences.clipboardCommandKeywords[id] != nil || draft != defaultValue
         app.preferences.clipboardCommandKeywords.removeValue(forKey: id)
         draft = defaultValue
         error = nil
+        if changed {
+            app.settingsToast.showSuccess(NSLocalizedString("已恢复默认", comment: ""))
+        }
     }
 }
 
@@ -1272,8 +1293,9 @@ private struct SourceSettings: View {
         availableFolders + app.settings.notesFolders.filter { !availableFolders.contains($0) }
     }
 
-    private func connectNotes(enableSource: Bool = true) async {
+    private func connectNotes(enableSource: Bool = true, userInitiated: Bool = false) async {
         guard !loadingFolders else { return }
+        let wasConnected = isNotesConnected
         loadingFolders = true
         folderError = nil
         defer { loadingFolders = false }
@@ -1292,6 +1314,9 @@ private struct SourceSettings: View {
             // Refresh identifiers for existing selections without expanding their access scope.
             app.settings.notesFolders = app.settings.notesFolders.map { saved in
                 availableFolders.first(where: { $0.matchesLocation(saved) }) ?? saved
+            }
+            if userInitiated {
+                app.settingsToast.showSuccess(NSLocalizedString(wasConnected ? "已刷新" : "已连接", comment: ""))
             }
         } catch {
             folderError = NSLocalizedString("无法读取备忘录文件夹，请重试", comment: "")
@@ -1422,7 +1447,7 @@ private struct SourceSettings: View {
                             Text(folderError).foregroundStyle(ThemeColor.kTextNegative)
                             SettingsButton(NSLocalizedString("打开自动化权限设置…", comment: "")) {
                                 do { try SystemPermissions.openSettings(.automation) }
-                                catch { self.folderError = error.localizedDescription }
+                                catch { app.settingsToast.showError(error.localizedDescription) }
                             }
                         }
                     }
@@ -1431,7 +1456,7 @@ private struct SourceSettings: View {
                         if loadingFolders { ProgressView().controlSize(.small) }
                         SettingsButton(NSLocalizedString(isNotesConnected ? "刷新" : "连接", comment: ""),
                                        systemImage: isNotesConnected ? "arrow.clockwise" : "link") {
-                            Task { await connectNotes() }
+                            Task { await connectNotes(userInitiated: true) }
                         }
                         .accessibilityLabel(NSLocalizedString(isNotesConnected ? "刷新文件夹" : "连接备忘录", comment: ""))
                         .disabled(loadingFolders)
@@ -1474,12 +1499,10 @@ private struct ModelProfileEditorTarget: Identifiable {
 private struct ModelSettingsView: View {
     let app: AppModel
     @State private var editor: ModelProfileEditorTarget?
-    @State private var listMessage: String?
     @State private var pendingDelete: ModelProfile?
     @State private var checkingActive = false
     @State private var checkedActive = false
     @State private var activeCheckFailed = false
-    @State private var activeCheckMessage: String?
 
     private var catalog: ModelProfileCatalog {
         app.modelProfileCatalog
@@ -1497,25 +1520,17 @@ private struct ModelSettingsView: View {
                         isSelected: profile.id == catalog.activeID,
                         onSelect: { Task { await selectProfile(profile) } },
                         onEdit: {
-                            listMessage = nil
                             editor = ModelProfileEditorTarget(profileID: profile.id)
                         },
                         onDelete: {
-                            listMessage = nil
                             pendingDelete = profile
                         }
                     )
                 }
             }
             HStack(spacing: 12) {
-                if let listMessage {
-                    Text(listMessage)
-                        .font(.system(size: 13))
-                        .foregroundStyle(ThemeColor.kTextNegative)
-                }
                 Spacer(minLength: 12)
                 SettingsButton(NSLocalizedString("添加模型", comment: ""), systemImage: "plus") {
-                    listMessage = nil
                     editor = ModelProfileEditorTarget(profileID: nil)
                 }
             }
@@ -1527,7 +1542,6 @@ private struct ModelSettingsView: View {
             }
             .onChange(of: catalog.activeID) { _, _ in
                 activeCheckFailed = false
-                activeCheckMessage = nil
                 checkedActive = false
             }
             .settingsDialog(isPresented: editor != nil) {
@@ -1537,6 +1551,7 @@ private struct ModelSettingsView: View {
                         initialProfileID: target.profileID,
                         onSaved: { saved in
                             editor = nil
+                            app.settingsToast.showSuccess(NSLocalizedString("已保存", comment: ""))
                             Task { await probeCapabilities(for: saved) }
                         },
                         close: { editor = nil }
@@ -1589,13 +1604,10 @@ private struct ModelSettingsView: View {
                         isComplete: checkedActive,
                         loadingTitle: NSLocalizedString("检查中…", comment: "")
                     ) {
-                        Task { await recheckActive(active) }
+                        Task { await recheckActive(active, announceSuccess: true) }
                     }
                     .disabled(checkingActive || checkedActive)
                     .accessibilityLabel(checkedActive ? NSLocalizedString("检查完成", comment: "") : NSLocalizedString("重新检查", comment: ""))
-                }
-                if let activeCheckMessage {
-                    Text(activeCheckMessage).foregroundStyle(ThemeColor.kTextNegative)
                 }
             }
         }
@@ -1603,9 +1615,8 @@ private struct ModelSettingsView: View {
 
     private func selectProfile(_ profile: ModelProfile) async {
         guard catalog.activeID != profile.id else { return }
-        listMessage = nil
         if let agent = app.agent, await agent.state == .busy {
-            listMessage = NSLocalizedString("请等待当前 AI 任务结束后切换模型", comment: "")
+            app.settingsToast.showError(NSLocalizedString("请等待当前 AI 任务结束后切换模型", comment: ""))
             return
         }
         app.selectModelProfile(id: profile.id)
@@ -1613,9 +1624,8 @@ private struct ModelSettingsView: View {
     }
 
     private func deleteProfile(_ profile: ModelProfile) async {
-        listMessage = nil
         if catalog.activeID == profile.id, let agent = app.agent, await agent.state == .busy {
-            listMessage = NSLocalizedString("请等待当前 AI 任务结束后删除当前模型", comment: "")
+            app.settingsToast.showError(NSLocalizedString("请等待当前 AI 任务结束后删除当前模型", comment: ""))
             return
         }
         let result = app.deleteModelProfile(id: profile.id)
@@ -1625,12 +1635,13 @@ private struct ModelSettingsView: View {
         if result.wasActive {
             await app.agent?.shutdown()
         }
+        app.settingsToast.showSuccess(NSLocalizedString("已删除", comment: ""))
     }
 
     private func probeCapabilities(for profile: ModelProfile) async {
         let isActive = app.modelProfileCatalog.activeID == profile.id
         if isActive {
-            await recheckActive(profile)
+            await recheckActive(profile, announceSuccess: false)
             return
         }
         do {
@@ -1646,13 +1657,12 @@ private struct ModelSettingsView: View {
         } catch { }
     }
 
-    private func recheckActive(_ profile: ModelProfile) async {
-        activeCheckMessage = nil
+    private func recheckActive(_ profile: ModelProfile, announceSuccess: Bool) async {
         checkingActive = true
         defer { checkingActive = false }
         do {
             guard let key = try await app.readModelCredential(account: profile.configuration.credentialRef) else {
-                activeCheckMessage = NSLocalizedString("请先保存 API Key", comment: "")
+                app.settingsToast.showError(NSLocalizedString("请先保存 API Key", comment: ""))
                 return
             }
             let report = await ModelCapabilityCheck.run(
@@ -1665,14 +1675,32 @@ private struct ModelSettingsView: View {
             app.upsertModelProfile(updated, activateIfNone: false)
             if app.modelProfileCatalog.activeID == profile.id {
                 activeCheckFailed = !report.failures.isEmpty
-                activeCheckMessage = report.failures.isEmpty ? nil : report.failures.joined(separator: "\n")
                 checkedActive = true
+                if report.failures.isEmpty {
+                    if announceSuccess {
+                        app.settingsToast.showSuccess(NSLocalizedString("检查完成", comment: ""))
+                    }
+                } else {
+                    app.settingsToast.showError(Self.summarizeCapabilityFailures(report.failures))
+                }
             }
         } catch {
             if app.modelProfileCatalog.activeID == profile.id {
-                activeCheckMessage = error.localizedDescription
+                app.settingsToast.showError(error.localizedDescription)
             }
         }
+    }
+
+    private static func summarizeCapabilityFailures(_ failures: [String]) -> String {
+        // When every capability probe fails with the same transport/auth error, show it once instead of tripling it.
+        let stripped = failures.map { failure -> String in
+            guard let range = failure.range(of: "：") else { return failure }
+            return String(failure[range.upperBound...])
+        }
+        if let first = stripped.first, stripped.count > 1, stripped.allSatisfy({ $0 == first }) {
+            return first
+        }
+        return failures.joined(separator: "\n")
     }
 }
 
@@ -1966,7 +1994,6 @@ private struct MCPSettings: View {
     @State private var instances: [MCPInstance] = []
     @State private var newName = ""
     @State private var issued: (name: String, credential: String)?
-    @State private var error: String?
 
     /// Never exposed externally regardless of instance settings.
     static let exposable: [DataSourceID] = [.calendar, .reminders, .notes, .contacts, .chrome, .shortcuts, .messages]
@@ -1985,6 +2012,7 @@ private struct MCPSettings: View {
                     HStack(spacing: 12) {
                         SettingsButton(NSLocalizedString("复制配置", comment: "")) {
                             ClipboardAccess.copyConcealed(Self.configSnippet(credential: issued.credential))
+                            app.settingsToast.showSuccess(NSLocalizedString("已复制", comment: ""))
                         }
                         SettingsButton(NSLocalizedString("我已保存", comment: "")) { self.issued = nil }
                         Spacer()
@@ -1998,8 +2026,13 @@ private struct MCPSettings: View {
                             Text(inst.name).textStyle(.button)
                             Spacer()
                             SettingsButton(NSLocalizedString("撤销 MCP 授权", comment: ""), role: .destructive) {
-                                try? MCPInstanceStore(app.store).delete(inst.id)
-                                reload()
+                                do {
+                                    try MCPInstanceStore(app.store).delete(inst.id)
+                                    reload()
+                                    app.settingsToast.showSuccess(NSLocalizedString("已撤销 MCP 授权", comment: ""))
+                                } catch {
+                                    app.settingsToast.showError(error.localizedDescription)
+                                }
                             }
                         }
                         Toggle(NSLocalizedString("启用", comment: ""), isOn: $inst.enabled).onChange(of: inst.enabled) { save(inst) }
@@ -2028,10 +2061,12 @@ private struct MCPSettings: View {
                             issued = (inst.name, cred)
                             newName = ""
                             reload()
-                        } catch { self.error = "\(error)" }
+                            app.settingsToast.showSuccess(NSLocalizedString("已创建 MCP 实例", comment: ""))
+                        } catch {
+                            app.settingsToast.showError(error.localizedDescription)
+                        }
                     }
                 }
-                if let error { Text(error).foregroundStyle(ThemeColor.kTextNegative) }
             }
         }
     }

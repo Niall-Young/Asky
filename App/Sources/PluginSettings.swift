@@ -63,7 +63,6 @@ struct PluginSettings: View {
     @State private var pendingInstall: PendingInstall?
     @State private var confirmInstall = false
     @State private var busy = false
-    @State private var status = ""
     @State private var editing: InstalledPlugin?
     @State private var icons: [String: NSImage] = [:]
     @Environment(\.colorScheme) private var scheme
@@ -170,27 +169,6 @@ struct PluginSettings: View {
                         .accessibilityIdentifier("plugin-no-results")
                 }
             }
-            if busy || !status.isEmpty {
-                Section {
-                    HStack(spacing: 8) {
-                        if busy {
-                            ProgressView()
-                                .controlSize(.small)
-                                .frame(width: 16, height: 16)
-                                .accessibilityHidden(true)
-                        }
-                        Text(status)
-                            .font(.system(size: 14))
-                            .foregroundStyle(ThemeColor.kTextSubtle)
-                            .textSelection(.enabled)
-                            .fixedSize(horizontal: false, vertical: true)
-                        Spacer(minLength: 0)
-                    }
-                    .frame(minHeight: 20)
-                    .accessibilityElement(children: .combine)
-                    .accessibilityIdentifier("plugin-operation-status")
-                }
-            }
         }
         .task { await reload() }
         .settingsDialog(isPresented: adding) { addDialog }
@@ -198,7 +176,7 @@ struct PluginSettings: View {
                    message: confirmInstallMessage,
                    buttons: [label("安装"), label("取消")]) { response in
             if response == 0, let pending = pendingInstall {
-                perform("安装插件", selectInstalledRepository: pending.source) {
+                perform("安装插件", completion: "插件已安装", selectInstalledRepository: pending.source) {
                     switch pending {
                     case .github(let url): try await manager.install(repository: url)
                     case .local(let path): try await manager.install(localDirectory: path)
@@ -209,7 +187,10 @@ struct PluginSettings: View {
         .settingsDialog(isPresented: editing != nil) {
             if let plugin = editing {
                 PluginConfigurationEditor(plugin: plugin, manager: manager,
-                                          saved: { Task { await reload() } }, close: { editing = nil })
+                                          saved: {
+                                              app.settingsToast.showSuccess(label("已保存"))
+                                              Task { await reload() }
+                                          }, close: { editing = nil })
                     .id(plugin.id)
             }
         }
@@ -271,7 +252,7 @@ struct PluginSettings: View {
     }
     private func requestInstall(_ url: String) {
         do { pendingInstall = .github(try PluginManager.repositoryURL(url)); confirmInstall = true }
-        catch { status = error.localizedDescription }
+        catch { app.settingsToast.showError(error.localizedDescription) }
     }
     private func openAddDialog() {
         addSource = .github
@@ -405,9 +386,9 @@ struct PluginSettings: View {
         if !(plugin.manifest.configuration ?? []).isEmpty {
             items.append(.action(label("配置")) { editing = plugin })
         }
-        items.append(.action(label("更新")) { perform("更新插件") { try await manager.update(plugin.id) } })
+        items.append(.action(label("更新")) { perform("更新插件", completion: "插件已更新") { try await manager.update(plugin.id) } })
         items.append(.action(label("回退"), disabled: plugin.previousCommit == nil) {
-            perform("回退插件") { try await manager.rollback(plugin.id) }
+            perform("回退插件", completion: "插件已回退") { try await manager.rollback(plugin.id) }
         })
         if plugin.isLocal {
             let folder = URL(filePath: plugin.repository)
@@ -418,7 +399,7 @@ struct PluginSettings: View {
             items.append(.action(label("在 GitHub 查看项目")) { _ = ToolService.openLauncherURL(url) })
         }
         items.append(.divider)
-        items.append(.action(label("卸载"), destructive: true) { perform("卸载插件") { try await manager.uninstall(plugin.id) } })
+        items.append(.action(label("卸载"), destructive: true) { perform("卸载插件", completion: "插件已卸载") { try await manager.uninstall(plugin.id) } })
         return SettingsMoreMenu(items: items)
             .accessibilityLabel(label("更多操作")).help(label("更多操作")).disabled(busy)
     }
@@ -452,12 +433,20 @@ struct PluginSettings: View {
         icons = artwork
         plugins = installed
     }
-    private func perform(_ title: String, selectInstalledRepository: String? = nil, operation: @escaping () async throws -> Void) {
-        busy = true; status = label(title)
+    private func perform(_ title: String, completion: String = "操作完成",
+                         selectInstalledRepository: String? = nil,
+                         operation: @escaping () async throws -> Void) {
+        busy = true
+        app.settingsToast.showLoading(label(title))
         Task {
             var succeeded = false
-            do { try await operation(); status = label("操作完成"); succeeded = true }
-            catch { status = error.localizedDescription }
+            do {
+                try await operation()
+                succeeded = true
+                app.settingsToast.showSuccess(label(completion))
+            } catch {
+                app.settingsToast.showError(error.localizedDescription)
+            }
             busy = false
             await reload()
             if succeeded, let source = selectInstalledRepository, let plugin = plugins.first(where: { $0.repository == source }) {

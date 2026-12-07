@@ -3,7 +3,7 @@ import Theme
 import ToolService
 
 struct AuthorSettings: View {
-    @State private var openingFailed = false
+    @Environment(SettingsToastModel.self) private var settingsToast: SettingsToastModel?
 
     var body: some View {
         SettingsForm {
@@ -30,15 +30,14 @@ struct AuthorSettings: View {
                         .foregroundStyle(ThemeColor.kText)
                         .underline()
                 }
-                if openingFailed {
-                    Text(NSLocalizedString("无法打开链接，请检查默认浏览器或邮件应用。", comment: ""))
-                        .foregroundStyle(ThemeColor.kTextNegative)
-                }
             }
         }
         .environment(\.openURL, OpenURLAction { url in
-            openingFailed = !ToolService.openLauncherURL(url)
-            return openingFailed ? .discarded : .handled
+            let opened = ToolService.openLauncherURL(url)
+            if !opened {
+                settingsToast?.showError(NSLocalizedString("无法打开链接，请检查默认浏览器或邮件应用。", comment: ""))
+            }
+            return opened ? .handled : .discarded
         })
     }
 }

@@ -20,7 +20,11 @@ struct TerminalSettings: View {
                                        prompt: Text(LauncherInputState.defaultTerminalKeyword))
                         .frame(width: 90)
                     SettingsButton(NSLocalizedString("恢复默认", comment: "")) {
+                        let changed = app.settings.terminalKeyword != nil
                         app.settings.terminalKeyword = nil
+                        if changed {
+                            app.settingsToast.showSuccess(NSLocalizedString("已恢复默认", comment: ""))
+                        }
                     }
                 }
                 if let keywordProblem {

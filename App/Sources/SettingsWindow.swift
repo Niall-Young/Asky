@@ -163,7 +163,10 @@ final class SettingsWindowController {
         let center = NotificationCenter.default
         observers = [
             center.addObserver(forName: NSWindow.willCloseNotification, object: window, queue: .main) { [weak self] _ in
-                MainActor.assumeIsolated { self?.onOpenChange?(false) }
+                MainActor.assumeIsolated {
+                    self?.app.settingsToast.dismissNonLoading()
+                    self?.onOpenChange?(false)
+                }
             },
             center.addObserver(forName: WindowSurface.materialDidChangeNotification, object: nil, queue: .main) { [weak self] _ in
                 MainActor.assumeIsolated { self?.refreshAppearanceIfLoaded() }

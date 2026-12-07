@@ -174,6 +174,7 @@ final class AppModel {
     }
 
     var settingsTab = SettingsPage.general.rawValue
+    let settingsToast = SettingsToastModel()
     let credentialSession = ModelCredentialSession()
     var hotKeyStatus = ""
     var windowSearchHotKeyStatus = ""
@@ -348,8 +349,15 @@ final class AppModel {
         }
     }
 
-    func clearConversationHistory() async {
-        guard !isCleaningConversationHistory else { return }
+    enum ConversationClearOutcome: Equatable {
+        case cancelled
+        case cleared
+        case failed(String)
+    }
+
+    @discardableResult
+    func clearConversationHistory() async -> ConversationClearOutcome {
+        guard !isCleaningConversationHistory else { return .cancelled }
         let alert = AppDialog.make()
         alert.messageText = NSLocalizedString("清空对话历史？", comment: "")
         alert.informativeText = NSLocalizedString("删除全部聊天和附件，保留已保存的长期记忆。", comment: "")
@@ -357,16 +365,27 @@ final class AppModel {
         confirm.hasDestructiveAction = true
         confirm.keyEquivalent = "\r"
         alert.addButton(withTitle: NSLocalizedString("取消", comment: "")).keyEquivalent = "\u{1b}"
-        guard await AppDialog.present(alert) == .alertFirstButtonReturn else { return }
+        guard await AppDialog.present(alert) == .alertFirstButtonReturn else { return .cancelled }
         historyOperations += 1
         defer { historyOperations -= 1 }
         let protected = activeConversationIDs.union(await tools.activeAgentSessionIDs)
         guard protected.isEmpty else {
-            conversationCleanupError = NSLocalizedString("对话仍有任务正在执行，请稍后重试。", comment: "")
-            return
+            let message = NSLocalizedString("对话仍有任务正在执行，请稍后重试。", comment: "")
+            conversationCleanupError = message
+            return .failed(message)
         }
-        do { await historyDidDelete(try await conversationHistory.clear(draftPaths: conversationDraftPaths?() ?? [])) }
-        catch { conversationCleanupError = NSLocalizedString("对话历史清理失败，将自动重试。", comment: "") }
+        do {
+            let result = try await conversationHistory.clear(draftPaths: conversationDraftPaths?() ?? [])
+            await historyDidDelete(result)
+            if let error = conversationCleanupError {
+                return .failed(error)
+            }
+            return .cleared
+        } catch {
+            let message = NSLocalizedString("对话历史清理失败，将自动重试。", comment: "")
+            conversationCleanupError = message
+            return .failed(message)
+        }
     }
 
     private func historyDidDelete(_ result: ConversationHistoryService.CleanupResult) async {

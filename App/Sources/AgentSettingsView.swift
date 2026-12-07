@@ -172,7 +172,16 @@ struct AgentSettingsView: View {
                             (.forever, NSLocalizedString("永久", comment: ""))
                         ]).fixedSize()
                         SettingsButton(NSLocalizedString("清空对话历史", comment: ""), role: .destructive) {
-                            Task { await app.clearConversationHistory() }
+                            Task {
+                                switch await app.clearConversationHistory() {
+                                case .cancelled:
+                                    break
+                                case .cleared:
+                                    app.settingsToast.showSuccess(NSLocalizedString("已清空对话历史", comment: ""))
+                                case .failed(let message):
+                                    app.settingsToast.showError(message)
+                                }
+                            }
                         }
                         .disabled(app.isCleaningConversationHistory || !app.activeConversationIDs.isEmpty)
                         if app.isCleaningConversationHistory {
@@ -192,10 +201,6 @@ struct AgentSettingsView: View {
                         moreMenuItems: generatedFilesDirectoryMenuItems(for: folderURL),
                         onChoose: { chooseGeneratedFilesDirectory(initial: folderURL) }
                     )
-                }
-
-                if let error = app.conversationCleanupError {
-                    Text(error).foregroundStyle(ThemeColor.kTextNegative)
                 }
             }
             }
@@ -252,6 +257,7 @@ struct AgentSettingsView: View {
         if app.settings.hasCustomGeneratedFilesDirectory {
             items.append(.action(NSLocalizedString("恢复默认", comment: "")) {
                 app.settings.generatedFilesDirectory = nil
+                app.settingsToast.showSuccess(NSLocalizedString("已恢复默认", comment: ""))
             })
         }
         return items
@@ -260,10 +266,11 @@ struct AgentSettingsView: View {
     private func chooseGeneratedFilesDirectory(initial folderURL: URL) {
         Task { @MainActor in
             guard let chosen = await GeneratedFileService.chooseOutputDirectory(initial: folderURL) else { return }
-            if chosen.standardizedFileURL.path == FileCreateTool.defaultOutputDirectory.standardizedFileURL.path {
-                app.settings.generatedFilesDirectory = nil
-            } else {
-                app.settings.generatedFilesDirectory = chosen.path
+            let next: String? = chosen.standardizedFileURL.path == FileCreateTool.defaultOutputDirectory.standardizedFileURL.path
+                ? nil : chosen.path
+            if app.settings.generatedFilesDirectory != next {
+                app.settings.generatedFilesDirectory = next
+                app.settingsToast.showSuccess(NSLocalizedString("已保存", comment: ""))
             }
         }
     }
@@ -602,7 +609,6 @@ private struct SettingsMarkdownDocumentCard: View {
     let accessibilityLabel: String
     let accessibilityIdentifier: String
     var minEditorHeight: CGFloat = 240
-    let errorMessage: String?
     var footer: String? = nil
     var onRevealInFinder: (() -> Void)? = nil
     var trailingDestructiveTitle: String? = nil
@@ -653,12 +659,7 @@ private struct SettingsMarkdownDocumentCard: View {
                 }
             }
 
-            if let errorMessage {
-                Text(errorMessage)
-                    .font(.system(size: 14))
-                    .foregroundStyle(ThemeColor.kTextNegative)
-                    .padding(.horizontal, 4)
-            } else if let footer, !footer.isEmpty {
+            if let footer, !footer.isEmpty {
                 Text(footer)
                     .font(.system(size: 14))
                     .foregroundStyle(ThemeColor.kTextSubtlest)
@@ -696,7 +697,6 @@ private struct SoulEditorSubpage: View {
 
     @State private var draft: String
     @State private var savedContent: String
-    @State private var errorMessage: String?
     @State private var confirmingReset = false
 
     init(app: AppModel, initialContent: String, onBack: @escaping () -> Void) {
@@ -724,7 +724,6 @@ private struct SoulEditorSubpage: View {
                         accessibilityLabel: NSLocalizedString("灵魂设定（SOUL.md）", comment: ""),
                         accessibilityIdentifier: "soulMarkdownEditor",
                         minEditorHeight: 280,
-                        errorMessage: errorMessage,
                         onRevealInFinder: {
                             flushSaveIfNeeded()
                             try? app.memory.ensureSoulExists(
@@ -776,17 +775,15 @@ private struct SoulEditorSubpage: View {
     }
 
     private func saveSoul() {
-        errorMessage = nil
         do {
             try app.memory.writeSoul(draft)
             savedContent = draft
         } catch {
-            errorMessage = error.localizedDescription
+            app.settingsToast.showError(error.localizedDescription)
         }
     }
 
     private func resetToDefault() {
-        errorMessage = nil
         let template = MarkdownMemoryFolder.defaultSoulTemplate(
             style: app.settings.agentPromptStyle.rawValue,
             customInstructions: app.settings.agentCustomInstructions
@@ -796,8 +793,9 @@ private struct SoulEditorSubpage: View {
             let reloaded = app.memory.readSoul()
             savedContent = reloaded
             draft = reloaded
+            app.settingsToast.showSuccess(NSLocalizedString("已恢复默认", comment: ""))
         } catch {
-            errorMessage = error.localizedDescription
+            app.settingsToast.showError(error.localizedDescription)
         }
     }
 }
@@ -810,7 +808,6 @@ private struct MemoryManagerSubpage: View {
 
     @State private var indexDraft: String
     @State private var savedIndex: String
-    @State private var errorMessage: String?
     @Environment(\.colorScheme) private var scheme
     @Environment(\.colorSchemeContrast) private var contrast
 
@@ -867,7 +864,6 @@ private struct MemoryManagerSubpage: View {
                         accessibilityLabel: NSLocalizedString("记忆索引（MEMORY.md）", comment: ""),
                         accessibilityIdentifier: "memoryIndexEditor",
                         minEditorHeight: 260,
-                        errorMessage: errorMessage,
                         onRevealInFinder: {
                             flushSaveIfNeeded()
                             try? app.memory.ensureExists()
@@ -901,12 +897,11 @@ private struct MemoryManagerSubpage: View {
     }
 
     private func saveIndex() {
-        errorMessage = nil
         do {
             try app.memory.replaceFile(MarkdownMemoryFolder.indexName, content: indexDraft)
             savedIndex = indexDraft
         } catch {
-            errorMessage = error.localizedDescription
+            app.settingsToast.showError(error.localizedDescription)
         }
     }
 }
@@ -1008,7 +1003,6 @@ private struct MemoryTopicDocumentCard: View {
     @State private var savedContent: String
     @State private var savedDiskContent: String
     @State private var deleted = false
-    @State private var errorMessage: String?
     @State private var confirmingDelete = false
 
     init(
@@ -1037,7 +1031,6 @@ private struct MemoryTopicDocumentCard: View {
             accessibilityLabel: file,
             accessibilityIdentifier: "memoryTopicEditor-\(file)",
             minEditorHeight: minEditorHeight,
-            errorMessage: errorMessage,
             onRevealInFinder: {
                 flushSaveIfNeeded()
                 ToolService.revealInFinder(app.memory.root.appendingPathComponent(file))
@@ -1079,25 +1072,24 @@ private struct MemoryTopicDocumentCard: View {
     }
 
     private func saveTopic() {
-        errorMessage = nil
         do {
             try app.memory.replaceFile(file, content: draft)
             savedContent = draft
             savedDiskContent = app.memory.read(file)
         } catch {
-            errorMessage = error.localizedDescription
+            app.settingsToast.showError(error.localizedDescription)
         }
     }
 
     private func deleteTopic() {
-        errorMessage = nil
         do {
             flushSaveIfNeeded()
             try app.memory.deleteTopicFile(file, ifMatching: savedDiskContent)
             deleted = true
             onMetadataChanged()
+            app.settingsToast.showSuccess(NSLocalizedString("已删除", comment: ""))
         } catch {
-            errorMessage = error.localizedDescription
+            app.settingsToast.showError(error.localizedDescription)
         }
     }
 }
@@ -1221,10 +1213,12 @@ private struct AgentPersonalizationSection: View {
                         SettingsButton(NSLocalizedString("移除旧文本", comment: "")) {
                             app.settings.agentSystemPrompt = nil
                             copiedLegacy = false
+                            app.settingsToast.showSuccess(NSLocalizedString("已移除", comment: ""))
                         }
                         SettingsButton(NSLocalizedString("复制旧文本", comment: ""), isComplete: copiedLegacy) {
                             if ClipboardAccess.copyText(legacyPrompt) {
                                 copiedLegacy = true
+                                app.settingsToast.showSuccess(NSLocalizedString("已复制", comment: ""))
                             }
                         }
                         .accessibilityLabel(copiedLegacy ? NSLocalizedString("已复制", comment: "") : NSLocalizedString("复制旧文本", comment: ""))
@@ -1245,6 +1239,7 @@ private struct AgentPersonalizationSection: View {
         app.settings.agentCustomInstructions = normalized.isEmpty ? nil : normalized
         draft = normalized
         saved = true
+        app.settingsToast.showSuccess(NSLocalizedString("已保存", comment: ""))
     }
 
     private func clear() {
@@ -1252,5 +1247,6 @@ private struct AgentPersonalizationSection: View {
         loadedDraft = true
         app.settings.agentCustomInstructions = nil
         saved = false
+        app.settingsToast.showSuccess(NSLocalizedString("已清空", comment: ""))
     }
 }

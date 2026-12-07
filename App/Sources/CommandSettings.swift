@@ -185,8 +185,12 @@ private struct CommandKeywordEditor: View {
             error = problem
             return
         }
+        let changed = app.preferences.commandKeywords[id] != nil || draft != defaultValue
         app.preferences.commandKeywords.removeValue(forKey: id)
         draft = defaultValue
         error = nil
+        if changed {
+            app.settingsToast.showSuccess(NSLocalizedString("已恢复默认", comment: ""))
+        }
     }
 }

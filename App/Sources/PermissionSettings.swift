@@ -9,7 +9,6 @@ import ToolService
 final class PermissionSettingsModel {
     var states: [SystemPermission: PermissionState] = [:]
     var requesting: SystemPermission?
-    var message: String?
     private var revision = 0
     private let readState: (SystemPermission) async -> PermissionState
     private let requestAccess: (SystemPermission) async throws -> PermissionState
@@ -20,14 +19,18 @@ final class PermissionSettingsModel {
         self.requestAccess = requestAccess
     }
 
-    func request(_ permission: SystemPermission) async {
-        guard requesting == nil else { return }
+    @discardableResult
+    func request(_ permission: SystemPermission) async -> String? {
+        guard requesting == nil else { return nil }
         revision += 1
         requesting = permission
-        message = nil
         defer { requesting = nil }
-        do { states[permission] = try await requestAccess(permission) }
-        catch { message = error.localizedDescription }
+        do {
+            states[permission] = try await requestAccess(permission)
+            return nil
+        } catch {
+            return error.localizedDescription
+        }
     }
 
     func refresh() async {
@@ -45,6 +48,7 @@ final class PermissionSettingsModel {
 struct PermissionSettings: View {
     @Bindable var app: AppModel
     @State private var requestingChrome = false
+    @State private var refreshing = false
     @State private var model = PermissionSettingsModel()
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.scenePhase) private var scenePhase
@@ -62,14 +66,17 @@ struct PermissionSettings: View {
                         Spacer(minLength: 12)
                         if permission.supportsAppDrag {
                             SettingsButton(NSLocalizedString(model.states[permission] == .authorized ? "重新授权" : "去授权", comment: "")) {
-                                model.message = nil
                                 PermissionAuthorizationWindow.shared.show(permission, colorScheme: colorScheme)
                             }
                         } else {
                             HStack(spacing: 8) {
                                 if let state = model.states[permission], permission.canRequest(from: state) {
                                     SettingsButton(model.requesting == permission ? NSLocalizedString("正在请求…", comment: "") : NSLocalizedString("请求授权", comment: "")) {
-                                        Task { await model.request(permission) }
+                                        Task {
+                                            if let error = await model.request(permission) {
+                                                app.settingsToast.showError(error)
+                                            }
+                                        }
                                     }.disabled(model.requesting != nil)
                                 }
                                 SettingsButton(NSLocalizedString("打开系统设置", comment: "")) { openSettings(permission) }
@@ -96,15 +103,12 @@ struct PermissionSettings: View {
                     }.disabled(requestingChrome || model.requesting != nil)
                 }
                 .padding(.vertical, 4)
-                if let message = model.message {
-                    Text(message)
-                        .font(.system(size: 14))
-                        .foregroundStyle(ThemeColor.kTextSubtlest)
-                        .textSelection(.enabled)
-                }
                 HStack {
                     Spacer()
-                    SettingsButton(NSLocalizedString("刷新权限状态", comment: "")) { Task { await refresh() } }
+                    SettingsButton(NSLocalizedString("刷新权限状态", comment: ""), isLoading: refreshing) {
+                        Task { await refresh(userInitiated: true) }
+                    }
+                    .disabled(refreshing || requestingChrome || model.requesting != nil)
                 }
             }
         }
@@ -152,15 +156,25 @@ struct PermissionSettings: View {
         }
     }
 
-    private func refresh() async {
+    private func refresh(userInitiated: Bool = false) async {
         guard !requestingChrome else { return }
+        if userInitiated {
+            guard !refreshing else { return }
+            refreshing = true
+        }
+        defer {
+            if userInitiated { refreshing = false }
+        }
         await model.refresh()
         await app.refreshChromeBookmarkAccess()
+        if userInitiated {
+            app.settingsToast.showSuccess(NSLocalizedString("已刷新权限状态", comment: ""))
+        }
     }
 
     private func openSettings(_ permission: SystemPermission) {
         do { try SystemPermissions.openSettings(permission) }
-        catch { model.message = error.localizedDescription }
+        catch { app.settingsToast.showError(error.localizedDescription) }
     }
 }
 

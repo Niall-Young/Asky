@@ -26,6 +26,7 @@ struct SettingsEditableListSubpage: View {
     @State private var choosing = false
     @State private var pendingRemoval: String?
     @State private var confirmingRemoval = false
+    @Environment(SettingsToastModel.self) private var settingsToast: SettingsToastModel?
 
     var body: some View {
         SettingsPageScaffold {
@@ -76,6 +77,7 @@ struct SettingsEditableListSubpage: View {
                    destructive: true) { response in
             if response == 0, let item = pendingRemoval {
                 items.removeAll { $0 == item }
+                settingsToast?.showSuccess(NSLocalizedString("已删除", comment: ""))
             }
             pendingRemoval = nil
         }
@@ -85,7 +87,11 @@ struct SettingsEditableListSubpage: View {
         choosing = true
         Task { @MainActor in
             defer { choosing = false }
-            guard let value = await choose(), !items.contains(value) else { return }
+            guard let value = await choose() else { return }
+            if items.contains(value) {
+                settingsToast?.show(NSLocalizedString("该项已存在", comment: ""))
+                return
+            }
             items.append(value)
         }
     }
