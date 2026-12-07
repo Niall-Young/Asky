@@ -1,8 +1,9 @@
 import SwiftUI
 
 /// Theme-tinted halftone/dither glow centered behind the empty-chat hero composer.
-/// On appearance, blooms radially outward from the center, sweeps a flowing luminous wave
-/// across the dot lattice from left to right, and dissolves the dots into a pure ambient glow gradient.
+/// On appearance, blooms organically outward from the center, sweeps an undulating luminous wave
+/// across the delicate dot lattice from left to right, and melts the dots into a living,
+/// continuously flowing multi-lobe diffused aurora glow.
 struct EmptyComposerDitherBackdrop: View {
     let composerHeight: CGFloat
     var composerBottomOffset: CGFloat = 0
@@ -28,21 +29,27 @@ struct EmptyComposerDitherBackdrop: View {
 
             TimelineView(.animation(minimumInterval: 1.0 / 60, paused: reduceMotion)) { timeline in
                 let elapsed = reduceMotion ? 10.0 : max(0, timeline.date.timeIntervalSince(animationStartDate))
-                let revealRaw = min(elapsed / 1.15, 1.0)
-                let reveal = Self.smoothstep(edge0: 0.0, edge1: 1.0, x: revealRaw)
-                let sweepRaw = reduceMotion ? 1.0 : min(max((elapsed - 1.05) / 1.90, 0.0), 1.0)
-                let sweepProgress = Self.smoothstep(edge0: 0.0, edge1: 1.0, x: sweepRaw)
-                let pureGlowMix = Self.smoothstep(edge0: 0.15, edge1: 1.0, x: sweepProgress)
+                // Snappy cubic-out bloom synchronized with the greeting typewriter (~0.85s).
+                let revealRaw = min(elapsed / 0.88, 1.0)
+                let reveal = 1.0 - pow(1.0 - revealRaw, 3.0)
+                // Flowing left-to-right wave that lifts and dissolves the dots into diffused light.
+                let sweepRaw = reduceMotion ? 1.0 : min(max((elapsed - 0.78) / 1.72, 0.0), 1.0)
+                let sweepProgress = Self.smootherstep(edge0: 0.0, edge1: 1.0, x: sweepRaw)
+                let pureGlowMix = Self.smoothstep(edge0: 0.08, edge1: 0.92, x: sweepProgress)
+                let sweepSurge = sin(sweepProgress * Double.pi)
                 let motionTime = reduceMotion ? 0.0 : elapsed
 
                 ZStack {
                     ambientGlow(
+                        size: size,
                         palette: palette,
                         isDark: isDark,
                         contrastScale: contrastScale,
                         centerYRatio: centerYRatio,
                         reveal: reveal,
                         pureGlowMix: pureGlowMix,
+                        sweepProgress: sweepProgress,
+                        sweepSurge: sweepSurge,
                         time: motionTime
                     )
                     if !reduceMotion && sweepProgress < 0.999 {
@@ -72,66 +79,115 @@ struct EmptyComposerDitherBackdrop: View {
     }
 
     private func ambientGlow(
+        size: CGSize,
         palette: BrandColor.DitherPalette,
         isDark: Bool,
         contrastScale: Double,
         centerYRatio: Double,
         reveal: Double,
         pureGlowMix: Double,
+        sweepProgress: Double,
+        sweepSurge: Double,
         time: Double
     ) -> some View {
-        let breath = reduceMotion ? 1.0 : (1.0 + 0.14 * sin(time * 0.52))
-        let leftPulse = reduceMotion ? 1.0 : (0.82 + 0.30 * (0.5 + 0.5 * sin(time * 0.44)))
-        let rightPulse = reduceMotion ? 1.0 : (0.82 + 0.30 * (0.5 + 0.5 * cos(time * 0.40)))
-        let scale = 0.72 + 0.28 * reveal
-        // Gently enrich the ambient glow as the dither lattice dissolves into pure gradient light.
-        let glowEnrich = 1.0 + 0.38 * pureGlowMix
-        let factor = reveal * breath * glowEnrich * contrastScale
-        let primaryOpacity = (isDark ? 0.30 : 0.14) * factor
-        let highlightOpacity = (isDark ? 0.28 : 0.13) * factor * leftPulse
-        let deepOpacity = (isDark ? 0.28 : 0.12) * factor * rightPulse
+        // Keep the diffused light softer while dots are present, then bloom richly as they melt away.
+        let stagePresence = (0.52 + 0.48 * pureGlowMix + 0.16 * sweepSurge) * reveal * contrastScale
+        let orbitAmp = reduceMotion ? 0.0 : (0.55 + 0.45 * pureGlowMix)
 
-        let driftX = reduceMotion ? 0.0 : 0.16 * sin(time * 0.36)
-        let driftY = reduceMotion ? 0.0 : 0.05 * cos(time * 0.29)
+        // Lively, clearly perceptible aurora breathing and counter-orbiting Lissajous motion (~4–6s periods).
+        let breath = reduceMotion ? 1.0 : (1.0 + 0.16 * sin(time * 1.18))
+        let warmPulse = reduceMotion ? 1.0 : (0.72 + 0.42 * (0.5 + 0.5 * sin(time * 1.36)))
+        let coolPulse = reduceMotion ? 1.0 : (0.72 + 0.42 * (0.5 + 0.5 * cos(time * 1.14 + 0.7)))
+        let ribbonPulse = reduceMotion ? 0.0 : (0.58 + 0.52 * (0.5 + 0.5 * sin(time * 1.62 - 0.5)))
+
+        let warmX = 0.50 + orbitAmp * (0.24 * sin(time * 1.04) - 0.05 * cos(time * 0.62))
+        let warmY = centerYRatio - 0.05 + orbitAmp * (0.095 * sin(time * 1.46 + 0.8))
+
+        let coolX = 0.50 - orbitAmp * (0.25 * cos(time * 0.92 + 0.45))
+        let coolY = centerYRatio + 0.05 + orbitAmp * (0.090 * sin(time * 1.24 - 0.4))
+
+        let coreX = 0.50 + orbitAmp * (0.11 * sin(time * 0.82 + 1.2))
+        let coreY = centerYRatio + orbitAmp * (0.045 * cos(time * 1.08))
+
+        // Flowing specular sheen that glides across the diffused haze, starting from the dissolve wavefront.
+        let idleRibbonX = 0.50 + 0.28 * sin(time * 1.34 - 0.6)
+        let sweepWaveX = -0.10 + sweepProgress * 1.20
+        let ribbonX = reduceMotion ? 0.50 : (sweepWaveX * (1.0 - pureGlowMix) + idleRibbonX * pureGlowMix)
+        let ribbonY = centerYRatio + orbitAmp * (0.065 * cos(time * 1.72 + 0.3))
+
+        let baseRadius = min(max(min(size.width, size.height) * 0.42, 165), 270)
+        let coreBreathScale = reduceMotion ? 1.0 : (0.88 + 0.18 * (0.5 + 0.5 * sin(time * 1.12)))
+        let warmScale = reduceMotion ? 1.0 : (0.86 + 0.22 * (0.5 + 0.5 * sin(time * 1.28 + 1.1)))
+        let coolScale = reduceMotion ? 1.0 : (0.86 + 0.22 * (0.5 + 0.5 * cos(time * 1.06 + 0.4)))
+        let revealScale = 0.72 + 0.28 * reveal
+
+        let primaryOpacity = (isDark ? 0.28 : 0.19) * stagePresence * breath
+        let highlightOpacity = (isDark ? 0.38 : 0.26) * stagePresence * warmPulse
+        let deepOpacity = (isDark ? 0.36 : 0.24) * stagePresence * coolPulse
+        let ribbonOpacity = (isDark ? 0.32 : 0.23) * stagePresence * ribbonPulse * (0.35 + 0.65 * pureGlowMix + 0.35 * sweepSurge)
+
+        let warmTilt = Angle.degrees(reduceMotion ? -8 : (-10 + 18 * sin(time * 0.78)))
+        let coolTilt = Angle.degrees(reduceMotion ? 10 : (12 + 16 * cos(time * 0.72)))
+        let ribbonTilt = Angle.degrees(reduceMotion ? 0 : (20 * sin(time * 0.94)))
 
         return ZStack {
-            // Left-upper highlight bloom (warm analogous crest)
+            // Warm highlight aurora lobe (analogous magenta/bright crest orbiting in a Lissajous arc)
             RadialGradient(
                 stops: [
                     .init(color: palette.highlight.color(opacity: highlightOpacity), location: 0.0),
-                    .init(color: palette.highlight.color(opacity: highlightOpacity * 0.45), location: 0.45),
+                    .init(color: palette.highlight.color(opacity: highlightOpacity * 0.52), location: 0.42),
                     .init(color: palette.highlight.color(opacity: 0), location: 1.0),
                 ],
-                center: UnitPoint(x: 0.34 + driftX, y: centerYRatio - 0.05 + driftY),
+                center: UnitPoint(x: warmX, y: warmY),
                 startRadius: 4,
-                endRadius: 240
+                endRadius: baseRadius * 0.96 * warmScale
             )
+            .scaleEffect(x: 1.24, y: 0.84, anchor: UnitPoint(x: warmX, y: warmY))
+            .rotationEffect(warmTilt, anchor: UnitPoint(x: warmX, y: warmY))
 
-            // Right-lower companion bloom (deep resonant anchor)
+            // Cool deep companion lobe (counter-orbiting resonant anchor for visible hue interplay)
             RadialGradient(
                 stops: [
                     .init(color: palette.deep.color(opacity: deepOpacity), location: 0.0),
-                    .init(color: palette.deep.color(opacity: deepOpacity * 0.45), location: 0.48),
+                    .init(color: palette.deep.color(opacity: deepOpacity * 0.50), location: 0.44),
                     .init(color: palette.deep.color(opacity: 0), location: 1.0),
                 ],
-                center: UnitPoint(x: 0.66 - driftX, y: centerYRatio + 0.05 - driftY),
+                center: UnitPoint(x: coolX, y: coolY),
                 startRadius: 4,
-                endRadius: 250
+                endRadius: baseRadius * 1.02 * coolScale
             )
+            .scaleEffect(x: 1.22, y: 0.86, anchor: UnitPoint(x: coolX, y: coolY))
+            .rotationEffect(coolTilt, anchor: UnitPoint(x: coolX, y: coolY))
 
-            // Central brand glow anchored right behind the centered composer
+            // Breathing central brand core anchored behind the composer
             RadialGradient(
                 stops: [
                     .init(color: palette.primary.color(opacity: primaryOpacity), location: 0.0),
-                    .init(color: palette.primary.color(opacity: primaryOpacity * 0.50), location: 0.46),
+                    .init(color: palette.primary.color(opacity: primaryOpacity * 0.48), location: 0.46),
                     .init(color: palette.primary.color(opacity: 0), location: 1.0),
                 ],
-                center: UnitPoint(x: 0.50 + driftX * 0.5, y: centerYRatio),
+                center: UnitPoint(x: coreX, y: coreY),
                 startRadius: 6,
-                endRadius: 270
+                endRadius: baseRadius * 1.06 * coreBreathScale
             )
+
+            // Gliding luminous sheen ribbon that sweeps across the diffused light
+            if ribbonOpacity > 0.004 {
+                RadialGradient(
+                    stops: [
+                        .init(color: palette.highlight.color(opacity: ribbonOpacity), location: 0.0),
+                        .init(color: palette.primary.color(opacity: ribbonOpacity * 0.52), location: 0.42),
+                        .init(color: palette.highlight.color(opacity: 0), location: 1.0),
+                    ],
+                    center: UnitPoint(x: ribbonX, y: ribbonY),
+                    startRadius: 2,
+                    endRadius: baseRadius * 0.72
+                )
+                .scaleEffect(x: 1.48, y: 0.64, anchor: UnitPoint(x: ribbonX, y: ribbonY))
+                .rotationEffect(ribbonTilt, anchor: UnitPoint(x: ribbonX, y: ribbonY))
+            }
         }
-        .scaleEffect(scale, anchor: UnitPoint(x: 0.5, y: centerYRatio))
+        .scaleEffect(revealScale, anchor: UnitPoint(x: 0.5, y: centerYRatio))
     }
 
     private func ditherMatrix(
@@ -149,17 +205,17 @@ struct EmptyComposerDitherBackdrop: View {
             // 45°-rotated lattice: horizontal pitch 13 pt, staggered row step 6.5 pt.
             let colStep: CGFloat = 13.0
             let rowStep: CGFloat = 6.5
-            let maxRadius: CGFloat = 4.6
+            let maxRadius: CGFloat = 3.85
 
             let cols = Int(ceil(size.width / colStep)) + 2
             let rows = Int(ceil(size.height / rowStep)) + 2
 
             let aspectY = Double(size.height / size.width)
-            let front = reveal * 0.92
-            let crestDecay = 1.0 - reveal * 0.78
+            let front = reveal * 0.96
+            let crestDecay = 1.0 - reveal * 0.68
 
-            // Left-to-right luminous sweep that activates after reveal, flows across the dots, and dissolves them.
-            let sweepX = -0.32 + sweepProgress * 1.72
+            // Left-to-right undulating luminous sweep that activates after reveal and dissolves the dots.
+            let sweepX = -0.28 + sweepProgress * 1.66
             let sweepActive = sweepProgress > 0.001 && sweepProgress < 0.999
 
             for row in 0..<rows {
@@ -170,14 +226,16 @@ struct EmptyComposerDitherBackdrop: View {
 
                 let xOffset: CGFloat = (row & 1) == 1 ? colStep * 0.5 : 0
                 let bayerRow = (row & 3) * 4
+                let rowWaveBend = 0.065 * sin(ny * 7.5 - time * 3.4) + (ny - centerYRatio) * 0.16
 
                 for col in 0..<cols {
                     let px = CGFloat(col) * colStep + xOffset - colStep * 0.5
                     if px < -maxRadius || px > size.width + maxRadius { continue }
                     let nx = Double(px / size.width)
 
-                    // Behind the left-to-right sweep, dots smoothly dissolve into the pure ambient glow.
-                    let dissolveMask = Self.smoothstep(edge0: sweepX - 0.34, edge1: sweepX - 0.02, x: nx)
+                    // Behind the undulating sweep, dots smoothly dissolve into the diffused aurora glow.
+                    let sweptCoord = nx + rowWaveBend * 0.55
+                    let dissolveMask = Self.smoothstep(edge0: sweepX - 0.30, edge1: sweepX - 0.01, x: sweptCoord)
                     if dissolveMask <= 0.002 { continue }
 
                     // Symmetrical elliptical halo centered behind the composer.
@@ -185,51 +243,60 @@ struct EmptyComposerDitherBackdrop: View {
                     let dist = sqrt(dx * dx + dy * dy)
                     if dist >= 1.15 { continue }
 
-                    // Radial expansion outward from the center behind the composer.
+                    // Organic radial unfurl outward from the center behind the composer.
                     let ox = (nx - 0.50) * 1.15
                     let oy = (ny - centerYRatio) * aspectY * 1.15
-                    let originDist = sqrt(ox * ox + oy * oy)
-                    let cellReveal = Self.smoothstep(edge0: originDist - 0.24, edge1: originDist + 0.05, x: front)
+                    let rawOriginDist = sqrt(ox * ox + oy * oy)
+                    let angle = atan2(oy, ox)
+                    let organicRipple = 0.042 * sin(angle * 3.0 + 0.6) + 0.024 * cos(angle * 5.0 - 0.9)
+                    let originDist = max(0.0, rawOriginDist + organicRipple)
+                    let cellReveal = Self.smoothstep(edge0: originDist - 0.20, edge1: originDist + 0.04, x: front)
                     if cellReveal <= 0.002 { continue }
 
-                    let dome = pow(max(0.0, 1.0 - dist), 1.38)
+                    let dome = pow(max(0.0, 1.0 - dist), 1.52)
 
-                    // Flowing left-to-right wave crest: lights up and gently glides each dot rightward as it passes.
-                    let dxSweep = (nx - sweepX) + (ny - centerYRatio) * 0.14
-                    let waveCrest = sweepActive ? exp(-(dxSweep * dxSweep) * 26.0) : 0.0
+                    // Undulating left-to-right wave crest: lifts, swells, and glints each dot before dissolve.
+                    let dxSweep = (nx - sweepX) + rowWaveBend
+                    let waveCrest = sweepActive ? exp(-(dxSweep * dxSweep) * 28.0) : 0.0
 
-                    // Gentle ambient shimmer while dots are visible.
+                    // Living starlight shimmer + diagonal micro-ripple while dots are visible.
                     let cellPhase = Double((col &* 73 ^ row &* 151) & 255) * (Double.pi * 2.0 / 256.0)
-                    let twinkle = 0.06 * sin(time * 1.5 + cellPhase)
+                    let diagRipple = 0.09 * sin(nx * 9.5 - time * 4.2 + ny * 4.8)
+                    let twinkle = 0.11 * sin(time * 3.4 + cellPhase) + diagRipple
 
-                    // Soft luminous wave crest as the initial radial bloom unfurls outward from center.
+                    // Crisp luminous bloom crest with subtle scale overshoot as the lattice unfurls.
                     let frontDelta = front - originDist
-                    let revealCrest = exp(-(frontDelta * frontDelta) * 22.0) * 0.24 * crestDecay
+                    let revealCrest = exp(-(frontDelta * frontDelta) * 26.0) * 0.34 * crestDecay
 
                     // 4x4 ordered Bayer matrix softens the outer fringe with authentic halftone texture.
                     let bayer = Self.bayer4x4[bayerRow + (col & 3)] - 0.5
                     let fringeFactor = 0.35 + 0.65 * (1.0 - dome)
-                    let baseField = dome + twinkle * dome + revealCrest + waveCrest * 0.42 * (0.4 + 0.6 * dome)
+                    let baseField = dome + twinkle * dome + revealCrest + waveCrest * 0.48 * (0.35 + 0.65 * dome)
                     let dithered = baseField + bayer * 0.12 * fringeFactor
                     let strength = min(max(dithered * cellReveal * dissolveMask, 0.0), 1.0)
                     if strength < 0.048 { continue }
 
-                    let radius = maxRadius * CGFloat(pow(strength, 0.74))
-                    if radius < 0.55 { continue }
+                    // Elastic swell on bloom & wave crests for a lively, springy feel.
+                    let crestScale = 1.0 + revealCrest * 0.24 + waveCrest * 0.30
+                    let radius = maxRadius * CGFloat(pow(strength, 0.76) * crestScale)
+                    if radius < 0.50 { continue }
 
-                    // Physically glide dots subtly rightward & upward as the luminous wave sweeps across.
-                    let drawX = px + CGFloat(waveCrest * 6.0)
-                    let drawY = py - CGFloat(waveCrest * 3.0)
+                    // Subtle living float + fluid arc glide as the luminous wave sweeps across.
+                    let floatX = sin(time * 2.3 + cellPhase) * 0.9 * dome
+                    let floatY = cos(time * 2.7 + cellPhase * 1.3) * 1.1 * dome
+                    let sweepLift = waveCrest * (6.5 + 2.5 * sin(nx * 11.0 - time * 4.0))
+                    let drawX = px + CGFloat(floatX + waveCrest * 11.0)
+                    let drawY = py + CGFloat(floatY - sweepLift)
 
-                    // Sweep crest illuminates dots toward the bright highlight hue.
-                    let spatialGrad = 0.52 * nx + 0.42 * (ny - centerYRatio + 0.5)
-                    let colorT = max(0.0, spatialGrad - waveCrest * 0.55)
-                    let luminousBoost = 1.0 + waveCrest * 0.38
+                    // Sweep crest & reveal crest illuminate dots toward the bright highlight hue.
+                    let spatialGrad = 0.48 * nx + 0.38 * (ny - centerYRatio + 0.5)
+                    let colorT = max(0.0, spatialGrad - waveCrest * 0.62 - revealCrest * 0.35)
+                    let luminousBoost = 1.0 + waveCrest * 0.48 + revealCrest * 0.30
                     let alpha: Double
                     if isDark {
-                        alpha = min((0.14 + 0.76 * pow(strength, 0.84)) * luminousBoost, 0.96) * contrastScale
+                        alpha = min((0.09 + 0.46 * pow(strength, 0.88)) * luminousBoost, 0.72) * contrastScale
                     } else {
-                        alpha = min((0.10 + 0.48 * pow(strength, 0.90)) * luminousBoost, 0.68) * contrastScale
+                        alpha = min((0.05 + 0.24 * pow(strength, 0.96)) * luminousBoost, 0.42) * contrastScale
                     }
 
                     let path = Self.starPath(centerX: drawX, centerY: drawY, radius: radius, strength: strength)
@@ -246,7 +313,7 @@ struct EmptyComposerDitherBackdrop: View {
         strength: Double
     ) -> Path {
         var path = Path()
-        if r < 1.35 {
+        if r < 1.30 {
             // Crisp diamond for tiny fringe dots.
             path.move(to: CGPoint(x: cx, y: cy - r))
             path.addLine(to: CGPoint(x: cx + r, y: cy))
@@ -257,7 +324,7 @@ struct EmptyComposerDitherBackdrop: View {
         }
 
         // Concave 4-pointed sparkle star matching halftone dot-matrix aesthetics.
-        let waist = r * CGFloat(0.27 + 0.14 * (1.0 - strength))
+        let waist = r * CGFloat(0.24 + 0.14 * (1.0 - strength))
         path.move(to: CGPoint(x: cx, y: cy - r))
         path.addQuadCurve(to: CGPoint(x: cx + r, y: cy), control: CGPoint(x: cx + waist, y: cy - waist))
         path.addQuadCurve(to: CGPoint(x: cx, y: cy + r), control: CGPoint(x: cx + waist, y: cy + waist))
@@ -270,6 +337,11 @@ struct EmptyComposerDitherBackdrop: View {
     private static func smoothstep(edge0: Double, edge1: Double, x: Double) -> Double {
         let t = min(max((x - edge0) / (edge1 - edge0), 0.0), 1.0)
         return t * t * (3.0 - 2.0 * t)
+    }
+
+    private static func smootherstep(edge0: Double, edge1: Double, x: Double) -> Double {
+        let t = min(max((x - edge0) / (edge1 - edge0), 0.0), 1.0)
+        return t * t * t * (t * (t * 6.0 - 15.0) + 10.0)
     }
 
     private static let bayer4x4: [Double] = [
