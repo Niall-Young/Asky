@@ -16,7 +16,8 @@ public enum AgentMessageSplit {
     /// 420 ≈ 210 Chinese characters; 110 ≈ 55 Chinese characters per auto-split bubble.
     static let minAutoProseTotalWeight = 420
     static let minAutoProseBubbleWeight = 110
-    static let maxAutoProseRawParagraphs = 6
+    static let maxAutoProseRawParagraphs = 12
+    static let maxAutoProseHeadings = 4
 
     public static func split(_ source: String, autoSplitLongProse: Bool = true) -> [String] {
         let cleaned = strippingEmptyFormTags(source)
@@ -461,6 +462,12 @@ public enum AgentMessageSplit {
 
     // MARK: - Long Conversational Prose Heuristic
 
+    private enum ProseParagraphKind {
+        case heading
+        case headingWithBody
+        case prose
+    }
+
     private static func splitLongConversationalProse(_ source: String) -> [String]? {
         let lines = source.components(separatedBy: .newlines)
         for index in lines.indices {
@@ -488,28 +495,46 @@ public enum AgentMessageSplit {
         }
 
         guard paragraphs.count >= 2, paragraphs.count <= maxAutoProseRawParagraphs else { return nil }
-        guard paragraphs.allSatisfy(isPureConversationalParagraph) else { return nil }
 
-        // Keep lead-in paragraphs ending with a colon attached to the paragraph they introduce.
-        var mergedParagraphs: [String] = []
-        var pendingPrefix: String? = nil
-        for (idx, paragraph) in paragraphs.enumerated() {
-            let combined = pendingPrefix.map { $0 + "\n\n" + paragraph } ?? paragraph
-            pendingPrefix = nil
-            let trimmedEnd = combined.trimmingCharacters(in: .whitespacesAndNewlines)
-            if idx < paragraphs.count - 1, trimmedEnd.hasSuffix(":") || trimmedEnd.hasSuffix("：") {
-                pendingPrefix = combined
-            } else {
-                mergedParagraphs.append(combined)
+        var classified: [(text: String, kind: ProseParagraphKind)] = []
+        classified.reserveCapacity(paragraphs.count)
+        for paragraph in paragraphs {
+            guard let kind = classifyConversationalParagraph(paragraph) else { return nil }
+            classified.append((paragraph, kind))
+        }
+
+        let headingCount = classified.reduce(0) { count, entry in
+            count + (entry.kind == .prose ? 0 : 1)
+        }
+
+        let semanticUnits: [String]
+        if headingCount > 0 {
+            guard headingCount <= maxAutoProseHeadings else { return nil }
+            guard let sections = groupHeadingSections(classified) else { return nil }
+            semanticUnits = sections
+        } else {
+            // Keep lead-in paragraphs ending with a colon attached to the paragraph they introduce.
+            var mergedParagraphs: [String] = []
+            var pendingPrefix: String? = nil
+            for (idx, paragraph) in paragraphs.enumerated() {
+                let combined = pendingPrefix.map { $0 + "\n\n" + paragraph } ?? paragraph
+                pendingPrefix = nil
+                let trimmedEnd = combined.trimmingCharacters(in: .whitespacesAndNewlines)
+                if idx < paragraphs.count - 1, trimmedEnd.hasSuffix(":") || trimmedEnd.hasSuffix("：") {
+                    pendingPrefix = combined
+                } else {
+                    mergedParagraphs.append(combined)
+                }
             }
-        }
-        if let leftover = pendingPrefix {
-            mergedParagraphs.append(leftover)
+            if let leftover = pendingPrefix {
+                mergedParagraphs.append(leftover)
+            }
+            semanticUnits = mergedParagraphs
         }
 
-        guard mergedParagraphs.count >= 2 else { return nil }
+        guard semanticUnits.count >= 2 else { return nil }
 
-        var groups = mergedParagraphs.map { (text: $0, weight: visibleProseWeight($0)) }
+        var groups = semanticUnits.map { (text: $0, weight: visibleProseWeight($0)) }
         let totalWeight = groups.reduce(0) { $0 + $1.weight }
         guard totalWeight >= minAutoProseTotalWeight else { return nil }
 
@@ -558,32 +583,80 @@ public enum AgentMessageSplit {
         return groups.map(\.text)
     }
 
-    private static func isPureConversationalParagraph(_ paragraph: String) -> Bool {
-        if paragraph.contains("![") || paragraph.contains("$$") || paragraph.contains("\\[") {
-            return false
-        }
-        let lines = paragraph.components(separatedBy: .newlines)
-        // More than 2 hard-wrapped lines inside one paragraph usually indicates poetry, key-value rows, or structured specs.
-        guard lines.count <= 2 else { return false }
+    private static func groupHeadingSections(_ classified: [(text: String, kind: ProseParagraphKind)]) -> [String]? {
+        var sections: [String] = []
+        var currentParts: [String] = []
+        var awaitingHeadingBody = false
 
-        for line in lines {
-            let trimmed = line.trimmingCharacters(in: .whitespaces)
-            guard !trimmed.isEmpty else { continue }
-            if isATXHeading(trimmed)
-                || isSetextUnderline(trimmed)
-                || isStructuredListPrefix(trimmed)
-                || trimmed.hasPrefix(">")
-                || isThematicBreak(trimmed)
-                || isStandaloneURL(trimmed) {
-                return false
+        for entry in classified {
+            switch entry.kind {
+            case .heading:
+                // Reject empty headings stacked back-to-back without body prose.
+                if awaitingHeadingBody { return nil }
+                if !currentParts.isEmpty {
+                    sections.append(currentParts.joined(separator: "\n\n"))
+                    currentParts.removeAll(keepingCapacity: true)
+                }
+                currentParts.append(entry.text)
+                awaitingHeadingBody = true
+            case .headingWithBody:
+                if awaitingHeadingBody { return nil }
+                if !currentParts.isEmpty {
+                    sections.append(currentParts.joined(separator: "\n\n"))
+                    currentParts.removeAll(keepingCapacity: true)
+                }
+                currentParts.append(entry.text)
+                awaitingHeadingBody = false
+            case .prose:
+                currentParts.append(entry.text)
+                awaitingHeadingBody = false
             }
         }
 
+        // Reject a trailing orphan heading with no body prose.
+        if awaitingHeadingBody { return nil }
+        if !currentParts.isEmpty {
+            sections.append(currentParts.joined(separator: "\n\n"))
+        }
+        return sections.count >= 2 ? sections : nil
+    }
+
+    private static func classifyConversationalParagraph(_ paragraph: String) -> ProseParagraphKind? {
+        if paragraph.contains("![") || paragraph.contains("$$") || paragraph.contains("\\[") {
+            return nil
+        }
+        let lines = paragraph.components(separatedBy: .newlines)
+        // More than 2 hard-wrapped lines inside one paragraph usually indicates poetry, key-value rows, or structured specs.
+        guard lines.count <= 2 else { return nil }
+
         if lines.count == 1 {
             let trimmed = lines[0].trimmingCharacters(in: .whitespaces)
-            if isStandaloneBoldHeading(trimmed) { return false }
+            if isSectionHeadingLine(trimmed) { return .heading }
+            return isNonProseLine(trimmed) ? nil : .prose
         }
-        return true
+
+        let first = lines[0].trimmingCharacters(in: .whitespaces)
+        let second = lines[1].trimmingCharacters(in: .whitespaces)
+        if isSectionHeadingLine(first) {
+            guard !isSectionHeadingLine(second), !isNonProseLine(second) else { return nil }
+            return .headingWithBody
+        }
+        guard !isSectionHeadingLine(second), !isNonProseLine(first), !isNonProseLine(second) else {
+            return nil
+        }
+        return .prose
+    }
+
+    private static func isSectionHeadingLine(_ trimmed: String) -> Bool {
+        isATXHeading(trimmed) || (trimmed.count <= 40 && isStandaloneBoldHeading(trimmed))
+    }
+
+    private static func isNonProseLine(_ trimmed: String) -> Bool {
+        guard !trimmed.isEmpty else { return false }
+        return isSetextUnderline(trimmed)
+            || isStructuredListPrefix(trimmed)
+            || trimmed.hasPrefix(">")
+            || isThematicBreak(trimmed)
     }
 
     private static func isATXHeading(_ trimmed: String) -> Bool {
@@ -631,11 +704,6 @@ public enum AgentMessageSplit {
             }
         }
         return false
-    }
-
-    private static func isStandaloneURL(_ trimmed: String) -> Bool {
-        (trimmed.hasPrefix("http://") || trimmed.hasPrefix("https://"))
-            && !trimmed.contains(where: { $0.isWhitespace })
     }
 
     private static func isStandaloneBoldHeading(_ trimmed: String) -> Bool {

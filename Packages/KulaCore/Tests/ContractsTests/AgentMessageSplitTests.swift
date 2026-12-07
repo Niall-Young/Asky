@@ -318,4 +318,63 @@ struct AgentMessageSplitTests {
             longWithLinksP3
         ])
     }
+
+    @Test("Splits long heading-sectioned prose summaries along section boundaries into up to 3 balanced bubbles")
+    func splitsHeadingSectionedLongProseSummary() {
+        let intro = "这篇是饭团儿 (@NiallxYoung) 写的 Orca Autopilot 实践，标题是《从“盯着终端”到“异步交付”》。核心做法是：他把基于 Orca 写的多 Agent 自动化插件也开源了，目的是让开发从“手动盯着多个 Agent 标签”变成“提完需求就等异步交付”，人只在起点定标准和出问题时拍板。"
+        let sec1 = """
+        ### 问题诊断
+
+        他说效率瓶颈不在写代码，而在三处：串行等待、上下文重建（切 bug 就要 stash、换分支，人脑和 git 状态对不上）；收尾流程碎片化（审查、写 commit、开 PR、等 CI、解冲突、merge 全要人盯）；人机边界不清（要么处处弹窗，要么默默卡死甚至乱合代码）。所以人应该只负责两件事：起点把需求和验收标准定义清楚，以及权限审批、方案分歧、异常熔断时做决策。
+        """
+        let sec2 = """
+        ### 为什么用 Orca 当底座
+
+        Orca 定位是 ADE，不绑模型厂商，用自己的订阅跑 Claude Code、Codex、OpenCode。他看中四点：原生 Git Worktree 隔离，每个任务一个独立子目录；Orchestrator 与 Worker 分层，协调器不写代码只派活、在需要人决策时通过 ask/reply 冒泡；用脚本、状态机、Git 钩子、测试门禁把模型的发散性约束住；orca CLI 加 --json 基本全可编程，还内置 Automation 调度器和浏览器、状态栏插件 API。
+        """
+        let sec3 = """
+        ### Autopilot 四层架构
+
+        入口是纯终端全屏控制台 (TUI)，支持鼠标点选、拖文件、粘贴截图，三种模式：默认 handoff 一句话生成规范 Issue（会先去重、套模板、补验收标准），direct 跳过整理直接建单，local 则不开 worktree、在当前分支直改并自动 commit/rebase/push，还会写本地直改锁防冲突。
+
+        后台流水线：无模型的预检脚本每 3 分钟查一次 Issue 和本地账本，没活就唤醒谁都不醒，不烧 token；最多 3 个任务并发在各自 worktree 里跑，Issue 里写 Blocked by: #编号 就自动建依赖拓扑、还能查循环依赖；Worker 做完后默认拉一个独立 Reviewer 按验收标准复核，简单任务可以 /lite 省掉；之后确定性脚本跑 pre_merge、推分支、开 PR、轮询 CI，主干有新提交就先试无冲突合并，有冲突在默认 2 次上限内派解冲突 Worker，全绿则 Squash Merge、关 Issue、清 worktree。
+
+        最后是待处理队列：所有需要人介入的阻塞点汇总到右侧 Needs You，状态栏显示红点并弹桌面通知。
+
+        我读到的正文到这里就断了，后面还有待处理队列的具体处理方式、安装配置和踩坑部分没拿到，那几段没法替你说准。
+
+        链接在这儿：github.com/Niall-Young/orca-autopilot
+        """
+        let fullReply = [intro, sec1, sec2, sec3].joined(separator: "\n\n")
+
+        #expect(AgentMessageSplit.split(fullReply) == [
+            intro + "\n\n" + sec1,
+            sec2,
+            sec3
+        ])
+        #expect(AgentMessageSplit.split(fullReply, autoSplitLongProse: false) == [fullReply])
+
+        // Tight single-newline headings also split cleanly along section boundaries.
+        let tightHeadings = """
+        ### 第一部分
+        关于这次版本更新，官方最核心的变化是把底层调度引擎重写了一遍，重点解决并发任务过多时的卡顿和内存膨胀问题，同时把插件隔离机制默认打开，老插件不用改代码就能跑。
+
+        ### 第二部分
+        实际社区反馈整体偏正面，多数人提到切换窗口和长对话回放明显更跟手了，不过也有一部分重度用户反映首次升级后索引重建会占用几分钟 CPU，等重建跑完就恢复正常。
+
+        ### 第三部分
+        如果你现在正赶项目，建议先等一两天看有没有小补丁再升；要是平时项目切得特别勤，可以直接更，升级前顺手备份一下本地配置目录就稳妥了。
+        """
+        let tightParts = AgentMessageSplit.split(tightHeadings)
+        #expect(tightParts.count == 3)
+        #expect(tightParts[0].hasPrefix("### 第一部分\n"))
+        #expect(tightParts[1].hasPrefix("### 第二部分\n"))
+        #expect(tightParts[2].hasPrefix("### 第三部分\n"))
+
+        // Formal 5-section docs stay intact in a single bubble.
+        let fiveHeadingDoc = (1...5).map { idx in
+            "### 第 \(idx) 节\n\n这是第 \(idx) 节的详细说明内容，用于验证多节长文档结构不会在无显式标记时被强行拆散，整篇结构化参考内容应当保留在同一气泡里。"
+        }.joined(separator: "\n\n")
+        #expect(AgentMessageSplit.split(fiveHeadingDoc) == [fiveHeadingDoc])
+    }
 }
