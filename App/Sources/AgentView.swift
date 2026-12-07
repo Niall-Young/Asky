@@ -4605,7 +4605,7 @@ private struct ReasoningEffortMenu: View {
                     let isCoveredByFill = dotX < thumbCenterX
                     let dotColor: Color = {
                         if isCoveredByFill {
-                            if isMax && !isOff && !isHovered {
+                            if isMax && !isOff {
                                 return .clear
                             }
                             if isOff {
