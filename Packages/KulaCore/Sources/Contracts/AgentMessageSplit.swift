@@ -2,15 +2,23 @@ import Foundation
 
 /// Splits an assistant reply into natural IM-style chat bubbles:
 /// - Explicit `<asky-split/>` markers outside fenced code blocks trigger a split (capped at `maxBubbles`).
+/// - When `autoSplitLongProse` is enabled and no explicit marker is present, long pure-prose multi-paragraph
+///   replies (without headings, lists, blockquotes, images, display math, code fences, or tables) are balanced
+///   into 2–3 natural bubbles so conversational summaries read like IM messages rather than walls of text.
 /// - Top-level fenced code blocks and Markdown tables are always extracted into their own standalone bubbles
 ///   so heavy structured blocks render cleanly like dedicated cards.
 /// - Replies containing a top-level form (`asky-form` fence or `<asky-form>` XML block) always stay intact in a single bubble.
-/// - Single-topic prose replies without heavy blocks or explicit markers stay in one cohesive bubble.
 public enum AgentMessageSplit {
     public static let marker = "<asky-split/>"
     public static let maxBubbles = 4
+    static let maxAutoProseBubbles = 3
+    /// Visible weight: CJK/full-width = 2, non-space Latin/digit/punctuation = 1 (URLs excluded).
+    /// 420 ≈ 210 Chinese characters; 110 ≈ 55 Chinese characters per auto-split bubble.
+    static let minAutoProseTotalWeight = 420
+    static let minAutoProseBubbleWeight = 110
+    static let maxAutoProseRawParagraphs = 6
 
-    public static func split(_ source: String) -> [String] {
+    public static func split(_ source: String, autoSplitLongProse: Bool = true) -> [String] {
         let cleaned = strippingEmptyFormTags(source)
         let trimmedSource = cleaned.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmedSource.isEmpty else { return [] }
@@ -22,6 +30,8 @@ public enum AgentMessageSplit {
         let baseSegments: [String]
         if let explicit = splitByExplicitMarker(cleaned) {
             baseSegments = cap(explicit)
+        } else if autoSplitLongProse, let proseParts = splitLongConversationalProse(trimmedSource) {
+            baseSegments = proseParts
         } else {
             baseSegments = [trimmedSource]
         }
@@ -447,5 +457,252 @@ public enum AgentMessageSplit {
         let count = trimmedLine.prefix(while: { $0 == char }).count
         guard count >= minLength else { return false }
         return trimmedLine.dropFirst(count).trimmingCharacters(in: .whitespaces).isEmpty
+    }
+
+    // MARK: - Long Conversational Prose Heuristic
+
+    private static func splitLongConversationalProse(_ source: String) -> [String]? {
+        let lines = source.components(separatedBy: .newlines)
+        for index in lines.indices {
+            let trimmed = lines[index].trimmingCharacters(in: .whitespaces)
+            if openingFence(trimmed) != nil { return nil }
+            if index + 1 < lines.count, topLevelTableEndIndex(in: lines, startingAt: index) != nil {
+                return nil
+            }
+        }
+
+        var paragraphs: [String] = []
+        var current: [String] = []
+        for line in lines {
+            if line.trimmingCharacters(in: .whitespaces).isEmpty {
+                if !current.isEmpty {
+                    paragraphs.append(current.joined(separator: "\n"))
+                    current.removeAll(keepingCapacity: true)
+                }
+            } else {
+                current.append(line)
+            }
+        }
+        if !current.isEmpty {
+            paragraphs.append(current.joined(separator: "\n"))
+        }
+
+        guard paragraphs.count >= 2, paragraphs.count <= maxAutoProseRawParagraphs else { return nil }
+        guard paragraphs.allSatisfy(isPureConversationalParagraph) else { return nil }
+
+        // Keep lead-in paragraphs ending with a colon attached to the paragraph they introduce.
+        var mergedParagraphs: [String] = []
+        var pendingPrefix: String? = nil
+        for (idx, paragraph) in paragraphs.enumerated() {
+            let combined = pendingPrefix.map { $0 + "\n\n" + paragraph } ?? paragraph
+            pendingPrefix = nil
+            let trimmedEnd = combined.trimmingCharacters(in: .whitespacesAndNewlines)
+            if idx < paragraphs.count - 1, trimmedEnd.hasSuffix(":") || trimmedEnd.hasSuffix("：") {
+                pendingPrefix = combined
+            } else {
+                mergedParagraphs.append(combined)
+            }
+        }
+        if let leftover = pendingPrefix {
+            mergedParagraphs.append(leftover)
+        }
+
+        guard mergedParagraphs.count >= 2 else { return nil }
+
+        var groups = mergedParagraphs.map { (text: $0, weight: visibleProseWeight($0)) }
+        let totalWeight = groups.reduce(0) { $0 + $1.weight }
+        guard totalWeight >= minAutoProseTotalWeight else { return nil }
+
+        // Merge overly short fragments into their lighter adjacent neighbor.
+        while groups.count > 1,
+              let smallestIdx = groups.indices.min(by: { groups[$0].weight < groups[$1].weight }),
+              groups[smallestIdx].weight < minAutoProseBubbleWeight {
+            let mergeLeft: Bool
+            if smallestIdx == 0 {
+                mergeLeft = false
+            } else if smallestIdx == groups.count - 1 {
+                mergeLeft = true
+            } else {
+                mergeLeft = groups[smallestIdx - 1].weight <= groups[smallestIdx + 1].weight
+            }
+            let targetIdx = mergeLeft ? smallestIdx - 1 : smallestIdx
+            let combined = (
+                text: groups[targetIdx].text + "\n\n" + groups[targetIdx + 1].text,
+                weight: groups[targetIdx].weight + groups[targetIdx + 1].weight
+            )
+            groups.replaceSubrange(targetIdx...(targetIdx + 1), with: [combined])
+        }
+
+        // Balance down to at most `maxAutoProseBubbles` by merging the lightest adjacent pair.
+        while groups.count > maxAutoProseBubbles {
+            var bestPair = 0
+            var bestWeight = Int.max
+            for i in 0..<(groups.count - 1) {
+                let pairWeight = groups[i].weight + groups[i + 1].weight
+                if pairWeight < bestWeight {
+                    bestWeight = pairWeight
+                    bestPair = i
+                }
+            }
+            let combined = (
+                text: groups[bestPair].text + "\n\n" + groups[bestPair + 1].text,
+                weight: bestWeight
+            )
+            groups.replaceSubrange(bestPair...(bestPair + 1), with: [combined])
+        }
+
+        guard groups.count >= 2,
+              groups.allSatisfy({ $0.weight >= minAutoProseBubbleWeight }) else {
+            return nil
+        }
+        return groups.map(\.text)
+    }
+
+    private static func isPureConversationalParagraph(_ paragraph: String) -> Bool {
+        if paragraph.contains("![") || paragraph.contains("$$") || paragraph.contains("\\[") {
+            return false
+        }
+        let lines = paragraph.components(separatedBy: .newlines)
+        // More than 2 hard-wrapped lines inside one paragraph usually indicates poetry, key-value rows, or structured specs.
+        guard lines.count <= 2 else { return false }
+
+        for line in lines {
+            let trimmed = line.trimmingCharacters(in: .whitespaces)
+            guard !trimmed.isEmpty else { continue }
+            if isATXHeading(trimmed)
+                || isSetextUnderline(trimmed)
+                || isStructuredListPrefix(trimmed)
+                || trimmed.hasPrefix(">")
+                || isThematicBreak(trimmed)
+                || isStandaloneURL(trimmed) {
+                return false
+            }
+        }
+
+        if lines.count == 1 {
+            let trimmed = lines[0].trimmingCharacters(in: .whitespaces)
+            if isStandaloneBoldHeading(trimmed) { return false }
+        }
+        return true
+    }
+
+    private static func isATXHeading(_ trimmed: String) -> Bool {
+        let hashes = trimmed.prefix(while: { $0 == "#" }).count
+        guard (1...6).contains(hashes) else { return false }
+        let rest = trimmed.dropFirst(hashes)
+        return rest.first == " " || rest.first == "\t"
+    }
+
+    private static func isSetextUnderline(_ trimmed: String) -> Bool {
+        guard trimmed.count >= 3, let first = trimmed.first, first == "=" || first == "-" else { return false }
+        return trimmed.allSatisfy { $0 == first }
+    }
+
+    private static func isStructuredListPrefix(_ trimmed: String) -> Bool {
+        if isListPrefix(trimmed) { return true }
+        // Chinese numbered list: "1、" / "2、"
+        var idx = trimmed.startIndex
+        var digits = 0
+        while idx < trimmed.endIndex, trimmed[idx].isASCII, trimmed[idx].isNumber {
+            digits += 1
+            idx = trimmed.index(after: idx)
+        }
+        if digits > 0, idx < trimmed.endIndex, trimmed[idx] == "、" {
+            return true
+        }
+        // Parenthesized index "(1)" / "（1）" / "（一）" or circled numbers "①"..."⑩"
+        if let first = trimmed.first {
+            if ("①"..."⑩").contains(first) { return true }
+            if first == "(" || first == "（" {
+                let closing: Character = first == "(" ? ")" : "）"
+                if let closeIdx = trimmed.dropFirst().firstIndex(of: closing) {
+                    let inner = trimmed[trimmed.index(after: trimmed.startIndex)..<closeIdx]
+                    if !inner.isEmpty, inner.count <= 3,
+                       inner.allSatisfy({ ($0.isASCII && $0.isNumber) || "一二三四五六七八九十".contains($0) }) {
+                        return true
+                    }
+                }
+            }
+            if "一二三四五六七八九十".contains(first) {
+                let next = trimmed.index(after: trimmed.startIndex)
+                if next < trimmed.endIndex, "、.．".contains(trimmed[next]) {
+                    return true
+                }
+            }
+        }
+        return false
+    }
+
+    private static func isStandaloneURL(_ trimmed: String) -> Bool {
+        (trimmed.hasPrefix("http://") || trimmed.hasPrefix("https://"))
+            && !trimmed.contains(where: { $0.isWhitespace })
+    }
+
+    private static func isStandaloneBoldHeading(_ trimmed: String) -> Bool {
+        guard trimmed.count > 4, trimmed.hasPrefix("**"), trimmed.hasSuffix("**") else { return false }
+        let inner = trimmed.dropFirst(2).dropLast(2)
+        return !inner.contains("**")
+    }
+
+    private static func visibleProseWeight(_ text: String) -> Int {
+        var weight = 0
+        var i = text.startIndex
+        while i < text.endIndex {
+            // Strip Markdown links [label](url): omit Asky's [来源](url) citation pills entirely,
+            // and count only visible label text for regular inline links.
+            if text[i] == "[",
+               let closeBracket = text[text.index(after: i)...].firstIndex(of: "]"),
+               text.index(after: closeBracket) < text.endIndex,
+               text[text.index(after: closeBracket)] == "(" {
+                let urlStart = text.index(closeBracket, offsetBy: 2)
+                var scan = urlStart
+                var depth = 1
+                var foundCloseParen: String.Index? = nil
+                while scan < text.endIndex {
+                    let ch = text[scan]
+                    if ch == "\n" { break }
+                    if ch == "(" { depth += 1 }
+                    else if ch == ")" {
+                        depth -= 1
+                        if depth == 0 {
+                            foundCloseParen = scan
+                            break
+                        }
+                    }
+                    scan = text.index(after: scan)
+                }
+                if let closeParen = foundCloseParen {
+                    let label = text[text.index(after: i)..<closeBracket]
+                    if label != "来源" {
+                        weight += scalarWeight(label)
+                    }
+                    i = text.index(after: closeParen)
+                    continue
+                }
+            }
+            weight += characterWeight(text[i])
+            i = text.index(after: i)
+        }
+        return weight
+    }
+
+    private static func scalarWeight(_ slice: Substring) -> Int {
+        var total = 0
+        for ch in slice {
+            total += characterWeight(ch)
+        }
+        return total
+    }
+
+    private static func characterWeight(_ ch: Character) -> Int {
+        if ch.isWhitespace { return 0 }
+        guard let v = ch.unicodeScalars.first?.value else { return 1 }
+        switch v {
+        case 0x3000...0x30FF, 0x3400...0x4DBF, 0x4E00...0x9FFF,
+             0xAC00...0xD7AF, 0xF900...0xFAFF, 0xFF00...0xFFEF:
+            return 2
+        default:
+            return 1
+        }
     }
 }
