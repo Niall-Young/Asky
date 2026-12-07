@@ -1810,7 +1810,6 @@ private struct SentTactileFileCard: View {
         }
         .background(shape.fill(cardFill))
         .overlay(shape.strokeBorder(colorScheme == .dark ? .white.opacity(0.12) : .black.opacity(0.08), lineWidth: 0.75))
-        .shadow(color: .black.opacity(colorScheme == .dark ? 0.28 : 0.08), radius: 4, y: 1.5)
         .animation(reduceMotion ? nil : .easeOut(duration: 0.14), value: hovering)
         .contentShape(shape)
         .onHover { hovering = $0 }
