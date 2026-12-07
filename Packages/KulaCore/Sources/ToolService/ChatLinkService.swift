@@ -8,14 +8,16 @@ import os
 public actor ChatLinkService {
     public struct Preview: Sendable, Equatable {
         public var title: String?
+        public var description: String?
         public var siteName: String?
         public var publishedAt: String?
         /// Social cover image (og:image / twitter:image / JSON-LD image) used by link preview cards.
         public var image: URL?
         public var favicon: Data?
-        public init(title: String? = nil, siteName: String? = nil, publishedAt: String? = nil,
-                    image: URL? = nil, favicon: Data? = nil) {
+        public init(title: String? = nil, description: String? = nil, siteName: String? = nil,
+                    publishedAt: String? = nil, image: URL? = nil, favicon: Data? = nil) {
             self.title = title
+            self.description = description
             self.siteName = siteName
             self.publishedAt = publishedAt
             self.image = image
@@ -70,7 +72,6 @@ public actor ChatLinkService {
 
     init(configuration: URLSessionConfiguration, policy: PublicFetchPolicy = .shared,
          transfer: any PublicFetchTransferring = SystemFetchTransfer()) {
-        var configuration = configuration
         configuration.protocolClasses = (configuration.protocolClasses ?? []) + [PinnedPublicFetchProtocol.self]
         let delegate = LinkStreamDelegate(policy: policy)
         self.streamDelegate = delegate
@@ -116,6 +117,7 @@ public actor ChatLinkService {
             let existing = state.previews[url]
             let merged = Preview(
                 title: existing?.title ?? incoming.title,
+                description: existing?.description ?? incoming.description,
                 siteName: existing?.siteName ?? incoming.siteName,
                 publishedAt: existing?.publishedAt ?? incoming.publishedAt,
                 image: existing?.image ?? incoming.image,
@@ -242,7 +244,8 @@ public actor ChatLinkService {
         let discoveredIcons = pageResult?.0.iconURLs ?? []
 
         // Publish HTML metadata to snapshot immediately if it arrived before favicon fallback completes.
-        if htmlPreview.title != nil || htmlPreview.siteName != nil || htmlPreview.publishedAt != nil || htmlPreview.image != nil {
+        if htmlPreview.title != nil || htmlPreview.description != nil || htmlPreview.siteName != nil
+            || htmlPreview.publishedAt != nil || htmlPreview.image != nil {
             let partial = snapshot.withLock { state -> Preview in
                 var merged = Self.mergeHTML(htmlPreview, onto: state.previews[url])
                 if merged.favicon == nil, let origin { merged.favicon = state.favicons[origin] }
@@ -267,6 +270,7 @@ public actor ChatLinkService {
 
         let enrichedPreview = Preview(
             title: htmlPreview.title,
+            description: htmlPreview.description,
             siteName: htmlPreview.siteName,
             publishedAt: htmlPreview.publishedAt,
             image: htmlPreview.image,
@@ -278,8 +282,8 @@ public actor ChatLinkService {
             let existing = state.previews[url]
             var merged = Self.mergeHTML(enrichedPreview, onto: existing)
             if merged.favicon == nil, let origin { merged.favicon = state.favicons[origin] }
-            let hasContent = merged.title != nil || merged.siteName != nil || merged.publishedAt != nil
-                || merged.image != nil || merged.favicon != nil
+            let hasContent = merged.title != nil || merged.description != nil || merged.siteName != nil
+                || merged.publishedAt != nil || merged.image != nil || merged.favicon != nil
             if hasContent {
                 // Only mark completed when we fetched the page or obtained meaningful metadata;
                 // transient failures remain retryable on later hovers.
@@ -291,8 +295,8 @@ public actor ChatLinkService {
             return merged
         }
 
-        if !hadAnySourceData && finalPreview.title == nil && finalPreview.siteName == nil
-            && finalPreview.image == nil && finalPreview.favicon == nil {
+        if !hadAnySourceData && finalPreview.title == nil && finalPreview.description == nil
+            && finalPreview.siteName == nil && finalPreview.image == nil && finalPreview.favicon == nil {
             throw URLError(.badServerResponse)
         }
         return finalPreview
@@ -372,6 +376,7 @@ public actor ChatLinkService {
     private static func mergeHTML(_ incoming: Preview, onto existing: Preview?) -> Preview {
         Preview(
             title: incoming.title ?? existing?.title,
+            description: incoming.description ?? existing?.description,
             siteName: incoming.siteName ?? existing?.siteName,
             publishedAt: incoming.publishedAt ?? existing?.publishedAt,
             image: incoming.image ?? existing?.image,
@@ -562,10 +567,20 @@ public actor ChatLinkService {
         ]
         let publishedAt = rawDateCandidates.lazy.compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }.first { !$0.isEmpty }
 
+        let rawDescriptionCandidates: [String?] = [
+            metas["og:description"],
+            metas["twitter:description"],
+            metas["description"],
+            jsonLD.description
+        ]
+        let description = rawDescriptionCandidates.lazy.compactMap { $0 }
+            .compactMap { cleanDescription($0, title: title, url: effectiveURL) }.first
+
         let image = firstCoverImage(in: metas, jsonLD: jsonLD, base: effectiveURL)
 
         let icons = base.map { extractIconURLs(in: cleaned, base: $0) } ?? []
-        return ParsedPage(preview: Preview(title: title, siteName: siteName, publishedAt: publishedAt, image: image),
+        return ParsedPage(preview: Preview(title: title, description: description, siteName: siteName,
+                                           publishedAt: publishedAt, image: image),
                           iconURLs: icons)
     }
 
@@ -667,6 +682,7 @@ public actor ChatLinkService {
 
     struct JSONLDMetadata {
         var title: String?
+        var description: String?
         var siteName: String?
         var publishedAt: String?
         var image: String?
@@ -680,7 +696,8 @@ public actor ChatLinkService {
             guard let data = raw.data(using: .utf8),
                   let object = try? JSONSerialization.jsonObject(with: data) else { continue }
             collectJSONLD(object, into: &meta)
-            if meta.title != nil && meta.siteName != nil && meta.publishedAt != nil && meta.image != nil { break }
+            if meta.title != nil && meta.description != nil && meta.siteName != nil
+                && meta.publishedAt != nil && meta.image != nil { break }
         }
         return meta
     }
@@ -693,6 +710,9 @@ public actor ChatLinkService {
         guard let dict = node as? [String: Any] else { return }
         if meta.title == nil, let headline = (dict["headline"] as? String) ?? (dict["name"] as? String) {
             meta.title = decode(headline)
+        }
+        if meta.description == nil, let desc = dict["description"] as? String {
+            meta.description = decode(desc)
         }
         if meta.publishedAt == nil, let date = dict["datePublished"] as? String {
             meta.publishedAt = decode(date)
@@ -735,6 +755,17 @@ public actor ChatLinkService {
         if let url, lower == url.absoluteString.lowercased() { return nil }
         if blockedTitles.contains(lower) { return nil }
         return text
+    }
+
+    static func cleanDescription(_ raw: String, title: String? = nil, url: URL? = nil) -> String? {
+        let text = collapseWhitespace(decode(raw))
+        guard !text.isEmpty else { return nil }
+        let lower = text.lowercased()
+        if lower.hasPrefix("http://") || lower.hasPrefix("https://") { return nil }
+        if let url, lower == url.absoluteString.lowercased() { return nil }
+        if let title, lower == title.lowercased() { return nil }
+        if blockedTitles.contains(lower) { return nil }
+        return String(text.prefix(240))
     }
 
     static func cleanSiteName(_ raw: String) -> String? {

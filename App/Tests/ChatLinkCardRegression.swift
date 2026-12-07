@@ -61,6 +61,15 @@ struct ChatLinkCardRegression {
         // Card geometry stays shared with the transcript layout.
         precondition(ChatLinkCard.width == 320 && ChatLinkCard.cornerRadius == 16 && ChatLinkCard.coverHeight == 168)
         precondition(ChatLinkCard.titleFontSize == 14 && ChatLinkCard.metaFontSize == 12)
+        // Connected bubble corners shrink to linkedBubbleCornerRadius (4pt) on the message side.
+        let userConnected = ChatLinkCard.cardCornerRadii(grouping: ChatBubbleGrouping(connectsAbove: true), side: .trailing)
+        precondition(userConnected.topTrailing == AgentLayout.linkedBubbleCornerRadius && userConnected.topLeading == ChatLinkCard.cornerRadius)
+        let assistantConnected = ChatLinkCard.cardCornerRadii(grouping: ChatBubbleGrouping(connectsAbove: true), side: .leading)
+        precondition(assistantConnected.topLeading == AgentLayout.linkedBubbleCornerRadius && assistantConnected.topTrailing == ChatLinkCard.cornerRadius)
+        let coverConnected = ChatLinkCard.coverCornerRadii(for: userConnected)
+        precondition(coverConnected.topTrailing == AgentLayout.linkedBubbleCornerRadius && coverConnected.topLeading == ChatLinkCard.cornerRadius - ChatLinkCard.coverInset)
+        // Fallback URL formatting strips scheme and trailing slash.
+        precondition(ChatLinkCard.displayAddress(for: URL(string: "https://www.figma.com/design/abc/")!) == "www.figma.com/design/abc")
         // Wide banners (e.g. X article 2048x819) adapt height so text isn't cropped on the sides;
         // tall/square images clamp to coverHeight.
         precondition(ChatLinkCard.fittedCoverHeight(for: NSSize(width: 2048, height: 819), width: 308) == 123)
@@ -69,6 +78,7 @@ struct ChatLinkCardRegression {
 
         renderSmokeTest()
         lazyVStackLifecycleTest()
+        unparseableFallbackRenderTest()
         print("ChatLinkCardRegression passed")
     }
 
@@ -122,6 +132,30 @@ struct ChatLinkCardRegression {
         window.orderBack(nil)
         RunLoop.main.run(until: Date().addingTimeInterval(0.6))
         precondition(counter.ticks > 0, "Unseeded ChatLinkCard inside LazyVStack never ran its task lifecycle")
+        window.close()
+    }
+
+    /// When a link cannot be parsed (e.g. blocked or unreachable), ChatLinkCard falls back to a
+    /// compact favicon/domain card instead of disappearing completely.
+    private static func unparseableFallbackRenderTest() {
+        let unreachable = URL(string: "https://unparseable.invalid/article/123")!
+        final class VisibilityBox: @unchecked Sendable { var visible = false }
+        let box = VisibilityBox()
+        let host = NSHostingView(rootView: ChatLinkCard(
+            url: unreachable,
+            tone: .assistant,
+            grouping: ChatBubbleGrouping(connectsAbove: true),
+            allowsCopy: true,
+            onVisibilityChange: { box.visible = $0 }
+        ))
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 420, height: 420),
+                              styleMask: [.titled], backing: .buffered, defer: false)
+        window.contentView = host
+        window.orderBack(nil)
+        RunLoop.main.run(until: Date().addingTimeInterval(0.8))
+        precondition(box.visible, "Unparseable link should reveal its compact fallback card after lookup completes")
+        precondition(host.fittingSize.width == ChatLinkCard.width && host.fittingSize.height > 0,
+                     "Fallback card rendered with invalid size \(host.fittingSize)")
         window.close()
     }
 }

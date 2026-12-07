@@ -3161,6 +3161,7 @@ private struct ChatBubble: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var hoverState = UserMessageHoverState()
     @State private var replyUnavailable = false
+    @State private var linkCardVisible = false
 
     private var userPlainBodyText: String {
         if let segments = item.segments, !segments.isEmpty {
@@ -3176,11 +3177,19 @@ private struct ChatBubble: View {
     var body: some View {
         switch item.kind {
         case .user:
-            let bubbleShape = grouping.shape(for: .trailing)
             let bodyText = userPlainBodyText
             let hasQuotes = !item.quotes.isEmpty
             let hasArtifacts = !item.attachments.isEmpty || !item.pastedTexts.isEmpty
             let showsTextBubble = !bodyText.isEmpty || (!hasQuotes && !hasArtifacts)
+            let link = ChatLinkCardCandidate.firstLink(in: bodyText.isEmpty ? item.text : bodyText,
+                                                       skippingCitations: false)
+            let connectsLinkCard = showsTextBubble && link != nil
+                && (linkCardVisible || ChatLinkCard.hasCachedContent(for: link!))
+            let textGrouping = ChatBubbleGrouping(connectsAbove: grouping.connectsAbove,
+                                                  connectsBelow: grouping.connectsBelow || connectsLinkCard)
+            let cardGrouping = ChatBubbleGrouping(connectsAbove: showsTextBubble,
+                                                  connectsBelow: grouping.connectsBelow)
+            let bubbleShape = textGrouping.shape(for: .trailing)
             VStack(alignment: .trailing, spacing: 8) {
                 if hasArtifacts {
                     SentAttachmentDeck(
@@ -3223,7 +3232,7 @@ private struct ChatBubble: View {
                                     .overlay {
                                         ReplyRevealRippleOverlay(
                                             messageID: item.id,
-                                            cornerRadii: grouping.cornerRadii(for: .trailing),
+                                            cornerRadii: textGrouping.cornerRadii(for: .trailing),
                                             brandColor: model.brandColor
                                         )
                                     }
@@ -3253,11 +3262,15 @@ private struct ChatBubble: View {
                         .padding(.bottom, item.agentReaction == nil ? 0 : ChatReactionBadgeLayout.verticalOverhang)
                         .zIndex(1)
                     }
-                    if let link = ChatLinkCardCandidate.firstLink(in: bodyText.isEmpty ? item.text : bodyText,
-                                                                  skippingCitations: false) {
-                        ChatLinkCard(url: link, tone: .user(model.brandColor), topSpacing: 6) {
-                            model.showToast(NSLocalizedString("已复制链接", comment: ""))
-                        }
+                    if let link {
+                        ChatLinkCard(
+                            url: link,
+                            tone: .user(model.brandColor),
+                            grouping: cardGrouping,
+                            topSpacing: AgentLayout.linkedBubbleSpacing,
+                            onVisibilityChange: { linkCardVisible = $0 },
+                            onCopy: { model.showToast(NSLocalizedString("已复制", comment: "")) }
+                        )
                     }
                 }
             }
@@ -3270,7 +3283,16 @@ private struct ChatBubble: View {
                        message: "", buttons: [NSLocalizedString("确定", comment: "")])
         case .assistant:
             let contextActions = item.id == "streaming" ? nil : assistantContextActions
-            let bubbleShape = grouping.shape(for: .leading)
+            let link = item.id == "streaming"
+                ? nil
+                : ChatLinkCardCandidate.firstLink(in: item.text, skippingCitations: true)
+            let connectsLinkCard = link != nil
+                && (linkCardVisible || ChatLinkCard.hasCachedContent(for: link!))
+            let textGrouping = ChatBubbleGrouping(connectsAbove: grouping.connectsAbove,
+                                                  connectsBelow: grouping.connectsBelow || connectsLinkCard)
+            let cardGrouping = ChatBubbleGrouping(connectsAbove: true,
+                                                  connectsBelow: grouping.connectsBelow)
+            let bubbleShape = textGrouping.shape(for: .leading)
             let hasForm = ChatFormParser.hasForm(in: item.text)
             VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .center, spacing: AgentLayout.sideActionSpacing) {
@@ -3296,7 +3318,7 @@ private struct ChatBubble: View {
                         .overlay {
                             ReplyRevealRippleOverlay(
                                 messageID: item.id,
-                                cornerRadii: grouping.cornerRadii(for: .leading),
+                                cornerRadii: textGrouping.cornerRadii(for: .leading),
                                 brandColor: model.brandColor
                             )
                         }
@@ -3331,11 +3353,16 @@ private struct ChatBubble: View {
                     )
                 }
             }
-            if item.id != "streaming",
-               let link = ChatLinkCardCandidate.firstLink(in: item.text, skippingCitations: true) {
-                ChatLinkCard(url: link, tone: .assistant, topSpacing: 6, allowsCopy: true) {
-                    model.showToast(NSLocalizedString("已复制链接", comment: ""))
-                }
+            if let link {
+                ChatLinkCard(
+                    url: link,
+                    tone: .assistant,
+                    grouping: cardGrouping,
+                    topSpacing: AgentLayout.linkedBubbleSpacing,
+                    allowsCopy: true,
+                    onVisibilityChange: { linkCardVisible = $0 },
+                    onCopy: { model.showToast(NSLocalizedString("已复制", comment: "")) }
+                )
             }
             }
             .padding(.bottom, item.userReaction == nil ? 0 : ChatReactionBadgeLayout.verticalOverhang)

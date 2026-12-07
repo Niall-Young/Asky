@@ -124,16 +124,29 @@ private final class ChatLinkCoverCache {
 enum ChatLinkCardTone: Equatable {
     case assistant
     case user(BrandColor)
+
+    var bubbleSide: ChatBubbleSide {
+        switch self {
+        case .assistant: .leading
+        case .user: .trailing
+        }
+    }
 }
 
-/// Preview card for the first link in a message: cover image, title and domain, like Muse and Feishu.
+/// Preview card for the first link in a message:
+/// - Cover-image card (Muse style) when an Open Graph / social cover image is available.
+/// - Compact favicon + domain + title + description card (Feishu style) when no cover image exists
+///   or when the page cannot be parsed.
+/// Connects seamlessly to its parent message bubble via `ChatBubbleGrouping`.
 struct ChatLinkCard: View {
     let url: URL
     var tone: ChatLinkCardTone = .assistant
-    /// Applied only while the card is visible so hidden/failed fetches add zero gap to parent stacks.
+    var grouping: ChatBubbleGrouping = .solo
+    /// Applied only while the card is visible so pending fetches add zero gap to parent stacks.
     var topSpacing: CGFloat = 0
     /// AI replies need a way to take the address with them; the user's own message already has the text.
     var allowsCopy: Bool = false
+    var onVisibilityChange: ((Bool) -> Void)? = nil
     var onCopy: (() -> Void)? = nil
 
     static let width: CGFloat = 320
@@ -141,31 +154,47 @@ struct ChatLinkCard: View {
     static let coverHeight: CGFloat = 168
     static let minCoverHeight: CGFloat = 112
     static let coverInset: CGFloat = 6
-    static var coverCornerRadius: CGFloat { cornerRadius - coverInset }
     static let titleFontSize: CGFloat = 14
     static let metaFontSize: CGFloat = 12
-    private static let faviconSize: CGFloat = 14
-    private static let copyButtonSize: CGFloat = 28
+    static let descriptionFontSize: CGFloat = 12.5
+    private static let coverFaviconSize: CGFloat = 14
+    private static let compactFaviconSize: CGFloat = 16
+    private static let copyIconSize: CGFloat = 14
+    private static let copyButtonSize: CGFloat = 24
 
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var preview: ChatLinkService.Preview?
     @State private var cover: NSImage?
-    @State private var isHovered = false
+    @State private var loadCompleted: Bool
+    @State private var copyFeedbackID: UUID?
 
-    init(url: URL, tone: ChatLinkCardTone = .assistant, topSpacing: CGFloat = 0,
-         allowsCopy: Bool = false, onCopy: (() -> Void)? = nil) {
+    init(url: URL, tone: ChatLinkCardTone = .assistant, grouping: ChatBubbleGrouping = .solo,
+         topSpacing: CGFloat = 0, allowsCopy: Bool = false,
+         onVisibilityChange: ((Bool) -> Void)? = nil, onCopy: (() -> Void)? = nil) {
         self.url = url
         self.tone = tone
+        self.grouping = grouping
         self.topSpacing = topSpacing
         self.allowsCopy = allowsCopy
+        self.onVisibilityChange = onVisibilityChange
         self.onCopy = onCopy
         let cached = ChatLinkService.shared.cachedPreview(for: url)
+        let completed = ChatLinkService.shared.hasCompletedLookup(for: url)
         _preview = State(initialValue: cached)
         _cover = State(initialValue: cached?.image.flatMap { ChatLinkCoverCache.shared.image(for: $0) })
+        _loadCompleted = State(initialValue: completed)
+    }
+
+    /// True when cached metadata or a completed lookup already guarantees the card renders immediately.
+    static func hasCachedContent(for url: URL) -> Bool {
+        if ChatLinkService.shared.hasCompletedLookup(for: url) { return true }
+        guard let cached = ChatLinkService.shared.cachedPreview(for: url) else { return false }
+        return cached.title != nil || cached.image != nil
     }
 
     private var showsCard: Bool {
+        if loadCompleted { return true }
         guard let preview else { return false }
         return preview.title != nil || cover != nil
     }
@@ -175,86 +204,63 @@ struct ChatLinkCard: View {
             // Concrete zero-size anchor guarantees `.task(id:)` fires even inside LazyVStack
             // when `preview` starts nil (SwiftUI drops modifiers attached to an empty Group).
             Color.clear.frame(width: 0, height: 0)
-            if showsCard, let preview {
-                card(preview: preview)
+            if showsCard {
+                card()
                     .padding(.top, topSpacing)
                     .transition(.opacity)
             }
         }
+        .onAppear { onVisibilityChange?(showsCard) }
+        .onChange(of: showsCard) { _, visible in onVisibilityChange?(visible) }
         .task(id: url) { await loadPreview() }
         .task(id: preview?.image) { await loadCover(from: preview?.image) }
     }
 
-    private func card(preview: ChatLinkService.Preview) -> some View {
-        let shape = RoundedRectangle(cornerRadius: Self.cornerRadius, style: .continuous)
-        let coverShape = RoundedRectangle(cornerRadius: Self.coverCornerRadius, style: .continuous)
-        let coverWidth = Self.width - Self.coverInset * 2
-        return Button {
-            _ = ToolService.openLauncherURL(url)
-        } label: {
-            VStack(alignment: .leading, spacing: 0) {
-                if let cover {
-                    let fittedHeight = Self.fittedCoverHeight(for: cover.size, width: coverWidth)
-                    Image(nsImage: cover)
-                        .resizable()
-                        .interpolation(.high)
-                        .aspectRatio(contentMode: .fill)
-                        .frame(width: coverWidth, height: fittedHeight)
-                        .clipped()
-                        .clipShape(coverShape)
-                        .overlay {
-                            coverShape.strokeBorder(ThemeColor.kBorder, lineWidth: 0.5)
-                        }
-                        .padding(.top, Self.coverInset)
-                        .padding(.horizontal, Self.coverInset)
-                }
-                VStack(alignment: .leading, spacing: 5) {
-                    if let title = preview.title {
-                        Text(title)
-                            .font(.system(size: Self.titleFontSize, weight: .medium))
-                            .foregroundStyle(ThemeColor.kText)
-                            .lineLimit(2)
-                            .multilineTextAlignment(.leading)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                    HStack(spacing: 6) {
-                        if let data = preview.favicon, let icon = NSImage(data: data) {
-                            Image(nsImage: icon)
-                                .resizable()
-                                .interpolation(.high)
-                                .aspectRatio(contentMode: .fit)
-                                .frame(width: Self.faviconSize, height: Self.faviconSize)
-                                .clipShape(RoundedRectangle(cornerRadius: 3, style: .continuous))
-                        }
-                        Text(ChatSourceTextView.domain(url))
-                            .font(.system(size: Self.metaFontSize))
-                            .foregroundStyle(ThemeColor.kTextSubtle)
-                            .lineLimit(1)
-                            .truncationMode(.tail)
-                    }
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, 12)
-                .padding(.top, cover != nil ? 10 : 12)
-                .padding(.bottom, 11)
-            }
-            .frame(width: Self.width, alignment: .leading)
-            .background { cardBackground(in: shape) }
-            .clipShape(shape)
-            .overlay {
-                shape.strokeBorder(ThemeColor.kBorder, lineWidth: 1)
-            }
+    static func cardCornerRadii(grouping: ChatBubbleGrouping, side: ChatBubbleSide) -> RectangleCornerRadii {
+        grouping.cornerRadii(for: side, outerRadius: cornerRadius, linkedRadius: AgentLayout.linkedBubbleCornerRadius)
+    }
+
+    static func coverCornerRadii(for cardRadii: RectangleCornerRadii) -> RectangleCornerRadii {
+        func inner(_ outer: CGFloat) -> CGFloat {
+            outer <= AgentLayout.linkedBubbleCornerRadius
+                ? AgentLayout.linkedBubbleCornerRadius
+                : max(AgentLayout.linkedBubbleCornerRadius, outer - coverInset)
         }
-        .buttonStyle(.pressless)
-        .glassHoverFeedback(in: shape)
-        .overlay(alignment: .topTrailing) {
-            if allowsCopy, isHovered {
+        return RectangleCornerRadii(
+            topLeading: inner(cardRadii.topLeading),
+            bottomLeading: inner(cardRadii.bottomLeading),
+            bottomTrailing: inner(cardRadii.bottomTrailing),
+            topTrailing: inner(cardRadii.topTrailing)
+        )
+    }
+
+    private func card() -> some View {
+        let radii = Self.cardCornerRadii(grouping: grouping, side: tone.bubbleSide)
+        let shape = UnevenRoundedRectangle(cornerRadii: radii, style: .circular)
+        return ZStack(alignment: cover != nil ? .bottomTrailing : .topTrailing) {
+            Button {
+                _ = ToolService.openLauncherURL(url)
+            } label: {
+                Group {
+                    if let cover {
+                        coverCardContent(cover: cover, cardRadii: radii)
+                    } else {
+                        compactCardContent()
+                    }
+                }
+                .frame(width: Self.width, alignment: .leading)
+                .background { cardBackground(in: shape) }
+                .clipShape(shape)
+            }
+            .buttonStyle(.pressless)
+            .glassHoverFeedback(in: shape)
+
+            if allowsCopy {
                 copyButton
-                    .padding(cover != nil ? Self.coverInset + 6 : 8)
-                    .transition(.opacity)
+                    .padding(.trailing, 8)
+                    .padding(cover != nil ? .bottom : .top, cover != nil ? 7 : 8)
             }
         }
-        .onHover { isHovered = $0 }
         .contextMenu {
             Button(NSLocalizedString("打开链接", comment: "")) {
                 _ = ToolService.openLauncherURL(url)
@@ -263,11 +269,126 @@ struct ChatLinkCard: View {
                 if MessageClipboard.copy(url.absoluteString) { onCopy?() }
             }
         }
-        .accessibilityLabel(preview.title ?? ChatSourceTextView.domain(url))
+        .accessibilityLabel(preview?.title ?? ChatSourceTextView.domain(url))
+    }
+
+    /// Rich cover layout (Muse style) when a social cover image is available.
+    private func coverCardContent(cover: NSImage, cardRadii: RectangleCornerRadii) -> some View {
+        let coverShape = UnevenRoundedRectangle(cornerRadii: Self.coverCornerRadii(for: cardRadii), style: .circular)
+        let coverWidth = Self.width - Self.coverInset * 2
+        let fittedHeight = Self.fittedCoverHeight(for: cover.size, width: coverWidth)
+        return VStack(alignment: .leading, spacing: 0) {
+            Image(nsImage: cover)
+                .resizable()
+                .interpolation(.high)
+                .aspectRatio(contentMode: .fill)
+                .frame(width: coverWidth, height: fittedHeight)
+                .clipped()
+                .clipShape(coverShape)
+                .overlay {
+                    coverShape.strokeBorder(ThemeColor.kBorder, lineWidth: 0.5)
+                }
+                .padding(.top, Self.coverInset)
+                .padding(.horizontal, Self.coverInset)
+
+            VStack(alignment: .leading, spacing: 5) {
+                if let title = preview?.title {
+                    Text(title)
+                        .font(.system(size: Self.titleFontSize, weight: .medium))
+                        .foregroundStyle(ThemeColor.kText)
+                        .lineLimit(2)
+                        .multilineTextAlignment(.leading)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                HStack(spacing: 6) {
+                    faviconView(size: Self.coverFaviconSize)
+                    Text(ChatSourceTextView.domain(url))
+                        .font(.system(size: Self.metaFontSize))
+                        .foregroundStyle(ThemeColor.kTextSubtle)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                }
+                .padding(.trailing, allowsCopy ? Self.copyButtonSize + 6 : 0)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 12)
+            .padding(.top, 10)
+            .padding(.bottom, 11)
+        }
+    }
+
+    /// Compact fallback layout (Feishu style) used when no cover image is present or HTML cannot be parsed.
+    private func compactCardContent() -> some View {
+        let domain = ChatSourceTextView.domain(url)
+        let title = preview?.title ?? preview?.siteName
+        let subtitle: String? = {
+            if let description = preview?.description { return description }
+            if title == nil { return nil }
+            return nil
+        }()
+        let fallbackBody = title == nil ? Self.displayAddress(for: url) : nil
+
+        return VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 7) {
+                faviconView(size: Self.compactFaviconSize)
+                Text(domain)
+                    .font(.system(size: 13))
+                    .foregroundStyle(ThemeColor.kTextSubtle)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+            }
+            .padding(.trailing, allowsCopy ? Self.copyButtonSize + 6 : 0)
+
+            if let title {
+                Text(title)
+                    .font(.system(size: Self.titleFontSize, weight: .medium))
+                    .foregroundStyle(ThemeColor.kText)
+                    .lineLimit(2)
+                    .multilineTextAlignment(.leading)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
+            if let subtitle {
+                Text(subtitle)
+                    .font(.system(size: Self.descriptionFontSize))
+                    .foregroundStyle(ThemeColor.kTextSubtle)
+                    .lineLimit(2)
+                    .multilineTextAlignment(.leading)
+                    .fixedSize(horizontal: false, vertical: true)
+            } else if let fallbackBody {
+                Text(fallbackBody)
+                    .font(.system(size: Self.titleFontSize, weight: .medium))
+                    .foregroundStyle(ThemeColor.kText)
+                    .lineLimit(2)
+                    .truncationMode(.middle)
+                    .multilineTextAlignment(.leading)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 14)
+        .padding(.vertical, 12)
     }
 
     @ViewBuilder
-    private func cardBackground(in shape: RoundedRectangle) -> some View {
+    private func faviconView(size: CGFloat) -> some View {
+        if let data = preview?.favicon, let icon = NSImage(data: data) {
+            Image(nsImage: icon)
+                .resizable()
+                .interpolation(.high)
+                .aspectRatio(contentMode: .fit)
+                .frame(width: size, height: size)
+                .clipShape(RoundedRectangle(cornerRadius: size >= 16 ? 4 : 3, style: .continuous))
+        } else {
+            Image(mingCute: "link", size: max(11, size - 4))
+                .foregroundStyle(ThemeColor.kTextSubtle)
+                .frame(width: size, height: size)
+                .background(ThemeColor.kBackgroundNeutral, in: RoundedRectangle(cornerRadius: size >= 16 ? 4 : 3, style: .continuous))
+        }
+    }
+
+    @ViewBuilder
+    private func cardBackground(in shape: UnevenRoundedRectangle) -> some View {
         switch tone {
         case .assistant:
             shape.fill(SolidWindowPalette.chatBubble(scheme))
@@ -281,17 +402,38 @@ struct ChatLinkCard: View {
 
     private var copyButton: some View {
         Button {
-            if MessageClipboard.copy(url.absoluteString) { onCopy?() }
+            if MessageClipboard.copy(url.absoluteString) {
+                copyFeedbackID = UUID()
+                onCopy?()
+            }
         } label: {
-            Image(mingCute: "doc.on.clipboard", size: 14)
-                .foregroundStyle(ThemeColor.kText)
-                .frame(width: Self.copyButtonSize, height: Self.copyButtonSize)
-                .background(.regularMaterial, in: .circle)
+            Group {
+                if copyFeedbackID != nil {
+                    Image(mingCute: "checkmark", size: Self.copyIconSize)
+                } else {
+                    Image("ChatCopy")
+                        .resizable()
+                        .scaledToFit()
+                        .frame(width: Self.copyIconSize, height: Self.copyIconSize)
+                }
+            }
+            .frame(width: Self.copyButtonSize, height: Self.copyButtonSize)
         }
-        .buttonStyle(.pressless)
-        .glassHoverFeedback(in: .circle)
-        .accessibilityLabel(NSLocalizedString("复制链接", comment: ""))
-        .help(NSLocalizedString("复制链接", comment: ""))
+        .buttonStyle(AgentIconButtonStyle())
+        .foregroundStyle(ThemeColor("iconSubtlest"))
+        .accessibilityLabel(copyFeedbackID != nil ? NSLocalizedString("已复制", comment: "") : NSLocalizedString("复制链接", comment: ""))
+        .help(copyFeedbackID != nil ? NSLocalizedString("已复制", comment: "") : NSLocalizedString("复制链接", comment: ""))
+        .task(id: copyFeedbackID) {
+            guard let feedbackID = copyFeedbackID else { return }
+            do {
+                try await Task.sleep(for: .milliseconds(800))
+            } catch {
+                return
+            }
+            if copyFeedbackID == feedbackID {
+                copyFeedbackID = nil
+            }
+        }
     }
 
     private func loadPreview() async {
@@ -299,15 +441,28 @@ struct ChatLinkCard: View {
         let cached = ChatLinkService.shared.cachedPreview(for: targetURL)
         preview = cached
         cover = cached?.image.flatMap { ChatLinkCoverCache.shared.image(for: $0) }
-        guard !ChatLinkService.shared.hasCompletedLookup(for: targetURL) else { return }
-        guard let fetched = try? await ChatLinkService.shared.preview(for: targetURL, onUpdate: { partial in
+        if ChatLinkService.shared.hasCompletedLookup(for: targetURL) {
+            loadCompleted = true
+            return
+        }
+        loadCompleted = false
+        let fetched = try? await ChatLinkService.shared.preview(for: targetURL, onUpdate: { partial in
             Task { @MainActor in
                 guard url == targetURL else { return }
-                apply(partial)
+                apply(partial, completed: false)
             }
-        }) else { return }
+        })
         guard !Task.isCancelled, url == targetURL else { return }
-        apply(fetched)
+        if let fetched {
+            apply(fetched, completed: true)
+        } else {
+            // Unparseable or blocked page: still show the compact favicon/domain fallback card.
+            let latestCached = ChatLinkService.shared.cachedPreview(for: targetURL)
+            withAnimation(reduceMotion ? nil : .easeOut(duration: 0.16)) {
+                if let latestCached { preview = latestCached }
+                loadCompleted = true
+            }
+        }
     }
 
     private func loadCover(from imageURL: URL?) async {
@@ -337,9 +492,21 @@ struct ChatLinkCard: View {
         return min(coverHeight, max(minCoverHeight, natural))
     }
 
-    private func apply(_ incoming: ChatLinkService.Preview) {
+    /// Strips scheme and trailing slash for a clean unparseable-link fallback line.
+    static func displayAddress(for url: URL) -> String {
+        var text = url.absoluteString
+        for prefix in ["https://", "http://"] where text.lowercased().hasPrefix(prefix) {
+            text.removeFirst(prefix.count)
+            break
+        }
+        if text.hasSuffix("/") { text.removeLast() }
+        return text
+    }
+
+    private func apply(_ incoming: ChatLinkService.Preview, completed: Bool) {
         withAnimation(reduceMotion ? nil : .easeOut(duration: 0.16)) {
             preview = incoming
+            if completed { loadCompleted = true }
         }
     }
 }

@@ -216,13 +216,20 @@ final class ChatLinkServiceTests: XCTestCase {
                        URL(string: "https://cdn.example.com/itemprop.jpg"))
 
         let html = """
+        <meta property="og:title" content="Figma">
+        <meta name="description" content="Created with Figma">
         <script type="application/ld+json">
-        {"headline":"JSON-LD Cover","image":{"url":"https://cdn.example.com/ld.jpg"}}
+        {"headline":"JSON-LD Cover","description":"LD desc","image":{"url":"https://cdn.example.com/ld.jpg"}}
         </script>
         """
         let page = ChatLinkService.parseHTML(html, base: base, fallbackURL: base)
-        XCTAssertEqual(page.preview.title, "JSON-LD Cover")
+        XCTAssertEqual(page.preview.title, "Figma")
+        XCTAssertEqual(page.preview.description, "Created with Figma")
         XCTAssertEqual(page.preview.image, URL(string: "https://cdn.example.com/ld.jpg"))
+
+        // Description duplicating title or being a raw URL is suppressed.
+        let dupHTML = #"<title>Figma</title><meta name="description" content="Figma">"#
+        XCTAssertNil(ChatLinkService.parseHTML(dupHTML, base: base, fallbackURL: base).preview.description)
     }
 
     func testSeedKeepsRicherHTMLCoverImage() {
