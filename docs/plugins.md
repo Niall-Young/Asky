@@ -25,7 +25,7 @@
 
 Orca / 飞书插件已提供 API v2 Swift 原生入口，插件执行器不再需要 Node / npm。CLI 本身的安装、登录与运行环境仍由用户准备。插件 ID、工具名、配置字段与持久化状态保持兼容，旧安装可通过插件更新迁移；旧 API v1 版本仍可回退并通过本机 Node 兼容入口运行。独立仓库是否已发布，以其默认分支清单为准。
 
-Asky 插件是用户主动安装的可信本机代码。主应用携带插件宿主，不携带官方插件实现；官方与自行安装的插件使用同一套安装和执行接口。官方插件各自拥有独立仓库，包括 [Orca](https://github.com/Niall-Young/asky-plugin-orca) 与 [飞书 / Lark](https://github.com/Niall-Young/asky-plugin-lark)。不提供系统沙箱，也不宣称能力声明能限制插件自行执行的代码。
+Asky 插件是用户主动安装的可信本机代码。主应用携带插件宿主，不携带官方插件实现；官方与自行安装的插件使用同一套安装和执行接口。官方插件各自拥有独立仓库，包括 [Orca](https://github.com/Niall-Young/asky-plugin-orca)、[飞书 / Lark](https://github.com/Niall-Young/asky-plugin-lark) 与 [网页与 X 抓取](https://github.com/Niall-Young/asky-plugin-web)。不提供系统沙箱，也不宣称能力声明能限制插件自行执行的代码。
 
 插件可以同时提供启动器功能和 Agent 工具，也可以只提供其中一种。启动器命令无需模型配置、不启动 AI 会话；既有只声明 `tools` 的插件继续兼容。已有 Orca / 飞书插件不会自动获得启动器入口，需要插件作者声明 `commands`。
 

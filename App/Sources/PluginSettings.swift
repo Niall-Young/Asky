@@ -121,9 +121,15 @@ struct PluginSettings: View {
             $0.localizedStandardContains(term) || PinyinMatcher.matches(term, in: $0)
         }
     }
-    private func officialName(_ source: String) -> String { source.hasSuffix("asky-plugin-lark") ? label("飞书") : "Orca" }
+    private func officialName(_ source: String) -> String {
+        if source.hasSuffix("asky-plugin-lark") { return label("飞书") }
+        if source.hasSuffix("asky-plugin-web") { return label("网页与 X 抓取") }
+        return "Orca"
+    }
     private func officialDescription(_ source: String) -> String {
-        label(source.hasSuffix("asky-plugin-lark") ? "通过飞书 CLI 管理文档、日程、任务和消息" : "添加项目，启动指定 Agent 并提交任务")
+        if source.hasSuffix("asky-plugin-lark") { return label("通过飞书 CLI 管理文档、日程、任务和消息") }
+        if source.hasSuffix("asky-plugin-web") { return label("免浏览器读取 X 帖子长串，并用 Scrapling 抓取网页正文") }
+        return label("添加项目，启动指定 Agent 并提交任务")
     }
     private func sectionTitle(_ category: PluginSettingsCategory) -> String {
         isSearching ? category.title : label("插件")

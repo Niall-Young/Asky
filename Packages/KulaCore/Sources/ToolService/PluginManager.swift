@@ -3,7 +3,11 @@ import Contracts
 import LocalStore
 
 public actor PluginManager {
-    public static let officialRepositories = ["https://github.com/Niall-Young/asky-plugin-orca", "https://github.com/Niall-Young/asky-plugin-lark"]
+    public static let officialRepositories = [
+        "https://github.com/Niall-Young/asky-plugin-orca",
+        "https://github.com/Niall-Young/asky-plugin-lark",
+        "https://github.com/Niall-Young/asky-plugin-web",
+    ]
     private let store: LocalStore
     private let runtime: PluginRuntimeConfiguration
     private let root: URL

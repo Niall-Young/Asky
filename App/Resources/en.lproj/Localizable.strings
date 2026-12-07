@@ -312,6 +312,8 @@
 
 "飞书" = "Lark";
 "通过飞书 CLI 管理文档、日程、任务和消息" = "Manage documents, calendars, tasks, and messages with Lark CLI";
+"网页与 X 抓取" = "Web & X";
+"免浏览器读取 X 帖子长串，并用 Scrapling 抓取网页正文" = "Read X threads without a browser and extract web pages with Scrapling";
 "关于作者" = "About the Author";
 "作者" = "Author";
 "联系与反馈" = "Contact and Feedback";
