@@ -1,12 +1,11 @@
 import SwiftUI
 
-/// Theme-tinted halftone/dither glow centered behind the empty-chat hero composer.
+/// Theme-tinted halftone/dither glow centered behind the empty-chat greeting.
 /// On appearance, blooms crisply outward from the center, holds a brief airy shimmer,
 /// then cleanly snaps out in place via Bayer-staggered starlight dissipation as an
-/// independent multi-lobe diffused aurora glow blooms smoothly behind the composer.
+/// independent multi-lobe diffused aurora glow blooms smoothly behind the greeting.
 struct EmptyComposerDitherBackdrop: View {
     let composerHeight: CGFloat
-    var composerBottomOffset: CGFloat = 0
     var revealID: Int = 0
 
     @State private var animationStartDate: Date = .now
@@ -22,10 +21,12 @@ struct EmptyComposerDitherBackdrop: View {
 
         GeometryReader { proxy in
             let size = proxy.size
-            let composerCenterFromBottom = composerBottomOffset + AgentLayout.composerBottomPadding + composerHeight * 0.5
+            let topInset = AgentLayout.headerHeight
+            let bottomInset = composerHeight + 24
+            let centerY = topInset + max(0, size.height - topInset - bottomInset) * 0.5
             let centerYRatio = size.height > 1
-                ? min(max(1.0 - Double(composerCenterFromBottom / size.height), 0.25), 0.78)
-                : 0.50
+                ? min(max(Double(centerY / size.height), 0.25), 0.72)
+                : 0.46
 
             TimelineView(.animation(minimumInterval: 1.0 / 60, paused: reduceMotion)) { timeline in
                 let elapsed = reduceMotion ? 10.0 : max(0, timeline.date.timeIntervalSince(animationStartDate))

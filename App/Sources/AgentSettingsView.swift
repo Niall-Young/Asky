@@ -146,6 +146,18 @@ struct AgentSettingsView: View {
         } content: {
             AgentPersonalizationSection(app: app)
 
+            Section(NSLocalizedString("执行权限", comment: "")) {
+                LabeledContent(NSLocalizedString("访问权限", comment: "")) {
+                    SettingsChoice(selection: Binding(
+                        get: { app.settings.approvalMode ?? .autoReview },
+                        set: { app.settings.approvalMode = $0 }
+                    ), options: [
+                        (.autoReview, NSLocalizedString("自动审批", comment: "")),
+                        (.fullAccess, NSLocalizedString("完全访问权限", comment: ""))
+                    ]).fixedSize()
+                }
+            }
+
             Section(NSLocalizedString("数据控制", comment: "")) {
                 Toggle(NSLocalizedString("开启记忆", comment: ""), isOn: Binding(
                     get: { !app.settings.memoryExtractionPaused },

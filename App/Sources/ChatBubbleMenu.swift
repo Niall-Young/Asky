@@ -106,7 +106,6 @@ struct ChatBubbleAnchorReader: NSViewRepresentable {
 
 struct ChatBubblePopoverPresentation: ViewModifier {
     var controller: ChatBubblePopoverController
-    @Binding var showingApprovalMenu: Bool
     var headerHeight: CGFloat
     @State private var dismissMonitor = LocalPopoverDismissMonitor()
     @State private var menuView = AppDialogWeakViewBox()
@@ -252,7 +251,6 @@ struct ChatBubblePopoverPresentation: ViewModifier {
                 measuredSize = .zero
                 emojiPickerExpanded = false
                 if let newTarget {
-                    if showingApprovalMenu { showingApprovalMenu = false }
                     if newTarget.isMoreMenu,
                        let anchor = controller.anchorRect,
                        let payload = controller.payload {
@@ -267,11 +265,6 @@ struct ChatBubblePopoverPresentation: ViewModifier {
                     } else {
                         stopMonitoring()
                     }
-                }
-            }
-            .onChange(of: showingApprovalMenu) { _, shown in
-                if shown, controller.target != nil {
-                    controller.dismiss()
                 }
             }
             .onReceive(NotificationCenter.default.publisher(for: NSWindow.didResignKeyNotification)) { event in

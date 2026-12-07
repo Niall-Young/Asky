@@ -69,9 +69,7 @@ private final class ComposerTextView: NSTextView {
     var pasteAttachment: () -> Bool = { false }
     var pasteLongText: (String) -> Bool = { _ in false }
     var onMarkedTextChanged: ((Bool) -> Void)?
-    var onUserInteract: () -> Void = {}
-    var onProgrammaticFocus: () -> Void = {}
-    var isCompact = false
+    var isSingleLine = true
     var shortcuts = SettingsPreferences()
     var submit: () -> Void = {}
     var focusChanged: (Bool) -> Void = { _ in }
@@ -144,6 +142,20 @@ private final class ComposerTextView: NSTextView {
         return ceil(layout.usedRect(for: container).height + textContainerInset.height * 2)
     }
 
+    func containsNewline() -> Bool {
+        guard let text = textStorage?.string else { return false }
+        return text.contains("\n") || text.contains("\r")
+    }
+
+    func singleLineContentWidth() -> CGFloat {
+        guard let storage = textStorage, storage.length > 0 else { return 0 }
+        let rect = storage.boundingRect(
+            with: NSSize(width: CGFloat.greatestFiniteMagnitude, height: Self.lineHeight),
+            options: [.usesLineFragmentOrigin, .usesFontLeading]
+        )
+        return ceil(rect.width)
+    }
+
     func pinScrollToTop() {
         guard let scroll = enclosingScrollView else { return }
         if scroll.contentView.bounds.origin != .zero {
@@ -153,7 +165,7 @@ private final class ComposerTextView: NSTextView {
     }
 
     override func scrollToVisible(_ rect: NSRect) -> Bool {
-        if isCompact || naturalContentHeight() <= Self.maxEditorHeight {
+        if isSingleLine || naturalContentHeight() <= Self.maxEditorHeight {
             pinScrollToTop()
             return false
         }
@@ -206,7 +218,6 @@ private final class ComposerTextView: NSTextView {
     }
 
     override func setMarkedText(_ string: Any, selectedRange: NSRange, replacementRange: NSRange) {
-        onUserInteract()
         super.setMarkedText(string, selectedRange: selectedRange, replacementRange: replacementRange)
         onMarkedTextChanged?(hasMarkedText())
         if (textStorage?.length ?? 0) == 0 {
@@ -320,7 +331,6 @@ private final class ComposerTextView: NSTextView {
     }
 
     override func mouseDown(with event: NSEvent) {
-        onUserInteract()
         super.mouseDown(with: event)
     }
 
@@ -378,9 +388,7 @@ private final class ComposerTextView: NSTextView {
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
         if let agentWindow = window as? AgentWindow {
-            agentWindow.registerComposerTextView(self) { [weak self] in
-                self?.onProgrammaticFocus()
-            }
+            agentWindow.registerComposerTextView(self)
         }
     }
 
@@ -419,7 +427,6 @@ private final class ComposerTextView: NSTextView {
     }
 
     override func keyDown(with event: NSEvent) {
-        onUserInteract()
         if !hasMarkedText(), shortcuts.shortcut(.send).matches(event) { submit(); return }
         if !hasMarkedText(), shortcuts.shortcut(.newline).matches(event) {
             insertNewlineIgnoringFieldEditor(nil); return
@@ -440,7 +447,6 @@ private final class ComposerTextView: NSTextView {
     }
 
     override func paste(_ sender: Any?) {
-        onUserInteract()
         if pasteAttachment() { return }
         guard let string = NSPasteboard.general.string(forType: .string), !string.isEmpty else { return }
         if pasteLongText(string) { return }
@@ -448,7 +454,6 @@ private final class ComposerTextView: NSTextView {
     }
 
     override func pasteAsPlainText(_ sender: Any?) {
-        onUserInteract()
         guard let string = NSPasteboard.general.string(forType: .string), !string.isEmpty else { return }
         insertPlainString(string)
     }
@@ -466,15 +471,14 @@ private final class ComposerTextView: NSTextView {
 struct ComposerTextEditor: NSViewRepresentable {
     @Binding var height: CGFloat
     @Binding var isFocused: Bool
-    var isCompact = false
+    var isSingleLine = true
     var resetRevision: Int
     var focusRevision: Int = 0
     var pendingTextInsertions: [ComposerPlainTextInsertion] = []
     var consumeTextInsertions: ([UUID]) -> Void = { _ in }
     var onTextChanged: (String) -> Void
     var onMarkedTextChanged: (Bool) -> Void = { _ in }
-    var onUserInteract: () -> Void = {}
-    var onProgrammaticFocus: () -> Void = {}
+    var onLayoutMetricsChanged: (CGFloat, Bool) -> Void = { _, _ in }
     var pasteAttachment: () -> Bool
     var pasteLongText: (String) -> Bool
     var submit: () -> Void
@@ -545,9 +549,7 @@ struct ComposerTextEditor: NSViewRepresentable {
         }
         editor.pasteAttachment = pasteAttachment
         editor.pasteLongText = pasteLongText
-        editor.onUserInteract = onUserInteract
-        editor.onProgrammaticFocus = onProgrammaticFocus
-        editor.isCompact = isCompact
+        editor.isSingleLine = isSingleLine
         editor.shortcuts = shortcuts
         editor.submit = submit
 
@@ -608,6 +610,8 @@ struct ComposerTextEditor: NSViewRepresentable {
         var lastColorScheme: ColorScheme?
         var lastSelectionColor: Color?
         var lastMarkedText = false
+        var lastSingleLineWidth: CGFloat = -1
+        var lastHasNewline = false
         var pendingResign = false
         var appliedInsertionIDs: Set<UUID> = []
 
@@ -626,6 +630,17 @@ struct ComposerTextEditor: NSViewRepresentable {
             }
         }
 
+        private func syncLayoutMetrics(for editor: ComposerTextView) {
+            let width = editor.singleLineContentWidth()
+            let hasNewline = editor.containsNewline()
+            guard abs(width - lastSingleLineWidth) > 0.5 || hasNewline != lastHasNewline else { return }
+            lastSingleLineWidth = width
+            lastHasNewline = hasNewline
+            DispatchQueue.main.async { [weak self] in
+                self?.parent.onLayoutMetricsChanged(width, hasNewline)
+            }
+        }
+
         func textDidChange(_ notification: Notification) {
             guard let editor else { return }
             syncMarkedTextState(editor.hasMarkedText())
@@ -635,12 +650,18 @@ struct ComposerTextEditor: NSViewRepresentable {
 
         func updateHeight() {
             guard let editor, let scroll = editor.enclosingScrollView else { return }
-            if parent.isCompact {
+            syncLayoutMetrics(for: editor)
+            if parent.isSingleLine {
                 if scroll.hasVerticalScroller {
                     scroll.hasVerticalScroller = false
                     scroll.tile()
                 }
                 editor.pinScrollToTop()
+                if abs(parent.height - ComposerTextView.minEditorHeight) > 1 {
+                    DispatchQueue.main.async { [weak self] in
+                        self?.parent.height = ComposerTextView.minEditorHeight
+                    }
+                }
                 return
             }
             let natural = editor.naturalContentHeight()
