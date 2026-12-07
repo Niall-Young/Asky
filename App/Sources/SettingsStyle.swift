@@ -721,6 +721,8 @@ struct SettingsFilePicker<Leading: View>: View {
     let emptyButtonTitle: String
     let changeButtonTitle: String
     var buttonIdentifier: String? = nil
+    /// Rows that expose every operation through `moreMenuItems` can hide the trailing choose button.
+    var showsChooseButton: Bool = true
     var moreMenuItems: [SettingsMoreMenuItem] = []
     let onChoose: () -> Void
     @ViewBuilder var leading: () -> Leading
@@ -740,11 +742,13 @@ struct SettingsFilePicker<Leading: View>: View {
                     .layoutPriority(-1)
                     .help(helpText ?? value)
             }
-            if let buttonIdentifier {
-                SettingsButton(hasValue ? changeButtonTitle : emptyButtonTitle, action: onChoose)
-                    .accessibilityIdentifier(buttonIdentifier)
-            } else {
-                SettingsButton(hasValue ? changeButtonTitle : emptyButtonTitle, action: onChoose)
+            if showsChooseButton {
+                if let buttonIdentifier {
+                    SettingsButton(hasValue ? changeButtonTitle : emptyButtonTitle, action: onChoose)
+                        .accessibilityIdentifier(buttonIdentifier)
+                } else {
+                    SettingsButton(hasValue ? changeButtonTitle : emptyButtonTitle, action: onChoose)
+                }
             }
             if !moreMenuItems.isEmpty {
                 SettingsMoreMenu(items: moreMenuItems)
@@ -764,6 +768,7 @@ extension SettingsFilePicker where Leading == EmptyView {
         emptyButtonTitle: String,
         changeButtonTitle: String = NSLocalizedString("更换…", comment: ""),
         buttonIdentifier: String? = nil,
+        showsChooseButton: Bool = true,
         moreMenuItems: [SettingsMoreMenuItem] = [],
         onChoose: @escaping () -> Void
     ) {
@@ -774,6 +779,7 @@ extension SettingsFilePicker where Leading == EmptyView {
             emptyButtonTitle: emptyButtonTitle,
             changeButtonTitle: changeButtonTitle,
             buttonIdentifier: buttonIdentifier,
+            showsChooseButton: showsChooseButton,
             moreMenuItems: moreMenuItems,
             onChoose: onChoose
         ) {

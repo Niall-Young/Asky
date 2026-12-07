@@ -188,6 +188,7 @@ struct AgentSettingsView: View {
                         helpText: folderURL.path,
                         valueColor: .kTextSubtle,
                         emptyButtonTitle: NSLocalizedString("更换…", comment: ""),
+                        showsChooseButton: false,
                         moreMenuItems: generatedFilesDirectoryMenuItems(for: folderURL),
                         onChoose: { chooseGeneratedFilesDirectory(initial: folderURL) }
                     )
@@ -241,6 +242,9 @@ struct AgentSettingsView: View {
 
     private func generatedFilesDirectoryMenuItems(for folderURL: URL) -> [SettingsMoreMenuItem] {
         var items: [SettingsMoreMenuItem] = [
+            .action(NSLocalizedString("更换…", comment: "")) {
+                chooseGeneratedFilesDirectory(initial: folderURL)
+            },
             .action(NSLocalizedString("在访达中打开目录", comment: "")) {
                 GeneratedFileService.openOutputDirectory(folderURL)
             }
