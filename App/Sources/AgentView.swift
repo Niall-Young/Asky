@@ -4568,18 +4568,20 @@ private struct ReasoningEffortMenu: View {
                         }
                     }
                     .overlay {
-                        Capsule()
-                            .fill(
-                                LinearGradient(
-                                    colors: [
-                                        Color.white.opacity(scheme == .dark ? 0.16 : 0.22),
-                                        Color.clear,
-                                    ],
-                                    startPoint: .top,
-                                    endPoint: .center
+                        if !isMax {
+                            Capsule()
+                                .fill(
+                                    LinearGradient(
+                                        colors: [
+                                            Color.white.opacity(scheme == .dark ? 0.16 : 0.22),
+                                            Color.clear,
+                                        ],
+                                        startPoint: .top,
+                                        endPoint: .center
+                                    )
                                 )
-                            )
-                            .allowsHitTesting(false)
+                                .allowsHitTesting(false)
+                        }
                     }
                     .clipShape(Capsule())
                     .frame(width: activeFillWidth, height: Self.trackHeight)
@@ -4745,35 +4747,78 @@ private struct ReasoningMaxStarlightTrack: View {
     let thumbDiameter: CGFloat
     let reduceMotion: Bool
 
-    private struct StarSpec {
-        let baseX: Double       // normalized 0...1 anchor along visible track
-        let baseY: Double       // normalized 0...1 anchor across track height
-        let radius: CGFloat     // crisp core radius in pt
-        let baseOpacity: Double
-        let wanderX: CGFloat    // slow horizontal wander radius in pt
-        let wanderY: CGFloat    // slow vertical wander radius in pt
-        let speedX: Double      // very slow independent angular velocity
-        let speedY: Double
-        let twinkleSpeed: Double
-        let phaseX: Double
-        let phaseY: Double
+    private struct BokehSpec {
+        let startU: Double      // initial normalized x in 0...1
+        let baseY: Double       // normalized y in 0...1
+        let radius: CGFloat     // soft out-of-focus orb radius in pt
+        let opacity: Double
+        let driftSpeed: Double  // slow laminar drift (normalized width / sec)
+        let waveAmp: CGFloat    // gentle vertical undulation in pt
+        let waveSpeed: Double
+        let phase: Double
+        let useSecondaryAurora: Bool
     }
 
-    private static let stars: [StarSpec] = [
-        .init(baseX: 0.08, baseY: 0.68, radius: 0.80, baseOpacity: 0.86, wanderX: 6.5, wanderY: 3.0, speedX: 0.24, speedY: 0.31, twinkleSpeed: 1.1, phaseX: 0.4, phaseY: 1.7),
-        .init(baseX: 0.11, baseY: 0.72, radius: 0.65, baseOpacity: 0.72, wanderX: 5.0, wanderY: 2.6, speedX: -0.29, speedY: 0.22, twinkleSpeed: 1.5, phaseX: 2.1, phaseY: 0.6),
-        .init(baseX: 0.15, baseY: 0.34, radius: 1.15, baseOpacity: 0.94, wanderX: 8.0, wanderY: 3.6, speedX: 0.19, speedY: -0.26, twinkleSpeed: 0.9, phaseX: 1.2, phaseY: 3.4),
-        .init(baseX: 0.22, baseY: 0.48, radius: 0.75, baseOpacity: 0.76, wanderX: 7.0, wanderY: 3.2, speedX: -0.21, speedY: -0.28, twinkleSpeed: 1.4, phaseX: 3.9, phaseY: 2.2),
-        .init(baseX: 0.31, baseY: 0.56, radius: 0.85, baseOpacity: 0.84, wanderX: 9.0, wanderY: 3.4, speedX: 0.26, speedY: 0.18, twinkleSpeed: 1.2, phaseX: 0.8, phaseY: 4.5),
-        .init(baseX: 0.42, baseY: 0.54, radius: 1.00, baseOpacity: 0.90, wanderX: 7.5, wanderY: 3.8, speedX: -0.18, speedY: 0.25, twinkleSpeed: 1.0, phaseX: 4.6, phaseY: 1.1),
-        .init(baseX: 0.48, baseY: 0.38, radius: 0.85, baseOpacity: 0.84, wanderX: 8.5, wanderY: 3.0, speedX: 0.23, speedY: -0.20, twinkleSpeed: 1.6, phaseX: 2.5, phaseY: 5.0),
-        .init(baseX: 0.51, baseY: 0.61, radius: 0.95, baseOpacity: 0.86, wanderX: 6.0, wanderY: 2.8, speedX: -0.27, speedY: -0.23, twinkleSpeed: 1.3, phaseX: 5.3, phaseY: 0.9),
-        .init(baseX: 0.55, baseY: 0.28, radius: 0.70, baseOpacity: 0.66, wanderX: 7.0, wanderY: 2.5, speedX: 0.32, speedY: 0.27, twinkleSpeed: 1.7, phaseX: 1.9, phaseY: 3.8),
-        .init(baseX: 0.62, baseY: 0.52, radius: 0.80, baseOpacity: 0.80, wanderX: 8.0, wanderY: 3.5, speedX: -0.22, speedY: 0.30, twinkleSpeed: 1.1, phaseX: 3.2, phaseY: 2.7),
-        .init(baseX: 0.66, baseY: 0.60, radius: 0.85, baseOpacity: 0.84, wanderX: 6.5, wanderY: 3.0, speedX: 0.20, speedY: -0.29, twinkleSpeed: 1.4, phaseX: 0.3, phaseY: 4.1),
-        .init(baseX: 0.76, baseY: 0.44, radius: 1.25, baseOpacity: 0.95, wanderX: 7.5, wanderY: 3.4, speedX: -0.25, speedY: -0.19, twinkleSpeed: 0.85, phaseX: 4.9, phaseY: 1.5),
-        .init(baseX: 0.85, baseY: 0.32, radius: 0.70, baseOpacity: 0.64, wanderX: 5.5, wanderY: 2.6, speedX: 0.28, speedY: 0.24, twinkleSpeed: 1.5, phaseX: 1.4, phaseY: 5.4),
-        .init(baseX: 0.91, baseY: 0.54, radius: 0.90, baseOpacity: 0.78, wanderX: 5.0, wanderY: 3.0, speedX: -0.20, speedY: 0.22, twinkleSpeed: 1.2, phaseX: 3.6, phaseY: 0.2),
+    private struct DustSpec {
+        let startU: Double
+        let baseY: Double
+        let radius: CGFloat     // ultra-fine pinpoint radius in pt
+        let baseOpacity: Double
+        let driftSpeed: Double
+        let waveAmp: CGFloat
+        let waveSpeed: Double
+        let twinkleSpeed: Double
+        let phase: Double
+    }
+
+    private struct GlintSpec {
+        let startU: Double
+        let baseY: Double
+        let armLength: CGFloat  // max 4-point star ray length in pt
+        let driftSpeed: Double
+        let waveAmp: CGFloat
+        let pulseSpeed: Double
+        let phase: Double
+    }
+
+    // Far background bokeh motes for atmospheric glass depth.
+    private static let bokehMotes: [BokehSpec] = [
+        .init(startU: 0.12, baseY: 0.36, radius: 3.4, opacity: 0.18, driftSpeed: 0.018, waveAmp: 1.5, waveSpeed: 0.45, phase: 0.4, useSecondaryAurora: false),
+        .init(startU: 0.28, baseY: 0.68, radius: 2.8, opacity: 0.15, driftSpeed: 0.022, waveAmp: 1.8, waveSpeed: 0.38, phase: 1.9, useSecondaryAurora: true),
+        .init(startU: 0.46, baseY: 0.30, radius: 3.8, opacity: 0.16, driftSpeed: 0.016, waveAmp: 1.4, waveSpeed: 0.52, phase: 3.1, useSecondaryAurora: true),
+        .init(startU: 0.63, baseY: 0.64, radius: 3.1, opacity: 0.19, driftSpeed: 0.024, waveAmp: 1.6, waveSpeed: 0.41, phase: 4.5, useSecondaryAurora: false),
+        .init(startU: 0.79, baseY: 0.40, radius: 2.6, opacity: 0.14, driftSpeed: 0.020, waveAmp: 1.3, waveSpeed: 0.48, phase: 2.3, useSecondaryAurora: true),
+        .init(startU: 0.92, baseY: 0.58, radius: 3.2, opacity: 0.16, driftSpeed: 0.019, waveAmp: 1.5, waveSpeed: 0.36, phase: 5.4, useSecondaryAurora: false),
+    ]
+
+    // Midground ultra-fine micro-stardust pinpoints drifting gently toward the thumb.
+    private static let microDust: [DustSpec] = [
+        .init(startU: 0.05, baseY: 0.44, radius: 0.42, baseOpacity: 0.34, driftSpeed: 0.032, waveAmp: 1.6, waveSpeed: 0.62, twinkleSpeed: 1.35, phase: 0.3),
+        .init(startU: 0.11, baseY: 0.68, radius: 0.54, baseOpacity: 0.42, driftSpeed: 0.038, waveAmp: 1.9, waveSpeed: 0.54, twinkleSpeed: 1.15, phase: 1.7),
+        .init(startU: 0.17, baseY: 0.28, radius: 0.38, baseOpacity: 0.28, driftSpeed: 0.029, waveAmp: 1.3, waveSpeed: 0.71, twinkleSpeed: 1.65, phase: 2.9),
+        .init(startU: 0.23, baseY: 0.54, radius: 0.48, baseOpacity: 0.38, driftSpeed: 0.042, waveAmp: 1.8, waveSpeed: 0.48, twinkleSpeed: 1.25, phase: 4.1),
+        .init(startU: 0.29, baseY: 0.36, radius: 0.58, baseOpacity: 0.46, driftSpeed: 0.035, waveAmp: 2.0, waveSpeed: 0.59, twinkleSpeed: 0.95, phase: 0.9),
+        .init(startU: 0.34, baseY: 0.72, radius: 0.40, baseOpacity: 0.30, driftSpeed: 0.045, waveAmp: 1.4, waveSpeed: 0.67, twinkleSpeed: 1.50, phase: 5.2),
+        .init(startU: 0.40, baseY: 0.46, radius: 0.52, baseOpacity: 0.40, driftSpeed: 0.031, waveAmp: 1.7, waveSpeed: 0.52, twinkleSpeed: 1.10, phase: 2.2),
+        .init(startU: 0.45, baseY: 0.24, radius: 0.44, baseOpacity: 0.32, driftSpeed: 0.039, waveAmp: 1.2, waveSpeed: 0.64, twinkleSpeed: 1.40, phase: 3.6),
+        .init(startU: 0.51, baseY: 0.62, radius: 0.60, baseOpacity: 0.45, driftSpeed: 0.034, waveAmp: 2.1, waveSpeed: 0.46, twinkleSpeed: 1.05, phase: 1.1),
+        .init(startU: 0.57, baseY: 0.38, radius: 0.42, baseOpacity: 0.34, driftSpeed: 0.044, waveAmp: 1.6, waveSpeed: 0.58, twinkleSpeed: 1.55, phase: 4.8),
+        .init(startU: 0.62, baseY: 0.74, radius: 0.46, baseOpacity: 0.36, driftSpeed: 0.030, waveAmp: 1.5, waveSpeed: 0.69, twinkleSpeed: 1.20, phase: 0.6),
+        .init(startU: 0.68, baseY: 0.48, radius: 0.56, baseOpacity: 0.44, driftSpeed: 0.037, waveAmp: 1.8, waveSpeed: 0.51, twinkleSpeed: 1.30, phase: 3.0),
+        .init(startU: 0.74, baseY: 0.28, radius: 0.38, baseOpacity: 0.28, driftSpeed: 0.046, waveAmp: 1.3, waveSpeed: 0.63, twinkleSpeed: 1.60, phase: 5.7),
+        .init(startU: 0.79, baseY: 0.60, radius: 0.50, baseOpacity: 0.40, driftSpeed: 0.033, waveAmp: 1.9, waveSpeed: 0.55, twinkleSpeed: 1.15, phase: 2.4),
+        .init(startU: 0.85, baseY: 0.40, radius: 0.44, baseOpacity: 0.34, driftSpeed: 0.040, waveAmp: 1.5, waveSpeed: 0.66, twinkleSpeed: 1.45, phase: 4.3),
+        .init(startU: 0.90, baseY: 0.68, radius: 0.52, baseOpacity: 0.38, driftSpeed: 0.036, waveAmp: 1.7, waveSpeed: 0.49, twinkleSpeed: 1.25, phase: 1.5),
+        .init(startU: 0.95, baseY: 0.34, radius: 0.40, baseOpacity: 0.30, driftSpeed: 0.041, waveAmp: 1.4, waveSpeed: 0.61, twinkleSpeed: 1.50, phase: 3.8),
+        .init(startU: 0.48, baseY: 0.52, radius: 0.36, baseOpacity: 0.26, driftSpeed: 0.048, waveAmp: 1.6, waveSpeed: 0.74, twinkleSpeed: 1.70, phase: 5.0),
+    ]
+
+    // Rare hero 4-point diamond glints that bloom momentarily when caught by the sheen.
+    private static let heroGlints: [GlintSpec] = [
+        .init(startU: 0.18, baseY: 0.42, armLength: 3.4, driftSpeed: 0.025, waveAmp: 1.4, pulseSpeed: 0.72, phase: 0.8),
+        .init(startU: 0.44, baseY: 0.58, armLength: 4.1, driftSpeed: 0.029, waveAmp: 1.6, pulseSpeed: 0.64, phase: 2.7),
+        .init(startU: 0.69, baseY: 0.36, armLength: 3.8, driftSpeed: 0.023, waveAmp: 1.5, pulseSpeed: 0.78, phase: 4.4),
+        .init(startU: 0.88, baseY: 0.52, armLength: 3.2, driftSpeed: 0.027, waveAmp: 1.3, pulseSpeed: 0.68, phase: 1.6),
     ]
 
     var body: some View {
@@ -4799,114 +4844,350 @@ private struct ReasoningMaxStarlightTrack: View {
         let bounds = CGRect(origin: .zero, size: size)
         let palette = brandColor.starlightPalette
 
-        // 1. Deep cosmic base gradient across the track.
+        // 1. Deep jewel-toned base gradient with directional energy toward the thumb.
         context.fill(
             Path(bounds),
             with: .linearGradient(
                 Gradient(stops: palette.baseStops),
-                startPoint: CGPoint(x: 0, y: size.height * 0.5),
-                endPoint: CGPoint(x: size.width, y: size.height * 0.5)
+                startPoint: CGPoint(x: 0, y: size.height * 0.32),
+                endPoint: CGPoint(x: size.width, y: size.height * 0.68)
             )
         )
 
-        // 2. Smooth chromatic shimmer pulse sweeping continuously from left to right.
-        let shimmerPeriod = 2.8
-        let shimmerProgress: Double
-        if animated {
-            let raw = (time / shimmerPeriod).truncatingRemainder(dividingBy: 1.0)
-            shimmerProgress = raw < 0 ? raw + 1.0 : raw
-        } else {
-            shimmerProgress = 0.52
+        // 2. Slow-breathing volumetric aurora clouds blended additively for inner crystal depth.
+        context.drawLayer { auroraLayer in
+            auroraLayer.blendMode = .plusLighter
+
+            let aX = animated
+                ? size.width * (0.28 + 0.14 * CGFloat(sin(time * 0.41 + 0.3)))
+                : size.width * 0.30
+            let aY = animated
+                ? size.height * (0.28 + 0.20 * CGFloat(cos(time * 0.33 + 1.1)))
+                : size.height * 0.28
+            let aRadius = max(size.width * 0.40, size.height * 1.9)
+            auroraLayer.fill(
+                Path(bounds),
+                with: .radialGradient(
+                    Gradient(stops: [
+                        .init(color: palette.auroraA.opacity(0.28), location: 0.0),
+                        .init(color: palette.auroraA.opacity(0.09), location: 0.52),
+                        .init(color: palette.auroraA.opacity(0.0), location: 1.0),
+                    ]),
+                    center: CGPoint(x: aX, y: aY),
+                    startRadius: 0,
+                    endRadius: aRadius
+                )
+            )
+
+            let bX = animated
+                ? size.width * (0.68 + 0.12 * CGFloat(cos(time * 0.37 + 1.8)))
+                : size.width * 0.70
+            let bY = animated
+                ? size.height * (0.76 + 0.18 * CGFloat(sin(time * 0.29 + 0.6)))
+                : size.height * 0.74
+            let bRadius = max(size.width * 0.36, size.height * 1.7)
+            auroraLayer.fill(
+                Path(bounds),
+                with: .radialGradient(
+                    Gradient(stops: [
+                        .init(color: palette.auroraB.opacity(0.26), location: 0.0),
+                        .init(color: palette.auroraB.opacity(0.08), location: 0.55),
+                        .init(color: palette.auroraB.opacity(0.0), location: 1.0),
+                    ]),
+                    center: CGPoint(x: bX, y: bY),
+                    startRadius: 0,
+                    endRadius: bRadius
+                )
+            )
+
+            // Soft energy pool behind the white thumb at the max end.
+            let thumbGlowCenter = CGPoint(x: size.width - thumbDiameter * 0.52, y: size.height * 0.5)
+            auroraLayer.fill(
+                Path(bounds),
+                with: .radialGradient(
+                    Gradient(stops: [
+                        .init(color: palette.sheenTint.opacity(0.20), location: 0.0),
+                        .init(color: palette.auroraB.opacity(0.08), location: 0.55),
+                        .init(color: palette.auroraB.opacity(0.0), location: 1.0),
+                    ]),
+                    center: thumbGlowCenter,
+                    startRadius: 0,
+                    endRadius: thumbDiameter * 1.35
+                )
+            )
         }
 
-        let bandHalfWidth = size.width * 0.44
-        let travelStart = -bandHalfWidth * 1.15
-        let travelEnd = size.width + bandHalfWidth * 1.15
-        let shimmerCenterX = travelStart + CGFloat(shimmerProgress) * (travelEnd - travelStart)
-
+        // 3. Convex crystal shading: whisper-thin top specular + velvety bottom depth.
         context.fill(
             Path(bounds),
             with: .linearGradient(
                 Gradient(stops: [
-                    .init(color: palette.shimmerEdge.opacity(0.0), location: 0.00),
-                    .init(color: palette.shimmerEdge.opacity(0.45), location: 0.26),
-                    .init(color: palette.shimmerCore.opacity(0.82), location: 0.50),
-                    .init(color: palette.shimmerEdge.opacity(0.45), location: 0.74),
-                    .init(color: palette.shimmerEdge.opacity(0.0), location: 1.00),
-                ]),
-                startPoint: CGPoint(x: shimmerCenterX - bandHalfWidth, y: size.height * 0.25),
-                endPoint: CGPoint(x: shimmerCenterX + bandHalfWidth, y: size.height * 0.75)
-            )
-        )
-
-        // Subtle vertical depth shading so the pill feels plush and smooth.
-        context.fill(
-            Path(bounds),
-            with: .linearGradient(
-                Gradient(stops: [
-                    .init(color: Color.white.opacity(0.07), location: 0.0),
-                    .init(color: Color.clear, location: 0.36),
-                    .init(color: Color.clear, location: 0.70),
-                    .init(color: Color.black.opacity(0.14), location: 1.0),
+                    .init(color: Color.white.opacity(0.16), location: 0.00),
+                    .init(color: Color.white.opacity(0.04), location: 0.14),
+                    .init(color: Color.clear, location: 0.30),
+                    .init(color: Color.clear, location: 0.68),
+                    .init(color: Color.black.opacity(0.24), location: 1.00),
                 ]),
                 startPoint: CGPoint(x: 0, y: 0),
                 endPoint: CGPoint(x: 0, y: size.height)
             )
         )
 
-        // 3. Slowly, independently wandering starlight particles.
-        let leftInset: CGFloat = 10
-        let rightInset: CGFloat = thumbDiameter + 3
+        // 4. Cadenced optical specular sheen (eased glide + calm resting breath).
+        let sheenCycle = 4.4
+        let sweepFraction = 0.56
+        let sheenProgress: Double
+        let sheenEnvelope: Double
+        if animated {
+            let raw = (time / sheenCycle).truncatingRemainder(dividingBy: 1.0)
+            let cyclePhase = raw < 0 ? raw + 1.0 : raw
+            if cyclePhase < sweepFraction {
+                let u = cyclePhase / sweepFraction
+                sheenProgress = 0.5 - 0.5 * cos(Double.pi * u)
+                sheenEnvelope = sin(Double.pi * u)
+            } else {
+                sheenProgress = 1.0
+                sheenEnvelope = 0.0
+            }
+        } else {
+            sheenProgress = 0.54
+            sheenEnvelope = 0.65
+        }
+
+        let bloomHalfWidth = size.width * 0.24
+        let filamentHalfWidth = size.width * 0.085
+        let travelStart = -bloomHalfWidth * 1.15
+        let travelEnd = size.width + bloomHalfWidth * 1.15
+        let sheenCenterX = travelStart + CGFloat(sheenProgress) * (travelEnd - travelStart)
+
+        if sheenEnvelope > 0.005 {
+            context.drawLayer { sheenLayer in
+                sheenLayer.blendMode = .plusLighter
+
+                // Soft chromatic caustic bloom.
+                sheenLayer.fill(
+                    Path(bounds),
+                    with: .linearGradient(
+                        Gradient(stops: [
+                            .init(color: palette.sheenTint.opacity(0.0), location: 0.00),
+                            .init(color: palette.sheenTint.opacity(0.10 * sheenEnvelope), location: 0.28),
+                            .init(color: palette.sheenTint.opacity(0.26 * sheenEnvelope), location: 0.50),
+                            .init(color: palette.sheenTint.opacity(0.10 * sheenEnvelope), location: 0.72),
+                            .init(color: palette.sheenTint.opacity(0.0), location: 1.00),
+                        ]),
+                        startPoint: CGPoint(x: sheenCenterX - bloomHalfWidth, y: size.height * 0.10),
+                        endPoint: CGPoint(x: sheenCenterX + bloomHalfWidth, y: size.height * 0.90)
+                    )
+                )
+
+                // Razor-fine pearlescent glass specular filament.
+                let filamentCenterX = sheenCenterX + 2.5
+                sheenLayer.fill(
+                    Path(bounds),
+                    with: .linearGradient(
+                        Gradient(stops: [
+                            .init(color: Color.white.opacity(0.0), location: 0.00),
+                            .init(color: palette.sheenTint.opacity(0.12 * sheenEnvelope), location: 0.30),
+                            .init(color: Color.white.opacity(0.32 * sheenEnvelope), location: 0.50),
+                            .init(color: palette.sheenTint.opacity(0.12 * sheenEnvelope), location: 0.70),
+                            .init(color: Color.white.opacity(0.0), location: 1.00),
+                        ]),
+                        startPoint: CGPoint(x: filamentCenterX - filamentHalfWidth, y: size.height * 0.05),
+                        endPoint: CGPoint(x: filamentCenterX + filamentHalfWidth, y: size.height * 0.95)
+                    )
+                )
+            }
+        }
+
+        // 5. Three-tier depth-of-field micro-stardust & reactive diamond glints.
+        let leftInset: CGFloat = 8
+        let rightInset: CGFloat = thumbDiameter + 2
         let usableWidth = max(1, size.width - leftInset - rightInset)
-        let verticalInset: CGFloat = 4.5
+        let verticalInset: CGFloat = 4.0
         let usableHeight = max(1, size.height - verticalInset * 2)
 
-        for star in Self.stars {
-            let anchorX = leftInset + CGFloat(star.baseX) * usableWidth
-            let anchorY = verticalInset + CGFloat(star.baseY) * usableHeight
+        context.drawLayer { particleLayer in
+            particleLayer.blendMode = .plusLighter
 
-            let offsetX: CGFloat
-            let offsetY: CGFloat
-            if animated {
-                offsetX = CGFloat(sin(time * star.speedX + star.phaseX)) * star.wanderX
-                    + CGFloat(cos(time * star.speedX * 0.57 + star.phaseY)) * (star.wanderX * 0.42)
-                offsetY = CGFloat(cos(time * star.speedY + star.phaseY)) * star.wanderY
-                    + CGFloat(sin(time * star.speedY * 0.63 + star.phaseX)) * (star.wanderY * 0.42)
-            } else {
-                offsetX = 0
-                offsetY = 0
+            // 5a. Far bokeh motes (soft out-of-focus luminous wisps).
+            for mote in Self.bokehMotes {
+                let u = Self.wrappedUnit(mote.startU + (animated ? time * mote.driftSpeed : 0))
+                let edgeFade = Self.edgeFade(u, margin: 0.16)
+                let x = leftInset + CGFloat(u) * usableWidth
+                let waveY = animated ? CGFloat(sin(time * mote.waveSpeed + mote.phase)) * mote.waveAmp : 0
+                let y = min(max(verticalInset + CGFloat(mote.baseY) * usableHeight + waveY, 3), size.height - 3)
+
+                let alpha = mote.opacity * edgeFade
+                guard alpha > 0.01 else { continue }
+
+                let tint = mote.useSecondaryAurora ? palette.auroraB : palette.sparkTint
+                let rect = CGRect(x: x - mote.radius, y: y - mote.radius, width: mote.radius * 2, height: mote.radius * 2)
+                particleLayer.fill(
+                    Path(ellipseIn: rect),
+                    with: .radialGradient(
+                        Gradient(stops: [
+                            .init(color: tint.opacity(alpha), location: 0.0),
+                            .init(color: tint.opacity(alpha * 0.35), location: 0.5),
+                            .init(color: tint.opacity(0.0), location: 1.0),
+                        ]),
+                        center: CGPoint(x: x, y: y),
+                        startRadius: 0,
+                        endRadius: mote.radius
+                    )
+                )
             }
 
-            let x = min(max(anchorX + offsetX, leftInset - 2), size.width - rightInset + 2)
-            let y = min(max(anchorY + offsetY, 3), size.height - 3)
+            // 5b. Midground fine micro-stardust pinpoints.
+            for dust in Self.microDust {
+                let u = Self.wrappedUnit(dust.startU + (animated ? time * dust.driftSpeed : 0))
+                let edgeFade = Self.edgeFade(u, margin: 0.13)
+                let x = leftInset + CGFloat(u) * usableWidth
+                let waveY = animated ? CGFloat(sin(time * dust.waveSpeed + dust.phase)) * dust.waveAmp : 0
+                let y = min(max(verticalInset + CGFloat(dust.baseY) * usableHeight + waveY, 2.5), size.height - 2.5)
 
-            let twinkle = animated
-                ? (0.45 + 0.55 * (0.5 + 0.5 * sin(time * star.twinkleSpeed + star.phaseX)))
-                : 0.88
-            let shimmerDist = abs(x - shimmerCenterX)
-            let shimmerBoost = 1.0 + 0.28 * exp(-pow(Double(shimmerDist / max(1, bandHalfWidth * 0.55)), 2))
-            let alpha = min(1.0, star.baseOpacity * twinkle * shimmerBoost)
-            guard alpha > 0.02 else { continue }
+                let twinkle = animated
+                    ? (0.48 + 0.52 * (0.5 + 0.5 * sin(time * dust.twinkleSpeed + dust.phase)))
+                    : 0.80
+                let sheenDist = abs(x - sheenCenterX)
+                let sheenCatch = sheenEnvelope * exp(-pow(Double(sheenDist / max(1, bloomHalfWidth * 0.52)), 2))
+                let alpha = min(1.0, (dust.baseOpacity * twinkle + 0.52 * sheenCatch) * edgeFade)
+                guard alpha > 0.02 else { continue }
 
-            // Tight, delicate halo around each crisp star point.
-            let haloRadius = star.radius * 1.95
-            let haloRect = CGRect(x: x - haloRadius, y: y - haloRadius, width: haloRadius * 2, height: haloRadius * 2)
-            context.fill(
-                Path(ellipseIn: haloRect),
-                with: .radialGradient(
-                    Gradient(stops: [
-                        .init(color: Color.white.opacity(0.22 * alpha), location: 0.0),
-                        .init(color: Color.white.opacity(0.0), location: 1.0),
-                    ]),
-                    center: CGPoint(x: x, y: y),
-                    startRadius: 0,
-                    endRadius: haloRadius
+                let haloRadius = dust.radius * (3.0 + CGFloat(sheenCatch) * 1.6)
+                let haloRect = CGRect(x: x - haloRadius, y: y - haloRadius, width: haloRadius * 2, height: haloRadius * 2)
+                particleLayer.fill(
+                    Path(ellipseIn: haloRect),
+                    with: .radialGradient(
+                        Gradient(stops: [
+                            .init(color: palette.sparkTint.opacity(0.36 * alpha), location: 0.0),
+                            .init(color: palette.sparkTint.opacity(0.0), location: 1.0),
+                        ]),
+                        center: CGPoint(x: x, y: y),
+                        startRadius: 0,
+                        endRadius: haloRadius
+                    )
                 )
-            )
 
-            let coreRect = CGRect(x: x - star.radius, y: y - star.radius, width: star.radius * 2, height: star.radius * 2)
-            context.fill(Path(ellipseIn: coreRect), with: .color(Color.white.opacity(alpha)))
+                let coreRadius = dust.radius * (1.0 + CGFloat(sheenCatch) * 0.25)
+                let coreRect = CGRect(x: x - coreRadius, y: y - coreRadius, width: coreRadius * 2, height: coreRadius * 2)
+                particleLayer.fill(Path(ellipseIn: coreRect), with: .color(Color.white.opacity(0.90 * alpha)))
+            }
+
+            // 5c. Rare 4-point diamond starlight glints that bloom momentarily in the light.
+            for (index, glint) in Self.heroGlints.enumerated() {
+                let u = Self.wrappedUnit(glint.startU + (animated ? time * glint.driftSpeed : 0))
+                let edgeFade = Self.edgeFade(u, margin: 0.14)
+                let x = leftInset + CGFloat(u) * usableWidth
+                let waveY = animated ? CGFloat(sin(time * 0.52 + glint.phase)) * glint.waveAmp : 0
+                let y = min(max(verticalInset + CGFloat(glint.baseY) * usableHeight + waveY, 3.5), size.height - 3.5)
+
+                let sheenDist = abs(x - sheenCenterX)
+                let sheenCatch = sheenEnvelope * exp(-pow(Double(sheenDist / max(1, bloomHalfWidth * 0.45)), 2))
+                let naturalPulse: Double
+                if animated {
+                    let wave = max(0.0, sin(time * glint.pulseSpeed + glint.phase))
+                    naturalPulse = pow(wave, 5.0) * 0.65
+                } else {
+                    naturalPulse = index == 1 ? 0.78 : 0.18
+                }
+                let flare = min(1.0, max(sheenCatch * 0.95, naturalPulse)) * edgeFade
+                let restingAlpha = 0.24 * edgeFade
+
+                // Soft bloom around the glint.
+                let glowRadius = 1.6 + CGFloat(flare) * glint.armLength * 0.95
+                let glowRect = CGRect(x: x - glowRadius, y: y - glowRadius, width: glowRadius * 2, height: glowRadius * 2)
+                particleLayer.fill(
+                    Path(ellipseIn: glowRect),
+                    with: .radialGradient(
+                        Gradient(stops: [
+                            .init(color: palette.sheenTint.opacity((0.18 + 0.34 * flare) * edgeFade), location: 0.0),
+                            .init(color: palette.sheenTint.opacity(0.0), location: 1.0),
+                        ]),
+                        center: CGPoint(x: x, y: y),
+                        startRadius: 0,
+                        endRadius: glowRadius
+                    )
+                )
+
+                // Tapered 4-point diamond star rays when blooming.
+                if flare > 0.12 {
+                    let arm = glint.armLength * CGFloat(0.35 + 0.65 * flare)
+                    let waist = max(0.28, arm * 0.11)
+                    let starPath = Self.fourPointStarPath(center: CGPoint(x: x, y: y), arm: arm, waist: waist)
+                    particleLayer.fill(starPath, with: .color(Color.white.opacity(0.88 * flare)))
+                }
+
+                // Crisp pinpoint core.
+                let coreRadius: CGFloat = 0.46 + CGFloat(flare) * 0.24
+                let coreRect = CGRect(x: x - coreRadius, y: y - coreRadius, width: coreRadius * 2, height: coreRadius * 2)
+                particleLayer.fill(
+                    Path(ellipseIn: coreRect),
+                    with: .color(Color.white.opacity(min(1.0, restingAlpha + flare * 0.85)))
+                )
+            }
         }
+
+        // 6. Inlaid glass bezel rim + traveling specular edge glint synced with the sheen.
+        let rimRect = bounds.insetBy(dx: 0.45, dy: 0.45)
+        let rimPath = Path(roundedRect: rimRect, cornerRadius: rimRect.height / 2)
+        context.stroke(
+            rimPath,
+            with: .linearGradient(
+                Gradient(stops: [
+                    .init(color: Color.white.opacity(0.30), location: 0.00),
+                    .init(color: Color.white.opacity(0.05), location: 0.45),
+                    .init(color: palette.sheenTint.opacity(0.18), location: 1.00),
+                ]),
+                startPoint: CGPoint(x: 0, y: 0),
+                endPoint: CGPoint(x: 0, y: size.height)
+            ),
+            lineWidth: 0.85
+        )
+
+        if sheenEnvelope > 0.01 {
+            let rimGlintHalf = size.width * 0.16
+            context.drawLayer { rimLayer in
+                rimLayer.blendMode = .plusLighter
+                rimLayer.stroke(
+                    rimPath,
+                    with: .linearGradient(
+                        Gradient(stops: [
+                            .init(color: Color.white.opacity(0.0), location: 0.00),
+                            .init(color: palette.sheenTint.opacity(0.26 * sheenEnvelope), location: 0.30),
+                            .init(color: Color.white.opacity(0.56 * sheenEnvelope), location: 0.50),
+                            .init(color: palette.sheenTint.opacity(0.26 * sheenEnvelope), location: 0.70),
+                            .init(color: Color.white.opacity(0.0), location: 1.00),
+                        ]),
+                        startPoint: CGPoint(x: sheenCenterX - rimGlintHalf, y: 0),
+                        endPoint: CGPoint(x: sheenCenterX + rimGlintHalf, y: 0)
+                    ),
+                    lineWidth: 0.95
+                )
+            }
+        }
+    }
+
+    private static func wrappedUnit(_ value: Double) -> Double {
+        let r = value.truncatingRemainder(dividingBy: 1.0)
+        return r < 0 ? r + 1.0 : r
+    }
+
+    private static func edgeFade(_ u: Double, margin: Double) -> Double {
+        let left = min(1.0, max(0.0, u / margin))
+        let right = min(1.0, max(0.0, (1.0 - u) / margin))
+        let t = min(left, right)
+        return t * t * (3.0 - 2.0 * t)
+    }
+
+    private static func fourPointStarPath(center: CGPoint, arm: CGFloat, waist: CGFloat) -> Path {
+        var path = Path()
+        path.move(to: CGPoint(x: center.x, y: center.y - arm))
+        path.addQuadCurve(to: CGPoint(x: center.x + arm, y: center.y), control: CGPoint(x: center.x + waist, y: center.y - waist))
+        path.addQuadCurve(to: CGPoint(x: center.x, y: center.y + arm), control: CGPoint(x: center.x + waist, y: center.y + waist))
+        path.addQuadCurve(to: CGPoint(x: center.x - arm, y: center.y), control: CGPoint(x: center.x - waist, y: center.y + waist))
+        path.addQuadCurve(to: CGPoint(x: center.x, y: center.y - arm), control: CGPoint(x: center.x - waist, y: center.y - waist))
+        path.closeSubpath()
+        return path
     }
 }
 
