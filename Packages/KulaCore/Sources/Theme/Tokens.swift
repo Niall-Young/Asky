@@ -138,20 +138,6 @@ public enum Radius {
     public static func isCapsule(_ name: String) -> Bool { name == "radius99999" }
 }
 
-public enum BorderWidth {
-    public static let values: [String: Double] = ["borderWidth0": 0, "borderWidth1": 1, "borderWidth2": 2]
-}
-
-public enum OpacityToken {
-    /// Figma `disabled = 30` (percent) normalized.
-    public static let disabled: Double = 0.30
-}
-
-public enum TypeLanguage: String, Sendable {
-    case english, chinese
-    public var fontFamily: String { self == .english ? "SF Pro" : "PingFang SC" }
-}
-
 public enum LineHeightMode: String, Sendable {
     case `default` = "Default"
     case paragraph = "Paragraph"
@@ -189,7 +175,6 @@ public struct TextStyle: Sendable, Hashable {
 
 public enum WindowMetrics {
     public static let launcherWidth: Double = 640
-    public static let launcherMaxHeight: Double = 640
     public static let agentWidth: Double = 560
     public static let agentInitialSize = (width: agentWidth, height: 680.0)
     public static let agentMinSize = agentInitialSize

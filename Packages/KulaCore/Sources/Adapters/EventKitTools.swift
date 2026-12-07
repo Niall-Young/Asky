@@ -42,9 +42,6 @@ public final class EventKitBridge: @unchecked Sendable {
     public var calendarAuthorized: Bool { EKEventStore.authorizationStatus(for: .event) == .fullAccess }
     public var remindersAuthorized: Bool { EKEventStore.authorizationStatus(for: .reminder) == .fullAccess }
 
-    public func requestCalendar() async -> Bool { (try? await store.requestFullAccessToEvents()) ?? false }
-    public func requestReminders() async -> Bool { (try? await store.requestFullAccessToReminders()) ?? false }
-
     func requireCalendar() throws {
         guard calendarAuthorized else { throw ToolError(.permissionDenied, CoreLocalization.text("未获得日历完全访问权限")) }
     }

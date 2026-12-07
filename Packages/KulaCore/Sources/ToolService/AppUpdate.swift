@@ -55,7 +55,7 @@ public enum AppUpdateError: LocalizedError, Equatable {
     }
 }
 
-enum AppUpdate {
+public enum AppUpdate {
     static let repository = "Niall-Young/Asky"
     static let latestReleaseURL = URL(string: "https://api.github.com/repos/\(repository)/releases/latest")!
     static let latestPageURL = URL(string: "https://github.com/\(repository)/releases/latest")!
@@ -186,7 +186,7 @@ enum AppUpdate {
         return base
     }
 
-    static func isCancellation(_ error: Error) -> Bool {
+    public static func isCancellation(_ error: Error) -> Bool {
         if error is CancellationError { return true }
         if let urlError = error as? URLError, urlError.code == .cancelled { return true }
         return false

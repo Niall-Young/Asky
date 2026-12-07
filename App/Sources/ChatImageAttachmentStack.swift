@@ -72,34 +72,3 @@ struct ChatImageAttachmentStack: View {
         }
     }
 }
-
-#if DEBUG
-@MainActor
-enum ChatImageAttachmentPreview {
-    private static var window: NSWindow?
-
-    static func run() {
-        let args = CommandLine.arguments
-        guard let index = args.firstIndex(of: "--test-image-attachments"),
-              args.indices.contains(index + 1) else { return }
-        let path = args[index + 1]
-        let attachments = (0..<6).map { index in
-            AttachmentRef(id: "preview-\(index)", kind: .image, path: path,
-                          mimeType: "image/png", byteSize: 0, temporary: false)
-        }
-        let panel = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 560, height: 320),
-                             styleMask: [.titled, .closable], backing: .buffered, defer: false)
-        panel.title = "Asky"
-        panel.appearance = NSAppearance(named: args.contains("--preview-dark") ? .darkAqua : .aqua)
-        panel.contentView = NSHostingView(rootView: VStack(alignment: .trailing, spacing: 20) {
-            ChatImageAttachmentStack(attachments: Array(attachments.prefix(3)))
-            ChatImageAttachmentStack(attachments: attachments)
-        }.padding(32))
-        window = panel
-        NSApp.setActivationPolicy(.regular)
-        panel.center()
-        panel.makeKeyAndOrderFront(nil)
-        NSApp.activate()
-    }
-}
-#endif

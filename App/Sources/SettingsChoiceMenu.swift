@@ -26,7 +26,6 @@ enum SettingsChoiceLayout {
     static let edgeMargin: CGFloat = 12
     static let openAnimationDuration: TimeInterval = 0.28
     static let closeAnimationDuration: TimeInterval = 0.22
-    static let animationDuration: TimeInterval = openAnimationDuration
     static let openFrameDelay: TimeInterval = 0.016
     static let closeTeardownDelay: TimeInterval = closeAnimationDuration + 0.04
 
@@ -109,41 +108,13 @@ struct SettingsChoiceMenuPlacement: Equatable {
             ? SettingsChoiceLayout.searchHeaderTotalHeight + 4 + rowsHeight + SettingsChoiceLayout.menuPadding
             : rowsHeight + SettingsChoiceLayout.menuPadding * 2
 
-        let topLimit = max(margin, topInset + 8)
-        let spaceBelow = max(triggerRect.height, containerSize.height - margin - triggerRect.minY)
-        let spaceAbove = max(triggerRect.height, triggerRect.maxY - topLimit)
-
-        let expandsUpward: Bool
-        let availableHeight: CGFloat
-        if naturalHeight <= spaceBelow || spaceBelow >= spaceAbove {
-            expandsUpward = false
-            availableHeight = spaceBelow
-        } else {
-            expandsUpward = true
-            availableHeight = spaceAbove
-        }
-
-        let maxHeight = min(availableHeight, SettingsChoiceLayout.maxMenuHeight)
-        let menuHeight = max(triggerRect.height, min(naturalHeight, maxHeight))
-        let isScrollable = naturalHeight > menuHeight + 0.5
-
-        let horizontal: HorizontalAlignment
-        let minX: CGFloat
-        if triggerRect.maxX - menuWidth >= margin {
-            horizontal = .trailing
-            minX = triggerRect.maxX - menuWidth
-        } else if triggerRect.minX + menuWidth <= containerSize.width - margin {
-            horizontal = .leading
-            minX = triggerRect.minX
-        } else {
-            horizontal = .trailing
-            minX = max(margin, min(containerSize.width - margin - menuWidth, triggerRect.maxX - menuWidth))
-        }
-
-        let vertical: VerticalAlignment = expandsUpward ? .bottom : .top
-        let rawMinY = expandsUpward ? (triggerRect.maxY - menuHeight) : triggerRect.minY
-        let minY = max(topLimit, min(containerSize.height - margin - menuHeight, rawMinY))
-
+        let geometry = SettingsMenuGeometry.resolve(
+            triggerRect: triggerRect,
+            containerSize: containerSize,
+            topInset: topInset,
+            menuWidth: menuWidth,
+            naturalHeight: naturalHeight
+        )
         let collapsedWidth = collapsedTriggerWidth(
             options: options,
             selectedIndex: selectedIndex,
@@ -154,10 +125,10 @@ struct SettingsChoiceMenuPlacement: Equatable {
         )
 
         return SettingsChoiceMenuPlacement(
-            menuRect: CGRect(x: round(minX), y: round(minY), width: ceil(menuWidth), height: ceil(menuHeight)),
-            alignment: Alignment(horizontal: horizontal, vertical: vertical),
-            expandsUpward: expandsUpward,
-            isScrollable: isScrollable,
+            menuRect: geometry.menuRect,
+            alignment: geometry.alignment,
+            expandsUpward: geometry.expandsUpward,
+            isScrollable: geometry.isScrollable,
             collapsedTriggerWidth: collapsedWidth
         )
     }
@@ -316,23 +287,7 @@ final class SettingsChoiceAnchorView: NSView {
     }
 
     func resolveWindowPlacement() -> (window: NSWindow, contentView: NSView, rect: CGRect, topInset: CGFloat)? {
-        guard let window, let contentView = window.contentView else { return nil }
-        let inWindow = convert(bounds, to: nil)
-        let inContent = contentView.convert(inWindow, from: nil)
-        let swiftUIRect: CGRect
-        if contentView.isFlipped {
-            swiftUIRect = inContent
-        } else {
-            swiftUIRect = CGRect(
-                x: inContent.minX,
-                y: contentView.bounds.height - inContent.maxY,
-                width: inContent.width,
-                height: inContent.height
-            )
-        }
-        let layoutTopInset = max(0, contentView.bounds.height - window.contentLayoutRect.maxY)
-        let topInset = max(layoutTopInset, contentView.safeAreaInsets.top)
-        return (window, contentView, swiftUIRect, topInset)
+        resolveSettingsMenuWindowPlacement()
     }
 }
 
@@ -850,21 +805,290 @@ final class SettingsChoiceOverlay: NSView {
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
     func containsWindowPoint(_ pointInWindow: NSPoint) -> Bool {
-        let local = convert(pointInWindow, from: nil)
-        let swiftUIPoint = isFlipped
-            ? local
-            : CGPoint(x: local.x, y: bounds.height - local.y)
-        return model.placement.menuRect.contains(swiftUIPoint)
+        containsSettingsMenuWindowPoint(pointInWindow, menuRect: model.placement.menuRect)
     }
 
     override func hitTest(_ point: NSPoint) -> NSView? {
-        guard !model.isClosing else { return nil }
-        let local = convert(point, from: superview)
-        let swiftUIPoint = isFlipped
-            ? local
-            : CGPoint(x: local.x, y: bounds.height - local.y)
-        guard model.placement.menuRect.contains(swiftUIPoint) else { return nil }
+        guard !model.isClosing, containsSettingsMenuSuperviewPoint(point, menuRect: model.placement.menuRect) else { return nil }
         return super.hitTest(point)
+    }
+}
+
+struct SettingsMenuGeometry {
+    let menuRect: CGRect
+    let alignment: Alignment
+    let expandsUpward: Bool
+    let isScrollable: Bool
+
+    static func resolve(
+        triggerRect: CGRect,
+        containerSize: CGSize,
+        topInset: CGFloat,
+        menuWidth: CGFloat,
+        naturalHeight: CGFloat
+    ) -> SettingsMenuGeometry {
+        let margin = SettingsChoiceLayout.edgeMargin
+        let topLimit = max(margin, topInset + 8)
+        let spaceBelow = max(triggerRect.height, containerSize.height - margin - triggerRect.minY)
+        let spaceAbove = max(triggerRect.height, triggerRect.maxY - topLimit)
+
+        let expandsUpward: Bool
+        let availableHeight: CGFloat
+        if naturalHeight <= spaceBelow || spaceBelow >= spaceAbove {
+            expandsUpward = false
+            availableHeight = spaceBelow
+        } else {
+            expandsUpward = true
+            availableHeight = spaceAbove
+        }
+
+        let maxHeight = min(availableHeight, SettingsChoiceLayout.maxMenuHeight)
+        let menuHeight = max(triggerRect.height, min(naturalHeight, maxHeight))
+        let isScrollable = naturalHeight > menuHeight + 0.5
+
+        let horizontal: HorizontalAlignment
+        let minX: CGFloat
+        if triggerRect.maxX - menuWidth >= margin {
+            horizontal = .trailing
+            minX = triggerRect.maxX - menuWidth
+        } else if triggerRect.minX + menuWidth <= containerSize.width - margin {
+            horizontal = .leading
+            minX = triggerRect.minX
+        } else {
+            horizontal = .trailing
+            minX = max(margin, min(containerSize.width - margin - menuWidth, triggerRect.maxX - menuWidth))
+        }
+
+        let vertical: VerticalAlignment = expandsUpward ? .bottom : .top
+        let rawMinY = expandsUpward ? (triggerRect.maxY - menuHeight) : triggerRect.minY
+        let minY = max(topLimit, min(containerSize.height - margin - menuHeight, rawMinY))
+
+        return SettingsMenuGeometry(
+            menuRect: CGRect(x: round(minX), y: round(minY), width: ceil(menuWidth), height: ceil(menuHeight)),
+            alignment: Alignment(horizontal: horizontal, vertical: vertical),
+            expandsUpward: expandsUpward,
+            isScrollable: isScrollable
+        )
+    }
+}
+
+extension NSView {
+    @MainActor
+    func resolveSettingsMenuWindowPlacement() -> (window: NSWindow, contentView: NSView, rect: CGRect, topInset: CGFloat)? {
+        guard let window, let contentView = window.contentView else { return nil }
+        let inWindow = convert(bounds, to: nil)
+        let inContent = contentView.convert(inWindow, from: nil)
+        let swiftUIRect = contentView.isFlipped
+            ? inContent
+            : CGRect(x: inContent.minX, y: contentView.bounds.height - inContent.maxY, width: inContent.width, height: inContent.height)
+        let layoutTopInset = max(0, contentView.bounds.height - window.contentLayoutRect.maxY)
+        return (window, contentView, swiftUIRect, max(layoutTopInset, contentView.safeAreaInsets.top))
+    }
+
+    @MainActor
+    func containsSettingsMenuWindowPoint(_ pointInWindow: NSPoint, menuRect: CGRect) -> Bool {
+        let local = convert(pointInWindow, from: nil)
+        let swiftUIPoint = isFlipped ? local : CGPoint(x: local.x, y: bounds.height - local.y)
+        return menuRect.contains(swiftUIPoint)
+    }
+
+    @MainActor
+    func containsSettingsMenuSuperviewPoint(_ point: NSPoint, menuRect: CGRect) -> Bool {
+        let local = convert(point, from: superview)
+        let swiftUIPoint = isFlipped ? local : CGPoint(x: local.x, y: bounds.height - local.y)
+        return menuRect.contains(swiftUIPoint)
+    }
+}
+
+@MainActor
+final class SettingsMenuSessionController<Overlay: NSView> {
+    final class Session {
+        let id: UUID
+        weak var window: NSWindow?
+        let overlay: Overlay
+        let isClosing: () -> Bool
+        let setClosing: (Bool) -> Void
+        let setExpanded: (Bool) -> Void
+        let containsWindowPoint: (NSPoint) -> Bool
+        let isScrollable: () -> Bool
+        let shouldIgnoreKeyDown: () -> Bool
+        let onMoveHighlight: (Int) -> Void
+        let onConfirm: (Bool) -> Bool
+        let onDismissed: () -> Void
+        var monitor: Any?
+        var observers: [NSObjectProtocol] = []
+
+        init(
+            id: UUID,
+            window: NSWindow,
+            overlay: Overlay,
+            isClosing: @escaping () -> Bool,
+            setClosing: @escaping (Bool) -> Void,
+            setExpanded: @escaping (Bool) -> Void,
+            containsWindowPoint: @escaping (NSPoint) -> Bool,
+            isScrollable: @escaping () -> Bool,
+            shouldIgnoreKeyDown: @escaping () -> Bool,
+            onMoveHighlight: @escaping (Int) -> Void,
+            onConfirm: @escaping (Bool) -> Bool,
+            onDismissed: @escaping () -> Void
+        ) {
+            self.id = id
+            self.window = window
+            self.overlay = overlay
+            self.isClosing = isClosing
+            self.setClosing = setClosing
+            self.setExpanded = setExpanded
+            self.containsWindowPoint = containsWindowPoint
+            self.isScrollable = isScrollable
+            self.shouldIgnoreKeyDown = shouldIgnoreKeyDown
+            self.onMoveHighlight = onMoveHighlight
+            self.onConfirm = onConfirm
+            self.onDismissed = onDismissed
+        }
+    }
+
+    private(set) var activeSession: Session?
+
+    var activeOverlay: Overlay? { activeSession?.overlay }
+
+    func isActive(sessionID: UUID) -> Bool { activeSession?.id == sessionID }
+
+    func mount(session: Session, in contentView: NSView, onOpenChanged: @escaping (Bool) -> Void) {
+        let overlay = session.overlay
+        overlay.frame = contentView.bounds
+        overlay.autoresizingMask = [.width, .height]
+        contentView.addSubview(overlay, positioned: .above, relativeTo: nil)
+        contentView.layoutSubtreeIfNeeded()
+        overlay.displayIfNeeded()
+        CATransaction.flush()
+
+        activeSession = session
+        onOpenChanged(true)
+        installMonitors(for: session)
+
+        if NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+            session.setExpanded(true)
+        } else {
+            let sessionID = session.id
+            DispatchQueue.main.asyncAfter(deadline: .now() + SettingsChoiceLayout.openFrameDelay) { [weak self] in
+                guard let self, self.activeSession?.id == sessionID, !session.isClosing() else { return }
+                withAnimation(SettingsChoiceLayout.openAnimation) {
+                    session.setExpanded(true)
+                }
+            }
+        }
+    }
+
+    func dismiss(sessionID: UUID? = nil, animated: Bool) {
+        guard let session = activeSession else { return }
+        if let sessionID, session.id != sessionID { return }
+        if session.isClosing() {
+            if !animated { teardownImmediately() }
+            return
+        }
+
+        removeMonitors(for: session)
+        let shouldAnimate = animated && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        if !shouldAnimate {
+            teardownImmediately()
+            return
+        }
+
+        session.setClosing(true)
+        withAnimation(SettingsChoiceLayout.closeAnimation) {
+            session.setExpanded(false)
+        }
+        let closingID = session.id
+        DispatchQueue.main.asyncAfter(deadline: .now() + SettingsChoiceLayout.closeTeardownDelay) { [weak self] in
+            guard let self, self.activeSession?.id == closingID else { return }
+            self.teardownImmediately()
+        }
+    }
+
+    func teardownImmediately() {
+        guard let session = activeSession else { return }
+        activeSession = nil
+        removeMonitors(for: session)
+        session.overlay.removeFromSuperview()
+        session.onDismissed()
+    }
+
+    private func installMonitors(for session: Session) {
+        let sessionID = session.id
+        let center = NotificationCenter.default
+        if let window = session.window {
+            let names: [Notification.Name] = [
+                NSWindow.didResignKeyNotification,
+                NSWindow.willCloseNotification,
+                NSWindow.didResizeNotification,
+            ]
+            session.observers = names.map { name in
+                center.addObserver(forName: name, object: window, queue: .main) { [weak self] _ in
+                    MainActor.assumeIsolated { self?.dismiss(sessionID: sessionID, animated: false) }
+                }
+            }
+        }
+
+        session.monitor = NSEvent.addLocalMonitorForEvents(
+            matching: [.leftMouseDown, .rightMouseDown, .scrollWheel, .keyDown]
+        ) { [weak self] event in
+            let consumed: Bool = MainActor.assumeIsolated {
+                guard let self, let current = self.activeSession, current.id == sessionID,
+                      !current.isClosing() else { return false }
+                let sameWindow = event.window != nil && event.window === current.window
+
+                switch event.type {
+                case .leftMouseDown, .rightMouseDown:
+                    if sameWindow && current.containsWindowPoint(event.locationInWindow) { return false }
+                    self.dismiss(sessionID: sessionID, animated: true)
+                    return sameWindow
+
+                case .scrollWheel:
+                    if sameWindow && current.containsWindowPoint(event.locationInWindow) {
+                        return !current.isScrollable()
+                    }
+                    self.dismiss(sessionID: sessionID, animated: true)
+                    return false
+
+                case .keyDown:
+                    guard sameWindow || event.window == nil else { return false }
+                    if current.shouldIgnoreKeyDown() { return false }
+                    switch event.keyCode {
+                    case 53, 48: // Escape, Tab
+                        self.dismiss(sessionID: sessionID, animated: true)
+                        return true
+                    case 126: // Up arrow
+                        current.onMoveHighlight(-1)
+                        return true
+                    case 125: // Down arrow
+                        current.onMoveHighlight(1)
+                        return true
+                    case 36, 76: // Return, Keypad Enter
+                        return current.onConfirm(false)
+                    case 49: // Space
+                        return current.onConfirm(true)
+                    default:
+                        return false
+                    }
+
+                default:
+                    return false
+                }
+            }
+            return consumed ? nil : event
+        }
+    }
+
+    private func removeMonitors(for session: Session) {
+        if let monitor = session.monitor {
+            NSEvent.removeMonitor(monitor)
+            session.monitor = nil
+        }
+        let center = NotificationCenter.default
+        for observer in session.observers {
+            center.removeObserver(observer)
+        }
+        session.observers = []
     }
 }
 
@@ -872,38 +1096,11 @@ final class SettingsChoiceOverlay: NSView {
 final class SettingsChoicePresenter {
     static let shared = SettingsChoicePresenter()
 
-    private final class Session {
-        let id: UUID
-        weak var window: NSWindow?
-        let model: SettingsChoiceOverlayModel
-        let overlay: SettingsChoiceOverlay
-        let onDismissed: () -> Void
-        var monitor: Any?
-        var observers: [NSObjectProtocol] = []
+    private let sessions = SettingsMenuSessionController<SettingsChoiceOverlay>()
 
-        init(
-            model: SettingsChoiceOverlayModel,
-            window: NSWindow,
-            overlay: SettingsChoiceOverlay,
-            onDismissed: @escaping () -> Void
-        ) {
-            self.id = model.id
-            self.window = window
-            self.model = model
-            self.overlay = overlay
-            self.onDismissed = onDismissed
-        }
-    }
+    func isActive(sessionID: UUID) -> Bool { sessions.isActive(sessionID: sessionID) }
 
-    private var activeSession: Session?
-
-    func isActive(sessionID: UUID) -> Bool {
-        activeSession?.id == sessionID
-    }
-
-    var activeOverlay: SettingsChoiceOverlay? {
-        activeSession?.overlay
-    }
+    var activeOverlay: SettingsChoiceOverlay? { sessions.activeOverlay }
 
     @discardableResult
     func present(
@@ -918,11 +1115,8 @@ final class SettingsChoicePresenter {
         guard !options.isEmpty,
               let resolved = anchor.resolveWindowPlacement() else { return nil }
 
-        teardownImmediately()
+        sessions.teardownImmediately()
         SettingsMoreMenuPresenter.shared.dismiss(animated: false)
-
-        let window = resolved.window
-        let contentView = resolved.contentView
 
         let sessionID = UUID()
         let model = SettingsChoiceOverlayModel(
@@ -930,7 +1124,7 @@ final class SettingsChoicePresenter {
             options: options,
             selectedIndex: selectedIndex,
             triggerRect: resolved.rect,
-            containerSize: contentView.bounds.size,
+            containerSize: resolved.contentView.bounds.size,
             topInset: resolved.topInset,
             searchable: searchable,
             searchPlaceholder: searchPlaceholder,
@@ -943,180 +1137,45 @@ final class SettingsChoicePresenter {
         )
 
         let overlay = SettingsChoiceOverlay(model: model)
-        overlay.frame = contentView.bounds
-        overlay.autoresizingMask = [.width, .height]
-        contentView.addSubview(overlay, positioned: .above, relativeTo: nil)
-        contentView.layoutSubtreeIfNeeded()
-        overlay.displayIfNeeded()
-        CATransaction.flush()
-
-        let session = Session(
-            model: model,
+        let window = resolved.window
+        let session = SettingsMenuSessionController<SettingsChoiceOverlay>.Session(
+            id: sessionID,
             window: window,
             overlay: overlay,
+            isClosing: { model.isClosing },
+            setClosing: { model.isClosing = $0 },
+            setExpanded: { model.isExpanded = $0 },
+            containsWindowPoint: { overlay.containsWindowPoint($0) },
+            isScrollable: { model.placement.isScrollable },
+            shouldIgnoreKeyDown: { [weak window] in
+                model.searchable && (window?.firstResponder as? NSTextView)?.hasMarkedText() == true
+            },
+            onMoveHighlight: { model.moveHighlight(delta: $0) },
+            onConfirm: { [weak self] isSpace in
+                if isSpace && model.searchable { return false }
+                if let targetID = model.activeSelectionID {
+                    self?.choose(index: targetID, sessionID: sessionID, apply: onSelect)
+                } else {
+                    self?.dismiss(sessionID: sessionID, animated: true)
+                }
+                return true
+            },
             onDismissed: { onOpenChanged(false) }
         )
-        activeSession = session
-        onOpenChanged(true)
-        installMonitors(for: session, onSelect: onSelect)
-
-        if NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
-            model.isExpanded = true
-        } else {
-            // Wait one display frame so Core Animation commits the collapsed glass
-            // capsule before GlassEffectContainer morphs it into the menu.
-            DispatchQueue.main.asyncAfter(deadline: .now() + SettingsChoiceLayout.openFrameDelay) { [weak self] in
-                guard let self, self.activeSession?.id == sessionID, !model.isClosing else { return }
-                withAnimation(SettingsChoiceLayout.openAnimation) {
-                    model.isExpanded = true
-                }
-            }
-        }
-        return session.id
+        sessions.mount(session: session, in: resolved.contentView, onOpenChanged: onOpenChanged)
+        return sessionID
     }
 
     func dismiss(sessionID: UUID? = nil, animated: Bool) {
-        guard let session = activeSession else { return }
-        if let sessionID, session.id != sessionID { return }
-        if session.model.isClosing {
-            if !animated { teardownImmediately() }
-            return
-        }
-
-        removeMonitors(for: session)
-        let shouldAnimate = animated && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
-        if !shouldAnimate {
-            teardownImmediately()
-            return
-        }
-
-        session.model.isClosing = true
-        withAnimation(SettingsChoiceLayout.closeAnimation) {
-            session.model.isExpanded = false
-        }
-        let closingID = session.id
-        DispatchQueue.main.asyncAfter(deadline: .now() + SettingsChoiceLayout.closeTeardownDelay) { [weak self] in
-            guard let self, self.activeSession?.id == closingID else { return }
-            self.teardownImmediately()
-        }
+        sessions.dismiss(sessionID: sessionID, animated: animated)
     }
 
     private func choose(index: Int, sessionID: UUID, apply: (Int) -> Void) {
-        guard let session = activeSession, session.id == sessionID, !session.model.isClosing else { return }
-        guard session.model.options.indices.contains(index) else { return }
-        session.model.selectedIndex = index
-        session.model.highlightedIndex = index
+        guard let overlay = activeOverlay, sessions.isActive(sessionID: sessionID),
+              !overlay.model.isClosing, overlay.model.options.indices.contains(index) else { return }
+        overlay.model.selectedIndex = index
+        overlay.model.highlightedIndex = index
         apply(index)
         dismiss(sessionID: sessionID, animated: true)
-    }
-
-    private func teardownImmediately() {
-        guard let session = activeSession else { return }
-        activeSession = nil
-        removeMonitors(for: session)
-        session.overlay.removeFromSuperview()
-        session.onDismissed()
-    }
-
-    private func installMonitors(for session: Session, onSelect: @escaping (Int) -> Void) {
-        let sessionID = session.id
-        let center = NotificationCenter.default
-        if let window = session.window {
-            let names: [Notification.Name] = [
-                NSWindow.didResignKeyNotification,
-                NSWindow.willCloseNotification,
-                NSWindow.didResizeNotification,
-            ]
-            session.observers = names.map { name in
-                center.addObserver(forName: name, object: window, queue: .main) { [weak self] _ in
-                    MainActor.assumeIsolated {
-                        self?.dismiss(sessionID: sessionID, animated: false)
-                    }
-                }
-            }
-        }
-
-        session.monitor = NSEvent.addLocalMonitorForEvents(
-            matching: [.leftMouseDown, .rightMouseDown, .scrollWheel, .keyDown]
-        ) { [weak self] event in
-            let action: Bool = MainActor.assumeIsolated {
-                guard let self, let current = self.activeSession, current.id == sessionID,
-                      !current.model.isClosing else { return false }
-                let sameWindow = event.window != nil && event.window === current.window
-
-                switch event.type {
-                case .leftMouseDown, .rightMouseDown:
-                    if sameWindow && current.overlay.containsWindowPoint(event.locationInWindow) {
-                        return false
-                    }
-                    self.dismiss(sessionID: sessionID, animated: true)
-                    return sameWindow
-
-                case .scrollWheel:
-                    if sameWindow && current.overlay.containsWindowPoint(event.locationInWindow) {
-                        return !current.model.placement.isScrollable
-                    }
-                    self.dismiss(sessionID: sessionID, animated: true)
-                    return false
-
-                case .keyDown:
-                    guard sameWindow || event.window == nil else { return false }
-                    if current.model.searchable,
-                       let editor = current.window?.firstResponder as? NSTextView,
-                       editor.hasMarkedText() {
-                        return false
-                    }
-                    switch event.keyCode {
-                    case 53: // Escape
-                        self.dismiss(sessionID: sessionID, animated: true)
-                        return true
-                    case 126: // Up arrow
-                        current.model.moveHighlight(delta: -1)
-                        return true
-                    case 125: // Down arrow
-                        current.model.moveHighlight(delta: 1)
-                        return true
-                    case 36, 76: // Return, Keypad Enter
-                        if let targetID = current.model.activeSelectionID {
-                            self.choose(index: targetID, sessionID: sessionID, apply: onSelect)
-                        } else {
-                            self.dismiss(sessionID: sessionID, animated: true)
-                        }
-                        return true
-                    case 49: // Space
-                        if current.model.searchable {
-                            return false
-                        }
-                        if let targetID = current.model.activeSelectionID {
-                            self.choose(index: targetID, sessionID: sessionID, apply: onSelect)
-                        } else {
-                            self.dismiss(sessionID: sessionID, animated: true)
-                        }
-                        return true
-                    case 48: // Tab
-                        self.dismiss(sessionID: sessionID, animated: true)
-                        return true
-                    default:
-                        return false
-                    }
-
-                default:
-                    return false
-                }
-            }
-            return action ? nil : event
-        }
-    }
-
-    private func removeMonitors(for session: Session) {
-        if let monitor = session.monitor {
-            NSEvent.removeMonitor(monitor)
-            session.monitor = nil
-        }
-        let center = NotificationCenter.default
-        for observer in session.observers {
-            center.removeObserver(observer)
-        }
-        session.observers = []
     }
 }

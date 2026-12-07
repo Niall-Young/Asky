@@ -409,7 +409,7 @@ struct ChatMarkdownView: View, Equatable {
             .markdownMargin(top: compactQuote ? 6 : 16, bottom: compactQuote ? 3 : 6)
     }
 
-    private static func stripHeadingPrefix(_ raw: String) -> String {
+    static func stripHeadingPrefix(_ raw: String) -> String {
         var idx = raw.startIndex
         var hashes = 0
         while idx < raw.endIndex, raw[idx] == "#", hashes < 6 {

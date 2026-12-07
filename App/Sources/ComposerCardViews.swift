@@ -59,10 +59,6 @@ enum ComposerTextPreview {
         return ComposerQuotePreviewContent(inlineMarkdown: fallback, plainText: fallback, isMarkdown: false)
     }
 
-    static func quotePreview(_ quote: MessageQuote) -> String {
-        quotePreviewContent(quote).plainText
-    }
-
     static func fileExtensionLabel(_ path: String) -> String? {
         let ext = URL(filePath: path).pathExtension.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !ext.isEmpty else { return nil }

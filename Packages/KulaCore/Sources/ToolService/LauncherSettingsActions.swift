@@ -2,6 +2,19 @@ import Contracts
 import AppKit
 import DirectActions
 
+extension NSOpenPanel {
+    @MainActor
+    func presentSheetOrModal() async -> NSApplication.ModalResponse {
+        await withCheckedContinuation { continuation in
+            if let window = NSApp.keyWindow {
+                beginSheetModal(for: window) { continuation.resume(returning: $0) }
+            } else {
+                begin { continuation.resume(returning: $0) }
+            }
+        }
+    }
+}
+
 extension ToolService {
     @MainActor
     public static func chooseLauncherSearchFolder() async -> URL? {
@@ -14,14 +27,7 @@ extension ToolService {
         panel.allowsMultipleSelection = false
         panel.canCreateDirectories = false
         panel.resolvesAliases = true
-        let response: NSApplication.ModalResponse = await withCheckedContinuation { continuation in
-            if let window = NSApp.keyWindow {
-                panel.beginSheetModal(for: window) { continuation.resume(returning: $0) }
-            } else {
-                panel.begin { continuation.resume(returning: $0) }
-            }
-        }
-        return response == .OK ? panel.url?.standardizedFileURL : nil
+        return await panel.presentSheetOrModal() == .OK ? panel.url?.standardizedFileURL : nil
     }
 
     @MainActor

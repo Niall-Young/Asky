@@ -3,9 +3,6 @@
 "文件" = "Archivos";
 "快捷方式" = "Enlaces rápidos";
 "快捷指令" = "Atajos";
-"固定窗口" = "Fijar ventana";
-"取消固定" = "Desfijar ventana";
-"筛选搜索" = "Filtrar búsqueda";
 "链接" = "Enlace";
 "书签" = "Marcador";
 "标签页" = "Pestaña";
@@ -36,7 +33,6 @@
 
 "搜索开启的标签页" = "Buscar pestañas abiertas";
 "搜索链接" = "Buscar enlaces";
-"AI 搜索" = "Búsqueda con IA";
 
 "搜索文件夹" = "Buscar carpeta";
 "复制文件名" = "Copiar nombre de archivo";

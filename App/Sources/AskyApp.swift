@@ -47,21 +47,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             runLauncherPresentationDiagnostic()
             return
         }
-        if CommandLine.arguments.contains("--test-launcher-sheet") {
-            ConfirmationPreviews.runLauncherSheet()
-            return
-        }
         if CommandLine.arguments.contains("--test-banner") || CommandLine.arguments.contains("--test-notification") {
             // Preview only: no app data, permissions, scheduler or AI runtime are started.
             ReminderBannerCenter.shared.showPreview()
-            return
-        }
-        if CommandLine.arguments.contains("--test-confirmation-matrix") {
-            ConfirmationPreviews.run()
-            return
-        }
-        if CommandLine.arguments.contains("--test-image-attachments") {
-            ChatImageAttachmentPreview.run()
             return
         }
         if CommandLine.arguments.contains("--test-confirmations") {
@@ -194,7 +182,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             Task { @MainActor in self?.launcher.hide() }
         }
         #if DEBUG
-        if CommandLine.arguments.contains("--show-agent") { agentWindow.show() }
         if CommandLine.arguments.contains("--test-clipboard") {
             clipboardWindow.suppressAutoDismiss = true
             clipboardWindow.show()
@@ -322,135 +309,101 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
 
-    private func registerHotKey(code: UInt32, modifiers: UInt32) -> Bool {
-        let previous = model.preferences
-        let action: () -> Void = { [weak self] in
-            self?.clipboardWindow.hide()
-            self?.launcher.toggle()
-        }
-        hotKey?.unregister()
+    private func registerHotKeySlot(
+        slot: ReferenceWritableKeyPath<AppDelegate, HotKey?>,
+        status: ReferenceWritableKeyPath<AppModel, String>,
+        previousCode: UInt32,
+        previousModifiers: UInt32,
+        code: UInt32,
+        modifiers: UInt32,
+        inUseMessage: String,
+        failedFormat: String? = nil,
+        restoreAlways: Bool = false,
+        action: @escaping () -> Void
+    ) -> Bool {
+        self[keyPath: slot]?.unregister()
         do {
             let registered = try HotKey(keyCode: code, modifiers: modifiers, action: action)
             if hotKeysPausedForRecording {
                 registered.unregister()
-                hotKey = nil
+                self[keyPath: slot] = nil
             } else {
-                hotKey = registered
+                self[keyPath: slot] = registered
             }
-            model.hotKeyStatus = NSLocalizedString("已注册", comment: "")
+            model[keyPath: status] = NSLocalizedString("已注册", comment: "")
             return true
+        } catch HotKey.Failure.alreadyInUse where failedFormat != nil {
+            if !hotKeysPausedForRecording {
+                model[keyPath: status] = inUseMessage
+            }
         } catch {
             if !hotKeysPausedForRecording {
-                model.hotKeyStatus = NSLocalizedString("组合键已被占用或无法注册，请选择其他快捷键。", comment: "")
-                hotKey = try? HotKey(keyCode: previous.hotKeyCode, modifiers: previous.hotKeyModifiers, action: action)
+                model[keyPath: status] = failedFormat.map { String(format: $0, String(describing: error)) } ?? inUseMessage
             }
-            return false
+        }
+        if !hotKeysPausedForRecording {
+            if restoreAlways || code != previousCode || modifiers != previousModifiers {
+                self[keyPath: slot] = try? HotKey(keyCode: previousCode, modifiers: previousModifiers, action: action)
+            } else {
+                self[keyPath: slot] = nil
+            }
+        }
+        return false
+    }
+
+    private func registerHotKey(code: UInt32, modifiers: UInt32) -> Bool {
+        let p = model.preferences
+        return registerHotKeySlot(
+            slot: \.hotKey, status: \.hotKeyStatus,
+            previousCode: p.hotKeyCode, previousModifiers: p.hotKeyModifiers,
+            code: code, modifiers: modifiers,
+            inUseMessage: NSLocalizedString("组合键已被占用或无法注册，请选择其他快捷键。", comment: ""),
+            restoreAlways: true
+        ) { [weak self] in
+            self?.clipboardWindow.hide()
+            self?.launcher.toggle()
         }
     }
 
     private func registerWindowSearchHotKey(code: UInt32, modifiers: UInt32) -> Bool {
-        let previous = model.preferences
-        let action: () -> Void = { [weak self] in
+        let p = model.preferences
+        return registerHotKeySlot(
+            slot: \.windowSearchHotKey, status: \.windowSearchHotKeyStatus,
+            previousCode: p.windowSearchHotKeyCode, previousModifiers: p.windowSearchHotKeyModifiers,
+            code: code, modifiers: modifiers,
+            inUseMessage: NSLocalizedString("组合键已被占用，请选择其他快捷键，或从菜单栏打开搜索窗口。", comment: ""),
+            failedFormat: NSLocalizedString("快捷键注册失败：%@。请选择其他快捷键，或从菜单栏打开搜索窗口。", comment: "")
+        ) { [weak self] in
             self?.clipboardWindow.hide()
             self?.launcher.toggleWindowSearch()
         }
-        windowSearchHotKey?.unregister()
-        do {
-            let registered = try HotKey(keyCode: code, modifiers: modifiers, action: action)
-            if hotKeysPausedForRecording {
-                registered.unregister()
-                windowSearchHotKey = nil
-            } else {
-                windowSearchHotKey = registered
-            }
-            model.windowSearchHotKeyStatus = NSLocalizedString("已注册", comment: "")
-            return true
-        } catch HotKey.Failure.alreadyInUse {
-            if !hotKeysPausedForRecording {
-                model.windowSearchHotKeyStatus = NSLocalizedString("组合键已被占用，请选择其他快捷键，或从菜单栏打开搜索窗口。", comment: "")
-            }
-        } catch {
-            if !hotKeysPausedForRecording {
-                model.windowSearchHotKeyStatus = String(format: NSLocalizedString("快捷键注册失败：%@。请选择其他快捷键，或从菜单栏打开搜索窗口。", comment: ""), String(describing: error))
-            }
-        }
-        if !hotKeysPausedForRecording {
-            if code != previous.windowSearchHotKeyCode || modifiers != previous.windowSearchHotKeyModifiers {
-                windowSearchHotKey = try? HotKey(keyCode: previous.windowSearchHotKeyCode, modifiers: previous.windowSearchHotKeyModifiers, action: action)
-            } else {
-                windowSearchHotKey = nil
-            }
-        }
-        return false
     }
 
     private func registerClipboardHotKey(code: UInt32, modifiers: UInt32) -> Bool {
-        let previous = model.preferences
-        let action: () -> Void = { [weak self] in
+        let p = model.preferences
+        return registerHotKeySlot(
+            slot: \.clipboardHotKey, status: \.clipboardHotKeyStatus,
+            previousCode: p.clipboardHotKeyCode, previousModifiers: p.clipboardHotKeyModifiers,
+            code: code, modifiers: modifiers,
+            inUseMessage: NSLocalizedString("组合键已被占用，请选择其他快捷键，或从菜单栏打开剪贴板。", comment: ""),
+            failedFormat: NSLocalizedString("快捷键注册失败：%@。请选择其他快捷键，或从菜单栏打开剪贴板。", comment: "")
+        ) { [weak self] in
             self?.launcher.hide()
             self?.clipboardWindow.toggle()
         }
-        clipboardHotKey?.unregister()
-        do {
-            let registered = try HotKey(keyCode: code, modifiers: modifiers, action: action)
-            if hotKeysPausedForRecording {
-                registered.unregister()
-                clipboardHotKey = nil
-            } else {
-                clipboardHotKey = registered
-            }
-            model.clipboardHotKeyStatus = NSLocalizedString("已注册", comment: "")
-            return true
-        } catch HotKey.Failure.alreadyInUse {
-            if !hotKeysPausedForRecording {
-                model.clipboardHotKeyStatus = NSLocalizedString("组合键已被占用，请选择其他快捷键，或从菜单栏打开剪贴板。", comment: "")
-            }
-        } catch {
-            if !hotKeysPausedForRecording {
-                model.clipboardHotKeyStatus = String(format: NSLocalizedString("快捷键注册失败：%@。请选择其他快捷键，或从菜单栏打开剪贴板。", comment: ""), String(describing: error))
-            }
-        }
-        if !hotKeysPausedForRecording {
-            if code != previous.clipboardHotKeyCode || modifiers != previous.clipboardHotKeyModifiers {
-                clipboardHotKey = try? HotKey(keyCode: previous.clipboardHotKeyCode, modifiers: previous.clipboardHotKeyModifiers, action: action)
-            } else {
-                clipboardHotKey = nil
-            }
-        }
-        return false
     }
 
     private func registerAgentHotKey(code: UInt32, modifiers: UInt32) -> Bool {
-        let previous = model.preferences
-        let action: () -> Void = { [weak self] in self?.openNewAgentConversation() }
-        newAgentHotKey?.unregister()
-        do {
-            let registered = try HotKey(keyCode: code, modifiers: modifiers, action: action)
-            if hotKeysPausedForRecording {
-                registered.unregister()
-                newAgentHotKey = nil
-            } else {
-                newAgentHotKey = registered
-            }
-            model.agentHotKeyStatus = NSLocalizedString("已注册", comment: "")
-            return true
-        } catch HotKey.Failure.alreadyInUse {
-            if !hotKeysPausedForRecording {
-                model.agentHotKeyStatus = NSLocalizedString("组合键已被占用，请选择其他快捷键，或从菜单栏打开 AI 对话。", comment: "")
-            }
-        } catch {
-            if !hotKeysPausedForRecording {
-                model.agentHotKeyStatus = String(format: NSLocalizedString("快捷键注册失败：%@。请选择其他快捷键，或从菜单栏打开 AI 对话。", comment: ""), String(describing: error))
-            }
+        let p = model.preferences
+        return registerHotKeySlot(
+            slot: \.newAgentHotKey, status: \.agentHotKeyStatus,
+            previousCode: p.agentHotKeyCode, previousModifiers: p.agentHotKeyModifiers,
+            code: code, modifiers: modifiers,
+            inUseMessage: NSLocalizedString("组合键已被占用，请选择其他快捷键，或从菜单栏打开 AI 对话。", comment: ""),
+            failedFormat: NSLocalizedString("快捷键注册失败：%@。请选择其他快捷键，或从菜单栏打开 AI 对话。", comment: "")
+        ) { [weak self] in
+            self?.openNewAgentConversation()
         }
-        if !hotKeysPausedForRecording {
-            if code != previous.agentHotKeyCode || modifiers != previous.agentHotKeyModifiers {
-                newAgentHotKey = try? HotKey(keyCode: previous.agentHotKeyCode, modifiers: previous.agentHotKeyModifiers, action: action)
-            } else {
-                newAgentHotKey = nil
-            }
-        }
-        return false
     }
 
     // MARK: Menu bar

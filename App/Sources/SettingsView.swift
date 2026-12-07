@@ -1855,7 +1855,7 @@ private struct ModelProfileEditorDialog: View {
                 }
             }
         }
-        .labeledContentStyle(ModelDialogRowStyle())
+        .labeledContentStyle(SettingsLabelStyle())
         .onAppear {
             guard !loaded else { return }
             loaded = true
@@ -1947,16 +1947,6 @@ private struct ModelProfileEditorDialog: View {
             onSaved(profile)
         } catch {
             message = String(format: NSLocalizedString("钥匙串写入失败：%@", comment: ""), String(describing: error))
-        }
-    }
-}
-
-private struct ModelDialogRowStyle: LabeledContentStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        HStack(spacing: 24) {
-            configuration.label
-            Spacer(minLength: 24)
-            configuration.content
         }
     }
 }

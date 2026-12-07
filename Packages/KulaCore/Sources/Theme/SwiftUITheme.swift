@@ -10,15 +10,6 @@ extension RGBA {
     #endif
 }
 
-/// Persistent full-access status shares the unified warning/alert tint (`#AD690B` light, `#E8AD52` dark).
-public struct FullAccessTint: ShapeStyle {
-    public init() {}
-
-    public func resolve(in environment: EnvironmentValues) -> Color {
-        ThemeColor.kWarning.resolve(in: environment)
-    }
-}
-
 /// Theme bridge for SwiftUI: resolves semantic tokens against the current color scheme.
 public struct ThemeColor: ShapeStyle {
     public let native: String
@@ -57,14 +48,6 @@ public struct ThemeColor: ShapeStyle {
         let isDark = nsAppearance?.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
         return nsColor(appearance: isDark ? .dark : .light, opaque: opaque)
     }
-
-    /// Dynamic `NSColor` that tracks `effectiveAppearance` changes automatically.
-    public func dynamicNSColor(opaque: Bool = false) -> NSColor {
-        let token = self
-        return NSColor(name: nil) { appearance in
-            token.nsColor(for: appearance, opaque: opaque)
-        }
-    }
     #endif
 }
 
@@ -80,15 +63,10 @@ extension ShapeStyle where Self == ThemeColor {
     public static var kTextPositive: ThemeColor { ThemeColor("textPositive") }
     public static var kIcon: ThemeColor { ThemeColor("icon") }
     public static var kIconSubtle: ThemeColor { ThemeColor("iconSubtle") }
-    public static var kIconSubtlest: ThemeColor { ThemeColor("iconSubtlest") }
     public static var kIconDisabled: ThemeColor { ThemeColor("iconDisabled") }
-    public static var kIconInverted: ThemeColor { ThemeColor("iconInverted") }
-    public static var kIconNegative: ThemeColor { ThemeColor("iconNegative") }
-    public static var kIconPositive: ThemeColor { ThemeColor("iconPositive") }
     public static var kBorder: ThemeColor { ThemeColor("border") }
     public static var kBorderIntense: ThemeColor { ThemeColor("borderIntense") }
     public static var kBorderPrimary: ThemeColor { ThemeColor("borderPrimary") }
-    public static var kBorderFocused: ThemeColor { ThemeColor("borderFocused") }
     public static var kBackground: ThemeColor { ThemeColor("background") }
     public static var kBackgroundDisabled: ThemeColor { ThemeColor("backgroundDisabled") }
     public static var kBackgroundSelected: ThemeColor { ThemeColor("backgroundSelected") }
@@ -99,7 +77,6 @@ extension ShapeStyle where Self == ThemeColor {
     public static var kBackgroundWarningSubtle: ThemeColor { ThemeColor("backgroundWarningSubtle") }
     public static var kBackgroundPositiveSubtle: ThemeColor { ThemeColor("backgroundPositiveSubtle") }
     public static var kOverlay: ThemeColor { ThemeColor("overlay") }
-    public static var kInput: ThemeColor { ThemeColor("input") }
     public static var kInteractionHover: ThemeColor { ThemeColor("interactionHover") }
 }
 

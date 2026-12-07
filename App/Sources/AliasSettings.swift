@@ -191,7 +191,7 @@ private struct AliasEditor: View {
                 }
             }
         }
-        .labeledContentStyle(AliasRowStyle())
+        .labeledContentStyle(SettingsLabelStyle())
         .task {
             if draft.kind == "shortcut" {
                 await refreshShortcuts()
@@ -292,15 +292,5 @@ private struct AliasEditor: View {
             app.preferences.aliases.append(item)
         }
         close()
-    }
-}
-
-private struct AliasRowStyle: LabeledContentStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        HStack(spacing: 24) {
-            configuration.label
-            Spacer(minLength: 24)
-            configuration.content
-        }
     }
 }

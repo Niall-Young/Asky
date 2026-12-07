@@ -16,8 +16,6 @@ public enum CoreLocalization {
         return Bundle.preferredLocalizations(from: Bundle.module.localizations, forPreferences: preferences).first ?? "zh-Hans"
     }()
 
-    public static var currentLanguage: String { launchLanguage }
-
     public static func normalizedLanguage(_ language: String? = nil) -> String {
         let code = (language ?? launchLanguage).lowercased()
         if code.hasPrefix("en") { return "en" }
@@ -33,10 +31,6 @@ public enum CoreLocalization {
             return "zh-Hant"
         }
         return "zh-Hans"
-    }
-
-    public static func isEnglish(_ language: String? = nil) -> Bool {
-        normalizedLanguage(language) == "en"
     }
 
     public static func text(_ key: String, language: String? = nil) -> String {

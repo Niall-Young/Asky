@@ -85,11 +85,6 @@ final class MessageCalendarEditorModel {
         }
     }
 
-    func updateRange(start newStart: Date, end newEnd: Date) {
-        start = newStart
-        end = newEnd
-    }
-
     var formattedDuration: String? {
         let interval = end.timeIntervalSince(start)
         guard interval > 0 else { return nil }
@@ -465,7 +460,7 @@ struct MessageCalendarEditorView: View {
                     .foregroundStyle(ThemeColor.kIcon)
                     .frame(width: 28, height: 28)
             }
-            .buttonStyle(CalendarGlassCircleButtonStyle())
+            .buttonStyle(GlassCircleButtonStyle())
             .disabled(model.saving)
             .accessibilityLabel(NSLocalizedString("关闭", comment: ""))
             .accessibilityIdentifier("calendar-editor-close")
@@ -473,15 +468,6 @@ struct MessageCalendarEditorView: View {
         .padding(.horizontal, 20)
         .padding(.top, 18)
         .padding(.bottom, 10)
-    }
-}
-
-private struct CalendarGlassCircleButtonStyle: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .nativeGlassBackground(in: Circle())
-            .contentShape(.interaction, Circle())
-            .glassHoverFeedback(in: Circle())
     }
 }
 

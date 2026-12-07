@@ -374,8 +374,4 @@ final class HotKey {
             doubleTapInstances[triggered]?.action()
         }
     }
-
-    static func cancelPendingDoubleTap() {
-        doubleTapDetector.cancel()
-    }
 }

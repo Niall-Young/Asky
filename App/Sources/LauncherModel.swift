@@ -108,7 +108,6 @@ struct TerminalSession: Identifiable {
     var output = ""
     var exitCode: Int32?
     var spilled: URL?
-    var handedOff = false
 }
 
 @MainActor @Observable

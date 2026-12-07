@@ -308,7 +308,7 @@ public struct MemoryExtractor: Sendable {
         parseStrict(reply) ?? Result()
     }
 
-    private static func stripThinking(_ text: String) -> String {
+    static func stripThinking(_ text: String) -> String {
         var out = text
         while let start = out.range(of: "<think>"),
               let end = out.range(of: "</think>", range: start.upperBound..<out.endIndex) {
@@ -317,7 +317,7 @@ public struct MemoryExtractor: Sendable {
         return out
     }
 
-    private static func isoDay(_ date: Date) -> String {
+    static func isoDay(_ date: Date) -> String {
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_US_POSIX")
         formatter.dateFormat = "yyyy-MM-dd"

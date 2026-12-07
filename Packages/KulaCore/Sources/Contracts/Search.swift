@@ -1,10 +1,5 @@
 import Foundation
 
-/// Contract version. Draft until M0 freezes it; bump on any breaking change.
-public enum ContractVersion {
-    public static let current = "0.1-draft"
-}
-
 public enum SearchSource: String, Sendable, Codable, CaseIterable {
     case app, file, link, bookmark, chromeTab, clipboard, keyword, calculator, conversion, currency, timeZone, terminal, shortcut, askAI
 }

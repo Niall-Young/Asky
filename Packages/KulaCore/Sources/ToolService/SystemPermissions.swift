@@ -181,10 +181,6 @@ public enum SystemPermissions {
         return provider
     }
 
-    public static func revealApp() {
-        NSWorkspace.shared.activateFileViewerSelecting([appURL])
-    }
-
     /// Ad-hoc builds are recorded by cdhash, so an entry left by an older build stays switched on
     /// without applying, and System Settings ignores a drop while that entry exists.
     /// Clearing only this bundle's entry lets the drop record the running build.

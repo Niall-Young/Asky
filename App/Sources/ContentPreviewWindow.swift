@@ -527,7 +527,7 @@ private struct PreviewWindowChrome<Content: View>: View {
                         .foregroundStyle(ThemeColor.kIcon)
                         .frame(width: 28, height: 28)
                 }
-                .buttonStyle(PreviewGlassCircleButtonStyle())
+                .buttonStyle(GlassCircleButtonStyle())
                 .help(chromeState.isExpanded
                       ? NSLocalizedString("还原窗口", comment: "")
                       : NSLocalizedString("放大窗口", comment: ""))
@@ -541,7 +541,7 @@ private struct PreviewWindowChrome<Content: View>: View {
                         .foregroundStyle(ThemeColor.kIcon)
                         .frame(width: 28, height: 28)
                 }
-                .buttonStyle(PreviewGlassCircleButtonStyle())
+                .buttonStyle(GlassCircleButtonStyle())
                 .help(NSLocalizedString("关闭", comment: ""))
                 .accessibilityLabel(NSLocalizedString("关闭", comment: ""))
                 .accessibilityIdentifier("content-preview-close")
@@ -588,15 +588,6 @@ private struct PreviewHeaderDragArea: NSViewRepresentable {
             }
             window?.performDrag(with: event)
         }
-    }
-}
-
-private struct PreviewGlassCircleButtonStyle: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .nativeGlassBackground(in: Circle())
-            .contentShape(.interaction, Circle())
-            .glassHoverFeedback(in: Circle())
     }
 }
 
@@ -684,7 +675,7 @@ private struct PreviewGalleryView: View {
                                 .foregroundStyle(ThemeColor.kIcon)
                                 .frame(width: 32, height: 32)
                         }
-                        .buttonStyle(PreviewGlassCircleButtonStyle())
+                        .buttonStyle(GlassCircleButtonStyle())
                         .help(NSLocalizedString("上一张图片", comment: ""))
                         .accessibilityLabel(NSLocalizedString("上一张图片", comment: ""))
                     }
@@ -698,7 +689,7 @@ private struct PreviewGalleryView: View {
                                 .foregroundStyle(ThemeColor.kIcon)
                                 .frame(width: 32, height: 32)
                         }
-                        .buttonStyle(PreviewGlassCircleButtonStyle())
+                        .buttonStyle(GlassCircleButtonStyle())
                         .help(NSLocalizedString("下一张图片", comment: ""))
                         .accessibilityLabel(NSLocalizedString("下一张图片", comment: ""))
                     }

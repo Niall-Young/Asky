@@ -1321,9 +1321,7 @@ private struct TerminalOutputView: View {
             HStack {
                 Text("> \(session.command)").font(.system(.body, design: .monospaced)).lineLimit(1)
                 Spacer()
-                if session.handedOff {
-                    Text(NSLocalizedString("已转到“终端”", comment: "")).textStyle(.secondary)
-                } else if let code = session.exitCode {
+                if let code = session.exitCode {
                     Text(String(format: NSLocalizedString("退出码 %@", comment: ""), String(code))).textStyle(.secondary)
                         .foregroundStyle(code == 0 ? ThemeColor.kTextPositive : ThemeColor.kTextNegative)
                 } else {

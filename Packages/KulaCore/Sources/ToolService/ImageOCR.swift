@@ -2,20 +2,6 @@ import Foundation
 import LocalStore
 import TextRecognition
 
-/// On-device text recognition powered by Apple Vision (offline, zero external cost).
-///
-/// These run Vision in the calling process. Background clipboard indexing goes through
-/// `OCRHelperClient` instead so the recognition models never stay resident in the app.
-public enum ImageOCR {
-    public nonisolated static func recognizeText(at url: URL) -> String? {
-        ImageTextRecognizer.recognizeText(at: url)
-    }
-
-    public nonisolated static func recognizeText(in data: Data) -> String? {
-        ImageTextRecognizer.recognizeText(in: data)
-    }
-}
-
 /// Runs OCR in the short-lived `asky-ocr` helper process.
 ///
 /// Vision loads tens of megabytes of neural-network weights and Metal caches into whichever

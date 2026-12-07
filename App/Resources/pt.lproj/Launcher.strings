@@ -3,9 +3,6 @@
 "文件" = "Arquivos";
 "快捷方式" = "Links Rápidos";
 "快捷指令" = "Atalhos";
-"固定窗口" = "Fixar janela";
-"取消固定" = "Desafixar janela";
-"筛选搜索" = "Filtrar busca";
 "链接" = "Link";
 "书签" = "Favorito";
 "标签页" = "Aba";
@@ -36,7 +33,6 @@
 
 "搜索开启的标签页" = "Buscar Abas Abertas";
 "搜索链接" = "Buscar links";
-"AI 搜索" = "Busca com IA";
 
 "搜索文件夹" = "Buscar Pasta";
 "复制文件名" = "Copiar nome do arquivo";

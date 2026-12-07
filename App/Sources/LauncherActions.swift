@@ -261,9 +261,13 @@ struct LauncherMoreAnchorKey: PreferenceKey {
     }
 }
 
-struct LauncherMorphingActions: View {
-    @Bindable var model: LauncherModel
-    let availableHeight: CGFloat
+struct MorphingActionsContainer<MenuContent: View>: View {
+    let isPresented: Bool
+    let menuHeight: CGFloat
+    let shortcutLabel: String
+    let accessibilityIdentifier: String
+    let toggle: () -> Void
+    @ViewBuilder let menu: () -> MenuContent
     @State private var buttonSize: CGSize = .zero
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
@@ -278,18 +282,12 @@ struct LauncherMorphingActions: View {
 
     private var morphAnimation: Animation? {
         guard !reduceMotion else { return nil }
-        return model.isActionsMenuPresented ? SettingsChoiceLayout.openAnimation : SettingsChoiceLayout.closeAnimation
-    }
-
-    nonisolated static func menuHeight(actionCount: Int) -> CGFloat {
-        CGFloat(actionCount * 36 + max(0, actionCount - 1) * 4 + 16)
+        return isPresented ? SettingsChoiceLayout.openAnimation : SettingsChoiceLayout.closeAnimation
     }
 
     var body: some View {
-        let isPresented = model.isActionsMenuPresented
         let menuShape = RoundedRectangle(cornerRadius: 18, style: .continuous)
         let menuWidth = LauncherLayout.actionsMenuWidth
-        let menuHeight = min(availableHeight, Self.menuHeight(actionCount: model.secondaryActions.count))
         let surfaceShape = RoundedRectangle(
             cornerRadius: isPresented ? 18 : max(14, buttonSize.height / 2),
             style: .continuous
@@ -299,7 +297,7 @@ struct LauncherMorphingActions: View {
                 GlassEffectContainer {
                     ZStack(alignment: .bottomTrailing) {
                         if isPresented {
-                            menu
+                            menu()
                                 .transition(.opacity)
                         } else {
                             nativeButton
@@ -327,8 +325,8 @@ struct LauncherMorphingActions: View {
                 }
             } else {
                 ZStack(alignment: .bottomTrailing) {
-                    if model.isActionsMenuPresented {
-                        menu
+                    if isPresented {
+                        menu()
                             .nativeGlassBackground(in: menuShape)
                             .legacyFloatingShadow()
                             .transition(
@@ -337,55 +335,73 @@ struct LauncherMorphingActions: View {
                                     : .opacity.combined(with: .scale(scale: 0.92, anchor: .bottomTrailing))
                             )
                     } else {
-                        button
+                        legacyButton
                             .transition(.identity)
                     }
                 }
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
-        .animation(morphAnimation, value: model.isActionsMenuPresented)
+        .animation(morphAnimation, value: isPresented)
     }
 
     private var nativeButton: some View {
-        Button { model.toggleActionsMenu() } label: {
-            LauncherActionLabel(title: "更多", shortcut: model.actionPreferences.shortcut(.launcherMore).label)
+        Button(action: toggle) {
+            LauncherActionLabel(title: "更多", shortcut: shortcutLabel)
         }
         .buttonStyle(.pressless)
         .contentShape(.interaction, Capsule())
         .fixedSize()
         .focusable(false)
-        .accessibilityIdentifier("launcher-more-button")
+        .accessibilityIdentifier(accessibilityIdentifier)
         .accessibilityValue("Off")
     }
 
-    private var button: some View {
-        Button { model.toggleActionsMenu() } label: {
-            LauncherActionLabel(title: "更多", shortcut: model.actionPreferences.shortcut(.launcherMore).label)
+    private var legacyButton: some View {
+        Button(action: toggle) {
+            LauncherActionLabel(title: "更多", shortcut: shortcutLabel)
         }
         .buttonStyle(LauncherActionButtonStyle())
         .fixedSize()
         .focusable(false)
-        .accessibilityIdentifier("launcher-more-button")
+        .accessibilityIdentifier(accessibilityIdentifier)
         .accessibilityValue("Off")
     }
+}
 
-    @ViewBuilder private var menu: some View {
-        let height = Self.menuHeight(actionCount: model.secondaryActions.count)
-        if height <= availableHeight {
-            LauncherActionsMenu(model: model)
-        } else {
-            ScrollViewReader { proxy in
-                ScrollView {
-                    LauncherActionsMenu(model: model)
+struct LauncherMorphingActions: View {
+    @Bindable var model: LauncherModel
+    let availableHeight: CGFloat
+
+    nonisolated static func menuHeight(actionCount: Int) -> CGFloat {
+        CGFloat(actionCount * 36 + max(0, actionCount - 1) * 4 + 16)
+    }
+
+    var body: some View {
+        let menuHeight = min(availableHeight, Self.menuHeight(actionCount: model.secondaryActions.count))
+        MorphingActionsContainer(
+            isPresented: model.isActionsMenuPresented,
+            menuHeight: menuHeight,
+            shortcutLabel: model.actionPreferences.shortcut(.launcherMore).label,
+            accessibilityIdentifier: "launcher-more-button",
+            toggle: { model.toggleActionsMenu() }
+        ) {
+            let height = Self.menuHeight(actionCount: model.secondaryActions.count)
+            if height <= availableHeight {
+                LauncherActionsMenu(model: model)
+            } else {
+                ScrollViewReader { proxy in
+                    ScrollView {
+                        LauncherActionsMenu(model: model)
+                    }
+                    .scrollIndicators(.hidden)
+                    .focusable(false)
+                    .onChange(of: model.actionSelection) { _, selection in
+                        proxy.scrollTo(selection, anchor: .center)
+                    }
                 }
-                .scrollIndicators(.hidden)
-                .focusable(false)
-                .onChange(of: model.actionSelection) { _, selection in
-                    proxy.scrollTo(selection, anchor: .center)
-                }
+                .frame(width: LauncherLayout.actionsMenuWidth, height: availableHeight)
             }
-            .frame(width: LauncherLayout.actionsMenuWidth, height: availableHeight)
         }
     }
 }

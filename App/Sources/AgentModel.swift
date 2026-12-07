@@ -1198,18 +1198,6 @@ final class AgentModel {
         app.runMemoryMaintenance()
     }
 
-    static func statusLabel(_ s: ExecutionStatus) -> String {
-        switch s {
-        case .completed: NSLocalizedString("已完成", comment: "")
-        case .rejected: NSLocalizedString("未执行", comment: "")
-        case .cancelled: NSLocalizedString("已取消", comment: "")
-        case .failed: NSLocalizedString("失败", comment: "")
-        case .pendingVerification: NSLocalizedString("待核实", comment: "")
-        case .awaitingConfirmation: NSLocalizedString("等待确认", comment: "")
-        case .suggestion: NSLocalizedString("建议", comment: "")
-        }
-    }
-
     // MARK: Attachments (passed by file reference)
 
     func attach(fileURL url: URL) {

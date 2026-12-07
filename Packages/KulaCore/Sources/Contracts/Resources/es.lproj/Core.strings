@@ -5,9 +5,6 @@
 "%@还有 %@ 天。需要准备什么吗？" = "Faltan %2$@ días para %1$@. ¿Hay algo que preparar?";
 "%@：%@" = "%@: %@";
 "%@：%@。请打开 Asky 设置 › 系统权限；授权后重新发送请求。" = "%@: %@. Abre Ajustes de Asky › Permisos del sistema, concede el acceso y vuelve a enviar la solicitud.";
-"AI 运行时协议版本不匹配：%d" = "Versión del protocolo del entorno de ejecución de IA incompatible: %d";
-"AI 运行时启动失败：%@" = "Error al iniciar el entorno de ejecución de IA: %@";
-"AI 运行时连接失败：%@" = "Error al conectar con el entorno de ejecución de IA: %@";
 "Apple Events 错误 %@：%@" = "Error de Apple Events %@: %@";
 "Asky 未运行或未开启外部 MCP。请启动 Asky 后重试。" = "Asky no está en ejecución o el MCP externo está desactivado. Inicia Asky e inténtalo de nuevo.";
 "CLI 参数无效" = "Argumentos de CLI no válidos";
@@ -153,9 +150,6 @@
 "插件运行协议无效" = "Protocolo de ejecución del plugin no válido";
 "插件配置字段无效" = "Campo de configuración del plugin no válido";
 "握手响应无效" = "Respuesta de enlace inesperada";
-"搜索响应编码无法解析" = "No se pudo decodificar la codificación de la respuesta de búsqueda";
-"搜索响应超过大小限制" = "La respuesta de búsqueda supera el límite de tamaño";
-"搜索服务要求验证，请在浏览器中搜索或稍后重试" = "El servicio de búsqueda requiere verificación. Busca en el navegador o inténtalo más tarde";
 "搜索词不能超过 500 字" = "La consulta de búsqueda no puede superar los 500 caracteres";
 "操作超时" = "Se agotó el tiempo de espera de la operación";
 "数据源未启用：%@" = "Fuente de datos desactivada: %@";
@@ -168,7 +162,6 @@
 "无" = "Ninguno";
 "无可用汇率缓存，且无法连接汇率服务" = "No hay tipos de cambio en caché disponibles y no se pudo conectar con el servicio de divisas";
 "无法创建终端命令。" = "No se pudo crear el comando de terminal.";
-"无法启动 AI 运行时：%@" = "No se pudo iniciar el entorno de ejecución de IA: %@";
 "无法启动命令：%@\n" = "No se pudo iniciar el comando: %@\n";
 "无法打开系统设置。请手动进入系统设置 › 隐私与安全性 › %@。" = "No se pudo abrir Ajustes del Sistema. Ve manualmente a Ajustes del Sistema › Privacidad y seguridad › %@.";
 "无法打开终端。" = "No se pudo abrir Terminal.";
@@ -202,7 +195,6 @@
 "未知联系人" = "Contacto desconocido";
 "未知错误" = "Error desconocido";
 "未能打开 Messages，正文已复制" = "No se pudo abrir Mensajes. El texto se copió al portapapeles";
-"未能解析搜索结果，搜索服务可能限流或页面结构已变化，请稍后重试" = "No se pudieron analizar los resultados de búsqueda. Puede que el servicio esté limitando solicitudes o haya cambiado su estructura. Inténtalo más tarde";
 "未获得提醒事项访问权限" = "No se ha concedido acceso a Recordatorios";
 "未获得日历完全访问权限" = "No se ha concedido acceso completo a Calendario";
 "未获得自动化授权（系统设置 › 隐私与安全性 › 自动化）" = "No se ha concedido permiso de Automatización (Ajustes del Sistema › Privacidad y seguridad › Automatización)";
@@ -259,7 +251,6 @@
 "缺少状态" = "Falta el estado";
 "群聊" = "Chat grupal";
 "聊天内容" = "contenido del chat";
-"联网搜索服务暂不可用，请稍后重试" = "La búsqueda web no está disponible temporalmente. Inténtalo más tarde";
 "脚本无法编译" = "No se pudo compilar el script";
 "自动化" = "Automatización";
 "花瓣搜索" = "Buscar en Huaban";
@@ -267,8 +258,6 @@
 "记忆文件名；省略或 MEMORY.md 表示索引，主题文件如 projects.md" = "Nombre del archivo de memoria; omítelo o usa MEMORY.md para el índice, o un archivo temático como projects.md";
 "记忆：%@" = "Memoria: %@";
 "询问 AI：%@" = "Preguntar a la IA: %@";
-"该会话已有任务在运行" = "Ya hay una tarea en ejecución en esta conversación";
-"该会话已有任务在运行。" = "Ya hay una tarea en ejecución en esta conversación.";
 "该号码不属于「%@」" = "Este número no pertenece a “%@”";
 "该实例为只读" = "Esta instancia es de solo lectura";
 "该实例未获准访问 %@" = "Esta instancia no tiene permiso para acceder a %@";
@@ -292,7 +281,6 @@
 "路径" = "Ruta";
 "辅助功能" = "Accesibilidad";
 "运行指定快捷指令（需确认；报告开始与结束状态）" = "Ejecutar un atajo especificado (requiere confirmación; informa de los estados de inicio y finalización)";
-"运行时协议错误：%@" = "Error del protocolo de ejecución: %@";
 "运行：%@" = "Ejecutar: %@";
 "这段文字在记忆文件里出现了多次，请多带一些上下文" = "Este fragmento aparece varias veces en el archivo de memoria. Incluye más texto de contexto";
 "进程执行超时" = "Se agotó el tiempo de espera del proceso";
@@ -351,8 +339,6 @@
 "API v2 插件入口必须是可执行文件" = "El punto de entrada de un plugin API v2 debe ser ejecutable";
 "此旧版 JavaScript 插件需要本机 Node.js 22+；请安装 Node 或更新为原生 API v2 插件。" = "Este plugin JavaScript heredado requiere Node.js 22+ local. Instala Node o actualiza el plugin a la API v2 nativa.";
 "模型 API 地址无效" = "URL de la API del modelo no válida";
-"模型请求失败（HTTP %d）" = "Error en la solicitud al modelo (HTTP %d)";
-"模型响应无效：%@" = "Respuesta del modelo no válida: %@";
 "模型响应超过大小上限" = "La respuesta del modelo supera el límite de tamaño";
 
 "缺少历史标识" = "Falta el identificador de conversación";
@@ -366,11 +352,6 @@
 "需要公开 HTTP/HTTPS 网页 URL，不接受本地地址或带账号密码的链接" = "Proporciona una URL web pública HTTP/HTTPS sin direcciones locales ni credenciales incrustadas.";
 "排除的目录名" = "Nombres de carpetas excluidas";
 "排除的应用 Bundle ID" = "Bundle ID de apps excluidas";
-"提供方返回错误" = "El proveedor devolvió un error";
-"输出中断或达到生成上限" = "La salida se interrumpió o alcanzó el límite de generación";
-"工具参数或调用标识无效" = "Argumentos de herramienta o ID de llamada no válidos";
-"不是 HTTP 响应" = "Se esperaba una respuesta HTTP";
-"请求未完成" = "La solicitud no se completó";
 "全天" = "Todo el día";
 "日历日程" = "Calendario";
 "已更新日程" = "Evento actualizado";

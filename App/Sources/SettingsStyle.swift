@@ -3,17 +3,8 @@ import SwiftUI
 import Theme
 
 enum SettingsPalette {
-    @MainActor
-    static func card(_ scheme: ColorScheme, opaqueBackdrop: Bool = false) -> Color {
-        _ = opaqueBackdrop
-        return SolidWindowPalette.cardBackground(scheme)
-    }
     static func separator(_ scheme: ColorScheme) -> Color {
         SolidWindowPalette.separator(scheme)
-    }
-    static func surface(_ scheme: ColorScheme, opaque: Bool = false) -> Color {
-        _ = opaque
-        return SolidWindowPalette.settingsWindowBackground(scheme)
     }
     /// Brand accent shared by switches, prominent buttons and selected controls.
     @MainActor
@@ -229,7 +220,7 @@ private struct SettingsSegmentedSlideDeck<Content: View>: View {
     }
 }
 
-private struct SettingsLabelStyle: LabeledContentStyle {
+struct SettingsLabelStyle: LabeledContentStyle {
     func makeBody(configuration: Configuration) -> some View {
         HStack(spacing: 24) {
             configuration.label
@@ -610,7 +601,6 @@ struct SettingsButton: View {
     var isLoading: Bool
     var isComplete: Bool
     var loadingTitle: String?
-    var isBordered: Bool
     var isProminent: Bool
 
     @State private var hovered = false
@@ -621,10 +611,10 @@ struct SettingsButton: View {
 
     init(_ title: String, role: ButtonRole? = nil, systemImage: String? = nil, assetImage: String? = nil,
          isLoading: Bool = false, isComplete: Bool = false, loadingTitle: String? = nil,
-         isBordered: Bool = true, isProminent: Bool = false, action: @escaping () -> Void) {
+         isProminent: Bool = false, action: @escaping () -> Void) {
         self.title = title; self.role = role; self.systemImage = systemImage; self.assetImage = assetImage; self.action = action
         self.isLoading = isLoading; self.isComplete = isComplete; self.loadingTitle = loadingTitle
-        self.isBordered = isBordered; self.isProminent = isProminent
+        self.isProminent = isProminent
     }
 
     private var foregroundColor: Color {
@@ -676,18 +666,14 @@ struct SettingsButton: View {
                     shape
                         .fill(SettingsPalette.brandTint(scheme).opacity(enabled ? (isHovered ? 0.90 : 1) : 0.45))
                         .allowsHitTesting(false)
-                } else if isBordered {
+                } else {
                     shape
                         .fill(SolidWindowPalette.settingsButtonBackground(scheme, hovered: isHovered))
-                        .allowsHitTesting(false)
-                } else if isHovered {
-                    shape
-                        .fill(ThemeColor.kInteractionHover)
                         .allowsHitTesting(false)
                 }
             }
             .overlay {
-                if isBordered && !isProminent {
+                if !isProminent {
                     shape
                         .strokeBorder(
                             SolidWindowPalette.settingsButtonBorder(scheme, contrast: contrast, hovered: isHovered),
@@ -1156,78 +1142,6 @@ struct SettingsChoice<Value: Hashable>: View {
     }
 }
 
-
-/// A native radio group: its own AppKit container isolates selection and keyboard navigation.
-struct SettingsRadioGroup: NSViewRepresentable {
-    let label: String
-    let options: [String]
-    @Binding var selection: String
-
-    func makeCoordinator() -> Coordinator { Coordinator() }
-    func makeNSView(context: Context) -> RadioStack {
-        let stack = RadioStack()
-        stack.orientation = .vertical
-        stack.alignment = .leading
-        stack.spacing = 8
-        stack.setAccessibilityElement(true)
-        stack.setAccessibilityRole(.radioGroup)
-        return stack
-    }
-    func updateNSView(_ stack: RadioStack, context: Context) {
-        context.coordinator.selection = $selection
-        if stack.options != options {
-            stack.arrangedSubviews.forEach { stack.removeArrangedSubview($0); $0.removeFromSuperview() }
-            stack.options = options
-            stack.heights = []
-            for option in options {
-                let button = NSButton(radioButtonWithTitle: option, target: context.coordinator, action: #selector(Coordinator.choose(_:)))
-                button.setAccessibilityRole(.radioButton)
-                button.setAccessibilityLabel(option)
-                button.font = .systemFont(ofSize: 14)
-                button.cell?.wraps = true
-                button.cell?.usesSingleLineMode = false
-                button.cell?.lineBreakMode = .byWordWrapping
-                button.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-                stack.addArrangedSubview(button)
-                button.widthAnchor.constraint(lessThanOrEqualTo: stack.widthAnchor).isActive = true
-                let height = button.heightAnchor.constraint(equalToConstant: 18)
-                height.isActive = true
-                stack.heights.append(height)
-            }
-        }
-        stack.setAccessibilityLabel(label)
-        for case let button as NSButton in stack.arrangedSubviews {
-            button.state = button.title == selection ? .on : .off
-            button.isEnabled = context.environment.isEnabled
-        }
-    }
-    func sizeThatFits(_ proposal: ProposedViewSize, nsView: RadioStack, context: Context) -> CGSize? {
-        nsView.measure(width: proposal.width)
-    }
-
-    @MainActor final class RadioStack: NSStackView {
-        var options: [String] = []
-        var heights: [NSLayoutConstraint] = []
-        func measure(width: CGFloat?) -> CGSize {
-            let buttons = arrangedSubviews.compactMap { $0 as? NSButton }
-            let ideal = buttons.map { $0.cell?.cellSize.width ?? 0 }.max() ?? 0
-            let width = min(ideal, width ?? ideal)
-            var height: CGFloat = 0
-            for (index, button) in buttons.enumerated() {
-                let measured = button.cell?.cellSize(forBounds: NSRect(x: 0, y: 0, width: width, height: 10000)).height ?? 18
-                let rowHeight = ceil(max(18, measured))
-                heights[index].constant = rowHeight
-                height += rowHeight
-            }
-            return CGSize(width: width, height: height + CGFloat(max(0, buttons.count - 1)) * spacing)
-        }
-    }
-    @MainActor final class Coordinator: NSObject {
-        var selection: Binding<String> = .constant("")
-        @objc func choose(_ sender: NSButton) { selection.wrappedValue = sender.title }
-    }
-}
-
 private final class SettingsPromptTextView: NSTextView {
     var focusChanged: (Bool) -> Void = { _ in }
     var placeholder: String = "" { didSet { if oldValue != placeholder { needsDisplay = true } } }
@@ -1286,8 +1200,6 @@ final class SettingsPassthroughScrollView: NSScrollView {
 struct SettingsMultilineTextEditor: NSViewRepresentable {
     @Binding var text: String
     @Binding var isFocused: Bool
-    var isEditable: Bool = true
-    var autoFocus: Bool = false
     var placeholder: String = ""
     var accessibilityLabel: String
     var accessibilityIdentifier: String = ""
@@ -1309,7 +1221,7 @@ struct SettingsMultilineTextEditor: NSViewRepresentable {
         scroll.autohidesScrollers = true
 
         let editor = SettingsPromptTextView()
-        let canEdit = enabled && isEditable
+        let canEdit = enabled
         editor.isRichText = false
         editor.isEditable = canEdit
         editor.isSelectable = true
@@ -1344,21 +1256,13 @@ struct SettingsMultilineTextEditor: NSViewRepresentable {
         context.coordinator.lastEditable = canEdit
         context.coordinator.lastPlaceholder = placeholder
         applyStyling(to: editor, replacingText: true, refreshStorageAttributes: true, updateTypography: true)
-        if autoFocus && canEdit {
-            DispatchQueue.main.async { [weak editor] in
-                guard let editor, editor.isEditable, let window = editor.window else { return }
-                if window.firstResponder !== editor {
-                    window.makeFirstResponder(editor)
-                }
-            }
-        }
         return scroll
     }
 
     func updateNSView(_ scroll: NSScrollView, context: Context) {
         guard let editor = scroll.documentView as? SettingsPromptTextView else { return }
         context.coordinator.parent = self
-        let canEdit = enabled && isEditable
+        let canEdit = enabled
         let wasEditable = context.coordinator.lastEditable
         if !canEdit, editor.hasMarkedText() {
             editor.unmarkText()

@@ -415,18 +415,6 @@ public enum ClipboardAccess {
         return markRestored(item, on: pasteboard, success: pasteboard.setData(data, forType: .tiff))
     }
 
-    /// Sends ⌘V to the frontmost app. Requires Accessibility; prompts once when missing.
-    public static func pasteIntoFrontmostApp() -> Bool {
-        guard AXIsProcessTrustedWithOptions(["AXTrustedCheckOptionPrompt": true] as CFDictionary) else { return false }
-        let source = CGEventSource(stateID: .hidSystemState)
-        for down in [true, false] {
-            let event = CGEvent(keyboardEventSource: source, virtualKey: 9, keyDown: down)
-            event?.flags = .maskCommand
-            event?.post(tap: .cghidEventTap)
-        }
-        return true
-    }
-
     /// Eager pasteboard data for an AppKit drag. Chromium/Electron targets (Feishu, browsers) ignore lazy
     /// NSItemProvider promises and only accept plain text or a real file URL, so both are written up front.
     public static func dragItem(for item: ClipboardItem,

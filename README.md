@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="App/Assets.xcassets/AppIcon.appiconset/icon_128x128@2x.png" alt="Asky" width="128" height="128" />
+<img src="docs/assets/icon.png" alt="Asky" width="128" height="128" />
 
 # Asky
 

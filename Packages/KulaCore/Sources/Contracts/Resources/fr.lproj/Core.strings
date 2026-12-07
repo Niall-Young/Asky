@@ -5,9 +5,6 @@
 "%@还有 %@ 天。需要准备什么吗？" = "%@ est dans %@ jours. Avez-vous quelque chose à préparer ?";
 "%@：%@" = "%@ : %@";
 "%@：%@。请打开 Asky 设置 › 系统权限；授权后重新发送请求。" = "%@ : %@. Ouvrez Réglages d’Asky › Autorisations système, accordez l’accès, puis renvoyez la demande.";
-"AI 运行时协议版本不匹配：%d" = "Version du protocole d’exécution IA incompatible : %d";
-"AI 运行时启动失败：%@" = "Échec du démarrage de l’environnement d’exécution IA : %@";
-"AI 运行时连接失败：%@" = "Échec de la connexion à l’environnement d’exécution IA : %@";
 "Apple Events 错误 %@：%@" = "Erreur Apple Events %@ : %@";
 "Asky 未运行或未开启外部 MCP。请启动 Asky 后重试。" = "Asky n’est pas en cours d’exécution ou le MCP externe est désactivé. Lancez Asky et réessayez.";
 "CLI 参数无效" = "Arguments CLI invalides";
@@ -153,9 +150,6 @@
 "插件运行协议无效" = "Protocole d’exécution de l’extension invalide";
 "插件配置字段无效" = "Champ de configuration de l’extension invalide";
 "握手响应无效" = "Réponse de négociation inattendue";
-"搜索响应编码无法解析" = "Impossible de décoder l’encodage de la réponse de recherche";
-"搜索响应超过大小限制" = "La réponse de recherche dépasse la taille maximale";
-"搜索服务要求验证，请在浏览器中搜索或稍后重试" = "Le service de recherche exige une vérification. Effectuez la recherche dans un navigateur ou réessayez plus tard";
 "搜索词不能超过 500 字" = "La requête de recherche ne peut pas dépasser 500 caractères";
 "操作超时" = "Délai d’attente dépassé";
 "数据源未启用：%@" = "Source de données désactivée : %@";
@@ -168,7 +162,6 @@
 "无" = "Aucun";
 "无可用汇率缓存，且无法连接汇率服务" = "Aucun taux de change en cache n’est disponible et le service de change est inaccessible";
 "无法创建终端命令。" = "Impossible de créer la commande Terminal.";
-"无法启动 AI 运行时：%@" = "Impossible de démarrer l’environnement d’exécution IA : %@";
 "无法启动命令：%@\n" = "Impossible de lancer la commande : %@\n";
 "无法打开系统设置。请手动进入系统设置 › 隐私与安全性 › %@。" = "Impossible d’ouvrir Réglages Système. Allez manuellement dans Réglages Système › Confidentialité et sécurité › %@.";
 "无法打开终端。" = "Impossible d’ouvrir Terminal.";
@@ -202,7 +195,6 @@
 "未知联系人" = "Contact inconnu";
 "未知错误" = "Erreur inconnue";
 "未能打开 Messages，正文已复制" = "Impossible d’ouvrir Messages. Le texte a été copié";
-"未能解析搜索结果，搜索服务可能限流或页面结构已变化，请稍后重试" = "Impossible d’analyser les résultats de recherche. Le service est peut-être limité ou la mise en page a changé. Réessayez plus tard";
 "未获得提醒事项访问权限" = "L’accès à Rappels n’a pas été accordé";
 "未获得日历完全访问权限" = "L’accès complet à Calendrier n’a pas été accordé";
 "未获得自动化授权（系统设置 › 隐私与安全性 › 自动化）" = "L’accès Automatisation n’a pas été accordé (Réglages Système › Confidentialité et sécurité › Automatisation)";
@@ -259,7 +251,6 @@
 "缺少状态" = "État manquant";
 "群聊" = "Discussion de groupe";
 "聊天内容" = "contenu de la discussion";
-"联网搜索服务暂不可用，请稍后重试" = "La recherche web est temporairement indisponible. Réessayez plus tard";
 "脚本无法编译" = "Impossible de compiler le script";
 "自动化" = "Automatisation";
 "花瓣搜索" = "Recherche Huaban";
@@ -267,8 +258,6 @@
 "记忆文件名；省略或 MEMORY.md 表示索引，主题文件如 projects.md" = "Nom du fichier de mémoire ; omettez-le ou utilisez MEMORY.md pour l’index, ou un fichier thématique comme projects.md";
 "记忆：%@" = "Mémoire : %@";
 "询问 AI：%@" = "Demander à l’IA : %@";
-"该会话已有任务在运行" = "Une tâche est déjà en cours dans cette conversation";
-"该会话已有任务在运行。" = "Une tâche est déjà en cours dans cette conversation.";
 "该号码不属于「%@」" = "Ce numéro n’appartient pas à « %@ »";
 "该实例为只读" = "Cette instance est en lecture seule";
 "该实例未获准访问 %@" = "Cette instance n’est pas autorisée à accéder à %@";
@@ -292,7 +281,6 @@
 "路径" = "Chemin";
 "辅助功能" = "Accessibilité";
 "运行指定快捷指令（需确认；报告开始与结束状态）" = "Exécuter un raccourci spécifique (confirmation requise ; signale le début et la fin)";
-"运行时协议错误：%@" = "Erreur de protocole d’exécution : %@";
 "运行：%@" = "Exécuter : %@";
 "这段文字在记忆文件里出现了多次，请多带一些上下文" = "Ce passage apparaît plusieurs fois dans le fichier de mémoire. Ajoutez davantage de contexte";
 "进程执行超时" = "Le processus a expiré";
@@ -351,8 +339,6 @@
 "API v2 插件入口必须是可执行文件" = "Le point d’entrée d’une extension API v2 doit être exécutable";
 "此旧版 JavaScript 插件需要本机 Node.js 22+；请安装 Node 或更新为原生 API v2 插件。" = "Cette ancienne extension JavaScript nécessite Node.js 22+ en local. Installez Node ou mettez à jour l’extension vers l’API v2 native.";
 "模型 API 地址无效" = "URL de l’API du modèle invalide";
-"模型请求失败（HTTP %d）" = "Échec de la requête au modèle (HTTP %d)";
-"模型响应无效：%@" = "Réponse du modèle invalide : %@";
 "模型响应超过大小上限" = "La réponse du modèle dépasse la taille maximale";
 
 "缺少历史标识" = "Identifiant de conversation manquant";
@@ -366,11 +352,6 @@
 "需要公开 HTTP/HTTPS 网页 URL，不接受本地地址或带账号密码的链接" = "Fournissez une URL web publique HTTP/HTTPS sans adresse locale ni identifiants intégrés.";
 "排除的目录名" = "Noms de dossiers exclus";
 "排除的应用 Bundle ID" = "Bundle ID d’applications exclus";
-"提供方返回错误" = "Le fournisseur a renvoyé une erreur";
-"输出中断或达到生成上限" = "La sortie a été interrompue ou a atteint la limite de génération";
-"工具参数或调用标识无效" = "Arguments d’outil ou identifiant d’appel invalides";
-"不是 HTTP 响应" = "Réponse HTTP attendue";
-"请求未完成" = "La requête n’a pas abouti";
 "全天" = "Toute la journée";
 "日历日程" = "Calendrier";
 "已更新日程" = "Événement mis à jour";

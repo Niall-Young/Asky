@@ -445,29 +445,6 @@ enum AgentReplyRegression {
         try Data("sample".utf8).write(to: docFile)
 
         // Verify hover does NOT alter the pill fill color in light or dark mode.
-        let pastedSnippet = MessagePastedText(id: "hover-p1", text: String(repeating: "测试文本", count: 120))
-        let quoteItem = MessageQuote(id: "hover-q1", sourceMessageID: "src-1", text: "这是一段划词引用内容，检查样式与截断", kind: .selection)
-        precondition(!InlineTagKind.selection(quoteItem).label.hasPrefix("“"),
-                     "Selection tag label should not wrap text in full-width Chinese quotes")
-        for scheme in [ColorScheme.light, ColorScheme.dark] {
-            let appearance = InlineTagAppearance(colorScheme: scheme, inBubble: false, reduceTransparency: false)
-            let att = InlineTagAttachment(kind: .pastedText(pastedSnippet), appearance: appearance)
-            let idleRep = NSBitmapImageRep(data: att.image!.tiffRepresentation!)!
-            let sampleX = idleRep.pixelsWide - Int(InlineTagAttachment.horizontalMargin) - 3
-            let sampleY = idleRep.pixelsHigh / 2
-            let idleColor = idleRep.colorAt(x: sampleX, y: sampleY)!
-            att.setHovered(true)
-            let hoveredRep = NSBitmapImageRep(data: att.image!.tiffRepresentation!)!
-            let hoveredColor = hoveredRep.colorAt(x: sampleX, y: sampleY)!
-            precondition(
-                abs(idleColor.redComponent - hoveredColor.redComponent) < 0.005 &&
-                abs(idleColor.greenComponent - hoveredColor.greenComponent) < 0.005 &&
-                abs(idleColor.blueComponent - hoveredColor.blueComponent) < 0.005 &&
-                abs(idleColor.alphaComponent - hoveredColor.alphaComponent) < 0.005,
-                "Hovering composer tag must not change pill background color in \(scheme): idle=\(idleColor), hovered=\(hoveredColor)"
-            )
-        }
-
         let store = ConversationStore(app.store)
         let cid = try store.create(title: "Inline tag styles")
         let sentImg = AttachmentRef(id: "s-img", kind: .image, path: imgFile.path, mimeType: "image/png", byteSize: 4096, temporary: false)
@@ -6141,8 +6118,6 @@ enum AgentReplyRegression {
                      && inlinePreview.plainText.contains("核心接口")
                      && inlinePreview.plainText.contains("page.tsx"),
                      "Expected clean plainText without raw Markdown markers, got: \(inlinePreview.plainText)")
-        precondition(InlineTagKind.reply(inlineQuote).label == inlinePreview.plainText,
-                     "InlineTagKind.reply must share unified plain summary")
 
         // Markdown tables must never leak `| --- |` or raw pipe borders.
         let tableSource = """
@@ -6162,8 +6137,6 @@ enum AgentReplyRegression {
                      && tablePreview.plainText.contains("2026-12-04.md")
                      && tablePreview.plainText.contains("关于重复"),
                      "Table summary must retain readable header and cell values, got: \(tablePreview.plainText)")
-        precondition(!InlineTagKind.reply(tableQuote).helpText.contains("|"),
-                     "InlineTagKind helpText must not leak table pipes")
 
         // Table cells with inline code must keep inline code intact.
         let codeTableSource = """

@@ -5,9 +5,6 @@
 "%@还有 %@ 天。需要准备什么吗？" = "%@ is in %@ days. Is there anything to prepare?";
 "%@：%@" = "%@: %@";
 "%@：%@。请打开 Asky 设置 › 系统权限；授权后重新发送请求。" = "%@: %@. Open Asky Settings › System Permissions, grant access, then send the request again.";
-"AI 运行时协议版本不匹配：%d" = "AI runtime protocol version mismatch: %d";
-"AI 运行时启动失败：%@" = "AI runtime launch failed: %@";
-"AI 运行时连接失败：%@" = "AI runtime connection failed: %@";
 "Apple Events 错误 %@：%@" = "Apple Events error %@: %@";
 "Asky 未运行或未开启外部 MCP。请启动 Asky 后重试。" = "Asky is not running or external MCP is disabled. Start Asky and try again.";
 "CLI 参数无效" = "Invalid CLI arguments";
@@ -153,9 +150,6 @@
 "插件运行协议无效" = "Invalid plugin runtime protocol";
 "插件配置字段无效" = "Invalid plugin configuration field";
 "握手响应无效" = "Unexpected handshake reply";
-"搜索响应编码无法解析" = "The search response encoding could not be decoded";
-"搜索响应超过大小限制" = "The search response exceeds the size limit";
-"搜索服务要求验证，请在浏览器中搜索或稍后重试" = "The search service requires verification. Search in a browser or try again later";
 "搜索词不能超过 500 字" = "Search queries must not exceed 500 characters";
 "操作超时" = "The operation timed out";
 "数据源未启用：%@" = "Data source disabled: %@";
@@ -168,7 +162,6 @@
 "无" = "None";
 "无可用汇率缓存，且无法连接汇率服务" = "No cached exchange rates are available and the exchange-rate service could not be reached";
 "无法创建终端命令。" = "Unable to create the terminal command.";
-"无法启动 AI 运行时：%@" = "Unable to start the AI runtime: %@";
 "无法启动命令：%@\n" = "Could not start the command: %@\n";
 "无法打开系统设置。请手动进入系统设置 › 隐私与安全性 › %@。" = "Could not open System Settings. Go to System Settings › Privacy & Security › %@ manually.";
 "无法打开终端。" = "Unable to open Terminal.";
@@ -202,7 +195,6 @@
 "未知联系人" = "Unknown contact";
 "未知错误" = "Unknown error";
 "未能打开 Messages，正文已复制" = "Could not open Messages. The body has been copied";
-"未能解析搜索结果，搜索服务可能限流或页面结构已变化，请稍后重试" = "Could not parse search results. The service may be rate-limited or its page layout may have changed. Try again later";
 "未获得提醒事项访问权限" = "Reminders access has not been granted";
 "未获得日历完全访问权限" = "Full calendar access has not been granted";
 "未获得自动化授权（系统设置 › 隐私与安全性 › 自动化）" = "Automation access has not been granted (System Settings › Privacy & Security › Automation)";
@@ -259,7 +251,6 @@
 "缺少状态" = "Missing state";
 "群聊" = "Group chat";
 "聊天内容" = "chat content";
-"联网搜索服务暂不可用，请稍后重试" = "Web search is temporarily unavailable. Try again later";
 "脚本无法编译" = "The script could not be compiled";
 "自动化" = "Automation";
 "花瓣搜索" = "Huaban Search";
@@ -267,8 +258,6 @@
 "记忆文件名；省略或 MEMORY.md 表示索引，主题文件如 projects.md" = "Memory filename; omit it or use MEMORY.md for the index, or a topic filename such as projects.md";
 "记忆：%@" = "Memory: %@";
 "询问 AI：%@" = "Ask AI: %@";
-"该会话已有任务在运行" = "A task is already running in this conversation";
-"该会话已有任务在运行。" = "A task is already running in this conversation.";
 "该号码不属于「%@」" = "This number does not belong to “%@”";
 "该实例为只读" = "This instance is read-only";
 "该实例未获准访问 %@" = "This instance is not allowed to access %@";
@@ -292,7 +281,6 @@
 "路径" = "Path";
 "辅助功能" = "Accessibility";
 "运行指定快捷指令（需确认；报告开始与结束状态）" = "Run a specified shortcut (requires confirmation; reports start and completion states)";
-"运行时协议错误：%@" = "Runtime protocol error: %@";
 "运行：%@" = "Run: %@";
 "这段文字在记忆文件里出现了多次，请多带一些上下文" = "This passage appears multiple times in the memory file. Include more surrounding text";
 "进程执行超时" = "The process timed out";
@@ -351,8 +339,6 @@
 "API v2 插件入口必须是可执行文件" = "An API v2 plugin entry must be executable";
 "此旧版 JavaScript 插件需要本机 Node.js 22+；请安装 Node 或更新为原生 API v2 插件。" = "This legacy JavaScript plugin requires local Node.js 22+. Install Node or update the plugin to native API v2.";
 "模型 API 地址无效" = "Invalid model API URL";
-"模型请求失败（HTTP %d）" = "Model request failed (HTTP %d)";
-"模型响应无效：%@" = "Invalid model response: %@";
 "模型响应超过大小上限" = "Model response exceeds the size limit";
 
 "缺少历史标识" = "Missing conversation identifier";
@@ -366,11 +352,6 @@
 "需要公开 HTTP/HTTPS 网页 URL，不接受本地地址或带账号密码的链接" = "Provide a public HTTP/HTTPS page URL without local addresses or embedded credentials.";
 "排除的目录名" = "Excluded Folder Names";
 "排除的应用 Bundle ID" = "Excluded App Bundle IDs";
-"提供方返回错误" = "The provider returned an error";
-"输出中断或达到生成上限" = "Output was interrupted or reached the generation limit";
-"工具参数或调用标识无效" = "Invalid tool arguments or call ID";
-"不是 HTTP 响应" = "Expected an HTTP response";
-"请求未完成" = "The request did not complete";
 "全天" = "All Day";
 "日历日程" = "Calendar";
 "已更新日程" = "Event Updated";

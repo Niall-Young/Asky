@@ -101,11 +101,6 @@ final class ReminderBannerCenter {
         afterChange()
     }
 
-    func dismissAll() {
-        waiting.removeAll()
-        stack.cards.map(\.id).forEach(dismiss)
-    }
-
     /// Called by the card view once SwiftUI knows its natural height.
     func measured(_ id: UUID, height: CGFloat) {
         guard let index = stack.cards.firstIndex(where: { $0.id == id }), stack.cards[index].height != height else { return }

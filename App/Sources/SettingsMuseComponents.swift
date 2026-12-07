@@ -9,7 +9,6 @@ struct SettingsNavigationRow<Leading: View>: View {
     let title: String
     var subtitle: String? = nil
     var value: String? = nil
-    var showChevron: Bool = true
     var action: () -> Void
     @ViewBuilder var leading: () -> Leading
 
@@ -20,14 +19,12 @@ struct SettingsNavigationRow<Leading: View>: View {
         _ title: String,
         subtitle: String? = nil,
         value: String? = nil,
-        showChevron: Bool = true,
         action: @escaping () -> Void,
         @ViewBuilder leading: @escaping () -> Leading
     ) {
         self.title = title
         self.subtitle = subtitle
         self.value = value
-        self.showChevron = showChevron
         self.action = action
         self.leading = leading
     }
@@ -54,7 +51,7 @@ struct SettingsNavigationRow<Leading: View>: View {
                         .foregroundStyle(enabled ? ThemeColor.kTextSubtle.color(for: scheme) : ThemeColor.kTextSubtlest.color(for: scheme))
                         .lineLimit(1)
                 }
-                if showChevron && enabled {
+                if enabled {
                     Image(systemName: "chevron.right")
                         .font(.system(size: 11.5, weight: .semibold))
                         .foregroundStyle(ThemeColor.kTextSubtlest)
@@ -73,10 +70,9 @@ extension SettingsNavigationRow where Leading == EmptyView {
         _ title: String,
         subtitle: String? = nil,
         value: String? = nil,
-        showChevron: Bool = true,
         action: @escaping () -> Void
     ) {
-        self.init(title, subtitle: subtitle, value: value, showChevron: showChevron, action: action) {
+        self.init(title, subtitle: subtitle, value: value, action: action) {
             EmptyView()
         }
     }
@@ -105,10 +101,6 @@ final class SettingsSubpageChrome {
         onClose?()
     }
 
-    func setTitle(_ title: String?) {
-        onTitleChange?(title)
-    }
-
     func pushTitle(id: UUID, title: String) {
         if let index = titleStack.firstIndex(where: { $0.id == id }) {
             titleStack[index].title = title
@@ -119,12 +111,7 @@ final class SettingsSubpageChrome {
     }
 
     func updateTitle(id: UUID, title: String) {
-        if let index = titleStack.firstIndex(where: { $0.id == id }) {
-            titleStack[index].title = title
-        } else {
-            titleStack.append((id: id, title: title))
-        }
-        onTitleChange?(titleStack.last?.title)
+        pushTitle(id: id, title: title)
     }
 
     func popTitle(id: UUID) {

@@ -3,9 +3,6 @@
 "文件" = "Files";
 "快捷方式" = "Quick Links";
 "快捷指令" = "Shortcuts";
-"固定窗口" = "Pin window";
-"取消固定" = "Unpin window";
-"筛选搜索" = "Filter search";
 "链接" = "Link";
 "书签" = "Bookmark";
 "标签页" = "Tab";
@@ -36,7 +33,6 @@
 
 "搜索开启的标签页" = "Search Open Tabs";
 "搜索链接" = "Search links";
-"AI 搜索" = "AI search";
 
 "搜索文件夹" = "Search Folder";
 "复制文件名" = "Copy filename";

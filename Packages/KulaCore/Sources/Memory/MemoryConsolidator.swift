@@ -61,7 +61,7 @@ public struct MemoryConsolidator: Sendable {
         store.setSetting(Self.lastRunKey, String(now.timeIntervalSince1970))
 
         if input.count <= Self.fullRewriteThreshold {
-            let prompt = "Current date: \(Self.isoDay(now))\n\nCurrent memory files:\n\n" + input
+            let prompt = "Current date: \(MemoryExtractor.isoDay(now))\n\nCurrent memory files:\n\n" + input
             guard let reply = try? await complete(Self.systemPrompt, prompt),
                   let result = Self.parse(reply) else { return false }
             do { try memory.replaceAll(result.files, ifMatching: Dictionary(uniqueKeysWithValues: files)) } catch { return false }
@@ -78,7 +78,7 @@ public struct MemoryConsolidator: Sendable {
     /// Incremental consolidation for large memory folders: cleans up to 3 largest/newest topic files individually,
     /// then refreshes `MEMORY.md` without needing to fit every file into one JSON output.
     private func runIncremental(now: Date) async -> Bool {
-        let day = Self.isoDay(now)
+        let day = MemoryExtractor.isoDay(now)
         var changed = false
         let topics = memory.topicFiles()
         for name in topics.prefix(3) {
@@ -137,7 +137,7 @@ public struct MemoryConsolidator: Sendable {
             struct File: Decodable { var name: String; var content: String }
             var files: [File]
         }
-        let stripped = Self.stripThinking(reply)
+        let stripped = MemoryExtractor.stripThinking(reply)
         guard let start = stripped.firstIndex(of: "{"), let end = stripped.lastIndex(of: "}"), start < end,
               let decoded = try? JSONDecoder().decode(Reply.self, from: Data(stripped[start...end].utf8)) else { return nil }
         var files: [String: String] = [:]
@@ -155,7 +155,7 @@ public struct MemoryConsolidator: Sendable {
 
     static func parseSingleTopic(_ reply: String) -> SingleTopicResult? {
         struct Reply: Decodable { var delete: Bool?; var content: String? }
-        let stripped = Self.stripThinking(reply)
+        let stripped = MemoryExtractor.stripThinking(reply)
         guard let start = stripped.firstIndex(of: "{"), let end = stripped.lastIndex(of: "}"), start < end,
               let decoded = try? JSONDecoder().decode(Reply.self, from: Data(stripped[start...end].utf8)) else { return nil }
         if decoded.delete == true { return SingleTopicResult(delete: true, content: nil) }
@@ -166,29 +166,13 @@ public struct MemoryConsolidator: Sendable {
 
     static func parseIndexOnly(_ reply: String, expectedTopics: [String]) -> String? {
         struct Reply: Decodable { var content: String }
-        let stripped = Self.stripThinking(reply)
+        let stripped = MemoryExtractor.stripThinking(reply)
         guard let start = stripped.firstIndex(of: "{"), let end = stripped.lastIndex(of: "}"), start < end,
               let decoded = try? JSONDecoder().decode(Reply.self, from: Data(stripped[start...end].utf8)) else { return nil }
         let text = decoded.content.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty, text.count <= MemoryFolder.maxIndexCharacters else { return nil }
         for name in expectedTopics where !text.contains("(\(name))") { return nil }
         return text + "\n"
-    }
-
-    private static func stripThinking(_ text: String) -> String {
-        var out = text
-        while let start = out.range(of: "<think>"),
-              let end = out.range(of: "</think>", range: start.upperBound..<out.endIndex) {
-            out.removeSubrange(start.lowerBound..<end.upperBound)
-        }
-        return out
-    }
-
-    private static func isoDay(_ date: Date) -> String {
-        let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: "en_US_POSIX")
-        formatter.dateFormat = "yyyy-MM-dd"
-        return formatter.string(from: date)
     }
 
     static let systemPrompt = """

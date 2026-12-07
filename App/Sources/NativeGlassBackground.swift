@@ -374,22 +374,12 @@ extension View {
     }
 }
 
-private struct SettingsVersionBackground: ViewModifier {
-    @ViewBuilder
-    func body(content: Content) -> some View {
-        if #available(macOS 26, *), !SurfaceCompatibility.useLegacyMaterial {
-            content
-        } else {
-            content
-                .scrollContentBackground(.hidden)
-                .nativeGlassBackground(in: Rectangle(), windowBackdrop: true)
-        }
-    }
-}
-
-extension View {
-    func settingsVersionBackground() -> some View {
-        modifier(SettingsVersionBackground())
+struct GlassCircleButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .nativeGlassBackground(in: Circle())
+            .contentShape(.interaction, Circle())
+            .glassHoverFeedback(in: Circle())
     }
 }
 

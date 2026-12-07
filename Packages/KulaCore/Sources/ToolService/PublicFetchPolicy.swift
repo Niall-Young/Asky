@@ -30,11 +30,6 @@ public enum PublicAddressClassification: Sendable, Equatable {
     case publicRoutable
     case rejected(PublicAddressRejection)
 
-    public var isPublic: Bool {
-        if case .publicRoutable = self { return true }
-        return false
-    }
-
     public var rejection: PublicAddressRejection? {
         if case .rejected(let reason) = self { return reason }
         return nil

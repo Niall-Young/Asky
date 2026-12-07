@@ -198,11 +198,6 @@ final class ClipboardController {
         selection = commandSuggestions.count + index
     }
 
-    func selectCommand(_ command: ClipboardCommandSuggestion) {
-        guard let index = commandSuggestions.firstIndex(of: command) else { return }
-        selection = index
-    }
-
     var commandSuggestions: [ClipboardCommandSuggestion] {
         guard scope == .all else { return [] }
         let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -1107,121 +1102,28 @@ private struct ClipboardActionBar: View {
 private struct ClipboardMorphingActions: View {
     @Bindable var controller: ClipboardController
     let availableHeight: CGFloat
-    @State private var buttonSize: CGSize = .zero
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
-    @Environment(\.colorSchemeContrast) private var contrast
-
-    private var useNativeLiquidGlass: Bool {
-        if #available(macOS 26, *) {
-            return !SurfaceCompatibility.useLegacyMaterial && !reduceTransparency && contrast != .increased
-        }
-        return false
-    }
-
-    private var morphAnimation: Animation? {
-        guard !reduceMotion else { return nil }
-        return controller.isActionsMenuPresented ? SettingsChoiceLayout.openAnimation : SettingsChoiceLayout.closeAnimation
-    }
 
     var body: some View {
-        let isPresented = controller.isActionsMenuPresented
-        let menuShape = RoundedRectangle(cornerRadius: 18, style: .continuous)
-        let menuWidth = LauncherLayout.actionsMenuWidth
         let menuHeight = min(availableHeight, LauncherMorphingActions.menuHeight(actionCount: controller.actionKinds.count))
-        let surfaceShape = RoundedRectangle(
-            cornerRadius: isPresented ? 18 : max(14, buttonSize.height / 2),
-            style: .continuous
-        )
-        Group {
-            if #available(macOS 26, *), useNativeLiquidGlass {
-                GlassEffectContainer {
-                    ZStack(alignment: .bottomTrailing) {
-                        if isPresented {
-                            menu
-                                .transition(.opacity)
-                        } else {
-                            nativeButton
-                                .onGeometryChange(for: CGSize.self) { $0.size } action: { size in
-                                    if size.width > 0, size.height > 0 {
-                                        buttonSize = size
-                                    }
-                                }
-                                .transition(.opacity)
-                        }
-                    }
-                    .frame(
-                        width: isPresented ? menuWidth : (buttonSize.width > 0 ? buttonSize.width : nil),
-                        height: isPresented ? menuHeight : (buttonSize.height > 0 ? buttonSize.height : nil),
-                        alignment: .bottomTrailing
-                    )
-                    .clipShape(surfaceShape)
-                    .background {
-                        surfaceShape
-                            .fill(.clear)
-                            .glassEffect(.regular, in: surfaceShape)
-                            .glassHoverFeedback(in: surfaceShape, illumination: !isPresented)
-                    }
-                    .glassEffect(.identity)
+        MorphingActionsContainer(
+            isPresented: controller.isActionsMenuPresented,
+            menuHeight: menuHeight,
+            shortcutLabel: controller.shortcutPreferences.shortcut(.clipboardMore).label,
+            accessibilityIdentifier: "clipboard-more-button",
+            toggle: { controller.toggleActionsMenu() }
+        ) {
+            ScrollViewReader { proxy in
+                ScrollView {
+                    ClipboardActionsMenu(controller: controller)
                 }
-            } else {
-                ZStack(alignment: .bottomTrailing) {
-                    if controller.isActionsMenuPresented {
-                        menu
-                            .nativeGlassBackground(in: menuShape)
-                            .legacyFloatingShadow()
-                            .transition(
-                                reduceMotion
-                                    ? .opacity
-                                    : .opacity.combined(with: .scale(scale: 0.92, anchor: .bottomTrailing))
-                            )
-                    } else {
-                        button
-                            .transition(.identity)
-                    }
+                .scrollIndicators(.hidden)
+                .focusable(false)
+                .onChange(of: controller.actionSelection) { _, selection in
+                    proxy.scrollTo(selection, anchor: .center)
                 }
             }
+            .frame(width: LauncherLayout.actionsMenuWidth, height: menuHeight)
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
-        .animation(morphAnimation, value: controller.isActionsMenuPresented)
-    }
-
-    private var nativeButton: some View {
-        Button { controller.toggleActionsMenu() } label: {
-            LauncherActionLabel(title: "更多", shortcut: controller.shortcutPreferences.shortcut(.clipboardMore).label)
-        }
-        .buttonStyle(.pressless)
-        .contentShape(.interaction, Capsule())
-        .fixedSize()
-        .focusable(false)
-        .accessibilityIdentifier("clipboard-more-button")
-        .accessibilityValue("Off")
-    }
-
-    private var button: some View {
-        Button { controller.toggleActionsMenu() } label: {
-            LauncherActionLabel(title: "更多", shortcut: controller.shortcutPreferences.shortcut(.clipboardMore).label)
-        }
-        .buttonStyle(LauncherActionButtonStyle())
-        .fixedSize()
-        .focusable(false)
-        .accessibilityIdentifier("clipboard-more-button")
-        .accessibilityValue("Off")
-    }
-
-    private var menu: some View {
-        ScrollViewReader { proxy in
-            ScrollView {
-                ClipboardActionsMenu(controller: controller)
-            }
-            .scrollIndicators(.hidden)
-            .focusable(false)
-            .onChange(of: controller.actionSelection) { _, selection in
-                proxy.scrollTo(selection, anchor: .center)
-            }
-        }
-        .frame(width: LauncherLayout.actionsMenuWidth,
-               height: min(availableHeight, LauncherMorphingActions.menuHeight(actionCount: controller.actionKinds.count)))
     }
 }
 

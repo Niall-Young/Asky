@@ -844,7 +844,7 @@ struct ChatShareCardContent: View {
                 Group {
                     if rendered.contains("asky-math://") {
                         ShareCardInlineText(
-                            markdown: Self.stripHeadingPrefix(rendered),
+                            markdown: ChatMarkdownView.stripHeadingPrefix(rendered),
                             fontSize: 15.5,
                             weight: .semibold,
                             fallbackColor: primaryTextColor,
@@ -989,7 +989,7 @@ struct ChatShareCardContent: View {
         return Group {
             if rendered.contains("asky-math://") {
                 ShareCardInlineText(
-                    markdown: Self.stripHeadingPrefix(rendered),
+                    markdown: ChatMarkdownView.stripHeadingPrefix(rendered),
                     fontSize: 14,
                     weight: .semibold,
                     fallbackColor: primaryTextColor,
@@ -1006,20 +1006,6 @@ struct ChatShareCardContent: View {
             }
         }
         .markdownMargin(top: 14, bottom: 6)
-    }
-
-    private static func stripHeadingPrefix(_ raw: String) -> String {
-        var idx = raw.startIndex
-        var hashes = 0
-        while idx < raw.endIndex, raw[idx] == "#", hashes < 6 {
-            idx = raw.index(after: idx)
-            hashes += 1
-        }
-        guard hashes > 0, idx < raw.endIndex, raw[idx] == " " else { return raw }
-        while idx < raw.endIndex, raw[idx] == " " {
-            idx = raw.index(after: idx)
-        }
-        return String(raw[idx...])
     }
 }
 
@@ -1949,7 +1935,7 @@ private struct ChatSharePreviewSheet: View {
                             .foregroundStyle(chromeTextColor.opacity(0.92))
                             .frame(width: 28, height: 28)
                     }
-                    .buttonStyle(ShareGlassCircleButtonStyle())
+                    .buttonStyle(GlassCircleButtonStyle())
                     .accessibilityLabel(NSLocalizedString("关闭", comment: ""))
                 }
                 .padding(.horizontal, 20)
@@ -2295,15 +2281,6 @@ private struct ShareScopeToggle: View {
     }
 }
 
-private struct ShareGlassCircleButtonStyle: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .nativeGlassBackground(in: Circle())
-            .contentShape(.interaction, Circle())
-            .glassHoverFeedback(in: Circle())
-    }
-}
-
 private struct ShareCircleActionButton: View {
     static let slotWidth: CGFloat = 76
 
@@ -2329,7 +2306,7 @@ private struct ShareCircleActionButton: View {
                 .foregroundStyle(isDark ? Color.white.opacity(0.95) : Color(white: 0.12))
                 .frame(width: 46, height: 46)
             }
-            .buttonStyle(ShareGlassCircleButtonStyle())
+            .buttonStyle(GlassCircleButtonStyle())
             Text(title)
                 .font(.system(size: 12, weight: .medium))
                 .foregroundStyle(isDark ? Color.white.opacity(0.90) : Color(white: 0.14))

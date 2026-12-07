@@ -214,7 +214,7 @@ final class AppUpdater {
             if stage { await runDownload(release, silent: silent, operationID: operationID) }
         } catch {
             guard operationID == activeOperationID else { return }
-            if Self.isCancellation(error) {
+            if AppUpdate.isCancellation(error) {
                 status = previous
             } else {
                 status = silent ? previous : .failed(error.localizedDescription)
@@ -255,7 +255,7 @@ final class AppUpdater {
             restingStatus = .ready(staged)
         } catch {
             guard operationID == activeOperationID else { return }
-            if Self.isCancellation(error) {
+            if AppUpdate.isCancellation(error) {
                 status = .available(release)
                 restingStatus = .available(release)
             } else {
@@ -284,12 +284,6 @@ final class AppUpdater {
         if (try? ToolService.installStagedAppUpdate(staged, relaunch: false)) == nil {
             ToolService.discardStagedAppUpdate(staged)
         }
-    }
-
-    private static func isCancellation(_ error: Error) -> Bool {
-        if error is CancellationError { return true }
-        if let urlError = error as? URLError, urlError.code == .cancelled { return true }
-        return false
     }
 
     static var screenIsLocked: Bool {

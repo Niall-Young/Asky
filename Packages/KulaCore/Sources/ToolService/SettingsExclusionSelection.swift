@@ -25,14 +25,7 @@ extension ToolService {
             panel.directoryURL = URL(fileURLWithPath: "/Applications", isDirectory: true)
         }
         NSApp.activate()
-        let response: NSApplication.ModalResponse = await withCheckedContinuation { continuation in
-            if let window = NSApp.keyWindow {
-                panel.beginSheetModal(for: window) { continuation.resume(returning: $0) }
-            } else {
-                panel.begin { continuation.resume(returning: $0) }
-            }
-        }
-        guard response == .OK, let url = panel.url else { return nil }
+        guard await panel.presentSheetOrModal() == .OK, let url = panel.url else { return nil }
         switch selection {
         case .directory:
             return url.lastPathComponent

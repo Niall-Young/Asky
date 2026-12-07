@@ -584,8 +584,6 @@ private struct SettingsMarkdownDocumentCard: View {
             SettingsMultilineTextEditor(
                 text: $draft,
                 isFocused: $editorFocused,
-                isEditable: true,
-                autoFocus: false,
                 placeholder: placeholder,
                 accessibilityLabel: accessibilityLabel,
                 accessibilityIdentifier: accessibilityIdentifier,

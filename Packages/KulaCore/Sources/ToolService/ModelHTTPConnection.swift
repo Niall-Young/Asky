@@ -83,10 +83,6 @@ public final class ModelHTTPConnection: Sendable {
             }
         }
 
-        public var defaultEffort: ReasoningEffort? {
-            supportedEfforts.first
-        }
-
         /// Normalizes any saved or draft effort to a valid option for this control.
         public func resolvedEffort(_ requested: ReasoningEffort?) -> ReasoningEffort? {
             let options = supportedEfforts

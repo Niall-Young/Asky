@@ -1036,11 +1036,6 @@ private final class TranscriptHistoryLoader {
         }
     }
 
-    func cancelIfMovedAway(direction: TranscriptViewport.AutoLoadDirection, viewport: TranscriptViewport) {
-        guard pendingDirection == direction else { return }
-        cancel(resetLatchIn: viewport)
-    }
-
     func cancel(resetLatchIn viewport: TranscriptViewport? = nil) {
         loadTask?.cancel()
         loadTask = nil
@@ -1310,7 +1305,7 @@ private struct Transcript: View {
                                 formStates: formStates
                             ).equatable()
                         }
-                            .background { TranscriptGroupPosition(id: group.id) }
+                            .background { TranscriptPositionMarker(prefix: "transcript-group-", id: group.id) }
                             .padding(.top, layout.topSpacing)
                     }
                     if model.hasNewer && !isRunning {
@@ -2440,42 +2435,17 @@ private final class TranscriptMarkerNSView: NSView {
     }
 }
 
-private struct TranscriptGroupPosition: NSViewRepresentable {
+private struct TranscriptPositionMarker: NSViewRepresentable {
+    let prefix: String
     let id: String
     @Environment(\.transcriptViewport) private var viewport
     func makeNSView(context: Context) -> TranscriptMarkerNSView {
         let view = TranscriptMarkerNSView()
-        view.configure(id: NSUserInterfaceItemIdentifier("transcript-group-" + id), viewport: viewport)
+        view.configure(id: NSUserInterfaceItemIdentifier(prefix + id), viewport: viewport)
         return view
     }
     func updateNSView(_ view: TranscriptMarkerNSView, context: Context) {
-        view.configure(id: NSUserInterfaceItemIdentifier("transcript-group-" + id), viewport: viewport)
-    }
-}
-
-private struct TranscriptItemPosition: NSViewRepresentable {
-    let id: String
-    @Environment(\.transcriptViewport) private var viewport
-    func makeNSView(context: Context) -> TranscriptMarkerNSView {
-        let view = TranscriptMarkerNSView()
-        view.configure(id: NSUserInterfaceItemIdentifier("transcript-item-" + id), viewport: viewport)
-        return view
-    }
-    func updateNSView(_ view: TranscriptMarkerNSView, context: Context) {
-        view.configure(id: NSUserInterfaceItemIdentifier("transcript-item-" + id), viewport: viewport)
-    }
-}
-
-private struct TranscriptReplyPosition: NSViewRepresentable {
-    let id: String
-    @Environment(\.transcriptViewport) private var viewport
-    func makeNSView(context: Context) -> TranscriptMarkerNSView {
-        let view = TranscriptMarkerNSView()
-        view.configure(id: NSUserInterfaceItemIdentifier("transcript-reply-" + id), viewport: viewport)
-        return view
-    }
-    func updateNSView(_ view: TranscriptMarkerNSView, context: Context) {
-        view.configure(id: NSUserInterfaceItemIdentifier("transcript-reply-" + id), viewport: viewport)
+        view.configure(id: NSUserInterfaceItemIdentifier(prefix + id), viewport: viewport)
     }
 }
 
@@ -2854,7 +2824,7 @@ private struct ResponseGroupView: View, Equatable {
         }
         .background {
             if item.kind != .user && item.kind != .assistant {
-                TranscriptItemPosition(id: item.id)
+                TranscriptPositionMarker(prefix: "transcript-item-", id: item.id)
             }
         }
     }
@@ -3241,7 +3211,7 @@ private struct ChatBubble: View {
                             MaxWidthLayout(maxWidth: AgentLayout.userBubbleMaxWidth) {
                                 bubble(text: bodyText.isEmpty ? item.text : bodyText)
                                     .background {
-                                        TranscriptReplyPosition(id: item.id)
+                                        TranscriptPositionMarker(prefix: "transcript-reply-", id: item.id)
                                     }
                                     .padding(.horizontal, AgentLayout.messageHorizontalInset).padding(.vertical, AgentLayout.userMessageVerticalInset)
                                     .background {
@@ -3283,10 +3253,12 @@ private struct ChatBubble: View {
                         .padding(.bottom, item.agentReaction == nil ? 0 : ChatReactionBadgeLayout.verticalOverhang)
                         .zIndex(1)
                     }
-                }
-                if let link = ChatLinkCardCandidate.firstLink(in: bodyText.isEmpty ? item.text : bodyText,
-                                                              skippingCitations: false) {
-                    ChatLinkCard(url: link)
+                    if let link = ChatLinkCardCandidate.firstLink(in: bodyText.isEmpty ? item.text : bodyText,
+                                                                  skippingCitations: false) {
+                        ChatLinkCard(url: link, tone: .user(model.brandColor), topSpacing: 6) {
+                            model.showToast(NSLocalizedString("已复制链接", comment: ""))
+                        }
+                    }
                 }
             }
             .frame(maxWidth: .infinity, alignment: .trailing)
@@ -3300,7 +3272,7 @@ private struct ChatBubble: View {
             let contextActions = item.id == "streaming" ? nil : assistantContextActions
             let bubbleShape = grouping.shape(for: .leading)
             let hasForm = ChatFormParser.hasForm(in: item.text)
-            VStack(alignment: .leading, spacing: 8) {
+            VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .center, spacing: AgentLayout.sideActionSpacing) {
                 MaxWidthLayout(maxWidth: AgentLayout.assistantBubbleMaxWidth) {
                     ChatReplyView(text: item.text, isStreaming: item.id == "streaming",
@@ -3315,7 +3287,7 @@ private struct ChatBubble: View {
                         .multilineTextAlignment(.leading)
                         .fixedSize(horizontal: false, vertical: true)
                         .background {
-                            TranscriptReplyPosition(id: item.id)
+                            TranscriptPositionMarker(prefix: "transcript-reply-", id: item.id)
                         }
                         .padding(.horizontal, AgentLayout.messageHorizontalInset).padding(.vertical, AgentLayout.messageVerticalInset)
                         .background {
@@ -3359,8 +3331,9 @@ private struct ChatBubble: View {
                     )
                 }
             }
-            if let link = ChatLinkCardCandidate.firstLink(in: item.text, skippingCitations: true) {
-                ChatLinkCard(url: link, allowsCopy: true) {
+            if item.id != "streaming",
+               let link = ChatLinkCardCandidate.firstLink(in: item.text, skippingCitations: true) {
+                ChatLinkCard(url: link, tone: .assistant, topSpacing: 6, allowsCopy: true) {
                     model.showToast(NSLocalizedString("已复制链接", comment: ""))
                 }
             }

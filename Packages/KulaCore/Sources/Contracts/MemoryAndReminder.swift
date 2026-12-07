@@ -7,7 +7,6 @@ public struct SourcePermissions: OptionSet, Sendable, Hashable, Codable {
     public static let read = SourcePermissions(rawValue: 1 << 0)
     public static let aiUse = SourcePermissions(rawValue: 1 << 1)
     public static let extraction = SourcePermissions(rawValue: 1 << 2)
-    public static let backgroundReminders = SourcePermissions(rawValue: 1 << 3)
     public static let none: SourcePermissions = []
 }
 

@@ -192,30 +192,6 @@ public struct MemoryForgetTool: ToolAdapter {
     }
 }
 
-/// Route ETA via MapKit. Returns nil when the location or route cannot be resolved — callers must not invent a time.
-public enum RouteETA {
-    public static func eta(to address: String, transport: MKDirectionsTransportType = .automobile,
-                           arrival: Date? = nil) async -> TimeInterval? {
-        let dest: MKMapItem
-        if #available(macOS 26, *) {
-            guard let req = MKGeocodingRequest(addressString: address),
-                  let item = try? await req.mapItems.first else { return nil }
-            dest = item
-        } else {
-            let request = MKLocalSearch.Request()
-            request.naturalLanguageQuery = address
-            guard let item = try? await MKLocalSearch(request: request).start().mapItems.first else { return nil }
-            dest = item
-        }
-        let r = MKDirections.Request()
-        r.source = MKMapItem.forCurrentLocation()
-        r.destination = dest
-        r.transportType = transport
-        if let arrival { r.arrivalDate = arrival }
-        return try? await MKDirections(request: r).calculateETA().expectedTravelTime
-    }
-}
-
 /// All native tool adapters, wired once by the App.
 public struct NativeTools: Sendable {
     public let eventKit = EventKitBridge()

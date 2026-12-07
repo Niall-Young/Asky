@@ -20,9 +20,6 @@ extension ToolService {
         return cache
     }()
 
-    @MainActor private static var browserApplication: URL?
-    @MainActor private static var browserScheme: String?
-    @MainActor private static var browserCheckedAt = Date.distantPast
     @MainActor public static func openLauncherURL(_ url: URL) -> Bool {
         return NSWorkspace.shared.open(url)
     }
@@ -83,17 +80,6 @@ extension ToolService {
         case .memory: return launcherIcon(filePath: Bundle.main.bundlePath)
         }
         guard let application = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID) else { return nil }
-        return launcherIcon(filePath: application.path)
-    }
-
-    @MainActor public static func launcherBrowserIcon(for url: URL) -> NSImage? {
-        // Launcher commands use web URLs. Reuse the handler during rapid result updates.
-        if browserScheme != url.scheme || Date().timeIntervalSince(browserCheckedAt) > 5 {
-            browserScheme = url.scheme
-            browserApplication = NSWorkspace.shared.urlForApplication(toOpen: url)
-            browserCheckedAt = Date()
-        }
-        guard let application = browserApplication else { return nil }
         return launcherIcon(filePath: application.path)
     }
 }
