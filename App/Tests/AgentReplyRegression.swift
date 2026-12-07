@@ -124,13 +124,14 @@ enum AgentReplyRegression {
         try await Task.sleep(for: .milliseconds(150))
         precondition(window.firstResponder === editor, "Expected ComposerTextView to be focused after addQuote()")
 
-        // Seed a scrollable conversation to verify scroll-collapse and focus-driven expand:
-        // scrolling to the bottom must NOT auto-expand an unfocused composer; focusing it must expand it.
+        // Seed a scrollable conversation to verify the adaptive single-line / multi-line composer layout:
+        // quotes and newlines expand the composer; clearing them restores the single-line capsule,
+        // and scrolling while unfocused must keep the composer steady and unfocused.
         let store = ConversationStore(app.store)
-        let cid = try store.create(title: "Composer compact scroll regression")
+        let cid = try store.create(title: "Composer adaptive layout regression")
         for i in 1...16 {
-            _ = try store.append(conversationID: cid, role: "user", text: "第 \(i) 条提问，用于测试滚动收起与聚焦展开。")
-            _ = try store.append(conversationID: cid, role: "assistant", text: "第 \(i) 条回复内容，长度足够撑满多行以便产生可滚动对话区域，验证滚回底部不会自动展开输入框。")
+            _ = try store.append(conversationID: cid, role: "user", text: "第 \(i) 条提问，用于测试输入框自适应单多行与滚动稳定性。")
+            _ = try store.append(conversationID: cid, role: "assistant", text: "第 \(i) 条回复内容，长度足够撑满多行以便产生可滚动对话区域，验证滚动与聚焦行为稳定。")
         }
         model.open(cid)
         try await Task.sleep(for: .milliseconds(500))
@@ -142,44 +143,52 @@ enum AgentReplyRegression {
         }
         let transcriptScroll = descendants(window.contentView!).compactMap { $0 as? NSScrollView }.first { $0.contentSize.height > 200 }!
         let maxY = max(0, (transcriptScroll.documentView?.bounds.height ?? 0) - transcriptScroll.contentView.bounds.height)
-        precondition(maxY > 40, "Expected scrollable transcript for compact regression: maxY=\(maxY)")
+        precondition(maxY > 40, "Expected scrollable transcript for composer regression: maxY=\(maxY)")
 
-        // Unfocus composer, scroll up -> composer collapses (editor bottom padding drops from 44 to the compact inset).
+        let expectedExpandedY = AgentLayout.composerBottomPadding + AgentLayout.multilineComposerEditorBottomPadding
+        let expectedSingleLineY = AgentLayout.composerBottomPadding + AgentLayout.composerToolbarInset
+
+        // With the quote still attached, the composer stays in expanded layout.
+        let quoteExpandedY = composerEditorBottomY()
+        precondition(abs(quoteExpandedY - expectedExpandedY) < 1.5,
+                     "Expected quote-expanded composer editor bottomY ~\(expectedExpandedY), got \(quoteExpandedY)")
+
+        // Removing the quote returns the empty composer to the single-line capsule.
+        model.quotes.removeAll()
+        try await Task.sleep(for: .milliseconds(550))
+        let singleLineY = composerEditorBottomY()
+        precondition(abs(singleLineY - expectedSingleLineY) < 1.5,
+                     "Expected single-line composer editor bottomY ~\(expectedSingleLineY), got \(singleLineY)")
+
+        // Scrolling while unfocused must keep the single-line composer steady and unfocused.
         window.makeFirstResponder(nil)
         try await Task.sleep(for: .milliseconds(150))
-        let expandedY = composerEditorBottomY()
-        let expectedExpandedY = AgentLayout.composerBottomPadding + AgentLayout.expandedComposerEditorBottomPadding
-        precondition(abs(expandedY - expectedExpandedY) < 1.5,
-                     "Expected expanded composer editor bottomY ~\(expectedExpandedY), got \(expandedY)")
-
         NotificationCenter.default.post(name: NSScrollView.willStartLiveScrollNotification, object: transcriptScroll)
         transcriptScroll.contentView.scroll(to: NSPoint(x: 0, y: max(0, maxY - 120)))
         transcriptScroll.reflectScrolledClipView(transcriptScroll.contentView)
         NotificationCenter.default.post(name: NSScrollView.didEndLiveScrollNotification, object: transcriptScroll)
-        try await Task.sleep(for: .milliseconds(450))
-        let collapsedY = composerEditorBottomY()
-        let expectedCollapsedY = AgentLayout.composerBottomPadding + AgentLayout.compactComposerContentInset
-        precondition(abs(collapsedY - expectedCollapsedY) < 1.5,
-                     "Expected collapsed composer editor bottomY ~\(expectedCollapsedY), got \(collapsedY)")
+        try await Task.sleep(for: .milliseconds(300))
+        let scrolledY = composerEditorBottomY()
+        precondition(abs(scrolledY - expectedSingleLineY) < 1.5,
+                     "Expected single-line composer to stay steady after scrolling (~\(expectedSingleLineY)), got \(scrolledY)")
+        precondition(window.firstResponder !== editor, "Scrolling transcript must not steal focus back to ComposerTextView")
 
-        // Scroll all the way back to bottom while unfocused -> must stay collapsed.
-        NotificationCenter.default.post(name: NSScrollView.willStartLiveScrollNotification, object: transcriptScroll)
-        transcriptScroll.contentView.scroll(to: NSPoint(x: 0, y: maxY))
-        transcriptScroll.reflectScrolledClipView(transcriptScroll.contentView)
-        NotificationCenter.default.post(name: NSScrollView.didEndLiveScrollNotification, object: transcriptScroll)
-        try await Task.sleep(for: .milliseconds(450))
-        let bottomUnfocusedY = composerEditorBottomY()
-        precondition(abs(bottomUnfocusedY - expectedCollapsedY) < 1.5,
-                     "Expected unfocused composer to stay collapsed at bottom (~\(expectedCollapsedY)): bottomY=\(bottomUnfocusedY)")
-
-        // Focusing the composer must expand it back to full height.
+        // Focusing and entering a multi-line draft expands the composer; clearing restores single-line.
         window.makeFirstResponder(editor)
+        editor.insertText("第一行内容\n第二行内容", replacementRange: editor.selectedRange())
         try await Task.sleep(for: .milliseconds(450))
-        let refocusedY = composerEditorBottomY()
-        precondition(abs(refocusedY - expectedExpandedY) < 1.5,
-                     "Expected composer to expand when focused (~\(expectedExpandedY)): bottomY=\(refocusedY)")
+        let multilineY = composerEditorBottomY()
+        precondition(abs(multilineY - expectedExpandedY) < 1.5,
+                     "Expected multiline composer editor bottomY ~\(expectedExpandedY), got \(multilineY)")
 
-        print("Composer focus regression passed: initial show, close+reopen, visible re-show, quote focus, expanded=\(expandedY), scroll-collapse=\(collapsedY), bottom-unfocused=\(bottomUnfocusedY), refocused=\(refocusedY)")
+        editor.selectAll(nil)
+        editor.delete(nil)
+        try await Task.sleep(for: .milliseconds(450))
+        let clearedY = composerEditorBottomY()
+        precondition(abs(clearedY - expectedSingleLineY) < 1.5,
+                     "Expected cleared composer editor bottomY ~\(expectedSingleLineY), got \(clearedY)")
+
+        print("Composer focus regression passed: initial show, close+reopen, visible re-show, quote focus, quoteExpanded=\(quoteExpandedY), singleLine=\(singleLineY), scrolled=\(scrolledY), multiline=\(multilineY), cleared=\(clearedY)")
     }
 
     static func agentConcentricCornersRegression(app: AppModel, capturePath: String?) async throws {
@@ -192,13 +201,13 @@ enum AgentReplyRegression {
 
         func descendants(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(descendants) }
 
-        // The AI window uses a 36 pt outer radius so header controls (r = 18 + 18 inset)
-        // and the expanded composer (r = 24 + 12 inset) are both strictly concentric with it.
+        // The AI window uses a 36 pt outer radius with 18 pt inset header controls (r = 18)
+        // and a 24 pt composer radius concentric with the 28 pt round composer buttons (10 pt inset + 14 pt radius).
         precondition(AgentLayout.headerControlInset + AgentLayout.headerControlSize / 2 == AgentLayout.radius,
                      "Header controls must stay concentric with the AI window corner radius")
         precondition(AgentLayout.composerCornerRadius
-                        == AgentLayout.expandedComposerToolbarInset + AgentLayout.composerButtonSize / 2,
-                     "Expanded composer corner radius must stay concentric with the round composer buttons")
+                        == AgentLayout.composerToolbarInset + AgentLayout.composerButtonSize / 2,
+                     "Composer corner radius must stay concentric with the round composer buttons")
         precondition(AgentLayout.composerEdgeInset == AgentLayout.headerControlInset
                         && AgentLayout.composerBottomPadding == AgentLayout.composerEdgeInset,
                      "Composer edge insets must align with header control inset")
@@ -206,11 +215,8 @@ enum AgentReplyRegression {
                      "Transcript column horizontal padding must align with header control inset")
         precondition(AgentLayout.headerControlInset + AgentLayout.headerControlSize <= AgentLayout.headerHeight,
                      "Header controls must fit inside the header band")
-        precondition(AgentLayout.compactComposerCornerRadius == AgentLayout.compactComposerHeight / 2,
-                     "Collapsed composer must be a true capsule")
-        precondition(AgentLayout.compactComposerCornerRadius
-                        == AgentLayout.compactComposerContentInset + AgentLayout.composerButtonSize / 2,
-                     "Collapsed capsule radius must stay concentric with the round composer buttons")
+        precondition(AgentLayout.composerCornerRadius == AgentLayout.singleLineComposerHeight / 2,
+                     "Single-line composer must be a true capsule")
 
         let windowCornerRadius = window.contentView?.layer?.cornerRadius ?? -1
         precondition(abs(windowCornerRadius - AgentLayout.radius) < 0.5,
