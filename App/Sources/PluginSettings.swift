@@ -374,8 +374,7 @@ struct PluginSettings: View {
                             Text(trimmedLocalDirectory)
                                 .font(.system(size: 12))
                                 .foregroundStyle(ThemeColor.kTextSubtlest)
-                                .lineLimit(1)
-                                .truncationMode(.middle)
+                                .fileNameLineLimit(1)
                                 .padding(.horizontal, 4)
                         }
                     }

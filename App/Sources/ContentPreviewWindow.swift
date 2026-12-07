@@ -572,8 +572,7 @@ private struct PreviewWindowChrome<Content: View>: View {
                     Text(chromeState.title.isEmpty ? title : chromeState.title)
                         .font(.system(size: 16, weight: .semibold))
                         .foregroundStyle(ThemeColor.kText)
-                        .lineLimit(1)
-                        .truncationMode(.middle)
+                        .fileNameLineLimit(1)
                     if let counter = chromeState.counter {
                         Text(counter)
                             .font(.system(size: 12, weight: .medium).monospacedDigit())

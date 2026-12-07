@@ -569,7 +569,7 @@ struct LauncherView: View {
                             .frame(width: 24, height: 24)
                         Text(folder.lastPathComponent)
                             .font(.system(size: 14, weight: .medium))
-                            .lineLimit(1).truncationMode(.tail)
+                            .fileNameLineLimit(1)
                     }
                     .frame(maxWidth: LauncherLayout.folderScopeMaxWidth, alignment: .leading)
                     .frame(height: LauncherLayout.folderScopeHeight)
@@ -1185,7 +1185,7 @@ private struct ResultRow: View {
             icon.frame(width: LauncherLayout.rowIconSize, height: LauncherLayout.rowIconSize)
             Text(keyword == nil ? result.title : result.title.components(separatedBy: "：").first ?? result.title)
                 .font(.system(size: 14)).lineLimit(1)
-                .truncationMode(.tail)
+                .truncationMode(result.source == .file ? .middle : .tail)
                 .foregroundStyle(ThemeColor.kText)
                 .layoutPriority(1)
             if let keyword {
@@ -1336,8 +1336,13 @@ private struct TerminalOutputView: View {
             }
             .frame(height: 260)
             if let spilled = session.spilled {
-                Button(String(format: NSLocalizedString("完整输出已保存：%@", comment: ""), spilled.lastPathComponent)) { NSWorkspace.shared.activateFileViewerSelecting([spilled]) }
-                    .buttonStyle(.link)
+                Button {
+                    NSWorkspace.shared.activateFileViewerSelecting([spilled])
+                } label: {
+                    Text(String(format: NSLocalizedString("完整输出已保存：%@", comment: ""), spilled.lastPathComponent))
+                        .fileNameLineLimit(1)
+                }
+                .buttonStyle(.link)
             }
         }
         .padding(12)

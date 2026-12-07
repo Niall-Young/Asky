@@ -167,8 +167,7 @@ struct ChatGeneratedFileCard: View {
             Text(card.fileName)
                 .font(.system(size: 14, weight: .regular))
                 .foregroundStyle(fileExists ? ThemeColor.kText.color(for: scheme) : ThemeColor.kTextSubtle.color(for: scheme))
-                .lineLimit(1)
-                .truncationMode(.middle)
+                .fileNameLineLimit(1)
                 .frame(maxWidth: .infinity, minHeight: Self.headerLineHeight, alignment: .leading)
 
             Text(sizeLine)

@@ -1105,8 +1105,7 @@ private struct MuseFileTile: View {
             Text(fileName)
                 .font(.system(size: 11, weight: .regular))
                 .foregroundStyle(ThemeColor.kTextSubtle.color(for: colorScheme))
-                .lineLimit(1)
-                .truncationMode(.middle)
+                .fileNameLineLimit(1)
                 .padding(.horizontal, 7)
             Spacer(minLength: 6)
         }
@@ -1766,8 +1765,7 @@ private struct SentTactileFileCard: View {
                     Text(fileName)
                         .font(.system(size: 11, weight: .medium))
                         .foregroundStyle(ThemeColor.kText.color(for: colorScheme))
-                        .lineLimit(2)
-                        .truncationMode(.middle)
+                        .fileNameLineLimit(2)
                 }
                 .padding(10)
                 .frame(width: 94, height: 86, alignment: .topLeading)
@@ -1785,8 +1783,7 @@ private struct SentTactileFileCard: View {
                         Text(fileName)
                             .font(.system(size: 13, weight: .medium))
                             .foregroundStyle(ThemeColor.kText.color(for: colorScheme))
-                            .lineLimit(1)
-                            .truncationMode(.middle)
+                            .fileNameLineLimit(1)
                         HStack(spacing: 5) {
                             if let fileExt {
                                 Text(fileExt)

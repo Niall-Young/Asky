@@ -81,7 +81,7 @@ struct ComposerAttachmentCard: View {
                         VStack(alignment: .leading, spacing: 0) {
                             Text(name).textStyle(.button)
                                 .foregroundStyle(ThemeColor.kText.color(for: colorScheme))
-                                .lineLimit(1).truncationMode(.tail)
+                                .lineLimit(1).truncationMode(attachment == nil ? .tail : .middle)
                                 .frame(height: 22, alignment: .leading)
                             if let attachment {
                                 Text(ByteCountFormatter.string(fromByteCount: Int64(attachment.byteSize), countStyle: .file))

@@ -98,4 +98,13 @@ public struct ThemedText: ViewModifier {
 
 extension View {
     public func textStyle(_ style: TextStyle) -> some View { modifier(ThemedText(style: style)) }
+
+    /// Global filename truncation rule: when a filename or path exceeds its maximum line count,
+    /// truncate in the middle so both leading context and trailing suffix/extension stay visible
+    /// (e.g. `这是一...文件.md`).
+    public func fileNameLineLimit(_ lineLimit: Int = 1) -> some View {
+        self
+            .lineLimit(lineLimit)
+            .truncationMode(.middle)
+    }
 }

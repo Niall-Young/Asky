@@ -1,6 +1,8 @@
 # Asky
 
-UI: pressing a control must never change its color or size — only hover may. Use `.pressless` instead of `.plain`; `scripts/check-repo-rules.py` (E9) rejects pressed-state styling.
+UI:
+- Pressing a control must never change its color or size — only hover may. Use `.pressless` instead of `.plain`; `scripts/check-repo-rules.py` (E9) rejects pressed-state styling.
+- Truncated filenames and file paths must always middle-truncate (keeping both leading context and trailing extension/suffix, e.g. `这是一...文件.md`). Use `.fileNameLineLimit(_:)` or `.truncationMode(.middle)`; `scripts/check-repo-rules.py` (E11) rejects tail/head truncation on filename text.
 
 Network: never change the user's system proxy or DNS to make a fetch work — the user depends on their proxy. Fix Asky instead: `PublicFetchPolicy.shared` skips address-range classification while a system proxy is enabled, because fake-IP proxies answer every name with their own reserved range. Keep that gate proxy-aware; never relax it for direct connections.
 

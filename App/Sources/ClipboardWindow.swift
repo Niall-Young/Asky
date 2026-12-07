@@ -1364,6 +1364,12 @@ private struct ClipboardHistoryRow: View {
         if item.kind == .image { return item.imageTitle }
         return item.text ?? item.filePaths.map { URL(filePath: $0).lastPathComponent }.joined(separator: ", ")
     }
+    private var displayTitle: String {
+        let raw = item.kind == .file && item.filePaths.count <= 1
+            ? title
+            : String(title.prefix(240))
+        return raw.replacingOccurrences(of: "\n", with: " ")
+    }
 
     var body: some View {
         HStack(spacing: 12) {
@@ -1387,9 +1393,9 @@ private struct ClipboardHistoryRow: View {
                 }
             }
             .frame(width: LauncherLayout.rowIconSize, height: LauncherLayout.rowIconSize).clipShape(RoundedRectangle(cornerRadius: 6))
-            Text(title.prefix(240).replacingOccurrences(of: "\n", with: " "))
+            Text(displayTitle)
                 .font(.system(size: 14)).foregroundStyle(ThemeColor.kText).lineLimit(1)
-                .truncationMode(.tail)
+                .truncationMode(item.kind == .file ? .middle : .tail)
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
         .padding(.horizontal, LauncherLayout.rowHorizontalPadding)
@@ -1442,6 +1448,7 @@ private struct ClipboardListDetail: View {
                         Text(item.filePaths.map { URL(filePath: $0).lastPathComponent }.joined(separator: "\n"))
                             .textStyle(.resultPrimary).textSelection(.enabled)
                             .multilineTextAlignment(.center)
+                            .truncationMode(.middle)
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .padding(.horizontal, 24)

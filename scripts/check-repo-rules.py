@@ -389,6 +389,104 @@ def check_color_token_discipline(root: Path) -> list[str]:
     return errors
 
 
+FILENAME_TEXT_ARG = re.compile(
+    r'\b(?:fileName|filename|lastPathComponent|filePaths|filePath|trimmedLocalDirectory)\b'
+)
+BAD_FILENAME_TRUNCATION = re.compile(r'\.truncationMode\(\s*\.(?:tail|head)\s*\)')
+HAS_MIDDLE_TRUNCATION = re.compile(
+    r'\.fileNameLineLimit\s*\(|\.truncationMode\(\s*(?:\.middle\s*\)|[^)]*\?\s*\.middle\b|[^)]*:\s*\.middle\b)'
+)
+
+
+def _skip_balanced(source: str, start: int, open_ch: str, close_ch: str) -> int:
+    depth = 0
+    idx = start
+    in_string = False
+    while idx < len(source):
+        ch = source[idx]
+        if in_string:
+            if ch == '\\':
+                idx += 2
+                continue
+            if ch == '"':
+                in_string = False
+        else:
+            if ch == '"':
+                in_string = True
+            elif ch == open_ch:
+                depth += 1
+            elif ch == close_ch:
+                depth -= 1
+                if depth == 0:
+                    return idx + 1
+        idx += 1
+    return idx
+
+
+def _extract_modifier_chain(source: str, start: int) -> str:
+    idx = start
+    n = len(source)
+    while idx < n:
+        ws = idx
+        while ws < n and source[ws] in ' \t\r\n':
+            ws += 1
+        if ws >= n or source[ws] != '.':
+            break
+        ident_end = ws + 1
+        while ident_end < n and (source[ident_end].isalnum() or source[ident_end] == '_'):
+            ident_end += 1
+        if ident_end == ws + 1:
+            break
+        idx = ident_end
+        while idx < n and source[idx] in ' \t':
+            idx += 1
+        if idx < n and source[idx] == '(':
+            idx = _skip_balanced(source, idx, '(', ')')
+            while idx < n and source[idx] in ' \t':
+                idx += 1
+        if idx < n and source[idx] == '{':
+            idx = _skip_balanced(source, idx, '{', '}')
+    return source[start:idx]
+
+
+def check_filename_middle_truncation(root: Path) -> list[str]:
+    """Rule E11: Truncated filenames and file paths must use middle truncation (e.g. `这是一...文件.md`)."""
+    errors: list[str] = []
+    app_sources = root / 'App/Sources'
+    if not app_sources.exists():
+        return errors
+
+    text_call = re.compile(r'\bText\s*\(')
+    for path in sorted(app_sources.rglob('*.swift')):
+        source = strip_swift_line_comments(path.read_text(encoding='utf-8'))
+        rel = path.relative_to(root)
+        for match in text_call.finditer(source):
+            open_paren = match.end() - 1
+            close_end = _skip_balanced(source, open_paren, '(', ')')
+            arg = source[open_paren + 1 : max(open_paren + 1, close_end - 1)]
+            chain = _extract_modifier_chain(source, close_end)
+            line = source.count('\n', 0, match.start()) + 1
+
+            if '.fileNameLineLimit(' in chain and BAD_FILENAME_TRUNCATION.search(chain):
+                errors.append(
+                    f'{rel}:{line}: .fileNameLineLimit(...) must not be overridden with tail/head truncation'
+                )
+                continue
+
+            if not FILENAME_TEXT_ARG.search(arg):
+                continue
+
+            if BAD_FILENAME_TRUNCATION.search(chain):
+                errors.append(
+                    f'{rel}:{line}: filename text must use middle truncation (.fileNameLineLimit / .truncationMode(.middle)), not tail/head truncation'
+                )
+            elif re.search(r'\.lineLimit\s*\(', chain) and not HAS_MIDDLE_TRUNCATION.search(chain):
+                errors.append(
+                    f'{rel}:{line}: filename text with .lineLimit(...) must use .fileNameLineLimit(...) or .truncationMode(.middle)'
+                )
+    return errors
+
+
 def run_all_checks(root: Path) -> list[str]:
     checks = [
         check_toolservice_boundary,
@@ -401,6 +499,7 @@ def run_all_checks(root: Path) -> list[str]:
         check_core_localization_parity,
         check_no_press_feedback,
         check_color_token_discipline,
+        check_filename_middle_truncation,
     ]
     errors: list[str] = []
     for check in checks:
@@ -416,7 +515,7 @@ def main() -> int:
     if errors:
         print('\n'.join(errors), file=sys.stderr)
         return 1
-    print('PASS: all repository rule checks passed (E1-E10)')
+    print('PASS: all repository rule checks passed (E1-E11)')
     return 0
 
 

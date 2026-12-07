@@ -196,6 +196,45 @@ class RepoRulesTests(unittest.TestCase):
             self.assertEqual(len(errs), 1)
             self.assertIn('ChatMarkdownView.swift', errs[0])
 
+    def test_e11_filename_middle_truncation_rejects_tail_and_implicit_tail(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            bad = root / 'App/Sources/BadFileCard.swift'
+            bad.parent.mkdir(parents=True)
+            bad.write_text(
+                'let a = Text(card.fileName)\n'
+                '    .font(.system(size: 14))\n'
+                '    .lineLimit(1)\n'
+                '    .truncationMode(.tail)\n'
+                'let b = Text(folder.lastPathComponent)\n'
+                '    .lineLimit(2)\n'
+                'let c = Text(name)\n'
+                '    .fileNameLineLimit(1)\n'
+                '    .truncationMode(.head)\n',
+                encoding='utf-8',
+            )
+            errs = rules.check_filename_middle_truncation(root)
+            self.assertEqual(len(errs), 3)
+
+    def test_e11_filename_middle_truncation_allows_middle_and_non_file_tail(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            good = root / 'App/Sources/GoodFileCard.swift'
+            good.parent.mkdir(parents=True)
+            good.write_text(
+                'let a = Text(card.fileName)\n'
+                '    .font(.system(size: 14))\n'
+                '    .fileNameLineLimit(1)\n'
+                'let b = Text(folder.lastPathComponent)\n'
+                '    .lineLimit(2)\n'
+                '    .truncationMode(.middle)\n'
+                'let c = Text(summaryText)\n'
+                '    .lineLimit(2)\n'
+                '    .truncationMode(.tail)\n',
+                encoding='utf-8',
+            )
+            self.assertEqual(rules.check_filename_middle_truncation(root), [])
+
 
 if __name__ == '__main__':
     unittest.main()

@@ -47,8 +47,7 @@ struct SettingsEditableListSubpage: View {
                                         Text(item)
                                     }
                                 }
-                                .lineLimit(1)
-                                .truncationMode(.middle)
+                                .fileNameLineLimit(1)
                                 .help(item)
                                 .textSelection(.enabled)
                                 Spacer(minLength: 12)

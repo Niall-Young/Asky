@@ -615,6 +615,8 @@ private struct SettingsMarkdownDocumentCard: View {
                 Text(fileName)
                     .font(.system(size: 14, weight: .medium))
                     .foregroundStyle(ThemeColor.kText)
+                    .fileNameLineLimit(1)
+                    .help(fileName)
                     .padding(.horizontal, 4)
             }
 

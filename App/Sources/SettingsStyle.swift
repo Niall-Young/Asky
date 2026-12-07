@@ -736,8 +736,7 @@ struct SettingsFilePicker<Leading: View>: View {
                 leading()
                 Text(value)
                     .foregroundStyle(valueColor)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
+                    .fileNameLineLimit(1)
                     .layoutPriority(-1)
                     .help(helpText ?? value)
             }
