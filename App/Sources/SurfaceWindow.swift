@@ -567,9 +567,9 @@ enum SolidWindowPalette {
         return Color(.sRGB, red: value, green: value, blue: value, opacity: alpha)
     }
 
-    /// Primary window canvas for AI chat: crisp white in light mode, pure neutral deep gray in dark mode.
+    /// Primary window canvas for AI chat: soft off-white (#FCFCFC) in light mode, lifted neutral dark gray (#1C1C1C) in dark mode.
     static func windowBackground(_ scheme: ColorScheme) -> Color {
-        scheme == .dark ? gray(0x17) : gray(0xFF)
+        scheme == .dark ? gray(0x1C) : gray(0xFC)
     }
 
     /// Unified Settings canvas: pure white in light mode, pure neutral deep gray in dark mode.
