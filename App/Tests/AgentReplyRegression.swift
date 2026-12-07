@@ -199,9 +199,9 @@ enum AgentReplyRegression {
         precondition(AgentLayout.composerCornerRadius
                         == AgentLayout.expandedComposerToolbarInset + AgentLayout.composerButtonSize / 2,
                      "Expanded composer corner radius must stay concentric with the round composer buttons")
-        precondition(AgentLayout.composerEdgeInset + AgentLayout.composerCornerRadius == AgentLayout.radius
+        precondition(AgentLayout.composerEdgeInset == AgentLayout.headerControlInset
                         && AgentLayout.composerBottomPadding == AgentLayout.composerEdgeInset,
-                     "Expanded composer edge insets must stay concentric with the AI window corner radius")
+                     "Composer edge insets must align with header control inset")
         precondition(AgentLayout.contentHorizontalPadding == AgentLayout.headerControlInset,
                      "Transcript column horizontal padding must align with header control inset")
         precondition(AgentLayout.headerControlInset + AgentLayout.headerControlSize <= AgentLayout.headerHeight,

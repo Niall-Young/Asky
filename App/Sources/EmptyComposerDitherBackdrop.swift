@@ -22,11 +22,10 @@ struct EmptyComposerDitherBackdrop: View {
         GeometryReader { proxy in
             let size = proxy.size
             let topInset = AgentLayout.headerHeight
-            let bottomInset = composerHeight + 24
-            let centerY = topInset + max(0, size.height - topInset - bottomInset) * 0.5
+            let anchorY = max(topInset + 64, size.height - composerHeight - 16)
             let centerYRatio = size.height > 1
-                ? min(max(Double(centerY / size.height), 0.25), 0.72)
-                : 0.46
+                ? min(max(Double(anchorY / size.height), 0.45), 0.90)
+                : 0.84
 
             TimelineView(.animation(minimumInterval: 1.0 / 60, paused: reduceMotion)) { timeline in
                 let elapsed = reduceMotion ? 10.0 : max(0, timeline.date.timeIntervalSince(animationStartDate))

@@ -226,7 +226,7 @@ enum AgentLayout {
     static let composerButtonSize: CGFloat = 28
     static let composerToolbarInset: CGFloat = 10
     static var composerCornerRadius: CGFloat { composerToolbarInset + composerButtonSize / 2 }
-    static var composerEdgeInset: CGFloat { radius - composerCornerRadius }
+    static var composerEdgeInset: CGFloat { headerControlInset }
     static var composerBottomPadding: CGFloat { composerEdgeInset }
     static let singleLineComposerHeight: CGFloat = 48
     static var singleLineComposerOuterHeight: CGFloat { singleLineComposerHeight + composerBottomPadding }
@@ -451,8 +451,12 @@ struct AgentView: View {
                 if isEmptyConversation {
                     AgentGreeting(revealID: emptyRevealID)
                         .padding(.top, AgentLayout.headerHeight)
-                        .padding(.bottom, composerHeight + 24)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
+                        .padding(.bottom, composerHeight + 28)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+                        .animation(
+                            ComposerMorphMotion.heightAnimation(reduceMotion: reduceMotion),
+                            value: composerHeight
+                        )
                         .background(WindowDragArea())
                         .transition(conversationTransition).zIndex(1)
                 } else {
@@ -4620,25 +4624,30 @@ private struct ReasoningEffortMenuPresentation: ViewModifier {
                             Color.clear.allowsHitTesting(false)
                             Group {
                                 if #available(macOS 26, *), useNativeLiquidGlass {
-                                    let anchor = SettingsChoiceLayout.scaleAnchor(for: placement.alignment)
                                     GlassEffectContainer {
-                                        ZStack(alignment: placement.alignment) {
-                                            if !isExpanded {
-                                                ReasoningEffortTriggerLabel(title: collapsedTitle)
-                                                    .frame(width: trigger.width, height: trigger.height)
-                                                    .glassEffect(.regular, in: Capsule())
-                                                    .glassEffectTransition(.materialize)
+                                        // Keep a single live Liquid Glass surface whose bounds morph smoothly
+                                        // between the 28 pt pill (radius 14 = capsule) and the 14 pt rounded menu.
+                                        shape
+                                            .fill(.clear)
+                                            .frame(width: targetWidth, height: targetHeight)
+                                            .glassEffect(.regular, in: shape)
+                                            .overlay(alignment: placement.alignment) {
+                                                ZStack(alignment: placement.alignment) {
+                                                    if isExpanded {
+                                                        ReasoningEffortMenu(model: model)
+                                                            .transition(.opacity)
+                                                    } else {
+                                                        ReasoningEffortTriggerLabel(title: collapsedTitle)
+                                                            .frame(width: trigger.width, height: trigger.height)
+                                                            .transition(.opacity)
+                                                    }
+                                                }
+                                                .frame(width: targetWidth, height: targetHeight, alignment: placement.alignment)
+                                                .clipShape(shape)
                                             }
-                                            if isExpanded {
-                                                ReasoningEffortMenu(model: model)
-                                                    .frame(width: placement.menuRect.width, height: placement.menuRect.height, alignment: placement.alignment)
-                                                    .glassEffect(.regular, in: shape)
-                                                    .glassEffectTransition(.materialize)
-                                                    .transition(reduceMotion ? .opacity : .scale(scale: 0.35, anchor: anchor))
-                                            }
-                                        }
-                                        .frame(width: placement.menuRect.width, height: placement.menuRect.height, alignment: placement.alignment)
+                                            .glassEffect(.identity)
                                     }
+                                    .frame(width: placement.menuRect.width, height: placement.menuRect.height, alignment: placement.alignment)
                                 } else {
                                     ZStack(alignment: placement.alignment) {
                                         if isExpanded {
