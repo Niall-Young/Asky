@@ -1645,10 +1645,8 @@ private struct SentGridImageTile: View {
     let onTap: () -> Void
 
     @State private var loadedImage: NSImage?
-    @State private var hovering = false
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.displayScale) private var displayScale
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         let shape = UnevenRoundedRectangle(cornerRadii: radii, style: .continuous)
@@ -1665,20 +1663,16 @@ private struct SentGridImageTile: View {
             }
 
             if overflowCount > 0 {
-                Color.black.opacity(hovering ? 0.44 : 0.54)
+                Color.black.opacity(0.54)
                 Text("+\(overflowCount)")
                     .font(.system(size: 20, weight: .semibold).monospacedDigit())
                     .foregroundStyle(.white)
-            } else if hovering {
-                Color.white.opacity(colorScheme == .dark ? 0.08 : 0.12)
             }
         }
         .frame(width: size, height: size)
         .clipShape(shape)
         .overlay(shape.strokeBorder(.white.opacity(colorScheme == .dark ? 0.14 : 0.65), lineWidth: 0.75))
         .contentShape(shape)
-        .animation(reduceMotion ? nil : .easeOut(duration: 0.14), value: hovering)
-        .onHover { hovering = $0 }
         .onTapGesture(perform: onTap)
         .accessibilityAddTraits(.isButton)
         .accessibilityLabel(
@@ -1703,10 +1697,8 @@ private struct SentGridImageTile: View {
 private struct SentHeroImageCard: View {
     let attachment: AttachmentRef
     @State private var loadedImage: NSImage?
-    @State private var hovering = false
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.displayScale) private var displayScale
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: 16, style: .continuous)
@@ -1727,11 +1719,8 @@ private struct SentHeroImageCard: View {
         }
         .clipShape(shape)
         .overlay(shape.strokeBorder(.white.opacity(colorScheme == .dark ? 0.16 : 0.72), lineWidth: 1))
-        .shadow(color: .black.opacity(colorScheme == .dark ? 0.28 : 0.10), radius: hovering ? 10 : 6, y: hovering ? 4 : 2)
-        .scaleEffect(hovering ? 1.02 : 1.0)
-        .animation(reduceMotion ? nil : .spring(response: 0.26, dampingFraction: 0.82), value: hovering)
+        .shadow(color: .black.opacity(colorScheme == .dark ? 0.28 : 0.10), radius: 6, y: 2)
         .contentShape(shape)
-        .onHover { hovering = $0 }
         .onTapGesture {
             AttachmentPreviewOpener.openImage(attachment, fallbackImage: loadedImage)
         }
