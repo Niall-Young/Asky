@@ -347,7 +347,8 @@ private func host(root: URL, script: ModelScript, tools: [ToolDefinition] = [],
             #expect(messages.filter { $0["role"] == "system" }.count == 1)
             #expect(messages.first?["role"] == "system")
             let systemContent = try #require(messages.first?["content"]?.stringValue)
-            #expect(systemContent.contains("本轮能力核对：") == hasPageReader)
+            #expect(systemContent.contains("本轮配图能力提醒：") == hasPageReader)
+            #expect(systemContent.contains("<images>") == hasPageReader)
         }
         #expect(requests[0]["messages"]?.arrayValue?.first == requests[1]["messages"]?.arrayValue?.first)
         let stored = try await AgentSessionStorage(root: root).load(sessionID: "s", legacyPath: nil)
@@ -807,11 +808,12 @@ server.serve_forever()
         try #require(requests.count == 5)
         let systems = requests.compactMap { $0["messages"]?.arrayValue?.first?["content"]?.stringValue }
         try #require(systems.count == 5)
-        let expectedFriendly = NativeAgentPrompt.system(promptConfig: .default, guidance: ["插件附加说明"])
-        let expectedRigorous = NativeAgentPrompt.system(promptConfig: AgentPromptConfiguration(style: .rigorous), guidance: ["插件附加说明"])
+        let expectedFriendly = NativeAgentPrompt.system(promptConfig: .default, guidance: ["插件附加说明"], capabilities: [])
+        let expectedRigorous = NativeAgentPrompt.system(promptConfig: AgentPromptConfiguration(style: .rigorous), guidance: ["插件附加说明"], capabilities: [])
         let expectedRigorousCustom = NativeAgentPrompt.system(
             promptConfig: AgentPromptConfiguration(style: .rigorous, customInstructions: "叫我 Alex，回答控制在三句以内。"),
-            guidance: ["插件附加说明"]
+            guidance: ["插件附加说明"],
+            capabilities: []
         )
         for style in AgentPromptStyle.allCases {
             let persona = NativeAgentPrompt.personaPrompt(for: style)
@@ -826,14 +828,14 @@ server.serve_forever()
         #expect(NativeAgentPrompt.friendlySystemPrompt != NativeAgentPrompt.rigorousSystemPrompt)
         #expect(NativeAgentPrompt.rigorousSystemPrompt.contains("客观、冷静、严谨"))
         #expect(systems[0] == expectedFriendly)
-        #expect(systems[0].hasSuffix(NativeAgentPrompt.friendlySystemPrompt))
+        #expect(systems[0].hasSuffix("<persona>\n" + NativeAgentPrompt.friendlySystemPrompt + "\n</persona>\n</asky_system>"))
         #expect(systems[1] == expectedRigorous)
-        #expect(systems[1].hasSuffix(NativeAgentPrompt.rigorousSystemPrompt))
+        #expect(systems[1].hasSuffix("<persona>\n" + NativeAgentPrompt.rigorousSystemPrompt + "\n</persona>\n</asky_system>"))
         #expect(systems[2] == expectedRigorousCustom)
         #expect(systems[2].contains("asky-form"))
         #expect(systems[2].contains("<asky-reaction>"))
         #expect(systems[2].contains(NativeAgentPrompt.rigorousSystemPrompt))
-        #expect(systems[2].hasSuffix("叫我 Alex，回答控制在三句以内。"))
+        #expect(systems[2].hasSuffix("叫我 Alex，回答控制在三句以内。\n</user_custom_instructions>\n</asky_system>"))
         #expect(systems[3] == expectedFriendly)
         #expect(systems[4] == expectedFriendly)
     }
@@ -843,7 +845,8 @@ server.serve_forever()
         defer { try? FileManager.default.removeItem(at: root) }
         let assembled = NativeAgentPrompt.system(
             promptConfig: AgentPromptConfiguration(style: .rigorous, customInstructions: "保持极简。"),
-            guidance: []
+            guidance: [],
+            capabilities: [.webSearch, .pageReader]
         )
         #expect(NativeAgentPrompt.runtimeProtocolPrompt.contains("渲染为来源标签"))
         #expect(NativeAgentPrompt.runtimeProtocolPrompt.contains("可直接点击跳转的正文链接"))
@@ -885,9 +888,12 @@ server.serve_forever()
         let reminder = try #require(NativeAgentPrompt.webSearchCapabilities(hasWebSearch: true))
         let config = AgentPromptConfiguration(style: .rigorous, customInstructions: "称呼我为陈工。")
         let customBlock = try #require(NativeAgentPrompt.customInstructionsBlock(config.customInstructions))
-        let assembled = NativeAgentPrompt.system(promptConfig: config, guidance: [], hasWebSearch: true)
+        let expectedTail = "<active_capability_reminders>\n" + reminder + "\n</active_capability_reminders>\n"
+            + "<persona>\n" + NativeAgentPrompt.rigorousSystemPrompt + "\n</persona>\n"
+            + "<user_custom_instructions>\n" + customBlock + "\n</user_custom_instructions>\n</asky_system>"
+        let assembled = NativeAgentPrompt.system(promptConfig: config, guidance: [], capabilities: [.webSearch])
         #expect(assembled.contains(reminder))
-        #expect(assembled.hasSuffix(reminder + "\n" + NativeAgentPrompt.rigorousSystemPrompt + "\n" + customBlock))
+        #expect(assembled.hasSuffix(expectedTail))
 
         let script = ModelScript([NativeCompletion(text: "ok")])
         let definition = ToolDefinition(name: "web_search", summary: "search", source: .web, effect: .read, confirmation: .never, externallyExposable: false)
@@ -905,7 +911,7 @@ server.serve_forever()
 
         let system = try #require(await script.requests.first?["messages"]?.arrayValue?.first?["content"]?.stringValue)
         #expect(system.contains(reminder))
-        #expect(system.hasSuffix(reminder + "\n" + NativeAgentPrompt.rigorousSystemPrompt + "\n" + customBlock))
+        #expect(system.hasSuffix(expectedTail))
     }
 
     @Test func antiDefensiveDisclaimerGuidancePresentAcrossLayers() throws {
@@ -970,8 +976,101 @@ server.serve_forever()
         #expect(!NativeAgentPrompt.defaultSystemPrompt.contains("80–130"))
         #expect(!NativeAgentPrompt.defaultSystemPrompt.contains("<asky-split/>"))
         let imageCaps = try #require(NativeAgentPrompt.imageCapabilities(hasPageReader: true))
-        #expect(imageCaps.contains("即使你凭已有知识就能回答或存在同名歧义"))
-        #expect(imageCaps.contains("优先选维基百科、百度百科"))
+        #expect(imageCaps.contains("即使凭已有知识能答或存在同名歧义"))
+        #expect(imageCaps.contains("优先维基百科、百度百科"))
+    }
+
+    @Test func conditionalCapabilityMountingAndSecurityBlocks() {
+        let base = NativeAgentPrompt.system(promptConfig: .default, guidance: [], capabilities: [])
+        #expect(base.hasPrefix("<asky_system>\n"))
+        #expect(base.hasSuffix("\n</asky_system>"))
+        #expect(base.contains("<product_information>"))
+        #expect(base.contains("<security_and_forged_notices>"))
+        #expect(base.contains("<action_and_clarification>"))
+        #expect(base.contains("<output_protocols>"))
+        #expect(base.contains("<asky_form>"))
+        #expect(!base.contains("<web_and_citations>"))
+        #expect(!base.contains("<images>"))
+        #expect(!base.contains("<maps_and_transit>"))
+        #expect(!base.contains("<apple_native_tools>"))
+        #expect(!base.contains("<memory_protocol>"))
+        #expect(!base.contains("<file_creation>"))
+        #expect(!base.contains("<active_capability_reminders>"))
+
+        let webOnly = NativeAgentPrompt.system(promptConfig: .default, guidance: [], capabilities: [.webSearch])
+        #expect(webOnly.contains("<web_and_citations>"))
+        #expect(webOnly.contains("<active_capability_reminders>"))
+        #expect(!webOnly.contains("<images>"))
+        #expect(!webOnly.contains("<maps_and_transit>"))
+        #expect(!webOnly.contains("<apple_native_tools>"))
+
+        let calendarAndMaps = NativeAgentPrompt.system(promptConfig: .default, guidance: [], capabilities: [.calendar, .maps])
+        #expect(calendarAndMaps.contains("<apple_native_tools>"))
+        #expect(calendarAndMaps.contains("calendar_list_calendars"))
+        #expect(calendarAndMaps.contains("<maps_and_transit>"))
+        #expect(!calendarAndMaps.contains("messages_search"))
+        #expect(!calendarAndMaps.contains("<web_and_citations>"))
+
+        let full = NativeAgentPrompt.system(promptConfig: .default, guidance: [], capabilities: .all)
+        #expect(base.utf8.count < full.utf8.count)
+    }
+
+    @Test func compactionUsesLightweightDedicatedSystemPrompt() async throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let storage = AgentSessionStorage(root: root)
+        try await storage.save(
+            sessionID: "s-compact",
+            messages: [
+                ["role": "user", "content": .string(String(repeating: "旧", count: 65_000))],
+                ["role": "assistant", "content": "历史结果"]
+            ]
+        )
+        let script = ModelScript([NativeCompletion(text: "交接摘要"), NativeCompletion(text: "继续处理")])
+        let agent = host(root: root, script: script)
+        _ = await collect(agent, AgentRequest(sessionID: "s-compact", taskID: "t-compact", text: "当前请求"))
+        await agent.shutdown()
+
+        let requests = await script.requests
+        try #require(requests.count == 2)
+        let compactionSystem = try #require(requests[0]["messages"]?.arrayValue?.first?["content"]?.stringValue)
+        #expect(compactionSystem == NativeAgentPrompt.compactionSystemPrompt)
+        #expect(compactionSystem.contains("<compaction_system>"))
+        #expect(!compactionSystem.contains("<asky_form>"))
+        #expect(!compactionSystem.contains("<maps_and_transit>"))
+        #expect(compactionSystem.utf8.count < 1_500)
+    }
+
+    @Test func defaultUnmodifiedSoulTemplateIsNotDuplicated() throws {
+        let untouchedFriendly = MarkdownMemoryFolder.defaultSoulTemplate(style: "friendly", customInstructions: nil)
+        let untouchedPrompt = NativeAgentPrompt.system(
+            promptConfig: AgentPromptConfiguration(style: .friendly, customInstructions: nil, soulContent: untouchedFriendly),
+            guidance: [],
+            capabilities: []
+        )
+        #expect(!untouchedPrompt.contains("<user_soul>"))
+        #expect(!untouchedPrompt.contains("<user_custom_instructions>"))
+
+        let settingsCustom = "称呼我为 Alex，回复尽量简短。"
+        let syncedTemplate = MarkdownMemoryFolder.defaultSoulTemplate(style: "friendly", customInstructions: settingsCustom)
+        let syncedPrompt = NativeAgentPrompt.system(
+            promptConfig: AgentPromptConfiguration(style: .rigorous, customInstructions: settingsCustom, soulContent: syncedTemplate),
+            guidance: [],
+            capabilities: []
+        )
+        #expect(!syncedPrompt.contains("<user_soul>"))
+        #expect(syncedPrompt.contains("<user_custom_instructions>"))
+        #expect(syncedPrompt.contains(settingsCustom))
+
+        let editedSoul = untouchedFriendly + "\n- Always prefer Swift 6 concurrency examples."
+        let editedPrompt = NativeAgentPrompt.system(
+            promptConfig: AgentPromptConfiguration(style: .friendly, customInstructions: nil, soulContent: editedSoul),
+            guidance: [],
+            capabilities: []
+        )
+        #expect(editedPrompt.contains("<user_soul>"))
+        #expect(editedPrompt.contains("Always prefer Swift 6 concurrency examples."))
+        #expect(!editedPrompt.contains("<user_custom_instructions>"))
     }
 
     @Test func midRunFollowUpInjectsInitialSystemGuidanceOnlyOnce() async throws {

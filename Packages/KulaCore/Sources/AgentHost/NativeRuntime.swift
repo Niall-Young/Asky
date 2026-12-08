@@ -254,10 +254,9 @@ private actor NativeAgentEngine {
             file = try await storage.save(sessionID: request.sessionID, messages: messages)
             ownsSessionFile = true
             state(id, .running, file: file)
-            let hasWebSearch = catalogue.contains { $0.name == "web_search" }
-            let hasPageReader = catalogue.contains { $0.name == "web_read_page" }
-            let system: JSONValue = ["role": "system", "content": .string(NativeAgentPrompt.system(promptConfig: promptConfig, guidance: guidance, hasWebSearch: hasWebSearch, hasPageReader: hasPageReader))]
-            let compactionSystem: JSONValue = ["role": "system", "content": .string(NativeAgentPrompt.system(promptConfig: promptConfig, guidance: guidance))]
+            let capabilities = NativePromptCapabilities.from(catalogue: catalogue)
+            let system: JSONValue = ["role": "system", "content": .string(NativeAgentPrompt.system(promptConfig: promptConfig, guidance: guidance, capabilities: capabilities))]
+            let compactionSystem: JSONValue = ["role": "system", "content": .string(NativeAgentPrompt.compactionSystemPrompt)]
             let available = definitions(catalogue)
             let isMidRunFollowUp = request.context.contains { $0.sourceID == "mid-run-followup" }
             var phase = ModelRequestPhase.initial
