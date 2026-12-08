@@ -1671,7 +1671,7 @@ private struct SentGridImageTile: View {
         }
         .frame(width: size, height: size)
         .clipShape(shape)
-        .overlay(shape.strokeBorder(.white.opacity(colorScheme == .dark ? 0.14 : 0.65), lineWidth: 0.75))
+        .overlay(shape.strokeBorder(colorScheme == .dark ? .white.opacity(0.12) : .black.opacity(0.08), lineWidth: 0.75))
         .contentShape(shape)
         .onTapGesture(perform: onTap)
         .accessibilityAddTraits(.isButton)
@@ -1718,8 +1718,7 @@ private struct SentHeroImageCard: View {
             }
         }
         .clipShape(shape)
-        .overlay(shape.strokeBorder(.white.opacity(colorScheme == .dark ? 0.16 : 0.72), lineWidth: 1))
-        .shadow(color: .black.opacity(colorScheme == .dark ? 0.28 : 0.10), radius: 6, y: 2)
+        .overlay(shape.strokeBorder(colorScheme == .dark ? .white.opacity(0.12) : .black.opacity(0.08), lineWidth: 0.75))
         .contentShape(shape)
         .onTapGesture {
             AttachmentPreviewOpener.openImage(attachment, fallbackImage: loadedImage)
@@ -1890,7 +1889,6 @@ private struct SentDogEarNoteCard: View {
                 .frame(width: dogEarSize, height: dogEarSize)
         }
         .overlay(shape.strokeBorder(colorScheme == .dark ? .white.opacity(0.12) : .black.opacity(0.09), lineWidth: 0.75))
-        .shadow(color: .black.opacity(colorScheme == .dark ? 0.30 : 0.09), radius: hovering ? 9 : 4.5, y: hovering ? 3.5 : 1.5)
         .offset(y: compact ? 0 : (hovering ? -1.5 : 0))
         .animation(reduceMotion ? nil : .spring(response: 0.26, dampingFraction: 0.82), value: hovering)
         .contentShape(shape)
