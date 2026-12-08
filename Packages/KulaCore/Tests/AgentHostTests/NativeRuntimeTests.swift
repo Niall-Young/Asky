@@ -357,9 +357,11 @@ private func host(root: URL, script: ModelScript, tools: [ToolDefinition] = [],
         await agent.shutdown()
     }
 
-    @Test func webBudgetKeepsNewestEvidenceWhenFiveResultsExceedTheProseBudget() throws {
-        let pageText = String(repeating: "甲", count: 4_000) // 12,000 UTF-8 bytes
+    @Test func webBudgetKeepsNewestEvidenceWhenResultsExceedTheProseBudget() throws {
+        let pageText = String(repeating: "甲", count: NativeWebContext.perResultBudget / 3)
         #expect(pageText.utf8.count == NativeWebContext.perResultBudget)
+        let capacity = NativeWebContext.proseBudget / NativeWebContext.perResultBudget
+        let totalRounds = capacity + 1
         func makeRound(_ id: String) -> [JSONValue] {
             let output: JSONValue = ["status": "completed",
                 "output": ["text": .string(pageText), "url": .string("https://example.com/\(id)"),
@@ -374,10 +376,11 @@ private func host(root: URL, script: ModelScript, tools: [ToolDefinition] = [],
             let content = try #require(message["content"]?.stringValue)
             return try #require(JSONDecoder().decode(JSONValue.self, from: Data(content.utf8))["output"])
         }
-        let rounds = (0..<5).flatMap { makeRound("p\($0)") }
+        let ids = (0..<totalRounds).map { "p\($0)" }
+        let rounds = ids.flatMap { makeRound($0) }
         let projected = NativeWebContext.messages(rounds)
         var prose = 0
-        for id in ["p0", "p1", "p2", "p3", "p4"] {
+        for id in ids {
             let output = try webOutput(projected, id)
             prose += output["text"]?.stringValue?.utf8.count ?? 0
             #expect(output["url"]?.stringValue == "https://example.com/\(id)", "Source URLs survive every budget decision")
@@ -385,11 +388,11 @@ private func host(root: URL, script: ModelScript, tools: [ToolDefinition] = [],
                     "Image candidates survive every budget decision")
         }
         #expect(prose <= NativeWebContext.proseBudget)
-        for id in ["p1", "p2", "p3", "p4"] {
+        for id in ids.dropFirst() {
             #expect(try webOutput(projected, id)["text"] == .string(pageText),
-                    "The four newest results keep their full excerpt")
+                    "The newest results within capacity keep their full excerpt")
         }
-        let newest = try webOutput(projected, "p4")
+        let newest = try webOutput(projected, try #require(ids.last))
         #expect(newest["contextTruncated"] == nil, "Untouched newest evidence stays byte-identical")
         #expect(projected.last == rounds.last, "The newest result is never rewritten by older ones")
         let oldest = try webOutput(projected, "p0")
@@ -400,7 +403,9 @@ private func host(root: URL, script: ModelScript, tools: [ToolDefinition] = [],
     }
 
     @Test func appendedWebResultYieldsBudgetFromTheOldestEvidence() throws {
-        let longText = String(repeating: "网页正文片段。", count: 3_000)
+        let longText = String(repeating: "网页正文片段。", count: 4_000) // 84,000 bytes > perResultBudget
+        #expect(longText.utf8.count > NativeWebContext.perResultBudget)
+        let capacity = NativeWebContext.proseBudget / NativeWebContext.perResultBudget
         func makeRound(_ id: String) -> [JSONValue] {
             let output: JSONValue = ["status": "completed", "output": ["text": .string(longText), "url": .string("https://example.com/\(id)")]]
             return [
@@ -413,19 +418,20 @@ private func host(root: URL, script: ModelScript, tools: [ToolDefinition] = [],
             let content = try #require(message["content"]?.stringValue)
             return try #require(JSONDecoder().decode(JSONValue.self, from: Data(content.utf8))["output"]?["text"]?.stringValue)
         }
-        let firstFour = (0..<4).flatMap { makeRound("p\($0)") }
-        let projectedFour = NativeWebContext.messages(firstFour)
-        let projectedFive = NativeWebContext.messages(firstFour + makeRound("p4"))
-        #expect(try text(projectedFour, "p0").utf8.count == NativeWebContext.perResultBudget)
-        #expect(try text(projectedFive, "p0").utf8.count == 0, "The oldest excerpt yields its budget to the newest evidence")
-        #expect(try text(projectedFive, "p4").utf8.count == NativeWebContext.perResultBudget)
-        #expect(projectedFive.last == NativeWebContext.messages(makeRound("p4")).last,
+        let initial = (0..<capacity).flatMap { makeRound("p\($0)") }
+        let extraID = "p\(capacity)"
+        let projectedInitial = NativeWebContext.messages(initial)
+        let projectedExpanded = NativeWebContext.messages(initial + makeRound(extraID))
+        #expect(try text(projectedInitial, "p0").utf8.count == NativeWebContext.perResultBudget)
+        #expect(try text(projectedExpanded, "p0").utf8.count == 0, "The oldest excerpt yields its budget to the newest evidence")
+        #expect(try text(projectedExpanded, extraID).utf8.count == NativeWebContext.perResultBudget)
+        #expect(projectedExpanded.last == NativeWebContext.messages(makeRound(extraID)).last,
                 "Older results never shorten the newest evidence beyond its own per-result allowance")
     }
 
     @Test func webSearchSnippetsShareTheResultBudgetWithoutWastingShortRows() throws {
         let short = String(repeating: "短", count: 30) // 90 bytes
-        let long = String(repeating: "长", count: 12_000) // 36,000 bytes
+        let long = String(repeating: "长", count: NativeWebContext.perResultBudget / 3 + 5_000)
         let rows: [JSONValue] = [
             ["url": .string("https://example.com/a"), "title": .string("A"), "snippet": .string(short)],
             ["url": .string("https://example.com/b"), "title": .string("B"), "snippet": .string(short)],
@@ -453,9 +459,12 @@ private func host(root: URL, script: ModelScript, tools: [ToolDefinition] = [],
     }
 
     @Test func webSnippetsReserveShortRowsBeforeSharingTheSurplus() throws {
-        let long = String(repeating: "a", count: 11_000)
-        let short = String(repeating: "b", count: 1_000)
-        let medium = String(repeating: "c", count: 5_000)
+        let shortSize = 6_000
+        let mediumSize = 30_000
+        let longSize = NativeWebContext.perResultBudget - shortSize
+        let long = String(repeating: "a", count: longSize)
+        let short = String(repeating: "b", count: shortSize)
+        let medium = String(repeating: "c", count: mediumSize)
         func row(_ url: String, _ snippet: String) -> JSONValue {
             ["url": .string(url), "snippet": .string(snippet)]
         }
@@ -467,7 +476,7 @@ private func host(root: URL, script: ModelScript, tools: [ToolDefinition] = [],
             let content = try #require(projected[1]["content"]?.stringValue)
             return try #require(JSONDecoder().decode(JSONValue.self, from: Data(content.utf8))["output"])
         }
-        // 11,000 + 1,000 fits the 12,000 allowance in either order, so nothing may be cut at all.
+        // longSize + shortSize fits the per-result allowance in either order, so nothing may be cut at all.
         let orders: [[JSONValue]] = [[row("https://example.com/a", long), row("https://example.com/b", short)],
                                      [row("https://example.com/b", short), row("https://example.com/a", long)]]
         for rows in orders {
@@ -483,13 +492,13 @@ private func host(root: URL, script: ModelScript, tools: [ToolDefinition] = [],
         #expect(kept[2]["snippet"] == .string(medium))
         #expect(kept[1]["truncated"] == nil && kept[2]["truncated"] == nil)
         #expect(kept[0]["truncated"] == true)
-        #expect(kept[0]["snippet"]?.stringValue?.utf8.count == 6_000)
+        #expect(kept[0]["snippet"]?.stringValue?.utf8.count == NativeWebContext.perResultBudget - shortSize - mediumSize)
         #expect(kept.reduce(0) { $0 + ($1["snippet"]?.stringValue?.utf8.count ?? 0) } == NativeWebContext.perResultBudget)
         #expect(output["contextTruncated"] == true)
     }
 
     @Test func webTruncationNeverSplitsAUTF8Character() throws {
-        let pageText = String(repeating: "甲", count: 3_996) // 11,988 bytes, leaves 12 bytes for snippets
+        let pageText = String(repeating: "甲", count: (NativeWebContext.perResultBudget - 12) / 3) // leaves 12 bytes for snippets
         let emoji = String(repeating: "🙂", count: 1_000) // 4,000 bytes per row
         let rows: [JSONValue] = [
             ["url": .string("https://example.com/a"), "snippet": .string(emoji)],
@@ -516,7 +525,8 @@ private func host(root: URL, script: ModelScript, tools: [ToolDefinition] = [],
     }
 
     @Test func webResultsThatFitTheBudgetStayByteIdentical() throws {
-        let small: JSONValue = ["status": "completed", "output": ["text": .string("短页面"), "url": .string("https://example.com/a")]]
+        let longChineseArticle = String(repeating: "长文正文内容", count: 3_500) // 21,000 Chinese chars = 63,000 UTF-8 bytes
+        let small: JSONValue = ["status": "completed", "output": ["text": .string(longChineseArticle), "url": .string("https://example.com/a")]]
         let messages: [JSONValue] = [NativeCompletion(calls: [call("web_read_page", id: "p0")]).message,
             ["role": "tool", "tool_call_id": "p0", "content": .string(String(decoding: small.canonicalData(), as: UTF8.self))],
             NativeCompletion(calls: [call("web_search", id: "p1")]).message,
@@ -525,8 +535,8 @@ private func host(root: URL, script: ModelScript, tools: [ToolDefinition] = [],
     }
 
     @Test func mixedPageTextAndSnippetsStayWithinTheTotalProseBudget() throws {
-        let pageText = String(repeating: "页", count: 2_000) // 6,000 bytes
-        let snippet = String(repeating: "摘", count: 1_500) // 4,500 bytes per row
+        let pageText = String(repeating: "页", count: 12_000) // 36,000 bytes
+        let snippet = String(repeating: "摘", count: 9_000) // 27,000 bytes per row
         func makeRound(_ id: String) -> [JSONValue] {
             let rows: [JSONValue] = (0..<3).map { i in
                 ["url": .string("https://example.com/\(id)/\(i)"), "snippet": .string(snippet)] as JSONValue
@@ -673,7 +683,7 @@ private func host(root: URL, script: ModelScript, tools: [ToolDefinition] = [],
         let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
         let storage = AgentSessionStorage(root: root)
-        try await storage.save(sessionID: "s", messages: [["role": "user", "content": .string(String(repeating: "旧", count: 65_000))], ["role": "assistant", "content": "历史结果"]])
+        try await storage.save(sessionID: "s", messages: [["role": "user", "content": .string(String(repeating: "旧", count: NativeContextCompactor.byteThreshold / 3 + 1_000))], ["role": "assistant", "content": "历史结果"]])
         let script = ModelScript([NativeCompletion(text: "已完成查询，写操作待核实"), NativeCompletion(text: "继续当前任务")])
         let agent = host(root: root, script: script)
         let events = await collect(agent, AgentRequest(sessionID: "s", taskID: "t", text: "当前请求"))
@@ -1022,7 +1032,7 @@ server.serve_forever()
         try await storage.save(
             sessionID: "s-compact",
             messages: [
-                ["role": "user", "content": .string(String(repeating: "旧", count: 65_000))],
+                ["role": "user", "content": .string(String(repeating: "旧", count: NativeContextCompactor.byteThreshold / 3 + 1_000))],
                 ["role": "assistant", "content": "历史结果"]
             ]
         )

@@ -4,8 +4,8 @@ import Contracts
 /// A request-only view of web evidence. Original tool results remain in the session snapshot.
 /// Keep source URLs, image candidates, errors, and tool-call pairing intact; only excerpt prose is cut.
 enum NativeWebContext {
-    static let proseBudget = 48_000
-    static let perResultBudget = 12_000
+    static let proseBudget = 144_000
+    static let perResultBudget = 72_000
     static let contextNotice = "网页正文摘录已按本轮上下文预算截取（优先保留最新证据）；仅依据保留片段作答，不声称读过省略内容。"
 
     static func allSourcesCoolingDown(_ result: JSONValue) -> Bool {

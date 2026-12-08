@@ -66,12 +66,12 @@ private func collectEvents(_ host: AgentHost, _ request: AgentRequest) async -> 
         #expect(try anthropic.result().promptTokens == 6_500)
     }
 
-    @Test func sequentialNonWebToolBudgetPreservesPrefixAndVerificationStates() {
-        let bigBody = String(repeating: "数", count: 10_000) // ~30 KB UTF-8
+    @Test func sequentialNonWebToolBudgetPreservesPrefixAndVerificationStates() throws {
+        let bigBody = String(repeating: "数", count: 40_000) // ~120 KB UTF-8 > perToolResultBudget
         let firstFour: [JSONValue] = [
             ["role": "user", "content": "查询备忘录"],
             ["role": "assistant", "content": "", "tool_calls": [toolCall("notes_read", id: "n1")]],
-            ["role": "tool", "tool_call_id": "n1", "content": .string("{\"status\":\"succeeded\",\"output\":{\"text\":\"\(bigBody)\"}}")],
+            ["role": "tool", "tool_call_id": "n1", "content": .string("{\"status\":\"succeeded\",\"output\":{\"text\":\"\(bigBody)\",\"url\":\"https://example.test/note-1\"}}")],
             ["role": "assistant", "content": "", "tool_calls": [toolCall("notes_write", id: "n2")]],
             ["role": "tool", "tool_call_id": "n2", "content": .string("{\"status\":\"pendingVerification\",\"output\":{\"text\":\"\(bigBody)\"}}")]
         ]
@@ -84,12 +84,60 @@ private func collectEvents(_ host: AgentHost, _ request: AgentRequest) async -> 
 
         // Earlier tool projections stay byte-identical so prompt prefix caching is preserved.
         #expect(Array(projectedWithExtra.prefix(firstFour.count)) == projectedFirst)
-        // First read tool was bounded; pendingVerification write result was NOT truncated.
+        // First read tool was bounded cleanly in place while preserving metadata; pendingVerification write result was NOT truncated.
         let n1 = projectedFirst[2]["content"]?.stringValue ?? ""
-        #expect(n1.contains("\"contextTruncated\":true"))
+        let decodedN1 = try JSONDecoder().decode(JSONValue.self, from: Data(n1.utf8))
+        #expect(decodedN1["output"]?["contextTruncated"] == true)
+        #expect(decodedN1["output"]?["url"] == "https://example.test/note-1")
+        #expect(n1.utf8.count <= NativeContextCompactor.perToolResultBudget)
         #expect(n1.utf8.count < bigBody.utf8.count)
         #expect(projectedFirst[4]["content"]?.stringValue?.contains("pendingVerification") == true)
         #expect(projectedFirst[4]["content"]?.stringValue?.contains("contextTruncated") == false)
+    }
+
+    @Test func longChinesePluginArticleIsNotTruncatedAndPriorTurnsDoNotStarveActiveTurn() throws {
+        let articleText = String(repeating: "设计上下文工程正文。", count: 2_000) // 20,000 Chinese chars = 60,000 UTF-8 bytes
+        let priorHugeText = String(repeating: "旧文章内容。", count: 14_000) // 84,000 UTF-8 bytes each
+        let makePluginPayload: (String, String) -> String = { text, url in
+            let payload: JSONValue = [
+                "status": "completed",
+                "output": [
+                    "status": "ok",
+                    "url": .string(url),
+                    "totalChars": .number(Double(text.count)),
+                    "truncated": false,
+                    "text": .string(text)
+                ]
+            ]
+            return String(decoding: payload.canonicalData(), as: UTF8.self)
+        }
+        let messages: [JSONValue] = [
+            ["role": "user", "content": "解读前两篇文章"],
+            ["role": "assistant", "content": "", "tool_calls": [toolCall("plugin_web_fetch__fetch_page", id: "old1")]],
+            ["role": "tool", "tool_call_id": "old1", "content": .string(makePluginPayload(priorHugeText, "https://example.test/old-1"))],
+            ["role": "assistant", "content": "", "tool_calls": [toolCall("plugin_web_fetch__fetch_page", id: "old2")]],
+            ["role": "tool", "tool_call_id": "old2", "content": .string(makePluginPayload(priorHugeText, "https://example.test/old-2"))],
+            ["role": "assistant", "content": "已解读前两篇文章。"],
+            ["role": "user", "content": "再帮我看这篇长文"],
+            ["role": "assistant", "content": "", "tool_calls": [toolCall("plugin_web_fetch__fetch_page", id: "curr1")]],
+            ["role": "tool", "tool_call_id": "curr1", "content": .string(makePluginPayload(articleText, "https://example.test/design-harness"))]
+        ]
+        let projected = NativeContextCompactor.projectForRequest(messages)
+        // Active turn's 20,000-character Chinese article stays byte-identical despite huge prior turns.
+        #expect(projected[8] == messages[8])
+        let currContent = try #require(projected[8]["content"]?.stringValue)
+        let currDecoded = try JSONDecoder().decode(JSONValue.self, from: Data(currContent.utf8))
+        #expect(currDecoded["output"]?["text"] == .string(articleText))
+        #expect(currDecoded["output"]?["contextTruncated"] == nil)
+
+        // Appending another tool call in the active turn keeps prior turns AND curr1 byte-identical for KV caching.
+        let withSecond = messages + [
+            ["role": "assistant", "content": "", "tool_calls": [toolCall("plugin_web_fetch__fetch_page", id: "curr2")]],
+            ["role": "tool", "tool_call_id": "curr2", "content": .string(makePluginPayload(articleText, "https://example.test/design-harness-2"))]
+        ]
+        let projectedSecond = NativeContextCompactor.projectForRequest(withSecond)
+        #expect(Array(projectedSecond.prefix(messages.count)) == projected)
+        #expect(projectedSecond[10] == withSecond[10])
     }
 
     @Test func singleTurnToolChainCompactsOnPromptTokenThresholdAndPreservesOriginalRequest() async throws {

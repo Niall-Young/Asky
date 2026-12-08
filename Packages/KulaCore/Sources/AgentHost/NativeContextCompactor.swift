@@ -4,8 +4,9 @@ import Contracts
 /// Tiered context budget & compaction engine for `NativeRuntime`.
 ///
 /// Layer 1 (request projection, 0 LLM cost, KV-cache friendly):
-///   - Delegates web tool results to `NativeWebContext` (48 KB prose budget, newest evidence first).
-///   - Applies a sequential byte budget to large non-web read tool outputs without mutating earlier results.
+///   - Delegates web tool results to `NativeWebContext` (144 KB prose budget, newest evidence first).
+///   - Applies a byte budget to large non-web read tool outputs: caps prior turns so they cannot starve
+///     the active turn, and allocates sequentially within the active turn without mutating earlier results.
 /// Layer 2 (micro-compact, 0 LLM cost):
 ///   - Folds bulky older tool outputs while keeping the most recent tool groups and write/verification states intact.
 /// Layer 3 (structured handoff compaction, LLM call):
@@ -13,14 +14,16 @@ import Contracts
 ///   - Supports both multi-turn user boundaries and single-turn multi-tool chains (keeping recent tool groups intact
 ///     and preserving the original user request verbatim).
 enum NativeContextCompactor {
-    static let byteThreshold = 180_000
+    static let byteThreshold = 280_000
     static let promptTokenThreshold = 96_000
 
-    static let perToolResultBudget = 16_000
-    static let totalToolResultBudget = 64_000
+    static let perToolResultBudget = 96_000
+    static let totalToolResultBudget = 192_000
+    static let priorTurnToolBudget = 48_000
     static let foldThresholdBytes = 1_200
-    static let maxCompactionMessageBytes = 32_000
+    static let maxCompactionMessageBytes = 96_000
     static let maxOriginalUserExcerptBytes = 4_000
+    static let toolContextNotice = "工具返回内容已按本轮上下文预算截取；仅依据保留片段作答，需要更多细节时可缩小范围重新查询。"
 
     enum SplitPlan: Equatable {
         /// Multi-turn session: summarize `messages[..<boundary]`, keep `messages[boundary...]` (starts with `user`).
@@ -56,10 +59,12 @@ enum NativeContextCompactor {
         return serializedBytes(messages) > byteThreshold
     }
 
-    /// Request-time projection: applies web prose budget plus a sequential byte budget for bulky
-    /// non-web tool results. Non-web results are never mutated as new ones arrive, preserving prompt
-    /// prefix caching across continuation rounds; web prose instead keeps the newest evidence, so an
-    /// appended web result may shrink older web excerpts that no longer fit the 48 KB budget.
+    /// Request-time projection: applies web prose budget plus a byte budget for bulky non-web tool
+    /// results. Prior turns share a capped newest-first budget so old tool outputs never starve the
+    /// active turn; within the active turn, results are budgeted sequentially so earlier results stay
+    /// byte-identical as new ones arrive (preserving prompt prefix caching across continuation rounds).
+    /// Web prose instead keeps the newest evidence, so an appended web result may shrink older web
+    /// excerpts that no longer fit the prose budget.
     static func projectForRequest(_ messages: [JSONValue], aggressiveFold: Bool = false) -> [JSONValue] {
         var projected = NativeWebContext.messages(messages)
         projected = applySequentialToolBudget(projected)
@@ -176,7 +181,7 @@ enum NativeContextCompactor {
 
     private static func applySequentialToolBudget(_ messages: [JSONValue]) -> [JSONValue] {
         var webIDs = Set<String>()
-        var nonWebToolIndices = Set<Int>()
+        var nonWebToolIndices: [Int] = []
         for (index, message) in messages.enumerated() {
             if message["role"]?.stringValue == "assistant" {
                 webIDs = Set((message["tool_calls"]?.arrayValue ?? []).compactMap { call -> String? in
@@ -186,45 +191,103 @@ enum NativeContextCompactor {
             } else if message["role"]?.stringValue == "tool" {
                 let id = message["tool_call_id"]?.stringValue ?? ""
                 if !webIDs.contains(id) {
-                    nonWebToolIndices.insert(index)
+                    nonWebToolIndices.append(index)
                 }
             }
         }
         guard !nonWebToolIndices.isEmpty else { return messages }
-        var remainingBudget = totalToolResultBudget
-        return messages.enumerated().map { index, message -> JSONValue in
-            guard nonWebToolIndices.contains(index),
-                  let content = message["content"]?.stringValue,
-                  var projected = message.objectValue else {
-                return message
-            }
-            let decoded = try? JSONDecoder().decode(JSONValue.self, from: Data(content.utf8))
-            let status = decoded?["status"]?.stringValue ?? ""
-            if ["pendingVerification", "awaitingConfirmation", "rejected", "awaitingInput", "cancelled"].contains(status) {
-                return message
-            }
-            let allowance = min(perToolResultBudget, remainingBudget)
-            let size = content.utf8.count
-            guard size > allowance else {
-                remainingBudget = max(0, remainingBudget - size)
-                return message
-            }
-            let excerptBudget = max(512, allowance)
-            let excerpt = utf8Prefix(content, bytes: excerptBudget)
-            var wrapper: [String: JSONValue] = [
-                "status": .string(status.isEmpty ? "succeeded" : status),
-                "contextTruncated": true,
-                "originalBytes": .number(Double(size)),
-                "contextNotice": "工具返回内容已按本轮上下文预算截取；仅依据保留片段作答，需要更多细节时可缩小范围重新查询。",
-                "excerpt": .string(excerpt)
-            ]
-            if let error = decoded?["error"] {
-                wrapper["error"] = error
-            }
-            remainingBudget = max(0, remainingBudget - excerpt.utf8.count)
-            projected["content"] = .string(String(decoding: JSONValue.object(wrapper).canonicalData(), as: UTF8.self))
-            return .object(projected)
+        let currentTurnStart = messages.lastIndex(where: { $0["role"]?.stringValue == "user" }) ?? 0
+        let priorIndices = nonWebToolIndices.filter { $0 < currentTurnStart }
+        let currentIndices = nonWebToolIndices.filter { $0 >= currentTurnStart }
+
+        var projected = messages
+        var priorRemaining = min(priorTurnToolBudget, totalToolResultBudget)
+        // Prior turns are frozen for the entire active turn, so budgeting them newest-first keeps
+        // them byte-identical across continuation rounds while preventing old turns from starving
+        // fresh tool outputs in the active turn.
+        for index in priorIndices.reversed() {
+            let outcome = boundNonWebToolMessage(projected[index], allowance: min(perToolResultBudget, priorRemaining))
+            if let updated = outcome.message { projected[index] = updated }
+            priorRemaining = max(0, priorRemaining - outcome.consumedBytes)
         }
+        let priorUsed = min(priorTurnToolBudget, totalToolResultBudget) - priorRemaining
+        var currentRemaining = max(0, totalToolResultBudget - priorUsed)
+        for index in currentIndices {
+            let outcome = boundNonWebToolMessage(projected[index], allowance: min(perToolResultBudget, currentRemaining))
+            if let updated = outcome.message { projected[index] = updated }
+            currentRemaining = max(0, currentRemaining - outcome.consumedBytes)
+        }
+        return projected
+    }
+
+    private static func boundNonWebToolMessage(_ message: JSONValue, allowance: Int) -> (message: JSONValue?, consumedBytes: Int) {
+        guard let content = message["content"]?.stringValue,
+              var projected = message.objectValue else {
+            return (nil, 0)
+        }
+        let decoded = try? JSONDecoder().decode(JSONValue.self, from: Data(content.utf8))
+        let status = decoded?["status"]?.stringValue ?? ""
+        if ["pendingVerification", "awaitingConfirmation", "rejected", "awaitingInput", "cancelled"].contains(status) {
+            return (nil, 0)
+        }
+        let size = content.utf8.count
+        guard size > allowance else {
+            return (nil, size)
+        }
+        if let structured = trimStructuredTextOutput(decoded: decoded, originalSize: size, allowance: allowance) {
+            let encoded = String(decoding: structured.canonicalData(), as: UTF8.self)
+            projected["content"] = .string(encoded)
+            return (.object(projected), min(allowance, encoded.utf8.count))
+        }
+        let excerptBudget = max(512, allowance)
+        let excerpt = utf8Prefix(content, bytes: excerptBudget)
+        var wrapper: [String: JSONValue] = [
+            "status": .string(status.isEmpty ? "succeeded" : status),
+            "contextTruncated": true,
+            "originalBytes": .number(Double(size)),
+            "contextNotice": .string(toolContextNotice),
+            "excerpt": .string(excerpt)
+        ]
+        if let error = decoded?["error"] {
+            wrapper["error"] = error
+        }
+        projected["content"] = .string(String(decoding: JSONValue.object(wrapper).canonicalData(), as: UTF8.self))
+        return (.object(projected), excerpt.utf8.count)
+    }
+
+    /// Preserves structured metadata (`url`, `title`, `totalChars`, `status`, etc.) when an oversized
+    /// tool payload carries its bulk in `output.text`, trimming only the text field to fit `allowance`.
+    private static func trimStructuredTextOutput(decoded: JSONValue?, originalSize: Int, allowance: Int) -> JSONValue? {
+        guard var root = decoded?.objectValue,
+              var output = root["output"]?.objectValue,
+              let text = output["text"]?.stringValue,
+              !text.isEmpty else {
+            return nil
+        }
+        output["truncated"] = true
+        output["contextTruncated"] = true
+        output["originalBytes"] = .number(Double(originalSize))
+        output["contextNotice"] = .string(toolContextNotice)
+        output["text"] = ""
+        root["output"] = .object(output)
+        let shellBytes = JSONValue.object(root).canonicalData().count
+        guard allowance > shellBytes + 256 else {
+            return nil
+        }
+        var candidateBytes = allowance - shellBytes
+        var kept = utf8Prefix(text, bytes: candidateBytes)
+        output["text"] = .string(kept)
+        root["output"] = .object(output)
+        var encoded = JSONValue.object(root).canonicalData()
+        while encoded.count > allowance && candidateBytes > 0 {
+            let overflow = encoded.count - allowance
+            candidateBytes = max(0, candidateBytes - max(overflow, 64))
+            kept = utf8Prefix(text, bytes: candidateBytes)
+            output["text"] = .string(kept)
+            root["output"] = .object(output)
+            encoded = JSONValue.object(root).canonicalData()
+        }
+        return .object(root)
     }
 
     private static func boundMessageForCompaction(_ message: JSONValue, maxBytes: Int) -> JSONValue {
