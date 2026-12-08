@@ -42,8 +42,10 @@ private struct AppDialogModifier: ViewModifier {
                     }
                     NSApp.activate()
                     let response = await AppDialog.present(alert, for: anchorBox.view?.window)
-                    isPresented = false
+                    // Invoke onResponse before clearing isPresented so bindings derived from
+                    // optional state (e.g. pendingDelete != nil) still hold their target.
                     onResponse(response.rawValue - NSApplication.ModalResponse.alertFirstButtonReturn.rawValue)
+                    isPresented = false
                 }
             }
     }

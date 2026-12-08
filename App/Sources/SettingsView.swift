@@ -1755,6 +1755,7 @@ private struct ModelProfileRow: View {
                 SettingsIconButton(systemImage: "trash", action: onDelete)
                     .help(NSLocalizedString("删除", comment: ""))
                     .accessibilityLabel(NSLocalizedString("删除", comment: ""))
+                    .accessibilityIdentifier("model-profile-delete-\(profile.id)")
             }
         }
     }

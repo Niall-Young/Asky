@@ -1,4 +1,5 @@
 import AppKit
+import ApplicationServices
 import SwiftUI
 import Adapters
 import AgentHost
@@ -102,6 +103,12 @@ enum SettingsRegression {
                 if CommandLine.arguments.contains("--app-dialogs") {
                     defer { try? FileManager.default.removeItem(at: root) }
                     try await assertClearHistoryDialog(model)
+                    try await assertModelProfileDeleteDialog(model)
+                    exit(0)
+                }
+                if CommandLine.arguments.contains("--model-delete-dialog") {
+                    defer { try? FileManager.default.removeItem(at: root) }
+                    try await assertModelProfileDeleteDialog(model)
                     exit(0)
                 }
                 if CommandLine.arguments.contains("--outside-click") {
@@ -1889,6 +1896,116 @@ enum SettingsRegression {
         precondition(conversations.list(limit: 10).isEmpty, "Confirming must clear conversation history")
         window.close()
         print("Settings clear-history Liquid Glass dialog regression passed in light and dark")
+    }
+
+    private static func assertModelProfileDeleteDialog(_ model: AppModel) async throws {
+        AppDialogPresenter.installIfNeeded()
+        AXUIElementSetAttributeValue(
+            AXUIElementCreateApplication(getpid()),
+            "AXEnhancedUserInterface" as CFString,
+            kCFBooleanTrue
+        )
+        let first = ModelProfile(
+            provider: "deepseek",
+            configuration: ModelConfiguration(
+                baseURL: URL(string: "https://api.deepseek.com")!,
+                modelName: "deepseek-flash",
+                credentialRef: "test-delete-dialog-1"
+            )
+        )
+        let second = ModelProfile(
+            provider: "glm",
+            configuration: ModelConfiguration(
+                baseURL: URL(string: "https://open.bigmodel.cn/api/paas/v4")!,
+                modelName: "glm-5.3-flash",
+                credentialRef: "test-delete-dialog-2"
+            )
+        )
+        model.modelProfileCatalog = ModelProfileCatalog(profiles: [first, second], activeID: first.id)
+        model.settingsTab = SettingsPage.model.rawValue
+
+        let window = SettingsWindow.make(app: model)
+        window.isReleasedWhenClosed = false
+        window.makeKeyAndOrderFront(nil)
+        NSApp.activate(ignoringOtherApps: true)
+        defer { window.close() }
+        try await Task.sleep(for: .milliseconds(350))
+
+        func findAccessibilityElement(id: String, in root: AnyObject) -> NSObject? {
+            var visited = Set<ObjectIdentifier>()
+            func walk(_ node: AnyObject) -> NSObject? {
+                guard visited.insert(ObjectIdentifier(node)).inserted else { return nil }
+                if let obj = node as? NSObject {
+                    if obj.responds(to: #selector(NSAccessibilityProtocol.accessibilityIdentifier)),
+                       let ident = obj.perform(#selector(NSAccessibilityProtocol.accessibilityIdentifier))?.takeUnretainedValue() as? String,
+                       ident == id {
+                        return obj
+                    }
+                    if obj.responds(to: #selector(NSAccessibilityProtocol.accessibilityChildren)),
+                       let children = obj.perform(#selector(NSAccessibilityProtocol.accessibilityChildren))?.takeUnretainedValue() as? [AnyObject] {
+                        for child in children {
+                            if let match = walk(child) { return match }
+                        }
+                    }
+                }
+                if let view = node as? NSView {
+                    for subview in view.subviews {
+                        if let match = walk(subview) { return match }
+                    }
+                }
+                return nil
+            }
+            return walk(root)
+        }
+
+        func waitForOverlay() async throws -> AppDialogOverlay {
+            for _ in 0..<50 {
+                if let overlay = AppDialogPresenter.shared.activeOverlay(in: window),
+                   overlay.button(at: 0) != nil,
+                   overlay.button(at: 1) != nil {
+                    return overlay
+                }
+                try await Task.sleep(for: .milliseconds(30))
+            }
+            fatalError("Deleting a model profile must present a confirmation dialog")
+        }
+
+        guard let content = window.contentView else { fatalError("Missing settings window contentView") }
+        content.layoutSubtreeIfNeeded()
+        let targetDeleteID = "model-profile-delete-\(second.id)"
+        var deleteButton: NSObject?
+        for _ in 0..<40 {
+            if let found = findAccessibilityElement(id: targetDeleteID, in: content) {
+                deleteButton = found
+                break
+            }
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        guard let deleteButton else {
+            fatalError("Missing delete button for model profile \(second.id)")
+        }
+
+        // 1. Clicking Cancel keeps both profiles.
+        _ = deleteButton.perform(#selector(NSAccessibilityProtocol.accessibilityPerformPress))
+        let cancelOverlay = try await waitForOverlay()
+        cancelOverlay.button(at: 1)!.performClick(nil)
+        try await Task.sleep(for: .milliseconds(250))
+        precondition(model.modelProfileCatalog.profiles.count == 2,
+                     "Cancelling delete confirmation must keep both model profiles")
+
+        // 2. Clicking Delete removes the targeted profile via appDialog's derived Binding.
+        guard let refreshedButton = findAccessibilityElement(id: targetDeleteID, in: content) else {
+            fatalError("Missing delete button after cancel")
+        }
+        _ = refreshedButton.perform(#selector(NSAccessibilityProtocol.accessibilityPerformPress))
+        let confirmOverlay = try await waitForOverlay()
+        confirmOverlay.button(at: 0)!.performClick(nil)
+        for _ in 0..<50 where model.modelProfileCatalog.profiles.count != 1 {
+            try await Task.sleep(for: .milliseconds(30))
+        }
+        precondition(model.modelProfileCatalog.profiles.map(\.id) == [first.id],
+                     "Confirming delete dialog must remove the targeted model profile (remaining: \(model.modelProfileCatalog.profiles.map(\.configuration.modelName)))")
+        print("Settings model profile delete confirmation dialog regression passed")
     }
 
     private static func assertOutsideClickDismissal(_ model: AppModel) async throws {
