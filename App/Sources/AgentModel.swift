@@ -86,7 +86,6 @@ struct ChatItem: Identifiable, Hashable {
         case let n where n.hasPrefix("chrome_"): return "globe"
         case let n where n.hasPrefix("shortcuts_"): return "square.stack.3d.up"
         case let n where n.hasPrefix("plugin_"): return "tool"
-        case let n where n.hasPrefix("mcp_"): return "link"
         case "web_search": return "magnifyingglass"
         case FileCreateTool.toolName: return "text.document"
         case "memory_read", "memory_search", "memory_save", "memory_correct", "memory_forget": return "brain"

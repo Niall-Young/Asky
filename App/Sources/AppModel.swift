@@ -496,7 +496,7 @@ final class AppModel {
         let instances = MCPInstanceStore(store)
         tools = ToolService(store: store, policy: {
             let s = reader.load()
-            return PolicySnapshot(enabledSources: s.enabledSources.union(s.webSearchEnabled == false ? [.plugins, .mcp] : [.plugins, .mcp, .web]),
+            return PolicySnapshot(enabledSources: s.enabledSources.union(s.webSearchEnabled == false ? [.plugins] : [.plugins, .web]),
                                   mcpInstances: Dictionary(uniqueKeysWithValues: instances.all().map { ($0.id, $0) }),
                                   approvalMode: s.approvalMode ?? .autoReview)
         }, presenter: { request in await confirmations.present(request) },
@@ -559,7 +559,6 @@ final class AppModel {
         updater.setAutomatic(false)
         updater.installOnQuit()
         mcpServer?.stop()
-        await tools.mcpClients.shutdown()
         await agent?.shutdown()
     }
 
@@ -604,9 +603,7 @@ final class AppModel {
                                        reasoningEffort: cfg.reasoningEffort)
         }, toolsProvider: {
             await tools.definitions(for: .agent(sessionID: ""))
-        }, guidanceProvider: {
-            (await tools.plugins.guidance()) + (await tools.mcpClients.guidance())
-        }, promptConfigProvider: { [memory] in
+        }, guidanceProvider: { await tools.plugins.guidance() }, promptConfigProvider: { [memory] in
             var cfg = SettingsReader(store: store).load().agentPromptConfiguration
             cfg.soulContent = memory.soulContext()
             return cfg

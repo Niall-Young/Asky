@@ -91,7 +91,6 @@ public actor ToolService {
     public static let defaultTimeout: Duration = .seconds(20)
 
     public nonisolated let plugins: PluginManager
-    public nonisolated let mcpClients: MCPClientManager
     private var adapters: [String: any ToolAdapter] = [:]
     private let executions: ExecutionStore
     private let policy: @Sendable () -> PolicySnapshot
@@ -106,11 +105,9 @@ public actor ToolService {
     public init(store: LocalStore, policy: @escaping @Sendable () -> PolicySnapshot,
                 presenter: @escaping ConfirmationPresenter, timeout: Duration = ToolService.defaultTimeout,
                 pluginRuntime: PluginRuntimeConfiguration = .init(),
-                mcpSessionFactory: MCPClientManager.SessionFactory? = nil,
                 authorize: @escaping @Sendable (DataSourceID, CallerOrigin) async throws -> Void = { _, _ in }) {
         executions = ExecutionStore(store)
         plugins = PluginManager(store: store, runtime: pluginRuntime)
-        mcpClients = MCPClientManager(store: store, sessionFactory: mcpSessionFactory)
         self.policy = policy
         self.presenter = presenter
         self.timeout = timeout
@@ -124,7 +121,7 @@ public actor ToolService {
     /// Tools visible to a caller under the current policy.
     public func definitions(for origin: CallerOrigin) async -> [ToolDefinition] {
         let p = policy()
-        return (adapters.values.map(\.definition) + (await plugins.definitions()) + (await mcpClients.definitions()))
+        return (adapters.values.map(\.definition) + (await plugins.definitions()))
             .filter { exposureError($0, origin: origin, policy: p) == nil }
             .sorted { $0.name < $1.name }
     }
@@ -149,7 +146,6 @@ public actor ToolService {
     private func process(_ request: ActionRequest) async -> ExecutionResult {
         var candidate = adapters[request.tool]
         if candidate == nil { candidate = await plugins.adapter(named: request.tool, origin: request.origin) }
-        if candidate == nil { candidate = await mcpClients.adapter(named: request.tool, origin: request.origin) }
         guard let adapter = candidate else {
             return .failure(request.requestID, .unknownTool, CoreLocalization.format("未知工具：%@", String(describing: request.tool)))
         }

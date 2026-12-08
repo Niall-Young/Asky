@@ -29,7 +29,6 @@ struct DataSourceIcon: View {
         case .clipboard: "doc.on.clipboard"
         case .plugins: "puzzlepiece.extension"
         case .memory: "brain"
-        case .mcp: "link"
         }
     }
 }
