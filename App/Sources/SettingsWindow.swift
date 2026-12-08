@@ -179,8 +179,10 @@ final class SettingsWindowController {
 /// AppKit treat the glass as an extra pane and apply independent pane materials.
 @MainActor
 private final class SettingsContainerController: NSViewController {
+    private let app: AppModel
     let panes: SettingsSplitViewController
     init(app: AppModel) {
+        self.app = app
         panes = SettingsSplitViewController(app: app)
         super.init(nibName: nil, bundle: nil)
     }
@@ -190,8 +192,11 @@ private final class SettingsContainerController: NSViewController {
         view.wantsLayer = true
         updateSurfaceChrome()
         let backdrop = NSHostingView(rootView: SettingsBackdrop().ignoresSafeArea())
+        let toastOverlay = SettingsToastHostingView(rootView: SettingsToastOverlay(model: app.settingsToast))
+        toastOverlay.sizingOptions = []
+        toastOverlay.safeAreaRegions = []
         addChild(panes)
-        for child in [backdrop, panes.view] {
+        for child in [backdrop, panes.view, toastOverlay] {
             child.translatesAutoresizingMaskIntoConstraints = false
             view.addSubview(child)
             NSLayoutConstraint.activate([
@@ -213,6 +218,10 @@ private final class SettingsContainerController: NSViewController {
             view.layer?.masksToBounds = false
         }
     }
+}
+
+private final class SettingsToastHostingView<Content: View>: NSHostingView<Content> {
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
 }
 
 @MainActor

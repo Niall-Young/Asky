@@ -2338,21 +2338,49 @@ enum SettingsRegression {
             try bitmap.representation(using: .png, properties: [:])!.write(to: URL(filePath: "build/\(name).png"))
         }
 
+        @MainActor func assertToastCenteredInWindow(context: String) {
+            func descendants(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(descendants) }
+            let content = window.contentView!
+            content.layoutSubtreeIfNeeded()
+            guard let probe = descendants(content).first(where: { $0.accessibilityIdentifier() == "settings-status-toast-surface" }) else {
+                preconditionFailure("Toast surface probe missing for \(context)")
+            }
+            let toastRect = probe.convert(probe.bounds, to: content)
+            precondition(!toastRect.isEmpty, "Toast rect must be non-empty for \(context)")
+            let expectedMidX = content.bounds.midX
+            let centerDrift = abs(toastRect.midX - expectedMidX)
+            precondition(centerDrift <= 1.5,
+                         "Settings toast must be horizontally centered in the full Settings window for \(context) (toastMidX=\(toastRect.midX), windowMidX=\(expectedMidX), drift=\(centerDrift))")
+            precondition(abs(toastRect.minY - 24) <= 2.0,
+                         "Settings toast must sit 24 pt above window bottom for \(context) (minY=\(toastRect.minY))")
+            let toastOverlayView = content.subviews.last!
+            let hitAtCenter = content.hitTest(NSPoint(x: toastRect.midX, y: toastRect.midY))
+            precondition(hitAtCenter !== toastOverlayView && !(hitAtCenter?.isDescendant(of: toastOverlayView) ?? false),
+                         "Settings toast overlay must not intercept pointer hit-testing for \(context)")
+        }
+
         app.preferences.appearance = "dark"
         window.appearance = NSAppearance(named: .darkAqua)
         app.settingsToast.showSuccess(NSLocalizedString("插件已安装", comment: ""), duration: .seconds(10))
         try await Task.sleep(for: .milliseconds(350))
+        assertToastCenteredInWindow(context: "success-dark")
         try capture("settings-toast-success-dark")
 
         app.settingsToast.showLoading(NSLocalizedString("安装插件", comment: ""))
         try await Task.sleep(for: .milliseconds(350))
+        assertToastCenteredInWindow(context: "loading-dark")
         try capture("settings-toast-loading-dark")
 
         app.preferences.appearance = "light"
         window.appearance = NSAppearance(named: .aqua)
         app.settingsToast.showError(NSLocalizedString("无法打开链接，请检查默认浏览器或邮件应用。", comment: ""), duration: .seconds(10))
         try await Task.sleep(for: .milliseconds(350))
+        assertToastCenteredInWindow(context: "error-light")
         try capture("settings-toast-error-light")
+
+        window.setContentSize(NSSize(width: 1100, height: 740))
+        try await Task.sleep(for: .milliseconds(150))
+        assertToastCenteredInWindow(context: "error-light-resized")
 
         app.settingsToast.dismiss()
         try await Task.sleep(for: .milliseconds(250))

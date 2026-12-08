@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 import Observation
 import Theme
@@ -135,17 +136,19 @@ struct ClipboardStatusToast: View {
     }
 }
 
-/// Floating toast overlay pinned at the bottom-center of the Settings detail pane so it
-/// never obscures the page header, search bar, or segmented controls.
+/// Floating toast overlay pinned at the bottom-center of the Settings window so it
+/// spans both sidebar and detail panes without obscuring headers or controls.
 struct SettingsToastOverlay: View {
-    let toast: SettingsToastItem?
+    let model: SettingsToastModel
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
+        let toast = model.current
         ZStack(alignment: .bottom) {
             if let toast {
                 ClipboardStatusToast(message: toast.message, kind: toast.kind, lineLimit: 4)
+                    .background(SettingsToastFrameProbe().allowsHitTesting(false))
                     .shadow(color: .black.opacity(scheme == .dark ? 0.36 : 0.14), radius: 14, x: 0, y: 4)
                     .accessibilityElement(children: .combine)
                     .accessibilityIdentifier("settings-status-toast")
@@ -158,11 +161,25 @@ struct SettingsToastOverlay: View {
                     )
             }
         }
-        .frame(maxWidth: .infinity, alignment: .bottom)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
         .allowsHitTesting(false)
         .animation(
             reduceMotion ? .easeOut(duration: 0.12) : .spring(response: 0.24, dampingFraction: 0.86),
             value: toast
         )
+    }
+}
+
+private struct SettingsToastFrameProbe: NSViewRepresentable {
+    func makeNSView(context: Context) -> NSView {
+        let view = PassiveProbeView()
+        view.setAccessibilityIdentifier("settings-status-toast-surface")
+        return view
+    }
+
+    func updateNSView(_ view: NSView, context: Context) {}
+
+    private final class PassiveProbeView: NSView {
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
     }
 }

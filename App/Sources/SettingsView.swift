@@ -59,9 +59,6 @@ struct SettingsView: View {
                 .padding(.trailing, 12)
             }
         }
-        .overlay(alignment: .bottom) {
-            SettingsToastOverlay(toast: app.settingsToast.current)
-        }
         .environment(app.settingsToast)
     }
 }
