@@ -14,8 +14,33 @@ public actor PluginManager {
     private var installationCommand: @Sendable (String, [String], URL?, Double) async throws -> PluginCommandResult = { executable, args, cwd, seconds in
         try await PluginProcess.command(executable, args, cwd: cwd, seconds: seconds)
     }
-    // Test seam for deterministic clone/install failure and recovery coverage.
-    func setInstallationCommand(_ command: @escaping @Sendable (String, [String], URL?, Double) async throws -> PluginCommandResult) { installationCommand = command }
+    private var releaseLookup: @Sendable (String) async throws -> PluginRelease? = { repository in
+        try await PluginReleaseLookup.shared.latest(for: repository)
+    }
+    private var releaseLookupCustomized = false
+    private var releaseDownloader: @Sendable (URL, URL) async throws -> Void = { url, destination in
+        _ = try await AppUpdate.downloadFile(for: AppUpdate.request(url), to: destination, onProgress: { _, _ in })
+    }
+    private var releaseFetcher: @Sendable (URLRequest) async throws -> (Data, URLResponse) = { request in
+        try await AppUpdate.fetchData(for: request)
+    }
+    // Test seams for deterministic clone/release install failure and recovery coverage.
+    func setInstallationCommand(_ command: @escaping @Sendable (String, [String], URL?, Double) async throws -> PluginCommandResult) {
+        installationCommand = command
+        if !releaseLookupCustomized {
+            releaseLookup = { _ in nil }
+        }
+    }
+    func setReleaseLookup(_ lookup: @escaping @Sendable (String) async throws -> PluginRelease?) {
+        releaseLookupCustomized = true
+        releaseLookup = lookup
+    }
+    func setReleaseDownloader(_ downloader: @escaping @Sendable (URL, URL) async throws -> Void) {
+        releaseDownloader = downloader
+    }
+    func setReleaseFetcher(_ fetcher: @escaping @Sendable (URLRequest) async throws -> (Data, URLResponse)) {
+        releaseFetcher = fetcher
+    }
     private var active: [String: Int] = [:]
     private var changing = false
     private var leases: [String: InstalledPlugin] = [:]
@@ -73,6 +98,11 @@ public actor PluginManager {
         guard !changing else { throw ToolError(.conflict, CoreLocalization.text("已有插件安装或更新正在进行")) }
         changing = true
     }
+    private func withChangeLock<T>(_ body: () async throws -> T) async throws -> T {
+        try beginChange()
+        defer { changing = false }
+        return try await body()
+    }
     private func waitUntilIdle(_ id: String) async throws {
         while (active[id] ?? 0) > 0 { try await Task.sleep(for: .milliseconds(100)) }
     }
@@ -87,20 +117,121 @@ public actor PluginManager {
         try manifest.validate(at: directory)
         return manifest
     }
-    private static func copyLocalDirectory(_ source: URL, to staging: URL) throws {
+    private static func copyDirectoryContents(_ source: URL, to staging: URL) throws {
         let fm = FileManager.default
         try fm.createDirectory(at: staging, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        let ignored: Set<String> = [".git", ".DS_Store", "__MACOSX"]
         let items = try fm.contentsOfDirectory(at: source, includingPropertiesForKeys: nil)
-        for item in items where item.lastPathComponent != ".git" && item.lastPathComponent != ".DS_Store" {
+        for item in items where !ignored.contains(item.lastPathComponent) {
             try fm.copyItem(at: item, to: staging.appending(path: item.lastPathComponent))
+        }
+    }
+    private static func locatePluginRoot(in extracted: URL) throws -> URL {
+        let fm = FileManager.default
+        if fm.fileExists(atPath: extracted.appending(path: "asky-plugin.json").path) {
+            return extracted
+        }
+        let ignored: Set<String> = [".DS_Store", "__MACOSX"]
+        let children = try fm.contentsOfDirectory(at: extracted, includingPropertiesForKeys: [.isDirectoryKey])
+            .filter { !ignored.contains($0.lastPathComponent) }
+        if children.count == 1,
+           let only = children.first,
+           (try? only.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory == true,
+           fm.fileExists(atPath: only.appending(path: "asky-plugin.json").path) {
+            return only
+        }
+        throw ToolError(.invalidArguments, CoreLocalization.text("插件压缩包缺少 asky-plugin.json"))
+    }
+    private func populateFromReleaseArchive(_ release: PluginRelease, archiveURL: URL, to staging: URL) async throws {
+        guard archiveURL.scheme?.lowercased() == "https" else {
+            throw ToolError(.invalidArguments, CoreLocalization.text("插件压缩包下载地址无效"))
+        }
+        let work = root.appending(path: ".release-" + UUID().uuidString)
+        try FileManager.default.createDirectory(at: work, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        defer { try? FileManager.default.removeItem(at: work) }
+
+        let archive = work.appending(path: "plugin.zip")
+        do {
+            try await releaseDownloader(archiveURL, archive)
+        } catch let error as ToolError {
+            throw error
+        } catch where AppUpdate.isCancellation(error) {
+            throw CancellationError()
+        } catch {
+            throw ToolError(.adapterFailure, CoreLocalization.format("无法连接 GitHub：%@", error.localizedDescription))
+        }
+
+        if let checksumURL = release.checksumURL {
+            guard checksumURL.scheme?.lowercased() == "https" else {
+                throw ToolError(.invalidArguments, CoreLocalization.text("安装包校验失败，已停止安装。"))
+            }
+            let data: Data
+            let response: URLResponse
+            do {
+                (data, response) = try await releaseFetcher(AppUpdate.request(checksumURL, timeoutInterval: 20))
+            } catch let error as ToolError {
+                throw error
+            } catch where AppUpdate.isCancellation(error) {
+                throw CancellationError()
+            } catch {
+                throw ToolError(.adapterFailure, CoreLocalization.format("无法连接 GitHub：%@", error.localizedDescription))
+            }
+            guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
+                throw ToolError(.adapterFailure, CoreLocalization.format("无法连接 GitHub：%@", "HTTP \((response as? HTTPURLResponse)?.statusCode ?? 0)"))
+            }
+            guard let expected = AppUpdate.parseChecksum(String(decoding: data, as: UTF8.self)),
+                  try AppUpdate.sha256(of: archive) == expected else {
+                throw ToolError(.invalidArguments, CoreLocalization.text("安装包校验失败，已停止安装。"))
+            }
+        }
+
+        let extracted = work.appending(path: "extracted")
+        _ = try checked(await PluginProcess.command("/usr/bin/ditto", ["-x", "-k", archive.path, extracted.path], cwd: nil, seconds: 120))
+        try await Task.detached {
+            let pluginRoot = try Self.locatePluginRoot(in: extracted)
+            try Self.copyDirectoryContents(pluginRoot, to: staging)
+        }.value
+    }
+    private func installRepositoryLocked(source: String, release: PluginRelease?,
+                                         expectedID: String? = nil,
+                                         skipIfSameCommit: String? = nil) async throws -> PluginUpdateOutcome {
+        if let release {
+            if let archiveURL = release.archiveURL {
+                return try await installPreparedLocked(source: source, release: release, expectedID: expectedID, skipIfSameCommit: nil) { staging in
+                    try await self.populateFromReleaseArchive(release, archiveURL: archiveURL, to: staging)
+                } revision: { _ in
+                    "release:\(release.tag)"
+                }
+            }
+            guard !release.tag.isEmpty, !release.tag.hasPrefix("-"),
+                  !release.tag.contains(where: \.isWhitespace) else {
+                throw ToolError(.invalidArguments, CoreLocalization.text("插件压缩包下载地址无效"))
+            }
+            return try await installPreparedLocked(source: source, release: release, expectedID: expectedID, skipIfSameCommit: nil) { staging in
+                _ = try self.checked(await self.installationCommand("git", ["clone", "--depth", "1", "--branch", release.tag, "--", source + ".git", staging.path], nil, 120))
+            } revision: { staging in
+                try self.checked(await self.installationCommand("git", ["rev-parse", "HEAD"], staging, 60))
+            }
+        }
+        return try await installPreparedLocked(source: source, release: nil, expectedID: expectedID, skipIfSameCommit: skipIfSameCommit) { staging in
+            _ = try self.checked(await self.installationCommand("git", ["clone", "--depth", "1", "--", source + ".git", staging.path], nil, 120))
+        } revision: { staging in
+            try self.checked(await self.installationCommand("git", ["rev-parse", "HEAD"], staging, 60))
+        }
+    }
+    private func installLocalLocked(source: String, expectedID: String? = nil) async throws -> PluginUpdateOutcome {
+        let sourceURL = URL(filePath: source)
+        return try await installPreparedLocked(source: source, release: nil, expectedID: expectedID, skipIfSameCommit: nil) { staging in
+            try await Task.detached { try Self.copyDirectoryContents(sourceURL, to: staging) }.value
+        } revision: { _ in
+            "local-" + UUID().uuidString.prefix(8).lowercased()
         }
     }
     public func install(repository: String) async throws {
         let source = try Self.repositoryURL(repository)
-        try await installPrepared(source: source) { staging in
-            _ = try self.checked(await self.installationCommand("git", ["clone", "--depth", "1", "--", source + ".git", staging.path], nil, 120))
-        } revision: { staging in
-            try self.checked(await self.installationCommand("git", ["rev-parse", "HEAD"], staging, 60))
+        _ = try await withChangeLock {
+            let release = try await releaseLookup(source)
+            return try await installRepositoryLocked(source: source, release: release)
         }
     }
     public func install(localDirectory: String) async throws {
@@ -109,31 +240,90 @@ public actor PluginManager {
         if source == resolvedRoot || source.hasPrefix(resolvedRoot + "/") || resolvedRoot.hasPrefix(source + "/") {
             throw ToolError(.invalidArguments, CoreLocalization.text("不能从 Asky 插件安装目录内安装插件"))
         }
-        let sourceURL = URL(filePath: source)
-        try await installPrepared(source: source) { staging in
-            try await Task.detached { try Self.copyLocalDirectory(sourceURL, to: staging) }.value
-        } revision: { _ in
-            "local-" + UUID().uuidString.prefix(8).lowercased()
+        _ = try await withChangeLock {
+            try await installLocalLocked(source: source)
         }
     }
-    public func update(_ id: String) async throws {
+    @discardableResult
+    public func update(_ id: String, release preferredRelease: PluginRelease? = nil) async throws -> PluginUpdateOutcome {
+        try await withChangeLock {
+            guard let plugin = records.first(where: { $0.id == id }) else {
+                throw ToolError(.targetNotFound, CoreLocalization.text("插件未安装"))
+            }
+            if plugin.isLocal {
+                let source = try Self.localDirectoryPath(plugin.repository)
+                return try await installLocalLocked(source: source, expectedID: id)
+            }
+            let release: PluginRelease?
+            if let preferredRelease {
+                release = preferredRelease
+            } else {
+                release = try await releaseLookup(plugin.repository)
+            }
+            if let release {
+                if plugin.releaseTag == release.tag || AppUpdate.isNewer(plugin.installedVersion, than: release.version) {
+                    return .upToDate
+                }
+                return try await installRepositoryLocked(source: plugin.repository, release: release, expectedID: id)
+            }
+            let sameCommit = plugin.releaseTag == nil ? plugin.commit : nil
+            return try await installRepositoryLocked(source: plugin.repository, release: nil, expectedID: id, skipIfSameCommit: sameCommit)
+        }
+    }
+    public func checkForUpdate(_ id: String) async throws -> PluginRelease? {
         guard let plugin = records.first(where: { $0.id == id }) else {
             throw ToolError(.targetNotFound, CoreLocalization.text("插件未安装"))
         }
-        if plugin.isLocal {
-            try await install(localDirectory: plugin.repository)
-        } else {
-            try await install(repository: plugin.repository)
+        guard !plugin.isLocal else { return nil }
+        guard let release = try await releaseLookup(plugin.repository), release.isUpdate(for: plugin) else {
+            return nil
         }
+        return release
     }
-    private func installPrepared(source: String, populate: (URL) async throws -> Void,
-                                 revision: (URL) async throws -> String) async throws {
-        try beginChange(); defer { changing = false }
+    public func checkForUpdates() async -> PluginUpdateCheckReport {
+        let githubPlugins = records.filter { !$0.isLocal }
+        guard !githubPlugins.isEmpty else {
+            return PluginUpdateCheckReport(available: [:], failures: [:], checkedCount: 0)
+        }
+        let lookup = releaseLookup
+        var available: [String: PluginRelease] = [:]
+        var failures: [String: String] = [:]
+        await withTaskGroup(of: (String, Result<PluginRelease?, Error>).self) { group in
+            for plugin in githubPlugins {
+                group.addTask {
+                    do {
+                        let release = try await lookup(plugin.repository)
+                        let update = release.flatMap { $0.isUpdate(for: plugin) ? $0 : nil }
+                        return (plugin.id, .success(update))
+                    } catch {
+                        return (plugin.id, .failure(error))
+                    }
+                }
+            }
+            for await (pluginID, result) in group {
+                switch result {
+                case .success(let release):
+                    if let release { available[pluginID] = release }
+                case .failure(let error):
+                    if !AppUpdate.isCancellation(error) {
+                        failures[pluginID] = error.localizedDescription
+                    }
+                }
+            }
+        }
+        return PluginUpdateCheckReport(available: available, failures: failures, checkedCount: githubPlugins.count)
+    }
+    private func installPreparedLocked(source: String, release: PluginRelease?, expectedID: String?, skipIfSameCommit: String?,
+                                       populate: (URL) async throws -> Void,
+                                       revision: (URL) async throws -> String) async throws -> PluginUpdateOutcome {
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
         let staging = root.appending(path: ".install-" + UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: staging) }
         try await populate(staging)
         let m = try manifest(at: staging)
+        if let expectedID, m.id != expectedID {
+            throw ToolError(.invalidArguments, CoreLocalization.text("插件清单无效或 API 版本不兼容"))
+        }
         if let existing = records.first(where: { $0.id == m.id }) {
             let sameSource = existing.isLocal ? existing.repository == source : existing.repository.lowercased() == source.lowercased()
             guard sameSource else { throw ToolError(.conflict, CoreLocalization.text("插件 ID 已被另一个仓库占用")) }
@@ -150,6 +340,9 @@ public actor PluginManager {
         // Revalidate after installing dependencies; do not execute plugin code during installation.
         try m.validate(at: staging)
         let commit = try await revision(staging)
+        if let skipIfSameCommit, commit == skipIfSameCommit {
+            return .upToDate
+        }
         let destination = root.appending(path: m.id), previous = root.appending(path: m.id + ".previous")
         let old = records.first { $0.id == m.id }
         let hasPrevious = old != nil && FileManager.default.fileExists(atPath: destination.path)
@@ -161,31 +354,53 @@ public actor PluginManager {
         catch { if hasPrevious { try? FileManager.default.moveItem(at: previous, to: destination) }; throw error }
         var config = old?.configuration ?? [:]
         for f in m.configuration ?? [] where config[f.key] == nil { config[f.key] = f.defaultValue }
-        let installed = InstalledPlugin(manifest: m, repository: source, commit: commit, enabled: old?.enabled ?? false,
-                                        configuration: config, previousCommit: hasPrevious ? old?.commit : nil)
+        let installed = InstalledPlugin(
+            manifest: m,
+            repository: source,
+            commit: commit,
+            enabled: old?.enabled ?? false,
+            configuration: config,
+            previousCommit: hasPrevious ? old?.commit : nil,
+            releaseTag: release?.tag,
+            releasePageURL: release?.pageURL,
+            previousReleaseTag: hasPrevious ? old?.releaseTag : nil,
+            previousReleasePageURL: hasPrevious ? old?.releasePageURL : nil
+        )
         records.removeAll { $0.id == m.id }; records.append(installed); save()
+        return .updated(installed)
     }
     public func rollback(_ id: String) async throws {
-        try beginChange(); defer { changing = false }
-        try await waitUntilIdle(id)
-        guard let index = records.firstIndex(where: { $0.id == id }), let commit = records[index].previousCommit else { throw ToolError(.unavailable, CoreLocalization.text("没有可回退的版本")) }
-        let current = root.appending(path: id), previous = root.appending(path: id + ".previous"), temporary = root.appending(path: ".rollback-" + UUID().uuidString)
-        let m = try manifest(at: previous)
-        guard m.id == id else { throw ToolError(.invalidArguments, CoreLocalization.text("旧版插件 ID 不匹配")) }
-        try FileManager.default.moveItem(at: current, to: temporary)
-        do { try FileManager.default.moveItem(at: previous, to: current) }
-        catch { try? FileManager.default.moveItem(at: temporary, to: current); throw error }
-        try FileManager.default.moveItem(at: temporary, to: previous)
-        records[index].previousCommit = records[index].commit; records[index].commit = commit; records[index].manifest = m; save()
+        try await withChangeLock {
+            try await waitUntilIdle(id)
+            guard let index = records.firstIndex(where: { $0.id == id }), let commit = records[index].previousCommit else { throw ToolError(.unavailable, CoreLocalization.text("没有可回退的版本")) }
+            let current = root.appending(path: id), previous = root.appending(path: id + ".previous"), temporary = root.appending(path: ".rollback-" + UUID().uuidString)
+            let m = try manifest(at: previous)
+            guard m.id == id else { throw ToolError(.invalidArguments, CoreLocalization.text("旧版插件 ID 不匹配")) }
+            try FileManager.default.moveItem(at: current, to: temporary)
+            do { try FileManager.default.moveItem(at: previous, to: current) }
+            catch { try? FileManager.default.moveItem(at: temporary, to: current); throw error }
+            try FileManager.default.moveItem(at: temporary, to: previous)
+            let restoredReleaseTag = records[index].previousReleaseTag
+            let restoredReleasePageURL = records[index].previousReleasePageURL
+            records[index].previousCommit = records[index].commit
+            records[index].previousReleaseTag = records[index].releaseTag
+            records[index].previousReleasePageURL = records[index].releasePageURL
+            records[index].commit = commit
+            records[index].releaseTag = restoredReleaseTag
+            records[index].releasePageURL = restoredReleasePageURL
+            records[index].manifest = m
+            save()
+        }
     }
     public func uninstall(_ id: String) async throws {
-        try beginChange(); defer { changing = false }
-        try await waitUntilIdle(id)
-        let directory = root.appending(path: id)
-        if FileManager.default.fileExists(atPath: directory.path) { try FileManager.default.removeItem(at: directory) }
-        try? FileManager.default.removeItem(at: root.appending(path: id + ".previous"))
-        records.removeAll { $0.id == id }; save()
-        // Handoff state and execution history deliberately remain in LocalStore.
+        try await withChangeLock {
+            try await waitUntilIdle(id)
+            let directory = root.appending(path: id)
+            if FileManager.default.fileExists(atPath: directory.path) { try FileManager.default.removeItem(at: directory) }
+            try? FileManager.default.removeItem(at: root.appending(path: id + ".previous"))
+            records.removeAll { $0.id == id }; save()
+            // Handoff state and execution history deliberately remain in LocalStore.
+        }
     }
     public func setEnabled(_ id: String, _ enabled: Bool) {
         guard let index = records.firstIndex(where: { $0.id == id }) else { return }

@@ -484,3 +484,5 @@
 "本地插件文件夹不存在" = "The local plugin folder does not exist";
 "所选文件夹根目录缺少 asky-plugin.json" = "The selected folder does not contain asky-plugin.json at its root";
 "不能从 Asky 插件安装目录内安装插件" = "Cannot install a plugin from inside Asky's plugin directory";
+"插件压缩包缺少 asky-plugin.json" = "The plugin archive does not contain asky-plugin.json";
+"插件压缩包下载地址无效" = "Invalid plugin archive download URL";

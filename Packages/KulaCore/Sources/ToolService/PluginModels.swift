@@ -121,8 +121,32 @@ public struct InstalledPlugin: Codable, Sendable, Hashable, Identifiable {
     public var enabled: Bool
     public var configuration: [String: JSONValue]
     public var previousCommit: String?
+    public var releaseTag: String?
+    public var releasePageURL: URL?
+    public var previousReleaseTag: String?
+    public var previousReleasePageURL: URL?
+
+    public init(manifest: PluginManifest, repository: String, commit: String, enabled: Bool,
+                configuration: [String: JSONValue], previousCommit: String? = nil,
+                releaseTag: String? = nil, releasePageURL: URL? = nil,
+                previousReleaseTag: String? = nil, previousReleasePageURL: URL? = nil) {
+        self.manifest = manifest
+        self.repository = repository
+        self.commit = commit
+        self.enabled = enabled
+        self.configuration = configuration
+        self.previousCommit = previousCommit
+        self.releaseTag = releaseTag
+        self.releasePageURL = releasePageURL
+        self.previousReleaseTag = previousReleaseTag
+        self.previousReleasePageURL = previousReleasePageURL
+    }
+
     public var isOfficial: Bool { PluginManager.officialRepositories.contains(repository) }
     public var isLocal: Bool { repository.hasPrefix("/") }
+    public var installedVersion: String {
+        releaseTag.map(AppUpdate.normalizedVersion) ?? manifest.version
+    }
     public var needsConfiguration: Bool {
         (manifest.configuration ?? []).contains { field in
             field.required == true && (configuration[field.key] == nil || configuration[field.key]?.stringValue == "")

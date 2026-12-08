@@ -484,3 +484,5 @@
 "本地插件文件夹不存在" = "La carpeta de complemento local no existe";
 "所选文件夹根目录缺少 asky-plugin.json" = "Falta asky-plugin.json en la raíz de la carpeta seleccionada";
 "不能从 Asky 插件安装目录内安装插件" = "No se puede instalar un complemento desde el directorio de complementos de Asky";
+"插件压缩包缺少 asky-plugin.json" = "El archivo del complemento no contiene asky-plugin.json";
+"插件压缩包下载地址无效" = "La URL de descarga del archivo del complemento no es válida";

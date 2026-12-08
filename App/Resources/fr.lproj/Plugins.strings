@@ -19,3 +19,7 @@
 "插件目录" = "Dossier du module";
 "选择文件夹…" = "Choisir un dossier…";
 "本地安装" = "Local";
+"有新版本 v%@" = "Nouvelle version v%@";
+"更新到 v%@" = "Mettre à jour vers v%@";
+"发现 1 个插件更新" = "1 mise à jour de module disponible";
+"发现 %d 个插件更新" = "%d mises à jour de modules disponibles";

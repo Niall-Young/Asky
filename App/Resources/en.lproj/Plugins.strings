@@ -19,3 +19,7 @@
 "插件目录" = "Plugin Folder";
 "选择文件夹…" = "Choose Folder…";
 "本地安装" = "Local";
+"有新版本 v%@" = "Update v%@";
+"更新到 v%@" = "Update to v%@";
+"发现 1 个插件更新" = "1 plugin update available";
+"发现 %d 个插件更新" = "%d plugin updates available";

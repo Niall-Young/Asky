@@ -19,3 +19,7 @@
 "插件目录" = "Carpeta del complemento";
 "选择文件夹…" = "Elegir carpeta…";
 "本地安装" = "Local";
+"有新版本 v%@" = "Nueva versión v%@";
+"更新到 v%@" = "Actualizar a v%@";
+"发现 1 个插件更新" = "1 actualización de complemento disponible";
+"发现 %d 个插件更新" = "%d actualizaciones de complementos disponibles";

@@ -65,6 +65,10 @@ struct PluginSettings: View {
     @State private var busy = false
     @State private var editing: InstalledPlugin?
     @State private var icons: [String: NSImage] = [:]
+    @State private var availableUpdates: [String: PluginRelease] = [:]
+    @State private var checkingUpdates = false
+    @State private var updateCheckTask: Task<Void, Never>?
+    @State private var updateCheckNonce: UInt64 = 0
     @Environment(\.colorScheme) private var scheme
     @Environment(\.colorSchemeContrast) private var contrast
     private var manager: PluginManager { app.tools.plugins }
@@ -123,6 +127,9 @@ struct PluginSettings: View {
         if source.hasSuffix("asky-plugin-web") { return label("免浏览器读取 X 帖子长串，并用 Scrapling 抓取网页正文") }
         return label("添加项目，启动指定 Agent 并提交任务")
     }
+    private func hasGitHubPlugins(in category: PluginSettingsCategory) -> Bool {
+        plugins.contains { !$0.isLocal && category.includes($0.manifest) }
+    }
     private func sectionTitle(_ category: PluginSettingsCategory) -> String {
         isSearching ? category.title : label("插件")
     }
@@ -151,8 +158,16 @@ struct PluginSettings: View {
                             }
                         }
                         if !isSearching {
-                            HStack {
+                            HStack(spacing: 8) {
                                 Spacer()
+                                if hasGitHubPlugins(in: category) {
+                                    SettingsButton(label("检查更新"), isLoading: checkingUpdates) {
+                                        startUpdateCheck(manual: true)
+                                    }
+                                    .accessibilityLabel(label("检查更新"))
+                                    .accessibilityIdentifier("plugin-check-updates")
+                                    .disabled(busy || checkingUpdates)
+                                }
                                 SettingsButton(category.addTitle, systemImage: "plus") { openAddDialog() }
                                     .accessibilityLabel(category.addTitle)
                                     .accessibilityIdentifier("plugin-add")
@@ -170,7 +185,15 @@ struct PluginSettings: View {
                 }
             }
         }
-        .task { await reload() }
+        .task {
+            await reload()
+            startUpdateCheck(manual: false)
+        }
+        .onDisappear {
+            updateCheckTask?.cancel()
+            updateCheckTask = nil
+            checkingUpdates = false
+        }
         .settingsDialog(isPresented: adding) { addDialog }
         .appDialog(label("安装可信插件"), isPresented: $confirmInstall,
                    message: confirmInstallMessage,
@@ -227,16 +250,25 @@ struct PluginSettings: View {
             }
     }
     private func installedRow(_ plugin: InstalledPlugin, category: PluginSettingsCategory) -> some View {
-        HStack(spacing: 12) {
+        let availableUpdate = availableUpdates[plugin.id]
+        return HStack(spacing: 12) {
             pluginIcon(repository: plugin.repository)
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 6) {
                     Text(plugin.manifest.name)
                     if plugin.isOfficial { officialTag() }
                 }
-                pluginSubtitle(plugin)
+                pluginSubtitle(plugin, availableUpdate: availableUpdate)
             }
             Spacer(minLength: 12)
+            if let release = availableUpdate {
+                SettingsButton(label("更新"), isProminent: true) {
+                    updatePlugin(plugin, targetRelease: release)
+                }
+                .accessibilityLabel(String(format: pluginLabel("更新到 v%@"), release.version))
+                .accessibilityIdentifier("plugin-update-" + category.rawValue + "-" + plugin.id)
+                .disabled(busy)
+            }
             Toggle(label("启用"), isOn: Binding(get: { plugin.enabled }, set: { value in
                 Task { await manager.setEnabled(plugin.id, value); await reload() }
             }))
@@ -244,7 +276,7 @@ struct PluginSettings: View {
             .accessibilityLabel(label("启用"))
             .accessibilityIdentifier("plugin-enabled-" + category.rawValue + "-" + plugin.id)
             .help(label("启用")).disabled(busy)
-            pluginMenu(plugin)
+            pluginMenu(plugin, availableUpdate: availableUpdate)
         }
         .padding(.vertical, 6)
         .accessibilityElement(children: .contain)
@@ -363,15 +395,19 @@ struct PluginSettings: View {
         .onChange(of: addSource) { _, _ in repositoryError = "" }
         .accessibilityIdentifier("plugin-add-dialog")
     }
-    private func pluginSubtitle(_ plugin: InstalledPlugin) -> some View {
+    private func pluginSubtitle(_ plugin: InstalledPlugin, availableUpdate: PluginRelease?) -> some View {
         HStack(spacing: 6) {
             if plugin.isOfficial {
-                Text("v\(plugin.manifest.version)")
+                Text("v\(plugin.installedVersion)")
                     .foregroundStyle(ThemeColor.kTextSubtlest)
             } else {
                 let source = plugin.isLocal ? pluginLabel("本地安装") : label("自行安装")
-                Text("\(source) · v\(plugin.manifest.version)")
+                Text("\(source) · v\(plugin.installedVersion)")
                     .foregroundStyle(ThemeColor.kTextSubtlest)
+            }
+            if let release = availableUpdate {
+                Text(String(format: pluginLabel("有新版本 v%@"), release.version))
+                    .foregroundStyle(SettingsPalette.brandTint(scheme))
             }
             if let commands = plugin.manifest.commands, !commands.isEmpty {
                 Text(String(format: NSLocalizedString("%d 个命令", tableName: "Plugins", comment: ""), commands.count))
@@ -381,14 +417,18 @@ struct PluginSettings: View {
         }
         .help(plugin.isOfficial ? "" : plugin.repository)
     }
-    private func pluginMenu(_ plugin: InstalledPlugin) -> some View {
+    private func pluginMenu(_ plugin: InstalledPlugin, availableUpdate: PluginRelease?) -> some View {
         var items: [SettingsMoreMenuItem] = []
         if !(plugin.manifest.configuration ?? []).isEmpty {
             items.append(.action(label("配置")) { editing = plugin })
         }
-        items.append(.action(label("更新")) { perform("更新插件", completion: "插件已更新") { try await manager.update(plugin.id) } })
+        let updateTitle = availableUpdate.map { String(format: pluginLabel("更新到 v%@"), $0.version) } ?? label("更新")
+        items.append(.action(updateTitle) { updatePlugin(plugin, targetRelease: availableUpdate) })
+        if let releaseURL = availableUpdate?.pageURL ?? plugin.releasePageURL {
+            items.append(.action(label("查看发布说明")) { _ = ToolService.openLauncherURL(releaseURL) })
+        }
         items.append(.action(label("回退"), disabled: plugin.previousCommit == nil) {
-            perform("回退插件", completion: "插件已回退") { try await manager.rollback(plugin.id) }
+            perform("回退插件", completion: "插件已回退", refreshUpdateID: plugin.id) { try await manager.rollback(plugin.id) }
         })
         if plugin.isLocal {
             let folder = URL(filePath: plugin.repository)
@@ -399,7 +439,9 @@ struct PluginSettings: View {
             items.append(.action(label("在 GitHub 查看项目")) { _ = ToolService.openLauncherURL(url) })
         }
         items.append(.divider)
-        items.append(.action(label("卸载"), destructive: true) { perform("卸载插件", completion: "插件已卸载") { try await manager.uninstall(plugin.id) } })
+        items.append(.action(label("卸载"), destructive: true) {
+            perform("卸载插件", completion: "插件已卸载", clearUpdateID: plugin.id) { try await manager.uninstall(plugin.id) }
+        })
         return SettingsMoreMenu(items: items)
             .accessibilityLabel(label("更多操作")).help(label("更多操作")).disabled(busy)
     }
@@ -433,8 +475,61 @@ struct PluginSettings: View {
         icons = artwork
         plugins = installed
     }
+    private func startUpdateCheck(manual: Bool) {
+        guard plugins.contains(where: { !$0.isLocal }) else {
+            availableUpdates = [:]
+            if manual { app.settingsToast.showSuccess(label("已是最新版本")) }
+            return
+        }
+        updateCheckTask?.cancel()
+        updateCheckNonce &+= 1
+        let nonce = updateCheckNonce
+        if manual { checkingUpdates = true }
+        updateCheckTask = Task {
+            let report = await manager.checkForUpdates()
+            guard nonce == updateCheckNonce, !Task.isCancelled else { return }
+            let installedIDs = Set(plugins.map(\.id))
+            availableUpdates = report.available.filter { installedIDs.contains($0.key) }
+            if manual {
+                checkingUpdates = false
+                if !availableUpdates.isEmpty {
+                    let count = availableUpdates.count
+                    let message = count == 1
+                        ? pluginLabel("发现 1 个插件更新")
+                        : String(format: pluginLabel("发现 %d 个插件更新"), count)
+                    app.settingsToast.showSuccess(message)
+                } else if let firstError = report.failures.values.first {
+                    app.settingsToast.showError(firstError)
+                } else {
+                    app.settingsToast.showSuccess(label("已是最新版本"))
+                }
+            }
+        }
+    }
+    private func updatePlugin(_ plugin: InstalledPlugin, targetRelease: PluginRelease?) {
+        busy = true
+        app.settingsToast.showLoading(label("更新插件"))
+        Task {
+            do {
+                let outcome = try await manager.update(plugin.id, release: targetRelease)
+                availableUpdates.removeValue(forKey: plugin.id)
+                switch outcome {
+                case .updated:
+                    app.settingsToast.showSuccess(label("插件已更新"))
+                case .upToDate:
+                    app.settingsToast.showSuccess(label("已是最新版本"))
+                }
+            } catch {
+                app.settingsToast.showError(error.localizedDescription)
+            }
+            busy = false
+            await reload()
+        }
+    }
     private func perform(_ title: String, completion: String = "操作完成",
                          selectInstalledRepository: String? = nil,
+                         clearUpdateID: String? = nil,
+                         refreshUpdateID: String? = nil,
                          operation: @escaping () async throws -> Void) {
         busy = true
         app.settingsToast.showLoading(label(title))
@@ -449,9 +544,22 @@ struct PluginSettings: View {
             }
             busy = false
             await reload()
-            if succeeded, let source = selectInstalledRepository, let plugin = plugins.first(where: { $0.repository == source }) {
-                selectedCategory = PluginSettingsCategory.function.includes(plugin.manifest) ? .function : .ai
-                query = ""
+            if succeeded {
+                if let clearUpdateID {
+                    availableUpdates.removeValue(forKey: clearUpdateID)
+                }
+                if let source = selectInstalledRepository, let plugin = plugins.first(where: { $0.repository == source }) {
+                    availableUpdates.removeValue(forKey: plugin.id)
+                    selectedCategory = PluginSettingsCategory.function.includes(plugin.manifest) ? .function : .ai
+                    query = ""
+                }
+                if let refreshUpdateID {
+                    if let release = try? await manager.checkForUpdate(refreshUpdateID) {
+                        availableUpdates[refreshUpdateID] = release
+                    } else {
+                        availableUpdates.removeValue(forKey: refreshUpdateID)
+                    }
+                }
             }
         }
     }

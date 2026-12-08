@@ -484,3 +484,5 @@
 "本地插件文件夹不存在" = "Le dossier de module local n'existe pas";
 "所选文件夹根目录缺少 asky-plugin.json" = "Le fichier asky-plugin.json est manquant à la racine du dossier sélectionné";
 "不能从 Asky 插件安装目录内安装插件" = "Impossible d'installer un module depuis le répertoire de modules d'Asky";
+"插件压缩包缺少 asky-plugin.json" = "L’archive du module ne contient pas asky-plugin.json";
+"插件压缩包下载地址无效" = "L’URL de téléchargement de l’archive du module est invalide";
