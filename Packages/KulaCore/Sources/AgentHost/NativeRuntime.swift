@@ -62,7 +62,7 @@ public final class NativeRuntime: RuntimeProcess, Sendable {
             guard let definition = catalogue.first(where: { $0.name == name }) else { return false }
             if definition.effect == .write { return true }
             switch definition.source {
-            case .web, .maps, .plugins, .terminal:
+            case .web, .maps, .plugins, .terminal, .mcp:
                 return true
             case .calendar, .reminders, .notes, .contacts, .chrome, .shortcuts, .messages, .memory, .clipboard:
                 return false
