@@ -792,6 +792,23 @@ enum SolidWindowPalette {
         scheme == .dark ? gray(0x31) : gray(0xEA)
     }
 
+    /// Crisp inset stage surface inside social post and web snippet link cards:
+    /// pure white over light bubbles, lifted warm charcoal over dark bubbles.
+    static func linkPreviewStageFill(_ scheme: ColorScheme) -> Color {
+        scheme == .dark ? gray(0x31) : .white
+    }
+
+    /// Hairline border around inset link preview stages.
+    static func linkPreviewStageBorder(_ scheme: ColorScheme) -> Color {
+        scheme == .dark ? Color.white.opacity(0.08) : Color.black.opacity(0.07)
+    }
+
+    /// Brand accents for social platform badges and verified checkmarks inside link preview cards.
+    static var linkPlatformWeiboAccent: Color { srgb(0xE64F33) }
+    static var linkPlatformXiaohongshuAccent: Color { srgb(0xFC2945) }
+    static var linkVerifiedXAccent: Color { srgb(0x1D9BF0) }
+    static var linkVerifiedWeiboAccent: Color { srgb(0xFA8F14) }
+
     /// Inline code pill fill inside miniature Markdown previews.
     static func generatedFileInlineCodeFill(_ scheme: ColorScheme) -> Color {
         scheme == .dark ? Color.white.opacity(0.09) : Color.black.opacity(0.06)

@@ -239,6 +239,154 @@ final class ChatLinkServiceTests: XCTestCase {
         XCTAssertNil(service.cachedPreview(for: url)?.image)
         XCTAssertEqual(service.cachedPreview(for: url)?.title, "Seeded Title")
     }
+
+    func testXStatusTargetAndSyndicationParsing() throws {
+        let tweetURL = URL(string: "https://x.com/poteto/status/2130046873268334977?s=46")!
+        let target = try XCTUnwrap(ChatLinkService.xStatusTarget(for: tweetURL))
+        XCTAssertEqual(target.handle, "poteto")
+        XCTAssertEqual(target.id, "2130046873268334977")
+        XCTAssertFalse(target.isArticlePath)
+
+        let articleURL = URL(string: "https://x.com/poteto/article/2130046873268334977")!
+        XCTAssertEqual(ChatLinkService.xStatusTarget(for: articleURL)?.isArticlePath, true)
+        XCTAssertNil(ChatLinkService.xStatusTarget(for: URL(string: "https://x.com/search?q=swift")!))
+
+        let json = """
+        {
+          "id_str": "2130046873268334977",
+          "created_at": "2026-12-07T21:08:43.000Z",
+          "text": "here's the last thing i'll say about &quot;software factory&quot;\\nline two https://t.co/abc123",
+          "entities": {
+            "urls": [{"url": "https://t.co/abc123", "display_url": "pic.x.com/xyz"}]
+          },
+          "user": {
+            "name": "lauren",
+            "screen_name": "poteto",
+            "is_blue_verified": true,
+            "profile_image_url_https": "https://pbs.twimg.com/profile_images/1/avatar_normal.jpg",
+            "highlighted_label": {
+              "badge": {"url": "https://pbs.twimg.com/profile_images/2/badge_bigger.jpg"}
+            }
+          }
+        }
+        """
+        let preview = try XCTUnwrap(ChatLinkService.parseXSyndicationJSON(Data(json.utf8), fallbackHandle: "poteto", isArticlePath: false))
+        let post = try XCTUnwrap(preview.post)
+        XCTAssertEqual(post.platform, .x)
+        XCTAssertEqual(post.authorName, "lauren")
+        XCTAssertEqual(post.authorHandle, "@poteto")
+        XCTAssertEqual(post.authorAvatar?.absoluteString, "https://pbs.twimg.com/profile_images/1/avatar_200x200.jpg")
+        XCTAssertEqual(post.badgeURL?.absoluteString, "https://pbs.twimg.com/profile_images/2/badge_bigger.jpg")
+        XCTAssertTrue(post.isVerified)
+        XCTAssertTrue(post.prefersOverCoverImage)
+        XCTAssertEqual(post.text, "here's the last thing i'll say about \"software factory\"\nline two")
+
+        // X Articles must keep preferring their OG cover banner rather than forcing the post stage.
+        let articleJSON = """
+        {
+          "text": "fallback",
+          "user": {"name": "lauren", "screen_name": "poteto"},
+          "article": {
+            "title": "Deep Dive Article",
+            "preview_text": "Article opening summary",
+            "cover_media": {"media_info": {"original_img_url": "https://pbs.twimg.com/media/banner.jpg"}}
+          }
+        }
+        """
+        let articlePreview = try XCTUnwrap(ChatLinkService.parseXSyndicationJSON(Data(articleJSON.utf8), fallbackHandle: "poteto", isArticlePath: false))
+        XCTAssertEqual(articlePreview.title, "Deep Dive Article")
+        XCTAssertEqual(articlePreview.image?.absoluteString, "https://pbs.twimg.com/media/banner.jpg")
+        XCTAssertEqual(articlePreview.post?.prefersOverCoverImage, false)
+    }
+
+    func testXHTMLFallbackSynthesizesPostPreview() throws {
+        let url = URL(string: "https://x.com/poteto/status/2130046873268334977")!
+        let html = """
+        <meta property="og:title" content="X 上的 lauren (@poteto)">
+        <meta property="og:description" content="here&#x27;s the last thing i&#x27;ll say about software factory">
+        <meta property="og:image" content="https://pbs.twimg.com/card_img/1/yt.jpg">
+        """
+        let parsed = ChatLinkService.parseHTML(html, base: url, fallbackURL: url)
+        let post = try XCTUnwrap(parsed.preview.post)
+        XCTAssertEqual(post.platform, .x)
+        XCTAssertEqual(post.authorName, "lauren")
+        XCTAssertEqual(post.authorHandle, "@poteto")
+        XCTAssertTrue(post.prefersOverCoverImage)
+        XCTAssertEqual(post.text, "here's the last thing i'll say about software factory")
+    }
+
+    func testWeiboStatusIDAndJSONParsing() throws {
+        XCTAssertEqual(ChatLinkService.weiboStatusID(for: URL(string: "https://weibo.com/1642909335/O1a2b3c4d")!), "O1a2b3c4d")
+        XCTAssertEqual(ChatLinkService.weiboStatusID(for: URL(string: "https://m.weibo.cn/detail/5123456789012345")!), "5123456789012345")
+        XCTAssertNil(ChatLinkService.weiboStatusID(for: URL(string: "https://weibo.com/ttarticle/p/show?id=230940123")!))
+        XCTAssertNil(ChatLinkService.weiboStatusID(for: URL(string: "https://weibo.com/u/1642909335")!))
+
+        let json = """
+        {
+          "ok": 1,
+          "data": {
+            "text": "第一行内容<br />第二行 <a href=\\"https://weibo.cn\\">#话题#</a>",
+            "user": {
+              "screen_name": "科技博主",
+              "avatar_hd": "https://tvax1.sinaimg.cn/crop.jpg",
+              "verified": true
+            }
+          }
+        }
+        """
+        let preview = try XCTUnwrap(ChatLinkService.parseWeiboStatusJSON(Data(json.utf8)))
+        let post = try XCTUnwrap(preview.post)
+        XCTAssertEqual(post.platform, .weibo)
+        XCTAssertEqual(post.authorName, "科技博主")
+        XCTAssertEqual(post.authorAvatar?.absoluteString, "https://tvax1.sinaimg.cn/crop.jpg")
+        XCTAssertTrue(post.isVerified)
+        XCTAssertTrue(post.prefersOverCoverImage)
+        XCTAssertEqual(post.text, "第一行内容\n第二行 #话题#")
+    }
+
+    func testXiaohongshuPhotoNoteKeepsCoverAndGenericLogoFallsBackToPost() throws {
+        let photoURL = URL(string: "https://www.xiaohongshu.com/explore/67890abcdef")!
+        let photoHTML = """
+        <meta property="og:title" content="京都秋日漫步指南 - 小红书">
+        <meta property="og:description" content="整理了三天两夜不绕路的京都赏枫路线，适合第一次去的朋友收藏。">
+        <meta property="og:image" content="https://sns-webpic-qc.xhscdn.com/2026/note-cover.jpg">
+        <script type="application/ld+json">
+        {"author":{"name":"林间漫游","image":"https://sns-avatar-qc.xhscdn.com/avatar.jpg"}}
+        </script>
+        """
+        let photoParsed = ChatLinkService.parseHTML(photoHTML, base: photoURL, fallbackURL: photoURL)
+        XCTAssertEqual(photoParsed.preview.image?.absoluteString, "https://sns-webpic-qc.xhscdn.com/2026/note-cover.jpg")
+        XCTAssertEqual(photoParsed.preview.post?.platform, .xiaohongshu)
+        XCTAssertEqual(photoParsed.preview.post?.authorName, "林间漫游")
+        XCTAssertEqual(photoParsed.preview.post?.prefersOverCoverImage, false)
+
+        let genericLogoHTML = """
+        <meta property="og:title" content="纯文字随想 - 小红书">
+        <meta property="og:description" content="今天记录一下最近重构本地 Agent 工具链的三条经验总结。">
+        <meta property="og:image" content="https://fe-static.xhscdn.com/formula-static/xhs/logo.png">
+        """
+        let textParsed = ChatLinkService.parseHTML(genericLogoHTML, base: photoURL, fallbackURL: photoURL)
+        XCTAssertNil(textParsed.preview.image)
+        XCTAssertEqual(textParsed.preview.post?.platform, .xiaohongshu)
+        XCTAssertEqual(textParsed.preview.post?.text, "今天记录一下最近重构本地 Agent 工具链的三条经验总结。")
+    }
+
+    func testAsyncXPreviewMergesHTMLTitleAndSyndicationPost() async throws {
+        LinkFixtureProtocol.reset()
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [LinkFixtureProtocol.self]
+        let service = ChatLinkService(configuration: config, policy: PublicFetchFixture.allowing(shapeAllows: { _ in true }))
+
+        let url = URL(string: "https://x.com/poteto/status/2130046873268334977")!
+        let preview = try await service.preview(for: url)
+        XCTAssertEqual(preview.title, "X 上的 lauren (@poteto)")
+        XCTAssertEqual(preview.post?.platform, .x)
+        XCTAssertEqual(preview.post?.authorName, "lauren")
+        XCTAssertEqual(preview.post?.authorHandle, "@poteto")
+        XCTAssertEqual(preview.post?.isVerified, true)
+        XCTAssertEqual(preview.post?.prefersOverCoverImage, true)
+        XCTAssertEqual(preview.post?.text, "here's the last thing i'll say about software factory")
+    }
 }
 
 private final class LinkFixtureProtocol: URLProtocol, @unchecked Sendable {
@@ -282,6 +430,38 @@ private final class LinkFixtureProtocol: URLProtocol, @unchecked Sendable {
 
         if host == "www.kr-fixture.test" && path == "/favicon.ico" {
             respond(url: url, status: 200, mime: "image/png", body: Self.png)
+            return
+        }
+
+        if host == "x.com" {
+            if path == "/favicon.ico" {
+                respond(url: url, status: 200, mime: "image/png", body: Self.png)
+                return
+            }
+            let html = Data("""
+            <html><head>
+            <meta property="og:title" content="X 上的 lauren (@poteto)">
+            <meta property="og:description" content="truncated og desc">
+            <meta property="og:image" content="https://pbs.twimg.com/card_img/1/yt.jpg">
+            </head><body></body></html>
+            """.utf8)
+            respond(url: url, status: 200, mime: "text/html; charset=utf-8", body: html)
+            return
+        }
+
+        if host == "cdn.syndication.twimg.com" && path == "/tweet-result" {
+            let json = Data("""
+            {
+              "text": "here's the last thing i'll say about software factory",
+              "user": {
+                "name": "lauren",
+                "screen_name": "poteto",
+                "is_blue_verified": true,
+                "profile_image_url_https": "https://pbs.twimg.com/profile_images/1/avatar_normal.jpg"
+              }
+            }
+            """.utf8)
+            respond(url: url, status: 200, mime: "application/json", body: json)
             return
         }
 

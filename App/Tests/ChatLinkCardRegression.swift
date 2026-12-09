@@ -76,7 +76,40 @@ struct ChatLinkCardRegression {
         precondition(ChatLinkCard.fittedCoverHeight(for: NSSize(width: 1200, height: 1200), width: 308) == ChatLinkCard.coverHeight)
         precondition(ChatLinkCard.fittedCoverHeight(for: NSSize(width: 2000, height: 400), width: 308) == ChatLinkCard.minCoverHeight)
 
+        // Stage mode routing: social posts with prefersOverCoverImage override og:image covers;
+        // articles/photo notes keep their cover image; coverless pages with descriptions use snippet stage.
+        let xPost = ChatLinkService.PostPreview(
+            platform: .x, authorName: "lauren", authorHandle: "@poteto",
+            isVerified: true, text: "here's the last thing i'll say about software factory",
+            prefersOverCoverImage: true
+        )
+        let xPreview = ChatLinkService.Preview(title: "X 上的 lauren (@poteto)",
+                                               image: URL(string: "https://pbs.twimg.com/card_img/1/yt.jpg"),
+                                               post: xPost)
+        precondition(ChatLinkCard.stageMode(for: xPreview, hasCover: true) == .post(xPost))
+
+        let xhsPost = ChatLinkService.PostPreview(
+            platform: .xiaohongshu, authorName: "林间漫游",
+            text: "整理了三天两夜不绕路的京都赏枫路线，适合第一次去的朋友收藏。",
+            prefersOverCoverImage: false
+        )
+        let xhsPreview = ChatLinkService.Preview(title: "京都秋日漫步指南",
+                                                 image: URL(string: "https://sns-webpic-qc.xhscdn.com/cover.jpg"),
+                                                 post: xhsPost)
+        precondition(ChatLinkCard.stageMode(for: xhsPreview, hasCover: true) == .cover)
+        precondition(ChatLinkCard.stageMode(for: xhsPreview, hasCover: false) == .post(xhsPost))
+
+        let snippetPreview = ChatLinkService.Preview(
+            title: "Swift Concurrency Guide",
+            description: "Structured concurrency makes asynchronous Swift code easier to reason about and safer to maintain.",
+            siteName: "Swift.org"
+        )
+        precondition(ChatLinkCard.stageMode(for: snippetPreview, hasCover: false) == .snippet(snippetPreview.description!))
+        precondition(ChatLinkCard.stageMode(for: snippetPreview, hasCover: true) == .cover)
+        precondition(ChatLinkCard.stageMode(for: ChatLinkService.Preview(title: "仅标题"), hasCover: false) == .compact)
+
         renderSmokeTest()
+        socialPostAndSnippetRenderTest()
         lazyVStackLifecycleTest()
         unparseableFallbackRenderTest()
         print("ChatLinkCardRegression passed")
@@ -96,6 +129,61 @@ struct ChatLinkCardRegression {
                      "Card width \(host.fittingSize.width) != \(ChatLinkCard.width)")
         precondition(host.fittingSize.height > 0, "Card rendered with zero height")
         window.close()
+    }
+
+    /// Seeded social post and coverless snippet cards must lay out cleanly at fixed 320pt width.
+    private static func socialPostAndSnippetRenderTest() {
+        let xURL = URL(string: "https://x.com/poteto/status/2130046873268334977")!
+        ChatLinkService.shared.seed(
+            url: xURL,
+            title: "X 上的 lauren (@poteto)",
+            siteName: "X",
+            post: ChatLinkService.PostPreview(
+                platform: .x,
+                authorName: "lauren",
+                authorHandle: "@poteto",
+                isVerified: true,
+                text: "here's the last thing i'll say about \"software factory\" - a term that has been so semantically diffused to become a meaningless weasel word. i really hope that this term dies off soon.",
+                prefersOverCoverImage: true
+            )
+        )
+        let postHost = NSHostingView(rootView: ChatLinkCard(
+            url: xURL,
+            tone: .user(.blue),
+            grouping: ChatBubbleGrouping(connectsAbove: true),
+            allowsCopy: true
+        ))
+        let postWindow = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 420, height: 420),
+                                  styleMask: [.titled], backing: .buffered, defer: false)
+        postWindow.contentView = postHost
+        postWindow.orderBack(nil)
+        RunLoop.main.run(until: Date().addingTimeInterval(0.3))
+        precondition(postHost.fittingSize.width == ChatLinkCard.width && postHost.fittingSize.height > 140,
+                     "Social post card rendered with unexpected size \(postHost.fittingSize)")
+        postWindow.close()
+
+        let snippetURL = URL(string: "https://docs.example.test/concurrency")!
+        ChatLinkService.shared.seed(
+            url: snippetURL,
+            title: "Structured Concurrency Overview",
+            siteName: "Example Docs",
+            description: "Structured concurrency guarantees child tasks never outlive the scope that created them and propagate cancellation automatically."
+        )
+        let snippetHost = NSHostingView(rootView: ChatLinkCard(
+            url: snippetURL,
+            tone: .assistant,
+            grouping: ChatBubbleGrouping(connectsAbove: true),
+            allowsCopy: true
+        ))
+        let snippetWindow = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 420, height: 420),
+                                     styleMask: [.titled], backing: .buffered, defer: false)
+        snippetWindow.appearance = NSAppearance(named: .darkAqua)
+        snippetWindow.contentView = snippetHost
+        snippetWindow.orderBack(nil)
+        RunLoop.main.run(until: Date().addingTimeInterval(0.3))
+        precondition(snippetHost.fittingSize.width == ChatLinkCard.width && snippetHost.fittingSize.height > 120,
+                     "Snippet card rendered with unexpected size \(snippetHost.fittingSize)")
+        snippetWindow.close()
     }
 
     /// Mounting ChatLinkCard inside ScrollView + LazyVStack while unseeded must still run its

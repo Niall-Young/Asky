@@ -6,6 +6,41 @@ import os
 
 /// Bounded source metadata and origin favicon reads for native chat.
 public actor ChatLinkService {
+    public enum SocialPlatform: String, Sendable, Equatable {
+        case x
+        case weibo
+        case xiaohongshu
+    }
+
+    public struct PostPreview: Sendable, Equatable {
+        public var platform: SocialPlatform?
+        public var authorName: String?
+        public var authorHandle: String?
+        public var authorAvatar: URL?
+        public var isVerified: Bool
+        public var badgeURL: URL?
+        public var text: String
+        /// When true (e.g., X posts/threads, Weibo posts), render this miniature post card
+        /// even if the page also exposes an og:image (such as a linked YouTube thumbnail or screenshot).
+        /// When false (e.g., Xiaohongshu photo notes, X Articles), prefer a real og:image cover
+        /// when available and fall back to this stage when no suitable cover image exists.
+        public var prefersOverCoverImage: Bool
+
+        public init(platform: SocialPlatform? = nil, authorName: String? = nil,
+                    authorHandle: String? = nil, authorAvatar: URL? = nil,
+                    isVerified: Bool = false, badgeURL: URL? = nil,
+                    text: String, prefersOverCoverImage: Bool = false) {
+            self.platform = platform
+            self.authorName = authorName
+            self.authorHandle = authorHandle
+            self.authorAvatar = authorAvatar
+            self.isVerified = isVerified
+            self.badgeURL = badgeURL
+            self.text = text
+            self.prefersOverCoverImage = prefersOverCoverImage
+        }
+    }
+
     public struct Preview: Sendable, Equatable {
         public var title: String?
         public var description: String?
@@ -14,14 +49,18 @@ public actor ChatLinkService {
         /// Social cover image (og:image / twitter:image / JSON-LD image) used by link preview cards.
         public var image: URL?
         public var favicon: Data?
+        /// Structured social post or content snippet rendered as an inset preview stage.
+        public var post: PostPreview?
         public init(title: String? = nil, description: String? = nil, siteName: String? = nil,
-                    publishedAt: String? = nil, image: URL? = nil, favicon: Data? = nil) {
+                    publishedAt: String? = nil, image: URL? = nil, favicon: Data? = nil,
+                    post: PostPreview? = nil) {
             self.title = title
             self.description = description
             self.siteName = siteName
             self.publishedAt = publishedAt
             self.image = image
             self.favicon = favicon
+            self.post = post
         }
     }
 
@@ -105,14 +144,17 @@ public actor ChatLinkService {
     }
 
     /// Seed known metadata (e.g. from web_search or web_read_page) without overwriting richer HTML values.
-    public nonisolated func seed(url: URL, title: String?, siteName: String? = nil, publishedAt: String? = nil) {
+    public nonisolated func seed(url: URL, title: String?, siteName: String? = nil, publishedAt: String? = nil,
+                                 description: String? = nil, post: PostPreview? = nil) {
         guard ChatImageService.supports(url) else { return }
         let cleanedTitle = title.flatMap { Self.cleanTitle($0, url: url) }
         let explicitSite = siteName.flatMap(Self.cleanSiteName)
         let inferredSite = explicitSite ?? cleanedTitle.flatMap { Self.inferSiteName(fromTitle: $0, url: url) }
         let cleanedDate = publishedAt.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.flatMap { $0.isEmpty ? nil : $0 }
-        guard cleanedTitle != nil || inferredSite != nil || cleanedDate != nil else { return }
-        let incoming = Preview(title: cleanedTitle, siteName: inferredSite, publishedAt: cleanedDate)
+        let cleanedDesc = description.flatMap { Self.cleanDescription($0, title: cleanedTitle, url: url) }
+        guard cleanedTitle != nil || inferredSite != nil || cleanedDate != nil || cleanedDesc != nil || post != nil else { return }
+        let incoming = Preview(title: cleanedTitle, description: cleanedDesc, siteName: inferredSite,
+                               publishedAt: cleanedDate, post: post)
         snapshot.withLock { state in
             let existing = state.previews[url]
             let merged = Preview(
@@ -121,7 +163,8 @@ public actor ChatLinkService {
                 siteName: existing?.siteName ?? incoming.siteName,
                 publishedAt: existing?.publishedAt ?? incoming.publishedAt,
                 image: existing?.image ?? incoming.image,
-                favicon: existing?.favicon
+                favicon: existing?.favicon,
+                post: existing?.post ?? incoming.post
             )
             Self.storePreview(merged, for: url, in: &state, markCompleted: false)
         }
@@ -220,10 +263,15 @@ public actor ChatLinkService {
 
         let needSpeculativeRootIcon = origin != nil && existingFavicon?.0 == nil && existingFavicon?.1 != true
 
-        // Fetch HTML <head> and speculative origin/favicon.ico in parallel to save a full RTT.
+        // Fetch HTML <head>, structured social post metadata (when applicable), and speculative
+        // origin/favicon.ico in parallel to save full RTTs.
         async let htmlOutcome: (ParsedPage, URL)? = {
             guard let (html, base) = try? await self.fetchHeadHTML(from: url) else { return nil }
             return (Self.parseHTML(html, base: base, fallbackURL: url), base)
+        }()
+
+        async let socialOutcome: Preview? = {
+            await self.fetchSocialPreview(for: url)
         }()
 
         async let speculativeRootIcon: Data? = {
@@ -240,12 +288,13 @@ public actor ChatLinkService {
         }()
 
         let pageResult = await htmlOutcome
-        let htmlPreview = pageResult?.0.preview ?? Preview()
+        let socialPreview = await socialOutcome
+        let htmlPreview = Self.mergeSocial(socialPreview, withHTML: pageResult?.0.preview ?? Preview())
         let discoveredIcons = pageResult?.0.iconURLs ?? []
 
-        // Publish HTML metadata to snapshot immediately if it arrived before favicon fallback completes.
+        // Publish metadata to snapshot immediately if it arrived before favicon fallback completes.
         if htmlPreview.title != nil || htmlPreview.description != nil || htmlPreview.siteName != nil
-            || htmlPreview.publishedAt != nil || htmlPreview.image != nil {
+            || htmlPreview.publishedAt != nil || htmlPreview.image != nil || htmlPreview.post != nil {
             let partial = snapshot.withLock { state -> Preview in
                 var merged = Self.mergeHTML(htmlPreview, onto: state.previews[url])
                 if merged.favicon == nil, let origin { merged.favicon = state.favicons[origin] }
@@ -274,20 +323,22 @@ public actor ChatLinkService {
             siteName: htmlPreview.siteName,
             publishedAt: htmlPreview.publishedAt,
             image: htmlPreview.image,
-            favicon: favicon
+            favicon: favicon,
+            post: htmlPreview.post
         )
 
-        let hadAnySourceData = pageResult != nil || favicon != nil
+        let hadAnySourceData = pageResult != nil || socialPreview != nil || favicon != nil
         let finalPreview = snapshot.withLock { state -> Preview in
             let existing = state.previews[url]
             var merged = Self.mergeHTML(enrichedPreview, onto: existing)
             if merged.favicon == nil, let origin { merged.favicon = state.favicons[origin] }
             let hasContent = merged.title != nil || merged.description != nil || merged.siteName != nil
-                || merged.publishedAt != nil || merged.image != nil || merged.favicon != nil
+                || merged.publishedAt != nil || merged.image != nil || merged.favicon != nil || merged.post != nil
             if hasContent {
                 // Only mark completed when we fetched the page or obtained meaningful metadata;
                 // transient failures remain retryable on later hovers.
-                Self.storePreview(merged, for: url, in: &state, markCompleted: pageResult != nil || merged.title != nil)
+                Self.storePreview(merged, for: url, in: &state,
+                                  markCompleted: pageResult != nil || socialPreview != nil || merged.title != nil)
             } else if pageResult != nil {
                 // Page responded cleanly with empty metadata; avoid spinning on every hover.
                 state.completed.insert(url)
@@ -296,7 +347,8 @@ public actor ChatLinkService {
         }
 
         if !hadAnySourceData && finalPreview.title == nil && finalPreview.description == nil
-            && finalPreview.siteName == nil && finalPreview.image == nil && finalPreview.favicon == nil {
+            && finalPreview.siteName == nil && finalPreview.image == nil && finalPreview.favicon == nil
+            && finalPreview.post == nil {
             throw URLError(.badServerResponse)
         }
         return finalPreview
@@ -371,6 +423,41 @@ public actor ChatLinkService {
         return Self.faviconThumbnail(data)
     }
 
+    private func fetchBoundedJSON(from url: URL, extraHeaders: [String: String] = [:]) async -> Data? {
+        guard ChatImageService.supports(url), (try? policy.validate(url)) != nil else { return nil }
+        var request = URLRequest(url: url, timeoutInterval: 5)
+        request.setValue(Self.browserUserAgent, forHTTPHeaderField: "User-Agent")
+        request.setValue("application/json,text/plain;q=0.9,*/*;q=0.8", forHTTPHeaderField: "Accept")
+        request.setValue(Self.acceptLanguage, forHTTPHeaderField: "Accept-Language")
+        for (field, value) in extraHeaders {
+            request.setValue(value, forHTTPHeaderField: field)
+        }
+        request = request.stamped(PublicFetchStamp(policy: policy, transfer: transfer,
+                                                   maxBodyBytes: Self.maxHeadBytes, timeout: .seconds(6)))
+        guard let (data, _) = try? await streamDelegate.fetch(request: request, on: session, kind: .json(maxBytes: Self.maxHeadBytes)),
+              !data.isEmpty else { return nil }
+        return data
+    }
+
+    /// Structured social post preview lookup for platforms whose `<head>` meta lacks author avatar,
+    /// verification badges, or clean post body text (X/Twitter posts & threads, Weibo statuses).
+    private func fetchSocialPreview(for url: URL) async -> Preview? {
+        if let target = Self.xStatusTarget(for: url) {
+            guard let endpoint = URL(string: "https://cdn.syndication.twimg.com/tweet-result?id=\(target.id)&lang=en&token=0"),
+                  let data = await fetchBoundedJSON(from: endpoint) else { return nil }
+            return Self.parseXSyndicationJSON(data, fallbackHandle: target.handle, isArticlePath: target.isArticlePath)
+        }
+        if let statusID = Self.weiboStatusID(for: url) {
+            guard let endpoint = URL(string: "https://m.weibo.cn/statuses/show?id=\(statusID)"),
+                  let data = await fetchBoundedJSON(from: endpoint, extraHeaders: [
+                    "Referer": "https://m.weibo.cn/",
+                    "X-Requested-With": "XMLHttpRequest"
+                  ]) else { return nil }
+            return Self.parseWeiboStatusJSON(data)
+        }
+        return nil
+    }
+
     // MARK: - Cache Helpers
 
     private static func mergeHTML(_ incoming: Preview, onto existing: Preview?) -> Preview {
@@ -380,7 +467,37 @@ public actor ChatLinkService {
             siteName: incoming.siteName ?? existing?.siteName,
             publishedAt: incoming.publishedAt ?? existing?.publishedAt,
             image: incoming.image ?? existing?.image,
-            favicon: incoming.favicon ?? existing?.favicon
+            favicon: incoming.favicon ?? existing?.favicon,
+            post: mergePost(incoming.post, onto: existing?.post)
+        )
+    }
+
+    private static func mergeSocial(_ social: Preview?, withHTML html: Preview) -> Preview {
+        guard let social else { return html }
+        return Preview(
+            title: html.title ?? social.title,
+            description: social.description ?? html.description,
+            siteName: html.siteName ?? social.siteName,
+            publishedAt: html.publishedAt ?? social.publishedAt,
+            image: html.image ?? social.image,
+            favicon: html.favicon ?? social.favicon,
+            post: mergePost(social.post, onto: html.post)
+        )
+    }
+
+    private static func mergePost(_ incoming: PostPreview?, onto existing: PostPreview?) -> PostPreview? {
+        guard let incoming else { return existing }
+        guard let existing else { return incoming }
+        let text = incoming.text.isEmpty ? existing.text : incoming.text
+        return PostPreview(
+            platform: incoming.platform ?? existing.platform,
+            authorName: incoming.authorName ?? existing.authorName,
+            authorHandle: incoming.authorHandle ?? existing.authorHandle,
+            authorAvatar: incoming.authorAvatar ?? existing.authorAvatar,
+            isVerified: incoming.isVerified || existing.isVerified,
+            badgeURL: incoming.badgeURL ?? existing.badgeURL,
+            text: text,
+            prefersOverCoverImage: incoming.prefersOverCoverImage
         )
     }
 
@@ -573,14 +690,17 @@ public actor ChatLinkService {
             metas["description"],
             jsonLD.description
         ]
-        let description = rawDescriptionCandidates.lazy.compactMap { $0 }
-            .compactMap { cleanDescription($0, title: title, url: effectiveURL) }.first
+        let rawDescription = rawDescriptionCandidates.lazy.compactMap { $0 }
+            .first { cleanDescription($0, title: title, url: effectiveURL) != nil }
+        let description = rawDescription.flatMap { cleanDescription($0, title: title, url: effectiveURL) }
 
         let image = firstCoverImage(in: metas, jsonLD: jsonLD, base: effectiveURL)
+        let post = buildHTMLSocialPost(url: effectiveURL, title: title, rawDescription: rawDescription,
+                                       description: description, metas: metas, jsonLD: jsonLD)
 
         let icons = base.map { extractIconURLs(in: cleaned, base: $0) } ?? []
         return ParsedPage(preview: Preview(title: title, description: description, siteName: siteName,
-                                           publishedAt: publishedAt, image: image),
+                                           publishedAt: publishedAt, image: image, post: post),
                           iconURLs: icons)
     }
 
@@ -596,9 +716,303 @@ public actor ChatLinkService {
             jsonLD.image
         ]
         for raw in rawCandidates.compactMap({ $0 }) {
-            if let url = resolveCoverImage(raw, base: base) { return url }
+            if let url = resolveCoverImage(raw, base: base),
+               !isGenericPlatformPlaceholderImage(url, for: base) {
+                return url
+            }
         }
         return nil
+    }
+
+    /// Reject generic site logos served as og:image on social platforms so coverless posts
+    /// fall back to the miniature post preview stage instead of a giant platform watermark.
+    static func isGenericPlatformPlaceholderImage(_ imageURL: URL, for pageURL: URL?) -> Bool {
+        let imgHost = imageURL.host?.lowercased() ?? ""
+        let imgPath = imageURL.path.lowercased()
+        if let host = pageURL?.host?.lowercased(), host.hasSuffix("xiaohongshu.com") || host.hasSuffix("xhslink.com") {
+            if imgHost.contains("fe-static.xhscdn.com")
+                || imgHost.contains("picasso-static.xiaohongshu.com")
+                || imgPath.contains("xy_logo")
+                || imgPath.contains("default_avatar") {
+                return true
+            }
+        }
+        return false
+    }
+
+    // MARK: - Social Platform Parsers (X / Weibo / Xiaohongshu)
+
+    private static let xStatusPathRegex = try! NSRegularExpression(
+        pattern: #"^/(?:i/web/|i/|([^/]+)/)(status(?:es)?|article)/(\d+)(?:/|$)"#,
+        options: [.caseInsensitive]
+    )
+    private static let xHostSet: Set<String> = [
+        "x.com", "www.x.com", "mobile.x.com", "m.x.com",
+        "twitter.com", "www.twitter.com", "mobile.twitter.com", "m.twitter.com",
+        "fxtwitter.com", "vxtwitter.com", "fixupx.com", "fixvx.com"
+    ]
+    private static let weiboMobilePathRegex = try! NSRegularExpression(
+        pattern: #"^/(?:status|detail)/([A-Za-z0-9]+)(?:/|$)"#,
+        options: [.caseInsensitive]
+    )
+    private static let weiboWebPathRegex = try! NSRegularExpression(
+        pattern: #"^/(\d{5,})/([A-Za-z0-9]{6,})(?:/|$)"#
+    )
+    private static let xTitleHandleParenRegex = try! NSRegularExpression(
+        pattern: #"^(?:X\s*上的\s*)?(.+?)\s*\(@([A-Za-z0-9_]+)\)(?:\s+on\s+X)?$"#
+    )
+    private static let htmlBreakRegex = try! NSRegularExpression(pattern: #"(?i)<br\s*/?>"#)
+    private static let htmlTagStripRegex = try! NSRegularExpression(pattern: #"<[^>]+>"#)
+    private static let trailingTcoRegex = try! NSRegularExpression(pattern: #"(?:\s+https?://t\.co/\w+)+\s*$"#, options: [.caseInsensitive])
+    private static let excessiveNewlineRegex = try! NSRegularExpression(pattern: #"\n{3,}"#)
+    private static let horizontalSpaceRegex = try! NSRegularExpression(pattern: #"[ \t]+"#)
+
+    static func xStatusTarget(for url: URL) -> (handle: String?, id: String, isArticlePath: Bool)? {
+        guard let host = url.host?.lowercased(), xHostSet.contains(host) else { return nil }
+        let path = url.path
+        let ns = path as NSString
+        guard let match = xStatusPathRegex.firstMatch(in: path, range: NSRange(location: 0, length: ns.length)) else {
+            return nil
+        }
+        let id = ns.substring(with: match.range(at: 3))
+        let kind = ns.substring(with: match.range(at: 2)).lowercased()
+        let handleRange = match.range(at: 1)
+        let handle = handleRange.location != NSNotFound ? ns.substring(with: handleRange) : nil
+        return (handle: handle, id: id, isArticlePath: kind == "article")
+    }
+
+    static func weiboStatusID(for url: URL) -> String? {
+        guard let host = url.host?.lowercased() else { return nil }
+        let path = url.path
+        let ns = path as NSString
+        if host == "m.weibo.cn" || host == "weibo.cn" {
+            guard let match = weiboMobilePathRegex.firstMatch(in: path, range: NSRange(location: 0, length: ns.length)) else {
+                return nil
+            }
+            return ns.substring(with: match.range(at: 1))
+        }
+        if host == "weibo.com" || host == "www.weibo.com" {
+            let lower = path.lowercased()
+            if lower.hasPrefix("/ttarticle/") || lower.hasPrefix("/u/") || lower.hasPrefix("/n/")
+                || lower.hasPrefix("/p/") || lower.hasPrefix("/tv/") {
+                return nil
+            }
+            guard let match = weiboWebPathRegex.firstMatch(in: path, range: NSRange(location: 0, length: ns.length)) else {
+                return nil
+            }
+            return ns.substring(with: match.range(at: 2))
+        }
+        return nil
+    }
+
+    static func parseXSyndicationJSON(_ data: Data, fallbackHandle: String?, isArticlePath: Bool) -> Preview? {
+        guard let dict = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { return nil }
+        let user = dict["user"] as? [String: Any]
+        let authorName = (user?["name"] as? String).map { collapseWhitespace(decode($0)) }.flatMap { $0.isEmpty ? nil : $0 }
+        let screenName = (user?["screen_name"] as? String).map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .flatMap { $0.isEmpty ? nil : $0 } ?? fallbackHandle
+        let authorHandle = screenName.map { "@\($0)" }
+        let rawAvatar = (user?["profile_image_url_https"] as? String)?.replacingOccurrences(of: "_normal.", with: "_200x200.")
+        let avatarURL = rawAvatar.flatMap { resolveAvatarOrBadgeURL($0, base: nil) }
+        let isVerified = (user?["is_blue_verified"] as? Bool == true) || (user?["verified"] as? Bool == true)
+        let badgeRaw = ((user?["highlighted_label"] as? [String: Any])?["badge"] as? [String: Any])?["url"] as? String
+        let badgeURL = badgeRaw.flatMap { resolveAvatarOrBadgeURL($0, base: nil) }
+        let createdAt = (dict["created_at"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
+
+        let article = dict["article"] as? [String: Any]
+        let isArticle = isArticlePath || article != nil
+
+        let rawBody: String?
+        if isArticle {
+            rawBody = (article?["preview_text"] as? String) ?? (dict["text"] as? String)
+        } else {
+            let noteText = (((dict["note_tweet"] as? [String: Any])?["note_tweet_results"] as? [String: Any])?["result"] as? [String: Any])?["text"] as? String
+            rawBody = noteText ?? (dict["text"] as? String)
+        }
+
+        let cleanedBody = cleanTweetBody(rawBody ?? "", entities: dict["entities"] as? [String: Any])
+        let articleTitle = (article?["title"] as? String).map { collapseWhitespace(decode($0)) }.flatMap { $0.isEmpty ? nil : $0 }
+        let articleCover = (((article?["cover_media"] as? [String: Any])?["media_info"] as? [String: Any])?["original_img_url"] as? String)
+            .flatMap { resolveCoverImage($0, base: nil) }
+
+        let fallbackTitle: String? = {
+            if let articleTitle { return articleTitle }
+            if let authorName, let authorHandle { return "X 上的 \(authorName) (\(authorHandle))" }
+            if let authorHandle { return "X 上的 \(authorHandle)" }
+            return nil
+        }()
+
+        guard !cleanedBody.isEmpty || fallbackTitle != nil else { return nil }
+        let post: PostPreview? = cleanedBody.isEmpty ? nil : PostPreview(
+            platform: .x,
+            authorName: authorName ?? screenName,
+            authorHandle: authorHandle,
+            authorAvatar: avatarURL,
+            isVerified: isVerified,
+            badgeURL: badgeURL,
+            text: cleanedBody,
+            prefersOverCoverImage: !isArticle
+        )
+        return Preview(
+            title: fallbackTitle,
+            description: cleanedBody.isEmpty ? nil : String(cleanedBody.prefix(240)),
+            siteName: "X",
+            publishedAt: createdAt?.isEmpty == false ? createdAt : nil,
+            image: articleCover,
+            post: post
+        )
+    }
+
+    static func parseWeiboStatusJSON(_ data: Data) -> Preview? {
+        guard let root = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { return nil }
+        if let ok = root["ok"] as? Int, ok == 0 { return nil }
+        let payload = (root["data"] as? [String: Any]) ?? root
+        let user = payload["user"] as? [String: Any]
+        let authorName = (user?["screen_name"] as? String).map { collapseWhitespace(decode($0)) }.flatMap { $0.isEmpty ? nil : $0 }
+        let rawAvatar = (user?["avatar_hd"] as? String) ?? (user?["profile_image_url"] as? String)
+        let avatarURL = rawAvatar.flatMap { resolveAvatarOrBadgeURL($0, base: nil) }
+        let isVerified = (user?["verified"] as? Bool == true) || ((user?["verified_type"] as? Int ?? -1) >= 0)
+        let longText = (payload["longText"] as? [String: Any])?["longTextContent"] as? String
+        let rawText = longText ?? (payload["text"] as? String) ?? ""
+        let cleanedBody = cleanWeiboHTMLText(rawText)
+        let createdAt = (payload["created_at"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
+
+        var coverURL: URL?
+        if let pics = payload["pics"] as? [[String: Any]], let first = pics.first {
+            let picRaw = ((first["large"] as? [String: Any])?["url"] as? String) ?? (first["url"] as? String)
+            coverURL = picRaw.flatMap { resolveCoverImage($0, base: nil) }
+        }
+
+        let title = authorName.map { "微博上的 \($0)" }
+        guard !cleanedBody.isEmpty || title != nil else { return nil }
+        let post: PostPreview? = cleanedBody.isEmpty ? nil : PostPreview(
+            platform: .weibo,
+            authorName: authorName ?? "微博用户",
+            authorHandle: nil,
+            authorAvatar: avatarURL,
+            isVerified: isVerified,
+            badgeURL: nil,
+            text: cleanedBody,
+            prefersOverCoverImage: true
+        )
+        return Preview(
+            title: title,
+            description: cleanedBody.isEmpty ? nil : String(cleanedBody.prefix(240)),
+            siteName: "微博",
+            publishedAt: createdAt?.isEmpty == false ? createdAt : nil,
+            image: coverURL,
+            post: post
+        )
+    }
+
+    private static func buildHTMLSocialPost(url: URL?, title: String?, rawDescription: String?,
+                                            description: String?, metas: [String: String],
+                                            jsonLD: JSONLDMetadata) -> PostPreview? {
+        guard let url else { return nil }
+        let body = cleanPostExcerpt(rawDescription ?? description ?? "")
+        guard !body.isEmpty else { return nil }
+
+        // 1. X status fallback from HTML meta (when syndication is unreachable or still in flight).
+        if let target = xStatusTarget(for: url) {
+            var authorName: String?
+            var authorHandle = target.handle.map { "@\($0)" }
+            if let title,
+               let match = xTitleHandleParenRegex.firstMatch(in: title, range: NSRange(title.startIndex..., in: title)) {
+                let ns = title as NSString
+                let parsedName = ns.substring(with: match.range(at: 1)).trimmingCharacters(in: .whitespacesAndNewlines)
+                let parsedHandle = ns.substring(with: match.range(at: 2)).trimmingCharacters(in: .whitespacesAndNewlines)
+                if !parsedName.isEmpty { authorName = parsedName }
+                if !parsedHandle.isEmpty { authorHandle = "@\(parsedHandle)" }
+            }
+            return PostPreview(
+                platform: .x,
+                authorName: authorName ?? target.handle,
+                authorHandle: authorHandle,
+                text: body,
+                prefersOverCoverImage: !target.isArticlePath
+            )
+        }
+
+        // 2. Weibo status fallback from HTML meta.
+        if weiboStatusID(for: url) != nil {
+            let author = cleanedAuthorName(metas["author"] ?? jsonLD.authorName) ?? title
+            return PostPreview(
+                platform: .weibo,
+                authorName: author ?? "微博",
+                authorAvatar: jsonLD.authorAvatar.flatMap { resolveAvatarOrBadgeURL($0, base: url) },
+                text: body,
+                prefersOverCoverImage: true
+            )
+        }
+
+        // 3. Xiaohongshu notes: photo notes keep their OG cover image (prefersOverCoverImage = false),
+        // while text-only or coverless notes upgrade to the miniature content card.
+        if let host = url.host?.lowercased(), host.hasSuffix("xiaohongshu.com") || host.hasSuffix("xhslink.com") {
+            let author = cleanedAuthorName(metas["author"] ?? metas["og:author"] ?? jsonLD.authorName)
+            let avatar = jsonLD.authorAvatar.flatMap { resolveAvatarOrBadgeURL($0, base: url) }
+            return PostPreview(
+                platform: .xiaohongshu,
+                authorName: author ?? "小红书",
+                authorAvatar: avatar,
+                text: body,
+                prefersOverCoverImage: false
+            )
+        }
+
+        return nil
+    }
+
+    private static func cleanedAuthorName(_ raw: String?) -> String? {
+        guard let raw else { return nil }
+        let text = collapseWhitespace(decode(raw))
+        guard !text.isEmpty else { return nil }
+        let lower = text.lowercased()
+        if lower.hasPrefix("http://") || lower.hasPrefix("https://") { return nil }
+        return text
+    }
+
+    private static func cleanTweetBody(_ raw: String, entities: [String: Any]?) -> String {
+        var text = raw
+        if let urls = entities?["urls"] as? [[String: Any]] {
+            for item in urls {
+                guard let short = item["url"] as? String, !short.isEmpty else { continue }
+                let display = (item["display_url"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
+                if let display, !display.isEmpty, !display.hasPrefix("pic.twitter.com"), !display.hasPrefix("pic.x.com") {
+                    text = text.replacingOccurrences(of: short, with: display)
+                } else {
+                    text = text.replacingOccurrences(of: short, with: "")
+                }
+            }
+        }
+        text = trailingTcoRegex.stringByReplacingMatches(in: text, range: NSRange(text.startIndex..., in: text), withTemplate: "")
+        return cleanPostExcerpt(text)
+    }
+
+    private static func cleanWeiboHTMLText(_ raw: String) -> String {
+        var text = htmlBreakRegex.stringByReplacingMatches(in: raw, range: NSRange(raw.startIndex..., in: raw), withTemplate: "\n")
+        text = htmlTagStripRegex.stringByReplacingMatches(in: text, range: NSRange(text.startIndex..., in: text), withTemplate: "")
+        return cleanPostExcerpt(text)
+    }
+
+    /// Normalize social post body text while preserving deliberate line breaks for faithful miniature rendering.
+    private static func cleanPostExcerpt(_ raw: String) -> String {
+        var text = decode(raw)
+            .replacingOccurrences(of: "\r\n", with: "\n")
+            .replacingOccurrences(of: "\r", with: "\n")
+        let lines = text.split(separator: "\n", omittingEmptySubsequences: false).map { line -> String in
+            let str = String(line)
+            return horizontalSpaceRegex.stringByReplacingMatches(
+                in: str, range: NSRange(str.startIndex..., in: str), withTemplate: " "
+            ).trimmingCharacters(in: .whitespaces)
+        }
+        text = lines.joined(separator: "\n")
+        text = excessiveNewlineRegex.stringByReplacingMatches(
+            in: text, range: NSRange(text.startIndex..., in: text), withTemplate: "\n\n"
+        ).trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else { return "" }
+        let lower = text.lowercased()
+        if lower.hasPrefix("http://") || lower.hasPrefix("https://") || blockedTitles.contains(lower) { return "" }
+        return String(text.prefix(420))
     }
 
     /// Cover images stay on public http(s) and skip vector icons and tracking beacons.
@@ -609,6 +1023,17 @@ public actor ChatLinkService {
               ChatImageService.supports(resolved),
               !["svg", "ico"].contains(resolved.pathExtension.lowercased()),
               !WebPageImageService.isLikelyTrackerOrNoise(resolved) else { return nil }
+        return resolved
+    }
+
+    /// Author avatars and affiliation badges allow filenames containing "avatar"/"badge"
+    /// while still enforcing public http(s) and raster formats.
+    static func resolveAvatarOrBadgeURL(_ raw: String, base: URL?) -> URL? {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, !trimmed.lowercased().hasPrefix("data:") else { return nil }
+        guard let resolved = URL(string: trimmed, relativeTo: base)?.absoluteURL,
+              ChatImageService.supports(resolved),
+              !["svg", "ico"].contains(resolved.pathExtension.lowercased()) else { return nil }
         return resolved
     }
 
@@ -686,6 +1111,8 @@ public actor ChatLinkService {
         var siteName: String?
         var publishedAt: String?
         var image: String?
+        var authorName: String?
+        var authorAvatar: String?
     }
 
     private static func extractJSONLD(in html: String) -> JSONLDMetadata {
@@ -697,7 +1124,7 @@ public actor ChatLinkService {
                   let object = try? JSONSerialization.jsonObject(with: data) else { continue }
             collectJSONLD(object, into: &meta)
             if meta.title != nil && meta.description != nil && meta.siteName != nil
-                && meta.publishedAt != nil && meta.image != nil { break }
+                && meta.publishedAt != nil && meta.image != nil && meta.authorName != nil { break }
         }
         return meta
     }
@@ -725,8 +1152,32 @@ public actor ChatLinkService {
         if meta.image == nil {
             meta.image = jsonLDImageURL(dict["image"])
         }
+        if meta.authorName == nil || meta.authorAvatar == nil {
+            collectJSONLDAuthor(dict["author"], into: &meta)
+        }
         if let graph = dict["@graph"] {
             collectJSONLD(graph, into: &meta)
+        }
+    }
+
+    private static func collectJSONLDAuthor(_ node: Any?, into meta: inout JSONLDMetadata) {
+        switch node {
+        case let string as String:
+            if meta.authorName == nil { meta.authorName = decode(string) }
+        case let array as [Any]:
+            for item in array {
+                collectJSONLDAuthor(item, into: &meta)
+                if meta.authorName != nil && meta.authorAvatar != nil { break }
+            }
+        case let dict as [String: Any]:
+            if meta.authorName == nil, let name = dict["name"] as? String {
+                meta.authorName = decode(name)
+            }
+            if meta.authorAvatar == nil {
+                meta.authorAvatar = jsonLDImageURL(dict["image"])
+            }
+        default:
+            break
         }
     }
 
@@ -909,6 +1360,7 @@ private final class LinkStreamDelegate: NSObject, URLSessionDataDelegate, Sendab
     enum Kind: Sendable {
         case html(maxBytes: Int)
         case image(maxBytes: Int)
+        case json(maxBytes: Int)
     }
 
     private struct TaskState {
@@ -984,6 +1436,9 @@ private final class LinkStreamDelegate: NSObject, URLSessionDataDelegate, Sendab
                 if mime.hasPrefix("text/") || mime == "application/json" || mime == "application/javascript" || mime == "application/xhtml+xml" {
                     return false
                 }
+            case .json(let maxBytes):
+                if http.expectedContentLength > Int64(maxBytes) { return false }
+                if mime == "text/html" || mime == "application/xhtml+xml" { return false }
             }
             entry.response = http
             tasks[id] = entry
@@ -1029,7 +1484,7 @@ private final class LinkStreamDelegate: NSObject, URLSessionDataDelegate, Sendab
                 }
                 return .keepGoing
 
-            case .image(let maxBytes):
+            case .image(let maxBytes), .json(let maxBytes):
                 if entry.data.count > maxBytes {
                     entry.finished = true
                     let continuation = entry.continuation

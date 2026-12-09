@@ -134,11 +134,19 @@ enum ChatLinkCardTone: Equatable {
 }
 
 /// Preview card for the first link in a message:
-/// - Cover-image card (Muse style) when an Open Graph / social cover image is available.
-/// - Compact favicon + domain + title + description card (Feishu style) when no cover image exists
-///   or when the page cannot be parsed.
+/// - Inset social post card (Muse style) for X/Twitter posts & threads, Weibo posts, and coverless Xiaohongshu notes.
+/// - Cover-image card when an article/video/photo-note Open Graph cover image is available.
+/// - Inset snippet card for coverless general web pages that expose a meaningful description.
+/// - Compact favicon + domain + title card when neither a cover image nor excerpt exists (or page is unreachable).
 /// Connects seamlessly to its parent message bubble via `ChatBubbleGrouping`.
 struct ChatLinkCard: View {
+    enum StageMode: Equatable {
+        case post(ChatLinkService.PostPreview)
+        case cover
+        case snippet(String)
+        case compact
+    }
+
     let url: URL
     var tone: ChatLinkCardTone = .assistant
     var grouping: ChatBubbleGrouping = .solo
@@ -157,6 +165,7 @@ struct ChatLinkCard: View {
     static let titleFontSize: CGFloat = 14
     static let metaFontSize: CGFloat = 12
     static let descriptionFontSize: CGFloat = 12.5
+    static let minSnippetLength: Int = 12
     /// Gap between the card's stacked text rows (domain / title / description) so blocks breathe.
     static let textBlockSpacing: CGFloat = 8
     /// Extra leading inside a wrapped title; default line height packs CJK lines too tightly.
@@ -165,6 +174,8 @@ struct ChatLinkCard: View {
     static let descriptionLineSpacing: CGFloat = 4
     private static let coverFaviconSize: CGFloat = 14
     private static let compactFaviconSize: CGFloat = 16
+    private static let postAvatarSize: CGFloat = 28
+    private static let postBadgeSize: CGFloat = 12
     private static let copyIconSize: CGFloat = 14
     private static let copyButtonSize: CGFloat = 24
 
@@ -172,6 +183,8 @@ struct ChatLinkCard: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var preview: ChatLinkService.Preview?
     @State private var cover: NSImage?
+    @State private var postAvatar: NSImage?
+    @State private var postBadge: NSImage?
     @State private var loadCompleted: Bool
     @State private var copyFeedbackID: UUID?
 
@@ -188,7 +201,10 @@ struct ChatLinkCard: View {
         let cached = ChatLinkService.shared.cachedPreview(for: url)
         let completed = ChatLinkService.shared.hasCompletedLookup(for: url)
         _preview = State(initialValue: cached)
-        _cover = State(initialValue: cached?.image.flatMap { ChatLinkCoverCache.shared.image(for: $0) })
+        let skipsCover = cached?.post?.prefersOverCoverImage == true
+        _cover = State(initialValue: skipsCover ? nil : cached?.image.flatMap { ChatLinkCoverCache.shared.image(for: $0) })
+        _postAvatar = State(initialValue: cached?.post?.authorAvatar.flatMap { ChatLinkCoverCache.shared.image(for: $0) })
+        _postBadge = State(initialValue: cached?.post?.badgeURL.flatMap { ChatLinkCoverCache.shared.image(for: $0) })
         _loadCompleted = State(initialValue: completed)
     }
 
@@ -196,13 +212,33 @@ struct ChatLinkCard: View {
     static func hasCachedContent(for url: URL) -> Bool {
         if ChatLinkService.shared.hasCompletedLookup(for: url) { return true }
         guard let cached = ChatLinkService.shared.cachedPreview(for: url) else { return false }
-        return cached.title != nil || cached.image != nil
+        return cached.title != nil || cached.image != nil || cached.post != nil
+    }
+
+    static func stageMode(for preview: ChatLinkService.Preview?, hasCover: Bool) -> StageMode {
+        if let post = preview?.post, post.prefersOverCoverImage, !post.text.isEmpty {
+            return .post(post)
+        }
+        if hasCover {
+            return .cover
+        }
+        if let post = preview?.post, !post.text.isEmpty {
+            return .post(post)
+        }
+        if let description = preview?.description, description.count >= minSnippetLength {
+            return .snippet(description)
+        }
+        return .compact
+    }
+
+    private var currentStageMode: StageMode {
+        Self.stageMode(for: preview, hasCover: cover != nil)
     }
 
     private var showsCard: Bool {
         if loadCompleted { return true }
         guard let preview else { return false }
-        return preview.title != nil || cover != nil
+        return preview.title != nil || cover != nil || preview.post != nil
     }
 
     var body: some View {
@@ -219,7 +255,18 @@ struct ChatLinkCard: View {
         .onAppear { onVisibilityChange?(showsCard) }
         .onChange(of: showsCard) { _, visible in onVisibilityChange?(visible) }
         .task(id: url) { await loadPreview() }
-        .task(id: preview?.image) { await loadCover(from: preview?.image) }
+        .task(id: coverFetchKey) { await loadCover(from: coverFetchURL) }
+        .task(id: preview?.post?.authorAvatar) { await loadPostAvatar(from: preview?.post?.authorAvatar) }
+        .task(id: preview?.post?.badgeURL) { await loadPostBadge(from: preview?.post?.badgeURL) }
+    }
+
+    private var coverFetchURL: URL? {
+        guard preview?.post?.prefersOverCoverImage != true else { return nil }
+        return preview?.image
+    }
+
+    private var coverFetchKey: String {
+        coverFetchURL?.absoluteString ?? ""
     }
 
     static func cardCornerRadii(grouping: ChatBubbleGrouping, side: ChatBubbleSide) -> RectangleCornerRadii {
@@ -243,14 +290,25 @@ struct ChatLinkCard: View {
     private func card() -> some View {
         let radii = Self.cardCornerRadii(grouping: grouping, side: tone.bubbleSide)
         let shape = UnevenRoundedRectangle(cornerRadii: radii, style: .circular)
-        return ZStack(alignment: cover != nil ? .bottomTrailing : .topTrailing) {
+        let mode = currentStageMode
+        let hasVisualStage = mode != .compact
+        return ZStack(alignment: hasVisualStage ? .bottomTrailing : .topTrailing) {
             Button {
                 _ = ToolService.openLauncherURL(url)
             } label: {
                 Group {
-                    if let cover {
-                        coverCardContent(cover: cover, cardRadii: radii)
-                    } else {
+                    switch mode {
+                    case .post(let post):
+                        postCardContent(post: post, cardRadii: radii)
+                    case .cover:
+                        if let cover {
+                            coverCardContent(cover: cover, cardRadii: radii)
+                        } else {
+                            compactCardContent()
+                        }
+                    case .snippet(let excerpt):
+                        snippetCardContent(excerpt: excerpt, cardRadii: radii)
+                    case .compact:
                         compactCardContent()
                     }
                 }
@@ -265,7 +323,7 @@ struct ChatLinkCard: View {
             if allowsCopy {
                 copyButton
                     .padding(.trailing, 8)
-                    .padding(cover != nil ? .bottom : .top, cover != nil ? 7 : 8)
+                    .padding(hasVisualStage ? .bottom : .top, hasVisualStage ? 7 : 8)
             }
         }
         .contextMenu {
@@ -279,7 +337,7 @@ struct ChatLinkCard: View {
         .accessibilityLabel(preview?.title ?? ChatSourceTextView.domain(url))
     }
 
-    /// Rich cover layout (Muse style) when a social cover image is available.
+    /// Rich cover layout (Muse style) when an article/video/photo cover image is available.
     private func coverCardContent(cover: NSImage, cardRadii: RectangleCornerRadii) -> some View {
         let coverShape = UnevenRoundedRectangle(cornerRadii: Self.coverCornerRadii(for: cardRadii), style: .circular)
         let coverWidth = Self.width - Self.coverInset * 2
@@ -298,31 +356,254 @@ struct ChatLinkCard: View {
                 .padding(.top, Self.coverInset)
                 .padding(.horizontal, Self.coverInset)
 
-            VStack(alignment: .leading, spacing: Self.textBlockSpacing) {
-                if let title = preview?.title {
-                    Text(title)
-                        .font(.system(size: Self.titleFontSize, weight: .medium))
-                        .foregroundStyle(ThemeColor.kText)
-                        .lineSpacing(Self.titleLineSpacing)
-                        .lineLimit(2)
-                        .multilineTextAlignment(.leading)
-                        .fixedSize(horizontal: false, vertical: true)
+            stageFooter(title: preview?.title)
+        }
+    }
+
+    /// Muse-style miniature social post card (X / Weibo / coverless Xiaohongshu):
+    /// inset adaptive surface with author identity, platform mark, and multi-line post body fading softly at the bottom.
+    private func postCardContent(post: ChatLinkService.PostPreview, cardRadii: RectangleCornerRadii) -> some View {
+        let stageShape = UnevenRoundedRectangle(cornerRadii: Self.coverCornerRadii(for: cardRadii), style: .circular)
+        let stageFill = SolidWindowPalette.linkPreviewStageFill(scheme)
+        let stageWidth = Self.width - Self.coverInset * 2
+        let shouldFade = Self.shouldFadeExcerpt(post.text)
+
+        return VStack(alignment: .leading, spacing: 0) {
+            VStack(alignment: .leading, spacing: 9) {
+                HStack(alignment: .center, spacing: 8) {
+                    postAvatarView(name: post.authorName)
+
+                    VStack(alignment: .leading, spacing: 1) {
+                        HStack(spacing: 4) {
+                            if let name = post.authorName, !name.isEmpty {
+                                Text(name)
+                                    .font(.system(size: 13, weight: .semibold))
+                                    .foregroundStyle(ThemeColor.kText)
+                                    .lineLimit(1)
+                                    .truncationMode(.tail)
+                            }
+                            if post.isVerified {
+                                Image(systemName: "checkmark.seal.fill")
+                                    .font(.system(size: 11.5))
+                                    .foregroundStyle(Self.verifiedColor(for: post.platform))
+                            }
+                            if let postBadge {
+                                Image(nsImage: postBadge)
+                                    .resizable()
+                                    .interpolation(.high)
+                                    .aspectRatio(contentMode: .fill)
+                                    .frame(width: Self.postBadgeSize, height: Self.postBadgeSize)
+                                    .clipShape(RoundedRectangle(cornerRadius: 2.5, style: .continuous))
+                            }
+                        }
+                        if let handle = post.authorHandle, !handle.isEmpty {
+                            Text(handle)
+                                .font(.system(size: 11.5))
+                                .foregroundStyle(ThemeColor.kTextSubtle)
+                                .lineLimit(1)
+                                .truncationMode(.tail)
+                        }
+                    }
+
+                    Spacer(minLength: 6)
+
+                    if let platform = post.platform {
+                        platformMark(for: platform)
+                    }
                 }
+
+                Text(post.text)
+                    .font(.system(size: 13.5))
+                    .foregroundStyle(ThemeColor.kText)
+                    .lineSpacing(3)
+                    .lineLimit(5)
+                    .multilineTextAlignment(.leading)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .padding(.horizontal, 12)
+            .padding(.top, 11)
+            .padding(.bottom, 12)
+            .frame(width: stageWidth, alignment: .topLeading)
+            .frame(maxHeight: Self.coverHeight, alignment: .topLeading)
+            .background(stageFill)
+            .overlay(alignment: .bottom) {
+                if shouldFade {
+                    LinearGradient(
+                        stops: [
+                            .init(color: stageFill.opacity(0), location: 0),
+                            .init(color: stageFill.opacity(0.72), location: 0.65),
+                            .init(color: stageFill, location: 1)
+                        ],
+                        startPoint: .top,
+                        endPoint: .bottom
+                    )
+                    .frame(height: 36)
+                    .allowsHitTesting(false)
+                }
+            }
+            .clipShape(stageShape)
+            .overlay {
+                stageShape.strokeBorder(SolidWindowPalette.linkPreviewStageBorder(scheme), lineWidth: 0.5)
+            }
+            .padding(.top, Self.coverInset)
+            .padding(.horizontal, Self.coverInset)
+
+            stageFooter(title: preview?.title ?? post.authorName)
+        }
+    }
+
+    /// Unified miniature excerpt stage for coverless general web pages with a meaningful description.
+    private func snippetCardContent(excerpt: String, cardRadii: RectangleCornerRadii) -> some View {
+        let stageShape = UnevenRoundedRectangle(cornerRadii: Self.coverCornerRadii(for: cardRadii), style: .circular)
+        let stageFill = SolidWindowPalette.linkPreviewStageFill(scheme)
+        let stageWidth = Self.width - Self.coverInset * 2
+        let shouldFade = Self.shouldFadeExcerpt(excerpt)
+        let sourceLabel = preview?.siteName ?? ChatSourceTextView.domain(url)
+
+        return VStack(alignment: .leading, spacing: 0) {
+            VStack(alignment: .leading, spacing: 8) {
                 HStack(spacing: 6) {
-                    faviconView(size: Self.coverFaviconSize)
-                    Text(ChatSourceTextView.domain(url))
-                        .font(.system(size: Self.metaFontSize))
+                    faviconView(size: 15)
+                    Text(sourceLabel)
+                        .font(.system(size: 12, weight: .medium))
                         .foregroundStyle(ThemeColor.kTextSubtle)
                         .lineLimit(1)
                         .truncationMode(.tail)
                 }
-                .padding(.trailing, allowsCopy ? Self.copyButtonSize + 6 : 0)
+
+                Text(excerpt)
+                    .font(.system(size: 13))
+                    .foregroundStyle(ThemeColor.kText)
+                    .lineSpacing(3.5)
+                    .lineLimit(5)
+                    .multilineTextAlignment(.leading)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, 12)
-            .padding(.top, 10)
-            .padding(.bottom, 11)
+            .padding(.top, 11)
+            .padding(.bottom, 12)
+            .frame(width: stageWidth, alignment: .topLeading)
+            .frame(maxHeight: Self.coverHeight, alignment: .topLeading)
+            .background(stageFill)
+            .overlay(alignment: .bottom) {
+                if shouldFade {
+                    LinearGradient(
+                        stops: [
+                            .init(color: stageFill.opacity(0), location: 0),
+                            .init(color: stageFill.opacity(0.72), location: 0.65),
+                            .init(color: stageFill, location: 1)
+                        ],
+                        startPoint: .top,
+                        endPoint: .bottom
+                    )
+                    .frame(height: 34)
+                    .allowsHitTesting(false)
+                }
+            }
+            .clipShape(stageShape)
+            .overlay {
+                stageShape.strokeBorder(SolidWindowPalette.linkPreviewStageBorder(scheme), lineWidth: 0.5)
+            }
+            .padding(.top, Self.coverInset)
+            .padding(.horizontal, Self.coverInset)
+
+            stageFooter(title: preview?.title)
         }
+    }
+
+    private func stageFooter(title: String?) -> some View {
+        VStack(alignment: .leading, spacing: Self.textBlockSpacing) {
+            if let title, !title.isEmpty {
+                Text(title)
+                    .font(.system(size: Self.titleFontSize, weight: .medium))
+                    .foregroundStyle(ThemeColor.kText)
+                    .lineSpacing(Self.titleLineSpacing)
+                    .lineLimit(2)
+                    .multilineTextAlignment(.leading)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            HStack(spacing: 6) {
+                faviconView(size: Self.coverFaviconSize)
+                Text(ChatSourceTextView.domain(url))
+                    .font(.system(size: Self.metaFontSize))
+                    .foregroundStyle(ThemeColor.kTextSubtle)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+            }
+            .padding(.trailing, allowsCopy ? Self.copyButtonSize + 6 : 0)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 12)
+        .padding(.top, 10)
+        .padding(.bottom, 11)
+    }
+
+    @ViewBuilder
+    private func postAvatarView(name: String?) -> some View {
+        if let postAvatar {
+            Image(nsImage: postAvatar)
+                .resizable()
+                .interpolation(.high)
+                .aspectRatio(contentMode: .fill)
+                .frame(width: Self.postAvatarSize, height: Self.postAvatarSize)
+                .clipShape(Circle())
+                .overlay {
+                    Circle().strokeBorder(SolidWindowPalette.linkPreviewStageBorder(scheme), lineWidth: 0.5)
+                }
+        } else if let first = name?.trimmingCharacters(in: .whitespacesAndNewlines).first {
+            Text(String(first).uppercased())
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(ThemeColor.kTextSubtle)
+                .frame(width: Self.postAvatarSize, height: Self.postAvatarSize)
+                .background(ThemeColor.kBackgroundNeutral, in: Circle())
+        } else {
+            faviconView(size: Self.postAvatarSize)
+        }
+    }
+
+    @ViewBuilder
+    private func platformMark(for platform: ChatLinkService.SocialPlatform) -> some View {
+        switch platform {
+        case .x:
+            XBrandGlyph()
+                .fill(ThemeColor.kText, style: FillStyle(eoFill: true))
+                .frame(width: 15, height: 15)
+        case .weibo:
+            let accent = SolidWindowPalette.linkPlatformWeiboAccent
+            Text("微博")
+                .font(.system(size: 10.5, weight: .medium))
+                .foregroundStyle(accent)
+                .padding(.horizontal, 6)
+                .padding(.vertical, 2.5)
+                .background(
+                    accent.opacity(scheme == .dark ? 0.18 : 0.10),
+                    in: RoundedRectangle(cornerRadius: 5, style: .continuous)
+                )
+        case .xiaohongshu:
+            let accent = SolidWindowPalette.linkPlatformXiaohongshuAccent
+            Text("小红书")
+                .font(.system(size: 10.5, weight: .medium))
+                .foregroundStyle(accent)
+                .padding(.horizontal, 6)
+                .padding(.vertical, 2.5)
+                .background(
+                    accent.opacity(scheme == .dark ? 0.18 : 0.10),
+                    in: RoundedRectangle(cornerRadius: 5, style: .continuous)
+                )
+        }
+    }
+
+    private static func verifiedColor(for platform: ChatLinkService.SocialPlatform?) -> Color {
+        switch platform {
+        case .weibo: SolidWindowPalette.linkVerifiedWeiboAccent
+        default: SolidWindowPalette.linkVerifiedXAccent
+        }
+    }
+
+    static func shouldFadeExcerpt(_ text: String) -> Bool {
+        text.count > 68 || text.filter({ $0 == "\n" }).count >= 2
     }
 
     /// Compact fallback layout (Feishu style) used when no cover image is present or HTML cannot be parsed.
@@ -451,7 +732,10 @@ struct ChatLinkCard: View {
         let targetURL = url
         let cached = ChatLinkService.shared.cachedPreview(for: targetURL)
         preview = cached
-        cover = cached?.image.flatMap { ChatLinkCoverCache.shared.image(for: $0) }
+        let skipsCover = cached?.post?.prefersOverCoverImage == true
+        cover = skipsCover ? nil : cached?.image.flatMap { ChatLinkCoverCache.shared.image(for: $0) }
+        postAvatar = cached?.post?.authorAvatar.flatMap { ChatLinkCoverCache.shared.image(for: $0) }
+        postBadge = cached?.post?.badgeURL.flatMap { ChatLinkCoverCache.shared.image(for: $0) }
         if ChatLinkService.shared.hasCompletedLookup(for: targetURL) {
             loadCompleted = true
             return
@@ -497,6 +781,43 @@ struct ChatLinkCard: View {
         }
     }
 
+    private func loadPostAvatar(from imageURL: URL?) async {
+        guard let imageURL else {
+            postAvatar = nil
+            return
+        }
+        if let cached = ChatLinkCoverCache.shared.image(for: imageURL) {
+            postAvatar = cached
+            return
+        }
+        // Avatars are small (48-200px) so load directly without the illustration minimum-size gate.
+        guard let data = try? await ChatImageService.shared.imageData(from: imageURL),
+              !Task.isCancelled,
+              let decoded = NSImage(data: data) else { return }
+        ChatLinkCoverCache.shared.store(decoded, for: imageURL)
+        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.16)) {
+            postAvatar = decoded
+        }
+    }
+
+    private func loadPostBadge(from imageURL: URL?) async {
+        guard let imageURL else {
+            postBadge = nil
+            return
+        }
+        if let cached = ChatLinkCoverCache.shared.image(for: imageURL) {
+            postBadge = cached
+            return
+        }
+        guard let data = try? await ChatImageService.shared.imageData(from: imageURL),
+              !Task.isCancelled,
+              let decoded = NSImage(data: data) else { return }
+        ChatLinkCoverCache.shared.store(decoded, for: imageURL)
+        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.16)) {
+            postBadge = decoded
+        }
+    }
+
     static func fittedCoverHeight(for imageSize: NSSize, width: CGFloat) -> CGFloat {
         guard imageSize.width > 0, imageSize.height > 0 else { return coverHeight }
         let natural = (width * imageSize.height / imageSize.width).rounded()
@@ -517,7 +838,44 @@ struct ChatLinkCard: View {
     private func apply(_ incoming: ChatLinkService.Preview, completed: Bool) {
         withAnimation(reduceMotion ? nil : .easeOut(duration: 0.16)) {
             preview = incoming
+            if incoming.post?.prefersOverCoverImage == true {
+                cover = nil
+            }
             if completed { loadCompleted = true }
         }
+    }
+}
+
+/// Crisp vector glyph for the X platform brand mark inside social post preview cards.
+private struct XBrandGlyph: Shape {
+    func path(in rect: CGRect) -> Path {
+        let sx = rect.width / 24
+        let sy = rect.height / 24
+        func pt(_ x: CGFloat, _ y: CGFloat) -> CGPoint {
+            CGPoint(x: rect.minX + x * sx, y: rect.minY + y * sy)
+        }
+        var path = Path()
+        // Outer X silhouette matching the official 24x24 viewBox geometry.
+        path.move(to: pt(18.244, 2.25))
+        path.addLine(to: pt(21.552, 2.25))
+        path.addLine(to: pt(14.325, 10.51))
+        path.addLine(to: pt(22.827, 21.75))
+        path.addLine(to: pt(16.17, 21.75))
+        path.addLine(to: pt(10.956, 14.933))
+        path.addLine(to: pt(4.99, 21.75))
+        path.addLine(to: pt(1.68, 21.75))
+        path.addLine(to: pt(9.41, 12.915))
+        path.addLine(to: pt(1.254, 2.25))
+        path.addLine(to: pt(8.08, 2.25))
+        path.addLine(to: pt(12.793, 8.481))
+        path.closeSubpath()
+
+        // Inner hollow diagonal cutout (counter-clockwise so even-odd fill cuts cleanly).
+        path.move(to: pt(17.083, 19.77))
+        path.addLine(to: pt(18.916, 19.77))
+        path.addLine(to: pt(7.084, 4.126))
+        path.addLine(to: pt(5.117, 4.126))
+        path.closeSubpath()
+        return path
     }
 }
