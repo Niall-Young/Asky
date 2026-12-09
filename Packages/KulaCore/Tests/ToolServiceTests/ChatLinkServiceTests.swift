@@ -392,11 +392,255 @@ final class ChatLinkServiceTests: XCTestCase {
         let service = ChatLinkService(configuration: config, policy: PublicFetchFixture.allowing(shapeAllows: { _ in true }))
         let statusURL = URL(string: "https://weibo.com/1795353191/RuoaPxxgq")!
         let preview = try await service.preview(for: statusURL)
+        XCTAssertEqual(preview.title, "微博上的 渺渺kan世界")
         XCTAssertEqual(preview.post?.platform, .weibo)
         XCTAssertEqual(preview.post?.authorName, "渺渺kan世界")
         XCTAssertEqual(preview.post?.isVerified, true)
         XCTAssertEqual(preview.post?.authorAvatar?.absoluteString, "https://wx1.sinaimg.cn/orj480/6b02ea67ly8h30x5euur4j20u00u0gor.jpg")
         XCTAssertEqual(preview.post?.text, "爱媛果冻橙持续发货中")
+    }
+
+    func testWeiboStatusIDSupportsCommonURLShapes() {
+        XCTAssertEqual(ChatLinkService.weiboStatusID(for: URL(string: "https://weibo.com/1642909335/O1a2b3c4d")!), "O1a2b3c4d")
+        XCTAssertEqual(ChatLinkService.weiboStatusID(for: URL(string: "https://www.weibo.com/1642909335/O1a2b3c4d?refer_flag=1001030103_")!), "O1a2b3c4d")
+        XCTAssertEqual(ChatLinkService.weiboStatusID(for: URL(string: "https://weibo.com/detail/5123456789012345")!), "5123456789012345")
+        XCTAssertEqual(ChatLinkService.weiboStatusID(for: URL(string: "https://weibo.com/status/5123456789012345")!), "5123456789012345")
+        XCTAssertEqual(ChatLinkService.weiboStatusID(for: URL(string: "https://www.weibo.com/detail/RuoaPxxgq")!), "RuoaPxxgq")
+        XCTAssertEqual(ChatLinkService.weiboStatusID(for: URL(string: "https://m.weibo.cn/status/5123456789012345")!), "5123456789012345")
+        XCTAssertEqual(ChatLinkService.weiboStatusID(for: URL(string: "https://m.weibo.cn/detail/5123456789012345")!), "5123456789012345")
+        XCTAssertEqual(ChatLinkService.weiboStatusID(for: URL(string: "https://m.weibo.cn/1642909335/O1a2b3c4d")!), "O1a2b3c4d")
+        XCTAssertEqual(ChatLinkService.weiboStatusID(for: URL(string: "https://weibo.cn/1642909335/O1a2b3c4d")!), "O1a2b3c4d")
+        XCTAssertEqual(ChatLinkService.weiboStatusID(for: URL(string: "https://m.weibo.com/detail/RuoaPxxgq")!), "RuoaPxxgq")
+        XCTAssertEqual(ChatLinkService.weiboStatusID(for: URL(string: "https://weibo.cn/comment/RuoaPxxgq")!), "RuoaPxxgq")
+        XCTAssertEqual(ChatLinkService.weiboStatusID(for: URL(string: "https://m.weibo.cn/statuses/show?id=RuoaPxxgq")!), "RuoaPxxgq")
+
+        // Non-status Weibo pages remain excluded.
+        XCTAssertNil(ChatLinkService.weiboStatusID(for: URL(string: "https://weibo.com/ttarticle/p/show?id=230940123")!))
+        XCTAssertNil(ChatLinkService.weiboStatusID(for: URL(string: "https://weibo.com/u/1642909335")!))
+        XCTAssertNil(ChatLinkService.weiboStatusID(for: URL(string: "https://weibo.com/tv/show/1034:512345")!))
+        XCTAssertNil(ChatLinkService.weiboStatusID(for: URL(string: "https://weibo.com/p/100101")!))
+        XCTAssertNil(ChatLinkService.weiboStatusID(for: URL(string: "https://weibo.com/n/someone")!))
+    }
+
+    func testSinaVisitorInterstitialFilteredAndNotMarkedCompletedWhenSocialFails() async throws {
+        // Direct HTML parsing must suppress Sina Visitor System and passport visitor pages.
+        let weiboURL = URL(string: "https://weibo.com/1795353191/BlockedPost1")!
+        let visitorRedirect = URL(string: "https://passport.weibo.com/visitor/visitor?entry=miniblog&url=https%3A%2F%2Fweibo.com%2F1795353191%2FBlockedPost1")!
+        let visitorHTML = "<html><head><title>Sina Visitor System</title></head><body></body></html>"
+        let parsedSameHost = ChatLinkService.parseHTML(visitorHTML, base: weiboURL, fallbackURL: weiboURL)
+        XCTAssertNil(parsedSameHost.preview.title)
+        XCTAssertNil(parsedSameHost.preview.siteName)
+
+        let parsedRedirect = ChatLinkService.parseHTML(visitorHTML, base: visitorRedirect, fallbackURL: weiboURL)
+        XCTAssertNil(parsedRedirect.preview.title)
+        XCTAssertNil(parsedRedirect.preview.siteName)
+        XCTAssertTrue(parsedRedirect.iconURLs.isEmpty)
+
+        // When Weibo HTML is Sina Visitor System and all structured endpoints fail,
+        // compact fallback must NOT show "Sina Visitor System" and must remain retryable.
+        LinkFixtureProtocol.reset()
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [LinkFixtureProtocol.self]
+        let service = ChatLinkService(configuration: config, policy: PublicFetchFixture.allowing(shapeAllows: { _ in true }))
+        let failingURL = URL(string: "https://weibo.com/1795353191/UnavailablePost")!
+        let preview = try await service.preview(for: failingURL)
+        XCTAssertNil(preview.title)
+        XCTAssertNil(preview.post)
+        XCTAssertNotNil(preview.favicon)
+        XCTAssertFalse(service.hasCompletedLookup(for: failingURL))
+    }
+
+    func testURLPrefixedPostTextPreservedAndPureURLDiscarded() throws {
+        // Weibo post starting with a URL followed by prose must keep its text.
+        let weiboJSON = """
+        {
+          "ok": 1,
+          "data": {
+            "text": "https://github.com/org/repo 终于开源了，体验很丝滑",
+            "user": {"screen_name": "开源观察"}
+          }
+        }
+        """
+        let weiboPreview = try XCTUnwrap(ChatLinkService.parseWeiboStatusJSON(Data(weiboJSON.utf8)))
+        XCTAssertEqual(weiboPreview.post?.text, "https://github.com/org/repo 终于开源了，体验很丝滑")
+
+        // X post starting with a URL followed by a newline and commentary must keep its text.
+        let xJSON = """
+        {
+          "id_str": "2130046873268334999",
+          "text": "https://example.com/tool\\n实测非常好用的本地助手",
+          "user": {"name": "dev", "screen_name": "devhandle"}
+        }
+        """
+        let xPreview = try XCTUnwrap(ChatLinkService.parseXSyndicationJSON(Data(xJSON.utf8), fallbackHandle: "devhandle", isArticlePath: false))
+        XCTAssertEqual(xPreview.post?.text, "https://example.com/tool\n实测非常好用的本地助手")
+
+        // Pure URL-only post text must still be discarded so it degrades to compact/cover cleanly.
+        let pureURLJSON = """
+        {
+          "ok": 1,
+          "data": {
+            "text": "https://example.com/only-link",
+            "user": {"screen_name": "纯链接用户"}
+          }
+        }
+        """
+        let pureURLPreview = try XCTUnwrap(ChatLinkService.parseWeiboStatusJSON(Data(pureURLJSON.utf8)))
+        XCTAssertNil(pureURLPreview.post)
+
+        // HTML fallback with URL-prefixed description keeps post preview.
+        let xURL = URL(string: "https://x.com/devhandle/status/2130046873268334999")!
+        let html = """
+        <meta property="og:title" content="dev (@devhandle) on X">
+        <meta property="og:description" content="https://example.com/tool 实测非常好用">
+        """
+        let parsed = ChatLinkService.parseHTML(html, base: xURL, fallbackURL: xURL)
+        XCTAssertEqual(parsed.preview.post?.text, "https://example.com/tool 实测非常好用")
+    }
+
+    func testWeiboRepostRetweetedStatusAndTextRawParsing() throws {
+        // Repost with generic "转发微博" text falls back to retweeted_status content.
+        let repostJSON = """
+        {
+          "ok": 1,
+          "data": {
+            "text": "转发微博",
+            "user": {"screen_name": "转发者", "verified": false},
+            "retweeted_status": {
+              "text": "原帖发布了重要更新<br />欢迎大家体验",
+              "user": {"screen_name": "原帖作者"}
+            }
+          }
+        }
+        """
+        let repostPreview = try XCTUnwrap(ChatLinkService.parseWeiboStatusJSON(Data(repostJSON.utf8)))
+        let repost = try XCTUnwrap(repostPreview.post)
+        XCTAssertEqual(repost.platform, .weibo)
+        XCTAssertEqual(repost.authorName, "转发者")
+        XCTAssertTrue(repost.text.contains("原帖作者"))
+        XCTAssertTrue(repost.text.contains("原帖发布了重要更新\n欢迎大家体验"))
+
+        // Empty text with retweeted_status also recovers original post content.
+        let emptyRepostJSON = """
+        {
+          "ok": 1,
+          "data": {
+            "text": "",
+            "user": {"screen_name": "静默转发"},
+            "retweeted_status": {
+              "text_raw": "这是原帖的纯文本正文内容",
+              "user": {"screen_name": "内容创作者"}
+            }
+          }
+        }
+        """
+        let emptyRepost = try XCTUnwrap(ChatLinkService.parseWeiboStatusJSON(Data(emptyRepostJSON.utf8)))
+        XCTAssertEqual(emptyRepost.post?.text, "转发 @内容创作者：这是原帖的纯文本正文内容")
+
+        // Top-level text_raw works even when text is absent.
+        let textRawJSON = """
+        {
+          "ok": 1,
+          "text_raw": "通过 text_raw 字段提供的微博正文",
+          "user": {"screen_name": "网页接口用户"}
+        }
+        """
+        let rawPreview = try XCTUnwrap(ChatLinkService.parseWeiboStatusJSON(Data(textRawJSON.utf8)))
+        XCTAssertEqual(rawPreview.post?.text, "通过 text_raw 字段提供的微博正文")
+
+        // Negative ok (-100 login required) must be rejected as nil.
+        let loginRequiredJSON = #"{"ok":-100,"url":"https://weibo.com/login.php"}"#
+        XCTAssertNil(ChatLinkService.parseWeiboStatusJSON(Data(loginRequiredJSON.utf8)))
+
+        // Repost with user's own commentary appends retweeted context cleanly.
+        let commentedRepostJSON = """
+        {
+          "ok": 1,
+          "data": {
+            "text": "这个思路非常清晰",
+            "user": {"screen_name": "点评博主"},
+            "retweeted_status": {
+              "text": "原帖总结了三条架构经验",
+              "user": {"screen_name": "原帖博主"}
+            }
+          }
+        }
+        """
+        let commentedRepost = try XCTUnwrap(ChatLinkService.parseWeiboStatusJSON(Data(commentedRepostJSON.utf8)))
+        XCTAssertEqual(commentedRepost.post?.text, "这个思路非常清晰\n转发 @原帖博主：原帖总结了三条架构经验")
+
+        // Mobile Weibo SSR HTML with $render_data fallback recovers post preview when API is unavailable.
+        let mobileDetailURL = URL(string: "https://m.weibo.cn/detail/5123456789012345")!
+        let renderDataHTML = """
+        <html><head><title>微博正文</title></head><body><script>
+        var $render_data = [{"status":{"text":"来自页面 render_data 的微博正文","user":{"screen_name":"SSR作者","verified":true}}}][0] || {};
+        </script></body></html>
+        """
+        let renderParsed = ChatLinkService.parseHTML(renderDataHTML, base: mobileDetailURL, fallbackURL: mobileDetailURL)
+        XCTAssertNil(renderParsed.preview.title)
+        XCTAssertEqual(renderParsed.preview.post?.platform, .weibo)
+        XCTAssertEqual(renderParsed.preview.post?.authorName, "SSR作者")
+        XCTAssertEqual(renderParsed.preview.post?.text, "来自页面 render_data 的微博正文")
+    }
+
+    func testWeiboShowFailureFallsBackToAjaxAndExtend() async throws {
+        LinkFixtureProtocol.reset()
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [LinkFixtureProtocol.self]
+        let service = ChatLinkService(configuration: config, policy: PublicFetchFixture.allowing(shapeAllows: { _ in true }))
+
+        // Primary m.weibo.cn/statuses/show returns Sina Visitor HTML; ajax fallback succeeds.
+        let ajaxURL = URL(string: "https://weibo.com/detail/AjaxFallbackID")!
+        let ajaxPreview = try await service.preview(for: ajaxURL)
+        XCTAssertEqual(ajaxPreview.title, "微博上的 备选接口作者")
+        XCTAssertEqual(ajaxPreview.post?.platform, .weibo)
+        XCTAssertEqual(ajaxPreview.post?.text, "通过 ajax 备选接口恢复的微博正文")
+
+        // Primary and ajax both fail; m.weibo.cn/statuses/extend fallback recovers longTextContent.
+        let extendURL = URL(string: "https://m.weibo.cn/1795353191/ExtendFallbackID")!
+        let extendPreview = try await service.preview(for: extendURL)
+        XCTAssertEqual(extendPreview.post?.platform, .weibo)
+        XCTAssertEqual(extendPreview.post?.text, "通过 extend 接口恢复的长微博正文")
+    }
+
+    func testXSyndicationFailureFallsBackToFxTwitter() async throws {
+        // Tombstone or empty syndication response must not fabricate a fake preview.
+        let tombstone = #"{"__typename":"TweetTombstone"}"#
+        XCTAssertNil(ChatLinkService.parseXSyndicationJSON(Data(tombstone.utf8), fallbackHandle: "poteto", isArticlePath: false))
+        XCTAssertNil(ChatLinkService.parseXSyndicationJSON(Data("{}".utf8), fallbackHandle: "poteto", isArticlePath: false))
+
+        // End-to-end: x.com returns login title, syndication returns 404, FxTwitter succeeds.
+        LinkFixtureProtocol.reset()
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [LinkFixtureProtocol.self]
+        let service = ChatLinkService(configuration: config, policy: PublicFetchFixture.allowing(shapeAllows: { _ in true }))
+        let url = URL(string: "https://x.com/fallbackuser/status/999000111222333444")!
+        let preview = try await service.preview(for: url)
+        XCTAssertEqual(preview.title, "X 上的 Fallback Author (@fallbackuser)")
+        XCTAssertEqual(preview.post?.platform, .x)
+        XCTAssertEqual(preview.post?.authorName, "Fallback Author")
+        XCTAssertEqual(preview.post?.authorHandle, "@fallbackuser")
+        XCTAssertEqual(preview.post?.isVerified, true)
+        XCTAssertEqual(preview.post?.authorAvatar?.absoluteString, "https://pbs.twimg.com/profile_images/9/fallback_200x200.jpg")
+        XCTAssertEqual(preview.post?.text, "Recovered from FxTwitter when Syndication is unavailable.")
+
+        // FxTwitter v2 status schema and quote-only fallback also produce a PostPreview.
+        let fxV2QuoteJSON = """
+        {
+          "status": {
+            "id": "999000111222333445",
+            "text": "https://t.co/onlyquote",
+            "author": {"name": "Quoter", "screen_name": "quoter_dev", "verification": {"verified": false}},
+            "quote": {
+              "text": "Quoted thread with concrete benchmarks.",
+              "author": {"screen_name": "orig_author"}
+            }
+          }
+        }
+        """
+        let fxQuotePreview = try XCTUnwrap(ChatLinkService.parseXFxTwitterJSON(Data(fxV2QuoteJSON.utf8), fallbackHandle: "quoter_dev", isArticlePath: false))
+        XCTAssertEqual(fxQuotePreview.post?.authorName, "Quoter")
+        XCTAssertEqual(fxQuotePreview.post?.text, "引用 @orig_author：Quoted thread with concrete benchmarks.")
     }
 
     func testXiaohongshuPhotoNoteKeepsCoverAndGenericLogoFallsBackToPost() throws {
@@ -493,6 +737,11 @@ private final class LinkFixtureProtocol: URLProtocol, @unchecked Sendable {
                 respond(url: url, status: 200, mime: "image/png", body: Self.png)
                 return
             }
+            if path.contains("999000111222333444") {
+                let loginHTML = Data("<html><head><title>Log in to X</title></head><body></body></html>".utf8)
+                respond(url: url, status: 200, mime: "text/html; charset=utf-8", body: loginHTML)
+                return
+            }
             let html = Data("""
             <html><head>
             <meta property="og:title" content="X 上的 lauren (@poteto)">
@@ -505,6 +754,10 @@ private final class LinkFixtureProtocol: URLProtocol, @unchecked Sendable {
         }
 
         if host == "cdn.syndication.twimg.com" && path == "/tweet-result" {
+            if url.query?.contains("999000111222333444") == true {
+                respond(url: url, status: 404, mime: "application/json", body: Data())
+                return
+            }
             let json = Data("""
             {
               "text": "here's the last thing i'll say about software factory",
@@ -520,9 +773,50 @@ private final class LinkFixtureProtocol: URLProtocol, @unchecked Sendable {
             return
         }
 
+        if host == "api.fxtwitter.com" && path.contains("999000111222333444") {
+            let json = Data("""
+            {
+              "code": 200,
+              "message": "OK",
+              "tweet": {
+                "id": "999000111222333444",
+                "text": "Recovered from FxTwitter when Syndication is unavailable.",
+                "created_at": "Tue Dec 08 12:00:00 +0000 2026",
+                "author": {
+                  "name": "Fallback Author",
+                  "screen_name": "fallbackuser",
+                  "avatar_url": "https://pbs.twimg.com/profile_images/9/fallback_200x200.jpg",
+                  "verification": {"verified": true}
+                }
+              }
+            }
+            """.utf8)
+            respond(url: url, status: 200, mime: "application/json", body: json)
+            return
+        }
+
         if host == "weibo.com" {
             if path == "/favicon.ico" {
                 respond(url: url, status: 200, mime: "image/png", body: Self.png)
+                return
+            }
+            if path == "/ajax/statuses/show" {
+                if url.query?.contains("AjaxFallbackID") == true {
+                    let json = Data("""
+                    {
+                      "ok": 1,
+                      "text_raw": "通过 ajax 备选接口恢复的微博正文",
+                      "user": {
+                        "screen_name": "备选接口作者",
+                        "verified": true
+                      }
+                    }
+                    """.utf8)
+                    respond(url: url, status: 200, mime: "application/json", body: json)
+                    return
+                }
+                let loginRequired = Data(#"{"ok":-100,"url":"https://weibo.com/login.php"}"#.utf8)
+                respond(url: url, status: 200, mime: "application/json", body: loginRequired)
                 return
             }
             let visitorHTML = Data("<html><head><title>Sina Visitor System</title></head><body></body></html>".utf8)
@@ -531,6 +825,15 @@ private final class LinkFixtureProtocol: URLProtocol, @unchecked Sendable {
         }
 
         if host == "m.weibo.cn" && path == "/statuses/show" {
+            if url.query?.contains("UnavailablePost") == true {
+                respond(url: url, status: 200, mime: "application/json", body: Data(#"{"ok":0}"#.utf8))
+                return
+            }
+            if url.query?.contains("AjaxFallbackID") == true || url.query?.contains("ExtendFallbackID") == true {
+                let visitorHTML = Data("<html><head><title>Sina Visitor System</title></head><body></body></html>".utf8)
+                respond(url: url, status: 200, mime: "text/html; charset=utf-8", body: visitorHTML)
+                return
+            }
             let json = Data("""
             {
               "ok": 1,
@@ -546,6 +849,34 @@ private final class LinkFixtureProtocol: URLProtocol, @unchecked Sendable {
             }
             """.utf8)
             respond(url: url, status: 200, mime: "application/json", body: json)
+            return
+        }
+
+        if host == "m.weibo.cn" && path == "/statuses/extend" {
+            if url.query?.contains("ExtendFallbackID") == true {
+                let json = Data("""
+                {
+                  "ok": 1,
+                  "data": {
+                    "ok": 1,
+                    "longTextContent": "通过 extend 接口恢复的长微博正文"
+                  }
+                }
+                """.utf8)
+                respond(url: url, status: 200, mime: "application/json", body: json)
+                return
+            }
+            respond(url: url, status: 200, mime: "application/json", body: Data(#"{"ok":0}"#.utf8))
+            return
+        }
+
+        if host == "m.weibo.cn" {
+            if path == "/favicon.ico" {
+                respond(url: url, status: 200, mime: "image/png", body: Self.png)
+                return
+            }
+            let visitorHTML = Data("<html><head><title>Sina Visitor System</title></head><body></body></html>".utf8)
+            respond(url: url, status: 200, mime: "text/html; charset=utf-8", body: visitorHTML)
             return
         }
 
