@@ -116,6 +116,21 @@ struct ChatLinkCardRegression {
         precondition(ChatLinkCard.stageMode(for: snippetPreview, hasCover: true) == .cover)
         precondition(ChatLinkCard.stageMode(for: ChatLinkService.Preview(title: "仅标题"), hasCover: false) == .compact)
 
+        // Weibo posts recovered with URL-prefixed text or repost content must route to .post even when cover images exist;
+        // blocked-title-filtered Weibo fallback (title == nil, post == nil) routes cleanly to .compact.
+        let weiboPost = ChatLinkService.PostPreview(
+            platform: .weibo, authorName: "开源观察", isVerified: true,
+            text: "https://github.com/org/repo 终于开源了，体验很丝滑",
+            prefersOverCoverImage: true
+        )
+        let weiboPreview = ChatLinkService.Preview(
+            title: "微博上的 开源观察", siteName: "微博",
+            image: URL(string: "https://wx1.sinaimg.cn/large/demo.jpg"),
+            post: weiboPost
+        )
+        precondition(ChatLinkCard.stageMode(for: weiboPreview, hasCover: true) == .post(weiboPost))
+        precondition(ChatLinkCard.stageMode(for: ChatLinkService.Preview(title: nil, post: nil), hasCover: false) == .compact)
+
         renderSmokeTest()
         socialPostAndSnippetRenderTest()
         lazyVStackLifecycleTest()

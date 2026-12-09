@@ -289,8 +289,9 @@ public actor ChatLinkService {
 
         let pageResult = await htmlOutcome
         let socialPreview = await socialOutcome
+        let pageWasBlocked = pageResult?.0.isBlockedInterstitial == true
         let htmlPreview = Self.mergeSocial(socialPreview, withHTML: pageResult?.0.preview ?? Preview())
-        let discoveredIcons = pageResult?.0.iconURLs ?? []
+        let discoveredIcons = pageWasBlocked ? [] : (pageResult?.0.iconURLs ?? [])
 
         // Publish metadata to snapshot immediately if it arrived before favicon fallback completes.
         if htmlPreview.title != nil || htmlPreview.description != nil || htmlPreview.siteName != nil
@@ -311,7 +312,8 @@ public actor ChatLinkService {
             favicon = nil
         } else if let origin {
             let rootData = await speculativeRootIcon
-            favicon = await resolveFavicon(origin: origin, pageBase: pageResult?.1 ?? url,
+            let faviconBase = pageWasBlocked ? url : (pageResult?.1 ?? url)
+            favicon = await resolveFavicon(origin: origin, pageBase: faviconBase,
                                            discoveredIcons: discoveredIcons, speculativeRootIcon: rootData)
         } else {
             favicon = nil
@@ -327,7 +329,8 @@ public actor ChatLinkService {
             post: htmlPreview.post
         )
 
-        let hadAnySourceData = pageResult != nil || socialPreview != nil || favicon != nil
+        let hasUsablePage = pageResult != nil && !pageWasBlocked
+        let hadAnySourceData = hasUsablePage || socialPreview != nil || favicon != nil
         let finalPreview = snapshot.withLock { state -> Preview in
             let existing = state.previews[url]
             var merged = Self.mergeHTML(enrichedPreview, onto: existing)
@@ -335,11 +338,11 @@ public actor ChatLinkService {
             let hasContent = merged.title != nil || merged.description != nil || merged.siteName != nil
                 || merged.publishedAt != nil || merged.image != nil || merged.favicon != nil || merged.post != nil
             if hasContent {
-                // Only mark completed when we fetched the page or obtained meaningful metadata;
-                // transient failures remain retryable on later hovers.
+                // Only mark completed when we fetched a non-interstitial page or obtained meaningful metadata;
+                // transient failures and visitor/login interstitials remain retryable on later hovers.
                 Self.storePreview(merged, for: url, in: &state,
-                                  markCompleted: pageResult != nil || socialPreview != nil || merged.title != nil)
-            } else if pageResult != nil {
+                                  markCompleted: hasUsablePage || socialPreview != nil || merged.title != nil || merged.post != nil)
+            } else if hasUsablePage {
                 // Page responded cleanly with empty metadata; avoid spinning on every hover.
                 state.completed.insert(url)
             }
@@ -443,19 +446,110 @@ public actor ChatLinkService {
     /// verification badges, or clean post body text (X/Twitter posts & threads, Weibo statuses).
     private func fetchSocialPreview(for url: URL) async -> Preview? {
         if let target = Self.xStatusTarget(for: url) {
-            guard let endpoint = URL(string: "https://cdn.syndication.twimg.com/tweet-result?id=\(target.id)&lang=en&token=0"),
-                  let data = await fetchBoundedJSON(from: endpoint) else { return nil }
-            return Self.parseXSyndicationJSON(data, fallbackHandle: target.handle, isArticlePath: target.isArticlePath)
+            return await fetchXSocialPreview(target: target)
         }
         if let statusID = Self.weiboStatusID(for: url) {
-            guard let endpoint = URL(string: "https://m.weibo.cn/statuses/show?id=\(statusID)"),
-                  let data = await fetchBoundedJSON(from: endpoint, extraHeaders: [
-                    "Referer": "https://m.weibo.cn/",
-                    "X-Requested-With": "XMLHttpRequest"
-                  ]) else { return nil }
-            return Self.parseWeiboStatusJSON(data)
+            return await fetchWeiboSocialPreview(statusID: statusID)
         }
         return nil
+    }
+
+    private func fetchXSocialPreview(target: (handle: String?, id: String, isArticlePath: Bool)) async -> Preview? {
+        var primary: Preview?
+        if let endpoint = URL(string: "https://cdn.syndication.twimg.com/tweet-result?id=\(target.id)&lang=en&token=0"),
+           let data = await fetchBoundedJSON(from: endpoint) {
+            primary = Self.parseXSyndicationJSON(data, fallbackHandle: target.handle, isArticlePath: target.isArticlePath)
+            if primary?.post != nil { return primary }
+        }
+        let handleSegment = target.handle?.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? "i"
+        let fallbackEndpoints = [
+            URL(string: "https://api.fxtwitter.com/\(handleSegment)/status/\(target.id)"),
+            URL(string: "https://api.fxtwitter.com/2/status/\(target.id)")
+        ].compactMap { $0 }
+        for endpoint in fallbackEndpoints {
+            guard let data = await fetchBoundedJSON(from: endpoint),
+                  let fx = Self.parseXFxTwitterJSON(data, fallbackHandle: target.handle, isArticlePath: target.isArticlePath) else {
+                continue
+            }
+            let combined = Self.mergeSocial(fx, withHTML: primary ?? Preview())
+            if combined.post != nil { return combined }
+            if primary == nil { primary = combined }
+        }
+        return primary
+    }
+
+    private func fetchWeiboSocialPreview(statusID: String) async -> Preview? {
+        let encodedID = statusID.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? statusID
+        var best: Preview?
+
+        if let endpoint = URL(string: "https://m.weibo.cn/statuses/show?id=\(encodedID)"),
+           let data = await fetchBoundedJSON(from: endpoint, extraHeaders: [
+               "Referer": "https://m.weibo.cn/",
+               "X-Requested-With": "XMLHttpRequest"
+           ]),
+           let parsed = Self.parseWeiboStatusJSON(data) {
+            if parsed.post != nil { return parsed }
+            best = parsed
+        }
+
+        if let ajaxEndpoint = URL(string: "https://weibo.com/ajax/statuses/show?id=\(encodedID)"),
+           let data = await fetchBoundedJSON(from: ajaxEndpoint, extraHeaders: [
+               "Referer": "https://weibo.com/",
+               "X-Requested-With": "XMLHttpRequest"
+           ]),
+           let parsed = Self.parseWeiboStatusJSON(data) {
+            let combined = Self.mergeWeiboFallback(parsed, onto: best)
+            if combined.post != nil { return combined }
+            if best == nil { best = combined }
+        }
+
+        if let extendEndpoint = URL(string: "https://m.weibo.cn/statuses/extend?id=\(encodedID)"),
+           let data = await fetchBoundedJSON(from: extendEndpoint, extraHeaders: [
+               "Referer": "https://m.weibo.cn/",
+               "X-Requested-With": "XMLHttpRequest"
+           ]),
+           let parsed = Self.parseWeiboStatusJSON(data) {
+            let combined = Self.mergeWeiboFallback(parsed, onto: best)
+            if combined.post != nil { return combined }
+            if best == nil { best = combined }
+        }
+
+        return best
+    }
+
+    private static func mergeWeiboFallback(_ fallback: Preview, onto base: Preview?) -> Preview {
+        guard let base else { return fallback }
+        let mergedPost: PostPreview?
+        if let fallbackPost = fallback.post {
+            let fallbackAuthor = fallbackPost.authorName == "微博用户" ? nil : fallbackPost.authorName
+            let baseAuthor = base.post?.authorName == "微博用户" ? nil : base.post?.authorName
+            let baseTitleAuthor: String? = {
+                guard let title = base.title, title.hasPrefix("微博上的 ") else { return nil }
+                let name = String(title.dropFirst("微博上的 ".count)).trimmingCharacters(in: .whitespacesAndNewlines)
+                return name.isEmpty ? nil : name
+            }()
+            mergedPost = PostPreview(
+                platform: .weibo,
+                authorName: baseAuthor ?? fallbackAuthor ?? baseTitleAuthor ?? "微博用户",
+                authorHandle: base.post?.authorHandle ?? fallbackPost.authorHandle,
+                authorAvatar: base.post?.authorAvatar ?? fallbackPost.authorAvatar,
+                isVerified: (base.post?.isVerified == true) || fallbackPost.isVerified,
+                badgeURL: base.post?.badgeURL ?? fallbackPost.badgeURL,
+                text: fallbackPost.text,
+                prefersOverCoverImage: true
+            )
+        } else {
+            mergedPost = base.post
+        }
+        return Preview(
+            title: base.title ?? fallback.title,
+            description: fallback.description ?? base.description,
+            siteName: base.siteName ?? fallback.siteName ?? "微博",
+            publishedAt: base.publishedAt ?? fallback.publishedAt,
+            image: base.image ?? fallback.image,
+            favicon: base.favicon ?? fallback.favicon,
+            post: mergedPost
+        )
     }
 
     // MARK: - Cache Helpers
@@ -475,11 +569,11 @@ public actor ChatLinkService {
     private static func mergeSocial(_ social: Preview?, withHTML html: Preview) -> Preview {
         guard let social else { return html }
         return Preview(
-            title: html.title ?? social.title,
+            title: social.title ?? html.title,
             description: social.description ?? html.description,
-            siteName: html.siteName ?? social.siteName,
+            siteName: social.siteName ?? html.siteName,
             publishedAt: html.publishedAt ?? social.publishedAt,
-            image: html.image ?? social.image,
+            image: social.image ?? html.image,
             favicon: html.favicon ?? social.favicon,
             post: mergePost(social.post, onto: html.post)
         )
@@ -581,6 +675,7 @@ public actor ChatLinkService {
     struct ParsedPage {
         var preview: Preview
         var iconURLs: [URL]
+        var isBlockedInterstitial: Bool = false
     }
 
     private static let commentRegex = try! NSRegularExpression(pattern: #"(?is)<!--.*?-->"#)
@@ -595,11 +690,23 @@ public actor ChatLinkService {
     private static let whitespaceRegex = try! NSRegularExpression(pattern: #"\s+"#)
 
     private static let blockedTitles: Set<String> = [
-        "just a moment...", "just a moment", "attention required!", "attention required! | cloudflare",
+        "just a moment...", "just a moment", "attention required!", "attention required",
+        "attention required! | cloudflare", "one moment, please...", "checking your browser...",
         "access denied", "403 forbidden", "404 not found", "502 bad gateway", "503 service unavailable",
         "verify you are human", "are you a robot?", "robot or human?", "security check",
         "title", "untitled", "document", "loading...", "loading",
-        "安全验证", "请稍候", "请稍候...", "验证", "页面不存在", "访问被拒绝"
+        "sina visitor system", "新浪访客系统",
+        "微博", "新浪微博", "微博正文", "微博正文 - 微博",
+        "微博-随时随地发现新鲜事", "微博 - 随时随地发现新鲜事", "微博 – 随时随地发现新鲜事",
+        "微博登录", "登录 - 微博", "微博通行证", "新浪通行证",
+        "x", "twitter", "x (formerly twitter)", "log in to x", "log in / x", "sign in to x",
+        "x. it's what's happening / x", "x. it’s what’s happening / x",
+        "小红书", "小红书 - 你的生活兴趣社区", "小红书 - 你的生活指南",
+        "安全验证", "安全限制", "访问异常", "请稍候", "请稍候...", "验证", "页面不存在", "访问被拒绝"
+    ]
+
+    private static let interstitialHosts: Set<String> = [
+        "passport.weibo.com", "passport.weibo.cn", "visitor.passport.weibo.cn", "login.sina.com.cn"
     ]
 
     private static let blockedSiteNames: Set<String> = [
@@ -646,6 +753,9 @@ public actor ChatLinkService {
     }
 
     static func parseHTML(_ html: String, base: URL?, fallbackURL: URL?) -> ParsedPage {
+        if isInterstitialURL(base, original: fallbackURL) {
+            return ParsedPage(preview: Preview(), iconURLs: [], isBlockedInterstitial: true)
+        }
         let noComments = commentRegex.stringByReplacingMatches(in: html, range: NSRange(html.startIndex..., in: html), withTemplate: "")
         let jsonLD = extractJSONLD(in: noComments)
         let cleaned = stripScriptStyleRegex.stringByReplacingMatches(in: noComments, range: NSRange(noComments.startIndex..., in: noComments), withTemplate: "")
@@ -663,6 +773,9 @@ public actor ChatLinkService {
             jsonLD.title
         ]
         let title = rawTitleCandidates.lazy.compactMap { $0 }.compactMap { cleanTitle($0, url: effectiveURL) }.first
+        let sawBlockedTitle = [metas["og:title"], metas["twitter:title"], htmlTitle]
+            .compactMap { $0 }
+            .contains(where: isBlockedRawTitle)
 
         let rawSiteCandidates: [String?] = [
             metas["og:site_name"],
@@ -670,7 +783,8 @@ public actor ChatLinkService {
             jsonLD.siteName
         ]
         let explicitSite = rawSiteCandidates.lazy.compactMap { $0 }.compactMap(cleanSiteName).first
-        let siteName = explicitSite ?? (htmlTitle ?? title).flatMap { inferSiteName(fromTitle: $0, url: effectiveURL) }
+        let usableHTMLTitle = htmlTitle.flatMap { isBlockedRawTitle($0) ? nil : $0 }
+        let siteName = explicitSite ?? (usableHTMLTitle ?? title).flatMap { inferSiteName(fromTitle: $0, url: effectiveURL) }
 
         let rawDateCandidates: [String?] = [
             metas["article:published_time"],
@@ -693,15 +807,40 @@ public actor ChatLinkService {
         let rawDescription = rawDescriptionCandidates.lazy.compactMap { $0 }
             .first { cleanDescription($0, title: title, url: effectiveURL) != nil }
         let description = rawDescription.flatMap { cleanDescription($0, title: title, url: effectiveURL) }
+        let socialRawDescription = rawDescription ?? rawDescriptionCandidates.lazy.compactMap { $0 }
+            .first { !cleanPostExcerpt($0).isEmpty }
 
         let image = firstCoverImage(in: metas, jsonLD: jsonLD, base: effectiveURL)
-        let post = buildHTMLSocialPost(url: effectiveURL, title: title, rawDescription: rawDescription,
+        let post = buildHTMLSocialPost(url: effectiveURL, title: title, rawDescription: socialRawDescription,
                                        description: description, metas: metas, jsonLD: jsonLD)
+            ?? (effectiveURL.flatMap(weiboStatusID(for:)) != nil ? extractWeiboRenderDataPost(in: noComments) : nil)
 
-        let icons = base.map { extractIconURLs(in: cleaned, base: $0) } ?? []
-        return ParsedPage(preview: Preview(title: title, description: description, siteName: siteName,
+        let isBlockedInterstitial = sawBlockedTitle && title == nil && description == nil && post == nil && image == nil
+        let icons = isBlockedInterstitial ? [] : (base.map { extractIconURLs(in: cleaned, base: $0) } ?? [])
+        return ParsedPage(preview: Preview(title: title, description: description, siteName: isBlockedInterstitial ? nil : siteName,
                                            publishedAt: publishedAt, image: image, post: post),
-                          iconURLs: icons)
+                          iconURLs: icons,
+                          isBlockedInterstitial: isBlockedInterstitial)
+    }
+
+    private static func isBlockedRawTitle(_ raw: String) -> Bool {
+        let normalized = collapseWhitespace(decode(raw)).lowercased()
+        return !normalized.isEmpty && blockedTitles.contains(normalized)
+    }
+
+    private static func isInterstitialURL(_ base: URL?, original: URL?) -> Bool {
+        guard let base, let host = base.host?.lowercased() else { return false }
+        let originalHost = original?.host?.lowercased()
+        if interstitialHosts.contains(host), originalHost != host {
+            return true
+        }
+        let path = base.path.lowercased()
+        let originalPath = original?.path.lowercased() ?? ""
+        if (path.hasPrefix("/visitor/") || path.hasPrefix("/login.php") || path.hasPrefix("/i/flow/login")),
+           originalPath != path {
+            return true
+        }
+        return false
     }
 
     /// Social cover image in the order platforms publish it: Open Graph first, then Twitter cards, itemprop, then JSON-LD.
@@ -751,12 +890,24 @@ public actor ChatLinkService {
         "twitter.com", "www.twitter.com", "mobile.twitter.com", "m.twitter.com",
         "fxtwitter.com", "vxtwitter.com", "fixupx.com", "fixvx.com"
     ]
-    private static let weiboMobilePathRegex = try! NSRegularExpression(
-        pattern: #"^/(?:status|detail)/([A-Za-z0-9]+)(?:/|$)"#,
+    private static let weiboHostSet: Set<String> = [
+        "weibo.com", "www.weibo.com", "m.weibo.com", "m.weibo.cn", "weibo.cn"
+    ]
+    private static let weiboStatusSegmentPathRegex = try! NSRegularExpression(
+        pattern: #"^/(?:status(?:es)?|detail|comment)/([A-Za-z0-9]+)(?:/|$)"#,
         options: [.caseInsensitive]
     )
     private static let weiboWebPathRegex = try! NSRegularExpression(
         pattern: #"^/(\d{5,})/([A-Za-z0-9]{6,})(?:/|$)"#
+    )
+    private static let weiboAlphanumericIDRegex = try! NSRegularExpression(
+        pattern: #"^[A-Za-z0-9]{6,}$"#
+    )
+    private static let weiboRenderDataRegex = try! NSRegularExpression(
+        pattern: #"\$render_data\s*=\s*(\[[\s\S]*?\])(?:\[0\]|;|\s*\|\|)"#
+    )
+    private static let weiboRepostOnlyPrefixRegex = try! NSRegularExpression(
+        pattern: #"^(?://\s*@[^\s:：]+[:：]?\s*)+$"#
     )
     private static let xTitleHandleParenRegex = try! NSRegularExpression(
         pattern: #"^(?:X\s*上的\s*)?(.+?)\s*\(@([A-Za-z0-9_]+)\)(?:\s+on\s+X)?$"#
@@ -782,24 +933,31 @@ public actor ChatLinkService {
     }
 
     static func weiboStatusID(for url: URL) -> String? {
-        guard let host = url.host?.lowercased() else { return nil }
+        guard let host = url.host?.lowercased(), weiboHostSet.contains(host) else { return nil }
         let path = url.path
-        let ns = path as NSString
-        if host == "m.weibo.cn" || host == "weibo.cn" {
-            guard let match = weiboMobilePathRegex.firstMatch(in: path, range: NSRange(location: 0, length: ns.length)) else {
-                return nil
-            }
-            return ns.substring(with: match.range(at: 1))
+        let lower = path.lowercased()
+        if lower.hasPrefix("/ttarticle/") || lower.hasPrefix("/u/") || lower.hasPrefix("/n/")
+            || lower.hasPrefix("/p/") || lower.hasPrefix("/tv/") {
+            return nil
         }
-        if host == "weibo.com" || host == "www.weibo.com" {
-            let lower = path.lowercased()
-            if lower.hasPrefix("/ttarticle/") || lower.hasPrefix("/u/") || lower.hasPrefix("/n/")
-                || lower.hasPrefix("/p/") || lower.hasPrefix("/tv/") {
-                return nil
+        if lower == "/statuses/show" || lower == "/ajax/statuses/show" {
+            if let id = URLComponents(url: url, resolvingAgainstBaseURL: false)?
+                .queryItems?.first(where: { $0.name.lowercased() == "id" })?.value?
+                .trimmingCharacters(in: .whitespacesAndNewlines),
+               !id.isEmpty,
+               weiboAlphanumericIDRegex.firstMatch(in: id, range: NSRange(id.startIndex..., in: id)) != nil {
+                return id
             }
-            guard let match = weiboWebPathRegex.firstMatch(in: path, range: NSRange(location: 0, length: ns.length)) else {
-                return nil
+            return nil
+        }
+        let ns = path as NSString
+        if let match = weiboStatusSegmentPathRegex.firstMatch(in: path, range: NSRange(location: 0, length: ns.length)) {
+            let candidate = ns.substring(with: match.range(at: 1))
+            if candidate.lowercased() != "show" && candidate.lowercased() != "extend" {
+                return candidate
             }
+        }
+        if let match = weiboWebPathRegex.firstMatch(in: path, range: NSRange(location: 0, length: ns.length)) {
             return ns.substring(with: match.range(at: 2))
         }
         return nil
@@ -807,6 +965,7 @@ public actor ChatLinkService {
 
     static func parseXSyndicationJSON(_ data: Data, fallbackHandle: String?, isArticlePath: Bool) -> Preview? {
         guard let dict = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { return nil }
+        if dict["__typename"] as? String == "TweetTombstone" { return nil }
         let user = dict["user"] as? [String: Any]
         let authorName = (user?["name"] as? String).map { collapseWhitespace(decode($0)) }.flatMap { $0.isEmpty ? nil : $0 }
         let screenName = (user?["screen_name"] as? String).map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
@@ -830,10 +989,23 @@ public actor ChatLinkService {
             rawBody = noteText ?? (dict["text"] as? String)
         }
 
-        let cleanedBody = cleanTweetBody(rawBody ?? "", entities: dict["entities"] as? [String: Any])
+        var cleanedBody = cleanTweetBody(rawBody ?? "", entities: dict["entities"] as? [String: Any])
+        if cleanedBody.isEmpty, let quoted = dict["quoted_tweet"] as? [String: Any] {
+            let qBody = cleanTweetBody((quoted["text"] as? String) ?? "", entities: quoted["entities"] as? [String: Any])
+            if !qBody.isEmpty {
+                let qHandle = ((quoted["user"] as? [String: Any])?["screen_name"] as? String)?
+                    .trimmingCharacters(in: .whitespacesAndNewlines)
+                cleanedBody = (qHandle?.isEmpty == false)
+                    ? cleanPostExcerpt("引用 @\(qHandle!)：\(qBody)")
+                    : qBody
+            }
+        }
+
         let articleTitle = (article?["title"] as? String).map { collapseWhitespace(decode($0)) }.flatMap { $0.isEmpty ? nil : $0 }
         let articleCover = (((article?["cover_media"] as? [String: Any])?["media_info"] as? [String: Any])?["original_img_url"] as? String)
             .flatMap { resolveCoverImage($0, base: nil) }
+
+        guard !cleanedBody.isEmpty || articleTitle != nil || user != nil else { return nil }
 
         let fallbackTitle: String? = {
             if let articleTitle { return articleTitle }
@@ -863,11 +1035,84 @@ public actor ChatLinkService {
         )
     }
 
+    static func parseXFxTwitterJSON(_ data: Data, fallbackHandle: String?, isArticlePath: Bool) -> Preview? {
+        guard let root = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { return nil }
+        if let code = root["code"] as? Int, code != 200 { return nil }
+        guard let status = (root["tweet"] as? [String: Any]) ?? (root["status"] as? [String: Any]) else { return nil }
+
+        let author = status["author"] as? [String: Any]
+        let authorName = (author?["name"] as? String).map { collapseWhitespace(decode($0)) }.flatMap { $0.isEmpty ? nil : $0 }
+        let screenName = (author?["screen_name"] as? String).map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .flatMap { $0.isEmpty ? nil : $0 } ?? fallbackHandle
+        let authorHandle = screenName.map { "@\($0)" }
+        let avatarURL = (author?["avatar_url"] as? String).flatMap { resolveAvatarOrBadgeURL($0, base: nil) }
+        let verification = author?["verification"] as? [String: Any]
+        let isVerified = (verification?["verified"] as? Bool == true) || (author?["verified"] as? Bool == true)
+        let createdAt = (status["created_at"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
+
+        let article = status["article"] as? [String: Any]
+        let isArticle = isArticlePath || article != nil
+        let rawBody: String? = isArticle
+            ? ((article?["preview_text"] as? String) ?? (status["text"] as? String))
+            : (status["text"] as? String)
+
+        var cleanedBody = cleanTweetBody(rawBody ?? "", entities: nil)
+        if cleanedBody.isEmpty, let quote = status["quote"] as? [String: Any] {
+            let qBody = cleanTweetBody((quote["text"] as? String) ?? "", entities: nil)
+            if !qBody.isEmpty {
+                let qHandle = ((quote["author"] as? [String: Any])?["screen_name"] as? String)?
+                    .trimmingCharacters(in: .whitespacesAndNewlines)
+                cleanedBody = (qHandle?.isEmpty == false)
+                    ? cleanPostExcerpt("引用 @\(qHandle!)：\(qBody)")
+                    : qBody
+            }
+        }
+
+        let articleTitle = (article?["title"] as? String).map { collapseWhitespace(decode($0)) }.flatMap { $0.isEmpty ? nil : $0 }
+        let articleCover = (((article?["cover_media"] as? [String: Any])?["media_info"] as? [String: Any])?["original_img_url"] as? String)
+            .flatMap { resolveCoverImage($0, base: nil) }
+
+        guard !cleanedBody.isEmpty || articleTitle != nil || author != nil else { return nil }
+
+        let fallbackTitle: String? = {
+            if let articleTitle { return articleTitle }
+            if let authorName, let authorHandle { return "X 上的 \(authorName) (\(authorHandle))" }
+            if let authorHandle { return "X 上的 \(authorHandle)" }
+            return nil
+        }()
+
+        guard !cleanedBody.isEmpty || fallbackTitle != nil else { return nil }
+        let post: PostPreview? = cleanedBody.isEmpty ? nil : PostPreview(
+            platform: .x,
+            authorName: authorName ?? screenName,
+            authorHandle: authorHandle,
+            authorAvatar: avatarURL,
+            isVerified: isVerified,
+            badgeURL: nil,
+            text: cleanedBody,
+            prefersOverCoverImage: !isArticle
+        )
+        return Preview(
+            title: fallbackTitle,
+            description: cleanedBody.isEmpty ? nil : String(cleanedBody.prefix(240)),
+            siteName: "X",
+            publishedAt: createdAt?.isEmpty == false ? createdAt : nil,
+            image: articleCover,
+            post: post
+        )
+    }
+
     static func parseWeiboStatusJSON(_ data: Data) -> Preview? {
         guard let root = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { return nil }
-        if let ok = root["ok"] as? Int, ok == 0 { return nil }
+        if let ok = root["ok"] as? Int, ok <= 0 { return nil }
         let payload = (root["data"] as? [String: Any]) ?? root
-        let user = payload["user"] as? [String: Any]
+        if let innerOK = payload["ok"] as? Int, innerOK <= 0 { return nil }
+        return parseWeiboStatusPayload(payload)
+    }
+
+    private static func parseWeiboStatusPayload(_ payload: [String: Any]) -> Preview? {
+        let retweeted = payload["retweeted_status"] as? [String: Any]
+        let user = (payload["user"] as? [String: Any]) ?? (retweeted?["user"] as? [String: Any])
         let authorName = (user?["screen_name"] as? String).map { collapseWhitespace(decode($0)) }.flatMap { $0.isEmpty ? nil : $0 }
         let weiboBase = URL(string: "https://m.weibo.cn/")
         let avatarURL = [user?["avatar_hd"] as? String, user?["profile_image_url"] as? String]
@@ -875,16 +1120,28 @@ public actor ChatLinkService {
             .compactMap { resolveAvatarOrBadgeURL($0, base: weiboBase) }
             .first
         let isVerified = (user?["verified"] as? Bool == true) || ((user?["verified_type"] as? Int ?? -1) >= 0)
-        let longText = (payload["longText"] as? [String: Any])?["longTextContent"] as? String
-        let rawText = longText ?? (payload["text"] as? String) ?? ""
-        let cleanedBody = cleanWeiboHTMLText(rawText)
-        let createdAt = (payload["created_at"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
 
-        var coverURL: URL?
-        if let pics = payload["pics"] as? [[String: Any]], let first = pics.first {
-            let picRaw = ((first["large"] as? [String: Any])?["url"] as? String) ?? (first["url"] as? String)
-            coverURL = picRaw.flatMap { resolveCoverImage($0, base: nil) }
+        let ownBody = extractWeiboBody(from: payload)
+        let retweetedBody = retweeted.map(extractWeiboBody(from:)) ?? ""
+        let retweetedAuthor = ((retweeted?["user"] as? [String: Any])?["screen_name"] as? String)
+            .map { collapseWhitespace(decode($0)) }.flatMap { $0.isEmpty ? nil : $0 }
+
+        let cleanedBody: String
+        if !retweetedBody.isEmpty && (ownBody.isEmpty || isGenericWeiboRepostText(ownBody)) {
+            if let retweetedAuthor {
+                cleanedBody = cleanPostExcerpt("转发 @\(retweetedAuthor)：\(retweetedBody)")
+            } else {
+                cleanedBody = retweetedBody
+            }
+        } else if !ownBody.isEmpty && !retweetedBody.isEmpty && !ownBody.contains(String(retweetedBody.prefix(16))) {
+            let quotePrefix = retweetedAuthor.map { "转发 @\($0)：" } ?? "转发："
+            cleanedBody = cleanPostExcerpt("\(ownBody)\n\(quotePrefix)\(retweetedBody)")
+        } else {
+            cleanedBody = ownBody
         }
+
+        let createdAt = (payload["created_at"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let coverURL = firstWeiboPicURL(in: payload) ?? retweeted.flatMap(firstWeiboPicURL(in:))
 
         let title = authorName.map { "微博上的 \($0)" }
         guard !cleanedBody.isEmpty || title != nil else { return nil }
@@ -906,6 +1163,55 @@ public actor ChatLinkService {
             image: coverURL,
             post: post
         )
+    }
+
+    private static func extractWeiboBody(from status: [String: Any]) -> String {
+        if let longText = (status["longText"] as? [String: Any])?["longTextContent"] as? String {
+            let cleaned = cleanWeiboHTMLText(longText)
+            if !cleaned.isEmpty { return cleaned }
+        }
+        if let longTextContent = status["longTextContent"] as? String {
+            let cleaned = cleanWeiboHTMLText(longTextContent)
+            if !cleaned.isEmpty { return cleaned }
+        }
+        if let htmlText = status["text"] as? String {
+            let cleaned = cleanWeiboHTMLText(htmlText)
+            if !cleaned.isEmpty { return cleaned }
+        }
+        if let rawText = status["text_raw"] as? String {
+            let cleaned = cleanPostExcerpt(rawText)
+            if !cleaned.isEmpty { return cleaned }
+        }
+        return ""
+    }
+
+    private static func isGenericWeiboRepostText(_ text: String) -> Bool {
+        let stripped = text.trimmingCharacters(in: CharacterSet.whitespacesAndNewlines.union(CharacterSet(charactersIn: ".。!！~～")))
+        if stripped.isEmpty { return true }
+        let lower = stripped.lowercased()
+        if ["转发微博", "轉發微博", "转发", "轉發", "repost", "repost weibo"].contains(lower) {
+            return true
+        }
+        return weiboRepostOnlyPrefixRegex.firstMatch(in: stripped, range: NSRange(stripped.startIndex..., in: stripped)) != nil
+    }
+
+    private static func firstWeiboPicURL(in payload: [String: Any]) -> URL? {
+        guard let pics = payload["pics"] as? [[String: Any]], let first = pics.first else { return nil }
+        let picRaw = ((first["large"] as? [String: Any])?["url"] as? String) ?? (first["url"] as? String)
+        return picRaw.flatMap { resolveCoverImage($0, base: nil) }
+    }
+
+    private static func extractWeiboRenderDataPost(in html: String) -> PostPreview? {
+        guard html.contains("$render_data"),
+              let match = weiboRenderDataRegex.firstMatch(in: html, range: NSRange(html.startIndex..., in: html)),
+              let range = Range(match.range(at: 1), in: html),
+              let data = String(html[range]).data(using: .utf8),
+              let array = (try? JSONSerialization.jsonObject(with: data)) as? [[String: Any]],
+              let first = array.first,
+              let status = first["status"] as? [String: Any] else {
+            return nil
+        }
+        return parseWeiboStatusPayload(status)?.post
     }
 
     private static func buildHTMLSocialPost(url: URL?, title: String?, rawDescription: String?,
@@ -1014,8 +1320,17 @@ public actor ChatLinkService {
         ).trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { return "" }
         let lower = text.lowercased()
-        if lower.hasPrefix("http://") || lower.hasPrefix("https://") || blockedTitles.contains(lower) { return "" }
+        if isOnlyURLs(text) || blockedTitles.contains(lower) { return "" }
         return String(text.prefix(420))
+    }
+
+    private static func isOnlyURLs(_ text: String) -> Bool {
+        let tokens = text.split(whereSeparator: \.isWhitespace)
+        guard !tokens.isEmpty else { return false }
+        return tokens.allSatisfy { token in
+            let lower = token.lowercased()
+            return lower.hasPrefix("http://") || lower.hasPrefix("https://")
+        }
     }
 
     /// Cover images stay on public http(s) and skip vector icons and tracking beacons.
@@ -1205,7 +1520,7 @@ public actor ChatLinkService {
         let text = collapseWhitespace(decode(raw))
         guard !text.isEmpty else { return nil }
         let lower = text.lowercased()
-        if lower.hasPrefix("http://") || lower.hasPrefix("https://") { return nil }
+        if isOnlyURLs(text) { return nil }
         if let url, lower == url.absoluteString.lowercased() { return nil }
         if blockedTitles.contains(lower) { return nil }
         return text
@@ -1215,7 +1530,7 @@ public actor ChatLinkService {
         let text = collapseWhitespace(decode(raw))
         guard !text.isEmpty else { return nil }
         let lower = text.lowercased()
-        if lower.hasPrefix("http://") || lower.hasPrefix("https://") { return nil }
+        if isOnlyURLs(text) { return nil }
         if let url, lower == url.absoluteString.lowercased() { return nil }
         if let title, lower == title.lowercased() { return nil }
         if blockedTitles.contains(lower) { return nil }
