@@ -3,6 +3,7 @@ import AgentHost
 import LocalStore
 import SwiftUI
 import Contracts
+import Theme
 import ToolService
 
 @main
@@ -191,12 +192,84 @@ enum AgentReplyRegression {
         print("Composer focus regression passed: initial show, close+reopen, visible re-show, quote focus, quoteExpanded=\(quoteExpandedY), singleLine=\(singleLineY), scrolled=\(scrolledY), multiline=\(multilineY), cleared=\(clearedY)")
     }
 
-    static func composerListEditingRegression(app: AppModel) async throws {
+    static func composerListEditingRegression(app: AppModel, capturePrefix: String? = nil) async throws {
         // 1. Pure list parser & editor unit checks.
         precondition(ComposerListEditing.parseLines(in: "---\n**bold**\n1.5\n15【标题】").isEmpty,
                      "Non-list syntax must not parse as list items")
         precondition(ComposerListEditing.parseLines(in: "```markdown\n- code\n1. code\n```").isEmpty,
                      "Lines inside fenced code blocks must not parse as list items")
+
+        // 1b. Pure link parser unit checks (bare URLs, Markdown links, CJK/punctuation, code exclusions, lists).
+        let weiboURL = "https://weibo.com/2639597515/RuOJKeAhf"
+        let bareOnly = ComposerLinkParsing.parseLinks(in: weiboURL)
+        precondition(bareOnly == [ComposerLinkMatch(range: NSRange(location: 0, length: (weiboURL as NSString).length), kind: .bareURL)],
+                     "Bare URL should parse cleanly: \(bareOnly)")
+
+        let cjkAdjacent = "看\(weiboURL)真不错"
+        let cjkMatches = ComposerLinkParsing.parseLinks(in: cjkAdjacent)
+        precondition(cjkMatches.count == 1 && (cjkAdjacent as NSString).substring(with: cjkMatches[0].range) == weiboURL,
+                     "Bare URL adjacent to CJK must not swallow Chinese text: \(cjkMatches)")
+
+        let balancedParen = "(https://en.wikipedia.org/wiki/Swift_(programming_language))."
+        let parenMatches = ComposerLinkParsing.parseLinks(in: balancedParen)
+        precondition(parenMatches.count == 1
+                     && (balancedParen as NSString).substring(with: parenMatches[0].range) == "https://en.wikipedia.org/wiki/Swift_(programming_language)",
+                     "Balanced URL parens must stay intact while trailing punctuation and unmatched ')' are stripped: \(parenMatches)")
+
+        let trailingPunct = "Visit https://example.com/path?a=1&b=2! Next, https://example.org/x; done."
+        let punctMatches = ComposerLinkParsing.parseLinks(in: trailingPunct)
+        precondition(punctMatches.count == 2
+                     && (trailingPunct as NSString).substring(with: punctMatches[0].range) == "https://example.com/path?a=1&b=2"
+                     && (trailingPunct as NSString).substring(with: punctMatches[1].range) == "https://example.org/x",
+                     "Trailing punctuation must be stripped from bare URLs: \(punctMatches)")
+
+        precondition(ComposerLinkParsing.parseLinks(in: "https:// http://. foohttps://example.com ![img](https://example.com/a.png)").isEmpty,
+                     "Invalid URLs, embedded identifiers, and Markdown images must not parse as links")
+
+        let mdLink = "[微博](\(weiboURL)) 和 [Swift](https://en.wikipedia.org/wiki/Swift_(programming_language))"
+        let mdMatches = ComposerLinkParsing.parseLinks(in: mdLink)
+        precondition(mdMatches.count == 2, "Expected 2 Markdown link matches, got \(mdMatches)")
+        if case .markdown(let labelRange, let urlRange) = mdMatches[0].kind {
+            precondition((mdLink as NSString).substring(with: labelRange) == "微博"
+                         && (mdLink as NSString).substring(with: urlRange) == weiboURL,
+                         "Unexpected first Markdown link subranges")
+        } else {
+            preconditionFailure("Expected Markdown link kind for first match")
+        }
+        if case .markdown(let labelRange, let urlRange) = mdMatches[1].kind {
+            precondition((mdLink as NSString).substring(with: labelRange) == "Swift"
+                         && (mdLink as NSString).substring(with: urlRange) == "https://en.wikipedia.org/wiki/Swift_(programming_language)",
+                         "Unexpected second Markdown link subranges")
+        } else {
+            preconditionFailure("Expected Markdown link kind for second match")
+        }
+
+        let codeExcluded = """
+        ```
+        - fenced
+        https://fenced.example
+        [fenced](https://fenced.example)
+        ```
+        ~~~
+        - tilde
+        https://tilde.example
+        ~~~
+        `https://inline.example` ``[inline](https://inline.example)`` https://visible.example
+        """
+        let codeMatches = ComposerLinkParsing.parseLinks(in: codeExcluded)
+        precondition(codeMatches.count == 1
+                     && (codeExcluded as NSString).substring(with: codeMatches[0].range) == "https://visible.example",
+                     "Fenced and inline code must be excluded from link parsing: \(codeMatches)")
+
+        let unclosedFence = "```\n- item\nhttps://unclosed.example"
+        precondition(ComposerListEditing.parseLines(in: unclosedFence).isEmpty
+                     && ComposerLinkParsing.parseLinks(in: unclosedFence).isEmpty,
+                     "Unclosed code fences must suppress list and link styling")
+
+        let listWithLinks = "- https://example.com\n- [说明](https://example.org)\n- [ ] https://task.example"
+        let listWithLinksMatches = ComposerLinkParsing.parseLinks(in: listWithLinks)
+        precondition(listWithLinksMatches.count == 3,
+                     "Links on unordered and task list lines must all parse cleanly: \(listWithLinksMatches)")
 
         // Unordered list continuation, mid-line split, nested outdent, and top-level exit.
         let ulContinue = ComposerListEditing.handleNewline(in: "- 第一项", selectedRange: NSRange(location: 5, length: 0))!
@@ -314,7 +387,231 @@ enum AgentReplyRegression {
         sendKey("\u{7f}", keyCode: 51)
         precondition(model.draft == "1. 第一步\n2. 第二步\n", "Backspace right after empty ordered marker must remove marker, got \(model.draft.debugDescription)")
 
-        print("Composer list editing regression passed: unordered/ordered/task continuation, Tab/Shift+Tab nesting, renumbering, Backspace exit, and hanging indent")
+        // 3. Unordered bullet rendering, nesting levels, task/ordered preservation, and bitmap drawing verification.
+        window.appearance = NSAppearance(named: .aqua)
+        try await Task.sleep(for: .milliseconds(250))
+
+        func setEditorText(_ text: String) {
+            editor.selectAll(nil)
+            editor.insertText(text, replacementRange: editor.selectedRange())
+        }
+
+        setEditorText("- 一级\n  * 二级\n    + 三级\n- [ ] 任务\n1. 有序")
+        try await Task.sleep(for: .milliseconds(120))
+        precondition(model.draft == "- 一级\n  * 二级\n    + 三级\n- [ ] 任务\n1. 有序",
+                     "Underlying draft must remain canonical Markdown without attachment placeholders: \(model.draft.debugDescription)")
+        precondition(!editor.string.contains("\u{FFFC}"), "Composer textStorage must never contain attachment placeholders")
+
+        let bulletNS = storage.string as NSString
+        let level1Loc = bulletNS.range(of: "- 一级").location
+        let level2Loc = bulletNS.range(of: "* 二级").location
+        let level3Loc = bulletNS.range(of: "+ 三级").location
+        let taskLoc = bulletNS.range(of: "- [ ] 任务").location
+        let orderedLoc = bulletNS.range(of: "1. 有序").location
+
+        precondition((storage.attribute(ComposerTextAttributes.unorderedBullet, at: level1Loc, effectiveRange: nil) as? ChatListBullet) == .disc,
+                     "Top-level unordered marker must render as .disc bullet")
+        precondition((storage.attribute(.foregroundColor, at: level1Loc, effectiveRange: nil) as? NSColor) == .clear,
+                     "Top-level unordered marker glyph must be transparent while bullet draws")
+        precondition((storage.attribute(ComposerTextAttributes.unorderedBullet, at: level2Loc, effectiveRange: nil) as? ChatListBullet) == .circle,
+                     "Second-level unordered marker must render as .circle bullet")
+        precondition((storage.attribute(ComposerTextAttributes.unorderedBullet, at: level3Loc, effectiveRange: nil) as? ChatListBullet) == .square,
+                     "Third-level unordered marker must render as .square bullet")
+        precondition(storage.attribute(ComposerTextAttributes.unorderedBullet, at: taskLoc, effectiveRange: nil) == nil,
+                     "Task list marker must not be replaced with an unordered bullet")
+        precondition(storage.attribute(ComposerTextAttributes.unorderedBullet, at: orderedLoc, effectiveRange: nil) == nil,
+                     "Ordered list marker must not be replaced with an unordered bullet")
+
+        // Verify Tab / Shift+Tab updates bullet level dynamically.
+        editor.setSelectedRange(NSRange(location: level1Loc + 2, length: 0))
+        sendKey("\t", keyCode: 48)
+        try await Task.sleep(for: .milliseconds(60))
+        let indentedLoc = (storage.string as NSString).range(of: "- 一级").location
+        precondition((storage.attribute(ComposerTextAttributes.unorderedBullet, at: indentedLoc, effectiveRange: nil) as? ChatListBullet) == .circle,
+                     "Tab indenting top-level item must upgrade bullet to .circle")
+        sendKey("\u{19}", keyCode: 48, modifiers: [.shift])
+        try await Task.sleep(for: .milliseconds(60))
+        let outdentedLoc = (storage.string as NSString).range(of: "- 一级").location
+        precondition((storage.attribute(ComposerTextAttributes.unorderedBullet, at: outdentedLoc, effectiveRange: nil) as? ChatListBullet) == .disc,
+                     "Shift+Tab outdenting must restore bullet to .disc")
+
+        // Verify bullet glyph drawing actually paints visible pixels for an empty `- ` line.
+        setEditorText("- ")
+        try await Task.sleep(for: .milliseconds(100))
+        editor.layoutSubtreeIfNeeded()
+        guard let rep = editor.bitmapImageRepForCachingDisplay(in: editor.bounds) else {
+            preconditionFailure("Expected bitmap representation for composer bullet rendering check")
+        }
+        editor.cacheDisplay(in: editor.bounds, to: rep)
+        var opaquePixels = 0
+        for y in 0..<rep.pixelsHigh {
+            for x in 0..<min(rep.pixelsWide, 60) {
+                if let px = rep.colorAt(x: x, y: y), px.alphaComponent > 0.1 {
+                    opaquePixels += 1
+                }
+            }
+        }
+        precondition(opaquePixels >= 8,
+                     "Expected drawn unordered bullet pixels for '- ', found only \(opaquePixels)")
+
+        // 4. Bare URL + Markdown link + unordered list coexistence and light/dark color updates.
+        let mixedDraft = "\(weiboURL)\n- [说明](https://example.com) 和 https://example.org。"
+        setEditorText(mixedDraft)
+        try await Task.sleep(for: .milliseconds(120))
+        precondition(model.draft == mixedDraft, "Mixed draft must preserve canonical text")
+
+        let lightLinkColor = ThemeColor.kTextLink.nsColor(for: .light)
+        let darkLinkColor = ThemeColor.kTextLink.nsColor(for: .dark)
+        let lightBodyColor = ThemeColor.kText.nsColor(for: .light)
+        let lightSubtleColor = ThemeColor.kTextSubtle.nsColor(for: .light)
+
+        let mixedNS = storage.string as NSString
+        let bareLine1Range = mixedNS.range(of: weiboURL)
+        let bulletLine2Loc = mixedNS.range(of: "- [说明]").location
+        let mdOpenLoc = mixedNS.range(of: "[说明]").location
+        let mdLabelRange = mixedNS.range(of: "说明")
+        let mdURLRange = mixedNS.range(of: "https://example.com")
+        let bareLine2Range = mixedNS.range(of: "https://example.org")
+        let trailingPeriodLoc = NSMaxRange(bareLine2Range)
+
+        func assertLinkColors(link expectedLink: NSColor, body expectedBody: NSColor, subtle expectedSubtle: NSColor, label: String) {
+            precondition((storage.attribute(.foregroundColor, at: bareLine1Range.location, effectiveRange: nil) as? NSColor) == expectedLink,
+                         "[\(label)] Bare URL must use kTextLink")
+            precondition((storage.attribute(.underlineStyle, at: bareLine1Range.location, effectiveRange: nil) as? Int) == NSUnderlineStyle.single.rawValue,
+                         "[\(label)] Bare URL must be underlined")
+            precondition(storage.attribute(.link, at: bareLine1Range.location, effectiveRange: nil) == nil,
+                         "[\(label)] Composer links must not attach .link attribute so normal click editing stays uninterrupted")
+            precondition((storage.attribute(ComposerTextAttributes.unorderedBullet, at: bulletLine2Loc, effectiveRange: nil) as? ChatListBullet) == .disc,
+                         "[\(label)] Unordered list bullet on link line must stay intact")
+            precondition((storage.attribute(.foregroundColor, at: mdOpenLoc, effectiveRange: nil) as? NSColor) == expectedSubtle,
+                         "[\(label)] Markdown link delimiter '[' must use kTextSubtle")
+            precondition((storage.attribute(.foregroundColor, at: mdLabelRange.location, effectiveRange: nil) as? NSColor) == expectedLink,
+                         "[\(label)] Markdown link label must use kTextLink")
+            precondition((storage.attribute(.underlineStyle, at: mdLabelRange.location, effectiveRange: nil) as? Int) == NSUnderlineStyle.single.rawValue,
+                         "[\(label)] Markdown link label must be underlined")
+            precondition((storage.attribute(.foregroundColor, at: mdURLRange.location, effectiveRange: nil) as? NSColor) == expectedLink,
+                         "[\(label)] Markdown link URL must use kTextLink")
+            precondition((storage.attribute(.foregroundColor, at: bareLine2Range.location, effectiveRange: nil) as? NSColor) == expectedLink,
+                         "[\(label)] Second bare URL on list line must use kTextLink")
+            precondition((storage.attribute(.foregroundColor, at: trailingPeriodLoc, effectiveRange: nil) as? NSColor) == expectedBody,
+                         "[\(label)] Trailing Chinese period after URL must stay body text color")
+            precondition((storage.attribute(.underlineStyle, at: trailingPeriodLoc, effectiveRange: nil) as? Int ?? 0) == 0,
+                         "[\(label)] Trailing Chinese period must not be underlined")
+        }
+
+        assertLinkColors(link: lightLinkColor, body: lightBodyColor, subtle: lightSubtleColor, label: "light")
+
+        // Switch appearance to dark and back to light.
+        window.appearance = NSAppearance(named: .darkAqua)
+        try await Task.sleep(for: .milliseconds(250))
+        assertLinkColors(
+            link: darkLinkColor,
+            body: ThemeColor.kText.nsColor(for: .dark),
+            subtle: ThemeColor.kTextSubtle.nsColor(for: .dark),
+            label: "dark"
+        )
+
+        if let capturePrefix, let surface = window.contentView {
+            for (name, appearance) in [("light", NSAppearance.Name.aqua), ("dark", .darkAqua)] {
+                window.appearance = NSAppearance(named: appearance)
+                try await Task.sleep(for: .milliseconds(300))
+                surface.layoutSubtreeIfNeeded()
+                if let rep = surface.bitmapImageRepForCachingDisplay(in: surface.bounds) {
+                    surface.cacheDisplay(in: surface.bounds, to: rep)
+                    if let png = rep.representation(using: .png, properties: [:]) {
+                        try png.write(to: URL(filePath: "\(capturePrefix)-\(name).png"))
+                    }
+                }
+            }
+        }
+
+        window.appearance = NSAppearance(named: .aqua)
+        try await Task.sleep(for: .milliseconds(250))
+        assertLinkColors(link: lightLinkColor, body: lightBodyColor, subtle: lightSubtleColor, label: "light-restored")
+
+        // 5. Real-time editing fallback, no typing-attribute leakage, code exclusion, Undo/Redo, and IME safety.
+        setEditorText("https://example.com")
+        try await Task.sleep(for: .milliseconds(80))
+        precondition((editor.typingAttributes[.foregroundColor] as? NSColor) == lightBodyColor
+                     && editor.typingAttributes[.underlineStyle] == nil,
+                     "Typing attributes at end of bare URL must stay body text color without underline")
+        editor.insertText(" 后续正文", replacementRange: editor.selectedRange())
+        try await Task.sleep(for: .milliseconds(80))
+        let afterURLTextLoc = (storage.string as NSString).range(of: "后续正文").location
+        precondition((storage.attribute(.foregroundColor, at: afterURLTextLoc, effectiveRange: nil) as? NSColor) == lightBodyColor
+                     && (storage.attribute(.underlineStyle, at: afterURLTextLoc, effectiveRange: nil) as? Int ?? 0) == 0,
+                     "Plain text typed after a URL must not inherit link color or underline")
+
+        // Breaking URL syntax removes link styling immediately.
+        setEditorText("https://example.com")
+        try await Task.sleep(for: .milliseconds(60))
+        editor.insertText("", replacementRange: NSRange(location: 8, length: 11)) // -> "https://"
+        try await Task.sleep(for: .milliseconds(60))
+        precondition((storage.attribute(.foregroundColor, at: 0, effectiveRange: nil) as? NSColor) == lightBodyColor
+                     && (storage.attribute(.underlineStyle, at: 0, effectiveRange: nil) as? Int ?? 0) == 0,
+                     "Broken URL must revert to plain body styling")
+
+        // Removing the space after `- ` reverts bullet to plain `-` and restores Undo/Redo cleanly.
+        editor.undoManager?.removeAllActions()
+        setEditorText("- 列表项")
+        try await Task.sleep(for: .milliseconds(60))
+        precondition((storage.attribute(ComposerTextAttributes.unorderedBullet, at: 0, effectiveRange: nil) as? ChatListBullet) == .disc,
+                     "Expected bullet before removing space")
+        editor.setSelectedRange(NSRange(location: 1, length: 1))
+        editor.deleteBackward(nil) // removes space -> "-列表项"
+        try await Task.sleep(for: .milliseconds(60))
+        precondition(model.draft == "-列表项", "Expected '-列表项' after deleting marker space, got \(model.draft.debugDescription)")
+        precondition(storage.attribute(ComposerTextAttributes.unorderedBullet, at: 0, effectiveRange: nil) == nil
+                     && (storage.attribute(.foregroundColor, at: 0, effectiveRange: nil) as? NSColor) == lightBodyColor,
+                     "Deleting space after '-' must revert bullet to plain visible '-'")
+        let revertedPara = storage.attribute(.paragraphStyle, at: 0, effectiveRange: nil) as? NSParagraphStyle
+        precondition((revertedPara?.headIndent ?? 0) == 0, "Non-list line must clear hanging indent")
+
+        editor.undoManager?.undo()
+        try await Task.sleep(for: .milliseconds(60))
+        precondition(model.draft == "- 列表项"
+                     && (storage.attribute(ComposerTextAttributes.unorderedBullet, at: 0, effectiveRange: nil) as? ChatListBullet) == .disc,
+                     "Undo must restore unordered bullet rendering")
+        editor.undoManager?.redo()
+        try await Task.sleep(for: .milliseconds(60))
+        precondition(model.draft == "-列表项"
+                     && storage.attribute(ComposerTextAttributes.unorderedBullet, at: 0, effectiveRange: nil) == nil,
+                     "Redo must re-apply plain '-' fallback")
+
+        // Code fence and inline code suppress both bullet and link rendering live in the editor.
+        setEditorText("```\n- code\nhttps://example.com\n```\n`https://inline.example`")
+        try await Task.sleep(for: .milliseconds(80))
+        let codeNS = storage.string as NSString
+        let fencedDashLoc = codeNS.range(of: "- code").location
+        let fencedURLLoc = codeNS.range(of: "https://example.com").location
+        let inlineURLLoc = codeNS.range(of: "https://inline.example").location
+        precondition(storage.attribute(ComposerTextAttributes.unorderedBullet, at: fencedDashLoc, effectiveRange: nil) == nil,
+                     "Fenced '- code' must not render as a bullet")
+        precondition((storage.attribute(.foregroundColor, at: fencedURLLoc, effectiveRange: nil) as? NSColor) == lightBodyColor,
+                     "Fenced URL must not highlight as a link")
+        precondition((storage.attribute(.foregroundColor, at: inlineURLLoc, effectiveRange: nil) as? NSColor) == lightBodyColor,
+                     "Inline-code URL must not highlight as a link")
+
+        // IME marked text after an unordered bullet must keep bullet intact and commit cleanly.
+        setEditorText("- ")
+        try await Task.sleep(for: .milliseconds(60))
+        editor.setMarkedText("nihao", selectedRange: NSRange(location: 5, length: 0),
+                             replacementRange: NSRange(location: NSNotFound, length: 0))
+        precondition(editor.hasMarkedText(), "Expected active IME marked text after bullet")
+        let imeRect = editor.firstRect(forCharacterRange: editor.markedRange(), actualRange: nil)
+        precondition(imeRect.height > 0 && window.frame.insetBy(dx: -20, dy: -20).intersects(imeRect),
+                     "IME candidate rect after unordered bullet must stay valid inside window: \(imeRect)")
+        precondition((storage.attribute(ComposerTextAttributes.unorderedBullet, at: 0, effectiveRange: nil) as? ChatListBullet) == .disc,
+                     "Unordered bullet must remain intact during IME composition")
+        editor.insertText("你好", replacementRange: editor.markedRange())
+        try await Task.sleep(for: .milliseconds(80))
+        precondition(!editor.hasMarkedText() && model.draft == "- 你好",
+                     "IME commit after bullet must produce '- 你好', got \(model.draft.debugDescription)")
+        precondition((storage.attribute(ComposerTextAttributes.unorderedBullet, at: 0, effectiveRange: nil) as? ChatListBullet) == .disc
+                     && (storage.attribute(.foregroundColor, at: 2, effectiveRange: nil) as? NSColor) == lightBodyColor,
+                     "Committed IME text after bullet must keep bullet and normal body color")
+
+        print("Composer list editing regression passed: unordered bullets, bare/Markdown links, code exclusions, light/dark updates, editing/Undo/IME, and hanging indent")
     }
 
     static func userMessageMarkdownRegression(app: AppModel, capturePrefix: String? = nil) async throws {
@@ -5552,7 +5849,9 @@ enum AgentReplyRegression {
             return
         }
         if CommandLine.arguments.contains("--composer-list-editing") {
-            try await composerListEditingRegression(app: app)
+            let captureIdx = CommandLine.arguments.firstIndex(of: "--capture-prefix").map { $0 + 1 }
+            let capturePrefix = captureIdx.flatMap { $0 < CommandLine.arguments.count ? CommandLine.arguments[$0] : nil }
+            try await composerListEditingRegression(app: app, capturePrefix: capturePrefix)
             return
         }
         if CommandLine.arguments.contains("--user-message-markdown") {

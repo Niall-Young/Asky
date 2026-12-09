@@ -35,6 +35,15 @@ struct ComposerListEdit: Equatable, Sendable {
     let selectedRange: NSRange
 }
 
+struct ComposerParsedLine: Equatable, Sendable {
+    /// UTF-16 range of the line excluding trailing newline characters.
+    let contentRange: NSRange
+    /// UTF-16 range of the line including trailing newline characters.
+    let fullRange: NSRange
+    let inCodeFence: Bool
+    let list: ComposerListLine?
+}
+
 /// Pure Markdown list parser and editing engine for `ComposerTextEditor`.
 /// Keeps underlying text as canonical Markdown (`- `, `1. `, `- [ ] `) while providing
 /// auto-continuation, exit/outdent on empty items, Backspace cleanup, Tab nesting, and renumbering.
@@ -49,6 +58,17 @@ enum ComposerListEditing {
         let lineEnding: String
         let inCodeFence: Bool
         let list: ComposerListLine?
+    }
+
+    static func parseDocumentLines(in text: String) -> [ComposerParsedLine] {
+        records(in: text).map {
+            ComposerParsedLine(
+                contentRange: $0.range,
+                fullRange: $0.fullRange,
+                inCodeFence: $0.inCodeFence,
+                list: $0.list
+            )
+        }
     }
 
     static func parseLines(in text: String) -> [ComposerListLine] {
