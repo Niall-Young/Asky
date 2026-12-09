@@ -474,30 +474,21 @@ struct ChatLinkCard: View {
                     .font(.system(size: 13.5))
                     .foregroundStyle(ThemeColor.kText)
                     .lineSpacing(3)
-                    .lineLimit(5)
+                    .lineLimit(7)
                     .multilineTextAlignment(.leading)
                     .fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
             .padding(.horizontal, 12)
             .padding(.top, 11)
-            .padding(.bottom, 12)
+            .padding(.bottom, Self.stageBottomPadding(fades: shouldFade))
             .frame(width: stageWidth, alignment: .topLeading)
             .frame(maxHeight: Self.coverHeight, alignment: .topLeading)
+            .clipped()
             .background(stageFill)
             .overlay(alignment: .bottom) {
                 if shouldFade {
-                    LinearGradient(
-                        stops: [
-                            .init(color: stageFill.opacity(0), location: 0),
-                            .init(color: stageFill.opacity(0.72), location: 0.65),
-                            .init(color: stageFill, location: 1)
-                        ],
-                        startPoint: .top,
-                        endPoint: .bottom
-                    )
-                    .frame(height: 36)
-                    .allowsHitTesting(false)
+                    stageBottomFade(fill: stageFill, height: 44)
                 }
             }
             .clipShape(stageShape)
@@ -534,30 +525,21 @@ struct ChatLinkCard: View {
                     .font(.system(size: 13))
                     .foregroundStyle(ThemeColor.kText)
                     .lineSpacing(3.5)
-                    .lineLimit(5)
+                    .lineLimit(7)
                     .multilineTextAlignment(.leading)
                     .fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
             .padding(.horizontal, 12)
             .padding(.top, 11)
-            .padding(.bottom, 12)
+            .padding(.bottom, Self.stageBottomPadding(fades: shouldFade))
             .frame(width: stageWidth, alignment: .topLeading)
             .frame(maxHeight: Self.coverHeight, alignment: .topLeading)
+            .clipped()
             .background(stageFill)
             .overlay(alignment: .bottom) {
                 if shouldFade {
-                    LinearGradient(
-                        stops: [
-                            .init(color: stageFill.opacity(0), location: 0),
-                            .init(color: stageFill.opacity(0.72), location: 0.65),
-                            .init(color: stageFill, location: 1)
-                        ],
-                        startPoint: .top,
-                        endPoint: .bottom
-                    )
-                    .frame(height: 34)
-                    .allowsHitTesting(false)
+                    stageBottomFade(fill: stageFill, height: 42)
                 }
             }
             .clipShape(stageShape)
@@ -662,6 +644,26 @@ struct ChatLinkCard: View {
 
     static func shouldFadeExcerpt(_ text: String) -> Bool {
         text.count > 68 || text.filter({ $0 == "\n" }).count >= 2
+    }
+
+    static func stageBottomPadding(fades: Bool) -> CGFloat {
+        fades ? 0 : 12
+    }
+
+    private func stageBottomFade(fill: Color, height: CGFloat) -> some View {
+        LinearGradient(
+            stops: [
+                .init(color: fill.opacity(0), location: 0),
+                .init(color: fill.opacity(0.32), location: 0.35),
+                .init(color: fill.opacity(0.84), location: 0.72),
+                .init(color: fill, location: 0.96),
+                .init(color: fill, location: 1)
+            ],
+            startPoint: .top,
+            endPoint: .bottom
+        )
+        .frame(height: height)
+        .allowsHitTesting(false)
     }
 
     /// Compact fallback layout (Feishu style) used when no cover image is present or HTML cannot be parsed.

@@ -130,6 +130,8 @@ struct ChatLinkCardRegression {
         )
         precondition(ChatLinkCard.stageMode(for: weiboPreview, hasCover: true) == .post(weiboPost))
         precondition(ChatLinkCard.stageMode(for: ChatLinkService.Preview(title: nil, post: nil), hasCover: false) == .compact)
+        precondition(ChatLinkCard.stageBottomPadding(fades: true) == 0)
+        precondition(ChatLinkCard.stageBottomPadding(fades: false) == 12)
 
         renderSmokeTest()
         socialPostAndSnippetRenderTest()

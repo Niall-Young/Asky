@@ -601,6 +601,19 @@ final class ChatLinkServiceTests: XCTestCase {
         let extendPreview = try await service.preview(for: extendURL)
         XCTAssertEqual(extendPreview.post?.platform, .weibo)
         XCTAssertEqual(extendPreview.post?.text, "通过 extend 接口恢复的长微博正文")
+
+        // Celebrity accounts embed large star_page blobs (> 256 KB) in m.weibo.cn/statuses/show.
+        // The JSON budget must accept them so author name and avatar are preserved instead of
+        // degrading to statuses/extend ("微博用户" without avatar).
+        let starPageURL = URL(string: "https://weibo.com/2639597515/StarPageLargeID")!
+        let starPagePreview = try await service.preview(for: starPageURL)
+        XCTAssertEqual(starPagePreview.title, "微博上的 西城男孩WestLife")
+        XCTAssertEqual(starPagePreview.post?.platform, .weibo)
+        XCTAssertEqual(starPagePreview.post?.authorName, "西城男孩WestLife")
+        XCTAssertEqual(starPagePreview.post?.authorAvatar?.absoluteString,
+                       "https://wx1.sinaimg.cn/orj480/9d550fcbly8gxemb4cyuzj20go0go42d.jpg")
+        XCTAssertEqual(starPagePreview.post?.isVerified, true)
+        XCTAssertEqual(starPagePreview.post?.text, "后台忙得停不下来！\nIt's all go go go backstage")
     }
 
     func testXSyndicationFailureFallsBackToFxTwitter() async throws {
@@ -834,6 +847,26 @@ private final class LinkFixtureProtocol: URLProtocol, @unchecked Sendable {
                 respond(url: url, status: 200, mime: "text/html; charset=utf-8", body: visitorHTML)
                 return
             }
+            if url.query?.contains("StarPageLargeID") == true {
+                let padding = String(repeating: "x", count: 360 * 1024)
+                let json = Data("""
+                {
+                  "ok": 1,
+                  "data": {
+                    "text": "后台忙得停不下来！<br />It's all go go go backstage",
+                    "user": {
+                      "screen_name": "西城男孩WestLife",
+                      "avatar_hd": "https://wx1.sinaimg.cn/orj480/9d550fcbly8gxemb4cyuzj20go0go42d.jpg",
+                      "profile_image_url": "https://tvax1.sinaimg.cn/crop.0.0.600.600.180/9d550fcbly8gxemb4cyuzj20go0go42d.jpg",
+                      "verified": true
+                    },
+                    "star_page": {"blob": "\(padding)"}
+                  }
+                }
+                """.utf8)
+                respond(url: url, status: 200, mime: "application/json", body: json)
+                return
+            }
             let json = Data("""
             {
               "ok": 1,
@@ -853,7 +886,7 @@ private final class LinkFixtureProtocol: URLProtocol, @unchecked Sendable {
         }
 
         if host == "m.weibo.cn" && path == "/statuses/extend" {
-            if url.query?.contains("ExtendFallbackID") == true {
+            if url.query?.contains("ExtendFallbackID") == true || url.query?.contains("StarPageLargeID") == true {
                 let json = Data("""
                 {
                   "ok": 1,

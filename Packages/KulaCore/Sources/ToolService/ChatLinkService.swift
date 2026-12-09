@@ -78,6 +78,9 @@ public actor ChatLinkService {
     private static let maxPreviewCache = 256
     private static let maxFaviconCache = 128
     private static let maxHeadBytes = 256 * 1024
+    /// Structured social JSON responses (notably Weibo `m.weibo.cn/statuses/show` for celebrity accounts
+    /// with embedded `star_page` payloads) regularly exceed 350 KB; keep JSON bounded at 2 MB.
+    private static let maxJSONBytes = 2 * 1024 * 1024
     private static let maxFaviconBytes = 256 * 1024
     private static let browserUserAgent = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15"
     private static let htmlAccept = "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"
@@ -428,7 +431,7 @@ public actor ChatLinkService {
 
     private func fetchBoundedJSON(from url: URL, extraHeaders: [String: String] = [:]) async -> Data? {
         guard ChatImageService.supports(url), (try? policy.validate(url)) != nil else { return nil }
-        var request = URLRequest(url: url, timeoutInterval: 5)
+        var request = URLRequest(url: url, timeoutInterval: 8)
         request.setValue(Self.browserUserAgent, forHTTPHeaderField: "User-Agent")
         request.setValue("application/json,text/plain;q=0.9,*/*;q=0.8", forHTTPHeaderField: "Accept")
         request.setValue(Self.acceptLanguage, forHTTPHeaderField: "Accept-Language")
@@ -436,8 +439,9 @@ public actor ChatLinkService {
             request.setValue(value, forHTTPHeaderField: field)
         }
         request = request.stamped(PublicFetchStamp(policy: policy, transfer: transfer,
-                                                   maxBodyBytes: Self.maxHeadBytes, timeout: .seconds(6)))
-        guard let (data, _) = try? await streamDelegate.fetch(request: request, on: session, kind: .json(maxBytes: Self.maxHeadBytes)),
+                                                   maxBodyBytes: Self.maxJSONBytes, timeout: .seconds(8),
+                                                   acceptsCompression: true))
+        guard let (data, _) = try? await streamDelegate.fetch(request: request, on: session, kind: .json(maxBytes: Self.maxJSONBytes)),
               !data.isEmpty else { return nil }
         return data
     }
@@ -1115,7 +1119,11 @@ public actor ChatLinkService {
         let user = (payload["user"] as? [String: Any]) ?? (retweeted?["user"] as? [String: Any])
         let authorName = (user?["screen_name"] as? String).map { collapseWhitespace(decode($0)) }.flatMap { $0.isEmpty ? nil : $0 }
         let weiboBase = URL(string: "https://m.weibo.cn/")
-        let avatarURL = [user?["avatar_hd"] as? String, user?["profile_image_url"] as? String]
+        let avatarURL = [
+            user?["avatar_hd"] as? String,
+            user?["avatar_large"] as? String,
+            user?["profile_image_url"] as? String
+        ]
             .compactMap { $0 }
             .compactMap { resolveAvatarOrBadgeURL($0, base: weiboBase) }
             .first
