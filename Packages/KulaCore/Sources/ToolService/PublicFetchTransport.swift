@@ -209,12 +209,15 @@ public struct PublicFetchAttempt: Sendable, Equatable {
     public let proxy: PublicFetchProxyHop?
     public let maxBodyBytes: Int
     public let timeout: Duration
+    /// When true, advertises `gzip, deflate` and lets libcurl transparently decompress the stream
+    /// while `maxBodyBytes` continues to bound the decompressed payload.
+    public let acceptsCompression: Bool
     /// Test-only trust anchor; `nil` keeps the system trust store.
     public let caBundlePath: String?
 
     public init(url: URL, method: String = "GET", headers: [String: String] = [:], body: Data? = nil,
                 address: ResolvedAddress, proxy: PublicFetchProxyHop? = nil, maxBodyBytes: Int,
-                timeout: Duration, caBundlePath: String? = nil) {
+                timeout: Duration, acceptsCompression: Bool = false, caBundlePath: String? = nil) {
         self.url = url
         self.method = method
         self.headers = headers
@@ -223,6 +226,7 @@ public struct PublicFetchAttempt: Sendable, Equatable {
         self.proxy = proxy
         self.maxBodyBytes = maxBodyBytes
         self.timeout = timeout
+        self.acceptsCompression = acceptsCompression
         self.caBundlePath = caBundlePath
     }
 }
@@ -378,8 +382,10 @@ private final class CurlRun: @unchecked Sendable {
         try apply(asky_curl_set_no_signal(handle, 1))
         try apply(asky_curl_set_path_as_is(handle, 1))
         try apply(asky_curl_set_protocols(handle, "http,https"))
-        // Identity encoding keeps the streamed bytes readable without a decompressor.
-        try apply(asky_curl_set_accept_encoding(handle, "identity"))
+        // Identity keeps raw bytes untouched for existing callers; opt-in gzip/deflate lets libcurl
+        // decompress transparently while `maxBodyBytes` still bounds the decompressed output.
+        let encoding = attempt.acceptsCompression ? "gzip, deflate" : "identity"
+        try apply(asky_curl_set_accept_encoding(handle, encoding))
 
         let milliseconds = Int(max(1, attempt.timeout.components.seconds * 1000
                                   + attempt.timeout.components.attoseconds / 1_000_000_000_000_000))
@@ -520,6 +526,17 @@ private final class CurlRun: @unchecked Sendable {
                 fields[name] = value
             }
         }
+        if attempt.acceptsCompression {
+            let contentEncodingKey = fields.keys.first { $0.lowercased() == "content-encoding" }
+            if let key = contentEncodingKey,
+               let raw = fields[key]?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased(),
+               ["gzip", "x-gzip", "deflate"].contains(raw) {
+                fields.removeValue(forKey: key)
+                if let lengthKey = fields.keys.first(where: { $0.lowercased() == "content-length" }) {
+                    fields.removeValue(forKey: lengthKey)
+                }
+            }
+        }
         guard let response = HTTPURLResponse(url: attempt.url, statusCode: status, httpVersion: "HTTP/1.1",
                                              headerFields: fields) else { return }
         let streams = streamsBody(response)
@@ -609,6 +626,7 @@ public struct PublicFetchStamp: Sendable {
     public let maxBodyBytes: Int
     public let timeout: Duration
     public let maxRedirects: Int
+    public let acceptsCompression: Bool
     public let caBundlePath: String?
 
     public init(policy: PublicFetchPolicy = .shared,
@@ -617,6 +635,7 @@ public struct PublicFetchStamp: Sendable {
                 maxBodyBytes: Int = 12 * 1024 * 1024,
                 timeout: Duration = .seconds(20),
                 maxRedirects: Int = 5,
+                acceptsCompression: Bool = false,
                 caBundlePath: String? = nil) {
         self.policy = policy
         self.transfer = transfer
@@ -624,6 +643,7 @@ public struct PublicFetchStamp: Sendable {
         self.maxBodyBytes = maxBodyBytes
         self.timeout = timeout
         self.maxRedirects = maxRedirects
+        self.acceptsCompression = acceptsCompression
         self.caBundlePath = caBundlePath
     }
 }
@@ -703,6 +723,7 @@ enum PublicFetchExchange {
                                                  headers: request.allHTTPHeaderFields ?? [:],
                                                  body: request.httpBody, address: address, proxy: proxy,
                                                  maxBodyBytes: stamp.maxBodyBytes, timeout: remaining,
+                                                 acceptsCompression: stamp.acceptsCompression,
                                                  caBundlePath: stamp.caBundlePath)
                 // A hop this exchange is about to follow must not leak its body to the caller.
                 let follows: @Sendable (HTTPURLResponse) -> Bool = { response in

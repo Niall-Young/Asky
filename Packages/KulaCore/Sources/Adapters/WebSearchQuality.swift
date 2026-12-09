@@ -8,15 +8,20 @@ struct WebSearchQuality {
     let query: String
     let terms: [String]
     let domains: [String]
+    let excludedDomains: [String]
     let subjects: [String]
     private let calendarTerms: Set<String>
     private let comparison: Bool
+    private let wantsLLMsTxt: Bool
 
     init(query: String) {
         self.query = query
         comparison = query.range(of: #"(?i)\b(?:vs|versus|compare|comparison|OR)\b|对比|比较"#, options: .regularExpression) != nil
-        domains = Self.matches(#"(?i)(?:^|\s)site:([a-z0-9.-]+)"#, query).map { $0.lowercased() }
-        var withoutSites = query.replacingOccurrences(of: #"(?i)(?:^|\s)site:[a-z0-9.-]+"#, with: " ", options: .regularExpression)
+        wantsLLMsTxt = query.lowercased().contains("llms")
+        excludedDomains = Self.matches(#"(?i)(?:^|\s)-site:([a-z0-9.-]+)"#, query).map { $0.lowercased() }
+        var withoutSites = query.replacingOccurrences(of: #"(?i)(?:^|\s)-site:[a-z0-9.-]+"#, with: " ", options: .regularExpression)
+        domains = Self.matches(#"(?i)(?:^|\s)site:([a-z0-9.-]+)"#, withoutSites).map { $0.lowercased() }
+        withoutSites = withoutSites.replacingOccurrences(of: #"(?i)(?:^|\s)site:[a-z0-9.-]+"#, with: " ", options: .regularExpression)
         withoutSites = withoutSites
             .replacingOccurrences(of: #"(?i)\b[a-z0-9-]+(?:\.[a-z0-9-]+)*\.[a-z]{2,}\b"#, with: " ", options: .regularExpression)
             .replacingOccurrences(of: #"(?i)\b(?:january|february|march|april|may|june|july|august|september|october|november|december)\s+\d{1,2}\b"#, with: " ", options: .regularExpression)
@@ -51,6 +56,12 @@ struct WebSearchQuality {
     func relevant(_ result: JSONValue) -> Bool { rejectionReason(result) == nil }
 
     func rejectionReason(_ result: JSONValue) -> String? {
+        if !excludedDomains.isEmpty,
+           let value = result["url"]?.stringValue,
+           let host = URL(string: value)?.host?.lowercased(),
+           excludedDomains.contains(where: { host == $0 || host.hasSuffix("." + $0) }) {
+            return "excluded_site"
+        }
         if !domains.isEmpty {
             guard let value = result["url"]?.stringValue, let host = URL(string: value)?.host?.lowercased(),
                   domains.contains(where: { host == $0 || host.hasSuffix("." + $0) }) else { return "outside_site_scope" }
@@ -73,6 +84,75 @@ struct WebSearchQuality {
         if subjects.isEmpty && !terms.isEmpty && matched.isEmpty { return "no_keyword_overlap" }
         return nil
     }
+
+    /// Positive tier penalty applied during ranking to demote content farms, JS-challenge shells, and llms.txt dumps.
+    func rankPenalty(for result: JSONValue) -> Int {
+        var penalty = 0
+        if let rawURL = result["url"]?.stringValue, let url = URL(string: rawURL) {
+            let host = (url.host ?? "").lowercased()
+            let targeted = !domains.isEmpty && domains.contains(where: { host == $0 || host.hasSuffix("." + $0) })
+            if !targeted && Self.defaultDemoteHosts.contains(where: { host == $0 || host.hasSuffix("." + $0) }) {
+                penalty += 2
+            }
+            let path = url.path.lowercased()
+            if !wantsLLMsTxt && !targeted && (path.hasSuffix("/llms.txt") || path.hasSuffix("/llms-full.txt") || path.hasSuffix("/llms-small.txt")) {
+                penalty += 2
+            }
+        }
+        if Self.isShellText(result["title"]?.stringValue ?? "") {
+            penalty += 3
+        } else if Self.isShellText(result["snippet"]?.stringValue ?? "") {
+            penalty += 1
+        }
+        return penalty
+    }
+
+    /// Canonicalizes URLs across providers so tracking parameters, http/https, and www. do not create duplicate hits.
+    static func normalizedDedupURL(_ rawURL: String) -> String {
+        guard var components = URLComponents(string: rawURL.trimmingCharacters(in: .whitespacesAndNewlines)),
+              var host = components.host?.lowercased() else {
+            return rawURL.trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        if host.hasPrefix("www.") { host = String(host.dropFirst(4)) }
+        components.scheme = "https"
+        components.host = host
+        components.fragment = nil
+        if components.path.count > 1 && components.path.hasSuffix("/") {
+            components.path.removeLast()
+        }
+        if let items = components.queryItems {
+            let filtered = items.filter { item in
+                let name = item.name.lowercased()
+                return !name.hasPrefix("utm_") && !trackingQueryParams.contains(name)
+            }
+            components.queryItems = filtered.isEmpty ? nil : filtered
+        }
+        return components.string ?? rawURL
+    }
+
+    static func isShellText(_ text: String) -> Bool {
+        let norm = text.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            .trimmingCharacters(in: CharacterSet(charactersIn: ".!… "))
+        return !norm.isEmpty && shellTexts.contains(norm)
+    }
+
+    private static let defaultDemoteHosts: [String] = [
+        "csdn.net", "jb51.net", "codenong.com", "iter01.com",
+        "programmersought.com", "codeleading.com", "developpaper.com", "twblogs.net"
+    ]
+
+    private static let trackingQueryParams: Set<String> = [
+        "fbclid", "gclid", "mc_cid", "mc_eid", "ref", "spm", "from"
+    ]
+
+    private static let shellTexts: Set<String> = [
+        "loading", "loading please wait", "please wait", "just a moment", "one moment please",
+        "redirecting", "attention required cloudflare", "checking your browser before accessing",
+        "checking if the site connection is secure",
+        "verifying you are human this may take a few seconds",
+        "enable javascript and cookies to continue", "javascript is required",
+        "请稍候", "加载中", "正在加载"
+    ]
 
     private static func facet(_ term: String) -> [String]? {
         facets.first { $0.contains(term) }

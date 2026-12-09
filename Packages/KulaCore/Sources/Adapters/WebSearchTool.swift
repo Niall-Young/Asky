@@ -11,7 +11,7 @@ public struct WebSearchTool: ToolAdapter {
     }
     public var executionTimeout: Duration? { .seconds(140) }
     public var definition: ToolDefinition {
-        ToolDefinition(name: "web_search", summary: CoreLocalization.text("搜索公开网页，直接调用免 Key 的 Parallel / Exa / Keenable 工具。返回来源链接、较长正文摘录、status、missingTerms 和 attempts；关键词覆盖不是事实核实。工具已自动换源，失败或限流时不要反复提交同组查询。需要页面正文时调用 web_read_page，不使用浏览器"),
+        ToolDefinition(name: "web_search", summary: CoreLocalization.text("搜索公开网页，直接调用免 Key 的 Parallel / Exa / Keenable / AnySearch 工具。返回来源链接、较长正文摘录、status、missingTerms 和 attempts；关键词覆盖不是事实核实。工具已自动换源与去噪排序，失败或限流时不要反复提交同组查询。需要页面正文时调用 web_read_page，不使用浏览器"),
             inputSchema: Args.schema(["query": Args.stringProp, "count": ["type": "integer", "minimum": 1, "maximum": 10]], required: ["query"]),
             source: .web, effect: .read, confirmation: .never, externallyExposable: false)
     }
@@ -43,13 +43,14 @@ public struct WebSearchTool: ToolAdapter {
                 let args: JSONValue = provider == .parallel
                     ? ["objective": .string(query), "search_queries": [.string(query)], "session_id": .string(FreeWebMCP.sessionID)]
                     : ["query": .string(query), "objective": .string(query), "numResults": .number(Double(max(count, 5)))]
-                let response = try await call(provider, provider == .parallel ? "web_search" : provider == .exa ? "web_search_exa" : "search", args)
+                let toolName = provider == .parallel ? "web_search" : provider == .exa ? "web_search_exa" : "search"
+                let response = try await call(provider, toolName, args)
                 let candidates = try FreeWebMCP.searchResults(response, provider: provider)
                 var accepted: [JSONValue] = [], rejected: [JSONValue] = []
                 for candidate in candidates {
                     let reason = quality.rejectionReason(candidate)
                     // Exact keyword coverage is a diagnostic, not a semantic search veto.
-                    if reason == "outside_site_scope" || reason == "navigation_page" {
+                    if reason == "outside_site_scope" || reason == "excluded_site" || reason == "navigation_page" {
                         rejected.append(["url": candidate["url"] ?? .null, "reason": .string(reason!)])
                     } else { accepted.append(candidate) }
                 }
@@ -59,7 +60,10 @@ public struct WebSearchTool: ToolAdapter {
                     "resultCount": .number(Double(candidates.count)), "acceptedCount": .number(Double(accepted.count)),
                     "missingTerms": .array(missing.map(JSONValue.string)), "rejected": .array(rejected)])
                 for candidate in accepted {
-                    if let url = candidate["url"]?.stringValue, seen.insert(url).inserted { results.append(candidate) }
+                    if let url = candidate["url"]?.stringValue,
+                       seen.insert(WebSearchQuality.normalizedDedupURL(url)).inserted {
+                        results.append(candidate)
+                    }
                 }
                 if !accepted.isEmpty && missing.isEmpty && accepted.contains(where: quality.relevant) { break }
             } catch {
@@ -67,10 +71,10 @@ public struct WebSearchTool: ToolAdapter {
                 await coordinator.record(error, provider: provider)
             }
         }
-        // Prefer a complete identity in one source; retain partial sources for the agent to assess.
+        // Prefer a complete identity in one source while demoting content farms and challenge shells.
         results = results.enumerated().sorted { a, b in
-            let x = quality.matchedTerms(in: [a.element]).count + (quality.relevant(a.element) ? 1000 : 0)
-            let y = quality.matchedTerms(in: [b.element]).count + (quality.relevant(b.element) ? 1000 : 0)
+            let x = quality.matchedTerms(in: [a.element]).count + (quality.relevant(a.element) ? 1000 : 0) - quality.rankPenalty(for: a.element) * 10
+            let y = quality.matchedTerms(in: [b.element]).count + (quality.relevant(b.element) ? 1000 : 0) - quality.rankPenalty(for: b.element) * 10
             return x == y ? a.offset < b.offset : x > y
         }.map(\.element)
         let selected = Array(results.prefix(count))
@@ -81,7 +85,7 @@ public struct WebSearchTool: ToolAdapter {
         if selected.isEmpty {
             status = failures.isEmpty ? "no_relevant_results" : failures.contains { $0["status"]?.stringValue == "rate_limited" } ? "rate_limited" : "unavailable"
         } else { status = covered ? "matched" : "partial" }
-        return ["query": .string(query), "provider": .string("Parallel / Exa / Keenable"),
+        return ["query": .string(query), "provider": .string("Parallel / Exa / Keenable / AnySearch"),
             "cached": false, "coalesced": false,
             "reason": .string(selected.isEmpty ? (failures.isEmpty ? "no_accepted_results" : "sources_unavailable") : covered ? "query_terms_covered" : "incomplete_coverage"),
             "status": .string(status), "quality": .string(selected.isEmpty ? "unknown" : covered ? "matched" : "partial"),

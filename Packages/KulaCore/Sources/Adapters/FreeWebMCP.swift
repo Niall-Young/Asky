@@ -4,12 +4,14 @@ import Contracts
 /// Calls existing hosted tools. There is deliberately no credential, billing, OAuth,
 /// subprocess, browser, package installation, or developer-owned proxy path.
 enum FreeWebProvider: String, CaseIterable, Sendable {
-    case parallel = "Parallel", exa = "Exa", keenable = "Keenable"
+    case parallel = "Parallel", exa = "Exa", keenable = "Keenable", anysearch = "AnySearch", jina = "Jina"
     var endpoint: URL {
         switch self {
         case .parallel: URL(string: "https://search.parallel.ai/mcp")!
         case .exa: URL(string: "https://mcp.exa.ai/mcp")!
         case .keenable: URL(string: "https://api.keenable.ai")!
+        case .anysearch: URL(string: "https://api.anysearch.com")!
+        case .jina: URL(string: "https://r.jina.ai")!
         }
     }
 }
@@ -66,6 +68,14 @@ enum FreeWebMCP {
             let request = try keenableRequest(name: name, arguments: arguments)
             return try await send(session, request, id: nil, stage: name, notification: false).0
         }
+        if provider == .anysearch {
+            let request = try anysearchRequest(name: name, arguments: arguments)
+            return try await sendAnySearch(session, request, stage: name)
+        }
+        if provider == .jina {
+            let request = try jinaRequest(arguments: arguments)
+            return try await sendJina(session, request, fallbackURL: arguments["urls"]?.arrayValue?.first?.stringValue ?? "")
+        }
         let initialized = try await send(session, request(provider: provider, payload: [
             "jsonrpc": "2.0", "id": 1, "method": "initialize", "params": [
                 "protocolVersion": .string(protocolVersion), "capabilities": [:],
@@ -120,6 +130,141 @@ enum FreeWebMCP {
         request.setValue("Asky", forHTTPHeaderField: "X-Keenable-Title")
         request.setValue("Asky/1.0", forHTTPHeaderField: "User-Agent")
         return request
+    }
+
+    static func anysearchRequest(name: String, arguments: JSONValue) throws -> URLRequest {
+        var url = FreeWebProvider.anysearch.endpoint
+        let body: JSONValue
+        if name == "search" {
+            url.append(path: "v1/search")
+            body = ["query": arguments["query"] ?? "", "limit": arguments["numResults"] ?? 5]
+        } else {
+            guard let page = arguments["urls"]?.arrayValue?.first?.stringValue, publicURL(page) != nil else {
+                throw FreeWebFailure(status: "unavailable", message: "Invalid page URL", stage: name)
+            }
+            url.append(path: "v1/extract")
+            body = ["urls": [.string(page)]]
+        }
+        var request = URLRequest(url: url, timeoutInterval: 15)
+        request.httpMethod = "POST"
+        request.httpBody = body.canonicalData()
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.setValue("Asky/1.0", forHTTPHeaderField: "User-Agent")
+        return request
+    }
+
+    static func jinaRequest(arguments: JSONValue) throws -> URLRequest {
+        guard let page = arguments["urls"]?.arrayValue?.first?.stringValue, publicURL(page) != nil,
+              let url = URL(string: "https://r.jina.ai/" + page) else {
+            throw FreeWebFailure(status: "unavailable", message: "Invalid page URL", stage: "jina")
+        }
+        var request = URLRequest(url: url, timeoutInterval: 15)
+        request.httpMethod = "GET"
+        request.setValue("text/markdown, text/plain;q=0.9", forHTTPHeaderField: "Accept")
+        request.setValue("markdown", forHTTPHeaderField: "X-Return-Format")
+        request.setValue("Asky/1.0", forHTTPHeaderField: "User-Agent")
+        return request
+    }
+
+    private static func sendAnySearch(_ session: URLSession, _ request: URLRequest, stage: String) async throws -> JSONValue {
+        let (bytes, response) = try await session.bytes(for: request)
+        guard let http = response as? HTTPURLResponse else {
+            throw FreeWebFailure(status: "unavailable", message: "No HTTP response", stage: stage)
+        }
+        let reqID = http.value(forHTTPHeaderField: "X-Request-ID")
+        let retryAfter = retryDelay(http.value(forHTTPHeaderField: "Retry-After"))
+        // Never surface raw 402 bodies from AnySearch: anonymous 402 responses may contain auto-generated credentials.
+        if !(200..<300).contains(http.statusCode) {
+            let status = (http.statusCode == 429 || http.statusCode == 402) ? "rate_limited" : "unavailable"
+            let message: String
+            switch http.statusCode {
+            case 402: message = "AnySearch anonymous daily quota exhausted"
+            case 429: message = "AnySearch rate limited"
+            default: message = "AnySearch HTTP \(http.statusCode)"
+            }
+            var failure = FreeWebFailure(status: status, message: message, stage: stage,
+                                         httpStatus: http.statusCode, retryAfter: retryAfter)
+            failure.requestID = reqID
+            throw failure
+        }
+        var data = Data()
+        for try await byte in bytes {
+            try Task.checkCancellation()
+            guard data.count < 2_097_152 else {
+                throw FreeWebFailure(status: "unavailable", message: "Response exceeds 2 MiB", stage: stage)
+            }
+            data.append(byte)
+        }
+        guard let value = try? JSONDecoder().decode(JSONValue.self, from: data) else {
+            throw FreeWebFailure(status: "unavailable", message: "Invalid JSON response", stage: stage)
+        }
+        if let code = value["code"]?.numberValue, code != 0 {
+            throw FreeWebFailure(status: "unavailable", message: "AnySearch API error code=\(Int(code))", stage: stage)
+        }
+        return value
+    }
+
+    private static func sendJina(_ session: URLSession, _ request: URLRequest, fallbackURL: String) async throws -> JSONValue {
+        let (bytes, response) = try await session.bytes(for: request)
+        guard let http = response as? HTTPURLResponse else {
+            throw FreeWebFailure(status: "unavailable", message: "No HTTP response", stage: "jina")
+        }
+        if !(200..<300).contains(http.statusCode) {
+            var errData = Data()
+            for try await byte in bytes {
+                errData.append(byte)
+                if errData.count >= 2048 { break }
+            }
+            throw FreeWebFailure.classified("HTTP \(http.statusCode): \(String(decoding: errData, as: UTF8.self))",
+                                            stage: "jina", httpStatus: http.statusCode,
+                                            retryAfter: retryDelay(http.value(forHTTPHeaderField: "Retry-After")))
+        }
+        var data = Data()
+        for try await byte in bytes {
+            try Task.checkCancellation()
+            guard data.count < 2_097_152 else { break }
+            data.append(byte)
+        }
+        return try parseJinaBody(String(decoding: data, as: UTF8.self), fallbackURL: fallbackURL)
+    }
+
+    static func parseJinaBody(_ raw: String, fallbackURL: String) throws -> JSONValue {
+        let text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else {
+            throw FreeWebFailure(status: "unavailable", message: "Empty Jina reader body", stage: "page")
+        }
+        var title = ""
+        var urlSource = ""
+        var finalURL = ""
+        var publishedAt = ""
+        var content = text
+        if let range = text.range(of: "\nMarkdown Content:") {
+            let header = text[..<range.lowerBound]
+            content = String(text[range.upperBound...]).trimmingCharacters(in: .whitespacesAndNewlines)
+            for rawLine in header.split(separator: "\n") {
+                let line = String(rawLine)
+                if line.hasPrefix("Title:") {
+                    title = String(line.dropFirst("Title:".count)).trimmingCharacters(in: .whitespacesAndNewlines)
+                } else if line.hasPrefix("URL Source:") {
+                    urlSource = String(line.dropFirst("URL Source:".count)).trimmingCharacters(in: .whitespacesAndNewlines)
+                } else if line.hasPrefix("Final URL:") {
+                    finalURL = String(line.dropFirst("Final URL:".count)).split(whereSeparator: \.isWhitespace).first.map(String.init) ?? ""
+                } else if line.hasPrefix("Published Time:") {
+                    publishedAt = String(line.dropFirst("Published Time:".count)).trimmingCharacters(in: .whitespacesAndNewlines)
+                }
+            }
+        }
+        guard !content.isEmpty else {
+            throw FreeWebFailure(status: "unavailable", message: "Empty Jina markdown content", stage: "page")
+        }
+        let resolvedURL = !finalURL.isEmpty ? finalURL : (!urlSource.isEmpty ? urlSource : fallbackURL)
+        return [
+            "title": .string(title.isEmpty ? resolvedURL : title),
+            "url": .string(resolvedURL),
+            "content": .string(content),
+            "publishedAt": publishedAt.isEmpty ? .null : .string(publishedAt)
+        ]
     }
 
     private static func send(_ session: URLSession, _ request: URLRequest, id: Int?, stage: String,
@@ -235,6 +380,20 @@ enum FreeWebMCP {
     }
 
     static func searchResults(_ result: JSONValue, provider: FreeWebProvider) throws -> [JSONValue] {
+        if provider == .anysearch {
+            guard let rows = result["data"]?["results"]?.arrayValue else {
+                throw FreeWebFailure(status: "unavailable", message: "Missing AnySearch search results", stage: "parse")
+            }
+            return rows.compactMap { row in
+                guard let url = row["url"]?.stringValue, publicURL(url) != nil else { return nil }
+                let snippet = row["snippet"]?.stringValue.flatMap { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : $0 }
+                    ?? row["content"]?.stringValue ?? ""
+                let published = row["published_at"] ?? row["date"] ?? .null
+                return ["url": .string(url), "title": row["title"] ?? .string(url),
+                    "snippet": .string(String(snippet.prefix(6000))), "truncated": .bool(snippet.count > 6000),
+                    "publishedAt": published, "provider": .string(provider.rawValue)]
+            }
+        }
         if provider == .keenable {
             guard let rows = result["results"]?.arrayValue else {
                 throw FreeWebFailure(status: "unavailable", message: "Missing Keenable search results", stage: "parse")

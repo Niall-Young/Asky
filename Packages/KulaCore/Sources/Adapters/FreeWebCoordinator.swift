@@ -42,7 +42,11 @@ actor FreeWebCoordinator {
         let backups: [FreeWebProvider] = [.exa, .keenable]
         let order = Array(backups[backupCursor...] + backups[..<backupCursor])
         backupCursor = (backupCursor + 1) % backups.count
-        return [.parallel] + order
+        return [.parallel] + order + [.anysearch]
+    }
+
+    func fetchProviders() -> [FreeWebProvider] {
+        providers() + [.jina]
     }
 
     func skip(_ provider: FreeWebProvider) -> JSONValue? {

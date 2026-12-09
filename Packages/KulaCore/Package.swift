@@ -33,7 +33,7 @@ let package = Package(
         .target(name: "TextRecognition"),
         .target(name: "CurlShim", linkerSettings: [.linkedLibrary("curl")]),
         .executableTarget(name: "asky-ocr", dependencies: ["TextRecognition"]),
-        .target(name: "ToolService", dependencies: ["Contracts", "LocalStore", "DirectActions", "Resources", "TextRecognition", "CurlShim"]),
+        .target(name: "ToolService", dependencies: ["Contracts", "LocalStore", "DirectActions", "Resources", "TextRecognition", "CurlShim"], linkerSettings: [.linkedLibrary("xml2")]),
         .target(name: "AgentHost", dependencies: ["Contracts", "ToolService"]),
         .target(name: "Memory", dependencies: ["Contracts", "LocalStore", "ToolService"]),
         .target(name: "Scheduler", dependencies: ["Contracts", "LocalStore", "ToolService"]),

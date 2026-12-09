@@ -113,7 +113,14 @@ import ToolService
     }
 
     @Test func emptyIsDistinctFromServiceFailureAndCancellation() async throws {
-        let empty = WebSearchTool(call: { p, _, _ in p == .parallel ? ["structuredContent": ["results": []]] : p == .keenable ? ["results": []] : ["content": [["type": "text", "text": "No results found"]]] })
+        let empty = WebSearchTool(call: { p, _, _ in
+            switch p {
+            case .parallel: return ["structuredContent": ["results": []]]
+            case .keenable: return ["results": []]
+            case .anysearch: return ["code": 0, "data": ["results": []]]
+            default: return ["content": [["type": "text", "text": "No results found"]]]
+            }
+        })
         #expect(try await empty.execute(["query": "Orion Nova"]).output["status"]?.stringValue == "no_relevant_results")
         let broken = WebSearchTool(call: { _, _, _ in throw FreeWebFailure(status: "unavailable", message: "HTTP 403") })
         #expect(try await broken.execute(["query": "Orion Nova"]).output["status"]?.stringValue == "unavailable")
