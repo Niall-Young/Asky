@@ -191,6 +191,230 @@ enum AgentReplyRegression {
         print("Composer focus regression passed: initial show, close+reopen, visible re-show, quote focus, quoteExpanded=\(quoteExpandedY), singleLine=\(singleLineY), scrolled=\(scrolledY), multiline=\(multilineY), cleared=\(clearedY)")
     }
 
+    static func composerListEditingRegression(app: AppModel) async throws {
+        // 1. Pure list parser & editor unit checks.
+        precondition(ComposerListEditing.parseLines(in: "---\n**bold**\n1.5\n15【标题】").isEmpty,
+                     "Non-list syntax must not parse as list items")
+        precondition(ComposerListEditing.parseLines(in: "```markdown\n- code\n1. code\n```").isEmpty,
+                     "Lines inside fenced code blocks must not parse as list items")
+
+        // Unordered list continuation, mid-line split, nested outdent, and top-level exit.
+        let ulContinue = ComposerListEditing.handleNewline(in: "- 第一项", selectedRange: NSRange(location: 5, length: 0))!
+        let ulAfterContinue = ("- 第一项" as NSString).replacingCharacters(in: ulContinue.replaceRange, with: ulContinue.replacement)
+        precondition(ulAfterContinue == "- 第一项\n- " && ulContinue.selectedRange == NSRange(location: 8, length: 0),
+                     "Unexpected unordered continuation: \(ulAfterContinue.debugDescription)")
+
+        let ulSplit = ComposerListEditing.handleNewline(in: "- 😆 苹果香蕉", selectedRange: NSRange(location: 7, length: 0))!
+        let ulAfterSplit = ("- 😆 苹果香蕉" as NSString).replacingCharacters(in: ulSplit.replaceRange, with: ulSplit.replacement)
+        precondition(ulAfterSplit == "- 😆 苹果\n- 香蕉" && ulSplit.selectedRange == NSRange(location: 10, length: 0),
+                     "Emoji UTF-16 mid-line split failed: \(ulAfterSplit.debugDescription)")
+
+        let nestedEmpty = "- 父项\n  - "
+        let nestedOutdent = ComposerListEditing.handleNewline(in: nestedEmpty, selectedRange: NSRange(location: (nestedEmpty as NSString).length, length: 0))!
+        let afterNestedOutdent = (nestedEmpty as NSString).replacingCharacters(in: nestedOutdent.replaceRange, with: nestedOutdent.replacement)
+        precondition(afterNestedOutdent == "- 父项\n- ", "Empty nested item must outdent: \(afterNestedOutdent.debugDescription)")
+
+        let topEmptyExit = ComposerListEditing.handleNewline(in: afterNestedOutdent, selectedRange: nestedOutdent.selectedRange)!
+        let afterTopExit = (afterNestedOutdent as NSString).replacingCharacters(in: topEmptyExit.replaceRange, with: topEmptyExit.replacement)
+        precondition(afterTopExit == "- 父项\n", "Empty top-level item must exit list: \(afterTopExit.debugDescription)")
+
+        // Task list continuation.
+        let taskContinue = ComposerListEditing.handleNewline(in: "- [x] 已完成", selectedRange: NSRange(location: 9, length: 0))!
+        let afterTaskContinue = ("- [x] 已完成" as NSString).replacingCharacters(in: taskContinue.replaceRange, with: taskContinue.replacement)
+        precondition(afterTaskContinue == "- [x] 已完成\n- [ ] ", "Task list must continue unchecked: \(afterTaskContinue.debugDescription)")
+
+        // Ordered list mid-insertion + sibling renumbering (skipping nested children).
+        let orderedDoc = "1. A\n  - child\n2. B\n3. C"
+        let olInsert = ComposerListEditing.handleNewline(in: orderedDoc, selectedRange: NSRange(location: 4, length: 0))!
+        let afterOlInsert = (orderedDoc as NSString).replacingCharacters(in: olInsert.replaceRange, with: olInsert.replacement)
+        precondition(afterOlInsert == "1. A\n2. \n  - child\n3. B\n4. C" && olInsert.selectedRange == NSRange(location: 8, length: 0),
+                     "Ordered insertion renumbering failed: \(afterOlInsert.debugDescription)")
+
+        // Tab indent & Shift+Tab outdent on ordered list with sibling renumbering.
+        let olForTab = "1. A\n2. B\n3. C"
+        let tabIndent = ComposerListEditing.handleTab(in: olForTab, selectedRange: NSRange(location: 9, length: 0), shift: false)!
+        let afterTabIndent = (olForTab as NSString).replacingCharacters(in: tabIndent.replaceRange, with: tabIndent.replacement)
+        precondition(afterTabIndent == "1. A\n  1. B\n2. C", "Ordered Tab indent failed: \(afterTabIndent.debugDescription)")
+
+        let tabOutdent = ComposerListEditing.handleTab(in: afterTabIndent, selectedRange: tabIndent.selectedRange, shift: true)!
+        let afterTabOutdent = (afterTabIndent as NSString).replacingCharacters(in: tabOutdent.replaceRange, with: tabOutdent.replacement)
+        precondition(afterTabOutdent == "1. A\n2. B\n3. C", "Ordered Shift+Tab outdent failed: \(afterTabOutdent.debugDescription)")
+
+        // Backspace right after marker removes marker or outdents nested item.
+        let bsNested = ComposerListEditing.handleBackspace(in: "  - 子项", selectedRange: NSRange(location: 4, length: 0))!
+        let afterBsNested = ("  - 子项" as NSString).replacingCharacters(in: bsNested.replaceRange, with: bsNested.replacement)
+        precondition(afterBsNested == "- 子项" && bsNested.selectedRange == NSRange(location: 2, length: 0),
+                     "Nested Backspace outdent failed: \(afterBsNested.debugDescription)")
+
+        let bsTop = ComposerListEditing.handleBackspace(in: afterBsNested, selectedRange: bsNested.selectedRange)!
+        let afterBsTop = (afterBsNested as NSString).replacingCharacters(in: bsTop.replaceRange, with: bsTop.replacement)
+        precondition(afterBsTop == "子项" && bsTop.selectedRange == NSRange(location: 0, length: 0),
+                     "Top-level Backspace marker removal failed: \(afterBsTop.debugDescription)")
+
+        // 2. Live ComposerTextView event + attribute verification inside AgentWindow.
+        let model = AgentModel(app: app)
+        let controller = AgentWindowController(model: model, presentation: WindowPresentation())
+        controller.show()
+        let window = NSApp.windows.first { $0.title == "Asky AI" }!
+        defer { window.orderOut(nil) }
+        try await Task.sleep(for: .milliseconds(300))
+
+        guard let editor = window.firstResponder as? NSTextView,
+              let storage = editor.textStorage else {
+            preconditionFailure("Expected focused ComposerTextView")
+        }
+
+        func sendKey(_ chars: String, keyCode: UInt16, modifiers: NSEvent.ModifierFlags = []) {
+            let event = NSEvent.keyEvent(
+                with: .keyDown,
+                location: .zero,
+                modifierFlags: modifiers,
+                timestamp: 0,
+                windowNumber: window.windowNumber,
+                context: nil,
+                characters: chars,
+                charactersIgnoringModifiers: chars,
+                isARepeat: false,
+                keyCode: keyCode
+            )!
+            window.sendEvent(event)
+        }
+
+        editor.insertText("- 第一项", replacementRange: editor.selectedRange())
+        try await Task.sleep(for: .milliseconds(80))
+        let paraStyle = storage.attribute(.paragraphStyle, at: 0, effectiveRange: nil) as? NSParagraphStyle
+        precondition((paraStyle?.headIndent ?? 0) > 4,
+                     "Expected hanging indent on composer unordered list line, got \(paraStyle?.headIndent ?? 0)")
+
+        // Shift+Enter continues unordered list.
+        sendKey("\r", keyCode: 36, modifiers: [.shift])
+        precondition(model.draft == "- 第一项\n- ", "Shift+Enter must continue unordered list, got \(model.draft.debugDescription)")
+
+        editor.insertText("第二项", replacementRange: editor.selectedRange())
+        // Tab indents nested item; Shift+Tab restores it.
+        sendKey("\t", keyCode: 48)
+        precondition(model.draft == "- 第一项\n  - 第二项", "Tab must indent list item, got \(model.draft.debugDescription)")
+        sendKey("\u{19}", keyCode: 48, modifiers: [.shift])
+        precondition(model.draft == "- 第一项\n- 第二项", "Shift+Tab must outdent list item, got \(model.draft.debugDescription)")
+
+        // Shift+Enter twice exits the list.
+        sendKey("\r", keyCode: 36, modifiers: [.shift])
+        precondition(model.draft == "- 第一项\n- 第二项\n- ", "Shift+Enter must append third bullet, got \(model.draft.debugDescription)")
+        sendKey("\r", keyCode: 36, modifiers: [.shift])
+        precondition(model.draft == "- 第一项\n- 第二项\n", "Second Shift+Enter on empty bullet must exit list, got \(model.draft.debugDescription)")
+
+        // Ordered list live typing + Shift+Enter + Backspace cleanup.
+        editor.selectAll(nil)
+        editor.insertText("1. 第一步", replacementRange: editor.selectedRange())
+        sendKey("\r", keyCode: 36, modifiers: [.shift])
+        precondition(model.draft == "1. 第一步\n2. ", "Shift+Enter must increment ordered list, got \(model.draft.debugDescription)")
+        editor.insertText("第二步", replacementRange: editor.selectedRange())
+        sendKey("\r", keyCode: 36, modifiers: [.shift])
+        precondition(model.draft == "1. 第一步\n2. 第二步\n3. ", "Shift+Enter must increment to 3., got \(model.draft.debugDescription)")
+        sendKey("\u{7f}", keyCode: 51)
+        precondition(model.draft == "1. 第一步\n2. 第二步\n", "Backspace right after empty ordered marker must remove marker, got \(model.draft.debugDescription)")
+
+        print("Composer list editing regression passed: unordered/ordered/task continuation, Tab/Shift+Tab nesting, renumbering, Backspace exit, and hanging indent")
+    }
+
+    static func userMessageMarkdownRegression(app: AppModel, capturePrefix: String? = nil) async throws {
+        let store = ConversationStore(app.store)
+        let cid = try store.create(title: "User message markdown regression")
+        let shareURL = "https://www.xiaohongshu.com/discovery/item/6b17c737000000002503a9ea?source=webshare&xhsshare=pc_web&xsec_token=ABi9dfPslnpZN3NIE9Gzv5PRVoJ50ef3H4conGKopsvC8=&xsec_source=pc_share"
+        let shareMessage = """
+        15【一份 Skill，让 Gemini 画出 176 个图标 - 二极管的 AI 实验室 | 小红书 - 你的生活兴趣社区】 😆 uLfLRagNf5zEVLZ 😆 \(shareURL)
+        给我汇总一下这篇文章的方法
+        """
+        let listMessage = """
+        帮我按下面要点整理：
+        - **核心思路** 与 `Skill`
+        - 图标生成流程
+
+        1. 第一步
+        2. 第二步
+        """
+        _ = try store.append(conversationID: cid, role: "user", text: "你好")
+        _ = try store.append(conversationID: cid, role: "user", text: shareMessage)
+        _ = try store.append(conversationID: cid, role: "user", text: listMessage)
+
+        let model = AgentModel(app: app)
+        model.open(cid)
+        let controller = AgentWindowController(model: model, presentation: WindowPresentation())
+        controller.show()
+        let window = NSApplication.shared.windows.last { $0.title == "Asky AI" && $0.isVisible }!
+        defer { window.orderOut(nil) }
+        try await Task.sleep(for: .milliseconds(600))
+        window.contentView?.layoutSubtreeIfNeeded()
+
+        func textViews(_ node: NSView) -> [NSTextView] {
+            (node as? NSTextView).map { [$0] } ?? node.subviews.flatMap(textViews)
+        }
+        let views = textViews(window.contentView!)
+
+        // 1. Short user bubble must stay compact (shrink-to-fit, not stretched to full bubble max width).
+        guard let shortView = views.first(where: { $0.string == "你好" }) else {
+            preconditionFailure("Expected short user bubble text view")
+        }
+        precondition(shortView.bounds.width < 100,
+                     "Short user bubble must shrink-wrap, got width=\(shortView.bounds.width)")
+
+        // 2. Bare URL in user message must parse as a direct clickable link and preserve single newline.
+        guard let shareView = views.first(where: { $0.string.contains("给我汇总一下这篇文章的方法") }),
+              let shareStorage = shareView.textStorage else {
+            preconditionFailure("Expected user share message text view")
+        }
+        precondition(shareView.string.contains("\n给我汇总一下这篇文章的方法"),
+                     "Single newline in user message must be preserved: \(shareView.string.debugDescription)")
+        var foundLinkURL: URL?
+        shareStorage.enumerateAttribute(.link, in: NSRange(location: 0, length: shareStorage.length)) { value, _, _ in
+            if let url = value as? URL { foundLinkURL = url }
+        }
+        precondition(foundLinkURL?.absoluteString == shareURL,
+                     "Expected bare URL in user bubble to be parsed as clickable link, got \(foundLinkURL?.absoluteString ?? "nil")")
+
+        // 3. Unordered and ordered lists + bold + inline code must render with Markdown structure.
+        guard let boldCodeView = views.first(where: { $0.string.contains("核心思路") }),
+              let boldCodeStorage = boldCodeView.textStorage else {
+            preconditionFailure("Expected formatted unordered list item in user bubble")
+        }
+        var foundBold = false
+        var foundMonospaced = false
+        boldCodeStorage.enumerateAttribute(.font, in: NSRange(location: 0, length: boldCodeStorage.length)) { value, _, _ in
+            guard let font = value as? NSFont else { return }
+            let traits = NSFontManager.shared.traits(of: font)
+            if traits.contains(.boldFontMask) { foundBold = true }
+            if font.isFixedPitch || font.fontDescriptor.symbolicTraits.contains(.monoSpace) { foundMonospaced = true }
+        }
+        precondition(foundBold, "Expected bold styling inside user bubble Markdown")
+        precondition(foundMonospaced, "Expected inline code monospaced font inside user bubble Markdown")
+        precondition(views.contains(where: { $0.string == "1." }) && views.contains(where: { $0.string == "2." }),
+                     "Expected numbered list markers (1., 2.) inside user bubble Markdown")
+        let hasBulletAttachment = views.contains { view in
+            guard let storage = view.textStorage, storage.length == 1 else { return false }
+            return storage.attribute(.attachment, at: 0, effectiveRange: nil) != nil
+        }
+        precondition(hasBulletAttachment, "Expected bulleted list marker attachment inside user bubble Markdown")
+
+        if let capturePrefix, let surface = window.contentView {
+            if let editor = window.firstResponder as? NSTextView {
+                editor.insertText("1. 第一项列表内容，验证输入框内长文本自动换行时的悬挂缩进效果\n2. 第二项\n  - 嵌套无序子项", replacementRange: editor.selectedRange())
+            }
+            for (name, appearance) in [("light", NSAppearance.Name.aqua), ("dark", .darkAqua)] {
+                window.appearance = NSAppearance(named: appearance)
+                try await Task.sleep(for: .milliseconds(350))
+                surface.layoutSubtreeIfNeeded()
+                if let rep = surface.bitmapImageRepForCachingDisplay(in: surface.bounds) {
+                    surface.cacheDisplay(in: surface.bounds, to: rep)
+                    if let png = rep.representation(using: .png, properties: [:]) {
+                        try png.write(to: URL(filePath: "\(capturePrefix)-\(name).png"))
+                    }
+                }
+            }
+        }
+
+        print("User message Markdown regression passed: compact width=\(shortView.bounds.width), clickable bare URL, preserved newline, bold/code, and ordered/unordered lists")
+    }
+
     static func agentConcentricCornersRegression(app: AppModel, capturePath: String?) async throws {
         let model = AgentModel(app: app)
         let controller = AgentWindowController(model: model, presentation: WindowPresentation())
@@ -5325,6 +5549,16 @@ enum AgentReplyRegression {
         }
         if CommandLine.arguments.contains("--composer-backspace") {
             try await composerBackspaceRegression(app: app)
+            return
+        }
+        if CommandLine.arguments.contains("--composer-list-editing") {
+            try await composerListEditingRegression(app: app)
+            return
+        }
+        if CommandLine.arguments.contains("--user-message-markdown") {
+            let captureIdx = CommandLine.arguments.firstIndex(of: "--capture-prefix").map { $0 + 1 }
+            let capturePrefix = captureIdx.flatMap { $0 < CommandLine.arguments.count ? CommandLine.arguments[$0] : nil }
+            try await userMessageMarkdownRegression(app: app, capturePrefix: capturePrefix)
             return
         }
         if CommandLine.arguments.contains("--composer-focus") {

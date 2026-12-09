@@ -79,6 +79,8 @@ private final class ComposerTextView: NSTextView {
         }
     }
     var baseTextColor: NSColor = .labelColor
+    var listMarkerColor: NSColor = .secondaryLabelColor
+    private var cachedListParagraphStyles: [Int: NSParagraphStyle] = [:]
 
     static let lineHeight: CGFloat = 22
     static let lineSpacing: CGFloat = 3
@@ -86,6 +88,8 @@ private final class ComposerTextView: NSTextView {
     static let minEditorHeight: CGFloat = lineHeight + verticalInset * 2
     static let maxEditorHeight: CGFloat = 200
     static let bodyFont = NSFont.systemFont(ofSize: 14, weight: .regular)
+    static let unorderedMarkerFont = NSFont.systemFont(ofSize: 14, weight: .semibold)
+    static let orderedMarkerFont = NSFont.monospacedDigitSystemFont(ofSize: 14, weight: .medium)
     static let maxCaretHeight: CGFloat = ceil(bodyFont.ascender - bodyFont.descender) + 1
     static let lineBaseline: CGFloat = {
         let bodyHeight = bodyFont.ascender - bodyFont.descender
@@ -104,36 +108,80 @@ private final class ComposerTextView: NSTextView {
         baseline: lineBaseline
     )
 
-    func baseAttributes() -> [NSAttributedString.Key: Any] {
+    private func markerFont(for kind: ComposerListKind) -> NSFont {
+        switch kind {
+        case .unordered: Self.unorderedMarkerFont
+        case .task: Self.bodyFont
+        case .ordered: Self.orderedMarkerFont
+        }
+    }
+
+    private func listParagraphStyle(headIndent: CGFloat) -> NSParagraphStyle {
+        let key = max(0, Int(ceil(headIndent)))
+        if key == 0 { return Self.bodyParagraphStyle }
+        if let cached = cachedListParagraphStyles[key] { return cached }
+        let style = NSMutableParagraphStyle()
+        style.minimumLineHeight = Self.lineHeight
+        style.lineSpacing = Self.lineSpacing
+        style.firstLineHeadIndent = 0
+        style.headIndent = CGFloat(key)
+        let immutable = style.copy() as! NSParagraphStyle
+        cachedListParagraphStyles[key] = immutable
+        return immutable
+    }
+
+    private func listHangingIndent(for line: ComposerListLine, in text: NSString) -> CGFloat {
+        let indentWidth: CGFloat
+        if line.indentUTF16Length > 0 {
+            let indentStr = text.substring(with: NSRange(location: line.lineRange.location, length: line.indentUTF16Length))
+            indentWidth = (indentStr as NSString).size(withAttributes: [.font: Self.bodyFont]).width
+        } else {
+            indentWidth = 0
+        }
+        let markerStr = text.substring(with: line.markerRange)
+        let markerWidth = (markerStr as NSString).size(withAttributes: [.font: markerFont(for: line.kind)]).width
+        let spaceWidth = (" " as NSString).size(withAttributes: [.font: Self.bodyFont]).width
+        return ceil(indentWidth + markerWidth + spaceWidth)
+    }
+
+    private func paragraphStyleForCurrentSelection() -> NSParagraphStyle {
+        guard let text = textStorage?.string, !text.isEmpty else { return Self.bodyParagraphStyle }
+        let location = selectedRange().location
+        guard location != NSNotFound,
+              let line = ComposerListEditing.listLine(at: location, in: text) else {
+            return Self.bodyParagraphStyle
+        }
+        return listParagraphStyle(headIndent: listHangingIndent(for: line, in: text as NSString))
+    }
+
+    func baseAttributes(paragraphStyle: NSParagraphStyle = bodyParagraphStyle) -> [NSAttributedString.Key: Any] {
         [
             .font: Self.bodyFont,
             .foregroundColor: baseTextColor,
-            .paragraphStyle: Self.bodyParagraphStyle
+            .paragraphStyle: paragraphStyle
         ]
     }
 
     func updateTypingAttributes() {
-        let expected = baseAttributes()
+        let paragraphStyle = paragraphStyleForCurrentSelection()
+        let expected = baseAttributes(paragraphStyle: paragraphStyle)
         if (typingAttributes[.font] as? NSFont) == Self.bodyFont,
            (typingAttributes[.foregroundColor] as? NSColor) == baseTextColor,
-           (typingAttributes[.paragraphStyle] as? NSParagraphStyle) == Self.bodyParagraphStyle,
+           (typingAttributes[.paragraphStyle] as? NSParagraphStyle) == paragraphStyle,
            typingAttributes.count == expected.count {
             return
         }
         typingAttributes = expected
     }
 
-    func applyThemeColors(text: NSColor, placeholder: NSColor) {
+    func applyThemeColors(text: NSColor, placeholder: NSColor, listMarker: NSColor) {
         baseTextColor = text
         placeholderColor = placeholder
+        listMarkerColor = listMarker
         insertionPointColor = text
         guard !hasMarkedText() else { return }
+        normalizeTextAttributesIfNeeded()
         updateTypingAttributes()
-        guard let storage = textStorage, storage.length > 0 else { return }
-        let fullRange = NSRange(location: 0, length: storage.length)
-        storage.beginEditing()
-        storage.addAttribute(.foregroundColor, value: text, range: fullRange)
-        storage.endEditing()
     }
 
     func naturalContentHeight() -> CGFloat {
@@ -363,26 +411,194 @@ private final class ComposerTextView: NSTextView {
 
     private func normalizeTextAttributesIfNeeded() {
         guard let storage = textStorage, storage.length > 0 else { return }
+        let text = storage.string
+        let nsText = text as NSString
         let fullRange = NSRange(location: 0, length: storage.length)
-        let expectedFont = Self.bodyFont
-        let expectedColor = baseTextColor
-        let expectedParagraph = Self.bodyParagraphStyle
-        var rangesToFix: [NSRange] = []
-        storage.enumerateAttributes(in: fullRange, options: []) { attrs, range, _ in
-            let fontOK = (attrs[.font] as? NSFont) == expectedFont
-            let colorOK = (attrs[.foregroundColor] as? NSColor) == expectedColor
-            let paraOK = (attrs[.paragraphStyle] as? NSParagraphStyle) == expectedParagraph
-            if !fontOK || !colorOK || !paraOK {
-                rangesToFix.append(range)
+        let listLines = ComposerListEditing.parseLines(in: text)
+
+        if listLines.isEmpty {
+            let expectedFont = Self.bodyFont
+            let expectedColor = baseTextColor
+            let expectedParagraph = Self.bodyParagraphStyle
+            var rangesToFix: [NSRange] = []
+            storage.enumerateAttributes(in: fullRange, options: []) { attrs, range, _ in
+                let fontOK = (attrs[.font] as? NSFont) == expectedFont
+                let colorOK = (attrs[.foregroundColor] as? NSColor) == expectedColor
+                let paraOK = (attrs[.paragraphStyle] as? NSParagraphStyle) == expectedParagraph
+                if !fontOK || !colorOK || !paraOK {
+                    rangesToFix.append(range)
+                }
+            }
+            guard !rangesToFix.isEmpty else { return }
+            let base = baseAttributes()
+            storage.beginEditing()
+            for range in rangesToFix {
+                storage.addAttributes(base, range: range)
+            }
+            storage.endEditing()
+            return
+        }
+
+        struct ExpectedRun {
+            let range: NSRange
+            let font: NSFont
+            let color: NSColor
+            let paragraph: NSParagraphStyle
+        }
+
+        var expectedRuns: [ExpectedRun] = []
+        var cursor = 0
+
+        for line in listLines {
+            let paraRange = nsText.lineRange(for: line.lineRange)
+            if paraRange.location > cursor {
+                expectedRuns.append(ExpectedRun(
+                    range: NSRange(location: cursor, length: paraRange.location - cursor),
+                    font: Self.bodyFont,
+                    color: baseTextColor,
+                    paragraph: Self.bodyParagraphStyle
+                ))
+            }
+            let paraStyle = listParagraphStyle(headIndent: listHangingIndent(for: line, in: nsText))
+            let markerStart = line.markerRange.location
+            let markerEnd = NSMaxRange(line.markerRange)
+            let paraEnd = NSMaxRange(paraRange)
+
+            if markerStart > paraRange.location {
+                expectedRuns.append(ExpectedRun(
+                    range: NSRange(location: paraRange.location, length: markerStart - paraRange.location),
+                    font: Self.bodyFont,
+                    color: baseTextColor,
+                    paragraph: paraStyle
+                ))
+            }
+            if line.markerRange.length > 0 {
+                expectedRuns.append(ExpectedRun(
+                    range: line.markerRange,
+                    font: markerFont(for: line.kind),
+                    color: listMarkerColor,
+                    paragraph: paraStyle
+                ))
+            }
+            if paraEnd > markerEnd {
+                expectedRuns.append(ExpectedRun(
+                    range: NSRange(location: markerEnd, length: paraEnd - markerEnd),
+                    font: Self.bodyFont,
+                    color: baseTextColor,
+                    paragraph: paraStyle
+                ))
+            }
+            cursor = paraEnd
+        }
+
+        if cursor < storage.length {
+            expectedRuns.append(ExpectedRun(
+                range: NSRange(location: cursor, length: storage.length - cursor),
+                font: Self.bodyFont,
+                color: baseTextColor,
+                paragraph: Self.bodyParagraphStyle
+            ))
+        }
+
+        var runsToFix: [ExpectedRun] = []
+        for run in expectedRuns where run.range.length > 0 {
+            var needsUpdate = false
+            storage.enumerateAttributes(in: run.range, options: []) { attrs, _, stop in
+                let fontOK = (attrs[.font] as? NSFont) == run.font
+                let colorOK = (attrs[.foregroundColor] as? NSColor) == run.color
+                let paraOK = (attrs[.paragraphStyle] as? NSParagraphStyle) == run.paragraph
+                if !fontOK || !colorOK || !paraOK {
+                    needsUpdate = true
+                    stop.pointee = true
+                }
+            }
+            if needsUpdate {
+                runsToFix.append(run)
             }
         }
-        guard !rangesToFix.isEmpty else { return }
-        let base = baseAttributes()
+        guard !runsToFix.isEmpty else { return }
+
         storage.beginEditing()
-        for range in rangesToFix {
-            storage.addAttributes(base, range: range)
+        for run in runsToFix {
+            storage.addAttributes([
+                .font: run.font,
+                .foregroundColor: run.color,
+                .paragraphStyle: run.paragraph
+            ], range: run.range)
         }
         storage.endEditing()
+    }
+
+    @discardableResult
+    private func applyListEdit(_ edit: ComposerListEdit) -> Bool {
+        if edit.replaceRange.length == 0 && edit.replacement.isEmpty {
+            if selectedRange() != edit.selectedRange {
+                setSelectedRange(edit.selectedRange)
+                updateTypingAttributes()
+            }
+            return true
+        }
+        guard shouldChangeText(in: edit.replaceRange, replacementString: edit.replacement) else {
+            return false
+        }
+        textStorage?.replaceCharacters(
+            in: edit.replaceRange,
+            with: NSAttributedString(string: edit.replacement, attributes: baseAttributes())
+        )
+        didChangeText()
+        setSelectedRange(edit.selectedRange)
+        updateTypingAttributes()
+        scrollRangeToVisible(edit.selectedRange)
+        return true
+    }
+
+    private func applyListNewlineIfNeeded() -> Bool {
+        guard !hasMarkedText(),
+              let edit = ComposerListEditing.handleNewline(in: string, selectedRange: selectedRange()) else {
+            return false
+        }
+        return applyListEdit(edit)
+    }
+
+    private func applyListBackspaceIfNeeded() -> Bool {
+        guard !hasMarkedText(),
+              let edit = ComposerListEditing.handleBackspace(in: string, selectedRange: selectedRange()) else {
+            return false
+        }
+        return applyListEdit(edit)
+    }
+
+    private func applyListTabIfNeeded(shift: Bool) -> Bool {
+        guard !hasMarkedText(),
+              let edit = ComposerListEditing.handleTab(in: string, selectedRange: selectedRange(), shift: shift) else {
+            return false
+        }
+        return applyListEdit(edit)
+    }
+
+    override func insertNewline(_ sender: Any?) {
+        if applyListNewlineIfNeeded() { return }
+        super.insertNewline(sender)
+    }
+
+    override func insertNewlineIgnoringFieldEditor(_ sender: Any?) {
+        if applyListNewlineIfNeeded() { return }
+        super.insertNewlineIgnoringFieldEditor(sender)
+    }
+
+    override func deleteBackward(_ sender: Any?) {
+        if applyListBackspaceIfNeeded() { return }
+        super.deleteBackward(sender)
+    }
+
+    override func insertTab(_ sender: Any?) {
+        if applyListTabIfNeeded(shift: false) { return }
+        super.insertTab(sender)
+    }
+
+    override func insertBacktab(_ sender: Any?) {
+        if applyListTabIfNeeded(shift: true) { return }
+        super.insertBacktab(sender)
     }
 
     override func viewDidMoveToWindow() {
@@ -557,7 +773,8 @@ struct ComposerTextEditor: NSViewRepresentable {
             context.coordinator.lastColorScheme = colorScheme
             editor.applyThemeColors(
                 text: NSColor(ThemeColor.kText.color(for: colorScheme)),
-                placeholder: NSColor(ThemeColor.kTextSubtlest.color(for: colorScheme))
+                placeholder: NSColor(ThemeColor.kTextSubtlest.color(for: colorScheme)),
+                listMarker: NSColor(ThemeColor.kTextSubtle.color(for: colorScheme))
             )
         }
         if context.coordinator.lastSelectionColor != selectionColor {
@@ -646,6 +863,11 @@ struct ComposerTextEditor: NSViewRepresentable {
             syncMarkedTextState(editor.hasMarkedText())
             parent.onTextChanged(editor.string)
             updateHeight()
+        }
+
+        func textViewDidChangeSelection(_ notification: Notification) {
+            guard let editor, !editor.hasMarkedText() else { return }
+            editor.updateTypingAttributes()
         }
 
         func updateHeight() {

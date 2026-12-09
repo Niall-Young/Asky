@@ -3511,10 +3511,12 @@ private struct ChatBubble: View {
     }
 
     private func bubble(text: String) -> some View {
-        ChatInlineText(markdown: text, literal: true, shrinkToFit: true)
+        ChatMarkdownView(text: text).equatable()
             .environment(\.chatSelectionColor, model.brandColor.tint)
             .environment(\.chatQuoteAction, { model.addQuote($0, sourceMessageID: item.id) })
             .environment(\.chatCopyFeedbackAction, selectionCopyFeedbackAction)
+            .environment(\.chatMarkdownInBubble, true)
+            .multilineTextAlignment(.leading)
             .fixedSize(horizontal: false, vertical: true)
     }
 }
