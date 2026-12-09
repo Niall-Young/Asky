@@ -100,6 +100,40 @@ struct ChatImageTests {
         #expect(try Data(contentsOf: second) == data)
         #expect(try #require(NSBitmapImageRep(data: Data(contentsOf: first))).pixelsWide == 3200)
     }
+
+    @Test func weiboImageHostsSendRefererAndNonWeiboHostsDoNot() async throws {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [ImageFixtureProtocol.self]
+        let service = ChatImageService(session: URLSession(configuration: configuration), policy: PublicFetchFixture.allowing())
+        let suffix = UUID().uuidString
+
+        // Real Sina/Weibo CDN hosts reject requests without Referer: https://weibo.com/ (HTTP 403).
+        let weiboAvatars = [
+            URL(string: "https://wx1.sinaimg.cn/orj480/\(suffix).jpg")!,
+            URL(string: "https://tvax1.sinaimg.cn/crop.0.0.1080.1080.180/\(suffix).jpg")!,
+            URL(string: "https://pic.weibocdn.com/\(suffix).jpg")!
+        ]
+        for avatarURL in weiboAvatars {
+            let data = try await service.imageData(from: avatarURL)
+            #expect(!data.isEmpty)
+            #expect(NSBitmapImageRep(data: data) != nil)
+            #expect(ImageFixtureProtocol.referers.value(for: avatarURL) == "https://weibo.com/")
+        }
+
+        // Lookalike or unrelated hosts must never receive a Weibo Referer header.
+        let lookalike = URL(string: "https://fakesinaimg.cn/\(suffix).png")!
+        let unrelated = URL(string: "https://images.example/\(suffix)/good.png")!
+        #expect(!(try await service.imageData(from: lookalike)).isEmpty)
+        #expect(!(try await service.imageData(from: unrelated)).isEmpty)
+        #expect(ImageFixtureProtocol.referers.value(for: lookalike) == nil)
+        #expect(ImageFixtureProtocol.referers.value(for: unrelated) == nil)
+
+        // Broken or corrupt avatar responses on Weibo CDN still fail cleanly so the card keeps its placeholder.
+        let missing = URL(string: "https://wx1.sinaimg.cn/\(suffix)/404.png")!
+        let corrupt = URL(string: "https://wx1.sinaimg.cn/\(suffix)/html.png")!
+        await #expect(throws: (any Error).self) { _ = try await service.imageData(from: missing) }
+        await #expect(throws: (any Error).self) { _ = try await service.imageData(from: corrupt) }
+    }
 }
 
 private final class ImageFixtureCounts: @unchecked Sendable {
@@ -109,8 +143,21 @@ private final class ImageFixtureCounts: @unchecked Sendable {
     func count(for url: URL) -> Int { lock.withLock { values[url, default: 0] } }
 }
 
+private final class ImageFixtureReferers: @unchecked Sendable {
+    private let lock = NSLock()
+    private var values: [URL: String] = [:]
+    func record(_ referer: String?, for url: URL) {
+        lock.withLock {
+            if let referer { values[url] = referer }
+            else { values.removeValue(forKey: url) }
+        }
+    }
+    func value(for url: URL) -> String? { lock.withLock { values[url] } }
+}
+
 private final class ImageFixtureProtocol: URLProtocol, @unchecked Sendable {
     static let counts = ImageFixtureCounts()
+    static let referers = ImageFixtureReferers()
     private static let goodPNG = makePNG(width: 320, height: 240)
     private static let tinyPNG = makePNG(width: 32, height: 32)
     private static let stripPNG = makePNG(width: 800, height: 40)
@@ -127,7 +174,19 @@ private final class ImageFixtureProtocol: URLProtocol, @unchecked Sendable {
     override func startLoading() {
         guard let url = request.url else { return }
         Self.counts.record(url)
+        let referer = request.value(forHTTPHeaderField: "Referer")
+        Self.referers.record(referer, for: url)
         if url.lastPathComponent == "slow.png" { return } // URLSession cancellation must release the read.
+        let host = url.host?.lowercased() ?? ""
+        let requiresWeiboReferer = ["sinaimg.cn", "sinaimg.com", "weibocdn.com"]
+            .contains { host == $0 || host.hasSuffix(".\($0)") }
+        if requiresWeiboReferer && referer != "https://weibo.com/" {
+            let forbidden = Data("<html><title>403 Forbidden</title></html>".utf8)
+            client?.urlProtocol(self, didReceive: HTTPURLResponse(url: url, statusCode: 403, httpVersion: "HTTP/1.1", headerFields: ["Content-Type": "text/html"])!, cacheStoragePolicy: .notAllowed)
+            client?.urlProtocol(self, didLoad: forbidden)
+            client?.urlProtocolDidFinishLoading(self)
+            return
+        }
         let status = url.lastPathComponent == "404.png" ? 404 : 200
         let data: Data
         switch url.lastPathComponent {
