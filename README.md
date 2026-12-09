@@ -42,7 +42,7 @@ Asky 是用 SwiftUI 与 AppKit 构建的 macOS 原生效率入口。搜索与剪
 <details>
 <summary><b>联网检索与 AI 配图</b></summary>
 
-联网检索直接调用 Parallel / Exa / Keenable / AnySearch 的免 Key 远程工具（带低质采集站降权与 URL 去重），无需浏览器、额外安装、API Key 或作者的付费账号。Parallel 主用，其余来源自动轮换与降级；运行时处理失败退避与限流，合并相同请求并复用短期缓存。网页正文读取默认优先本机直连提取（内置微信公众号、X/Twitter（含完整长串 Thread、引用与长文）、GitHub、arXiv 专用解析、GB18030 解码、gzip/deflate 自动解压及本地 BM25 长文片段提取/分页），遇反爬或 JS 空壳自动降级至上述远程工具及 Jina Reader，全程不带 Cookie、不执行脚本、不转付费。
+联网检索直接调用 Parallel / Exa / Keenable / AnySearch 的免 Key 远程工具（带低质采集站降权与 URL 去重），无需浏览器、额外安装、API Key 或作者的付费账号。Parallel 主用，其余来源自动轮换与降级；运行时处理失败退避与限流，合并相同请求并复用短期缓存。网页正文读取默认优先本机直连提取（内置微信公众号、X/Twitter（含完整长串 Thread、引用与 Draft.js 长文渲染）、GitHub、arXiv / ar5iv / HuggingFace Papers 专用解析，支持 MathML / KaTeX / MathJax 公式转 LaTeX、Schema.org 兜底、GB18030 / UTF-16 解码、gzip/deflate 自动解压及本地 BM25 长文片段提取/分页），遇反爬或 JS 空壳自动降级至上述远程工具及 Jina Reader，全程不带 Cookie、不执行脚本、不转付费。
 
 AI 会按图片对理解的帮助主动配图，例如景点、人物、动植物介绍和外观比较；图片从公开网页提取并附来源，纯文字任务不装饰加图。回复前会核对图片来自实际工具结果或用户提供的地址，无来源或无法加载的图片会被移除。点击缩略图可打开独立玻璃预览窗口，支持下载原图或打开来源网页。是否配图仍取决于候选内容与模型选择。
 
@@ -162,7 +162,7 @@ Asky is a native macOS launcher built with SwiftUI and AppKit. Search and clipbo
 <details>
 <summary><b>Web research and AI images</b></summary>
 
-Web search calls the anonymous Parallel / Exa / Keenable / AnySearch remote tools (with content-farm demotion and normalized URL deduplication), with no browser, extra installation, API key, or developer-paid account required. Parallel is primary and the other providers rotate and fail over automatically; the runtime handles failure backoff and rate limits, coalesces duplicate requests, and reuses a short-lived cache. Page reading runs local-first (with dedicated parsers for WeChat Official Accounts, X/Twitter (full author threads, quotes, and Articles), GitHub, and arXiv, GB18030 decoding, transparent gzip/deflate decompression, and local BM25 passage extraction/pagination), falling back to those remote providers plus Jina Reader on anti-bot walls or JS shells — with no cookies, no script execution, and no switch to paid access.
+Web search calls the anonymous Parallel / Exa / Keenable / AnySearch remote tools (with content-farm demotion and normalized URL deduplication), with no browser, extra installation, API key, or developer-paid account required. Parallel is primary and the other providers rotate and fail over automatically; the runtime handles failure backoff and rate limits, coalesces duplicate requests, and reuses a short-lived cache. Page reading runs local-first (with dedicated parsers for WeChat Official Accounts, X/Twitter (full author threads, quotes, and rich Draft.js Articles), GitHub, and arXiv / ar5iv / HuggingFace Papers, plus MathML / KaTeX / MathJax to LaTeX conversion, Schema.org fallback, GB18030 / UTF-16 decoding, transparent gzip/deflate decompression, and local BM25 passage extraction/pagination), falling back to those remote providers plus Jina Reader on anti-bot walls or JS shells — with no cookies, no script execution, and no switch to paid access.
 
 The AI adds photos when they help explain places, people, animals, plants, or visual comparisons. Images are extracted from public pages with sources attached; text-only tasks get no decorative images. Before publishing, the runtime checks that each image comes from an actual tool result or a user-provided URL and removes unverified or unloadable photos. Clicking a thumbnail opens a dedicated glass preview window with options to download the original or open the source page. Relevance still depends on the available candidates and model selection.
 

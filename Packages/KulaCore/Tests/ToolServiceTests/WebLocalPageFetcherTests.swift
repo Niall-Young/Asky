@@ -97,7 +97,7 @@ import zlib
         }
         """
         let fetcher = WebLocalPageFetcher { url, _ in
-            if url.host == "cdn.syndication.twimg.com" {
+            if url.host == "cdn.syndication.twimg.com" || url.path.hasPrefix("/2/") {
                 return LocalHTTPDownload(finalURL: url.absoluteString, status: 404, contentType: "application/json", body: Data())
             }
             #expect(url.absoluteString == "https://api.fxtwitter.com/alice/status/1234567890")
@@ -132,7 +132,7 @@ import zlib
         }
         """
         let articleFetcher = WebLocalPageFetcher { url, _ in
-            if url.host == "cdn.syndication.twimg.com" {
+            if url.host == "cdn.syndication.twimg.com" || url.path.hasPrefix("/2/") {
                 return LocalHTTPDownload(finalURL: url.absoluteString, status: 404, contentType: "application/json", body: Data())
             }
             return LocalHTTPDownload(finalURL: url.absoluteString, status: 200,
@@ -317,6 +317,297 @@ import zlib
         let gbData = sample.data(using: String.Encoding(rawValue: nsEncoding))!
         #expect(WebLocalPageFetcher.decodeText(gbData, headerCharset: "gbk") == sample)
         #expect(WebLocalPageFetcher.decodeText(gbData, headerCharset: nil) == sample)
+
+        let utf16LE = Data([0xFF, 0xFE]) + "UTF16测试".data(using: .utf16LittleEndian)!
+        let utf16BE = Data([0xFE, 0xFF]) + "UTF16测试".data(using: .utf16BigEndian)!
+        #expect(WebLocalPageFetcher.decodeText(utf16LE) == "UTF16测试")
+        #expect(WebLocalPageFetcher.decodeText(utf16BE) == "UTF16测试")
+    }
+
+    @Test func htmlExtractorPreservesMathMLKaTeXAndMathJaxAsLaTeX() {
+        let html = """
+        <!doctype html>
+        <html>
+        <head><title>Math Test</title></head>
+        <body>
+          <article>
+            <p>Inline fraction: <math><mfrac><mi>α</mi><mi>β</mi></mfrac></math> and power <math><msqrt><msup><mi>x</mi><mn>2</mn></msup></msqrt></math>.</p>
+            <p>KaTeX formula: <span class="katex"><span class="katex-mathml"><math><semantics><annotation encoding="application/x-tex">E = mc^2</annotation></semantics></math></span><span class="katex-html">VISUAL_NOISE_DUPLICATE</span></span></p>
+            <div class="katex-display"><span class="katex"><span class="katex-mathml"><math><semantics><annotation encoding="application/x-tex">\\sum_{i=1}^n i = \\frac{n(n+1)}{2}</annotation></semantics></math></span><span class="katex-html">BLOCK_NOISE</span></span></div>
+            <script type="math/tex; mode=display">\\nabla \\cdot E = \\frac{\\rho}{\\varepsilon_0}</script>
+            <p>Trailing explanatory text to ensure this article passes length checks comfortably for extraction.</p>
+          </article>
+        </body>
+        </html>
+        """
+        let doc = WebHTMLMarkdownExtractor.extract(html: html, baseURL: "https://example.com/math")
+        #expect(doc.markdown.contains("$\\frac{\\alpha}{\\beta}$"))
+        #expect(doc.markdown.contains("$\\sqrt{x^2}$"))
+        #expect(doc.markdown.contains("$E = mc^2$"))
+        #expect(!doc.markdown.contains("VISUAL_NOISE_DUPLICATE"))
+        #expect(!doc.markdown.contains("BLOCK_NOISE"))
+        #expect(doc.markdown.contains("$$\n\\sum_{i=1}^n i = \\frac{n(n+1)}{2}\n$$"))
+        #expect(doc.markdown.contains("$$\n\\nabla \\cdot E = \\frac{\\rho}{\\varepsilon_0}\n$$"))
+    }
+
+    @Test func htmlExtractorRecoversSchemaOrgMetadataAndArticleBody() {
+        let longBody = String(repeating: "Full article body embedded in Schema.org JSON-LD for hydrated pages. ", count: 6)
+        let html = """
+        <!doctype html>
+        <html>
+        <head>
+          <script type="application/ld+json">
+          {
+            "@graph": [
+              {
+                "@type": "Article",
+                "headline": "Hydrated News Story",
+                "author": [{ "name": "Jane Doe" }, { "name": "John Smith" }],
+                "datePublished": "2026-06-01T08:00:00Z",
+                "image": { "url": "https://example.com/hero.jpg" },
+                "articleBody": "\(longBody)"
+              }
+            ]
+          }
+          </script>
+        </head>
+        <body><div id="app">Loading...</div></body>
+        </html>
+        """
+        let doc = WebHTMLMarkdownExtractor.extract(html: html, baseURL: "https://example.com/news/1")
+        #expect(doc.title == "Hydrated News Story")
+        #expect(doc.author == "Jane Doe, John Smith")
+        #expect(doc.publishedAt == "2026-06-01T08:00:00Z")
+        #expect(doc.coverImage == "https://example.com/hero.jpg")
+        #expect(doc.markdown.contains("Full article body embedded in Schema.org JSON-LD"))
+        #expect(!WebHTMLMarkdownExtractor.looksBlockedOrThin(title: doc.title, content: doc.markdown))
+    }
+
+    @Test func htmlExtractorCleansCodeGuttersCalloutsHeadingsAndLazyMedia() {
+        let html = """
+        <!doctype html>
+        <html>
+        <body>
+          <article>
+            <h2>Architecture <a class="permalink" href="#architecture">#</a></h2>
+            <p>Old <del>deprecated</del> approach replaced by modern pipeline with enough narrative words to select the article.</p>
+            <aside class="callout callout-warning"><div class="callout-title">Watch Out</div><p>Do not bypass SSRF checks.</p></aside>
+            <div class="markdown-alert markdown-alert-tip"><p class="markdown-alert-title">Tip</p><p>Use dynamic backtick fences.</p></div>
+            <div data-lang="markdown">
+              <pre><button class="copy-button">Copy</button><span class="line"><span class="lineno">1</span>    ```swift</span><span class="line"><span class="lineno">2</span>    let x = 1</span><span class="line"><span class="lineno">3</span>    ```</span></pre>
+            </div>
+            <figure>
+              <picture>
+                <source srcset="https://cdn.example.com/small.webp 400w, https://cdn.example.com/large.webp 1200w">
+                <img src="data:image/gif;base64,R0lGODlhAQABAAAAACw=" alt="System Diagram">
+              </picture>
+              <figcaption>End-to-end architecture</figcaption>
+            </figure>
+            <img src="data:image/gif;base64,R0lGODlhAQABAAAAACw=" alt="Placeholder">
+            <noscript><img src="https://cdn.example.com/noscript-photo.png" alt="Recovered Photo"></noscript>
+          </article>
+        </body>
+        </html>
+        """
+        let doc = WebHTMLMarkdownExtractor.extract(html: html, baseURL: "https://example.com/post")
+        #expect(doc.markdown.contains("## Architecture\n"))
+        #expect(!doc.markdown.contains("## Architecture #"))
+        #expect(doc.markdown.contains("~~deprecated~~"))
+        #expect(doc.markdown.contains("> [!WARNING] Watch Out"))
+        #expect(doc.markdown.contains("> Do not bypass SSRF checks."))
+        #expect(doc.markdown.contains("> [!TIP]"))
+        #expect(doc.markdown.contains("> Use dynamic backtick fences."))
+        #expect(doc.markdown.contains("````markdown\n```swift\nlet x = 1\n```\n````"))
+        #expect(!doc.markdown.contains("Copy"))
+        #expect(doc.markdown.contains("![System Diagram](https://cdn.example.com/large.webp)"))
+        #expect(doc.markdown.contains("*End-to-end architecture*"))
+        #expect(doc.markdown.contains("![Recovered Photo](https://cdn.example.com/noscript-photo.png)"))
+    }
+
+    @Test func arxivParserSupportsAr5ivFallbackHuggingFaceAndLaTeXMLMath() async throws {
+        #expect(WebLocalPageFetcher.parseArxivID("/abs/math.GT/0309136v2") == "math.GT/0309136v2")
+        #expect(WebLocalPageFetcher.parseArxivID(url: URL(string: "https://huggingface.co/papers/2611.05306")!) == "2611.05306")
+        #expect(WebLocalPageFetcher.parseArxivID(url: URL(string: "https://huggingface.co/models")!) == nil)
+
+        let latexmlHTML = """
+        <!doctype html>
+        <html>
+        <head>
+          <title>Scaling Laws Paper</title>
+          <meta name="citation_author" content="Doe, Jane">
+          <meta name="citation_author" content="Smith, John">
+        </head>
+        <body>
+          <article class="ltx_document">
+            <h1>Scaling Laws Paper</h1>
+            <p>We establish a scaling law <math alttext="L(N) = (N_c / N)^{\\alpha_N}"><mi>L</mi></math> across orders of magnitude in compute and parameter count for language models.</p>
+          </article>
+        </body>
+        </html>
+        """
+        let fetcher = WebLocalPageFetcher { url, _ in
+            if url.host == "arxiv.org" {
+                return LocalHTTPDownload(finalURL: url.absoluteString, status: 404, body: Data())
+            }
+            if url.host == "ar5iv.labs.arxiv.org" {
+                return LocalHTTPDownload(finalURL: url.absoluteString, status: 200,
+                                         contentType: "text/html; charset=utf-8", body: Data(latexmlHTML.utf8))
+            }
+            return LocalHTTPDownload(finalURL: url.absoluteString, status: 404, body: Data())
+        }
+        guard case .ok(let page) = try await fetcher.fetch(url: "https://huggingface.co/papers/2611.05306") else {
+            Issue.record("Expected HuggingFace paper -> ar5iv HTML ok"); return
+        }
+        #expect(page.source == "ar5iv-html")
+        #expect(page.title == "Scaling Laws Paper")
+        #expect(page.author == "Jane Doe, John Smith")
+        #expect(page.content.contains("$L(N) = (N_c / N)^{\\alpha_N}$"))
+    }
+
+    @Test func xArticleRendererAndV2ThreadSupport() async throws {
+        // URL parsing for mirrors, /i/web/status/, and /article/.
+        let mirror = WebXThreadReader.parseTarget(url: URL(string: "https://fixupx.com/alice/status/111")!)
+        #expect(mirror?.handle == "alice" && mirror?.id == "111")
+        let iWeb = WebXThreadReader.parseTarget(url: URL(string: "https://x.com/i/web/status/222")!)
+        #expect(iWeb?.handle == "i" && iWeb?.id == "222")
+        let artURL = WebXThreadReader.parseTarget(url: URL(string: "https://x.com/alice/article/333")!)
+        #expect(artURL?.handle == "alice" && artURL?.id == "333")
+
+        // 1. FxTwitter v2 /2/thread/ preserves author self-thread and filters other authors.
+        let v2ThreadJSON = """
+        {
+          "status": {
+            "id": "501",
+            "url": "https://x.com/alice/status/501",
+            "text": "1/ First thread post",
+            "author": { "id": "u1", "name": "Alice", "screen_name": "alice" },
+            "likes": 42, "retweets": 5, "replies": 2
+          },
+          "thread": [
+            { "id": "501", "text": "1/ First thread post", "author": { "id": "u1", "screen_name": "alice" } },
+            { "id": "502", "text": "2/ Second self-reply", "author": { "id": "u1", "screen_name": "alice" } },
+            { "id": "503", "text": "Random reply from someone else", "author": { "id": "u2", "screen_name": "bob" } }
+          ]
+        }
+        """
+        let threadFetcher = WebLocalPageFetcher { url, _ in
+            if url.host == "cdn.syndication.twimg.com" {
+                return LocalHTTPDownload(finalURL: url.absoluteString, status: 404, body: Data())
+            }
+            if url.path == "/2/thread/501" {
+                return LocalHTTPDownload(finalURL: url.absoluteString, status: 200,
+                                         contentType: "application/json", body: Data(v2ThreadJSON.utf8))
+            }
+            return LocalHTTPDownload(finalURL: url.absoluteString, status: 404, body: Data())
+        }
+        guard case .ok(let threadPage) = try await threadFetcher.fetch(url: "https://fixupx.com/alice/status/501") else {
+            Issue.record("Expected v2 FxTwitter thread ok"); return
+        }
+        #expect(threadPage.title == "Thread by Alice (@alice) (2 posts)")
+        #expect(threadPage.content.contains("1/ First thread post"))
+        #expect(threadPage.content.contains("2/ Second self-reply"))
+        #expect(!threadPage.content.contains("Random reply from someone else"))
+
+        // 2. Full Draft.js X Article rendering (cover, inline styles/links, nested lists, code, atomic media/latex/markdown/divider/tweet).
+        let richArticleJSON = """
+        {
+          "status": {
+            "id": "777",
+            "url": "https://x.com/alice/status/777",
+            "author": { "id": "u1", "name": "Alice", "screen_name": "alice" },
+            "article": {
+              "title": "Swift Agent Retrieval",
+              "cover_media": { "media_info": { "original_img_url": "https://pbs.twimg.com/media/cover.jpg" } },
+              "media_entities": [
+                { "media_id": "m1", "media_info": { "__typename": "ApiImage", "original_img_url": "https://pbs.twimg.com/media/fig1.png", "ext_alt_text": "Pipeline" } }
+              ],
+              "content": {
+                "blocks": [
+                  { "type": "header-two", "text": "Introduction" },
+                  {
+                    "type": "unstyled",
+                    "text": "Read docs with bold and code.",
+                    "inlineStyleRanges": [
+                      { "offset": 15, "length": 4, "style": "BOLD" },
+                      { "offset": 24, "length": 4, "style": "CODE" }
+                    ],
+                    "entityRanges": [{ "offset": 5, "length": 4, "key": 0 }]
+                  },
+                  { "type": "ordered-list-item", "depth": 0, "text": "First step" },
+                  { "type": "unordered-list-item", "depth": 1, "text": "Nested bullet" },
+                  { "type": "code-block", "text": "let a = 1" },
+                  { "type": "code-block", "text": "let b = 2" },
+                  { "type": "atomic", "text": "", "entityRanges": [{ "offset": 0, "length": 1, "key": 1 }] },
+                  { "type": "atomic", "text": "", "entityRanges": [{ "offset": 0, "length": 1, "key": 2 }] },
+                  { "type": "atomic", "text": "", "entityRanges": [{ "offset": 0, "length": 1, "key": 3 }] },
+                  { "type": "atomic", "text": "", "entityRanges": [{ "offset": 0, "length": 1, "key": 4 }] },
+                  { "type": "atomic", "text": "", "entityRanges": [{ "offset": 0, "length": 1, "key": 5 }] }
+                ],
+                "entityMap": [
+                  { "key": "0", "value": { "type": "LINK", "data": { "url": "https://swift.org" } } },
+                  { "key": "1", "value": { "type": "MEDIA", "data": { "caption": "Figure 1", "mediaItems": [{ "mediaId": "m1" }] } } },
+                  { "key": "2", "value": { "type": "DIVIDER", "data": {} } },
+                  { "key": "3", "value": { "type": "LATEX", "data": { "latex": "a^2 + b^2 = c^2" } } },
+                  { "key": "4", "value": { "type": "TWEET", "data": { "tweetId": "999000" } } },
+                  { "key": "5", "value": { "type": "MARKDOWN", "data": { "markdown": "```swift\\nprint(42)\\n```" } } }
+                ]
+              }
+            }
+          }
+        }
+        """
+        let articleFetcher = WebLocalPageFetcher { url, _ in
+            if url.host == "cdn.syndication.twimg.com" {
+                return LocalHTTPDownload(finalURL: url.absoluteString, status: 404, body: Data())
+            }
+            return LocalHTTPDownload(finalURL: url.absoluteString, status: 200,
+                                     contentType: "application/json", body: Data(richArticleJSON.utf8))
+        }
+        guard case .ok(let richPage) = try await articleFetcher.fetch(url: "https://x.com/alice/article/777") else {
+            Issue.record("Expected rich X Article ok"); return
+        }
+        #expect(richPage.title == "Swift Agent Retrieval")
+        #expect(richPage.content.contains("![cover](https://pbs.twimg.com/media/cover.jpg)"))
+        #expect(richPage.content.contains("Read [docs](https://swift.org) with **bold** and `code`."))
+        #expect(richPage.content.contains("1. First step\n   - Nested bullet"))
+        #expect(richPage.content.contains("```\nlet a = 1\nlet b = 2\n```"))
+        #expect(richPage.content.contains("![Pipeline](https://pbs.twimg.com/media/fig1.png)"))
+        #expect(richPage.content.contains("*Figure 1*"))
+        #expect(richPage.content.contains("---"))
+        #expect(richPage.content.contains("$$\na^2 + b^2 = c^2\n$$"))
+        #expect(richPage.content.contains("> [https://x.com/i/status/999000](https://x.com/i/status/999000)"))
+        #expect(richPage.content.contains("```swift\nprint(42)\n```"))
+    }
+
+    @Test func wechatParserExtractsDOMMetaBoldSpansAudioAndCoverImage() async throws {
+        let body = String(repeating: "微信公众号排版测试内容，用来验证粗体样式、音频标签与封面图提取。", count: 5)
+        let html = """
+        <!doctype html>
+        <html>
+        <head>
+          <meta property="og:image" content="https://mmbiz.qpic.cn/og-cover.jpg">
+        </head>
+        <body>
+          <h1 id="activity-name">微信排版增强测试</h1>
+          <a id="js_name">架构实验室</a>
+          <div id="js_content">
+            <p><span style="font-weight: 700;">重点结论</span>：\(body)</p>
+            <mp-common-mpaudio name="作者朗读版"></mp-common-mpaudio>
+          </div>
+        </body>
+        </html>
+        """
+        let fetcher = WebLocalPageFetcher { url, _ in
+            LocalHTTPDownload(finalURL: url.absoluteString, status: 200, body: Data(html.utf8))
+        }
+        guard case .ok(let page) = try await fetcher.fetch(url: "https://mp.weixin.qq.com/s/rich") else {
+            Issue.record("Expected WeChat rich extraction ok"); return
+        }
+        #expect(page.title == "微信排版增强测试")
+        #expect(page.author == "架构实验室")
+        #expect(page.content.contains("![cover](https://mmbiz.qpic.cn/og-cover.jpg)"))
+        #expect(page.content.contains("**重点结论**"))
+        #expect(page.content.contains("Audio: 作者朗读版"))
     }
 
     @Test func bm25ObjectiveExtractorPicksRelevantPassagesForEnglishAndCJK() {

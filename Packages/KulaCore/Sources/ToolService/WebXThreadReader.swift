@@ -68,15 +68,15 @@ enum WebXThreadReader {
     // MARK: - Regexes
 
     private static let statusURLRegex = try! NSRegularExpression(
-        pattern: #"https?://(?:www\.|mobile\.|m\.)?(?:x|twitter)\.com/([^/]+)/status(?:es)?/(\d+)"#,
+        pattern: #"https?://(?:www\.|mobile\.|m\.)?(?:x|twitter)\.com/(?:i/web/|i/|([^/]+)/)(?:status(?:es)?|article)/(\d+)"#,
         options: [.caseInsensitive]
     )
     private static let mirrorHostRegex = try! NSRegularExpression(
-        pattern: #"^(?:api\.)?(?:fxtwitter|vxtwitter)\.com$"#,
+        pattern: #"^(?:api\.)?(?:fxtwitter|vxtwitter|fixupx|fixvx|twittpr)\.com$|^(?:nitter\.net|xcancel\.com)$"#,
         options: [.caseInsensitive]
     )
     private static let mirrorPathRegex = try! NSRegularExpression(
-        pattern: #"^/([^/]+)/status(?:es)?/(\d+)"#,
+        pattern: #"^/(?:i/web/|i/|([^/]+)/)(?:status(?:es)?|article)/(\d+)"#,
         options: [.caseInsensitive]
     )
     private static let restIDRegex = try! NSRegularExpression(pattern: #"\\?"rest_id\\?":\\?"(\d{19})\\?""#)
@@ -101,23 +101,23 @@ enum WebXThreadReader {
     static func parseTarget(url: URL) -> (handle: String, id: String)? {
         let raw = url.absoluteString
         if let m = firstMatch(statusURLRegex, in: raw),
-           let author = group(m, 1, in: raw),
            let id = group(m, 2, in: raw) {
+            let author = group(m, 1, in: raw).flatMap { $0.isEmpty ? nil : $0 } ?? "i"
             return (author, id)
         }
         guard let host = url.host?.lowercased() else { return nil }
         if firstMatch(mirrorHostRegex, in: host) != nil,
            let m = firstMatch(mirrorPathRegex, in: url.path),
-           let author = group(m, 1, in: url.path),
            let id = group(m, 2, in: url.path) {
+            let author = group(m, 1, in: url.path).flatMap { $0.isEmpty ? nil : $0 } ?? "i"
             return (author, id)
         }
         if host == "publish.twitter.com",
            let components = URLComponents(url: url, resolvingAgainstBaseURL: false),
            let inner = components.queryItems?.first(where: { $0.name == "url" })?.value,
            let m = firstMatch(statusURLRegex, in: inner),
-           let author = group(m, 1, in: inner),
            let id = group(m, 2, in: inner) {
+            let author = group(m, 1, in: inner).flatMap { $0.isEmpty ? nil : $0 } ?? "i"
             return (author, id)
         }
         return nil
