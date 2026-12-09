@@ -170,6 +170,37 @@ struct ChatLinkCardRegression {
                      "Social post card rendered with unexpected size \(postHost.fittingSize)")
         postWindow.close()
 
+        // Weibo post card keeps existing placeholder fallback when avatar is missing or unreachable,
+        // without crashing or losing author name, verification badge, or body text.
+        let weiboURL = URL(string: "https://weibo-fallback.invalid/1795353191/RuoaPxxgq")!
+        ChatLinkService.shared.seed(
+            url: weiboURL,
+            title: "微博上的 渺渺kan世界",
+            siteName: "微博",
+            post: ChatLinkService.PostPreview(
+                platform: .weibo,
+                authorName: "渺渺kan世界",
+                authorAvatar: URL(string: "https://avatar-unreachable.invalid/missing.jpg"),
+                isVerified: true,
+                text: "爱媛果冻橙持续发货中……第一批下单的朋友已经陆续收到啦",
+                prefersOverCoverImage: true
+            )
+        )
+        let weiboHost = NSHostingView(rootView: ChatLinkCard(
+            url: weiboURL,
+            tone: .user(.purple),
+            grouping: ChatBubbleGrouping(connectsAbove: true),
+            allowsCopy: false
+        ))
+        let weiboWindow = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 420, height: 420),
+                                   styleMask: [.titled], backing: .buffered, defer: false)
+        weiboWindow.contentView = weiboHost
+        weiboWindow.orderBack(nil)
+        RunLoop.main.run(until: Date().addingTimeInterval(0.3))
+        precondition(weiboHost.fittingSize.width == ChatLinkCard.width && weiboHost.fittingSize.height > 120,
+                     "Weibo post card fallback rendered with unexpected size \(weiboHost.fittingSize)")
+        weiboWindow.close()
+
         let snippetURL = URL(string: "https://docs.example.test/concurrency")!
         ChatLinkService.shared.seed(
             url: snippetURL,

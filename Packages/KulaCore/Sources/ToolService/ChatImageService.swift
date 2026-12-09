@@ -156,6 +156,18 @@ public actor ChatImageService {
     }
 
     private static let browserUserAgent = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15"
+    private static let weiboImageDomains = ["sinaimg.cn", "sinaimg.com", "weibocdn.com"]
+
+    /// Sina/Weibo image CDNs enforce anti-hotlink Referer checks (HTTP 403 without a Weibo Referer).
+    /// Keep other image hosts referer-free so unrelated requests never leak origin context.
+    static func refererHeader(for url: URL) -> String? {
+        guard let rawHost = url.host?.lowercased() else { return nil }
+        let host = rawHost.trimmingCharacters(in: CharacterSet(charactersIn: "."))
+        guard Self.weiboImageDomains.contains(where: { host == $0 || host.hasSuffix(".\($0)") }) else {
+            return nil
+        }
+        return "https://weibo.com/"
+    }
 
     private func remoteData(from url: URL) async throws -> Data {
         guard Self.supports(url) else { throw URLError(.unsupportedURL) }
@@ -165,6 +177,9 @@ public actor ChatImageService {
         var request = URLRequest(url: url)
         request.setValue(Self.browserUserAgent, forHTTPHeaderField: "User-Agent")
         request.setValue("image/avif,image/webp,image/png,image/jpeg,image/*;q=0.8", forHTTPHeaderField: "Accept")
+        if let referer = Self.refererHeader(for: url) {
+            request.setValue(referer, forHTTPHeaderField: "Referer")
+        }
         request = request.stamped(PublicFetchStamp(policy: policy, transfer: transfer,
                                                    maxBodyBytes: Self.downloadLimit, timeout: .seconds(30)))
         let (bytes, response) = try await session.bytes(for: request)

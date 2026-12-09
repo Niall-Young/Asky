@@ -344,6 +344,61 @@ final class ChatLinkServiceTests: XCTestCase {
         XCTAssertEqual(post.text, "第一行内容\n第二行 #话题#")
     }
 
+    func testWeiboAvatarFallbackProtocolRelativeAndAsyncPreview() async throws {
+        // Empty avatar_hd must fall back to profile_image_url, and protocol-relative URLs resolve to https.
+        let fallbackJSON = """
+        {
+          "ok": 1,
+          "data": {
+            "text": "测试空 avatar_hd 回退到 profile_image_url",
+            "user": {
+              "screen_name": "测试账号",
+              "avatar_hd": "   ",
+              "profile_image_url": "//tvax1.sinaimg.cn/crop.0.0.180.180/demo.jpg",
+              "verified": false
+            }
+          }
+        }
+        """
+        let fallbackPreview = try XCTUnwrap(ChatLinkService.parseWeiboStatusJSON(Data(fallbackJSON.utf8)))
+        XCTAssertEqual(fallbackPreview.post?.authorAvatar?.absoluteString, "https://tvax1.sinaimg.cn/crop.0.0.180.180/demo.jpg")
+        XCTAssertEqual(fallbackPreview.post?.authorName, "测试账号")
+
+        // Missing or invalid avatars stay nil while keeping the rest of the post preview intact.
+        let missingAvatarJSON = """
+        {
+          "ok": 1,
+          "data": {
+            "text": "无头像微博正文",
+            "user": {
+              "screen_name": "无头像账号",
+              "avatar_hd": "",
+              "profile_image_url": "data:image/png;base64,AAAA",
+              "verified": true
+            }
+          }
+        }
+        """
+        let missingPreview = try XCTUnwrap(ChatLinkService.parseWeiboStatusJSON(Data(missingAvatarJSON.utf8)))
+        XCTAssertNil(missingPreview.post?.authorAvatar)
+        XCTAssertEqual(missingPreview.post?.authorName, "无头像账号")
+        XCTAssertEqual(missingPreview.post?.isVerified, true)
+        XCTAssertEqual(missingPreview.post?.text, "无头像微博正文")
+
+        // End-to-end async preview for a Weibo status URL preserves the resolved avatar even when HTML is Sina Visitor System.
+        LinkFixtureProtocol.reset()
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [LinkFixtureProtocol.self]
+        let service = ChatLinkService(configuration: config, policy: PublicFetchFixture.allowing(shapeAllows: { _ in true }))
+        let statusURL = URL(string: "https://weibo.com/1795353191/RuoaPxxgq")!
+        let preview = try await service.preview(for: statusURL)
+        XCTAssertEqual(preview.post?.platform, .weibo)
+        XCTAssertEqual(preview.post?.authorName, "渺渺kan世界")
+        XCTAssertEqual(preview.post?.isVerified, true)
+        XCTAssertEqual(preview.post?.authorAvatar?.absoluteString, "https://wx1.sinaimg.cn/orj480/6b02ea67ly8h30x5euur4j20u00u0gor.jpg")
+        XCTAssertEqual(preview.post?.text, "爱媛果冻橙持续发货中")
+    }
+
     func testXiaohongshuPhotoNoteKeepsCoverAndGenericLogoFallsBackToPost() throws {
         let photoURL = URL(string: "https://www.xiaohongshu.com/explore/67890abcdef")!
         let photoHTML = """
@@ -458,6 +513,35 @@ private final class LinkFixtureProtocol: URLProtocol, @unchecked Sendable {
                 "screen_name": "poteto",
                 "is_blue_verified": true,
                 "profile_image_url_https": "https://pbs.twimg.com/profile_images/1/avatar_normal.jpg"
+              }
+            }
+            """.utf8)
+            respond(url: url, status: 200, mime: "application/json", body: json)
+            return
+        }
+
+        if host == "weibo.com" {
+            if path == "/favicon.ico" {
+                respond(url: url, status: 200, mime: "image/png", body: Self.png)
+                return
+            }
+            let visitorHTML = Data("<html><head><title>Sina Visitor System</title></head><body></body></html>".utf8)
+            respond(url: url, status: 200, mime: "text/html; charset=utf-8", body: visitorHTML)
+            return
+        }
+
+        if host == "m.weibo.cn" && path == "/statuses/show" {
+            let json = Data("""
+            {
+              "ok": 1,
+              "data": {
+                "text": "爱媛果冻橙持续发货中",
+                "user": {
+                  "screen_name": "渺渺kan世界",
+                  "avatar_hd": "https://wx1.sinaimg.cn/orj480/6b02ea67ly8h30x5euur4j20u00u0gor.jpg",
+                  "profile_image_url": "https://tvax1.sinaimg.cn/crop.0.0.1080.1080.180/6b02ea67ly8h30x5euur4j20u00u0gor.jpg",
+                  "verified": true
+                }
               }
             }
             """.utf8)

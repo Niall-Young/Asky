@@ -869,8 +869,11 @@ public actor ChatLinkService {
         let payload = (root["data"] as? [String: Any]) ?? root
         let user = payload["user"] as? [String: Any]
         let authorName = (user?["screen_name"] as? String).map { collapseWhitespace(decode($0)) }.flatMap { $0.isEmpty ? nil : $0 }
-        let rawAvatar = (user?["avatar_hd"] as? String) ?? (user?["profile_image_url"] as? String)
-        let avatarURL = rawAvatar.flatMap { resolveAvatarOrBadgeURL($0, base: nil) }
+        let weiboBase = URL(string: "https://m.weibo.cn/")
+        let avatarURL = [user?["avatar_hd"] as? String, user?["profile_image_url"] as? String]
+            .compactMap { $0 }
+            .compactMap { resolveAvatarOrBadgeURL($0, base: weiboBase) }
+            .first
         let isVerified = (user?["verified"] as? Bool == true) || ((user?["verified_type"] as? Int ?? -1) >= 0)
         let longText = (payload["longText"] as? [String: Any])?["longTextContent"] as? String
         let rawText = longText ?? (payload["text"] as? String) ?? ""
