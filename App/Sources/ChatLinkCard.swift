@@ -28,10 +28,8 @@ enum ChatLinkCardCandidate {
     @MainActor
     static func firstLink(in text: String, skippingCitations: Bool) -> URL? {
         guard !text.isEmpty else { return nil }
-        let badgeURLs: Set<URL> = skippingCitations
-            ? Set(ChatSourceTextView.sources(in: ChatInlineText.parsed(text)))
-            : []
         var working = blanking(fencedCodeRegex, in: text)
+        let badgeURLs: Set<URL> = skippingCitations ? badgeURLs(in: working) : []
         working = blanking(inlineCodeRegex, in: working)
         working = blanking(imageSyntaxRegex, in: working)
 
@@ -57,6 +55,66 @@ enum ChatLinkCardCandidate {
             return candidate.url
         }
         return nil
+    }
+
+    @MainActor
+    private static func badgeURLs(in textWithoutFences: String) -> Set<URL> {
+        var result: Set<URL> = []
+        var blockLines: [String] = []
+        func flushBlock() {
+            guard !blockLines.isEmpty else { return }
+            if blockLines.count > 1 {
+                let joined = blockLines.joined(separator: "\n")
+                if joined.contains("](") || joined.contains("http") {
+                    result.formUnion(ChatSourceTextView.sources(in: ChatInlineText.parsed(joined)))
+                }
+            }
+            blockLines.removeAll(keepingCapacity: true)
+        }
+        for rawLine in textWithoutFences.components(separatedBy: "\n") {
+            let trimmed = rawLine.trimmingCharacters(in: .whitespaces)
+            if trimmed.isEmpty {
+                flushBlock()
+                continue
+            }
+            let normalized = stripBlockPrefix(trimmed)
+            blockLines.append(normalized)
+            if normalized.contains("](") || normalized.contains("http") {
+                result.formUnion(ChatSourceTextView.sources(in: ChatInlineText.parsed(normalized)))
+            }
+        }
+        flushBlock()
+        return result
+    }
+
+    private static func stripBlockPrefix(_ line: String) -> String {
+        var rest = line[...]
+        while true {
+            if rest.first == ">" {
+                rest = rest.dropFirst().drop(while: { $0 == " " || $0 == "\t" })
+                continue
+            }
+            if let first = rest.first, (first == "-" || first == "*" || first == "+") {
+                let after = rest.dropFirst()
+                if after.first == " " || after.first == "\t" {
+                    rest = after.drop(while: { $0 == " " || $0 == "\t" })
+                    continue
+                }
+            }
+            let digits = rest.prefix(while: { $0.isNumber })
+            if !digits.isEmpty {
+                let afterDigits = rest.dropFirst(digits.count)
+                if let punct = afterDigits.first, (punct == "." || punct == ")") {
+                    let afterPunct = afterDigits.dropFirst()
+                    if afterPunct.first == " " || afterPunct.first == "\t" {
+                        rest = afterPunct.drop(while: { $0 == " " || $0 == "\t" })
+                        continue
+                    }
+                }
+            }
+            break
+        }
+        return String(rest)
     }
 
     /// Strips sentence-ending punctuation and unmatched closing parentheses while keeping balanced

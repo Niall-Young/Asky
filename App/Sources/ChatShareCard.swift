@@ -415,35 +415,47 @@ struct ChatShareCardContent: View {
     }
 
     private static func promoteTrailingCitations(in tokens: inout [InlineToken]) {
-        var candidateIndices: [Int] = []
+        var trailingLinkIndices: [Int] = []
+        var allTrailingAreNamedCandidates = true
         var idx = tokens.count - 1
-        var prefixTextBeforeSuffix = ""
         var stopIndex: Int?
         while idx >= 0 {
             switch tokens[idx] {
             case .citation:
+                trailingLinkIndices.append(idx)
                 idx -= 1
                 continue
             case .link(_, let label, let url):
-                if ChatSourceTextView.isTrailingCitationCandidate(label: label, url: url) {
-                    candidateIndices.append(idx)
-                    idx -= 1
-                    continue
+                guard ChatImageService.supports(url) else { return }
+                if !ChatSourceTextView.isTrailingCitationCandidate(label: label, url: url) {
+                    allTrailingAreNamedCandidates = false
                 }
-                return
+                trailingLinkIndices.append(idx)
+                idx -= 1
+                continue
             case .plain(let text):
                 if text.trimmingCharacters(in: trailingWrapperSet).isEmpty {
                     idx -= 1
                     continue
                 }
-                prefixTextBeforeSuffix = ChatSourceTextView.trimTrailingCitationOpeners(text)
                 stopIndex = idx
             case .protected:
                 return
             }
             if stopIndex != nil { break }
         }
-        guard !candidateIndices.isEmpty, let stopIndex else { return }
+        guard !trailingLinkIndices.isEmpty, let stopIndex, case .plain(let stopText) = tokens[stopIndex] else { return }
+        if let prefixUTF16Length = ChatSourceTextView.trailingCitationPrefixLength(in: stopText) {
+            for candidate in trailingLinkIndices {
+                tokens[candidate] = .citation
+            }
+            let ns = stopText as NSString
+            let remaining = ns.substring(to: max(0, ns.length - prefixUTF16Length))
+            tokens[stopIndex] = .plain(remaining)
+            return
+        }
+        guard allTrailingAreNamedCandidates else { return }
+        let prefixTextBeforeSuffix = ChatSourceTextView.trimTrailingCitationOpeners(stopText)
         var earlier = ""
         if stopIndex > 0 {
             for token in tokens[0..<stopIndex] {
@@ -455,7 +467,7 @@ struct ChatShareCardContent: View {
             }
         }
         if ChatSourceTextView.endsWithSentenceTerminator(earlier + prefixTextBeforeSuffix) {
-            for candidate in candidateIndices {
+            for candidate in trailingLinkIndices {
                 tokens[candidate] = .citation
             }
         }

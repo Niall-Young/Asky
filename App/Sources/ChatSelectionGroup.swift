@@ -100,15 +100,26 @@ final class ChatSelectionGroup {
         return forward ? views.last(where: { $0.selectedRange().length > 0 }) : views.first(where: { $0.selectedRange().length > 0 })
     }
 
-    /// Returns false for ordinary clicks, preserving NSTextView's links and multi-click behavior.
+    private static let dragThreshold: CGFloat = 3
+
+    /// Returns false for ordinary clicks (including slight pointer jitter), preserving NSTextView's
+    /// links, source badges, and multi-click behavior.
     func trackDrag(from view: ChatSelectableTextView, event: NSEvent) -> Bool {
         guard orderedViews.count > 1, event.clickCount == 1, let window = view.window else { return false }
-        guard let next = window.nextEvent(matching: [.leftMouseDragged, .leftMouseUp],
-            until: .distantFuture, inMode: .eventTracking, dequeue: true) else { return false }
-        if next.type == .leftMouseUp {
-            NSApplication.shared.postEvent(next, atStart: true)
-            return false
+        let startLocation = event.locationInWindow
+        var dragEvent: NSEvent?
+        while let next = window.nextEvent(matching: [.leftMouseDragged, .leftMouseUp],
+            until: .distantFuture, inMode: .eventTracking, dequeue: true) {
+            if next.type == .leftMouseUp {
+                NSApplication.shared.postEvent(next, atStart: true)
+                return false
+            }
+            if hypot(next.locationInWindow.x - startLocation.x, next.locationInWindow.y - startLocation.y) >= Self.dragThreshold {
+                dragEvent = next
+                break
+            }
         }
+        guard let next = dragEvent else { return false }
         if !event.modifierFlags.contains(.shift) || anchorView == nil {
             anchorView = view
             anchorIndex = view.characterIndexForInsertion(at: view.convert(event.locationInWindow, from: nil))

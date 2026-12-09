@@ -144,48 +144,95 @@ final class ChatSourceTextView: ChatSelectableTextView, NSTextViewDelegate {
     }
 
     private static let trailingWrapperSet = CharacterSet.whitespaces.union(CharacterSet(charactersIn: "、,，;；/()（）[]【】"))
+    private static let trailingCitationPrefixRegex = try! NSRegularExpression(
+        pattern: #"(?:^|[\s。！？!?.（(\[【;；])((?:来源|图片来源|图源|引用|参考|出处|sources?|photo\s+source|image\s+source|citation|ref|reference|credit)\s*[:：]\s*)$"#,
+        options: [.caseInsensitive]
+    )
 
-    static func citationRunFlags(in content: AttributedString) -> [Bool] {
+    static func trailingCitationPrefixLength(in text: String) -> Int? {
+        let ns = text as NSString
+        guard ns.length > 0,
+              let match = trailingCitationPrefixRegex.firstMatch(in: text, range: NSRange(location: 0, length: ns.length)) else {
+            return nil
+        }
+        let range = match.range(at: 1)
+        return range.location != NSNotFound && range.length > 0 ? range.length : nil
+    }
+
+    static func citationLayout(in content: AttributedString) -> (skippedRuns: [Bool], runTexts: [String]) {
         let runs = Array(content.runs)
+        var runTexts = runs.map { String(content[$0.range].characters) }
         var flags = runs.map { run -> Bool in
             guard run.imageURL == nil, let url = run.link, ChatImageService.supports(url) else { return false }
             return isCitation(String(content[run.range].characters))
         }
 
-        // Also treat standalone named web links placed after sentence-ending punctuation
-        // at the end of a paragraph (e.g. "……离职。[虎嗅](url)") as trailing source citations.
-        var candidateIndices: [Int] = []
+        // Also treat trailing web links at the end of a paragraph as source citations when either:
+        // 1. They follow an explicit citation label prefix (e.g. "来源：[笔记原文](url)", "Source: [Post](url)"), or
+        // 2. They are standalone named web links after sentence-ending punctuation (e.g. "……离职。[虎嗅](url)").
+        var trailingLinkIndices: [Int] = []
+        var allTrailingAreNamedCandidates = true
         var idx = runs.count - 1
-        var prefixTextBeforeSuffix = ""
         while idx >= 0 {
             let run = runs[idx]
-            let text = String(content[run.range].characters)
+            let text = runTexts[idx]
             if run.imageURL != nil { break }
             if let url = run.link {
-                if isTrailingCitationCandidate(label: text, url: url) {
-                    candidateIndices.append(idx)
-                    idx -= 1
-                    continue
+                guard ChatImageService.supports(url) else { break }
+                if !flags[idx], !isTrailingCitationCandidate(label: text, url: url) {
+                    allTrailingAreNamedCandidates = false
                 }
-                break
+                trailingLinkIndices.append(idx)
+                idx -= 1
+                continue
             }
             if text.trimmingCharacters(in: trailingWrapperSet).isEmpty {
                 idx -= 1
                 continue
             }
-            prefixTextBeforeSuffix = trimTrailingCitationOpeners(text)
             break
         }
-        if !candidateIndices.isEmpty {
-            let earlier = idx > 0 ? runs[0..<idx].map { String(content[$0.range].characters) }.joined() : ""
-            let preceding = earlier + prefixTextBeforeSuffix
-            if endsWithSentenceTerminator(preceding) {
-                for candidate in candidateIndices {
+        if !trailingLinkIndices.isEmpty, idx >= 0, runs[idx].link == nil, runs[idx].imageURL == nil {
+            // Join contiguous plain-text runs immediately before the trailing links so styled
+            // prefixes like "**来源**：" are recognized as a single label.
+            var plainStart = idx
+            while plainStart > 0, runs[plainStart - 1].link == nil, runs[plainStart - 1].imageURL == nil {
+                plainStart -= 1
+            }
+            let contiguousPlain = runTexts[plainStart...idx].joined()
+            if let prefixUTF16Length = trailingCitationPrefixLength(in: contiguousPlain) {
+                for candidate in trailingLinkIndices {
                     flags[candidate] = true
+                }
+                var remaining = prefixUTF16Length
+                var trimIdx = idx
+                while remaining > 0, trimIdx >= plainStart {
+                    let ns = runTexts[trimIdx] as NSString
+                    if ns.length <= remaining {
+                        remaining -= ns.length
+                        runTexts[trimIdx] = ""
+                        flags[trimIdx] = true
+                    } else {
+                        runTexts[trimIdx] = ns.substring(to: ns.length - remaining)
+                        remaining = 0
+                    }
+                    trimIdx -= 1
+                }
+            } else if allTrailingAreNamedCandidates {
+                let earlier = idx > 0 ? runTexts[0..<idx].joined() : ""
+                let preceding = earlier + trimTrailingCitationOpeners(runTexts[idx])
+                if endsWithSentenceTerminator(preceding) {
+                    for candidate in trailingLinkIndices {
+                        flags[candidate] = true
+                    }
                 }
             }
         }
-        return flags
+        return (flags, runTexts)
+    }
+
+    static func citationRunFlags(in content: AttributedString) -> [Bool] {
+        citationLayout(in: content).skippedRuns
     }
 
     static func isDirectOpenableLink(_ url: URL) -> Bool {

@@ -1601,6 +1601,30 @@ enum AgentReplyRegression {
         let trailingBareURL = try AttributedString(markdown: "详情如下。https://example.com/home")
         precondition(ChatSourceTextView.sources(in: trailingBareURL).isEmpty,
                      "Bare URLs after a period must stay direct links")
+        let prefixedSource = try AttributedString(markdown: "来源：[笔记原文](https://www.xiaohongshu.com/discovery/item/abc?xsec_token=1)")
+        precondition(ChatSourceTextView.sources(in: prefixedSource) == [URL(string: "https://www.xiaohongshu.com/discovery/item/abc?xsec_token=1")!],
+                     "Standalone prefixed source line must collapse into a source badge")
+        let prefixedBoldSource = try AttributedString(markdown: "**来源**：[笔记原文](https://www.xiaohongshu.com/discovery/item/abc?xsec_token=2)")
+        precondition(ChatSourceTextView.sources(in: prefixedBoldSource) == [URL(string: "https://www.xiaohongshu.com/discovery/item/abc?xsec_token=2")!],
+                     "Bold prefixed source line must collapse into a source badge")
+        let inlinePrefixedSource = try AttributedString(markdown: "正文只摘了要点。（来源：[笔记原文](https://www.xiaohongshu.com/discovery/item/abc?xsec_token=3)）")
+        precondition(ChatSourceTextView.sources(in: inlinePrefixedSource) == [URL(string: "https://www.xiaohongshu.com/discovery/item/abc?xsec_token=3")!],
+                     "Inline wrapped prefixed source must collapse into a source badge")
+        let englishPrefixedSource = try AttributedString(markdown: "Source: [Original post](https://example.com/post)")
+        precondition(ChatSourceTextView.sources(in: englishPrefixedSource) == [URL(string: "https://example.com/post")!],
+                     "English Source: prefix must collapse into a source badge")
+        let multiPrefixedSource = try AttributedString(markdown: "来源：[一](https://example.com/1)、[二](https://example.com/2)")
+        precondition(ChatSourceTextView.sources(in: multiPrefixedSource) == [URL(string: "https://example.com/1")!, URL(string: "https://example.com/2")!],
+                     "Multiple links after 来源： must all collapse into one source badge")
+        let midSentencePrefixed = try AttributedString(markdown: "来源：[资料](https://example.com/1)；这是正文解释。")
+        precondition(ChatSourceTextView.sources(in: midSentencePrefixed).isEmpty,
+                     "Non-trailing link followed by prose must not collapse into a source badge")
+        let nonCitationPrefix = try AttributedString(markdown: "下载入口：[Anthropic](https://anthropic.com/download)")
+        precondition(ChatSourceTextView.sources(in: nonCitationPrefix).isEmpty,
+                     "Non-citation prefixes like 下载入口： must stay direct links")
+        let compoundPrefix = try AttributedString(markdown: "官方来源：[示例](https://example.com/official)")
+        precondition(ChatSourceTextView.sources(in: compoundPrefix).isEmpty,
+                     "Compound nouns like 官方来源： must not be stripped as citation prefixes")
 
         let window = NSWindow(contentRect: NSRect(x: 100, y: 100, width: 640, height: 440),
                               styleMask: [.titled], backing: .buffered, defer: false)
@@ -1875,6 +1899,94 @@ enum AgentReplyRegression {
                 text.preview?.close()
             }
 
+        }
+        // Verify standalone "来源：[笔记原文](URL)" renders as a flush source tag (no visible "来源：" text)
+        // and that real mouseDown/mouseUp clicks with subtle trackpad jitter still open links & badges
+        // inside a multi-paragraph ChatSelectionGroup.
+        do {
+            let noteURL = URL(string: "https://www.xiaohongshu.com/discovery/item/6b17c737000000002503a9ea?xsec_token=demo")!
+            let directURL = URL(string: "https://example.com/direct")!
+            let prefixedView = NSHostingView(rootView: ChatMarkdownView(text: """
+            正文只摘了要点。
+
+            来源：[笔记原文](\(noteURL.absoluteString))
+
+            更多请看 [官网入口](\(directURL.absoluteString))
+            """).padding(24).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                .background(.white).environment(\.colorScheme, .light))
+            window.appearance = NSAppearance(named: .aqua)
+            window.contentView = prefixedView
+            window.makeKeyAndOrderFront(nil)
+            try await Task.sleep(for: .milliseconds(300))
+            prefixedView.layoutSubtreeIfNeeded()
+            var sourceTextViews: [ChatSourceTextView] = []
+            func collectTextViews(_ node: NSView) {
+                if let tv = node as? ChatSourceTextView { sourceTextViews.append(tv) }
+                node.subviews.forEach(collectTextViews)
+            }
+            collectTextViews(window.contentView!)
+            precondition(sourceTextViews.count == 3, "Expected 3 paragraph text views, got \(sourceTextViews.count)")
+            let badgeText = sourceTextViews.first { tv in
+                guard let storage = tv.textStorage, storage.length > 0 else { return false }
+                return storage.attribute(.chatSources, at: 0, effectiveRange: nil) != nil
+            }
+            precondition(badgeText != nil, "Standalone '来源：[笔记原文](url)' must render as a flush source badge at index 0")
+            if let badgeText, let storage = badgeText.textStorage,
+               let manager = badgeText.layoutManager, let container = badgeText.textContainer {
+                precondition(storage.string == "\u{fffc}",
+                             "Standalone prefixed source line must omit '来源：' and leading space, got \(storage.string.debugDescription)")
+                let glyphRange = manager.glyphRange(forCharacterRange: NSRange(location: 0, length: 1), actualCharacterRange: nil)
+                let rect = manager.boundingRect(forGlyphRange: glyphRange, in: container)
+                let clickPt = badgeText.convert(
+                    NSPoint(x: rect.midX + badgeText.textContainerOrigin.x, y: rect.midY + badgeText.textContainerOrigin.y),
+                    to: nil
+                )
+                let jitterPt = NSPoint(x: clickPt.x + 1.5, y: clickPt.y + 0.5)
+                var opened: [URL] = []
+                badgeText.openLinkHandler = { url in opened.append(url); return true }
+                let drag = NSEvent.mouseEvent(with: .leftMouseDragged, location: jitterPt, modifierFlags: [],
+                    timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+                    context: nil, eventNumber: 1, clickCount: 1, pressure: 1)!
+                let up = NSEvent.mouseEvent(with: .leftMouseUp, location: jitterPt, modifierFlags: [],
+                    timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+                    context: nil, eventNumber: 1, clickCount: 1, pressure: 0)!
+                let down = NSEvent.mouseEvent(with: .leftMouseDown, location: clickPt, modifierFlags: [],
+                    timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+                    context: nil, eventNumber: 1, clickCount: 1, pressure: 1)!
+                NSApplication.shared.postEvent(drag, atStart: false)
+                NSApplication.shared.postEvent(up, atStart: false)
+                badgeText.mouseDown(with: down)
+                precondition(opened == [noteURL],
+                             "Clicking a source badge with 1.5pt jitter in a multi-paragraph reply must still open its URL")
+            }
+            let directText = sourceTextViews.first { $0.string.contains("官网入口") }!
+            if let storage = directText.textStorage,
+               let manager = directText.layoutManager, let container = directText.textContainer {
+                let linkRange = (storage.string as NSString).range(of: "官网入口")
+                let glyphRange = manager.glyphRange(forCharacterRange: linkRange, actualCharacterRange: nil)
+                let rect = manager.boundingRect(forGlyphRange: glyphRange, in: container)
+                let clickPt = directText.convert(
+                    NSPoint(x: rect.midX + directText.textContainerOrigin.x, y: rect.midY + directText.textContainerOrigin.y),
+                    to: nil
+                )
+                let jitterPt = NSPoint(x: clickPt.x + 1.0, y: clickPt.y + 1.0)
+                var opened: [URL] = []
+                directText.openLinkHandler = { url in opened.append(url); return true }
+                let drag = NSEvent.mouseEvent(with: .leftMouseDragged, location: jitterPt, modifierFlags: [],
+                    timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+                    context: nil, eventNumber: 2, clickCount: 1, pressure: 1)!
+                let up = NSEvent.mouseEvent(with: .leftMouseUp, location: jitterPt, modifierFlags: [],
+                    timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+                    context: nil, eventNumber: 2, clickCount: 1, pressure: 0)!
+                let down = NSEvent.mouseEvent(with: .leftMouseDown, location: clickPt, modifierFlags: [],
+                    timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+                    context: nil, eventNumber: 2, clickCount: 1, pressure: 1)!
+                NSApplication.shared.postEvent(drag, atStart: false)
+                NSApplication.shared.postEvent(up, atStart: false)
+                directText.mouseDown(with: down)
+                precondition(opened == [directURL],
+                             "Clicking an inline link with 1.4pt jitter in a multi-paragraph reply must still open its URL")
+            }
         }
         let sampleFavicon: Data = {
             let image = NSImage(size: NSSize(width: 28, height: 28), flipped: false) { rect in
@@ -5682,6 +5794,10 @@ enum AgentReplyRegression {
 
         来源：[新闻报道](https://example.com/photo-source)
 
+        正文只摘了要点。来源：[笔记原文](https://www.xiaohongshu.com/discovery/item/abc)
+
+        来源：[一](https://example.com/multi-1)、[二](https://example.com/multi-2)
+
         - **首屏优先**：先呈现骨架与缓存结果。[来源](https://example.com/list)
         - 保留行内代码 `[来源](https://example.com/code)` 与 `Hello` [source](https://example.com/mid) world
 
@@ -5709,8 +5825,11 @@ enum AgentReplyRegression {
                      "Expected trailing media-name citations stripped cleanly, got:\n\(strippedShareMarkdown)")
         precondition(!strippedShareMarkdown.contains("https://example.com/standalone")
                      && !strippedShareMarkdown.contains("https://example.com/photo-source")
-                     && !strippedShareMarkdown.contains("新闻报道"),
-                     "Expected standalone source lines dropped, got:\n\(strippedShareMarkdown)")
+                     && !strippedShareMarkdown.contains("新闻报道")
+                     && !strippedShareMarkdown.contains("笔记原文")
+                     && !strippedShareMarkdown.contains("https://example.com/multi-1")
+                     && strippedShareMarkdown.contains("正文只摘了要点。"),
+                     "Expected standalone and inline prefixed source citations dropped, got:\n\(strippedShareMarkdown)")
         precondition(!strippedShareMarkdown.contains("\n\n\n"),
                      "Expected no triple newlines after dropping standalone source lines, got:\n\(strippedShareMarkdown)")
         precondition(strippedShareMarkdown.contains("保留行内代码 `[来源](https://example.com/code)` 与 `Hello` world"),

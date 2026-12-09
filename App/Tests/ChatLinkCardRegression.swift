@@ -40,19 +40,27 @@ struct ChatLinkCardRegression {
             precondition(ChatLinkCardCandidate.firstLink(in: text, skippingCitations: false) == nil, text)
         }
 
-        // Replies never card paragraph-end source citations.
+        // Replies never card paragraph-end source citations, standalone prefixed source lines,
+        // or citations placed at the end of an earlier paragraph.
         for text in ["万字实战长文。[来源](https://36kr.com/p/1)[来源](https://huxiu.com/p/2)",
-                     "图片说明\n![图](https://example.com/a.png)\n[来源](https://example.com/person)"] {
+                     "图片说明\n![图](https://example.com/a.png)\n[来源](https://example.com/person)",
+                     "正文只摘了要点。\n\n来源：[笔记原文](https://www.xiaohongshu.com/discovery/item/abc)",
+                     "正文只摘了要点。\n\n**来源**：[笔记原文](https://www.xiaohongshu.com/discovery/item/abc)",
+                     "Summary paragraph.\n\nSource: [Original post](https://example.com/post)",
+                     "第一段总结。[虎嗅](https://huxiu.com/p/1)\n\n第二段继续补充说明。"] {
             precondition(ChatLinkCardCandidate.firstLink(in: text, skippingCitations: true) == nil, text)
         }
 
-        // A deliberate direct link still cards in a reply, even next to citations.
+        // A deliberate direct link still cards in a reply, even next to citations or non-citation prefixes.
         precondition(ChatLinkCardCandidate.firstLink(
             in: "官网在这里 https://anthropic.com/news [来源](https://36kr.com/p/1)",
             skippingCitations: true)?.absoluteString == "https://anthropic.com/news")
         precondition(ChatLinkCardCandidate.firstLink(
             in: "下载入口：[Anthropic](https://anthropic.com/download)",
             skippingCitations: true)?.absoluteString == "https://anthropic.com/download")
+        precondition(ChatLinkCardCandidate.firstLink(
+            in: "参考文档：[Swift](https://swift.org/documentation)",
+            skippingCitations: true)?.absoluteString == "https://swift.org/documentation")
 
         // The same citation is still a normal card candidate in the user's own message.
         precondition(ChatLinkCardCandidate.firstLink(

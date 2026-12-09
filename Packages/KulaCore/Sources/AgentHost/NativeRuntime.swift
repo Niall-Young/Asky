@@ -364,7 +364,12 @@ private actor NativeAgentEngine {
                     let sourced = images.intersection(allowed)
                     let loaded = sourced.isEmpty ? Set<URL>() : try await imageValidator(Array(sourced))
                     try Task.checkCancellation()
-                    let text = NativeReplyImages.removing(images.subtracting(loaded), from: response.text)
+                    let cleanedImages = NativeReplyImages.removing(images.subtracting(loaded), from: response.text)
+                    let text = NativeReplyLinks.restoringQueryParameters(
+                        in: cleanedImages,
+                        messages: messages,
+                        userText: request.text
+                    )
                     if catalogue.contains(where: { $0.name == "calendar_list_calendars" }),
                        catalogue.contains(where: { $0.name == "calendar_create_event" }),
                        count < limit {

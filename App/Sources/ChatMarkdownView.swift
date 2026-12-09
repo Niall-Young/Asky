@@ -1589,8 +1589,9 @@ private final class ChatSourceTextViewPool {
                 result.append(fragment)
             } else {
                 let runs = Array(content.runs)
-                var runTexts = runs.map { String(content[$0.range].characters) }
-                var skippedCitations = ChatSourceTextView.citationRunFlags(in: content)
+                let layout = ChatSourceTextView.citationLayout(in: content)
+                var runTexts = layout.runTexts
+                var skippedCitations = layout.skippedRuns
                 let citationSeparators = CharacterSet.whitespaces.union(CharacterSet(charactersIn: "、,，;；/"))
                 let wrapperPairs: [(open: String, close: String)] = [("（", "）"), ("(", ")"), ("【", "】"), ("[", "]")]
                 var cleanedWrappers = true
@@ -1626,9 +1627,15 @@ private final class ChatSourceTextViewPool {
                     }
                 }
                 let sources = ChatSourceTextView.sources(in: content)
-                if !sources.isEmpty, let lastVisible = runs.indices.last(where: { !skippedCitations[$0] }),
-                   runs[lastVisible].link == nil, runs[lastVisible].imageURL == nil {
-                    runTexts[lastVisible] = Self.trimTrailingSpacesAndTabs(runTexts[lastVisible])
+                while !sources.isEmpty, let lastVisible = runs.indices.last(where: { !skippedCitations[$0] }),
+                      runs[lastVisible].link == nil, runs[lastVisible].imageURL == nil {
+                    let trimmed = Self.trimTrailingSpacesAndTabs(runTexts[lastVisible])
+                    runTexts[lastVisible] = trimmed
+                    if trimmed.isEmpty {
+                        skippedCitations[lastVisible] = true
+                    } else {
+                        break
+                    }
                 }
                 for (runIndex, run) in runs.enumerated() {
                     let intent = run.inlinePresentationIntent ?? []
@@ -1685,7 +1692,9 @@ private final class ChatSourceTextViewPool {
                 }
                 if let first = sources.first {
                     hasSources = true
-                    result.append(NSAttributedString(string: " ", attributes: [.font: NSFont.systemFont(ofSize: fontSize)]))
+                    if result.length > 0 {
+                        result.append(NSAttributedString(string: " ", attributes: [.font: NSFont.systemFont(ofSize: fontSize)]))
+                    }
                     let name = sourceName?.trimmingCharacters(in: .whitespacesAndNewlines)
                     let attachment = ChatSourceTextView.badgeAttachment(
                         name: name.flatMap { $0.isEmpty ? nil : $0 } ?? ChatSourceTextView.domain(first),
