@@ -6956,6 +6956,88 @@ enum AgentReplyRegression {
     }
 
     static func replyTransitionRegression(app: AppModel, capturePrefix: String?) async throws {
+        // 1. Unit-verify deterministic frame curve invariants (normal & reduceMotion).
+        let frame0 = ReplyArrivalTransitionFrame.evaluate(elapsed: 0, reduceMotion: false)
+        precondition(frame0.showsTypingOverlay && frame0.typingOpacity == 1 && frame0.typingScale == 1,
+                     "Frame 0 must match resting typing bubble: \(frame0)")
+        precondition(frame0.veilOpacity == 1 && frame0.replyOffsetY == ReplyArrivalTransitionFrame.maxReplyOffsetY,
+                     "Frame 0 must fully conceal incoming reply to prevent frame-0 flash: \(frame0)")
+
+        let typingMid = ReplyArrivalTransitionFrame.evaluate(elapsed: 0.025, reduceMotion: false)
+        precondition(typingMid.showsTypingOverlay && typingMid.typingOpacity > 0 && typingMid.typingOpacity < 1 && typingMid.veilOpacity == 1,
+                     "Typing exit must dissolve cleanly while reply remains fully veiled: \(typingMid)")
+
+        let handoff = ReplyArrivalTransitionFrame.evaluate(elapsed: ReplyArrivalTransitionFrame.typingExitDuration, reduceMotion: false)
+        precondition(!handoff.showsTypingOverlay && handoff.typingOpacity == 0 && handoff.veilOpacity == 1,
+                     "Typing exit and reply reveal must be strictly disjoint (no dot ghosting): \(handoff)")
+
+        var prevVeil: Double = 1.0
+        var prevOffset: CGFloat = ReplyArrivalTransitionFrame.maxReplyOffsetY
+        for step in 1...40 {
+            let elapsed = ReplyArrivalTransitionFrame.typingExitDuration
+                + ReplyArrivalTransitionFrame.replyRevealDuration * (Double(step) / 40.0)
+            let sample = ReplyArrivalTransitionFrame.evaluate(elapsed: elapsed, reduceMotion: false)
+            precondition(!sample.showsTypingOverlay, "Typing overlay must remain unmounted during reply reveal")
+            precondition(sample.veilOpacity <= prevVeil + 1e-9 && sample.veilOpacity >= 0,
+                         "Veil opacity must decrease monotonically without overshoot: \(sample)")
+            precondition(sample.replyOffsetY <= prevOffset + 1e-6 && sample.replyOffsetY >= 0,
+                         "Reply offset must decrease monotonically without bounce: \(sample)")
+            prevVeil = sample.veilOpacity
+            prevOffset = sample.replyOffsetY
+        }
+        let settledFrame = ReplyArrivalTransitionFrame.evaluate(elapsed: ReplyArrivalTransitionFrame.fullDuration, reduceMotion: false)
+        precondition(settledFrame == .settled, "Normal transition must settle cleanly: \(settledFrame)")
+
+        let rmStart = ReplyArrivalTransitionFrame.evaluate(elapsed: 0, reduceMotion: true)
+        let rmMid = ReplyArrivalTransitionFrame.evaluate(elapsed: 0.06, reduceMotion: true)
+        let rmEnd = ReplyArrivalTransitionFrame.evaluate(elapsed: ReplyArrivalTransitionFrame.reducedMotionDuration, reduceMotion: true)
+        precondition(!rmStart.showsTypingOverlay && rmStart.replyOffsetY == 0 && rmStart.typingScale == 1 && rmStart.veilOpacity == 1,
+                     "Reduce motion must disable displacement and typing overlay: \(rmStart)")
+        precondition(!rmMid.showsTypingOverlay && rmMid.replyOffsetY == 0 && rmMid.veilOpacity > 0 && rmMid.veilOpacity < 1,
+                     "Reduce motion must perform a gentle stationary dissolve: \(rmMid)")
+        precondition(rmEnd == .settled, "Reduce motion must settle cleanly: \(rmEnd)")
+
+        // 2. Unit-verify TranscriptReplyTransition state machine (live vs history vs queued follow-up vs cancel).
+        let transitionState = TranscriptReplyTransition()
+        let historyGroup = ChatResponseGroup(
+            id: "hist-1",
+            items: [ChatItem(id: "hist-a1", kind: .assistant, text: "历史回复", responseID: "hist-1")]
+        )
+        precondition(transitionState.activeTransition(for: historyGroup, currentThinkingGroupID: nil, isStagingPrepend: false) == nil,
+                     "Historical group must never trigger arrival transition")
+
+        let runningGroup = ChatResponseGroup(id: "live-1", items: [], isRunning: true)
+        let completedGroup = ChatResponseGroup(
+            id: "live-1",
+            items: [ChatItem(id: "live-a1", kind: .assistant, text: "实时回复", responseID: "live-1")]
+        )
+        let linkedGrouping = ChatBubbleGrouping(connectsAbove: true, connectsBelow: false)
+        transitionState.syncThinkingStateInBody(thinkingGroupID: runningGroup.id, typingGrouping: linkedGrouping, typingTopSpacing: 4)
+        let frame0Transition = transitionState.activeTransition(for: completedGroup, currentThinkingGroupID: nil, isStagingPrepend: false)
+        precondition(frame0Transition != nil && frame0Transition?.groupID == "live-1"
+                        && frame0Transition?.typingGrouping == linkedGrouping && frame0Transition?.typingTopSpacing == 4,
+                     "Frame 0 completion must synchronously yield transition with saved typing geometry")
+        let nextRunningGroup = ChatResponseGroup(id: "live-2", items: [], isRunning: true)
+        let queuedLayouts = ChatTranscriptBubbleLayout.resolve([completedGroup, nextRunningGroup])
+        transitionState.commitIfNeeded(
+            currentThinkingGroupID: nextRunningGroup.id,
+            groups: [completedGroup, nextRunningGroup],
+            layouts: queuedLayouts,
+            isStagingPrepend: false,
+            reduceMotion: false
+        )
+        precondition(transitionState.active?.token == frame0Transition?.token,
+                     "commitIfNeeded must preserve Frame-0 transition token without re-creating")
+        let secondCompleted = ChatResponseGroup(
+            id: "live-2",
+            items: [ChatItem(id: "live-n2", kind: .notice, text: "已停止", responseID: "live-2")]
+        )
+        precondition(transitionState.activeTransition(for: secondCompleted, currentThinkingGroupID: nil, isStagingPrepend: false)?.groupID == "live-2",
+                     "Queued follow-up group must be armed and transition on completion")
+        transitionState.cancel()
+        precondition(transitionState.active == nil, "cancel() must clear active transition")
+
+        // 3. Real-window verification in light & dark modes + multiple reply content forms.
         let model = AgentModel(app: app)
         let store = ConversationStore(app.store)
         let cid = try store.create(title: "气泡切换动画")
@@ -6968,20 +7050,55 @@ enum AgentReplyRegression {
         controller.show()
         let window = NSApplication.shared.windows.first { $0.title == "Asky AI" }!
         defer { window.orderOut(nil) }
+        window.appearance = NSAppearance(named: .aqua)
 
-        func capture(_ suffix: String) throws {
-            guard let capturePrefix, let view = window.contentView else { return }
+        func snapshot() -> NSBitmapImageRep {
+            let view = window.contentView!
             view.layoutSubtreeIfNeeded()
-            if let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) {
-                view.cacheDisplay(in: view.bounds, to: rep)
-                if let png = rep.representation(using: .png, properties: [:]) {
-                    try png.write(to: URL(filePath: "\(capturePrefix)-\(suffix).png"))
-                }
+            let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds)!
+            view.cacheDisplay(in: view.bounds, to: rep)
+            return rep
+        }
+
+        func writeSnapshot(_ rep: NSBitmapImageRep, suffix: String) throws {
+            guard let capturePrefix else { return }
+            if let png = rep.representation(using: .png, properties: [:]) {
+                try png.write(to: URL(filePath: "\(capturePrefix)-\(suffix).png"))
             }
         }
 
+        func meanDiff(
+            _ a: NSBitmapImageRep,
+            _ b: NSBitmapImageRep,
+            xFraction: ClosedRange<CGFloat> = 0...0.72,
+            yFraction: ClosedRange<CGFloat>
+        ) -> Double {
+            let y0 = max(0, Int(CGFloat(a.pixelsHigh) * yFraction.lowerBound))
+            let y1 = min(a.pixelsHigh, Int(CGFloat(a.pixelsHigh) * yFraction.upperBound))
+            let x0 = max(0, Int(CGFloat(a.pixelsWide) * xFraction.lowerBound))
+            let x1 = min(a.pixelsWide, Int(CGFloat(a.pixelsWide) * xFraction.upperBound))
+            var total = 0.0
+            var count = 0
+            for y in stride(from: y0, to: y1, by: 2) {
+                for x in stride(from: x0, to: x1, by: 2) {
+                    guard let ca = a.colorAt(x: x, y: y)?.usingColorSpace(.deviceRGB),
+                          let cb = b.colorAt(x: x, y: y)?.usingColorSpace(.deviceRGB) else { continue }
+                    total += abs(ca.redComponent - cb.redComponent)
+                        + abs(ca.greenComponent - cb.greenComponent)
+                        + abs(ca.blueComponent - cb.blueComponent)
+                    count += 3
+                }
+            }
+            return total / Double(max(count, 1))
+        }
+
+        func textViews(_ node: NSView) -> [NSTextView] {
+            (node as? NSTextView).map { [$0] } ?? node.subviews.flatMap(textViews)
+        }
+
         try await Task.sleep(for: .milliseconds(350))
-        try capture("thinking")
+        let thinkingRep = snapshot()
+        try writeSnapshot(thinkingRep, suffix: "thinking")
 
         let reply = "你好，今天想让我做点什么？<asky-split/>我可以帮你查资料、整理日程，或者处理本地文件<asky-split/>直接告诉我你现在最想推进的事情就行"
         model.handle(.textDelta(taskID: "reply-transition-1", reply), conversationID: cid)
@@ -6989,15 +7106,210 @@ enum AgentReplyRegression {
         model.handle(.taskState(taskID: "reply-transition-1", .completed), conversationID: cid)
         model.finishTask(conversationID: cid)
 
-        try await Task.sleep(for: .milliseconds(60))
-        try capture("arrived")
-        try await Task.sleep(for: .milliseconds(260))
-        try capture("settled")
+        try await Task.sleep(for: .milliseconds(20))
+        let exitRep = snapshot()
+        try writeSnapshot(exitRep, suffix: "typing-exit")
+
+        // Note: cacheDisplay itself takes ~30ms, so 40ms sleep lands squarely mid-reveal (~90ms total).
+        try await Task.sleep(for: .milliseconds(45))
+        let arrivedRep = snapshot()
+        try writeSnapshot(arrivedRep, suffix: "arrived")
+
+        try await Task.sleep(for: .milliseconds(300))
+        let settledRep = snapshot()
+        try writeSnapshot(settledRep, suffix: "settled")
+
+        // User bubble ("你好") on the top-right must remain completely steady during typing-exit and arrived.
+        let userBubbleRegion: ClosedRange<CGFloat> = 0.09...0.18
+        let userExitDiff = meanDiff(thinkingRep, exitRep, xFraction: 0.72...1.0, yFraction: userBubbleRegion)
+        let userArrivedDiff = meanDiff(thinkingRep, arrivedRep, xFraction: 0.72...1.0, yFraction: userBubbleRegion)
+        print(String(format: "User bubble stability diffs: exit=%.5f arrived=%.5f", userExitDiff, userArrivedDiff))
+        precondition(userExitDiff < 0.001 && userArrivedDiff < 0.001,
+                     "Preceding user bubble must never be veiled or disturbed during reply transition: exit=\(userExitDiff), arrived=\(userArrivedDiff)")
 
         precondition(!model.isRunning)
         let assistantTexts = model.items.filter { $0.kind == .assistant }.map(\.text)
         precondition(assistantTexts.count == 3, "Expected 3 split bubbles, got \(assistantTexts.count)")
-        print("Reply transition regression passed: captured thinking, arrived, settled")
+
+        let replyRegion: ClosedRange<CGFloat> = 0.18...0.45
+        let arrivedVsSettled = meanDiff(arrivedRep, settledRep, yFraction: replyRegion)
+        let arrivedVsThinking = meanDiff(arrivedRep, thinkingRep, yFraction: replyRegion)
+        let exitVsSettled = meanDiff(exitRep, settledRep, yFraction: replyRegion)
+        print(String(format: "Reply transition pixel diffs (light): exitVsSettled=%.4f arrivedVsSettled=%.4f arrivedVsThinking=%.4f",
+                     exitVsSettled, arrivedVsSettled, arrivedVsThinking))
+        if !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+            precondition(arrivedVsSettled > 0.002,
+                         "Mid-transition frame must differ from settled frame (avoiding single-frame hard cut), diff=\(arrivedVsSettled)")
+            precondition(arrivedVsThinking > 0.002,
+                         "Mid-transition frame must show emerging reply progress, diff=\(arrivedVsThinking)")
+            precondition(exitVsSettled > arrivedVsSettled,
+                         "Reply must become progressively closer to settled from typing-exit to arrived: exit=\(exitVsSettled), arrived=\(arrivedVsSettled)")
+        }
+
+        // Verify linked split-bubble spacing (~4 pt) after settle.
+        let surface = window.contentView!
+        let views = textViews(surface)
+        let b1 = views.first { $0.string.contains("今天想让我做点什么") }!
+        let b2 = views.first { $0.string.contains("我可以帮你查资料") }!
+        let b3 = views.first { $0.string.contains("直接告诉我") }!
+        let r1 = b1.convert(b1.bounds, to: surface)
+        let r2 = b2.convert(b2.bounds, to: surface)
+        let r3 = b3.convert(b3.bounds, to: surface)
+        let gap12 = (r1.minY - r2.maxY) - AgentLayout.messageVerticalInset * 2
+        let gap23 = (r2.minY - r3.maxY) - AgentLayout.messageVerticalInset * 2
+        precondition(abs(gap12 - 4) <= 2.5 && abs(gap23 - 4) <= 2.5,
+                     "Split bubbles must keep ~4pt linked spacing after transition: gap12=\(gap12), gap23=\(gap23)")
+
+        // 4. Dark appearance + tool card + generated file card + notice/error forms.
+        window.appearance = NSAppearance(named: .darkAqua)
+        let darkCid = try store.create(title: "暗色与多种回复形态")
+        try store.append(conversationID: darkCid, role: "user", text: "帮我建一个备忘录和文件")
+        model.open(darkCid)
+        model.beginResponse(taskID: "reply-transition-dark", now: Date())
+        model.handle(.taskState(taskID: "reply-transition-dark", .running), conversationID: darkCid)
+        try await Task.sleep(for: .milliseconds(250))
+        let darkThinkingRep = snapshot()
+        try writeSnapshot(darkThinkingRep, suffix: "dark-thinking")
+
+        let generatedTmp = FileManager.default.temporaryDirectory.appending(path: "Asky-transition-\(UUID().uuidString).md")
+        try "# Transition Report\nSmooth dark mode arrival".write(to: generatedTmp, atomically: true, encoding: .utf8)
+        defer { try? FileManager.default.removeItem(at: generatedTmp) }
+
+        model.handle(.toolCall(taskID: "reply-transition-dark", ActionRequest(
+            requestID: "tr-note",
+            tool: "notes_create",
+            arguments: .object(["title": .string("过渡测试"), "body": .string("内容")]),
+            origin: .agent(sessionID: darkCid),
+            intent: .explicitRequest
+        )), conversationID: darkCid)
+        model.handle(.toolResult(taskID: "reply-transition-dark", ExecutionResult(
+            requestID: "tr-note",
+            status: .completed,
+            targets: [TargetRef(kind: "note", identifier: "n-1")],
+            output: .object(["id": .string("n-1"), "folder": .string("iCloud › Notes")]),
+            readback: .object(["id": .string("n-1"), "name": .string("过渡测试")])
+        )), conversationID: darkCid)
+        model.handle(.toolCall(taskID: "reply-transition-dark", ActionRequest(
+            requestID: "tr-file",
+            tool: "file_create",
+            arguments: .object([:]),
+            origin: .agent(sessionID: darkCid),
+            intent: .explicitRequest
+        )), conversationID: darkCid)
+        model.handle(.toolResult(taskID: "reply-transition-dark", ExecutionResult(
+            requestID: "tr-file",
+            status: .completed,
+            output: .object([
+                "path": .string(generatedTmp.path),
+                "fileName": .string(generatedTmp.lastPathComponent),
+                "byteSize": .number(42),
+                "managed": .bool(false)
+            ])
+        )), conversationID: darkCid)
+        model.handle(.message(taskID: "reply-transition-dark", "已经为你创建好备忘录并生成了 Markdown 文档"), conversationID: darkCid)
+        model.handle(.taskState(taskID: "reply-transition-dark", .completed), conversationID: darkCid)
+        model.finishTask(conversationID: darkCid)
+
+        try await Task.sleep(for: .milliseconds(20))
+        let darkExitRep = snapshot()
+        try writeSnapshot(darkExitRep, suffix: "dark-typing-exit")
+        try await Task.sleep(for: .milliseconds(45))
+        let darkArrivedRep = snapshot()
+        try writeSnapshot(darkArrivedRep, suffix: "dark-arrived")
+        try await Task.sleep(for: .milliseconds(300))
+        let darkSettledRep = snapshot()
+        try writeSnapshot(darkSettledRep, suffix: "dark-settled")
+
+        let darkExitVsSettled = meanDiff(darkExitRep, darkSettledRep, yFraction: 0.18...0.75)
+        let darkArrivedVsSettled = meanDiff(darkArrivedRep, darkSettledRep, yFraction: 0.18...0.75)
+        print(String(format: "Reply transition pixel diffs (dark): exitVsSettled=%.4f arrivedVsSettled=%.4f",
+                     darkExitVsSettled, darkArrivedVsSettled))
+        if !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+            precondition(darkExitVsSettled > 0.01 && darkArrivedVsSettled > 0.002 && darkExitVsSettled > darkArrivedVsSettled,
+                         "Dark mode tool+file card reply must progress smoothly from typing-exit to arrived to settled: exit=\(darkExitVsSettled), arrived=\(darkArrivedVsSettled)")
+        }
+
+        // Single-bubble reply + cancelled (.notice) and failed (.error) completions must transition and settle cleanly.
+        model.beginResponse(taskID: "reply-transition-single", now: Date())
+        model.handle(.message(taskID: "reply-transition-single", "单条简短回复测试"), conversationID: darkCid)
+        model.handle(.taskState(taskID: "reply-transition-single", .completed), conversationID: darkCid)
+        model.finishTask(conversationID: darkCid)
+        try await Task.sleep(for: .milliseconds(320))
+        precondition(model.items.contains { $0.kind == .assistant && $0.responseID == "reply-transition-single" },
+                     "Expected single assistant reply bubble")
+
+        model.beginResponse(taskID: "reply-transition-notice", now: Date())
+        model.handle(.taskState(taskID: "reply-transition-notice", .cancelled), conversationID: darkCid)
+        model.finishTask(conversationID: darkCid)
+        try await Task.sleep(for: .milliseconds(320))
+        precondition(model.items.contains { $0.kind == .notice && $0.responseID == "reply-transition-notice" },
+                     "Expected cancelled .notice bubble")
+
+        model.beginResponse(taskID: "reply-transition-error", now: Date())
+        model.handle(.error(taskID: "reply-transition-error", "网络请求超时，请稍后重试"), conversationID: darkCid)
+        model.handle(.taskState(taskID: "reply-transition-error", .failed), conversationID: darkCid)
+        model.finishTask(conversationID: darkCid)
+        try await Task.sleep(for: .milliseconds(320))
+        precondition(model.items.contains { $0.kind == .error && $0.responseID == "reply-transition-error" },
+                     "Expected failed .error bubble")
+
+        // 5. Scrollable transcript: long reply stays anchored at first reply start and manual scroll takes over.
+        let longCid = try store.create(title: "长回复滚动衔接")
+        for idx in 1...10 {
+            try store.append(conversationID: longCid, role: "user", text: "历史提问 \(idx)：验证长对话与过渡动画的滚动对齐衔接。")
+            try store.append(conversationID: longCid, role: "assistant", text: "历史回复 \(idx)：这是一段包含多行文字的历史内容，确保对话区域已经超出视口并处于可滚动状态。")
+        }
+        try store.append(conversationID: longCid, role: "user", text: "请给我一篇很长的回复")
+        model.open(longCid)
+        model.beginResponse(taskID: "reply-transition-long", now: Date())
+        model.handle(.taskState(taskID: "reply-transition-long", .running), conversationID: longCid)
+        try await Task.sleep(for: .milliseconds(350))
+
+        func findScroll(_ view: NSView) -> NSScrollView? {
+            if let scroll = view as? NSScrollView, scroll.contentSize.height > 200 { return scroll }
+            return view.subviews.compactMap(findScroll).first
+        }
+        let scroll = findScroll(window.contentView!)!
+        let longAnswer = (1...50).map { "第 \($0) 段：用于验证过渡动画与平滑滚动对齐协同工作，长回复完成后保持停留在首条回复顶部。" }.joined(separator: "\n\n")
+        model.handle(.message(taskID: "reply-transition-long", longAnswer), conversationID: longCid)
+        model.handle(.taskState(taskID: "reply-transition-long", .completed), conversationID: longCid)
+        model.finishTask(conversationID: longCid)
+        try await Task.sleep(for: .milliseconds(650))
+        window.contentView!.layoutSubtreeIfNeeded()
+
+        let maxYAfterLong = max(0, (scroll.documentView?.bounds.height ?? 0) - scroll.contentView.bounds.height)
+        precondition(maxYAfterLong > scroll.contentView.bounds.height, "Long reply must overflow viewport")
+        precondition(scroll.contentView.bounds.minY < maxYAfterLong - 120,
+                     "Long reply must remain anchored near reply start rather than scrolling to bottom: minY=\(scroll.contentView.bounds.minY), maxY=\(maxYAfterLong)")
+
+        // Manual scroll must immediately take over and keep reading position steady on subsequent replies.
+        NotificationCenter.default.post(name: NSScrollView.willStartLiveScrollNotification, object: scroll)
+        let manualY = max(0, scroll.contentView.bounds.minY - 120)
+        scroll.contentView.scroll(to: NSPoint(x: 0, y: manualY))
+        scroll.reflectScrolledClipView(scroll.contentView)
+        NotificationCenter.default.post(name: NSScrollView.didEndLiveScrollNotification, object: scroll)
+        try await Task.sleep(for: .milliseconds(150))
+        let pinnedBeforeFollowup = scroll.contentView.bounds.minY
+        model.beginResponse(taskID: "reply-transition-long-followup", now: Date())
+        model.handle(.message(taskID: "reply-transition-long-followup", "后续回复不应抢占用户手动滚动位置"), conversationID: longCid)
+        model.handle(.taskState(taskID: "reply-transition-long-followup", .completed), conversationID: longCid)
+        model.finishTask(conversationID: longCid)
+        try await Task.sleep(for: .milliseconds(450))
+        precondition(abs(scroll.contentView.bounds.minY - pinnedBeforeFollowup) < 2,
+                     "Manual reading position must stay preserved during later reply transitions: before=\(pinnedBeforeFollowup), after=\(scroll.contentView.bounds.minY)")
+
+        // 6. Reopening a historical conversation must NOT trigger the live arrival transition.
+        window.appearance = NSAppearance(named: .aqua)
+        model.open(cid)
+        try await Task.sleep(for: .milliseconds(60))
+        let reopenEarlyRep = snapshot()
+        try await Task.sleep(for: .milliseconds(320))
+        let reopenSettledRep = snapshot()
+        let reopenDiff = meanDiff(reopenEarlyRep, reopenSettledRep, yFraction: replyRegion)
+        precondition(reopenDiff < 0.001,
+                     "Reopening a historical conversation must stay steady without playing arrival transition, diff=\(reopenDiff)")
+
+        print("Reply transition regression passed: unit curve/state checks, light split bubbles (gap12=\(String(format: "%.1f", gap12)), gap23=\(String(format: "%.1f", gap23))), dark tool+file cards, single/notice/error bubbles, long-reply scroll alignment + manual takeover, and steady history reopen (diff=\(String(format: "%.5f", reopenDiff)))")
     }
 
     static func wideWindowLayoutRegression(app: AppModel, capturePrefix: String?) async throws {
