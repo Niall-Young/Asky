@@ -119,12 +119,12 @@ struct PluginSettings: View {
     }
     private func officialName(_ source: String) -> String {
         if source.hasSuffix("asky-plugin-lark") { return label("飞书") }
-        if source.hasSuffix("asky-plugin-web") { return label("网页与 X 抓取") }
+        if source.hasSuffix("asky-plugin-web") { return label("网页高级抓取") }
         return "Orca"
     }
     private func officialDescription(_ source: String) -> String {
         if source.hasSuffix("asky-plugin-lark") { return label("通过飞书 CLI 管理文档、日程、任务和消息") }
-        if source.hasSuffix("asky-plugin-web") { return label("免浏览器读取 X 帖子长串，并用 Scrapling 抓取网页正文") }
+        if source.hasSuffix("asky-plugin-web") { return label("通过本机 Scrapling 无头浏览器与 CSS 选择器抓取动态网页正文") }
         return label("添加项目，启动指定 Agent 并提交任务")
     }
     private func hasGitHubPlugins(in category: PluginSettingsCategory) -> Bool {

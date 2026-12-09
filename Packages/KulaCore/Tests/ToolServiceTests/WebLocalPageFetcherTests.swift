@@ -97,6 +97,9 @@ import zlib
         }
         """
         let fetcher = WebLocalPageFetcher { url, _ in
+            if url.host == "cdn.syndication.twimg.com" {
+                return LocalHTTPDownload(finalURL: url.absoluteString, status: 404, contentType: "application/json", body: Data())
+            }
             #expect(url.absoluteString == "https://api.fxtwitter.com/alice/status/1234567890")
             return LocalHTTPDownload(finalURL: url.absoluteString, status: 200,
                                      contentType: "application/json", body: Data(tweetJSON.utf8))
@@ -129,8 +132,11 @@ import zlib
         }
         """
         let articleFetcher = WebLocalPageFetcher { url, _ in
-            LocalHTTPDownload(finalURL: url.absoluteString, status: 200,
-                              contentType: "application/json", body: Data(articleJSON.utf8))
+            if url.host == "cdn.syndication.twimg.com" {
+                return LocalHTTPDownload(finalURL: url.absoluteString, status: 404, contentType: "application/json", body: Data())
+            }
+            return LocalHTTPDownload(finalURL: url.absoluteString, status: 200,
+                                     contentType: "application/json", body: Data(articleJSON.utf8))
         }
         if case .ok(let articlePage) = try await articleFetcher.fetch(url: "https://twitter.com/alice/status/42") {
             #expect(articlePage.title == "Deep Dive Article")
@@ -139,6 +145,81 @@ import zlib
         } else {
             Issue.record("Expected X article ok")
         }
+    }
+
+    @Test func xThreadReaderAssemblesFullThreadRepliesQuotesAndLongform() async throws {
+        let id1 = "1900000000000000001"
+        let id2 = "1900000000000000002"
+        let id3 = "1900000000000000003"
+        let replyID = "1900000000000000004"
+        let quoteID = "1800000000000000099"
+
+        let synd1 = """
+        {"id_str":"\(id1)","user":{"screen_name":"alice"},"created_at":"2026-03-01T10:00:00Z","favorite_count":50,"text":"1/ Root post with link https://t.co/abc","entities":{"urls":[{"url":"https://t.co/abc","expanded_url":"https://swift.org"}]},"mediaDetails":[{"type":"photo","media_url_https":"https://pbs.twimg.com/media/root.jpg","original_info":{"width":1200,"height":800}}]}
+        """
+        let synd2 = """
+        {"id_str":"\(id2)","user":{"screen_name":"alice"},"created_at":"2026-03-01T10:01:00Z","favorite_count":30,"text":"2/ Middle truncated note…","note_tweet":{},"in_reply_to_status_id_str":"\(id1)","quoted_tweet":{"id_str":"\(quoteID)","user":{"screen_name":"carol"},"text":"Short quote"}}
+        """
+        let synd3 = """
+        {"id_str":"\(id3)","user":{"screen_name":"alice"},"created_at":"2026-03-01T10:02:00Z","favorite_count":20,"text":"3/ Final self-reply in thread.","in_reply_to_status_id_str":"\(id2)"}
+        """
+        let syndReply = """
+        {"id_str":"\(replyID)","user":{"screen_name":"bob"},"created_at":"2026-03-01T10:05:00Z","text":"Great breakdown!","in_reply_to_status_id_str":"\(id2)"}
+        """
+        let syndQuote = """
+        {"id_str":"\(quoteID)","user":{"screen_name":"carol"},"favorite_count":15,"text":"Full quoted context from Carol."}
+        """
+        let fxNote = """
+        {"tweet":{"text":"2/ Middle full note text recovered via FxTwitter supplement with complete details."}}
+        """
+        let startHTML = #"<html><body><script>{"rest_id":"\#(id3)"} conversationthread-\#(replyID)</script></body></html>"#
+        let leafHTML = "<html><body><p>End of thread</p></body></html>"
+
+        let fetcher = WebLocalPageFetcher { url, _ in
+            if url.host == "cdn.syndication.twimg.com" {
+                let id = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first(where: { $0.name == "id" })?.value ?? ""
+                let body: String
+                switch id {
+                case id1: body = synd1
+                case id2: body = synd2
+                case id3: body = synd3
+                case replyID: body = syndReply
+                case quoteID: body = syndQuote
+                default: return LocalHTTPDownload(finalURL: url.absoluteString, status: 404, body: Data())
+                }
+                return LocalHTTPDownload(finalURL: url.absoluteString, status: 200, contentType: "application/json", body: Data(body.utf8))
+            }
+            if url.host == "api.fxtwitter.com" {
+                return LocalHTTPDownload(finalURL: url.absoluteString, status: 200, contentType: "application/json", body: Data(fxNote.utf8))
+            }
+            if url.path.hasSuffix("/\(id2)") {
+                return LocalHTTPDownload(finalURL: url.absoluteString, status: 200, contentType: "text/html", body: Data(startHTML.utf8))
+            }
+            return LocalHTTPDownload(finalURL: url.absoluteString, status: 200, contentType: "text/html", body: Data(leafHTML.utf8))
+        }
+
+        // Start from vxtwitter mirror pointing at the middle post: should walk up to id1 and down to id3.
+        guard case .ok(let page) = try await fetcher.fetch(url: "https://vxtwitter.com/alice/status/\(id2)") else {
+            Issue.record("Expected X thread ok"); return
+        }
+        #expect(page.source == "x-thread")
+        #expect(page.title == "Thread by @alice (3 posts)")
+        #expect(page.author == "@alice")
+        #expect(page.finalURL == "https://x.com/alice/status/\(id1)")
+        #expect(page.content.contains("1/ Root post with link https://swift.org"))
+        #expect(page.content.contains("![photo 1200x800](https://pbs.twimg.com/media/root.jpg)"))
+        #expect(page.content.contains("recovered via FxTwitter supplement"))
+        #expect(page.content.contains("3/ Final self-reply in thread."))
+        #expect(page.content.contains("## Quoted by the Thread (1)"))
+        #expect(page.content.contains("Full quoted context from Carol."))
+        #expect(page.content.contains("## Visible Public Replies (1)"))
+        #expect(page.content.contains("Great breakdown!"))
+
+        // Also verify publish.twitter.com oEmbed URL parsing.
+        let oembed = URL(string: "https://publish.twitter.com/?url=https%3A%2F%2Fx.com%2Falice%2Fstatus%2F\(id1)")!
+        let parsed = WebXThreadReader.parseTarget(url: oembed)
+        #expect(parsed?.handle == "alice")
+        #expect(parsed?.id == id1)
     }
 
     @Test func githubParserHandlesIssueETagBlobLineRangeAndRelease() async throws {

@@ -146,8 +146,10 @@ public actor WebLocalPageFetcher {
 
         // 1. Dedicated site parsers.
         switch normalizedHost {
-        case "x.com", "twitter.com", "mobile.twitter.com", "fxtwitter.com":
-            if let page = try await fetchXStatus(url: url) {
+        case "x.com", "twitter.com", "mobile.twitter.com", "m.twitter.com",
+             "fxtwitter.com", "api.fxtwitter.com", "vxtwitter.com", "api.vxtwitter.com",
+             "publish.twitter.com":
+            if let page = try await fetchXThreadOrStatus(url: url) {
                 return .ok(page)
             }
         case "github.com":
@@ -264,19 +266,105 @@ public actor WebLocalPageFetcher {
         return String(rest[..<end]).trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
-    // MARK: - X / Twitter via FxTwitter API
+    // MARK: - X / Twitter (Full Thread via Syndication + x.com HTML, with FxTwitter Supplement & Fallback)
 
-    static func parseXStatusPath(_ path: String) -> (handle: String, id: String)? {
-        let parts = path.trimmingCharacters(in: CharacterSet(charactersIn: "/")).split(separator: "/")
-        guard parts.count >= 3, !parts[0].isEmpty, parts[1] == "status", isASCIIUnsignedInt(String(parts[2])) else {
+    private func fetchXThreadOrStatus(url: URL) async throws -> LocalWebPage? {
+        guard let target = WebXThreadReader.parseTarget(url: url) else {
             return nil
         }
-        return (String(parts[0]), String(parts[2]))
+        let downloader = self.download
+        if let threadPage = try await WebXThreadReader.fetch(
+            url: url,
+            download: downloader,
+            fxSupplement: { handle, id in
+                try await Self.fetchFxTwitterBodyText(handle: handle, id: id, download: downloader)
+            }
+        ) {
+            return threadPage
+        }
+        return try await fetchXStatusViaFxTwitter(handle: target.handle, id: target.id)
     }
 
-    private func fetchXStatus(url: URL) async throws -> LocalWebPage? {
-        guard let parsedPath = Self.parseXStatusPath(url.path),
-              let apiURL = URL(string: "https://api.fxtwitter.com/\(parsedPath.handle)/status/\(parsedPath.id)") else {
+    private static func fetchFxTwitterBodyText(handle: String, id: String, download: Downloader) async throws -> String? {
+        guard let apiURL = URL(string: "https://api.fxtwitter.com/\(handle)/status/\(id)") else { return nil }
+        let dl: LocalHTTPDownload
+        do {
+            dl = try await download(apiURL, ["Accept": "application/json"])
+        } catch {
+            try rethrowIfCancelled(error)
+            return nil
+        }
+        guard dl.status < 400,
+              let parsed = try? JSONDecoder().decode(FxTwitterResponse.self, from: dl.body),
+              let tw = parsed.tweet else { return nil }
+        if let article = tw.article,
+           let articleTitle = article.title?.trimmingCharacters(in: .whitespacesAndNewlines),
+           !articleTitle.isEmpty {
+            var out = "# \(articleTitle)\n\n"
+            for blk in article.content?.blocks ?? [] {
+                let txt = blk.text?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+                if txt.isEmpty { continue }
+                switch blk.type {
+                case "header-one": out += "# \(txt)\n\n"
+                case "header-two": out += "## \(txt)\n\n"
+                case "header-three": out += "### \(txt)\n\n"
+                case "unordered-list-item": out += "- \(txt)\n"
+                case "blockquote": out += "> \(txt)\n\n"
+                default: out += "\(txt)\n\n"
+                }
+            }
+            return out.trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        let text = tw.text?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return text.isEmpty ? nil : text
+    }
+
+    private struct FxTwitterResponse: Decodable {
+        struct Author: Decodable {
+            let name: String?
+            let screen_name: String?
+        }
+        struct Quote: Decodable {
+            let url: String?
+            let text: String?
+            let author: Author?
+        }
+        struct ArticleBlock: Decodable {
+            let text: String?
+            let type: String?
+        }
+        struct ArticleContent: Decodable {
+            let blocks: [ArticleBlock]?
+        }
+        struct Article: Decodable {
+            let title: String?
+            let content: ArticleContent?
+        }
+        struct Photo: Decodable {
+            let url: String?
+            let altText: String?
+        }
+        struct Media: Decodable {
+            let photos: [Photo]?
+        }
+        struct Tweet: Decodable {
+            let url: String?
+            let text: String?
+            let created_at: String?
+            let author: Author?
+            let likes: Int?
+            let retweets: Int?
+            let replies: Int?
+            let views: Int?
+            let quote: Quote?
+            let article: Article?
+            let media: Media?
+        }
+        let tweet: Tweet?
+    }
+
+    private func fetchXStatusViaFxTwitter(handle: String, id: String) async throws -> LocalWebPage? {
+        guard let apiURL = URL(string: "https://api.fxtwitter.com/\(handle)/status/\(id)") else {
             return nil
         }
         let dl: LocalHTTPDownload
@@ -286,53 +374,8 @@ public actor WebLocalPageFetcher {
             try Self.rethrowIfCancelled(error)
             return nil
         }
-        guard dl.status < 400 else { return nil }
-
-        struct FxResponse: Decodable {
-            struct Author: Decodable {
-                let name: String?
-                let screen_name: String?
-            }
-            struct Quote: Decodable {
-                let url: String?
-                let text: String?
-                let author: Author?
-            }
-            struct ArticleBlock: Decodable {
-                let text: String?
-                let type: String?
-            }
-            struct ArticleContent: Decodable {
-                let blocks: [ArticleBlock]?
-            }
-            struct Article: Decodable {
-                let title: String?
-                let content: ArticleContent?
-            }
-            struct Photo: Decodable {
-                let url: String?
-                let altText: String?
-            }
-            struct Media: Decodable {
-                let photos: [Photo]?
-            }
-            struct Tweet: Decodable {
-                let url: String?
-                let text: String?
-                let created_at: String?
-                let author: Author?
-                let likes: Int?
-                let retweets: Int?
-                let replies: Int?
-                let views: Int?
-                let quote: Quote?
-                let article: Article?
-                let media: Media?
-            }
-            let tweet: Tweet?
-        }
-
-        guard let payload = try? JSONDecoder().decode(FxResponse.self, from: dl.body),
+        guard dl.status < 400,
+              let payload = try? JSONDecoder().decode(FxTwitterResponse.self, from: dl.body),
               let tw = payload.tweet else { return nil }
 
         let authorName = tw.author?.name?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
@@ -347,7 +390,7 @@ public actor WebLocalPageFetcher {
         }
 
         var out = ""
-        var title = author.isEmpty ? "X Post \(parsedPath.id)" : "Post by \(author)"
+        var title = author.isEmpty ? "X Post \(id)" : "Post by \(author)"
         if let article = tw.article,
            let articleTitle = article.title?.trimmingCharacters(in: .whitespacesAndNewlines),
            !articleTitle.isEmpty {
@@ -401,7 +444,7 @@ public actor WebLocalPageFetcher {
             title: title,
             author: author.isEmpty ? nil : author,
             publishedAt: Self.parseTwitterDate(tw.created_at),
-            finalURL: "https://x.com/\(parsedPath.handle)/status/\(parsedPath.id)",
+            finalURL: "https://x.com/\(handle)/status/\(id)",
             content: content,
             source: "fxtwitter"
         )
