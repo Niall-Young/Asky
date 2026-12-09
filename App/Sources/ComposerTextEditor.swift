@@ -65,6 +65,71 @@ private final class ComposerScrollView: NSScrollView {
     }
 }
 
+enum ComposerTextAttributes {
+    static let unorderedBullet = NSAttributedString.Key("asky.composer.unorderedBullet")
+}
+
+/// Renders unordered Markdown list markers (`-`, `*`, `+`) as crisp bullets aligned with
+/// the 14 pt prose baseline while keeping the underlying text storage pure Markdown.
+private final class ComposerLayoutManager: NSLayoutManager {
+    var bulletColor: NSColor = .secondaryLabelColor
+
+    override func drawGlyphs(forGlyphRange glyphsToShow: NSRange, at origin: NSPoint) {
+        super.drawGlyphs(forGlyphRange: glyphsToShow, at: origin)
+        guard glyphsToShow.length > 0,
+              let storage = textStorage,
+              let graphics = NSGraphicsContext.current else { return }
+
+        let charRange = characterRange(forGlyphRange: glyphsToShow, actualGlyphRange: nil)
+        guard charRange.length > 0 else { return }
+
+        let context = graphics.cgContext
+        let deviceUnit = context.convertToDeviceSpace(CGSize(width: 1, height: 1))
+        let scaleX = max(1, abs(deviceUnit.width))
+        let scaleY = max(1, abs(deviceUnit.height))
+        // Matches ChatListBulletAttachmentCell's optical center above the 14 pt baseline.
+        let opticalAboveBaseline: CGFloat = 4.8
+        let isFlipped = graphics.isFlipped
+        let color = bulletColor
+
+        storage.enumerateAttribute(ComposerTextAttributes.unorderedBullet, in: charRange, options: []) { value, range, _ in
+            guard let bullet = value as? ChatListBullet, range.length > 0 else { return }
+            let glyphRange = self.glyphRange(forCharacterRange: range, actualCharacterRange: nil)
+            guard glyphRange.length > 0 else { return }
+            let firstGlyph = glyphRange.location
+            guard let container = self.textContainer(forGlyphAt: firstGlyph, effectiveRange: nil) else { return }
+            let lineRect = self.lineFragmentRect(forGlyphAt: firstGlyph, effectiveRange: nil)
+            let glyphLocation = self.location(forGlyphAt: firstGlyph)
+            let glyphRect = self.boundingRect(forGlyphRange: glyphRange, in: container)
+
+            let baselineY = origin.y + lineRect.minY + glyphLocation.y
+            let rawCenterX = origin.x + glyphRect.midX
+            let rawCenterY = isFlipped ? (baselineY - opticalAboveBaseline) : (baselineY + opticalAboveBaseline)
+            let centerX = round(rawCenterX * scaleX) / scaleX
+            let centerY = round(rawCenterY * scaleY) / scaleY
+
+            context.saveGState()
+            switch bullet {
+            case .disc:
+                let size: CGFloat = 5
+                color.setFill()
+                NSBezierPath(ovalIn: NSRect(x: centerX - size / 2, y: centerY - size / 2, width: size, height: size)).fill()
+            case .circle:
+                let size: CGFloat = 3.8
+                color.setStroke()
+                let path = NSBezierPath(ovalIn: NSRect(x: centerX - size / 2, y: centerY - size / 2, width: size, height: size))
+                path.lineWidth = 1.2
+                path.stroke()
+            case .square:
+                let size: CGFloat = 4.5
+                color.setFill()
+                NSBezierPath(roundedRect: NSRect(x: centerX - size / 2, y: centerY - size / 2, width: size, height: size), xRadius: 0.6, yRadius: 0.6).fill()
+            }
+            context.restoreGState()
+        }
+    }
+}
+
 private final class ComposerTextView: NSTextView {
     var pasteAttachment: () -> Bool = { false }
     var pasteLongText: (String) -> Bool = { _ in false }
@@ -80,7 +145,9 @@ private final class ComposerTextView: NSTextView {
     }
     var baseTextColor: NSColor = .labelColor
     var listMarkerColor: NSColor = .secondaryLabelColor
+    var linkTextColor: NSColor = .linkColor
     private var cachedListParagraphStyles: [Int: NSParagraphStyle] = [:]
+    private var composerLayoutManager: ComposerLayoutManager? { layoutManager as? ComposerLayoutManager }
 
     static let lineHeight: CGFloat = 22
     static let lineSpacing: CGFloat = 3
@@ -174,14 +241,18 @@ private final class ComposerTextView: NSTextView {
         typingAttributes = expected
     }
 
-    func applyThemeColors(text: NSColor, placeholder: NSColor, listMarker: NSColor) {
+    func applyThemeColors(text: NSColor, placeholder: NSColor, listMarker: NSColor, link: NSColor) {
         baseTextColor = text
         placeholderColor = placeholder
         listMarkerColor = listMarker
+        linkTextColor = link
         insertionPointColor = text
-        guard !hasMarkedText() else { return }
-        normalizeTextAttributesIfNeeded()
-        updateTypingAttributes()
+        composerLayoutManager?.bulletColor = listMarker
+        if !hasMarkedText() {
+            normalizeTextAttributesIfNeeded()
+            updateTypingAttributes()
+        }
+        needsDisplay = true
     }
 
     func naturalContentHeight() -> CGFloat {
@@ -276,6 +347,10 @@ private final class ComposerTextView: NSTextView {
     override func unmarkText() {
         super.unmarkText()
         onMarkedTextChanged?(hasMarkedText())
+        if !hasMarkedText() {
+            normalizeTextAttributesIfNeeded()
+            updateTypingAttributes()
+        }
         if (textStorage?.length ?? 0) == 0 {
             needsDisplay = true
         }
@@ -414,9 +489,11 @@ private final class ComposerTextView: NSTextView {
         let text = storage.string
         let nsText = text as NSString
         let fullRange = NSRange(location: 0, length: storage.length)
-        let listLines = ComposerListEditing.parseLines(in: text)
+        let documentLines = ComposerListEditing.parseDocumentLines(in: text)
+        let hasListLines = documentLines.contains { $0.list != nil }
+        let linkMatches = ComposerLinkParsing.parseLinks(in: text, lines: documentLines)
 
-        if listLines.isEmpty {
+        if !hasListLines && linkMatches.isEmpty {
             let expectedFont = Self.bodyFont
             let expectedColor = baseTextColor
             let expectedParagraph = Self.bodyParagraphStyle
@@ -425,7 +502,9 @@ private final class ComposerTextView: NSTextView {
                 let fontOK = (attrs[.font] as? NSFont) == expectedFont
                 let colorOK = (attrs[.foregroundColor] as? NSColor) == expectedColor
                 let paraOK = (attrs[.paragraphStyle] as? NSParagraphStyle) == expectedParagraph
-                if !fontOK || !colorOK || !paraOK {
+                let underlineOK = (attrs[.underlineStyle] as? Int ?? 0) == 0
+                let bulletOK = attrs[ComposerTextAttributes.unorderedBullet] == nil
+                if !fontOK || !colorOK || !paraOK || !underlineOK || !bulletOK {
                     rangesToFix.append(range)
                 }
             }
@@ -434,8 +513,11 @@ private final class ComposerTextView: NSTextView {
             storage.beginEditing()
             for range in rangesToFix {
                 storage.addAttributes(base, range: range)
+                storage.removeAttribute(.underlineStyle, range: range)
+                storage.removeAttribute(ComposerTextAttributes.unorderedBullet, range: range)
             }
             storage.endEditing()
+            needsDisplay = true
             return
         }
 
@@ -444,70 +526,155 @@ private final class ComposerTextView: NSTextView {
             let font: NSFont
             let color: NSColor
             let paragraph: NSParagraphStyle
+            let underline: Bool
+            let bullet: ChatListBullet?
         }
 
         var expectedRuns: [ExpectedRun] = []
-        var cursor = 0
+        var linkIndex = 0
 
-        for line in listLines {
-            let paraRange = nsText.lineRange(for: line.lineRange)
-            if paraRange.location > cursor {
-                expectedRuns.append(ExpectedRun(
-                    range: NSRange(location: cursor, length: paraRange.location - cursor),
-                    font: Self.bodyFont,
-                    color: baseTextColor,
-                    paragraph: Self.bodyParagraphStyle
-                ))
-            }
-            let paraStyle = listParagraphStyle(headIndent: listHangingIndent(for: line, in: nsText))
-            let markerStart = line.markerRange.location
-            let markerEnd = NSMaxRange(line.markerRange)
-            let paraEnd = NSMaxRange(paraRange)
-
-            if markerStart > paraRange.location {
-                expectedRuns.append(ExpectedRun(
-                    range: NSRange(location: paraRange.location, length: markerStart - paraRange.location),
-                    font: Self.bodyFont,
-                    color: baseTextColor,
-                    paragraph: paraStyle
-                ))
-            }
-            if line.markerRange.length > 0 {
-                expectedRuns.append(ExpectedRun(
-                    range: line.markerRange,
-                    font: markerFont(for: line.kind),
-                    color: listMarkerColor,
-                    paragraph: paraStyle
-                ))
-            }
-            if paraEnd > markerEnd {
-                expectedRuns.append(ExpectedRun(
-                    range: NSRange(location: markerEnd, length: paraEnd - markerEnd),
-                    font: Self.bodyFont,
-                    color: baseTextColor,
-                    paragraph: paraStyle
-                ))
-            }
-            cursor = paraEnd
-        }
-
-        if cursor < storage.length {
+        func appendPlainRun(from start: Int, to end: Int, paragraph: NSParagraphStyle) {
+            guard end > start else { return }
             expectedRuns.append(ExpectedRun(
-                range: NSRange(location: cursor, length: storage.length - cursor),
+                range: NSRange(location: start, length: end - start),
                 font: Self.bodyFont,
                 color: baseTextColor,
-                paragraph: Self.bodyParagraphStyle
+                paragraph: paragraph,
+                underline: false,
+                bullet: nil
             ))
+        }
+
+        for docLine in documentLines where docLine.fullRange.length > 0 {
+            let paraRange = docLine.fullRange
+            let paraEnd = NSMaxRange(paraRange)
+            let paraStyle: NSParagraphStyle
+            if let list = docLine.list {
+                paraStyle = listParagraphStyle(headIndent: listHangingIndent(for: list, in: nsText))
+            } else {
+                paraStyle = Self.bodyParagraphStyle
+            }
+
+            var cursor = paraRange.location
+            if let list = docLine.list {
+                let markerStart = list.markerRange.location
+                let markerEnd = NSMaxRange(list.markerRange)
+                appendPlainRun(from: cursor, to: markerStart, paragraph: paraStyle)
+
+                if list.markerRange.length > 0 {
+                    if case .unordered = list.kind {
+                        let level = (list.indentWidth / 2) + 1
+                        expectedRuns.append(ExpectedRun(
+                            range: list.markerRange,
+                            font: markerFont(for: list.kind),
+                            color: .clear,
+                            paragraph: paraStyle,
+                            underline: false,
+                            bullet: ChatListBullet.forLevel(level)
+                        ))
+                    } else {
+                        expectedRuns.append(ExpectedRun(
+                            range: list.markerRange,
+                            font: markerFont(for: list.kind),
+                            color: listMarkerColor,
+                            paragraph: paraStyle,
+                            underline: false,
+                            bullet: nil
+                        ))
+                    }
+                }
+                cursor = markerEnd
+            }
+
+            while linkIndex < linkMatches.count && linkMatches[linkIndex].range.location < paraEnd {
+                let match = linkMatches[linkIndex]
+                linkIndex += 1
+                let matchStart = match.range.location
+                let matchEnd = NSMaxRange(match.range)
+                guard matchStart >= cursor && matchEnd <= paraEnd else { continue }
+
+                appendPlainRun(from: cursor, to: matchStart, paragraph: paraStyle)
+                switch match.kind {
+                case .bareURL:
+                    expectedRuns.append(ExpectedRun(
+                        range: match.range,
+                        font: Self.bodyFont,
+                        color: linkTextColor,
+                        paragraph: paraStyle,
+                        underline: true,
+                        bullet: nil
+                    ))
+                case .markdown(let labelRange, let urlRange):
+                    if labelRange.location > matchStart {
+                        expectedRuns.append(ExpectedRun(
+                            range: NSRange(location: matchStart, length: labelRange.location - matchStart),
+                            font: Self.bodyFont,
+                            color: listMarkerColor,
+                            paragraph: paraStyle,
+                            underline: false,
+                            bullet: nil
+                        ))
+                    }
+                    if labelRange.length > 0 {
+                        expectedRuns.append(ExpectedRun(
+                            range: labelRange,
+                            font: Self.bodyFont,
+                            color: linkTextColor,
+                            paragraph: paraStyle,
+                            underline: true,
+                            bullet: nil
+                        ))
+                    }
+                    let labelEnd = NSMaxRange(labelRange)
+                    if urlRange.location > labelEnd {
+                        expectedRuns.append(ExpectedRun(
+                            range: NSRange(location: labelEnd, length: urlRange.location - labelEnd),
+                            font: Self.bodyFont,
+                            color: listMarkerColor,
+                            paragraph: paraStyle,
+                            underline: false,
+                            bullet: nil
+                        ))
+                    }
+                    if urlRange.length > 0 {
+                        expectedRuns.append(ExpectedRun(
+                            range: urlRange,
+                            font: Self.bodyFont,
+                            color: linkTextColor,
+                            paragraph: paraStyle,
+                            underline: false,
+                            bullet: nil
+                        ))
+                    }
+                    let urlEnd = NSMaxRange(urlRange)
+                    if matchEnd > urlEnd {
+                        expectedRuns.append(ExpectedRun(
+                            range: NSRange(location: urlEnd, length: matchEnd - urlEnd),
+                            font: Self.bodyFont,
+                            color: listMarkerColor,
+                            paragraph: paraStyle,
+                            underline: false,
+                            bullet: nil
+                        ))
+                    }
+                }
+                cursor = matchEnd
+            }
+
+            appendPlainRun(from: cursor, to: paraEnd, paragraph: paraStyle)
         }
 
         var runsToFix: [ExpectedRun] = []
         for run in expectedRuns where run.range.length > 0 {
             var needsUpdate = false
+            let expectedUnderline = run.underline ? NSUnderlineStyle.single.rawValue : 0
             storage.enumerateAttributes(in: run.range, options: []) { attrs, _, stop in
                 let fontOK = (attrs[.font] as? NSFont) == run.font
                 let colorOK = (attrs[.foregroundColor] as? NSColor) == run.color
                 let paraOK = (attrs[.paragraphStyle] as? NSParagraphStyle) == run.paragraph
-                if !fontOK || !colorOK || !paraOK {
+                let underlineOK = (attrs[.underlineStyle] as? Int ?? 0) == expectedUnderline
+                let bulletOK = (attrs[ComposerTextAttributes.unorderedBullet] as? ChatListBullet) == run.bullet
+                if !fontOK || !colorOK || !paraOK || !underlineOK || !bulletOK {
                     needsUpdate = true
                     stop.pointee = true
                 }
@@ -525,8 +692,19 @@ private final class ComposerTextView: NSTextView {
                 .foregroundColor: run.color,
                 .paragraphStyle: run.paragraph
             ], range: run.range)
+            if run.underline {
+                storage.addAttribute(.underlineStyle, value: NSUnderlineStyle.single.rawValue, range: run.range)
+            } else {
+                storage.removeAttribute(.underlineStyle, range: run.range)
+            }
+            if let bullet = run.bullet {
+                storage.addAttribute(ComposerTextAttributes.unorderedBullet, value: bullet, range: run.range)
+            } else {
+                storage.removeAttribute(ComposerTextAttributes.unorderedBullet, range: run.range)
+            }
         }
         storage.endEditing()
+        needsDisplay = true
     }
 
     @discardableResult
@@ -680,6 +858,7 @@ private final class ComposerTextView: NSTextView {
             textStorage?.replaceCharacters(in: range, with: NSAttributedString(string: string, attributes: baseAttributes()))
             didChangeText()
             setSelectedRange(NSRange(location: range.location + (string as NSString).length, length: 0))
+            updateTypingAttributes()
         }
     }
 }
@@ -707,7 +886,7 @@ struct ComposerTextEditor: NSViewRepresentable {
     func makeNSView(context: Context) -> NSScrollView {
         let scroll = ComposerScrollView()
         let storage = NSTextStorage()
-        let layout = NSLayoutManager()
+        let layout = ComposerLayoutManager()
         let container = NSTextContainer(size: NSSize(width: 0, height: CGFloat.greatestFiniteMagnitude))
         container.lineFragmentPadding = 0
         container.widthTracksTextView = true
@@ -772,9 +951,10 @@ struct ComposerTextEditor: NSViewRepresentable {
         if context.coordinator.lastColorScheme != colorScheme {
             context.coordinator.lastColorScheme = colorScheme
             editor.applyThemeColors(
-                text: NSColor(ThemeColor.kText.color(for: colorScheme)),
-                placeholder: NSColor(ThemeColor.kTextSubtlest.color(for: colorScheme)),
-                listMarker: NSColor(ThemeColor.kTextSubtle.color(for: colorScheme))
+                text: ThemeColor.kText.nsColor(for: colorScheme),
+                placeholder: ThemeColor.kTextSubtlest.nsColor(for: colorScheme),
+                listMarker: ThemeColor.kTextSubtle.nsColor(for: colorScheme),
+                link: ThemeColor.kTextLink.nsColor(for: colorScheme)
             )
         }
         if context.coordinator.lastSelectionColor != selectionColor {
