@@ -230,10 +230,9 @@ enum AgentLayout {
     static var composerBottomPadding: CGFloat { composerEdgeInset }
     static let singleLineComposerHeight: CGFloat = 48
     static var singleLineComposerOuterHeight: CGFloat { singleLineComposerHeight + composerBottomPadding }
-    /// Collapsed composer is a true capsule: its ends stay concentric with the round buttons inside it
+    /// Collapsed composer keeps full width and forms a true capsule concentric with the round buttons inside it
     /// (24 pt capsule radius = 10 pt content inset + 14 pt button radius).
     static let compactComposerHeight: CGFloat = singleLineComposerHeight
-    static let compactComposerMaxWidth: CGFloat = 380
     static let compactComposerContentInset: CGFloat = composerToolbarInset
     static var compactComposerCornerRadius: CGFloat { compactComposerHeight / 2 }
     static var compactComposerOuterHeight: CGFloat { compactComposerHeight + composerBottomPadding }
@@ -4029,13 +4028,12 @@ private struct Composer: View {
         glassShell
             .accessibilityIdentifier("agent-composer-shell")
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width in
-                guard !isCompact else { return }
                 if width > 0, abs(composerWidth - width) > 0.5 {
                     composerWidth = width
                     updateMultilineState()
                 }
             }
-            .frame(maxWidth: isCompact ? AgentLayout.compactComposerMaxWidth : AgentLayout.contentMaxWidth)
+            .frame(maxWidth: AgentLayout.contentMaxWidth)
             .padding(.horizontal, AgentLayout.composerEdgeInset)
             .padding(.bottom, AgentLayout.composerBottomPadding)
             .animation(ComposerMorphMotion.animation(isCompact: isCompact, reduceMotion: reduceMotion), value: isCompact)
@@ -4220,9 +4218,7 @@ private struct Composer: View {
             .environment(\.chatSelectionColor, model.brandColor.tint)
             .frame(height: activeEditorHeight)
             .padding(.leading, isExpandedLayout ? 8 : AgentLayout.composerToolbarInset + AgentLayout.composerButtonSize)
-            .padding(.trailing, isExpandedLayout
-                     ? 8
-                     : AgentLayout.composerToolbarInset + (isCompact ? AgentLayout.composerButtonSize : trailingControlsWidth))
+            .padding(.trailing, isExpandedLayout ? 8 : AgentLayout.composerToolbarInset + trailingControlsWidth)
             .padding(.bottom, isExpandedLayout ? AgentLayout.multilineComposerEditorBottomPadding : AgentLayout.composerToolbarInset)
 
             HStack(spacing: 8) {
@@ -4244,11 +4240,6 @@ private struct Composer: View {
                             showing: $showingReasoningMenu,
                             isHiddenForOverlay: hideReasoningTrigger
                         )
-                        .opacity(isCompact ? 0 : 1)
-                        .scaleEffect(isCompact ? 0.86 : 1, anchor: .trailing)
-                        .blur(radius: isCompact && !reduceMotion ? 3 : 0)
-                        .allowsHitTesting(!isCompact)
-                        .accessibilityHidden(isCompact)
                     }
 
                     let primaryAction = model.composerPrimaryAction
@@ -4262,7 +4253,6 @@ private struct Composer: View {
                     .accessibilityLabel(showsStop ? NSLocalizedString("停止生成", comment: "") : NSLocalizedString("发送消息", comment: ""))
                 }
                 .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width in
-                    guard !isCompact else { return }
                     if width > 0, abs(trailingControlsWidth - width) > 0.5 {
                         trailingControlsWidth = width
                         updateMultilineState()
@@ -4317,7 +4307,7 @@ private struct Composer: View {
 
     private func triggerFileImport() {
         guard !importing, pendingImportTask == nil else { return }
-        if isCompact {
+        if isCompact && isMultiline {
             compactState.expand()
             let delay = ComposerMorphMotion.expandSettleDelay(reduceMotion: reduceMotion)
             // Defer the modal NSOpenPanel until the expand morph settles so macOS fileImporter
@@ -4333,6 +4323,7 @@ private struct Composer: View {
                 importing = true
             }
         } else {
+            compactState.expand()
             importing = true
         }
     }

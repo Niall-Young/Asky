@@ -151,10 +151,7 @@ enum AgentReplyRegression {
 
         let expectedExpandedY = AgentLayout.composerBottomPadding + AgentLayout.multilineComposerEditorBottomPadding
         let expectedSingleLineY = AgentLayout.composerBottomPadding + AgentLayout.composerToolbarInset
-        let windowWidth = window.contentView!.bounds.width
         let expectedFullSingleLineMinX = AgentLayout.composerEdgeInset + AgentLayout.composerToolbarInset + AgentLayout.composerButtonSize
-        let expectedCompactMinX = (windowWidth - AgentLayout.compactComposerMaxWidth) / 2
-            + AgentLayout.compactComposerContentInset + AgentLayout.composerButtonSize
 
         // With the quote still attached, the composer stays in expanded layout.
         let quoteExpandedY = composerEditorBottomY()
@@ -171,7 +168,7 @@ enum AgentReplyRegression {
         precondition(abs(singleLineMinX - expectedFullSingleLineMinX) < 2.0,
                      "Expected full-width single-line editor minX ~\(expectedFullSingleLineMinX), got \(singleLineMinX)")
 
-        // Unfocus composer and scroll up -> single-line composer collapses to compact capsule width without stealing focus.
+        // Scrolling while unfocused must keep the single-line composer at full width and unfocused.
         window.makeFirstResponder(nil)
         try await Task.sleep(for: .milliseconds(150))
         NotificationCenter.default.post(name: NSScrollView.willStartLiveScrollNotification, object: transcriptScroll)
@@ -183,29 +180,14 @@ enum AgentReplyRegression {
         let collapsedY = composerEditorBottomY()
         precondition(abs(collapsedY - expectedSingleLineY) < 1.5,
                      "Expected collapsed composer editor bottomY ~\(expectedSingleLineY), got \(collapsedY)")
-        precondition(abs(collapsedMinX - expectedCompactMinX) < 2.0,
-                     "Expected scroll-collapsed composer editor minX ~\(expectedCompactMinX), got \(collapsedMinX)")
+        precondition(abs(collapsedMinX - expectedFullSingleLineMinX) < 2.0,
+                     "Expected scroll-collapsed composer to keep full width (minX ~\(expectedFullSingleLineMinX)), got \(collapsedMinX)")
         precondition(window.firstResponder !== editor, "Scrolling transcript must not steal focus back to ComposerTextView")
 
-        // Scrolling back to the bottom while unfocused must keep the composer collapsed.
-        NotificationCenter.default.post(name: NSScrollView.willStartLiveScrollNotification, object: transcriptScroll)
-        transcriptScroll.contentView.scroll(to: NSPoint(x: 0, y: maxY))
-        transcriptScroll.reflectScrolledClipView(transcriptScroll.contentView)
-        NotificationCenter.default.post(name: NSScrollView.didEndLiveScrollNotification, object: transcriptScroll)
-        try await Task.sleep(for: .milliseconds(450))
-        let bottomUnfocusedMinX = composerEditorMinX()
-        precondition(abs(bottomUnfocusedMinX - expectedCompactMinX) < 2.0,
-                     "Expected unfocused composer to stay collapsed at bottom (minX ~\(expectedCompactMinX)), got \(bottomUnfocusedMinX)")
-
-        // Focusing the composer must expand it back to full width.
+        // Focusing and entering a multi-line draft expands the composer vertically; scrolling collapses it
+        // back to the full-width single-line capsule; scrolling back to bottom while unfocused keeps it collapsed;
+        // focusing expands it straight back to the multi-line layout; clearing restores single-line.
         window.makeFirstResponder(editor)
-        try await Task.sleep(for: .milliseconds(450))
-        let refocusedSingleLineMinX = composerEditorMinX()
-        precondition(abs(refocusedSingleLineMinX - expectedFullSingleLineMinX) < 2.0,
-                     "Expected composer to expand to full width when focused (minX ~\(expectedFullSingleLineMinX)), got \(refocusedSingleLineMinX)")
-
-        // Entering a multi-line draft expands the composer vertically; scrolling collapses it to the compact capsule;
-        // focusing expands it straight back to the multi-line layout; clearing restores full-width single-line.
         editor.insertText("第一行内容\n第二行内容", replacementRange: editor.selectedRange())
         try await Task.sleep(for: .milliseconds(450))
         let multilineY = composerEditorBottomY()
@@ -223,8 +205,19 @@ enum AgentReplyRegression {
         let multilineCollapsedMinX = composerEditorMinX()
         precondition(abs(multilineCollapsedY - expectedSingleLineY) < 1.5,
                      "Expected scroll-collapsed multiline composer bottomY ~\(expectedSingleLineY), got \(multilineCollapsedY)")
-        precondition(abs(multilineCollapsedMinX - expectedCompactMinX) < 2.0,
-                     "Expected scroll-collapsed multiline composer minX ~\(expectedCompactMinX), got \(multilineCollapsedMinX)")
+        precondition(abs(multilineCollapsedMinX - expectedFullSingleLineMinX) < 2.0,
+                     "Expected scroll-collapsed multiline composer to keep full width (minX ~\(expectedFullSingleLineMinX)), got \(multilineCollapsedMinX)")
+
+        // Scrolling back to the bottom while unfocused must keep the multi-line composer collapsed.
+        NotificationCenter.default.post(name: NSScrollView.willStartLiveScrollNotification, object: transcriptScroll)
+        transcriptScroll.contentView.scroll(to: NSPoint(x: 0, y: maxY))
+        transcriptScroll.reflectScrolledClipView(transcriptScroll.contentView)
+        NotificationCenter.default.post(name: NSScrollView.didEndLiveScrollNotification, object: transcriptScroll)
+        try await Task.sleep(for: .milliseconds(450))
+        let bottomUnfocusedY = composerEditorBottomY()
+        precondition(abs(bottomUnfocusedY - expectedSingleLineY) < 1.5,
+                     "Expected unfocused multiline composer to stay collapsed at bottom (bottomY ~\(expectedSingleLineY)), got \(bottomUnfocusedY)")
+        precondition(window.firstResponder !== editor, "Returning to bottom must not steal focus back to ComposerTextView")
 
         window.makeFirstResponder(editor)
         try await Task.sleep(for: .milliseconds(450))
@@ -242,7 +235,7 @@ enum AgentReplyRegression {
         precondition(abs(clearedMinX - expectedFullSingleLineMinX) < 2.0,
                      "Expected cleared composer editor minX ~\(expectedFullSingleLineMinX), got \(clearedMinX)")
 
-        print("Composer focus regression passed: initial show, close+reopen, visible re-show, quote focus, quoteExpanded=\(quoteExpandedY), singleLine=(\(singleLineMinX),\(singleLineY)), scrollCollapsed=(\(collapsedMinX),\(collapsedY)), bottomUnfocused=\(bottomUnfocusedMinX), refocused=\(refocusedSingleLineMinX), multiline=\(multilineY)->collapsed(\(multilineCollapsedMinX),\(multilineCollapsedY))->refocused(\(multilineRefocusedY)), cleared=(\(clearedMinX),\(clearedY))")
+        print("Composer focus regression passed: initial show, close+reopen, visible re-show, quote focus, quoteExpanded=\(quoteExpandedY), singleLine=(\(singleLineMinX),\(singleLineY)), scrolledSingle=(\(collapsedMinX),\(collapsedY)), multiline=\(multilineY)->collapsed(\(multilineCollapsedMinX),\(multilineCollapsedY))->bottomUnfocused(\(bottomUnfocusedY))->refocused(\(multilineRefocusedY)), cleared=(\(clearedMinX),\(clearedY))")
     }
 
     static func composerListEditingRegression(app: AppModel, capturePrefix: String? = nil) async throws {
