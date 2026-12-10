@@ -70,6 +70,36 @@ public struct GeneratedFileCard: Sendable, Hashable, Codable, Identifiable {
         managed = try container.decodeIfPresent(Bool.self, forKey: .managed) ?? true
     }
 
+    /// Compact user-facing text shown when replying to or quoting this generated file card.
+    public var replyDisplayText: String {
+        let name = fileName.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let summary = summary?.trimmingCharacters(in: .whitespacesAndNewlines), !summary.isEmpty {
+            return name.isEmpty ? summary : "\(name)\n\(summary)"
+        }
+        return name
+    }
+
+    /// Structured file metadata appended only to LLM prompt context so the model knows the exact local file.
+    public var replyContextDetail: String {
+        var lines: [String] = []
+        let trimmedPath = path.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !trimmedPath.isEmpty {
+            lines.append("文件路径：\(trimmedPath)")
+        }
+        let trimmedMime = mimeType.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !trimmedMime.isEmpty {
+            lines.append("类型：\(trimmedMime)")
+        }
+        if byteSize > 0 {
+            let size = ByteCountFormatter.string(fromByteCount: Int64(byteSize), countStyle: .file)
+            lines.append("大小：\(size)")
+        }
+        if let pageCount, pageCount > 0 {
+            lines.append("页数：\(pageCount)")
+        }
+        return lines.joined(separator: "\n")
+    }
+
     /// Uppercase short format tag shown in the card metadata (e.g. `PDF`, `MD`, `CSV`).
     public var formatBadge: String? {
         guard !fileExtension.isEmpty else { return nil }

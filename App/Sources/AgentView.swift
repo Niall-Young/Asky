@@ -333,22 +333,31 @@ enum ChatTranscriptBubbleLayout {
                         isUser: true
                     )
                 case .assistant, .toolNarration:
+                    let hasBottomReaction = item.userReaction != nil || item.reaction(forCard: "link") != nil
                     entry = Entry(
                         groupIndex: groupIndex,
                         itemIndex: itemIndex,
                         side: .leading,
                         canConnectAbove: true,
-                        canConnectBelow: !item.needsPermissionSettings && item.userReaction == nil,
+                        canConnectBelow: !item.needsPermissionSettings && !hasBottomReaction,
                         isUser: false
                     )
                 case .tool:
                     let hasCard = item.resultCard != nil || !item.generatedFiles.isEmpty
+                    let hasBottomReaction: Bool
+                    if let lastFile = item.generatedFiles.last {
+                        hasBottomReaction = item.reaction(forCard: "file:\(lastFile.id)") != nil
+                    } else if item.resultCard != nil {
+                        hasBottomReaction = item.reaction(forCard: "result") != nil
+                    } else {
+                        hasBottomReaction = false
+                    }
                     entry = Entry(
                         groupIndex: groupIndex,
                         itemIndex: itemIndex,
                         side: hasCard ? .leading : nil,
                         canConnectAbove: hasCard,
-                        canConnectBelow: hasCard,
+                        canConnectBelow: hasCard && !hasBottomReaction,
                         isUser: false
                     )
                 case .notice, .error:
@@ -1589,7 +1598,7 @@ private struct CompatibleTranscriptScroll<Content: View>: View {
         .onChange(of: replyNavigation) { _, request in
             guard let request else { return }
             cancelAlignmentTasks()
-            viewport.revealReply(request.messageID, reduceMotion: reduceMotion)
+            viewport.revealReply(request.targetID, fallbackMessageID: request.messageID, reduceMotion: reduceMotion)
         }
         .onChange(of: isWaiting) { _, waiting in
             if !waiting { submissionTask?.cancel() }
@@ -2265,19 +2274,31 @@ private final class TranscriptViewport {
         }
     }
 
-    func revealReply(_ id: String, reduceMotion: Bool) {
+    func revealReply(_ targetID: String, fallbackMessageID: String? = nil, reduceMotion: Bool) {
         cancelReadingAnchor()
         revealHighlight.clear()
         followsLatestContent = false
         readerMoved = true
         isLiveScrolling = false
         anchorMode = .revealReply
-        // The marker is on the text, so subtract the bubble inset as well.
-        readingAnchors = [WeakAnchor(
-            id: NSUserInterfaceItemIdentifier("transcript-reply-" + id),
+        // The marker is on the bubble or card, so subtract the bubble inset as well.
+        let primaryAnchor = WeakAnchor(
+            id: NSUserInterfaceItemIdentifier("transcript-reply-" + targetID),
             referenceY: AgentLayout.headerHeight + 12 + AgentLayout.messageVerticalInset,
             view: nil
-        )]
+        )
+        if let fallbackMessageID, fallbackMessageID != targetID {
+            readingAnchors = [
+                primaryAnchor,
+                WeakAnchor(
+                    id: NSUserInterfaceItemIdentifier("transcript-reply-" + fallbackMessageID),
+                    referenceY: AgentLayout.headerHeight + 12 + AgentLayout.messageVerticalInset,
+                    view: nil
+                )
+            ]
+        } else {
+            readingAnchors = [primaryAnchor]
+        }
         animatingReply = !reduceMotion
         anchorTask = Task { @MainActor [weak self] in
             // Let a newly loaded history page settle before measuring the destination.
@@ -2289,7 +2310,18 @@ private final class TranscriptViewport {
             guard !Task.isCancelled else { return }
             self.animatingReply = false
             self.restoreReadingPosition(layoutIfNeeded: true)
-            self.revealHighlight.trigger(messageID: id)
+            let highlightID: String
+            if let document = self.scroll?.documentView,
+               let (index, _) = self.resolveAnchorView(in: document),
+               index < self.readingAnchors.count {
+                let raw = self.readingAnchors[index].id.rawValue
+                highlightID = raw.hasPrefix("transcript-reply-")
+                    ? String(raw.dropFirst("transcript-reply-".count))
+                    : targetID
+            } else {
+                highlightID = targetID
+            }
+            self.revealHighlight.trigger(messageID: highlightID)
             for _ in 0..<30 {
                 do { try await Task.sleep(for: .milliseconds(30)) } catch { return }
                 self.restoreReadingPosition(layoutIfNeeded: true)
@@ -3697,6 +3729,87 @@ private struct AssistantSideActionBar: View {
     }
 }
 
+private struct AssistantInteractiveCardRow<Card: View>: View {
+    let targetID: String
+    let timestamp: Date?
+    let currentReaction: String?
+    let accentColor: Color
+    let brandColor: BrandColor
+    let cornerRadii: RectangleCornerRadii
+    let bubblePopover: ChatBubblePopoverController
+    var showActions: Bool = true
+    var topSpacing: CGFloat = 0
+    let onSelectReaction: (String) -> Void
+    let onClearReaction: () -> Void
+    let onReply: () -> Void
+    let onCopy: () -> Void
+    let onShare: () -> Void
+    @ViewBuilder let card: () -> Card
+
+    @State private var hoverState = UserMessageHoverState()
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        HStack(alignment: .center, spacing: showActions ? AgentLayout.sideActionSpacing : 0) {
+            card()
+                .background {
+                    if showActions {
+                        TranscriptPositionMarker(prefix: "transcript-reply-", id: targetID)
+                    }
+                }
+                .overlay {
+                    if showActions {
+                        ReplyRevealRippleOverlay(
+                            messageID: targetID,
+                            cornerRadii: cornerRadii,
+                            brandColor: brandColor
+                        )
+                    }
+                }
+                .overlay(alignment: .bottomTrailing) {
+                    if showActions {
+                        ChatReactionBadge(
+                            emoji: currentReaction,
+                            side: .trailing,
+                            accentColor: accentColor,
+                            accessibilityLabelFormat: NSLocalizedString("已贴表情 %@", comment: ""),
+                            helpText: NSLocalizedString("移除表情", comment: ""),
+                            accessibilityID: "user-reaction-badge-" + targetID,
+                            onTap: onClearReaction
+                        )
+                    }
+                }
+            if showActions {
+                Color.clear
+                    .frame(width: AssistantSideActionBar.width, height: AssistantSideActionBar.height)
+                    .layoutPriority(1)
+            }
+        }
+        .overlay(alignment: .trailing) {
+            if showActions {
+                AssistantSideActionBar(
+                    messageID: targetID,
+                    timestamp: timestamp,
+                    currentReaction: currentReaction,
+                    accentColor: accentColor,
+                    hoverState: hoverState,
+                    bubblePopover: bubblePopover,
+                    onSelectReaction: onSelectReaction,
+                    onReply: onReply,
+                    onCopy: onCopy,
+                    onShare: onShare
+                )
+            }
+        }
+        .padding(.top, showActions ? topSpacing : 0)
+        .padding(.bottom, (showActions && currentReaction != nil) ? ChatReactionBadgeLayout.verticalOverhang : 0)
+        .animation(reduceMotion ? nil : .spring(response: 0.28, dampingFraction: 0.85), value: currentReaction != nil)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .contentShape(.rect)
+        .onHover { hoverState.bubbleHovered = showActions && $0 }
+    }
+}
+
 private struct UserSideActionBar: View {
     nonisolated static let width: CGFloat = 58
     nonisolated static let height: CGFloat = 28
@@ -3812,10 +3925,10 @@ private struct ChatBubble: View {
                             quotes: item.quotes,
                             overlapsBelow: showsTextBubble,
                             canRevealReply: { sourceID in
-                                !(model.isRunning && !model.items.contains { $0.id == sourceID })
+                                !(model.isRunning && !model.items.contains { $0.id == sourceID && $0.isReplyRevealable })
                             },
-                            onRevealReply: { sourceID in
-                                replyUnavailable = !model.revealReply(sourceID)
+                            onRevealReply: { quote in
+                                replyUnavailable = !model.revealReply(quote.sourceMessageID, cardID: quote.sourceCardID)
                             }
                         )
                         .zIndex(0)
@@ -3878,7 +3991,8 @@ private struct ChatBubble: View {
                             topSpacing: AgentLayout.linkedBubbleSpacing,
                             messageID: item.id,
                             onVisibilityChange: { linkCardVisible = $0 },
-                            onCopy: { model.showToast(NSLocalizedString("已复制", comment: "")) }
+                            onCopy: { model.showToast(NSLocalizedString("已复制", comment: "")) },
+                            onReply: { model.addQuote(ChatLinkCard.replyQuoteText(for: link), sourceMessageID: item.id, kind: .reply) }
                         )
                     }
                 }
@@ -3897,89 +4011,142 @@ private struct ChatBubble: View {
                 : ChatLinkCardCandidate.firstLink(in: item.text, skippingCitations: true)
             let connectsLinkCard = link != nil
                 && (linkCardVisible || ChatLinkCard.hasCachedContent(for: link!))
-            let textGrouping = ChatBubbleGrouping(connectsAbove: grouping.connectsAbove,
-                                                  connectsBelow: grouping.connectsBelow || connectsLinkCard)
-            let cardGrouping = ChatBubbleGrouping(connectsAbove: true,
-                                                  connectsBelow: grouping.connectsBelow)
+            let linkCardReaction = item.reaction(forCard: "link")
+            let connectsTextToLink = connectsLinkCard && item.userReaction == nil
+            let textGrouping = ChatBubbleGrouping(
+                connectsAbove: grouping.connectsAbove,
+                connectsBelow: connectsLinkCard
+                    ? connectsTextToLink
+                    : (grouping.connectsBelow && item.userReaction == nil)
+            )
+            let cardGrouping = ChatBubbleGrouping(
+                connectsAbove: connectsTextToLink,
+                connectsBelow: grouping.connectsBelow && linkCardReaction == nil
+            )
             let bubbleShape = textGrouping.shape(for: .leading)
             let hasForm = ChatFormParser.hasForm(in: item.text)
+            let linkTopSpacing: CGFloat = item.userReaction == nil
+                ? AgentLayout.linkedBubbleSpacing
+                : AgentLayout.groupInternalSpacing
             VStack(alignment: .leading, spacing: 0) {
-            HStack(alignment: .center, spacing: AgentLayout.sideActionSpacing) {
-                MaxWidthLayout(maxWidth: AgentLayout.assistantBubbleMaxWidth) {
-                    ChatReplyView(text: item.text, isStreaming: item.id == "streaming",
-                        values: hasForm ? Binding(get: { model.formAnswers(item.id) },
-                                                  set: { model.setFormAnswers($0, for: item.id) }) : .constant([:]),
-                        active: hasForm && model.formIsActive(item.id), submit: { model.submitForm(item.id) })
-                        .environment(\.chatSelectionColor, model.brandColor.tint)
-                        .environment(\.chatQuoteAction, { model.addQuote($0, sourceMessageID: item.id) })
-                        .environment(\.chatCopyFeedbackAction, selectionCopyFeedbackAction)
-                        .environment(\.chatBubbleContextActions, contextActions)
-                        .environment(\.chatMarkdownInBubble, true)
-                        .multilineTextAlignment(.leading)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .background {
-                            TranscriptPositionMarker(prefix: "transcript-reply-", id: item.id)
-                        }
-                        .padding(.horizontal, AgentLayout.messageHorizontalInset).padding(.vertical, AgentLayout.messageVerticalInset)
-                        .background {
-                            bubbleShape.fill(SolidWindowPalette.chatBubble(scheme))
-                        }
-                        .overlay {
-                            ReplyRevealRippleOverlay(
-                                messageID: item.id,
-                                cornerRadii: textGrouping.cornerRadii(for: .leading),
-                                brandColor: model.brandColor
-                            )
-                        }
-                        .overlay(alignment: .bottomTrailing) {
-                            userReactionBadge
-                        }
-                        .contextMenu {
-                            if let actions = contextActions {
-                                assistantContextMenuItems(actions)
+                HStack(alignment: .center, spacing: AgentLayout.sideActionSpacing) {
+                    MaxWidthLayout(maxWidth: AgentLayout.assistantBubbleMaxWidth) {
+                        ChatReplyView(text: item.text, isStreaming: item.id == "streaming",
+                            values: hasForm ? Binding(get: { model.formAnswers(item.id) },
+                                                      set: { model.setFormAnswers($0, for: item.id) }) : .constant([:]),
+                            active: hasForm && model.formIsActive(item.id), submit: { model.submitForm(item.id) })
+                            .environment(\.chatSelectionColor, model.brandColor.tint)
+                            .environment(\.chatQuoteAction, { model.addQuote($0, sourceMessageID: item.id) })
+                            .environment(\.chatCopyFeedbackAction, selectionCopyFeedbackAction)
+                            .environment(\.chatBubbleContextActions, contextActions)
+                            .environment(\.chatMarkdownInBubble, true)
+                            .multilineTextAlignment(.leading)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .background {
+                                TranscriptPositionMarker(prefix: "transcript-reply-", id: item.id)
                             }
+                            .padding(.horizontal, AgentLayout.messageHorizontalInset).padding(.vertical, AgentLayout.messageVerticalInset)
+                            .background {
+                                bubbleShape.fill(SolidWindowPalette.chatBubble(scheme))
+                            }
+                            .overlay {
+                                ReplyRevealRippleOverlay(
+                                    messageID: item.id,
+                                    cornerRadii: textGrouping.cornerRadii(for: .leading),
+                                    brandColor: model.brandColor
+                                )
+                            }
+                            .overlay(alignment: .bottomTrailing) {
+                                userReactionBadge
+                            }
+                            .contextMenu {
+                                if let actions = contextActions {
+                                    assistantContextMenuItems(actions)
+                                }
+                            }
+                    }
+                    if contextActions != nil {
+                        Color.clear
+                            .frame(width: AssistantSideActionBar.width, height: AssistantSideActionBar.height)
+                            .layoutPriority(1)
+                    }
+                }
+                .overlay(alignment: .trailing) {
+                    if let actions = contextActions {
+                        AssistantSideActionBar(
+                            messageID: item.id,
+                            timestamp: item.completedAt ?? item.createdAt,
+                            currentReaction: item.userReaction,
+                            accentColor: model.brandColor.tint,
+                            hoverState: hoverState,
+                            bubblePopover: bubblePopover,
+                            onSelectReaction: { model.toggleUserReaction($0, for: item.id) },
+                            onReply: actions.reply,
+                            onCopy: actions.copy,
+                            onShare: actions.share
+                        )
+                    }
+                }
+                .padding(.bottom, item.userReaction == nil ? 0 : ChatReactionBadgeLayout.verticalOverhang)
+                .animation(reduceMotion ? nil : .spring(response: 0.28, dampingFraction: 0.85), value: item.userReaction != nil)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(.rect)
+                .onHover { hoverState.bubbleHovered = $0 }
+
+                if let link {
+                    let linkTargetID = AgentModel.cardTargetID(messageID: item.id, cardID: "link")
+                    let linkCopyAction: () -> Void = {
+                        if MessageClipboard.copy(link.absoluteString) {
+                            model.showToast(NSLocalizedString("已复制", comment: ""))
                         }
-                }
-                if contextActions != nil {
-                    Color.clear
-                        .frame(width: AssistantSideActionBar.width, height: AssistantSideActionBar.height)
-                        .layoutPriority(1)
-                }
-            }
-            .overlay(alignment: .trailing) {
-                if let actions = contextActions {
-                    AssistantSideActionBar(
-                        messageID: item.id,
+                    }
+                    let linkReplyAction: () -> Void = {
+                        model.addQuote(
+                            ChatLinkCard.replyQuoteText(for: link),
+                            sourceMessageID: item.id,
+                            sourceCardID: "link",
+                            kind: .reply
+                        )
+                    }
+                    let linkShareAction: () -> Void = {
+                        ChatShareWindowController.shared.show(
+                            text: ChatLinkCard.replyQuoteText(for: link),
+                            fullTurnText: fullTurnShareText,
+                            colorScheme: scheme
+                        )
+                    }
+                    AssistantInteractiveCardRow(
+                        targetID: linkTargetID,
                         timestamp: item.completedAt ?? item.createdAt,
-                        currentReaction: item.userReaction,
+                        currentReaction: linkCardReaction,
                         accentColor: model.brandColor.tint,
-                        hoverState: hoverState,
+                        brandColor: model.brandColor,
+                        cornerRadii: ChatLinkCard.cardCornerRadii(grouping: cardGrouping, side: .leading),
                         bubblePopover: bubblePopover,
-                        onSelectReaction: { model.toggleUserReaction($0, for: item.id) },
-                        onReply: actions.reply,
-                        onCopy: actions.copy,
-                        onShare: actions.share
-                    )
+                        showActions: connectsLinkCard,
+                        topSpacing: linkTopSpacing,
+                        onSelectReaction: { model.toggleCardReaction($0, for: item.id, cardID: "link") },
+                        onClearReaction: { model.setCardReaction(nil, for: item.id, cardID: "link") },
+                        onReply: linkReplyAction,
+                        onCopy: linkCopyAction,
+                        onShare: linkShareAction
+                    ) {
+                        ChatLinkCard(
+                            url: link,
+                            tone: .assistant,
+                            grouping: cardGrouping,
+                            topSpacing: 0,
+                            allowsCopy: true,
+                            messageID: item.id,
+                            onVisibilityChange: { linkCardVisible = $0 },
+                            onCopy: { model.showToast(NSLocalizedString("已复制", comment: "")) },
+                            onReply: linkReplyAction,
+                            onShare: linkShareAction
+                        )
+                    }
                 }
             }
-            if let link {
-                ChatLinkCard(
-                    url: link,
-                    tone: .assistant,
-                    grouping: cardGrouping,
-                    topSpacing: AgentLayout.linkedBubbleSpacing,
-                    allowsCopy: true,
-                    messageID: item.id,
-                    onVisibilityChange: { linkCardVisible = $0 },
-                    onCopy: { model.showToast(NSLocalizedString("已复制", comment: "")) }
-                )
-            }
-            }
-            .padding(.bottom, item.userReaction == nil ? 0 : ChatReactionBadgeLayout.verticalOverhang)
-            .animation(reduceMotion ? nil : .spring(response: 0.28, dampingFraction: 0.85), value: item.userReaction != nil)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .contentShape(.rect)
-            .onHover { hoverState.bubbleHovered = $0 }
         case .toolNarration:
             let contextActions = assistantContextActions
             let bubbleShape = grouping.shape(for: .leading)
@@ -3993,6 +4160,9 @@ private struct ChatBubble: View {
                         .environment(\.chatMarkdownInBubble, true)
                         .multilineTextAlignment(.leading)
                         .fixedSize(horizontal: false, vertical: true)
+                        .background {
+                            TranscriptPositionMarker(prefix: "transcript-reply-", id: item.id)
+                        }
                         .padding(.horizontal, AgentLayout.messageHorizontalInset)
                         .padding(.vertical, AgentLayout.messageVerticalInset)
                         .background {
@@ -4039,24 +4209,132 @@ private struct ChatBubble: View {
             if item.resultCard != nil || !item.generatedFiles.isEmpty {
                 VStack(alignment: .leading, spacing: 6) {
                     if let card = item.resultCard {
-                        ToolResultCardView(card: card, grouping: grouping) { action in
-                            model.performCardAction(action)
+                        let resultCardID = "result"
+                        let resultTargetID = AgentModel.cardTargetID(messageID: item.id, cardID: resultCardID)
+                        let resultReaction = item.reaction(forCard: resultCardID)
+                        let resultGrouping = ChatBubbleGrouping(
+                            connectsAbove: grouping.connectsAbove,
+                            connectsBelow: item.generatedFiles.isEmpty && grouping.connectsBelow && resultReaction == nil
+                        )
+                        let summary = card.summaryText
+                        let copyAction: () -> Void = {
+                            if MessageClipboard.copy(summary) {
+                                model.showToast(NSLocalizedString("已复制", comment: ""))
+                            }
+                        }
+                        let replyAction: () -> Void = {
+                            model.addQuote(
+                                summary,
+                                sourceMessageID: item.id,
+                                sourceCardID: resultCardID,
+                                kind: .reply
+                            )
+                        }
+                        let shareAction: () -> Void = {
+                            ChatShareWindowController.shared.show(
+                                text: summary,
+                                fullTurnText: fullTurnShareText,
+                                colorScheme: scheme
+                            )
+                        }
+                        AssistantInteractiveCardRow(
+                            targetID: resultTargetID,
+                            timestamp: item.completedAt ?? item.createdAt,
+                            currentReaction: resultReaction,
+                            accentColor: model.brandColor.tint,
+                            brandColor: model.brandColor,
+                            cornerRadii: resultGrouping.cornerRadii(for: .leading, outerRadius: ToolResultCardView.cardCornerRadius),
+                            bubblePopover: bubblePopover,
+                            onSelectReaction: { model.toggleCardReaction($0, for: item.id, cardID: resultCardID) },
+                            onClearReaction: { model.setCardReaction(nil, for: item.id, cardID: resultCardID) },
+                            onReply: replyAction,
+                            onCopy: copyAction,
+                            onShare: shareAction
+                        ) {
+                            ToolResultCardView(
+                                card: card,
+                                grouping: resultGrouping,
+                                onCopy: copyAction,
+                                onReply: replyAction,
+                                onShare: shareAction
+                            ) { action in
+                                model.performCardAction(action)
+                            }
                         }
                     }
                     if !item.generatedFiles.isEmpty {
-                        ChatGeneratedFileCardStack(
-                            files: item.generatedFiles,
-                            grouping: item.resultCard == nil ? grouping : .solo,
-                            onPreview: { model.previewGeneratedFile($0) },
-                            onSave: { model.saveGeneratedFile($0) },
-                            onCopy: { model.copyGeneratedFileContent($0) },
-                            onOpenExternal: { model.openGeneratedFileExternally($0) },
-                            onRevealInFinder: { model.revealGeneratedFileInFinder($0) }
-                        )
+                        let baseGrouping = item.resultCard == nil ? grouping : .solo
+                        VStack(alignment: .leading, spacing: 0) {
+                            ForEach(Array(item.generatedFiles.enumerated()), id: \.element.id) { index, file in
+                                let fileCardID = "file:\(file.id)"
+                                let fileTargetID = AgentModel.cardTargetID(messageID: item.id, cardID: fileCardID)
+                                let fileReaction = item.reaction(forCard: fileCardID)
+                                let prevHasReaction = index > 0
+                                    && item.reaction(forCard: "file:\(item.generatedFiles[index - 1].id)") != nil
+                                let fileGrouping = ChatBubbleGrouping(
+                                    connectsAbove: index == 0 ? baseGrouping.connectsAbove : !prevHasReaction,
+                                    connectsBelow: index == item.generatedFiles.count - 1
+                                        ? (baseGrouping.connectsBelow && fileReaction == nil)
+                                        : (fileReaction == nil)
+                                )
+                                let fileTopSpacing: CGFloat = index == 0
+                                    ? 0
+                                    : (prevHasReaction ? AgentLayout.groupInternalSpacing : 8)
+                                let replyAction: () -> Void = {
+                                    model.addQuote(
+                                        file.replyDisplayText,
+                                        sourceMessageID: item.id,
+                                        sourceCardID: fileCardID,
+                                        contextDetail: file.replyContextDetail,
+                                        kind: .reply
+                                    )
+                                }
+                                let copyAction: () -> Void = {
+                                    model.copyGeneratedFileForCardAction(file)
+                                }
+                                let shareAction: () -> Void = {
+                                    ChatShareWindowController.shared.show(
+                                        text: model.shareTextForGeneratedFile(file),
+                                        fullTurnText: fullTurnShareText,
+                                        colorScheme: scheme
+                                    )
+                                }
+                                AssistantInteractiveCardRow(
+                                    targetID: fileTargetID,
+                                    timestamp: item.completedAt ?? item.createdAt,
+                                    currentReaction: fileReaction,
+                                    accentColor: model.brandColor.tint,
+                                    brandColor: model.brandColor,
+                                    cornerRadii: fileGrouping.cornerRadii(
+                                        for: .leading,
+                                        outerRadius: ChatGeneratedFileCard.cardCornerRadius,
+                                        linkedRadius: ChatGeneratedFileCard.linkedCornerRadius
+                                    ),
+                                    bubblePopover: bubblePopover,
+                                    topSpacing: fileTopSpacing,
+                                    onSelectReaction: { model.toggleCardReaction($0, for: item.id, cardID: fileCardID) },
+                                    onClearReaction: { model.setCardReaction(nil, for: item.id, cardID: fileCardID) },
+                                    onReply: replyAction,
+                                    onCopy: copyAction,
+                                    onShare: shareAction
+                                ) {
+                                    ChatGeneratedFileCard(
+                                        card: file,
+                                        grouping: fileGrouping,
+                                        onPreview: { model.previewGeneratedFile(file) },
+                                        onSave: { model.saveGeneratedFile(file) },
+                                        onCopy: { model.copyGeneratedFileContent(file) },
+                                        onOpenExternal: { model.openGeneratedFileExternally(file) },
+                                        onRevealInFinder: { model.revealGeneratedFileInFinder(file) },
+                                        onReply: replyAction,
+                                        onShare: shareAction
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.trailing, 40)
             } else {
                 EmptyView()
             }

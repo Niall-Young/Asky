@@ -6,15 +6,19 @@ import Theme
 struct ToolResultCardView: View {
     let card: ToolResultCard
     var grouping: ChatBubbleGrouping = .solo
+    var onCopy: (() -> Void)? = nil
+    var onReply: (() -> Void)? = nil
+    var onShare: (() -> Void)? = nil
     var onAction: (ToolResultCard.Action) -> Void = { _ in }
     @Environment(\.colorScheme) private var scheme
     @Environment(\.colorSchemeContrast) private var contrast
     @State private var actionHovered = false
 
-    private static let cardCornerRadius: CGFloat = 24
+    static let cardCornerRadius: CGFloat = 24
     private static let headerIconTitleSpacing: CGFloat = 12
     private static let bodyLineHeight: CGFloat = 22
     private static let headingLineHeight: CGFloat = 24
+    private static let maxVisibleMemoryRows = 5
 
     private var displayCard: ToolResultCard {
         card.normalizedForDisplay()
@@ -47,6 +51,25 @@ struct ToolResultCardView: View {
         }
         .overlay {
             bubbleShape.strokeBorder(SolidWindowPalette.cardBorder(scheme, contrast: contrast), lineWidth: 1)
+        }
+        .contextMenu {
+            if let action = displayCard.action {
+                Button(action.label) {
+                    onAction(action)
+                }
+                if onCopy != nil || onReply != nil || onShare != nil {
+                    Divider()
+                }
+            }
+            if let onCopy {
+                Button(NSLocalizedString("复制", comment: ""), action: onCopy)
+            }
+            if let onReply {
+                Button(NSLocalizedString("回复消息", comment: ""), action: onReply)
+            }
+            if let onShare {
+                Button(NSLocalizedString("分享回复", comment: ""), action: onShare)
+            }
         }
     }
 

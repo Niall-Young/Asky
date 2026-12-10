@@ -1418,7 +1418,7 @@ struct SentQuoteBubbleCard: View {
     let quotes: [MessageQuote]
     let overlapsBelow: Bool
     let canRevealReply: (String) -> Bool
-    let onRevealReply: (String) -> Void
+    let onRevealReply: (MessageQuote) -> Void
     @State private var activeFullQuote: MessageQuote?
     @Environment(\.colorScheme) private var colorScheme
 
@@ -1438,7 +1438,7 @@ struct SentQuoteBubbleCard: View {
                 let preview = ComposerTextPreview.quotePreviewContent(quote)
                 Button {
                     if isReply {
-                        onRevealReply(quote.sourceMessageID)
+                        onRevealReply(quote)
                     } else {
                         activeFullQuote = quote
                     }

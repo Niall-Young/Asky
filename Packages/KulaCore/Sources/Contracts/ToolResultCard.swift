@@ -1042,6 +1042,68 @@ public struct ToolResultCard: Sendable, Hashable, Codable, Identifiable {
         return "\(Int(meters.rounded())) m"
     }
 
+    /// Concise human- and model-readable text representation for reply quoting, copying, and sharing.
+    public var summaryText: String {
+        let display = normalizedForDisplay()
+        let category = Self.nonEmpty(display.categoryTitle)
+        let headline = Self.nonEmpty(display.headline)
+        let title = Self.nonEmpty(display.title)
+        let subtitle = Self.nonEmpty(display.subtitle)
+        let extraMeta = display.metadata.compactMap(Self.nonEmpty)
+
+        var lines: [String] = []
+        switch display.kind {
+        case .calendarEvent, .reminder:
+            let primary = title ?? headline
+            let header = [category, primary].compactMap { $0 }.joined(separator: " · ")
+            if !header.isEmpty { lines.append(header) }
+            let timing = [headline == primary ? nil : headline, subtitle]
+                .compactMap { $0 }
+                .joined(separator: " · ")
+            if !timing.isEmpty { lines.append(timing) }
+            lines.append(contentsOf: extraMeta)
+
+        case .calendarSchedule, .reminderList, .mapRoutes, .mapPlaces:
+            let header = [category, headline == category ? nil : headline]
+                .compactMap { $0 }
+                .joined(separator: " · ")
+            if !header.isEmpty { lines.append(header) }
+            if let title, title != headline { lines.append(title) }
+            if let subtitle, subtitle != title, subtitle != headline { lines.append(subtitle) }
+            for row in display.rows {
+                let parts = [
+                    Self.nonEmpty(row.title),
+                    Self.nonEmpty(row.dateLabel),
+                    Self.nonEmpty(row.subtitle),
+                    Self.nonEmpty(row.trailing),
+                    Self.nonEmpty(row.badge)
+                ].compactMap { $0 }
+                if !parts.isEmpty {
+                    lines.append("- " + parts.joined(separator: " · "))
+                }
+            }
+            lines.append(contentsOf: extraMeta)
+
+        case .note, .messagesDraft, .shortcut, .memory:
+            let header = [category, headline == category ? nil : headline]
+                .compactMap { $0 }
+                .joined(separator: " · ")
+            if !header.isEmpty { lines.append(header) }
+            let body = title ?? subtitle
+            if let body, body != headline { lines.append(body) }
+            for row in display.rows {
+                if let rowTitle = Self.nonEmpty(row.title) {
+                    lines.append("- " + rowTitle)
+                }
+            }
+            lines.append(contentsOf: extraMeta)
+        }
+
+        let joined = lines.joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
+        if !joined.isEmpty { return joined }
+        return category ?? headline ?? title ?? subtitle ?? ""
+    }
+
     private static func transportLabel(_ mode: String, language: String? = nil) -> String {
         switch mode {
         case "walking": CoreLocalization.text("步行", language: language)

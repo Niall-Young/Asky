@@ -49,6 +49,8 @@ struct ChatGeneratedFileCard: View {
     var onCopy: () -> Void
     var onOpenExternal: () -> Void
     var onRevealInFinder: () -> Void
+    var onReply: (() -> Void)? = nil
+    var onShare: (() -> Void)? = nil
 
     @Environment(\.colorScheme) private var scheme
     @Environment(\.colorSchemeContrast) private var contrast
@@ -59,8 +61,8 @@ struct ChatGeneratedFileCard: View {
     @State private var openHovered = false
 
     private static let cardWidth: CGFloat = 360
-    private static let cardCornerRadius: CGFloat = 24
-    private static let linkedCornerRadius: CGFloat = 6
+    static let cardCornerRadius: CGFloat = 24
+    static let linkedCornerRadius: CGFloat = 6
     private static let headerLineHeight: CGFloat = 22
     private static let previewHeight: CGFloat = 120
     private static let previewCornerRadius: CGFloat = 12
@@ -134,6 +136,17 @@ struct ChatGeneratedFileCard: View {
                 if canCopyText {
                     Divider()
                     Button(NSLocalizedString("复制内容", comment: ""), action: onCopy)
+                }
+            }
+            if onReply != nil || onShare != nil {
+                if fileExists {
+                    Divider()
+                }
+                if let onReply {
+                    Button(NSLocalizedString("回复消息", comment: ""), action: onReply)
+                }
+                if let onShare {
+                    Button(NSLocalizedString("分享回复", comment: ""), action: onShare)
                 }
             }
         }

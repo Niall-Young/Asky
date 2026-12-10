@@ -27,8 +27,28 @@ struct ChatItem: Identifiable, Hashable {
     var segments: [MessageSegment]? = nil
     var agentReaction: String? = nil
     var userReaction: String? = nil
+    var cardReactions: [String: String] = [:]
     var resultCard: ToolResultCard? = nil
     var generatedFiles: [GeneratedFileCard] = []
+
+    var isToolCard: Bool {
+        if case .tool = kind {
+            return resultCard != nil || !generatedFiles.isEmpty
+        }
+        return false
+    }
+
+    var isReplyRevealable: Bool {
+        switch kind {
+        case .user, .assistant, .toolNarration: true
+        case .tool: resultCard != nil || !generatedFiles.isEmpty
+        case .notice, .error: false
+        }
+    }
+
+    func reaction(forCard cardID: String) -> String? {
+        cardReactions[cardID]
+    }
 
     var storedRole: String {
         switch kind {
@@ -60,6 +80,7 @@ struct ChatItem: Identifiable, Hashable {
             segments: segments,
             agentReaction: agentReaction,
             userReaction: userReaction,
+            cardReactions: cardReactions.isEmpty ? nil : cardReactions,
             resultCard: resultCard,
             generatedFiles: generatedFiles.isEmpty ? nil : generatedFiles)
     }
@@ -254,18 +275,41 @@ final class AgentModel {
             || text.reduce(0) { $0 + ($1 == "\n" ? 1 : 0) } >= pastedTextCollapseNewlineThreshold
     }
 
+    static func cardTargetID(messageID: String, cardID: String?) -> String {
+        guard let cardID, !cardID.isEmpty else { return messageID }
+        return "\(messageID)#\(cardID)"
+    }
+
+    private static func isReplyRevealable(_ message: StoredMessage) -> Bool {
+        switch message.role {
+        case "user", "assistant", "tool_narration":
+            return true
+        case "tool":
+            return message.presentation?.resultCard != nil
+                || !(message.presentation?.generatedFiles ?? []).isEmpty
+        default:
+            return false
+        }
+    }
+
     struct ReplyNavigation: Equatable {
         let revision = UUID()
         let messageID: String
+        let targetID: String
+
+        init(messageID: String, targetID: String? = nil) {
+            self.messageID = messageID
+            self.targetID = targetID ?? messageID
+        }
     }
     private(set) var replyNavigation: ReplyNavigation?
 
     /// Load a bounded neighborhood without changing the active conversation or draft.
     @discardableResult
-    func revealReply(_ id: String) -> Bool {
-        if !items.contains(where: { $0.id == id && ($0.kind == .assistant || $0.kind == .user) }) {
+    func revealReply(_ id: String, cardID: String? = nil) -> Bool {
+        if !items.contains(where: { $0.id == id && $0.isReplyRevealable }) {
             guard !isRunning, let source = store.message(id),
-                  source.role == "assistant" || source.role == "user",
+                  Self.isReplyRevealable(source),
                   timelineMode || source.conversationID == conversationID else { return false }
             let older = timelineMode
                 ? store.timeline(limit: Self.firstPage, before: source)
@@ -282,19 +326,44 @@ final class AgentModel {
             prefetchLinkCards(for: prioritized, newestFirst: false, olderCursor: hasOlder ? older.first : nil)
             pruneFormValues()
         }
-        replyNavigation = ReplyNavigation(messageID: id)
+        replyNavigation = ReplyNavigation(messageID: id, targetID: Self.cardTargetID(messageID: id, cardID: cardID))
         return true
     }
 
-    func addQuote(_ text: String, sourceMessageID: String, kind: MessageQuote.Kind = .selection) {
+    func addQuote(
+        _ text: String,
+        sourceMessageID: String,
+        sourceCardID: String? = nil,
+        contextDetail: String? = nil,
+        kind: MessageQuote.Kind = .selection
+    ) {
         let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { return }
+        let trimmedDetail = contextDetail?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let normalizedDetail = (trimmedDetail?.isEmpty == false) ? trimmedDetail : nil
         if kind == .reply {
             quotes.removeAll { $0.kind == .reply }
-            let quote = MessageQuote(sourceMessageID: sourceMessageID, text: text, kind: .reply)
+            let quote = MessageQuote(
+                sourceMessageID: sourceMessageID,
+                text: text,
+                kind: .reply,
+                sourceCardID: sourceCardID,
+                contextDetail: normalizedDetail
+            )
             quotes.insert(quote, at: 0)
-        } else if !quotes.contains(where: { $0.sourceMessageID == sourceMessageID && $0.text == text && $0.kind == kind }) {
-            let quote = MessageQuote(sourceMessageID: sourceMessageID, text: text, kind: kind)
+        } else if !quotes.contains(where: {
+            $0.sourceMessageID == sourceMessageID
+                && $0.sourceCardID == sourceCardID
+                && $0.text == text
+                && $0.kind == kind
+        }) {
+            let quote = MessageQuote(
+                sourceMessageID: sourceMessageID,
+                text: text,
+                kind: kind,
+                sourceCardID: sourceCardID,
+                contextDetail: normalizedDetail
+            )
             quotes.append(quote)
         }
         quoteFocusRevision += 1
@@ -642,6 +711,7 @@ final class AgentModel {
             pastedTexts: p?.pastedTexts ?? [], segments: p?.segments,
             agentReaction: p?.agentReaction.flatMap { AgentReactionReply.isEmoji($0) ? $0 : nil },
             userReaction: p?.userReaction.flatMap { AgentReactionReply.isEmoji($0) ? $0 : nil },
+            cardReactions: (p?.cardReactions ?? [:]).filter { AgentReactionReply.isEmoji($0.value) },
             resultCard: p?.resultCard?.normalizedForDisplay(),
             generatedFiles: p?.generatedFiles ?? [])
     }
@@ -662,6 +732,38 @@ final class AgentModel {
     func toggleUserReaction(_ emoji: String, for messageID: String) {
         guard let current = items.first(where: { $0.id == messageID && ($0.kind == .assistant || $0.kind == .toolNarration) }) else { return }
         setUserReaction(current.userReaction == emoji ? nil : emoji, for: messageID)
+    }
+
+    /// Attach or clear the user's emoji reaction on a specific AI card (link preview, tool result, or generated file).
+    func setCardReaction(_ emoji: String?, for messageID: String, cardID: String) {
+        if let emoji, !AgentReactionReply.isEmoji(emoji) { return }
+        guard let index = items.firstIndex(where: {
+            $0.id == messageID && ($0.kind == .assistant || $0.kind == .toolNarration || $0.isToolCard)
+        }) else { return }
+        let cid = items[index].conversationID ?? conversationID
+        if let emoji {
+            items[index].cardReactions[cardID] = emoji
+        } else {
+            items[index].cardReactions.removeValue(forKey: cardID)
+        }
+        if let cid, let saved = store.message(messageID, conversationID: cid) {
+            var presentation = saved.presentation ?? items[index].presentation
+            var updated = presentation.cardReactions ?? [:]
+            if let emoji {
+                updated[cardID] = emoji
+            } else {
+                updated.removeValue(forKey: cardID)
+            }
+            presentation.cardReactions = updated.isEmpty ? nil : updated
+            try? store.updateMessage(messageID, conversationID: cid, text: saved.text, presentation: presentation)
+        }
+    }
+
+    func toggleCardReaction(_ emoji: String, for messageID: String, cardID: String) {
+        guard let current = items.first(where: {
+            $0.id == messageID && ($0.kind == .assistant || $0.kind == .toolNarration || $0.isToolCard)
+        }) else { return }
+        setCardReaction(current.cardReactions[cardID] == emoji ? nil : emoji, for: messageID, cardID: cardID)
     }
 
     func confirmAndDeleteUserMessage(_ item: ChatItem) {
@@ -1368,6 +1470,40 @@ final class AgentModel {
         } else {
             showToast(NSLocalizedString("无法复制此文件内容", comment: ""))
         }
+    }
+
+    /// Copies text content for text-extractable files, the file itself for binary files on disk,
+    /// or the file name when the file has already been removed.
+    func copyGeneratedFileForCardAction(_ card: GeneratedFileCard) {
+        let url = URL(filePath: card.path)
+        if GeneratedFileService.copyTextContent(of: url) {
+            showToast(NSLocalizedString("已复制", comment: ""))
+            return
+        }
+        if FileManager.default.fileExists(atPath: url.path) {
+            let pasteboard = NSPasteboard.general
+            pasteboard.clearContents()
+            if pasteboard.writeObjects([url as NSURL]) {
+                showToast(NSLocalizedString("已复制", comment: ""))
+                return
+            }
+        }
+        if MessageClipboard.copy(card.replyDisplayText) {
+            showToast(NSLocalizedString("已复制", comment: ""))
+        }
+    }
+
+    func shareTextForGeneratedFile(_ card: GeneratedFileCard) -> String {
+        let url = URL(filePath: card.path)
+        if let extracted = GeneratedFileService.extractCopyableText(of: url)?
+            .trimmingCharacters(in: .whitespacesAndNewlines),
+           !extracted.isEmpty {
+            if extracted.count > 20_000 {
+                return String(extracted.prefix(20_000))
+            }
+            return extracted
+        }
+        return card.replyDisplayText
     }
 
     func openGeneratedFileExternally(_ card: GeneratedFileCard) {

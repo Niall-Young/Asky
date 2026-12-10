@@ -174,15 +174,24 @@ public struct MessageQuote: Sendable, Hashable, Codable, Identifiable {
     public var sourceMessageID: String
     public var text: String
     public var kind: Kind
+    /// Optional sub-target within `sourceMessageID` (e.g. `"link"`, `"result"`, `"file:<id>"`)
+    /// so reply reveal jumps to and highlights the exact card that was replied to.
+    public var sourceCardID: String?
+    /// Optional structured context appended only to LLM prompt context (e.g. local file path/type),
+    /// kept out of compact UI quote previews.
+    public var contextDetail: String?
 
-    public init(id: String = UUID().uuidString, sourceMessageID: String, text: String, kind: Kind = .selection) {
+    public init(id: String = UUID().uuidString, sourceMessageID: String, text: String,
+                kind: Kind = .selection, sourceCardID: String? = nil, contextDetail: String? = nil) {
         self.id = id
         self.sourceMessageID = sourceMessageID
         self.text = text
         self.kind = kind
+        self.sourceCardID = sourceCardID
+        self.contextDetail = contextDetail
     }
 
-    private enum CodingKeys: String, CodingKey { case id, sourceMessageID, text, kind }
+    private enum CodingKeys: String, CodingKey { case id, sourceMessageID, text, kind, sourceCardID, contextDetail }
 
     public init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
@@ -190,11 +199,17 @@ public struct MessageQuote: Sendable, Hashable, Codable, Identifiable {
         sourceMessageID = try values.decode(String.self, forKey: .sourceMessageID)
         text = try values.decode(String.self, forKey: .text)
         kind = try values.decodeIfPresent(Kind.self, forKey: .kind) ?? .selection
+        sourceCardID = try values.decodeIfPresent(String.self, forKey: .sourceCardID)
+        contextDetail = try values.decodeIfPresent(String.self, forKey: .contextDetail)
     }
 
     public static func contextText(_ quotes: [MessageQuote]) -> String {
         quotes.enumerated().map { index, quote in
-            "[\(quote.kind == .reply ? "回复" : "引用") \(index + 1)，来源消息 \(quote.sourceMessageID)]\n" + quote.text
+            var body = quote.text
+            if let detail = quote.contextDetail?.trimmingCharacters(in: .whitespacesAndNewlines), !detail.isEmpty {
+                body += "\n" + detail
+            }
+            return "[\(quote.kind == .reply ? "回复" : "引用") \(index + 1)，来源消息 \(quote.sourceMessageID)]\n" + body
         }.joined(separator: "\n\n")
     }
 }
@@ -277,6 +292,8 @@ public struct MessagePresentation: Sendable, Hashable, Codable {
     public var agentReaction: String?
     /// The user's single emoji reaction, attached to an assistant message.
     public var userReaction: String?
+    /// Per-card user emoji reactions keyed by card ID (e.g. `"link"`, `"result"`, `"file:<id>"`).
+    public var cardReactions: [String: String]?
     /// Native capability result card derived from a completed tool execution.
     public var resultCard: ToolResultCard?
     /// Generated file cards produced by `file_create` or compatible plugins.
@@ -287,7 +304,9 @@ public struct MessagePresentation: Sendable, Hashable, Codable {
                 workSeconds: Int? = nil, completedAt: Date? = nil,
                 submittedFormValues: [String: [String]]? = nil, quotes: [MessageQuote]? = nil,
                 pastedTexts: [MessagePastedText]? = nil, segments: [MessageSegment]? = nil,
-                agentReaction: String? = nil, userReaction: String? = nil, resultCard: ToolResultCard? = nil,
+                agentReaction: String? = nil, userReaction: String? = nil,
+                cardReactions: [String: String]? = nil,
+                resultCard: ToolResultCard? = nil,
                 generatedFiles: [GeneratedFileCard]? = nil) {
         self.responseID = responseID
         self.toolName = toolName
@@ -302,6 +321,7 @@ public struct MessagePresentation: Sendable, Hashable, Codable {
         self.segments = segments
         self.agentReaction = agentReaction
         self.userReaction = userReaction
+        self.cardReactions = cardReactions
         self.resultCard = resultCard
         self.generatedFiles = generatedFiles
     }

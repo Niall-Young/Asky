@@ -247,7 +247,29 @@ func tempRoot() -> URL {
         let legacy = Data(#"{"needsPermissionSettings":false,"responseID":"old"}"#.utf8)
         #expect(try JSONDecoder().decode(MessagePresentation.self, from: legacy).quotes == nil)
         let legacyQuote = Data(#"{"id":"old-quote","sourceMessageID":"reply-1","text":"旧引用"}"#.utf8)
-        #expect(try JSONDecoder().decode(MessageQuote.self, from: legacyQuote).kind == .selection)
+        let decodedLegacyQuote = try JSONDecoder().decode(MessageQuote.self, from: legacyQuote)
+        #expect(decodedLegacyQuote.kind == .selection)
+        #expect(decodedLegacyQuote.sourceCardID == nil)
+        #expect(decodedLegacyQuote.contextDetail == nil)
+
+        let cardReply = MessageQuote(
+            sourceMessageID: "tool-1",
+            text: "report.md\n季度复盘",
+            kind: .reply,
+            sourceCardID: "file:f1",
+            contextDetail: "文件路径：/tmp/report.md\n类型：text/markdown"
+        )
+        let cardMessage = try store.append(
+            conversationID: cid,
+            role: "user",
+            text: "改一下第三点",
+            presentation: MessagePresentation(quotes: [cardReply], cardReactions: ["link": "👍", "file:f1": "❤️"])
+        )
+        let reloadedCardMessage = ConversationStore(try LocalStore(root: root)).message(cardMessage.id, conversationID: cid)
+        #expect(reloadedCardMessage?.presentation?.quotes == [cardReply])
+        #expect(reloadedCardMessage?.presentation?.cardReactions == ["link": "👍", "file:f1": "❤️"])
+        let cardContext = MessageQuote.contextText([cardReply])
+        #expect(cardContext.contains("[回复 1，来源消息 tool-1]\nreport.md\n季度复盘\n文件路径：/tmp/report.md\n类型：text/markdown"))
         #expect(MessageQuote.contextText(quotes).contains("[回复 3，来源消息 reply-3]\n完整回答"))
         #expect(MessageQuote.contextText(quotes).contains(#"\sqrt{x}"#))
         #expect(MessageQuote.contextText(quotes).contains("[引用 1，来源消息 reply-1]"))

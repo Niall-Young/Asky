@@ -301,6 +301,8 @@ struct ChatLinkCard: View {
     var messageID: String? = nil
     var onVisibilityChange: ((Bool) -> Void)? = nil
     var onCopy: (() -> Void)? = nil
+    var onReply: (() -> Void)? = nil
+    var onShare: (() -> Void)? = nil
 
     static let width: CGFloat = 320
     static let cornerRadius: CGFloat = 16
@@ -336,7 +338,8 @@ struct ChatLinkCard: View {
 
     init(url: URL, tone: ChatLinkCardTone = .assistant, grouping: ChatBubbleGrouping = .solo,
          topSpacing: CGFloat = 0, allowsCopy: Bool = false, messageID: String? = nil,
-         onVisibilityChange: ((Bool) -> Void)? = nil, onCopy: (() -> Void)? = nil) {
+         onVisibilityChange: ((Bool) -> Void)? = nil, onCopy: (() -> Void)? = nil,
+         onReply: (() -> Void)? = nil, onShare: (() -> Void)? = nil) {
         self.url = url
         self.tone = tone
         self.grouping = grouping
@@ -345,6 +348,8 @@ struct ChatLinkCard: View {
         self.messageID = messageID
         self.onVisibilityChange = onVisibilityChange
         self.onCopy = onCopy
+        self.onReply = onReply
+        self.onShare = onShare
         let cached = ChatLinkService.shared.cachedPreview(for: url)
         let completed = ChatLinkService.shared.hasCompletedLookup(for: url)
             || ChatLinkCoverCache.shared.hasCompletedCard(for: url)
@@ -354,6 +359,46 @@ struct ChatLinkCard: View {
         _postAvatar = State(initialValue: cached?.post?.authorAvatar.flatMap { ChatLinkCoverCache.shared.image(for: $0) })
         _postBadge = State(initialValue: cached?.post?.badgeURL.flatMap { ChatLinkCoverCache.shared.image(for: $0) })
         _loadCompleted = State(initialValue: completed)
+    }
+
+    /// Builds concise markdown quote text for replying to or sharing a link preview card.
+    static func replyQuoteText(url: URL, preview: ChatLinkService.Preview?) -> String {
+        let titleCandidates = [
+            preview?.title,
+            preview?.post?.authorName,
+            preview?.siteName
+        ]
+        let title = titleCandidates
+            .compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .first { !$0.isEmpty }
+
+        let excerptCandidates = [
+            preview?.post?.text,
+            preview?.description
+        ]
+        let excerpt = excerptCandidates
+            .compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .first { !$0.isEmpty && $0 != title }
+
+        var lines: [String] = []
+        if let title {
+            let escaped = title
+                .replacingOccurrences(of: "\\", with: "\\\\")
+                .replacingOccurrences(of: "[", with: "\\[")
+                .replacingOccurrences(of: "]", with: "\\]")
+            lines.append("[\(escaped)](\(url.absoluteString))")
+        } else {
+            lines.append(url.absoluteString)
+        }
+        if let excerpt {
+            lines.append(excerpt)
+        }
+        return lines.joined(separator: "\n")
+    }
+
+    @MainActor
+    static func replyQuoteText(for url: URL) -> String {
+        replyQuoteText(url: url, preview: ChatLinkService.shared.cachedPreview(for: url))
     }
 
     /// True when cached metadata or a completed lookup already guarantees the card renders immediately.
@@ -586,6 +631,15 @@ struct ChatLinkCard: View {
             }
             Button(NSLocalizedString("复制链接", comment: "")) {
                 if MessageClipboard.copy(url.absoluteString) { onCopy?() }
+            }
+            if onReply != nil || onShare != nil {
+                Divider()
+                if let onReply {
+                    Button(NSLocalizedString("回复消息", comment: ""), action: onReply)
+                }
+                if let onShare {
+                    Button(NSLocalizedString("分享回复", comment: ""), action: onShare)
+                }
             }
         }
         .accessibilityLabel(preview?.title ?? ChatSourceTextView.domain(url))

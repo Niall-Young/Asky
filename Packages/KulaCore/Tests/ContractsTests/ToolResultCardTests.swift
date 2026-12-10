@@ -525,4 +525,41 @@ struct ToolResultCardTests {
         #expect(routeCard?.rows.first?.subtitle == "28.5 km · Leave at 14:20")
         #expect(routeCard?.rows.first?.trailing == "40 min")
     }
+
+    @Test("Builds concise summaryText for calendar, note, and route cards")
+    func summaryTextFormatsCards() {
+        let eventCard = ToolResultCard(
+            id: "ev-1",
+            kind: .calendarEvent,
+            source: .calendar,
+            categoryTitle: "工作日程",
+            headline: "14:00 – 15:00",
+            title: "项目周会",
+            subtitle: "11月25日 周三",
+            metadata: ["会议室 A"]
+        )
+        #expect(eventCard.summaryText == "工作日程 · 项目周会\n14:00 – 15:00 · 11月25日 周三\n会议室 A")
+
+        let noteCard = ToolResultCard(
+            id: "n-1",
+            kind: .note,
+            source: .notes,
+            categoryTitle: "备忘录",
+            headline: "asky",
+            title: "定时任务"
+        )
+        #expect(noteCard.summaryText == "备忘录 · asky\n定时任务")
+
+        let routeCard = ToolResultCard(
+            id: "r-1",
+            kind: .mapRoutes,
+            source: .maps,
+            categoryTitle: "路线",
+            headline: "家 → 公司",
+            rows: [
+                .init(title: "驾车", subtitle: "12.3 km", trailing: "25 分钟")
+            ]
+        )
+        #expect(routeCard.summaryText == "路线 · 家 → 公司\n- 驾车 · 12.3 km · 25 分钟")
+    }
 }

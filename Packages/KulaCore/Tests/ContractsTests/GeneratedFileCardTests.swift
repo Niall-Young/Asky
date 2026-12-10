@@ -80,4 +80,29 @@ struct GeneratedFileCardTests {
         #expect(multiCards[0].pageCount == 2)
         #expect(multiCards[1].fileExtension == "json")
     }
+
+    @Test func replyDisplayTextAndContextDetail() {
+        let withSummary = GeneratedFileCard(
+            id: "f-1",
+            fileName: "复盘报告.pdf",
+            path: "/tmp/Attachments/复盘报告.pdf",
+            byteSize: 4096,
+            summary: "第四季度产品复盘",
+            pageCount: 5
+        )
+        #expect(withSummary.replyDisplayText == "复盘报告.pdf\n第四季度产品复盘")
+        #expect(withSummary.replyContextDetail.contains("文件路径：/tmp/Attachments/复盘报告.pdf"))
+        #expect(withSummary.replyContextDetail.contains("类型：application/pdf"))
+        #expect(withSummary.replyContextDetail.contains("页数：5"))
+
+        let withoutSummary = GeneratedFileCard(
+            id: "f-2",
+            fileName: "notes.md",
+            path: "/tmp/notes.md",
+            byteSize: 128
+        )
+        #expect(withoutSummary.replyDisplayText == "notes.md")
+        #expect(withoutSummary.replyContextDetail.contains("文件路径：/tmp/notes.md"))
+        #expect(withoutSummary.replyContextDetail.contains("类型：text/markdown"))
+    }
 }
