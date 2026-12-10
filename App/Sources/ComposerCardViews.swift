@@ -772,6 +772,7 @@ enum ComposerCardMetrics {
     static let quoteRowHeight: CGFloat = 62
     static let maxVisibleQuoteRows: CGFloat = 2.35
     static let mediaCardWidth: CGFloat = 84
+    static let pastedTextCardWidth: CGFloat = 116
     static let mediaCardHeight: CGFloat = 76
     static let sectionSpacing: CGFloat = 8
 
@@ -1159,21 +1160,21 @@ private struct MusePastedTextTile: View {
         let shape = RoundedRectangle(cornerRadius: ComposerCardMetrics.innerCornerRadius, style: .continuous)
         ZStack(alignment: .bottomLeading) {
             Text(trimmedSnippet)
-                .font(.system(size: 8.5, weight: .regular))
-                .lineSpacing(1.5)
+                .font(.system(size: 11, weight: .regular))
+                .lineSpacing(2)
                 .foregroundStyle(ThemeColor.kTextSubtle.color(for: colorScheme))
                 .multilineTextAlignment(.leading)
-                .lineLimit(4)
+                .lineLimit(3)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                .padding(.top, 10)
-                .padding(.leading, 8)
-                .padding(.trailing, 24)
-                .padding(.bottom, 22)
+                .padding(.top, 8)
+                .padding(.leading, 9)
+                .padding(.trailing, 26)
+                .padding(.bottom, 25)
                 .mask(
                     LinearGradient(
                         stops: [
                             .init(color: .black, location: 0),
-                            .init(color: .black, location: 0.65),
+                            .init(color: .black, location: 0.58),
                             .init(color: .clear, location: 1)
                         ],
                         startPoint: .top,
@@ -1182,17 +1183,17 @@ private struct MusePastedTextTile: View {
                 )
 
             Text(String(format: NSLocalizedString("%d 字", comment: ""), snippet.text.count))
-                .font(.system(size: 9.5, weight: .medium))
-                .foregroundStyle(ThemeColor.kTextSubtlest.color(for: colorScheme))
-                .padding(.horizontal, 5.5)
+                .font(.system(size: 10.5, weight: .medium))
+                .foregroundStyle(ThemeColor.kTextSubtle.color(for: colorScheme))
+                .padding(.horizontal, 6.5)
                 .padding(.vertical, 2)
                 .background(
                     Capsule().fill(colorScheme == .dark ? Color.white.opacity(0.1) : Color.black.opacity(0.06))
                 )
-                .padding(.leading, 7)
+                .padding(.leading, 8)
                 .padding(.bottom, 6)
         }
-        .frame(width: ComposerCardMetrics.mediaCardWidth, height: ComposerCardMetrics.mediaCardHeight)
+        .frame(width: ComposerCardMetrics.pastedTextCardWidth, height: ComposerCardMetrics.mediaCardHeight)
         .background(shape.fill(surfaceFill))
         .overlay(shape.strokeBorder(colorScheme == .dark ? .white.opacity(0.09) : .black.opacity(0.07), lineWidth: 0.5))
         .contentShape(shape)
@@ -1834,24 +1835,24 @@ private struct SentDogEarNoteCard: View {
     }
 
     var body: some View {
-        let width: CGFloat = compact ? 94 : 188
-        let height: CGFloat = compact ? 86 : 94
+        let width: CGFloat = compact ? 116 : 224
+        let height: CGFloat = compact ? 90 : 114
         let dogEarSize: CGFloat = compact ? 15 : 18
         let shape = DogEarCardShape(cornerRadius: 14, foldSize: dogEarSize)
         let paperFill = SolidWindowPalette.sentNoteCardFill(colorScheme)
 
         ZStack(alignment: .bottomLeading) {
             Text(trimmed)
-                .font(.system(size: compact ? 8.5 : 10.5, weight: .regular))
-                .lineSpacing(compact ? 1.5 : 2.2)
+                .font(.system(size: compact ? 11 : 12.5, weight: .regular))
+                .lineSpacing(compact ? 2 : 2.5)
                 .foregroundStyle(ThemeColor.kTextSubtle.color(for: colorScheme))
                 .multilineTextAlignment(.leading)
-                .lineLimit(compact ? 4 : 4)
+                .lineLimit(compact ? 3 : 4)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                .padding(.top, 10)
-                .padding(.leading, 10)
-                .padding(.trailing, dogEarSize + 4)
-                .padding(.bottom, 24)
+                .padding(.top, compact ? 9 : 11)
+                .padding(.leading, compact ? 10 : 12)
+                .padding(.trailing, dogEarSize + 6)
+                .padding(.bottom, compact ? 28 : 34)
                 .mask(
                     LinearGradient(
                         stops: [
@@ -1864,20 +1865,16 @@ private struct SentDogEarNoteCard: View {
                     )
                 )
 
-            HStack(spacing: 4) {
-                Image(mingCute: "doc.on.clipboard", size: 10)
-                    .foregroundStyle(accentColor.opacity(0.9))
-                Text(String(format: NSLocalizedString("%d 字", comment: ""), snippet.text.count))
-                    .font(.system(size: 10, weight: .semibold))
-                    .foregroundStyle(ThemeColor.kTextSubtlest.color(for: colorScheme))
-            }
-            .padding(.horizontal, 6.5)
-            .padding(.vertical, 2.5)
-            .background(
-                Capsule().fill(accentColor.opacity(colorScheme == .dark ? 0.16 : 0.11))
-            )
-            .padding(.leading, 8)
-            .padding(.bottom, 7)
+            Text(String(format: NSLocalizedString("%d 字", comment: ""), snippet.text.count))
+                .font(.system(size: compact ? 10.5 : 11.5, weight: .medium))
+                .foregroundStyle(ThemeColor.kTextSubtle.color(for: colorScheme))
+                .padding(.horizontal, compact ? 7 : 8)
+                .padding(.vertical, compact ? 2 : 3)
+                .background(
+                    Capsule().fill(accentColor.opacity(colorScheme == .dark ? 0.16 : 0.11))
+                )
+                .padding(.leading, compact ? 9 : 11)
+                .padding(.bottom, compact ? 7 : 9)
         }
         .frame(width: width, height: height)
         .background(shape.fill(paperFill))
