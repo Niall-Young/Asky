@@ -298,7 +298,6 @@ SETTINGS_PALETTE_ALLOWED_FILES = {
     'AgentSettingsView.swift',
     'AliasSettings.swift',
     'CommandSettings.swift',
-    'MCPSettings.swift',
     'PermissionSettings.swift',
     'PluginSettings.swift',
     'SettingsChoiceMenu.swift',
