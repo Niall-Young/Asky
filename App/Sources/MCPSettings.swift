@@ -759,10 +759,8 @@ private struct MCPServerEditorDialog: View {
                             }
                             cardSeparator
                             cardRow {
-                                VStack(alignment: .leading, spacing: 6) {
+                                VStack(alignment: .leading, spacing: 8) {
                                     Text(NSLocalizedString("环境变量", comment: ""))
-                                        .font(.system(size: 13))
-                                        .foregroundStyle(ThemeColor.kTextSubtle)
                                     SettingsMultilineTextEditor(
                                         text: $environmentText,
                                         isFocused: $envFocused,
@@ -793,10 +791,8 @@ private struct MCPServerEditorDialog: View {
                             }
                             cardSeparator
                             cardRow {
-                                VStack(alignment: .leading, spacing: 6) {
+                                VStack(alignment: .leading, spacing: 8) {
                                     Text(NSLocalizedString("请求头", comment: ""))
-                                        .font(.system(size: 13))
-                                        .foregroundStyle(ThemeColor.kTextSubtle)
                                     SettingsMultilineTextEditor(
                                         text: $headersText,
                                         isFocused: $headersFocused,
@@ -817,8 +813,7 @@ private struct MCPServerEditorDialog: View {
                     if transport == .http {
                         VStack(alignment: .leading, spacing: 8) {
                             Text(NSLocalizedString("OAuth（可选）", comment: ""))
-                                .font(.system(size: 13, weight: .semibold))
-                                .foregroundStyle(ThemeColor.kTextSubtle)
+                                .font(.system(size: 14, weight: .medium))
                                 .padding(.horizontal, 4)
 
                             VStack(spacing: 0) {
