@@ -119,12 +119,10 @@ struct PluginSettings: View {
     }
     private func officialName(_ source: String) -> String {
         if source.hasSuffix("asky-plugin-lark") { return label("飞书") }
-        if source.hasSuffix("asky-plugin-web") { return label("网页高级抓取") }
         return "Orca"
     }
     private func officialDescription(_ source: String) -> String {
         if source.hasSuffix("asky-plugin-lark") { return label("通过飞书 CLI 管理文档、日程、任务和消息") }
-        if source.hasSuffix("asky-plugin-web") { return label("通过本机 Scrapling 无头浏览器与 CSS 选择器抓取动态网页正文") }
         return label("添加项目，启动指定 Agent 并提交任务")
     }
     private func hasGitHubPlugins(in category: PluginSettingsCategory) -> Bool {
@@ -445,15 +443,12 @@ struct PluginSettings: View {
         return SettingsMoreMenu(items: items)
             .accessibilityLabel(label("更多操作")).help(label("更多操作")).disabled(busy)
     }
-    private func fallbackPluginAsset(_ repository: String) -> String {
-        repository.lowercased().hasSuffix("/asky-plugin-web") ? "PluginWebFetch" : "Plugin"
-    }
     private func pluginIcon(repository: String) -> some View {
         Group {
             if let icon = icons[repository] {
                 Image(nsImage: icon).renderingMode(.original).resizable().scaledToFit()
             } else {
-                Image(fallbackPluginAsset(repository)).renderingMode(.original).resizable().scaledToFit()
+                Image("Plugin").renderingMode(.original).resizable().scaledToFit()
             }
         }
         .frame(width: 36, height: 36)

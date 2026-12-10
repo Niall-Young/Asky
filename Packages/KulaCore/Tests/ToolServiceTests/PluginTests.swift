@@ -71,7 +71,6 @@ private func waitUntilGone(_ pid: pid_t, attempts: Int = 60) async -> Bool {
     @Test func repositoryAndManifestValidation() throws {
         #expect(try PluginManager.repositoryURL("https://github.com/niall-young/asky-plugin-orca.git/") == PluginManager.officialRepositories[0])
         #expect(try PluginManager.repositoryURL("https://github.com/niall-young/asky-plugin-lark.git") == "https://github.com/Niall-Young/asky-plugin-lark")
-        #expect(try PluginManager.repositoryURL("https://github.com/niall-young/asky-plugin-web.git") == "https://github.com/Niall-Young/asky-plugin-web")
         for url in ["file:///tmp/repo", "https://user:token@github.com/a/b", "https://github.com/a/b/tree/main", "https://github.com/a/b?token=x"] {
             #expect(throws: Error.self) { try PluginManager.repositoryURL(url) }
         }
