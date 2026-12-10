@@ -1371,8 +1371,12 @@ private struct Transcript: View {
                                 active: model.formIsActive(item.id)
                             )
                         }
-                        TranscriptGroupWindow(pinned: index >= latestIndex - 1
-                            || (navigationTarget != nil && group.items.contains { $0.id == navigationTarget })) {
+                        let linkURLs = group.content.compactMap(ChatLinkCardCandidate.firstLink(for:))
+                        TranscriptGroupWindow(
+                            pinned: index >= latestIndex - 1
+                                || (navigationTarget != nil && group.items.contains { $0.id == navigationTarget }),
+                            linkURLs: linkURLs
+                        ) {
                             ResponseGroupView(
                                 group: group,
                                 layout: layout,
@@ -1406,6 +1410,25 @@ private struct Transcript: View {
             }
             .environment(\.transcriptScrollActivity, scrollActivity)
             .environment(\.transcriptViewport, viewport)
+            .environment(\.transcriptLayoutStabilizer, {
+                let vp = viewport
+                let activity = scrollActivity
+                return TranscriptLayoutStabilizer(
+                    placement: { [weak vp] messageID in
+                        vp?.placementRelativeToViewport(messageID: messageID) ?? .visible
+                    },
+                    isScrolling: { [weak activity] in
+                        activity?.isScrolling == true
+                    },
+                    stabilize: { [weak vp] update in
+                        if let vp {
+                            vp.preserveReadingPositionForAsyncLayoutChange(update)
+                        } else {
+                            update()
+                        }
+                    }
+                )
+            }())
             .onChange(of: thinkingGroupID) { _, newThinkingID in
                 replyTransition.commitIfNeeded(
                     currentThinkingGroupID: newThinkingID,
@@ -1993,7 +2016,7 @@ private final class TranscriptViewport {
     private var returnToBottomGeneration = 0
     private var initialized = false
     private var isAligning = false
-    private var isRestoringPosition = false
+    private(set) var isRestoringPosition = false
     private(set) var isStagingPrepend = false
     private var preUpdateDocumentHeight: CGFloat?
     private var scrollGeneration = 0
@@ -2184,6 +2207,62 @@ private final class TranscriptViewport {
         guard let scroll, let document = scroll.documentView else { return }
         anchorMode = .preservePosition
         readingAnchors = captureVisibleAnchors(in: scroll, document: document)
+    }
+
+    /// Classifies where a message currently sits relative to the visible scroll viewport in O(1).
+    func placementRelativeToViewport(messageID: String?) -> TranscriptCardPlacement {
+        guard let messageID, let scroll, let document = scroll.documentView else { return .visible }
+        let key = NSUserInterfaceItemIdentifier("transcript-reply-" + messageID)
+        guard let view = marker(for: key, in: document) else { return .visible }
+        let rect = scroll.contentView.convert(view.bounds, from: view)
+        guard rect.height > 0.5 else { return .visible }
+        let clipBounds = scroll.contentView.bounds
+        let baselineY = scroll.contentView.constrainBoundsRect(clipBounds).minY
+        let visibleTop = baselineY + AgentLayout.headerHeight + 12
+        let visibleBottom = baselineY + clipBounds.height
+        if rect.maxY <= visibleTop + 8 { return .above }
+        if rect.minY >= visibleBottom { return .below }
+        return .visible
+    }
+
+    /// Preserves the reader's current visible bubble across an asynchronous layout change
+    /// (such as a link card finishing its fetch or a collapsed offscreen group re-expanding)
+    /// without detaching bottom-following or interrupting active programmatic/prepend anchors.
+    func preserveReadingPositionForAsyncLayoutChange(_ update: () -> Void) {
+        guard !followsLatestContent, !isProgrammaticallyScrolling, !isStagingPrepend,
+              let scroll, let document = scroll.documentView else {
+            update()
+            return
+        }
+        anchorTask?.cancel()
+        anchorTask = nil
+        anchorMode = .preservePosition
+        preUpdateDocumentHeight = document.bounds.height
+        readingAnchors = captureVisibleAnchors(in: scroll, document: document)
+        update()
+        guard !readingAnchors.isEmpty else { return }
+        anchorTask = Task { @MainActor [weak self] in
+            var lastHeight = self?.scroll?.documentView?.bounds.height ?? 0
+            var settledPasses = 0
+            for _ in 0..<16 {
+                do { try await Task.sleep(for: .milliseconds(25)) } catch { return }
+                guard let self, !Task.isCancelled else { return }
+                if self.readingAnchors.isEmpty || self.isStagingPrepend { return }
+                self.restoreReadingPosition(layoutIfNeeded: true)
+                let currentHeight = self.scroll?.documentView?.bounds.height ?? lastHeight
+                if abs(currentHeight - lastHeight) <= 0.5 {
+                    settledPasses += 1
+                    if settledPasses >= 3 { break }
+                } else {
+                    settledPasses = 0
+                }
+                lastHeight = currentHeight
+            }
+            if let self, !self.isStagingPrepend, self.anchorMode == .preservePosition {
+                self.readingAnchors = []
+                self.preUpdateDocumentHeight = nil
+            }
+        }
     }
 
     func revealReply(_ id: String, reduceMotion: Bool) {
@@ -2489,6 +2568,7 @@ private final class TranscriptViewport {
 
 private struct TranscriptGroupCollapseObserver: View {
     @Environment(\.transcriptScrollActivity) private var scrollActivity
+    let hasPendingWork: @MainActor () -> Bool
     let onCollapse: () -> Void
 
     var body: some View {
@@ -2496,6 +2576,15 @@ private struct TranscriptGroupCollapseObserver: View {
             .task(id: scrollActivity?.isScrolling == true) {
                 guard scrollActivity?.isScrolling != true else { return }
                 do { try await Task.sleep(for: .milliseconds(400)) } catch { return }
+                if hasPendingWork() {
+                    // Wait briefly for in-flight link cards to finish so the frozen spacer height
+                    // includes the card instead of expanding later when scrolled back near the viewport.
+                    for _ in 0..<12 {
+                        do { try await Task.sleep(for: .milliseconds(500)) } catch { return }
+                        guard scrollActivity?.isScrolling != true else { return }
+                        if !hasPendingWork() { break }
+                    }
+                }
                 if scrollActivity?.isScrolling != true {
                     onCollapse()
                 }
@@ -2515,12 +2604,18 @@ private struct TranscriptGroupWindow<Content: View>: View {
     }
 
     let pinned: Bool
+    var linkURLs: [URL] = []
     @ViewBuilder let content: Content
+    @Environment(\.transcriptViewport) private var viewport
     @State private var placement = Placement(zone: 0, width: 0)
     @State private var near = true
     @State private var measured: CGSize?
     /// Native Markdown settles its height asynchronously; never freeze a provisional height.
     @State private var settled = false
+
+    private var hasPendingLinkCards: Bool {
+        !linkURLs.isEmpty && linkURLs.contains { !ChatLinkCard.isLayoutSettled(for: $0) }
+    }
 
     var body: some View {
         Group {
@@ -2550,15 +2645,24 @@ private struct TranscriptGroupWindow<Content: View>: View {
             return Placement(zone: zone, width: frame.width)
         } action: { value in
             placement = value
-            if value.zone == 0 { near = true }
+            if value.zone == 0, !near {
+                if let viewport {
+                    viewport.preserveReadingPositionForAsyncLayoutChange { near = true }
+                } else {
+                    near = true
+                }
+            }
         }
         // Only observe scroll activity for groups that are actually far away and still expanded,
         // so starting/stopping a scroll never invalidates visible or already-collapsed groups.
         .background {
             if !pinned, near, placement.zone == 2 {
-                TranscriptGroupCollapseObserver {
-                    if placement.zone == 2 { near = false }
-                }
+                TranscriptGroupCollapseObserver(
+                    hasPendingWork: { hasPendingLinkCards },
+                    onCollapse: {
+                        if placement.zone == 2 { near = false }
+                    }
+                )
             }
         }
     }
@@ -2767,6 +2871,9 @@ private struct TranscriptPosition: NSViewRepresentable {
             syncAlignmentIfFollowing(layoutIfNeeded: false)
             if viewport?.shouldSyncPreserveOnBoundsChange == true {
                 viewport?.restoreReadingPosition(layoutIfNeeded: false)
+                if let viewport, !viewport.isRestoringPosition, viewport.readerMoved {
+                    viewport.noteScrollActivity()
+                }
             } else if let viewport, viewport.readerMoved {
                 viewport.noteScrollActivity()
                 if !viewport.isAnimatingReply, !viewport.isReturningToBottom, viewport.isScrollable, !viewport.isAtBottom {
@@ -3769,6 +3876,7 @@ private struct ChatBubble: View {
                             tone: .user(model.brandColor),
                             grouping: cardGrouping,
                             topSpacing: AgentLayout.linkedBubbleSpacing,
+                            messageID: item.id,
                             onVisibilityChange: { linkCardVisible = $0 },
                             onCopy: { model.showToast(NSLocalizedString("已复制", comment: "")) }
                         )
@@ -3861,6 +3969,7 @@ private struct ChatBubble: View {
                     grouping: cardGrouping,
                     topSpacing: AgentLayout.linkedBubbleSpacing,
                     allowsCopy: true,
+                    messageID: item.id,
                     onVisibilityChange: { linkCardVisible = $0 },
                     onCopy: { model.showToast(NSLocalizedString("已复制", comment: "")) }
                 )

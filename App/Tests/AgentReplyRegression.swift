@@ -4338,7 +4338,8 @@ enum AgentReplyRegression {
         precondition(model.items.map(\.id) == latestIDs && !model.hasNewer)
         precondition(abs(scroll.documentView!.bounds.maxY - scroll.documentVisibleRect.maxY) <= 1)
         try await splitMultiBubbleLoadOlderRegression(app: app)
-        print("Scroll stability passed: unchanged height, automatic top/bottom infinite scroll, reading anchor, split multi-bubble prepend and latest jump")
+        try await linkCardScrollStabilityAndPrefetchRegression(app: app)
+        print("Scroll stability passed: unchanged height, automatic top/bottom infinite scroll, reading anchor, split multi-bubble prepend, link card prefetch/stability and latest jump")
     }
 
     /// Regression for automatic top scroll-load across a split multi-bubble turn (shared responseID),
@@ -4451,6 +4452,84 @@ enum AgentReplyRegression {
                      "Auto-prepending history must not flash or drift mid-load: maxInFlightDrift=\(maxInFlightDrift)")
         precondition(maxFrameGapMs < 500.0,
                      "Auto-prepending a scrollPage of rich Markdown must stay responsive: maxFrameGap=\(maxFrameGapMs)ms")
+    }
+
+    /// Regression for link preview cards in long history:
+    /// 1. Opening a conversation prefetches links in the current page and one older lookahead page in memory.
+    /// 2. When an uncached link card expands above the user's current reading position, visible bubbles stay locked (zero backward jump).
+    private static func linkCardScrollStabilityAndPrefetchRegression(app: AppModel) async throws {
+        let store = ConversationStore(app.store)
+        let cid = try store.create(title: "Link card prefetch & scroll stability")
+        let lookaheadURL = URL(string: "https://lookahead-prefetch-regression.invalid/post")!
+        let currentPageURL = URL(string: "https://current-page-prefetch-regression.invalid/post")!
+
+        // 64 messages (> firstPage=40) so messages 0..<24 live in the older lookahead page.
+        for turn in 1...32 {
+            let userText: String
+            if turn == 10 {
+                userText = "\(lookaheadURL.absoluteString) 这篇文章讲了什么？"
+            } else if turn == 14 {
+                userText = "\(currentPageURL.absoluteString) 帮我总结一下重点"
+            } else {
+                userText = "第 \(turn) 轮普通提问，用来撑开滚动高度并保持稳定锚点。"
+            }
+            try store.append(conversationID: cid, role: "user", text: userText)
+            try store.append(conversationID: cid, role: "assistant",
+                             text: "第 \(turn) 轮回复内容：这里有足够的多行文字用于验证链接卡片预加载与上方高度变化时的滚动锚点稳定。\n\n第二段补充说明第 \(turn) 轮。")
+        }
+
+        let model = AgentModel(app: app)
+        let controller = AgentWindowController(model: model, presentation: WindowPresentation())
+        controller.show()
+        model.open(cid)
+        let window = NSApplication.shared.windows.last { $0.title == "Asky AI" && $0.isVisible }!
+        defer { window.orderOut(nil) }
+
+        func findScroll(_ view: NSView) -> NSScrollView? {
+            if let scroll = view as? NSScrollView, scroll.contentSize.height > 200 { return scroll }
+            return view.subviews.compactMap(findScroll).first
+        }
+        func texts(_ view: NSView) -> [NSTextView] {
+            (view as? NSTextView).map { [$0] } ?? view.subviews.flatMap(texts)
+        }
+
+        // Wait for background prefetch + 1-page SQLite lookahead to settle both current-page and older-page links.
+        for _ in 0..<40 {
+            if ChatLinkCard.isLayoutSettled(for: currentPageURL) && ChatLinkCard.isLayoutSettled(for: lookaheadURL) {
+                break
+            }
+            try await Task.sleep(for: .milliseconds(100))
+        }
+        precondition(ChatLinkCard.isLayoutSettled(for: currentPageURL),
+                     "Current page link card should be prefetched and settled in memory on conversation open")
+        precondition(ChatLinkCard.isLayoutSettled(for: lookaheadURL),
+                     "Older lookahead page link card should be prefetched in memory before scrolling to top")
+
+        // Verify loading the older page renders the lookahead link card with zero drift of the visible reading anchor.
+        let scroll = findScroll(window.contentView!)!
+        NotificationCenter.default.post(name: NSScrollView.willStartLiveScrollNotification, object: scroll)
+        scroll.contentView.scroll(to: NSPoint(x: 0, y: 20))
+        scroll.reflectScrolledClipView(scroll.contentView)
+        NotificationCenter.default.post(name: NSScrollView.didEndLiveScrollNotification, object: scroll)
+        try await Task.sleep(for: .milliseconds(900))
+        precondition(model.items.count > AgentModel.firstPage,
+                     "Scrolling near top should load older page containing lookahead link")
+
+        // Scroll to a mid-transcript anchor well below Turn 10 and verify reading offset stays rock-solid.
+        let anchorPrefix = "第 22 轮回复内容"
+        let midY = max(0, (scroll.documentView?.bounds.height ?? 0) * 0.55)
+        NotificationCenter.default.post(name: NSScrollView.willStartLiveScrollNotification, object: scroll)
+        scroll.contentView.scroll(to: NSPoint(x: 0, y: midY))
+        scroll.reflectScrolledClipView(scroll.contentView)
+        NotificationCenter.default.post(name: NSScrollView.didEndLiveScrollNotification, object: scroll)
+        try await Task.sleep(for: .milliseconds(400))
+        if let anchor = texts(scroll).first(where: { $0.string.hasPrefix(anchorPrefix) }) {
+            let before = scroll.contentView.convert(anchor.bounds, from: anchor).minY - scroll.contentView.bounds.minY
+            try await Task.sleep(for: .milliseconds(500))
+            let after = scroll.contentView.convert(anchor.bounds, from: anchor).minY - scroll.contentView.bounds.minY
+            precondition(abs(after - before) <= 1.5,
+                         "Reading position drifted unexpectedly after link cards settled: \(before) -> \(after)")
+        }
     }
 
     static func scrollPerfRegression(app: AppModel) async throws {

@@ -278,6 +278,8 @@ final class AgentModel {
             items = combined.map(Self.item)
             hasOlder = older.count == Self.firstPage
             hasNewer = newer.count == Self.firstPage
+            let prioritized = ([source] + older.reversed() + newer).map(Self.item)
+            prefetchLinkCards(for: prioritized, newestFirst: false, olderCursor: hasOlder ? older.first : nil)
             pruneFormValues()
         }
         replyNavigation = ReplyNavigation(messageID: id)
@@ -376,6 +378,7 @@ final class AgentModel {
     private let app: AppModel
     private var timelineMode = false
     private var streamTask: Task<Void, Never>?
+    private var linkPrefetchTask: Task<Void, Never>?
     /// Turn the user explicitly stopped; it must never be submitted after the fact.
     private var stoppedTaskID: String?
 
@@ -420,6 +423,67 @@ final class AgentModel {
         }
     }
 
+    private func cancelLinkPrefetch() {
+        linkPrefetchTask?.cancel()
+        linkPrefetchTask = nil
+    }
+
+    /// Prefetches link card metadata and cover images purely in memory, ordered by scroll proximity,
+    /// followed by a single-page lookahead behind `olderCursor` so upward history scrolling stays smooth.
+    private func prefetchLinkCards(for loadedItems: [ChatItem], newestFirst: Bool, olderCursor: StoredMessage? = nil) {
+        cancelLinkPrefetch()
+        let ordered = newestFirst ? Array(loadedItems.reversed()) : loadedItems
+        var seen: Set<URL> = []
+        var urls: [URL] = []
+        for item in ordered {
+            guard let url = ChatLinkCardCandidate.firstLink(for: item) else { continue }
+            if seen.insert(url).inserted {
+                urls.append(url)
+                if urls.count >= 24 { break }
+            }
+        }
+        guard !urls.isEmpty || olderCursor != nil else { return }
+        let localStore = app.store
+        let isTimeline = timelineMode
+        let lookaheadLimit = Self.scrollPage
+        linkPrefetchTask = Task(priority: .utility) {
+            if !urls.isEmpty {
+                await ChatLinkCard.prefetch(urls, concurrency: 3)
+            }
+            guard !Task.isCancelled, let cursor = olderCursor else { return }
+            let nextPage = await Task.detached(priority: .utility) {
+                let convStore = ConversationStore(localStore)
+                let rows = isTimeline
+                    ? convStore.timeline(limit: lookaheadLimit, before: cursor)
+                    : convStore.messages(conversationID: cursor.conversationID, limit: lookaheadLimit, beforeSeq: cursor.seq)
+                return rows.filter { row in
+                    if row.text.range(of: "http", options: .caseInsensitive) != nil { return true }
+                    return row.presentation?.segments?.contains { segment in
+                        if case .text(let value) = segment {
+                            return value.range(of: "http", options: .caseInsensitive) != nil
+                        }
+                        return false
+                    } == true
+                }
+            }.value
+            guard !Task.isCancelled, !nextPage.isEmpty else { return }
+            let lookaheadURLs: [URL] = await MainActor.run {
+                var lookaheadSeen = seen
+                var result: [URL] = []
+                for message in nextPage.reversed() {
+                    guard let url = ChatLinkCardCandidate.firstLink(for: Self.item(message)) else { continue }
+                    if lookaheadSeen.insert(url).inserted {
+                        result.append(url)
+                        if result.count >= 12 { break }
+                    }
+                }
+                return result
+            }
+            guard !Task.isCancelled, !lookaheadURLs.isEmpty else { return }
+            await ChatLinkCard.prefetch(lookaheadURLs, concurrency: 2)
+        }
+    }
+
     func resumeTimeline() {
         guard !isRunning else { return }
         pendingDeleteMessage = nil
@@ -427,9 +491,11 @@ final class AgentModel {
         hasNewer = false
         let page = store.timeline(limit: Self.firstPage)
         seedSourcePreviews(for: page)
-        items = page.map(Self.item)
+        let loaded = page.map(Self.item)
+        items = loaded
         hasOlder = page.count == Self.firstPage
         conversationID = nil
+        prefetchLinkCards(for: loaded, newestFirst: true, olderCursor: hasOlder ? page.first : nil)
         // Reloading the timeline must never discard answers the user has not submitted yet:
         // drafts expire when their form is deleted or submitted, never because it left the page.
         pruneFormValues()
@@ -437,6 +503,7 @@ final class AgentModel {
 
     func open(_ id: String?) {
         guard !isRunning else { return }
+        cancelLinkPrefetch()
         pendingDeleteMessage = nil
         timelineMode = false
         conversationID = id
@@ -447,8 +514,10 @@ final class AgentModel {
         guard let id else { return }
         let page = store.messages(conversationID: id, limit: Self.firstPage)
         seedSourcePreviews(for: page)
-        items = page.map(Self.item)
+        let loaded = page.map(Self.item)
+        items = loaded
         hasOlder = page.count == Self.firstPage
+        prefetchLinkCards(for: loaded, newestFirst: true, olderCursor: hasOlder ? page.first : nil)
         if let ref = conversations.first(where: { $0.id == id })?.runtimeSessionRef, let agent = app.agent {
             Task { await agent.setSessionFile(ref, for: id) }
         }
@@ -495,12 +564,14 @@ final class AgentModel {
             ? store.timeline(limit: pageSize, before: cursor)
             : store.messages(conversationID: cursor.conversationID, limit: pageSize, beforeSeq: cursor.seq)
         seedSourcePreviews(for: page)
-        items.insert(contentsOf: page.map(Self.item), at: 0)
+        let loaded = page.map(Self.item)
+        items.insert(contentsOf: loaded, at: 0)
         hasOlder = page.count == pageSize
         if items.count > Self.window {
             items.removeLast(items.count - Self.window)
             hasNewer = true
         }
+        prefetchLinkCards(for: loaded, newestFirst: true, olderCursor: hasOlder ? page.first : nil)
         pruneFormValues()
     }
 
@@ -511,12 +582,14 @@ final class AgentModel {
             ? store.newerTimeline(after: cursor, limit: pageSize)
             : store.newerMessages(conversationID: cursor.conversationID, afterSeq: cursor.seq, limit: pageSize)
         seedSourcePreviews(for: page)
-        items.append(contentsOf: page.map(Self.item))
+        let loaded = page.map(Self.item)
+        items.append(contentsOf: loaded)
         hasNewer = page.count == pageSize
         if items.count > Self.window {
             items.removeFirst(items.count - Self.window)
             hasOlder = true
         }
+        prefetchLinkCards(for: loaded, newestFirst: false)
         pruneFormValues()
     }
 

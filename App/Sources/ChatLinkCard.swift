@@ -27,7 +27,7 @@ enum ChatLinkCardCandidate {
     /// matches what the reader actually sees rather than a second guess at the prompt's conventions.
     @MainActor
     static func firstLink(in text: String, skippingCitations: Bool) -> URL? {
-        guard !text.isEmpty else { return nil }
+        guard !text.isEmpty, text.range(of: "http", options: .caseInsensitive) != nil else { return nil }
         var working = blanking(fencedCodeRegex, in: text)
         let badgeURLs: Set<URL> = skippingCitations ? badgeURLs(in: working) : []
         working = blanking(inlineCodeRegex, in: working)
@@ -156,24 +156,109 @@ enum ChatLinkCardCandidate {
         }
         return result
     }
+
+    /// Mirrors `ChatBubble`'s candidate extraction so prefetching and collapse guards match rendered cards.
+    @MainActor
+    static func firstLink(for item: ChatItem) -> URL? {
+        switch item.kind {
+        case .user:
+            let bodyText: String
+            if let segments = item.segments, !segments.isEmpty {
+                let textOnly = segments.compactMap { segment -> String? in
+                    if case .text(let value) = segment { return value }
+                    return nil
+                }.joined().trimmingCharacters(in: .whitespacesAndNewlines)
+                bodyText = textOnly.isEmpty ? item.text : textOnly
+            } else {
+                bodyText = item.text
+            }
+            return firstLink(in: bodyText, skippingCitations: false)
+        case .assistant:
+            guard item.id != "streaming" else { return nil }
+            return firstLink(in: item.text, skippingCitations: true)
+        default:
+            return nil
+        }
+    }
 }
 
-/// Small main-actor LRU cache for decoded link cover images so scrolling back never flashes.
+/// Vertical position of a message relative to the transcript's visible scroll viewport.
+enum TranscriptCardPlacement: Equatable, Sendable {
+    case above
+    case visible
+    case below
+}
+
+/// Bridges transcript scroll-anchor preservation into async-height views (such as `ChatLinkCard`)
+/// without attaching per-scroll-frame geometry observers to every card.
+struct TranscriptLayoutStabilizer: Sendable {
+    let placement: @MainActor @Sendable (String?) -> TranscriptCardPlacement
+    let isScrolling: @MainActor @Sendable () -> Bool
+    let stabilize: @MainActor @Sendable (@escaping @MainActor () -> Void) -> Void
+}
+
+private struct TranscriptLayoutStabilizerKey: EnvironmentKey {
+    static let defaultValue: TranscriptLayoutStabilizer? = nil
+}
+
+extension EnvironmentValues {
+    var transcriptLayoutStabilizer: TranscriptLayoutStabilizer? {
+        get { self[TranscriptLayoutStabilizerKey.self] }
+        set { self[TranscriptLayoutStabilizerKey.self] = newValue }
+    }
+}
+
+/// Bounded main-actor LRU cache for decoded link cover images and card settlement state.
+/// Strictly in-memory (zero disk usage) so scrolling back never flashes or re-expands from zero height.
 @MainActor
 private final class ChatLinkCoverCache {
     static let shared = ChatLinkCoverCache()
-    private static let limit = 48
+    private static let limit = 64
+    private static let stateLimit = 256
     private var images: [URL: NSImage] = [:]
     private var order: [URL] = []
+    private var failedCovers: Set<URL> = []
+    private var failedCoverOrder: [URL] = []
+    private var completedCards: Set<URL> = []
+    private var completedCardOrder: [URL] = []
 
     func image(for url: URL) -> NSImage? { images[url] }
 
     func store(_ image: NSImage, for url: URL) {
+        failedCovers.remove(url)
         if images[url] == nil { order.append(url) }
         images[url] = image
         while order.count > Self.limit {
             let oldest = order.removeFirst()
             images.removeValue(forKey: oldest)
+        }
+    }
+
+    func hasFailedCover(for url: URL) -> Bool {
+        failedCovers.contains(url)
+    }
+
+    func markFailedCover(for url: URL) {
+        guard !failedCovers.contains(url) else { return }
+        failedCovers.insert(url)
+        failedCoverOrder.append(url)
+        while failedCoverOrder.count > Self.stateLimit {
+            let oldest = failedCoverOrder.removeFirst()
+            failedCovers.remove(oldest)
+        }
+    }
+
+    func hasCompletedCard(for url: URL) -> Bool {
+        completedCards.contains(url)
+    }
+
+    func markCompletedCard(for url: URL) {
+        guard !completedCards.contains(url) else { return }
+        completedCards.insert(url)
+        completedCardOrder.append(url)
+        while completedCardOrder.count > Self.stateLimit {
+            let oldest = completedCardOrder.removeFirst()
+            completedCards.remove(oldest)
         }
     }
 }
@@ -212,6 +297,8 @@ struct ChatLinkCard: View {
     var topSpacing: CGFloat = 0
     /// AI replies need a way to take the address with them; the user's own message already has the text.
     var allowsCopy: Bool = false
+    /// Parent transcript item ID so offscreen height changes can compensate scroll position in O(1).
+    var messageID: String? = nil
     var onVisibilityChange: ((Bool) -> Void)? = nil
     var onCopy: (() -> Void)? = nil
 
@@ -239,6 +326,7 @@ struct ChatLinkCard: View {
 
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.transcriptLayoutStabilizer) private var layoutStabilizer
     @State private var preview: ChatLinkService.Preview?
     @State private var cover: NSImage?
     @State private var postAvatar: NSImage?
@@ -247,17 +335,19 @@ struct ChatLinkCard: View {
     @State private var copyFeedbackID: UUID?
 
     init(url: URL, tone: ChatLinkCardTone = .assistant, grouping: ChatBubbleGrouping = .solo,
-         topSpacing: CGFloat = 0, allowsCopy: Bool = false,
+         topSpacing: CGFloat = 0, allowsCopy: Bool = false, messageID: String? = nil,
          onVisibilityChange: ((Bool) -> Void)? = nil, onCopy: (() -> Void)? = nil) {
         self.url = url
         self.tone = tone
         self.grouping = grouping
         self.topSpacing = topSpacing
         self.allowsCopy = allowsCopy
+        self.messageID = messageID
         self.onVisibilityChange = onVisibilityChange
         self.onCopy = onCopy
         let cached = ChatLinkService.shared.cachedPreview(for: url)
         let completed = ChatLinkService.shared.hasCompletedLookup(for: url)
+            || ChatLinkCoverCache.shared.hasCompletedCard(for: url)
         _preview = State(initialValue: cached)
         let skipsCover = cached?.post?.prefersOverCoverImage == true
         _cover = State(initialValue: skipsCover ? nil : cached?.image.flatMap { ChatLinkCoverCache.shared.image(for: $0) })
@@ -267,10 +357,116 @@ struct ChatLinkCard: View {
     }
 
     /// True when cached metadata or a completed lookup already guarantees the card renders immediately.
+    @MainActor
     static func hasCachedContent(for url: URL) -> Bool {
-        if ChatLinkService.shared.hasCompletedLookup(for: url) { return true }
+        if ChatLinkService.shared.hasCompletedLookup(for: url)
+            || ChatLinkCoverCache.shared.hasCompletedCard(for: url) { return true }
         guard let cached = ChatLinkService.shared.cachedPreview(for: url) else { return false }
-        return cached.title != nil || cached.image != nil || cached.post != nil
+        if cached.title != nil || cached.post != nil { return true }
+        if cached.post?.prefersOverCoverImage != true, let image = cached.image {
+            return ChatLinkCoverCache.shared.image(for: image) != nil
+        }
+        return false
+    }
+
+    /// True once the card's vertical layout (metadata and any cover image) has settled in memory.
+    @MainActor
+    static func isLayoutSettled(for url: URL) -> Bool {
+        let completed = ChatLinkService.shared.hasCompletedLookup(for: url)
+            || ChatLinkCoverCache.shared.hasCompletedCard(for: url)
+        guard completed else { return false }
+        guard let cached = ChatLinkService.shared.cachedPreview(for: url) else { return true }
+        if cached.post?.prefersOverCoverImage != true, let coverURL = cached.image {
+            return ChatLinkCoverCache.shared.image(for: coverURL) != nil
+                || ChatLinkCoverCache.shared.hasFailedCover(for: coverURL)
+        }
+        return true
+    }
+
+    /// Warms link metadata and cover/avatar images purely in memory (zero disk) with bounded concurrency
+    /// so cards render at their final height before the user scrolls to them.
+    static func prefetch(_ urls: [URL], concurrency: Int = 3) async {
+        var seen: Set<URL> = []
+        var pending: [URL] = []
+        for url in urls where ChatImageService.supports(url) {
+            if seen.insert(url).inserted {
+                let settled = await MainActor.run { isLayoutSettled(for: url) }
+                if !settled { pending.append(url) }
+            }
+        }
+        guard !pending.isEmpty else { return }
+        let limit = max(1, min(concurrency, pending.count))
+        await withTaskGroup(of: Void.self) { group in
+            var iterator = pending.makeIterator()
+            for _ in 0..<limit {
+                if let url = iterator.next() {
+                    group.addTask { await prefetchSingle(url) }
+                }
+            }
+            for await _ in group {
+                guard !Task.isCancelled else { group.cancelAll(); return }
+                if let next = iterator.next() {
+                    group.addTask { await prefetchSingle(next) }
+                }
+            }
+        }
+    }
+
+    private static func prefetchSingle(_ url: URL) async {
+        guard !Task.isCancelled else { return }
+        let preview: ChatLinkService.Preview?
+        if ChatLinkService.shared.hasCompletedLookup(for: url) {
+            preview = ChatLinkService.shared.cachedPreview(for: url)
+        } else {
+            preview = try? await ChatLinkService.shared.preview(for: url)
+        }
+        guard !Task.isCancelled else { return }
+        guard let preview else {
+            await MainActor.run { ChatLinkCoverCache.shared.markCompletedCard(for: url) }
+            return
+        }
+        if preview.post?.prefersOverCoverImage != true, let coverURL = preview.image {
+            let needsCover = await MainActor.run {
+                ChatLinkCoverCache.shared.image(for: coverURL) == nil
+                    && !ChatLinkCoverCache.shared.hasFailedCover(for: coverURL)
+            }
+            if needsCover {
+                let dims = try? await ChatImageService.shared.illustrationDimensions(from: coverURL)
+                guard !Task.isCancelled else { return }
+                if dims != nil, let data = try? await ChatImageService.shared.imageData(from: coverURL) {
+                    guard !Task.isCancelled else { return }
+                    await MainActor.run {
+                        if let decoded = NSImage(data: data) {
+                            ChatLinkCoverCache.shared.store(decoded, for: coverURL)
+                        } else {
+                            ChatLinkCoverCache.shared.markFailedCover(for: coverURL)
+                        }
+                    }
+                } else if !Task.isCancelled {
+                    await MainActor.run { ChatLinkCoverCache.shared.markFailedCover(for: coverURL) }
+                }
+            }
+        }
+        if let avatarURL = preview.post?.authorAvatar {
+            let needsAvatar = await MainActor.run { ChatLinkCoverCache.shared.image(for: avatarURL) == nil }
+            if needsAvatar, let data = try? await ChatImageService.shared.imageData(from: avatarURL), !Task.isCancelled {
+                await MainActor.run {
+                    if let decoded = NSImage(data: data) {
+                        ChatLinkCoverCache.shared.store(decoded, for: avatarURL)
+                    }
+                }
+            }
+        }
+        if let badgeURL = preview.post?.badgeURL {
+            let needsBadge = await MainActor.run { ChatLinkCoverCache.shared.image(for: badgeURL) == nil }
+            if needsBadge, let data = try? await ChatImageService.shared.imageData(from: badgeURL), !Task.isCancelled {
+                await MainActor.run {
+                    if let decoded = NSImage(data: data) {
+                        ChatLinkCoverCache.shared.store(decoded, for: badgeURL)
+                    }
+                }
+            }
+        }
     }
 
     static func stageMode(for preview: ChatLinkService.Preview?, hasCover: Bool) -> StageMode {
@@ -791,16 +987,22 @@ struct ChatLinkCard: View {
     private func loadPreview() async {
         let targetURL = url
         let cached = ChatLinkService.shared.cachedPreview(for: targetURL)
-        preview = cached
         let skipsCover = cached?.post?.prefersOverCoverImage == true
-        cover = skipsCover ? nil : cached?.image.flatMap { ChatLinkCoverCache.shared.image(for: $0) }
-        postAvatar = cached?.post?.authorAvatar.flatMap { ChatLinkCoverCache.shared.image(for: $0) }
-        postBadge = cached?.post?.badgeURL.flatMap { ChatLinkCoverCache.shared.image(for: $0) }
-        if ChatLinkService.shared.hasCompletedLookup(for: targetURL) {
-            loadCompleted = true
-            return
+        let cachedCover = skipsCover ? nil : cached?.image.flatMap { ChatLinkCoverCache.shared.image(for: $0) }
+        let cachedAvatar = cached?.post?.authorAvatar.flatMap { ChatLinkCoverCache.shared.image(for: $0) }
+        let cachedBadge = cached?.post?.badgeURL.flatMap { ChatLinkCoverCache.shared.image(for: $0) }
+        let alreadyCompleted = ChatLinkService.shared.hasCompletedLookup(for: targetURL)
+            || ChatLinkCoverCache.shared.hasCompletedCard(for: targetURL)
+        if preview != cached || cover !== cachedCover || loadCompleted != alreadyCompleted {
+            applyHeightAffectingChange(animate: false) {
+                preview = cached
+                cover = cachedCover
+                loadCompleted = alreadyCompleted
+            }
         }
-        loadCompleted = false
+        if postAvatar !== cachedAvatar { postAvatar = cachedAvatar }
+        if postBadge !== cachedBadge { postBadge = cachedBadge }
+        if alreadyCompleted { return }
         let fetched = try? await ChatLinkService.shared.preview(for: targetURL, onUpdate: { partial in
             Task { @MainActor in
                 guard url == targetURL else { return }
@@ -812,8 +1014,9 @@ struct ChatLinkCard: View {
             apply(fetched, completed: true)
         } else {
             // Unparseable or blocked page: still show the compact favicon/domain fallback card.
+            ChatLinkCoverCache.shared.markCompletedCard(for: targetURL)
             let latestCached = ChatLinkService.shared.cachedPreview(for: targetURL)
-            withAnimation(reduceMotion ? nil : .easeOut(duration: 0.16)) {
+            applyHeightAffectingChange {
                 if let latestCached { preview = latestCached }
                 loadCompleted = true
             }
@@ -822,21 +1025,31 @@ struct ChatLinkCard: View {
 
     private func loadCover(from imageURL: URL?) async {
         guard let imageURL else {
-            cover = nil
+            if cover != nil {
+                applyHeightAffectingChange(animate: false) { cover = nil }
+            }
             return
         }
         if let cached = ChatLinkCoverCache.shared.image(for: imageURL) {
-            cover = cached
+            if cover !== cached {
+                applyHeightAffectingChange(animate: false) { cover = cached }
+            }
             return
         }
+        if ChatLinkCoverCache.shared.hasFailedCover(for: imageURL) { return }
         // The dimension gate rejects icons and tracking pixels and warms the shared image cache.
         guard (try? await ChatImageService.shared.illustrationDimensions(from: imageURL)) != nil,
               !Task.isCancelled,
               let data = try? await ChatImageService.shared.imageData(from: imageURL),
               !Task.isCancelled,
-              let decoded = NSImage(data: data) else { return }
+              let decoded = NSImage(data: data) else {
+            if !Task.isCancelled {
+                ChatLinkCoverCache.shared.markFailedCover(for: imageURL)
+            }
+            return
+        }
         ChatLinkCoverCache.shared.store(decoded, for: imageURL)
-        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.16)) {
+        applyHeightAffectingChange {
             cover = decoded
         }
     }
@@ -855,7 +1068,11 @@ struct ChatLinkCard: View {
               !Task.isCancelled,
               let decoded = NSImage(data: data) else { return }
         ChatLinkCoverCache.shared.store(decoded, for: imageURL)
-        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.16)) {
+        let shouldAnimate = !reduceMotion && (layoutStabilizer?.placement(messageID) ?? .visible) == .visible
+            && (layoutStabilizer?.isScrolling() != true)
+        if shouldAnimate {
+            withAnimation(.easeOut(duration: 0.16)) { postAvatar = decoded }
+        } else {
             postAvatar = decoded
         }
     }
@@ -873,7 +1090,11 @@ struct ChatLinkCard: View {
               !Task.isCancelled,
               let decoded = NSImage(data: data) else { return }
         ChatLinkCoverCache.shared.store(decoded, for: imageURL)
-        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.16)) {
+        let shouldAnimate = !reduceMotion && (layoutStabilizer?.placement(messageID) ?? .visible) == .visible
+            && (layoutStabilizer?.isScrolling() != true)
+        if shouldAnimate {
+            withAnimation(.easeOut(duration: 0.16)) { postBadge = decoded }
+        } else {
             postBadge = decoded
         }
     }
@@ -895,12 +1116,40 @@ struct ChatLinkCard: View {
         return text
     }
 
-    private func apply(_ incoming: ChatLinkService.Preview, completed: Bool) {
-        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.16)) {
-            preview = incoming
-            if incoming.post?.prefersOverCoverImage == true {
-                cover = nil
+    /// Applies a state mutation that may change card height while keeping the visible transcript anchor
+    /// locked whenever the card is above the viewport or the user is actively scrolling.
+    private func applyHeightAffectingChange(animate: Bool = true, _ update: @escaping @MainActor () -> Void) {
+        let placement = layoutStabilizer?.placement(messageID) ?? .visible
+        let scrolling = layoutStabilizer?.isScrolling() ?? false
+        let shouldAnimate = animate && !reduceMotion && placement == .visible && !scrolling
+        let perform: @MainActor () -> Void = {
+            if shouldAnimate {
+                withAnimation(.easeOut(duration: 0.16), update)
+            } else {
+                update()
             }
+        }
+        if let layoutStabilizer, placement != .below {
+            layoutStabilizer.stabilize(perform)
+        } else {
+            perform()
+        }
+    }
+
+    private func apply(_ incoming: ChatLinkService.Preview, completed: Bool) {
+        let skipsCover = incoming.post?.prefersOverCoverImage == true
+        let warmedCover = skipsCover ? nil : incoming.image.flatMap { ChatLinkCoverCache.shared.image(for: $0) }
+        let warmedAvatar = incoming.post?.authorAvatar.flatMap { ChatLinkCoverCache.shared.image(for: $0) }
+        let warmedBadge = incoming.post?.badgeURL.flatMap { ChatLinkCoverCache.shared.image(for: $0) }
+        applyHeightAffectingChange {
+            preview = incoming
+            if skipsCover {
+                cover = nil
+            } else if let warmedCover {
+                cover = warmedCover
+            }
+            if let warmedAvatar { postAvatar = warmedAvatar }
+            if let warmedBadge { postBadge = warmedBadge }
             if completed { loadCompleted = true }
         }
     }

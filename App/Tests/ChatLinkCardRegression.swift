@@ -137,6 +137,7 @@ struct ChatLinkCardRegression {
         socialPostAndSnippetRenderTest()
         lazyVStackLifecycleTest()
         unparseableFallbackRenderTest()
+        layoutStabilizerAndItemExtractionTest()
         print("ChatLinkCardRegression passed")
     }
 
@@ -301,5 +302,74 @@ struct ChatLinkCardRegression {
         precondition(host.fittingSize.width == ChatLinkCard.width && host.fittingSize.height > 0,
                      "Fallback card rendered with invalid size \(host.fittingSize)")
         window.close()
+
+        // Remounting the same unreachable link after collapse must render immediately on Frame 1
+        // without dropping back to zero height or re-triggering a layout jump.
+        precondition(ChatLinkCard.hasCachedContent(for: unreachable),
+                     "Completed fallback card should report cached content on remount")
+        precondition(ChatLinkCard.isLayoutSettled(for: unreachable),
+                     "Completed fallback card should report layout settled")
+        let remountedHost = NSHostingView(rootView: ChatLinkCard(
+            url: unreachable,
+            tone: .assistant,
+            grouping: ChatBubbleGrouping(connectsAbove: true),
+            allowsCopy: true
+        ))
+        precondition(remountedHost.fittingSize.width == ChatLinkCard.width && remountedHost.fittingSize.height > 0,
+                     "Remounted fallback card must keep non-zero height on Frame 1, got \(remountedHost.fittingSize)")
+    }
+
+    /// Verifies ChatItem link extraction parity and that layout stabilizer hooks run for above/visible cards
+    /// while skipping below-viewport cards.
+    private static func layoutStabilizerAndItemExtractionTest() {
+        let userItem = ChatItem(id: "u1", kind: .user, text: "看 https://example.com/u1 这篇")
+        precondition(ChatLinkCardCandidate.firstLink(for: userItem)?.absoluteString == "https://example.com/u1")
+        let assistantCitation = ChatItem(id: "a1", kind: .assistant, text: "总结如下。[来源](https://example.com/cite)")
+        precondition(ChatLinkCardCandidate.firstLink(for: assistantCitation) == nil)
+        let streamingAssistant = ChatItem(id: "streaming", kind: .assistant, text: "https://example.com/live")
+        precondition(ChatLinkCardCandidate.firstLink(for: streamingAssistant) == nil)
+        let assistantDirect = ChatItem(id: "a2", kind: .assistant, text: "官网在这里 https://example.com/direct")
+        precondition(ChatLinkCardCandidate.firstLink(for: assistantDirect)?.absoluteString == "https://example.com/direct")
+
+        final class Counter: @unchecked Sendable { var aboveCalls = 0; var belowCalls = 0 }
+        let counter = Counter()
+
+        let aboveURL = URL(string: "https://stabilizer-above.invalid/item")!
+        let aboveStabilizer = TranscriptLayoutStabilizer(
+            placement: { _ in .above },
+            isScrolling: { false },
+            stabilize: { update in
+                counter.aboveCalls += 1
+                update()
+            }
+        )
+        let aboveHost = NSHostingView(rootView: ChatLinkCard(url: aboveURL, messageID: "msg-above")
+            .environment(\.transcriptLayoutStabilizer, aboveStabilizer))
+        let aboveWindow = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 420, height: 420),
+                                   styleMask: [.titled], backing: .buffered, defer: false)
+        aboveWindow.contentView = aboveHost
+        aboveWindow.orderBack(nil)
+        RunLoop.main.run(until: Date().addingTimeInterval(0.8))
+        aboveWindow.close()
+        precondition(counter.aboveCalls > 0, "Above-viewport card expansion must invoke layout stabilizer")
+
+        let belowURL = URL(string: "https://stabilizer-below.invalid/item")!
+        let belowStabilizer = TranscriptLayoutStabilizer(
+            placement: { _ in .below },
+            isScrolling: { false },
+            stabilize: { update in
+                counter.belowCalls += 1
+                update()
+            }
+        )
+        let belowHost = NSHostingView(rootView: ChatLinkCard(url: belowURL, messageID: "msg-below")
+            .environment(\.transcriptLayoutStabilizer, belowStabilizer))
+        let belowWindow = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 420, height: 420),
+                                   styleMask: [.titled], backing: .buffered, defer: false)
+        belowWindow.contentView = belowHost
+        belowWindow.orderBack(nil)
+        RunLoop.main.run(until: Date().addingTimeInterval(0.8))
+        belowWindow.close()
+        precondition(counter.belowCalls == 0, "Below-viewport card expansion must not unnecessarily re-anchor")
     }
 }
