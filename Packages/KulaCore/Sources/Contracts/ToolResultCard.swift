@@ -632,9 +632,144 @@ public struct ToolResultCard: Sendable, Hashable, Codable, Identifiable {
         )
     }
 
+    private static let bundledLanguages = ["zh-Hans", "zh-Hant", "en", "ja", "ko", "es", "fr", "pt"]
+
+    private enum MemoryCardOperation: Hashable {
+        case save
+        case correct
+        case forget
+        case mixed
+    }
+
+    private static func memoryCardOperation(for card: ToolResultCard) -> MemoryCardOperation {
+        let headline = card.headline.trimmingCharacters(in: .whitespacesAndNewlines)
+        let category = card.categoryTitle.trimmingCharacters(in: .whitespacesAndNewlines)
+        let rowCount = max(card.rows.count, 1)
+        for lang in bundledLanguages {
+            if headline == CoreLocalization.text("已记住", language: lang)
+                || headline == CoreLocalization.format("已记住 %d 条", language: lang, rowCount) {
+                return .save
+            }
+            if headline == CoreLocalization.text("记忆已更新", language: lang)
+                || headline == CoreLocalization.format("已更新 %d 条记忆", language: lang, rowCount) {
+                return category == CoreLocalization.text("更新记忆", language: lang) ? .correct : .mixed
+            }
+            if headline == CoreLocalization.text("已移除记忆", language: lang)
+                || headline == CoreLocalization.format("已移除 %d 条记忆", language: lang, rowCount) {
+                return .forget
+            }
+            if category == CoreLocalization.text("更新记忆", language: lang) {
+                return .correct
+            }
+        }
+        return .mixed
+    }
+
+    /// Merges multiple `.memory` result cards produced within the same response into one consolidated card.
+    public static func mergingMemoryCards(_ cards: [ToolResultCard], language: String? = nil) -> ToolResultCard? {
+        guard let first = cards.first else { return nil }
+        if cards.count == 1 { return first }
+
+        var mergedRows: [DetailRow] = []
+        var uniqueTargets: [String] = []
+        var seenTargets: Set<String> = []
+        for card in cards {
+            if let target = nonEmpty(card.action?.target), seenTargets.insert(target).inserted {
+                uniqueTargets.append(target)
+            }
+            if !card.rows.isEmpty {
+                for row in card.rows {
+                    guard let text = nonEmpty(row.title) else { continue }
+                    mergedRows.append(DetailRow(id: "\(first.id)-\(mergedRows.count)", title: text))
+                }
+            } else if let text = nonEmpty(card.title) ?? nonEmpty(card.subtitle) {
+                mergedRows.append(DetailRow(id: "\(first.id)-\(mergedRows.count)", title: text))
+            }
+        }
+
+        let targetFile = uniqueTargets.count == 1 ? uniqueTargets[0] : "MEMORY.md"
+        let totalCount = max(mergedRows.count, cards.count)
+        let ops = Set(cards.map(memoryCardOperation(for:)))
+
+        let categoryTitle: String
+        let headline: String
+        if ops == [.save] {
+            categoryTitle = CoreLocalization.text("记忆", language: language)
+            headline = CoreLocalization.format("已记住 %d 条", language: language, totalCount)
+        } else if ops == [.correct] {
+            categoryTitle = CoreLocalization.text("更新记忆", language: language)
+            headline = CoreLocalization.format("已更新 %d 条记忆", language: language, totalCount)
+        } else if ops == [.forget] {
+            categoryTitle = CoreLocalization.text("记忆", language: language)
+            headline = CoreLocalization.format("已移除 %d 条记忆", language: language, totalCount)
+        } else {
+            categoryTitle = CoreLocalization.text("记忆", language: language)
+            headline = CoreLocalization.format("已更新 %d 条记忆", language: language, totalCount)
+        }
+
+        return ToolResultCard(
+            id: first.id,
+            kind: .memory,
+            source: .memory,
+            categoryTitle: categoryTitle,
+            headline: headline,
+            title: mergedRows.count == 1 ? mergedRows[0].title : "",
+            rows: mergedRows.count > 1 ? mergedRows : [],
+            action: Action(
+                kind: .openMemoryFile,
+                label: CoreLocalization.text("查看记忆", language: language),
+                target: targetFile
+            )
+        )
+    }
+
     private static func memoryCard(
         id: String, tool: String, output: JSONValue?, arguments: JSONValue?, targets: [TargetRef], language: String?
     ) -> ToolResultCard? {
+        if tool == "memory_save" {
+            let rawItems = output?["items"]?.arrayValue ?? arguments?["items"]?.arrayValue ?? []
+            let entries: [(content: String, file: String?)] = rawItems.compactMap { item in
+                guard let content = nonEmpty(item["content"]?.stringValue) else { return nil }
+                return (content, nonEmpty(item["file"]?.stringValue))
+            }
+            if entries.count > 1 {
+                let outputFiles = output?["files"]?.arrayValue?.compactMap { nonEmpty($0.stringValue) } ?? []
+                let entryFiles = entries.compactMap(\.file)
+                let allFiles = !outputFiles.isEmpty ? outputFiles : (!entryFiles.isEmpty ? entryFiles : targets.map(\.identifier))
+                let uniqueFiles = Array(Set(allFiles))
+                let targetFile = uniqueFiles.count == 1 ? uniqueFiles[0] : (nonEmpty(output?["file"]?.stringValue) ?? "MEMORY.md")
+                let rows = entries.enumerated().map { index, entry in
+                    DetailRow(id: "\(id)-\(index)", title: truncate(entry.content, limit: 160))
+                }
+                return ToolResultCard(
+                    id: id,
+                    kind: .memory,
+                    source: .memory,
+                    categoryTitle: CoreLocalization.text("记忆", language: language),
+                    headline: CoreLocalization.format("已记住 %d 条", language: language, rows.count),
+                    title: "",
+                    rows: rows,
+                    action: Action(kind: .openMemoryFile, label: CoreLocalization.text("查看记忆", language: language), target: targetFile)
+                )
+            }
+            if entries.count == 1 {
+                let file = entries[0].file
+                    ?? nonEmpty(output?["file"]?.stringValue)
+                    ?? targets.first?.identifier
+                    ?? nonEmpty(arguments?["file"]?.stringValue)
+                    ?? "MEMORY.md"
+                return ToolResultCard(
+                    id: id,
+                    kind: .memory,
+                    source: .memory,
+                    categoryTitle: CoreLocalization.text("记忆", language: language),
+                    headline: CoreLocalization.text("已记住", language: language),
+                    title: truncate(entries[0].content, limit: 160),
+                    action: Action(kind: .openMemoryFile, label: CoreLocalization.text("查看记忆", language: language), target: file)
+                )
+            }
+        }
+
         let file = nonEmpty(output?["file"]?.stringValue)
             ?? targets.first?.identifier
             ?? nonEmpty(arguments?["file"]?.stringValue)

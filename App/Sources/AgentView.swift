@@ -3045,7 +3045,32 @@ struct ChatResponseGroup: Identifiable, Equatable {
                 primary.append(item)
             }
         }
-        return primary + cards
+        return primary + Self.consolidatingMemoryCards(cards)
+    }
+
+    private static func consolidatingMemoryCards(_ cards: [ChatItem]) -> [ChatItem] {
+        let memoryIndices = cards.indices.filter {
+            cards[$0].resultCard?.kind == .memory && cards[$0].generatedFiles.isEmpty
+        }
+        guard memoryIndices.count > 1,
+              let firstIndex = memoryIndices.first,
+              let mergedCard = ToolResultCard.mergingMemoryCards(memoryIndices.compactMap { cards[$0].resultCard }) else {
+            return cards
+        }
+        let droppedIndices = Set(memoryIndices.dropFirst())
+        var result: [ChatItem] = []
+        result.reserveCapacity(cards.count - droppedIndices.count)
+        for (index, item) in cards.enumerated() {
+            if droppedIndices.contains(index) { continue }
+            if index == firstIndex {
+                var mergedItem = item
+                mergedItem.resultCard = mergedCard
+                result.append(mergedItem)
+            } else {
+                result.append(item)
+            }
+        }
+        return result
     }
     var workSeconds: Int? { items.compactMap(\.workSeconds).last }
     var showsThinkingIndicator: Bool { isRunning && !suppressThinkingIndicator }

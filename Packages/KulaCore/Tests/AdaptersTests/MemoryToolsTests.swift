@@ -76,4 +76,58 @@ import Memory
         let hits = try #require(res.output?["hits"]?.arrayValue)
         #expect(hits.contains { $0["file"]?.stringValue == "travel.md" })
     }
+
+    @Test func batchMemorySaveWritesMultipleFilesAndValidatesAtomically() async throws {
+        let s = try LocalStore(inMemoryWithRoot: FileManager.default.temporaryDirectory)
+        let m = folder()
+        final class Counter: @unchecked Sendable {
+            var count = 0
+        }
+        let mutations = Counter()
+        let svc = ToolService(store: s, policy: { PolicySnapshot(enabledSources: [.memory]) }, presenter: { _ in .rejected })
+        await svc.register(MemorySaveTool(m, onMutation: { mutations.count += 1 }))
+
+        let batch = await call(svc, "memory_save", [
+            "items": [
+                ["content": "User works as a designer at eSign UED", "section": "About Me"],
+                ["content": "In PM Agent user turns PRDs into HTML prototypes", "file": "projects", "description": "Ongoing projects", "type": "project", "keywords": ["PM Agent", "HTML"]],
+                ["content": "User builds Asky as a SwiftUI macOS assistant", "file": "projects.md"]
+            ]
+        ])
+        #expect(batch.status == .completed)
+        #expect(mutations.count == 1)
+        #expect(batch.output?["count"]?.numberValue == 3)
+        #expect(batch.output?["file"]?.stringValue == "MEMORY.md")
+        #expect(batch.output?["files"]?.arrayValue?.compactMap(\.stringValue) == ["MEMORY.md", "projects.md"])
+        #expect(batch.output?["items"]?.arrayValue?.count == 3)
+        #expect(batch.readback?["saved"]?.boolValue == true)
+        #expect(m.read().contains("- User works as a designer at eSign UED"))
+        #expect(m.read("projects.md").contains("- In PM Agent user turns PRDs into HTML prototypes"))
+        #expect(m.read("projects.md").contains("- User builds Asky as a SwiftUI macOS assistant"))
+
+        let sameFile = await call(svc, "memory_save", [
+            "file": "habits",
+            "description": "Work habits",
+            "items": [
+                ["content": "User prefers morning deep work"],
+                ["content": "User avoids meetings before 10am"]
+            ]
+        ])
+        #expect(sameFile.status == .completed)
+        #expect(sameFile.output?["file"]?.stringValue == "habits.md")
+        #expect(m.read("habits.md").contains("- User prefers morning deep work"))
+        #expect(m.read("habits.md").contains("- User avoids meetings before 10am"))
+
+        let atomicFail = await call(svc, "memory_save", [
+            "items": [
+                ["content": "Should not be written when later item fails", "file": "atomic"],
+                ["content": "Bad target", "file": "../escape"]
+            ]
+        ])
+        #expect(atomicFail.error?.code == .invalidArguments)
+        #expect(m.read("atomic.md").isEmpty)
+
+        let empty = await call(svc, "memory_save", ["items": []])
+        #expect(empty.error?.code == .invalidArguments)
+    }
 }

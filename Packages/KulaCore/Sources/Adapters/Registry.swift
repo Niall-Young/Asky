@@ -64,52 +64,143 @@ public struct MemorySearchTool: ToolAdapter {
 
 /// Appends something the user explicitly asked Asky to remember. Inferred saves only become suggestions.
 public struct MemorySaveTool: ToolAdapter {
+    static let maxBatchItems = 20
+
+    private struct Entry {
+        let content: String
+        let file: String
+        let section: String?
+        let description: String?
+        let type: MemoryFolder.MemoryType?
+        let keywords: [String]
+    }
+
     let memory: MemoryFolder
     let onMutation: (@Sendable () -> Void)?
     public init(_ memory: MemoryFolder, onMutation: (@Sendable () -> Void)? = nil) {
         self.memory = memory
         self.onMutation = onMutation
     }
+
+    private static var singleItemProperties: [String: JSONValue] {
+        [
+            "content": ["type": "string", "description": .string(CoreLocalization.text("一句完整、可独立理解的陈述，例如「用户的常用机场是浦东」"))],
+            "file": fileProp,
+            "section": ["type": "string", "enum": .array(MemoryFolder.sections.map(JSONValue.string)),
+                        "description": .string(CoreLocalization.format("写入 MEMORY.md 时的分组：%@（稳定事实）或%@", MemoryFolder.sections[0], MemoryFolder.sections[1]))],
+            "description": ["type": "string", "description": .string(CoreLocalization.text("新建主题文件时，一句话说明它记什么，会登记到索引"))],
+            "type": ["type": "string", "enum": .array(MemoryFolder.MemoryType.allCases.map { .string($0.rawValue) }),
+                     "description": .string(CoreLocalization.text("新建主题文件时的分类：user（身份事实）、feedback（纠正与做事偏好）、project（持续事项）、reference（外部参考指针）"))],
+            "keywords": ["type": "array", "items": ["type": "string"],
+                         "description": .string(CoreLocalization.text("可选检索关键词列表，方便后续按话题自动召回"))]
+        ]
+    }
+
     public var definition: ToolDefinition {
-        ToolDefinition(name: "memory_save", summary: CoreLocalization.text("把用户明确要求记住的信息追加到记忆索引或主题文件"),
-                       inputSchema: Args.schema([
-                        "content": ["type": "string", "description": .string(CoreLocalization.text("一句完整、可独立理解的陈述，例如「用户的常用机场是浦东」"))],
-                        "file": fileProp,
-                        "section": ["type": "string", "enum": .array(MemoryFolder.sections.map(JSONValue.string)),
-                                    "description": .string(CoreLocalization.format("写入 MEMORY.md 时的分组：%@（稳定事实）或%@", MemoryFolder.sections[0], MemoryFolder.sections[1]))],
-                        "description": ["type": "string", "description": .string(CoreLocalization.text("新建主题文件时，一句话说明它记什么，会登记到索引"))],
-                        "type": ["type": "string", "enum": .array(MemoryFolder.MemoryType.allCases.map { .string($0.rawValue) }),
-                                 "description": .string(CoreLocalization.text("新建主题文件时的分类：user（身份事实）、feedback（纠正与做事偏好）、project（持续事项）、reference（外部参考指针）"))],
-                        "keywords": ["type": "array", "items": ["type": "string"],
-                                     "description": .string(CoreLocalization.text("可选检索关键词列表，方便后续按话题自动召回"))]
-                       ], required: ["content"]),
-                       source: .memory, effect: .write, writeKind: .create, confirmation: .createDirectOtherwiseConfirm,
-                       externallyExposable: false)
+        var props = Self.singleItemProperties
+        props["items"] = [
+            "type": "array",
+            "description": .string(CoreLocalization.text("批量保存多条记忆时使用；每项格式同单条参数，优先一次性传入而非多次调用")),
+            "items": Args.schema(Self.singleItemProperties, required: ["content"])
+        ]
+        return ToolDefinition(
+            name: "memory_save",
+            summary: CoreLocalization.text("把用户明确要求记住的信息追加到记忆索引或主题文件"),
+            inputSchema: Args.schema(props, required: []),
+            source: .memory, effect: .write, writeKind: .create, confirmation: .createDirectOtherwiseConfirm,
+            externallyExposable: false
+        )
     }
+
+    private func parseEntry(_ item: JSONValue, fallback parent: JSONValue? = nil) throws -> Entry {
+        let content = try Args.requiredString(item, "content")
+        guard content.count <= 500 else {
+            throw ToolError(.invalidArguments, CoreLocalization.text("记忆内容过长，请精简为一句话"))
+        }
+        let rawFile = item["file"]?.stringValue ?? parent?["file"]?.stringValue
+        let name: String
+        do { name = try MemoryFolder.fileName(rawFile) } catch { throw memoryError(error) }
+        let section = item["section"]?.stringValue ?? parent?["section"]?.stringValue
+        let description = item["description"]?.stringValue ?? parent?["description"]?.stringValue
+        let rawType = item["type"]?.stringValue ?? parent?["type"]?.stringValue
+        let type = rawType.flatMap { MemoryFolder.MemoryType(rawValue: $0.lowercased()) }
+        let keywords = (item["keywords"]?.arrayValue ?? parent?["keywords"]?.arrayValue)?.compactMap(\.stringValue) ?? []
+        return Entry(content: content, file: name, section: section, description: description, type: type, keywords: keywords)
+    }
+
+    private func parseEntries(_ a: JSONValue) throws -> [Entry] {
+        if let rawItems = a["items"] {
+            guard let array = rawItems.arrayValue, !array.isEmpty else {
+                throw ToolError(.invalidArguments, CoreLocalization.text("批量记忆不能为空"))
+            }
+            guard array.count <= Self.maxBatchItems else {
+                throw ToolError(.invalidArguments, CoreLocalization.format("单次最多批量保存 %d 条记忆", Self.maxBatchItems))
+            }
+            return try array.map { try parseEntry($0, fallback: a) }
+        }
+        return [try parseEntry(a)]
+    }
+
+    private static func uniqueFiles(from entries: [Entry]) -> [String] {
+        var seen: Set<String> = []
+        var ordered: [String] = []
+        for entry in entries where seen.insert(entry.file).inserted {
+            ordered.append(entry.file)
+        }
+        return ordered
+    }
+
     public func preview(_ a: JSONValue) async throws -> ConfirmationPreview {
-        let name: String
-        do { name = try MemoryFolder.fileName(a["file"]?.stringValue) } catch { throw memoryError(error) }
-        return ConfirmationPreview(target: "记忆 \(name)", changes: ["添加：" + String(try Args.requiredString(a, "content").prefix(300))])
+        let entries = try parseEntries(a)
+        let files = Self.uniqueFiles(from: entries)
+        let target = "记忆 " + files.joined(separator: "、")
+        let limit = entries.count > 1 ? 120 : 300
+        let changes = entries.map { "添加：" + String($0.content.prefix(limit)) }
+        return ConfirmationPreview(target: target, changes: changes)
     }
+
     public func execute(_ a: JSONValue) async throws -> AdapterOutput {
-        let content = try Args.requiredString(a, "content")
-        guard content.count <= 500 else { throw ToolError(.invalidArguments, CoreLocalization.text("记忆内容过长，请精简为一句话")) }
-        let type = a["type"]?.stringValue.flatMap { MemoryFolder.MemoryType(rawValue: $0.lowercased()) }
-        let keywords = a["keywords"]?.arrayValue?.compactMap(\.stringValue) ?? []
-        let name: String
-        let added: Bool
-        do {
-            name = try MemoryFolder.fileName(a["file"]?.stringValue)
-            added = try memory.add(content, section: a["section"]?.stringValue, file: name,
-                                   description: a["description"]?.stringValue, type: type, keywords: keywords)
-        } catch { throw memoryError(error) }
-        if added { onMutation?() }
-        return AdapterOutput(output: ["saved": true, "file": .string(name)], targets: [TargetRef(kind: "memory", identifier: name)])
+        let entries = try parseEntries(a)
+        var anyAdded = false
+        for entry in entries {
+            do {
+                let added = try memory.add(
+                    entry.content,
+                    section: entry.section,
+                    file: entry.file,
+                    description: entry.description,
+                    type: entry.type,
+                    keywords: entry.keywords
+                )
+                if added { anyAdded = true }
+            } catch {
+                throw memoryError(error)
+            }
+        }
+        if anyAdded { onMutation?() }
+        let files = Self.uniqueFiles(from: entries)
+        let primaryFile = files.count == 1 ? files[0] : MemoryFolder.indexName
+        let savedItems: [JSONValue] = entries.map { entry in
+            ["file": .string(entry.file), "content": .string(entry.content)]
+        }
+        return AdapterOutput(
+            output: [
+                "saved": true,
+                "file": .string(primaryFile),
+                "files": .array(files.map(JSONValue.string)),
+                "count": .number(Double(entries.count)),
+                "items": .array(savedItems)
+            ],
+            targets: files.map { TargetRef(kind: "memory", identifier: $0) }
+        )
     }
+
     public func readback(_ a: JSONValue, output: AdapterOutput?) async -> JSONValue? {
-        guard let name = output?.targets.first?.identifier, let content = a["content"]?.stringValue,
-              memory.read(name).contains(MemoryFolder.oneLine(content)) else { return nil }
-        return ["saved": true]
+        guard let entries = try? parseEntries(a), !entries.isEmpty else { return nil }
+        for entry in entries {
+            guard memory.read(entry.file).contains(MemoryFolder.oneLine(entry.content)) else { return nil }
+        }
+        return ["saved": true, "count": .number(Double(entries.count))]
     }
 }
 

@@ -486,3 +486,11 @@
 "不能从 Asky 插件安装目录内安装插件" = "Impossible d'installer un module depuis le répertoire de modules d'Asky";
 "插件压缩包缺少 asky-plugin.json" = "L’archive du module ne contient pas asky-plugin.json";
 "插件压缩包下载地址无效" = "L’URL de téléchargement de l’archive du module est invalide";
+
+"批量保存多条记忆时使用；每项格式同单条参数，优先一次性传入而非多次调用" = "Utilisez ce champ pour enregistrer plusieurs souvenirs en un seul appel ; chaque élément suit le même format qu’un enregistrement unique";
+"批量记忆不能为空" = "La liste des souvenirs à enregistrer ne peut pas être vide";
+"单次最多批量保存 %d 条记忆" = "Vous pouvez enregistrer jusqu’à %d souvenirs en un seul lot";
+"已记住 %d 条" = "%d souvenirs enregistrés";
+"已更新 %d 条记忆" = "%d souvenirs mis à jour";
+"已移除 %d 条记忆" = "%d souvenirs supprimés";
+"另外还有 %d 条" = "et %d autres";

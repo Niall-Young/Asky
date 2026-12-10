@@ -486,3 +486,11 @@
 "不能从 Asky 插件安装目录内安装插件" = "No se puede instalar un complemento desde el directorio de complementos de Asky";
 "插件压缩包缺少 asky-plugin.json" = "El archivo del complemento no contiene asky-plugin.json";
 "插件压缩包下载地址无效" = "La URL de descarga del archivo del complemento no es válida";
+
+"批量保存多条记忆时使用；每项格式同单条参数，优先一次性传入而非多次调用" = "Úsalo para guardar varios recuerdos en una sola llamada; cada elemento sigue el mismo formato que un guardado individual";
+"批量记忆不能为空" = "La lista de recuerdos no puede estar vacía";
+"单次最多批量保存 %d 条记忆" = "Se pueden guardar hasta %d recuerdos en un solo lote";
+"已记住 %d 条" = "%d recuerdos guardados";
+"已更新 %d 条记忆" = "%d recuerdos actualizados";
+"已移除 %d 条记忆" = "%d recuerdos eliminados";
+"另外还有 %d 条" = "y %d más";

@@ -238,6 +238,87 @@ struct ToolResultCardTests {
         #expect(corrected?.headline == "记忆已更新")
     }
 
+    @Test("Builds consolidated batch memory card and merges multiple memory cards")
+    func batchAndMergedMemoryCards() {
+        let batchResult = ExecutionResult(
+            requestID: "req-mem-batch",
+            status: .completed,
+            output: [
+                "saved": true,
+                "file": "MEMORY.md",
+                "files": ["MEMORY.md", "projects.md"],
+                "count": 3,
+                "items": [
+                    ["file": "MEMORY.md", "content": "User works at eSign UED"],
+                    ["file": "projects.md", "content": "User builds PM Agent"],
+                    ["file": "projects.md", "content": "User builds Asky"]
+                ]
+            ]
+        )
+        let batchCard = ToolResultCard.from(tool: "memory_save", result: batchResult, calendar: fixedCalendar)
+        #expect(batchCard?.categoryTitle == "记忆")
+        #expect(batchCard?.headline == "已记住 3 条")
+        #expect(batchCard?.title == "")
+        #expect(batchCard?.rows.map(\.title) == [
+            "User works at eSign UED",
+            "User builds PM Agent",
+            "User builds Asky"
+        ])
+        #expect(batchCard?.action?.target == "MEMORY.md")
+        #expect(batchCard?.summaryText.contains("- User builds Asky") == true)
+
+        let enBatch = ToolResultCard.from(tool: "memory_save", result: batchResult, calendar: fixedCalendar, language: "en")
+        #expect(enBatch?.headline == "Saved 3 Memories")
+
+        let c1 = ToolResultCard.from(
+            tool: "memory_save",
+            arguments: ["content": "Fact one"],
+            result: ExecutionResult(requestID: "m1", status: .completed, output: ["file": "projects.md"]),
+            calendar: fixedCalendar
+        )!
+        let c2 = ToolResultCard.from(
+            tool: "memory_save",
+            arguments: ["content": "Fact two"],
+            result: ExecutionResult(requestID: "m2", status: .completed, output: ["file": "projects.md"]),
+            calendar: fixedCalendar
+        )!
+        let mergedSameFile = ToolResultCard.mergingMemoryCards([c1, c2])
+        #expect(mergedSameFile?.headline == "已记住 2 条")
+        #expect(mergedSameFile?.rows.map(\.title) == ["Fact one", "Fact two"])
+        #expect(mergedSameFile?.action?.target == "projects.md")
+
+        let c3 = ToolResultCard.from(
+            tool: "memory_save",
+            arguments: ["content": "Fact three"],
+            result: ExecutionResult(requestID: "m3", status: .completed, output: ["file": "work.md"]),
+            calendar: fixedCalendar
+        )!
+        let mergedMultiFile = ToolResultCard.mergingMemoryCards([mergedSameFile!, c3])
+        #expect(mergedMultiFile?.headline == "已记住 3 条")
+        #expect(mergedMultiFile?.rows.map(\.title) == ["Fact one", "Fact two", "Fact three"])
+        #expect(mergedMultiFile?.action?.target == "MEMORY.md")
+
+        let u1 = ToolResultCard.from(
+            tool: "memory_correct",
+            arguments: ["content": "Updated A"],
+            result: ExecutionResult(requestID: "u1", status: .completed, output: ["file": "MEMORY.md"]),
+            calendar: fixedCalendar
+        )!
+        let u2 = ToolResultCard.from(
+            tool: "memory_correct",
+            arguments: ["content": "Updated B"],
+            result: ExecutionResult(requestID: "u2", status: .completed, output: ["file": "MEMORY.md"]),
+            calendar: fixedCalendar
+        )!
+        let mergedUpdates = ToolResultCard.mergingMemoryCards([u1, u2])
+        #expect(mergedUpdates?.categoryTitle == "更新记忆")
+        #expect(mergedUpdates?.headline == "已更新 2 条记忆")
+
+        let mergedMixed = ToolResultCard.mergingMemoryCards([c1, u1], language: "en")
+        #expect(mergedMixed?.categoryTitle == "Memory")
+        #expect(mergedMixed?.headline == "Updated 2 Memories")
+    }
+
     @Test("Builds maps routes comparison card")
     func mapsRoutesCard() {
         let result = ExecutionResult(

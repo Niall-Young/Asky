@@ -7173,6 +7173,24 @@ enum AgentReplyRegression {
         let resolved = ChatTranscriptBubbleLayout.resolve(groups)
         precondition(resolved[0].topSpacing == 0 && resolved[0].itemGroupings == [.solo])
         precondition(resolved[1].topSpacing == 20)
+
+        let memCard1 = ToolResultCard.from(
+            tool: "memory_save",
+            arguments: ["content": "At eSign UED user covers verification"],
+            result: ExecutionResult(requestID: "mem-1", status: .completed, output: ["file": "work.md"])
+        )!
+        let memCard2 = ToolResultCard.from(
+            tool: "memory_save",
+            arguments: ["content": "User builds Asky as a SwiftUI macOS assistant"],
+            result: ExecutionResult(requestID: "mem-2", status: .completed, output: ["file": "projects.md"])
+        )!
+        let memoryGroup = ChatResponseGroup(id: "r-mem", items: [
+            ChatItem(id: "a-mem", kind: .assistant, text: "已记住。", responseID: "r-mem"),
+            ChatItem(id: "t-mem-1", kind: .tool(.completed), text: "调用 memory_save", responseID: "r-mem", resultCard: memCard1),
+            ChatItem(id: "t-mem-2", kind: .tool(.completed), text: "调用 memory_save", responseID: "r-mem", resultCard: memCard2)
+        ])
+        precondition(memoryGroup.content.count == 2, "Expected multiple memory cards in one group to merge into one card")
+        precondition(memoryGroup.content.last?.resultCard?.rows.count == 2, "Expected merged memory card to carry both saved entries")
         precondition(resolved[1].itemGroupings == [
             ChatBubbleGrouping(connectsAbove: false, connectsBelow: true),
             ChatBubbleGrouping(connectsAbove: true, connectsBelow: true),

@@ -486,3 +486,11 @@
 "不能从 Asky 插件安装目录内安装插件" = "Cannot install a plugin from inside Asky's plugin directory";
 "插件压缩包缺少 asky-plugin.json" = "The plugin archive does not contain asky-plugin.json";
 "插件压缩包下载地址无效" = "Invalid plugin archive download URL";
+
+"批量保存多条记忆时使用；每项格式同单条参数，优先一次性传入而非多次调用" = "Use to save multiple memories in one call; each item uses the same fields as a single save";
+"批量记忆不能为空" = "Batch memory items cannot be empty";
+"单次最多批量保存 %d 条记忆" = "Up to %d memories can be saved in a single batch";
+"已记住 %d 条" = "Saved %d Memories";
+"已更新 %d 条记忆" = "Updated %d Memories";
+"已移除 %d 条记忆" = "Removed %d Memories";
+"另外还有 %d 条" = "+ %d more";

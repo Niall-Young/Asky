@@ -103,8 +103,10 @@ struct ToolResultCardView: View {
             reminderContent
         case .reminderList:
             reminderListContent
-        case .note, .messagesDraft, .shortcut, .memory:
+        case .note, .messagesDraft, .shortcut:
             summaryContent
+        case .memory:
+            memoryContent
         case .mapRoutes:
             mapRoutesContent
         case .mapPlaces:
@@ -312,6 +314,56 @@ struct ToolResultCardView: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    @ViewBuilder
+    private var memoryContent: some View {
+        if displayCard.rows.isEmpty {
+            summaryContent
+        } else {
+            let visibleRows = Array(displayCard.rows.prefix(Self.maxVisibleMemoryRows))
+            let overflowCount = max(0, displayCard.rows.count - visibleRows.count)
+            VStack(alignment: .leading, spacing: 8) {
+                if !displayCard.headline.isEmpty {
+                    Text(displayCard.headline)
+                        .font(.system(size: 16, weight: .medium))
+                        .foregroundStyle(ThemeColor.kText)
+                        .lineSpacing(4)
+                        .lineLimit(2)
+                        .truncationMode(.tail)
+                        .frame(maxWidth: .infinity, minHeight: Self.headingLineHeight, alignment: .leading)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                VStack(alignment: .leading, spacing: 6) {
+                    ForEach(visibleRows) { row in
+                        let bodyText = Self.collapseLineBreaks(row.title)
+                        if !bodyText.isEmpty {
+                            HStack(alignment: .top, spacing: 6) {
+                                Text("·")
+                                    .font(.system(size: 14, weight: .semibold))
+                                    .foregroundStyle(ThemeColor.kTextSubtlest)
+                                Text(bodyText)
+                                    .font(.system(size: 14, weight: .regular))
+                                    .foregroundStyle(ThemeColor.kTextSubtlest)
+                                    .lineSpacing(4)
+                                    .lineLimit(2)
+                                    .truncationMode(.tail)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
+                        }
+                    }
+                    if overflowCount > 0 {
+                        Text(CoreLocalization.format("另外还有 %d 条", overflowCount))
+                            .font(.system(size: 13, weight: .regular))
+                            .foregroundStyle(ThemeColor.kTextSubtlest)
+                            .lineLimit(1)
+                            .padding(.leading, 12)
+                    }
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
     }
 
     // MARK: - Maps (Routes & Places)
