@@ -1524,6 +1524,12 @@ private struct CompatibleTranscriptScroll<Content: View>: View {
         bottomTask?.cancel()
         submissionTask?.cancel()
         replyTask?.cancel()
+        viewport.cancelActiveAnimations()
+    }
+
+    private func resumeFollowingAtBottomIfWaiting() {
+        guard isWaiting, !hasNewer, viewport.isScrollable, !viewport.isLiveScrolling, viewport.isNearBottom else { return }
+        viewport.resumeFollowingAtBottom()
     }
 
     var body: some View {
@@ -1544,6 +1550,9 @@ private struct CompatibleTranscriptScroll<Content: View>: View {
                                            if viewport.isScrollable {
                                                composerCompact.collapse()
                                            }
+                                       },
+                                       onUserScrollEnded: {
+                                           resumeFollowingAtBottomIfWaiting()
                                        },
                                        onNearTop: onNearTop,
                                        onNearBottom: onNearBottom)
@@ -1574,7 +1583,8 @@ private struct CompatibleTranscriptScroll<Content: View>: View {
             viewport: viewport,
             scrollActivity: scrollActivity,
             composerCompact: composerCompact,
-            onCancelTasks: cancelAlignmentTasks
+            onCancelTasks: cancelAlignmentTasks,
+            onScrollSettled: resumeFollowingAtBottomIfWaiting
         ))
         .onAppear {
             viewport.readerMoved = false
@@ -1586,7 +1596,7 @@ private struct CompatibleTranscriptScroll<Content: View>: View {
             TranscriptReturnToBottomOverlay(bottomState: bottomState, composerCompact: composerCompact, hasNewer: hasNewer, bottomInset: bottomInset) {
                 cancelAlignmentTasks()
                 loadLatest()
-                bottomTask = viewport.returnToBottom(reduceMotion: reduceMotion)
+                bottomTask = viewport.returnToBottom(reduceMotion: reduceMotion, resumeFollowing: isWaiting)
             }
         }
         .onChange(of: submittedMessageID) { oldID, newID in
@@ -1607,6 +1617,7 @@ private struct TranscriptScrollPlatformModifier: ViewModifier {
     let scrollActivity: TranscriptScrollActivity
     let composerCompact: ComposerCompactState
     let onCancelTasks: () -> Void
+    let onScrollSettled: () -> Void
 
     func body(content: Content) -> some View {
         if #available(macOS 15, *), useModernScroll {
@@ -1623,11 +1634,19 @@ private struct TranscriptScrollPlatformModifier: ViewModifier {
                         }
                     case .idle:
                         scrollActivity.endScrolling()
+                        onScrollSettled()
                     default:
                         break
                     }
-                    if phase == .interacting || phase == .tracking {
-                        viewport.handleScrollPhaseChange(isTrackingOnly: phase == .tracking)
+                    if phase == .interacting {
+                        viewport.handleScrollPhaseChange(isTrackingOnly: false)
+                        viewport.followsLatestContent = false
+                        onCancelTasks()
+                        viewport.readerMoved = true
+                    } else if phase == .tracking, viewport.isProgrammaticallyScrolling {
+                        // Only let a stationary finger touch interrupt an in-flight programmatic scroll;
+                        // resting on the trackpad while waiting must not detach reply following.
+                        viewport.handleScrollPhaseChange(isTrackingOnly: true)
                         viewport.followsLatestContent = false
                         onCancelTasks()
                         viewport.readerMoved = true
@@ -1970,6 +1989,8 @@ private final class TranscriptViewport {
     private var anchorTask: Task<Void, Never>?
     private var animatingReply = false
     private var returningToBottom = false
+    private var replyAnimationGeneration = 0
+    private var returnToBottomGeneration = 0
     private var initialized = false
     private var isAligning = false
     private var isRestoringPosition = false
@@ -1981,6 +2002,21 @@ private final class TranscriptViewport {
 
     var isAnimatingReply: Bool { animatingReply }
     var isReturningToBottom: Bool { returningToBottom }
+    var isRevealingReply: Bool { anchorMode == .revealReply && (!readingAnchors.isEmpty || animatingReply) }
+    var isProgrammaticallyScrolling: Bool { animatingReply || returningToBottom || isRevealingReply }
+
+    func cancelActiveAnimations() {
+        replyAnimationGeneration &+= 1
+        returnToBottomGeneration &+= 1
+        animatingReply = false
+        returningToBottom = false
+    }
+
+    func resumeFollowingAtBottom() {
+        readerMoved = false
+        followsLatestContent = true
+        replyID = nil
+    }
     var isScrollable: Bool {
         guard let scroll, let document = scroll.documentView else { return false }
         return document.bounds.height - scroll.contentView.bounds.height > 1
@@ -2294,6 +2330,7 @@ private final class TranscriptViewport {
             // Wait for the completed bubble to replace the typing indicator before moving.
             guard let reply = marker(for: replyKey, in: document) ?? findReply(document) else { return nil }
             let rect = scroll.contentView.convert(reply.bounds, from: reply)
+            guard rect.height > 0.5 else { return nil }
             let topInset = AgentLayout.headerHeight + 12 + AgentLayout.messageVerticalInset
             let replyStart = document.isFlipped
                 ? rect.minY - topInset
@@ -2325,12 +2362,18 @@ private final class TranscriptViewport {
         cancelReadingAnchor()
         self.replyID = replyID
         followsLatestContent = true
+        replyAnimationGeneration &+= 1
+        let generation = replyAnimationGeneration
+        animatingReply = true
         return Task { @MainActor in
-            self.animatingReply = true
-            defer { self.animatingReply = false }
+            defer {
+                if self.replyAnimationGeneration == generation {
+                    self.animatingReply = false
+                }
+            }
             // Wait for the newly inserted bubble and reply marker to lay out before gliding.
             var resolvedTargetY: CGFloat?
-            for _ in 0..<10 {
+            for _ in 0..<30 {
                 guard !Task.isCancelled, !self.readerMoved else { return }
                 if let y = self.latestAlignmentTargetY(layoutIfNeeded: true) {
                     resolvedTargetY = y
@@ -2384,14 +2427,26 @@ private final class TranscriptViewport {
         return abs(scroll.contentView.bounds.minY - bottomY) <= 1
     }
 
-    func returnToBottom(reduceMotion: Bool) -> Task<Void, Never> {
+    var isNearBottom: Bool {
+        guard let scroll, let document = scroll.documentView, let bottomY else { return false }
+        let currentY = scroll.contentView.bounds.minY
+        return document.isFlipped ? (bottomY - currentY <= 4) : (currentY - bottomY <= 4)
+    }
+
+    func returnToBottom(reduceMotion: Bool, resumeFollowing: Bool = false) -> Task<Void, Never> {
         cancelReadingAnchor()
         readerMoved = true
         isLiveScrolling = false
         followsLatestContent = false
+        returnToBottomGeneration &+= 1
+        let generation = returnToBottomGeneration
         returningToBottom = true
         return Task { @MainActor in
-            defer { self.returningToBottom = false }
+            defer {
+                if self.returnToBottomGeneration == generation {
+                    self.returningToBottom = false
+                }
+            }
             guard !Task.isCancelled, let scroll else { return }
             scroll.layoutSubtreeIfNeeded()
             scroll.documentView?.layoutSubtreeIfNeeded()
@@ -2408,7 +2463,10 @@ private final class TranscriptViewport {
                 }
                 do { try await Task.sleep(for: .milliseconds(30)) } catch { return }
                 settledPasses = isAtBottom ? settledPasses + 1 : 0
-                if settledPasses >= 3 { return }
+                if settledPasses >= 3 { break }
+            }
+            if resumeFollowing, !Task.isCancelled, self.returnToBottomGeneration == generation, isNearBottom {
+                resumeFollowingAtBottom()
             }
         }
     }
@@ -2641,12 +2699,14 @@ private struct TranscriptPosition: NSViewRepresentable {
     var detectsScrollWheel = false
     var onChange: (Bool) -> Void
     var onUserScroll: () -> Void
+    var onUserScrollEnded: () -> Void = {}
     var onNearTop: () -> Void
     var onNearBottom: () -> Void
     func makeNSView(context: Context) -> ObserverView { ObserverView() }
     func updateNSView(_ view: ObserverView, context: Context) {
         view.onChange = onChange
         view.onUserScroll = onUserScroll
+        view.onUserScrollEnded = onUserScrollEnded
         view.onNearTop = onNearTop
         view.onNearBottom = onNearBottom
         view.viewport = viewport
@@ -2661,6 +2721,7 @@ private struct TranscriptPosition: NSViewRepresentable {
         private static let autoLoadThreshold: CGFloat = 72
         var onChange: ((Bool) -> Void)?
         var onUserScroll: (() -> Void)?
+        var onUserScrollEnded: (() -> Void)?
         var onNearTop: (() -> Void)?
         var onNearBottom: (() -> Void)?
         var viewport: TranscriptViewport?
@@ -2727,6 +2788,7 @@ private struct TranscriptPosition: NSViewRepresentable {
         @objc private func userScrollEnded(_ notification: Notification) {
             scrollActivity?.endScrolling()
             viewport?.handleUserLiveScrollEnded()
+            onUserScrollEnded?()
         }
 
         func attachAndSync(layoutIfNeeded: Bool) {

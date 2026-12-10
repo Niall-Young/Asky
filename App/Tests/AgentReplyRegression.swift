@@ -7634,7 +7634,12 @@ enum AgentReplyRegression {
             if let scroll = view as? NSScrollView, scroll.contentSize.height > 200 { return scroll }
             return view.subviews.compactMap(findScroll).first
         }
+        func findReplyMarker(_ view: NSView, id: String) -> NSView? {
+            if view.identifier?.rawValue == "transcript-reply-" + id { return view }
+            return view.subviews.compactMap { findReplyMarker($0, id: id) }.first
+        }
         let scroll = findScroll(window.contentView!)!
+        let minYBeforeLong = scroll.contentView.bounds.minY
         let longAnswer = (1...50).map { "第 \($0) 段：用于验证过渡动画与平滑滚动对齐协同工作，长回复完成后保持停留在首条回复顶部。" }.joined(separator: "\n\n")
         model.handle(.message(taskID: "reply-transition-long", longAnswer), conversationID: longCid)
         model.handle(.taskState(taskID: "reply-transition-long", .completed), conversationID: longCid)
@@ -7644,8 +7649,61 @@ enum AgentReplyRegression {
 
         let maxYAfterLong = max(0, (scroll.documentView?.bounds.height ?? 0) - scroll.contentView.bounds.height)
         precondition(maxYAfterLong > scroll.contentView.bounds.height, "Long reply must overflow viewport")
+        precondition(scroll.contentView.bounds.minY > minYBeforeLong + 120,
+                     "Long reply must scroll down to reveal the reply start instead of staying buried below the composer: before=\(minYBeforeLong), after=\(scroll.contentView.bounds.minY)")
         precondition(scroll.contentView.bounds.minY < maxYAfterLong - 120,
                      "Long reply must remain anchored near reply start rather than scrolling to bottom: minY=\(scroll.contentView.bounds.minY), maxY=\(maxYAfterLong)")
+        if let longReplyID = model.items.last(where: { $0.kind == .assistant && $0.responseID == "reply-transition-long" })?.id,
+           let marker = findReplyMarker(window.contentView!, id: longReplyID) {
+            let rect = scroll.contentView.convert(marker.bounds, from: marker)
+            let expectedTopInset = AgentLayout.headerHeight + 12 + AgentLayout.messageVerticalInset
+            precondition(abs(rect.minY - scroll.contentView.bounds.minY - expectedTopInset) <= 2,
+                         "Long reply start must align near top inset: offset=\(rect.minY - scroll.contentView.bounds.minY), expected=\(expectedTopInset)")
+        }
+
+        // Settling back at the bottom while waiting for a reply (e.g., nudging at bottom or returning after
+        // checking an earlier bubble) must resume following so the completed reply is revealed instead of hidden.
+        try store.append(conversationID: longCid, role: "user", text: "503 是什么系统故障")
+        model.open(longCid)
+        model.beginResponse(taskID: "reply-transition-bottom-resume", now: Date())
+        model.handle(.taskState(taskID: "reply-transition-bottom-resume", .running), conversationID: longCid)
+        try await Task.sleep(for: .milliseconds(350))
+        let waitingBottomY = scroll.contentView.bounds.minY
+        NotificationCenter.default.post(name: NSScrollView.willStartLiveScrollNotification, object: scroll)
+        scroll.contentView.scroll(to: NSPoint(x: 0, y: max(0, waitingBottomY - 120)))
+        scroll.reflectScrolledClipView(scroll.contentView)
+        scroll.contentView.scroll(to: NSPoint(x: 0, y: waitingBottomY))
+        scroll.reflectScrolledClipView(scroll.contentView)
+        NotificationCenter.default.post(name: NSScrollView.didEndLiveScrollNotification, object: scroll)
+        try await Task.sleep(for: .milliseconds(80))
+
+        let reply503 = (1...14).map { "第 \($0) 条：503 Service Unavailable 表示服务暂时不可用，输出完成后应当正常露出内容。" }.joined(separator: "\n\n")
+        model.handle(.message(taskID: "reply-transition-bottom-resume", reply503), conversationID: longCid)
+        model.handle(.taskState(taskID: "reply-transition-bottom-resume", .completed), conversationID: longCid)
+        model.finishTask(conversationID: longCid)
+        try await Task.sleep(for: .milliseconds(650))
+        window.contentView!.layoutSubtreeIfNeeded()
+        precondition(scroll.contentView.bounds.minY > waitingBottomY + 120,
+                     "Returning to the bottom while waiting must resume reply following: before=\(waitingBottomY), after=\(scroll.contentView.bounds.minY)")
+
+        // Staying scrolled away from the bottom while waiting must still preserve reading position when the reply finishes.
+        try store.append(conversationID: longCid, role: "user", text: "保持上翻阅读不抢滚动")
+        model.open(longCid)
+        model.beginResponse(taskID: "reply-transition-stay-up", now: Date())
+        model.handle(.taskState(taskID: "reply-transition-stay-up", .running), conversationID: longCid)
+        try await Task.sleep(for: .milliseconds(350))
+        let stayUpTarget = max(0, scroll.contentView.bounds.minY - 220)
+        NotificationCenter.default.post(name: NSScrollView.willStartLiveScrollNotification, object: scroll)
+        scroll.contentView.scroll(to: NSPoint(x: 0, y: stayUpTarget))
+        scroll.reflectScrolledClipView(scroll.contentView)
+        NotificationCenter.default.post(name: NSScrollView.didEndLiveScrollNotification, object: scroll)
+        try await Task.sleep(for: .milliseconds(80))
+        model.handle(.message(taskID: "reply-transition-stay-up", reply503), conversationID: longCid)
+        model.handle(.taskState(taskID: "reply-transition-stay-up", .completed), conversationID: longCid)
+        model.finishTask(conversationID: longCid)
+        try await Task.sleep(for: .milliseconds(550))
+        precondition(abs(scroll.contentView.bounds.minY - stayUpTarget) < 2,
+                     "Staying scrolled up while waiting must preserve reading position: expected=\(stayUpTarget), actual=\(scroll.contentView.bounds.minY)")
 
         // Manual scroll must immediately take over and keep reading position steady on subsequent replies.
         NotificationCenter.default.post(name: NSScrollView.willStartLiveScrollNotification, object: scroll)
