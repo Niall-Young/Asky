@@ -11,8 +11,8 @@ import MCPLink
 /// External MCP instances: registration, credential check, and a hard deny-list that holds even if
 /// a tool were mis-declared as externally exposable.
 public struct MCPGateway: Sendable {
-    /// Never reachable from external MCP, regardless of settings (PRD: no memory, clipboard, keys, shell).
-    public static let blockedSources: Set<DataSourceID> = [.memory, .clipboard, .terminal]
+    /// Never reachable from external MCP, regardless of settings (PRD: no memory, clipboard, keys, shell, or MCP client loops).
+    public static let blockedSources: Set<DataSourceID> = [.memory, .clipboard, .terminal, .mcp]
 
     private let instances: MCPInstanceStore
     private let tools: ToolService

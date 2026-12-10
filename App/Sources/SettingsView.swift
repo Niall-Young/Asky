@@ -62,7 +62,6 @@ struct SettingsView: View {
         .environment(app.settingsToast)
     }
 }
-
 private struct HotKeySettings: View {
     @Bindable var app: AppModel
     var body: some View {
@@ -237,7 +236,6 @@ private struct HotKeySettings: View {
         return .accepted
     }
 }
-
 enum HotKeyApplyResult: Equatable {
     case accepted
     case rejected(String)
@@ -268,7 +266,6 @@ struct HotKeyRecorder: View {
                                  cornerRadius: 10)
     }
 }
-
 private struct HotKeyRecorderControl: NSViewRepresentable {
     let label: String
     let allowsPlainKey: Bool
@@ -296,7 +293,6 @@ private struct HotKeyRecorderControl: NSViewRepresentable {
         view.needsDisplay = true
     }
 }
-
 @MainActor @Observable
 final class HotKeyRecorderPopoverState {
     var liveModifiers: [String] = []
@@ -436,7 +432,6 @@ private struct HotKeyRecorderPopoverView: View {
         .frame(width: Self.size.width, height: Self.size.height)
     }
 }
-
 /// Fixed-slot modifier recorder (`⌃ ⌥ ⇧ ⌘  Key`): live modifier highlight, popover feedback, auto-exits on input or outside click.
 final class HotKeyRecorderField: NSView {
     var label: String
@@ -766,7 +761,6 @@ final class HotKeyRecorderField: NSView {
         return chars.isEmpty ? "Key \(event.keyCode)" : chars.uppercased()
     }
 }
-
 // MARK: General
 
 @MainActor
@@ -885,7 +879,6 @@ private struct GeneralSettings: View {
         }
     }
 }
-
 private struct LauncherWindowModeSetting: View {
     @Binding var selection: LauncherWindowMode
 
@@ -905,7 +898,6 @@ private struct LauncherWindowModeSetting: View {
         .padding(.vertical, 2)
     }
 }
-
 private struct LauncherWindowModeCard: View {
     let mode: LauncherWindowMode
     let selected: Bool
@@ -969,7 +961,6 @@ private struct LauncherWindowModeCard: View {
         }
     }
 }
-
 private enum SearchSettingsRoute: Equatable {
     case includedFolders
     case excludedDirectories
@@ -1208,7 +1199,6 @@ private struct ClipboardSettings: View {
         }
     }
 }
-
 private struct ClipboardCommandKeywordEditor: View {
     @Bindable var app: AppModel
     let id: String
@@ -1267,7 +1257,6 @@ private struct ClipboardCommandKeywordEditor: View {
         }
     }
 }
-
 // MARK: Sources
 
 private enum SourceSettingsRoute: Equatable {
@@ -1485,7 +1474,6 @@ private struct SourceSettings: View {
             }
     }
 }
-
 // MARK: Model
 
 private struct ModelProfileEditorTarget: Identifiable {
@@ -1700,7 +1688,6 @@ private struct ModelSettingsView: View {
         return failures.joined(separator: "\n")
     }
 }
-
 private struct ModelProfileRow: View {
     let profile: ModelProfile
     let isSelected: Bool
@@ -1778,7 +1765,6 @@ private struct ModelProfileRow: View {
         .accessibilityHidden(true)
     }
 }
-
 private struct ModelProfileEditorDialog: View {
     let app: AppModel
     let initialProfileID: String?
@@ -1976,119 +1962,10 @@ private struct ModelProfileEditorDialog: View {
         }
     }
 }
-
 private func modelCapabilityLabel(_ value: CapabilityStatus, checkFailed: Bool) -> String {
     switch value {
     case .available: NSLocalizedString("可用", comment: "")
     case .unavailable: NSLocalizedString("不可用", comment: "")
     case .unknown: checkFailed ? NSLocalizedString("检查失败", comment: "") : NSLocalizedString("未检查", comment: "")
-    }
-}
-
-// MARK: External MCP
-
-private struct MCPSettings: View {
-    @Bindable var app: AppModel
-    @State private var instances: [MCPInstance] = []
-    @State private var newName = ""
-    @State private var issued: (name: String, credential: String)?
-
-    /// Never exposed externally regardless of instance settings.
-    static let exposable: [DataSourceID] = [.calendar, .reminders, .notes, .contacts, .chrome, .shortcuts, .messages]
-
-    var body: some View {
-        SettingsForm {
-            Section(NSLocalizedString("外部 MCP", comment: "")) {
-                LabeledContent(NSLocalizedString("本地连接", comment: ""), value: app.isMCPListening ? NSLocalizedString("监听中", comment: "") : NSLocalizedString("未监听", comment: ""))
-                    .onAppear(perform: reload)
-                if let e = app.mcpServerError { Text(e).foregroundStyle(ThemeColor.kTextNegative) }
-            }
-            if let issued {
-                Section(String(format: NSLocalizedString("新实例“%@”的配置（凭据只显示这一次）", comment: ""), issued.name)) {
-                    Text(Self.configSnippet(credential: issued.credential))
-                        .font(.system(size: 14, design: .monospaced)).textSelection(.enabled)
-                    HStack(spacing: 12) {
-                        SettingsButton(NSLocalizedString("复制配置", comment: "")) {
-                            ClipboardAccess.copyConcealed(Self.configSnippet(credential: issued.credential))
-                            app.settingsToast.showSuccess(NSLocalizedString("已复制", comment: ""))
-                        }
-                        SettingsButton(NSLocalizedString("我已保存", comment: "")) { self.issued = nil }
-                        Spacer()
-                    }
-                }
-            }
-            Section(NSLocalizedString("MCP 实例", comment: "")) {
-                ForEach($instances) { $inst in
-                    VStack(alignment: .leading) {
-                        HStack {
-                            Text(inst.name).textStyle(.button)
-                            Spacer()
-                            SettingsButton(NSLocalizedString("撤销 MCP 授权", comment: ""), role: .destructive) {
-                                do {
-                                    try MCPInstanceStore(app.store).delete(inst.id)
-                                    reload()
-                                    app.settingsToast.showSuccess(NSLocalizedString("已撤销 MCP 授权", comment: ""))
-                                } catch {
-                                    app.settingsToast.showError(error.localizedDescription)
-                                }
-                            }
-                        }
-                        Toggle(NSLocalizedString("启用", comment: ""), isOn: $inst.enabled).onChange(of: inst.enabled) { save(inst) }
-                        Toggle(NSLocalizedString("只读", comment: ""), isOn: $inst.readOnly).onChange(of: inst.readOnly) { save(inst) }
-                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 132), alignment: .leading)],
-                                  alignment: .leading, spacing: 12) {
-                            ForEach(Self.exposable, id: \.self) { s in
-                                SettingsCheckbox(title: s.rawValue, isOn: Binding(
-                                    get: { inst.sources.contains(s) },
-                                    set: { on in
-                                        if on { inst.sources.append(s) } else { inst.sources.removeAll { $0 == s } }
-                                        save(inst)
-                                    }))
-                                .fixedSize()
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                            }
-                        }
-                    }
-                }
-                HStack(alignment: .settingsInput) {
-                    SettingsTextField(NSLocalizedString("实例名称", comment: ""), text: $newName,
-                                      prompt: Text(String(format: NSLocalizedString("留空则命名为“%@”", comment: ""), NSLocalizedString("MCP 客户端", comment: ""))))
-                    SettingsButton(NSLocalizedString("创建", comment: "")) {
-                        do {
-                            let (inst, cred) = try app.gateway.register(name: newName.isEmpty ? NSLocalizedString("MCP 客户端", comment: "") : newName)
-                            issued = (inst.name, cred)
-                            newName = ""
-                            reload()
-                            app.settingsToast.showSuccess(NSLocalizedString("已创建 MCP 实例", comment: ""))
-                        } catch {
-                            app.settingsToast.showError(error.localizedDescription)
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    private func save(_ inst: MCPInstance) {
-        try? MCPInstanceStore(app.store).update(inst)
-        app.refreshMCPServer()
-    }
-
-    private func reload() {
-        instances = MCPInstanceStore(app.store).all()
-        app.refreshMCPServer()
-    }
-
-    static func configSnippet(credential: String) -> String {
-        """
-        {
-          "mcpServers": {
-            "asky": {
-              "command": "\(AppModel.bridgeExecutablePath)",
-              "env": { "ASKY_MCP_CREDENTIAL": "\(credential)" }
-            }
-          }
-        }
-        """
     }
 }

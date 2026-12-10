@@ -2,7 +2,7 @@ import Foundation
 import CryptoKit
 
 public enum DataSourceID: String, Sendable, Codable, CaseIterable {
-    case calendar, reminders, notes, contacts, chrome, shortcuts, messages, terminal, memory, clipboard, maps, plugins, web
+    case calendar, reminders, notes, contacts, chrome, shortcuts, messages, terminal, memory, clipboard, maps, plugins, web, mcp
 }
 
 public enum ToolEffect: String, Sendable, Codable {

@@ -1735,6 +1735,13 @@ enum SettingsRegression {
     }
 
     private static func assertMCPCheckboxLayout(in view: NSView) async throws {
+        func descendants(_ root: NSView) -> [NSView] { [root] + root.subviews.flatMap(descendants) }
+        if let tabs = descendants(view).compactMap({ $0 as? NSSegmentedControl }).first(where: { $0.segmentCount >= 2 }) {
+            tabs.selectedSegment = 1
+            _ = tabs.sendAction(tabs.action, to: tabs.target)
+            try await Task.sleep(for: .milliseconds(250))
+            view.layoutSubtreeIfNeeded()
+        }
         // Both the modern LazyVGrid and legacy grouped form realize offscreen rows lazily.
         if let scroll = findScrollView(in: view), let document = scroll.documentView {
             scroll.contentView.scroll(to: NSPoint(x: 0,

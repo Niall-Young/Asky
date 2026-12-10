@@ -494,13 +494,20 @@ final class AppModel {
         memory.migrateLegacyChineseTemplatesIfNeeded()
         MemoryConsolidator.scheduleEnglishMigrationIfNeeded(store: store, memory: memory)
         let instances = MCPInstanceStore(store)
+        let mcpOAuth = MCPOAuthCoordinator(
+            secrets: MCPKeychainSecretStore(keychain: keychain),
+            browserOpener: { url in
+                await MainActor.run { NSWorkspace.shared.open(url) }
+            }
+        )
         tools = ToolService(store: store, policy: {
             let s = reader.load()
-            return PolicySnapshot(enabledSources: s.enabledSources.union(s.webSearchEnabled == false ? [.plugins] : [.plugins, .web]),
+            return PolicySnapshot(enabledSources: s.enabledSources.union(s.webSearchEnabled == false ? [.plugins, .mcp] : [.plugins, .mcp, .web]),
                                   mcpInstances: Dictionary(uniqueKeysWithValues: instances.all().map { ($0.id, $0) }),
                                   approvalMode: s.approvalMode ?? .autoReview)
         }, presenter: { request in await confirmations.present(request) },
            pluginRuntime: .legacyCompatibility(bundleResources: Bundle.main.resourceURL),
+           mcpOAuth: mcpOAuth,
            authorize: { source, origin in try await SystemPermissions.require(source, origin: origin) })
         native = NativeTools(notesFolders: { reader.load().notesFolders },
                              messagesEnabled: {
@@ -559,6 +566,7 @@ final class AppModel {
         updater.setAutomatic(false)
         updater.installOnQuit()
         mcpServer?.stop()
+        await tools.mcpClients.shutdown()
         await agent?.shutdown()
     }
 
@@ -603,7 +611,9 @@ final class AppModel {
                                        reasoningEffort: cfg.reasoningEffort)
         }, toolsProvider: {
             await tools.definitions(for: .agent(sessionID: ""))
-        }, guidanceProvider: { await tools.plugins.guidance() }, promptConfigProvider: { [memory] in
+        }, guidanceProvider: {
+            (await tools.plugins.guidance()) + (await tools.mcpClients.guidance())
+        }, promptConfigProvider: { [memory] in
             var cfg = SettingsReader(store: store).load().agentPromptConfiguration
             cfg.soulContent = memory.soulContext()
             return cfg
