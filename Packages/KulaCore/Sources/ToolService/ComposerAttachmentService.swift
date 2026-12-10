@@ -15,16 +15,14 @@ public enum ComposerAttachmentService {
         defer { if access { source.stopAccessingSecurityScopedResource() } }
         let values = try source.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey])
         guard values.isRegularFile == true else { throw CocoaError(.fileReadUnsupportedScheme) }
-        let type = UTType(filenameExtension: source.pathExtension)
         let folder = directory.appendingPathComponent(UUID().uuidString, isDirectory: true)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let destination = folder.appendingPathComponent(source.lastPathComponent)
         do {
             try FileManager.default.copyItem(at: source, to: destination)
-            let kind: AttachmentKind = type?.conforms(to: .image) == true ? .image
-                : type?.conforms(to: .text) == true ? .text : .file
-            return preview(AttachmentRef(kind: kind, path: destination.path,
-                mimeType: type?.preferredMIMEType ?? "application/octet-stream",
+            let classified = FileContentSniffer.classify(url: destination)
+            return preview(AttachmentRef(kind: classified.kind, path: destination.path,
+                mimeType: classified.mimeType,
                 byteSize: values.fileSize ?? 0, temporary: false))
         } catch {
             try? FileManager.default.removeItem(at: folder)

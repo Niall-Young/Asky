@@ -872,7 +872,7 @@ public actor ChatLinkService {
     static func isGenericPlatformPlaceholderImage(_ imageURL: URL, for pageURL: URL?) -> Bool {
         let imgHost = imageURL.host?.lowercased() ?? ""
         let imgPath = imageURL.path.lowercased()
-        if let host = pageURL?.host?.lowercased(), host.hasSuffix("xiaohongshu.com") || host.hasSuffix("xhslink.com") {
+        if let host = pageURL?.host?.lowercased(), WebLocalPageFetcher.isXiaohongshuHost(host) {
             if imgHost.contains("fe-static.xhscdn.com")
                 || imgHost.contains("picasso-static.xiaohongshu.com")
                 || imgPath.contains("xy_logo")
@@ -1264,7 +1264,7 @@ public actor ChatLinkService {
 
         // 3. Xiaohongshu notes: photo notes keep their OG cover image (prefersOverCoverImage = false),
         // while text-only or coverless notes upgrade to the miniature content card.
-        if let host = url.host?.lowercased(), host.hasSuffix("xiaohongshu.com") || host.hasSuffix("xhslink.com") {
+        if let host = url.host?.lowercased(), WebLocalPageFetcher.isXiaohongshuHost(host) {
             let author = cleanedAuthorName(metas["author"] ?? metas["og:author"] ?? jsonLD.authorName)
             let avatar = jsonLD.authorAvatar.flatMap { resolveAvatarOrBadgeURL($0, base: url) }
             return PostPreview(

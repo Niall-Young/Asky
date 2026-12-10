@@ -134,6 +134,27 @@ struct ChatImageTests {
         await #expect(throws: (any Error).self) { _ = try await service.imageData(from: missing) }
         await #expect(throws: (any Error).self) { _ = try await service.imageData(from: corrupt) }
     }
+
+    @Test func wechatImageHostsSendMpWeixinRefererAndLookalikesDoNot() async throws {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [ImageFixtureProtocol.self]
+        let service = ChatImageService(session: URLSession(configuration: configuration), policy: PublicFetchFixture.allowing())
+        let suffix = UUID().uuidString
+
+        let wechatImages = [
+            URL(string: "https://mmbiz.qpic.cn/mmbiz_png/\(suffix)/640.png")!,
+            URL(string: "https://mmbiz.qlogo.cn/mmbiz_jpg/\(suffix)/0.jpg")!
+        ]
+        for imgURL in wechatImages {
+            let data = try await service.imageData(from: imgURL)
+            #expect(!data.isEmpty)
+            #expect(ImageFixtureProtocol.referers.value(for: imgURL) == "https://mp.weixin.qq.com/")
+        }
+
+        let lookalike = URL(string: "https://fakemmbiz.qpic.cn/\(suffix).png")!
+        #expect(!(try await service.imageData(from: lookalike)).isEmpty)
+        #expect(ImageFixtureProtocol.referers.value(for: lookalike) == nil)
+    }
 }
 
 private final class ImageFixtureCounts: @unchecked Sendable {
@@ -181,6 +202,15 @@ private final class ImageFixtureProtocol: URLProtocol, @unchecked Sendable {
         let requiresWeiboReferer = ["sinaimg.cn", "sinaimg.com", "weibocdn.com"]
             .contains { host == $0 || host.hasSuffix(".\($0)") }
         if requiresWeiboReferer && referer != "https://weibo.com/" {
+            let forbidden = Data("<html><title>403 Forbidden</title></html>".utf8)
+            client?.urlProtocol(self, didReceive: HTTPURLResponse(url: url, statusCode: 403, httpVersion: "HTTP/1.1", headerFields: ["Content-Type": "text/html"])!, cacheStoragePolicy: .notAllowed)
+            client?.urlProtocol(self, didLoad: forbidden)
+            client?.urlProtocolDidFinishLoading(self)
+            return
+        }
+        let requiresWeChatReferer = ["mmbiz.qpic.cn", "mmbiz.qlogo.cn"]
+            .contains { host == $0 || host.hasSuffix(".\($0)") }
+        if requiresWeChatReferer && referer != "https://mp.weixin.qq.com/" {
             let forbidden = Data("<html><title>403 Forbidden</title></html>".utf8)
             client?.urlProtocol(self, didReceive: HTTPURLResponse(url: url, statusCode: 403, httpVersion: "HTTP/1.1", headerFields: ["Content-Type": "text/html"])!, cacheStoragePolicy: .notAllowed)
             client?.urlProtocol(self, didLoad: forbidden)

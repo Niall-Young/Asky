@@ -29,6 +29,7 @@ enum WebXThreadReader {
         var text: String
         var links: [Link]
         var media: [Photo]
+        var cardLinks: [String] = []
         var quoteOf: String = ""
     }
 
@@ -47,6 +48,7 @@ enum WebXThreadReader {
         let quotes: [QuoteStub]
         var links: [Link]
         let media: [Photo]
+        var cardLinks: [String] = []
     }
 
     private enum SyndicationOutcome {
@@ -353,6 +355,7 @@ enum WebXThreadReader {
                     }
                     entry.links = linksOf(payload)
                     entry.media = photosOf(payload)
+                    entry.cardLinks = unifiedCardOf(payload).links
                     if let fav = payload["favorite_count"] as? Int {
                         entry.favoriteCount = fav
                     }
@@ -368,6 +371,7 @@ enum WebXThreadReader {
                         text: (qt["text"] as? String) ?? "",
                         links: linksOf(qt),
                         media: photosOf(qt),
+                        cardLinks: unifiedCardOf(qt).links,
                         quoteOf: qid
                     )
                     order.append(nid)
@@ -444,13 +448,59 @@ enum WebXThreadReader {
     private static func photosOf(_ payload: [String: Any]) -> [Photo] {
         let details = payload["mediaDetails"] as? [[String: Any]] ?? []
         var out: [Photo] = []
+        var seen: Set<String> = []
         for entry in details {
             guard entry["type"] as? String == "photo",
-                  let url = entry["media_url_https"] as? String, !url.isEmpty else { continue }
+                  let url = entry["media_url_https"] as? String, !url.isEmpty,
+                  seen.insert(url).inserted else { continue }
             let info = entry["original_info"] as? [String: Any] ?? [:]
             out.append(Photo(url: url, width: info["width"] as? Int, height: info["height"] as? Int))
         }
+        for photo in unifiedCardOf(payload).photos where seen.insert(photo.url).inserted {
+            out.append(photo)
+        }
         return out
+    }
+
+    private static func unifiedCardOf(_ payload: [String: Any]) -> (photos: [Photo], links: [String]) {
+        guard let card = payload["card"] as? [String: Any],
+              let bindingValues = card["binding_values"] as? [String: Any],
+              let unified = bindingValues["unified_card"] as? [String: Any],
+              let rawJSON = unified["string_value"] as? String,
+              let data = rawJSON.data(using: .utf8),
+              let parsed = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+            return ([], [])
+        }
+
+        var photos: [Photo] = []
+        var seenPhotos: Set<String> = []
+        if let mediaEntities = parsed["media_entities"] as? [String: Any] {
+            for key in mediaEntities.keys.sorted() {
+                guard let entry = mediaEntities[key] as? [String: Any],
+                      entry["type"] as? String == "photo",
+                      let url = entry["media_url_https"] as? String, !url.isEmpty,
+                      seenPhotos.insert(url).inserted else { continue }
+                let info = entry["original_info"] as? [String: Any] ?? [:]
+                photos.append(Photo(url: url, width: info["width"] as? Int, height: info["height"] as? Int))
+            }
+        }
+
+        var links: [String] = []
+        var seenLinks: Set<String> = []
+        if let destinations = parsed["destination_objects"] as? [String: Any] {
+            for key in destinations.keys.sorted() {
+                guard let entry = destinations[key] as? [String: Any],
+                      let entryData = entry["data"] as? [String: Any],
+                      let urlData = entryData["url_data"] as? [String: Any],
+                      let rawURL = urlData["url"] as? String else { continue }
+                let trimmed = rawURL.trimmingCharacters(in: .whitespacesAndNewlines)
+                guard (trimmed.hasPrefix("https://") || trimmed.hasPrefix("http://")),
+                      seenLinks.insert(trimmed).inserted else { continue }
+                links.append(trimmed)
+            }
+        }
+
+        return (photos, links)
     }
 
     private static func expandLinks(_ text: String, links: [Link]) -> String {
@@ -475,7 +525,8 @@ enum WebXThreadReader {
                 favoriteCount: quoted["favorite_count"] as? Int,
                 text: (quoted["text"] as? String) ?? "",
                 links: linksOf(quoted),
-                media: photosOf(quoted)
+                media: photosOf(quoted),
+                cardLinks: unifiedCardOf(quoted).links
             ))
         }
         let article = payload["article"] as? [String: Any]
@@ -494,7 +545,8 @@ enum WebXThreadReader {
             parent: (payload["in_reply_to_status_id_str"] as? String).flatMap { $0.isEmpty ? nil : $0 },
             quotes: quotes,
             links: linksOf(payload),
-            media: photosOf(payload)
+            media: photosOf(payload),
+            cardLinks: unifiedCardOf(payload).links
         )
     }
 
@@ -786,14 +838,22 @@ enum WebXThreadReader {
             "[x-thread] @\(root.author) / \(thread.posts.count) \(thread.posts.count == 1 ? "post" : "posts") / root=\(root.id) / start=\(thread.startID)"
         ]
         for (idx, p) in thread.posts.enumerated() {
-            lines += ["", "\(idx + 1). \(p.id) · \(p.createdAt ?? "?")\(favSuffix(p.favoriteCount))", postText(p)]
+            let renderedText = postText(p)
+            lines += ["", "\(idx + 1). \(p.id) · \(p.createdAt ?? "?")\(favSuffix(p.favoriteCount))", renderedText]
+            for link in p.cardLinks where !renderedText.contains(link) {
+                lines.append("Card link: \(link)")
+            }
             for m in p.media { lines.append(photoMarkdown(m)) }
         }
         if !thread.quoted.isEmpty {
             lines += ["", "## Quoted by the Thread (\(thread.quoted.count))"]
             for q in thread.quoted {
+                let renderedText = expandLinks(q.text, links: q.links).replacingOccurrences(of: "\n", with: " ")
                 lines.append("- \(q.id) · @\(q.author) · quoted by \(q.quoteOf)\(favSuffix(q.favoriteCount))")
-                lines.append("  \(expandLinks(q.text, links: q.links).replacingOccurrences(of: "\n", with: " "))")
+                lines.append("  \(renderedText)")
+                for link in q.cardLinks where !renderedText.contains(link) {
+                    lines.append("  Card link: \(link)")
+                }
                 for m in q.media { lines.append("  \(photoMarkdown(m))") }
             }
         }

@@ -157,16 +157,21 @@ public actor ChatImageService {
 
     private static let browserUserAgent = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15"
     private static let weiboImageDomains = ["sinaimg.cn", "sinaimg.com", "weibocdn.com"]
+    private static let wechatImageDomains = ["mmbiz.qpic.cn", "mmbiz.qlogo.cn"]
 
-    /// Sina/Weibo image CDNs enforce anti-hotlink Referer checks (HTTP 403 without a Weibo Referer).
+    /// Sina/Weibo and WeChat Official Account image CDNs enforce anti-hotlink Referer checks
+    /// (HTTP 403 or placeholder image without the platform Referer).
     /// Keep other image hosts referer-free so unrelated requests never leak origin context.
     static func refererHeader(for url: URL) -> String? {
         guard let rawHost = url.host?.lowercased() else { return nil }
         let host = rawHost.trimmingCharacters(in: CharacterSet(charactersIn: "."))
-        guard Self.weiboImageDomains.contains(where: { host == $0 || host.hasSuffix(".\($0)") }) else {
-            return nil
+        if Self.weiboImageDomains.contains(where: { host == $0 || host.hasSuffix(".\($0)") }) {
+            return "https://weibo.com/"
         }
-        return "https://weibo.com/"
+        if Self.wechatImageDomains.contains(where: { host == $0 || host.hasSuffix(".\($0)") }) {
+            return "https://mp.weixin.qq.com/"
+        }
+        return nil
     }
 
     private func remoteData(from url: URL) async throws -> Data {

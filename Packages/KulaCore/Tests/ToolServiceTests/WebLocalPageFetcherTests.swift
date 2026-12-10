@@ -677,6 +677,166 @@ import zlib
         output.count = Int(stream.total_out)
         return output
     }
+
+    @Test func xiaohongshuParserExtractsInitialStateAndSanitizesUndefined() async throws {
+        #expect(WebLocalPageFetcher.isXiaohongshuHost("xiaohongshu.com"))
+        #expect(WebLocalPageFetcher.isXiaohongshuHost("www.xiaohongshu.com"))
+        #expect(WebLocalPageFetcher.isXiaohongshuHost("xhslink.com"))
+        #expect(WebLocalPageFetcher.isXiaohongshuHost("xhslink.cn"))
+        #expect(WebLocalPageFetcher.isXiaohongshuHost("o.xhslink.cn"))
+        #expect(!WebLocalPageFetcher.isXiaohongshuHost("xhslink.evil.com"))
+
+        let finalURL = "https://www.xiaohongshu.com/discovery/item/682a1e3f000000000b00a5e8?xsec_token=ABC123"
+        let html = """
+        <!doctype html>
+        <html><head><title>小红书</title></head><body>
+        <script>
+        window.__INITIAL_STATE__ = {
+          "note": {
+            "noteDetailMap": {
+              "682a1e3f000000000b00a5e8": {
+                "note": {
+                  "type": "normal",
+                  "title": "Swift 本地抓页实测笔记",
+                  "desc": "JS 里经常出现 undefined 关键字，解析时不能误改字符串里的 undefined。",
+                  "time": 1700000000000,
+                  "extra": undefined,
+                  "user": { "nickname": "阿凯", "avatar": undefined },
+                  "imageList": [
+                    { "urlDefault": "//sns-webpic-qc.xhscdn.com/photo1.jpg?imageView2/2/w/1080/format/jpg" },
+                    { "url": "https://sns-webpic-qc.xhscdn.com/photo2.png" }
+                  ]
+                }
+              }
+            }
+          }
+        }</script>
+        </body></html>
+        """
+
+        let fetcher = WebLocalPageFetcher { url, headers in
+            #expect(url.absoluteString == "https://xhslink.cn/o/demoShort")
+            #expect(headers["Referer"] == "https://www.xiaohongshu.com/")
+            return LocalHTTPDownload(finalURL: finalURL, status: 200, body: Data(html.utf8))
+        }
+        let outcome = try await fetcher.fetch(url: "https://xhslink.cn/o/demoShort")
+        guard case .ok(let page) = outcome else {
+            Issue.record("Expected Xiaohongshu extraction to succeed")
+            return
+        }
+        #expect(page.source == "xiaohongshu")
+        #expect(page.finalURL == finalURL)
+        #expect(page.title == "Swift 本地抓页实测笔记")
+        #expect(page.author == "阿凯")
+        #expect(page.publishedAt == "2023-11-14T22:13:20Z")
+        #expect(page.content.contains("字符串里的 undefined"))
+        #expect(page.content.contains("![图片 1](https://sns-webpic-qc.xhscdn.com/photo1.jpg)"))
+        #expect(page.content.contains("![图片 2](https://sns-webpic-qc.xhscdn.com/photo2.png)"))
+
+        // Empty noteDetailMap (e.g. missing xsec_token / login wall) must trigger fallback.
+        let emptyHTML = #"<html><body><script>window.__INITIAL_STATE__={"note":{"noteDetailMap":{}}}</script></body></html>"#
+        let emptyFetcher = WebLocalPageFetcher { url, _ in
+            LocalHTTPDownload(finalURL: url.absoluteString, status: 200, body: Data(emptyHTML.utf8))
+        }
+        let emptyOutcome = try await emptyFetcher.fetch(url: "https://www.xiaohongshu.com/explore/682a1e3f000000000b00a5e8")
+        guard case .fallbackNeeded = emptyOutcome else {
+            Issue.record("Expected empty Xiaohongshu state to trigger fallback")
+            return
+        }
+    }
+
+    @Test func xiaoyuzhouParserExtractsNextDataEpisodeAndShownotes() async throws {
+        let html = """
+        <!doctype html>
+        <html><head><title>小宇宙</title></head><body>
+        <script id="__NEXT_DATA__" type="application/json">
+        {
+          "props": {
+            "pageProps": {
+              "episode": {
+                "title": "第 42 期：本地优先 Agent 架构拆解",
+                "pubDate": "2026-04-12T08:00:00.000Z",
+                "duration": 3725,
+                "podcast": { "title": "系统漫谈" },
+                "image": { "picUrl": "https://image.xyzcdn.net/cover.jpg" },
+                "enclosure": { "url": "https://media.xyzcdn.net/ep42.m4a" },
+                "shownotes": "<p>本期聊一聊原生 Swift 与本地工具链。</p><p>00:15 架构取舍</p>",
+                "description": "plain fallback description"
+              }
+            }
+          }
+        }
+        </script>
+        </body></html>
+        """
+        let fetcher = WebLocalPageFetcher { url, _ in
+            LocalHTTPDownload(finalURL: url.absoluteString, status: 200, body: Data(html.utf8))
+        }
+        let outcome = try await fetcher.fetch(url: "https://www.xiaoyuzhoufm.com/episode/67f000000000000000000042")
+        guard case .ok(let page) = outcome else {
+            Issue.record("Expected Xiaoyuzhou extraction to succeed")
+            return
+        }
+        #expect(page.source == "xiaoyuzhou")
+        #expect(page.title == "第 42 期：本地优先 Agent 架构拆解")
+        #expect(page.author == "系统漫谈")
+        #expect(page.publishedAt == "2026-04-12T08:00:00.000Z")
+        #expect(page.content.contains("**播客**: 系统漫谈"))
+        #expect(page.content.contains("**时长**: 1:02:05"))
+        #expect(page.content.contains("https://media.xyzcdn.net/ep42.m4a"))
+        #expect(page.content.contains("![cover](https://image.xyzcdn.net/cover.jpg)"))
+        #expect(page.content.contains("本期聊一聊原生 Swift 与本地工具链"))
+        #expect(page.content.contains("00:15 架构取舍"))
+    }
+
+    @Test func xThreadReaderExtractsUnifiedCardPhotosAndLinks() async throws {
+        let unifiedCardJSON = """
+        {
+          "destination_objects": {
+            "browser_1": { "data": { "url_data": { "url": "https://example.com/launch?ref=card" } } }
+          },
+          "media_entities": {
+            "m1": {
+              "type": "photo",
+              "media_url_https": "https://pbs.twimg.com/media/card_banner.jpg",
+              "original_info": { "width": 1200, "height": 630 }
+            }
+          }
+        }
+        """
+        let escapedUnified = unifiedCardJSON
+            .replacingOccurrences(of: "\\", with: "\\\\")
+            .replacingOccurrences(of: "\"", with: "\\\"")
+            .replacingOccurrences(of: "\n", with: "")
+        let syndicationJSON = """
+        {
+          "__typename": "Tweet",
+          "id_str": "2000000000000000100",
+          "created_at": "Wed Oct 10 20:19:24 +0000 2026",
+          "text": "Check out the release card",
+          "user": { "screen_name": "askydev" },
+          "card": {
+            "binding_values": {
+              "unified_card": { "string_value": "\(escapedUnified)" }
+            }
+          }
+        }
+        """
+        let fetcher = WebLocalPageFetcher { url, _ in
+            if url.host == "cdn.syndication.twimg.com" {
+                return LocalHTTPDownload(finalURL: url.absoluteString, status: 200,
+                                         contentType: "application/json", body: Data(syndicationJSON.utf8))
+            }
+            return LocalHTTPDownload(finalURL: url.absoluteString, status: 404, body: Data())
+        }
+        let outcome = try await fetcher.fetch(url: "https://x.com/askydev/status/2000000000000000100")
+        guard case .ok(let page) = outcome else {
+            Issue.record("Expected X syndication extraction to succeed")
+            return
+        }
+        #expect(page.content.contains("Card link: https://example.com/launch?ref=card"))
+        #expect(page.content.contains("![photo 1200x630](https://pbs.twimg.com/media/card_banner.jpg)"))
+    }
 }
 
 private final class LocalGzipHTTPServer: @unchecked Sendable {

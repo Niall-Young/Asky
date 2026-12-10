@@ -681,6 +681,12 @@ final class ChatLinkServiceTests: XCTestCase {
         XCTAssertNil(textParsed.preview.image)
         XCTAssertEqual(textParsed.preview.post?.platform, .xiaohongshu)
         XCTAssertEqual(textParsed.preview.post?.text, "今天记录一下最近重构本地 Agent 工具链的三条经验总结。")
+
+        // xhslink.cn short links must also be recognized as Xiaohongshu for placeholder rejection and post previews.
+        let cnShortURL = URL(string: "https://xhslink.cn/o/testShort123")!
+        let cnParsed = ChatLinkService.parseHTML(genericLogoHTML, base: cnShortURL, fallbackURL: cnShortURL)
+        XCTAssertNil(cnParsed.preview.image)
+        XCTAssertEqual(cnParsed.preview.post?.platform, .xiaohongshu)
     }
 
     func testAsyncXPreviewMergesHTMLTitleAndSyndicationPost() async throws {

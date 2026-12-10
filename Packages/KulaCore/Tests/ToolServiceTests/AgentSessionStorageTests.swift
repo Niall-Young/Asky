@@ -1,3 +1,4 @@
+import CoreGraphics
 import Foundation
 import Testing
 import Contracts
@@ -140,5 +141,81 @@ import Contracts
         try FileManager.default.removeItem(at: URL(filePath: path))
         try await storage.save(sessionID: "s", messages: compacted)
         #expect(try await storage.load(sessionID: "s", legacyPath: nil) == compacted)
+    }
+
+    @Test func pdfAttachmentExtractsTextLayerAndDetectsGarbledOrScannedPDFs() async throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+
+        // 1. Normal text PDF generated with DocumentFileGenerator is extracted natively via PDFKit.
+        let markdown = """
+        # 项目周报
+
+        本周完成了本地网页抓取与原生 PDF 附件解析功能，重点验证了中文文本层提取与扫描件自动降级逻辑，确保离线环境下无需依赖外部服务即可稳定工作。
+        """
+        let generated = try DocumentFileGenerator.generate(content: markdown, fileExtension: "pdf", title: "项目周报")
+        let pdfURL = root.appending(path: "report.pdf")
+        try generated.data.write(to: pdfURL)
+
+        let storage = AgentSessionStorage(root: root)
+        let content = try await storage.input(AgentRequest(sessionID: "s-pdf", text: "总结附件", attachments: [
+            AttachmentRef(kind: .file, path: pdfURL.path, mimeType: "application/pdf", byteSize: generated.data.count, temporary: false)
+        ]))
+        let rendered = try #require(content.stringValue)
+        #expect(rendered.contains("type=\"pdf\""))
+        #expect(rendered.contains("项目周报"))
+        #expect(rendered.contains("扫描件自动降级"))
+
+        // 2. A PDF disguised as `.bin` is still detected via magic bytes and extracted.
+        let disguisedURL = root.appending(path: "payload.bin")
+        try generated.data.write(to: disguisedURL)
+        let disguisedContent = try await storage.input(AgentRequest(sessionID: "s-pdf2", text: "读取", attachments: [
+            AttachmentRef(kind: .file, path: disguisedURL.path, mimeType: "application/octet-stream", byteSize: generated.data.count, temporary: false)
+        ]))
+        #expect(disguisedContent.stringValue?.contains("项目周报") == true)
+
+        // 3. CJK garbled text gate cleanly separates normal Chinese from missing-ToUnicode gibberish.
+        let normalChinese = "这是一段正常的中文技术文档内容，说明系统在本地运行时的内存管理与并发安全设计原则。"
+        let garbledCJK = "鰔錏㒟灓齾爩麤靐龘飝鸜齺麷鼺鿀鿁鿂鿃鿄鿅鿆鿇鿈鿉鿊鿋鿌鿍鿎鿏鿐鿑鿒鿓"
+        let englishText = "A normal English PDF paragraph without any Chinese characters should never be flagged."
+        #expect(!PDFAttachmentExtractor.looksGarbledCJK(normalChinese))
+        #expect(PDFAttachmentExtractor.looksGarbledCJK(garbledCJK))
+        #expect(!PDFAttachmentExtractor.looksGarbledCJK(englishText))
+
+        // 4. Scanned PDF (no text layer) triggers rasterization + OCR fallback cleanly.
+        let scannedURL = root.appending(path: "scanned.pdf")
+        try writeBlankGraphicPDF(to: scannedURL)
+        let scannedResult = await PDFAttachmentExtractor.extract(from: scannedURL) { paths in
+            #expect(paths.count == 1)
+            #expect(FileManager.default.fileExists(atPath: paths[0]))
+            return [paths[0]: "发票抬头：测试科技有限公司\n金额：¥1,280.00"]
+        }
+        #expect(scannedResult.pageCount == 1)
+        #expect(scannedResult.method == .ocr(scannedPages: 1, reason: .scannedOrThin))
+        #expect(scannedResult.text.contains("测试科技有限公司"))
+
+        // 5. PDF with garbled CJK text layer discards the gibberish and uses OCR output instead.
+        let garbledPDFData = try DocumentFileGenerator.generate(content: garbledCJK, fileExtension: "pdf").data
+        let garbledURL = root.appending(path: "garbled.pdf")
+        try garbledPDFData.write(to: garbledURL)
+        let garbledResult = await PDFAttachmentExtractor.extract(from: garbledURL) { paths in
+            [paths[0]: "通过 OCR 恢复的清晰正文内容"]
+        }
+        #expect(garbledResult.method == .ocr(scannedPages: 1, reason: .garbledTextLayer))
+        #expect(garbledResult.text == "通过 OCR 恢复的清晰正文内容")
+        #expect(!garbledResult.text.contains("鰔錏"))
+    }
+
+    private func writeBlankGraphicPDF(to url: URL) throws {
+        var box = CGRect(x: 0, y: 0, width: 300, height: 200)
+        guard let ctx = CGContext(url as CFURL, mediaBox: &box, nil) else {
+            throw URLError(.cannotCreateFile)
+        }
+        ctx.beginPDFPage(nil)
+        ctx.setFillColor(red: 0.9, green: 0.9, blue: 0.9, alpha: 1)
+        ctx.fill(CGRect(x: 20, y: 20, width: 260, height: 160))
+        ctx.endPDFPage()
+        ctx.closePDF()
     }
 }

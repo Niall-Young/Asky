@@ -225,7 +225,7 @@ public actor AgentSessionStorage {
         }
     }
 
-    public func input(_ request: AgentRequest, now: Date = Date()) throws -> JSONValue {
+    public func input(_ request: AgentRequest, now: Date = Date()) async throws -> JSONValue {
         func escape(_ text: String) -> String {
             text.replacingOccurrences(of: "&", with: "&amp;").replacingOccurrences(of: "<", with: "&lt;").replacingOccurrences(of: ">", with: "&gt;").replacingOccurrences(of: "\"", with: "&quot;")
         }
@@ -245,7 +245,15 @@ public actor AgentSessionStorage {
                 // Persist a reference; materialize only at the network boundary.
                 images.append(["type": "asky_image", "path": .string(attachment.path), "mimeType": .string(attachment.mimeType)])
             case .file:
-                text += "\n<attachment name=\"\(escape(file.lastPathComponent))\">不支持读取此附件格式</attachment>\n"
+                let isPDF = attachment.mimeType == "application/pdf"
+                    || file.pathExtension.lowercased() == "pdf"
+                    || FileContentSniffer.isPDF(at: file)
+                if isPDF {
+                    let extracted = await PDFAttachmentExtractor.extract(from: file)
+                    text += "\n" + Self.formatPDFAttachment(name: file.lastPathComponent, result: extracted, escape: escape) + "\n"
+                } else {
+                    text += "\n<attachment name=\"\(escape(file.lastPathComponent))\">不支持读取此附件格式</attachment>\n"
+                }
             }
         }
         let formatter = ISO8601DateFormatter()
@@ -255,6 +263,34 @@ public actor AgentSessionStorage {
         text += "\n\n" + request.text
         if images.isEmpty { return .string(text) }
         return .array([["type": "text", "text": .string(text)]] + images)
+    }
+
+    private static func formatPDFAttachment(
+        name: String,
+        result: PDFAttachmentExtractor.Result,
+        escape: (String) -> String
+    ) -> String {
+        switch result.method {
+        case .text:
+            var suffix = ""
+            if result.truncated {
+                suffix = "\n[... 内容已截断，共 \(result.pageCount) 页]"
+            }
+            return "<attachment name=\"\(escape(name))\" type=\"pdf\" pages=\"\(result.pageCount)\">\n\(escape(result.text))\(escape(suffix))\n</attachment>"
+        case .ocr(let scannedPages, let reason):
+            let header = reason == .garbledTextLayer
+                ? "[检测到 PDF 文字层疑似乱码，已通过本地 OCR 识别前 \(scannedPages)/\(result.pageCount) 页]"
+                : "[检测到 PDF 为扫描件，已通过本地 OCR 识别前 \(scannedPages)/\(result.pageCount) 页]"
+            var suffix = ""
+            if result.truncated && scannedPages < result.pageCount {
+                suffix = "\n[... 仅识别前 \(scannedPages) 页，共 \(result.pageCount) 页]"
+            } else if result.truncated {
+                suffix = "\n[... 内容已截断，共 \(result.pageCount) 页]"
+            }
+            return "<attachment name=\"\(escape(name))\" type=\"pdf\" pages=\"\(result.pageCount)\" extraction=\"ocr\">\n\(escape(header))\n\(escape(result.text))\(escape(suffix))\n</attachment>"
+        case .unreadable(let reason):
+            return "<attachment name=\"\(escape(name))\" type=\"pdf\" pages=\"\(result.pageCount)\">\(escape(reason))</attachment>"
+        }
     }
 
     public func materialize(_ messages: [JSONValue]) throws -> [JSONValue] {

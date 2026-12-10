@@ -110,7 +110,8 @@ public struct LocalHTTPDownload: Sendable {
 }
 
 /// Local-first public webpage fetcher with proxy-aware SSRF protection, dedicated site parsers
-/// (WeChat, X/Twitter via FxTwitter, GitHub API, arXiv), GB18030 decoding, and HTML-to-Markdown extraction.
+/// (WeChat, X/Twitter via FxTwitter, GitHub API, arXiv, Xiaohongshu, Xiaoyuzhou), GB18030 decoding,
+/// and HTML-to-Markdown extraction.
 public actor WebLocalPageFetcher {
     public typealias Downloader = @Sendable (URL, [String: String]) async throws -> LocalHTTPDownload
 
@@ -165,7 +166,12 @@ public actor WebLocalPageFetcher {
         case "mp.weixin.qq.com":
             return try await fetchWeChat(url: url)
         default:
-            break
+            if Self.isXiaohongshuHost(normalizedHost) {
+                return try await fetchXiaohongshu(url: url)
+            }
+            if Self.isXiaoyuzhouHost(normalizedHost) {
+                return try await fetchXiaoyuzhou(url: url)
+            }
         }
 
         // 2. Local direct HTTP + HTML-to-Markdown extraction.
@@ -209,6 +215,424 @@ public actor WebLocalPageFetcher {
             )
         }
         return .ok(page)
+    }
+
+    // MARK: - Xiaohongshu (xiaohongshu.com / xhslink.*)
+
+    static func isXiaohongshuHost(_ rawHost: String) -> Bool {
+        let host = rawHost.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: "."))
+        if host == "xiaohongshu.com" || host.hasSuffix(".xiaohongshu.com") {
+            return true
+        }
+        let labels = host.split(separator: ".").map(String.init)
+        guard labels.count >= 2,
+              labels[labels.count - 2] == "xhslink",
+              let tld = labels.last,
+              (2...10).contains(tld.count),
+              tld.unicodeScalars.allSatisfy({ ($0.value >= 97 && $0.value <= 122) }) else {
+            return false
+        }
+        return true
+    }
+
+    static func isXiaoyuzhouHost(_ rawHost: String) -> Bool {
+        let host = rawHost.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: "."))
+        return host == "xiaoyuzhoufm.com" || host.hasSuffix(".xiaoyuzhoufm.com")
+    }
+
+    private func fetchXiaohongshu(url: URL) async throws -> LocalWebFetchOutcome {
+        let dl: LocalHTTPDownload
+        do {
+            // GET (never HEAD) preserves short-link redirects to the full URL carrying xsec_token,
+            // which allows anonymous access to window.__INITIAL_STATE__ without login cookies.
+            dl = try await download(url, ["Referer": "https://www.xiaohongshu.com/"])
+        } catch {
+            try Self.rethrowIfCancelled(error)
+            return .fallbackNeeded(fallback: nil, reason: error.localizedDescription)
+        }
+        if dl.status >= 400 || !dl.isHTML {
+            return .fallbackNeeded(fallback: nil, reason: "HTTP \(dl.status)")
+        }
+
+        if let page = Self.parseXiaohongshuHTML(dl.text, finalURL: dl.finalURL) {
+            return .ok(page)
+        }
+
+        let doc = WebHTMLMarkdownExtractor.extract(html: dl.text, baseURL: dl.finalURL)
+        let page = LocalWebPage(
+            title: doc.title.isEmpty ? dl.finalURL : doc.title,
+            author: doc.author.isEmpty ? nil : doc.author,
+            publishedAt: doc.publishedAt.isEmpty ? nil : doc.publishedAt,
+            finalURL: dl.finalURL,
+            content: doc.markdown,
+            source: doc.parser,
+            rawHTML: dl.text
+        )
+        if WebHTMLMarkdownExtractor.looksBlockedOrThin(title: doc.title, content: doc.markdown) {
+            return .fallbackNeeded(
+                fallback: doc.markdown.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : page,
+                reason: "xiaohongshu extraction returned empty state or blocked content"
+            )
+        }
+        return .ok(page)
+    }
+
+    static func parseXiaohongshuHTML(_ html: String, finalURL: String) -> LocalWebPage? {
+        guard let rawState = extractAssignedJSObject(in: html, marker: "window.__INITIAL_STATE__") else {
+            return nil
+        }
+        let sanitized = sanitizeJSUndefinedToNull(rawState)
+        guard let data = sanitized.data(using: .utf8),
+              let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let noteSection = root["note"] as? [String: Any],
+              let noteMap = noteSection["noteDetailMap"] as? [String: Any],
+              !noteMap.isEmpty else {
+            return nil
+        }
+
+        let noteID = extractXiaohongshuNoteID(from: finalURL)
+        var noteInfo: [String: Any]?
+        if let noteID {
+            for (key, value) in noteMap where key == noteID || key.contains(noteID) {
+                if let entry = value as? [String: Any], let note = entry["note"] as? [String: Any], !note.isEmpty {
+                    noteInfo = note
+                    break
+                }
+            }
+        }
+        if noteInfo == nil {
+            for key in noteMap.keys.sorted() {
+                if let entry = noteMap[key] as? [String: Any], let note = entry["note"] as? [String: Any], !note.isEmpty {
+                    noteInfo = note
+                    break
+                }
+            }
+        }
+        guard let note = noteInfo else { return nil }
+
+        let rawTitle = (note["title"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let desc = (note["desc"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let author = ((note["user"] as? [String: Any])?["nickname"] as? String ?? "")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        let noteType = (note["type"] as? String ?? "").lowercased()
+
+        let publishedAt: String? = {
+            let numeric: Double?
+            if let v = note["time"] as? Int64 { numeric = Double(v) }
+            else if let v = note["time"] as? Int { numeric = Double(v) }
+            else if let v = note["time"] as? Double { numeric = v }
+            else if let s = note["time"] as? String, let v = Double(s) { numeric = v }
+            else { numeric = nil }
+            guard let ts = numeric, ts > 0 else { return nil }
+            let seconds = ts > 1_000_000_000_000 ? ts / 1000.0 : ts
+            return iso8601UTC(Date(timeIntervalSince1970: seconds))
+        }()
+
+        var images: [String] = []
+        if let imageList = note["imageList"] as? [[String: Any]] {
+            for item in imageList {
+                var imgURL = (item["urlDefault"] as? String) ?? (item["url"] as? String) ?? ""
+                imgURL = imgURL.trimmingCharacters(in: .whitespacesAndNewlines)
+                guard !imgURL.isEmpty else { continue }
+                if imgURL.hasPrefix("//") { imgURL = "https:" + imgURL }
+                if let range = imgURL.range(of: "?imageView2") {
+                    imgURL = String(imgURL[..<range.lowerBound])
+                }
+                guard imgURL.hasPrefix("https://") || imgURL.hasPrefix("http://") else { continue }
+                if !images.contains(imgURL) {
+                    images.append(imgURL)
+                }
+            }
+        }
+
+        guard !rawTitle.isEmpty || !desc.isEmpty || !images.isEmpty else {
+            return nil
+        }
+
+        let title: String
+        if !rawTitle.isEmpty {
+            title = rawTitle
+        } else if let firstLine = desc.split(whereSeparator: \.isNewline).first {
+            title = String(firstLine.prefix(60)).trimmingCharacters(in: .whitespacesAndNewlines)
+        } else {
+            title = finalURL
+        }
+
+        var parts: [String] = []
+        if !title.isEmpty && title != finalURL {
+            parts.append("# \(title)")
+        }
+        var metaLines: [String] = []
+        if !author.isEmpty { metaLines.append("**作者**: \(author)") }
+        if noteType == "video" { metaLines.append("**类型**: 视频笔记") }
+        if !metaLines.isEmpty {
+            parts.append(metaLines.joined(separator: " · "))
+        }
+        if !desc.isEmpty {
+            parts.append(desc)
+        }
+        if !images.isEmpty {
+            let imageMarkdown = images.enumerated().map { idx, imgURL in
+                "![图片 \(idx + 1)](\(imgURL))"
+            }.joined(separator: "\n")
+            parts.append(imageMarkdown)
+        }
+
+        return LocalWebPage(
+            title: title.isEmpty ? finalURL : title,
+            author: author.isEmpty ? nil : author,
+            publishedAt: publishedAt,
+            finalURL: finalURL,
+            content: parts.joined(separator: "\n\n"),
+            source: "xiaohongshu",
+            rawHTML: html
+        )
+    }
+
+    private static func extractXiaohongshuNoteID(from rawURL: String) -> String? {
+        if let regex = try? NSRegularExpression(
+            pattern: #"xiaohongshu\.com/(?:explore|discovery/item)/([a-f0-9]+)"#,
+            options: [.caseInsensitive]
+        ),
+           let match = regex.firstMatch(in: rawURL, range: NSRange(rawURL.startIndex..<rawURL.endIndex, in: rawURL)),
+           let range = Range(match.range(at: 1), in: rawURL) {
+            return String(rawURL[range])
+        }
+        if let regex = try? NSRegularExpression(pattern: #"noteId=([a-f0-9]+)"#, options: [.caseInsensitive]),
+           let match = regex.firstMatch(in: rawURL, range: NSRange(rawURL.startIndex..<rawURL.endIndex, in: rawURL)),
+           let range = Range(match.range(at: 1), in: rawURL) {
+            return String(rawURL[range])
+        }
+        return nil
+    }
+
+    static func extractAssignedJSObject(in html: String, marker: String) -> String? {
+        guard let markerRange = html.range(of: marker) else { return nil }
+        var cursor = markerRange.upperBound
+        while cursor < html.endIndex, html[cursor].isWhitespace {
+            cursor = html.index(after: cursor)
+        }
+        guard cursor < html.endIndex, html[cursor] == "=" else { return nil }
+        cursor = html.index(after: cursor)
+        while cursor < html.endIndex, html[cursor].isWhitespace {
+            cursor = html.index(after: cursor)
+        }
+        guard cursor < html.endIndex, html[cursor] == "{" else { return nil }
+
+        let start = cursor
+        var depth = 0
+        var quote: Character? = nil
+        var escaped = false
+
+        while cursor < html.endIndex {
+            let ch = html[cursor]
+            if let q = quote {
+                if escaped {
+                    escaped = false
+                } else if ch == "\\" {
+                    escaped = true
+                } else if ch == q {
+                    quote = nil
+                }
+            } else {
+                if ch == "\"" || ch == "'" {
+                    quote = ch
+                } else if ch == "{" {
+                    depth += 1
+                } else if ch == "}" {
+                    depth -= 1
+                    if depth == 0 {
+                        return String(html[start...cursor])
+                    }
+                }
+            }
+            cursor = html.index(after: cursor)
+        }
+        return nil
+    }
+
+    /// Replaces bare JS `undefined` tokens with JSON `null` while leaving string literals untouched.
+    static func sanitizeJSUndefinedToNull(_ raw: String) -> String {
+        let chars = Array(raw)
+        var out = ""
+        out.reserveCapacity(raw.count)
+        var i = 0
+        var inString = false
+        var escaped = false
+
+        func isIdentChar(_ c: Character) -> Bool {
+            c.isLetter || c.isNumber || c == "_" || c == "$"
+        }
+
+        let target: [Character] = Array("undefined")
+        while i < chars.count {
+            let ch = chars[i]
+            if inString {
+                out.append(ch)
+                if escaped {
+                    escaped = false
+                } else if ch == "\\" {
+                    escaped = true
+                } else if ch == "\"" {
+                    inString = false
+                }
+                i += 1
+                continue
+            }
+            if ch == "\"" {
+                inString = true
+                out.append(ch)
+                i += 1
+                continue
+            }
+            if ch == "u", i + target.count <= chars.count {
+                let prevIsIdent = i > 0 && isIdentChar(chars[i - 1])
+                let nextIsIdent = (i + target.count < chars.count) && isIdentChar(chars[i + target.count])
+                if !prevIsIdent && !nextIsIdent {
+                    var matched = true
+                    for j in 0..<target.count where chars[i + j] != target[j] {
+                        matched = false
+                        break
+                    }
+                    if matched {
+                        out.append("null")
+                        i += target.count
+                        continue
+                    }
+                }
+            }
+            out.append(ch)
+            i += 1
+        }
+        return out
+    }
+
+    // MARK: - Xiaoyuzhou Podcast (xiaoyuzhoufm.com)
+
+    private func fetchXiaoyuzhou(url: URL) async throws -> LocalWebFetchOutcome {
+        let dl: LocalHTTPDownload
+        do {
+            dl = try await download(url, [:])
+        } catch {
+            try Self.rethrowIfCancelled(error)
+            return .fallbackNeeded(fallback: nil, reason: error.localizedDescription)
+        }
+        if dl.status >= 400 || !dl.isHTML {
+            return .fallbackNeeded(fallback: nil, reason: "HTTP \(dl.status)")
+        }
+
+        if let page = Self.parseXiaoyuzhouHTML(dl.text, finalURL: dl.finalURL) {
+            return .ok(page)
+        }
+
+        let doc = WebHTMLMarkdownExtractor.extract(html: dl.text, baseURL: dl.finalURL)
+        let page = LocalWebPage(
+            title: doc.title.isEmpty ? dl.finalURL : doc.title,
+            author: doc.author.isEmpty ? nil : doc.author,
+            publishedAt: doc.publishedAt.isEmpty ? nil : doc.publishedAt,
+            finalURL: dl.finalURL,
+            content: doc.markdown,
+            source: doc.parser,
+            rawHTML: dl.text
+        )
+        if WebHTMLMarkdownExtractor.looksBlockedOrThin(title: doc.title, content: doc.markdown) {
+            return .fallbackNeeded(
+                fallback: doc.markdown.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : page,
+                reason: "xiaoyuzhou extraction returned missing episode data or thin content"
+            )
+        }
+        return .ok(page)
+    }
+
+    static func parseXiaoyuzhouHTML(_ html: String, finalURL: String) -> LocalWebPage? {
+        guard let regex = try? NSRegularExpression(
+            pattern: #"<script[^>]*\bid=["']__NEXT_DATA__["'][^>]*>([\s\S]*?)</script>"#,
+            options: [.caseInsensitive]
+        ),
+              let match = regex.firstMatch(in: html, range: NSRange(html.startIndex..<html.endIndex, in: html)),
+              let range = Range(match.range(at: 1), in: html) else {
+            return nil
+        }
+        let jsonText = String(html[range]).trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let data = jsonText.data(using: .utf8),
+              let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let props = root["props"] as? [String: Any],
+              let pageProps = props["pageProps"] as? [String: Any],
+              let episode = pageProps["episode"] as? [String: Any] else {
+            return nil
+        }
+
+        let title = (episode["title"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let podcast = episode["podcast"] as? [String: Any]
+        let podcastTitle = (podcast?["title"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let pubDate = (episode["pubDate"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let audioURL = ((episode["enclosure"] as? [String: Any])?["url"] as? String ?? "")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        let coverURL = (((episode["image"] as? [String: Any])?["picUrl"] as? String)
+            ?? ((podcast?["image"] as? [String: Any])?["picUrl"] as? String) ?? "")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+
+        let durationSeconds: Int? = {
+            if let v = episode["duration"] as? Int, v > 0 { return v }
+            if let v = episode["duration"] as? Double, v > 0 { return Int(v) }
+            return nil
+        }()
+
+        let rawShownotes = (episode["shownotes"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let rawDescription = (episode["description"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let shownotesMarkdown: String = {
+            if !rawShownotes.isEmpty {
+                if rawShownotes.contains("<") {
+                    let extracted = WebHTMLMarkdownExtractor.extract(
+                        html: "<html><body><article>\(rawShownotes)</article></body></html>",
+                        baseURL: finalURL
+                    ).markdown.trimmingCharacters(in: .whitespacesAndNewlines)
+                    if !extracted.isEmpty { return extracted }
+                }
+                return rawShownotes
+            }
+            return rawDescription
+        }()
+
+        guard !title.isEmpty || !shownotesMarkdown.isEmpty else {
+            return nil
+        }
+
+        var parts: [String] = []
+        if !title.isEmpty {
+            parts.append("# \(title)")
+        }
+        var metaLines: [String] = []
+        if !podcastTitle.isEmpty { metaLines.append("**播客**: \(podcastTitle)") }
+        if let seconds = durationSeconds {
+            let h = seconds / 3600
+            let m = (seconds % 3600) / 60
+            let s = seconds % 60
+            let formatted = h > 0 ? String(format: "%d:%02d:%02d", h, m, s) : String(format: "%02d:%02d", m, s)
+            metaLines.append("**时长**: \(formatted)")
+        }
+        if audioURL.hasPrefix("https://") || audioURL.hasPrefix("http://") {
+            metaLines.append("**音频**: \(audioURL)")
+        }
+        if !metaLines.isEmpty {
+            parts.append(metaLines.joined(separator: "\n"))
+        }
+        if coverURL.hasPrefix("https://") || coverURL.hasPrefix("http://") {
+            parts.append("![cover](\(coverURL))")
+        }
+        if !shownotesMarkdown.isEmpty {
+            parts.append("## Shownotes\n\n\(shownotesMarkdown)")
+        }
+
+        return LocalWebPage(
+            title: title.isEmpty ? finalURL : title,
+            author: podcastTitle.isEmpty ? nil : podcastTitle,
+            publishedAt: pubDate.isEmpty ? nil : pubDate,
+            finalURL: finalURL,
+            content: parts.joined(separator: "\n\n"),
+            source: "xiaoyuzhou",
+            rawHTML: html
+        )
     }
 
     // MARK: - WeChat Official Accounts (mp.weixin.qq.com)

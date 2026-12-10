@@ -143,4 +143,52 @@ struct ComposerAttachmentTests {
         let data = try #require(bitmap.representation(using: .png, properties: [:]))
         try data.write(to: url)
     }
+
+    @Test func magicBytesSnifferOverridesMisleadingExtensionsAndDetectsExtensionlessText() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        let directory = root.appendingPathComponent("attachments")
+
+        // A real PDF disguised with a `.png` extension must be classified as PDF, not image.
+        let disguisedPDF = root.appendingPathComponent("disguised.png")
+        try Data("%PDF-1.7\n1 0 obj\n<<>>\nendobj\n".utf8).write(to: disguisedPDF)
+        let pdfImport = try ComposerAttachmentService.importFile(disguisedPDF, into: directory)
+        #expect(pdfImport.reference.kind == .file)
+        #expect(pdfImport.reference.mimeType == "application/pdf")
+
+        // A real PNG saved with `.bin` extension must be classified as image/png.
+        let disguisedPNG = root.appendingPathComponent("capture.bin")
+        try writeSolidPNG(width: 64, height: 64, to: disguisedPNG)
+        let pngImport = try ComposerAttachmentService.importFile(disguisedPNG, into: directory)
+        #expect(pngImport.reference.kind == .image)
+        #expect(pngImport.reference.mimeType == "image/png")
+
+        // A Mach-O binary renamed to `.txt` must never be imported as text.
+        let disguisedBin = root.appendingPathComponent("notes.txt")
+        try Data([0xCF, 0xFA, 0xED, 0xFE, 0x0C, 0x00, 0x00, 0x01]).write(to: disguisedBin)
+        let binImport = try ComposerAttachmentService.importFile(disguisedBin, into: directory)
+        #expect(binImport.reference.kind == .file)
+        #expect(binImport.reference.mimeType == "application/octet-stream")
+
+        // An extensionless UTF-8 file (e.g. Makefile) must be classified as text/plain.
+        let makefile = root.appendingPathComponent("Makefile")
+        try Data("all:\n\techo hello\n".utf8).write(to: makefile)
+        let textImport = try ComposerAttachmentService.importFile(makefile, into: directory)
+        #expect(textImport.reference.kind == .text)
+        #expect(textImport.reference.mimeType == "text/plain")
+
+        // Plain text beginning with "BM" or "MZ" must not false-positive as BMP or PE binary.
+        let bmText = root.appendingPathComponent("bm25.txt")
+        try Data("BM25 ranking algorithm notes and MZ test string.".utf8).write(to: bmText)
+        let bmImport = try ComposerAttachmentService.importFile(bmText, into: directory)
+        #expect(bmImport.reference.kind == .text)
+
+        // Office Open XML ZIP signature detects DOCX accurately even without extension.
+        var docxHeader = Data([0x50, 0x4B, 0x03, 0x04, 0x14, 0x00, 0x00, 0x00])
+        docxHeader.append(Data("word/document.xml".utf8))
+        let sniffedDocx = FileContentSniffer.sniffBinary(docxHeader)
+        #expect(sniffedDocx?.fileExtension == "docx")
+        #expect(sniffedDocx?.kind == .file)
+    }
 }
