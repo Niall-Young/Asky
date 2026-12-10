@@ -62,6 +62,7 @@ struct SettingsView: View {
         .environment(app.settingsToast)
     }
 }
+
 private struct HotKeySettings: View {
     @Bindable var app: AppModel
     var body: some View {
@@ -236,6 +237,7 @@ private struct HotKeySettings: View {
         return .accepted
     }
 }
+
 enum HotKeyApplyResult: Equatable {
     case accepted
     case rejected(String)
@@ -266,6 +268,7 @@ struct HotKeyRecorder: View {
                                  cornerRadius: 10)
     }
 }
+
 private struct HotKeyRecorderControl: NSViewRepresentable {
     let label: String
     let allowsPlainKey: Bool
@@ -293,6 +296,7 @@ private struct HotKeyRecorderControl: NSViewRepresentable {
         view.needsDisplay = true
     }
 }
+
 @MainActor @Observable
 final class HotKeyRecorderPopoverState {
     var liveModifiers: [String] = []
@@ -432,6 +436,7 @@ private struct HotKeyRecorderPopoverView: View {
         .frame(width: Self.size.width, height: Self.size.height)
     }
 }
+
 /// Fixed-slot modifier recorder (`⌃ ⌥ ⇧ ⌘  Key`): live modifier highlight, popover feedback, auto-exits on input or outside click.
 final class HotKeyRecorderField: NSView {
     var label: String
@@ -761,6 +766,7 @@ final class HotKeyRecorderField: NSView {
         return chars.isEmpty ? "Key \(event.keyCode)" : chars.uppercased()
     }
 }
+
 // MARK: General
 
 @MainActor
@@ -879,6 +885,7 @@ private struct GeneralSettings: View {
         }
     }
 }
+
 private struct LauncherWindowModeSetting: View {
     @Binding var selection: LauncherWindowMode
 
@@ -898,6 +905,7 @@ private struct LauncherWindowModeSetting: View {
         .padding(.vertical, 2)
     }
 }
+
 private struct LauncherWindowModeCard: View {
     let mode: LauncherWindowMode
     let selected: Bool
@@ -961,6 +969,7 @@ private struct LauncherWindowModeCard: View {
         }
     }
 }
+
 private enum SearchSettingsRoute: Equatable {
     case includedFolders
     case excludedDirectories
@@ -1199,6 +1208,7 @@ private struct ClipboardSettings: View {
         }
     }
 }
+
 private struct ClipboardCommandKeywordEditor: View {
     @Bindable var app: AppModel
     let id: String
@@ -1257,6 +1267,7 @@ private struct ClipboardCommandKeywordEditor: View {
         }
     }
 }
+
 // MARK: Sources
 
 private enum SourceSettingsRoute: Equatable {
@@ -1474,6 +1485,7 @@ private struct SourceSettings: View {
             }
     }
 }
+
 // MARK: Model
 
 private struct ModelProfileEditorTarget: Identifiable {
@@ -1688,6 +1700,7 @@ private struct ModelSettingsView: View {
         return failures.joined(separator: "\n")
     }
 }
+
 private struct ModelProfileRow: View {
     let profile: ModelProfile
     let isSelected: Bool
@@ -1765,6 +1778,7 @@ private struct ModelProfileRow: View {
         .accessibilityHidden(true)
     }
 }
+
 private struct ModelProfileEditorDialog: View {
     let app: AppModel
     let initialProfileID: String?
@@ -1962,6 +1976,7 @@ private struct ModelProfileEditorDialog: View {
         }
     }
 }
+
 private func modelCapabilityLabel(_ value: CapabilityStatus, checkFailed: Bool) -> String {
     switch value {
     case .available: NSLocalizedString("可用", comment: "")
