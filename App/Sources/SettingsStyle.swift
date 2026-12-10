@@ -87,16 +87,20 @@ struct SettingsForm<Hero: View, Content: View>: View {
             VStack(alignment: .leading, spacing: 16) {
                 if hasHero {
                     hero
+                        .padding(.horizontal, 20)
                 }
                 if slidesContent {
                     SettingsSegmentedSlideDeck(index: slideIndex) {
                         sectionsStack
+                            .padding(.horizontal, 20)
                     }
                 } else {
                     sectionsStack
+                        .padding(.horizontal, 20)
                 }
             }
-            .padding(20).padding(.top, topInset - 4)
+            .padding(.top, topInset + 16)
+            .padding(.bottom, 20)
         }
     }
 
@@ -188,10 +192,10 @@ private struct SettingsSegmentedSlideDeck<Content: View>: View {
         let animation = resolveAnimation()
         ZStack(alignment: .top) {
             content()
+                .frame(maxWidth: .infinity, alignment: .topLeading)
                 .id(index)
                 .transition(slideTransition)
         }
-        .clipped()
         .animation(animation, value: index)
     }
 
@@ -211,11 +215,11 @@ private struct SettingsSegmentedSlideDeck<Content: View>: View {
             insertion: .modifier(
                 active: SettingsSegmentSlideEffect(progress: 1, isInsertion: true, state: slideState),
                 identity: SettingsSegmentSlideEffect(progress: 0, isInsertion: true, state: slideState)
-            ).combined(with: .opacity),
+            ),
             removal: .modifier(
                 active: SettingsSegmentSlideEffect(progress: 1, isInsertion: false, state: slideState),
                 identity: SettingsSegmentSlideEffect(progress: 0, isInsertion: false, state: slideState)
-            ).combined(with: .opacity)
+            )
         )
     }
 }
