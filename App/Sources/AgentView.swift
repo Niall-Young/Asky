@@ -230,6 +230,13 @@ enum AgentLayout {
     static var composerBottomPadding: CGFloat { composerEdgeInset }
     static let singleLineComposerHeight: CGFloat = 48
     static var singleLineComposerOuterHeight: CGFloat { singleLineComposerHeight + composerBottomPadding }
+    /// Collapsed composer is a true capsule: its ends stay concentric with the round buttons inside it
+    /// (24 pt capsule radius = 10 pt content inset + 14 pt button radius).
+    static let compactComposerHeight: CGFloat = singleLineComposerHeight
+    static let compactComposerMaxWidth: CGFloat = 380
+    static let compactComposerContentInset: CGFloat = composerToolbarInset
+    static var compactComposerCornerRadius: CGFloat { compactComposerHeight / 2 }
+    static var compactComposerOuterHeight: CGFloat { compactComposerHeight + composerBottomPadding }
     static let emptyGreetingHeight: CGFloat = 34
     static let emptyGreetingGap: CGFloat = 24
     static let multilineComposerMinEditorHeight: CGFloat = 28
@@ -422,6 +429,7 @@ struct AgentView: View {
     var setPinned: (Bool) -> Void = { _ in }
     @State private var composerHeight: CGFloat = AgentLayout.singleLineComposerOuterHeight
     @State private var stageHeight: CGFloat = WindowMetrics.agentInitialSize.height
+    @State private var composerCompact = ComposerCompactState()
     @State private var showingReasoningMenu = false
     @State private var reasoningOverlayMounted = false
     @State private var bubblePopover = ChatBubblePopoverController()
@@ -480,7 +488,8 @@ struct AgentView: View {
                     Transcript(
                         model: model,
                         bottomInset: composerHeight,
-                        bubblePopover: bubblePopover
+                        bubblePopover: bubblePopover,
+                        composerCompact: composerCompact
                     )
                         .id("continuous-transcript")
                         .transition(conversationTransition).zIndex(1)
@@ -489,13 +498,15 @@ struct AgentView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .clipped()
             .animation(navigationAnimation, value: isEmptyConversation)
-            ComposerBottomBackdrop(composerHeight: composerHeight)
+            ComposerBottomBackdrop(expandedHeight: composerHeight, compactState: composerCompact)
                 .opacity(isEmptyConversation ? 0 : 1)
                 .animation(navigationAnimation, value: isEmptyConversation)
             Composer(model: model,
                      showingReasoningMenu: $showingReasoningMenu,
-                     hideReasoningTrigger: showingReasoningMenu || reasoningOverlayMounted)
+                     hideReasoningTrigger: showingReasoningMenu || reasoningOverlayMounted,
+                     compactState: composerCompact)
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
+                    guard !composerCompact.isCompact else { return }
                     if height > 0, abs(composerHeight - height) > 0.5 {
                         composerHeight = height
                     }
@@ -552,6 +563,20 @@ struct AgentView: View {
             if shown {
                 bubblePopover.dismiss()
                 formPickerOverlay.dismiss()
+                composerCompact.expand()
+            }
+        }
+        .onChange(of: isEmptyConversation) { _, empty in
+            if empty {
+                composerCompact.expand()
+            }
+        }
+        .onChange(of: model.conversationID) { _, _ in
+            composerCompact.expand()
+        }
+        .onChange(of: composerCompact.isCompact) { _, compact in
+            if compact && showingReasoningMenu {
+                showingReasoningMenu = false
             }
         }
         .onChange(of: bubblePopover.target) { _, target in
@@ -1088,13 +1113,39 @@ private struct TranscriptHistoryLoadingRow: View {
     }
 }
 
+@MainActor @Observable
+private final class ComposerCompactState {
+    private(set) var isCompact = false
+    var canCollapse = true
+
+    func collapse() {
+        guard canCollapse, !isCompact else { return }
+        isCompact = true
+    }
+
+    func expand() {
+        if isCompact { isCompact = false }
+    }
+}
+
 private enum ComposerMorphMotion {
+    static func animation(isCompact: Bool, reduceMotion: Bool) -> Animation {
+        if reduceMotion { return .easeOut(duration: 0.14) }
+        return isCompact
+            ? .spring(response: 0.25, dampingFraction: 0.64)
+            : .spring(response: 0.24, dampingFraction: 0.60)
+    }
+
     static func animation(reduceMotion: Bool) -> Animation {
         reduceMotion ? .easeOut(duration: 0.14) : .spring(response: 0.28, dampingFraction: 0.86)
     }
 
     static func heightAnimation(reduceMotion: Bool) -> Animation {
         reduceMotion ? .easeOut(duration: 0.12) : .spring(response: 0.22, dampingFraction: 0.90)
+    }
+
+    static func expandSettleDelay(reduceMotion: Bool) -> Duration {
+        reduceMotion ? .milliseconds(160) : .milliseconds(320)
     }
 }
 
@@ -1152,23 +1203,32 @@ private struct EdgeFadeBackdrop: View {
 }
 
 private struct ComposerBottomBackdrop: View {
-    let composerHeight: CGFloat
+    let expandedHeight: CGFloat
+    let compactState: ComposerCompactState
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
+    private var activeHeight: CGFloat {
+        compactState.isCompact ? AgentLayout.compactComposerOuterHeight : expandedHeight
+    }
+
     private var totalHeight: CGFloat {
-        composerHeight + 8
+        activeHeight + 8
     }
 
     private var solidBand: CGFloat {
-        let fadeBand = min(40, composerHeight * 0.65)
+        let fadeBand = min(40, activeHeight * 0.65)
         return max(totalHeight - fadeBand, 0)
     }
 
     var body: some View {
         EdgeFadeBackdrop(edge: .bottom, totalHeight: totalHeight, solidBand: solidBand)
             .animation(
+                ComposerMorphMotion.animation(isCompact: compactState.isCompact, reduceMotion: reduceMotion),
+                value: compactState.isCompact
+            )
+            .animation(
                 ComposerMorphMotion.heightAnimation(reduceMotion: reduceMotion),
-                value: composerHeight
+                value: expandedHeight
             )
     }
 }
@@ -1177,6 +1237,7 @@ private struct Transcript: View {
     let model: AgentModel
     let bottomInset: CGFloat
     let bubblePopover: ChatBubblePopoverController
+    let composerCompact: ComposerCompactState
     // Value snapshots let an outgoing transcript finish fading after model.open
     // clears/replaces the active conversation. The live model still owns actions.
     private let items: [ChatItem]
@@ -1197,11 +1258,13 @@ private struct Transcript: View {
     init(
         model: AgentModel,
         bottomInset: CGFloat,
-        bubblePopover: ChatBubblePopoverController
+        bubblePopover: ChatBubblePopoverController,
+        composerCompact: ComposerCompactState
     ) {
         self.model = model
         self.bottomInset = bottomInset
         self.bubblePopover = bubblePopover
+        self.composerCompact = composerCompact
         items = model.items
         streaming = model.streaming
         hasOlder = model.hasOlder
@@ -1267,6 +1330,7 @@ private struct Transcript: View {
                 completedReplyID: latestCompletedReplyID,
                 viewport: viewport,
                 scrollActivity: scrollActivity,
+                composerCompact: composerCompact,
                 bottomInset: bottomInset,
                 replyNavigation: model.replyNavigation,
                 hasNewer: model.hasNewer,
@@ -1437,6 +1501,7 @@ private struct CompatibleTranscriptScroll<Content: View>: View {
     let completedReplyID: String?
     let viewport: TranscriptViewport
     let scrollActivity: TranscriptScrollActivity
+    let composerCompact: ComposerCompactState
     let bottomInset: CGFloat
     var replyNavigation: AgentModel.ReplyNavigation?
     var hasNewer = false
@@ -1477,6 +1542,9 @@ private struct CompatibleTranscriptScroll<Content: View>: View {
                                            cancelAlignmentTasks()
                                            viewport.followsLatestContent = false
                                            viewport.readerMoved = true
+                                           if viewport.isScrollable {
+                                               composerCompact.collapse()
+                                           }
                                        },
                                        onNearTop: onNearTop,
                                        onNearBottom: onNearBottom)
@@ -1486,7 +1554,7 @@ private struct CompatibleTranscriptScroll<Content: View>: View {
         .coordinateSpace(name: "transcriptScroll")
         .environment(\.transcriptVisibleInsets, EdgeInsets(top: AgentLayout.headerHeight + 8, leading: 0, bottom: bottomInset + 8, trailing: 0))
         .scrollIndicators(.hidden)
-        .onDisappear { cancelAlignmentTasks(); viewport.followsLatestContent = false; viewport.cancelReadingAnchor(); scrollActivity.reset() }
+        .onDisappear { cancelAlignmentTasks(); viewport.followsLatestContent = false; viewport.cancelReadingAnchor(); scrollActivity.reset(); composerCompact.expand() }
         .onChange(of: replyNavigation) { _, request in
             guard let request else { return }
             cancelAlignmentTasks()
@@ -1506,6 +1574,7 @@ private struct CompatibleTranscriptScroll<Content: View>: View {
             useModernScroll: useModernScroll,
             viewport: viewport,
             scrollActivity: scrollActivity,
+            composerCompact: composerCompact,
             onCancelTasks: cancelAlignmentTasks
         ))
         .onAppear {
@@ -1515,7 +1584,7 @@ private struct CompatibleTranscriptScroll<Content: View>: View {
             bottomTask = alignTranscriptContent(viewport: viewport, replyID: isWaiting ? nil : completedReplyID)
         }
         .overlay(alignment: .bottom) {
-            TranscriptReturnToBottomOverlay(bottomState: bottomState, hasNewer: hasNewer, bottomInset: bottomInset) {
+            TranscriptReturnToBottomOverlay(bottomState: bottomState, composerCompact: composerCompact, hasNewer: hasNewer, bottomInset: bottomInset) {
                 cancelAlignmentTasks()
                 loadLatest()
                 bottomTask = viewport.returnToBottom(reduceMotion: reduceMotion)
@@ -1537,6 +1606,7 @@ private struct TranscriptScrollPlatformModifier: ViewModifier {
     let useModernScroll: Bool
     let viewport: TranscriptViewport
     let scrollActivity: TranscriptScrollActivity
+    let composerCompact: ComposerCompactState
     let onCancelTasks: () -> Void
 
     func body(content: Content) -> some View {
@@ -1549,6 +1619,9 @@ private struct TranscriptScrollPlatformModifier: ViewModifier {
                     switch phase {
                     case .interacting, .decelerating:
                         scrollActivity.beginScrolling()
+                        if phase == .interacting, viewport.isScrollable {
+                            composerCompact.collapse()
+                        }
                     case .idle:
                         scrollActivity.endScrolling()
                     default:
@@ -2527,11 +2600,16 @@ private final class TranscriptBottomState {
 
 private struct TranscriptReturnToBottomOverlay: View {
     let bottomState: TranscriptBottomState
+    let composerCompact: ComposerCompactState
     let hasNewer: Bool
     let bottomInset: CGFloat
     let action: () -> Void
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private var visualBottomInset: CGFloat {
+        composerCompact.isCompact ? AgentLayout.compactComposerOuterHeight : bottomInset
+    }
 
     var body: some View {
         if !bottomState.isAtBottom || hasNewer {
@@ -2543,7 +2621,11 @@ private struct TranscriptReturnToBottomOverlay: View {
             .buttonStyle(AgentHeaderButtonStyle(colorScheme: colorScheme))
             .accessibilityLabel(NSLocalizedString("回到底部", comment: ""))
             .help(NSLocalizedString("回到底部", comment: ""))
-            .padding(.bottom, bottomInset + 8)
+            .padding(.bottom, visualBottomInset + 8)
+            .animation(
+                ComposerMorphMotion.animation(isCompact: composerCompact.isCompact, reduceMotion: reduceMotion),
+                value: composerCompact.isCompact
+            )
             .animation(
                 ComposerMorphMotion.heightAnimation(reduceMotion: reduceMotion),
                 value: bottomInset
@@ -3874,7 +3956,9 @@ private struct Composer: View {
     @Bindable var model: AgentModel
     @Binding var showingReasoningMenu: Bool
     var hideReasoningTrigger: Bool = false
+    let compactState: ComposerCompactState
     @State private var importing = false
+    @State private var pendingImportTask: Task<Void, Never>?
     @State private var editorHeight: CGFloat = AgentLayout.multilineComposerMinEditorHeight
     @State private var editorFocused = false
     @State private var hasMarkedText = false
@@ -3893,8 +3977,9 @@ private struct Composer: View {
     private var hasMediaCards: Bool { !model.attachments.isEmpty || !model.pastedTexts.isEmpty }
     private var hasCards: Bool { hasLiveQuotes || hasMediaCards }
     private var activeQuoteList: [MessageQuote] { hasLiveQuotes ? model.quotes : cachedQuotes }
-    private var showsCardsSlot: Bool { hasCards || !cachedQuotes.isEmpty }
-    private var isExpandedLayout: Bool { isMultiline || showsCardsSlot }
+    private var isCompact: Bool { compactState.isCompact && !hasCards }
+    private var showsCardsSlot: Bool { !isCompact && (hasCards || !cachedQuotes.isEmpty) }
+    private var isExpandedLayout: Bool { !isCompact && (isMultiline || showsCardsSlot) }
 
     private var singleLineAvailableWidth: CGFloat {
         let leading = AgentLayout.composerToolbarInset + AgentLayout.composerButtonSize
@@ -3925,11 +4010,15 @@ private struct Composer: View {
     }
 
     private var targetHeight: CGFloat {
-        isExpandedLayout ? baseExpandedHeight + cardsExtraHeight : AgentLayout.singleLineComposerHeight
+        if isCompact { return AgentLayout.compactComposerHeight }
+        return isExpandedLayout ? baseExpandedHeight + cardsExtraHeight : AgentLayout.singleLineComposerHeight
     }
 
     private var composerShape: RoundedRectangle {
-        RoundedRectangle(cornerRadius: AgentLayout.composerCornerRadius, style: .circular)
+        RoundedRectangle(
+            cornerRadius: isCompact ? AgentLayout.compactComposerCornerRadius : AgentLayout.composerCornerRadius,
+            style: .circular
+        )
     }
 
     private var useNativeLiquidGlass: Bool {
@@ -3940,29 +4029,41 @@ private struct Composer: View {
         glassShell
             .accessibilityIdentifier("agent-composer-shell")
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width in
+                guard !isCompact else { return }
                 if width > 0, abs(composerWidth - width) > 0.5 {
                     composerWidth = width
                     updateMultilineState()
                 }
             }
-            .frame(maxWidth: AgentLayout.contentMaxWidth)
+            .frame(maxWidth: isCompact ? AgentLayout.compactComposerMaxWidth : AgentLayout.contentMaxWidth)
             .padding(.horizontal, AgentLayout.composerEdgeInset)
             .padding(.bottom, AgentLayout.composerBottomPadding)
+            .animation(ComposerMorphMotion.animation(isCompact: isCompact, reduceMotion: reduceMotion), value: isCompact)
             .animation(ComposerMorphMotion.animation(reduceMotion: reduceMotion), value: isExpandedLayout)
             .animation(ComposerMorphMotion.heightAnimation(reduceMotion: reduceMotion), value: activeEditorHeight)
             .animation(ComposerCardMotion.heightAnimation(reduceMotion: reduceMotion), value: cardsExtraHeight)
             .onAppear {
                 cachedQuotes = model.quotes
+                compactState.canCollapse = !hasMarkedText && !hasCards
                 updateMultilineState()
             }
             .onChange(of: model.quotes) { _, newQuotes in
                 syncCachedQuotes(newQuotes)
                 updateMultilineState()
             }
-            .onChange(of: hasCards) { _, _ in
+            .onChange(of: editorFocused) { _, focused in
+                if focused {
+                    compactState.expand()
+                }
+            }
+            .onChange(of: hasCards) { _, present in
+                compactState.canCollapse = !hasMarkedText && !present
+                if present { compactState.expand() }
                 updateMultilineState()
             }
-            .onChange(of: hasMarkedText) { _, _ in
+            .onChange(of: hasMarkedText) { _, composing in
+                compactState.canCollapse = !composing && !hasCards
+                if composing { compactState.expand() }
                 updateMultilineState()
             }
             .onChange(of: model.draft.isEmpty) { _, isEmpty in
@@ -3974,9 +4075,17 @@ private struct Composer: View {
                 updateMultilineState()
             }
             .onChange(of: model.quoteFocusRevision) { _, _ in
+                compactState.expand()
                 editorFocused = true
             }
+            .onChange(of: isCompact) { _, compact in
+                if compact {
+                    cancelPendingImport()
+                    clearDismissingQuotes()
+                }
+            }
             .onDisappear {
+                cancelPendingImport()
                 clearDismissingQuotes()
             }
             .fileImporter(isPresented: $importing, allowedContentTypes: [.data, .image, .text], allowsMultipleSelection: true) { r in
@@ -3986,6 +4095,7 @@ private struct Composer: View {
                 }
             }
             .dropDestination(for: URL.self) { urls, _ in
+                if !urls.isEmpty { compactState.expand() }
                 urls.forEach { model.attach(fileURL: $0) }
                 return !urls.isEmpty
             }
@@ -3996,7 +4106,7 @@ private struct Composer: View {
         if #available(macOS 26, *), useNativeLiquidGlass {
             GlassEffectContainer {
                 // Keep one live Liquid Glass surface alive as its bounds morph smoothly
-                // between the single-line capsule and multi-line / card-carrying composer.
+                // between the collapsed capsule, single-line bar, and multi-line / card-carrying composer.
                 composerShape
                     .fill(.clear)
                     .frame(height: targetHeight)
@@ -4018,6 +4128,15 @@ private struct Composer: View {
 
     private var composerForeground: some View {
         ZStack(alignment: .bottom) {
+            if isCompact {
+                Color.clear
+                    .contentShape(composerShape)
+                    .onTapGesture {
+                        compactState.expand()
+                        editorFocused = true
+                    }
+            }
+
             if showsCardsSlot {
                 let liveQuoteBannerHeight = ComposerCardMetrics.quoteBannerHeight(count: model.quotes.count)
                 let renderedQuoteBannerHeight = ComposerCardMetrics.quoteBannerHeight(count: activeQuoteList.count)
@@ -4072,6 +4191,7 @@ private struct Composer: View {
                 height: $editorHeight,
                 isFocused: $editorFocused,
                 isSingleLine: !isExpandedLayout,
+                isCompact: isCompact,
                 resetRevision: model.composerResetRevision,
                 focusRevision: model.quoteFocusRevision,
                 pendingTextInsertions: model.pendingTextInsertions,
@@ -4083,11 +4203,16 @@ private struct Composer: View {
                     hasNewline = containsNewline
                     updateMultilineState()
                 },
+                onUserInteract: { compactState.expand() },
+                onProgrammaticFocus: { compactState.expand() },
                 pasteAttachment: {
-                    model.pasteAttachments()
+                    compactState.expand()
+                    return model.pasteAttachments()
                 },
                 pasteLongText: {
-                    model.collapsePastedTextIfNeeded($0)
+                    let collapsed = model.collapsePastedTextIfNeeded($0)
+                    if collapsed { compactState.expand() }
+                    return collapsed
                 },
                 submit: submitDraft,
                 shortcuts: model.shortcutPreferences
@@ -4095,12 +4220,14 @@ private struct Composer: View {
             .environment(\.chatSelectionColor, model.brandColor.tint)
             .frame(height: activeEditorHeight)
             .padding(.leading, isExpandedLayout ? 8 : AgentLayout.composerToolbarInset + AgentLayout.composerButtonSize)
-            .padding(.trailing, isExpandedLayout ? 8 : AgentLayout.composerToolbarInset + trailingControlsWidth)
+            .padding(.trailing, isExpandedLayout
+                     ? 8
+                     : AgentLayout.composerToolbarInset + (isCompact ? AgentLayout.composerButtonSize : trailingControlsWidth))
             .padding(.bottom, isExpandedLayout ? AgentLayout.multilineComposerEditorBottomPadding : AgentLayout.composerToolbarInset)
 
             HStack(spacing: 8) {
                 Button {
-                    importing = true
+                    triggerFileImport()
                 } label: {
                     Image(mingCute: "plus", size: 14)
                         .frame(width: AgentLayout.composerButtonSize, height: AgentLayout.composerButtonSize)
@@ -4117,6 +4244,11 @@ private struct Composer: View {
                             showing: $showingReasoningMenu,
                             isHiddenForOverlay: hideReasoningTrigger
                         )
+                        .opacity(isCompact ? 0 : 1)
+                        .scaleEffect(isCompact ? 0.86 : 1, anchor: .trailing)
+                        .blur(radius: isCompact && !reduceMotion ? 3 : 0)
+                        .allowsHitTesting(!isCompact)
+                        .accessibilityHidden(isCompact)
                     }
 
                     let primaryAction = model.composerPrimaryAction
@@ -4130,6 +4262,7 @@ private struct Composer: View {
                     .accessibilityLabel(showsStop ? NSLocalizedString("停止生成", comment: "") : NSLocalizedString("发送消息", comment: ""))
                 }
                 .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width in
+                    guard !isCompact else { return }
                     if width > 0, abs(trailingControlsWidth - width) > 0.5 {
                         trailingControlsWidth = width
                         updateMultilineState()
@@ -4182,7 +4315,35 @@ private struct Composer: View {
         }
     }
 
+    private func triggerFileImport() {
+        guard !importing, pendingImportTask == nil else { return }
+        if isCompact {
+            compactState.expand()
+            let delay = ComposerMorphMotion.expandSettleDelay(reduceMotion: reduceMotion)
+            // Defer the modal NSOpenPanel until the expand morph settles so macOS fileImporter
+            // does not freeze the composer spring mid-flight.
+            pendingImportTask = Task { @MainActor in
+                defer { pendingImportTask = nil }
+                do {
+                    try await Task.sleep(for: delay)
+                } catch {
+                    return
+                }
+                guard !Task.isCancelled, !isCompact else { return }
+                importing = true
+            }
+        } else {
+            importing = true
+        }
+    }
+
+    private func cancelPendingImport() {
+        pendingImportTask?.cancel()
+        pendingImportTask = nil
+    }
+
     private func submitDraft() {
+        compactState.expand()
         model.send()
         if model.isComposerEmpty {
             singleLineTextWidth = 0
