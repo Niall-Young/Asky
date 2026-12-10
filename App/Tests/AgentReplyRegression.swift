@@ -7308,21 +7308,34 @@ enum AgentReplyRegression {
     static func replyTransitionRegression(app: AppModel, capturePrefix: String?) async throws {
         // 1. Unit-verify deterministic frame curve invariants (normal & reduceMotion).
         let frame0 = ReplyArrivalTransitionFrame.evaluate(elapsed: 0, reduceMotion: false)
-        precondition(frame0.showsTypingOverlay && frame0.typingOpacity == 1 && frame0.typingScale == 1,
+        precondition(frame0.showsTypingOverlay && frame0.typingOpacity == 1 && frame0.typingScale == 1 && frame0.typingOffsetX == 0,
                      "Frame 0 must match resting typing bubble: \(frame0)")
-        precondition(frame0.veilOpacity == 1 && frame0.replyOffsetY == ReplyArrivalTransitionFrame.maxReplyOffsetY,
-                     "Frame 0 must fully conceal incoming reply to prevent frame-0 flash: \(frame0)")
+        precondition(frame0.veilOpacity == 1 && frame0.replyOffsetX == -ReplyArrivalTransitionFrame.maxReplyOffsetX,
+                     "Frame 0 must fully conceal incoming reply at its left push-in start: \(frame0)")
 
-        let typingMid = ReplyArrivalTransitionFrame.evaluate(elapsed: 0.025, reduceMotion: false)
-        precondition(typingMid.showsTypingOverlay && typingMid.typingOpacity > 0 && typingMid.typingOpacity < 1 && typingMid.veilOpacity == 1,
-                     "Typing exit must dissolve cleanly while reply remains fully veiled: \(typingMid)")
+        var prevTypingX: CGFloat = 0
+        var prevTypingOpacity: Double = 1
+        for step in 1...20 {
+            let elapsed = ReplyArrivalTransitionFrame.typingExitDuration * (Double(step) / 21.0)
+            let sample = ReplyArrivalTransitionFrame.evaluate(elapsed: elapsed, reduceMotion: false)
+            precondition(sample.showsTypingOverlay && sample.veilOpacity == 1
+                            && sample.replyOffsetX == -ReplyArrivalTransitionFrame.maxReplyOffsetX,
+                         "Typing exit must stay strictly disjoint from reply reveal: \(sample)")
+            precondition(sample.typingOffsetX < prevTypingX && sample.typingOffsetX >= -ReplyArrivalTransitionFrame.maxTypingExitOffsetX,
+                         "Typing bubble must slide monotonically to the left: \(sample)")
+            precondition(sample.typingOpacity < prevTypingOpacity && sample.typingOpacity > 0,
+                         "Typing bubble must fade out monotonically while sliding left: \(sample)")
+            prevTypingX = sample.typingOffsetX
+            prevTypingOpacity = sample.typingOpacity
+        }
 
         let handoff = ReplyArrivalTransitionFrame.evaluate(elapsed: ReplyArrivalTransitionFrame.typingExitDuration, reduceMotion: false)
-        precondition(!handoff.showsTypingOverlay && handoff.typingOpacity == 0 && handoff.veilOpacity == 1,
+        precondition(!handoff.showsTypingOverlay && handoff.typingOpacity == 0 && handoff.typingOffsetX == 0
+                        && handoff.veilOpacity == 1 && handoff.replyOffsetX == -ReplyArrivalTransitionFrame.maxReplyOffsetX,
                      "Typing exit and reply reveal must be strictly disjoint (no dot ghosting): \(handoff)")
 
         var prevVeil: Double = 1.0
-        var prevOffset: CGFloat = ReplyArrivalTransitionFrame.maxReplyOffsetY
+        var prevOffsetX: CGFloat = -ReplyArrivalTransitionFrame.maxReplyOffsetX
         for step in 1...40 {
             let elapsed = ReplyArrivalTransitionFrame.typingExitDuration
                 + ReplyArrivalTransitionFrame.replyRevealDuration * (Double(step) / 40.0)
@@ -7330,10 +7343,10 @@ enum AgentReplyRegression {
             precondition(!sample.showsTypingOverlay, "Typing overlay must remain unmounted during reply reveal")
             precondition(sample.veilOpacity <= prevVeil + 1e-9 && sample.veilOpacity >= 0,
                          "Veil opacity must decrease monotonically without overshoot: \(sample)")
-            precondition(sample.replyOffsetY <= prevOffset + 1e-6 && sample.replyOffsetY >= 0,
-                         "Reply offset must decrease monotonically without bounce: \(sample)")
+            precondition(sample.replyOffsetX >= prevOffsetX - 1e-6 && sample.replyOffsetX <= 0,
+                         "Reply offset must push monotonically rightward without bounce: \(sample)")
             prevVeil = sample.veilOpacity
-            prevOffset = sample.replyOffsetY
+            prevOffsetX = sample.replyOffsetX
         }
         let settledFrame = ReplyArrivalTransitionFrame.evaluate(elapsed: ReplyArrivalTransitionFrame.fullDuration, reduceMotion: false)
         precondition(settledFrame == .settled, "Normal transition must settle cleanly: \(settledFrame)")
@@ -7341,9 +7354,11 @@ enum AgentReplyRegression {
         let rmStart = ReplyArrivalTransitionFrame.evaluate(elapsed: 0, reduceMotion: true)
         let rmMid = ReplyArrivalTransitionFrame.evaluate(elapsed: 0.06, reduceMotion: true)
         let rmEnd = ReplyArrivalTransitionFrame.evaluate(elapsed: ReplyArrivalTransitionFrame.reducedMotionDuration, reduceMotion: true)
-        precondition(!rmStart.showsTypingOverlay && rmStart.replyOffsetY == 0 && rmStart.typingScale == 1 && rmStart.veilOpacity == 1,
+        precondition(!rmStart.showsTypingOverlay && rmStart.typingOffsetX == 0 && rmStart.replyOffsetX == 0
+                        && rmStart.typingScale == 1 && rmStart.veilOpacity == 1,
                      "Reduce motion must disable displacement and typing overlay: \(rmStart)")
-        precondition(!rmMid.showsTypingOverlay && rmMid.replyOffsetY == 0 && rmMid.veilOpacity > 0 && rmMid.veilOpacity < 1,
+        precondition(!rmMid.showsTypingOverlay && rmMid.typingOffsetX == 0 && rmMid.replyOffsetX == 0
+                        && rmMid.veilOpacity > 0 && rmMid.veilOpacity < 1,
                      "Reduce motion must perform a gentle stationary dissolve: \(rmMid)")
         precondition(rmEnd == .settled, "Reduce motion must settle cleanly: \(rmEnd)")
 
@@ -7456,16 +7471,16 @@ enum AgentReplyRegression {
         model.handle(.taskState(taskID: "reply-transition-1", .completed), conversationID: cid)
         model.finishTask(conversationID: cid)
 
-        try await Task.sleep(for: .milliseconds(20))
+        try await Task.sleep(for: .milliseconds(45))
         let exitRep = snapshot()
         try writeSnapshot(exitRep, suffix: "typing-exit")
 
-        // Note: cacheDisplay itself takes ~30ms, so 40ms sleep lands squarely mid-reveal (~90ms total).
-        try await Task.sleep(for: .milliseconds(45))
+        // Note: cacheDisplay itself takes ~30ms, so 75ms sleep lands squarely mid-push-out (~150ms total).
+        try await Task.sleep(for: .milliseconds(75))
         let arrivedRep = snapshot()
         try writeSnapshot(arrivedRep, suffix: "arrived")
 
-        try await Task.sleep(for: .milliseconds(300))
+        try await Task.sleep(for: .milliseconds(360))
         let settledRep = snapshot()
         try writeSnapshot(settledRep, suffix: "settled")
 
@@ -7560,13 +7575,13 @@ enum AgentReplyRegression {
         model.handle(.taskState(taskID: "reply-transition-dark", .completed), conversationID: darkCid)
         model.finishTask(conversationID: darkCid)
 
-        try await Task.sleep(for: .milliseconds(20))
+        try await Task.sleep(for: .milliseconds(45))
         let darkExitRep = snapshot()
         try writeSnapshot(darkExitRep, suffix: "dark-typing-exit")
-        try await Task.sleep(for: .milliseconds(45))
+        try await Task.sleep(for: .milliseconds(75))
         let darkArrivedRep = snapshot()
         try writeSnapshot(darkArrivedRep, suffix: "dark-arrived")
-        try await Task.sleep(for: .milliseconds(300))
+        try await Task.sleep(for: .milliseconds(360))
         let darkSettledRep = snapshot()
         try writeSnapshot(darkSettledRep, suffix: "dark-settled")
 
@@ -7584,14 +7599,14 @@ enum AgentReplyRegression {
         model.handle(.message(taskID: "reply-transition-single", "单条简短回复测试"), conversationID: darkCid)
         model.handle(.taskState(taskID: "reply-transition-single", .completed), conversationID: darkCid)
         model.finishTask(conversationID: darkCid)
-        try await Task.sleep(for: .milliseconds(320))
+        try await Task.sleep(for: .milliseconds(380))
         precondition(model.items.contains { $0.kind == .assistant && $0.responseID == "reply-transition-single" },
                      "Expected single assistant reply bubble")
 
         model.beginResponse(taskID: "reply-transition-notice", now: Date())
         model.handle(.taskState(taskID: "reply-transition-notice", .cancelled), conversationID: darkCid)
         model.finishTask(conversationID: darkCid)
-        try await Task.sleep(for: .milliseconds(320))
+        try await Task.sleep(for: .milliseconds(380))
         precondition(model.items.contains { $0.kind == .notice && $0.responseID == "reply-transition-notice" },
                      "Expected cancelled .notice bubble")
 

@@ -2949,28 +2949,31 @@ private struct ResponseGroupView: View, Equatable {
 }
 
 /// Deterministic, bounce-free frame evaluator for replacing `ChatTypingBubble` with a newly arrived reply.
-/// Keeps the outgoing typing pill strictly disjoint from the incoming reply reveal so the dots never
-/// ghost through translucent text, and uses a window-background veil instead of scaling or altering
-/// `NSTextView` opacity directly.
+/// Slides the outgoing typing pill out to the left while keeping it strictly disjoint from the incoming
+/// reply, then pushes the real AI message out to the right into its resting alignment without altering
+/// `NSTextView` opacity or scale directly.
 struct ReplyArrivalTransitionFrame: Equatable, Sendable {
-    static let typingExitDuration: TimeInterval = 0.055
-    static let replyRevealDuration: TimeInterval = 0.200
+    static let typingExitDuration: TimeInterval = 0.105
+    static let replyRevealDuration: TimeInterval = 0.220
     static let fullDuration: TimeInterval = typingExitDuration + replyRevealDuration
     static let reducedMotionDuration: TimeInterval = 0.120
-    static let maxReplyOffsetY: CGFloat = 6
+    static let maxTypingExitOffsetX: CGFloat = 22
+    static let maxReplyOffsetX: CGFloat = 22
 
     let typingOpacity: Double
     let typingScale: CGFloat
+    let typingOffsetX: CGFloat
     let showsTypingOverlay: Bool
     let veilOpacity: Double
-    let replyOffsetY: CGFloat
+    let replyOffsetX: CGFloat
 
     static let settled = Self(
         typingOpacity: 0,
         typingScale: 1,
+        typingOffsetX: 0,
         showsTypingOverlay: false,
         veilOpacity: 0,
-        replyOffsetY: 0
+        replyOffsetX: 0
     )
 
     static func duration(reduceMotion: Bool) -> TimeInterval {
@@ -2986,34 +2989,39 @@ struct ReplyArrivalTransitionFrame: Equatable, Sendable {
             return Self(
                 typingOpacity: 0,
                 typingScale: 1,
+                typingOffsetX: 0,
                 showsTypingOverlay: false,
                 veilOpacity: max(0, 1 - eased),
-                replyOffsetY: 0
+                replyOffsetX: 0
             )
         }
 
         if t < typingExitDuration {
             let p = t / typingExitDuration
-            let eased = 1 - pow(1 - p, 2)
+            // Immediate initial pull that smoothly accelerates leftward out of the column.
+            let eased = 0.25 * p + 0.75 * p * p
             return Self(
                 typingOpacity: max(0, 1 - eased),
-                typingScale: 1 - CGFloat(0.06 * eased),
+                typingScale: 1 - CGFloat(0.08 * eased),
+                typingOffsetX: -maxTypingExitOffsetX * CGFloat(eased),
                 showsTypingOverlay: true,
                 veilOpacity: 1,
-                replyOffsetY: maxReplyOffsetY
+                replyOffsetX: -maxReplyOffsetX
             )
         }
 
         let replyElapsed = t - typingExitDuration
         guard replyElapsed < replyRevealDuration else { return .settled }
         let p = replyElapsed / replyRevealDuration
-        let eased = 1 - pow(1 - p, 3)
+        let moveEased = 1 - pow(1 - p, 3)
+        let veilEased = 1 - pow(1 - p, 3.5)
         return Self(
             typingOpacity: 0,
             typingScale: 1,
+            typingOffsetX: 0,
             showsTypingOverlay: false,
-            veilOpacity: max(0, 1 - eased),
-            replyOffsetY: maxReplyOffsetY * CGFloat(1 - eased)
+            veilOpacity: max(0, 1 - veilEased),
+            replyOffsetX: -maxReplyOffsetX * CGFloat(1 - moveEased)
         )
     }
 }
@@ -3236,11 +3244,11 @@ private struct ReplyArrivalTransitionModifier: ViewModifier {
                 .settled
             }
             content
-                .offset(y: frame.replyOffsetY)
+                .offset(x: frame.replyOffsetX)
                 .overlay {
                     if frame.veilOpacity > 0.002 {
                         ReplyTransitionVeil(colorScheme: scheme, opacity: frame.veilOpacity)
-                            .offset(y: frame.replyOffsetY)
+                            .offset(x: frame.replyOffsetX)
                             .allowsHitTesting(false)
                             .accessibilityHidden(true)
                     }
@@ -3250,6 +3258,7 @@ private struct ReplyArrivalTransitionModifier: ViewModifier {
                         ChatTypingBubble(grouping: transition.typingGrouping, animated: false)
                             .padding(.top, transition.typingTopSpacing)
                             .scaleEffect(frame.typingScale, anchor: .leading)
+                            .offset(x: frame.typingOffsetX)
                             .opacity(frame.typingOpacity)
                             .allowsHitTesting(false)
                             .accessibilityHidden(true)
