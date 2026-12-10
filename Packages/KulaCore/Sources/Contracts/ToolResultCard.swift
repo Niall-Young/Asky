@@ -96,6 +96,7 @@ public struct ToolResultCard: Sendable, Hashable, Codable, Identifiable {
         tool: String,
         arguments: JSONValue? = nil,
         result: ExecutionResult,
+        intent: UserIntent = .explicitRequest,
         now: Date = Date(),
         calendar: Calendar = .current,
         language: String? = nil
@@ -129,6 +130,7 @@ public struct ToolResultCard: Sendable, Hashable, Codable, Identifiable {
         case "shortcuts_run":
             return shortcutCard(id: id, payload: payload, arguments: arguments, language: language)
         case "memory_save", "memory_correct", "memory_forget":
+            guard intent == .explicitRequest else { return nil }
             return memoryCard(id: id, tool: tool, output: result.output,
                               arguments: arguments, targets: result.targets, language: language)
         default:

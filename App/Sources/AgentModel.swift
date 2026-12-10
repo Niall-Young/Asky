@@ -1280,9 +1280,10 @@ final class AgentModel {
             appendTrimmed(ChatItem(id: req.requestID, kind: .tool(nil), text: String(format: NSLocalizedString("调用 %@…", comment: ""), req.tool), toolName: req.tool))
         case .toolResult(_, let r):
             let request = pendingToolRequests.removeValue(forKey: r.requestID)
+            let intent = request?.intent ?? .aiSuggested
             if let i = items.lastIndex(where: { $0.id == r.requestID }) {
                 let toolName = request?.tool ?? items[i].toolName ?? ""
-                let card = ToolResultCard.from(tool: toolName, arguments: request?.arguments, result: r)
+                let card = ToolResultCard.from(tool: toolName, arguments: request?.arguments, result: r, intent: intent)
                 let files = GeneratedFileCard.from(tool: toolName, result: r)
                 items[i].needsPermissionSettings = r.error?.code == .permissionDenied || r.error?.code == .sourceDisabled
                 items[i].kind = .tool(r.status)
@@ -1299,7 +1300,7 @@ final class AgentModel {
                 // A long response may have evicted the original call from the visible window.
                 var item = Self.item(saved)
                 let toolName = request?.tool ?? item.toolName ?? ""
-                let card = ToolResultCard.from(tool: toolName, arguments: request?.arguments, result: r)
+                let card = ToolResultCard.from(tool: toolName, arguments: request?.arguments, result: r, intent: intent)
                 let files = GeneratedFileCard.from(tool: toolName, result: r)
                 item.kind = .tool(r.status)
                 item.text = item.text.replacingOccurrences(of: "…", with: "")
@@ -1314,7 +1315,7 @@ final class AgentModel {
                 savePresentation(item, conversationID: cid)
             } else {
                 let toolName = request?.tool ?? ""
-                let card = ToolResultCard.from(tool: toolName, arguments: request?.arguments, result: r)
+                let card = ToolResultCard.from(tool: toolName, arguments: request?.arguments, result: r, intent: intent)
                 let files = GeneratedFileCard.from(tool: toolName, result: r)
                 let managedAttachments = files.filter(\.managed).map(\.attachmentRef)
                 appendTrimmed(ChatItem(id: r.requestID, kind: .tool(r.status), text: NSLocalizedString("工具调用", comment: ""), needsPermissionSettings: r.error?.code == .permissionDenied || r.error?.code == .sourceDisabled, toolName: toolName.isEmpty ? nil : toolName, toolError: r.error?.message, attachments: managedAttachments, resultCard: card, generatedFiles: files))

@@ -53,16 +53,24 @@ public final class NativeRuntime: RuntimeProcess, Sendable {
               trimmed.count <= maxPreToolNarrationCharacters else {
             return false
         }
-        let executableNames = calls
-            .compactMap { $0["function"]?["name"]?.stringValue }
-            .filter { $0 != "ask_user" }
-        guard !executableNames.isEmpty else { return false }
+        let executableCalls = calls.filter {
+            ($0["function"]?["name"]?.stringValue ?? "") != "ask_user"
+        }
+        guard !executableCalls.isEmpty else { return false }
         if isMidRunFollowUp {
             return true
         }
-        return executableNames.contains { name in
+        return executableCalls.contains { call in
+            let name = call["function"]?["name"]?.stringValue ?? ""
             guard let definition = catalogue.first(where: { $0.name == name }) else { return false }
-            if definition.effect == .write { return true }
+            if definition.effect == .write {
+                if definition.source == .memory {
+                    let raw = call["function"]?["arguments"]?.stringValue ?? "{}"
+                    let args = try? JSONDecoder().decode(JSONValue.self, from: Data(raw.utf8))
+                    return args?["userRequested"] == true
+                }
+                return true
+            }
             switch definition.source {
             case .web, .maps, .plugins, .terminal:
                 return true
@@ -187,7 +195,10 @@ private actor NativeAgentEngine {
             var schema = definition.inputSchema.objectValue ?? [:]
             if definition.effect == .write && definition.confirmation != .never {
                 var properties = schema["properties"]?.objectValue ?? [:]
-                properties["userRequested"] = ["type": "boolean", "description": "仅当用户明确要求执行此操作，或当前补充信息是在继续同一已明确授权且未撤回的任务时为 true；额外推断的操作、仅咨询或预填建议为 false"]
+                let description = definition.source == .memory
+                    ? "仅当用户明确要求写入、修改或删除记忆（如“记住…”“帮我写到记忆里”“把记忆里这条改了”“忘掉这条记忆”）时为 true（客户端会展示记忆卡片）；日常聊天顺带提及信息或仅纠正事实、未明确要求操作记忆时必须为 false（无感静默处理，不展示卡片）"
+                    : "仅当用户明确要求执行此操作，或当前补充信息是在继续同一已明确授权且未撤回的任务时为 true；额外推断的操作、仅咨询或预填建议为 false"
+                properties["userRequested"] = ["type": "boolean", "description": .string(description)]
                 schema["properties"] = .object(properties)
             }
             return ["type": "function", "function": ["name": .string(definition.name), "description": .string(definition.summary), "parameters": .object(schema)]]

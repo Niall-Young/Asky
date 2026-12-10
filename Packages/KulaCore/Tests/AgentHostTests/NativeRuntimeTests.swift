@@ -1216,6 +1216,25 @@ server.serve_forever()
             isInitialRound: true,
             alreadyEmitted: false
         ))
+        let memorySaveTool = ToolDefinition(name: "memory_save", summary: "save", source: .memory, effect: .write, confirmation: .createDirectOtherwiseConfirm, externallyExposable: false)
+        #expect(!NativeRuntime.shouldEmitPreToolNarration(
+            narration: "好，我记下来。",
+            calls: [call("memory_save", ["content": "User likes coffee", "userRequested": false])],
+            catalogue: [memorySaveTool],
+            isMidRunFollowUp: false,
+            isInitialRound: true,
+            alreadyEmitted: false
+        ))
+        #expect(NativeRuntime.shouldEmitPreToolNarration(
+            narration: "好，我记下来。",
+            calls: [call("memory_save", ["content": "User likes coffee", "userRequested": true])],
+            catalogue: [memorySaveTool],
+            isMidRunFollowUp: false,
+            isInitialRound: true,
+            alreadyEmitted: false
+        ))
+        #expect(NativeAgentPrompt.runtimeProtocolPrompt.contains("记忆更新应对用户无感"))
+        #expect(NativeAgentPrompt.runtimeProtocolPrompt.contains("非用户明确要求的静默记忆更新不展示卡片"))
         #expect(!NativeRuntime.shouldEmitPreToolNarration(
             narration: "第一段结论。\n\n第二段重复追问。",
             calls: [call("web_search")],

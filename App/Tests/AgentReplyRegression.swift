@@ -7385,6 +7385,41 @@ enum AgentReplyRegression {
         precondition(loadedCards[1].subtitle == nil, "Expected legacy note folder subtitle to be stripped on load")
         precondition(loadedCards[2].subtitle == "11月26日 周四" && loadedCards[2].metadata.isEmpty,
                      "Expected legacy reminder card to strip default list and notes metadata on load, got \(loadedCards[2])")
+
+        // Verify silent (aiSuggested) memory updates never emit a card, while explicit user requests do.
+        let memCid = try store.create(title: "Memory Intent Gate")
+        let memModel = AgentModel(app: app)
+        memModel.open(memCid)
+        memModel.handle(.toolCall(taskID: "mem-t1", ActionRequest(
+            requestID: "mem-silent",
+            tool: "memory_correct",
+            arguments: ["file": "projects.md", "old": "old", "content": "User's Orca Autopilot is his own plugin"],
+            origin: .agent(sessionID: memCid),
+            intent: .aiSuggested
+        )), conversationID: memCid)
+        memModel.handle(.toolResult(taskID: "mem-t1", ExecutionResult(
+            requestID: "mem-silent",
+            status: .completed,
+            targets: [TargetRef(kind: "memory", identifier: "projects.md")],
+            output: ["corrected": true]
+        )), conversationID: memCid)
+        precondition(memModel.items.first(where: { $0.id == "mem-silent" })?.resultCard == nil,
+                     "Silent (aiSuggested) memory updates must not produce a visible memory card")
+        memModel.handle(.toolCall(taskID: "mem-t2", ActionRequest(
+            requestID: "mem-explicit",
+            tool: "memory_save",
+            arguments: ["file": "MEMORY.md", "content": "User prefers black coffee"],
+            origin: .agent(sessionID: memCid),
+            intent: .explicitRequest
+        )), conversationID: memCid)
+        memModel.handle(.toolResult(taskID: "mem-t2", ExecutionResult(
+            requestID: "mem-explicit",
+            status: .completed,
+            targets: [TargetRef(kind: "memory", identifier: "MEMORY.md")],
+            output: ["saved": true, "file": "MEMORY.md"]
+        )), conversationID: memCid)
+        precondition(memModel.items.first(where: { $0.id == "mem-explicit" })?.resultCard?.kind == .memory,
+                     "Explicit user-requested memory writes must still produce a memory card")
         let controller = AgentWindowController(model: model, presentation: WindowPresentation())
         controller.show()
         let window = NSApplication.shared.windows.last { $0.title == "Asky AI" && $0.isVisible }!

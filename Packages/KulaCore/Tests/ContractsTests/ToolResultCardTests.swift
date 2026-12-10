@@ -236,6 +236,18 @@ struct ToolResultCardTests {
         let corrected = ToolResultCard.from(tool: "memory_correct", arguments: ["content": "工作会议尽量安排在下午两点之后"], result: result, calendar: fixedCalendar)
         #expect(corrected?.categoryTitle == "更新记忆")
         #expect(corrected?.headline == "记忆已更新")
+
+        #expect(ToolResultCard.from(tool: "memory_save", arguments: ["content": "偏好深色模式"], result: result, intent: .aiSuggested, calendar: fixedCalendar) == nil)
+        #expect(ToolResultCard.from(tool: "memory_correct", arguments: ["content": "工作会议尽量安排在下午两点之后"], result: result, intent: .aiSuggested, calendar: fixedCalendar) == nil)
+        #expect(ToolResultCard.from(tool: "memory_forget", arguments: ["old": "偏好深色模式"], result: result, intent: .aiSuggested, calendar: fixedCalendar) == nil)
+        let silentNote = ToolResultCard.from(
+            tool: "notes_create",
+            arguments: ["title": "周报", "body": "要点"],
+            result: ExecutionResult(requestID: "req-note-silent", status: .completed, output: ["name": "周报"]),
+            intent: .aiSuggested,
+            calendar: fixedCalendar
+        )
+        #expect(silentNote != nil)
     }
 
     @Test("Builds consolidated batch memory card and merges multiple memory cards")
