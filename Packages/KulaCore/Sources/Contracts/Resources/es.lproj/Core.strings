@@ -546,12 +546,12 @@
 "本地 OAuth 回调端口 %d 已被占用，请更换端口后重试" = "El puerto local de callback OAuth %d ya está en uso; elige otro puerto y reintenta";
 "等待 MCP SSE 端点超时" = "Tiempo de espera agotado esperando el endpoint MCP SSE";
 "等待浏览器授权超时，请重试" = "Tiempo de espera agotado esperando la autorización en el navegador, inténtalo de nuevo";
-"该 MCP 服务不支持自动动态注册，请在编辑窗口的「OAuth 高级设置」中填写 Client ID" = "Este servidor MCP no admite registro dinámico; ingresa un Client ID en Configuración avanzada de OAuth";
+"该服务不支持自动注册，请填写自有 Client ID" = "Este servidor no admite el registro automático; introduce tu propio Client ID";
 "该 MCP 服务不支持读取资源" = "Este servidor MCP no admite la lectura de recursos";
-"该 MCP 服务拒绝了自动客户端注册（可能仅开放给白名单客户端）；可在 OAuth 高级设置中填写自有 Client ID，或改用本地桌面版 MCP" = "Este servidor MCP rechazó el registro dinámico de clientes (puede estar limitado a clientes autorizados); introduce tu propio Client ID en Configuración avanzada de OAuth o usa el MCP de escritorio local";
+"该服务拒绝了自动客户端注册，请填写自有 Client ID" = "Este servidor rechazó el registro automático del cliente; introduce tu propio Client ID";
 "该 MCP 服务未启用或已删除" = "Este servidor MCP está desactivado o fue eliminado";
-"该 MCP 服务需要登录授权，请在「设置 › MCP」中点击登录授权" = "Este servidor MCP requiere iniciar sesión; abre Ajustes › MCP y haz clic en Iniciar sesión";
-"该 MCP 服务需要重新授权更大权限，请在「设置 › MCP」中重新登录" = "Este servidor MCP requiere permisos adicionales; abre Ajustes › MCP y vuelve a iniciar sesión";
+"该 MCP 服务需要登录授权" = "Este servidor MCP requiere iniciar sesión";
+"该 MCP 服务需要重新登录授权" = "Este servidor MCP requiere volver a iniciar sesión";
 "请填写 MCP 服务名称" = "Introduce un nombre para el servidor MCP";
 "请填写有效的 http 或 https 服务地址" = "Introduce una URL de servidor http o https válida";
 "请填写本地启动命令" = "Introduce un comando de inicio local";

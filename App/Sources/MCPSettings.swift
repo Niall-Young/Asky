@@ -141,30 +141,22 @@ struct MCPSettings: View {
     private var clientSections: some View {
         Section {
             if servers.isEmpty {
-                VStack(alignment: .leading, spacing: 8) {
-                    Text(NSLocalizedString("尚未添加 MCP 服务", comment: ""))
-                        .textStyle(.resultPrimary)
-                        .foregroundStyle(ThemeColor.kText)
-                    Text(NSLocalizedString("接入本地命令行或远程 HTTP / SSE MCP 服务（支持 OAuth 登录），让 Asky AI 直接调用 Figma、Linear、Notion 等外部工具", comment: ""))
-                        .font(.system(size: 13))
-                        .foregroundStyle(ThemeColor.kTextSubtle)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                .padding(.vertical, 2)
+                Text(NSLocalizedString("尚未添加 MCP 服务", comment: ""))
+                    .foregroundStyle(ThemeColor.kTextSubtle)
             } else {
                 ForEach(servers) { server in
                     serverRow(server)
                 }
             }
 
-            HStack(spacing: 12) {
-                SettingsButton(NSLocalizedString("添加 MCP 服务", comment: "")) {
-                    editorTarget = MCPServerEditorTarget(server: nil)
-                }
+            HStack(spacing: 10) {
+                Spacer(minLength: 12)
                 SettingsButton(NSLocalizedString("导入 JSON", comment: "")) {
                     showingImportDialog = true
                 }
-                Spacer()
+                SettingsButton(NSLocalizedString("添加 MCP 服务", comment: ""), systemImage: "plus") {
+                    editorTarget = MCPServerEditorTarget(server: nil)
+                }
             }
         } header: {
             Text(NSLocalizedString("MCP 服务", comment: ""))
@@ -177,13 +169,14 @@ struct MCPSettings: View {
         let isExpanded = expandedIDs.contains(server.id)
         let authStatus = server.authStatus
 
-        return VStack(alignment: .leading, spacing: 10) {
+        return VStack(alignment: .leading, spacing: 6) {
             HStack(alignment: .center, spacing: 12) {
-                VStack(alignment: .leading, spacing: 4) {
-                    HStack(spacing: 8) {
+                VStack(alignment: .leading, spacing: 3) {
+                    HStack(spacing: 6) {
                         Text(server.name)
                             .textStyle(.button)
                             .foregroundStyle(ThemeColor.kText)
+                            .lineLimit(1)
                         transportBadge(server)
                         if let authBadgeView = authBadge(authStatus) {
                             authBadgeView
@@ -206,7 +199,7 @@ struct MCPSettings: View {
                         }
                     } else if authStatus == .required || authStatus == .expired {
                         SettingsButton(
-                            NSLocalizedString(authStatus == .expired ? "重新登录" : "登录授权", comment: ""),
+                            NSLocalizedString(authStatus == .expired ? "重新登录" : "登录", comment: ""),
                             isLoading: isSigningIn,
                             loadingTitle: NSLocalizedString("登录中…", comment: "")
                         ) {
@@ -225,13 +218,17 @@ struct MCPSettings: View {
                     }
                 ))
                 .labelsHidden()
-                .toggleStyle(.settingsSwitch)
+                .toggleStyle(.settingsSwitch(showsLabel: false))
+                .controlSize(.small)
+                .fixedSize()
                 .accessibilityLabel(String(format: NSLocalizedString("启用 %@", comment: ""), server.name))
 
                 serverMoreMenu(server, isSyncing: isSyncing, isSigningIn: isSigningIn, isExpanded: isExpanded)
             }
 
-            statusLine(server, isSyncing: isSyncing, isSigningIn: isSigningIn, isExpanded: isExpanded)
+            if hasStatusLine(server, isSyncing: isSyncing, isSigningIn: isSigningIn) {
+                statusLine(server, isSyncing: isSyncing, isSigningIn: isSigningIn, isExpanded: isExpanded)
+            }
 
             if isExpanded && !server.cachedTools.isEmpty {
                 VStack(alignment: .leading, spacing: 6) {
@@ -252,9 +249,9 @@ struct MCPSettings: View {
                                 }
                             ))
                             .labelsHidden()
-                            .toggleStyle(.settingsSwitch)
-                            .scaleEffect(0.78, anchor: .leading)
-                            .frame(width: 34)
+                            .toggleStyle(.settingsSwitch(showsLabel: false))
+                            .controlSize(.small)
+                            .fixedSize()
                             .accessibilityLabel(tool.name)
 
                             VStack(alignment: .leading, spacing: 2) {
@@ -278,31 +275,38 @@ struct MCPSettings: View {
                 .padding(.leading, 4)
             }
         }
-        .padding(.vertical, 2)
+        .padding(.vertical, 4)
+    }
+
+    private func hasStatusLine(_ server: MCPServerConfig, isSyncing: Bool, isSigningIn: Bool) -> Bool {
+        if isSigningIn || isSyncing { return true }
+        if let error = server.lastError, !error.isEmpty { return true }
+        if server.lastSyncedAt != nil { return true }
+        return !server.requiresAuth
     }
 
     @ViewBuilder
     private func statusLine(_ server: MCPServerConfig, isSyncing: Bool, isSigningIn: Bool, isExpanded: Bool) -> some View {
         if isSigningIn {
-            Text(NSLocalizedString("正在浏览器中等待 OAuth 授权完成…", comment: ""))
+            Text(NSLocalizedString("等待浏览器授权…", comment: ""))
                 .font(.system(size: 12.5))
                 .foregroundStyle(ThemeColor.kTextSubtle)
         } else if isSyncing {
-            Text(NSLocalizedString("正在同步工具列表…", comment: ""))
+            Text(NSLocalizedString("同步中…", comment: ""))
                 .font(.system(size: 12.5))
                 .foregroundStyle(ThemeColor.kTextSubtle)
         } else if let error = server.lastError, !error.isEmpty {
             Text(error)
                 .font(.system(size: 12.5))
-                .foregroundStyle(server.requiresAuth ? ThemeColor.kWarning : ThemeColor.kTextNegative)
+                .foregroundStyle(ThemeColor.kTextNegative)
                 .fixedSize(horizontal: false, vertical: true)
         } else if server.lastSyncedAt != nil {
             if server.cachedTools.isEmpty && !server.supportsResources {
-                Text(NSLocalizedString("已连接，未发现可用工具", comment: ""))
+                Text(NSLocalizedString("未发现可用工具", comment: ""))
                     .font(.system(size: 12.5))
                     .foregroundStyle(ThemeColor.kTextSubtlest)
             } else if server.cachedTools.isEmpty && server.supportsResources {
-                Text(String(format: NSLocalizedString("已连接，支持读取 %d 项资源", comment: ""), server.cachedResources.count))
+                Text(String(format: NSLocalizedString("%d 项资源", comment: ""), server.cachedResources.count))
                     .font(.system(size: 12.5))
                     .foregroundStyle(ThemeColor.kTextSubtle)
             } else {
@@ -317,7 +321,7 @@ struct MCPSettings: View {
                         let enabledCount = server.enabledToolCount
                         let totalCount = server.cachedTools.count
                         let summary: String = enabledCount == totalCount
-                            ? String(format: NSLocalizedString("已发现 %d 个工具", comment: ""), totalCount)
+                            ? String(format: NSLocalizedString("%d 个工具", comment: ""), totalCount)
                             : String(format: NSLocalizedString("已启用 %d / %d 个工具", comment: ""), enabledCount, totalCount)
                         Text(summary)
                             .font(.system(size: 12.5))
@@ -332,8 +336,8 @@ struct MCPSettings: View {
                 }
                 .buttonStyle(.pressless)
             }
-        } else {
-            Text(NSLocalizedString("尚未同步工具", comment: ""))
+        } else if !server.requiresAuth {
+            Text(NSLocalizedString("未同步", comment: ""))
                 .font(.system(size: 12.5))
                 .foregroundStyle(ThemeColor.kTextSubtlest)
         }
@@ -411,7 +415,7 @@ struct MCPSettings: View {
             .action(NSLocalizedString("编辑", comment: "")) {
                 editorTarget = MCPServerEditorTarget(server: server)
             },
-            .action(NSLocalizedString("刷新工具列表", comment: ""), disabled: isSyncing || isSigningIn) {
+            .action(NSLocalizedString("刷新工具", comment: ""), disabled: isSyncing || isSigningIn) {
                 syncServer(server.id, announceSuccess: true, quietAuthPrompt: false)
             },
         ]
@@ -422,8 +426,8 @@ struct MCPSettings: View {
                 })
             } else {
                 let signInTitle = server.hasOAuthToken
-                    ? NSLocalizedString("重新登录授权", comment: "")
-                    : NSLocalizedString("OAuth 登录授权", comment: "")
+                    ? NSLocalizedString("重新登录", comment: "")
+                    : NSLocalizedString("登录", comment: "")
                 items.append(.action(signInTitle, disabled: isSyncing) {
                     signInServer(server.id)
                 })
@@ -435,7 +439,7 @@ struct MCPSettings: View {
             }
         }
         if !server.cachedTools.isEmpty {
-            items.append(.action(NSLocalizedString(isExpanded ? "收起工具列表" : "查看工具列表", comment: "")) {
+            items.append(.action(NSLocalizedString(isExpanded ? "收起工具" : "展开工具", comment: "")) {
                 if isExpanded {
                     expandedIDs.remove(server.id)
                 } else {
@@ -472,7 +476,7 @@ struct MCPSettings: View {
             } catch is MCPAuthChallengeError {
                 await reloadServers()
                 if !quietAuthPrompt {
-                    app.settingsToast.showError(NSLocalizedString("该 MCP 服务需要登录授权，请点击「登录授权」", comment: ""))
+                    app.settingsToast.showError(NSLocalizedString("该服务需要登录授权", comment: ""))
                 }
             } catch {
                 await reloadServers()
@@ -513,7 +517,7 @@ struct MCPSettings: View {
         Task {
             _ = await app.tools.mcpClients.signOut(id)
             await reloadServers()
-            app.settingsToast.showSuccess(NSLocalizedString("已退出 MCP 授权登录", comment: ""))
+            app.settingsToast.showSuccess(NSLocalizedString("已退出登录", comment: ""))
         }
     }
 
@@ -646,7 +650,6 @@ private struct MCPServerEditorDialog: View {
     @State private var url: String
     @State private var preferLegacySSE: Bool
     @State private var headersText: String
-    @State private var showAdvancedOAuth: Bool
     @State private var oauthClientID: String
     @State private var oauthClientSecret: String
     @State private var clearExistingSecret: Bool
@@ -658,7 +661,6 @@ private struct MCPServerEditorDialog: View {
     @State private var saving = false
 
     @Environment(\.colorScheme) private var scheme
-    @Environment(\.colorSchemeContrast) private var contrast
 
     private var isNew: Bool { initialServer == nil }
     private var hasSavedSecret: Bool { initialServer?.oauthConfig.hasClientSecret == true && !clearExistingSecret }
@@ -681,7 +683,6 @@ private struct MCPServerEditorDialog: View {
         _preferLegacySSE = State(initialValue: initialServer?.preferLegacySSE ?? false)
         _headersText = State(initialValue: MCPConfigImporter.formatKeyValueLines(initialServer?.headers ?? [:], separator: ": "))
         let oauth = initialServer?.oauthConfig ?? .init()
-        _showAdvancedOAuth = State(initialValue: !oauth.isEmpty)
         _oauthClientID = State(initialValue: oauth.clientID ?? "")
         _oauthClientSecret = State(initialValue: "")
         _clearExistingSecret = State(initialValue: false)
@@ -700,17 +701,14 @@ private struct MCPServerEditorDialog: View {
             close: { if !saving { close() } }
         ) {
             ScrollView {
-                VStack(alignment: .leading, spacing: 12) {
-                    if isNew {
-                        presetBar
-                    }
-
+                VStack(alignment: .leading, spacing: 14) {
                     VStack(spacing: 0) {
                         cardRow {
                             SettingsTextField(
                                 NSLocalizedString("名称", comment: ""),
                                 text: $name,
-                                prompt: Text("Figma")
+                                prompt: Text(NSLocalizedString("输入服务名称", comment: ""))
+                                    .foregroundStyle(ThemeColor.kTextSubtlest)
                             )
                         }
                         cardSeparator
@@ -737,7 +735,8 @@ private struct MCPServerEditorDialog: View {
                                 SettingsTextField(
                                     NSLocalizedString("启动命令", comment: ""),
                                     text: $command,
-                                    prompt: Text("npx")
+                                    prompt: Text(verbatim: "npx")
+                                        .foregroundStyle(ThemeColor.kTextSubtlest)
                                 )
                             }
                             cardSeparator
@@ -745,7 +744,8 @@ private struct MCPServerEditorDialog: View {
                                 SettingsTextField(
                                     NSLocalizedString("命令参数", comment: ""),
                                     text: $argumentsText,
-                                    prompt: Text("-y @modelcontextprotocol/server-filesystem ~/Documents")
+                                    prompt: Text(verbatim: "-y @modelcontextprotocol/server-filesystem ~/Documents")
+                                        .foregroundStyle(ThemeColor.kTextSubtlest)
                                 )
                             }
                             cardSeparator
@@ -753,19 +753,20 @@ private struct MCPServerEditorDialog: View {
                                 SettingsTextField(
                                     NSLocalizedString("工作目录", comment: ""),
                                     text: $workingDirectory,
-                                    prompt: Text(NSLocalizedString("可选，留空使用默认目录", comment: ""))
+                                    prompt: Text(NSLocalizedString("可选", comment: ""))
+                                        .foregroundStyle(ThemeColor.kTextSubtlest)
                                 )
                             }
                             cardSeparator
                             cardRow {
                                 VStack(alignment: .leading, spacing: 6) {
-                                    Text(NSLocalizedString("环境变量（每行 KEY=VALUE，可选）", comment: ""))
+                                    Text(NSLocalizedString("环境变量", comment: ""))
                                         .font(.system(size: 13))
                                         .foregroundStyle(ThemeColor.kTextSubtle)
                                     SettingsMultilineTextEditor(
                                         text: $environmentText,
                                         isFocused: $envFocused,
-                                        placeholder: "API_KEY=your-token",
+                                        placeholder: "KEY=VALUE",
                                         accessibilityLabel: NSLocalizedString("环境变量", comment: ""),
                                         accessibilityIdentifier: "mcp-env-editor",
                                         minHeight: 72
@@ -781,7 +782,8 @@ private struct MCPServerEditorDialog: View {
                                 SettingsTextField(
                                     NSLocalizedString("服务地址", comment: ""),
                                     text: $url,
-                                    prompt: Text("https://mcp.figma.com/mcp")
+                                    prompt: Text(verbatim: "https://example.com/mcp")
+                                        .foregroundStyle(ThemeColor.kTextSubtlest)
                                 )
                             }
                             cardSeparator
@@ -792,13 +794,13 @@ private struct MCPServerEditorDialog: View {
                             cardSeparator
                             cardRow {
                                 VStack(alignment: .leading, spacing: 6) {
-                                    Text(NSLocalizedString("请求头（每行 Header: Value，可选；OAuth 服务通常留空）", comment: ""))
+                                    Text(NSLocalizedString("请求头", comment: ""))
                                         .font(.system(size: 13))
                                         .foregroundStyle(ThemeColor.kTextSubtle)
                                     SettingsMultilineTextEditor(
                                         text: $headersText,
                                         isFocused: $headersFocused,
-                                        placeholder: "Authorization: Bearer your-token",
+                                        placeholder: "Header: Value",
                                         accessibilityLabel: NSLocalizedString("请求头", comment: ""),
                                         accessibilityIdentifier: "mcp-headers-editor",
                                         minHeight: 72
@@ -808,49 +810,41 @@ private struct MCPServerEditorDialog: View {
                                     .settingsInputChrome(scheme: scheme, focused: headersFocused, cornerRadius: 10)
                                 }
                             }
-                            cardSeparator
-                            cardRow {
-                                VStack(alignment: .leading, spacing: 8) {
-                                    Button {
-                                        showAdvancedOAuth.toggle()
-                                    } label: {
-                                        HStack(spacing: 6) {
-                                            Image(mingCute: showAdvancedOAuth ? "chevron.down" : "chevron.right")
-                                                .resizable()
-                                                .scaledToFit()
-                                                .frame(width: 11, height: 11)
-                                                .foregroundStyle(ThemeColor.kTextSubtle)
-                                            Text(NSLocalizedString("OAuth 高级设置（可选）", comment: ""))
-                                                .font(.system(size: 13, weight: .medium))
-                                                .foregroundStyle(ThemeColor.kText)
-                                            Spacer()
-                                        }
-                                        .contentShape(Rectangle())
-                                    }
-                                    .buttonStyle(.pressless)
+                        }
+                    }
+                    .settingsCardSurface(cornerRadius: 12, style: .continuous)
 
-                                    if showAdvancedOAuth {
-                                        Text(NSLocalizedString("多数支持 OAuth 的 MCP 服务会自动发现并完成注册，无需填写以下内容；仅在服务不支持动态注册或需要自定义应用凭据时填写", comment: ""))
-                                            .font(.system(size: 12))
-                                            .foregroundStyle(ThemeColor.kTextSubtle)
-                                            .fixedSize(horizontal: false, vertical: true)
+                    if transport == .http {
+                        VStack(alignment: .leading, spacing: 8) {
+                            Text(NSLocalizedString("OAuth（可选）", comment: ""))
+                                .font(.system(size: 13, weight: .semibold))
+                                .foregroundStyle(ThemeColor.kTextSubtle)
+                                .padding(.horizontal, 4)
 
-                                        SettingsTextField(
-                                            "Client ID",
-                                            text: $oauthClientID,
-                                            prompt: Text(NSLocalizedString("可选，留空自动动态注册", comment: ""))
-                                        )
+                            VStack(spacing: 0) {
+                                cardRow {
+                                    SettingsTextField(
+                                        "Client ID",
+                                        text: $oauthClientID,
+                                        prompt: Text(NSLocalizedString("可选", comment: ""))
+                                            .foregroundStyle(ThemeColor.kTextSubtlest)
+                                    )
+                                }
+                                cardSeparator
+                                cardRow {
+                                    VStack(alignment: .leading, spacing: 6) {
                                         SettingsSecureField(
                                             "Client Secret",
                                             text: $oauthClientSecret,
                                             prompt: Text(hasSavedSecret
-                                                ? NSLocalizedString("已安全保存在钥匙串，留空保持不变", comment: "")
-                                                : NSLocalizedString("可选，将安全存入钥匙串", comment: ""))
+                                                ? NSLocalizedString("已保存，留空不变", comment: "")
+                                                : NSLocalizedString("可选", comment: ""))
+                                                .foregroundStyle(ThemeColor.kTextSubtlest)
                                         )
                                         if hasSavedSecret {
                                             HStack {
                                                 Spacer()
-                                                Button(NSLocalizedString("清除已保存的 Client Secret", comment: "")) {
+                                                Button(NSLocalizedString("清除密钥", comment: "")) {
                                                     clearExistingSecret = true
                                                     oauthClientSecret = ""
                                                 }
@@ -859,23 +853,30 @@ private struct MCPServerEditorDialog: View {
                                                 .foregroundStyle(ThemeColor.kTextNegative)
                                             }
                                         }
-                                        SettingsTextField(
-                                            NSLocalizedString("授权范围 (Scopes)", comment: ""),
-                                            text: $oauthScopesText,
-                                            prompt: Text(NSLocalizedString("可选，空格分隔，如 mcp:connect", comment: ""))
-                                        )
-                                        SettingsTextField(
-                                            NSLocalizedString("回调端口", comment: ""),
-                                            text: $oauthCallbackPortText,
-                                            prompt: Text(NSLocalizedString("可选，留空自动分配本地端口", comment: ""))
-                                        )
                                     }
                                 }
+                                cardSeparator
+                                cardRow {
+                                    SettingsTextField(
+                                        "Scopes",
+                                        text: $oauthScopesText,
+                                        prompt: Text(NSLocalizedString("可选，空格分隔", comment: ""))
+                                            .foregroundStyle(ThemeColor.kTextSubtlest)
+                                    )
+                                }
+                                cardSeparator
+                                cardRow {
+                                    SettingsTextField(
+                                        NSLocalizedString("回调端口", comment: ""),
+                                        text: $oauthCallbackPortText,
+                                        prompt: Text(NSLocalizedString("可选", comment: ""))
+                                            .foregroundStyle(ThemeColor.kTextSubtlest)
+                                    )
+                                }
                             }
+                            .settingsCardSurface(cornerRadius: 12, style: .continuous)
                         }
                     }
-                    .settingsCardSurface(cornerRadius: 12, style: .continuous)
-                    .disabled(saving)
 
                     if let errorMessage {
                         Text(errorMessage)
@@ -884,44 +885,11 @@ private struct MCPServerEditorDialog: View {
                             .fixedSize(horizontal: false, vertical: true)
                     }
                 }
+                .disabled(saving)
             }
-            .frame(maxHeight: 480)
+            .frame(maxHeight: 460)
         }
         .labeledContentStyle(SettingsLabelStyle())
-    }
-
-    private var presetBar: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text(NSLocalizedString("快速填入常用服务", comment: ""))
-                .font(.system(size: 12.5))
-                .foregroundStyle(ThemeColor.kTextSubtle)
-            HStack(spacing: 8) {
-                ForEach(MCPServerPreset.builtIn) { preset in
-                    Button {
-                        name = preset.name
-                        transport = preset.transport
-                        url = preset.url ?? ""
-                        command = preset.command ?? ""
-                        argumentsText = MCPConfigImporter.formatArguments(preset.arguments)
-                        preferLegacySSE = false
-                    } label: {
-                        Text(preset.name)
-                            .font(.system(size: 12, weight: .medium))
-                            .foregroundStyle(ThemeColor.kText)
-                            .padding(.horizontal, 10)
-                            .padding(.vertical, 5)
-                            .background(SolidWindowPalette.settingsButtonBackground(scheme), in: Capsule())
-                            .overlay {
-                                Capsule()
-                                    .strokeBorder(SolidWindowPalette.settingsButtonBorder(scheme, contrast: contrast), lineWidth: 1)
-                                    .allowsHitTesting(false)
-                            }
-                    }
-                    .buttonStyle(.pressless)
-                }
-                Spacer(minLength: 0)
-            }
-        }
     }
 
     private var cardSeparator: some View {
@@ -1014,12 +982,12 @@ private struct MCPJSONImportDialog: View {
     private static let placeholderSnippet = """
     {
       "mcpServers": {
-        "figma": {
-          "url": "https://mcp.figma.com/mcp"
+        "example-remote": {
+          "url": "https://example.com/mcp"
         },
-        "context7": {
+        "example-local": {
           "command": "npx",
-          "args": ["-y", "@upstash/context7-mcp"]
+          "args": ["-y", "@modelcontextprotocol/server-filesystem", "/path/to/dir"]
         }
       }
     }
@@ -1036,10 +1004,9 @@ private struct MCPJSONImportDialog: View {
             close: { if !importing { close() } }
         ) {
             VStack(alignment: .leading, spacing: 10) {
-                Text(NSLocalizedString("粘贴标准 mcpServers JSON，兼容 Claude Desktop、Cursor 与 VS Code 格式", comment: ""))
+                Text(NSLocalizedString("粘贴 mcpServers JSON 配置", comment: ""))
                     .font(.system(size: 13))
                     .foregroundStyle(ThemeColor.kTextSubtle)
-                    .fixedSize(horizontal: false, vertical: true)
 
                 SettingsMultilineTextEditor(
                     text: $rawJSON,

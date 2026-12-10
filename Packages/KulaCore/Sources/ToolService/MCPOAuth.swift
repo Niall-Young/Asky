@@ -202,9 +202,9 @@ public struct MCPAuthChallengeError: LocalizedError, Sendable, Equatable {
         } else if let desc = challenge?.errorDescription, !desc.isEmpty {
             self.detail = desc
         } else if statusCode == 403 {
-            self.detail = CoreLocalization.text("该 MCP 服务需要重新授权更大权限，请在「设置 › MCP」中重新登录")
+            self.detail = CoreLocalization.text("该 MCP 服务需要重新登录授权")
         } else {
-            self.detail = CoreLocalization.text("该 MCP 服务需要登录授权，请在「设置 › MCP」中点击登录授权")
+            self.detail = CoreLocalization.text("该 MCP 服务需要登录授权")
         }
     }
 
@@ -1306,7 +1306,7 @@ public actor MCPOAuthCoordinator {
         guard let registrationEndpoint = discovery.authorizationServer.registrationEndpoint else {
             throw ToolError(
                 .permissionDenied,
-                CoreLocalization.text("该 MCP 服务不支持自动动态注册，请在编辑窗口的「OAuth 高级设置」中填写 Client ID")
+                CoreLocalization.text("该服务不支持自动注册，请填写自有 Client ID")
             )
         }
 
@@ -1377,7 +1377,7 @@ public actor MCPOAuthCoordinator {
         if http.statusCode == 403 {
             throw ToolError(
                 .permissionDenied,
-                CoreLocalization.text("该 MCP 服务拒绝了自动客户端注册（可能仅开放给白名单客户端）；可在 OAuth 高级设置中填写自有 Client ID，或改用本地桌面版 MCP")
+                CoreLocalization.text("该服务拒绝了自动客户端注册，请填写自有 Client ID")
             )
         }
         guard (200..<300).contains(http.statusCode) else {

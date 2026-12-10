@@ -546,12 +546,12 @@
 "本地 OAuth 回调端口 %d 已被占用，请更换端口后重试" = "Local OAuth callback port %d is already in use; choose another port and retry";
 "等待 MCP SSE 端点超时" = "Timed out waiting for MCP SSE endpoint";
 "等待浏览器授权超时，请重试" = "Timed out waiting for browser authorization, please try again";
-"该 MCP 服务不支持自动动态注册，请在编辑窗口的「OAuth 高级设置」中填写 Client ID" = "This MCP server does not support dynamic registration; enter a Client ID under Advanced OAuth Settings";
+"该服务不支持自动注册，请填写自有 Client ID" = "This server does not support automatic registration; enter your own Client ID";
 "该 MCP 服务不支持读取资源" = "This MCP server does not support reading resources";
-"该 MCP 服务拒绝了自动客户端注册（可能仅开放给白名单客户端）；可在 OAuth 高级设置中填写自有 Client ID，或改用本地桌面版 MCP" = "This MCP server rejected dynamic client registration (it may restrict registration to allowlisted clients); provide your own Client ID in Advanced OAuth Settings or use its local desktop MCP";
+"该服务拒绝了自动客户端注册，请填写自有 Client ID" = "This server rejected automatic client registration; enter your own Client ID";
 "该 MCP 服务未启用或已删除" = "This MCP server is disabled or has been removed";
-"该 MCP 服务需要登录授权，请在「设置 › MCP」中点击登录授权" = "This MCP server requires sign-in; open Settings › MCP and click Sign In";
-"该 MCP 服务需要重新授权更大权限，请在「设置 › MCP」中重新登录" = "This MCP server requires additional scopes; open Settings › MCP and sign in again";
+"该 MCP 服务需要登录授权" = "This MCP server requires sign-in";
+"该 MCP 服务需要重新登录授权" = "This MCP server requires signing in again";
 "请填写 MCP 服务名称" = "Please enter an MCP server name";
 "请填写有效的 http 或 https 服务地址" = "Please enter a valid http or https server URL";
 "请填写本地启动命令" = "Please enter a local startup command";

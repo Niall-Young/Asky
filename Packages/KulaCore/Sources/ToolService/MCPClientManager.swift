@@ -330,7 +330,7 @@ public actor MCPClientManager {
             await session.close()
             if let refreshedIndex = records.firstIndex(where: { $0.id == id }) {
                 records[refreshedIndex].requiresAuth = true
-                records[refreshedIndex].lastError = authErr.localizedDescription
+                records[refreshedIndex].lastError = nil
                 save()
             }
             throw authErr

@@ -394,65 +394,6 @@ public struct MCPServerConfig: Codable, Sendable, Hashable, Identifiable {
     }
 }
 
-/// Curated presets for quick one-click setup of popular MCP servers.
-public struct MCPServerPreset: Sendable, Identifiable, Equatable {
-    public let id: String
-    public let name: String
-    public let transport: MCPServerTransport
-    public let url: String?
-    public let command: String?
-    public let arguments: [String]
-    public let requiresOAuthHint: Bool
-
-    public static let builtIn: [MCPServerPreset] = [
-        MCPServerPreset(
-            id: "figma",
-            name: "Figma",
-            transport: .http,
-            url: "https://mcp.figma.com/mcp",
-            command: nil,
-            arguments: [],
-            requiresOAuthHint: true
-        ),
-        MCPServerPreset(
-            id: "figma-desktop",
-            name: "Figma Desktop",
-            transport: .http,
-            url: "http://127.0.0.1:3845/mcp",
-            command: nil,
-            arguments: [],
-            requiresOAuthHint: false
-        ),
-        MCPServerPreset(
-            id: "linear",
-            name: "Linear",
-            transport: .http,
-            url: "https://mcp.linear.app/mcp",
-            command: nil,
-            arguments: [],
-            requiresOAuthHint: true
-        ),
-        MCPServerPreset(
-            id: "notion",
-            name: "Notion",
-            transport: .http,
-            url: "https://mcp.notion.com/mcp",
-            command: nil,
-            arguments: [],
-            requiresOAuthHint: true
-        ),
-        MCPServerPreset(
-            id: "context7",
-            name: "Context7",
-            transport: .http,
-            url: "https://mcp.context7.com/mcp",
-            command: nil,
-            arguments: [],
-            requiresOAuthHint: false
-        ),
-    ]
-}
-
 /// Deterministic, LLM-safe naming and JSON Schema normalization for MCP tools.
 public enum MCPToolNaming {
     public static let maxExposedLength = 64
