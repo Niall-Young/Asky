@@ -1826,10 +1826,8 @@ private struct SentDogEarNoteCard: View {
     let snippet: MessagePastedText
     let accentColor: Color
     let compact: Bool
-    @State private var hovering = false
     @State private var showingPopover = false
     @Environment(\.colorScheme) private var colorScheme
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var trimmed: String {
         snippet.text.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -1889,10 +1887,7 @@ private struct SentDogEarNoteCard: View {
                 .frame(width: dogEarSize, height: dogEarSize)
         }
         .overlay(shape.strokeBorder(colorScheme == .dark ? .white.opacity(0.12) : .black.opacity(0.09), lineWidth: 0.75))
-        .offset(y: compact ? 0 : (hovering ? -1.5 : 0))
-        .animation(reduceMotion ? nil : .spring(response: 0.26, dampingFraction: 0.82), value: hovering)
         .contentShape(shape)
-        .onHover { hovering = $0 }
         .onTapGesture { showingPopover = true }
         .popover(isPresented: $showingPopover, arrowEdge: .leading) {
             PastedTextPreviewPopover(snippet: snippet)
