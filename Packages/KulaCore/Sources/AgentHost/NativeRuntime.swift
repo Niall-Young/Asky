@@ -32,9 +32,10 @@ public final class NativeRuntime: RuntimeProcess, Sendable {
     static let maxPreToolNarrationCharacters = 140
 
     /// Pre-tool text becomes a permanent visible bubble in the transcript before the final reply.
-    /// Restrict it to a single brief transition before slow/external/write tools (or an initial
-    /// mid-run follow-up handoff) so fast local lookups and premature drafts never produce
-    /// duplicate or contradictory assistant bubbles in one turn.
+    /// Restrict it to a single brief transition on the initial round before slow/external/write tools
+    /// (or an initial mid-run follow-up handoff) so fast local lookups, mid-chain follow-up tool calls
+    /// (e.g. "再查一下…"), and premature drafts never produce orphaned, duplicate, or contradictory
+    /// assistant bubbles in one turn.
     static func shouldEmitPreToolNarration(
         narration: String,
         calls: [JSONValue],
@@ -44,7 +45,8 @@ public final class NativeRuntime: RuntimeProcess, Sendable {
         alreadyEmitted: Bool
     ) -> Bool {
         let trimmed = narration.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty,
+        guard isInitialRound,
+              !trimmed.isEmpty,
               !alreadyEmitted,
               !trimmed.contains("\n\n"),
               !trimmed.contains("```"),
@@ -55,7 +57,7 @@ public final class NativeRuntime: RuntimeProcess, Sendable {
             .compactMap { $0["function"]?["name"]?.stringValue }
             .filter { $0 != "ask_user" }
         guard !executableNames.isEmpty else { return false }
-        if isMidRunFollowUp && isInitialRound {
+        if isMidRunFollowUp {
             return true
         }
         return executableNames.contains { name in
@@ -401,19 +403,24 @@ private actor NativeAgentEngine {
                     events.yield(message)
                     state(id, .completed, file: file); return
                 }
-                messages.append(response.message)
-                file = try await storage.save(sessionID: request.sessionID, messages: messages)
                 let narration = AgentMessageSplit.strippingMarkers(
                     NativeReplyImages.removing(Set(NativeReplyImages.images(in: response.text).map(\.url)), from: response.text)
                 )
-                if NativeRuntime.shouldEmitPreToolNarration(
+                let emitNarration = NativeRuntime.shouldEmitPreToolNarration(
                     narration: narration,
                     calls: response.calls,
                     catalogue: catalogue,
                     isMidRunFollowUp: isMidRunFollowUp,
                     isInitialRound: isInitialRound,
                     alreadyEmitted: emittedPreToolNarration
-                ) {
+                )
+                var recordedResponse = response
+                // Only keep text in assistant history if it was actually shown to the user;
+                // otherwise later rounds assume the user already saw suppressed narration.
+                recordedResponse.text = emitNarration ? narration : ""
+                messages.append(recordedResponse.message)
+                file = try await storage.save(sessionID: request.sessionID, messages: messages)
+                if emitNarration {
                     emittedPreToolNarration = true
                     events.yield(try checkedFrame(["type": "textDelta", "taskID": .string(id), "text": .string(narration)]))
                 }

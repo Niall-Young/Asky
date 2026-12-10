@@ -585,7 +585,11 @@ private func host(root: URL, script: ModelScript, tools: [ToolDefinition] = [],
         #expect(events.contains { if case .textDelta = $0 { return true }; return false })
         #expect(events.filter { if case .toolCall = $0 { return true }; return false }.count == 2)
         let history = try await AgentSessionStorage(root: root).load(sessionID: "s", legacyPath: nil)
-        #expect(history.contains { $0["content"]?.stringValue == texts[0] })
+        #expect(history.contains { $0["content"]?.stringValue == texts[2] })
+        #expect(!history.contains { $0["content"]?.stringValue == texts[0] })
+        #expect(!history.contains { $0["content"]?.stringValue == texts[1] })
+        let assistantToolTurns = history.filter { $0["role"] == "assistant" && !($0["tool_calls"]?.arrayValue ?? []).isEmpty }
+        #expect(assistantToolTurns.count == 2)
         await agent.shutdown()
     }
 
@@ -1130,6 +1134,52 @@ server.serve_forever()
         #expect(!deltas.contains(premature), "Fast local read must not publish premature pre-tool text as a visible bubble")
         #expect(deltas == [finalReply])
         #expect(messages == [finalReply])
+        let requests = await script.requests
+        try #require(requests.count == 2)
+        let continuationMessages = try #require(requests[1]["messages"]?.arrayValue)
+        let assistantToolTurn = try #require(continuationMessages.first { $0["role"] == "assistant" && !($0["tool_calls"]?.arrayValue ?? []).isEmpty })
+        #expect(assistantToolTurn["content"] == .string(""), "Suppressed pre-tool text must not remain in model history as if shown to the user")
+    }
+
+    @Test func suppressesContinuationPreToolNarrationAfterSilentOrSuppressedInitialRound() async throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let continuationNarration = "再查一下他是在回应谁。"
+        let finalReply = "他是在回应关于 AI 治理的批评。"
+        let script = ModelScript([
+            NativeCompletion(text: "", calls: [call("web_read_page", id: "c1")]),
+            NativeCompletion(text: continuationNarration, calls: [call("web_search", id: "c2")]),
+            NativeCompletion(text: finalReply)
+        ])
+        let webSearch = ToolDefinition(name: "web_search", summary: "search", source: .web, effect: .read, confirmation: .never, externallyExposable: false)
+        let webRead = ToolDefinition(name: "web_read_page", summary: "read", source: .web, effect: .read, confirmation: .never, externallyExposable: false)
+        let agent = host(root: root, script: script, tools: [webSearch, webRead]) {
+            ExecutionResult(requestID: $0.requestID, status: .completed, output: ["ok": true])
+        }
+        let events = await collect(agent, AgentRequest(sessionID: "s", taskID: "t", text: "这条推文说了什么"))
+        await agent.shutdown()
+
+        let deltas = events.compactMap { event -> String? in if case .textDelta(_, let text) = event { return text }; return nil }
+        #expect(!deltas.contains(continuationNarration), "Continuation-round narration after a silent initial round must not appear as an orphaned first bubble")
+        #expect(deltas == [finalReply])
+
+        let requests = await script.requests
+        try #require(requests.count == 3)
+        let finalRequestMessages = try #require(requests[2]["messages"]?.arrayValue)
+        let assistantToolTurns = finalRequestMessages.filter { $0["role"] == "assistant" && !($0["tool_calls"]?.arrayValue ?? []).isEmpty }
+        #expect(assistantToolTurns.count == 2)
+        #expect(assistantToolTurns.allSatisfy { $0["content"] == .string("") })
+
+        #expect(!NativeRuntime.shouldEmitPreToolNarration(
+            narration: continuationNarration,
+            calls: [call("web_search")],
+            catalogue: [webSearch],
+            isMidRunFollowUp: false,
+            isInitialRound: false,
+            alreadyEmitted: false
+        ))
+        #expect(NativeAgentPrompt.runtimeProtocolPrompt.contains("工具调用过程对用户不可见"))
+        #expect(NativeAgentPrompt.runtimeProtocolPrompt.contains("首轮之后的任何续查/多步工具调用一律静默执行"))
     }
 
     @Test func emitsAtMostOneBriefPreToolNarrationForSlowOrWriteTools() async throws {
@@ -1153,6 +1203,9 @@ server.serve_forever()
 
         let deltas = events.compactMap { event -> String? in if case .textDelta(_, let text) = event { return text }; return nil }
         #expect(deltas == [first, finalReply])
+        let history = try await AgentSessionStorage(root: root).load(sessionID: "s", legacyPath: nil)
+        #expect(history.contains { $0["content"]?.stringValue == first }, "Emitted initial pre-tool narration stays in history")
+        #expect(!history.contains { $0["content"]?.stringValue == second }, "Suppressed continuation narration must not stay in history")
 
         let writeTool = ToolDefinition(name: "messages_prepare_draft", summary: "draft", source: .messages, effect: .write, confirmation: .explicitDirectOtherwiseConfirm, externallyExposable: true)
         #expect(NativeRuntime.shouldEmitPreToolNarration(
