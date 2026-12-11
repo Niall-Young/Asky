@@ -1899,12 +1899,6 @@ private struct SentDogEarNoteCard: View {
                 .frame(width: dogEarSize, height: dogEarSize)
         }
         .overlay(shape.strokeBorder(colorScheme == .dark ? .white.opacity(0.12) : .black.opacity(0.09), lineWidth: 0.75))
-        .shadow(
-            color: SolidWindowPalette.sentNoteCardShadow(colorScheme),
-            radius: compact ? 5 : 7,
-            x: 0,
-            y: compact ? 1 : 2
-        )
         .contentShape(shape)
         .onTapGesture { showingPopover = true }
         .popover(isPresented: $showingPopover, arrowEdge: .leading) {

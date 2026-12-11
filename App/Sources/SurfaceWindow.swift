@@ -800,12 +800,6 @@ enum SolidWindowPalette {
         scheme == .dark ? gray(0x30) : gray(0xFF)
     }
 
-    /// Whisper-light drop shadow that lifts sent note cards off the chat canvas in light mode;
-    /// dark mode stays flat because the fill already separates from the canvas.
-    static func sentNoteCardShadow(_ scheme: ColorScheme) -> Color {
-        scheme == .dark ? Color.clear : Color.black.opacity(0.07)
-    }
-
     // MARK: - Generated File Cards
 
     /// Soft lifted preview surface inside generated file cards (`backgroundPrimarySubtle` over `chatBubble`):
