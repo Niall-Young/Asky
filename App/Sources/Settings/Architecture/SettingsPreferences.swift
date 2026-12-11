@@ -57,6 +57,7 @@ struct SettingsPreferences: Codable, Equatable, Sendable {
     var windowCommandHotKeys: [String: LauncherActionShortcut] = [:]
     var disabledWindowCommands: Set<String> = []
     var windowCommandAliases: [String: String] = [:]
+    var windowRooms: [WindowRoom] = []
     /// Built-in native macOS system actions & toggles (enabled by default; zero background polling).
     var systemActionsEnabled = true
     var disabledSystemActions: Set<String> = []
@@ -117,6 +118,27 @@ struct SettingsPreferences: Codable, Equatable, Sendable {
 
     func windowCommandAlias(_ command: WindowTilingCommandID) -> String {
         windowCommandAliases[command.rawValue] ?? ""
+    }
+
+    func windowRoom(id: UUID) -> WindowRoom? {
+        windowRooms.first { $0.id == id }
+    }
+
+    func windowRoomHotKey(for roomID: UUID) -> LauncherActionShortcut? {
+        guard let spec = windowRoom(id: roomID)?.hotKey else { return nil }
+        return LauncherActionShortcut(code: spec.code, modifiers: spec.modifiers, label: spec.label)
+    }
+
+    mutating func upsertWindowRoom(_ room: WindowRoom) {
+        if let index = windowRooms.firstIndex(where: { $0.id == room.id }) {
+            windowRooms[index] = room
+        } else {
+            windowRooms.append(room)
+        }
+    }
+
+    mutating func removeWindowRoom(id: UUID) {
+        windowRooms.removeAll { $0.id == id }
     }
 
     func isSystemActionEnabled(_ action: SystemActionID) -> Bool {
@@ -212,6 +234,7 @@ struct SettingsPreferences: Codable, Equatable, Sendable {
         windowCommandHotKeys = try c.decodeIfPresent([String: LauncherActionShortcut].self, forKey: .windowCommandHotKeys) ?? [:]
         disabledWindowCommands = try c.decodeIfPresent(Set<String>.self, forKey: .disabledWindowCommands) ?? []
         windowCommandAliases = try c.decodeIfPresent([String: String].self, forKey: .windowCommandAliases) ?? [:]
+        windowRooms = try c.decodeIfPresent([WindowRoom].self, forKey: .windowRooms) ?? []
         systemActionsEnabled = try c.decodeIfPresent(Bool.self, forKey: .systemActionsEnabled) ?? d.systemActionsEnabled
         disabledSystemActions = try c.decodeIfPresent(Set<String>.self, forKey: .disabledSystemActions) ?? []
         systemActionAliases = try c.decodeIfPresent([String: String].self, forKey: .systemActionAliases) ?? [:]

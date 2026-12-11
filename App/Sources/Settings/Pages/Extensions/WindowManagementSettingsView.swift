@@ -10,6 +10,10 @@ struct WindowManagementSettingsView: View {
     let onBack: () -> Void
     @State private var chosenPreset = ""
     @State private var accessibilityState: PermissionState?
+    @State private var captureDialogPresented = false
+    @State private var editorDialogPresented = false
+    @State private var editingRoom: WindowRoom?
+    @State private var lastHandledCaptureNonce: UInt64 = 0
     @Environment(\.colorScheme) private var scheme
 
     private var enabled: Bool { app.preferences.windowManagementEnabled }
@@ -47,13 +51,33 @@ struct WindowManagementSettingsView: View {
 
                     Toggle(isOn: $app.preferences.windowManagementShowInLauncher) {
                         SettingsRowLabel(
-                            title: NSLocalizedString("在启动器中显示分屏指令", comment: ""),
-                            subtitle: NSLocalizedString("开启后可在快速搜索中按名称或拼音触发分屏操作", comment: "")
+                            title: NSLocalizedString("在启动器中显示分屏与场景指令", comment: ""),
+                            subtitle: NSLocalizedString("开启后可在快速搜索中按名称或拼音触发分屏操作与多窗口场景", comment: "")
                         )
                     }
                     .disabled(!enabled)
                     .opacity(enabled ? 1 : 0.5)
                 }
+
+                WindowRoomsSection(
+                    app: app,
+                    enabled: enabled,
+                    onCaptureNew: { captureDialogPresented = true },
+                    onCreateManual: {
+                        editingRoom = nil
+                        editorDialogPresented = true
+                    },
+                    onEdit: { room in
+                        editingRoom = room
+                        editorDialogPresented = true
+                    },
+                    onRestore: { room in
+                        Task { await restoreRoomFromSettings(room) }
+                    },
+                    onDelete: { room in
+                        Task { await confirmDeleteRoom(room) }
+                    }
+                )
 
                 Section(NSLocalizedString("分屏指令与快捷键", comment: "")) {
                     SettingsNavigationRow(
@@ -155,9 +179,40 @@ struct WindowManagementSettingsView: View {
                 .opacity(enabled ? 1 : 0.5)
             }
         }
+        .settingsDialog(isPresented: captureDialogPresented) {
+            WindowRoomCaptureDialog(
+                app: app,
+                onSave: { room in
+                    app.preferences.upsertWindowRoom(room)
+                    captureDialogPresented = false
+                    app.settingsToast.showSuccess(
+                        String(format: NSLocalizedString("已保存场景「%@」", comment: ""), room.name)
+                    )
+                },
+                close: { captureDialogPresented = false }
+            )
+        }
+        .settingsDialog(isPresented: editorDialogPresented) {
+            WindowRoomEditorDialog(
+                app: app,
+                initial: editingRoom,
+                onSave: { room in
+                    app.preferences.upsertWindowRoom(room)
+                    editorDialogPresented = false
+                    app.settingsToast.showSuccess(
+                        String(format: NSLocalizedString("已保存场景「%@」", comment: ""), room.name)
+                    )
+                },
+                close: { editorDialogPresented = false }
+            )
+        }
         .task {
             if let current = matchingPreset { chosenPreset = current.rawValue }
             await refreshAccessibility()
+            consumePendingCaptureIfNeeded()
+        }
+        .onChange(of: app.pendingWindowRoomCaptureNonce) { _, _ in
+            consumePendingCaptureIfNeeded()
         }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             Task { await refreshAccessibility() }
@@ -165,6 +220,49 @@ struct WindowManagementSettingsView: View {
         .onReceive(NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification)) { _ in
             Task { await refreshAccessibility() }
         }
+    }
+
+    private func consumePendingCaptureIfNeeded() {
+        let nonce = app.pendingWindowRoomCaptureNonce
+        guard nonce != 0, nonce != lastHandledCaptureNonce else { return }
+        lastHandledCaptureNonce = nonce
+        if enabled {
+            captureDialogPresented = true
+        }
+    }
+
+    private func restoreRoomFromSettings(_ room: WindowRoom) async {
+        do {
+            let report = try await ToolService.restoreWindowRoom(room, options: app.preferences.windowTilingOptions)
+            let message = WindowRoomHUD.summaryMessage(for: report)
+            if report.hasWarnings {
+                app.settingsToast.show(message, kind: .neutral)
+            } else {
+                app.settingsToast.showSuccess(message)
+            }
+        } catch WindowSearchError.accessibility {
+            PermissionAuthorizationWindow.shared.show(.accessibility, colorScheme: scheme)
+        } catch {
+            app.settingsToast.showError(
+                String(format: NSLocalizedString("无法恢复场景「%@」", comment: ""), room.name)
+            )
+        }
+    }
+
+    private func confirmDeleteRoom(_ room: WindowRoom) async {
+        let alert = AppDialog.make()
+        alert.messageText = String(format: NSLocalizedString("删除场景「%@」？", comment: ""), room.name)
+        alert.informativeText = NSLocalizedString("删除后无法恢复，场景关联的全局快捷键也会同时解除", comment: "")
+        let confirm = alert.addButton(withTitle: NSLocalizedString("删除", comment: ""))
+        confirm.hasDestructiveAction = true
+        confirm.keyEquivalent = "\r"
+        alert.addButton(withTitle: NSLocalizedString("取消", comment: "")).keyEquivalent = "\u{1b}"
+        guard await AppDialog.present(alert) == .alertFirstButtonReturn else { return }
+        app.preferences.removeWindowRoom(id: room.id)
+        app.windowRoomHotKeyErrors.removeValue(forKey: room.id)
+        app.settingsToast.showSuccess(
+            String(format: NSLocalizedString("已删除场景「%@」", comment: ""), room.name)
+        )
     }
 
     private func refreshAccessibility() async {

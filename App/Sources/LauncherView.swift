@@ -949,7 +949,8 @@ private struct ResultList: View {
                                     ResultRow(result: r, selected: i == model.selection, keyword: model.keyword(for: r),
                                               shortcutBadge: model.windowCommandShortcutLabel(for: r),
                                               terminalApplication: model.terminalApplication,
-                                              applicationIconPath: model.windowApplicationPath(for: r))
+                                              applicationIconPath: model.windowApplicationPath(for: r),
+                                              windowRoomIconSymbol: model.windowRoomIconSymbol(for: r))
                                 }
                             }
                             .buttonStyle(.pressless)
@@ -1026,6 +1027,9 @@ private struct ResultList: View {
         if result.target.kind == "search-command", result.target.identifier == "colorPicker" { return NSLocalizedString("取色", comment: "") }
         if result.target.kind == "window-command" {
             return NSLocalizedString("窗口分屏", comment: "")
+        }
+        if result.target.kind == "window-room" || result.target.kind == "window-room-capture" {
+            return NSLocalizedString("窗口场景", comment: "")
         }
         if result.target.kind == "search-command", ["windowPreviousDisplay", "windowNextDisplay"].contains(result.target.identifier) {
             return NSLocalizedString("窗口", comment: "")
@@ -1147,6 +1151,7 @@ private struct ResultRow: View {
     var shortcutBadge: String? = nil
     var terminalApplication = LauncherTerminalApplication.system
     var applicationIconPath: String?
+    var windowRoomIconSymbol: String? = nil
     @State private var loaded: Loaded?
 
     private struct Loaded {
@@ -1155,7 +1160,7 @@ private struct ResultRow: View {
     }
 
     private var artworkRequest: LauncherArtworkRequest? {
-        if result.target.kind.hasPrefix("plugin-") || result.target.kind == "search-command" || result.target.kind == "window-command" || result.target.kind == "system-action" || QuitAskyCommand.isResult(result) { return nil }
+        if result.target.kind.hasPrefix("plugin-") || result.target.kind == "search-command" || result.target.kind == "window-command" || result.target.kind == "window-room" || result.target.kind == "window-room-capture" || result.target.kind == "system-action" || QuitAskyCommand.isResult(result) { return nil }
         if result.target.kind == "application-window", let applicationIconPath, !applicationIconPath.isEmpty {
             return .file(path: applicationIconPath)
         }
@@ -1190,7 +1195,7 @@ private struct ResultRow: View {
             icon.frame(width: LauncherLayout.rowIconSize, height: LauncherLayout.rowIconSize)
             Text(keyword == nil ? result.title : result.title.components(separatedBy: "：").first ?? result.title)
                 .font(.system(size: 14)).lineLimit(1)
-                .truncationMode(result.source == .file ? .middle : .tail)
+                .truncationMode((result.source == .file || result.target.kind == "window-room") ? .middle : .tail)
                 .foregroundStyle(ThemeColor.kText)
                 .layoutPriority(1)
             if let keyword {
@@ -1226,6 +1231,14 @@ private struct ResultRow: View {
         if result.target.kind.hasPrefix("plugin-") { return NSLocalizedString("插件", tableName: "Plugins", comment: "") }
         if result.target.kind == "window-command" {
             return NSLocalizedString("窗口分屏", tableName: "Launcher", comment: "Result type")
+        }
+        if result.target.kind == "window-room" {
+            return result.subtitle.isEmpty
+                ? NSLocalizedString("窗口场景", comment: "")
+                : result.subtitle
+        }
+        if result.target.kind == "window-room-capture" {
+            return NSLocalizedString("窗口场景", comment: "")
         }
         if result.target.kind == "system-action" {
             return result.subtitle.isEmpty
@@ -1263,6 +1276,8 @@ private struct ResultRow: View {
         } else if result.target.kind == "window-command",
                   let cmd = WindowTilingCatalog.command(rawValue: result.target.identifier) {
             LauncherFunctionIcon(kind: .windowTiling(cmd.sfSymbol))
+        } else if result.target.kind == "window-room" || result.target.kind == "window-room-capture" {
+            LauncherFunctionIcon(kind: .windowTiling(windowRoomIconSymbol ?? WindowRoom.defaultIconSymbol))
         } else if result.target.kind == "system-action",
                   let action = SystemActionCatalog.action(rawValue: result.target.identifier) {
             LauncherFunctionIcon(kind: .systemAction(action.sfSymbol, action.group))
@@ -1314,6 +1329,8 @@ private struct ResultRow: View {
             } else if result.target.kind == "window-command",
                   let cmd = WindowTilingCatalog.command(rawValue: result.target.identifier) {
             LauncherFunctionIcon(kind: .windowTiling(cmd.sfSymbol))
+        } else if result.target.kind == "window-room" || result.target.kind == "window-room-capture" {
+            LauncherFunctionIcon(kind: .windowTiling(windowRoomIconSymbol ?? WindowRoom.defaultIconSymbol))
         } else if result.target.kind == "system-action",
                   let action = SystemActionCatalog.action(rawValue: result.target.identifier) {
             LauncherFunctionIcon(kind: .systemAction(action.sfSymbol, action.group))

@@ -76,6 +76,7 @@ enum ShortcutBindingID: Hashable, Sendable {
     case global(GlobalHotKeySlot)
     case quickActions
     case windowCommand(WindowTilingCommandID)
+    case windowRoom(UUID)
     case local(LocalShortcutAction)
 }
 
@@ -107,17 +108,26 @@ struct ShortcutCoordinator {
             return NSLocalizedString("AI 快捷动作", comment: "")
         }
 
-        // 2. Check window management global hotkeys (always check when editing a window command;
+        // 2. Check window management global hotkeys & Rooms (always check when editing a window command/room;
         //    otherwise check while window management is enabled).
         let checkWindowCommands: Bool = {
-            if case .windowCommand = target { return true }
-            return preferences.windowManagementEnabled
+            switch target {
+            case .windowCommand, .windowRoom: return true
+            default: return preferences.windowManagementEnabled
+            }
         }()
         if checkWindowCommands {
             for command in WindowTilingCommandID.allCases {
                 if case .windowCommand(let current) = target, current == command { continue }
                 if let bound = preferences.windowHotKey(for: command), bound.hasSameKeys(as: candidate) {
                     return NSLocalizedString(WindowTilingCatalog.command(command).titleKey, comment: "")
+                }
+            }
+            for room in preferences.windowRooms {
+                if case .windowRoom(let currentID) = target, currentID == room.id { continue }
+                if let spec = room.hotKey,
+                   LauncherActionShortcut(code: spec.code, modifiers: spec.modifiers, label: spec.label).hasSameKeys(as: candidate) {
+                    return room.name
                 }
             }
         }
@@ -131,7 +141,7 @@ struct ShortcutCoordinator {
             }) {
                 return NSLocalizedString(match.title, comment: "")
             }
-        case .global, .quickActions, .windowCommand:
+        case .global, .quickActions, .windowCommand, .windowRoom:
             if let match = LocalShortcutAction.allCases.first(where: {
                 preferences.shortcut($0).hasSameKeys(as: candidate)
             }) {
@@ -223,6 +233,37 @@ struct ShortcutCoordinator {
     }
 
     @discardableResult
+    func applyWindowRoomHotKey(_ roomID: UUID, code: UInt32, modifiers: UInt32, label: String) -> HotKeyApplyResult {
+        if let conflict = conflictMessage(for: .windowRoom(roomID), code: code, modifiers: modifiers) {
+            return .rejected(conflict)
+        }
+        guard app.onWindowRoomHotKeyChange?(roomID, code, modifiers) == true else {
+            return .rejected(NSLocalizedString("组合键已被占用，请换一个", comment: ""))
+        }
+        if let index = app.preferences.windowRooms.firstIndex(where: { $0.id == roomID }) {
+            app.preferences.windowRooms[index].hotKey = WindowShortcutSpec(code: code, modifiers: modifiers, label: label)
+        }
+        return .accepted
+    }
+
+    func validateWindowRoomDraftHotKey(_ roomID: UUID, code: UInt32, modifiers: UInt32) -> HotKeyApplyResult {
+        if let conflict = conflictMessage(for: .windowRoom(roomID), code: code, modifiers: modifiers) {
+            return .rejected(conflict)
+        }
+        guard app.onWindowRoomHotKeyProbe?(code, modifiers) != false else {
+            return .rejected(NSLocalizedString("组合键已被占用，请换一个", comment: ""))
+        }
+        return .accepted
+    }
+
+    func clearWindowRoomHotKey(_ roomID: UUID) {
+        if let index = app.preferences.windowRooms.firstIndex(where: { $0.id == roomID }) {
+            app.preferences.windowRooms[index].hotKey = nil
+        }
+        app.windowRoomHotKeyErrors.removeValue(forKey: roomID)
+    }
+
+    @discardableResult
     func applyLocal(_ action: LocalShortcutAction, code: UInt32, modifiers: UInt32, label: String) -> HotKeyApplyResult {
         let shortcut = LauncherActionShortcut(code: code, modifiers: modifiers, label: label)
         if let conflict = conflictMessage(for: .local(action), code: code, modifiers: modifiers) {
@@ -250,7 +291,12 @@ struct ShortcutCoordinator {
             let collidesWithGlobal = GlobalHotKeySlot.allCases.contains { slot in
                 let bound = slot.shortcut(in: app.preferences)
                 return bound.code == spec.code && bound.modifiers == spec.modifiers
-            } || (app.preferences.quickActionsHotKey.map { $0.code == spec.code && $0.modifiers == spec.modifiers } ?? false)
+            }
+                || (app.preferences.quickActionsHotKey.map { $0.code == spec.code && $0.modifiers == spec.modifiers } ?? false)
+                || app.preferences.windowRooms.contains { room in
+                    guard let bound = room.hotKey else { return false }
+                    return bound.code == spec.code && bound.modifiers == spec.modifiers
+                }
             if collidesWithGlobal {
                 skippedCount += 1
                 continue

@@ -34,6 +34,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var windowSearchHotKey: HotKey?
     private var newAgentHotKey: HotKey?
     private var windowCommandHotKeys: [WindowTilingCommandID: HotKey] = [:]
+    private var windowRoomHotKeys: [UUID: HotKey] = [:]
+    private var activeWindowRoomRestoreTask: Task<Void, Never>?
     private var lastWindowAccessibilityPromptAt: ContinuousClock.Instant?
     private var hotKeysPausedForRecording = false
     private var statusItem: NSStatusItem?
@@ -197,6 +199,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         model.onWindowCommandHotKeysSync = { [weak self] in self?.syncWindowCommandHotKeys() }
         syncWindowCommandHotKeys()
+        model.onWindowRoomHotKeyChange = { [weak self] roomID, code, modifiers in
+            self?.registerWindowRoomHotKey(roomID, code: code, modifiers: modifiers) ?? false
+        }
+        model.onWindowRoomHotKeyProbe = { [weak self] code, modifiers in
+            self?.probeHotKeyAvailable(code: code, modifiers: modifiers) ?? false
+        }
+        model.onWindowRoomHotKeysSync = { [weak self] in self?.syncWindowRoomHotKeys() }
+        model.onRestoreWindowRoom = { [weak self] room in
+            self?.restoreWindowRoom(room)
+        }
+        syncWindowRoomHotKeys()
         model.onHotKeyRecordingChange = { [weak self] recording in self?.setHotKeysPausedForRecording(recording) }
         installStatusItem()
         model.onMenuBarIconVisibilityChange = { [weak self] visible in
@@ -344,6 +357,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             quickActionsHotKey?.unregister()
             quickActionsHotKey = nil
             unregisterAllWindowCommandHotKeys()
+            unregisterAllWindowRoomHotKeys()
         } else {
             let p = model.preferences
             _ = registerHotKey(code: p.hotKeyCode, modifiers: p.hotKeyModifiers)
@@ -352,6 +366,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             _ = registerAgentHotKey(code: p.agentHotKeyCode, modifiers: p.agentHotKeyModifiers)
             syncQuickActionsHotKey()
             syncWindowCommandHotKeys()
+            syncWindowRoomHotKeys()
         }
     }
 
@@ -600,6 +615,101 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 await self?.presentWindowAccessibilityAlertIfNeeded()
             } catch {
                 // Ignore when no movable/resizable target window is available.
+            }
+        }
+    }
+
+    // MARK: Window Room HotKeys & Restoration
+
+    private func probeHotKeyAvailable(code: UInt32, modifiers: UInt32) -> Bool {
+        do {
+            let probe = try HotKey(keyCode: code, modifiers: modifiers, action: {})
+            probe.unregister()
+            return true
+        } catch {
+            return false
+        }
+    }
+
+    private func unregisterAllWindowRoomHotKeys() {
+        for (_, hk) in windowRoomHotKeys {
+            hk.unregister()
+        }
+        windowRoomHotKeys.removeAll()
+    }
+
+    private func syncWindowRoomHotKeys() {
+        unregisterAllWindowRoomHotKeys()
+        model.windowRoomHotKeyErrors = [:]
+        guard !hotKeysPausedForRecording, model.preferences.windowManagementEnabled else { return }
+        for room in model.preferences.windowRooms {
+            guard let shortcut = room.hotKey else { continue }
+            let roomID = room.id
+            do {
+                windowRoomHotKeys[roomID] = try HotKey(keyCode: shortcut.code, modifiers: shortcut.modifiers) { [weak self] in
+                    self?.handleWindowRoomHotKey(roomID)
+                }
+            } catch {
+                model.windowRoomHotKeyErrors[roomID] = NSLocalizedString("组合键已被其他应用占用", comment: "")
+            }
+        }
+    }
+
+    private func registerWindowRoomHotKey(_ roomID: UUID, code: UInt32, modifiers: UInt32) -> Bool {
+        if !model.preferences.windowManagementEnabled || hotKeysPausedForRecording {
+            guard probeHotKeyAvailable(code: code, modifiers: modifiers) else { return false }
+            model.windowRoomHotKeyErrors.removeValue(forKey: roomID)
+            return true
+        }
+        windowRoomHotKeys[roomID]?.unregister()
+        windowRoomHotKeys.removeValue(forKey: roomID)
+        do {
+            windowRoomHotKeys[roomID] = try HotKey(keyCode: code, modifiers: modifiers) { [weak self] in
+                self?.handleWindowRoomHotKey(roomID)
+            }
+            model.windowRoomHotKeyErrors.removeValue(forKey: roomID)
+            return true
+        } catch {
+            if let existing = model.preferences.windowRoomHotKey(for: roomID) {
+                windowRoomHotKeys[roomID] = try? HotKey(keyCode: existing.code, modifiers: existing.modifiers) { [weak self] in
+                    self?.handleWindowRoomHotKey(roomID)
+                }
+            }
+            return false
+        }
+    }
+
+    private func handleWindowRoomHotKey(_ roomID: UUID) {
+        guard model.preferences.windowManagementEnabled,
+              let room = model.preferences.windowRoom(id: roomID) else { return }
+        restoreWindowRoom(room)
+    }
+
+    private func restoreWindowRoom(_ room: WindowRoom) {
+        guard model.preferences.windowManagementEnabled else { return }
+        let options = model.preferences.windowTilingOptions
+        if launcher.isVisible {
+            launcher.hide()
+        }
+        activeWindowRoomRestoreTask?.cancel()
+        activeWindowRoomRestoreTask = Task { @MainActor [weak self] in
+            guard let self else { return }
+            try? await Task.sleep(for: .milliseconds(50))
+            guard !Task.isCancelled else { return }
+            do {
+                let report = try await ToolService.restoreWindowRoom(room, options: options)
+                guard !Task.isCancelled else { return }
+                let message = WindowRoomHUD.summaryMessage(for: report)
+                WindowRoomHUD.shared.show(message, kind: report.hasWarnings ? .neutral : .success)
+            } catch WindowSearchError.accessibility {
+                await self.presentWindowAccessibilityAlertIfNeeded()
+            } catch is CancellationError {
+                return
+            } catch {
+                WindowRoomHUD.shared.show(
+                    String(format: NSLocalizedString("无法恢复场景「%@」", comment: ""), room.name),
+                    kind: .error
+                )
             }
         }
     }

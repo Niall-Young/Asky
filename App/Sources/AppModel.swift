@@ -183,6 +183,8 @@ final class AppModel {
     var agentHotKeyStatus = ""
     var quickActionsHotKeyStatus = ""
     var windowCommandHotKeyErrors: [WindowTilingCommandID: String] = [:]
+    var windowRoomHotKeyErrors: [UUID: String] = [:]
+    var pendingWindowRoomCaptureNonce: UInt64 = 0
     @ObservationIgnored var onHotKeyChange: ((UInt32, UInt32) -> Bool)?
     @ObservationIgnored var onWindowSearchHotKeyChange: ((UInt32, UInt32) -> Bool)?
     @ObservationIgnored var onClipboardHotKeyChange: ((UInt32, UInt32) -> Bool)?
@@ -192,6 +194,10 @@ final class AppModel {
     @ObservationIgnored var onQuickActionsHotKeySync: (() -> Void)?
     @ObservationIgnored var onWindowCommandHotKeyChange: ((WindowTilingCommandID, UInt32, UInt32) -> Bool)?
     @ObservationIgnored var onWindowCommandHotKeysSync: (() -> Void)?
+    @ObservationIgnored var onWindowRoomHotKeyChange: ((UUID, UInt32, UInt32) -> Bool)?
+    @ObservationIgnored var onWindowRoomHotKeyProbe: ((UInt32, UInt32) -> Bool)?
+    @ObservationIgnored var onWindowRoomHotKeysSync: (() -> Void)?
+    @ObservationIgnored var onRestoreWindowRoom: ((WindowRoom) -> Void)?
     @ObservationIgnored var onHotKeyRecordingChange: ((Bool) -> Void)?
     @ObservationIgnored var onMenuBarIconVisibilityChange: ((Bool) -> Void)?
     @ObservationIgnored var onDockIconVisibilityChange: ((Bool) -> Void)?
@@ -218,6 +224,10 @@ final class AppModel {
             if preferences.windowManagementEnabled != oldValue.windowManagementEnabled
                 || preferences.windowCommandHotKeys != oldValue.windowCommandHotKeys {
                 onWindowCommandHotKeysSync?()
+            }
+            if preferences.windowManagementEnabled != oldValue.windowManagementEnabled
+                || preferences.windowRooms != oldValue.windowRooms {
+                onWindowRoomHotKeysSync?()
             }
             if preferences.quickActionsEnabled != oldValue.quickActionsEnabled
                 || preferences.quickActionsHotKey != oldValue.quickActionsHotKey {
