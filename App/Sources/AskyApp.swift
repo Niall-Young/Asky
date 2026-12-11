@@ -185,8 +185,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         model.onSettingsChange = { [weak self] in self?.reminders.schedule() }
         model.updater.isQuiet = { [weak self] in self?.isQuietForUpdate ?? false }
         ToolService.removeStaleAppUpdates()
-        pressure = MemoryPressureMonitor { [weak self] _ in
-            Task { @MainActor in self?.launcher.hide() }
+        pressure = MemoryPressureMonitor { [weak self] critical in
+            Task { @MainActor in self?.handleMemoryPressure(critical: critical) }
         }
         #if DEBUG
         if CommandLine.arguments.contains("--test-clipboard") {
@@ -198,12 +198,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         Task {
             await model.start()
             reminders.start()
-            // Warm up Metal shaders and offscreen windows once launch settles so first-open feels instant.
-            AgentCardMetalPipeline.warmUp()
-            do { try await Task.sleep(for: .milliseconds(1500)) } catch { return }
-            settingsWindow?.prewarmIfNeeded()
-            do { try await Task.sleep(for: .milliseconds(250)) } catch { return }
-            agentWindow?.prewarmIfNeeded()
+        }
+    }
+
+    private func handleMemoryPressure(critical: Bool) {
+        launcher.hide()
+        ClipboardAccess.purgeAllCaches()
+        ToolService.purgeIconCaches()
+        ChatEmojiGlyphCache.shared.purge()
+        ChatMathRenderer.purgeCache()
+        ChatLinkCard.purgeImageCache(includeState: critical)
+        if !agentWindow.isVisible {
+            agentWindow.releaseIfIdle()
         }
     }
 

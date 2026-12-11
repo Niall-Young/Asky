@@ -125,6 +125,10 @@ enum ChatMathRenderer {
         return cache
     }()
 
+    static func purgeCache() {
+        cache.removeAllObjects()
+    }
+
     static func sourceImage(_ source: String, color: NSColor) -> NSImage {
         let text = NSAttributedString(string: source, attributes: [
             .font: NSFont.monospacedSystemFont(ofSize: 14, weight: .regular), .foregroundColor: color])

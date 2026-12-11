@@ -70,6 +70,22 @@ import Foundation
         let cached = try #require(service.cachedThumbnail(for: url, maxPixelSize: 256))
         #expect(cached.width == loaded.width && cached.height == loaded.height)
     }
+
+    @Test func purgePreviewsDropsLargeBitmapsWhileKeepingRowThumbnails() async throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID()).png")
+        defer { try? FileManager.default.removeItem(at: url) }
+        try makePNG(width: 800, height: 600, to: url)
+        let service = ThumbnailService()
+        _ = try #require(await service.thumbnail(for: url, maxPixelSize: 120))
+        _ = try #require(await service.thumbnail(for: url, maxPixelSize: 512))
+        #expect(service.cachedThumbnail(for: url, maxPixelSize: 120) != nil)
+        #expect(service.cachedThumbnail(for: url, maxPixelSize: 512) != nil)
+        service.purgePreviews()
+        #expect(service.cachedThumbnail(for: url, maxPixelSize: 120) != nil)
+        #expect(service.cachedThumbnail(for: url, maxPixelSize: 512) == nil)
+        service.purgeAll()
+        #expect(service.cachedThumbnail(for: url, maxPixelSize: 120) == nil)
+    }
 }
 
 final class Peak: @unchecked Sendable {

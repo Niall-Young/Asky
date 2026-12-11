@@ -113,4 +113,8 @@ extension ToolService {
     public static func loadLauncherPresentation(for request: LauncherArtworkRequest) async -> LauncherRowPresentation? {
         await LauncherArtworkWorker.shared.load(request)
     }
+
+    public static func purgeLauncherPresentationCache() {
+        PresentationCache.shared.entries.removeAllObjects()
+    }
 }

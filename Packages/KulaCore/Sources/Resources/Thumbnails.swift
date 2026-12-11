@@ -11,12 +11,24 @@ public final class ThumbnailService: Sendable {
         public var cost: Int { image.bytesPerRow * image.height }
     }
 
+    /// Longest edge at or below which a bitmap stays in the warm row cache; larger bitmaps
+    /// live in `previewCache` so closing a window can drop multi-MB previews immediately.
+    public static let rowMaxPixelThreshold = 160
+
     public let cache: CostLRUCache<String, Thumbnail>
+    public let previewCache: CostLRUCache<String, Thumbnail>
     private let limiter: ConcurrencyLimiter
 
     public init(budget: Int = Budgets.imageCacheBytes, concurrency: Int = Budgets.decodeConcurrency) {
-        cache = CostLRUCache(name: "thumbnails", costLimit: budget)
+        let rowBudget = min(budget, 8 * 1024 * 1024)
+        let previewBudget = min(budget, 8 * 1024 * 1024)
+        cache = CostLRUCache(name: "thumbnails-row", costLimit: rowBudget)
+        previewCache = CostLRUCache(name: "thumbnails-preview", costLimit: previewBudget)
         limiter = ConcurrencyLimiter(limit: concurrency)
+    }
+
+    private func tier(for maxPixelSize: Int) -> CostLRUCache<String, Thumbnail> {
+        maxPixelSize <= Self.rowMaxPixelThreshold ? cache : previewCache
     }
 
     private static func cacheKey(for url: URL, maxPixelSize: Int) -> String {
@@ -24,20 +36,30 @@ public final class ThumbnailService: Sendable {
     }
 
     public func cachedThumbnail(for url: URL, maxPixelSize: Int) -> CGImage? {
-        cache.value(for: Self.cacheKey(for: url, maxPixelSize: maxPixelSize))?.image
+        tier(for: maxPixelSize).value(for: Self.cacheKey(for: url, maxPixelSize: maxPixelSize))?.image
     }
 
     public func thumbnail(for url: URL, maxPixelSize: Int) async -> CGImage? {
         let key = Self.cacheKey(for: url, maxPixelSize: maxPixelSize)
-        if let hit = cache.value(for: key) { return hit.image }
+        let target = tier(for: maxPixelSize)
+        if let hit = target.value(for: key) { return hit.image }
         let image: CGImage? = await limiter.withPermit {
             if Task.isCancelled { return nil }
             return Self.decode(url: url, maxPixelSize: maxPixelSize)
         }
         guard let image, !Task.isCancelled else { return nil }
         let t = Thumbnail(image: image)
-        cache.insert(t, for: key, cost: t.cost)
+        target.insert(t, for: key, cost: t.cost)
         return image
+    }
+
+    public func purgePreviews() {
+        previewCache.removeAll()
+    }
+
+    public func purgeAll() {
+        previewCache.removeAll()
+        cache.removeAll()
     }
 
     public static func decode(url: URL, maxPixelSize: Int) -> CGImage? {

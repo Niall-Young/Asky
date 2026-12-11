@@ -50,6 +50,25 @@ public enum OCRHelperClient {
         return texts
     }
 
+    /// Generates a downsampled PNG thumbnail inside the short-lived helper process so
+    /// full-size image decodes never retain dirty malloc pages in the main app.
+    public nonisolated static func writeThumbnail(from source: URL, to dest: URL, maxPixelSize: Int,
+                                                  executable: URL? = bundledExecutableURL) -> Bool {
+        guard let executable else { return false }
+        let process = Process()
+        process.executableURL = executable
+        process.arguments = [OCRHelperProtocol.thumbnailFlag, source.path, dest.path, String(maxPixelSize)]
+        process.standardInput = FileHandle.nullDevice
+        process.standardOutput = FileHandle.nullDevice
+        process.standardError = FileHandle.nullDevice
+        do { try process.run() } catch { return false }
+        let deadline = DispatchWorkItem { if process.isRunning { process.terminate() } }
+        DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 10, execute: deadline)
+        process.waitUntilExit()
+        deadline.cancel()
+        return process.terminationStatus == 0 && FileManager.default.fileExists(atPath: dest.path)
+    }
+
     /// Hang protection only, deliberately generous. The first run of a new or updated helper binary
     /// waits for the system to compile Vision's networks for the Neural Engine (measured 10–30 s on
     /// Apple silicon, longer under load). The compile cache is keyed per executable, and compilations

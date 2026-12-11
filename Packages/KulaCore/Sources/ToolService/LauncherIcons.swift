@@ -14,11 +14,39 @@ extension ToolService {
         return launcherIcon(filePath: application.path)
     }
 
+    private static let launcherIconPixels = 96
+
     @MainActor private static let launcherIcons: NSCache<NSString, NSImage> = {
         let cache = NSCache<NSString, NSImage>()
         cache.countLimit = 128
+        cache.totalCostLimit = 6 * 1024 * 1024
         return cache
     }()
+
+    /// Rasterizes a multi-representation system icon to a single bounded bitmap so
+    /// caches never retain 512px/1024px ICNS representations in memory.
+    nonisolated static func rasterizedIcon(_ source: NSImage, pixelSize: Int) -> NSImage {
+        autoreleasepool {
+            guard let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: pixelSize, pixelsHigh: pixelSize,
+                                             bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+                                             colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0),
+                  let context = NSGraphicsContext(bitmapImageRep: rep) else { return source }
+            NSGraphicsContext.saveGraphicsState()
+            NSGraphicsContext.current = context
+            source.draw(in: NSRect(x: 0, y: 0, width: pixelSize, height: pixelSize))
+            NSGraphicsContext.restoreGraphicsState()
+            let pointSize = CGFloat(pixelSize) / 2
+            rep.size = NSSize(width: pointSize, height: pointSize)
+            let image = NSImage(size: rep.size)
+            image.addRepresentation(rep)
+            return image
+        }
+    }
+
+    @MainActor public static func purgeIconCaches() {
+        launcherIcons.removeAllObjects()
+        purgeLauncherPresentationCache()
+    }
 
     @MainActor public static func openLauncherURL(_ url: URL) -> Bool {
         return NSWorkspace.shared.open(url)
@@ -35,8 +63,9 @@ extension ToolService {
     /// Presentation-only system reads stay in the native service boundary.
     @MainActor public static func launcherIcon(filePath: String) -> NSImage {
         if let cached = launcherIcons.object(forKey: filePath as NSString) { return cached }
-        let icon = NSWorkspace.shared.icon(forFile: filePath)
-        launcherIcons.setObject(icon, forKey: filePath as NSString)
+        let icon = rasterizedIcon(NSWorkspace.shared.icon(forFile: filePath), pixelSize: launcherIconPixels)
+        launcherIcons.setObject(icon, forKey: filePath as NSString,
+                                cost: launcherIconPixels * launcherIconPixels * 4)
         return icon
     }
 
