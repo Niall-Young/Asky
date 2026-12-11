@@ -794,9 +794,16 @@ enum SolidWindowPalette {
         return gray(hovered ? 0xFA : 0xF4)
     }
 
-    /// Surface fill for sent dog-eared pasted-text note cards in chat bubbles.
+    /// Surface fill for sent dog-eared pasted-text note cards in chat bubbles:
+    /// crisp white paper lifted off the off-white chat canvas in light mode, elevated neutral gray in dark mode.
     static func sentNoteCardFill(_ scheme: ColorScheme) -> Color {
-        scheme == .dark ? gray(0x30) : gray(0xFC)
+        scheme == .dark ? gray(0x30) : gray(0xFF)
+    }
+
+    /// Whisper-light drop shadow that lifts sent note cards off the chat canvas in light mode;
+    /// dark mode stays flat because the fill already separates from the canvas.
+    static func sentNoteCardShadow(_ scheme: ColorScheme) -> Color {
+        scheme == .dark ? Color.clear : Color.black.opacity(0.07)
     }
 
     // MARK: - Generated File Cards

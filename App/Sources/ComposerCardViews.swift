@@ -1506,7 +1506,6 @@ struct SentQuoteBubbleCard: View {
 struct SentAttachmentDeck: View {
     let attachments: [AttachmentRef]
     let pastedTexts: [MessagePastedText]
-    let accentColor: Color
 
     private var imageAttachments: [AttachmentRef] {
         attachments.filter { $0.kind == .image }
@@ -1535,7 +1534,7 @@ struct SentAttachmentDeck: View {
                             case .attachment(let ref):
                                 SentTactileFileCard(attachment: ref, compact: false)
                             case .pastedText(let snippet):
-                                SentDogEarNoteCard(snippet: snippet, accentColor: accentColor, compact: false)
+                                SentDogEarNoteCard(snippet: snippet, compact: false)
                             }
                         }
                     }
@@ -1825,9 +1824,9 @@ private struct SentTactileFileCard: View {
 /// A miniature dog-eared paper manuscript card for sent long pasted text.
 private struct SentDogEarNoteCard: View {
     let snippet: MessagePastedText
-    let accentColor: Color
     let compact: Bool
     @State private var showingPopover = false
+    @State private var isOverflowing = false
     @Environment(\.colorScheme) private var colorScheme
 
     private var trimmed: String {
@@ -1838,52 +1837,74 @@ private struct SentDogEarNoteCard: View {
         let width: CGFloat = compact ? 116 : 224
         let height: CGFloat = compact ? 90 : 114
         let dogEarSize: CGFloat = compact ? 15 : 18
+        let textPadding = EdgeInsets(
+            top: compact ? 9 : 11,
+            leading: compact ? 10 : 12,
+            bottom: compact ? 28 : 34,
+            trailing: dogEarSize + 6
+        )
+        let maxTextHeight = height - textPadding.top - textPadding.bottom
         let shape = DogEarCardShape(cornerRadius: 14, foldSize: dogEarSize)
         let paperFill = SolidWindowPalette.sentNoteCardFill(colorScheme)
 
-        ZStack(alignment: .bottomLeading) {
+        // Clamp the manuscript to the space above the character count and only fade the last
+        // few points when the text is actually cut off, matching the sent quote card.
+        let clamped = QuotePreviewHeightClampLayout(maxHeight: maxTextHeight) {
             Text(trimmed)
                 .font(.system(size: compact ? 11 : 12.5, weight: .regular))
                 .lineSpacing(compact ? 2 : 2.5)
                 .foregroundStyle(ThemeColor.kTextSubtle.color(for: colorScheme))
                 .multilineTextAlignment(.leading)
-                .lineLimit(compact ? 3 : 4)
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                .padding(.top, compact ? 9 : 11)
-                .padding(.leading, compact ? 10 : 12)
-                .padding(.trailing, dogEarSize + 6)
-                .padding(.bottom, compact ? 28 : 34)
-                .mask(
-                    LinearGradient(
-                        stops: [
-                            .init(color: .black, location: 0),
-                            .init(color: .black, location: 0.62),
-                            .init(color: .clear, location: 1)
-                        ],
-                        startPoint: .top,
-                        endPoint: .bottom
-                    )
+                .frame(maxWidth: .infinity, alignment: .topLeading)
+                .background(
+                    GeometryReader { proxy in
+                        Color.clear.preference(key: QuoteNaturalHeightKey.self, value: proxy.size.height)
+                    }
                 )
+        }
+        .clipped()
+        .onPreferenceChange(QuoteNaturalHeightKey.self) { natural in
+            let next = natural > maxTextHeight + 1
+            if isOverflowing != next { isOverflowing = next }
+        }
+
+        ZStack(alignment: .bottomLeading) {
+            Group {
+                if isOverflowing {
+                    clamped.mask(
+                        VStack(spacing: 0) {
+                            Color.black
+                            LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom)
+                                .frame(height: 24)
+                        }
+                    )
+                } else {
+                    clamped
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .padding(textPadding)
 
             Text(String(format: NSLocalizedString("%d 字", comment: ""), snippet.text.count))
-                .font(.system(size: compact ? 10.5 : 11.5, weight: .medium))
+                .font(.system(size: compact ? 10.5 : 11.5, weight: .regular))
                 .foregroundStyle(ThemeColor.kTextSubtle.color(for: colorScheme))
-                .padding(.horizontal, compact ? 7 : 8)
-                .padding(.vertical, compact ? 2 : 3)
-                .background(
-                    Capsule().fill(accentColor.opacity(colorScheme == .dark ? 0.16 : 0.11))
-                )
-                .padding(.leading, compact ? 9 : 11)
-                .padding(.bottom, compact ? 7 : 9)
+                .padding(.leading, compact ? 10 : 12)
+                .padding(.bottom, compact ? 8 : 10)
         }
         .frame(width: width, height: height)
         .background(shape.fill(paperFill))
         .overlay(alignment: .topTrailing) {
             DogEarFlapShape(foldSize: dogEarSize)
-                .fill(colorScheme == .dark ? Color.white.opacity(0.14) : Color.black.opacity(0.08))
+                .fill(colorScheme == .dark ? Color.white.opacity(0.14) : Color.black.opacity(0.07))
                 .frame(width: dogEarSize, height: dogEarSize)
         }
         .overlay(shape.strokeBorder(colorScheme == .dark ? .white.opacity(0.12) : .black.opacity(0.09), lineWidth: 0.75))
+        .shadow(
+            color: SolidWindowPalette.sentNoteCardShadow(colorScheme),
+            radius: compact ? 5 : 7,
+            x: 0,
+            y: compact ? 1 : 2
+        )
         .contentShape(shape)
         .onTapGesture { showingPopover = true }
         .popover(isPresented: $showingPopover, arrowEdge: .leading) {

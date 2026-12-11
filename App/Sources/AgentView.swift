@@ -3940,8 +3940,7 @@ private struct ChatBubble: View {
                 if hasArtifacts {
                     SentAttachmentDeck(
                         attachments: item.attachments,
-                        pastedTexts: item.pastedTexts,
-                        accentColor: model.brandColor.tint
+                        pastedTexts: item.pastedTexts
                     )
                 }
                 VStack(alignment: .trailing, spacing: 0) {
