@@ -26,10 +26,16 @@ enum SettingsPalette {
 }
 
 /// Shared template for every settings page: optional hero header, section headings and quiet inset cards.
-struct SettingsForm<Hero: View, Content: View>: View {
+struct SettingsForm<Hero: View, Leading: View, Interlude: View, Content: View>: View {
     @ViewBuilder var hero: Hero
+    /// Section cards rendered above `interlude`.
+    @ViewBuilder var leading: Leading
+    /// Bare row rendered between the leading and trailing section cards, without a card surface.
+    @ViewBuilder var interlude: Interlude
     @ViewBuilder var content: Content
     private let hasHero: Bool
+    private let hasLeading: Bool
+    private let hasInterlude: Bool
     private let slideIndex: Int?
     private let slidesContent: Bool
     @Environment(\.colorScheme) private var scheme
@@ -37,18 +43,28 @@ struct SettingsForm<Hero: View, Content: View>: View {
     /// Set by `SettingsPageScaffold` so content starts below a header it scrolls beneath.
     @Environment(\.settingsScrollTopInset) private var topInset
 
-    init(@ViewBuilder hero: () -> Hero, @ViewBuilder content: () -> Content) {
+    init(@ViewBuilder hero: () -> Hero, @ViewBuilder leading: () -> Leading,
+         @ViewBuilder interlude: () -> Interlude, @ViewBuilder content: () -> Content) {
         self.hero = hero()
+        self.leading = leading()
+        self.interlude = interlude()
         self.content = content()
         self.hasHero = true
+        self.hasLeading = true
+        self.hasInterlude = true
         self.slideIndex = nil
         self.slidesContent = false
     }
 
-    init(slideIndex: Int?, @ViewBuilder hero: () -> Hero, @ViewBuilder content: () -> Content) {
+    init(slideIndex: Int?, @ViewBuilder hero: () -> Hero, @ViewBuilder leading: () -> Leading,
+         @ViewBuilder interlude: () -> Interlude, @ViewBuilder content: () -> Content) {
         self.hero = hero()
+        self.leading = leading()
+        self.interlude = interlude()
         self.content = content()
         self.hasHero = true
+        self.hasLeading = true
+        self.hasInterlude = true
         self.slideIndex = slideIndex
         self.slidesContent = true
     }
@@ -67,6 +83,14 @@ struct SettingsForm<Hero: View, Content: View>: View {
                     }
                     if hasHero {
                         hero
+                    }
+                    if hasLeading {
+                        leading
+                    }
+                    if hasInterlude {
+                        interlude
+                            .listRowBackground(Color.clear)
+                            .listRowInsets(EdgeInsets(top: 0, leading: 20, bottom: 0, trailing: 20))
                     }
                     content
                 }
@@ -107,50 +131,76 @@ struct SettingsForm<Hero: View, Content: View>: View {
     @available(macOS 15, *)
     private var sectionsStack: some View {
         VStack(alignment: .leading, spacing: 16) {
-            ForEach(sections: content) { section in
-                VStack(alignment: .leading, spacing: 12) {
-                    if !section.header.isEmpty {
-                        section.header
-                            .font(.system(size: 14, weight: .medium))
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                    }
-                    VStack(spacing: 0) {
-                        ForEach(subviews: section.content) { row in
-                            if row.id != section.content.first?.id {
-                                Rectangle().fill(SettingsPalette.separator(scheme))
-                                    .frame(height: 1).padding(.horizontal, 16)
-                            }
-                            row
-                                .frame(maxWidth: .infinity, minHeight: 38, alignment: .leading)
-                                .padding(.horizontal, 16).padding(.vertical, 12)
+            if hasLeading {
+                sectionCards(leading)
+            }
+            if hasInterlude {
+                interlude
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            sectionCards(content)
+        }
+    }
+
+    @available(macOS 15, *)
+    private func sectionCards<Sections: View>(_ sections: Sections) -> some View {
+        ForEach(sections: sections) { section in
+            VStack(alignment: .leading, spacing: 12) {
+                if !section.header.isEmpty {
+                    section.header
+                        .font(.system(size: 14, weight: .medium))
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                VStack(spacing: 0) {
+                    ForEach(subviews: section.content) { row in
+                        if row.id != section.content.first?.id {
+                            Rectangle().fill(SettingsPalette.separator(scheme))
+                                .frame(height: 1).padding(.horizontal, 16)
                         }
+                        row
+                            .frame(maxWidth: .infinity, minHeight: 38, alignment: .leading)
+                            .padding(.horizontal, 16).padding(.vertical, 12)
                     }
-                    .background(SolidWindowPalette.cardBackground(scheme),
-                                in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-                    .overlay {
-                        if contrast == .increased {
-                            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                .strokeBorder(SolidWindowPalette.cardBorder(scheme, contrast: contrast), lineWidth: 1)
-                                .allowsHitTesting(false)
-                        }
+                }
+                .background(SolidWindowPalette.cardBackground(scheme),
+                            in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .overlay {
+                    if contrast == .increased {
+                        RoundedRectangle(cornerRadius: 12, style: .continuous)
+                            .strokeBorder(SolidWindowPalette.cardBorder(scheme, contrast: contrast), lineWidth: 1)
+                            .allowsHitTesting(false)
                     }
-                    if !section.footer.isEmpty {
-                        section.footer.font(.system(size: 14)).foregroundStyle(ThemeColor.kTextSubtlest)
-                    }
+                }
+                if !section.footer.isEmpty {
+                    section.footer.font(.system(size: 14)).foregroundStyle(ThemeColor.kTextSubtlest)
                 }
             }
         }
     }
 }
 
+extension SettingsForm where Leading == EmptyView, Interlude == EmptyView {
+    init(@ViewBuilder hero: () -> Hero, @ViewBuilder content: () -> Content) {
+        self.init(hero: hero, leading: { EmptyView() }, interlude: { EmptyView() }, content: content)
+    }
+
+    init(slideIndex: Int?, @ViewBuilder hero: () -> Hero, @ViewBuilder content: () -> Content) {
+        self.init(slideIndex: slideIndex, hero: hero, leading: { EmptyView() }, interlude: { EmptyView() },
+                  content: content)
+    }
+}
+
 extension SettingsForm where Hero == EmptyView {
+    init(@ViewBuilder leading: () -> Leading, @ViewBuilder interlude: () -> Interlude,
+         @ViewBuilder content: () -> Content) {
+        self.init(hero: { EmptyView() }, leading: leading, interlude: interlude, content: content)
+    }
+}
+
+extension SettingsForm where Hero == EmptyView, Leading == EmptyView, Interlude == EmptyView {
     init(@ViewBuilder content: () -> Content) {
-        self.hero = EmptyView()
-        self.content = content()
-        self.hasHero = false
-        self.slideIndex = nil
-        self.slidesContent = false
+        self.init(hero: { EmptyView() }, leading: { EmptyView() }, interlude: { EmptyView() }, content: content)
     }
 }
 

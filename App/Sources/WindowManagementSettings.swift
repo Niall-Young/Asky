@@ -171,18 +171,16 @@ struct WindowManagementSettings: View {
             }
             .disabled(!enabled)
             .opacity(enabled ? 1 : 0.5)
-
-            Section {
-                SettingsSearchField(
-                    query: $query,
-                    focus: $searchFocused,
-                    placeholder: "搜索分屏指令或名称",
-                    identifier: "window-command-search"
-                )
-            }
+        } interlude: {
+            SettingsSearchField(
+                query: $query,
+                focus: $searchFocused,
+                placeholder: "搜索分屏指令或名称",
+                identifier: "window-command-search"
+            )
             .disabled(!enabled)
             .opacity(enabled ? 1 : 0.5)
-
+        } content: {
             if filteredGroups.isEmpty {
                 Section {
                     Text(NSLocalizedString("未找到匹配的分屏指令", comment: ""))
