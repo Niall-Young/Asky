@@ -16,7 +16,7 @@ enum ToolIconPalette {
 /// Built-in tools share a white MingCute glyph and a solid, circular-cornered tile.
 struct LauncherFunctionIcon: View {
     enum Kind {
-        case plugin, colorPicker, windowPreviousDisplay, windowNextDisplay, clipboardImage, clipboardVideo, clipboardText, clipboardSource, bookmark, link, quickLinks, quit, conversion, tabs, windows, ai, calculator, files, applications, shortcuts
+        case plugin, colorPicker, windowPreviousDisplay, windowNextDisplay, windowTiling(String), clipboardImage, clipboardVideo, clipboardText, clipboardSource, bookmark, link, quickLinks, quit, conversion, tabs, windows, ai, calculator, files, applications, shortcuts
 
         static func clipboardCommand(_ id: String) -> Self {
             switch id {
@@ -53,6 +53,7 @@ struct LauncherFunctionIcon: View {
             case .colorPicker: "eyedropper"
             case .windowPreviousDisplay: "arrow.left.to.line"
             case .windowNextDisplay: "arrow.right.to.line"
+            case .windowTiling(let sfSymbol): sfSymbol
             case .clipboardImage: "photo"
             case .clipboardVideo: "video"
             case .clipboardText: "text.document"
@@ -75,7 +76,7 @@ struct LauncherFunctionIcon: View {
             switch self {
             case .plugin: ToolIconPalette.blue
             case .colorPicker: ToolIconPalette.pink
-            case .windowPreviousDisplay, .windowNextDisplay: ToolIconPalette.indigo
+            case .windowPreviousDisplay, .windowNextDisplay, .windowTiling: ToolIconPalette.indigo
             case .clipboardImage: ToolIconPalette.blue
             case .clipboardVideo: ToolIconPalette.purple
             case .clipboardText: ToolIconPalette.cyan
@@ -101,10 +102,16 @@ struct LauncherFunctionIcon: View {
         ZStack {
             LauncherIconClip(radius: LauncherIconTile.toolCornerRadius)
                 .fill(kind.background)
-            Image(mingCute: kind.symbol, size: 16)
-                .resizable().scaledToFit()
-                .frame(width: 16, height: 16)
-                .foregroundStyle(.white)
+            if case .windowTiling(let sfSymbol) = kind {
+                Image(systemName: sfSymbol)
+                    .font(.system(size: 13.5, weight: .semibold))
+                    .foregroundStyle(.white)
+            } else {
+                Image(mingCute: kind.symbol, size: 16)
+                    .resizable().scaledToFit()
+                    .frame(width: 16, height: 16)
+                    .foregroundStyle(.white)
+            }
         }
         .frame(width: LauncherIconTile.size, height: LauncherIconTile.size)
         .fixedSize()

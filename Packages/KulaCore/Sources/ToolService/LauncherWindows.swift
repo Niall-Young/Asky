@@ -24,7 +24,7 @@ enum LauncherWindowZOrder {
 
 /// Low-level Accessibility helpers modeled after Tinycast's `AXWindowAccess` & `WindowMover`.
 @MainActor
-private enum AXWindowHelper {
+enum AXWindowHelper {
     static let messagingTimeout: Float = 1.0
     static let sweepTimeout: Float = 0.2
     static let fullScreenPollMessagingTimeout: Float = 0.5
@@ -149,14 +149,15 @@ private enum AXWindowHelper {
     }
 
     /// Tinycast's battle-tested `size → position → size` write sequence with rollback, origin-shift fixup,
-    /// and minimum-size re-seating.
+    /// and minimum-size re-seating respecting the placement anchor.
     static func writeFrame(
         _ target: CGRect, to window: AXUIElement, current: CGRect,
-        canResize: Bool, destinationBounds: CGRect
+        canResize: Bool, destinationBounds: CGRect,
+        anchor: WindowTilingAnchor = .centered
     ) -> CGRect? {
         guard canResize else {
             let slot = LauncherWindowDisplayLayout.clamped(
-                LauncherWindowDisplayLayout.centered(current.size, in: target),
+                anchor.place(current.size, in: target),
                 into: destinationBounds
             )
             guard setPosition(LauncherWindowDisplayLayout.rounded(slot).origin, on: window) else { return nil }
@@ -181,12 +182,12 @@ private enum AXWindowHelper {
             actual = frame(of: window) ?? actual
         }
 
-        // If the app enforced a larger minimum size, re-seat once centered and clamped.
+        // If the app enforced a larger minimum size, re-seat once using the tile anchor and clamp.
         if actual.width > roundedTarget.width + clampTolerance
             || actual.height > roundedTarget.height + clampTolerance
         {
             let slot = LauncherWindowDisplayLayout.clamped(
-                LauncherWindowDisplayLayout.centered(actual.size, in: roundedTarget),
+                anchor.place(actual.size, in: roundedTarget),
                 into: destinationBounds
             )
             _ = setPosition(LauncherWindowDisplayLayout.rounded(slot).origin, on: window)
@@ -652,7 +653,7 @@ public final class LauncherWindowSnapshot: @unchecked Sendable {
         return LauncherWindowSnapshot(entries: ordered(entries), targets: targets)
     }
 
-    @MainActor fileprivate func validatedTarget(_ id: String) throws -> (NSRunningApplication, AXUIElement) {
+    @MainActor func validatedTarget(_ id: String) throws -> (NSRunningApplication, AXUIElement) {
         guard AXIsProcessTrusted() else { throw WindowSearchError.accessibility }
         guard let (pid, window) = targets[id], let app = NSRunningApplication(processIdentifier: pid), !app.isTerminated else {
             throw WindowSearchError.unavailable
@@ -736,7 +737,7 @@ public final class LauncherWindowSnapshot: @unchecked Sendable {
         }
     }
 
-    @MainActor fileprivate func activate(_ id: String) async throws {
+    @MainActor func activate(_ id: String) async throws {
         let (app, window) = try validatedTarget(id)
         let pid = app.processIdentifier
         let application = AXWindowHelper.application(for: pid)

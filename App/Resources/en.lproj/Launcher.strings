@@ -62,3 +62,11 @@
 "隐藏 App" = "Hide App";
 "退出 App" = "Quit App";
 "已最小化" = "Minimized";
+"窗口分屏" = "Window Tiling";
+"左半屏" = "Left Half";
+"右半屏" = "Right Half";
+"上半屏" = "Top Half";
+"下半屏" = "Bottom Half";
+"最大化" = "Maximize";
+"居中" = "Center";
+"恢复窗口" = "Restore Window";

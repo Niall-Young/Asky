@@ -3,7 +3,7 @@ import SwiftUI
 import Theme
 
 enum SettingsPage: String, CaseIterable, Identifiable {
-    case general = "advanced", search, clipboard, model, hotkey, aliases, keywords, terminal
+    case general = "advanced", search, clipboard, windows, model, hotkey, aliases, keywords, terminal
     case mcp, data, sources, permissions, plugins, about, author
 
     var id: String { rawValue }
@@ -11,6 +11,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         switch self {
         case .search: NSLocalizedString("搜索与导航", comment: "")
         case .clipboard: NSLocalizedString("剪贴板", comment: "")
+        case .windows: NSLocalizedString("窗口管理", comment: "")
         case .general: NSLocalizedString("基础设置", comment: "")
         case .model: NSLocalizedString("模型配置", comment: "")
         case .mcp: "MCP"
@@ -30,6 +31,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         switch self {
         case .search: "magnifyingglass"
         case .clipboard: "doc.on.clipboard"
+        case .windows: "macwindow.on.rectangle"
         case .general: "gearshape"
         case .model: "sparkles"
         case .mcp: "link"
@@ -53,7 +55,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         case .general, .hotkey, .about, .author: .gray
         case .model, .mcp, .data: .purple
         case .aliases, .keywords, .terminal: .orange
-        case .sources, .search, .clipboard: .blue
+        case .sources, .search, .clipboard, .windows: .blue
         case .permissions: .green
         case .plugins: .teal
         }
@@ -421,7 +423,7 @@ private struct SettingsSidebar: View {
 
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
-                    sidebarGroup("通用", pages: [.general, .search, .clipboard, .hotkey, .permissions], isFirst: true)
+                    sidebarGroup("通用", pages: [.general, .search, .clipboard, .windows, .hotkey, .permissions], isFirst: true)
                     sidebarGroup("智能配置", pages: [.model, .data, .sources, .mcp])
                     sidebarGroup("Tools", pages: [.aliases, .keywords, .terminal, .plugins])
                     sidebarGroup("Others", pages: [.about, .author])

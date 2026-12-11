@@ -122,6 +122,10 @@ final class LauncherModel {
         let localized = NSLocalizedString(command.1, comment: "")
         return (command.0, command.1, localized, PinyinCandidate(command.1), localized == command.1 ? nil : PinyinCandidate(localized))
     }
+    private static let preparedWindowCommands: [(command: WindowTilingCommand, localizedTitle: String, rawPinyin: PinyinCandidate?, localizedPinyin: PinyinCandidate?)] = WindowTilingCatalog.all.map { command in
+        let localized = NSLocalizedString(command.titleKey, comment: "")
+        return (command, localized, PinyinCandidate(command.titleKey), localized == command.titleKey ? nil : PinyinCandidate(localized))
+    }
     private(set) var pluginScope: PluginLauncherCommand?
     private var pluginText = ""
     private var pluginCatalogTask: Task<Void, Never>?
@@ -144,6 +148,21 @@ final class LauncherModel {
     func recordBehindLauncherTarget(ownWindow: NSWindow?, externalPID: pid_t?) {
         behindLauncherOwnWindow = ownWindow
         behindLauncherExternalPID = externalPID
+    }
+
+    var behindLauncherTarget: (ownWindow: NSWindow?, externalPID: pid_t?) {
+        (behindLauncherOwnWindow, behindLauncherExternalPID)
+    }
+
+    /// Tiles the currently highlighted window when Window Search (`sw` / `⌃⇧W`) is active.
+    @discardableResult
+    func tileSelectedSearchWindow(_ command: WindowTilingCommandID) -> Bool {
+        guard filter == .windows,
+              let result = selectedActionResult,
+              result.target.kind == "application-window",
+              windowSnapshot != nil else { return false }
+        performLauncherAction(LauncherAction(title: "", icon: "", shortcut: nil, kind: .tileWindow(command)))
+        return true
     }
 
     private func observeWindowTerminations() {
@@ -703,8 +722,19 @@ final class LauncherModel {
         return ToolService.launcherFolder(at: results[selection].target.identifier) != nil
     }
 
+    func windowCommandShortcutLabel(for result: SearchResult) -> String? {
+        guard result.target.kind == "window-command",
+              let command = WindowTilingCommandID(rawValue: result.target.identifier) else { return nil }
+        return app.preferences.windowHotKey(for: command)?.label
+    }
+
     func keyword(for result: SearchResult) -> String? {
         guard result.source == .keyword else { return nil }
+        if result.target.kind == "window-command",
+           let command = WindowTilingCommandID(rawValue: result.target.identifier) {
+            let alias = app.preferences.windowCommandAlias(command)
+            return alias.isEmpty ? nil : alias
+        }
         if result.target.kind == "keyword-match" {
             return KeywordCommand.builtIn.first { $0.url(for: "")?.absoluteString == result.target.identifier }?.keyword
         }
@@ -866,8 +896,15 @@ final class LauncherModel {
             if filter == .all {
                 // An exact trigger must outrank a command whose name merely contains the query.
                 let pinyinQuery = PinyinMatcher.normalizeQuery(trimmed)
+                let windowMgmtInLauncher = app.preferences.windowManagementEnabled && app.preferences.windowManagementShowInLauncher
                 var nameMatches: [SearchResult] = []
                 for command in Self.preparedSearchCommands where app.isSearchCommandEnabled(command.id) {
+                    // When Window Management is visible in Launcher, its upgraded display-move commands supersede the legacy pair.
+                    if windowMgmtInLauncher,
+                       (command.id == "windowPreviousDisplay" && app.preferences.isWindowCommandVisibleInLauncher(.previousDisplay))
+                        || (command.id == "windowNextDisplay" && app.preferences.isWindowCommandVisibleInLauncher(.nextDisplay)) {
+                        continue
+                    }
                     let exact = app.commandKeyword(command.id).caseInsensitiveCompare(trimmed) == .orderedSame
                     let isCategory = LauncherFilter(commandID: command.id) != nil
                         || ["colorPicker", "windowPreviousDisplay", "windowNextDisplay"].contains(command.id)
@@ -894,6 +931,55 @@ final class LauncherModel {
                     if exact { direct.append(result) } else { nameMatches.append(result) }
                 }
                 direct += nameMatches
+
+                if windowMgmtInLauncher && !trimmed.isEmpty {
+                    let lowered = trimmed.lowercased()
+                    let isSplitDiscovery = ["分屏", "窗口分屏", "fenping", "fp", "split", "tile"].contains(lowered)
+                    var exactWindowMatches: [SearchResult] = []
+                    var fuzzyWindowMatches: [SearchResult] = []
+                    for item in Self.preparedWindowCommands {
+                        let cmd = item.command
+                        guard app.preferences.isWindowCommandVisibleInLauncher(cmd.id) else { continue }
+                        let customAlias = app.preferences.windowCommandAlias(cmd.id)
+                        let exactCustomAlias = !customAlias.isEmpty && customAlias.caseInsensitiveCompare(trimmed) == .orderedSame
+                        let exactDefaultAlias = customAlias.isEmpty && cmd.defaultSearchAliases.contains {
+                            $0.caseInsensitiveCompare(trimmed) == .orderedSame
+                        }
+                        var matched = exactCustomAlias || exactDefaultAlias
+                        if !matched {
+                            if cmd.titleKey.localizedStandardContains(trimmed)
+                                || item.localizedTitle.localizedStandardContains(trimmed)
+                                || cmd.englishTitle.localizedStandardContains(trimmed)
+                                || (!customAlias.isEmpty && customAlias.localizedStandardContains(trimmed))
+                                || (isSplitDiscovery && WindowTilingEngine.isTileCommand(cmd.id)) {
+                                matched = true
+                            } else if let pinyinQuery {
+                                if let rawPinyin = item.rawPinyin,
+                                   PinyinMatcher.matchesCommandName(queryBytes: pinyinQuery, in: rawPinyin) {
+                                    matched = true
+                                } else if let localizedPinyin = item.localizedPinyin,
+                                          PinyinMatcher.matchesCommandName(queryBytes: pinyinQuery, in: localizedPinyin) {
+                                    matched = true
+                                }
+                            }
+                        }
+                        guard matched else { continue }
+                        let result = SearchResult(
+                            source: .keyword,
+                            target: TargetRef(kind: "window-command", identifier: cmd.id.rawValue),
+                            title: item.localizedTitle,
+                            subtitle: cmd.englishTitle,
+                            actions: [.open],
+                            score: exactCustomAlias ? 110 : (exactDefaultAlias ? 100 : 80)
+                        )
+                        if exactCustomAlias || exactDefaultAlias {
+                            exactWindowMatches.append(result)
+                        } else {
+                            fuzzyWindowMatches.append(result)
+                        }
+                    }
+                    direct += exactWindowMatches + fuzzyWindowMatches
+                }
             }
             let hasExactSearchCommand = direct.contains { $0.target.kind == "search-command" }
             if filter == .all, !hasExactSearchCommand, tabCoordinator != nil, !trimmed.isEmpty {
@@ -1022,10 +1108,16 @@ final class LauncherModel {
     private static let defaultExpandedAppLimit = 8
 
     private func defaultBuiltInSearchCommands() -> [SearchResult] {
-        AppModel.searchCommands.compactMap { command in
+        let windowMgmtInLauncher = app.preferences.windowManagementEnabled && app.preferences.windowManagementShowInLauncher
+        return AppModel.searchCommands.compactMap { command in
             guard app.isSearchCommandEnabled(command.0),
                   command.0 != "bookmark" || canSearchBookmarks,
                   command.0 != "tabs" || tabCoordinator != nil else { return nil }
+            if windowMgmtInLauncher,
+               (command.0 == "windowPreviousDisplay" && app.preferences.isWindowCommandVisibleInLauncher(.previousDisplay))
+                || (command.0 == "windowNextDisplay" && app.preferences.isWindowCommandVisibleInLauncher(.nextDisplay)) {
+                return nil
+            }
             return SearchResult(
                 source: .keyword,
                 target: TargetRef(kind: "search-command", identifier: command.0),
@@ -1493,6 +1585,37 @@ final class LauncherModel {
             }
             return
         }
+        if r.target.kind == "window-command" {
+            guard app.preferences.windowManagementEnabled,
+                  let command = WindowTilingCommandID(rawValue: r.target.identifier) else { return }
+            if (command == .previousDisplay || command == .nextDisplay) && !ToolService.launcherHasMultipleDisplays {
+                status = NSLocalizedString("当前仅有一块屏幕，无法切换", comment: "")
+                return
+            }
+            let ownWindow = behindLauncherOwnWindow
+            let externalPID = behindLauncherExternalPID
+            let options = app.preferences.windowTilingOptions
+            onHide()
+            Task { @MainActor in
+                try? await Task.sleep(for: .milliseconds(50))
+                do {
+                    try await ToolService.applyWindowTilingCommand(
+                        command,
+                        options: options,
+                        ownWindow: ownWindow,
+                        externalPID: externalPID
+                    )
+                } catch WindowSearchError.accessibility {
+                    let alert = AppDialog.make()
+                    alert.messageText = NSLocalizedString("窗口操作需要辅助功能权限，请在系统设置中允许 Asky", comment: "")
+                    alert.addButton(withTitle: NSLocalizedString("好", comment: ""))
+                    _ = await AppDialog.present(alert)
+                } catch {
+                    // Ignore when no movable/resizable window is available behind the launcher.
+                }
+            }
+            return
+        }
         if r.target.kind == "search-command" {
             guard AppModel.searchCommands.contains(where: { $0.0 == r.target.identifier }),
                   app.isSearchCommandEnabled(r.target.identifier) else { return }
@@ -1821,6 +1944,9 @@ extension LauncherModel {
         if result.target.kind == "application-window" {
             return LauncherAction(title: "切换窗口", icon: "web", shortcut: actionPreferences.shortcut(.execute).label, kind: .result(action))
         }
+        if result.target.kind == "window-command" {
+            return LauncherAction(title: result.title, icon: "layout_4_line", shortcut: actionPreferences.shortcut(.execute).label, kind: .result(action))
+        }
         if ["search-command", "keyword-match"].contains(result.target.kind) {
             return LauncherAction(title: result.title, icon: "magnifyingglass", shortcut: actionPreferences.shortcut(.execute).label, kind: .result(action))
         }
@@ -1921,6 +2047,17 @@ extension LauncherModel {
         }
         if result.target.kind == "application-window" {
             var actions: [LauncherAction] = []
+            if app.preferences.windowManagementEnabled {
+                for id in WindowTilingCatalog.quickWindowSearchCommands {
+                    let cmd = WindowTilingCatalog.command(id)
+                    actions.append(LauncherAction(
+                        title: cmd.titleKey,
+                        icon: cmd.sfSymbol,
+                        shortcut: app.preferences.windowHotKey(for: id)?.label,
+                        kind: .tileWindow(id)
+                    ))
+                }
+            }
             if windowActionCanMoveDisplay {
                 actions.append(LauncherAction(title: "切换到上一块屏幕", icon: "arrow.left.to.line",
                     shortcut: actionPreferences.shortcut(.windowPreviousDisplay).label, kind: .moveWindowDisplay(-1)))
@@ -2013,11 +2150,21 @@ extension LauncherModel {
         let result = selectedActionResult
         closeActionsMenu()
         switch action.kind {
-        case .closeWindow, .moveWindowDisplay, .minimizeWindow, .hideWindowApplication, .quitWindowApplication:
+        case .tileWindow, .closeWindow, .moveWindowDisplay, .minimizeWindow, .hideWindowApplication, .quitWindowApplication:
             guard let result, result.target.kind == "application-window", let snapshot = windowSnapshot else { return }
+            let tilingOptions = app.preferences.windowTilingOptions
             Task { @MainActor in
                 do {
                     switch action.kind {
+                    case .tileWindow(let command):
+                        try await ToolService.applyWindowTilingCommand(
+                            command,
+                            options: tilingOptions,
+                            forWindowID: result.target.identifier,
+                            in: snapshot
+                        )
+                        windowSnapshot = nil
+                        onHide()
                     case .closeWindow:
                         let closedID = result.target.identifier
                         try ToolService.closeLauncherWindow(closedID, in: snapshot)

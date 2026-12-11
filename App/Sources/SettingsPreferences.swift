@@ -46,6 +46,16 @@ struct SettingsPreferences: Codable, Equatable, Sendable {
     /// Clipboard search commands are isolated from launcher search commands.
     var clipboardCommandKeywords: [String: String] = [:]
     var disabledClipboardCommands: Set<String> = []
+    /// Window split-screen & management preferences (disabled by default to avoid hijacking hotkeys).
+    var windowManagementEnabled = false
+    var windowManagementShowInLauncher = true
+    var windowGap = 0
+    var windowCycleMode: WindowCycleMode = .off
+    var windowWrapsDisplays = true
+    var windowKeepsProportions = true
+    var windowCommandHotKeys: [String: LauncherActionShortcut] = [:]
+    var disabledWindowCommands: Set<String> = []
+    var windowCommandAliases: [String: String] = [:]
     static let key = "app.preferences.v1"
     static let defaultWindowSearchHotKey = (code: UInt32(kVK_ANSI_W), modifiers: UInt32(controlKey | shiftKey), label: "⌃⇧ W")
     static let defaultClipboardHotKey = (code: UInt32(kVK_ANSI_C), modifiers: UInt32(controlKey | shiftKey), label: "⌃⇧ C")
@@ -66,6 +76,55 @@ struct SettingsPreferences: Codable, Equatable, Sendable {
 
     var agentHotKey: LauncherActionShortcut {
         .init(code: agentHotKeyCode, modifiers: agentHotKeyModifiers, label: agentHotKeyLabel)
+    }
+
+    var windowTilingOptions: WindowTilingOptions {
+        WindowTilingOptions(
+            gap: windowGap,
+            cycle: windowCycleMode,
+            wrapsDisplays: windowWrapsDisplays,
+            keepsProportions: windowKeepsProportions
+        )
+    }
+
+    func windowHotKey(for command: WindowTilingCommandID) -> LauncherActionShortcut? {
+        windowCommandHotKeys[command.rawValue]
+    }
+
+    var windowShortcutSpecs: [WindowTilingCommandID: WindowShortcutSpec] {
+        var result: [WindowTilingCommandID: WindowShortcutSpec] = [:]
+        for (raw, shortcut) in windowCommandHotKeys {
+            guard let id = WindowTilingCommandID(rawValue: raw) else { continue }
+            result[id] = WindowShortcutSpec(code: shortcut.code, modifiers: shortcut.modifiers, label: shortcut.label)
+        }
+        return result
+    }
+
+    func isWindowCommandVisibleInLauncher(_ command: WindowTilingCommandID) -> Bool {
+        !disabledWindowCommands.contains(command.rawValue)
+    }
+
+    func windowCommandAlias(_ command: WindowTilingCommandID) -> String {
+        windowCommandAliases[command.rawValue] ?? ""
+    }
+
+    func conflictingTitle(forWindowCommand command: WindowTilingCommandID, code: UInt32, modifiers: UInt32) -> String? {
+        let globals: [(UInt32, UInt32, String)] = [
+            (hotKeyCode, hotKeyModifiers, "唤起启动器"),
+            (windowSearchHotKeyCode, windowSearchHotKeyModifiers, "搜索窗口"),
+            (clipboardHotKeyCode, clipboardHotKeyModifiers, "打开剪贴板历史"),
+            (agentHotKeyCode, agentHotKeyModifiers, "打开 AI 对话"),
+        ]
+        if let match = globals.first(where: { $0.0 == code && $0.1 == modifiers }) {
+            return NSLocalizedString(match.2, comment: "")
+        }
+        for other in WindowTilingCommandID.allCases where other != command {
+            if let existing = windowCommandHotKeys[other.rawValue],
+               existing.code == code && existing.modifiers == modifiers {
+                return NSLocalizedString(WindowTilingCatalog.command(other).titleKey, comment: "")
+            }
+        }
+        return nil
     }
 
     init() {}
@@ -113,6 +172,16 @@ struct SettingsPreferences: Codable, Equatable, Sendable {
         disabledSearchCommands = try c.decodeIfPresent(Set<String>.self, forKey: .disabledSearchCommands) ?? d.disabledSearchCommands
         clipboardCommandKeywords = try c.decodeIfPresent([String: String].self, forKey: .clipboardCommandKeywords) ?? [:]
         disabledClipboardCommands = try c.decodeIfPresent(Set<String>.self, forKey: .disabledClipboardCommands) ?? d.disabledClipboardCommands
+        windowManagementEnabled = try c.decodeIfPresent(Bool.self, forKey: .windowManagementEnabled) ?? d.windowManagementEnabled
+        windowManagementShowInLauncher = try c.decodeIfPresent(Bool.self, forKey: .windowManagementShowInLauncher) ?? d.windowManagementShowInLauncher
+        let savedGap = try c.decodeIfPresent(Int.self, forKey: .windowGap) ?? d.windowGap
+        windowGap = min(max(savedGap, WindowTilingEngine.gapRange.lowerBound), WindowTilingEngine.gapRange.upperBound)
+        windowCycleMode = try c.decodeIfPresent(WindowCycleMode.self, forKey: .windowCycleMode) ?? d.windowCycleMode
+        windowWrapsDisplays = try c.decodeIfPresent(Bool.self, forKey: .windowWrapsDisplays) ?? d.windowWrapsDisplays
+        windowKeepsProportions = try c.decodeIfPresent(Bool.self, forKey: .windowKeepsProportions) ?? d.windowKeepsProportions
+        windowCommandHotKeys = try c.decodeIfPresent([String: LauncherActionShortcut].self, forKey: .windowCommandHotKeys) ?? [:]
+        disabledWindowCommands = try c.decodeIfPresent(Set<String>.self, forKey: .disabledWindowCommands) ?? []
+        windowCommandAliases = try c.decodeIfPresent([String: String].self, forKey: .windowCommandAliases) ?? [:]
         // Move saved legacy defaults without overwriting custom bindings or creating conflicts.
         if let saved = localShortcuts[LocalShortcutAction.askAI.rawValue],
            saved.code == 36, [UInt32(256), UInt32(4096)].contains(saved.modifiers) {

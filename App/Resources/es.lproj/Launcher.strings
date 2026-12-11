@@ -62,3 +62,11 @@
 "隐藏 App" = "Ocultar app";
 "退出 App" = "Salir de la app";
 "已最小化" = "Minimizada";
+"窗口分屏" = "División de ventanas";
+"左半屏" = "Mitad izquierda";
+"右半屏" = "Mitad derecha";
+"上半屏" = "Mitad superior";
+"下半屏" = "Mitad inferior";
+"最大化" = "Maximizar";
+"居中" = "Centrar";
+"恢复窗口" = "Restaurar ventana";

@@ -947,6 +947,7 @@ private struct ResultList: View {
                                     ConversionResultRow(model: model, result: r, selected: i == model.selection)
                                 } else {
                                     ResultRow(result: r, selected: i == model.selection, keyword: model.keyword(for: r),
+                                              shortcutBadge: model.windowCommandShortcutLabel(for: r),
                                               terminalApplication: model.terminalApplication,
                                               applicationIconPath: model.windowApplicationPath(for: r))
                                 }
@@ -1023,6 +1024,9 @@ private struct ResultList: View {
         if result.target.kind.hasPrefix("plugin-") { return NSLocalizedString("插件", tableName: "Plugins", comment: "") }
         if QuitAskyCommand.isResult(result) { return title(.app) }
         if result.target.kind == "search-command", result.target.identifier == "colorPicker" { return NSLocalizedString("取色", comment: "") }
+        if result.target.kind == "window-command" {
+            return NSLocalizedString("窗口分屏", comment: "")
+        }
         if result.target.kind == "search-command", ["windowPreviousDisplay", "windowNextDisplay"].contains(result.target.identifier) {
             return NSLocalizedString("窗口", comment: "")
         }
@@ -1140,6 +1144,7 @@ private struct ResultRow: View {
     let result: SearchResult
     let selected: Bool
     let keyword: String?
+    var shortcutBadge: String? = nil
     var terminalApplication = LauncherTerminalApplication.system
     var applicationIconPath: String?
     @State private var loaded: Loaded?
@@ -1150,7 +1155,7 @@ private struct ResultRow: View {
     }
 
     private var artworkRequest: LauncherArtworkRequest? {
-        if result.target.kind.hasPrefix("plugin-") || result.target.kind == "search-command" || QuitAskyCommand.isResult(result) { return nil }
+        if result.target.kind.hasPrefix("plugin-") || result.target.kind == "search-command" || result.target.kind == "window-command" || QuitAskyCommand.isResult(result) { return nil }
         if result.target.kind == "application-window", let applicationIconPath, !applicationIconPath.isEmpty {
             return .file(path: applicationIconPath)
         }
@@ -1192,6 +1197,9 @@ private struct ResultRow: View {
                 LauncherKeyCapTag(text: keyword)
             }
             Spacer(minLength: 12)
+            if let shortcutBadge, !shortcutBadge.isEmpty {
+                LauncherActionKeyCap(value: shortcutBadge)
+            }
             Text(typeLabel)
                 .font(.system(size: 12))
                 .foregroundStyle(ThemeColor.kTextSubtlest)
@@ -1216,6 +1224,9 @@ private struct ResultRow: View {
     private var typeLabel: String {
         if result.target.kind == "plugin-result", !result.subtitle.isEmpty { return result.subtitle }
         if result.target.kind.hasPrefix("plugin-") { return NSLocalizedString("插件", tableName: "Plugins", comment: "") }
+        if result.target.kind == "window-command" {
+            return NSLocalizedString("窗口分屏", tableName: "Launcher", comment: "Result type")
+        }
         if result.target.kind == "application-window" {
             return NSLocalizedString("窗口", tableName: "Launcher", comment: "Result type")
         }
@@ -1244,6 +1255,9 @@ private struct ResultRow: View {
     @ViewBuilder private var icon: some View {
         if result.target.kind.hasPrefix("plugin-") {
             LauncherFunctionIcon(kind: .plugin)
+        } else if result.target.kind == "window-command",
+                  let cmd = WindowTilingCatalog.command(rawValue: result.target.identifier) {
+            LauncherFunctionIcon(kind: .windowTiling(cmd.sfSymbol))
         } else if result.target.kind == "search-command" {
             LauncherFunctionIcon(kind: .searchCommand(result.target.identifier))
         } else if result.target.kind == "application-window", let applicationIconPath, !applicationIconPath.isEmpty {
@@ -1289,7 +1303,10 @@ private struct ResultRow: View {
                 systemIcon(fallback: .applications)
             } else if result.target.kind == "launcher-alias", case .runShortcut = result.primaryAction {
                 systemIcon(fallback: .shortcuts)
-            } else if result.target.kind == "search-command" {
+            } else if result.target.kind == "window-command",
+                  let cmd = WindowTilingCatalog.command(rawValue: result.target.identifier) {
+            LauncherFunctionIcon(kind: .windowTiling(cmd.sfSymbol))
+        } else if result.target.kind == "search-command" {
                 LauncherFunctionIcon(kind: .searchCommand(result.target.identifier))
             } else if result.target.kind == "bookmark-search" {
                 LauncherFunctionIcon(kind: .bookmark)

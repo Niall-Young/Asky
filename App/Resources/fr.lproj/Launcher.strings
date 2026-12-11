@@ -62,3 +62,11 @@
 "隐藏 App" = "Masquer l’app";
 "退出 App" = "Quitter l’app";
 "已最小化" = "Réduite";
+"窗口分屏" = "Fractionnement de fenêtre";
+"左半屏" = "Moitié gauche";
+"右半屏" = "Moitié droite";
+"上半屏" = "Moitié supérieure";
+"下半屏" = "Moitié inférieure";
+"最大化" = "Maximiser";
+"居中" = "Centrer";
+"恢复窗口" = "Restaurer la fenêtre";

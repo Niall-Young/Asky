@@ -31,6 +31,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var hotKey: HotKey?
     private var windowSearchHotKey: HotKey?
     private var newAgentHotKey: HotKey?
+    private var windowCommandHotKeys: [WindowTilingCommandID: HotKey] = [:]
+    private var lastWindowAccessibilityPromptAt: ContinuousClock.Instant?
     private var hotKeysPausedForRecording = false
     private var statusItem: NSStatusItem?
     private var settingsWindow: SettingsWindowController!
@@ -167,6 +169,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         _ = registerClipboardHotKey(code: model.preferences.clipboardHotKeyCode, modifiers: model.preferences.clipboardHotKeyModifiers)
         model.onAgentHotKeyChange = { [weak self] code, modifiers in self?.registerAgentHotKey(code: code, modifiers: modifiers) ?? false }
         _ = registerAgentHotKey(code: model.preferences.agentHotKeyCode, modifiers: model.preferences.agentHotKeyModifiers)
+        model.onWindowCommandHotKeyChange = { [weak self] command, code, modifiers in
+            self?.registerWindowCommandHotKey(command, code: code, modifiers: modifiers) ?? false
+        }
+        model.onWindowCommandHotKeysSync = { [weak self] in self?.syncWindowCommandHotKeys() }
+        syncWindowCommandHotKeys()
         model.onHotKeyRecordingChange = { [weak self] recording in self?.setHotKeysPausedForRecording(recording) }
         installStatusItem()
         model.onMenuBarIconVisibilityChange = { [weak self] visible in
@@ -281,6 +288,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             reminders?.stop()
             newAgentHotKey?.unregister()
             windowSearchHotKey?.unregister()
+            unregisterAllWindowCommandHotKeys()
             hotKey?.unregister()
             model.confirmations.rejectAll()
             // Pi and its process group must be gone before the app exits (no orphans).
@@ -300,12 +308,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             clipboardHotKey = nil
             newAgentHotKey?.unregister()
             newAgentHotKey = nil
+            unregisterAllWindowCommandHotKeys()
         } else {
             let p = model.preferences
             _ = registerHotKey(code: p.hotKeyCode, modifiers: p.hotKeyModifiers)
             _ = registerWindowSearchHotKey(code: p.windowSearchHotKeyCode, modifiers: p.windowSearchHotKeyModifiers)
             _ = registerClipboardHotKey(code: p.clipboardHotKeyCode, modifiers: p.clipboardHotKeyModifiers)
             _ = registerAgentHotKey(code: p.agentHotKeyCode, modifiers: p.agentHotKeyModifiers)
+            syncWindowCommandHotKeys()
         }
     }
 
@@ -403,6 +413,115 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             failedFormat: NSLocalizedString("快捷键注册失败：%@。请选择其他快捷键，或从菜单栏打开 AI 对话。", comment: "")
         ) { [weak self] in
             self?.openNewAgentConversation()
+        }
+    }
+
+    // MARK: Window Management HotKeys
+
+    private func unregisterAllWindowCommandHotKeys() {
+        for (_, hk) in windowCommandHotKeys {
+            hk.unregister()
+        }
+        windowCommandHotKeys.removeAll()
+    }
+
+    private func syncWindowCommandHotKeys() {
+        unregisterAllWindowCommandHotKeys()
+        model.windowCommandHotKeyErrors = [:]
+        guard !hotKeysPausedForRecording, model.preferences.windowManagementEnabled else { return }
+        for command in WindowTilingCommandID.allCases {
+            guard let shortcut = model.preferences.windowHotKey(for: command) else { continue }
+            do {
+                windowCommandHotKeys[command] = try HotKey(keyCode: shortcut.code, modifiers: shortcut.modifiers) { [weak self] in
+                    self?.handleWindowCommandHotKey(command)
+                }
+            } catch {
+                model.windowCommandHotKeyErrors[command] = NSLocalizedString("组合键已被其他应用占用", comment: "")
+            }
+        }
+    }
+
+    private func registerWindowCommandHotKey(_ command: WindowTilingCommandID, code: UInt32, modifiers: UInt32) -> Bool {
+        if !model.preferences.windowManagementEnabled || hotKeysPausedForRecording {
+            // Validate registration against system hotkeys even while paused, then immediately release.
+            do {
+                let probe = try HotKey(keyCode: code, modifiers: modifiers, action: {})
+                probe.unregister()
+                model.windowCommandHotKeyErrors.removeValue(forKey: command)
+                return true
+            } catch {
+                return false
+            }
+        }
+        windowCommandHotKeys[command]?.unregister()
+        windowCommandHotKeys.removeValue(forKey: command)
+        do {
+            windowCommandHotKeys[command] = try HotKey(keyCode: code, modifiers: modifiers) { [weak self] in
+                self?.handleWindowCommandHotKey(command)
+            }
+            model.windowCommandHotKeyErrors.removeValue(forKey: command)
+            return true
+        } catch {
+            // Restore previous registration if any.
+            if let existing = model.preferences.windowHotKey(for: command) {
+                windowCommandHotKeys[command] = try? HotKey(keyCode: existing.code, modifiers: existing.modifiers) { [weak self] in
+                    self?.handleWindowCommandHotKey(command)
+                }
+            }
+            return false
+        }
+    }
+
+    private func handleWindowCommandHotKey(_ command: WindowTilingCommandID) {
+        guard model.preferences.windowManagementEnabled else { return }
+        let options = model.preferences.windowTilingOptions
+        // When Window Search is open with a selected window, tile that exact window.
+        if launcher.isVisible, launcherModel.tileSelectedSearchWindow(command) {
+            return
+        }
+        // When Launcher is open in normal mode, hide it and tile the window behind it.
+        if launcher.isVisible {
+            let target = launcherModel.behindLauncherTarget
+            launcher.hide()
+            Task { @MainActor [weak self] in
+                try? await Task.sleep(for: .milliseconds(50))
+                do {
+                    try await ToolService.applyWindowTilingCommand(
+                        command,
+                        options: options,
+                        ownWindow: target.ownWindow,
+                        externalPID: target.externalPID
+                    )
+                } catch WindowSearchError.accessibility {
+                    await self?.presentWindowAccessibilityAlertIfNeeded()
+                } catch {
+                    // Ignore when no movable/resizable target window is available.
+                }
+            }
+            return
+        }
+        Task { @MainActor [weak self] in
+            do {
+                try await ToolService.applyWindowTilingCommandToFrontmost(command, options: options)
+            } catch WindowSearchError.accessibility {
+                await self?.presentWindowAccessibilityAlertIfNeeded()
+            } catch {
+                // Ignore when no movable/resizable target window is available.
+            }
+        }
+    }
+
+    private func presentWindowAccessibilityAlertIfNeeded() async {
+        let now = ContinuousClock.now
+        if let last = lastWindowAccessibilityPromptAt, last.duration(to: now) < .seconds(3) { return }
+        lastWindowAccessibilityPromptAt = now
+        let alert = AppDialog.make()
+        alert.messageText = NSLocalizedString("窗口操作需要辅助功能权限，请在系统设置中允许 Asky", comment: "")
+        alert.addButton(withTitle: NSLocalizedString("前往系统权限", comment: ""))
+        alert.addButton(withTitle: NSLocalizedString("好", comment: "")).keyEquivalent = "\u{1b}"
+        NSApp.activate()
+        if await AppDialog.present(alert) == .alertFirstButtonReturn {
+            model.openSettings(.permissions)
         }
     }
 

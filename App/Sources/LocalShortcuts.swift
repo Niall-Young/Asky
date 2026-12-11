@@ -1,6 +1,7 @@
 import AppKit
 import Carbon.HIToolbox
 import SwiftUI
+import ToolService
 
 /// Stored by stable action ID; missing IDs retain their defaults on older installations.
 enum LocalShortcutAction: String, CaseIterable, Identifiable {
@@ -145,6 +146,13 @@ extension SettingsPreferences {
         ]
         if let match = globals.first(where: { $0.0 == shortcut.code && $0.1 == shortcut.modifiers }) {
             return NSLocalizedString(match.2, comment: "")
+        }
+        if windowManagementEnabled {
+            for command in WindowTilingCommandID.allCases {
+                if let bound = windowCommandHotKeys[command.rawValue], bound.hasSameKeys(as: shortcut) {
+                    return NSLocalizedString(WindowTilingCatalog.command(command).titleKey, comment: "")
+                }
+            }
         }
         if let match = LocalShortcutAction.allCases.first(where: {
             $0 != action && action.overlaps($0) && self.shortcut($0).hasSameKeys(as: shortcut)

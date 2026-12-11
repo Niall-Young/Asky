@@ -180,10 +180,13 @@ final class AppModel {
     var windowSearchHotKeyStatus = ""
     var clipboardHotKeyStatus = ""
     var agentHotKeyStatus = ""
+    var windowCommandHotKeyErrors: [WindowTilingCommandID: String] = [:]
     @ObservationIgnored var onHotKeyChange: ((UInt32, UInt32) -> Bool)?
     @ObservationIgnored var onWindowSearchHotKeyChange: ((UInt32, UInt32) -> Bool)?
     @ObservationIgnored var onClipboardHotKeyChange: ((UInt32, UInt32) -> Bool)?
     @ObservationIgnored var onAgentHotKeyChange: ((UInt32, UInt32) -> Bool)?
+    @ObservationIgnored var onWindowCommandHotKeyChange: ((WindowTilingCommandID, UInt32, UInt32) -> Bool)?
+    @ObservationIgnored var onWindowCommandHotKeysSync: (() -> Void)?
     @ObservationIgnored var onHotKeyRecordingChange: ((Bool) -> Void)?
     @ObservationIgnored var onMenuBarIconVisibilityChange: ((Bool) -> Void)?
     @ObservationIgnored var onDockIconVisibilityChange: ((Bool) -> Void)?
@@ -206,6 +209,10 @@ final class AppModel {
             }
             if preferences.language != oldValue.language {
                 ToolService.setApplicationLanguage(preferences.language)
+            }
+            if preferences.windowManagementEnabled != oldValue.windowManagementEnabled
+                || preferences.windowCommandHotKeys != oldValue.windowCommandHotKeys {
+                onWindowCommandHotKeysSync?()
             }
             store.setCodableSetting(SettingsPreferences.key, preferences)
             if preferences.appearance != oldValue.appearance {
