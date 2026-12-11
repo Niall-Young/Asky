@@ -94,3 +94,8 @@
 "关闭" = "Turn Off";
 "切换" = "Toggle";
 "执行" = "Run";
+
+"快速链接" = "Quicklink";
+"复制展开后的链接" = "Copy Expanded Link";
+"复制展开后的路径" = "Copy Expanded Path";
+"编辑快速链接" = "Edit Quicklink";

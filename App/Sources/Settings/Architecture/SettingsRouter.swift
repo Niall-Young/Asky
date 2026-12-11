@@ -14,6 +14,8 @@ final class SettingsRouter {
     var pendingAgentRoute: AgentSettingsDeepLink?
     var pendingCommandEditID: String?
     var pendingCommandEditToken = UUID()
+    var pendingQuicklinkEditID: UUID?
+    var pendingQuicklinkEditToken = UUID()
 
     var searchQuery = ""
     var focusSearchNonce: UInt64 = 0
@@ -76,7 +78,7 @@ final class SettingsRouter {
             extensionPath = routes
             triggerHighlight(highlightID)
 
-        case .commands(let tab, let editCommandID):
+        case .commands(let tab, let editCommandID, let editQuicklinkID):
             selectedTab = .extensions
             dataAndMCPPath.removeAll()
             pendingAgentRoute = nil
@@ -86,6 +88,11 @@ final class SettingsRouter {
                 pendingCommandEditID = editCommandID
                 pendingCommandEditToken = UUID()
                 triggerHighlight("command-\(editCommandID)")
+            }
+            if let editQuicklinkID {
+                pendingQuicklinkEditID = editQuicklinkID
+                pendingQuicklinkEditToken = UUID()
+                triggerHighlight("quicklink-\(editQuicklinkID.uuidString)")
             }
 
         case .dataAndMCP(let section, let route, let highlightID):

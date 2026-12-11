@@ -171,6 +171,11 @@ final class AppModel {
         openSettings()
     }
 
+    func editQuicklink(_ id: UUID) {
+        settingsRouter.navigate(to: .commands(tab: .quicklinks, editQuicklinkID: id))
+        openSettings()
+    }
+
     var settingsTab: String {
         get { settingsRouter.activeLegacyTabID }
         set { settingsRouter.navigate(legacyTabID: newValue) }
@@ -485,6 +490,10 @@ final class AppModel {
     var keywords: KeywordRegistry {
         KeywordRegistry(disabledCommands: preferences.disabledBuiltInCommands,
                         triggerKeywords: preferences.commandKeywords)
+    }
+
+    var quicklinks: QuicklinkRegistry {
+        QuicklinkRegistry(quicklinks: preferences.quicklinks)
     }
 
     static let searchCommands = [

@@ -81,4 +81,13 @@ extension ToolService {
         configuration.allowsRunningApplicationSubstitution = false
         _ = try await NSWorkspace.shared.openApplication(at: url, configuration: configuration)
     }
+
+    @MainActor
+    public static func openLauncherTarget(_ targetURL: URL, withApplicationAt applicationURL: URL) async throws {
+        guard applicationURL.isFileURL, applicationURL.pathExtension.lowercased() == "app" else {
+            throw CocoaError(.fileReadUnsupportedScheme)
+        }
+        let configuration = NSWorkspace.OpenConfiguration()
+        _ = try await NSWorkspace.shared.open([targetURL], withApplicationAt: applicationURL, configuration: configuration)
+    }
 }

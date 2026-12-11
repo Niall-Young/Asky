@@ -14,6 +14,10 @@ public enum ClipboardAccess {
         return pasteboard.setString(text, forType: .string)
     }
 
+    public static func currentText(from pasteboard: NSPasteboard = .general) -> String {
+        pasteboard.string(forType: .string)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+    }
+
     @discardableResult
     public static func copyConcealed(_ text: String, to pasteboard: NSPasteboard = .general) -> Bool {
         let item = NSPasteboardItem()

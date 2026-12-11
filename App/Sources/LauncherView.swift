@@ -580,15 +580,16 @@ struct LauncherView: View {
                 } else if model.showsScopeIcon {
                     commandIcon
                         .frame(width: 24, height: 24)
-                        .accessibilityLabel(model.pluginScope?.command.title ?? (model.filter != .all ? NSLocalizedString(model.filter.title, tableName: "Launcher", comment: "Launcher filter") : model.isTerminalScope ? NSLocalizedString("终端命令", comment: "") : model.isTabScope ? NSLocalizedString("搜索开启的标签页", comment: "") : model.isBookmarkScope ? NSLocalizedString("搜索书签", comment: "") : model.isAIScope ? NSLocalizedString("询问 AI", comment: "") : model.isLinkScope ? NSLocalizedString("搜索链接", comment: "") : model.commandInput.map { NSLocalizedString($0.command.name, comment: "Built-in website command") } ?? NSLocalizedString("关键词命令", comment: "")))
+                        .accessibilityLabel(model.quicklinkScope?.name ?? model.pluginScope?.command.title ?? (model.filter != .all ? NSLocalizedString(model.filter.title, tableName: "Launcher", comment: "Launcher filter") : model.isTerminalScope ? NSLocalizedString("终端命令", comment: "") : model.isTabScope ? NSLocalizedString("搜索开启的标签页", comment: "") : model.isBookmarkScope ? NSLocalizedString("搜索书签", comment: "") : model.isAIScope ? NSLocalizedString("询问 AI", comment: "") : model.isLinkScope ? NSLocalizedString("搜索链接", comment: "") : model.commandInput.map { NSLocalizedString($0.command.name, comment: "Built-in website command") } ?? NSLocalizedString("关键词命令", comment: "")))
                 }
                 LauncherSearchField(
                     text: Binding(get: { model.inputText }, set: { model.inputText = $0 }),
                     fontSize: 16,
                     textColor: NSColor(ThemeColor.kText.color(for: colorScheme)),
-                    placeholder: model.isWindowSearch
-                        ? NSLocalizedString("搜索窗口", comment: "Window search empty input placeholder")
-                        : NSLocalizedString("搜索或输入你的任务", comment: "Launcher empty input placeholder"),
+                    placeholder: model.quicklinkScope.map { String(format: NSLocalizedString("输入 %@ 的参数", comment: "Quicklink scope placeholder"), $0.name) }
+                        ?? (model.isWindowSearch
+                            ? NSLocalizedString("搜索窗口", comment: "Window search empty input placeholder")
+                            : NSLocalizedString("搜索或输入你的任务", comment: "Launcher empty input placeholder")),
                     placeholderColor: NSColor(ThemeColor.kTextSubtlest.color(for: colorScheme)),
                     completion: model.calculationCompletion,
                     backspaceOnEmpty: model.backspaceOnEmptyInput,
@@ -723,7 +724,19 @@ struct LauncherView: View {
     }
 
     @ViewBuilder private var commandIcon: some View {
-        if model.pluginScope != nil {
+        if let quicklink = model.quicklinkScope {
+            if let appPath = quicklink.normalizedApplicationPath {
+                LauncherSystemArtwork(request: .file(path: appPath), fallback: .quickLinks)
+            } else if quicklink.targetKind == .localPath,
+                      let resolved = try? quicklink.resolve().get() {
+                LauncherSystemArtwork(request: .file(path: resolved.displayTarget), fallback: .files)
+            } else if quicklink.targetKind == .deeplink,
+                      let resolved = try? quicklink.resolve().get() {
+                LauncherSystemArtwork(request: .browser(resolved.url), fallback: .quickLinks)
+            } else {
+                LauncherFunctionIcon(kind: .quickLinks)
+            }
+        } else if model.pluginScope != nil {
             LauncherFunctionIcon(kind: .plugin)
         } else if model.filter != .all {
             LauncherFunctionIcon(kind: .searchCommand(model.filter.rawValue))
@@ -955,7 +968,8 @@ private struct ResultList: View {
                                     ResultRow(result: r, selected: i == model.selection, keyword: model.keyword(for: r),
                                               shortcutBadge: model.windowCommandShortcutLabel(for: r),
                                               terminalApplication: model.terminalApplication,
-                                              applicationIconPath: model.windowApplicationPath(for: r))
+                                              applicationIconPath: model.windowApplicationPath(for: r),
+                                              quicklink: model.quicklink(for: r))
                                 }
                             }
                             .buttonStyle(.pressless)
@@ -1047,7 +1061,8 @@ private struct ResultList: View {
             return NSLocalizedString("窗口", comment: "")
         }
         if ["search-command", "tab-search"].contains(result.target.kind) { return NSLocalizedString("搜索指令", comment: "") }
-        if ["keyword-match", "launcher-alias"].contains(result.target.kind) { return NSLocalizedString("别名匹配", comment: "") }
+        if ["keyword-match", "quicklink-keyword-match", "launcher-alias"].contains(result.target.kind) { return NSLocalizedString("别名匹配", comment: "") }
+        if ["quicklink", "quicklink-expanded"].contains(result.target.kind) { return NSLocalizedString("快速链接", comment: "") }
         switch result.source {
         case .app, .link, .bookmark: return title(.app)
         default: return title(result.source)
@@ -1163,7 +1178,12 @@ private struct ResultRow: View {
     var shortcutBadge: String? = nil
     var terminalApplication = LauncherTerminalApplication.system
     var applicationIconPath: String?
+    var quicklink: Quicklink? = nil
     @State private var loaded: Loaded?
+
+    private var isQuicklinkResult: Bool {
+        quicklink != nil || result.target.kind == "quicklink" || result.target.kind == "quicklink-keyword-match" || result.target.kind == "quicklink-expanded"
+    }
 
     private struct Loaded {
         let request: LauncherArtworkRequest
@@ -1172,6 +1192,18 @@ private struct ResultRow: View {
 
     private var artworkRequest: LauncherArtworkRequest? {
         if result.target.kind.hasPrefix("plugin-") || result.target.kind == "search-command" || result.target.kind == "window-command" || result.target.kind == "snippet" || result.target.kind == "system-action" || QuitAskyCommand.isResult(result) { return nil }
+        if let quicklink {
+            if let appPath = quicklink.normalizedApplicationPath {
+                return .file(path: appPath)
+            }
+            if quicklink.targetKind == .localPath, let resolved = try? quicklink.resolve().get() {
+                return .file(path: resolved.displayTarget)
+            }
+            if quicklink.targetKind == .deeplink, let resolved = try? quicklink.resolve().get() {
+                return .browser(resolved.url)
+            }
+            return nil
+        }
         if result.target.kind == "application-window", let applicationIconPath, !applicationIconPath.isEmpty {
             return .file(path: applicationIconPath)
         }
@@ -1204,13 +1236,21 @@ private struct ResultRow: View {
     var body: some View {
         HStack(spacing: 12) {
             icon.frame(width: LauncherLayout.rowIconSize, height: LauncherLayout.rowIconSize)
-            Text(keyword == nil || result.target.kind == "snippet" ? result.title : result.title.components(separatedBy: "：").first ?? result.title)
+            Text(isQuicklinkResult || keyword == nil || result.target.kind == "snippet" ? result.title : result.title.components(separatedBy: "：").first ?? result.title)
                 .font(.system(size: 14)).lineLimit(1)
                 .truncationMode(result.source == .file ? .middle : .tail)
                 .foregroundStyle(ThemeColor.kText)
                 .layoutPriority(1)
-            if let keyword {
+            if let keyword, result.target.kind != "quicklink-expanded" {
                 LauncherKeyCapTag(text: keyword)
+            }
+            if isQuicklinkResult, !result.subtitle.isEmpty {
+                Text(result.subtitle)
+                    .font(.system(size: 12))
+                    .foregroundStyle(ThemeColor.kTextSubtle)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                    .help(result.subtitle)
             }
             Spacer(minLength: 12)
             if let shortcutBadge, !shortcutBadge.isEmpty {
@@ -1238,6 +1278,7 @@ private struct ResultRow: View {
     }
 
     private var typeLabel: String {
+        if isQuicklinkResult { return NSLocalizedString("快速链接", tableName: "Launcher", comment: "Result type") }
         if result.target.kind == "plugin-result", !result.subtitle.isEmpty { return result.subtitle }
         if result.target.kind.hasPrefix("plugin-") { return NSLocalizedString("插件", tableName: "Plugins", comment: "") }
         if result.target.kind == "window-command" {
@@ -1326,7 +1367,13 @@ private struct ResultRow: View {
         case .askAI:
             LauncherFunctionIcon(kind: .ai)
         case .bookmark, .keyword:
-            if result.source == .keyword, let keyword, CommandIcon.Brand(rawValue: keyword) != nil {
+            if isQuicklinkResult {
+                if artworkRequest != nil {
+                    systemIcon(fallback: quicklink?.targetKind == .localPath ? .files : .quickLinks)
+                } else {
+                    LauncherFunctionIcon(kind: quicklink?.targetKind == .localPath ? .files : .quickLinks)
+                }
+            } else if result.source == .keyword, let keyword, CommandIcon.Brand(rawValue: keyword) != nil {
                 CommandIcon(keyword: keyword)
             } else if result.target.kind == "launcher-alias", result.primaryAction == .open {
                 systemIcon(fallback: .applications)

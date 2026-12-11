@@ -161,6 +161,7 @@ enum DataAndMCPRoute: Hashable {
 enum CommandsAndAliasesTab: String, CaseIterable, Identifiable, Hashable {
     case search
     case builtIn
+    case quicklinks
     case app
     case shortcut
 
@@ -170,6 +171,7 @@ enum CommandsAndAliasesTab: String, CaseIterable, Identifiable, Hashable {
         switch self {
         case .search: NSLocalizedString("搜索指令", comment: "")
         case .builtIn: NSLocalizedString("内置指令", comment: "")
+        case .quicklinks: NSLocalizedString("快速链接", comment: "")
         case .app: NSLocalizedString("应用", comment: "")
         case .shortcut: NSLocalizedString("快捷指令", comment: "")
         }
@@ -181,7 +183,7 @@ enum SettingsDestination: Hashable {
     case tab(SettingsTab, highlightID: String? = nil)
     case extensionModule(SettingsExtensionID, highlightID: String? = nil)
     case extensionPath([SettingsExtensionRoute], highlightID: String? = nil)
-    case commands(tab: CommandsAndAliasesTab, editCommandID: String? = nil)
+    case commands(tab: CommandsAndAliasesTab, editCommandID: String? = nil, editQuicklinkID: UUID? = nil)
     case dataAndMCP(DataAndMCPSection, route: DataAndMCPRoute? = nil, highlightID: String? = nil)
     case agent(AgentSettingsDeepLink)
 }

@@ -1212,3 +1212,26 @@
 "清理缓存" = "Clean Cache";
 "关闭其他应用？" = "Quit other apps?";
 "将退出除当前应用、Asky 与访达外的其他已打开应用" = "All open regular apps except the current app, Asky, and Finder will be quit";
+
+"快速链接" = "Quicklinks";
+"未找到匹配的快速链接" = "No matching quicklinks";
+"暂无自定义快速链接" = "No custom quicklinks yet";
+"添加快速链接" = "Add Quicklink";
+"编辑快速链接" = "Edit Quicklink";
+"例如：Linear 搜索、项目目录" = "e.g. Linear Search, Projects Folder";
+"链接或路径" = "Link or Path";
+"选择路径…" = "Choose Path…";
+"关键词（可选）" = "Keyword (Optional)";
+"打开方式" = "Open With";
+"默认应用…" = "Default App…";
+"使用默认应用" = "Use Default App";
+"输入 %@ 的参数" = "Enter argument for %@";
+"已复制链接" = "Link Copied";
+"无法使用指定应用打开快速链接，请检查应用或链接是否有效" = "Could not open quicklink with the selected app. Check that the app and target are valid";
+"无法打开快速链接，请检查目标地址或应用是否可用" = "Could not open quicklink. Check that the target or app is available";
+"请输入链接地址、应用 Deeplink 或本地路径" = "Enter a web URL, app deeplink, or local path";
+"链接地址不能包含空格" = "URLs cannot contain spaces";
+"出于安全原因，不支持 %@: 协议" = "The %@: scheme is blocked for security reasons";
+"请输入有效的网页链接、应用 Deeplink 或本地路径" = "Enter a valid web URL, app deeplink, or local path";
+"请输入以 / 或 ~/ 开头的有效本地路径" = "Enter a valid local path starting with / or ~/";
+"本地路径不允许包含上级目录跳转（..）" = "Local paths cannot contain parent directory traversal (..)";

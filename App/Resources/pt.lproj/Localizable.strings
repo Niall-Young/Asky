@@ -1212,3 +1212,26 @@
 "清理缓存" = "Limpar cache";
 "关闭其他应用？" = "Encerrar outros apps?";
 "将退出除当前应用、Asky 与访达外的其他已打开应用" = "Todos os apps abertos, exceto o app atual, o Asky e o Finder, serão encerrados";
+
+"快速链接" = "Links rápidos";
+"未找到匹配的快速链接" = "Nenhum link rápido encontrado";
+"暂无自定义快速链接" = "Nenhum link rápido personalizado ainda";
+"添加快速链接" = "Adicionar link rápido";
+"编辑快速链接" = "Editar link rápido";
+"例如：Linear 搜索、项目目录" = "ex. Busca Linear, Pasta de Projetos";
+"链接或路径" = "Link ou caminho";
+"选择路径…" = "Escolher caminho…";
+"关键词（可选）" = "Palavra-chave (opcional)";
+"打开方式" = "Abrir com";
+"默认应用…" = "App padrão…";
+"使用默认应用" = "Usar app padrão";
+"输入 %@ 的参数" = "Digite o argumento para %@";
+"已复制链接" = "Link copiado";
+"无法使用指定应用打开快速链接，请检查应用或链接是否有效" = "Não foi possível abrir o link rápido com o app selecionado";
+"无法打开快速链接，请检查目标地址或应用是否可用" = "Não foi possível abrir o link rápido. Verifique o destino ou o app";
+"请输入链接地址、应用 Deeplink 或本地路径" = "Digite uma URL web, deeplink de app ou caminho local";
+"链接地址不能包含空格" = "URLs não podem conter espaços";
+"出于安全原因，不支持 %@: 协议" = "O esquema %@: é bloqueado por motivos de segurança";
+"请输入有效的网页链接、应用 Deeplink 或本地路径" = "Digite uma URL web, deeplink de app ou caminho local válido";
+"请输入以 / 或 ~/ 开头的有效本地路径" = "Digite um caminho local válido começando com / ou ~/";
+"本地路径不允许包含上级目录跳转（..）" = "Caminhos locais não podem conter navegação para diretório pai (..)";

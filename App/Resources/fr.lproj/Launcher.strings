@@ -94,3 +94,8 @@
 "关闭" = "Désactiver";
 "切换" = "Basculer";
 "执行" = "Exécuter";
+
+"快速链接" = "Lien rapide";
+"复制展开后的链接" = "Copier le lien développé";
+"复制展开后的路径" = "Copier le chemin développé";
+"编辑快速链接" = "Modifier le lien rapide";
