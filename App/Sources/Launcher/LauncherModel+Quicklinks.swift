@@ -1,0 +1,229 @@
+import AppKit
+import Contracts
+import DirectActions
+import LocalStore
+import ToolService
+
+struct QuicklinksLauncherDomain: LauncherDomainHandler {
+    func execute(_ result: SearchResult, action: ResultAction, in model: LauncherModel) -> Bool {
+        guard LauncherModel.isQuicklinkKind(result.target.kind), action == .open else { return false }
+        guard let item = model.quicklink(for: result) else { return true }
+        if result.target.kind != "quicklink-expanded", item.supportsQuery {
+            model.enterQuicklink(item, text: "")
+            return true
+        }
+        model.openQuicklink(item, query: model.quicklinkScope?.id == item.id ? model.quicklinkText : "")
+        return true
+    }
+
+    func primaryAction(for result: SearchResult, action: ResultAction, in model: LauncherModel) -> LauncherAction? {
+        guard LauncherModel.isQuicklinkKind(result.target.kind), let item = model.quicklink(for: result) else { return nil }
+        if result.target.kind != "quicklink-expanded", item.supportsQuery {
+            return LauncherAction(title: item.name, icon: "magnifyingglass", shortcut: model.actionPreferences.shortcut(.execute).label, kind: .openQuicklink(item.id))
+        }
+        return LauncherAction(title: "打开", icon: "arrow.up.right", shortcut: model.actionPreferences.shortcut(.execute).label, kind: .openQuicklink(item.id))
+    }
+
+    func secondaryActions(for result: SearchResult, in model: LauncherModel) -> [LauncherAction]? {
+        guard LauncherModel.isQuicklinkKind(result.target.kind), let item = model.quicklink(for: result) else { return nil }
+        var actions = [
+            LauncherAction(
+                title: "打开",
+                icon: "arrow.up.right",
+                shortcut: model.actionPreferences.shortcut(.execute).label,
+                kind: .openQuicklink(item.id)
+            ),
+            LauncherAction(
+                title: item.targetKind == .localPath ? "复制展开后的路径" : "复制展开后的链接",
+                icon: "doc.on.clipboard",
+                shortcut: nil,
+                kind: .copyQuicklinkTarget(item.id)
+            ),
+        ]
+        if item.targetKind == .localPath, (!item.supportsQuery || result.target.kind == "quicklink-expanded") {
+            actions.append(LauncherAction(
+                title: "在访达中显示",
+                icon: "folder",
+                shortcut: model.actionPreferences.revealInFinderHotKey.label,
+                kind: .revealQuicklinkInFinder(item.id)
+            ))
+        }
+        actions.append(LauncherAction(
+            title: "编辑快速链接",
+            icon: "pencil",
+            shortcut: nil,
+            kind: .editQuicklink(item.id)
+        ))
+        return actions
+    }
+
+    func performLauncherAction(_ action: LauncherAction, for result: SearchResult?, in model: LauncherModel) -> Bool {
+        switch action.kind {
+        case .openQuicklink(let id):
+            guard let item = model.quicklink(id: id) else { return true }
+            if item.supportsQuery, model.quicklinkScope?.id != id {
+                model.enterQuicklink(item, text: "")
+            } else {
+                model.openQuicklink(item, query: model.quicklinkScope?.id == id ? model.quicklinkText : "")
+            }
+            return true
+        case .copyQuicklinkTarget(let id):
+            guard let item = model.quicklink(id: id) else { return true }
+            let query = model.quicklinkScope?.id == id ? model.quicklinkText : ""
+            switch item.resolve(with: QuicklinkContext(query: query, clipboard: model.clipboardTextProvider())) {
+            case .success(let resolution):
+                if ToolService.copyPluginText(resolution.displayTarget) {
+                    model.showToast(resolution.kind == .localPath
+                        ? L10n.text("已拷贝路径")
+                        : L10n.text("已复制链接"))
+                }
+            case .failure(let error):
+                model.status = CommandCoordinator.quicklinkErrorMessage(error)
+            }
+            return true
+        case .revealQuicklinkInFinder(let id):
+            guard let item = model.quicklink(id: id) else { return true }
+            let query = model.quicklinkScope?.id == id ? model.quicklinkText : ""
+            switch item.resolve(with: QuicklinkContext(query: query, clipboard: model.clipboardTextProvider())) {
+            case .success(let resolution) where resolution.kind == .localPath:
+                ToolService.revealInFinder(resolution.url)
+                model.onHide()
+            case .success:
+                break
+            case .failure(let error):
+                model.status = CommandCoordinator.quicklinkErrorMessage(error)
+            }
+            return true
+        case .editQuicklink(let id):
+            guard model.quicklink(id: id) != nil else { return true }
+            model.onHide()
+            model.app.editQuicklink(id)
+            return true
+        default:
+            return false
+        }
+    }
+}
+
+extension LauncherModel {
+    static func isQuicklinkKind(_ kind: String) -> Bool {
+        kind == "quicklink" || kind == "quicklink-keyword-match" || kind == "quicklink-expanded"
+    }
+
+    func quicklink(for result: SearchResult) -> Quicklink? {
+        guard Self.isQuicklinkKind(result.target.kind),
+              let id = UUID(uuidString: result.target.identifier) else { return nil }
+        return quicklink(id: id)
+    }
+
+    func quicklink(id: UUID) -> Quicklink? {
+        if let scope = quicklinkScope, scope.id == id { return scope }
+        return app.preferences.quicklinks.first { $0.id == id }
+    }
+
+    func enterQuicklinkCommand(_ value: String) -> Bool {
+        guard quicklinkScope == nil, pluginScope == nil, filter == .all, folderScope == nil, !inputState.hasScope,
+              let separator = value.firstIndex(where: \.isWhitespace) else { return false }
+        let token = String(value[..<separator])
+        guard token != app.settings.terminalCommandKeyword,
+              !app.keywords.commands.contains(where: { $0.keyword.caseInsensitiveCompare(token) == .orderedSame }),
+              !AppModel.searchCommands.contains(where: { app.isSearchCommandEnabled($0.0) && app.commandKeyword($0.0).caseInsensitiveCompare(token) == .orderedSame }),
+              let (quicklink, rest) = app.quicklinks.matchInput(value) else { return false }
+        enterQuicklink(quicklink, text: rest)
+        return true
+    }
+
+    func enterQuicklink(_ quicklink: Quicklink, text: String) {
+        quicklinkScope = quicklink
+        quicklinkText = text
+        pluginScope = nil
+        pluginText = ""
+        filter = .all
+        filterText = ""
+        inputState.leaveCommand()
+        update()
+    }
+
+    func updateQuicklinkScope(_ quicklink: Quicklink) {
+        batches = []
+        remainingSearchProviders = 0
+        isSearching = false
+        let context = QuicklinkContext(query: quicklinkText, clipboard: clipboardTextProvider())
+        switch quicklink.resolve(with: context) {
+        case .success(let resolution):
+            let title = quicklinkText.isEmpty
+                ? quicklink.name
+                : L10n.format("%@：%@", comment: "Website search result", quicklink.name, quicklinkText)
+            direct = [SearchResult(
+                source: .keyword,
+                target: TargetRef(kind: "quicklink-expanded", identifier: quicklink.id.uuidString),
+                title: title,
+                subtitle: resolution.displayTarget,
+                actions: [.open],
+                score: 100
+            )]
+            status = nil
+        case .failure(let error):
+            direct = []
+            status = CommandCoordinator.quicklinkErrorMessage(error)
+        }
+        publish()
+    }
+
+    func quicklinkSearchResults(for text: String, includeAllWhenEmpty: Bool) -> [SearchResult] {
+        let hits = app.quicklinks.search(text, includeAllWhenEmpty: includeAllWhenEmpty)
+        guard !hits.isEmpty else { return [] }
+        let clipboard = hits.contains(where: { !$0.quicklink.supportsQuery && $0.quicklink.usesClipboard })
+            ? clipboardTextProvider()
+            : ""
+        let context = QuicklinkContext(query: "", clipboard: clipboard)
+        return hits.map { hit in
+            let item = hit.quicklink
+            let preview: String
+            if item.supportsQuery {
+                preview = item.template
+            } else if case .success(let resolution) = item.resolve(with: context) {
+                preview = resolution.displayTarget
+            } else {
+                preview = item.template
+            }
+            return SearchResult(
+                source: .keyword,
+                target: TargetRef(
+                    kind: hit.isExactKeyword ? "quicklink-keyword-match" : "quicklink",
+                    identifier: item.id.uuidString
+                ),
+                title: item.name,
+                subtitle: preview,
+                actions: [.open],
+                score: hit.score
+            )
+        }
+    }
+
+    func openQuicklink(_ quicklink: Quicklink, query: String) {
+        let context = QuicklinkContext(query: query, clipboard: clipboardTextProvider())
+        switch quicklink.resolve(with: context) {
+        case .failure(let error):
+            status = CommandCoordinator.quicklinkErrorMessage(error)
+        case .success(let resolution):
+            try? ActivityStore(app.store).append(kind: "launcher", sourceID: "launcher", text: quicklink.name)
+            if let appPath = quicklink.normalizedApplicationPath {
+                let appURL = URL(fileURLWithPath: appPath)
+                let opener = quicklinkTargetOpener
+                Task { @MainActor [weak self] in
+                    do {
+                        try await opener(resolution.url, appURL)
+                        self?.onHide()
+                    } catch {
+                        self?.status = L10n.text("无法使用指定应用打开快速链接，请检查应用或链接是否有效")
+                    }
+                }
+            } else if urlOpener(resolution.url) {
+                onHide()
+            } else {
+                status = L10n.text("无法打开快速链接，请检查目标地址或应用是否可用")
+            }
+        }
+    }
+}

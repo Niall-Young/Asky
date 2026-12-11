@@ -120,7 +120,7 @@ struct ShortcutCoordinator {
             for command in WindowTilingCommandID.allCases {
                 if case .windowCommand(let current) = target, current == command { continue }
                 if let bound = preferences.windowHotKey(for: command), bound.hasSameKeys(as: candidate) {
-                    return NSLocalizedString(WindowTilingCatalog.command(command).titleKey, comment: "")
+                    return L10n.text(WindowTilingCatalog.command(command).titleKey, table: .windowManagement)
                 }
             }
             for room in preferences.windowRooms {

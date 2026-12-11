@@ -1,0 +1,436 @@
+import AppKit
+import QuartzCore
+import SwiftUI
+import Contracts
+import DirectActions
+import Theme
+import Router
+import ToolService
+
+/// Floating, non-activating launcher panel that still takes key focus for the input field.
+final class LauncherPanel: NSPanel {
+    var onEscape: () -> Void = {}
+    var onBlur: () -> Void = {}
+    var onKeyChange: (Bool) -> Void = { _ in }
+    var onOpenSettings: () -> Void = {}
+    var onActionKey: (NSEvent) -> Bool = { _ in false }
+    var actionMenuContainsPoint: (NSPoint) -> Bool = { _ in false }
+    var onCopyPath: () -> Bool = { false }
+    var onRevealInFinder: () -> Bool = { false }
+    var actionPreferences: () -> SettingsPreferences = { SettingsPreferences() }
+
+    init() {
+        super.init(contentRect: NSRect(x: 0, y: 0, width: LauncherLayout.toolbarWidth,
+                                      height: LauncherLayout.inputHeight),
+                   styleMask: [.nonactivatingPanel, .borderless, .fullSizeContentView],
+                   backing: .buffered, defer: true)
+        isFloatingPanel = true
+        level = .floating
+        collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .transient]
+        isOpaque = false
+        backgroundColor = .clear
+        // The shell is presented fully laid out; AppKit's default window
+        // transition must not expose an intermediate borderless backing store.
+        animationBehavior = .none
+        // The frame is exactly the glass shell, so the system shadow follows it.
+        hasShadow = true
+        hidesOnDeactivate = false
+        isMovableByWindowBackground = false
+        isReleasedWhenClosed = false
+    }
+
+    override func sendEvent(_ event: NSEvent) {
+        if onActionKey(event) { return }
+        if actionPreferences().shortcut(.settings).matches(event) { onOpenSettings(); return }
+        if actionPreferences().shortcut(.launcherEscape).matches(event),
+           (firstResponder as? NSTextView)?.hasMarkedText() != true { onEscape(); return }
+        // Intercept before SwiftUI/field editor routing so ⌥⌘C never degrades to ⌘C.
+        if actionPreferences().copyPathHotKey.matches(event),
+           (firstResponder as? NSTextView)?.hasMarkedText() != true,
+           onCopyPath() { return }
+        if actionPreferences().revealInFinderHotKey.matches(event),
+           (firstResponder as? NSTextView)?.hasMarkedText() != true,
+           onRevealInFinder() { return }
+        if event.type == .scrollWheel, !actionMenuContainsPoint(event.locationInWindow),
+           routeScrollWheel(event, at: event.locationInWindow) { return }
+        super.sendEvent(event)
+    }
+
+    /// Route before the field editor or a SwiftUI row can consume the gesture.
+    /// Forward the original event to retain precise deltas, phases and momentum.
+    @discardableResult
+    func routeScrollWheel(_ event: NSEvent, at point: NSPoint) -> Bool {
+        guard event.type == .scrollWheel, let contentView,
+              let scroll = Self.scrollView(in: contentView) else { return false }
+        var interactionRect = scroll.convert(scroll.bounds, to: nil)
+        // The input and divider share the result list's scroll interaction.
+        interactionRect.size.height += LauncherLayout.inputHeight + LauncherLayout.dividerHeight
+        guard interactionRect.contains(point) else { return false }
+        scroll.scrollWheel(with: event)
+        return true
+    }
+
+    private static func scrollView(in view: NSView) -> NSScrollView? {
+        if let scroll = view as? NSScrollView { return scroll }
+        return view.subviews.lazy.compactMap { scrollView(in: $0) }.first
+    }
+
+    override var canBecomeKey: Bool { true }
+    override var canBecomeMain: Bool { false }
+    override func cancelOperation(_ sender: Any?) {
+        if let event = NSApp.currentEvent, !actionPreferences().shortcut(.launcherEscape).matches(event) { return }
+        onEscape()
+    }
+    override func becomeKey() {
+        super.becomeKey()
+        LauncherPresentationTrace.record("became-key", panel: self)
+        onKeyChange(true)
+    }
+    override func resignKey() {
+        super.resignKey()
+        onKeyChange(false)
+        onBlur()
+    }
+}
+
+@MainActor
+final class LauncherController {
+    private let panel = LauncherPanel()
+    private let toastPanel = SurfacePanel()
+    private let resultReveal = SurfaceSpring()
+    private let outsideClickDismissal = OutsideClickDismissal()
+    private let model: LauncherModel
+    private var hosting: NSHostingView<AnyView>?
+    private let presentation = LauncherPresentationState()
+    private weak var searchField: NSTextField?
+    private var resizeTask: Task<Void, Never>?
+    private var hiding = false
+    private var chrome = LauncherChrome()
+    private var availableShellHeight = LauncherLayout.expandedHeight
+    private var shellHeight = LauncherLayout.inputHeight
+    private var targetShellHeight = LauncherLayout.inputHeight
+    /// The full-width toolbar's top-left corner; every surface is placed from it.
+    private var origin = NSPoint.zero
+
+    init(model: LauncherModel) {
+        self.model = model
+        panel.onEscape = { [weak self] in
+            guard let self else { return }
+            if self.model.isActionsMenuPresented { self.model.closeActionsMenu() }
+            else if self.model.isWindowSearch { self.hide() }
+            else if self.model.hasScope { self.model.leaveCommand() }
+            else { self.hide() }
+        }
+        panel.onBlur = { [weak self] in
+            guard let self else { return }
+            guard !ContentPreviewWindow.quick.isShowing(from: self.panel) else { return }
+            guard !LauncherPresentationTrace.isEnabled else { return }
+            self.model.closeActionsMenu()
+            guard !self.model.isConfirmingQuit,
+                  !self.model.isConfirmingPluginCommand,
+                  !AppDialogPresenter.shared.isPresenting(in: self.panel) else { return }
+            self.hide()
+        }
+        panel.onActionKey = { [weak self] event in
+            guard let self else { return false }
+            return self.handlePreviewKey(event) || self.model.handleActionKey(event)
+        }
+        panel.onKeyChange = { [weak self] key in
+            guard let self else { return }
+            if key {
+                ContentPreviewWindow.quick.captureShortcut(in: self.panel) { [weak self] event in
+                    self?.previewAction(for: event) != nil
+                }
+            } else {
+                ContentPreviewWindow.quick.releaseShortcut(in: self.panel)
+            }
+        }
+        panel.actionMenuContainsPoint = { [weak model] point in
+            guard let model, model.isActionsMenuPresented else { return false }
+            return model.actionsMenuFrame.contains(point)
+        }
+        panel.actionPreferences = { [weak model] in model?.actionPreferences ?? SettingsPreferences() }
+        panel.onCopyPath = { [weak model] in model?.copySelectedPath() ?? false }
+        panel.onRevealInFinder = { [weak model] in model?.revealSelectionInFinder() ?? false }
+        model.onWillHide = { [weak self] in self?.prepareForHide() }
+        model.onHide = { [weak self] in self?.hide() }
+        model.onPreviewFile = { [weak self] file in
+            guard let self else { return }
+            ContentPreviewWindow.quick.show(file: file, label: file.url?.lastPathComponent ?? "", from: self.panel,
+                shortcut: self.model.actionPreferences.shortcut(.launcherPreview), onBlur: self.panel.onBlur)
+        }
+        resultReveal.onStep = { [weak self] height in
+            guard let self else { return }
+            self.shellHeight = CGFloat(height)
+            self.layoutSurfaces()
+        }
+        toastPanel.ignoresMouseEvents = true
+    }
+
+    var onOpenSettings: () -> Void {
+        get { panel.onOpenSettings }
+        set { panel.onOpenSettings = newValue }
+    }
+
+    var isVisible: Bool { panel.isVisible }
+
+    func toggle() {
+        if isVisible {
+            if model.isWindowSearch {
+                hide()
+                show()
+            } else {
+                hide()
+            }
+        } else {
+            show()
+        }
+    }
+
+    func toggleWindowSearch() {
+        if isVisible && model.isWindowSearch {
+            hide()
+        } else {
+            showWindowSearch()
+        }
+    }
+
+    func showWindowSearch(on targetScreen: NSScreen? = nil) {
+        if panel.isVisible {
+            if !model.isWindowSearch {
+                model.enterWindowSearch()
+                presentation.hasExpanded = true
+            }
+            if let searchField, searchField.window === panel {
+                panel.makeFirstResponder(searchField)
+            }
+            panel.makeKeyAndOrderFront(nil)
+            return
+        }
+        show(on: targetScreen, windowSearch: true)
+    }
+
+    private func previewAction(for event: NSEvent) -> LauncherAction? {
+        guard model.actionPreferences.shortcut(.launcherPreview).matches(event),
+              (panel.firstResponder as? NSTextView)?.hasMarkedText() != true else { return nil }
+        return model.previewLauncherAction
+    }
+
+    private func handlePreviewKey(_ event: NSEvent) -> Bool {
+        guard let action = previewAction(for: event) else { return false }
+        if !event.isARepeat { model.performLauncherAction(action) }
+        return true
+    }
+
+    func show(on targetScreen: NSScreen? = nil, windowSearch: Bool = false) {
+        LauncherPresentationTrace.record("show-request", panel: panel)
+        let isFirstOpen = hosting == nil
+        WindowDiagnostics.shared.record("launcher-show-start", window: panel, includeEvent: true, extra: [
+            ("first", isFirstOpen ? "1" : "0"),
+        ])
+        // Menu/Dock reopen requests can arrive while the launcher is visible.
+        // Resetting the spring then would leave the unchanged chrome at alpha 0.
+        guard !panel.isVisible else {
+            panel.makeKeyAndOrderFront(nil)
+            return
+        }
+        let behindOwnWindow = NSApp.keyWindow.flatMap { window -> NSWindow? in
+            guard !(window is LauncherPanel), window.isVisible, window.canBecomeMain, window.isMovable else { return nil }
+            return window
+        }
+        model.capturePasteTarget(ClipboardPasteTarget.capture())
+        model.recordBehindLauncherTarget(ownWindow: behindOwnWindow, externalPID: ToolService.frontmostExternalApplicationPID())
+        if !windowSearch { model.rebuildProviders() }
+        let screen = targetScreen ?? NSScreen.screens.first { $0.frame.contains(NSEvent.mouseLocation) } ?? NSScreen.main
+        if let f = screen?.visibleFrame {
+            availableShellHeight = min(LauncherLayout.expandedHeight, floor(f.height * (1 - LauncherLayout.topInsetFraction) - LauncherLayout.bottomClearance))
+            // Anchor near the top of the pointer screen, leaving room for results below.
+            // NSWindow rounds origins and sizes independently to whole points.
+            // A fractional top anchor plus a fractional spring height can round
+            // their sum to alternating top edges (a visible one-point jump).
+            origin = NSPoint(x: (f.midX - LauncherLayout.toolbarWidth / 2).rounded(),
+                             y: (f.maxY - f.height * LauncherLayout.topInsetFraction).rounded())
+        }
+        // Every show is a fresh content session, but keeps the same glass and input.
+        let startsExpanded = windowSearch || model.launcherWindowMode == .expanded
+        if windowSearch { model.enterWindowSearch() }
+        else { model.prepareForPresentation() }
+        presentation.sessionID = UUID()
+        presentation.maxShellHeight = availableShellHeight
+        presentation.hasExpanded = startsExpanded
+        presentation.statusHeight = 0
+        presentation.isPresented = true
+        shellHeight = startsExpanded ? availableShellHeight : LauncherLayout.inputHeight
+        targetShellHeight = shellHeight
+        resultReveal.set(Double(shellHeight))
+        // Install first content at its final screen frame, not at the origin.
+        layoutSurfaces()
+        if hosting == nil {
+            let view = NSHostingView(rootView: AnyView(LauncherView(model: model, presentation: presentation,
+                onHeightChange: { [weak self] sessionID, height in
+                    guard let self, self.presentation.isPresented,
+                          self.presentation.sessionID == sessionID else { return }
+                    self.resizeTask?.cancel()
+                    self.resizeTask = Task { @MainActor [weak self] in
+                        guard !Task.isCancelled, let self, self.presentation.isPresented,
+                              self.presentation.sessionID == sessionID else { return }
+                        self.resize(to: height)
+                    }
+                }, onChromeChange: { [weak self] sessionID, chrome in
+                    guard let self, self.presentation.isPresented,
+                          self.presentation.sessionID == sessionID else { return }
+                    self.update(chrome)
+                }, onSearchFieldCreated: { [weak self] field in
+                    self?.searchField = field
+                })
+                .frame(maxHeight: .infinity, alignment: .top)))
+            view.sizingOptions = []
+            let size = NSSize(width: LauncherLayout.toolbarWidth, height: shellHeight)
+            let container = NSView(frame: NSRect(origin: .zero, size: size))
+            container.clipsToBounds = true
+            view.frame = NSRect(x: 0, y: size.height - availableShellHeight,
+                                width: size.width, height: availableShellHeight)
+            view.autoresizingMask = [.width, .minYMargin]
+            container.addSubview(view)
+            panel.contentView = WindowSurface.glassContentView(container, cornerRadius: LauncherLayout.shellCornerRadius)
+            hosting = view
+            LauncherPresentationTrace.record("content-installed", panel: panel)
+        } else {
+            WindowSurface.reconcile(panel)
+            // Re-resolve the stable canvas when moving between differently sized screens.
+            hosting?.frame = NSRect(x: 0, y: shellHeight - availableShellHeight,
+                                    width: LauncherLayout.toolbarWidth, height: availableShellHeight)
+        }
+        // Cold SwiftUI/glass construction can leave the first backing-store
+        // update pending. Finish layout, including AppKit's frame view, while
+        // the window is still off screen rather than ordering an empty frame.
+        panel.contentView?.superview?.layoutSubtreeIfNeeded()
+        panel.contentView?.layoutSubtreeIfNeeded()
+        if let surface = panel.contentView {
+            WindowSurface.updateCorners(of: surface,
+                radius: LauncherLayout.shellCornerRadius, circular: true)
+        }
+        // The launcher owns focus timing; no creation-time async request can outlive a show.
+        if let searchField, searchField.window === panel {
+            panel.makeFirstResponder(searchField)
+            LauncherPresentationTrace.record("editor-focused", panel: panel)
+            panel.contentView?.layoutSubtreeIfNeeded()
+        }
+        panel.displayIfNeeded()
+        LauncherPresentationTrace.record("layout-ready", panel: panel)
+        panel.makeKeyAndOrderFront(nil)
+        LauncherPresentationTrace.record("ordered-front", panel: panel)
+        if isFirstOpen {
+            WindowDiagnostics.shared.recordLauncherFirstOpen(panel: panel)
+        }
+        updateOutsideClickDismissal()
+    }
+
+    private func updateOutsideClickDismissal() {
+        guard panel.isVisible else { outsideClickDismissal.hide(); return }
+        outsideClickDismissal.show(contains: { [weak self] point in
+            guard let self else { return false }
+            if self.model.isConfirmingQuit || self.model.isConfirmingPluginCommand
+                || AppDialogPresenter.shared.isPresenting(in: self.panel) { return true }
+            if ContentPreviewWindow.quick.contains(point, from: self.panel) { return true }
+            let surfaces = [self.panel]
+            return surfaces.contains { $0.isVisible && !$0.ignoresMouseEvents && $0.alphaValue > 0 && $0.frame.contains(point) }
+        }, dismiss: { [weak self] in self?.hide() })
+    }
+
+    private func update(_ next: LauncherChrome) {
+        let previous = chrome
+        chrome = next
+        if next.toast != previous.toast { setToast(next.toast) }
+        layoutSurfaces()
+    }
+
+    private func setToast(_ message: String?) {
+        guard let message else { toastPanel.remove(); return }
+        let view = ClipboardStatusToast(message: message)
+        toastPanel.setSurface(view, size: SurfacePanel.fittingSize(of: view, maxWidth: LauncherLayout.toolbarWidth - 48),
+                              cornerRadius: ClipboardStatusToast.cornerRadius, glass: false)
+        layoutSurfaces()
+        panel.addChildWindow(toastPanel, ordered: .above)
+    }
+
+    /// Places every surface from the toolbar origin. Child windows follow the
+    /// parent's origin automatically, so they are reset after each shell move.
+    private func layoutSurfaces() {
+        let width = LauncherLayout.toolbarWidth
+        let height = shellHeight.rounded()
+        let frame = NSRect(x: origin.x, y: origin.y - height, width: width, height: height)
+        if panel.frame != frame {
+            // The display link already animates the frame. Commit the glass,
+            // clipping layers and field editor together, without a second layer
+            // animation trailing the window during contraction.
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            panel.setFrame(frame, display: false)
+            panel.contentView?.superview?.layoutSubtreeIfNeeded()
+            hosting?.layoutSubtreeIfNeeded()
+            CATransaction.commit()
+        }
+        if toastPanel.isVisible {
+            let size = toastPanel.frame.size
+            toastPanel.setFrameOrigin(NSPoint(x: frame.midX - size.width / 2, y: frame.maxY + 12))
+        }
+    }
+
+    private func resize(to contentHeight: CGFloat) {
+        let height = min(availableShellHeight, max(LauncherLayout.inputHeight, ceil(contentHeight)))
+        guard targetShellHeight != height else { return }
+        targetShellHeight = height
+        // AppKit's origin is at the bottom left; the input stays anchored while expanding down.
+        // Reveal the fixed-height glass window while preserving the hosting
+        // canvas and field editor. Later result batches keep this target.
+        if panel.isVisible,
+           !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+            resultReveal.animate(to: Double(height), response: 0.18, damping: 1, in: panel)
+        } else {
+            resultReveal.set(Double(height))
+        }
+    }
+
+    /// Stop in-flight expansion immediately when a submit action is about to hide the panel.
+    private func prepareForHide() {
+        resultReveal.stop()
+        resizeTask?.cancel()
+        resizeTask = nil
+    }
+
+    /// Keep the light shell/header; explicitly unmount result content and cancel its work.
+    func hide() {
+        guard panel.isVisible, !hiding else { return }
+        LauncherPresentationTrace.record("hide-request", panel: panel)
+        hiding = true
+        defer { hiding = false }
+        // Invalidate before orderOut or model reset can invoke any old callbacks.
+        presentation.isPresented = false
+        presentation.sessionID = UUID()
+        ContentPreviewWindow.quick.dismiss(from: panel)
+        outsideClickDismissal.hide()
+        resultReveal.stop()
+        resizeTask?.cancel()
+        resizeTask = nil
+        for surface in [toastPanel] { surface.remove() }
+        panel.orderOut(nil)
+        // Commit orderOut to the window server before off-screen SwiftUI teardown
+        // and frame reset so dismissing mid-expansion never freezes a partial frame.
+        CATransaction.flush()
+        chrome = LauncherChrome()
+        panel.makeFirstResponder(nil)
+        model.reset()
+        presentation.hasExpanded = false
+        presentation.statusHeight = 0
+        // Reset the retained shell off-screen. Never leave it expanded until next show.
+        let previousFrame = panel.frame
+        shellHeight = LauncherLayout.inputHeight
+        targetShellHeight = shellHeight
+        resultReveal.set(Double(shellHeight))
+        if panel.frame == previousFrame {
+            hosting?.layoutSubtreeIfNeeded()
+        }
+        LauncherPresentationTrace.record("session-unmounted", panel: panel)
+    }
+}

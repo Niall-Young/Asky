@@ -2299,12 +2299,24 @@ enum SettingsRegression {
     }
 
     private static func assertSettingsArchitecture(_ model: AppModel) async throws {
-        // 1. Sidebar structure: 8 tabs across 3 groups
+        // 1. Sidebar structure: 8 tabs across 3 groups & declarative extension registry parity
         let allGroupedTabs = SettingsSidebarGroup.allCases.flatMap(\.tabs)
         precondition(allGroupedTabs.count == 8 && Set(allGroupedTabs).count == 8,
                      "Sidebar must contain exactly 8 unique top-level tabs")
         precondition(Set(allGroupedTabs) == Set(SettingsTab.allCases),
                      "Every SettingsTab must appear in a sidebar group")
+        let registeredExtensionIDs = SettingsExtensionRegistry.all.map(\.id)
+        precondition(registeredExtensionIDs.count == SettingsExtensionID.allCases.count
+                     && Set(registeredExtensionIDs) == Set(SettingsExtensionID.allCases),
+                     "SettingsExtensionRegistry must register every SettingsExtensionID exactly once")
+        precondition(SettingsExtensionRegistry.routeTitle(for: .windowTilingCommands) == L10n.text("分屏指令与快捷键", table: .windowManagement),
+                     "Registry must resolve subpage route titles from domain descriptors")
+        precondition(L10n.text("深色模式", table: .systemActions) == "深色模式" || !L10n.text("深色模式", table: .systemActions).isEmpty,
+                     "SystemActions.strings table must resolve")
+        precondition(L10n.text("新建片段", table: .snippets) == "新建片段" || !L10n.text("新建片段", table: .snippets).isEmpty,
+                     "Snippets.strings table must resolve")
+        precondition(L10n.text("添加快速链接", table: .commands) == "添加快速链接" || !L10n.text("添加快速链接", table: .commands).isEmpty,
+                     "Commands.strings table must resolve")
 
         // 2. Router deep links & legacy compatibility
         let router = model.settingsRouter

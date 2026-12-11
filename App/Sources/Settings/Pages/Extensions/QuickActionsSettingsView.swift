@@ -387,3 +387,40 @@ private struct QuickActionEditorDialog: View {
         onSave(action)
     }
 }
+
+struct QuickActionsExtensionDescriptor: SettingsExtensionDescriptor {
+    let id = SettingsExtensionID.quickActions
+    let titleKey = "AI 快捷动作"
+    let subtitleKey = "选中文本快速翻译、润色、纠错、总结与自定义提示词"
+    let iconAsset = "Settings-quickActions"
+
+    func hubSummary(app: AppModel, installedPluginCount: Int) -> String {
+        guard app.preferences.quickActionsEnabled else { return L10n.text("已停用") }
+        return L10n.format("已启用 %d 项", app.preferences.resolvedQuickActions.count)
+    }
+
+    func hubToggleBinding(app: AppModel) -> Binding<Bool>? {
+        Binding(
+            get: { app.preferences.quickActionsEnabled },
+            set: { app.preferences.quickActionsEnabled = $0 }
+        )
+    }
+
+    func searchItems(app: AppModel, hubBreadcrumb: String) -> [SettingsSearchItem] {
+        let crumb = moduleBreadcrumb(hubBreadcrumb: hubBreadcrumb)
+        return app.preferences.resolvedQuickActions.map { action in
+            SettingsSearchItem(
+                id: "quick-action-\(action.id)",
+                title: action.isBuiltIn ? L10n.text(action.title) : action.title,
+                breadcrumb: crumb,
+                iconAsset: iconAsset,
+                keywords: [action.title] + action.keywords + ["AI", "快捷动作", "quick action"],
+                destination: .extensionModule(.quickActions)
+            )
+        }
+    }
+
+    func makeRootView(app: AppModel, onBack: @escaping () -> Void) -> AnyView {
+        AnyView(QuickActionsSettingsView(app: app, onBack: onBack))
+    }
+}

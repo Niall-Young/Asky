@@ -639,3 +639,19 @@ struct PluginConfigurationEditor: View {
         Binding(get: { values[key]?.stringValue ?? "" }, set: { values[key] = .string($0) })
     }
 }
+
+struct PluginExtensionDescriptor: SettingsExtensionDescriptor {
+    let id = SettingsExtensionID.plugins
+    let titleKey = "插件"
+    let subtitleKey = "AI 插件与功能插件的安装、更新与配置"
+    let iconAsset = "Settings-plugins"
+    let isBuiltIn = false
+
+    func hubSummary(app: AppModel, installedPluginCount: Int) -> String {
+        L10n.format("已安装 %d 个", installedPluginCount)
+    }
+
+    func makeRootView(app: AppModel, onBack: @escaping () -> Void) -> AnyView {
+        AnyView(PluginExtensionSettingsView(app: app, onBack: onBack))
+    }
+}

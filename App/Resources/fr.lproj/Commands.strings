@@ -1,0 +1,25 @@
+// Commands, Aliases & Quicklinks settings localization strings.
+
+"刷新快捷指令" = "Actualiser les raccourcis";
+"暂无快捷指令" = "Aucun raccourci";
+"请选择" = "Choisir";
+"不能包含空格，不区分大小写。" = "Sans espace. Insensible à la casse.";
+"选择应用…" = "Choisir une app…";
+"未找到匹配的指令" = "Aucune commande correspondante";
+"未找到匹配的别名" = "Aucun alias correspondant";
+"暂无应用别名" = "Aucun alias d’application";
+"暂无快捷指令别名" = "Aucun alias de raccourci";
+"添加应用别名" = "Ajouter un alias d’application";
+"添加快捷指令别名" = "Ajouter un alias de raccourci";
+"编辑应用别名" = "Modifier l’alias d’application";
+"编辑快捷指令别名" = "Modifier l’alias de raccourci";
+"未找到匹配的快速链接" = "Aucun lien rapide correspondant";
+"暂无自定义快速链接" = "Aucun lien rapide personnalisé";
+"添加快速链接" = "Ajouter un lien rapide";
+"例如：Linear 搜索、项目目录" = "ex. Recherche Linear, Dossier Projets";
+"链接或路径" = "Lien ou chemin";
+"选择路径…" = "Choisir un chemin…";
+"关键词（可选）" = "Mot-clé (facultatif)";
+"打开方式" = "Ouvrir avec";
+"默认应用…" = "App par défaut…";
+"使用默认应用" = "Utiliser l’app par défaut";

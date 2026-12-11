@@ -734,7 +734,7 @@ struct WindowRoomEditorDialog: View {
     private var placementOptions: [(String, String)] {
         [("relative", NSLocalizedString("相对比例", comment: ""))]
             + WindowRoomPlacement.availablePresets.map { id in
-                ("preset:\(id.rawValue)", NSLocalizedString(WindowTilingCatalog.command(id).titleKey, comment: ""))
+                ("preset:\(id.rawValue)", L10n.text(WindowTilingCatalog.command(id).titleKey, table: .windowManagement))
             }
     }
 

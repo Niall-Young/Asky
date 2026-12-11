@@ -1,0 +1,25 @@
+// Commands, Aliases & Quicklinks settings localization strings.
+
+"刷新快捷指令" = "Refresh Shortcuts";
+"暂无快捷指令" = "No shortcuts";
+"请选择" = "Choose";
+"不能包含空格，不区分大小写。" = "No spaces. Case-insensitive.";
+"选择应用…" = "Choose App…";
+"未找到匹配的指令" = "No matching commands";
+"未找到匹配的别名" = "No matching aliases";
+"暂无应用别名" = "No app aliases yet";
+"暂无快捷指令别名" = "No shortcut aliases yet";
+"添加应用别名" = "Add App Alias";
+"添加快捷指令别名" = "Add Shortcut Alias";
+"编辑应用别名" = "Edit App Alias";
+"编辑快捷指令别名" = "Edit Shortcut Alias";
+"未找到匹配的快速链接" = "No matching quicklinks";
+"暂无自定义快速链接" = "No custom quicklinks yet";
+"添加快速链接" = "Add Quicklink";
+"例如：Linear 搜索、项目目录" = "e.g. Linear Search, Projects Folder";
+"链接或路径" = "Link or Path";
+"选择路径…" = "Choose Path…";
+"关键词（可选）" = "Keyword (Optional)";
+"打开方式" = "Open With";
+"默认应用…" = "Default App…";
+"使用默认应用" = "Use Default App";

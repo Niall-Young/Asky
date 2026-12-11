@@ -235,6 +235,54 @@ class RepoRulesTests(unittest.TestCase):
             )
             self.assertEqual(rules.check_filename_middle_truncation(root), [])
 
+    def test_e4_glass_surface_invariants_covers_split_launcher_directory(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            bad = root / 'App/Sources/Launcher/LauncherResultListView.swift'
+            bad.parent.mkdir(parents=True)
+            bad.write_text('view.blendMode(.destinationOut)\n', encoding='utf-8')
+            errs = rules.check_glass_surface_invariants(root)
+            self.assertEqual(len(errs), 1)
+            self.assertIn('LauncherResultListView.swift', errs[0])
+
+    def test_e12_app_localization_parity_catches_missing_tables_keys_and_l10n_drift(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            res = root / 'App/Resources'
+            for lang in rules.BUNDLED_LANGUAGES:
+                lang_dir = res / f'{lang}.lproj'
+                lang_dir.mkdir(parents=True)
+                (lang_dir / 'Localizable.strings').write_text('"好" = "OK";\n', encoding='utf-8')
+                if lang != 'fr':
+                    if lang == 'en':
+                        (lang_dir / 'Snippets.strings').write_text('"新建片段" = "New Snippet";\n"多余" = "Extra";\n', encoding='utf-8')
+                    else:
+                        (lang_dir / 'Snippets.strings').write_text('"新建片段" = "ok";\n', encoding='utf-8')
+            swift = root / 'App/Sources/Sample.swift'
+            swift.parent.mkdir(parents=True)
+            swift.write_text(
+                'let a = L10n.text("新建片段", table: .snippets)\n'
+                'let b = L10n.text("不存在的键", table: .snippets)\n',
+                encoding='utf-8',
+            )
+            errs = rules.check_app_localization_parity(root)
+            self.assertTrue(any('fr.lproj' in e and 'tables differ' in e for e in errs))
+            self.assertTrue(any('不存在的键' in e and 'Snippets.strings' in e for e in errs))
+
+    def test_e12_app_localization_parity_passes_for_aligned_tables(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            res = root / 'App/Resources'
+            for lang in rules.BUNDLED_LANGUAGES:
+                lang_dir = res / f'{lang}.lproj'
+                lang_dir.mkdir(parents=True)
+                (lang_dir / 'Localizable.strings').write_text('"计数 %d" = "Count %d";\n', encoding='utf-8')
+                (lang_dir / 'SystemActions.strings').write_text('"深色模式" = "Dark Mode";\n', encoding='utf-8')
+            swift = root / 'App/Sources/Sample.swift'
+            swift.parent.mkdir(parents=True)
+            swift.write_text('let title = L10n.text("深色模式", table: .systemActions)\n', encoding='utf-8')
+            self.assertEqual(rules.check_app_localization_parity(root), [])
+
 
 if __name__ == '__main__':
     unittest.main()

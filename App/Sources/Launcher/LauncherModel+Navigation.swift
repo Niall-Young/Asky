@@ -1,0 +1,513 @@
+import Adapters
+import AppKit
+import Contracts
+import DirectActions
+import LocalStore
+import Router
+import Search
+import ToolService
+
+extension LauncherModel {
+    static let preparedSearchCommands: [(id: String, rawTitle: String, localizedTitle: String, rawPinyin: PinyinCandidate?, localizedPinyin: PinyinCandidate?)] = AppModel.searchCommands.map { command in
+        let localized = L10n.text(command.1)
+        return (command.0, command.1, localized, PinyinCandidate(command.1), localized == command.1 ? nil : PinyinCandidate(localized))
+    }
+
+    static let defaultExpandedAppLimit = 8
+
+    func setFilter(_ value: LauncherFilter, query: String? = nil) {
+        let text = query ?? inputText
+        quicklinkScope = nil
+        quicklinkText = ""
+        pluginScope = nil
+        folderStack = []
+        folderText = ""
+        lastSearchedFolder = nil
+        windowSnapshot = nil
+        filter = value
+        filterText = text
+        if value == .all { inputState.replaceRawQuery(text, keywords: app.keywords, bookmarksEnabled: canSearchBookmarks) }
+        if value != .all { inputState.leaveCommand() }
+        rebuildProviders()
+        batches = []
+        update()
+    }
+
+    /// Category prefixes are parsed only at the root, never inside another mode or folder.
+    func enterCategoryCommand(_ value: String) -> Bool {
+        guard quicklinkScope == nil, pluginScope == nil, filter == .all, folderScope == nil, !inputState.hasScope,
+              let separator = value.firstIndex(where: \.isWhitespace) else { return false }
+        let token = String(value[..<separator])
+        guard let command = LauncherFilter.commands.first(where: {
+            app.isSearchCommandEnabled($0.0) && app.commandKeyword($0.0).caseInsensitiveCompare(token) == .orderedSame
+        }), let category = LauncherFilter(commandID: command.0) else { return false }
+        setFilter(category, query: String(value[value.index(after: separator)...]))
+        return true
+    }
+
+    func leaveCommand() {
+        guard hasScope else { return }
+        if quicklinkScope != nil {
+            let text = quicklinkText
+            quicklinkScope = nil
+            quicklinkText = ""
+            inputState.replaceRawQuery(text, keywords: app.keywords, bookmarksEnabled: canSearchBookmarks)
+            update()
+            return
+        }
+        if pluginScope != nil {
+            let text = pluginText
+            pluginScope = nil
+            pluginText = ""
+            inputState.replaceRawQuery(text, keywords: app.keywords, bookmarksEnabled: canSearchBookmarks)
+            update()
+            return
+        }
+        if let previous = folderStack.popLast() {
+            folderText = folderStack.isEmpty ? "" : previous.previousText
+            update()
+            return
+        }
+        if filter != .all {
+            setFilter(.all)
+            return
+        }
+        inputState.leaveCommand()
+        update()
+    }
+
+    func backspaceOnEmptyInput() -> Bool {
+        if quicklinkScope != nil {
+            guard quicklinkText.isEmpty else { return false }
+            leaveCommand()
+            return true
+        }
+        if pluginScope != nil {
+            guard pluginText.isEmpty else { return false }
+            leaveCommand()
+            return true
+        }
+        if folderScope != nil {
+            guard folderText.isEmpty else { return false }
+            if app.preferences.folderBackspaceBehavior == .exitNavigation {
+                folderStack = []
+                folderText = ""
+                filterText = ""
+                inputState.replaceRawQuery("", keywords: app.keywords, bookmarksEnabled: canSearchBookmarks)
+                update()
+            } else {
+                leaveCommand()
+            }
+            return true
+        }
+        if filter == .windows {
+            return false
+        }
+        if filter != .all {
+            guard inputText.isEmpty else { return false }
+            leaveCommand()
+            return true
+        }
+        guard inputState.backspaceOnEmptyText() else { return false }
+        update()
+        return true
+    }
+
+    @discardableResult
+    func enterSelectedFolder() -> Bool {
+        guard !isActionsMenuPresented, results.indices.contains(selection) else { return false }
+        let result = results[selection]
+        guard result.source == .file,
+              let folder = ToolService.launcherFolder(at: result.target.identifier) else { return false }
+        folderStack.append((folder, inputText))
+        folderText = ""
+        update()
+        return true
+    }
+
+    var canEnterSelectedFolder: Bool {
+        guard results.indices.contains(selection), results[selection].source == .file else { return false }
+        return ToolService.launcherFolder(at: results[selection].target.identifier) != nil
+    }
+
+    func keyword(for result: SearchResult) -> String? {
+        guard result.source == .keyword else { return nil }
+        if result.target.kind == "snippet" {
+            let keyword = app.snippets.first(where: { $0.id == result.target.identifier })?.normalizedKeyword ?? ""
+            return keyword.isEmpty ? nil : keyword
+        }
+        if Self.isQuicklinkKind(result.target.kind) {
+            return quicklink(for: result)?.normalizedKeyword
+        }
+        if result.target.kind == "window-command",
+           let command = WindowTilingCommandID(rawValue: result.target.identifier) {
+            let alias = app.preferences.windowCommandAlias(command)
+            return alias.isEmpty ? nil : alias
+        }
+        if result.target.kind == "system-action",
+           let actionID = SystemActionID(rawValue: result.target.identifier) {
+            let alias = app.preferences.systemActionAlias(actionID)
+            return alias.isEmpty ? nil : alias
+        }
+        if result.target.kind == "keyword-match" {
+            return KeywordCommand.builtIn.first { $0.url(for: "")?.absoluteString == result.target.identifier }?.keyword
+        }
+        if let command = commandInput?.command {
+            return KeywordCommand.builtIn.first { $0.urlTemplate == command.urlTemplate }?.keyword
+        }
+        return KeywordCommand.builtIn.first {
+            $0.url(for: query.trimmingCharacters(in: .whitespacesAndNewlines))?.absoluteString == result.target.identifier
+        }?.keyword
+    }
+
+    func matchSearchCommands(for trimmed: String, pinyinQuery: [UInt8]?) -> [SearchResult] {
+        let windowMgmtInLauncher = app.preferences.windowManagementEnabled && app.preferences.windowManagementShowInLauncher
+        var exactMatches: [SearchResult] = []
+        var nameMatches: [SearchResult] = []
+        for command in Self.preparedSearchCommands where app.isSearchCommandEnabled(command.id) {
+            // When Window Management is visible in Launcher, its upgraded display-move commands supersede the legacy pair.
+            if windowMgmtInLauncher,
+               (command.id == "windowPreviousDisplay" && app.preferences.isWindowCommandVisibleInLauncher(.previousDisplay))
+                || (command.id == "windowNextDisplay" && app.preferences.isWindowCommandVisibleInLauncher(.nextDisplay)) {
+                continue
+            }
+            let exact = app.commandKeyword(command.id).caseInsensitiveCompare(trimmed) == .orderedSame
+            let isCategory = LauncherFilter(commandID: command.id) != nil
+                || ["colorPicker", "windowPreviousDisplay", "windowNextDisplay"].contains(command.id)
+            var categoryName = false
+            if isCategory && !trimmed.isEmpty {
+                if command.rawTitle.localizedStandardContains(trimmed)
+                    || command.localizedTitle.localizedStandardContains(trimmed) {
+                    categoryName = true
+                } else if let pinyinQuery {
+                    if let rawPinyin = command.rawPinyin,
+                       PinyinMatcher.matchesCommandName(queryBytes: pinyinQuery, in: rawPinyin) {
+                        categoryName = true
+                    } else if let localizedPinyin = command.localizedPinyin,
+                              PinyinMatcher.matchesCommandName(queryBytes: pinyinQuery, in: localizedPinyin) {
+                        categoryName = true
+                    }
+                }
+            }
+            guard exact || categoryName,
+                  command.id != "bookmark" || canSearchBookmarks,
+                  command.id != "tabs" || tabCoordinator != nil else { continue }
+            let result = SearchResult(source: .keyword, target: TargetRef(kind: "search-command", identifier: command.id),
+                                      title: command.localizedTitle, actions: [.open], score: 100)
+            if exact { exactMatches.append(result) } else { nameMatches.append(result) }
+        }
+        return exactMatches + nameMatches
+    }
+
+    func executeSearchCommand(_ r: SearchResult) {
+        guard AppModel.searchCommands.contains(where: { $0.0 == r.target.identifier }),
+              app.isSearchCommandEnabled(r.target.identifier) else { return }
+        if r.target.identifier == "quickActions" {
+            let externalPID = behindLauncherExternalPID
+            onHide()
+            Task { @MainActor [weak self] in
+                try? await Task.sleep(for: .milliseconds(60))
+                self?.onOpenQuickActions?(externalPID)
+            }
+            return
+        }
+        if r.target.identifier == "colorPicker" {
+            onHide()
+            Task { @MainActor in
+                // Let the launcher finish disappearing before sampling the screen.
+                try? await Task.sleep(for: .milliseconds(250))
+                ToolService.pickScreenColor { copied in
+                    guard copied == false else { return }
+                    Task { @MainActor in
+                        let alert = AppDialog.make()
+                        alert.messageText = L10n.text("无法复制所选颜色，请重试。")
+                        alert.addButton(withTitle: L10n.text("好"))
+                        _ = await AppDialog.present(alert)
+                    }
+                }
+            }
+            return
+        }
+        if r.target.identifier == "windowPreviousDisplay" || r.target.identifier == "windowNextDisplay" {
+            guard ToolService.launcherHasMultipleDisplays else {
+                status = L10n.text("当前仅有一块屏幕，无法切换")
+                return
+            }
+            let direction = r.target.identifier == "windowPreviousDisplay" ? -1 : 1
+            let ownWindow = behindLauncherOwnWindow
+            let externalPID = behindLauncherExternalPID
+            onHide()
+            Task { @MainActor in
+                try? await Task.sleep(for: .milliseconds(50))
+                do {
+                    if let ownWindow, ownWindow.isVisible {
+                        try await ToolService.moveOwnWindowDisplay(direction, window: ownWindow)
+                    } else if let pid = externalPID ?? ToolService.frontmostExternalApplicationPID() {
+                        try await ToolService.moveApplicationWindowDisplay(direction, for: pid)
+                    }
+                } catch WindowSearchError.accessibility {
+                    let alert = AppDialog.make()
+                    alert.messageText = L10n.text("窗口操作需要辅助功能权限，请在系统设置中允许 Asky")
+                    alert.addButton(withTitle: L10n.text("好"))
+                    _ = await AppDialog.present(alert)
+                } catch {
+                    // Ignore when no movable window is available behind the launcher.
+                }
+            }
+            return
+        }
+        if let category = LauncherFilter(commandID: r.target.identifier) {
+            setFilter(category, query: "")
+            return
+        }
+        inputState.replaceRawQuery(app.commandKeyword(r.target.identifier) + " ", keywords: app.keywords,
+                                   bookmarksEnabled: canSearchBookmarks)
+        update()
+    }
+
+    func defaultBuiltInSearchCommands() -> [SearchResult] {
+        let windowMgmtInLauncher = app.preferences.windowManagementEnabled && app.preferences.windowManagementShowInLauncher
+        return AppModel.searchCommands.compactMap { command in
+            guard app.isSearchCommandEnabled(command.0),
+                  command.0 != "quickActions" || app.preferences.quickActionsEnabled,
+                  command.0 != "bookmark" || canSearchBookmarks,
+                  command.0 != "tabs" || tabCoordinator != nil else { return nil }
+            if windowMgmtInLauncher,
+               (command.0 == "windowPreviousDisplay" && app.preferences.isWindowCommandVisibleInLauncher(.previousDisplay))
+                || (command.0 == "windowNextDisplay" && app.preferences.isWindowCommandVisibleInLauncher(.nextDisplay)) {
+                return nil
+            }
+            return SearchResult(
+                source: .keyword,
+                target: TargetRef(kind: "search-command", identifier: command.0),
+                title: L10n.text(command.1),
+                actions: [.open],
+                score: 50
+            )
+        }
+    }
+
+    func populateDefaultExpandedResults() {
+        isShowingDefaultExpandedResults = true
+        batches = []
+        isSearching = false
+        remainingSearchProviders = 0
+        let commands = defaultBuiltInSearchCommands()
+        if searchProviders == nil {
+            if let cachedApps = apps.cachedDefaultResults(limit: Self.defaultExpandedAppLimit) {
+                direct = cachedApps + commands
+                publish()
+            } else {
+                direct = commands
+                publish()
+                let appsProvider = apps
+                let revision = inputRevision
+                defaultAppsTask = Task { [weak self] in
+                    let loadedApps = await appsProvider.defaultResults(limit: Self.defaultExpandedAppLimit)
+                    guard !Task.isCancelled, let self,
+                          revision == self.inputRevision,
+                          self.isShowingDefaultExpandedResults,
+                          self.launcherWindowMode == .expanded,
+                          self.filter == .all, !self.hasScope,
+                          self.query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+                    self.direct = loadedApps + self.defaultBuiltInSearchCommands()
+                    self.publish()
+                }
+            }
+        } else {
+            direct = commands
+            publish()
+        }
+    }
+
+    func searchFolder(_ folder: URL) {
+        let text = folderText
+        let excluded = app.settings.excludedDirectories
+        let revision = inputRevision
+        lastSearchedFolder = folder
+        batches = []
+        isSearching = true
+        remainingSearchProviders = 1
+        // Same rule as scoped browser search: rows from the previous query must not stay
+        // actionable while the replacement folder query is still debouncing.
+        direct = []
+        publish()
+        searchTask = Task { [weak self] in
+            do {
+                if !text.isEmpty { try await Task.sleep(for: .milliseconds(60)) }
+                let rows = try await ToolService.searchLauncherFolder(folder, query: text, excluded: excluded)
+                guard let self, !Task.isCancelled, revision == self.inputRevision,
+                      self.folderScope == folder, self.folderText == text else { return }
+                self.direct = rows
+                self.isSearching = false
+                self.remainingSearchProviders = 0
+                self.status = rows.isEmpty ? L10n.text("文件夹中没有匹配项目") : nil
+                self.publish()
+            } catch {
+                guard let self, !Task.isCancelled, revision == self.inputRevision else { return }
+                self.isSearching = false
+                self.remainingSearchProviders = 0
+                self.status = L10n.text("无法读取文件夹，请检查访问权限或文件夹是否已移动。")
+                self.publish()
+            }
+        }
+    }
+
+    func searchScopedBrowser(_ text: String) {
+        let searchingTabs = inputState.tabs
+        let scopedCoordinator = searchingTabs ? tabCoordinator : bookmarkCoordinator
+        let revision = inputRevision
+        direct = []
+        let hasText = !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        if searchingTabs, hasText, searchProviders == nil, scopedCoordinator != nil,
+           let warmTabs = chrome.searchCached(text, limit: filter.providerLimit) {
+            batches = [SearchBatch(queryID: QueryID(0), provider: .chromeTab, results: warmTabs)]
+            remainingSearchProviders = 0
+            isSearching = false
+            publish()
+            return
+        }
+        isSearching = hasText && scopedCoordinator != nil
+        remainingSearchProviders = isSearching ? 1 : 0
+        // Bookmarks and cache-missed tabs resolve asynchronously. Publish the empty state
+        // right away so the previous query's rows cannot be read as the new query's answer,
+        // and cannot be opened with Return while the debounce or the provider is still running.
+        batches = []
+        publish()
+        guard isSearching, let coordinator = scopedCoordinator else { return }
+        searchTask = Task { [weak self] in
+            do { try await Task.sleep(for: .milliseconds(60)) }
+            catch { return }
+            guard let self, !Task.isCancelled, revision == self.inputRevision else { return }
+            coordinator.query(text) { [weak self] batch in
+                // A batch that arrives after the query moved on belongs to a superseded
+                // search and must never replace the newer query's rows.
+                guard let self, revision == self.inputRevision,
+                      searchingTabs ? self.inputState.tabs : self.inputState.bookmarks,
+                      self.inputState.text == text else { return }
+                self.batches = [batch]
+                self.remainingSearchProviders = 0
+                self.isSearching = false
+                self.publish()
+            }
+        }
+    }
+
+    func retainedBatches(for query: String) -> [SearchBatch] {
+        let text = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        let normalizedQuery = FuzzyMatch.normalize(text)
+        guard !normalizedQuery.isEmpty else { return [] }
+        let pinyinQuery = PinyinMatcher.normalizeQuery(text)
+        // Reuse concrete targets that still match the new input. Query-dependent
+        // actions (links, keyword URLs, AI prompts) are always rebuilt separately.
+        return batches.compactMap { previous in
+            guard searchSources.contains(previous.provider),
+                  [.app, .file, .bookmark, .chromeTab, .shortcut].contains(previous.provider) else { return nil }
+            var batch = previous
+            batch.results = batch.results.filter { result in
+                FuzzyMatch.score(normalizedQuery: normalizedQuery, pinyinQuery: pinyinQuery, in: result.title) != nil ||
+                    ([.bookmark, .chromeTab].contains(result.source) &&
+                     FuzzyMatch.score(normalizedQuery: normalizedQuery, pinyinQuery: pinyinQuery, in: result.subtitle) != nil)
+            }
+            return batch
+        }
+    }
+
+    func openApplication(_ result: SearchResult) {
+        guard !pendingApplicationLaunch else { return }
+        pendingApplicationLaunch = true
+        searchTask?.cancel()
+        coordinator.cancel()
+        onWillHide()
+        let url = URL(filePath: result.target.identifier)
+        let apps = self.apps
+        let store = app.store
+        // Let the field-editor / SwiftUI action finish before tearing down its
+        // view tree. The launch must survive reset(), and never write into a
+        // later search session if Launch Services reports a delayed failure.
+        Task { [onHide, applicationOpener] in
+            onHide()
+            Task.detached(priority: .userInitiated) {
+                apps.recordLaunch(path: url.path)
+                try? ActivityStore(store).append(kind: "launcher", sourceID: "launcher", text: result.title)
+            }
+            await Task.yield()
+            do {
+                try await applicationOpener(url)
+            } catch {
+                let alert = AppDialog.make()
+                alert.messageText = L10n.format("无法打开应用“%@”", result.title)
+                alert.informativeText = error.localizedDescription
+                alert.addButton(withTitle: L10n.text("好"))
+                NSApp.activate()
+                _ = await AppDialog.present(alert)
+            }
+        }
+    }
+
+    func confirmQuit() {
+        guard !isConfirmingQuit else { return }
+        isConfirmingQuit = true
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            defer { self.isConfirmingQuit = false }
+            let alert = QuitAskyCommand.makeAlert()
+            NSApp.activate()
+            let response = await AppDialog.present(alert)
+            alert.window.orderOut(nil)
+            if response == .alertFirstButtonReturn { self.onQuit() }
+        }
+    }
+
+    func switchChromeTab(_ r: SearchResult) {
+        let parts = r.target.identifier.split(separator: ":").map(String.init)
+        guard parts.count == 2 else { return }
+        let expected = r.subtitle
+        Task {
+            do {
+                _ = try await LauncherChromeBridge().activate(windowID: parts[0], tabID: parts[1], expectedURL: expected)
+                onHide()
+            } catch {
+                status = L10n.text("标签已变化或已关闭，请重新搜索。")
+                chrome.invalidate()
+            }
+        }
+    }
+
+    func runShortcut(_ name: String) {
+        status = L10n.format("正在运行快捷指令：%@…", name)
+        Task {
+            for await state in ToolService.runLauncherShortcut(name: name) {
+                switch state {
+                case .started:
+                    status = L10n.format("正在运行快捷指令：%@…", name)
+                case .completed(let output):
+                    status = output.isEmpty
+                        ? L10n.format("快捷指令 %@ 已完成", name)
+                        : L10n.format("快捷指令 %@：%@", name, output)
+                case .failed(let message):
+                    status = L10n.format("快捷指令 %@ 失败：%@", name, message)
+                }
+            }
+        }
+    }
+
+    // MARK: Terminal (explicit `>` only)
+
+    func runTerminal(_ command: String) {
+        guard !command.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        terminalTask?.cancel()
+        let cwd = URL(filePath: app.settings.terminalWorkingDirectory)
+        let application = terminalApplication
+        terminalTask = Task {
+            do {
+                try await ToolService.openLauncherTerminal(command: command, workingDirectory: cwd, application: application)
+                onHide()
+            } catch {
+                status = error.localizedDescription
+            }
+        }
+    }
+
+    func stopTerminal() { app.terminal.stop() }
+}

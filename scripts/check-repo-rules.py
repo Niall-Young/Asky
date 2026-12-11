@@ -144,10 +144,11 @@ def check_glass_surface_invariants(root: Path) -> list[str]:
         'ChatShareCard.swift',
         'ChatTextSelection.swift',
     ]
-    for name in floating_surface_files:
-        path = app_sources / name
-        if not path.exists():
-            continue
+    floating_surface_paths = [app_sources / name for name in floating_surface_files if (app_sources / name).exists()]
+    launcher_dir = app_sources / 'Launcher'
+    if launcher_dir.exists():
+        floating_surface_paths.extend(sorted(launcher_dir.rglob('*.swift')))
+    for path in floating_surface_paths:
         source = strip_swift_line_comments(path.read_text(encoding='utf-8'))
         for match in re.finditer(r'\.blendMode\(\s*\.destinationOut\s*\)', source):
             line = source.count('\n', 0, match.start()) + 1
@@ -495,6 +496,98 @@ def check_filename_middle_truncation(root: Path) -> list[str]:
     return errors
 
 
+APP_STRINGS_TABLE_MAP = {
+    'localizable': 'Localizable',
+    'launcher': 'Launcher',
+    'clipboard': 'Clipboard',
+    'plugins': 'Plugins',
+    'systemActions': 'SystemActions',
+    'windowManagement': 'WindowManagement',
+    'snippets': 'Snippets',
+    'commands': 'Commands',
+}
+L10N_TABLE_CALL = re.compile(
+    r'\bL10n\.(?:text|format)\(\s*"((?:[^"\\]|\\.)*)"\s*,\s*table:\s*\.([A-Za-z0-9_]+)\b'
+)
+PLACEHOLDER_TABLE_CALL = re.compile(
+    r'placeholder:\s*"((?:[^"\\]|\\.)*)"\s*,\s*placeholderTable:\s*\.([A-Za-z0-9_]+)\b'
+)
+
+
+def check_app_localization_parity(root: Path) -> list[str]:
+    """Rule E12: App .strings tables maintain 8-language table/key/format parity and valid L10n table references."""
+    errors: list[str] = []
+    res_root = root / 'App/Resources'
+    if not res_root.exists():
+        return errors
+
+    catalogs: dict[str, dict[str, dict[str, str]]] = {}
+    for lang in BUNDLED_LANGUAGES:
+        lang_dir = res_root / f'{lang}.lproj'
+        if not lang_dir.is_dir():
+            errors.append(f'{lang_dir.relative_to(root)}: missing localization directory')
+            continue
+        tables: dict[str, dict[str, str]] = {}
+        for path in sorted(lang_dir.glob('*.strings')):
+            pairs = STRINGS_ENTRY.findall(path.read_text(encoding='utf-8'))
+            dups = [k for k, c in Counter(k for k, _ in pairs).items() if c > 1]
+            if dups:
+                errors.append(f'{path.relative_to(root)}: duplicate keys {dups}')
+            tables[path.stem] = dict(pairs)
+        catalogs[lang] = tables
+
+    if 'zh-Hans' not in catalogs:
+        return errors
+
+    base_tables = set(catalogs['zh-Hans'].keys())
+    for lang, tables in catalogs.items():
+        if lang != 'zh-Hans' and set(tables.keys()) != base_tables:
+            errors.append(
+                f'App/Resources/{lang}.lproj: localization tables differ from zh-Hans: {sorted(set(tables.keys()) ^ base_tables)}'
+            )
+
+    common_tables = set.intersection(*(set(t.keys()) for t in catalogs.values())) if catalogs else set()
+    for table in sorted(common_tables):
+        base = catalogs['zh-Hans'][table]
+        for lang, tables in catalogs.items():
+            if lang != 'zh-Hans' and tables[table].keys() != base.keys():
+                errors.append(
+                    f'App/Resources/{lang}.lproj/{table}.strings: keys differ from zh-Hans: {sorted(tables[table].keys() ^ base.keys())}'
+                )
+        common_keys = set.intersection(*(set(catalogs[lang][table].keys()) for lang in catalogs)) if catalogs else set()
+        for key in sorted(common_keys):
+            expected = _format_arg_signature(key)
+            for lang in catalogs:
+                val = catalogs[lang][table][key]
+                if _format_arg_signature(val) != expected:
+                    errors.append(f'App/Resources/{lang}.lproj/{table}.strings: format arguments differ for {key!r}')
+                if lang in ('en', 'ko', 'es', 'fr', 'pt') and re.search(r'[\u4e00-\u9fff]', val):
+                    errors.append(f'App/Resources/{lang}.lproj/{table}.strings: untranslated Chinese in {key!r}')
+
+    # Verify static L10n.text/format(..., table: .xxx) and placeholderTable calls resolve to real keys.
+    app_sources = root / 'App/Sources'
+    zh_tables = catalogs['zh-Hans']
+    if app_sources.exists():
+        for path in sorted(app_sources.rglob('*.swift')):
+            source = strip_swift_line_comments(path.read_text(encoding='utf-8'))
+            rel = path.relative_to(root)
+            for pattern in (L10N_TABLE_CALL, PLACEHOLDER_TABLE_CALL):
+                for match in pattern.finditer(source):
+                    key, enum_case = match.group(1), match.group(2)
+                    if '\\(' in key:
+                        continue
+                    table_name = APP_STRINGS_TABLE_MAP.get(enum_case)
+                    if table_name is None:
+                        line = source.count('\n', 0, match.start()) + 1
+                        errors.append(f'{rel}:{line}: unknown AppStringsTable case .{enum_case}')
+                        continue
+                    if table_name not in zh_tables or key not in zh_tables[table_name]:
+                        line = source.count('\n', 0, match.start()) + 1
+                        errors.append(f'{rel}:{line}: key {key!r} not found in {table_name}.strings')
+
+    return errors
+
+
 def run_all_checks(root: Path) -> list[str]:
     checks = [
         check_toolservice_boundary,
@@ -508,6 +601,7 @@ def run_all_checks(root: Path) -> list[str]:
         check_no_press_feedback,
         check_color_token_discipline,
         check_filename_middle_truncation,
+        check_app_localization_parity,
     ]
     errors: list[str] = []
     for check in checks:
@@ -523,7 +617,7 @@ def main() -> int:
     if errors:
         print('\n'.join(errors), file=sys.stderr)
         return 1
-    print('PASS: all repository rule checks passed (E1-E11)')
+    print('PASS: all repository rule checks passed (E1-E12)')
     return 0
 
 

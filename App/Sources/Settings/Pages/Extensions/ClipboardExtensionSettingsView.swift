@@ -1,6 +1,7 @@
 import LocalStore
 import SwiftUI
 import Theme
+import ToolService
 
 struct ClipboardExtensionSettingsView: View {
     @Bindable var app: AppModel
@@ -81,5 +82,67 @@ struct ClipboardExtensionSettingsView: View {
                 }
             }
         }
+    }
+}
+
+struct ClipboardExtensionDescriptor: SettingsExtensionDescriptor {
+    let id = SettingsExtensionID.clipboard
+    let titleKey = "剪贴板"
+    let subtitleKey = "剪贴板历史保留、隐私排除与搜索指令"
+    let iconAsset = "Settings-clipboard"
+
+    func hubSummary(app: AppModel, installedPluginCount: Int) -> String {
+        app.settings.clipboardEnabled ? L10n.text("已启用") : L10n.text("已停用")
+    }
+
+    func hubToggleBinding(app: AppModel) -> Binding<Bool>? {
+        Binding(
+            get: { app.settings.clipboardEnabled },
+            set: { app.settings.clipboardEnabled = $0 }
+        )
+    }
+
+    func searchItems(app: AppModel, hubBreadcrumb: String) -> [SettingsSearchItem] {
+        let crumb = moduleBreadcrumb(hubBreadcrumb: hubBreadcrumb)
+        return [
+            SettingsSearchItem(
+                id: "clipboard-retention",
+                title: L10n.text("历史保留时间"),
+                breadcrumb: crumb,
+                iconAsset: iconAsset,
+                keywords: ["剪贴板", "清空历史", "clipboard", "retention", "history"],
+                destination: .extensionModule(.clipboard, highlightID: "clipboard-history")
+            ),
+            SettingsSearchItem(
+                id: "clipboard-excluded",
+                title: L10n.text("排除的应用 Bundle ID"),
+                breadcrumb: crumb,
+                iconAsset: iconAsset,
+                keywords: ["隐私保护", "排除", "1password", "privacy", "exclude"],
+                destination: .extensionPath([.module(.clipboard), .clipboardExcludedApps])
+            ),
+        ]
+    }
+
+    func makeRootView(app: AppModel, onBack: @escaping () -> Void) -> AnyView {
+        AnyView(ClipboardExtensionSettingsView(app: app, onBack: onBack))
+    }
+
+    func makeSubpageView(for route: SettingsExtensionRoute, app: AppModel, onBack: @escaping () -> Void) -> AnyView? {
+        guard route == .clipboardExcludedApps else { return nil }
+        @Bindable var app = app
+        return AnyView(SettingsEditableListSubpage(
+            title: L10n.text("排除的应用 Bundle ID"),
+            emptyText: L10n.text("暂无排除项"),
+            systemImage: nil,
+            items: $app.settings.clipboardExcludedApps,
+            onBack: onBack
+        ) {
+            await ToolService.chooseSettingsExclusion(.application)
+        })
+    }
+
+    func subpageTitle(for route: SettingsExtensionRoute) -> String? {
+        route == .clipboardExcludedApps ? L10n.text("排除的应用 Bundle ID") : nil
     }
 }

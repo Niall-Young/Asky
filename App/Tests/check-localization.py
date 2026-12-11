@@ -57,6 +57,17 @@ for table in sorted(common_tables):
 
 # Direct literals and ternary literal keys. Dynamic names are checked by native regressions.
 call = re.compile(r'NSLocalizedString\((.*?)\bcomment:\s*"(?:[^"\\]|\\.)*"\s*\)', re.S)
+l10n_call = re.compile(r'\bL10n\.(?:text|format)\(\s*"((?:[^"\\]|\\.)*)"(?:\s*,\s*table:\s*\.([A-Za-z0-9_]+))?')
+table_case_map = {
+    "localizable": "Localizable",
+    "launcher": "Launcher",
+    "clipboard": "Clipboard",
+    "plugins": "Plugins",
+    "systemActions": "SystemActions",
+    "windowManagement": "WindowManagement",
+    "snippets": "Snippets",
+    "commands": "Commands",
+}
 literal = re.compile(r'"((?:[^"\\]|\\.)*)"')
 sources = list((root / "App/Sources").rglob("*.swift"))
 sources += list((root / "Packages/KulaCore/Sources").rglob("*.swift"))
@@ -80,6 +91,11 @@ for path in sources:
         for key in literal.findall(first):
             if "\\(" not in key and key not in catalogs["en"].get(table, {}):
                 errors.append(f"{path.relative_to(root)}: missing {table} key {key!r}")
+    for match in l10n_call.finditer(source):
+        key, table_case = match.group(1), match.group(2)
+        table = table_case_map.get(table_case, "Localizable") if table_case else "Localizable"
+        if "\\(" not in key and key not in catalogs["en"].get(table, {}):
+            errors.append(f"{path.relative_to(root)}: missing {table} key {key!r}")
 
 if errors:
     raise SystemExit("\n".join(errors))

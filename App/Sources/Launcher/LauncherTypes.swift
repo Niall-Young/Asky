@@ -1,0 +1,203 @@
+import AppKit
+import Contracts
+import DirectActions
+import Router
+import Search
+import Theme
+import ToolService
+
+/// Shortcut names with a 60s TTL and pre-normalized fuzzy candidates (the `shortcuts` CLI is slow to spawn).
+final class ShortcutsProvider: SearchProvider, @unchecked Sendable {
+    let source = SearchSource.shortcut
+    private let lock = NSLock()
+    private var entries: [(name: String, prepared: FuzzyMatch.PreparedCandidate)]?
+    private var loadedAt: ContinuousClock.Instant?
+    private static let ttl: Duration = .seconds(60)
+
+    func invalidate() {
+        lock.withLock {
+            entries = nil
+            loadedAt = nil
+        }
+    }
+
+    /// Pure in-memory search when shortcuts are already cached and within TTL; never spawns `shortcuts`.
+    func searchCached(_ query: String, limit: Int) -> [SearchResult]? {
+        let normalizedQuery = FuzzyMatch.normalize(query)
+        guard !normalizedQuery.isEmpty, limit > 0 else { return [] }
+        let cached = lock.withLock { () -> [(name: String, prepared: FuzzyMatch.PreparedCandidate)]? in
+            guard let entries, let loadedAt, loadedAt.duration(to: .now) < Self.ttl else { return nil }
+            return entries
+        }
+        guard let cached else { return nil }
+        return rank(cached, query: query, normalizedQuery: normalizedQuery, limit: limit)
+    }
+
+    func search(_ query: String, limit: Int) async -> [SearchResult] {
+        let normalizedQuery = FuzzyMatch.normalize(query)
+        guard !normalizedQuery.isEmpty, limit > 0 else { return [] }
+        var all = lock.withLock { () -> [(name: String, prepared: FuzzyMatch.PreparedCandidate)]? in
+            guard let entries, let loadedAt, loadedAt.duration(to: .now) < Self.ttl else { return nil }
+            return entries
+        }
+        if all == nil {
+            let names = await ToolService.listLauncherShortcuts()
+            let prepared = names.map { ($0, FuzzyMatch.PreparedCandidate($0)) }
+            lock.withLock {
+                entries = prepared
+                loadedAt = .now
+            }
+            all = prepared
+        }
+        return rank(all ?? [], query: query, normalizedQuery: normalizedQuery, limit: limit)
+    }
+
+    private func rank(_ entries: [(name: String, prepared: FuzzyMatch.PreparedCandidate)],
+                      query: String, normalizedQuery: String, limit: Int) -> [SearchResult] {
+        let pinyinQuery = PinyinMatcher.normalizeQuery(query)
+        return entries.compactMap { entry -> SearchResult? in
+            guard let s = FuzzyMatch.score(normalizedQuery: normalizedQuery, pinyinQuery: pinyinQuery, in: entry.prepared) else { return nil }
+            return SearchResult(source: .shortcut, target: TargetRef(kind: "shortcut", identifier: entry.name), title: entry.name,
+                                subtitle: L10n.text("快捷指令"), actions: [.runShortcut(name: entry.name)], score: s * 0.9)
+        }.sorted { $0.score > $1.score }.prefix(limit).map { $0 }
+    }
+}
+
+enum LauncherFilter: String, CaseIterable, Identifiable {
+    case all, applications, files, quickLinks, shortcuts, calculatorHistory, windows, snippets
+    static let commands: [(String, String, String)] = [
+        ("windows", "搜索窗口", "sw"), ("snippets", "搜索文本片段", "sn"), ("calculatorHistory", "计算历史", "calc"), ("files", "搜索文件", "file"), ("applications", "搜索应用", "app"),
+        ("quickLinks", "搜索指令", "ql"), ("shortcuts", "搜索快捷指令", "sc")
+    ]
+    init?(commandID: String) {
+        guard commandID != "all", let value = Self(rawValue: commandID) else { return nil }
+        self = value
+    }
+    var id: String { rawValue }
+    /// All sources stay compact; choosing a category requests a larger searchable list.
+    var providerLimit: Int { self == .all ? 8 : 200 }
+    var displayLimit: Int { self == .all ? 40 : 200 }
+    var title: String {
+        switch self {
+        case .windows: "窗口"
+        case .snippets: "文本片段"
+        case .calculatorHistory: "计算历史"
+        case .all: "全部"
+        case .applications: "应用"
+        case .files: "文件"
+        case .quickLinks: "快捷方式"
+        case .shortcuts: "快捷指令"
+        }
+    }
+    func includes(_ source: SearchSource) -> Bool {
+        switch self {
+        case .windows: source == .app
+        case .snippets: source == .keyword
+        case .calculatorHistory: source == .calculator
+        case .all: true
+        case .applications: source == .app
+        case .files: source == .file
+        case .quickLinks: source == .keyword
+        case .shortcuts: source == .shortcut
+        }
+    }
+}
+
+struct TerminalSession: Identifiable {
+    let id = UUID()
+    let command: String
+    var output = ""
+    var exitCode: Int32?
+    var spilled: URL?
+}
+
+enum LauncherLayout {
+    // Keep empty and populated fields aligned to the populated search layout.
+    static let topInsetFraction: CGFloat = 0.16
+    static let bottomClearance: CGFloat = 24
+    static let inputHeight: CGFloat = 52
+    static let toolbarWidth = WindowMetrics.launcherWidth
+    static let inputLeadingPadding: CGFloat = 28
+    static let inputTrailingPadding: CGFloat = 22
+    static let inputSpacing: CGFloat = 12
+    static let folderScopeMaxWidth: CGFloat = 180
+    static let folderScopeHeight: CGFloat = 24
+    static let inputAccessoryWidth: CGFloat = 19
+    static let inputAccessoryHeight: CGFloat = 24
+    static let searchIconSize: CGFloat = 17
+    static let shellCornerRadius = inputHeight / 2
+    static let dividerHeight: CGFloat = 1
+    // Compact, single-line results based on the supplied Tinycast reference.
+    static let currencyCardHeight: CGFloat = 146
+    static let rowHeight: CGFloat = 38
+    static let rowIconSize: CGFloat = 24
+    static let expandedHeight: CGFloat = 480
+    static let sectionHeaderHeight: CGFloat = 30
+    static let rowSpacing: CGFloat = 0
+    static let listHorizontalPadding: CGFloat = 13
+    static let actionBarHeight: CGFloat = 56
+    static let actionsMenuWidth: CGFloat = 280
+    static let listTopPadding: CGFloat = 12
+    static let listBottomPadding: CGFloat = 12
+    static let rowHorizontalPadding: CGFloat = 16
+    static let rowCornerRadius: CGFloat = 10
+    static let cardCornerRadius = CGFloat(Radius.values["radius16"] ?? 16)
+}
+
+/// Transient surfaces outside the single launcher shell.
+struct LauncherChrome: Equatable {
+    var toast: String?
+}
+
+/// Only the shell/header survive hiding. A new session mounts fresh result content.
+@MainActor @Observable
+final class LauncherPresentationState {
+    var isPresented = false
+    var sessionID = UUID()
+    var maxShellHeight = LauncherLayout.expandedHeight
+    var hasExpanded = false
+    var statusHeight: CGFloat = 0
+}
+
+/// Feature-domain plugin contract for `LauncherModel`.
+/// New launcher domains implement this protocol in their own `LauncherModel+<Domain>.swift` file
+/// and register once in `LauncherModel.domainHandlers`.
+@MainActor
+protocol LauncherDomainHandler {
+    /// Contributes direct results during root search (`filter == .all`).
+    func rootSearchResults(for trimmedQuery: String, pinyinQuery: [UInt8]?, in model: LauncherModel) -> [SearchResult]
+
+    /// Handles executing a `SearchResult` belonging to this domain. Returns `true` if handled.
+    func execute(_ result: SearchResult, action: ResultAction, in model: LauncherModel) -> Bool
+
+    /// Returns the primary action bar item for a `SearchResult` belonging to this domain.
+    func primaryAction(for result: SearchResult, action: ResultAction, in model: LauncherModel) -> LauncherAction?
+
+    /// Returns the secondary actions menu items for a `SearchResult` belonging to this domain.
+    func secondaryActions(for result: SearchResult, in model: LauncherModel) -> [LauncherAction]?
+
+    /// Performs a domain-specific `LauncherAction`. Returns `true` if handled.
+    func performLauncherAction(_ action: LauncherAction, for result: SearchResult?, in model: LauncherModel) -> Bool
+}
+
+extension LauncherDomainHandler {
+    func rootSearchResults(for trimmedQuery: String, pinyinQuery: [UInt8]?, in model: LauncherModel) -> [SearchResult] {
+        []
+    }
+
+    func execute(_ result: SearchResult, action: ResultAction, in model: LauncherModel) -> Bool {
+        false
+    }
+
+    func primaryAction(for result: SearchResult, action: ResultAction, in model: LauncherModel) -> LauncherAction? {
+        nil
+    }
+
+    func secondaryActions(for result: SearchResult, in model: LauncherModel) -> [LauncherAction]? {
+        nil
+    }
+
+    func performLauncherAction(_ action: LauncherAction, for result: SearchResult?, in model: LauncherModel) -> Bool {
+        false
+    }
+}

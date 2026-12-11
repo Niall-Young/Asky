@@ -7,6 +7,7 @@ struct SettingsSearchField: View {
     @Binding var query: String
     let focus: FocusState<Bool>.Binding
     let placeholder: String
+    var placeholderTable: AppStringsTable = .localizable
     let identifier: String
     var width: CGFloat? = SettingsSearchField.defaultWidth
     @Environment(\.colorScheme) private var scheme
@@ -16,7 +17,7 @@ struct SettingsSearchField: View {
             Image(mingCute: "magnifyingglass")
                 .foregroundStyle(ThemeColor.kIconSubtle)
                 .accessibilityHidden(true)
-            TextField(NSLocalizedString(placeholder, comment: ""), text: $query)
+            TextField(L10n.text(placeholder, table: placeholderTable), text: $query)
                 .textFieldStyle(.plain)
                 .focused(focus)
                 .accessibilityIdentifier(identifier)

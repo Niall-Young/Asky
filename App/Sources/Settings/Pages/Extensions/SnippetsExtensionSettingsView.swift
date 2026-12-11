@@ -49,19 +49,20 @@ struct SnippetsExtensionSettingsView: View {
                     query: $query,
                     focus: $searchFocused,
                     placeholder: "搜索片段名称、关键词或内容",
+                    placeholderTable: .snippets,
                     searchIdentifier: "snippets-search"
                 ) {
-                    SettingsButton(NSLocalizedString("新建片段", comment: ""), systemImage: "plus", isProminent: true) {
+                    SettingsButton(L10n.text("新建片段", table: .snippets), systemImage: "plus", isProminent: true) {
                         editingTarget = .create
                     }
                     .accessibilityIdentifier("snippets-create-button")
                 }
             } content: {
-                Section(NSLocalizedString("全局自动展开", comment: "")) {
+                Section(L10n.text("全局自动展开", table: .snippets)) {
                     Toggle(isOn: $app.preferences.snippetAutoExpandEnabled) {
                         SettingsRowLabel(
-                            title: NSLocalizedString("全局关键词自动展开", comment: ""),
-                            subtitle: NSLocalizedString("默认关闭，开启后在任意应用中输入完整关键词将自动替换为片段内容，仅在内存中保留有限后缀缓冲", comment: "")
+                            title: L10n.text("全局关键词自动展开", table: .snippets),
+                            subtitle: L10n.text("默认关闭，开启后在任意应用中输入完整关键词将自动替换为片段内容，仅在内存中保留有限后缀缓冲", table: .snippets)
                         )
                     }
                     .accessibilityIdentifier("snippets-auto-expand-toggle")
@@ -70,31 +71,31 @@ struct SnippetsExtensionSettingsView: View {
                     if autoExpandEnabled, let state = accessibilityState, state != .authorized {
                         HStack(spacing: SettingsMetrics.rowSpacing) {
                             SettingsRowLabel(
-                                title: NSLocalizedString("需要辅助功能权限", comment: ""),
-                                subtitle: NSLocalizedString("尚未授予辅助功能权限，全局关键词自动展开无法生效", comment: "")
+                                title: L10n.text("需要辅助功能权限"),
+                                subtitle: L10n.text("尚未授予辅助功能权限，全局关键词自动展开无法生效", table: .snippets)
                             )
                             Spacer(minLength: 12)
-                            SettingsButton(NSLocalizedString("去授权", comment: "")) {
+                            SettingsButton(L10n.text("去授权")) {
                                 PermissionAuthorizationWindow.shared.show(.accessibility, colorScheme: scheme)
                             }
                         }
                     }
 
                     SettingsNavigationRow(
-                        NSLocalizedString("排除的应用 Bundle ID", comment: ""),
-                        subtitle: NSLocalizedString("密码管理器、系统密码输入框及已排除应用中不会触发自动展开", comment: ""),
-                        value: String(format: NSLocalizedString("%d 项", comment: ""), app.settings.clipboardExcludedApps.count)
+                        L10n.text("排除的应用 Bundle ID"),
+                        subtitle: L10n.text("密码管理器、系统密码输入框及已排除应用中不会触发自动展开", table: .snippets),
+                        value: L10n.format("%d 项", app.settings.clipboardExcludedApps.count)
                     ) {
                         app.settingsRouter.extensionPath.append(.clipboardExcludedApps)
                     }
                 }
 
-                Section(NSLocalizedString("文本片段", comment: "")) {
+                Section(L10n.text("文本片段")) {
                     if filteredSnippets.isEmpty {
                         Text(
                             query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                                ? NSLocalizedString("暂无文本片段，点击右上角新建片段", comment: "")
-                                : NSLocalizedString("没有匹配的文本片段", comment: "")
+                                ? L10n.text("暂无文本片段，点击右上角新建片段", table: .snippets)
+                                : L10n.text("没有匹配的文本片段")
                         )
                         .foregroundStyle(ThemeColor.kTextSubtle)
                     } else {
@@ -163,13 +164,13 @@ struct SnippetsExtensionSettingsView: View {
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.pressless)
-                .help(NSLocalizedString("编辑片段", comment: ""))
-                .accessibilityLabel(NSLocalizedString("编辑片段", comment: ""))
+                .help(L10n.text("编辑片段", table: .snippets))
+                .accessibilityLabel(L10n.text("编辑片段", table: .snippets))
                 .accessibilityIdentifier("snippet-edit-\(snippet.id)")
 
                 Button {
                     app.deleteSnippet(id: snippet.id)
-                    app.settingsToast.showSuccess(NSLocalizedString("已删除文本片段", comment: ""))
+                    app.settingsToast.showSuccess(L10n.text("已删除文本片段", table: .snippets))
                 } label: {
                     Image(mingCute: "trash", size: 14)
                         .foregroundStyle(ThemeColor.kTextNegative)
@@ -177,8 +178,8 @@ struct SnippetsExtensionSettingsView: View {
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.pressless)
-                .help(NSLocalizedString("删除片段", comment: ""))
-                .accessibilityLabel(NSLocalizedString("删除片段", comment: ""))
+                .help(L10n.text("删除片段", table: .snippets))
+                .accessibilityLabel(L10n.text("删除片段", table: .snippets))
                 .accessibilityIdentifier("snippet-delete-\(snippet.id)")
             }
         }
@@ -236,52 +237,52 @@ private struct SnippetEditorDialog: View {
 
     var body: some View {
         SettingsDialogScaffold(
-            title: NSLocalizedString(isNew ? "新建片段" : "编辑片段", comment: ""),
+            title: L10n.text(isNew ? "新建片段" : "编辑片段", table: .snippets),
             width: SettingsMetrics.dialogWidthStandard,
-            primaryTitle: NSLocalizedString("保存", comment: ""),
+            primaryTitle: L10n.text("保存"),
             primaryDisabled: !canSave,
             primaryAction: save,
-            cancelTitle: NSLocalizedString("取消", comment: ""),
+            cancelTitle: L10n.text("取消"),
             close: close
         ) {
             VStack(alignment: .leading, spacing: 12) {
                 SettingsDialogCard {
                     SettingsDialogCardRow {
                         SettingsTextField(
-                            NSLocalizedString("名称", comment: ""),
+                            L10n.text("名称"),
                             text: $name,
-                            prompt: Text(NSLocalizedString("例如：邮件签名", comment: ""))
+                            prompt: Text(L10n.text("例如：邮件签名", table: .snippets))
                         )
                     }
                     SettingsDialogCardDivider()
                     SettingsDialogCardRow {
                         SettingsTextField(
-                            NSLocalizedString("关键词", comment: ""),
+                            L10n.text("关键词"),
                             text: $keyword,
-                            prompt: Text(NSLocalizedString("可选，例如 ;sig 或 //date", comment: ""))
+                            prompt: Text(L10n.text("可选，例如 ;sig 或 //date", table: .snippets))
                         )
                     }
                     SettingsDialogCardDivider()
                     SettingsDialogCardRow {
-                        Toggle(NSLocalizedString("启用此片段", comment: ""), isOn: $enabled)
+                        Toggle(L10n.text("启用此片段", table: .snippets), isOn: $enabled)
                     }
                 }
 
                 VStack(alignment: .leading, spacing: 6) {
-                    Text(NSLocalizedString("片段内容", comment: ""))
+                    Text(L10n.text("片段内容", table: .snippets))
                         .font(.system(size: SettingsMetrics.sectionHeaderSize, weight: .medium))
                         .foregroundStyle(ThemeColor.kTextSubtle)
                     SettingsDialogCard {
                         SettingsMultilineTextEditor(
                             text: $content,
                             isFocused: $contentFocused,
-                            placeholder: NSLocalizedString("支持 {clipboard}、{date}、{time}、{datetime}、{cursor}、{snippet:名称或关键词}", comment: ""),
-                            accessibilityLabel: NSLocalizedString("片段内容", comment: ""),
+                            placeholder: L10n.text("支持 {clipboard}、{date}、{time}、{datetime}、{cursor}、{snippet:名称或关键词}", table: .snippets),
+                            accessibilityLabel: L10n.text("片段内容", table: .snippets),
                             accessibilityIdentifier: "snippet-content-editor",
                             minHeight: 110
                         )
                     }
-                    Text(NSLocalizedString("可用占位符：{clipboard}、{date}、{date:yyyy-MM-dd}、{time}、{datetime}、{cursor}、{snippet:名称或关键词}", comment: ""))
+                    Text(L10n.text("可用占位符：{clipboard}、{date}、{date:yyyy-MM-dd}、{time}、{datetime}、{cursor}、{snippet:名称或关键词}", table: .snippets))
                         .font(.system(size: SettingsMetrics.rowSubtitleSize))
                         .foregroundStyle(ThemeColor.kTextSubtlest)
                         .fixedSize(horizontal: false, vertical: true)
@@ -289,7 +290,7 @@ private struct SnippetEditorDialog: View {
 
                 if !content.isEmpty {
                     VStack(alignment: .leading, spacing: 6) {
-                        Text(NSLocalizedString("展开预览", comment: ""))
+                        Text(L10n.text("展开预览", table: .snippets))
                             .font(.system(size: SettingsMetrics.sectionHeaderSize, weight: .medium))
                             .foregroundStyle(ThemeColor.kTextSubtle)
                         SettingsDialogCard {
@@ -319,11 +320,11 @@ private struct SnippetEditorDialog: View {
     private func save() {
         let trimmedName = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmedName.isEmpty else {
-            errorMessage = NSLocalizedString("请输入片段名称", comment: "")
+            errorMessage = L10n.text("请输入片段名称", table: .snippets)
             return
         }
         guard !content.isEmpty else {
-            errorMessage = NSLocalizedString("请输入片段内容", comment: "")
+            errorMessage = L10n.text("请输入片段内容", table: .snippets)
             return
         }
         let trimmedKeyword = keyword.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -341,7 +342,47 @@ private struct SnippetEditorDialog: View {
             updatedAt: Date()
         )
         app.upsertSnippet(snippet)
-        app.settingsToast.showSuccess(NSLocalizedString(isNew ? "已创建文本片段" : "已保存文本片段", comment: ""))
+        app.settingsToast.showSuccess(L10n.text(isNew ? "已创建文本片段" : "已保存文本片段", table: .snippets))
         close()
+    }
+}
+
+struct SnippetsExtensionDescriptor: SettingsExtensionDescriptor {
+    let id = SettingsExtensionID.snippets
+    let titleKey = "文本片段"
+    let subtitleKey = "文本片段模板、动态占位符与全局关键词自动展开"
+    let iconAsset = "Settings-snippets"
+
+    func hubSummary(app: AppModel, installedPluginCount: Int) -> String {
+        L10n.format("%d 个片段", app.snippets.count)
+    }
+
+    func searchItems(app: AppModel, hubBreadcrumb: String) -> [SettingsSearchItem] {
+        let crumb = moduleBreadcrumb(hubBreadcrumb: hubBreadcrumb)
+        var items = [
+            SettingsSearchItem(
+                id: "snippets-auto-expand",
+                title: L10n.text("全局关键词自动展开", table: .snippets),
+                breadcrumb: crumb,
+                iconAsset: iconAsset,
+                keywords: ["snippets", "文本片段", "自动展开", "关键词", "占位符", "expand", "keyword", "placeholder"],
+                destination: .extensionModule(.snippets, highlightID: "snippets-auto-expand")
+            ),
+        ]
+        for snippet in app.snippets {
+            items.append(SettingsSearchItem(
+                id: "snippet-\(snippet.id)",
+                title: snippet.name,
+                breadcrumb: crumb,
+                iconAsset: iconAsset,
+                keywords: [snippet.normalizedKeyword, snippet.previewLine, "snippet", "文本片段"].filter { !$0.isEmpty },
+                destination: .extensionModule(.snippets, highlightID: "snippet-\(snippet.id)")
+            ))
+        }
+        return items
+    }
+
+    func makeRootView(app: AppModel, onBack: @escaping () -> Void) -> AnyView {
+        AnyView(SnippetsExtensionSettingsView(app: app, onBack: onBack))
     }
 }

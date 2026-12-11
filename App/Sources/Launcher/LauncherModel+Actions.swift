@@ -1,0 +1,355 @@
+import AppKit
+import Contracts
+import DirectActions
+import ToolService
+
+extension LauncherModel {
+    static let fillAnswerShortcut = LauncherActionShortcut(code: 36, modifiers: 256, label: "⌘ ↵")
+    static let copySnippetShortcut = LauncherActionShortcut(code: 36, modifiers: 256, label: "⌘ ↵")
+    static let copyCalculationShortcut = LauncherActionShortcut(code: 36, modifiers: 768, label: "⇧⌘ ↵")
+    static let minimizeWindowShortcut = LauncherActionShortcut(code: 46, modifiers: 4608, label: "⌃⇧ M")
+    static let hideWindowAppShortcut = LauncherActionShortcut(code: 4, modifiers: 4608, label: "⌃⇧ H")
+    static let quitWindowAppShortcut = LauncherActionShortcut(code: 12, modifiers: 4608, label: "⌃⇧ Q")
+
+    /// Intercept before the field editor, including while a child surface is open.
+    func handleActionKey(_ event: NSEvent) -> Bool {
+        if isActionsMenuPresented {
+            if event.type == .leftMouseDown, !actionsMenuFrame.contains(event.locationInWindow) {
+                closeActionsMenu()
+            }
+        }
+        guard event.type == .keyDown,
+              (NSApp.keyWindow?.firstResponder as? NSTextView)?.hasMarkedText() != true else { return false }
+        func matches(_ action: LocalShortcutAction) -> Bool { actionPreferences.shortcut(action).matches(event) }
+        if matches(.launcherEscape) {
+            guard isActionsMenuPresented else { return false }
+            closeActionsMenu(); return true
+        }
+        if matches(.launcherMore) {
+            if !event.isARepeat { toggleActionsMenu() }
+            return true
+        }
+        if let result = selectedActionResult, result.target.kind == "application-window" {
+            if ToolService.launcherHasMultipleDisplays,
+               matches(.windowPreviousDisplay) || matches(.windowNextDisplay) {
+                if !event.isARepeat {
+                    performLauncherAction(LauncherAction(title: "", icon: "", shortcut: nil,
+                        kind: .moveWindowDisplay(matches(.windowPreviousDisplay) ? -1 : 1)))
+                }
+                return true
+            }
+            if Self.minimizeWindowShortcut.matches(event) {
+                if !event.isARepeat {
+                    performLauncherAction(LauncherAction(title: "", icon: "", shortcut: nil, kind: .minimizeWindow))
+                }
+                return true
+            }
+            if Self.hideWindowAppShortcut.matches(event) {
+                if !event.isARepeat {
+                    performLauncherAction(LauncherAction(title: "", icon: "", shortcut: nil, kind: .hideWindowApplication))
+                }
+                return true
+            }
+            if Self.quitWindowAppShortcut.matches(event) {
+                if !event.isARepeat {
+                    performLauncherAction(LauncherAction(title: "", icon: "", shortcut: nil, kind: .quitWindowApplication))
+                }
+                return true
+            }
+        }
+        if matches(.copyFile),
+           ((NSApp.keyWindow?.firstResponder as? NSTextView)?.selectedRange().length ?? 0) == 0,
+           copySelectedFile() { return true }
+        if matches(.copyName), copySelectedFileName() { return true }
+        if matches(.fileInfo), showSelectedFileInfo() { return true }
+        if matches(.reveal), revealSelectionInFinder() { return true }
+        if matches(.copyPath), copySelectedPath() { return true }
+        if matches(.launcherUp) { move(-1); return true }
+        if matches(.launcherDown) { move(1); return true }
+        // Answer shortcuts take precedence over Ask AI on calculation-style results.
+        if !isActionsMenuPresented, let answer = selectedCalculationAnswer {
+            if Self.fillAnswerShortcut.matches(event) {
+                if !event.isARepeat { performLauncherAction(LauncherAction(title: "", icon: "", shortcut: nil, kind: .fillAnswer(answer.answer))) }
+                return true
+            }
+            if Self.copyCalculationShortcut.matches(event) {
+                if !event.isARepeat { performLauncherAction(LauncherAction(title: "", icon: "", shortcut: nil, kind: .copyCalculation(answer.expression))) }
+                return true
+            }
+        }
+        // ⌘Return copies expanded snippet text instead of submitting to AI.
+        if !isActionsMenuPresented, let snippet = selectedSnippet, Self.copySnippetShortcut.matches(event) {
+            if !event.isARepeat {
+                performLauncherAction(LauncherAction(title: "", icon: "", shortcut: nil, kind: .copySnippet(snippet.id)))
+            }
+            return true
+        }
+        if matches(.execute) {
+            if !event.isARepeat {
+                if isActionsMenuPresented { performHighlightedAction() }
+                else { submit(.executeSelection) }
+            }
+            return true
+        }
+        if matches(.askAI) { if !event.isARepeat { submit(.submitToAI) }; return true }
+        if matches(.enterFolder), enterSelectedFolder() { return true }
+        if matches(.back), inputText.isEmpty, backspaceOnEmptyInput() { return true }
+        guard isActionsMenuPresented else { return false }
+        // Typing resumes search; editing is still handled by the native field editor.
+        if event.characters?.isEmpty == false { closeActionsMenu() }
+        return false
+    }
+
+    /// True while a debounced or provider search for a newer query has not published yet,
+    /// so the rows still on screen describe an older query.
+    var hasStaleResults: Bool { publishedRevision != inputRevision }
+
+    var selectedActionResult: SearchResult? {
+        guard !hasStaleResults, terminal == nil, results.indices.contains(selection) else { return nil }
+        return results[selection]
+    }
+
+    var primaryLauncherAction: LauncherAction? {
+        guard let result = selectedActionResult, let action = result.primaryAction else { return nil }
+        if QuitAskyCommand.isResult(result) {
+            return LauncherAction(title: "退出 Asky", icon: "xmark", shortcut: actionPreferences.shortcut(.execute).label, kind: .result(action))
+        }
+        for handler in Self.domainHandlers {
+            if let primary = handler.primaryAction(for: result, action: action, in: self) {
+                return primary
+            }
+        }
+        if ["search-command", "keyword-match"].contains(result.target.kind) {
+            return LauncherAction(title: result.title, icon: "magnifyingglass", shortcut: actionPreferences.shortcut(.execute).label, kind: .result(action))
+        }
+        if result.target.kind == "tab-search" {
+            return LauncherAction(title: "搜索开启的标签页", icon: "globe", shortcut: actionPreferences.shortcut(.execute).label, kind: .result(action))
+        }
+        if result.target.kind == Self.bookmarkSearchKind {
+            return LauncherAction(title: "搜索书签", icon: "bookmark", shortcut: actionPreferences.shortcut(.execute).label, kind: .result(action))
+        }
+        return LauncherAction(action: action, source: result.source, shortcut: actionPreferences.shortcut(.execute).label)
+    }
+
+    var finderLauncherAction: LauncherAction? {
+        guard let result = selectedActionResult, [.file, .app].contains(result.source),
+              result.primaryAction != .revealInFinder,
+              result.actions.contains(.revealInFinder) else { return nil }
+        return LauncherAction(action: .revealInFinder, source: result.source,
+                              shortcut: actionPreferences.revealInFinderHotKey.label)
+    }
+
+    var selectedPreviewFile: PreviewFile? {
+        guard let result = selectedActionResult, result.source == .file else { return nil }
+        guard !canEnterSelectedFolder, let file = PreviewFile(url: URL(filePath: result.target.identifier)), file.isRegularFile else { return nil }
+        return file
+    }
+
+    var previewLauncherAction: LauncherAction? {
+        guard selectedPreviewFile != nil else { return nil }
+        return LauncherAction(title: "快速预览", icon: "eye",
+                              shortcut: actionPreferences.shortcut(.launcherPreview).label, kind: .previewFile)
+    }
+
+    var secondaryActions: [LauncherAction] {
+        guard let result = selectedActionResult, result.primaryAction != nil else { return [] }
+        for handler in Self.domainHandlers {
+            if let actions = handler.secondaryActions(for: result, in: self) {
+                return actions
+            }
+        }
+        if let answer = selectedCalculationAnswer {
+            return [LauncherAction(title: "将答案放入搜索栏", icon: "text.cursor",
+                                   shortcut: Self.fillAnswerShortcut.label, kind: .fillAnswer(answer.answer)),
+                    LauncherAction(title: "拷贝计算", icon: "doc.on.clipboard",
+                                   shortcut: Self.copyCalculationShortcut.label, kind: .copyCalculation(answer.expression))]
+        }
+        if result.target.kind == "calculator-history" {
+            return [LauncherAction(title: "基于此继续计算", icon: "equal.square", shortcut: nil, kind: .continueCalculation),
+                    LauncherAction(title: "删除记录", icon: "trash", shortcut: nil, kind: .deleteCalculation)]
+        }
+        var actions = result.actions.dropFirst().filter {
+            finderLauncherAction == nil || $0 != .revealInFinder
+        }.map {
+            LauncherAction(action: $0, source: result.source,
+                           shortcut: $0 == .revealInFinder ? actionPreferences.revealInFinderHotKey.label : nil)
+        }
+        if canEnterSelectedFolder {
+            actions.append(LauncherAction(title: "搜索文件夹", icon: "folder",
+                                          shortcut: actionPreferences.shortcut(.enterFolder).label, kind: .enterFolder))
+        } else if let preview = previewLauncherAction {
+            actions.insert(preview, at: 0)
+        }
+        if result.actions.contains(.revealInFinder) {
+            if [.file, .app].contains(result.source) {
+                actions.append(LauncherAction(title: "拷贝", icon: "doc.on.clipboard",
+                                              shortcut: actionPreferences.shortcut(.copyFile).label, kind: .copyFile))
+            }
+            actions.append(LauncherAction(title: "复制路径", icon: "doc.on.clipboard",
+                                          shortcut: actionPreferences.copyPathHotKey.label, kind: .copyPath))
+        }
+        if [.file, .app].contains(result.source), result.actions.contains(.revealInFinder) {
+            actions.append(LauncherAction(title: "复制文件名", icon: "doc.on.clipboard",
+                                          shortcut: actionPreferences.shortcut(.copyName).label, kind: .copyFileName))
+            actions.append(LauncherAction(title: "展示文件信息", icon: "info.circle",
+                                          shortcut: actionPreferences.shortcut(.fileInfo).label, kind: .showFileInfo))
+        }
+        let link = result.source == .chromeTab ? result.subtitle : result.target.identifier
+        if [.link, .bookmark, .chromeTab].contains(result.source), LauncherWebURL.parse(link) != nil {
+            actions.append(LauncherAction(title: "复制链接", icon: "link", shortcut: nil, kind: .result(.copy(link))))
+        }
+        if let id = builtInCommandIDs[result.id] {
+            actions.append(LauncherAction(title: "编辑快捷指令", icon: "pencil", shortcut: nil, kind: .editCommand(id)))
+            actions.append(LauncherAction(title: "停用", icon: "xmark", shortcut: nil, kind: .disableCommand(id)))
+        }
+        return actions
+    }
+
+    @discardableResult
+    func toggleActionsMenu() -> Bool {
+        if isActionsMenuPresented { closeActionsMenu(); return true }
+        windowActionCanMoveDisplay = ToolService.launcherHasMultipleDisplays
+        if let result = selectedActionResult,
+           result.target.kind == "application-window", let snapshot = windowSnapshot {
+            windowActionFullScreen = try? ToolService.launcherWindowFullScreenState(result.target.identifier, in: snapshot)
+        } else {
+            windowActionFullScreen = nil
+        }
+        guard !secondaryActions.isEmpty else { return false }
+        actionSelection = 0
+        actionMenuTarget = selectedActionResult
+        isActionsMenuPresented = true
+        return true
+    }
+
+    func closeActionsMenu() {
+        isActionsMenuPresented = false
+        actionMenuTarget = nil
+        actionSelection = 0
+    }
+
+    func performHighlightedAction() {
+        guard isActionsMenuPresented, selectedActionResult == actionMenuTarget,
+              secondaryActions.indices.contains(actionSelection) else { closeActionsMenu(); return }
+        performLauncherAction(secondaryActions[actionSelection])
+    }
+
+    func performLauncherAction(_ action: LauncherAction) {
+        let result = selectedActionResult
+        closeActionsMenu()
+        for handler in Self.domainHandlers {
+            if handler.performLauncherAction(action, for: result, in: self) {
+                return
+            }
+        }
+        switch action.kind {
+        case .editCommand(let id):
+            guard let result, builtInCommandIDs[result.id] == id else { return }
+            onHide()
+            app.editCommand(id)
+        case .disableCommand(let id):
+            guard let result, builtInCommandIDs[result.id] == id else { return }
+            app.preferences.disabledBuiltInCommands.insert(id)
+            inputState.replaceRawQuery(inputState.rawQuery, keywords: app.keywords, bookmarksEnabled: canSearchBookmarks)
+            update()
+        case .continueCalculation:
+            guard let result, result.target.kind == "calculator-history",
+                  let record = ToolService.calculatorHistory(in: app.store).first(where: { $0.id == result.target.identifier }) else { return }
+            setFilter(.all, query: record.expression)
+        case .deleteCalculation:
+            guard let result, result.target.kind == "calculator-history" else { return }
+            let previousSelection = selection
+            ToolService.deleteCalculatorHistory(id: result.target.identifier, in: app.store)
+            update()
+            selection = min(previousSelection, max(0, results.count - 1))
+        case .enterFolder: _ = enterSelectedFolder()
+        case .previewFile:
+            if let file = selectedPreviewFile { onPreviewFile(file) }
+        case .copyFile: _ = copySelectedFile()
+        case .copyPath: _ = copySelectedPath()
+        case .copyFileName: _ = copySelectedFileName()
+        case .showFileInfo: _ = showSelectedFileInfo()
+        case .fillAnswer(let answer):
+            setFilter(.all, query: answer)
+        case .copyCalculation(let expression):
+            if result?.source == .calculator, result?.target.kind == "calc", let calculation {
+                ToolService.saveCalculatorHistory(expression: calculation.expression, result: calculation.result, in: app.store)
+            }
+            _ = ToolService.copyCalculatorResult(expression)
+            onHide()
+        case .result(let value):
+            if let result { execute(result, action: value) }
+        case .tileWindow, .moveWindowDisplay, .minimizeWindow, .hideWindowApplication, .quitWindowApplication, .closeWindow,
+             .copySnippet, .editSnippet, .openQuicklink, .copyQuicklinkTarget, .revealQuicklinkInFinder, .editQuicklink:
+            break
+        }
+    }
+
+    /// ⌥⌘C copies the selected file/app path, like Finder's "Copy as Pathname".
+    func copySelectedPath() -> Bool {
+        guard currencyConversion == nil, timeZoneConversion == nil, unitConversion == nil, results.indices.contains(selection),
+              results[selection].actions.contains(.revealInFinder) else { return false }
+        guard ToolService.copyPluginText(results[selection].target.identifier) else { return false }
+        showToast(L10n.text("已拷贝路径"))
+        return true
+    }
+
+    /// Copy the selected file or app bundle as a Finder-pasteable file URL.
+    @discardableResult
+    func copySelectedFile() -> Bool {
+        guard let result = selectedActionResult, [.file, .app].contains(result.source),
+              result.actions.contains(.revealInFinder) else { return false }
+        closeActionsMenu()
+        if ClipboardAccess.copyFile(at: URL(fileURLWithPath: result.target.identifier)) {
+            showToast(L10n.text("已拷贝"))
+        } else {
+            showToast(L10n.text("无法拷贝文件"))
+        }
+        return true
+    }
+
+    @discardableResult
+    func copySelectedFileName() -> Bool {
+        guard let result = selectedActionResult, [.file, .app].contains(result.source),
+              result.actions.contains(.revealInFinder) else { return false }
+        closeActionsMenu()
+        if ClipboardAccess.copyFileName(at: URL(fileURLWithPath: result.target.identifier)) {
+            showToast(L10n.text("已复制文件名"))
+        }
+        return true
+    }
+
+    @discardableResult
+    func showSelectedFileInfo() -> Bool {
+        guard let result = selectedActionResult, [.file, .app].contains(result.source),
+              result.actions.contains(.revealInFinder) else { return false }
+        closeActionsMenu()
+        Task { @MainActor [weak self] in
+            do {
+                try await ToolService.showLauncherFileInfo(at: URL(fileURLWithPath: result.target.identifier))
+                self?.onHide()
+            } catch {
+                self?.status = error.localizedDescription
+            }
+        }
+        return true
+    }
+
+    /// ⌘F reveals the selected file/app in Finder.
+    func revealSelectionInFinder() -> Bool {
+        guard currencyConversion == nil, timeZoneConversion == nil, unitConversion == nil, results.indices.contains(selection),
+              results[selection].actions.contains(.revealInFinder) else { return false }
+        execute(results[selection], action: .revealInFinder)
+        return true
+    }
+
+    func showToast(_ message: String) {
+        toastTask?.cancel()
+        toast = message
+        toastTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .seconds(1.5))
+            guard !Task.isCancelled else { return }
+            self?.toast = nil
+        }
+    }
+}

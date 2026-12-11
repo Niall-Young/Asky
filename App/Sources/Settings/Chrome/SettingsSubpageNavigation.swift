@@ -87,13 +87,24 @@ struct SettingsSubpageTrailingAction {
     let action: () -> Void
 }
 
+private struct SettingsSubpageDepthKey: EnvironmentKey {
+    static let defaultValue: Int = .max
+}
+
+extension EnvironmentValues {
+    var settingsSubpageDepth: Int {
+        get { self[SettingsSubpageDepthKey.self] }
+        set { self[SettingsSubpageDepthKey.self] = newValue }
+    }
+}
+
 /// Signals sub-pages to pop back to root when the user re-clicks a sidebar tab,
 /// and updates the window title to match the current page.
 @Observable
 @MainActor
 final class SettingsSubpageChrome {
     private(set) var resetCount = 0
-    private var titleStack: [(id: UUID, title: String)] = []
+    private var titleStack: [(id: UUID, depth: Int, title: String)] = []
     var onTitleChange: ((String?) -> Void)?
     var onClose: (() -> Void)?
 
@@ -101,17 +112,18 @@ final class SettingsSubpageChrome {
         onClose?()
     }
 
-    func pushTitle(id: UUID, title: String) {
+    func pushTitle(id: UUID, title: String, depth: Int = .max) {
         if let index = titleStack.firstIndex(where: { $0.id == id }) {
-            titleStack[index].title = title
+            titleStack[index] = (id: id, depth: depth, title: title)
         } else {
-            titleStack.append((id: id, title: title))
+            titleStack.append((id: id, depth: depth, title: title))
         }
+        titleStack.sort { $0.depth < $1.depth }
         onTitleChange?(titleStack.last?.title)
     }
 
-    func updateTitle(id: UUID, title: String) {
-        pushTitle(id: id, title: title)
+    func updateTitle(id: UUID, title: String, depth: Int = .max) {
+        pushTitle(id: id, title: title, depth: depth)
     }
 
     func popTitle(id: UUID) {
@@ -311,6 +323,7 @@ struct SettingsSubpageHeader: View {
 
     @State private var titleEntryID = UUID()
     @Environment(SettingsSubpageChrome.self) private var chrome: SettingsSubpageChrome?
+    @Environment(\.settingsSubpageDepth) private var subpageDepth
 
     init(
         title: String,
@@ -326,8 +339,8 @@ struct SettingsSubpageHeader: View {
 
     var body: some View {
         SettingsPageHeader(title: title, onBack: onBack, trailingAction: trailingAction)
-            .onAppear { chrome?.pushTitle(id: titleEntryID, title: title) }
-            .onChange(of: title) { _, newTitle in chrome?.updateTitle(id: titleEntryID, title: newTitle) }
+            .onAppear { chrome?.pushTitle(id: titleEntryID, title: title, depth: subpageDepth) }
+            .onChange(of: title) { _, newTitle in chrome?.updateTitle(id: titleEntryID, title: newTitle, depth: subpageDepth) }
             .onDisappear { chrome?.popTitle(id: titleEntryID) }
     }
 }
@@ -359,6 +372,7 @@ struct SettingsSubpageStack<Route: Hashable, Root: View, Detail: View>: View {
                 ForEach(Array(path.enumerated()), id: \.element) { index, route in
                     let isTop = index == path.count - 1
                     detail(route)
+                        .environment(\.settingsSubpageDepth, index)
                         .frame(width: proxy.size.width, height: proxy.size.height)
                         .offset(x: isTop ? 0 : (reduceMotion ? 0 : -width))
                         .opacity(isTop ? 1 : 0)

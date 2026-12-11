@@ -30,8 +30,8 @@ struct WindowManagementSettingsView: View {
                 Section {
                     Toggle(isOn: $app.preferences.windowManagementEnabled) {
                         SettingsRowLabel(
-                            title: NSLocalizedString("启用窗口分屏", comment: ""),
-                            subtitle: NSLocalizedString("操作当前活跃窗口，需要辅助功能权限", comment: "")
+                            title: L10n.text("启用窗口分屏", table: .windowManagement),
+                            subtitle: L10n.text("操作当前活跃窗口，需要辅助功能权限", table: .windowManagement)
                         )
                     }
                     .accessibilityIdentifier("window-management-enabled")
@@ -39,11 +39,11 @@ struct WindowManagementSettingsView: View {
                     if let state = accessibilityState, state != .authorized {
                         HStack(spacing: SettingsMetrics.rowSpacing) {
                             SettingsRowLabel(
-                                title: NSLocalizedString("需要辅助功能权限", comment: ""),
-                                subtitle: NSLocalizedString("尚未授予辅助功能权限，分屏操作无法生效", comment: "")
+                                title: L10n.text("需要辅助功能权限"),
+                                subtitle: L10n.text("尚未授予辅助功能权限，分屏操作无法生效", table: .windowManagement)
                             )
                             Spacer(minLength: 12)
-                            SettingsButton(NSLocalizedString("去授权", comment: "")) {
+                            SettingsButton(L10n.text("去授权")) {
                                 PermissionAuthorizationWindow.shared.show(.accessibility, colorScheme: scheme)
                             }
                         }
@@ -79,11 +79,11 @@ struct WindowManagementSettingsView: View {
                     }
                 )
 
-                Section(NSLocalizedString("分屏指令与快捷键", comment: "")) {
+                Section(L10n.text("分屏指令与快捷键", table: .windowManagement)) {
                     SettingsNavigationRow(
-                        NSLocalizedString("分屏指令与快捷键", comment: ""),
-                        subtitle: NSLocalizedString("配置每项分屏指令的启用状态、别名与快捷键", comment: ""),
-                        value: String(format: NSLocalizedString("已设 %d 项", comment: ""), app.preferences.windowCommandHotKeys.count)
+                        L10n.text("分屏指令与快捷键", table: .windowManagement),
+                        subtitle: L10n.text("配置每项分屏指令的启用状态、别名与快捷键", table: .windowManagement),
+                        value: L10n.format("已设 %d 项", app.preferences.windowCommandHotKeys.count)
                     ) {
                         app.settingsRouter.extensionPath.append(.windowTilingCommands)
                     }
@@ -93,10 +93,10 @@ struct WindowManagementSettingsView: View {
                         HStack(spacing: 8) {
                             SettingsChoice(
                                 selection: $chosenPreset,
-                                options: [("", NSLocalizedString("选择预设…", comment: ""))]
+                                options: [("", L10n.text("选择预设…", table: .windowManagement))]
                                     + WindowShortcutPreset.allCases.map { ($0.rawValue, $0.title) }
                             )
-                            SettingsButton(NSLocalizedString("套用", comment: "")) {
+                            SettingsButton(L10n.text("套用", table: .windowManagement)) {
                                 guard let preset = WindowShortcutPreset(rawValue: chosenPreset) else { return }
                                 Task { await applyPreset(preset) }
                             }
@@ -105,22 +105,22 @@ struct WindowManagementSettingsView: View {
                                     || WindowShortcutPreset(rawValue: chosenPreset) == matchingPreset
                             )
                             if !app.preferences.windowCommandHotKeys.isEmpty {
-                                SettingsButton(NSLocalizedString("清空", comment: "")) {
+                                SettingsButton(L10n.text("清空")) {
                                     Task { await confirmClearAllShortcuts() }
                                 }
                             }
                         }
                     } label: {
                         SettingsRowLabel(
-                            title: NSLocalizedString("快捷键预设", comment: ""),
-                            subtitle: NSLocalizedString("填入常用窗口管理工具的默认快捷键，其余指令保持不变", comment: "")
+                            title: L10n.text("快捷键预设", table: .windowManagement),
+                            subtitle: L10n.text("填入常用窗口管理工具的默认快捷键，其余指令保持不变", table: .windowManagement)
                         )
                     }
                 }
                 .disabled(!enabled)
                 .opacity(enabled ? 1 : 0.5)
 
-                Section(NSLocalizedString("选项", comment: "")) {
+                Section(L10n.text("选项")) {
                     LabeledContent {
                         SettingsChoice(
                             selection: Binding(
@@ -131,12 +131,12 @@ struct WindowManagementSettingsView: View {
                                     }
                                 }
                             ),
-                            options: WindowCycleMode.allCases.map { ($0.rawValue, NSLocalizedString($0.titleKey, comment: "")) }
+                            options: WindowCycleMode.allCases.map { ($0.rawValue, L10n.text($0.titleKey, table: .windowManagement)) }
                         ).fixedSize()
                     } label: {
                         SettingsRowLabel(
-                            title: NSLocalizedString("重复触发循环", comment: ""),
-                            subtitle: NSLocalizedString(app.preferences.windowCycleMode.detailKey, comment: "")
+                            title: L10n.text("重复触发循环", table: .windowManagement),
+                            subtitle: L10n.text(app.preferences.windowCycleMode.detailKey, table: .windowManagement)
                         )
                     }
                     .settingsHighlightTarget("windows-options", router: app.settingsRouter)
@@ -147,7 +147,7 @@ struct WindowManagementSettingsView: View {
                                 .monospacedDigit()
                                 .foregroundStyle(ThemeColor.kTextSubtle)
                             Stepper(
-                                NSLocalizedString("窗口间距", comment: ""),
+                                L10n.text("窗口间距", table: .windowManagement),
                                 value: $app.preferences.windowGap,
                                 in: WindowTilingEngine.gapRange,
                                 step: 2
@@ -156,22 +156,22 @@ struct WindowManagementSettingsView: View {
                         }
                     } label: {
                         SettingsRowLabel(
-                            title: NSLocalizedString("窗口间距", comment: ""),
-                            subtitle: NSLocalizedString("分屏窗口之间与屏幕边缘的留白", comment: "")
+                            title: L10n.text("窗口间距", table: .windowManagement),
+                            subtitle: L10n.text("分屏窗口之间与屏幕边缘的留白", table: .windowManagement)
                         )
                     }
 
                     Toggle(isOn: $app.preferences.windowWrapsDisplays) {
                         SettingsRowLabel(
-                            title: NSLocalizedString("跨屏循环", comment: ""),
-                            subtitle: NSLocalizedString("移动到最后一块屏幕后回到第一块", comment: "")
+                            title: L10n.text("跨屏循环", table: .windowManagement),
+                            subtitle: L10n.text("移动到最后一块屏幕后回到第一块", table: .windowManagement)
                         )
                     }
 
                     Toggle(isOn: $app.preferences.windowKeepsProportions) {
                         SettingsRowLabel(
-                            title: NSLocalizedString("跨屏保持比例", comment: ""),
-                            subtitle: NSLocalizedString("关闭后跨屏移动将保持窗口原有像素尺寸", comment: "")
+                            title: L10n.text("跨屏保持比例", table: .windowManagement),
+                            subtitle: L10n.text("关闭后跨屏移动将保持窗口原有像素尺寸", table: .windowManagement)
                         )
                     }
                 }
@@ -275,41 +275,42 @@ struct WindowManagementSettingsView: View {
 
         if !plan.overwritten.isEmpty {
             let alert = AppDialog.make()
-            alert.messageText = String(format: NSLocalizedString("套用「%@」快捷键预设？", comment: ""), preset.title)
-            alert.informativeText = String(
-                format: NSLocalizedString("将替换 %d 项已设置的分屏快捷键，其余未包含的指令保持不变", comment: ""),
+            alert.messageText = L10n.format("套用「%@」快捷键预设？", table: .windowManagement, preset.title)
+            alert.informativeText = L10n.format(
+                "将替换 %d 项已设置的分屏快捷键，其余未包含的指令保持不变",
+                table: .windowManagement,
                 plan.overwritten.count
             )
-            let confirm = alert.addButton(withTitle: NSLocalizedString("套用", comment: ""))
+            let confirm = alert.addButton(withTitle: L10n.text("套用", table: .windowManagement))
             confirm.keyEquivalent = "\r"
-            alert.addButton(withTitle: NSLocalizedString("取消", comment: "")).keyEquivalent = "\u{1b}"
+            alert.addButton(withTitle: L10n.text("取消")).keyEquivalent = "\u{1b}"
             guard await AppDialog.present(alert) == .alertFirstButtonReturn else { return }
         }
 
         let skippedCount = app.shortcutCoordinator.applyWindowPresetPlan(plan)
         if skippedCount > 0 {
             app.settingsToast.showSuccess(
-                String(format: NSLocalizedString("已套用预设，跳过 %d 项与主快捷键冲突的绑定", comment: ""), skippedCount)
+                L10n.format("已套用预设，跳过 %d 项与主快捷键冲突的绑定", table: .windowManagement, skippedCount)
             )
         } else {
             app.settingsToast.showSuccess(
-                String(format: NSLocalizedString("已套用「%@」快捷键预设", comment: ""), preset.title)
+                L10n.format("已套用「%@」快捷键预设", table: .windowManagement, preset.title)
             )
         }
     }
 
     private func confirmClearAllShortcuts() async {
         let alert = AppDialog.make()
-        alert.messageText = NSLocalizedString("清空全部分屏快捷键？", comment: "")
-        alert.informativeText = NSLocalizedString("清空后仍可在启动器中搜索并执行分屏指令", comment: "")
-        let confirm = alert.addButton(withTitle: NSLocalizedString("清空", comment: ""))
+        alert.messageText = L10n.text("清空全部分屏快捷键？", table: .windowManagement)
+        alert.informativeText = L10n.text("清空后仍可在启动器中搜索并执行分屏指令", table: .windowManagement)
+        let confirm = alert.addButton(withTitle: L10n.text("清空"))
         confirm.hasDestructiveAction = true
         confirm.keyEquivalent = "\r"
-        alert.addButton(withTitle: NSLocalizedString("取消", comment: "")).keyEquivalent = "\u{1b}"
+        alert.addButton(withTitle: L10n.text("取消")).keyEquivalent = "\u{1b}"
         guard await AppDialog.present(alert) == .alertFirstButtonReturn else { return }
         app.shortcutCoordinator.clearAllWindowHotKeys()
         chosenPreset = ""
-        app.settingsToast.showSuccess(NSLocalizedString("已清空全部分屏快捷键", comment: ""))
+        app.settingsToast.showSuccess(L10n.text("已清空全部分屏快捷键", table: .windowManagement))
     }
 }
 
@@ -328,7 +329,7 @@ struct WindowTilingCommandsSubpage: View {
         guard !term.isEmpty else { return WindowTilingCatalog.grouped() }
         return WindowTilingCatalog.grouped().compactMap { section in
             let matches = section.commands.filter { cmd in
-                let localized = NSLocalizedString(cmd.titleKey, comment: "")
+                let localized = L10n.text(cmd.titleKey, table: .windowManagement)
                 let alias = app.preferences.windowCommandAlias(cmd.id)
                 return cmd.titleKey.localizedStandardContains(term)
                     || localized.localizedStandardContains(term)
@@ -343,7 +344,7 @@ struct WindowTilingCommandsSubpage: View {
 
     var body: some View {
         SettingsPageScaffold {
-            SettingsSubpageHeader(title: NSLocalizedString("分屏指令与快捷键", comment: ""), onBack: onBack)
+            SettingsSubpageHeader(title: L10n.text("分屏指令与快捷键", table: .windowManagement), onBack: onBack)
         } content: {
             ScrollViewReader { proxy in
                 SettingsForm {
@@ -355,18 +356,18 @@ struct WindowTilingCommandsSubpage: View {
                         searchWidth: SettingsMetrics.searchFieldWidth
                     ) {
                         if !enabled {
-                            SettingsStatusBadge(title: NSLocalizedString("窗口分屏已停用", comment: ""), tone: .warning)
+                            SettingsStatusBadge(title: L10n.text("窗口分屏已停用", table: .windowManagement), tone: .warning)
                         }
                     }
                 } content: {
                     if filteredGroups.isEmpty {
                         Section {
-                            Text(NSLocalizedString("未找到匹配的分屏指令", comment: ""))
+                            Text(L10n.text("未找到匹配的分屏指令", table: .windowManagement))
                                 .foregroundStyle(ThemeColor.kTextSubtle)
                         }
                     } else {
                         ForEach(filteredGroups, id: \.group) { section in
-                            Section(NSLocalizedString(section.group.titleKey, comment: "")) {
+                            Section(L10n.text(section.group.titleKey, table: .windowManagement)) {
                                 ForEach(section.commands) { command in
                                     WindowCommandSettingsRow(
                                         app: app,
@@ -409,7 +410,7 @@ struct WindowCommandSettingsRow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 10) {
-                Toggle(NSLocalizedString(command.titleKey, comment: ""), isOn: Binding(
+                Toggle(L10n.text(command.titleKey, table: .windowManagement), isOn: Binding(
                     get: { isVisible },
                     set: { visible in
                         if visible { app.preferences.disabledWindowCommands.remove(command.id.rawValue) }
@@ -419,13 +420,13 @@ struct WindowCommandSettingsRow: View {
                 .toggleStyle(.checkbox)
                 .labelsHidden()
                 .disabled(!featureEnabled || !showsInLauncher)
-                .help(NSLocalizedString("在启动器中显示此指令", comment: ""))
+                .help(L10n.text("在启动器中显示此指令", table: .windowManagement))
                 .accessibilityIdentifier("window-command-visible-" + command.id.rawValue)
 
                 LauncherFunctionIcon(kind: .windowTiling(command.sfSymbol))
                     .accessibilityHidden(true)
 
-                Text(NSLocalizedString(command.titleKey, comment: ""))
+                Text(L10n.text(command.titleKey, table: .windowManagement))
                     .lineLimit(1)
 
                 Spacer(minLength: 12)
@@ -442,7 +443,7 @@ struct WindowCommandSettingsRow: View {
                     label: shortcut?.label ?? "",
                     allowsPlainKey: false,
                     allowsDoubleTapModifier: false,
-                    placeholder: NSLocalizedString("未设置", comment: ""),
+                    placeholder: L10n.text("未设置"),
                     onClear: { app.shortcutCoordinator.clearWindowCommand(command.id) },
                     onRecordingChange: { app.onHotKeyRecordingChange?($0) },
                     apply: { code, modifiers, label in
@@ -455,8 +456,8 @@ struct WindowCommandSettingsRow: View {
                     SettingsIconButton(systemImage: "xmark") {
                         app.shortcutCoordinator.clearWindowCommand(command.id)
                     }
-                    .help(NSLocalizedString("清除快捷键", comment: ""))
-                    .accessibilityLabel(NSLocalizedString("清除快捷键", comment: ""))
+                    .help(L10n.text("清除快捷键", table: .windowManagement))
+                    .accessibilityLabel(L10n.text("清除快捷键", table: .windowManagement))
                 } else {
                     Color.clear.frame(width: 28, height: 28)
                 }
@@ -503,5 +504,98 @@ private struct WindowCommandAliasField: View {
             app.preferences.windowCommandAliases[commandID.rawValue] = trimmed
         }
         draft = trimmed
+    }
+}
+
+struct WindowManagementExtensionDescriptor: SettingsExtensionDescriptor {
+    let id = SettingsExtensionID.windows
+    let titleKey = "窗口管理"
+    let subtitleKey = "窗口分屏布局、间距选项、快捷键与预设"
+    let iconAsset = "Settings-windows"
+
+    func hubSummary(app: AppModel, installedPluginCount: Int) -> String {
+        guard app.preferences.windowManagementEnabled else { return L10n.text("已停用") }
+        let roomCount = app.preferences.windowRooms.count
+        let hotKeyCount = app.preferences.windowCommandHotKeys.count
+        if roomCount > 0 {
+            return L10n.format("%d 个场景 · %d 项快捷键", roomCount, hotKeyCount)
+        }
+        return L10n.format("已设 %d 项快捷键", hotKeyCount)
+    }
+
+    func hubToggleBinding(app: AppModel) -> Binding<Bool>? {
+        Binding(
+            get: { app.preferences.windowManagementEnabled },
+            set: { app.preferences.windowManagementEnabled = $0 }
+        )
+    }
+
+    func searchItems(app: AppModel, hubBreadcrumb: String) -> [SettingsSearchItem] {
+        let crumb = moduleBreadcrumb(hubBreadcrumb: hubBreadcrumb)
+        let commandsTitle = L10n.text("分屏指令与快捷键", table: .windowManagement)
+        var items: [SettingsSearchItem] = [
+            SettingsSearchItem(
+                id: "windows-options",
+                title: L10n.text("窗口间距", table: .windowManagement),
+                breadcrumb: crumb,
+                iconAsset: iconAsset,
+                keywords: ["分屏", "循环", "跨屏", "预设", "gap", "tiling", "preset", "rectangle", "raycast"],
+                destination: .extensionModule(.windows, highlightID: "windows-options")
+            ),
+            SettingsSearchItem(
+                id: "windows-rooms",
+                title: L10n.text("多窗口场景（Rooms）"),
+                breadcrumb: crumb,
+                iconAsset: iconAsset,
+                keywords: ["场景", "工作区", "布局", "多窗口", "room", "rooms", "workspace", "layout", "scene"],
+                destination: .extensionModule(.windows)
+            ),
+            SettingsSearchItem(
+                id: "windows-commands",
+                title: commandsTitle,
+                breadcrumb: crumb,
+                iconAsset: iconAsset,
+                keywords: ["左半", "右半", "居中", "最大化", "分屏快捷键", "window", "tile", "half", "maximize"],
+                destination: .extensionPath([.module(.windows), .windowTilingCommands])
+            ),
+        ]
+        for cmd in WindowTilingCatalog.all {
+            let localized = L10n.text(cmd.titleKey, table: .windowManagement)
+            let alias = app.preferences.windowCommandAlias(cmd.id)
+            let shortcut = app.preferences.windowHotKey(for: cmd.id)?.label ?? ""
+            items.append(SettingsSearchItem(
+                id: "win-cmd-\(cmd.id.rawValue)",
+                title: localized,
+                breadcrumb: "\(crumb) › \(commandsTitle)",
+                iconAsset: iconAsset,
+                keywords: [cmd.englishTitle, cmd.titleKey, alias, shortcut].filter { !$0.isEmpty },
+                destination: .extensionPath([.module(.windows), .windowTilingCommands], highlightID: "window-cmd-\(cmd.id.rawValue)")
+            ))
+        }
+        for room in app.preferences.windowRooms {
+            let shortcut = room.hotKey?.label ?? ""
+            items.append(SettingsSearchItem(
+                id: "win-room-\(room.id.uuidString)",
+                title: room.name,
+                breadcrumb: "\(crumb) › \(L10n.text("多窗口场景（Rooms）"))",
+                iconAsset: iconAsset,
+                keywords: ([shortcut, "room", "场景", "工作区"] + room.uniqueApplicationNames).filter { !$0.isEmpty },
+                destination: .extensionModule(.windows, highlightID: "window-room-\(room.id.uuidString)")
+            ))
+        }
+        return items
+    }
+
+    func makeRootView(app: AppModel, onBack: @escaping () -> Void) -> AnyView {
+        AnyView(WindowManagementSettingsView(app: app, onBack: onBack))
+    }
+
+    func makeSubpageView(for route: SettingsExtensionRoute, app: AppModel, onBack: @escaping () -> Void) -> AnyView? {
+        guard route == .windowTilingCommands else { return nil }
+        return AnyView(WindowTilingCommandsSubpage(app: app, onBack: onBack))
+    }
+
+    func subpageTitle(for route: SettingsExtensionRoute) -> String? {
+        route == .windowTilingCommands ? L10n.text("分屏指令与快捷键", table: .windowManagement) : nil
     }
 }

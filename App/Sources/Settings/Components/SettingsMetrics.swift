@@ -72,6 +72,7 @@ struct SettingsToolbarBar<Trailing: View>: View {
     @Binding var query: String
     let focus: FocusState<Bool>.Binding
     let placeholder: String
+    var placeholderTable: AppStringsTable = .localizable
     let searchIdentifier: String
     var searchWidth: CGFloat? = SettingsMetrics.searchFieldWidth
     @ViewBuilder var trailing: () -> Trailing
@@ -82,6 +83,7 @@ struct SettingsToolbarBar<Trailing: View>: View {
                 query: $query,
                 focus: focus,
                 placeholder: placeholder,
+                placeholderTable: placeholderTable,
                 identifier: searchIdentifier,
                 width: searchWidth
             )
@@ -96,12 +98,14 @@ extension SettingsToolbarBar where Trailing == EmptyView {
         query: Binding<String>,
         focus: FocusState<Bool>.Binding,
         placeholder: String,
+        placeholderTable: AppStringsTable = .localizable,
         searchIdentifier: String,
         searchWidth: CGFloat? = nil
     ) {
         self._query = query
         self.focus = focus
         self.placeholder = placeholder
+        self.placeholderTable = placeholderTable
         self.searchIdentifier = searchIdentifier
         self.searchWidth = searchWidth
         self.trailing = { EmptyView() }

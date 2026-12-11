@@ -119,3 +119,92 @@ struct SearchExtensionSettingsView: View {
         })
     }()
 }
+
+struct SearchExtensionDescriptor: SettingsExtensionDescriptor {
+    let id = SettingsExtensionID.search
+    let titleKey = "搜索与导航"
+    let subtitleKey = "文件搜索范围、文件夹导航、时区与货币换算"
+    let iconAsset = "Settings-search"
+
+    func hubSummary(app: AppModel, installedPluginCount: Int) -> String {
+        L10n.format("%d 个文件夹", app.settings.fileScopes.count)
+    }
+
+    func searchItems(app: AppModel, hubBreadcrumb: String) -> [SettingsSearchItem] {
+        let crumb = moduleBreadcrumb(hubBreadcrumb: hubBreadcrumb)
+        return [
+            SettingsSearchItem(
+                id: "search-folders",
+                title: L10n.text("包含的文件夹"),
+                breadcrumb: crumb,
+                iconAsset: iconAsset,
+                keywords: ["搜索范围", "文件夹", "folder", "scope", "file"],
+                destination: .extensionPath([.module(.search), .searchIncludedFolders])
+            ),
+            SettingsSearchItem(
+                id: "search-excluded",
+                title: L10n.text("排除的目录名"),
+                breadcrumb: crumb,
+                iconAsset: iconAsset,
+                keywords: ["排除", "目录", "exclude", "ignore"],
+                destination: .extensionPath([.module(.search), .searchExcludedDirectories])
+            ),
+            SettingsSearchItem(
+                id: "search-timezone",
+                title: L10n.text("默认目标时区"),
+                breadcrumb: crumb,
+                iconAsset: iconAsset,
+                keywords: ["时区", "换算", "timezone", "time"],
+                destination: .extensionModule(.search, highlightID: "search-defaults")
+            ),
+            SettingsSearchItem(
+                id: "search-currency",
+                title: L10n.text("默认目标货币"),
+                breadcrumb: crumb,
+                iconAsset: iconAsset,
+                keywords: ["货币", "汇率", "换算", "千分位", "currency", "calculator"],
+                destination: .extensionModule(.search, highlightID: "search-defaults")
+            ),
+        ]
+    }
+
+    func makeRootView(app: AppModel, onBack: @escaping () -> Void) -> AnyView {
+        AnyView(SearchExtensionSettingsView(app: app, onBack: onBack))
+    }
+
+    func makeSubpageView(for route: SettingsExtensionRoute, app: AppModel, onBack: @escaping () -> Void) -> AnyView? {
+        @Bindable var app = app
+        switch route {
+        case .searchIncludedFolders:
+            return AnyView(SettingsEditableListSubpage(
+                title: L10n.text("包含的文件夹"),
+                emptyText: L10n.text("尚未添加搜索目录"),
+                systemImage: "folder",
+                items: $app.settings.fileScopes,
+                onBack: onBack
+            ) {
+                await ToolService.chooseLauncherSearchFolder()?.path
+            })
+        case .searchExcludedDirectories:
+            return AnyView(SettingsEditableListSubpage(
+                title: L10n.text("排除的目录名"),
+                emptyText: L10n.text("暂无排除项"),
+                systemImage: nil,
+                items: $app.settings.excludedDirectories,
+                onBack: onBack
+            ) {
+                await ToolService.chooseSettingsExclusion(.directory)
+            })
+        default:
+            return nil
+        }
+    }
+
+    func subpageTitle(for route: SettingsExtensionRoute) -> String? {
+        switch route {
+        case .searchIncludedFolders: return L10n.text("包含的文件夹")
+        case .searchExcludedDirectories: return L10n.text("排除的目录名")
+        default: return nil
+        }
+    }
+}
