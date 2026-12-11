@@ -217,6 +217,24 @@ enum SettingsSearchIndex {
                 destination: .commands(tab: .builtIn, editCommandID: cmd.keyword)
             ))
         }
+        items.append(SettingsSearchItem(
+            id: "cmd-quicklinks",
+            title: loc("快速链接"),
+            breadcrumb: "\(cmdCrumb) › \(CommandsAndAliasesTab.quicklinks.title)",
+            iconAsset: SettingsExtensionID.commands.iconAsset,
+            keywords: ["quicklink", "quicklinks", "url", "deeplink", "链接", "路径", "模板", "{query}", "{clipboard}", "{date}"],
+            destination: .commands(tab: .quicklinks)
+        ))
+        for quicklink in app.preferences.quicklinks {
+            items.append(SettingsSearchItem(
+                id: "quicklink-\(quicklink.id.uuidString)",
+                title: quicklink.normalizedKeyword.map { "\(quicklink.name) (\($0))" } ?? quicklink.name,
+                breadcrumb: "\(cmdCrumb) › \(CommandsAndAliasesTab.quicklinks.title)",
+                iconAsset: SettingsExtensionID.commands.iconAsset,
+                keywords: [quicklink.name, quicklink.normalizedKeyword ?? "", quicklink.template, "quicklink", "快速链接"].filter { !$0.isEmpty },
+                destination: .commands(tab: .quicklinks, editQuicklinkID: quicklink.id)
+            ))
+        }
         for alias in app.preferences.aliases {
             let display = alias.kind == "app"
                 ? URL(filePath: alias.target).deletingPathExtension().lastPathComponent

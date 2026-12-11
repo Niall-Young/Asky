@@ -69,6 +69,14 @@ final class SettingsWindowController {
         return made
     }
 
+    /// Pre-creates the offscreen Settings window during idle time without ordering it front,
+    /// keeping `isVisible == false` and outside-click dismissal inactive.
+    func prewarmIfNeeded() {
+        guard window == nil else { return }
+        let made = makeAndStoreWindow()
+        made.contentView?.layoutSubtreeIfNeeded()
+    }
+
     @discardableResult
     func show(presentation: WindowPresentation) -> NSWindow {
         let created = window == nil

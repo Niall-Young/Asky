@@ -38,6 +38,7 @@ struct SettingsPreferences: Codable, Equatable, Sendable {
     var copyPathHotKey = LauncherActionShortcut.copyPath
     var localShortcuts: [String: LauncherActionShortcut] = [:]
     var aliases: [LauncherAlias] = []
+    var quicklinks: [Quicklink] = []
     var commandKeywords: [String: String] = [:]
     static let defaultDisabledBuiltInCommands: Set<String> = ["ds", "yt", "bd", "hb", "zh", "xhs", "wb"]
     var disabledBuiltInCommands = Self.defaultDisabledBuiltInCommands
@@ -153,6 +154,7 @@ struct SettingsPreferences: Codable, Equatable, Sendable {
         copyPathHotKey = try c.decodeIfPresent(LauncherActionShortcut.self, forKey: .copyPathHotKey) ?? d.copyPathHotKey
         localShortcuts = try c.decodeIfPresent([String: LauncherActionShortcut].self, forKey: .localShortcuts) ?? [:]
         aliases = try c.decodeIfPresent([LauncherAlias].self, forKey: .aliases) ?? d.aliases
+        quicklinks = try c.decodeIfPresent([Quicklink].self, forKey: .quicklinks) ?? d.quicklinks
         commandKeywords = try c.decodeIfPresent([String: String].self, forKey: .commandKeywords) ?? [:]
         disabledBuiltInCommands = try c.decodeIfPresent(Set<String>.self, forKey: .disabledBuiltInCommands) ?? d.disabledBuiltInCommands
         disabledSearchCommands = try c.decodeIfPresent(Set<String>.self, forKey: .disabledSearchCommands) ?? d.disabledSearchCommands

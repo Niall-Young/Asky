@@ -24,6 +24,7 @@ struct CommandsAndAliasesSettingsView: View {
 
     @State private var query = ""
     @State private var editor: AliasDraft?
+    @State private var quicklinkEditor: QuicklinkDraft?
     @FocusState private var searchFocused: Bool
     @FocusState private var focusedCommand: String?
 
@@ -80,6 +81,17 @@ struct CommandsAndAliasesSettingsView: View {
         }
     }
 
+    private var filteredQuicklinks: [Quicklink] {
+        let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !term.isEmpty else { return app.preferences.quicklinks }
+        return app.preferences.quicklinks.filter { item in
+            item.name.localizedStandardContains(term)
+                || item.template.localizedStandardContains(term)
+                || (item.normalizedKeyword?.localizedStandardContains(term) ?? false)
+                || PinyinMatcher.matches(term, in: item.name)
+        }
+    }
+
     var body: some View {
         @Bindable var router = app.settingsRouter
         SettingsPageScaffold {
@@ -108,6 +120,9 @@ struct CommandsAndAliasesSettingsView: View {
                     if isSearching || selectedTab == .builtIn {
                         builtInCommandsSection
                     }
+                    if isSearching || selectedTab == .quicklinks {
+                        quicklinksSection
+                    }
                     if isSearching || selectedTab == .app {
                         aliasSection(for: .app)
                     }
@@ -125,11 +140,26 @@ struct CommandsAndAliasesSettingsView: View {
                     focusedCommand = commandID
                     router.pendingCommandEditID = nil
                 }
+                .task(id: router.pendingQuicklinkEditToken) {
+                    guard let quicklinkID = router.pendingQuicklinkEditID else { return }
+                    query = ""
+                    router.commandsTab = .quicklinks
+                    await Task.yield()
+                    guard !Task.isCancelled else { return }
+                    if let item = app.preferences.quicklinks.first(where: { $0.id == quicklinkID }) {
+                        proxy.scrollTo("quicklink-\(quicklinkID.uuidString)", anchor: .center)
+                        quicklinkEditor = QuicklinkDraft(item)
+                    }
+                    router.pendingQuicklinkEditID = nil
+                }
             }
         }
-        .settingsDialog(isPresented: editor != nil) {
+        .settingsDialog(isPresented: editor != nil || quicklinkEditor != nil) {
             if let draft = editor {
                 AliasEditor(app: app, draft: draft) { editor = nil }
+                    .id(draft.id)
+            } else if let draft = quicklinkEditor {
+                QuicklinkEditor(app: app, draft: draft) { quicklinkEditor = nil }
                     .id(draft.id)
             }
         }
@@ -227,6 +257,67 @@ struct CommandsAndAliasesSettingsView: View {
                 if isSearching { Text(loc("内置指令")) }
             }
         }
+    }
+
+    @ViewBuilder
+    private var quicklinksSection: some View {
+        let items = filteredQuicklinks
+        if !isSearching || !items.isEmpty {
+            Section {
+                if items.isEmpty {
+                    Text(isSearching ? loc("未找到匹配的快速链接") : loc("暂无自定义快速链接"))
+                        .foregroundStyle(ThemeColor.kTextSubtle)
+                }
+                ForEach(items) { item in
+                    HStack(spacing: SettingsMetrics.rowSpacing) {
+                        QuicklinkRowIcon(quicklink: item, size: 28)
+                        VStack(alignment: .leading, spacing: SettingsMetrics.subtitleSpacing) {
+                            Text(item.name)
+                                .font(.system(size: SettingsMetrics.rowTitleSize))
+                                .foregroundStyle(ThemeColor.kText)
+                                .lineLimit(1)
+                            Text(item.template)
+                                .font(.system(size: SettingsMetrics.rowSubtitleSize))
+                                .foregroundStyle(ThemeColor.kTextSubtlest)
+                                .fileNameLineLimit(1)
+                                .help(item.template)
+                        }
+                        Spacer(minLength: 12)
+                        if let keyword = item.normalizedKeyword {
+                            AliasChip(text: keyword)
+                        }
+                        quicklinkMenu(item)
+                    }
+                    .contentShape(Rectangle())
+                    .onTapGesture(count: 2) { quicklinkEditor = QuicklinkDraft(item) }
+                    .settingsHighlightTarget("quicklink-\(item.id.uuidString)", router: app.settingsRouter)
+                }
+                if !isSearching {
+                    HStack {
+                        Spacer()
+                        SettingsButton(loc("添加快速链接"), systemImage: "plus") {
+                            quicklinkEditor = QuicklinkDraft()
+                        }
+                        .accessibilityIdentifier("add-quicklink-button")
+                    }
+                }
+            } header: {
+                if isSearching { Text(loc("快速链接")) }
+            }
+        }
+    }
+
+    private func quicklinkMenu(_ item: Quicklink) -> some View {
+        SettingsMoreMenu(items: [
+            .action(loc("编辑")) { quicklinkEditor = QuicklinkDraft(item) },
+            .divider,
+            .action(loc("删除"), destructive: true) {
+                app.preferences.quicklinks.removeAll { $0.id == item.id }
+                app.settingsToast.showSuccess(loc("已删除"))
+            },
+        ])
+        .accessibilityLabel(loc("更多操作") + " " + item.name)
+        .help(loc("更多操作"))
     }
 
     @ViewBuilder
@@ -445,6 +536,249 @@ private struct AliasEditor: View {
             app.preferences.aliases[index] = item
         } else {
             app.preferences.aliases.append(item)
+        }
+        app.settingsToast.showSuccess(loc("已保存"))
+        close()
+    }
+}
+
+private struct QuicklinkDraft: Identifiable {
+    let id: UUID
+    let isNew: Bool
+    var name = ""
+    var template = ""
+    var keyword = ""
+    var applicationPath = ""
+
+    init() {
+        id = UUID()
+        isNew = true
+    }
+
+    init(_ item: Quicklink) {
+        id = item.id
+        isNew = false
+        name = item.name
+        template = item.template
+        keyword = item.normalizedKeyword ?? ""
+        applicationPath = item.normalizedApplicationPath ?? ""
+    }
+}
+
+private struct QuicklinkRowIcon: View {
+    let quicklink: Quicklink
+    let size: CGFloat
+
+    var body: some View {
+        Group {
+            if let appPath = quicklink.normalizedApplicationPath {
+                Image(nsImage: ToolService.launcherIcon(filePath: appPath))
+                    .resizable().scaledToFit()
+            } else if quicklink.targetKind == .localPath,
+                      let resolved = try? quicklink.resolve().get() {
+                Image(nsImage: ToolService.launcherIcon(filePath: resolved.displayTarget))
+                    .resizable().scaledToFit()
+            } else {
+                LauncherFunctionIcon(kind: quicklink.targetKind == .localPath ? .files : .quickLinks)
+            }
+        }
+        .frame(width: size, height: size)
+        .accessibilityHidden(true)
+    }
+}
+
+private struct QuicklinkPlaceholderChip: View {
+    let token: String
+    let action: () -> Void
+    @State private var hovered = false
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        Button(action: action) {
+            Text(token)
+                .font(.system(size: 11.5, design: .monospaced))
+                .foregroundStyle(ThemeColor.kTextSubtle)
+                .padding(.horizontal, 7)
+                .padding(.vertical, 3)
+                .background(
+                    hovered ? ThemeColor.kInteractionHover.color(for: scheme) : SolidWindowPalette.settingsButtonBackground(scheme),
+                    in: RoundedRectangle(cornerRadius: 6, style: .continuous)
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                        .strokeBorder(SolidWindowPalette.settingsButtonBorder(scheme), lineWidth: 1)
+                )
+        }
+        .buttonStyle(.pressless)
+        .onHover { hovered = $0 }
+    }
+}
+
+private struct QuicklinkEditor: View {
+    @Bindable var app: AppModel
+    @State var draft: QuicklinkDraft
+    let close: () -> Void
+
+    private var dialogTitle: String {
+        draft.isNew ? loc("添加快速链接") : loc("编辑快速链接")
+    }
+
+    private var trimmedName: String {
+        draft.name.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private var trimmedTemplate: String {
+        draft.template.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private var trimmedKeyword: String {
+        draft.keyword.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private var templateError: String? {
+        guard !trimmedTemplate.isEmpty else { return nil }
+        if case .failure(let error) = Quicklink.validateTemplate(trimmedTemplate) {
+            return CommandCoordinator.quicklinkErrorMessage(error)
+        }
+        return nil
+    }
+
+    private var keywordError: String? {
+        app.commandCoordinator.quicklinkKeywordProblem(trimmedKeyword, excludingQuicklinkID: draft.id)
+    }
+
+    private var validationError: String? {
+        templateError ?? keywordError
+    }
+
+    private var canSave: Bool {
+        !trimmedName.isEmpty && !trimmedTemplate.isEmpty && validationError == nil
+    }
+
+    private var applicationDisplayName: String? {
+        let trimmed = draft.applicationPath.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+        return URL(filePath: trimmed).deletingPathExtension().lastPathComponent
+    }
+
+    var body: some View {
+        SettingsDialogScaffold(
+            title: dialogTitle,
+            width: SettingsMetrics.dialogWidthStandard,
+            primaryTitle: loc("保存"),
+            primaryDisabled: !canSave,
+            primaryAction: save,
+            cancelTitle: loc("取消"),
+            close: close
+        ) {
+            VStack(alignment: .leading, spacing: 10) {
+                SettingsDialogCard {
+                    SettingsDialogCardRow {
+                        SettingsTextField(
+                            loc("名称"),
+                            text: $draft.name,
+                            prompt: Text(verbatim: loc("例如：Linear 搜索、项目目录"))
+                        )
+                        .onSubmit(save)
+                    }
+                    SettingsDialogCardDivider()
+                    SettingsDialogCardRow {
+                        VStack(alignment: .leading, spacing: 8) {
+                            SettingsTextField(
+                                loc("链接或路径"),
+                                text: $draft.template,
+                                prompt: Text(verbatim: "https://example.com/search?q={query}")
+                            )
+                            .onSubmit(save)
+                            HStack(spacing: 6) {
+                                ForEach(Quicklink.supportedPlaceholders, id: \.self) { token in
+                                    QuicklinkPlaceholderChip(token: token) {
+                                        draft.template += token
+                                    }
+                                }
+                                Spacer(minLength: 0)
+                                SettingsButton(loc("选择路径…")) {
+                                    chooseLocalTarget()
+                                }
+                            }
+                        }
+                    }
+                    SettingsDialogCardDivider()
+                    SettingsDialogCardRow {
+                        SettingsTextField(
+                            loc("关键词（可选）"),
+                            text: $draft.keyword,
+                            prompt: Text(verbatim: loc("不能包含空格，不区分大小写。"))
+                        )
+                        .onSubmit(save)
+                    }
+                    SettingsDialogCardDivider()
+                    SettingsDialogCardRow {
+                        LabeledContent(loc("打开方式")) {
+                            SettingsFilePicker(
+                                value: applicationDisplayName,
+                                helpText: draft.applicationPath.isEmpty ? nil : draft.applicationPath,
+                                emptyButtonTitle: loc("默认应用…"),
+                                changeButtonTitle: loc("更换…"),
+                                moreMenuItems: applicationDisplayName == nil ? [] : [
+                                    .action(loc("使用默认应用")) { draft.applicationPath = "" },
+                                ],
+                                onChoose: chooseApplication
+                            ) {
+                                if !draft.applicationPath.isEmpty {
+                                    AliasTargetIcon(kind: "app", target: draft.applicationPath, size: 22)
+                                }
+                            }
+                        }
+                    }
+                }
+                if let error = validationError {
+                    Text(error)
+                        .foregroundStyle(ThemeColor.kTextNegative)
+                        .font(.system(size: SettingsMetrics.errorTextSize))
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+        }
+        .labeledContentStyle(SettingsLabelStyle())
+    }
+
+    private func chooseLocalTarget() {
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = true
+        panel.canChooseDirectories = true
+        panel.allowsMultipleSelection = false
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        draft.template = url.path
+        if trimmedName.isEmpty {
+            draft.name = url.lastPathComponent
+        }
+    }
+
+    private func chooseApplication() {
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [.applicationBundle]
+        panel.directoryURL = URL(filePath: "/Applications")
+        panel.canChooseDirectories = false
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        draft.applicationPath = url.path
+    }
+
+    private func save() {
+        guard canSave else { return }
+        let normalizedKeyword = trimmedKeyword.isEmpty ? nil : trimmedKeyword.lowercased()
+        let normalizedApp = draft.applicationPath.trimmingCharacters(in: .whitespacesAndNewlines)
+        let item = Quicklink(
+            id: draft.id,
+            name: trimmedName,
+            template: trimmedTemplate,
+            keyword: normalizedKeyword,
+            applicationPath: normalizedApp.isEmpty ? nil : normalizedApp
+        )
+        if let index = app.preferences.quicklinks.firstIndex(where: { $0.id == item.id }) {
+            app.preferences.quicklinks[index] = item
+        } else {
+            app.preferences.quicklinks.append(item)
         }
         app.settingsToast.showSuccess(loc("已保存"))
         close()

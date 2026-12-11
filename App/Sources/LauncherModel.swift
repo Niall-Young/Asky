@@ -114,8 +114,12 @@ struct TerminalSession: Identifiable {
 final class LauncherModel {
     private let applicationOpener: @MainActor (URL) async throws -> Void
     private let urlOpener: @MainActor (URL) -> Bool
+    private let quicklinkTargetOpener: @MainActor (URL, URL) async throws -> Void
+    private let clipboardTextProvider: @MainActor () -> String
     private(set) var filter = LauncherFilter.all
     private var filterText = ""
+    private(set) var quicklinkScope: Quicklink?
+    private var quicklinkText = ""
     private var pluginCommands: [PluginLauncherCommand] = []
     private var preparedPluginCommands: [(entry: PluginLauncherCommand, candidate: FuzzyMatch.PreparedCandidate)] = []
     private static let preparedSearchCommands: [(id: String, rawTitle: String, localizedTitle: String, rawPinyin: PinyinCandidate?, localizedPinyin: PinyinCandidate?)] = AppModel.searchCommands.map { command in
@@ -238,6 +242,8 @@ final class LauncherModel {
 
     func setFilter(_ value: LauncherFilter, query: String? = nil) {
         let text = query ?? inputText
+        quicklinkScope = nil
+        quicklinkText = ""
         pluginScope = nil
         folderStack = []
         folderText = ""
@@ -254,7 +260,7 @@ final class LauncherModel {
 
     /// Category prefixes are parsed only at the root, never inside another mode or folder.
     private func enterCategoryCommand(_ value: String) -> Bool {
-        guard pluginScope == nil, filter == .all, folderScope == nil, !inputState.hasScope,
+        guard quicklinkScope == nil, pluginScope == nil, filter == .all, folderScope == nil, !inputState.hasScope,
               let separator = value.firstIndex(where: \.isWhitespace) else { return false }
         let token = String(value[..<separator])
         guard let command = LauncherFilter.commands.first(where: {
@@ -279,10 +285,11 @@ final class LauncherModel {
         set { storedInputState = newValue }
     }
     var query: String {
-        get { pluginScope != nil ? pluginText : folderScope != nil ? folderText : filter == .all ? inputState.rawQuery : filterText }
+        get { quicklinkScope != nil ? quicklinkText : pluginScope != nil ? pluginText : folderScope != nil ? folderText : filter == .all ? inputState.rawQuery : filterText }
         set {
-            if enterPluginCommand(newValue) || enterCategoryCommand(newValue) { return }
-            if pluginScope != nil { pluginText = newValue }
+            if enterQuicklinkCommand(newValue) || enterPluginCommand(newValue) || enterCategoryCommand(newValue) { return }
+            if quicklinkScope != nil { quicklinkText = newValue }
+            else if pluginScope != nil { pluginText = newValue }
             else if folderScope != nil { folderText = newValue }
             else if filter == .all { inputState.replaceRawQuery(newValue, keywords: app.keywords, bookmarksEnabled: canSearchBookmarks) }
             else { filterText = newValue }
@@ -350,10 +357,14 @@ final class LauncherModel {
 
     init(app: AppModel, searchProviders: [any SearchProvider]? = nil, chromeBookmarkAccessAllowed: Bool? = nil,
          applicationOpener: @escaping @MainActor (URL) async throws -> Void = { try await ToolService.openLauncherApplication($0) },
-         urlOpener: @escaping @MainActor (URL) -> Bool = { ToolService.openLauncherURL($0) }) {
+         urlOpener: @escaping @MainActor (URL) -> Bool = { ToolService.openLauncherURL($0) },
+         quicklinkTargetOpener: @escaping @MainActor (URL, URL) async throws -> Void = { try await ToolService.openLauncherTarget($0, withApplicationAt: $1) },
+         clipboardTextProvider: @escaping @MainActor () -> String = { ClipboardAccess.currentText() }) {
         self.app = app
         self.applicationOpener = applicationOpener
         self.urlOpener = urlOpener
+        self.quicklinkTargetOpener = quicklinkTargetOpener
+        self.clipboardTextProvider = clipboardTextProvider
         self.searchProviders = searchProviders
         self.chromeAccessOverride = chromeBookmarkAccessAllowed
         apps = AppsProvider(cacheURL: searchProviders == nil
@@ -417,7 +428,7 @@ final class LauncherModel {
             guard allowed != self.chromeBookmarkAccessAllowed else { return }
             self.chromeBookmarkAccessAllowed = allowed
             self.configureProviders()
-            guard self.pluginScope == nil else { return }
+            guard self.quicklinkScope == nil, self.pluginScope == nil else { return }
             let rawQuery = self.query
             if self.filter == .all, self.folderScope == nil {
                 self.inputState.replaceRawQuery(rawQuery, keywords: self.app.keywords,
@@ -476,6 +487,8 @@ final class LauncherModel {
     /// Panel hidden: cancel work and drop result payloads (resource scope = panel).
     func reset() {
         inputRevision += 1
+        quicklinkScope = nil
+        quicklinkText = ""
         pluginCatalogTask?.cancel()
         pluginTask?.cancel()
         pluginRunID = nil
@@ -630,7 +643,7 @@ final class LauncherModel {
     var isLinkScope: Bool { inputState.links }
     var isAIScope: Bool { inputState.ai }
     var isWindowSearch: Bool { filter == .windows }
-    var hasScope: Bool { pluginScope != nil || filter != .all || folderScope != nil || inputState.hasScope }
+    var hasScope: Bool { quicklinkScope != nil || pluginScope != nil || filter != .all || folderScope != nil || inputState.hasScope }
     var showsScopeIcon: Bool { hasScope && !isWindowSearch }
 
     func enterWindowSearch() {
@@ -639,10 +652,11 @@ final class LauncherModel {
     }
 
     var inputText: String {
-        get { pluginScope != nil ? pluginText : folderScope != nil ? folderText : filter == .all ? inputState.text : filterText }
+        get { quicklinkScope != nil ? quicklinkText : pluginScope != nil ? pluginText : folderScope != nil ? folderText : filter == .all ? inputState.text : filterText }
         set {
-            if enterPluginCommand(newValue) || enterCategoryCommand(newValue) { return }
-            if pluginScope != nil { pluginText = newValue }
+            if enterQuicklinkCommand(newValue) || enterPluginCommand(newValue) || enterCategoryCommand(newValue) { return }
+            if quicklinkScope != nil { quicklinkText = newValue }
+            else if pluginScope != nil { pluginText = newValue }
             else if folderScope != nil { folderText = newValue }
             else if filter == .all { inputState.edit(newValue, keywords: app.keywords, bookmarksEnabled: canSearchBookmarks) }
             else { filterText = newValue }
@@ -652,6 +666,14 @@ final class LauncherModel {
 
     func leaveCommand() {
         guard hasScope else { return }
+        if quicklinkScope != nil {
+            let text = quicklinkText
+            quicklinkScope = nil
+            quicklinkText = ""
+            inputState.replaceRawQuery(text, keywords: app.keywords, bookmarksEnabled: canSearchBookmarks)
+            update()
+            return
+        }
         if pluginScope != nil {
             let text = pluginText
             pluginScope = nil
@@ -674,6 +696,11 @@ final class LauncherModel {
     }
 
     func backspaceOnEmptyInput() -> Bool {
+        if quicklinkScope != nil {
+            guard quicklinkText.isEmpty else { return false }
+            leaveCommand()
+            return true
+        }
         if pluginScope != nil {
             guard pluginText.isEmpty else { return false }
             leaveCommand()
@@ -728,8 +755,26 @@ final class LauncherModel {
         return app.preferences.windowHotKey(for: command)?.label
     }
 
+    func quicklink(for result: SearchResult) -> Quicklink? {
+        guard Self.isQuicklinkKind(result.target.kind),
+              let id = UUID(uuidString: result.target.identifier) else { return nil }
+        return quicklink(id: id)
+    }
+
+    private func quicklink(id: UUID) -> Quicklink? {
+        if let scope = quicklinkScope, scope.id == id { return scope }
+        return app.preferences.quicklinks.first { $0.id == id }
+    }
+
+    private static func isQuicklinkKind(_ kind: String) -> Bool {
+        kind == "quicklink" || kind == "quicklink-keyword-match" || kind == "quicklink-expanded"
+    }
+
     func keyword(for result: SearchResult) -> String? {
         guard result.source == .keyword else { return nil }
+        if Self.isQuicklinkKind(result.target.kind) {
+            return quicklink(for: result)?.normalizedKeyword
+        }
         if result.target.kind == "window-command",
            let command = WindowTilingCommandID(rawValue: result.target.identifier) {
             let alias = app.preferences.windowCommandAlias(command)
@@ -776,6 +821,10 @@ final class LauncherModel {
         bookmarkCoordinator?.cancel()
         tabCoordinator?.cancel()
         currencyTask?.cancel()
+        if let scope = quicklinkScope {
+            updateQuicklinkScope(scope)
+            return
+        }
         if let scope = pluginScope {
             updatePluginScope(scope)
             return
@@ -871,8 +920,14 @@ final class LauncherModel {
                 return result
             }
         }
+        if filter == .quickLinks, query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            direct += quicklinkSearchResults(for: "", includeAllWhenEmpty: true)
+        }
         if case .search(let text) = route {
             if filter == .all, QuitAskyCommand.matches(text) { direct.append(QuitAskyCommand.result) }
+            if filter == .all || filter == .quickLinks {
+                direct += quicklinkSearchResults(for: text, includeAllWhenEmpty: false)
+            }
             direct += app.keywords.commands.compactMap { command in
                 let exact = command.keyword.caseInsensitiveCompare(text.trimmingCharacters(in: .whitespacesAndNewlines)) == .orderedSame
                 guard exact || command.urlTemplate.contains("{query}"),
@@ -1167,14 +1222,121 @@ final class LauncherModel {
                      actions: [.open], score: 100)
     }
 
+    private func enterQuicklinkCommand(_ value: String) -> Bool {
+        guard quicklinkScope == nil, pluginScope == nil, filter == .all, folderScope == nil, !inputState.hasScope,
+              let separator = value.firstIndex(where: \.isWhitespace) else { return false }
+        let token = String(value[..<separator])
+        guard token != app.settings.terminalCommandKeyword,
+              !app.keywords.commands.contains(where: { $0.keyword.caseInsensitiveCompare(token) == .orderedSame }),
+              !AppModel.searchCommands.contains(where: { app.isSearchCommandEnabled($0.0) && app.commandKeyword($0.0).caseInsensitiveCompare(token) == .orderedSame }),
+              let (quicklink, rest) = app.quicklinks.matchInput(value) else { return false }
+        enterQuicklink(quicklink, text: rest)
+        return true
+    }
+
+    private func enterQuicklink(_ quicklink: Quicklink, text: String) {
+        quicklinkScope = quicklink
+        quicklinkText = text
+        pluginScope = nil
+        pluginText = ""
+        filter = .all
+        filterText = ""
+        inputState.leaveCommand()
+        update()
+    }
+
+    private func updateQuicklinkScope(_ quicklink: Quicklink) {
+        batches = []
+        remainingSearchProviders = 0
+        isSearching = false
+        let context = QuicklinkContext(query: quicklinkText, clipboard: clipboardTextProvider())
+        switch quicklink.resolve(with: context) {
+        case .success(let resolution):
+            let title = quicklinkText.isEmpty
+                ? quicklink.name
+                : String(format: NSLocalizedString("%@：%@", comment: "Website search result"), quicklink.name, quicklinkText)
+            direct = [SearchResult(
+                source: .keyword,
+                target: TargetRef(kind: "quicklink-expanded", identifier: quicklink.id.uuidString),
+                title: title,
+                subtitle: resolution.displayTarget,
+                actions: [.open],
+                score: 100
+            )]
+            status = nil
+        case .failure(let error):
+            direct = []
+            status = CommandCoordinator.quicklinkErrorMessage(error)
+        }
+        publish()
+    }
+
+    private func quicklinkSearchResults(for text: String, includeAllWhenEmpty: Bool) -> [SearchResult] {
+        let hits = app.quicklinks.search(text, includeAllWhenEmpty: includeAllWhenEmpty)
+        guard !hits.isEmpty else { return [] }
+        let clipboard = hits.contains(where: { !$0.quicklink.supportsQuery && $0.quicklink.usesClipboard })
+            ? clipboardTextProvider()
+            : ""
+        let context = QuicklinkContext(query: "", clipboard: clipboard)
+        return hits.map { hit in
+            let item = hit.quicklink
+            let preview: String
+            if item.supportsQuery {
+                preview = item.template
+            } else if case .success(let resolution) = item.resolve(with: context) {
+                preview = resolution.displayTarget
+            } else {
+                preview = item.template
+            }
+            return SearchResult(
+                source: .keyword,
+                target: TargetRef(
+                    kind: hit.isExactKeyword ? "quicklink-keyword-match" : "quicklink",
+                    identifier: item.id.uuidString
+                ),
+                title: item.name,
+                subtitle: preview,
+                actions: [.open],
+                score: hit.score
+            )
+        }
+    }
+
+    private func openQuicklink(_ quicklink: Quicklink, query: String) {
+        let context = QuicklinkContext(query: query, clipboard: clipboardTextProvider())
+        switch quicklink.resolve(with: context) {
+        case .failure(let error):
+            status = CommandCoordinator.quicklinkErrorMessage(error)
+        case .success(let resolution):
+            try? ActivityStore(app.store).append(kind: "launcher", sourceID: "launcher", text: quicklink.name)
+            if let appPath = quicklink.normalizedApplicationPath {
+                let appURL = URL(fileURLWithPath: appPath)
+                let opener = quicklinkTargetOpener
+                Task { @MainActor [weak self] in
+                    do {
+                        try await opener(resolution.url, appURL)
+                        self?.onHide()
+                    } catch {
+                        self?.status = NSLocalizedString("无法使用指定应用打开快速链接，请检查应用或链接是否有效", comment: "")
+                    }
+                }
+            } else if urlOpener(resolution.url) {
+                onHide()
+            } else {
+                status = NSLocalizedString("无法打开快速链接，请检查目标地址或应用是否可用", comment: "")
+            }
+        }
+    }
+
     private func enterPluginCommand(_ value: String) -> Bool {
-        guard pluginScope == nil, filter == .all, folderScope == nil, !inputState.hasScope,
+        guard quicklinkScope == nil, pluginScope == nil, filter == .all, folderScope == nil, !inputState.hasScope,
               let separator = value.firstIndex(where: \.isWhitespace) else { return false }
         let token = String(value[..<separator])
         // Existing user-defined and built-in triggers always keep their meaning.
         guard token != app.settings.terminalCommandKeyword,
               !app.keywords.commands.contains(where: { $0.keyword.caseInsensitiveCompare(token) == .orderedSame }),
               !AppModel.searchCommands.contains(where: { app.isSearchCommandEnabled($0.0) && app.commandKeyword($0.0).caseInsensitiveCompare(token) == .orderedSame }),
+              !app.preferences.quicklinks.contains(where: { $0.normalizedKeyword?.caseInsensitiveCompare(token) == .orderedSame }),
               !app.preferences.aliases.contains(where: { $0.alias.caseInsensitiveCompare(token) == .orderedSame }) else { return false }
         let matches = pluginCommands.filter { $0.command.keyword?.caseInsensitiveCompare(token) == .orderedSame }
         guard matches.count == 1, let entry = matches.first else { return false }
@@ -1407,7 +1569,7 @@ final class LauncherModel {
             // Generic search shortcuts are not local matches. Plain text with no
             // concrete target falls back to AI regardless of its wording.
             let hasLocalMatch = merged.contains {
-                if ["search-command", "plugin-command"].contains($0.target.kind) { return true }
+                if ["search-command", "plugin-command"].contains($0.target.kind) || Self.isQuicklinkKind($0.target.kind) { return true }
                 return ($0.source != .keyword || ($0.target.kind == "keyword-match" || $0.target.kind == "launcher-alias" || QuitAskyCommand.isResult($0))) && $0.source != .askAI && $0.target.kind != "bookmark-search" && $0.target.kind != "tab-search"
             }
             if !hasLocalMatch { merged = [] }
@@ -1422,9 +1584,13 @@ final class LauncherModel {
         }
         merged = merged.filter { filter.includes($0.source) && isPermitted($0) }
         let order: [SearchSource] = [.app, .link, .bookmark, .file, .chromeTab, .shortcut, .keyword, .calculator, .conversion, .currency, .timeZone, .terminal, .askAI]
-        let priority = merged.filter { ($0.target.kind == "keyword-match" || $0.target.kind == "launcher-alias") || $0.source == .shortcut }
-        let remaining = merged.filter { $0.target.kind != "keyword-match" && $0.target.kind != "launcher-alias" && $0.source != .shortcut }
-        merged = priority.filter { ($0.target.kind == "keyword-match" || $0.target.kind == "launcher-alias") }
+        let priority = merged.filter {
+            ["keyword-match", "quicklink-keyword-match", "launcher-alias"].contains($0.target.kind) || $0.source == .shortcut
+        }
+        let remaining = merged.filter {
+            !["keyword-match", "quicklink-keyword-match", "launcher-alias"].contains($0.target.kind) && $0.source != .shortcut
+        }
+        merged = priority.filter { ["keyword-match", "quicklink-keyword-match", "launcher-alias"].contains($0.target.kind) }
             + priority.filter { $0.source == .shortcut }
             + order.flatMap { source in remaining.filter { $0.source == source } }
         // An alias and its provider result open the same target. Keep the alias
@@ -1551,6 +1717,15 @@ final class LauncherModel {
         closeActionsMenu()
         guard let action else { return }
         guard isPermitted(r) else { return }
+        if Self.isQuicklinkKind(r.target.kind), action == .open {
+            guard let item = quicklink(for: r) else { return }
+            if r.target.kind != "quicklink-expanded", item.supportsQuery {
+                enterQuicklink(item, text: "")
+                return
+            }
+            openQuicklink(item, query: quicklinkScope?.id == item.id ? quicklinkText : "")
+            return
+        }
         if r.target.kind == "keyword-match", action == .open {
             guard let command = app.keywords.commands.first(where: {
                 $0.keyword.caseInsensitiveCompare(query.trimmingCharacters(in: .whitespacesAndNewlines)) == .orderedSame &&
@@ -1947,6 +2122,12 @@ extension LauncherModel {
         if result.target.kind == "window-command" {
             return LauncherAction(title: result.title, icon: "layout_4_line", shortcut: actionPreferences.shortcut(.execute).label, kind: .result(action))
         }
+        if Self.isQuicklinkKind(result.target.kind), let item = quicklink(for: result) {
+            if result.target.kind != "quicklink-expanded", item.supportsQuery {
+                return LauncherAction(title: item.name, icon: "magnifyingglass", shortcut: actionPreferences.shortcut(.execute).label, kind: .openQuicklink(item.id))
+            }
+            return LauncherAction(title: "打开", icon: "arrow.up.right", shortcut: actionPreferences.shortcut(.execute).label, kind: .openQuicklink(item.id))
+        }
         if ["search-command", "keyword-match"].contains(result.target.kind) {
             return LauncherAction(title: result.title, icon: "magnifyingglass", shortcut: actionPreferences.shortcut(.execute).label, kind: .result(action))
         }
@@ -2074,6 +2255,37 @@ extension LauncherModel {
             actions.append(LauncherAction(title: "关闭窗口", icon: "xmark", shortcut: nil, kind: .closeWindow))
             actions.append(LauncherAction(title: "退出 App", icon: "power",
                 shortcut: Self.quitWindowAppShortcut.label, kind: .quitWindowApplication))
+            return actions
+        }
+        if Self.isQuicklinkKind(result.target.kind), let item = quicklink(for: result) {
+            var actions = [
+                LauncherAction(
+                    title: "打开",
+                    icon: "arrow.up.right",
+                    shortcut: actionPreferences.shortcut(.execute).label,
+                    kind: .openQuicklink(item.id)
+                ),
+                LauncherAction(
+                    title: item.targetKind == .localPath ? "复制展开后的路径" : "复制展开后的链接",
+                    icon: "doc.on.clipboard",
+                    shortcut: nil,
+                    kind: .copyQuicklinkTarget(item.id)
+                ),
+            ]
+            if item.targetKind == .localPath, (!item.supportsQuery || result.target.kind == "quicklink-expanded") {
+                actions.append(LauncherAction(
+                    title: "在访达中显示",
+                    icon: "folder",
+                    shortcut: actionPreferences.revealInFinderHotKey.label,
+                    kind: .revealQuicklinkInFinder(item.id)
+                ))
+            }
+            actions.append(LauncherAction(
+                title: "编辑快速链接",
+                icon: "pencil",
+                shortcut: nil,
+                kind: .editQuicklink(item.id)
+            ))
             return actions
         }
         if result.target.kind == "calculator-history" {
@@ -2224,6 +2436,42 @@ extension LauncherModel {
             app.preferences.disabledBuiltInCommands.insert(id)
             inputState.replaceRawQuery(inputState.rawQuery, keywords: app.keywords, bookmarksEnabled: canSearchBookmarks)
             update()
+        case .openQuicklink(let id):
+            guard let item = quicklink(id: id) else { return }
+            if item.supportsQuery, quicklinkScope?.id != id {
+                enterQuicklink(item, text: "")
+            } else {
+                openQuicklink(item, query: quicklinkScope?.id == id ? quicklinkText : "")
+            }
+        case .copyQuicklinkTarget(let id):
+            guard let item = quicklink(id: id) else { return }
+            let query = quicklinkScope?.id == id ? quicklinkText : ""
+            switch item.resolve(with: QuicklinkContext(query: query, clipboard: clipboardTextProvider())) {
+            case .success(let resolution):
+                if ToolService.copyPluginText(resolution.displayTarget) {
+                    showToast(resolution.kind == .localPath
+                        ? NSLocalizedString("已拷贝路径", comment: "")
+                        : NSLocalizedString("已复制链接", comment: ""))
+                }
+            case .failure(let error):
+                status = CommandCoordinator.quicklinkErrorMessage(error)
+            }
+        case .revealQuicklinkInFinder(let id):
+            guard let item = quicklink(id: id) else { return }
+            let query = quicklinkScope?.id == id ? quicklinkText : ""
+            switch item.resolve(with: QuicklinkContext(query: query, clipboard: clipboardTextProvider())) {
+            case .success(let resolution) where resolution.kind == .localPath:
+                ToolService.revealInFinder(resolution.url)
+                onHide()
+            case .success:
+                break
+            case .failure(let error):
+                status = CommandCoordinator.quicklinkErrorMessage(error)
+            }
+        case .editQuicklink(let id):
+            guard quicklink(id: id) != nil else { return }
+            onHide()
+            app.editQuicklink(id)
         case .continueCalculation:
             guard let result, result.target.kind == "calculator-history",
                   let record = ToolService.calculatorHistory(in: app.store).first(where: { $0.id == result.target.identifier }) else { return }
