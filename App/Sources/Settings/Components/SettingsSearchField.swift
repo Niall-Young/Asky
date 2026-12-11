@@ -2,18 +2,19 @@ import SwiftUI
 import Theme
 
 struct SettingsSearchField: View {
-    static let defaultWidth: CGFloat = 200
+    static let defaultWidth: CGFloat = SettingsMetrics.searchFieldWidth
 
     @Binding var query: String
     let focus: FocusState<Bool>.Binding
     let placeholder: String
     let identifier: String
-    var width: CGFloat = SettingsSearchField.defaultWidth
+    var width: CGFloat? = SettingsSearchField.defaultWidth
     @Environment(\.colorScheme) private var scheme
 
     var body: some View {
         HStack(spacing: 8) {
-            Image(mingCute: "magnifyingglass").foregroundStyle(ThemeColor.kIconSubtle)
+            Image(mingCute: "magnifyingglass")
+                .foregroundStyle(ThemeColor.kIconSubtle)
                 .accessibilityHidden(true)
             TextField(NSLocalizedString(placeholder, comment: ""), text: $query)
                 .textFieldStyle(.plain)
@@ -23,15 +24,17 @@ struct SettingsSearchField: View {
                 Button {
                     query = ""
                 } label: {
-                    Image(mingCute: "xmark.circle.fill").foregroundStyle(ThemeColor.kIconSubtle)
+                    Image(mingCute: "xmark.circle.fill")
+                        .foregroundStyle(ThemeColor.kIconSubtle)
                 }
                 .buttonStyle(.pressless)
                 .accessibilityLabel(NSLocalizedString("清除搜索", comment: ""))
             }
         }
-        .font(.system(size: 14))
+        .font(.system(size: SettingsMetrics.rowTitleSize))
         .environment(\.settingsInputFill, SolidWindowPalette.settingsSearchBackground(scheme))
         .settingsInputSurface(scheme: scheme, focused: focus.wrappedValue)
         .frame(width: width)
+        .frame(maxWidth: width == nil ? .infinity : nil)
     }
 }

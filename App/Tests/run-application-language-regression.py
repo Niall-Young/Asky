@@ -20,7 +20,7 @@ environment = os.environ.copy()
 environment.setdefault("DEVELOPER_DIR", "/Applications/Xcode.app/Contents/Developer")
 sdk = subprocess.check_output(["xcrun", "--sdk", "macosx", "--show-sdk-path"], env=environment, text=True).strip()
 
-sources = [path.stem for path in sorted((root / "App/Sources").glob("*.swift"))
+sources = [path for path in sorted((root / "App/Sources").rglob("*.swift"))
            if path.stem != "AskyApp"]
 command = ["xcrun", "swiftc", "-parse-as-library", "-swift-version", "6",
            "-sdk", sdk, "-target", platform.machine() + "-apple-macos26.0", "-I", str(products)]
@@ -30,7 +30,7 @@ for path in sorted(maps.glob("*.modulemap")):
     command += ["-Xcc", "-fmodule-map-file=" + str(path)]
 for relative in ["swift-cmark/src/include", "swift-cmark/extensions/include"]:
     command += ["-I", str(derived_data / "SourcePackages/checkouts" / relative)]
-command += [str(root / "App/Sources" / (name + ".swift")) for name in sources]
+command += [str(path) for path in sources]
 command += [str(root / "App/Tests/ApplicationLanguageRegression.swift")]
 command += [str(path) for path in sorted(products.glob("*.o"))]
 binary = root / "build/application-language-regression"

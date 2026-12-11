@@ -33,12 +33,12 @@ Asky 是用 SwiftUI 与 AppKit 构建的 macOS 原生效率入口。搜索与剪
 ### 核心功能
 
 - **快速搜索**：应用、文件、Chrome 标签页与书签、应用窗口，支持中文拼音（全拼、首字母与混合）检索、分类过滤、文件夹浏览、网页搜索和终端命令。
-- **窗口分屏**：内置 37 项窗口操作（二分屏、四分屏、四分之三、三分屏、最大化/居中/缩放、边缘微调、跨屏移动、切换全屏与恢复窗口），支持窗口间距（0–64 pt）、重复按键循环（`½ / ⅓ / ⅔` 或跨屏循环）及 Rectangle / Magnet、Spectacle 快捷键预设；默认关闭，可在“设置 › 窗口管理”中启用，通过全局快捷键、启动器搜索或“搜索窗口”列表操作目标窗口。
+- **窗口分屏**：内置 37 项窗口操作（二分屏、四分屏、四分之三、三分屏、最大化/居中/缩放、边缘微调、跨屏移动、切换全屏与恢复窗口），支持窗口间距（0–64 pt）、重复按键循环（`½ / ⅓ / ⅔` 或跨屏循环）及 Rectangle / Magnet、Spectacle 快捷键预设；默认关闭，可在“设置 › 功能与扩展 › 窗口管理”中启用，通过全局快捷键、启动器搜索或“搜索窗口”列表操作目标窗口。
 - **计算、换算与取色**：单位、汇率与时区换算（可设置默认目标）、计算历史和屏幕取色，都在同一个输入框完成。
-- **剪贴板历史**：记录文本、富文本、图片与文件，支持本地 OCR 识别图片内文字，默认按名称/内容与 OCR 检索，并支持独立的 `txt` / `img` / `file` / `vid` / `src` 快捷指令筛选（可在“设置 › 剪贴板”中自定义）；支持颜色预览、自动粘贴、拖拽和自定义保留期限。
+- **剪贴板历史**：记录文本、富文本、图片与文件，支持本地 OCR 识别图片内文字，默认按名称/内容与 OCR 检索，并支持独立的 `txt` / `img` / `file` / `vid` / `src` 快捷指令筛选（可在“设置 › 功能与扩展 › 剪贴板”中自定义）；支持颜色预览、自动粘贴、拖拽和自定义保留期限。
 - **AI 助手**：Swift 原生 Agent，支持兼容 OpenAI 的模型服务、联网检索、本地 Markdown 记忆（含用户可编辑的 `SOUL.md` 灵魂设定、`MEMORY.md` 索引与主题预召回）和持续对话。对话中可继续发送消息（先完成当前回复，再承接下一条）、添加附件（支持文本、图片与原生 PDF 读取，含文件头格式嗅探及扫描件/乱码文字层自动本地 Vision OCR 降级）、回复与引用、自然分条回复、填写原生表单，并展示 macOS 原生能力结果卡片（可一键跳转对应应用）、AI 生成的文件卡片（支持 PDF、DOCX、RTF、HTML、CSV、Markdown 与代码文件，默认保存在 `~/Documents/Asky` 并可在设置中自定义目录，卡片内嵌内容预览，支持在访达中显示、打开、点击预览、另存为、复制内容或直接拖出，并与原生结果卡片、AI 链接预览卡片一样支持贴表情、回复引用、复制与分享）或磨砂玻璃分享卡片；对话窗口左上角菜单可直达模型配置、人设、记忆和清空历史对话。消息里的第一条网页链接会生成预览卡片（X 帖子/Thread、微博动态渲染为含作者头像、平台标识与底部渐隐正文的内嵌帖子卡，文章/视频/小红书图文展示封面图，无封面但含摘要的网页展示内嵌摘录卡，无法解析或无摘要时退化为标题加域名的紧凑卡片，点击即可打开）；AI 回复只为刻意给出的直达链接生成卡片并支持复制链接，来源引用仍显示为来源标签。
 - **系统与扩展**：按授权访问日历、提醒事项、备忘录、通讯录和地图；短信以草稿交给用户发送。支持 MCP 与插件（GitHub 仓库或本地文件夹，优先通过 GitHub Release 检查与更新，含可选 SHA-256 校验与回退），包括[飞书](https://github.com/Niall-Young/asky-plugin-lark)与[Orca](https://github.com/Niall-Young/asky-plugin-orca)。
-- **原生体验与隐私**：适配系统外观和“减少动态效果”，macOS 26+ 支持液态玻璃；品牌色默认紫色，可在“设置 › 基础设置 › 外观”中切换为蓝、绿、红、粉、橙、黄；界面支持简体中文、繁體中文、English、日本語、한국어、Español、Français、Português 共 8 种语言。不向作者服务器上传用户数据，API Key 存于系统钥匙串。使用模型或外部工具时的数据处理见[隐私政策](PRIVACY.md)。
+- **原生体验与隐私**：适配系统外观和“减少动态效果”，macOS 26+ 支持液态玻璃；品牌色默认紫色，可在“设置 › 通用 › 外观”中切换为蓝、绿、红、粉、橙、黄；设置页支持顶部全局搜索（`⌘F`）与“功能与扩展”统一管理；界面支持简体中文、繁體中文、English、日本語、한국어、Español、Français、Português 共 8 种语言。不向作者服务器上传用户数据，API Key 存于系统钥匙串。使用模型或外部工具时的数据处理见[隐私政策](PRIVACY.md)。
 
 <details>
 <summary><b>联网检索与 AI 配图</b></summary>
@@ -58,16 +58,16 @@ brew tap niall-young/asky https://github.com/Niall-Young/Asky.git
 brew install --cask niall-young/asky/asky
 ```
 
-也可从 [Releases](https://github.com/Niall-Young/Asky/releases) 下载 DMG，将 `Asky.app` 拖入“应用程序”。应用内自动更新默认开启，可在“设置 › 关于 Asky › 软件更新”中管理；更新前会核对 ZIP 的 SHA-256 校验文件和开发者团队签名。
+也可从 [Releases](https://github.com/Niall-Young/Asky/releases) 下载 DMG，将 `Asky.app` 拖入“应用程序”。应用内自动更新默认开启，可在“设置 › 关于 › 软件更新”中管理；更新前会核对 ZIP 的 SHA-256 校验文件和开发者团队签名。
 
 启动后 Asky 常驻菜单栏，可按需在“设置”中完成基础配置：
 
 1. 通过菜单栏图标或全局快捷键打开快速搜索、剪贴板历史与 AI 助手。
 2. 按需在“设置 › 系统权限”中授予辅助功能权限；自动粘贴、窗口搜索和窗口分屏需要该权限。
-3. 在“设置 › 触发快捷键”中确认或录制全局快捷键（支持组合键，或双击 `⌃` / `⌥` / `⇧` / `⌘`）。
-4. 需要使用 AI 时，在“设置 › 智能配置 › 模型配置”填写 API Key，或配置兼容 OpenAI 的 Base URL 与模型名。
+3. 在“设置 › 快捷键”中确认或录制全局快捷键（支持组合键，或双击 `⌃` / `⌥` / `⇧` / `⌘`）。
+4. 需要使用 AI 时，在“设置 › 智能 › 模型配置”填写 API Key，或配置兼容 OpenAI 的 Base URL 与模型名。
 
-界面语言可在“设置 › 基础设置 › 应用语言”中切换，重启后生效。不配置模型也能使用搜索、剪贴板与预览。日历、提醒事项、备忘录等系统功能会在首次使用时申请授权。Agent 不依赖 Node.js 或 Pi；只有旧版 JavaScript 插件需要本机 Node.js 22+，详见[插件开发](docs/plugins.md)。
+界面语言可在“设置 › 通用 › 应用语言”中切换，重启后生效。不配置模型也能使用搜索、剪贴板与预览。日历、提醒事项、备忘录等系统功能会在首次使用时申请授权。Agent 不依赖 Node.js 或 Pi；只有旧版 JavaScript 插件需要本机 Node.js 22+，详见[插件开发](docs/plugins.md)。
 
 ### 常用入口
 
@@ -78,7 +78,7 @@ brew install --cask niall-young/asky/asky
 | 快速搜索 | 菜单栏图标或全局快捷键（默认 `⌥Space`，可自定义），`Return` 打开结果 |
 | 搜索窗口 | `⌃⇧W`、菜单栏图标，或在启动器输入 `sw`；`Esc` 关闭 |
 | 窗口排序与操作 | 结果按最近使用排序、最小化窗口排后；`⇧←` / `⇧→` 跨屏移动并跳过全屏屏幕，`⌃⇧M` 最小化、`⌃⇧H` 隐藏应用、`⌃⇧Q` 退出应用 |
-| 窗口分屏 | 在“设置 › 窗口管理”启用后，支持全局快捷键（可套用 Rectangle / Magnet 或 Spectacle 预设）、启动器搜索分屏指令，以及在“搜索窗口”列表中通过快捷键或 `⌘K` 菜单对选中窗口分屏 |
+| 窗口分屏 | 在“设置 › 功能与扩展 › 窗口管理”启用后，支持全局快捷键（可套用 Rectangle / Magnet 或 Spectacle 预设）、启动器搜索分屏指令，以及在“搜索窗口”列表中通过快捷键或 `⌘K` 菜单对选中窗口分屏 |
 | 剪贴板历史 | `⌃⇧C`；`Return` 粘贴，`⌥Return` 粘贴并保持窗口开启，`⌘Return` 仅复制，`⌘F` 在访达中显示本地文件 |
 | 快速预览 | 在快速搜索或剪贴板历史中选中图片、视频、PDF、DOCX/RTF、Markdown、单个文本文件、剪贴板文本或源码文件，按 `⌃Space`；再按一次或按 `Esc` 关闭 |
 | AI 对话 | `⌃⇧A` |
@@ -88,9 +88,9 @@ brew install --cask niall-young/asky/asky
 | 网页搜索 / 终端命令 | `go 关键词`、`yt 关键词` / `> pwd` |
 | 操作菜单 / 设置 | `⌘K` / `⌘,`（窗口获焦时） |
 
-触发词可在“设置 › 指令”中自定义。选中支持预览的项目时，“快速预览”会出现在“更多”（`⌘K`）菜单首项，并显示当前快捷键。源码文件会按语言语法高亮。
+触发词可在“设置 › 功能与扩展 › 指令与别名”中自定义。选中支持预览的项目时，“快速预览”会出现在“更多”（`⌘K`）菜单首项，并显示当前快捷键。源码文件会按语言语法高亮。
 
-如果 macOS 已将 `⌃Space` 用于切换输入法，Asky 可在有预览可用时优先处理这组按键；也可在“设置 › 触发快捷键”中分别为“文件与应用”和“剪贴板历史”修改快捷键。
+如果 macOS 已将 `⌃Space` 用于切换输入法，Asky 可在有预览可用时优先处理这组按键；也可在“设置 › 快捷键”中分别为“文件与应用”和“剪贴板历史”修改快捷键。
 
 ### 开发与构建
 
@@ -155,12 +155,12 @@ Asky is a native macOS launcher built with SwiftUI and AppKit. Search and clipbo
 ### Features
 
 - **Quick search**: Find apps, local files, Chrome tabs and bookmarks, and app windows, with Chinese Pinyin matching (full Pinyin, initials, and mixed queries), category filters, folder browsing, web search, and terminal commands.
-- **Window tiling**: 37 built-in window commands (halves, quarters, fourths, thirds, maximize/center/resize, nudges and edge moves, display moves, fullscreen toggle, and restore), with configurable window gaps (0–64 pt), repeat cycling (`½ / ⅓ / ⅔` or across displays), and Rectangle / Magnet and Spectacle shortcut presets. Disabled by default; enable in Settings › Window Management to trigger via global shortcuts, launcher search, or the Window Search list.
+- **Window tiling**: 37 built-in window commands (halves, quarters, fourths, thirds, maximize/center/resize, nudges and edge moves, display moves, fullscreen toggle, and restore), with configurable window gaps (0–64 pt), repeat cycling (`½ / ⅓ / ⅔` or across displays), and Rectangle / Magnet and Spectacle shortcut presets. Disabled by default; enable in Settings › Extensions › Window Management to trigger via global shortcuts, launcher search, or the Window Search list.
 - **Calculations, conversions, and color picking**: Unit, currency, and time-zone conversions with configurable defaults, calculation history, and a screen color picker — all from the same input field.
-- **Clipboard history**: Save text, rich text, images, and files; run on-device OCR to index text inside images, search names/content and OCR by default, and filter with dedicated `txt` / `img` / `file` / `vid` / `src` commands (customizable in Settings › Clipboard); preview colors, paste automatically, drag items, and choose a retention period.
+- **Clipboard history**: Save text, rich text, images, and files; run on-device OCR to index text inside images, search names/content and OCR by default, and filter with dedicated `txt` / `img` / `file` / `vid` / `src` commands (customizable in Settings › Extensions › Clipboard); preview colors, paste automatically, drag items, and choose a retention period.
 - **AI assistant**: A native Swift agent with OpenAI-compatible model support, web research, local Markdown memory (including a user-editable `SOUL.md` persona file, `MEMORY.md` index, and topic pre-recall), and continuous conversation. Send follow-ups while a reply is generating (finishing the current reply first, then answering the next), attach files (text, images, and native PDF reading with magic-bytes sniffing plus automatic on-device Vision OCR fallback for scanned or garbled text layers), reply to or quote messages, receive natural multi-bubble replies, fill out native forms in chat, view macOS capability result cards with one-click app handoff, receive AI-generated file cards (PDF, DOCX, RTF, HTML, CSV, Markdown, and code saved in `~/Documents/Asky` by default and customizable in Settings, with inline content preview, Show in Finder, Open, click-to-preview, Save As, copy content, and drag-out — plus emoji reactions, reply-quoting, copying, and sharing alongside native result cards and AI link preview cards), and export frosted-glass share cards. The chat window’s top-left menu jumps straight to model settings, the persona, memory, or clearing chat history. The first web link in a message becomes a preview card that opens the page (X posts/threads and Weibo statuses render as inset post cards with author avatar, platform mark, and faded body excerpt; articles, videos, and Xiaohongshu photo notes show their cover image; coverless pages with descriptions show an inset excerpt card, falling back to a compact title-and-domain card when unparseable or without an excerpt); AI replies only card deliberate direct links and let you copy the address, while source citations stay as source badges.
 - **System integration and extensions**: Authorized access to Calendar, Reminders, Notes, Contacts, and Maps; Messages are handed off as drafts for you to send. Supports MCP and plugins (GitHub repositories or local folders, with GitHub Release update checks, optional SHA-256 verification, and rollback), including [Feishu](https://github.com/Niall-Young/asky-plugin-lark) and [Orca](https://github.com/Niall-Young/asky-plugin-orca).
-- **Native experience and privacy**: Follows system appearance and Reduce Motion, with Liquid Glass on macOS 26+. The brand color defaults to purple and can be switched to blue, green, red, pink, orange, or yellow in Settings › Basic Settings › Appearance. The interface is available in Simplified Chinese, Traditional Chinese, English, Japanese, Korean, Spanish, French, and Portuguese. No user data is uploaded to author servers; API keys stay in Keychain. See the [Privacy Policy](PRIVACY.md) for data handling when using models or external tools.
+- **Native experience and privacy**: Follows system appearance and Reduce Motion, with Liquid Glass on macOS 26+. The brand color defaults to purple and can be switched to blue, green, red, pink, orange, or yellow in Settings › General › Appearance. Settings supports global search (`⌘F`) and a unified Extensions hub. The interface is available in Simplified Chinese, Traditional Chinese, English, Japanese, Korean, Spanish, French, and Portuguese. No user data is uploaded to author servers; API keys stay in Keychain. See the [Privacy Policy](PRIVACY.md) for data handling when using models or external tools.
 
 <details>
 <summary><b>Web research and AI images</b></summary>
@@ -180,16 +180,16 @@ brew tap niall-young/asky https://github.com/Niall-Young/Asky.git
 brew install --cask niall-young/asky/asky
 ```
 
-Or download the DMG from [Releases](https://github.com/Niall-Young/Asky/releases) and drag `Asky.app` into Applications. In-app automatic updates are enabled by default and can be managed in Settings › About Asky › Software Update; before installing, Asky verifies the ZIP against its SHA-256 checksum file and checks the developer team signature.
+Or download the DMG from [Releases](https://github.com/Niall-Young/Asky/releases) and drag `Asky.app` into Applications. In-app automatic updates are enabled by default and can be managed in Settings › About › Software Update; before installing, Asky verifies the ZIP against its SHA-256 checksum file and checks the developer team signature.
 
 Once launched, Asky stays in the menu bar. Finish initial setup in Settings as needed:
 
 1. Open Quick Search, Clipboard History, and AI Assistant from the menu bar icon or global shortcuts.
 2. Grant Accessibility access in Settings › System Permissions when needed; automatic pasting, window search, and window tiling require it.
-3. Confirm or record global shortcuts in Settings › Keyboard Shortcuts (key combinations, or double-tapping `⌃` / `⌥` / `⇧` / `⌘`).
-4. To use AI, enter your API key in Settings › AI Settings › Model Configuration, or configure an OpenAI-compatible Base URL and model name.
+3. Confirm or record global shortcuts in Settings › Shortcuts (key combinations, or double-tapping `⌃` / `⌥` / `⇧` / `⌘`).
+4. To use AI, enter your API key in Settings › Intelligence › Model Configuration, or configure an OpenAI-compatible Base URL and model name.
 
-Change the interface language in Settings › Basic Settings › App language; it takes effect after restart. Search, clipboard, and preview work without a model. Calendar, Reminders, Notes, and other system integrations request authorization on first use. The Agent requires neither Node.js nor Pi; only legacy JavaScript plugins need local Node.js 22+, as described in the [plugin guide](docs/plugins.md).
+Change the interface language in Settings › General › App language; it takes effect after restart. Search, clipboard, and preview work without a model. Calendar, Reminders, Notes, and other system integrations request authorization on first use. The Agent requires neither Node.js nor Pi; only legacy JavaScript plugins need local Node.js 22+, as described in the [plugin guide](docs/plugins.md).
 
 ### Common Shortcuts
 
@@ -200,7 +200,7 @@ Change the interface language in Settings › Basic Settings › App language; i
 | Quick search | Menu bar icon or global shortcut (default `⌥Space`, customizable); `Return` to open a result |
 | Search windows | `⌃⇧W`, menu bar icon, or `sw` in the launcher; `Esc` to close |
 | Window sorting and actions | Results sort by recency with minimized windows last; `⇧←` / `⇧→` move across displays while skipping full-screen displays; `⌃⇧M` minimize, `⌃⇧H` hide app, `⌃⇧Q` quit app |
-| Window tiling | Enable in Settings › Window Management to use global shortcuts (including Rectangle / Magnet and Spectacle presets), search tiling commands in the launcher, or tile the selected window in Window Search via shortcuts or `⌘K` |
+| Window tiling | Enable in Settings › Extensions › Window Management to use global shortcuts (including Rectangle / Magnet and Spectacle presets), search tiling commands in the launcher, or tile the selected window in Window Search via shortcuts or `⌘K` |
 | Clipboard history | `⌃⇧C`; `Return` to paste, `⌥Return` to paste and keep the window open, `⌘Return` to copy, `⌘F` to reveal local files in Finder |
 | Quick preview | Select an image, video, PDF, DOCX/RTF, Markdown document, text file, clipboard text entry, or source file in Quick Search or Clipboard History and press `⌃Space`; press it again or press `Esc` to close |
 | AI conversation | `⌃⇧A` |
@@ -210,9 +210,9 @@ Change the interface language in Settings › Basic Settings › App language; i
 | Web search / terminal command | `go keyword`, `yt keyword` / `> pwd` |
 | Action menu / Settings | `⌘K` / `⌘,` (when the window is focused) |
 
-Customize triggers in Settings › Commands. For supported items, Quick Preview and its current shortcut appear at the top of the More menu (`⌘K`). Source files are syntax-highlighted by language.
+Customize triggers in Settings › Extensions › Commands & Aliases. For supported items, Quick Preview and its current shortcut appear at the top of the More menu (`⌘K`). Source files are syntax-highlighted by language.
 
-If macOS uses `⌃Space` to switch input sources, Asky handles the shortcut first when a preview is available. You can also change Quick Preview for Files and Applications and Clipboard History in Settings › Keyboard Shortcuts.
+If macOS uses `⌃Space` to switch input sources, Asky handles the shortcut first when a preview is available. You can also change Quick Preview for Files and Applications and Clipboard History in Settings › Shortcuts.
 
 ### Development
 

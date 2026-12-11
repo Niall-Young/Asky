@@ -161,19 +161,20 @@ final class AppModel {
     private var mcpServer: MCPLinkServer?
     private(set) var mcpServerError: String?
 
-    struct CommandEditRequest: Equatable {
-        let id: String
-        let token = UUID()
-    }
-    var commandEditRequest: CommandEditRequest?
+    let settingsRouter = SettingsRouter()
+    var shortcutCoordinator: ShortcutCoordinator { ShortcutCoordinator(app: self) }
+    var commandCoordinator: CommandCoordinator { CommandCoordinator(app: self) }
 
     func editCommand(_ id: String) {
-        commandEditRequest = CommandEditRequest(id: id)
-        settingsTab = SettingsPage.keywords.rawValue
+        let tab: CommandsAndAliasesTab = Self.searchCommands.contains { $0.0 == id } ? .search : .builtIn
+        settingsRouter.navigate(to: .commands(tab: tab, editCommandID: id))
         openSettings()
     }
 
-    var settingsTab = SettingsPage.general.rawValue
+    var settingsTab: String {
+        get { settingsRouter.activeLegacyTabID }
+        set { settingsRouter.navigate(legacyTabID: newValue) }
+    }
     let settingsToast = SettingsToastModel()
     let credentialSession = ModelCredentialSession()
     var hotKeyStatus = ""
@@ -224,7 +225,7 @@ final class AppModel {
     @ObservationIgnored var onOpenSettings: (() -> Void)?
 
     func openSettings(permissions: Bool = false) {
-        if permissions { settingsTab = "permissions" }
+        if permissions { settingsRouter.navigate(to: .tab(.permissions)) }
         onOpenSettings?()
     }
 
@@ -234,11 +235,25 @@ final class AppModel {
     }
 
     /// Agent settings subpage to reveal the next time the 智能体 page is shown.
-    var pendingAgentSettingsRoute: AgentSettingsDeepLink?
+    var pendingAgentSettingsRoute: AgentSettingsDeepLink? {
+        get { settingsRouter.pendingAgentRoute }
+        set { settingsRouter.pendingAgentRoute = newValue }
+    }
 
     func openSettings(_ page: SettingsPage, agentRoute: AgentSettingsDeepLink? = nil) {
-        pendingAgentSettingsRoute = agentRoute
-        settingsTab = page.rawValue
+        if let agentRoute, page == .data {
+            settingsRouter.navigate(to: .agent(agentRoute))
+        } else {
+            settingsRouter.navigate(to: page.destination)
+            if let agentRoute {
+                settingsRouter.pendingAgentRoute = agentRoute
+            }
+        }
+        onOpenSettings?()
+    }
+
+    func openSettings(_ destination: SettingsDestination) {
+        settingsRouter.navigate(to: destination)
         onOpenSettings?()
     }
 
@@ -441,13 +456,7 @@ final class AppModel {
     }
 
     func clipboardCommandKeywordProblem(_ value: String, id: String) -> String? {
-        guard !value.isEmpty, !value.contains(where: \.isWhitespace) else {
-            return NSLocalizedString("指令不能为空或包含空格", tableName: "Clipboard", comment: "")
-        }
-        if Self.clipboardSearchCommands.contains(where: { $0.id != id && clipboardCommandKeyword($0.id).caseInsensitiveCompare(value) == .orderedSame }) {
-            return NSLocalizedString("该指令与已有剪贴板指令重名", tableName: "Clipboard", comment: "")
-        }
-        return nil
+        commandCoordinator.clipboardKeywordProblem(value, excludingCommandID: id)
     }
 
     func commandKeyword(_ id: String) -> String {
@@ -460,16 +469,7 @@ final class AppModel {
     }
 
     func commandKeywordProblem(_ value: String, id: String) -> String? {
-        guard !value.isEmpty, !value.contains(where: \.isWhitespace) else {
-            return NSLocalizedString("指令不能为空或包含空格。", comment: "")
-        }
-        let ids = KeywordCommand.builtIn.map(\.keyword) + Self.searchCommands.map { $0.0 }
-        if value.caseInsensitiveCompare(settings.terminalCommandKeyword) == .orderedSame
-            || ids.contains(where: { $0 != id && commandKeyword($0).caseInsensitiveCompare(value) == .orderedSame })
-            || preferences.aliases.contains(where: { $0.alias.caseInsensitiveCompare(value) == .orderedSame }) {
-            return NSLocalizedString("该指令与已有指令或别名重名。", comment: "")
-        }
-        return nil
+        commandCoordinator.launcherKeywordProblem(value, excludingCommandID: id)
     }
 
     /// Apply the fresh-install default once; never re-enable a user's disabled login item.

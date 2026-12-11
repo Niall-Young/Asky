@@ -16,7 +16,7 @@ products = derived_data / "Build/Products/Debug"
 if not (products / "Search.o").exists():
     sys.exit("Build the Debug app with the README command first.")
 
-sources = [path.stem for path in sorted((root / "App/Sources").glob("*.swift"))
+sources = [path for path in sorted((root / "App/Sources").rglob("*.swift"))
            if path.stem != "AskyApp"]
 command = ["xcrun", "swiftc", "-parse-as-library", "-swift-version", "6",
            "-target", platform.machine() + "-apple-macos26.0", "-I", str(products)]
@@ -28,10 +28,13 @@ for relative in ["swift-cmark/src/include", "swift-cmark/extensions/include"]:
 # Freeze inputs so concurrent edits in the shared checkout cannot interrupt swiftc.
 snapshot = tempfile.TemporaryDirectory(prefix="asky-quit-sources-")
 snapshot_root = Path(snapshot.name)
-for name in sources:
-    shutil.copy2(root / "App/Sources" / (name + ".swift"), snapshot_root / (name + ".swift"))
+for path in sources:
+    rel = path.relative_to(root / "App/Sources")
+    dest = snapshot_root / rel
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(path, dest)
 shutil.copy2(root / "App/Tests/QuitAskyRegression.swift", snapshot_root / "QuitAskyRegression.swift")
-command += [str(snapshot_root / (name + ".swift")) for name in sources]
+command += [str(snapshot_root / path.relative_to(root / "App/Sources")) for path in sources]
 command += [str(snapshot_root / "QuitAskyRegression.swift")]
 command += [str(path) for path in sorted(products.glob("*.o"))]
 artifacts = derived_data / "LauncherRegression" if "ASKY_DERIVED_DATA" in os.environ else root / "build"

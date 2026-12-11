@@ -138,14 +138,10 @@ extension SettingsPreferences {
 
     func conflictingShortcutTitle(for action: LocalShortcutAction, shortcut: LauncherActionShortcut) -> String? {
         guard action.isConfigurable else { return nil }
-        let globals: [(UInt32, UInt32, String)] = [
-            (hotKeyCode, hotKeyModifiers, "唤起启动器"),
-            (windowSearchHotKeyCode, windowSearchHotKeyModifiers, "搜索窗口"),
-            (clipboardHotKeyCode, clipboardHotKeyModifiers, "打开剪贴板历史"),
-            (agentHotKeyCode, agentHotKeyModifiers, "打开 AI 对话"),
-        ]
-        if let match = globals.first(where: { $0.0 == shortcut.code && $0.1 == shortcut.modifiers }) {
-            return NSLocalizedString(match.2, comment: "")
+        for slot in GlobalHotKeySlot.allCases {
+            if slot.shortcut(in: self).hasSameKeys(as: shortcut) {
+                return slot.localizedTitle
+            }
         }
         if windowManagementEnabled {
             for command in WindowTilingCommandID.allCases {

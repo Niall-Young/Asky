@@ -18,6 +18,8 @@ extension NSWindow {
 /// End editing before dispatching an outside click, preserving the clicked control's action.
 @MainActor
 final class SettingsEditingWindow: NSWindow {
+    var onFocusSearch: (() -> Void)?
+
     override var canBecomeKey: Bool {
         super.canBecomeKey && WindowPresentation.allowsAutomaticKeyPromotion(for: self)
     }
@@ -43,6 +45,13 @@ final class SettingsEditingWindow: NSWindow {
            let recorder = firstResponder as? HotKeyRecorderField,
            recorder.recording {
             recorder.flagsChanged(with: event)
+            return
+        }
+        if event.type == .keyDown,
+           event.modifierFlags.intersection([.command, .control, .option, .shift]) == .command,
+           event.charactersIgnoringModifiers?.lowercased() == "f",
+           contentView?.subviews.contains(where: { $0 is SettingsDialogOverlay }) != true {
+            onFocusSearch?()
             return
         }
         if event.type == .keyDown, event.keyCode == 48,

@@ -36,8 +36,9 @@ enum PluginSettingsCategory: String, CaseIterable, Identifiable {
     }
 }
 
-struct PluginSettings: View {
+struct PluginExtensionSettingsView: View {
     @Bindable var app: AppModel
+    let onBack: () -> Void
     private enum AddSource: String, CaseIterable, Identifiable {
         case github, local
         var id: String { rawValue }
@@ -132,11 +133,16 @@ struct PluginSettings: View {
         isSearching ? category.title : label("插件")
     }
     var body: some View {
+        SettingsPageScaffold {
+            SettingsSubpageHeader(title: SettingsExtensionID.plugins.title, onBack: onBack)
+        } content: {
         SettingsForm(slideIndex: selectedCategoryIndex) {
-            HStack(spacing: 16) {
-                SettingsSearchField(query: $query, focus: $searchFocused,
-                                    placeholder: "搜索插件或命令", identifier: "plugin-search")
-                Spacer(minLength: 16)
+            SettingsToolbarBar(
+                query: $query,
+                focus: $searchFocused,
+                placeholder: "搜索插件或命令",
+                searchIdentifier: "plugin-search"
+            ) {
                 SettingsSegmentedControl(selection: $selectedCategory,
                                          options: PluginSettingsCategory.allCases.map { ($0, $0.title) },
                                          identifier: "plugin-tabs", accessibilityLabel: label("插件"))
@@ -183,6 +189,7 @@ struct PluginSettings: View {
                 }
             }
         }
+        }
         .task {
             await reload()
             startUpdateCheck(manual: false)
@@ -217,41 +224,33 @@ struct PluginSettings: View {
         }
     }
     private func catalogRow(_ source: String) -> some View {
-        HStack(spacing: 12) {
+        HStack(spacing: SettingsMetrics.rowSpacing) {
             pluginIcon(repository: source)
-            VStack(alignment: .leading, spacing: 3) {
+            VStack(alignment: .leading, spacing: SettingsMetrics.subtitleSpacing) {
                 HStack(spacing: 6) {
                     Text(officialName(source))
                     officialTag()
                 }
-                Text(officialDescription(source)).foregroundStyle(ThemeColor.kTextSubtlest)
+                Text(officialDescription(source))
+                    .font(.system(size: SettingsMetrics.rowSubtitleSize))
+                    .foregroundStyle(ThemeColor.kTextSubtlest)
             }
             Spacer(minLength: 12)
             SettingsButton(label("安装")) { requestInstall(source) }
                 .accessibilityLabel(label("安装"))
                 .disabled(busy)
         }
-        .padding(.vertical, 6)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("plugin-official-" + source.split(separator: "/").last.map(String.init)!)
     }
     private func officialTag() -> some View {
-        Text(label("官方"))
-            .font(.system(size: 14, weight: .medium))
-            .foregroundStyle(ThemeColor.kTextSubtle)
-            .padding(.horizontal, 8).padding(.vertical, 1)
-            .background(SolidWindowPalette.settingsButtonBackground(scheme), in: Capsule())
-            .overlay {
-                Capsule()
-                    .strokeBorder(SolidWindowPalette.settingsButtonBorder(scheme, contrast: contrast), lineWidth: 1)
-                    .allowsHitTesting(false)
-            }
+        SettingsStatusBadge(title: label("官方"))
     }
     private func installedRow(_ plugin: InstalledPlugin, category: PluginSettingsCategory) -> some View {
         let availableUpdate = availableUpdates[plugin.id]
-        return HStack(spacing: 12) {
+        return HStack(spacing: SettingsMetrics.rowSpacing) {
             pluginIcon(repository: plugin.repository)
-            VStack(alignment: .leading, spacing: 3) {
+            VStack(alignment: .leading, spacing: SettingsMetrics.subtitleSpacing) {
                 HStack(spacing: 6) {
                     Text(plugin.manifest.name)
                     if plugin.isOfficial { officialTag() }
@@ -276,7 +275,6 @@ struct PluginSettings: View {
             .help(label("启用")).disabled(busy)
             pluginMenu(plugin, availableUpdate: availableUpdate)
         }
-        .padding(.vertical, 6)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("plugin-installed-" + category.rawValue + "-" + plugin.id)
     }
@@ -413,6 +411,7 @@ struct PluginSettings: View {
             }
             if plugin.needsConfiguration { Text(label("需要配置")).foregroundStyle(ThemeColor.kWarning) }
         }
+        .font(.system(size: SettingsMetrics.rowSubtitleSize))
         .help(plugin.isOfficial ? "" : plugin.repository)
     }
     private func pluginMenu(_ plugin: InstalledPlugin, availableUpdate: PluginRelease?) -> some View {

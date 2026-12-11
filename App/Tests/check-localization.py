@@ -58,7 +58,7 @@ for table in sorted(common_tables):
 # Direct literals and ternary literal keys. Dynamic names are checked by native regressions.
 call = re.compile(r'NSLocalizedString\((.*?)\bcomment:\s*"(?:[^"\\]|\\.)*"\s*\)', re.S)
 literal = re.compile(r'"((?:[^"\\]|\\.)*)"')
-sources = list((root / "App/Sources").glob("*.swift"))
+sources = list((root / "App/Sources").rglob("*.swift"))
 sources += list((root / "Packages/KulaCore/Sources").rglob("*.swift"))
 sources += list((root / "MCPBridge/Sources").rglob("*.swift"))
 for path in sources:

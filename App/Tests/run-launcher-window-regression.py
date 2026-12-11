@@ -15,7 +15,7 @@ products = derived_data / "Build/Products/Debug"
 if not (products / "Search.o").exists():
     sys.exit("Build the Debug app with the README command first.")
 
-sources = [path.stem for path in sorted((root / "App/Sources").glob("*.swift"))
+sources = [path for path in sorted((root / "App/Sources").rglob("*.swift"))
            if path.stem != "AskyApp"]
 command = ["xcrun", "swiftc", "-parse-as-library", "-swift-version", "6", "-D", "DEBUG",
            "-target", platform.machine() + "-apple-macos14.0", "-I", str(products)]
@@ -24,7 +24,7 @@ for path in sorted(maps.glob("*.modulemap")):
     command += ["-Xcc", "-fmodule-map-file=" + str(path)]
 for relative in ["swift-cmark/src/include", "swift-cmark/extensions/include"]:
     command += ["-I", str(derived_data / "SourcePackages/checkouts" / relative)]
-command += [str(root / "App/Sources" / (name + ".swift")) for name in sources]
+command += [str(path) for path in sources]
 test_source = ("PluginLauncherRegression.swift" if "--plugins" in sys.argv else
                "ColorPickerRegression.swift" if "--color-picker" in sys.argv else
                "CalculatorHistoryRegression.swift" if "--calculator-history" in sys.argv else

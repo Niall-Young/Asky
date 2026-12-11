@@ -14,7 +14,7 @@ products = root / "build/DerivedData/Build/Products/Debug"
 if not (products / "Search.o").exists():
     sys.exit("Build the Debug app with the README command first.")
 
-sources = [path.stem for path in sorted((root / "App/Sources").glob("*.swift"))
+sources = [path for path in sorted((root / "App/Sources").rglob("*.swift"))
            if path.stem not in {"AskyApp", "KulaHereApp"}]
 command = ["xcrun", "swiftc", "-parse-as-library", "-swift-version", "6",
            "-target", platform.machine() + "-apple-macos26.0", "-I", str(products)]
@@ -23,7 +23,7 @@ for path in sorted(maps.glob("*.modulemap")):
     command += ["-Xcc", "-fmodule-map-file=" + str(path)]
 for relative in ["swift-cmark/src/include", "swift-cmark/extensions/include"]:
     command += ["-I", str(root / "build/DerivedData/SourcePackages/checkouts" / relative)]
-command += [str(root / "App/Sources" / (name + ".swift")) for name in sources]
+command += [str(path) for path in sources]
 command += [str(root / "App/Tests/LauncherTerminalRegression.swift")]
 command += [str(path) for path in sorted(products.glob("*.o"))]
 binary = root / "build/launcher-terminal-regression"

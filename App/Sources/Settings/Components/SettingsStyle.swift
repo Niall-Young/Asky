@@ -108,29 +108,29 @@ struct SettingsForm<Hero: View, Leading: View, Interlude: View, Content: View>: 
     @available(macOS 15, *)
     private var sectionCards: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
+            VStack(alignment: .leading, spacing: SettingsMetrics.sectionSpacing) {
                 if hasHero {
                     hero
-                        .padding(.horizontal, 20)
+                        .padding(.horizontal, SettingsMetrics.contentHorizontalPadding)
                 }
                 if slidesContent {
                     SettingsSegmentedSlideDeck(index: slideIndex) {
                         sectionsStack
-                            .padding(.horizontal, 20)
+                            .padding(.horizontal, SettingsMetrics.contentHorizontalPadding)
                     }
                 } else {
                     sectionsStack
-                        .padding(.horizontal, 20)
+                        .padding(.horizontal, SettingsMetrics.contentHorizontalPadding)
                 }
             }
-            .padding(.top, topInset + 16)
-            .padding(.bottom, 20)
+            .padding(.top, topInset + SettingsMetrics.contentTopSpacing)
+            .padding(.bottom, SettingsMetrics.contentBottomSpacing)
         }
     }
 
     @available(macOS 15, *)
     private var sectionsStack: some View {
-        VStack(alignment: .leading, spacing: 16) {
+        VStack(alignment: .leading, spacing: SettingsMetrics.sectionSpacing) {
             if hasLeading {
                 sectionCards(leading)
             }
@@ -145,35 +145,40 @@ struct SettingsForm<Hero: View, Leading: View, Interlude: View, Content: View>: 
     @available(macOS 15, *)
     private func sectionCards<Sections: View>(_ sections: Sections) -> some View {
         ForEach(sections: sections) { section in
-            VStack(alignment: .leading, spacing: 12) {
+            VStack(alignment: .leading, spacing: SettingsMetrics.sectionHeaderSpacing) {
                 if !section.header.isEmpty {
                     section.header
-                        .font(.system(size: 14, weight: .medium))
+                        .font(.system(size: SettingsMetrics.sectionHeaderSize, weight: .medium))
+                        .foregroundStyle(ThemeColor.kTextSubtle)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 VStack(spacing: 0) {
                     ForEach(subviews: section.content) { row in
                         if row.id != section.content.first?.id {
                             Rectangle().fill(SettingsPalette.separator(scheme))
-                                .frame(height: 1).padding(.horizontal, 16)
+                                .frame(height: 1)
+                                .padding(.horizontal, SettingsMetrics.rowHorizontalPadding)
                         }
                         row
-                            .frame(maxWidth: .infinity, minHeight: 38, alignment: .leading)
-                            .padding(.horizontal, 16).padding(.vertical, 12)
+                            .frame(maxWidth: .infinity, minHeight: SettingsMetrics.rowMinHeight, alignment: .leading)
+                            .padding(.horizontal, SettingsMetrics.rowHorizontalPadding)
+                            .padding(.vertical, SettingsMetrics.rowVerticalPadding)
                     }
                 }
                 .background(SolidWindowPalette.cardBackground(scheme),
-                            in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                            in: RoundedRectangle(cornerRadius: SettingsMetrics.cardCornerRadius, style: .continuous))
+                .clipShape(RoundedRectangle(cornerRadius: SettingsMetrics.cardCornerRadius, style: .continuous))
                 .overlay {
                     if contrast == .increased {
-                        RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        RoundedRectangle(cornerRadius: SettingsMetrics.cardCornerRadius, style: .continuous)
                             .strokeBorder(SolidWindowPalette.cardBorder(scheme, contrast: contrast), lineWidth: 1)
                             .allowsHitTesting(false)
                     }
                 }
                 if !section.footer.isEmpty {
-                    section.footer.font(.system(size: 14)).foregroundStyle(ThemeColor.kTextSubtlest)
+                    section.footer
+                        .font(.system(size: SettingsMetrics.rowSubtitleSize))
+                        .foregroundStyle(ThemeColor.kTextSubtlest)
                 }
             }
         }
@@ -856,7 +861,7 @@ struct SettingsCheckbox: NSViewRepresentable {
     final class Coordinator: NSObject {
         var isOn: Binding<Bool>
         init(isOn: Binding<Bool>) { self.isOn = isOn }
-        @objc func toggle(_ sender: NSButton) { isOn.wrappedValue = sender.state == .on }
+        @MainActor @objc func toggle(_ sender: NSButton) { isOn.wrappedValue = sender.state == .on }
     }
 }
 

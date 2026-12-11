@@ -97,20 +97,27 @@ def check_no_trailing_chinese_period(root: Path) -> list[str]:
 def check_plugin_settings_isolation(root: Path) -> list[str]:
     """Rule E3: Plugin settings UI only manages host install/config/toggle APIs, never executes plugins/CLI directly."""
     errors: list[str] = []
-    path = root / 'App/Sources/PluginSettings.swift'
-    if not path.exists():
+    candidates: list[Path] = []
+    legacy = root / 'App/Sources/PluginSettings.swift'
+    if legacy.exists():
+        candidates.append(legacy)
+    settings_dir = root / 'App/Sources/Settings'
+    if settings_dir.exists():
+        candidates.extend(sorted(settings_dir.rglob('*Plugin*Settings*.swift')))
+    if not candidates:
         return errors
-    source = strip_swift_line_comments(path.read_text(encoding='utf-8'))
     forbidden = [
         (re.compile(r'\bProcess\s*\('), 'direct Process execution'),
         (re.compile(r'\bexecuteTool\b'), 'direct tool execution'),
         (re.compile(r'\bcli_execute\b'), 'direct CLI execution'),
         (re.compile(r'plugin-runner\.mjs'), 'direct plugin-runner.mjs invocation'),
     ]
-    for pattern, label in forbidden:
-        for match in pattern.finditer(source):
-            line = source.count('\n', 0, match.start()) + 1
-            errors.append(f'{path.relative_to(root)}:{line}: PluginSettings must not perform {label}')
+    for path in candidates:
+        source = strip_swift_line_comments(path.read_text(encoding='utf-8'))
+        for pattern, label in forbidden:
+            for match in pattern.finditer(source):
+                line = source.count('\n', 0, match.start()) + 1
+                errors.append(f'{path.relative_to(root)}:{line}: PluginSettings must not perform {label}')
     return errors
 
 
@@ -120,7 +127,7 @@ def check_glass_surface_invariants(root: Path) -> list[str]:
     app_sources = root / 'App/Sources'
     if not app_sources.exists():
         return errors
-    for path in sorted(app_sources.glob('*.swift')):
+    for path in sorted(app_sources.rglob('*.swift')):
         source = strip_swift_line_comments(path.read_text(encoding='utf-8'))
         if path.name != 'SurfaceWindow.swift':
             for match in re.finditer(r'\bNSGlassEffectView\s*\(', source):
@@ -290,6 +297,7 @@ COLOR_RAW_ALLOWLIST_FILES = {
 COLOR_RAW_ALLOWLIST_BLOCKS: dict[str, tuple[re.Pattern[str], ...]] = {
     'ChatMarkdownView.swift': (re.compile(r'\bprivate\s+enum\s+ChatSyntaxPalette\b'),),
     'AgentSettingsView.swift': (re.compile(r'\bvar\s+fallbackBaseColors\s*:\s*\[Color\]'),),
+    'AgentIdentityCards.swift': (re.compile(r'\bvar\s+fallbackBaseColors\s*:\s*\[Color\]'),),
     'ContentPreviewWindow.swift': (re.compile(r'\bprivate\s+static\s+func\s+dynamic\s*\(\s*_\s+light\s*:\s*UInt32'),),
 }
 
@@ -367,7 +375,7 @@ def check_color_token_discipline(root: Path) -> list[str]:
                 line = source.count('\n', 0, match.start()) + 1
                 errors.append(f'{rel}:{line}: {label} is forbidden')
 
-        if path.name not in SETTINGS_PALETTE_ALLOWED_FILES:
+        if path.name not in SETTINGS_PALETTE_ALLOWED_FILES and 'Settings' not in rel.parts:
             for match in settings_palette_re.finditer(source):
                 line = source.count('\n', 0, match.start()) + 1
                 errors.append(

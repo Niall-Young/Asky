@@ -116,6 +116,11 @@ enum SettingsRegression {
                     try await assertOutsideClickDismissal(model)
                     exit(0)
                 }
+                if CommandLine.arguments.contains("--architecture") {
+                    defer { try? FileManager.default.removeItem(at: root) }
+                    try await assertSettingsArchitecture(model)
+                    exit(0)
+                }
                 if CommandLine.arguments.contains("--subpage-stack") {
                     defer { try? FileManager.default.removeItem(at: root) }
                     try await assertSubpageStackTransitions(model)
@@ -2258,10 +2263,10 @@ enum SettingsRegression {
         precondition(window.title == "\(SettingsPage.data.title)\(suffix)",
                      "Level 1 title mismatch: \(window.title)")
 
-        // Level 1 -> Level 2 (记忆 card on right side of AgentIdentityCardsRow)
-        let detailOriginX: CGFloat = 220
+        // Level 1 -> Level 2 (记忆 card is the middle card of AgentIdentityCardsRow)
+        let detailOriginX: CGFloat = SettingsMetrics.sidebarWidth
         let detailWidth = window.contentLayoutRect.width - detailOriginX
-        clickWindowPoint(x: detailOriginX + detailWidth * 0.72, yFromTop: 150)
+        clickWindowPoint(x: detailOriginX + detailWidth * 0.50, yFromTop: 150)
         try await Task.sleep(for: .milliseconds(350))
         precondition(window.title == "\(NSLocalizedString("记忆", comment: ""))\(suffix)",
                      "Level 2 title mismatch: \(window.title)")
@@ -2276,8 +2281,8 @@ enum SettingsRegression {
                      "Level 3 title mismatch: \(window.title)")
         try capture("l3-settled")
 
-        // Level 3 -> Level 2 (back button in 52pt header at x = 220 + 20 + 13 = 253, y = 26)
-        clickWindowPoint(x: detailOriginX + 33, yFromTop: 26)
+        // Level 3 -> Level 2 (back button in 52pt header at leading 16 + half of 26 = 29, y = 26)
+        clickWindowPoint(x: detailOriginX + 29, yFromTop: 26)
         try await Task.sleep(for: .milliseconds(75))
         try capture("l3-to-l2-mid")
         try await Task.sleep(for: .milliseconds(300))
@@ -2285,12 +2290,116 @@ enum SettingsRegression {
                      "Pop to Level 2 title mismatch: \(window.title)")
 
         // Level 2 -> Level 1 (back button)
-        clickWindowPoint(x: detailOriginX + 33, yFromTop: 26)
+        clickWindowPoint(x: detailOriginX + 29, yFromTop: 26)
         try await Task.sleep(for: .milliseconds(350))
         precondition(window.title == "\(SettingsPage.data.title)\(suffix)",
                      "Pop to Level 1 title mismatch: \(window.title)")
 
         print("Settings multi-level subpage stack transitions regression passed")
+    }
+
+    private static func assertSettingsArchitecture(_ model: AppModel) async throws {
+        // 1. Sidebar structure: 8 tabs across 3 groups
+        let allGroupedTabs = SettingsSidebarGroup.allCases.flatMap(\.tabs)
+        precondition(allGroupedTabs.count == 8 && Set(allGroupedTabs).count == 8,
+                     "Sidebar must contain exactly 8 unique top-level tabs")
+        precondition(Set(allGroupedTabs) == Set(SettingsTab.allCases),
+                     "Every SettingsTab must appear in a sidebar group")
+
+        // 2. Router deep links & legacy compatibility
+        let router = model.settingsRouter
+        model.settingsTab = "windows"
+        precondition(router.selectedTab == .extensions && router.extensionPath == [.module(.windows)],
+                     "Legacy 'windows' tab must route into Extensions -> Window Management")
+        model.settingsTab = "mcp"
+        precondition(router.selectedTab == .dataAndMCP && router.dataAndMCPSection == .mcp,
+                     "Legacy 'mcp' tab must route into Data & Connections -> MCP")
+        model.settingsTab = "aliases"
+        precondition(router.selectedTab == .extensions && router.extensionPath == [.module(.commands)] && router.commandsTab == .app,
+                     "Legacy 'aliases' tab must route into Extensions -> Commands & Aliases (Apps)")
+        model.editCommand("go")
+        precondition(router.selectedTab == .extensions && router.extensionPath == [.module(.commands)] && router.commandsTab == .builtIn,
+                     "editCommand('go') must route into Built-in commands tab")
+        model.openSettings(.data, agentRoute: .soul)
+        precondition(router.selectedTab == .agent && router.pendingAgentRoute == .soul,
+                     "openSettings(.data, agentRoute: .soul) must route to Agent + Soul")
+        router.selectTab(.extensions)
+        precondition(router.selectedTab == .extensions && router.extensionPath.isEmpty,
+                     "Selecting Extensions tab must show Hub root")
+
+        // 3. Global Settings Search (Chinese, English, Pinyin)
+        let windowResults = SettingsSearchIndex.search("分屏", app: model)
+        precondition(windowResults.contains(where: { $0.id == "windows-commands" }),
+                     "Chinese search '分屏' must surface Window Tiling Commands")
+        let pinyinResults = SettingsSearchIndex.search("chuangkou", app: model)
+        precondition(pinyinResults.contains(where: { $0.id == "ext-windows" || $0.id == "windows-options" }),
+                     "Pinyin search 'chuangkou' must match Window Management")
+        let englishResults = SettingsSearchIndex.search("mcp", app: model)
+        precondition(englishResults.contains(where: { $0.id == "mcp-instances" }),
+                     "English search 'mcp' must surface External MCP")
+        let authorResults = SettingsSearchIndex.search("Niall", app: model)
+        precondition(authorResults.contains(where: { $0.id == "about-author" }),
+                     "Search 'Niall' must find merged About Author section")
+
+        // 4. Unified ShortcutCoordinator conflict checks (including window vs local bug fix)
+        model.preferences = SettingsPreferences()
+        model.preferences.windowManagementEnabled = true
+        let localCopy = model.preferences.shortcut(.copyFile)
+        let windowVsLocal = ShortcutCoordinator.conflictingTitle(
+            in: model.preferences,
+            for: .windowCommand(.leftHalf),
+            code: localCopy.code,
+            modifiers: localCopy.modifiers
+        )
+        precondition(windowVsLocal == NSLocalizedString(LocalShortcutAction.copyFile.title, comment: ""),
+                     "Window command shortcut must detect conflict with local shortcuts (got \(String(describing: windowVsLocal)))")
+        let globalVsLauncher = ShortcutCoordinator.conflictingTitle(
+            in: model.preferences,
+            for: .global(.agent),
+            code: model.preferences.hotKeyCode,
+            modifiers: model.preferences.hotKeyModifiers
+        )
+        precondition(globalVsLauncher == GlobalHotKeySlot.launcher.localizedTitle,
+                     "Global shortcut must detect conflict with launcher shortcut")
+
+        // 5. Unified CommandCoordinator validation
+        let cmdCoord = model.commandCoordinator
+        precondition(cmdCoord.launcherKeywordProblem("", excludingCommandID: "ai") != nil)
+        precondition(cmdCoord.launcherKeywordProblem("a b", excludingCommandID: "ai") != nil)
+        precondition(cmdCoord.launcherKeywordProblem(model.settings.terminalCommandKeyword, excludingCommandID: "ai") != nil)
+        precondition(cmdCoord.clipboardKeywordProblem("img", excludingCommandID: "text") != nil,
+                     "Clipboard namespace must reject duplicate clipboard command")
+        precondition(cmdCoord.clipboardKeywordProblem("ai", excludingCommandID: "text") == nil,
+                     "Clipboard namespace must stay isolated from launcher commands")
+
+        // 6. Live window render across all 8 tabs + Extensions drill-down + 2-level Window Commands
+        let window = SettingsWindow.make(app: model)
+        window.makeKeyAndOrderFront(nil)
+        defer { window.close() }
+        for appearance in ["light", "dark"] {
+            model.preferences.appearance = appearance
+            for tab in SettingsTab.allCases {
+                router.selectTab(tab)
+                try await Task.sleep(for: .milliseconds(60))
+                window.contentView?.layoutSubtreeIfNeeded()
+                precondition(window.title.hasPrefix(tab.title),
+                             "Window title '\(window.title)' must match active tab '\(tab.title)'")
+            }
+            for ext in SettingsExtensionID.allCases {
+                router.navigate(to: .extensionModule(ext))
+                try await Task.sleep(for: .milliseconds(60))
+                window.contentView?.layoutSubtreeIfNeeded()
+                precondition(window.title.hasPrefix(ext.title),
+                             "Window title '\(window.title)' must match extension '\(ext.title)'")
+            }
+            router.navigate(to: .extensionPath([.module(.windows), .windowTilingCommands]))
+            try await Task.sleep(for: .milliseconds(60))
+            window.contentView?.layoutSubtreeIfNeeded()
+            precondition(window.title.hasPrefix(NSLocalizedString("分屏指令与快捷键", comment: "")),
+                         "Level 2 window tiling subpage title mismatch: \(window.title)")
+        }
+
+        print("Settings architecture regression passed: 8-tab sidebar, router, global search, unified shortcut/command coordinators, and all live views")
     }
 
     private static func assertSettingsToasts() async throws {

@@ -73,8 +73,9 @@ struct AgentSettingsView: View {
     }
 
     private func consumePendingRoute() {
-        guard let route = app.pendingAgentSettingsRoute, app.settingsTab == SettingsPage.data.rawValue else { return }
-        app.pendingAgentSettingsRoute = nil
+        guard let route = app.settingsRouter.pendingAgentRoute,
+              app.settingsRouter.selectedTab == .agent else { return }
+        app.settingsRouter.pendingAgentRoute = nil
         path.removeAll()
         switch route {
         case .soul: openSoul()
@@ -110,11 +111,11 @@ struct AgentSettingsView: View {
             refreshCardMetadata()
             consumePendingRoute()
         }
-        .onChange(of: app.settingsTab) { _, _ in
+        .onChange(of: app.settingsRouter.selectedTab) { _, _ in
             path.removeAll()
             consumePendingRoute()
         }
-        .onChange(of: app.pendingAgentSettingsRoute) { _, _ in consumePendingRoute() }
+        .onChange(of: app.settingsRouter.pendingAgentRoute) { _, _ in consumePendingRoute() }
         .task(id: path.isEmpty) {
             guard path.isEmpty, !soulDateText.isEmpty else { return }
             do {
@@ -129,7 +130,7 @@ struct AgentSettingsView: View {
 
     private var rootView: some View {
         SettingsPageScaffold {
-            SettingsPageHeader(title: SettingsPage.data.title)
+            SettingsPageHeader(title: SettingsTab.agent.title)
         } content: {
             SettingsForm {
             AgentIdentityCardsRow(

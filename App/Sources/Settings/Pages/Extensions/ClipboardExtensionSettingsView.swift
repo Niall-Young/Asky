@@ -1,0 +1,85 @@
+import LocalStore
+import SwiftUI
+import Theme
+
+struct ClipboardExtensionSettingsView: View {
+    @Bindable var app: AppModel
+    let onBack: () -> Void
+    @FocusState private var focusedCommand: String?
+
+    var body: some View {
+        SettingsPageScaffold {
+            SettingsSubpageHeader(title: SettingsExtensionID.clipboard.title, onBack: onBack)
+        } content: {
+            SettingsForm {
+                Section(NSLocalizedString("剪贴板", comment: "")) {
+                    Toggle(NSLocalizedString("记录剪贴板历史", comment: ""), isOn: $app.settings.clipboardEnabled)
+                    LabeledContent(NSLocalizedString("历史保留时间", comment: "")) {
+                        HStack(spacing: 12) {
+                            SettingsChoice(selection: $app.settings.clipboardRetention, options: [
+                                (ClipboardRetention.eightHours, NSLocalizedString("8 小时", comment: "")),
+                                (ClipboardRetention.oneDay, NSLocalizedString("1 天", comment: "")),
+                                (ClipboardRetention.threeDays, NSLocalizedString("3 天", comment: "")),
+                                (ClipboardRetention.sevenDays, NSLocalizedString("7 天", comment: "")),
+                                (ClipboardRetention.thirtyDays, NSLocalizedString("30 天", comment: ""))
+                            ]).fixedSize()
+                            SettingsButton(NSLocalizedString("清空历史", comment: ""), role: .destructive) {
+                                do {
+                                    let files = try app.clipboardStore.clearAll()
+                                    ClipboardMonitor.removeFiles(files)
+                                    app.settingsToast.showSuccess(NSLocalizedString("已清空剪贴板历史", comment: ""))
+                                } catch {
+                                    app.settingsToast.showError(NSLocalizedString("无法清空剪贴板历史", tableName: "Clipboard", comment: ""))
+                                }
+                            }
+                        }
+                    }
+                    .settingsHighlightTarget("clipboard-history", router: app.settingsRouter)
+                }
+
+                Section(NSLocalizedString("搜索指令", comment: "")) {
+                    ForEach(AppModel.clipboardSearchCommands, id: \.id) { item in
+                        LabeledContent {
+                            SettingsKeywordField(
+                                placeholder: NSLocalizedString("触发指令", comment: ""),
+                                accessibilityLabel: NSLocalizedString("触发指令", comment: ""),
+                                identifier: "clipboard-command-keyword-" + item.id,
+                                initialValue: app.clipboardCommandKeyword(item.id),
+                                width: SettingsMetrics.keywordInputWidth,
+                                focus: $focusedCommand,
+                                focusValue: item.id,
+                                onCommit: { app.commandCoordinator.saveClipboardKeyword($0, for: item.id) },
+                                onReset: { app.commandCoordinator.resetClipboardKeyword(for: item.id) }
+                            )
+                        } label: {
+                            HStack(spacing: 10) {
+                                Toggle(NSLocalizedString(item.title, tableName: "Clipboard", comment: ""), isOn: Binding(
+                                    get: { app.isClipboardCommandEnabled(item.id) },
+                                    set: { enabled in
+                                        if enabled { app.preferences.disabledClipboardCommands.remove(item.id) }
+                                        else { app.preferences.disabledClipboardCommands.insert(item.id) }
+                                    }
+                                ))
+                                .toggleStyle(.checkbox)
+                                .labelsHidden()
+                                .accessibilityIdentifier("clipboard-command-enabled-" + item.id)
+                                LauncherFunctionIcon(kind: .clipboardCommand(item.id))
+                                    .accessibilityHidden(true)
+                                Text(NSLocalizedString(item.title, tableName: "Clipboard", comment: ""))
+                            }
+                        }
+                    }
+                }
+
+                Section(NSLocalizedString("隐私保护", comment: "")) {
+                    SettingsNavigationRow(
+                        NSLocalizedString("排除的应用 Bundle ID", comment: ""),
+                        value: String(format: NSLocalizedString("%d 项", comment: ""), app.settings.clipboardExcludedApps.count)
+                    ) {
+                        app.settingsRouter.extensionPath.append(.clipboardExcludedApps)
+                    }
+                }
+            }
+        }
+    }
+}

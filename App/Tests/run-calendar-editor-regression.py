@@ -25,7 +25,7 @@ for path in sorted((derived / "Build/Intermediates.noindex/GeneratedModuleMaps")
 for relative in ["swift-cmark/src/include", "swift-cmark/extensions/include"]:
     command += ["-I", str(derived / "SourcePackages/checkouts" / relative)]
 # Compile the actual shared UI components and their dependencies, just like the reply regression.
-for path in sorted((root / "App/Sources").glob("*.swift")):
+for path in sorted((root / "App/Sources").rglob("*.swift")):
     if path.stem != "AskyApp":
         command += [str(path)]
 command += [str(root / "App/Tests/CalendarEditorRegression.swift")]

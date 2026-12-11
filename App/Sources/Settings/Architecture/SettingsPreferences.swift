@@ -108,23 +108,9 @@ struct SettingsPreferences: Codable, Equatable, Sendable {
         windowCommandAliases[command.rawValue] ?? ""
     }
 
+    @MainActor
     func conflictingTitle(forWindowCommand command: WindowTilingCommandID, code: UInt32, modifiers: UInt32) -> String? {
-        let globals: [(UInt32, UInt32, String)] = [
-            (hotKeyCode, hotKeyModifiers, "唤起启动器"),
-            (windowSearchHotKeyCode, windowSearchHotKeyModifiers, "搜索窗口"),
-            (clipboardHotKeyCode, clipboardHotKeyModifiers, "打开剪贴板历史"),
-            (agentHotKeyCode, agentHotKeyModifiers, "打开 AI 对话"),
-        ]
-        if let match = globals.first(where: { $0.0 == code && $0.1 == modifiers }) {
-            return NSLocalizedString(match.2, comment: "")
-        }
-        for other in WindowTilingCommandID.allCases where other != command {
-            if let existing = windowCommandHotKeys[other.rawValue],
-               existing.code == code && existing.modifiers == modifiers {
-                return NSLocalizedString(WindowTilingCatalog.command(other).titleKey, comment: "")
-            }
-        }
-        return nil
+        ShortcutCoordinator.conflictingTitle(in: self, for: .windowCommand(command), code: code, modifiers: modifiers)
     }
 
     init() {}

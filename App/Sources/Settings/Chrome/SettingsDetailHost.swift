@@ -1,0 +1,46 @@
+import SwiftUI
+import Theme
+
+/// Unified Settings detail router: every top-level tab consistently owns its own `SettingsPageScaffold`
+/// (or `SettingsSubpageStack` of scaffolds), eliminating the previous double-switch special cases.
+struct SettingsView: View {
+    @Bindable var app: AppModel
+    @Environment(\.colorScheme) private var scheme
+    @Environment(SettingsSubpageChrome.self) private var chrome: SettingsSubpageChrome?
+
+    var body: some View {
+        Group {
+            switch app.settingsRouter.selectedTab {
+            case .general:
+                GeneralSettingsView(app: app)
+            case .extensions:
+                ExtensionsHubView(app: app)
+            case .shortcuts:
+                ShortcutsSettingsView(app: app)
+            case .model:
+                ModelSettingsView(app: app)
+            case .agent:
+                AgentSettingsView(app: app)
+            case .dataAndMCP:
+                DataAndMCPSettingsView(app: app)
+            case .permissions:
+                PermissionSettingsView(app: app)
+            case .about:
+                AboutSettingsView(app: app)
+            }
+        }
+        .toggleStyle(.settingsSwitch)
+        .tint(SettingsPalette.switchTint(scheme))
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .overlay(alignment: .topTrailing) {
+            if let chrome, chrome.onClose != nil {
+                SettingsWindowCloseButton {
+                    chrome.closeWindow()
+                }
+                .padding(.top, 10)
+                .padding(.trailing, 12)
+            }
+        }
+        .environment(app.settingsToast)
+    }
+}

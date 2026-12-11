@@ -39,7 +39,7 @@ struct SettingsNavigationRow<Leading: View>: View {
                         .foregroundStyle(enabled ? ThemeColor.kText.color(for: scheme) : ThemeColor.kTextSubtlest.color(for: scheme))
                     if let subtitle, !subtitle.isEmpty {
                         Text(subtitle)
-                            .font(.system(size: 14))
+                            .font(.system(size: SettingsMetrics.rowSubtitleSize))
                             .foregroundStyle(ThemeColor.kTextSubtlest)
                             .fixedSize(horizontal: false, vertical: true)
                     }
@@ -294,8 +294,8 @@ struct SettingsPageHeader: View {
                         .disabled(trailingAction.isDisabled)
                 }
             }
-            .padding(.leading, onBack == nil ? 20 : 14)
-            .padding(.trailing, 54)
+            .padding(.leading, onBack == nil ? SettingsMetrics.contentHorizontalPadding : 16)
+            .padding(.trailing, 56)
         }
         .frame(height: SettingsPageLayout.headerHeight)
     }
@@ -378,42 +378,6 @@ struct SettingsSubpageStack<Route: Hashable, Root: View, Detail: View>: View {
         .onChange(of: chrome?.resetCount ?? 0) { _, _ in
             if !path.isEmpty {
                 path.removeAll()
-            }
-        }
-    }
-}
-
-/// Container that hosts a root Settings page and smoothly slides into a sub-page
-/// (moving the header, back button, and content together as one cohesive unit).
-struct SettingsSubpageContainer<Route: Equatable, Root: View, Detail: View>: View {
-    @Binding var route: Route?
-    @ViewBuilder var root: () -> Root
-    @ViewBuilder var detail: (Route) -> Detail
-
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(SettingsSubpageChrome.self) private var chrome: SettingsSubpageChrome?
-
-    var body: some View {
-        ZStack {
-            if let activeRoute = route {
-                detail(activeRoute)
-                    .transition(reduceMotion ? .identity : .asymmetric(
-                        insertion: .move(edge: .trailing).combined(with: .opacity),
-                        removal: .move(edge: .trailing).combined(with: .opacity)
-                    ))
-            } else {
-                root()
-                    .transition(reduceMotion ? .identity : .asymmetric(
-                        insertion: .move(edge: .leading).combined(with: .opacity),
-                        removal: .move(edge: .leading).combined(with: .opacity)
-                    ))
-            }
-        }
-        .clipped()
-        .animation(reduceMotion ? nil : .easeOut(duration: 0.22), value: route)
-        .onChange(of: chrome?.resetCount ?? 0) { _, _ in
-            if route != nil {
-                route = nil
             }
         }
     }
