@@ -15,6 +15,7 @@ final class LauncherModel {
         QuicklinksLauncherDomain(),
         PluginsLauncherDomain(),
         WindowManagementLauncherDomain(),
+        MenuSearchLauncherDomain(),
         SnippetsLauncherDomain(),
         SystemActionsLauncherDomain(),
     ]
@@ -46,6 +47,17 @@ final class LauncherModel {
     var windowTerminationObserver: NSObjectProtocol?
     var windowSpaceObserver: NSObjectProtocol?
     var windowRefreshTask: Task<Void, Never>?
+    var menuSnapshot: ApplicationMenuSnapshot?
+    var menuSnapshotTask: Task<Void, Never>?
+    var menuSnapshotTargetPID: pid_t?
+    var menuSearchOpenedDirectly = false
+    @ObservationIgnored var menuAccessibilityChecker: @MainActor () -> Bool = { ToolService.isAccessibilityTrusted }
+    @ObservationIgnored var menuSnapshotLoader: @Sendable (pid_t) async throws -> ApplicationMenuSnapshot = { pid in
+        try await ToolService.applicationMenuSnapshot(for: pid)
+    }
+    @ObservationIgnored var menuItemExecutor: @MainActor (String, ApplicationMenuSnapshot) async throws -> Void = { id, snapshot in
+        try await ToolService.performApplicationMenuItem(id, in: snapshot)
+    }
     weak var behindLauncherOwnWindow: NSWindow?
     var behindLauncherExternalPID: pid_t?
     var snippetPasteTarget: ClipboardPasteTarget = .unavailable
@@ -295,6 +307,9 @@ final class LauncherModel {
         pluginText = ""
         windowSnapshot = nil
         stopObservingWindowTerminations()
+        cancelMenuSearchTask()
+        menuSnapshot = nil
+        menuSearchOpenedDirectly = false
         behindLauncherOwnWindow = nil
         behindLauncherExternalPID = nil
         folderStack = []
@@ -436,6 +451,7 @@ final class LauncherModel {
         if let scope = pluginScope { updatePluginScope(scope); return }
         if let folder = folderScope { searchFolder(folder); return }
         if filter == .windows { searchWindows(); return }
+        if filter == .menuItems { searchMenuItems(); return }
         if filter == .snippets { searchSnippets(); return }
         if filter == .calculatorHistory { searchCalculatorHistory(); return }
 
@@ -680,7 +696,7 @@ final class LauncherModel {
             closeActionsMenu()
         }
         if merged.isEmpty { closeActionsMenu() }
-        if filter != .all && filter != .windows { merged = Array(merged.prefix(filter.displayLimit)) }
+        if filter != .all && filter != .windows && filter != .menuItems { merged = Array(merged.prefix(filter.displayLimit)) }
         if results != merged { results = merged }
         selection = min(selection, max(0, results.count - 1))
     }

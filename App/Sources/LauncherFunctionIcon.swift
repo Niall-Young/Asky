@@ -17,7 +17,7 @@ enum ToolIconPalette {
 /// Built-in tools share a white MingCute glyph and a solid, circular-cornered tile.
 struct LauncherFunctionIcon: View {
     enum Kind {
-        case plugin, colorPicker, windowPreviousDisplay, windowNextDisplay, windowTiling(String), systemAction(String, SystemActionGroup), quickAction(String), clipboardImage, clipboardVideo, clipboardText, clipboardSource, snippets, bookmark, link, quickLinks, quit, conversion, tabs, windows, ai, calculator, files, applications, shortcuts
+        case plugin, colorPicker, windowPreviousDisplay, windowNextDisplay, windowTiling(String), systemAction(String, SystemActionGroup), quickAction(String), clipboardImage, clipboardVideo, clipboardText, clipboardSource, snippets, bookmark, link, quickLinks, quit, conversion, tabs, windows, menuItems, ai, calculator, files, applications, shortcuts
 
         static func clipboardCommand(_ id: String) -> Self {
             switch id {
@@ -37,6 +37,7 @@ struct LauncherFunctionIcon: View {
             case "windowNextDisplay": .windowNextDisplay
             case "calculatorHistory": .calculator
             case "windows": .windows
+            case "menuItems": .menuItems
             case "tabs": .tabs
             case "bookmark": .bookmark
             case "link": .link
@@ -69,6 +70,7 @@ struct LauncherFunctionIcon: View {
             case .quit: "power"
             case .conversion: "arrow.left.arrow.right"
             case .tabs, .windows: "layout_4_line"
+            case .menuItems: "line.2.horizontal"
             case .ai: "sparkles"
             case .calculator: "equal.square"
             case .files: "folder"
@@ -103,6 +105,7 @@ struct LauncherFunctionIcon: View {
             case .applications: ToolIconPalette.blue
             case .tabs: ToolIconPalette.purple
             case .windows: ToolIconPalette.indigo
+            case .menuItems: ToolIconPalette.blue
             case .shortcuts: ToolIconPalette.pink
             case .files: ToolIconPalette.orange
             case .ai, .quickAction: ToolIconPalette.purple

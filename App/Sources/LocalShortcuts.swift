@@ -146,6 +146,9 @@ extension SettingsPreferences {
         if let quickActionsHotKey, quickActionsHotKey.hasSameKeys(as: shortcut) {
             return NSLocalizedString("AI 快捷动作", comment: "")
         }
+        if let menuSearchHotKey, menuSearchHotKey.hasSameKeys(as: shortcut) {
+            return NSLocalizedString("搜索应用菜单", comment: "")
+        }
         if windowManagementEnabled {
             for command in WindowTilingCommandID.allCases {
                 if let bound = windowCommandHotKeys[command.rawValue], bound.hasSameKeys(as: shortcut) {

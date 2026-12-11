@@ -68,6 +68,8 @@ struct SettingsPreferences: Codable, Equatable, Sendable {
     /// Global selected-text AI Quick Actions (hotkey defaults to unset to avoid conflicting with existing bindings).
     var quickActionsEnabled = true
     var quickActionsHotKey: LauncherActionShortcut? = nil
+    /// Optional global hotkey for foreground Application Menu Search (defaults to unset).
+    var menuSearchHotKey: LauncherActionShortcut? = nil
     var quickActionsAllowClipboardFallback = false
     var disabledBuiltInQuickActions: Set<String> = []
     var customQuickActions: [QuickActionDefinition] = []
@@ -245,6 +247,7 @@ struct SettingsPreferences: Codable, Equatable, Sendable {
         systemActionAliases = try c.decodeIfPresent([String: String].self, forKey: .systemActionAliases) ?? [:]
         quickActionsEnabled = try c.decodeIfPresent(Bool.self, forKey: .quickActionsEnabled) ?? d.quickActionsEnabled
         quickActionsHotKey = try c.decodeIfPresent(LauncherActionShortcut.self, forKey: .quickActionsHotKey) ?? d.quickActionsHotKey
+        menuSearchHotKey = try c.decodeIfPresent(LauncherActionShortcut.self, forKey: .menuSearchHotKey) ?? d.menuSearchHotKey
         quickActionsAllowClipboardFallback = try c.decodeIfPresent(Bool.self, forKey: .quickActionsAllowClipboardFallback) ?? d.quickActionsAllowClipboardFallback
         disabledBuiltInQuickActions = try c.decodeIfPresent(Set<String>.self, forKey: .disabledBuiltInQuickActions) ?? []
         customQuickActions = try c.decodeIfPresent([QuickActionDefinition].self, forKey: .customQuickActions) ?? []

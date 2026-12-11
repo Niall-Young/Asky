@@ -24,6 +24,11 @@ extension LauncherModel {
         folderText = ""
         lastSearchedFolder = nil
         windowSnapshot = nil
+        if value != .menuItems {
+            cancelMenuSearchTask()
+            menuSnapshot = nil
+            menuSearchOpenedDirectly = false
+        }
         filter = value
         filterText = text
         if value == .all { inputState.replaceRawQuery(text, keywords: app.keywords, bookmarksEnabled: canSearchBookmarks) }
@@ -132,6 +137,9 @@ extension LauncherModel {
 
     func keyword(for result: SearchResult) -> String? {
         guard result.source == .keyword else { return nil }
+        if result.target.kind == "application-menu-item" || result.target.kind == "application-menu-permission" {
+            return nil
+        }
         if result.target.kind == "snippet" {
             let keyword = app.snippets.first(where: { $0.id == result.target.identifier })?.normalizedKeyword ?? ""
             return keyword.isEmpty ? nil : keyword

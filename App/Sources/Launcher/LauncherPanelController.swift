@@ -117,7 +117,7 @@ final class LauncherController {
         panel.onEscape = { [weak self] in
             guard let self else { return }
             if self.model.isActionsMenuPresented { self.model.closeActionsMenu() }
-            else if self.model.isWindowSearch { self.hide() }
+            else if self.model.isWindowSearch || (self.model.isMenuSearch && self.model.menuSearchOpenedDirectly) { self.hide() }
             else if self.model.hasScope { self.model.leaveCommand() }
             else { self.hide() }
         }
@@ -176,7 +176,7 @@ final class LauncherController {
 
     func toggle() {
         if isVisible {
-            if model.isWindowSearch {
+            if model.isWindowSearch || (model.isMenuSearch && model.menuSearchOpenedDirectly) {
                 hide()
                 show()
             } else {
@@ -210,6 +210,29 @@ final class LauncherController {
         show(on: targetScreen, windowSearch: true)
     }
 
+    func toggleMenuSearch() {
+        if isVisible && model.isMenuSearch {
+            hide()
+        } else {
+            showMenuSearch()
+        }
+    }
+
+    func showMenuSearch(on targetScreen: NSScreen? = nil) {
+        if panel.isVisible {
+            if !model.isMenuSearch {
+                model.enterMenuSearch(directly: true)
+                presentation.hasExpanded = true
+            }
+            if let searchField, searchField.window === panel {
+                panel.makeFirstResponder(searchField)
+            }
+            panel.makeKeyAndOrderFront(nil)
+            return
+        }
+        show(on: targetScreen, menuSearch: true)
+    }
+
     private func previewAction(for event: NSEvent) -> LauncherAction? {
         guard model.actionPreferences.shortcut(.launcherPreview).matches(event),
               (panel.firstResponder as? NSTextView)?.hasMarkedText() != true else { return nil }
@@ -222,7 +245,7 @@ final class LauncherController {
         return true
     }
 
-    func show(on targetScreen: NSScreen? = nil, windowSearch: Bool = false) {
+    func show(on targetScreen: NSScreen? = nil, windowSearch: Bool = false, menuSearch: Bool = false) {
         LauncherPresentationTrace.record("show-request", panel: panel)
         let isFirstOpen = hosting == nil
         WindowDiagnostics.shared.record("launcher-show-start", window: panel, includeEvent: true, extra: [
@@ -240,7 +263,7 @@ final class LauncherController {
         }
         model.capturePasteTarget(ClipboardPasteTarget.capture())
         model.recordBehindLauncherTarget(ownWindow: behindOwnWindow, externalPID: ToolService.frontmostExternalApplicationPID())
-        if !windowSearch { model.rebuildProviders() }
+        if !windowSearch && !menuSearch { model.rebuildProviders() }
         let screen = targetScreen ?? NSScreen.screens.first { $0.frame.contains(NSEvent.mouseLocation) } ?? NSScreen.main
         if let f = screen?.visibleFrame {
             availableShellHeight = min(LauncherLayout.expandedHeight, floor(f.height * (1 - LauncherLayout.topInsetFraction) - LauncherLayout.bottomClearance))
@@ -252,8 +275,9 @@ final class LauncherController {
                              y: (f.maxY - f.height * LauncherLayout.topInsetFraction).rounded())
         }
         // Every show is a fresh content session, but keeps the same glass and input.
-        let startsExpanded = windowSearch || model.launcherWindowMode == .expanded
+        let startsExpanded = windowSearch || menuSearch || model.launcherWindowMode == .expanded
         if windowSearch { model.enterWindowSearch() }
+        else if menuSearch { model.enterMenuSearch(directly: true) }
         else { model.prepareForPresentation() }
         presentation.sessionID = UUID()
         presentation.maxShellHeight = availableShellHeight

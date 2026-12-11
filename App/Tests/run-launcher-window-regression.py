@@ -35,12 +35,14 @@ if "--window-search" in sys.argv:
     test_source = "WindowSearchRegression.swift"
 if "--window-search-live" in sys.argv:
     test_source = "WindowSearchLiveRegression.swift"
+if "--menu-search" in sys.argv:
+    test_source = "MenuSearchRegression.swift"
 command += [str(root / "App/Tests" / test_source)]
 command += [str(path) for path in sorted(products.glob("*.o"))]
 artifacts = derived_data / "LauncherRegression" if "ASKY_DERIVED_DATA" in os.environ else root / "build"
 artifacts.mkdir(parents=True, exist_ok=True)
 binary = artifacts / "launcher-window-regression"
-command += ["-lsqlite3", "-o", str(binary)]
+command += ["-lsqlite3", "-lcurl", "-lxml2", "-o", str(binary)]
 environment = os.environ.copy()
 environment.setdefault("DEVELOPER_DIR", "/Applications/Xcode.app/Contents/Developer")
 sdk = subprocess.check_output(["xcrun", "--sdk", "macosx", "--show-sdk-path"], env=environment, text=True).strip()

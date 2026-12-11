@@ -111,6 +111,14 @@ enum SettingsSearchIndex {
             keywords: [app.preferences.quickActionsHotKey?.label ?? "", "AI", "快捷动作", "翻译", "润色", "quick actions", "hotkey", "shortcut"].filter { !$0.isEmpty },
             destination: .tab(.shortcuts, highlightID: "hotkey-global-quickActions")
         ))
+        items.append(SettingsSearchItem(
+            id: "hotkey-global-menuSearch",
+            title: loc("搜索应用菜单"),
+            breadcrumb: "\(shortcutCrumb) › \(loc("全局快捷键"))",
+            iconAsset: SettingsTab.shortcuts.iconAsset,
+            keywords: [app.preferences.menuSearchHotKey?.label ?? "", "菜单", "应用菜单", "菜单栏", "menu", "menu search", "hotkey", "shortcut"].filter { !$0.isEmpty },
+            destination: .tab(.shortcuts, highlightID: "hotkey-global-menuSearch")
+        ))
         for action in LocalShortcutAction.allCases where action.isConfigurable {
             items.append(SettingsSearchItem(
                 id: "hotkey-local-\(action.rawValue)",

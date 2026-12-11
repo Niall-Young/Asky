@@ -1,0 +1,888 @@
+import AppKit
+import ApplicationServices
+import Carbon.HIToolbox
+import Contracts
+
+public enum ApplicationMenuSearchError: Error, Equatable, Sendable {
+    case accessibility
+    case unavailable
+    case actionFailed
+}
+
+/// Bounds for Accessibility menu-tree traversal so oversized menus (History, Bookmarks, Fonts)
+/// never stall or starve sibling top-level menus.
+public struct ApplicationMenuTraversalLimits: Sendable, Equatable {
+    public let maxDepth: Int
+    public let maxNodes: Int
+    public let maxItems: Int
+    public let maxChildrenPerMenu: Int
+    public let messagingTimeout: Float
+
+    public init(
+        maxDepth: Int = 5,
+        maxNodes: Int = 1200,
+        maxItems: Int = 800,
+        maxChildrenPerMenu: Int = 150,
+        messagingTimeout: Float = 0.25
+    ) {
+        self.maxDepth = max(1, maxDepth)
+        self.maxNodes = max(1, maxNodes)
+        self.maxItems = max(1, maxItems)
+        self.maxChildrenPerMenu = max(1, maxChildrenPerMenu)
+        self.messagingTimeout = max(0.05, messagingTimeout)
+    }
+
+    public static let `default` = ApplicationMenuTraversalLimits()
+}
+
+/// Raw Accessibility shortcut attributes attached to an `AXMenuItem`.
+public struct ApplicationMenuShortcutSpec: Sendable, Equatable {
+    public let cmdChar: String?
+    public let modifiers: Int?
+    public let virtualKey: Int?
+    public let glyph: Int?
+
+    public init(
+        cmdChar: String? = nil,
+        modifiers: Int? = nil,
+        virtualKey: Int? = nil,
+        glyph: Int? = nil
+    ) {
+        self.cmdChar = cmdChar
+        self.modifiers = modifiers
+        self.virtualKey = virtualKey
+        self.glyph = glyph
+    }
+}
+
+/// Formats macOS Accessibility menu-item shortcut attributes into display symbols (e.g. `⇧⌘E`).
+///
+/// `kAXMenuItemCmdModifiersAttribute` uses Carbon Menu Manager bitmasks where Command (`⌘`)
+/// is implicit unless bit 3 (`kMenuNoCommandModifier = 8`) is set.
+public enum ApplicationMenuShortcutFormatter {
+    public static let shiftModifierMask = 1 << 0       // kMenuShiftModifier
+    public static let optionModifierMask = 1 << 1      // kMenuOptionModifier
+    public static let controlModifierMask = 1 << 2     // kMenuControlModifier
+    public static let noCommandModifierMask = 1 << 3   // kMenuNoCommandModifier
+
+    public static func format(_ spec: ApplicationMenuShortcutSpec?) -> String? {
+        guard let spec else { return nil }
+        guard let key = resolveKey(spec) else { return nil }
+        let mask = spec.modifiers ?? 0
+        var prefix = ""
+        if (mask & controlModifierMask) != 0 { prefix.append("⌃") }
+        if (mask & optionModifierMask) != 0 { prefix.append("⌥") }
+        if (mask & shiftModifierMask) != 0 { prefix.append("⇧") }
+        if (mask & noCommandModifierMask) == 0 { prefix.append("⌘") }
+        return prefix + key
+    }
+
+    private static func resolveKey(_ spec: ApplicationMenuShortcutSpec) -> String? {
+        if let glyph = spec.glyph, glyph > 0, let mapped = glyphSymbol(glyph) {
+            return mapped
+        }
+        if let rawChar = spec.cmdChar, !rawChar.isEmpty, let mapped = commandCharSymbol(rawChar) {
+            return mapped
+        }
+        if let virtualKey = spec.virtualKey, virtualKey > 0, let mapped = virtualKeySymbol(virtualKey) {
+            return mapped
+        }
+        return nil
+    }
+
+    private static func glyphSymbol(_ glyph: Int) -> String? {
+        switch glyph {
+        case 0x02: "⇥"       // kMenuTabRightGlyph
+        case 0x03: "⇤"       // kMenuTabLeftGlyph
+        case 0x04: "⌤"       // kMenuEnterGlyph
+        case 0x09: "Space"   // kMenuSpaceGlyph
+        case 0x0A: "⌦"       // kMenuDeleteRightGlyph
+        case 0x0B, 0x0C, 0x0D: "↩" // kMenuReturnGlyph / R2L / Nonmarking
+        case 0x17: "⌫"       // kMenuDeleteLeftGlyph
+        case 0x1B: "⎋"       // kMenuEscapeGlyph
+        case 0x1C: "⌧"       // kMenuClearGlyph
+        case 0x62: "⇞"       // kMenuPageUpGlyph
+        case 0x64: "←"       // kMenuLeftArrowGlyph
+        case 0x65: "→"       // kMenuRightArrowGlyph
+        case 0x66: "↖"       // kMenuNorthwestArrowGlyph
+        case 0x68: "↑"       // kMenuUpArrowGlyph
+        case 0x69: "↘"       // kMenuSoutheastArrowGlyph
+        case 0x6A: "↓"       // kMenuDownArrowGlyph
+        case 0x6B: "⇟"       // kMenuPageDownGlyph
+        case 0x6F...0x7A: "F\(glyph - 0x6E)" // kMenuF1Glyph...kMenuF12Glyph
+        case 0x87...0x89: "F\(glyph - 0x87 + 13)" // kMenuF13Glyph...kMenuF15Glyph
+        default: nil
+        }
+    }
+
+    private static func commandCharSymbol(_ raw: String) -> String? {
+        switch raw {
+        case "\r", "\n": return "↩"
+        case "\t": return "⇥"
+        case "\u{08}", "\u{7F}": return "⌫"
+        case "\u{1B}": return "⎋"
+        case " ": return "Space"
+        case "\u{F700}": return "↑"
+        case "\u{F701}": return "↓"
+        case "\u{F702}": return "←"
+        case "\u{F703}": return "→"
+        case "\u{F728}": return "⌦"
+        case "\u{F729}": return "↖"
+        case "\u{F72B}": return "↘"
+        case "\u{F72C}": return "⇞"
+        case "\u{F72D}": return "⇟"
+        default: break
+        }
+        if let scalar = raw.unicodeScalars.first, raw.unicodeScalars.count == 1 {
+            if (0xF704...0xF712).contains(scalar.value) {
+                return "F\(scalar.value - 0xF704 + 1)"
+            }
+            if scalar.value < 0x20 || scalar.value == 0x7F {
+                return nil
+            }
+        }
+        let trimmed = raw.trimmingCharacters(in: .controlCharacters.union(.newlines))
+        guard !trimmed.isEmpty else { return nil }
+        return trimmed.uppercased()
+    }
+
+    private static func virtualKeySymbol(_ code: Int) -> String? {
+        switch code {
+        case kVK_Return, kVK_ANSI_KeypadEnter: "↩"
+        case kVK_Tab: "⇥"
+        case kVK_Space: "Space"
+        case kVK_Delete: "⌫"
+        case kVK_ForwardDelete: "⌦"
+        case kVK_Escape: "⎋"
+        case kVK_LeftArrow: "←"
+        case kVK_RightArrow: "→"
+        case kVK_DownArrow: "↓"
+        case kVK_UpArrow: "↑"
+        case kVK_Home: "↖"
+        case kVK_End: "↘"
+        case kVK_PageUp: "⇞"
+        case kVK_PageDown: "⇟"
+        case kVK_F1: "F1"
+        case kVK_F2: "F2"
+        case kVK_F3: "F3"
+        case kVK_F4: "F4"
+        case kVK_F5: "F5"
+        case kVK_F6: "F6"
+        case kVK_F7: "F7"
+        case kVK_F8: "F8"
+        case kVK_F9: "F9"
+        case kVK_F10: "F10"
+        case kVK_F11: "F11"
+        case kVK_F12: "F12"
+        default: nil
+        }
+    }
+}
+
+/// Shared filtering rules for live AX menu traversal and pure unit-test trees.
+public enum ApplicationMenuFilter {
+    private static let appleMenuTitles: Set<String> = ["apple", "", "\u{F8FF}"]
+
+    private static let dangerousAppleMenuExact: Set<String> = [
+        // English
+        "shut down", "restart", "sleep", "lock screen",
+        // Simplified & Traditional Chinese
+        "关机", "關機", "重新启动", "重新啟動", "睡眠", "锁定屏幕", "鎖定螢幕",
+        // Japanese
+        "システム終了", "再起動", "スリープ", "画面をロック",
+        // Korean
+        "시스템 종료", "재시동", "잠자기", "화면 잠금",
+        // Spanish / French / Portuguese
+        "apagar", "reiniciar", "reposo", "bloquear pantalla",
+        "éteindre", "redémarrer", "suspendre", "verrouiller l'écran", "verrouiller l’écran",
+        "desligar", "repouso", "bloquear tela",
+    ]
+
+    private static let dangerousAppleMenuPrefixes: [String] = [
+        "log out", "force quit",
+        "退出登录", "登出", "强制退出", "強制結束",
+        "ログアウト", "強制終了",
+        "로그아웃", "강제 종료",
+        "cerrar sesión", "forzar salida",
+        "fermer la session", "forcer à quitter",
+        "finalizar sessão", "forçar encerramento",
+    ]
+
+    public static func isAppleMenu(title: String) -> Bool {
+        appleMenuTitles.contains(title.trimmingCharacters(in: .whitespacesAndNewlines).lowercased())
+    }
+
+    public static func isDangerousAppleMenuItem(_ title: String) -> Bool {
+        let normalized = normalizeTitleForComparison(title)
+        guard !normalized.isEmpty else { return false }
+        if dangerousAppleMenuExact.contains(normalized) { return true }
+        return dangerousAppleMenuPrefixes.contains { normalized.hasPrefix($0) }
+    }
+
+    public static func isSeparator(title: String, subrole: String? = nil, roleDescription: String? = nil) -> Bool {
+        if subrole == "AXMenuItemSeparator" { return true }
+        if let desc = roleDescription?.lowercased(), desc == "separator" { return true }
+        let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty || trimmed == "-"
+    }
+
+    static func normalizeTitleForComparison(_ title: String) -> String {
+        var value = title.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        while value.hasSuffix("…") {
+            value.removeLast()
+        }
+        while value.hasSuffix("...") {
+            value.removeLast(3)
+        }
+        return value.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+}
+
+/// Value-type menu tree node used to unit-test menu flattening, filtering, and limit truncation
+/// without requiring live Accessibility permissions.
+public struct ApplicationMenuNode: Sendable, Equatable {
+    public let id: String
+    public let title: String
+    public let role: String
+    public let subrole: String?
+    public let isEnabled: Bool
+    public let isSeparator: Bool
+    public let shortcut: ApplicationMenuShortcutSpec?
+    public let hasSubmenu: Bool
+    public let children: [ApplicationMenuNode]
+
+    public init(
+        id: String = UUID().uuidString,
+        title: String,
+        role: String = kAXMenuItemRole as String,
+        subrole: String? = nil,
+        isEnabled: Bool = true,
+        isSeparator: Bool = false,
+        shortcut: ApplicationMenuShortcutSpec? = nil,
+        hasSubmenu: Bool? = nil,
+        children: [ApplicationMenuNode] = []
+    ) {
+        self.id = id
+        self.title = title
+        self.role = role
+        self.subrole = subrole
+        self.isEnabled = isEnabled
+        self.isSeparator = isSeparator
+        self.shortcut = shortcut
+        self.hasSubmenu = hasSubmenu ?? !children.isEmpty
+        self.children = children
+    }
+}
+
+public enum ApplicationMenuTreeFlattener {
+    public struct Result: Sendable, Equatable {
+        public let entries: [ApplicationMenuSnapshot.Entry]
+        public let isTruncated: Bool
+    }
+
+    public static func flatten(
+        topLevelMenus: [ApplicationMenuNode],
+        applicationName: String,
+        applicationPath: String,
+        processIdentifier: pid_t = 0,
+        limits: ApplicationMenuTraversalLimits = .default,
+        isCancelled: () -> Bool = { false }
+    ) -> Result {
+        var entries: [ApplicationMenuSnapshot.Entry] = []
+        var visitedNodes = 0
+        var isTruncated = false
+
+        func walk(
+            items: [ApplicationMenuNode],
+            path: [String],
+            depth: Int,
+            inAppleMenu: Bool
+        ) {
+            if isCancelled() { return }
+            if items.count > limits.maxChildrenPerMenu {
+                isTruncated = true
+            }
+            for node in items.prefix(limits.maxChildrenPerMenu) {
+                if isCancelled() { return }
+                if visitedNodes >= limits.maxNodes || entries.count >= limits.maxItems {
+                    isTruncated = true
+                    return
+                }
+                visitedNodes += 1
+                guard node.role == (kAXMenuItemRole as String) else { continue }
+                guard node.isEnabled else { continue }
+                let trimmedTitle = node.title.trimmingCharacters(in: .whitespacesAndNewlines)
+                if node.isSeparator || ApplicationMenuFilter.isSeparator(title: trimmedTitle, subrole: node.subrole) {
+                    continue
+                }
+                if node.hasSubmenu {
+                    if depth >= limits.maxDepth {
+                        isTruncated = true
+                        continue
+                    }
+                    walk(items: node.children, path: path + [trimmedTitle], depth: depth + 1, inAppleMenu: inAppleMenu)
+                    continue
+                }
+                if inAppleMenu && ApplicationMenuFilter.isDangerousAppleMenuItem(trimmedTitle) {
+                    continue
+                }
+                entries.append(ApplicationMenuSnapshot.Entry(
+                    id: node.id,
+                    title: trimmedTitle,
+                    path: path,
+                    shortcut: ApplicationMenuShortcutFormatter.format(node.shortcut),
+                    applicationName: applicationName,
+                    applicationPath: applicationPath,
+                    processIdentifier: processIdentifier
+                ))
+            }
+        }
+
+        for menuBarItem in topLevelMenus {
+            if isCancelled() { break }
+            if visitedNodes >= limits.maxNodes || entries.count >= limits.maxItems {
+                isTruncated = true
+                break
+            }
+            visitedNodes += 1
+            guard menuBarItem.isEnabled else { continue }
+            let topTitle = menuBarItem.title.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !topTitle.isEmpty else { continue }
+            let isApple = ApplicationMenuFilter.isAppleMenu(title: topTitle)
+            walk(items: menuBarItem.children, path: [topTitle], depth: 1, inAppleMenu: isApple)
+        }
+
+        return Result(entries: entries, isTruncated: isTruncated)
+    }
+}
+
+/// Panel-scoped snapshot of a foreground application's executable menu-bar items, retaining
+/// exact `AXUIElement` targets so `Return` triggers the exact item without re-walking the tree.
+public final class ApplicationMenuSnapshot: @unchecked Sendable {
+    public struct Entry: Sendable, Equatable {
+        public let id: String
+        public let title: String
+        public let path: [String]
+        public let shortcut: String?
+        public let applicationName: String
+        public let applicationPath: String
+        public let processIdentifier: pid_t
+
+        let normalizedTitle: String
+        let normalizedTitleWithoutEllipsis: String
+        let normalizedBreadcrumb: String
+        let normalizedFullPath: String
+        let titlePinyin: PinyinCandidate?
+        let breadcrumbPinyin: PinyinCandidate?
+        let fullPathPinyin: PinyinCandidate?
+
+        public var breadcrumb: String {
+            path.joined(separator: " › ")
+        }
+
+        public var fullPath: String {
+            path.isEmpty ? title : "\(breadcrumb) › \(title)"
+        }
+
+        public init(
+            id: String,
+            title: String,
+            path: [String],
+            shortcut: String? = nil,
+            applicationName: String = "",
+            applicationPath: String = "",
+            processIdentifier: pid_t = 0
+        ) {
+            self.id = id
+            self.title = title
+            self.path = path
+            self.shortcut = shortcut
+            self.applicationName = applicationName
+            self.applicationPath = applicationPath
+            self.processIdentifier = processIdentifier
+            let crumb = path.joined(separator: " › ")
+            let full = path.isEmpty ? title : "\(crumb) › \(title)"
+            self.normalizedTitle = title.folding(options: [.caseInsensitive, .diacriticInsensitive, .widthInsensitive], locale: nil)
+            self.normalizedTitleWithoutEllipsis = ApplicationMenuFilter.normalizeTitleForComparison(title)
+            self.normalizedBreadcrumb = crumb.folding(options: [.caseInsensitive, .diacriticInsensitive, .widthInsensitive], locale: nil)
+            self.normalizedFullPath = full.folding(options: [.caseInsensitive, .diacriticInsensitive, .widthInsensitive], locale: nil)
+            self.titlePinyin = PinyinCandidate(title)
+            self.breadcrumbPinyin = crumb.isEmpty ? nil : PinyinCandidate(crumb)
+            self.fullPathPinyin = PinyinCandidate(full)
+        }
+    }
+
+    public let applicationName: String
+    public let applicationPath: String
+    public let processIdentifier: pid_t
+    public let entries: [Entry]
+    public let isTruncated: Bool
+    private let targets: [String: AXUIElement]
+
+    public init(
+        applicationName: String,
+        applicationPath: String,
+        processIdentifier: pid_t,
+        entries: [Entry],
+        isTruncated: Bool = false
+    ) {
+        self.applicationName = applicationName
+        self.applicationPath = applicationPath
+        self.processIdentifier = processIdentifier
+        self.entries = entries
+        self.isTruncated = isTruncated
+        self.targets = [:]
+    }
+
+    private init(
+        applicationName: String,
+        applicationPath: String,
+        processIdentifier: pid_t,
+        entries: [Entry],
+        targets: [String: AXUIElement],
+        isTruncated: Bool
+    ) {
+        self.applicationName = applicationName
+        self.applicationPath = applicationPath
+        self.processIdentifier = processIdentifier
+        self.entries = entries
+        self.targets = targets
+        self.isTruncated = isTruncated
+    }
+
+    public func entry(for id: String) -> Entry? {
+        entries.first { $0.id == id }
+    }
+
+    /// Filters and ranks menu entries by title, parent breadcrumb path, Chinese Pinyin (full and initials),
+    /// and multi-term queries.
+    public static func results(from entries: [Entry], query: String) -> [SearchResult] {
+        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed.isEmpty {
+            return entries.enumerated().map { index, entry in
+                SearchResult(
+                    source: .keyword,
+                    target: TargetRef(kind: "application-menu-item", identifier: entry.id),
+                    title: entry.title,
+                    subtitle: entry.breadcrumb,
+                    actions: [.open],
+                    score: Double(max(1, entries.count - index))
+                )
+            }
+        }
+
+        let normalizedFullQuery = trimmed.folding(options: [.caseInsensitive, .diacriticInsensitive, .widthInsensitive], locale: nil)
+        let fullQueryPinyin = PinyinMatcher.normalizeQuery(trimmed)
+        let rawTerms = trimmed.split(whereSeparator: \.isWhitespace).map(String.init)
+        let terms: [(normalized: String, pinyin: [UInt8]?)] = rawTerms.map { term in
+            (
+                term.folding(options: [.caseInsensitive, .diacriticInsensitive, .widthInsensitive], locale: nil),
+                PinyinMatcher.normalizeQuery(term)
+            )
+        }
+
+        var ranked: [(index: Int, score: Double, entry: Entry)] = []
+        ranked.reserveCapacity(min(entries.count, 64))
+
+        for (index, entry) in entries.enumerated() {
+            guard let score = matchScore(
+                entry: entry,
+                normalizedFullQuery: normalizedFullQuery,
+                fullQueryPinyin: fullQueryPinyin,
+                terms: terms
+            ) else { continue }
+            ranked.append((index, score, entry))
+        }
+
+        ranked.sort { lhs, rhs in
+            if lhs.score != rhs.score { return lhs.score > rhs.score }
+            if lhs.entry.path.count != rhs.entry.path.count {
+                return lhs.entry.path.count < rhs.entry.path.count
+            }
+            if lhs.entry.title.count != rhs.entry.title.count {
+                return lhs.entry.title.count < rhs.entry.title.count
+            }
+            return lhs.index < rhs.index
+        }
+
+        return ranked.map { item in
+            SearchResult(
+                source: .keyword,
+                target: TargetRef(kind: "application-menu-item", identifier: item.entry.id),
+                title: item.entry.title,
+                subtitle: item.entry.breadcrumb,
+                actions: [.open],
+                score: item.score
+            )
+        }
+    }
+
+    private static func matchScore(
+        entry: Entry,
+        normalizedFullQuery: String,
+        fullQueryPinyin: [UInt8]?,
+        terms: [(normalized: String, pinyin: [UInt8]?)]
+    ) -> Double? {
+        var totalScore: Double = 0
+        var titleHits = 0
+
+        for term in terms {
+            let titleScore = scoreTitle(term: term.normalized, pinyin: term.pinyin, entry: entry)
+            let crumbScore = scoreBreadcrumb(term: term.normalized, pinyin: term.pinyin, entry: entry)
+            if let titleScore {
+                titleHits += 1
+                totalScore += max(titleScore, crumbScore ?? 0)
+            } else if let crumbScore {
+                totalScore += crumbScore
+            } else if terms.count == 1, let fullScore = scoreFullPath(term: term.normalized, pinyin: term.pinyin, entry: entry) {
+                totalScore += fullScore
+            } else {
+                return nil
+            }
+        }
+
+        // Normalize multi-term average so direct title matches consistently outrank breadcrumb-only hits.
+        var score = totalScore / Double(terms.count)
+
+        if terms.count > 1 && titleHits > 0 {
+            score += Double(titleHits) * 8.0
+        }
+
+        // Bonus for full-query match directly against the menu item title.
+        if entry.normalizedTitle == normalizedFullQuery || entry.normalizedTitleWithoutEllipsis == normalizedFullQuery {
+            score += 45
+        } else if entry.normalizedTitle.hasPrefix(normalizedFullQuery) {
+            score += 30
+        } else if entry.normalizedTitle.contains(normalizedFullQuery) {
+            score += 18
+        } else if let fullQueryPinyin, let titlePinyin = entry.titlePinyin,
+                  let py = PinyinMatcher.score(queryBytes: fullQueryPinyin, in: titlePinyin) {
+            score += 12 + py * 12
+        }
+
+        return score
+    }
+
+    private static func scoreTitle(term: String, pinyin: [UInt8]?, entry: Entry) -> Double? {
+        if entry.normalizedTitle == term || entry.normalizedTitleWithoutEllipsis == term {
+            return 100
+        }
+        if entry.normalizedTitle.hasPrefix(term) {
+            return 90
+        }
+        if let range = entry.normalizedTitle.range(of: term) {
+            let isWordStart: Bool
+            if range.lowerBound == entry.normalizedTitle.startIndex {
+                isWordStart = true
+            } else {
+                let prev = entry.normalizedTitle[entry.normalizedTitle.index(before: range.lowerBound)]
+                isWordStart = !prev.isLetter && !prev.isNumber
+            }
+            return isWordStart ? 84 : 78
+        }
+        if let pinyin, let candidate = entry.titlePinyin,
+           let pyScore = PinyinMatcher.score(queryBytes: pinyin, in: candidate) {
+            return 60 + pyScore * 20
+        }
+        if term.count >= 2, subsequenceMatches(term, in: entry.normalizedTitle) {
+            return 50
+        }
+        return nil
+    }
+
+    private static func scoreBreadcrumb(term: String, pinyin: [UInt8]?, entry: Entry) -> Double? {
+        guard !entry.normalizedBreadcrumb.isEmpty else { return nil }
+        for segment in entry.path {
+            let folded = segment.folding(options: [.caseInsensitive, .diacriticInsensitive, .widthInsensitive], locale: nil)
+            if folded == term { return 48 }
+            if folded.hasPrefix(term) { return 44 }
+        }
+        if entry.normalizedBreadcrumb.contains(term) {
+            return 38
+        }
+        if let pinyin, let candidate = entry.breadcrumbPinyin,
+           let pyScore = PinyinMatcher.score(queryBytes: pinyin, in: candidate) {
+            return 24 + pyScore * 14
+        }
+        return nil
+    }
+
+    private static func scoreFullPath(term: String, pinyin: [UInt8]?, entry: Entry) -> Double? {
+        if entry.normalizedFullPath.contains(term) {
+            return 32
+        }
+        if let pinyin, let candidate = entry.fullPathPinyin,
+           let pyScore = PinyinMatcher.score(queryBytes: pinyin, in: candidate) {
+            return 22 + pyScore * 12
+        }
+        if term.count >= 3, subsequenceMatches(term, in: entry.normalizedFullPath) {
+            return 20
+        }
+        return nil
+    }
+
+    private static func subsequenceMatches(_ query: String, in text: String) -> Bool {
+        var qIdx = query.startIndex
+        var tIdx = text.startIndex
+        while qIdx < query.endIndex && tIdx < text.endIndex {
+            if query[qIdx] == text[tIdx] {
+                qIdx = query.index(after: qIdx)
+            }
+            tIdx = text.index(after: tIdx)
+        }
+        return qIdx == query.endIndex
+    }
+
+    // MARK: - Live AX Capture & Execution
+
+    private nonisolated(unsafe) static let menuBarItemAttributeNames: CFArray = [
+        kAXRoleAttribute as CFString,
+        kAXTitleAttribute as CFString,
+        kAXEnabledAttribute as CFString,
+        kAXChildrenAttribute as CFString,
+    ] as CFArray
+
+    private nonisolated(unsafe) static let menuItemAttributeNames: CFArray = [
+        kAXRoleAttribute as CFString,
+        kAXSubroleAttribute as CFString,
+        kAXTitleAttribute as CFString,
+        kAXEnabledAttribute as CFString,
+        kAXMenuItemCmdCharAttribute as CFString,
+        kAXMenuItemCmdModifiersAttribute as CFString,
+        kAXMenuItemCmdVirtualKeyAttribute as CFString,
+        kAXMenuItemCmdGlyphAttribute as CFString,
+        kAXChildrenAttribute as CFString,
+    ] as CFArray
+
+    private struct CapturedMenus: @unchecked Sendable {
+        let entries: [Entry]
+        let targets: [String: AXUIElement]
+        let isTruncated: Bool
+    }
+
+    fileprivate static func capture(
+        processIdentifier pid: pid_t,
+        limits: ApplicationMenuTraversalLimits = .default
+    ) async throws -> ApplicationMenuSnapshot {
+        guard AXIsProcessTrusted() else { throw ApplicationMenuSearchError.accessibility }
+        guard pid > 0, pid != getpid() else { throw ApplicationMenuSearchError.unavailable }
+        let appInfo: (name: String, path: String)? = await MainActor.run {
+            guard let app = NSRunningApplication(processIdentifier: pid), !app.isTerminated else {
+                return nil
+            }
+            return (app.localizedName ?? "", app.bundleURL?.path ?? "")
+        }
+        guard let appInfo else { throw ApplicationMenuSearchError.unavailable }
+
+        let worker = Task.detached(priority: .userInitiated) { () throws -> CapturedMenus in
+            try captureOnBackgroundThread(
+                pid: pid,
+                applicationName: appInfo.name,
+                applicationPath: appInfo.path,
+                limits: limits
+            )
+        }
+
+        let captured = try await withTaskCancellationHandler {
+            try await worker.value
+        } onCancel: {
+            worker.cancel()
+        }
+
+        return ApplicationMenuSnapshot(
+            applicationName: appInfo.name,
+            applicationPath: appInfo.path,
+            processIdentifier: pid,
+            entries: captured.entries,
+            targets: captured.targets,
+            isTruncated: captured.isTruncated
+        )
+    }
+
+    private static func captureOnBackgroundThread(
+        pid: pid_t,
+        applicationName: String,
+        applicationPath: String,
+        limits: ApplicationMenuTraversalLimits
+    ) throws -> CapturedMenus {
+        try Task.checkCancellation()
+        let axApp = AXUIElementCreateApplication(pid)
+        AXUIElementSetMessagingTimeout(axApp, limits.messagingTimeout)
+
+        var menuBarRef: CFTypeRef?
+        let barStatus = AXUIElementCopyAttributeValue(axApp, kAXMenuBarAttribute as CFString, &menuBarRef)
+        guard barStatus == .success, let menuBarRef, CFGetTypeID(menuBarRef) == AXUIElementGetTypeID() else {
+            return CapturedMenus(entries: [], targets: [:], isTruncated: false)
+        }
+        let menuBar = menuBarRef as! AXUIElement
+        AXUIElementSetMessagingTimeout(menuBar, limits.messagingTimeout)
+
+        var topChildrenRef: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(menuBar, kAXChildrenAttribute as CFString, &topChildrenRef) == .success,
+              let topItems = topChildrenRef as? [AXUIElement] else {
+            return CapturedMenus(entries: [], targets: [:], isTruncated: false)
+        }
+
+        var entries: [Entry] = []
+        var targets: [String: AXUIElement] = [:]
+        var visitedNodes = 0
+        var isTruncated = false
+
+        func axRole(of element: AXUIElement) -> String? {
+            AXUIElementSetMessagingTimeout(element, limits.messagingTimeout)
+            var ref: CFTypeRef?
+            guard AXUIElementCopyAttributeValue(element, kAXRoleAttribute as CFString, &ref) == .success else { return nil }
+            return ref as? String
+        }
+
+        func axChildren(of element: AXUIElement) -> [AXUIElement] {
+            AXUIElementSetMessagingTimeout(element, limits.messagingTimeout)
+            var ref: CFTypeRef?
+            guard AXUIElementCopyAttributeValue(element, kAXChildrenAttribute as CFString, &ref) == .success,
+                  let list = ref as? [AXUIElement] else { return [] }
+            return list
+        }
+
+        func walkMenu(_ menuElement: AXUIElement, path: [String], depth: Int, inAppleMenu: Bool) throws {
+            try Task.checkCancellation()
+            let children = axChildren(of: menuElement)
+            if children.count > limits.maxChildrenPerMenu {
+                isTruncated = true
+            }
+            for child in children.prefix(limits.maxChildrenPerMenu) {
+                try Task.checkCancellation()
+                if visitedNodes >= limits.maxNodes || entries.count >= limits.maxItems {
+                    isTruncated = true
+                    return
+                }
+                visitedNodes += 1
+                AXUIElementSetMessagingTimeout(child, limits.messagingTimeout)
+                var valuesRef: CFArray?
+                guard AXUIElementCopyMultipleAttributeValues(child, menuItemAttributeNames, [], &valuesRef) == .success,
+                      let values = valuesRef as? [AnyObject], values.count >= 9 else { continue }
+
+                guard (values[0] as? String) == (kAXMenuItemRole as String) else { continue }
+                if let enabled = values[3] as? Bool, !enabled { continue }
+
+                let subrole = values[1] as? String
+                let rawTitle = (values[2] as? String) ?? ""
+                let title = rawTitle.trimmingCharacters(in: .whitespacesAndNewlines)
+                if ApplicationMenuFilter.isSeparator(title: title, subrole: subrole) { continue }
+
+                let nestedChildren = (values[8] as? [AXUIElement]) ?? []
+                if let submenu = nestedChildren.first(where: { axRole(of: $0) == (kAXMenuRole as String) }) {
+                    if depth >= limits.maxDepth {
+                        isTruncated = true
+                        continue
+                    }
+                    try walkMenu(submenu, path: path + [title], depth: depth + 1, inAppleMenu: inAppleMenu)
+                    continue
+                }
+
+                if inAppleMenu && ApplicationMenuFilter.isDangerousAppleMenuItem(title) {
+                    continue
+                }
+
+                let shortcutSpec = ApplicationMenuShortcutSpec(
+                    cmdChar: values[4] as? String,
+                    modifiers: (values[5] as? NSNumber)?.intValue,
+                    virtualKey: (values[6] as? NSNumber)?.intValue,
+                    glyph: (values[7] as? NSNumber)?.intValue
+                )
+                let shortcut = ApplicationMenuShortcutFormatter.format(shortcutSpec)
+                let id = UUID().uuidString
+                entries.append(Entry(
+                    id: id,
+                    title: title,
+                    path: path,
+                    shortcut: shortcut,
+                    applicationName: applicationName,
+                    applicationPath: applicationPath,
+                    processIdentifier: pid
+                ))
+                targets[id] = child
+            }
+        }
+
+        for topItem in topItems {
+            try Task.checkCancellation()
+            if visitedNodes >= limits.maxNodes || entries.count >= limits.maxItems {
+                isTruncated = true
+                break
+            }
+            visitedNodes += 1
+            AXUIElementSetMessagingTimeout(topItem, limits.messagingTimeout)
+            var valuesRef: CFArray?
+            guard AXUIElementCopyMultipleAttributeValues(topItem, menuBarItemAttributeNames, [], &valuesRef) == .success,
+                  let values = valuesRef as? [AnyObject], values.count >= 4 else { continue }
+            guard (values[0] as? String) == (kAXMenuBarItemRole as String) else { continue }
+            if let enabled = values[2] as? Bool, !enabled { continue }
+            let topTitle = ((values[1] as? String) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !topTitle.isEmpty else { continue }
+            let topChildren = (values[3] as? [AXUIElement]) ?? []
+            guard let dropdown = topChildren.first(where: { axRole(of: $0) == (kAXMenuRole as String) }) else { continue }
+            let isApple = ApplicationMenuFilter.isAppleMenu(title: topTitle)
+            try walkMenu(dropdown, path: [topTitle], depth: 1, inAppleMenu: isApple)
+        }
+
+        return CapturedMenus(entries: entries, targets: targets, isTruncated: isTruncated)
+    }
+
+    @MainActor
+    fileprivate func perform(_ id: String) async throws {
+        guard AXIsProcessTrusted() else { throw ApplicationMenuSearchError.accessibility }
+        guard let element = targets[id],
+              processIdentifier > 0,
+              processIdentifier != getpid(),
+              let app = NSRunningApplication(processIdentifier: processIdentifier),
+              !app.isTerminated else {
+            throw ApplicationMenuSearchError.unavailable
+        }
+
+        AXUIElementSetMessagingTimeout(element, 1.0)
+        var enabledRef: CFTypeRef?
+        if AXUIElementCopyAttributeValue(element, kAXEnabledAttribute as CFString, &enabledRef) == .success,
+           (enabledRef as? Bool) == false {
+            throw ApplicationMenuSearchError.unavailable
+        }
+
+        let axApp = AXUIElementCreateApplication(processIdentifier)
+        AXUIElementSetMessagingTimeout(axApp, 1.0)
+        app.unhide()
+        AXUIElementSetAttributeValue(axApp, kAXFrontmostAttribute as CFString, kCFBooleanTrue)
+        _ = app.activate(options: [])
+
+        // Briefly wait for the target app to own the active menu bar after the launcher hides.
+        for _ in 0..<6 {
+            if app.isActive { break }
+            try await Task.sleep(for: .milliseconds(25))
+            if app.isTerminated { throw ApplicationMenuSearchError.unavailable }
+        }
+
+        let status = AXUIElementPerformAction(element, kAXPressAction as CFString)
+        guard status == .success else {
+            throw ApplicationMenuSearchError.actionFailed
+        }
+    }
+}
+
+extension ToolService {
+    public static var isAccessibilityTrusted: Bool {
+        AXIsProcessTrusted()
+    }
+
+    public static func applicationMenuSnapshot(
+        for processIdentifier: pid_t,
+        limits: ApplicationMenuTraversalLimits = .default
+    ) async throws -> ApplicationMenuSnapshot {
+        try await ApplicationMenuSnapshot.capture(processIdentifier: processIdentifier, limits: limits)
+    }
+
+    @MainActor
+    public static func performApplicationMenuItem(
+        _ id: String,
+        in snapshot: ApplicationMenuSnapshot
+    ) async throws {
+        try await snapshot.perform(id)
+    }
+}

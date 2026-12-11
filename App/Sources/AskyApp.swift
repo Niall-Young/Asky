@@ -30,6 +30,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var snippetExpander: SnippetExpansionService?
     private var quickActionsWindow: QuickActionsController!
     private var quickActionsHotKey: HotKey?
+    private var menuSearchHotKey: HotKey?
     private var reminders: ProactiveReminders!
     private var hotKey: HotKey?
     private var windowSearchHotKey: HotKey?
@@ -195,6 +196,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         model.onQuickActionsHotKeySync = { [weak self] in self?.syncQuickActionsHotKey() }
         syncQuickActionsHotKey()
+        model.onMenuSearchHotKeyChange = { [weak self] code, modifiers in
+            self?.registerMenuSearchHotKey(code: code, modifiers: modifiers) ?? false
+        }
+        model.onMenuSearchHotKeyClear = { [weak self] in
+            self?.menuSearchHotKey?.unregister()
+            self?.menuSearchHotKey = nil
+        }
+        model.onMenuSearchHotKeySync = { [weak self] in self?.syncMenuSearchHotKey() }
+        syncMenuSearchHotKey()
         model.onWindowCommandHotKeyChange = { [weak self] command, code, modifiers in
             self?.registerWindowCommandHotKey(command, code: code, modifiers: modifiers) ?? false
         }
@@ -341,6 +351,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             clipboardHotKey?.unregister()
             quickActionsWindow?.hide()
             quickActionsHotKey?.unregister()
+            menuSearchHotKey?.unregister()
             reminders?.stop()
             newAgentHotKey?.unregister()
             windowSearchHotKey?.unregister()
@@ -367,6 +378,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             newAgentHotKey = nil
             quickActionsHotKey?.unregister()
             quickActionsHotKey = nil
+            menuSearchHotKey?.unregister()
+            menuSearchHotKey = nil
             unregisterAllWindowCommandHotKeys()
             unregisterAllWindowRoomHotKeys()
         } else {
@@ -376,6 +389,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             _ = registerClipboardHotKey(code: p.clipboardHotKeyCode, modifiers: p.clipboardHotKeyModifiers)
             _ = registerAgentHotKey(code: p.agentHotKeyCode, modifiers: p.agentHotKeyModifiers)
             syncQuickActionsHotKey()
+            syncMenuSearchHotKey()
             syncWindowCommandHotKeys()
             snippetExpander?.setPaused(false)
             syncSnippetExpander()
@@ -546,6 +560,60 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 }
             }
             model.quickActionsHotKeyStatus = NSLocalizedString("组合键已被占用，请选择其他快捷键", comment: "")
+            return false
+        }
+    }
+
+    private func syncMenuSearchHotKey() {
+        menuSearchHotKey?.unregister()
+        menuSearchHotKey = nil
+        guard !hotKeysPausedForRecording,
+              model.isSearchCommandEnabled("menuItems"),
+              let shortcut = model.preferences.menuSearchHotKey else {
+            model.menuSearchHotKeyStatus = ""
+            return
+        }
+        do {
+            menuSearchHotKey = try HotKey(keyCode: shortcut.code, modifiers: shortcut.modifiers) { [weak self] in
+                self?.openMenuSearch()
+            }
+            model.menuSearchHotKeyStatus = NSLocalizedString("已注册", comment: "")
+        } catch HotKey.Failure.alreadyInUse {
+            model.menuSearchHotKeyStatus = NSLocalizedString("组合键已被占用，请选择其他快捷键", comment: "")
+        } catch {
+            model.menuSearchHotKeyStatus = String(
+                format: NSLocalizedString("快捷键注册失败：%@", comment: ""),
+                String(describing: error)
+            )
+        }
+    }
+
+    private func registerMenuSearchHotKey(code: UInt32, modifiers: UInt32) -> Bool {
+        if !model.isSearchCommandEnabled("menuItems") || hotKeysPausedForRecording {
+            do {
+                let probe = try HotKey(keyCode: code, modifiers: modifiers, action: {})
+                probe.unregister()
+                model.menuSearchHotKeyStatus = ""
+                return true
+            } catch {
+                return false
+            }
+        }
+        menuSearchHotKey?.unregister()
+        menuSearchHotKey = nil
+        do {
+            menuSearchHotKey = try HotKey(keyCode: code, modifiers: modifiers) { [weak self] in
+                self?.openMenuSearch()
+            }
+            model.menuSearchHotKeyStatus = NSLocalizedString("已注册", comment: "")
+            return true
+        } catch {
+            if let existing = model.preferences.menuSearchHotKey {
+                menuSearchHotKey = try? HotKey(keyCode: existing.code, modifiers: existing.modifiers) { [weak self] in
+                    self?.openMenuSearch()
+                }
+            }
+            model.menuSearchHotKeyStatus = NSLocalizedString("组合键已被占用，请选择其他快捷键", comment: "")
             return false
         }
     }
@@ -870,10 +938,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc private func openLauncher() {
         clipboardWindow.hide()
         quickActionsWindow.hide()
-        if launcher.isVisible && launcherModel.filter == .windows { launcher.hide() }
+        if launcher.isVisible && (launcherModel.filter == .windows || (launcherModel.isMenuSearch && launcherModel.menuSearchOpenedDirectly)) { launcher.hide() }
         launcher.show()
     }
     @objc private func openWindowSearch() { clipboardWindow.hide(); quickActionsWindow.hide(); launcher.showWindowSearch() }
+    @objc private func openMenuSearch() { clipboardWindow.hide(); quickActionsWindow.hide(); launcher.toggleMenuSearch() }
     @objc private func openClipboard() { launcher.hide(); quickActionsWindow.hide(); clipboardWindow.show() }
     @objc private func openQuickActions() {
         launcher.hide()

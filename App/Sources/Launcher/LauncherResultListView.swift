@@ -82,9 +82,9 @@ struct LauncherResultListView: View {
                                     ConversionResultRow(model: model, result: r, selected: i == model.selection)
                                 } else {
                                     ResultRow(result: r, selected: i == model.selection, keyword: model.keyword(for: r),
-                                              shortcutBadge: model.windowCommandShortcutLabel(for: r),
+                                              shortcutBadge: model.windowCommandShortcutLabel(for: r) ?? model.menuItemShortcutLabel(for: r),
                                               terminalApplication: model.terminalApplication,
-                                              applicationIconPath: model.windowApplicationPath(for: r),
+                                              applicationIconPath: model.windowApplicationPath(for: r) ?? model.menuItemApplicationPath(for: r),
                                               quicklink: model.quicklink(for: r),
                                               windowRoomIconSymbol: model.windowRoomIconSymbol(for: r))
                                 }
@@ -179,6 +179,9 @@ struct LauncherResultListView: View {
         }
         if result.target.kind == "search-command", ["windowPreviousDisplay", "windowNextDisplay"].contains(result.target.identifier) {
             return L10n.text("窗口")
+        }
+        if result.target.kind == "application-menu-item" || result.target.kind == "application-menu-permission" {
+            return L10n.text("应用菜单", table: .launcher)
         }
         if ["search-command", "tab-search"].contains(result.target.kind) { return L10n.text("搜索指令") }
         if ["keyword-match", "quicklink-keyword-match", "launcher-alias"].contains(result.target.kind) { return L10n.text("别名匹配") }
