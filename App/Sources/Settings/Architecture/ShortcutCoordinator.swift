@@ -74,6 +74,7 @@ enum GlobalHotKeySlot: String, CaseIterable, Identifiable, Hashable, Sendable {
 /// Identifies any configurable shortcut across Global, Window Management, and Local scopes.
 enum ShortcutBindingID: Hashable, Sendable {
     case global(GlobalHotKeySlot)
+    case quickActions
     case windowCommand(WindowTilingCommandID)
     case local(LocalShortcutAction)
 }
@@ -93,12 +94,17 @@ struct ShortcutCoordinator {
     ) -> String? {
         let candidate = LauncherActionShortcut(code: code, modifiers: modifiers, label: "")
 
-        // 1. Check all 4 global slots
+        // 1. Check all 4 global slots + optional AI Quick Actions global hotkey
         for slot in GlobalHotKeySlot.allCases {
             if case .global(let current) = target, current == slot { continue }
             if slot.shortcut(in: preferences).hasSameKeys(as: candidate) {
                 return slot.localizedTitle
             }
+        }
+        if target != .quickActions,
+           let quickActionsHotKey = preferences.quickActionsHotKey,
+           quickActionsHotKey.hasSameKeys(as: candidate) {
+            return NSLocalizedString("AI 快捷动作", comment: "")
         }
 
         // 2. Check window management global hotkeys (always check when editing a window command;
@@ -125,7 +131,7 @@ struct ShortcutCoordinator {
             }) {
                 return NSLocalizedString(match.title, comment: "")
             }
-        case .global, .windowCommand:
+        case .global, .quickActions, .windowCommand:
             if let match = LocalShortcutAction.allCases.first(where: {
                 preferences.shortcut($0).hasSameKeys(as: candidate)
             }) {
@@ -178,6 +184,24 @@ struct ShortcutCoordinator {
     }
 
     @discardableResult
+    func applyQuickActionsHotKey(code: UInt32, modifiers: UInt32, label: String) -> HotKeyApplyResult {
+        if let conflict = conflictMessage(for: .quickActions, code: code, modifiers: modifiers) {
+            return .rejected(conflict)
+        }
+        guard app.onQuickActionsHotKeyChange?(code, modifiers) == true else {
+            return .rejected(NSLocalizedString("组合键已被占用，请换一个", comment: ""))
+        }
+        app.preferences.quickActionsHotKey = LauncherActionShortcut(code: code, modifiers: modifiers, label: label)
+        return .accepted
+    }
+
+    func clearQuickActionsHotKey() {
+        app.preferences.quickActionsHotKey = nil
+        app.onQuickActionsHotKeyClear?()
+        app.quickActionsHotKeyStatus = ""
+    }
+
+    @discardableResult
     func applyWindowCommand(_ command: WindowTilingCommandID, code: UInt32, modifiers: UInt32, label: String) -> HotKeyApplyResult {
         if let conflict = conflictMessage(for: .windowCommand(command), code: code, modifiers: modifiers) {
             return .rejected(conflict)
@@ -226,7 +250,7 @@ struct ShortcutCoordinator {
             let collidesWithGlobal = GlobalHotKeySlot.allCases.contains { slot in
                 let bound = slot.shortcut(in: app.preferences)
                 return bound.code == spec.code && bound.modifiers == spec.modifiers
-            }
+            } || (app.preferences.quickActionsHotKey.map { $0.code == spec.code && $0.modifiers == spec.modifiers } ?? false)
             if collidesWithGlobal {
                 skippedCount += 1
                 continue
