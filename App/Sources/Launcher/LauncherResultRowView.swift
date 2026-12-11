@@ -105,13 +105,20 @@ struct ResultRow: View {
         quicklink != nil || LauncherModel.isQuicklinkKind(result.target.kind)
     }
 
+    private var isMenuSearchResult: Bool {
+        result.target.kind == "application-menu-item" || result.target.kind == "application-menu-permission"
+    }
+
     private struct Loaded {
         let request: LauncherArtworkRequest
         let presentation: LauncherRowPresentation
     }
 
     private var artworkRequest: LauncherArtworkRequest? {
-        if result.target.kind.hasPrefix("plugin-") || result.target.kind == "search-command" || result.target.kind == "window-command" || result.target.kind == "window-room" || result.target.kind == "window-room-capture" || result.target.kind == "snippet" || result.target.kind == "system-action" || QuitAskyCommand.isResult(result) { return nil }
+        if result.target.kind.hasPrefix("plugin-") || result.target.kind == "search-command" || result.target.kind == "window-command" || result.target.kind == "window-room" || result.target.kind == "window-room-capture" || result.target.kind == "snippet" || result.target.kind == "system-action" || result.target.kind == "application-menu-permission" || QuitAskyCommand.isResult(result) { return nil }
+        if result.target.kind == "application-menu-item", let applicationIconPath, !applicationIconPath.isEmpty {
+            return .file(path: applicationIconPath)
+        }
         if let quicklink {
             if let appPath = quicklink.normalizedApplicationPath {
                 return .file(path: appPath)
@@ -156,7 +163,7 @@ struct ResultRow: View {
     var body: some View {
         HStack(spacing: 12) {
             icon.frame(width: LauncherLayout.rowIconSize, height: LauncherLayout.rowIconSize)
-            Text(isQuicklinkResult || keyword == nil || result.target.kind == "snippet" ? result.title : result.title.components(separatedBy: "：").first ?? result.title)
+            Text(isQuicklinkResult || isMenuSearchResult || keyword == nil || result.target.kind == "snippet" ? result.title : result.title.components(separatedBy: "：").first ?? result.title)
                 .font(.system(size: 14)).lineLimit(1)
                 .truncationMode((result.source == .file || result.target.kind == "window-room") ? .middle : .tail)
                 .foregroundStyle(ThemeColor.kText)
@@ -164,7 +171,7 @@ struct ResultRow: View {
             if let keyword, result.target.kind != "quicklink-expanded" {
                 LauncherKeyCapTag(text: keyword)
             }
-            if isQuicklinkResult, !result.subtitle.isEmpty {
+            if (isQuicklinkResult || isMenuSearchResult), !result.subtitle.isEmpty {
                 Text(result.subtitle)
                     .font(.system(size: 12))
                     .foregroundStyle(ThemeColor.kTextSubtle)
@@ -220,6 +227,12 @@ struct ResultRow: View {
                 ? L10n.text("系统动作", table: .launcher, comment: "Result type")
                 : result.subtitle
         }
+        if result.target.kind == "application-menu-item" {
+            return L10n.text("菜单", table: .launcher, comment: "Result type")
+        }
+        if result.target.kind == "application-menu-permission" {
+            return L10n.text("系统权限", table: .launcher, comment: "Result type")
+        }
         if result.target.kind == "application-window" {
             return L10n.text("窗口", table: .launcher, comment: "Result type")
         }
@@ -260,6 +273,14 @@ struct ResultRow: View {
             LauncherFunctionIcon(kind: .systemAction(action.sfSymbol, action.group))
         } else if result.target.kind == "search-command" {
             LauncherFunctionIcon(kind: .searchCommand(result.target.identifier))
+        } else if result.target.kind == "application-menu-permission" {
+            LauncherFunctionIcon(kind: .menuItems)
+        } else if result.target.kind == "application-menu-item" {
+            if let applicationIconPath, !applicationIconPath.isEmpty {
+                systemIcon(fallback: .menuItems)
+            } else {
+                LauncherFunctionIcon(kind: .menuItems)
+            }
         } else if result.target.kind == "application-window", let applicationIconPath, !applicationIconPath.isEmpty {
             systemIcon(fallback: .windows)
         } else if QuitAskyCommand.isResult(result) {

@@ -75,6 +75,7 @@ enum GlobalHotKeySlot: String, CaseIterable, Identifiable, Hashable, Sendable {
 enum ShortcutBindingID: Hashable, Sendable {
     case global(GlobalHotKeySlot)
     case quickActions
+    case menuSearch
     case windowCommand(WindowTilingCommandID)
     case windowRoom(UUID)
     case local(LocalShortcutAction)
@@ -106,6 +107,11 @@ struct ShortcutCoordinator {
            let quickActionsHotKey = preferences.quickActionsHotKey,
            quickActionsHotKey.hasSameKeys(as: candidate) {
             return NSLocalizedString("AI 快捷动作", comment: "")
+        }
+        if target != .menuSearch,
+           let menuSearchHotKey = preferences.menuSearchHotKey,
+           menuSearchHotKey.hasSameKeys(as: candidate) {
+            return NSLocalizedString("搜索应用菜单", comment: "")
         }
 
         // 2. Check window management global hotkeys & Rooms (always check when editing a window command/room;
@@ -141,7 +147,7 @@ struct ShortcutCoordinator {
             }) {
                 return NSLocalizedString(match.title, comment: "")
             }
-        case .global, .quickActions, .windowCommand, .windowRoom:
+        case .global, .quickActions, .menuSearch, .windowCommand, .windowRoom:
             if let match = LocalShortcutAction.allCases.first(where: {
                 preferences.shortcut($0).hasSameKeys(as: candidate)
             }) {
@@ -209,6 +215,24 @@ struct ShortcutCoordinator {
         app.preferences.quickActionsHotKey = nil
         app.onQuickActionsHotKeyClear?()
         app.quickActionsHotKeyStatus = ""
+    }
+
+    @discardableResult
+    func applyMenuSearchHotKey(code: UInt32, modifiers: UInt32, label: String) -> HotKeyApplyResult {
+        if let conflict = conflictMessage(for: .menuSearch, code: code, modifiers: modifiers) {
+            return .rejected(conflict)
+        }
+        guard app.onMenuSearchHotKeyChange?(code, modifiers) == true else {
+            return .rejected(NSLocalizedString("组合键已被占用，请换一个", comment: ""))
+        }
+        app.preferences.menuSearchHotKey = LauncherActionShortcut(code: code, modifiers: modifiers, label: label)
+        return .accepted
+    }
+
+    func clearMenuSearchHotKey() {
+        app.preferences.menuSearchHotKey = nil
+        app.onMenuSearchHotKeyClear?()
+        app.menuSearchHotKeyStatus = ""
     }
 
     @discardableResult
@@ -293,6 +317,7 @@ struct ShortcutCoordinator {
                 return bound.code == spec.code && bound.modifiers == spec.modifiers
             }
                 || (app.preferences.quickActionsHotKey.map { $0.code == spec.code && $0.modifiers == spec.modifiers } ?? false)
+                || (app.preferences.menuSearchHotKey.map { $0.code == spec.code && $0.modifiers == spec.modifiers } ?? false)
                 || app.preferences.windowRooms.contains { room in
                     guard let bound = room.hotKey else { return false }
                     return bound.code == spec.code && bound.modifiers == spec.modifiers

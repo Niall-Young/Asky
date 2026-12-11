@@ -68,6 +68,39 @@ struct ShortcutsSettingsView: View {
                         }
                         .settingsHighlightTarget("hotkey-global-quickActions", router: app.settingsRouter)
 
+                        VStack(alignment: .leading, spacing: 6) {
+                            HStack(spacing: SettingsMetrics.rowSpacing) {
+                                SettingsRowLabel(
+                                    title: NSLocalizedString("搜索应用菜单", comment: ""),
+                                    subtitle: NSLocalizedString("检索并触发当前前台应用的顶部菜单栏命令", comment: "")
+                                )
+                                Spacer(minLength: 12)
+                                HotKeyRecorder(
+                                    label: app.preferences.menuSearchHotKey?.label ?? "",
+                                    allowsPlainKey: false,
+                                    allowsDoubleTapModifier: true,
+                                    placeholder: NSLocalizedString("未设置", comment: ""),
+                                    onClear: { coordinator.clearMenuSearchHotKey() },
+                                    onRecordingChange: { app.onHotKeyRecordingChange?($0) },
+                                    apply: { code, modifiers, label in
+                                        coordinator.applyMenuSearchHotKey(code: code, modifiers: modifiers, label: label)
+                                    }
+                                )
+                                .frame(width: SettingsMetrics.hotkeyRecorderWidth, height: SettingsMetrics.controlHeight)
+                                SettingsButton(NSLocalizedString("清除", comment: "")) {
+                                    coordinator.clearMenuSearchHotKey()
+                                }
+                                .disabled(app.preferences.menuSearchHotKey == nil)
+                            }
+                            if !app.menuSearchHotKeyStatus.isEmpty,
+                               app.menuSearchHotKeyStatus != NSLocalizedString("已注册", comment: "") {
+                                Text(app.menuSearchHotKeyStatus)
+                                    .font(.system(size: SettingsMetrics.errorTextSize))
+                                    .foregroundStyle(ThemeColor.kTextSubtlest)
+                            }
+                        }
+                        .settingsHighlightTarget("hotkey-global-menuSearch", router: app.settingsRouter)
+
                         SettingsNavigationRow(
                             NSLocalizedString("分屏指令与快捷键", comment: ""),
                             subtitle: NSLocalizedString("管理窗口分屏全局快捷键与快捷键预设", comment: ""),

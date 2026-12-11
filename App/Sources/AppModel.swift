@@ -187,6 +187,7 @@ final class AppModel {
     var clipboardHotKeyStatus = ""
     var agentHotKeyStatus = ""
     var quickActionsHotKeyStatus = ""
+    var menuSearchHotKeyStatus = ""
     var windowCommandHotKeyErrors: [WindowTilingCommandID: String] = [:]
     var windowRoomHotKeyErrors: [UUID: String] = [:]
     var pendingWindowRoomCaptureNonce: UInt64 = 0
@@ -197,6 +198,9 @@ final class AppModel {
     @ObservationIgnored var onQuickActionsHotKeyChange: ((UInt32, UInt32) -> Bool)?
     @ObservationIgnored var onQuickActionsHotKeyClear: (() -> Void)?
     @ObservationIgnored var onQuickActionsHotKeySync: (() -> Void)?
+    @ObservationIgnored var onMenuSearchHotKeyChange: ((UInt32, UInt32) -> Bool)?
+    @ObservationIgnored var onMenuSearchHotKeyClear: (() -> Void)?
+    @ObservationIgnored var onMenuSearchHotKeySync: (() -> Void)?
     @ObservationIgnored var onWindowCommandHotKeyChange: ((WindowTilingCommandID, UInt32, UInt32) -> Bool)?
     @ObservationIgnored var onWindowCommandHotKeysSync: (() -> Void)?
     @ObservationIgnored var onSnippetsConfigChange: (() -> Void)?
@@ -241,6 +245,10 @@ final class AppModel {
             if preferences.quickActionsEnabled != oldValue.quickActionsEnabled
                 || preferences.quickActionsHotKey != oldValue.quickActionsHotKey {
                 onQuickActionsHotKeySync?()
+            }
+            if preferences.menuSearchHotKey != oldValue.menuSearchHotKey
+                || preferences.disabledSearchCommands.contains("menuItems") != oldValue.disabledSearchCommands.contains("menuItems") {
+                onMenuSearchHotKeySync?()
             }
             if !preferences.systemActionsEnabled && oldValue.systemActionsEnabled {
                 Task { @MainActor in

@@ -99,3 +99,19 @@
 "复制展开后的链接" = "Copiar enlace expandido";
 "复制展开后的路径" = "Copiar ruta expandida";
 "编辑快速链接" = "Editar enlace rápido";
+
+/* Application Menu Search */
+"搜索应用菜单" = "Buscar menús de la app";
+"应用菜单" = "Menús de la app";
+"菜单" = "Menú";
+"系统权限" = "Permisos";
+"搜索 %@ 菜单" = "Buscar menús de %@";
+"执行菜单项" = "Ejecutar comando";
+"前往系统权限" = "Ir a Permisos del sistema";
+"需要辅助功能权限以搜索应用菜单" = "Se requiere permiso de Accesibilidad para buscar menús";
+"按回车前往系统权限设置" = "Pulsa Intro para abrir Permisos del sistema";
+"当前没有可读取菜单的前台应用" = "No hay ninguna app activa con barra de menús legible";
+"无法读取当前应用菜单，请重试" = "No se pudieron leer los menús de la app actual; inténtalo de nuevo";
+"该应用没有可用的菜单项" = "Esta aplicación no tiene elementos de menú disponibles";
+"没有匹配的菜单项" = "No hay elementos de menú coincidentes";
+"执行应用菜单需要辅助功能权限，请在系统设置中允许 Asky" = "Se requiere permiso de Accesibilidad para ejecutar comandos de menú. Permite Asky en Ajustes del Sistema";

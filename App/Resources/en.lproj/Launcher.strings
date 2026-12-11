@@ -99,3 +99,19 @@
 "复制展开后的链接" = "Copy Expanded Link";
 "复制展开后的路径" = "Copy Expanded Path";
 "编辑快速链接" = "Edit Quicklink";
+
+/* Application Menu Search */
+"搜索应用菜单" = "Search App Menus";
+"应用菜单" = "App Menus";
+"菜单" = "Menu";
+"系统权限" = "Permissions";
+"搜索 %@ 菜单" = "Search %@ menus";
+"执行菜单项" = "Run Menu Item";
+"前往系统权限" = "Open System Permissions";
+"需要辅助功能权限以搜索应用菜单" = "Accessibility permission is required to search app menus";
+"按回车前往系统权限设置" = "Press Return to open System Permissions";
+"当前没有可读取菜单的前台应用" = "No frontmost application with a readable menu bar";
+"无法读取当前应用菜单，请重试" = "Unable to read the current app's menus; please try again";
+"该应用没有可用的菜单项" = "This application has no available menu items";
+"没有匹配的菜单项" = "No matching menu items";
+"执行应用菜单需要辅助功能权限，请在系统设置中允许 Asky" = "Accessibility permission is required to run app menu items. Allow Asky in System Settings";
