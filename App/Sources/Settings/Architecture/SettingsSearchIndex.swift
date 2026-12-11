@@ -255,6 +255,14 @@ enum SettingsSearchIndex {
                 destination: .tab(.shortcuts, highlightID: "hotkey-global-\(slot.rawValue)")
             ))
         }
+        items.append(SettingsSearchItem(
+            id: "hotkey-global-aiQuickActions",
+            title: loc("AI 快捷动作"),
+            breadcrumb: "\(shortcutCrumb) › \(loc("全局快捷键"))",
+            iconAsset: SettingsTab.shortcuts.iconAsset,
+            keywords: [app.preferences.aiQuickActionsHotKey?.label ?? "", "AI Quick Actions", "选区", "翻译", "润色", "快捷键", "hotkey", "shortcut"],
+            destination: .tab(.shortcuts, highlightID: "hotkey-global-aiQuickActions")
+        ))
         for action in LocalShortcutAction.allCases where action.isConfigurable {
             items.append(SettingsSearchItem(
                 id: "hotkey-local-\(action.rawValue)",
@@ -295,6 +303,14 @@ enum SettingsSearchIndex {
                 iconAsset: SettingsTab.agent.iconAsset,
                 keywords: ["记忆", "MEMORY.md", "memory", "长期记忆"],
                 destination: .agent(.memory)
+            ),
+            SettingsSearchItem(
+                id: "agent-quick-actions",
+                title: loc("AI 快捷动作"),
+                breadcrumb: agentCrumb,
+                iconAsset: SettingsTab.agent.iconAsset,
+                keywords: ["AI Quick Actions", "翻译", "润色", "改写", "纠错", "总结", "解释", "自定义动作", "选区", "quick action"],
+                destination: .agent(.quickActions)
             ),
             SettingsSearchItem(
                 id: "agent-permissions",

@@ -35,6 +35,43 @@ struct ShortcutsSettingsView: View {
                             .settingsHighlightTarget("hotkey-global-\(slot.rawValue)", router: app.settingsRouter)
                         }
 
+                        VStack(alignment: .leading, spacing: 6) {
+                            HStack(spacing: SettingsMetrics.rowSpacing) {
+                                SettingsRowLabel(
+                                    title: NSLocalizedString("AI 快捷动作", comment: ""),
+                                    subtitle: NSLocalizedString("全局选中文本后呼出快捷动作面板（默认关闭）", comment: "")
+                                )
+                                Spacer(minLength: 12)
+                                HotKeyRecorder(
+                                    label: app.preferences.aiQuickActionsHotKey?.label ?? "",
+                                    allowsPlainKey: false,
+                                    allowsDoubleTapModifier: true,
+                                    placeholder: NSLocalizedString("未设置", comment: ""),
+                                    onClear: {
+                                        coordinator.clearAIQuickActionsHotKey()
+                                        app.settingsToast.showSuccess(NSLocalizedString("已清除快捷键", comment: ""))
+                                    },
+                                    onRecordingChange: { app.onHotKeyRecordingChange?($0) },
+                                    apply: { code, modifiers, label in
+                                        coordinator.applyAIQuickActionsHotKey(code: code, modifiers: modifiers, label: label)
+                                    }
+                                )
+                                if app.preferences.aiQuickActionsHotKey != nil {
+                                    SettingsButton(NSLocalizedString("清除", comment: "")) {
+                                        coordinator.clearAIQuickActionsHotKey()
+                                        app.settingsToast.showSuccess(NSLocalizedString("已清除快捷键", comment: ""))
+                                    }
+                                }
+                            }
+                            if !app.quickActionsHotKeyStatus.isEmpty,
+                               app.quickActionsHotKeyStatus != NSLocalizedString("已注册", comment: "") {
+                                Text(app.quickActionsHotKeyStatus)
+                                    .font(.system(size: SettingsMetrics.errorTextSize))
+                                    .foregroundStyle(ThemeColor.kTextSubtlest)
+                            }
+                        }
+                        .settingsHighlightTarget("hotkey-global-aiQuickActions", router: app.settingsRouter)
+
                         SettingsNavigationRow(
                             NSLocalizedString("分屏指令与快捷键", comment: ""),
                             subtitle: NSLocalizedString("管理窗口分屏全局快捷键与快捷键预设", comment: ""),

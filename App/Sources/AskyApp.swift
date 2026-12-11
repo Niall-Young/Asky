@@ -27,6 +27,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var clipboard: ClipboardMonitor!
     private var clipboardWindow: ClipboardController!
     private var clipboardHotKey: HotKey?
+    private var quickActionsWindow: AIQuickActionsController!
+    private var quickActionsHotKey: HotKey?
     private var reminders: ProactiveReminders!
     private var hotKey: HotKey?
     private var windowSearchHotKey: HotKey?
@@ -158,6 +160,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             self?.launcher.hide()
             self?.agentWindow.show(prompt: prompt)
         }
+        launcherModel.onQuickActions = { [weak self] in
+            self?.openQuickActions()
+        }
+
+        quickActionsWindow = AIQuickActionsController(app: model)
+        quickActionsWindow.onContinueInChat = { [weak self] prompt in
+            self?.agentWindow.show(prompt: prompt)
+        }
+        model.onQuickActionsHotKeyChange = { [weak self] code, modifiers in
+            self?.registerQuickActionsHotKey(code: code, modifiers: modifiers) ?? false
+        }
+        model.onQuickActionsHotKeyClear = { [weak self] in
+            self?.clearQuickActionsHotKey()
+        }
+        if let qaHotKey = model.preferences.aiQuickActionsHotKey {
+            _ = registerQuickActionsHotKey(code: qaHotKey.code, modifiers: qaHotKey.modifiers)
+        }
 
         model.onHotKeyChange = { [weak self] code, modifiers in self?.registerHotKey(code: code, modifiers: modifiers) ?? false }
         _ = registerHotKey(code: model.preferences.hotKeyCode, modifiers: model.preferences.hotKeyModifiers)
@@ -251,7 +270,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     /// Silent relaunch only when nothing is open, running or waiting for the user.
     private var isQuietForUpdate: Bool {
-        !launcher.isVisible && !clipboardWindow.isVisible && !agentWindow.isVisible && !agentWindow.model.isRunning
+        !launcher.isVisible && !clipboardWindow.isVisible && !quickActionsWindow.isVisible && !quickActionsWindow.isStreaming
+            && !agentWindow.isVisible && !agentWindow.model.isRunning
             && settingsWindow?.isVisible != true
             && model.confirmations.queue.isEmpty
             && !ContentPreviewWindow.shared.isVisible && !ContentPreviewWindow.quick.isVisible
@@ -285,6 +305,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             clipboard?.stop()
             clipboardWindow?.hide()
             clipboardHotKey?.unregister()
+            quickActionsWindow?.hide()
+            quickActionsHotKey?.unregister()
             reminders?.stop()
             newAgentHotKey?.unregister()
             windowSearchHotKey?.unregister()
@@ -306,6 +328,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             windowSearchHotKey = nil
             clipboardHotKey?.unregister()
             clipboardHotKey = nil
+            quickActionsHotKey?.unregister()
+            quickActionsHotKey = nil
             newAgentHotKey?.unregister()
             newAgentHotKey = nil
             unregisterAllWindowCommandHotKeys()
@@ -315,6 +339,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             _ = registerWindowSearchHotKey(code: p.windowSearchHotKeyCode, modifiers: p.windowSearchHotKeyModifiers)
             _ = registerClipboardHotKey(code: p.clipboardHotKeyCode, modifiers: p.clipboardHotKeyModifiers)
             _ = registerAgentHotKey(code: p.agentHotKeyCode, modifiers: p.agentHotKeyModifiers)
+            if let qaHotKey = p.aiQuickActionsHotKey {
+                _ = registerQuickActionsHotKey(code: qaHotKey.code, modifiers: qaHotKey.modifiers)
+            }
             syncWindowCommandHotKeys()
         }
     }
@@ -414,6 +441,41 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         ) { [weak self] in
             self?.openNewAgentConversation()
         }
+    }
+
+    private func registerQuickActionsHotKey(code: UInt32, modifiers: UInt32) -> Bool {
+        quickActionsHotKey?.unregister()
+        quickActionsHotKey = nil
+        do {
+            let registered = try HotKey(keyCode: code, modifiers: modifiers) { [weak self] in
+                self?.toggleQuickActions()
+            }
+            if hotKeysPausedForRecording {
+                registered.unregister()
+                quickActionsHotKey = nil
+            } else {
+                quickActionsHotKey = registered
+            }
+            model.quickActionsHotKeyStatus = NSLocalizedString("已注册", comment: "")
+            return true
+        } catch {
+            if !hotKeysPausedForRecording {
+                model.quickActionsHotKeyStatus = NSLocalizedString("组合键已被占用，请选择其他快捷键", comment: "")
+                if let existing = model.preferences.aiQuickActionsHotKey,
+                   existing.code != code || existing.modifiers != modifiers {
+                    quickActionsHotKey = try? HotKey(keyCode: existing.code, modifiers: existing.modifiers) { [weak self] in
+                        self?.toggleQuickActions()
+                    }
+                }
+            }
+            return false
+        }
+    }
+
+    private func clearQuickActionsHotKey() {
+        quickActionsHotKey?.unregister()
+        quickActionsHotKey = nil
+        model.quickActionsHotKeyStatus = ""
     }
 
     // MARK: Window Management HotKeys
@@ -550,6 +612,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         add(menu, "搜索窗口", #selector(openWindowSearch), shortcut: model.preferences.windowSearchHotKey)
         add(menu, "剪贴板历史", #selector(openClipboard), shortcut: model.preferences.clipboardHotKey)
         add(menu, "AI 对话", #selector(openAgent), shortcut: model.preferences.agentHotKey)
+        if let qaShortcut = model.preferences.aiQuickActionsHotKey {
+            add(menu, "AI 快捷动作", #selector(openQuickActions), shortcut: qaShortcut)
+        } else {
+            add(menu, "AI 快捷动作", #selector(openQuickActions))
+        }
         menu.addItem(.separator())
         add(menu, "记录剪贴板历史", #selector(toggleClipboardRecording), on: model.settings.clipboardEnabled)
         add(menu, "允许 AI 搜索公开网页", #selector(toggleWebSearch), on: model.settings.webSearchEnabled != false)
@@ -633,26 +700,40 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     @objc private func openLauncher() {
         clipboardWindow.hide()
+        quickActionsWindow.hide()
         if launcher.isVisible && launcherModel.filter == .windows { launcher.hide() }
         launcher.show()
     }
-    @objc private func openWindowSearch() { clipboardWindow.hide(); launcher.showWindowSearch() }
-    @objc private func openClipboard() { launcher.hide(); clipboardWindow.show() }
+    @objc private func openWindowSearch() { clipboardWindow.hide(); quickActionsWindow.hide(); launcher.showWindowSearch() }
+    @objc private func openClipboard() { launcher.hide(); quickActionsWindow.hide(); clipboardWindow.show() }
+    @objc private func openQuickActions() {
+        launcher.hide()
+        clipboardWindow.hide()
+        quickActionsWindow.show()
+    }
+    private func toggleQuickActions() {
+        launcher.hide()
+        clipboardWindow.hide()
+        quickActionsWindow.toggle()
+    }
     @objc private func openAgent() {
         launcher.hide()
         clipboardWindow.hide()
+        quickActionsWindow.hide()
         agentWindow.show()
     }
 
     private func openNewAgentConversation() {
         launcher.hide()
         clipboardWindow.hide()
+        quickActionsWindow.hide()
         agentWindow.showNewConversation()
     }
 
     @objc private func openSettings() {
         launcher.hide()
         clipboardWindow.hide()
+        quickActionsWindow.hide()
         settingsWindow.show(presentation: windowPresentation)
     }
 }

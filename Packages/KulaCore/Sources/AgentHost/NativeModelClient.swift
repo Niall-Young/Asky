@@ -444,6 +444,21 @@ public struct NativeModelClient: Sendable {
         }
     }
 
+    /// Streams a single-turn text completion without tools (used by AI Quick Actions).
+    public func streamText(
+        config: RuntimeLaunchConfig,
+        systemPrompt: String,
+        userPrompt: String,
+        delta: @escaping @Sendable (String) -> Void
+    ) async throws -> NativeCompletion {
+        var messages: [JSONValue] = []
+        if !systemPrompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            messages.append(["role": "system", "content": .string(systemPrompt)])
+        }
+        messages.append(["role": "user", "content": .string(userPrompt)])
+        return try await complete(config: config, messages: messages, tools: [], phase: .initial, delta: delta)
+    }
+
     func complete(config: RuntimeLaunchConfig, messages: [JSONValue], tools: [JSONValue], phase: ModelRequestPhase,
                   delta: @escaping @Sendable (String) -> Void) async throws -> NativeCompletion {
         guard let endpoint = try? ModelHTTPConnection.endpoint(config.baseURL) else { throw NativeModelError.invalidURL }

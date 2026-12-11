@@ -347,6 +347,7 @@ final class LauncherModel {
     var onHide: () -> Void = {}
     var onPreviewFile: (PreviewFile) -> Void = { _ in }
     var onAskAI: (String) -> Void = { _ in }
+    var onQuickActions: () -> Void = {}
 
     init(app: AppModel, searchProviders: [any SearchProvider]? = nil, chromeBookmarkAccessAllowed: Bool? = nil,
          applicationOpener: @escaping @MainActor (URL) async throws -> Void = { try await ToolService.openLauncherApplication($0) },
@@ -1619,6 +1620,14 @@ final class LauncherModel {
         if r.target.kind == "search-command" {
             guard AppModel.searchCommands.contains(where: { $0.0 == r.target.identifier }),
                   app.isSearchCommandEnabled(r.target.identifier) else { return }
+            if r.target.identifier == "quickActions" {
+                onHide()
+                Task { @MainActor [weak self] in
+                    try? await Task.sleep(for: .milliseconds(60))
+                    self?.onQuickActions()
+                }
+                return
+            }
             if r.target.identifier == "colorPicker" {
                 onHide()
                 Task { @MainActor in

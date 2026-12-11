@@ -8,10 +8,41 @@ import Resources
 /// Native clipboard boundary. History never requires an agent or paste permission.
 @MainActor
 public enum ClipboardAccess {
+    private static var historySuppressionDepth = 0
+
+    /// True while an internal temporary clipboard operation (e.g., AI Quick Actions capture/write-back)
+    /// is in progress so `ClipboardMonitor` ignores transient changes.
+    public static var isHistoryRecordingSuppressed: Bool { historySuppressionDepth > 0 }
+
+    public static func beginSuppressingHistoryRecording() {
+        historySuppressionDepth += 1
+    }
+
+    public static func endSuppressingHistoryRecording() {
+        historySuppressionDepth = max(0, historySuppressionDepth - 1)
+    }
+
     @discardableResult
     public static func copyText(_ text: String, to pasteboard: NSPasteboard = .general) -> Bool {
         pasteboard.clearContents()
         return pasteboard.setString(text, forType: .string)
+    }
+
+    /// Writes temporary text marked transient and history-restored so Asky's clipboard monitor
+    /// and third-party clipboard managers skip recording it.
+    @discardableResult
+    public static func copyTransient(_ text: String, to pasteboard: NSPasteboard = .general) -> Bool {
+        let item = NSPasteboardItem()
+        guard item.setString(text, forType: .string),
+              item.setData(Data(), forType: .init("org.nspasteboard.TransientType")),
+              item.setString("transient", forType: historyRestoreType) else { return false }
+        pasteboard.clearContents()
+        return pasteboard.writeObjects([item])
+    }
+
+    /// Marks the current pasteboard contents as an internal restore without clearing existing items.
+    public static func markRestoredOnPasteboard(_ pasteboard: NSPasteboard = .general) {
+        pasteboard.setString("restored", forType: historyRestoreType)
     }
 
     @discardableResult

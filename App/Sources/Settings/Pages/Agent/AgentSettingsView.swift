@@ -15,19 +15,21 @@ private struct LoadedMemoryTopic: Identifiable, Hashable {
 
 /// Subpages other windows can reveal directly, such as the chat header menu.
 enum AgentSettingsDeepLink: Hashable {
-    case soul, memory
+    case soul, memory, quickActions
 }
 
 private enum AgentSettingsRoute: Hashable {
     case soul(initialContent: String)
     case memory(initialContent: String)
     case memoryTopics(initialTopics: [LoadedMemoryTopic])
+    case quickActions
 
     private var kind: Int {
         switch self {
         case .soul: 0
         case .memory: 1
         case .memoryTopics: 2
+        case .quickActions: 3
         }
     }
 
@@ -80,6 +82,8 @@ struct AgentSettingsView: View {
         switch route {
         case .soul: openSoul()
         case .memory: openMemory()
+        case .quickActions:
+            path.append(.quickActions)
         }
     }
 
@@ -103,6 +107,10 @@ struct AgentSettingsView: View {
                 }
             case .memoryTopics(let initialTopics):
                 MemoryTopicsSubpage(app: app, initialTopics: initialTopics) {
+                    popTop()
+                }
+            case .quickActions:
+                AIQuickActionsSettingsSubpage(app: app) {
                     popTop()
                 }
             }
@@ -146,6 +154,21 @@ struct AgentSettingsView: View {
             )
         } content: {
             AgentPersonalizationSection(app: app)
+
+            Section(NSLocalizedString("快捷能力", comment: "")) {
+                let enabledCount = AIQuickActionCatalog.enabledActions(
+                    customActions: app.preferences.aiQuickActionsCustomActions,
+                    disabledBuiltInIDs: app.preferences.aiQuickActionsDisabledBuiltInIDs
+                ).count
+                SettingsNavigationRow(
+                    NSLocalizedString("AI 快捷动作", comment: ""),
+                    subtitle: NSLocalizedString("管理全局选中文本快捷键、内置与自定义快捷动作", comment: ""),
+                    value: String(format: NSLocalizedString("已启用 %d 项", comment: ""), enabledCount)
+                ) {
+                    path.append(.quickActions)
+                }
+                .accessibilityIdentifier("agent-ai-quick-actions-entry")
+            }
 
             Section(NSLocalizedString("执行权限", comment: "")) {
                 LabeledContent(NSLocalizedString("访问权限", comment: "")) {

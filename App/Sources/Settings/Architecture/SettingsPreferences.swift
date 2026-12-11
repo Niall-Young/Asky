@@ -56,6 +56,14 @@ struct SettingsPreferences: Codable, Equatable, Sendable {
     var windowCommandHotKeys: [String: LauncherActionShortcut] = [:]
     var disabledWindowCommands: Set<String> = []
     var windowCommandAliases: [String: String] = [:]
+    /// AI Quick Actions global shortcut (disabled/nil by default to avoid hotkey collisions).
+    var aiQuickActionsHotKey: LauncherActionShortcut? = nil
+    /// Opt-in temporary clipboard fallback when AXSelectedText cannot read the active selection.
+    var aiQuickActionsAllowClipboardFallback = false
+    /// User-defined AI Quick Actions shown alongside built-in actions.
+    var aiQuickActionsCustomActions: [AIQuickAction] = []
+    /// Built-in AI Quick Action IDs disabled by the user.
+    var aiQuickActionsDisabledBuiltInIDs: Set<String> = []
     static let key = "app.preferences.v1"
     static let defaultWindowSearchHotKey = (code: UInt32(kVK_ANSI_W), modifiers: UInt32(controlKey | shiftKey), label: "⌃⇧ W")
     static let defaultClipboardHotKey = (code: UInt32(kVK_ANSI_C), modifiers: UInt32(controlKey | shiftKey), label: "⌃⇧ C")
@@ -168,6 +176,10 @@ struct SettingsPreferences: Codable, Equatable, Sendable {
         windowCommandHotKeys = try c.decodeIfPresent([String: LauncherActionShortcut].self, forKey: .windowCommandHotKeys) ?? [:]
         disabledWindowCommands = try c.decodeIfPresent(Set<String>.self, forKey: .disabledWindowCommands) ?? []
         windowCommandAliases = try c.decodeIfPresent([String: String].self, forKey: .windowCommandAliases) ?? [:]
+        aiQuickActionsHotKey = try c.decodeIfPresent(LauncherActionShortcut.self, forKey: .aiQuickActionsHotKey)
+        aiQuickActionsAllowClipboardFallback = try c.decodeIfPresent(Bool.self, forKey: .aiQuickActionsAllowClipboardFallback) ?? d.aiQuickActionsAllowClipboardFallback
+        aiQuickActionsCustomActions = try c.decodeIfPresent([AIQuickAction].self, forKey: .aiQuickActionsCustomActions) ?? []
+        aiQuickActionsDisabledBuiltInIDs = try c.decodeIfPresent(Set<String>.self, forKey: .aiQuickActionsDisabledBuiltInIDs) ?? []
         // Move saved legacy defaults without overwriting custom bindings or creating conflicts.
         if let saved = localShortcuts[LocalShortcutAction.askAI.rawValue],
            saved.code == 36, [UInt32(256), UInt32(4096)].contains(saved.modifiers) {

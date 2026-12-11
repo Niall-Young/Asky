@@ -18,6 +18,9 @@ public struct ClipboardPasteTarget {
     private var isLocal: Bool = false
     public let focusState: FocusState
 
+    /// External application captured before the panel opened, if any.
+    public var externalApplication: NSRunningApplication? { isLocal ? nil : application }
+
     public static var unavailable: Self { Self(application: nil, focusState: .nonInput) }
     /// Missing accessibility information is not proof that the app has no input focus.
     public var canPaste: Bool {

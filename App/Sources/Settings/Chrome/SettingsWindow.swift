@@ -69,6 +69,12 @@ final class SettingsWindowController {
         return made
     }
 
+    func prewarmIfNeeded() {
+        guard window == nil else { return }
+        let made = makeAndStoreWindow()
+        made.contentView?.layoutSubtreeIfNeeded()
+    }
+
     @discardableResult
     func show(presentation: WindowPresentation) -> NSWindow {
         let created = window == nil

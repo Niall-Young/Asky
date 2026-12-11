@@ -143,6 +143,9 @@ extension SettingsPreferences {
                 return slot.localizedTitle
             }
         }
+        if let qaShortcut = aiQuickActionsHotKey, qaShortcut.hasSameKeys(as: shortcut) {
+            return NSLocalizedString("AI 快捷动作", comment: "")
+        }
         if windowManagementEnabled {
             for command in WindowTilingCommandID.allCases {
                 if let bound = windowCommandHotKeys[command.rawValue], bound.hasSameKeys(as: shortcut) {

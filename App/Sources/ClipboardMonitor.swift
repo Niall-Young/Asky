@@ -56,7 +56,7 @@ final class ClipboardMonitor {
         // must never pay for reading image data or file contents on the main thread. Every skipped change is
         // consumed here, so re-enabling recording or editing exclusions never backfills skipped content.
         let settings = app.settings
-        guard settings.clipboardEnabled else { lastChange = changeCount; return }
+        guard settings.clipboardEnabled, !ClipboardAccess.isHistoryRecordingSuppressed else { lastChange = changeCount; return }
         // Screening, reading and recording stay bound to one changeCount. A pasteboard that moves on while
         // probing or reading is discarded and re-screened next round, so a newer version is never recorded
         // against the older screening decision.

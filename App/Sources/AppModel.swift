@@ -181,11 +181,14 @@ final class AppModel {
     var windowSearchHotKeyStatus = ""
     var clipboardHotKeyStatus = ""
     var agentHotKeyStatus = ""
+    var quickActionsHotKeyStatus = ""
     var windowCommandHotKeyErrors: [WindowTilingCommandID: String] = [:]
     @ObservationIgnored var onHotKeyChange: ((UInt32, UInt32) -> Bool)?
     @ObservationIgnored var onWindowSearchHotKeyChange: ((UInt32, UInt32) -> Bool)?
     @ObservationIgnored var onClipboardHotKeyChange: ((UInt32, UInt32) -> Bool)?
     @ObservationIgnored var onAgentHotKeyChange: ((UInt32, UInt32) -> Bool)?
+    @ObservationIgnored var onQuickActionsHotKeyChange: ((UInt32, UInt32) -> Bool)?
+    @ObservationIgnored var onQuickActionsHotKeyClear: (() -> Void)?
     @ObservationIgnored var onWindowCommandHotKeyChange: ((WindowTilingCommandID, UInt32, UInt32) -> Bool)?
     @ObservationIgnored var onWindowCommandHotKeysSync: (() -> Void)?
     @ObservationIgnored var onHotKeyRecordingChange: ((Bool) -> Void)?
@@ -435,6 +438,7 @@ final class AppModel {
         ("bookmark", "搜索书签", "bm"),
         ("link", "搜索链接", "link"),
         ("ai", "询问 AI", "ai"),
+        ("quickActions", "AI 快捷动作", "qa"),
     ] + LauncherFilter.commands
 
     /// Clipboard search commands live in their own namespace, isolated from launcher search commands.
