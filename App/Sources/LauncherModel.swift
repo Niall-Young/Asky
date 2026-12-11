@@ -766,9 +766,26 @@ final class LauncherModel {
     }
 
     func windowCommandShortcutLabel(for result: SearchResult) -> String? {
-        guard result.target.kind == "window-command",
-              let command = WindowTilingCommandID(rawValue: result.target.identifier) else { return nil }
-        return app.preferences.windowHotKey(for: command)?.label
+        if result.target.kind == "window-command",
+           let command = WindowTilingCommandID(rawValue: result.target.identifier) {
+            return app.preferences.windowHotKey(for: command)?.label
+        }
+        if result.target.kind == "window-room",
+           let roomID = UUID(uuidString: result.target.identifier) {
+            return app.preferences.windowRoomHotKey(for: roomID)?.label
+        }
+        return nil
+    }
+
+    func windowRoomIconSymbol(for result: SearchResult) -> String? {
+        if result.target.kind == "window-room",
+           let roomID = UUID(uuidString: result.target.identifier) {
+            return app.preferences.windowRoom(id: roomID)?.iconSymbol ?? WindowRoom.defaultIconSymbol
+        }
+        if result.target.kind == "window-room-capture" {
+            return "plus.rectangle.on.rectangle"
+        }
+        return nil
     }
 
     func quicklink(for result: SearchResult) -> Quicklink? {
@@ -1077,6 +1094,32 @@ final class LauncherModel {
                         }
                     }
                     direct += exactWindowMatches + fuzzyWindowMatches
+
+                    let roomMatches = WindowRoomMatcher.match(query: trimmed, in: app.preferences.windowRooms)
+                    for match in roomMatches {
+                        let room = match.room
+                        let countLabel = String(format: NSLocalizedString("%d 个窗口", comment: ""), room.items.count)
+                        let appSummary = room.uniqueApplicationNames.prefix(3).joined(separator: "、")
+                        let subtitle = appSummary.isEmpty ? countLabel : "\(countLabel) · \(appSummary)"
+                        direct.append(SearchResult(
+                            source: .keyword,
+                            target: TargetRef(kind: "window-room", identifier: room.id.uuidString),
+                            title: room.name,
+                            subtitle: subtitle,
+                            actions: [.open],
+                            score: Double(match.score)
+                        ))
+                    }
+                    if WindowRoomMatcher.matchesCaptureCommand(trimmed) {
+                        direct.append(SearchResult(
+                            source: .keyword,
+                            target: TargetRef(kind: "window-room-capture", identifier: "capture"),
+                            title: NSLocalizedString("捕获当前窗口为场景", comment: ""),
+                            subtitle: NSLocalizedString("将当前桌面多个应用窗口保存为新场景", comment: ""),
+                            actions: [.open],
+                            score: 78
+                        ))
+                    }
                 }
 
                 if !trimmed.isEmpty {
@@ -1949,6 +1992,47 @@ final class LauncherModel {
             }
             return
         }
+        if r.target.kind == "window-room" {
+            guard app.preferences.windowManagementEnabled,
+                  let roomID = UUID(uuidString: r.target.identifier),
+                  let room = app.preferences.windowRoom(id: roomID) else { return }
+            onHide()
+            if let restore = app.onRestoreWindowRoom {
+                restore(room)
+            } else {
+                let options = app.preferences.windowTilingOptions
+                Task { @MainActor in
+                    try? await Task.sleep(for: .milliseconds(50))
+                    do {
+                        let report = try await ToolService.restoreWindowRoom(room, options: options)
+                        let message = WindowRoomHUD.summaryMessage(for: report)
+                        WindowRoomHUD.shared.show(message, kind: report.hasWarnings ? .neutral : .success)
+                    } catch WindowSearchError.accessibility {
+                        let alert = AppDialog.make()
+                        alert.messageText = NSLocalizedString("窗口操作需要辅助功能权限，请在系统设置中允许 Asky", comment: "")
+                        alert.addButton(withTitle: NSLocalizedString("前往系统权限", comment: ""))
+                        alert.addButton(withTitle: NSLocalizedString("好", comment: "")).keyEquivalent = "\u{1b}"
+                        NSApp.activate()
+                        if await AppDialog.present(alert) == .alertFirstButtonReturn {
+                            app.openSettings(.permissions)
+                        }
+                    } catch {
+                        WindowRoomHUD.shared.show(
+                            String(format: NSLocalizedString("无法恢复场景「%@」", comment: ""), room.name),
+                            kind: .error
+                        )
+                    }
+                }
+            }
+            return
+        }
+        if r.target.kind == "window-room-capture" {
+            guard app.preferences.windowManagementEnabled else { return }
+            onHide()
+            app.pendingWindowRoomCaptureNonce &+= 1
+            app.openSettings(.extensionModule(.windows))
+            return
+        }
         if r.target.kind == "window-command" {
             guard app.preferences.windowManagementEnabled,
                   let command = WindowTilingCommandID(rawValue: r.target.identifier) else { return }
@@ -2340,6 +2424,12 @@ extension LauncherModel {
                 return LauncherAction(title: item.name, icon: "magnifyingglass", shortcut: actionPreferences.shortcut(.execute).label, kind: .openQuicklink(item.id))
             }
             return LauncherAction(title: "打开", icon: "arrow.up.right", shortcut: actionPreferences.shortcut(.execute).label, kind: .openQuicklink(item.id))
+        }
+        if result.target.kind == "window-room" {
+            return LauncherAction(title: NSLocalizedString("恢复场景", comment: ""), icon: "layout_4_line", shortcut: actionPreferences.shortcut(.execute).label, kind: .result(action))
+        }
+        if result.target.kind == "window-room-capture" {
+            return LauncherAction(title: NSLocalizedString("新建场景", comment: ""), icon: "layout_4_line", shortcut: actionPreferences.shortcut(.execute).label, kind: .result(action))
         }
         if result.target.kind == "system-action",
            let sysAction = SystemActionCatalog.action(rawValue: result.target.identifier) {

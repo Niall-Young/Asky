@@ -969,7 +969,8 @@ private struct ResultList: View {
                                               shortcutBadge: model.windowCommandShortcutLabel(for: r),
                                               terminalApplication: model.terminalApplication,
                                               applicationIconPath: model.windowApplicationPath(for: r),
-                                              quicklink: model.quicklink(for: r))
+                                              quicklink: model.quicklink(for: r),
+                                              windowRoomIconSymbol: model.windowRoomIconSymbol(for: r))
                                 }
                             }
                             .buttonStyle(.pressless)
@@ -1056,6 +1057,9 @@ private struct ResultList: View {
         }
         if result.target.kind == "snippet" {
             return NSLocalizedString("文本片段", comment: "")
+        }
+        if result.target.kind == "window-room" || result.target.kind == "window-room-capture" {
+            return NSLocalizedString("窗口场景", comment: "")
         }
         if result.target.kind == "search-command", ["windowPreviousDisplay", "windowNextDisplay"].contains(result.target.identifier) {
             return NSLocalizedString("窗口", comment: "")
@@ -1179,6 +1183,7 @@ private struct ResultRow: View {
     var terminalApplication = LauncherTerminalApplication.system
     var applicationIconPath: String?
     var quicklink: Quicklink? = nil
+    var windowRoomIconSymbol: String? = nil
     @State private var loaded: Loaded?
 
     private var isQuicklinkResult: Bool {
@@ -1191,7 +1196,7 @@ private struct ResultRow: View {
     }
 
     private var artworkRequest: LauncherArtworkRequest? {
-        if result.target.kind.hasPrefix("plugin-") || result.target.kind == "search-command" || result.target.kind == "window-command" || result.target.kind == "snippet" || result.target.kind == "system-action" || QuitAskyCommand.isResult(result) { return nil }
+        if result.target.kind.hasPrefix("plugin-") || result.target.kind == "search-command" || result.target.kind == "window-command" || result.target.kind == "window-room" || result.target.kind == "window-room-capture" || result.target.kind == "snippet" || result.target.kind == "system-action" || QuitAskyCommand.isResult(result) { return nil }
         if let quicklink {
             if let appPath = quicklink.normalizedApplicationPath {
                 return .file(path: appPath)
@@ -1238,7 +1243,7 @@ private struct ResultRow: View {
             icon.frame(width: LauncherLayout.rowIconSize, height: LauncherLayout.rowIconSize)
             Text(isQuicklinkResult || keyword == nil || result.target.kind == "snippet" ? result.title : result.title.components(separatedBy: "：").first ?? result.title)
                 .font(.system(size: 14)).lineLimit(1)
-                .truncationMode(result.source == .file ? .middle : .tail)
+                .truncationMode((result.source == .file || result.target.kind == "window-room") ? .middle : .tail)
                 .foregroundStyle(ThemeColor.kText)
                 .layoutPriority(1)
             if let keyword, result.target.kind != "quicklink-expanded" {
@@ -1287,6 +1292,14 @@ private struct ResultRow: View {
         if result.target.kind == "snippet" {
             return NSLocalizedString("文本片段", tableName: "Launcher", comment: "Result type")
         }
+        if result.target.kind == "window-room" {
+            return result.subtitle.isEmpty
+                ? NSLocalizedString("窗口场景", comment: "")
+                : result.subtitle
+        }
+        if result.target.kind == "window-room-capture" {
+            return NSLocalizedString("窗口场景", comment: "")
+        }
         if result.target.kind == "system-action" {
             return result.subtitle.isEmpty
                 ? NSLocalizedString("系统动作", tableName: "Launcher", comment: "Result type")
@@ -1325,6 +1338,8 @@ private struct ResultRow: View {
             LauncherFunctionIcon(kind: .windowTiling(cmd.sfSymbol))
         } else if result.target.kind == "snippet" {
             LauncherFunctionIcon(kind: .snippets)
+        } else if result.target.kind == "window-room" || result.target.kind == "window-room-capture" {
+            LauncherFunctionIcon(kind: .windowTiling(windowRoomIconSymbol ?? WindowRoom.defaultIconSymbol))
         } else if result.target.kind == "system-action",
                   let action = SystemActionCatalog.action(rawValue: result.target.identifier) {
             LauncherFunctionIcon(kind: .systemAction(action.sfSymbol, action.group))
@@ -1384,6 +1399,8 @@ private struct ResultRow: View {
             LauncherFunctionIcon(kind: .windowTiling(cmd.sfSymbol))
         } else if result.target.kind == "snippet" {
             LauncherFunctionIcon(kind: .snippets)
+        } else if result.target.kind == "window-room" || result.target.kind == "window-room-capture" {
+            LauncherFunctionIcon(kind: .windowTiling(windowRoomIconSymbol ?? WindowRoom.defaultIconSymbol))
         } else if result.target.kind == "system-action",
                   let action = SystemActionCatalog.action(rawValue: result.target.identifier) {
             LauncherFunctionIcon(kind: .systemAction(action.sfSymbol, action.group))

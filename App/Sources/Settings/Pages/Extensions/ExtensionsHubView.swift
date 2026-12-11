@@ -249,7 +249,12 @@ struct ExtensionsHubView: View {
             if !app.preferences.windowManagementEnabled {
                 return NSLocalizedString("已停用", comment: "")
             }
-            return String(format: NSLocalizedString("已设 %d 项快捷键", comment: ""), app.preferences.windowCommandHotKeys.count)
+            let roomCount = app.preferences.windowRooms.count
+            let hotKeyCount = app.preferences.windowCommandHotKeys.count
+            if roomCount > 0 {
+                return String(format: NSLocalizedString("%d 个场景 · %d 项快捷键", comment: ""), roomCount, hotKeyCount)
+            }
+            return String(format: NSLocalizedString("已设 %d 项快捷键", comment: ""), hotKeyCount)
         case .systemActions:
             if !app.preferences.systemActionsEnabled {
                 return NSLocalizedString("已停用", comment: "")
@@ -341,6 +346,10 @@ struct ExtensionsHubView: View {
         }
     }
 
+    private var matchingWindowRooms: [WindowRoom] {
+        WindowRoomMatcher.match(query: trimmedQuery, in: app.preferences.windowRooms).map(\.room)
+    }
+
     private var matchingWindowCommands: [WindowTilingCommand] {
         WindowTilingCatalog.all.filter { cmd in
             let localized = NSLocalizedString(cmd.titleKey, comment: "")
@@ -379,6 +388,7 @@ struct ExtensionsHubView: View {
             || !matchingSearchCommands.isEmpty
             || !matchingBuiltInCommands.isEmpty
             || !matchingClipboardCommands.isEmpty
+            || !matchingWindowRooms.isEmpty
             || !matchingWindowCommands.isEmpty
             || !matchingSnippets.isEmpty
             || !matchingSystemActions.isEmpty
@@ -509,6 +519,25 @@ struct ExtensionsHubView: View {
                                     .accessibilityHidden(true)
                                 Text(NSLocalizedString(item.title, tableName: "Clipboard", comment: ""))
                             }
+                        }
+                    }
+                }
+            }
+
+            if !matchingWindowRooms.isEmpty {
+                Section(NSLocalizedString("多窗口场景（Rooms）", comment: "")) {
+                    ForEach(matchingWindowRooms) { room in
+                        SettingsNavigationRow(
+                            room.name,
+                            subtitle: String(format: NSLocalizedString("%d 个窗口", comment: ""), room.items.count),
+                            value: room.hotKey?.label ?? ""
+                        ) {
+                            app.settingsRouter.navigate(
+                                to: .extensionModule(.windows, highlightID: "window-room-\(room.id.uuidString)")
+                            )
+                        } leading: {
+                            LauncherFunctionIcon(kind: .windowTiling(room.iconSymbol))
+                                .accessibilityHidden(true)
                         }
                     }
                 }

@@ -192,6 +192,14 @@ enum SettingsSearchIndex {
                 destination: .extensionModule(.windows, highlightID: "windows-options")
             ),
             SettingsSearchItem(
+                id: "windows-rooms",
+                title: loc("多窗口场景（Rooms）"),
+                breadcrumb: winCrumb,
+                iconAsset: SettingsExtensionID.windows.iconAsset,
+                keywords: ["场景", "工作区", "布局", "多窗口", "room", "rooms", "workspace", "layout", "scene"],
+                destination: .extensionModule(.windows)
+            ),
+            SettingsSearchItem(
                 id: "windows-commands",
                 title: loc("分屏指令与快捷键"),
                 breadcrumb: winCrumb,
@@ -211,6 +219,18 @@ enum SettingsSearchIndex {
                 iconAsset: SettingsExtensionID.windows.iconAsset,
                 keywords: [cmd.englishTitle, cmd.titleKey, alias, shortcut].filter { !$0.isEmpty },
                 destination: .extensionPath([.module(.windows), .windowTilingCommands], highlightID: "window-cmd-\(cmd.id.rawValue)")
+            ))
+        }
+
+        for room in app.preferences.windowRooms {
+            let shortcut = room.hotKey?.label ?? ""
+            items.append(SettingsSearchItem(
+                id: "win-room-\(room.id.uuidString)",
+                title: room.name,
+                breadcrumb: "\(winCrumb) › \(loc("多窗口场景（Rooms）"))",
+                iconAsset: SettingsExtensionID.windows.iconAsset,
+                keywords: ([shortcut, "room", "场景", "工作区"] + room.uniqueApplicationNames).filter { !$0.isEmpty },
+                destination: .extensionModule(.windows, highlightID: "window-room-\(room.id.uuidString)")
             ))
         }
 
