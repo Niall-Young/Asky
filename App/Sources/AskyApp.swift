@@ -4,6 +4,7 @@ import Resources
 import Carbon.HIToolbox
 import ToolService
 import Contracts
+import Router
 
 @main
 @MainActor
@@ -47,6 +48,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let termination = ApplicationTermination()
     private let dockVisibility = DockVisibilityController()
     private let windowPresentation = WindowPresentation()
+    private var pendingExternalURLs = AskyPendingURLBuffer()
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         AppDialogPresenter.installIfNeeded()
@@ -254,6 +256,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             await model.start()
             reminders.start()
         }
+        let queuedURLs = pendingExternalURLs.markReadyAndDrain()
+        if !queuedURLs.isEmpty {
+            Task { @MainActor [weak self] in
+                self?.handleExternalURLs(queuedURLs)
+            }
+        }
     }
 
     private func handleMemoryPressure(critical: Bool) {
@@ -320,6 +328,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             && !ContentPreviewWindow.shared.isVisible && !ContentPreviewWindow.quick.isVisible
             && PermissionAuthorizationWindow.shared.window?.isVisible != true
             && !model.terminal.isRunning && !model.isMCPBusy
+    }
+
+    func application(_ application: NSApplication, open urls: [URL]) {
+        let readyURLs = pendingExternalURLs.receive(urls)
+        guard !readyURLs.isEmpty else { return }
+        handleExternalURLs(readyURLs)
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
@@ -968,5 +982,113 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         clipboardWindow.hide()
         quickActionsWindow.hide()
         settingsWindow.show(presentation: windowPresentation)
+    }
+
+    // MARK: External URL Scheme (`asky://`)
+
+    private func handleExternalURLs(_ urls: [URL]) {
+        guard model != nil else { return }
+        let terminalKeyword = model.settings.terminalCommandKeyword
+        var lastValidRoute: AskyURLRoute?
+        var lastRejection: AskyURLRouteError?
+        for url in urls {
+            switch AskyURLRoute.parse(url, terminalKeyword: terminalKeyword) {
+            case .success(let route):
+                lastValidRoute = route
+            case .failure(.unsupportedScheme):
+                continue
+            case .failure(let error):
+                lastRejection = error
+            }
+        }
+        if let route = lastValidRoute {
+            performExternalURLRoute(route)
+        } else if let error = lastRejection {
+            presentExternalURLRejection(error)
+        }
+    }
+
+    private func performExternalURLRoute(_ route: AskyURLRoute) {
+        switch route {
+        case .search(let query):
+            clipboardWindow.hide()
+            quickActionsWindow.hide()
+            launcher.showSearch(query: query)
+
+        case .clipboard(let query):
+            launcher.hide()
+            quickActionsWindow.hide()
+            clipboardWindow.show(query: query)
+
+        case .windows(let query):
+            clipboardWindow.hide()
+            quickActionsWindow.hide()
+            launcher.showWindowSearch(query: query)
+
+        case .chat(let prompt, let startNewConversation):
+            launcher.hide()
+            clipboardWindow.hide()
+            quickActionsWindow.hide()
+            agentWindow.showPrefilling(prompt: prompt, startNewConversation: startNewConversation)
+
+        case .settings(let tab):
+            launcher.hide()
+            clipboardWindow.hide()
+            quickActionsWindow.hide()
+            if let tab {
+                model.openSettings(.tab(tab.settingsTab))
+            } else {
+                openSettings()
+            }
+
+        case .colorPicker:
+            let hadFloatingPanel = launcher.isVisible || clipboardWindow.isVisible || quickActionsWindow.isVisible
+            launcher.hide()
+            clipboardWindow.hide()
+            quickActionsWindow.hide()
+            Task { @MainActor in
+                if hadFloatingPanel {
+                    try? await Task.sleep(for: .milliseconds(250))
+                }
+                ToolService.pickScreenColor { copied in
+                    guard copied == false else { return }
+                    Task { @MainActor in
+                        let alert = AppDialog.make()
+                        alert.messageText = L10n.text("无法复制所选颜色，请重试。")
+                        alert.addButton(withTitle: L10n.text("好"))
+                        _ = await AppDialog.present(alert)
+                    }
+                }
+            }
+        }
+    }
+
+    private func presentExternalURLRejection(_ error: AskyURLRouteError) {
+        NSLog("Ignored external Asky URL: %@", String(describing: error))
+        let message: String
+        switch error {
+        case .forbiddenTerminalCommand:
+            message = L10n.text("出于安全原因，外部链接不能直接执行终端命令")
+        case .queryTooLong:
+            message = L10n.text("外部链接参数过长，已安全忽略")
+        default:
+            message = L10n.text("无法识别该 Asky 链接")
+        }
+        WindowRoomHUD.shared.show(message, kind: .neutral)
+    }
+}
+
+private extension AskyURLSettingsTab {
+    var settingsTab: SettingsTab {
+        switch self {
+        case .general: .general
+        case .extensions: .extensions
+        case .shortcuts: .shortcuts
+        case .model: .model
+        case .agent: .agent
+        case .dataAndMCP: .dataAndMCP
+        case .permissions: .permissions
+        case .about: .about
+        }
     }
 }

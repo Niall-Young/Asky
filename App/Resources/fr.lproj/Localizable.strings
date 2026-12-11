@@ -1041,6 +1041,10 @@
 "请输入以 / 或 ~/ 开头的有效本地路径" = "Saisissez un chemin local valide commençant par / ou ~/";
 "本地路径不允许包含上级目录跳转（..）" = "Les chemins locaux ne peuvent pas contenir de remontée de répertoire (..)";
 
+"无法识别该 Asky 链接" = "Lien Asky non reconnu";
+"外部链接参数过长，已安全忽略" = "Le paramètre du lien externe est trop long et a été ignoré en toute sécurité";
+"出于安全原因，外部链接不能直接执行终端命令" = "Les liens externes ne peuvent pas exécuter de commandes de terminal pour des raisons de sécurité";
+
 /* Application Menu Search */
 "搜索应用菜单" = "Rechercher dans les menus de l’app";
 "检索并触发当前前台应用的顶部菜单栏命令" = "Rechercher et exécuter les commandes de la barre des menus de l’app active";

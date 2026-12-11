@@ -100,9 +100,9 @@ extension LauncherModel {
         (behindLauncherOwnWindow, behindLauncherExternalPID)
     }
 
-    func enterWindowSearch() {
+    func enterWindowSearch(query: String = "") {
         reset()
-        setFilter(.windows, query: "")
+        setFilter(.windows, query: query)
     }
 
     /// Tiles the currently highlighted window when Window Search (`sw` / `⌃⇧W`) is active.

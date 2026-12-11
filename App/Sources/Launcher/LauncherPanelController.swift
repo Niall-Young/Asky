@@ -195,11 +195,17 @@ final class LauncherController {
         }
     }
 
-    func showWindowSearch(on targetScreen: NSScreen? = nil) {
+    func showSearch(query: String? = nil, on targetScreen: NSScreen? = nil) {
         if panel.isVisible {
-            if !model.isWindowSearch {
-                model.enterWindowSearch()
-                presentation.hasExpanded = true
+            if model.isWindowSearch || (model.isMenuSearch && model.menuSearchOpenedDirectly) {
+                hide()
+                show(on: targetScreen, windowSearch: false, initialQuery: query)
+                return
+            }
+            if let query {
+                model.setFilter(.all, query: query)
+            } else if model.hasScope {
+                model.setFilter(.all, query: "")
             }
             if let searchField, searchField.window === panel {
                 panel.makeFirstResponder(searchField)
@@ -207,7 +213,24 @@ final class LauncherController {
             panel.makeKeyAndOrderFront(nil)
             return
         }
-        show(on: targetScreen, windowSearch: true)
+        show(on: targetScreen, windowSearch: false, initialQuery: query)
+    }
+
+    func showWindowSearch(on targetScreen: NSScreen? = nil, query: String? = nil) {
+        if panel.isVisible {
+            if !model.isWindowSearch {
+                model.enterWindowSearch(query: query ?? "")
+                presentation.hasExpanded = true
+            } else if let query {
+                model.setFilter(.windows, query: query)
+            }
+            if let searchField, searchField.window === panel {
+                panel.makeFirstResponder(searchField)
+            }
+            panel.makeKeyAndOrderFront(nil)
+            return
+        }
+        show(on: targetScreen, windowSearch: true, initialQuery: query)
     }
 
     func toggleMenuSearch() {
@@ -245,7 +268,7 @@ final class LauncherController {
         return true
     }
 
-    func show(on targetScreen: NSScreen? = nil, windowSearch: Bool = false, menuSearch: Bool = false) {
+    func show(on targetScreen: NSScreen? = nil, windowSearch: Bool = false, menuSearch: Bool = false, initialQuery: String? = nil) {
         LauncherPresentationTrace.record("show-request", panel: panel)
         let isFirstOpen = hosting == nil
         WindowDiagnostics.shared.record("launcher-show-start", window: panel, includeEvent: true, extra: [
@@ -276,7 +299,7 @@ final class LauncherController {
         }
         // Every show is a fresh content session, but keeps the same glass and input.
         let startsExpanded = windowSearch || menuSearch || model.launcherWindowMode == .expanded
-        if windowSearch { model.enterWindowSearch() }
+        if windowSearch { model.enterWindowSearch(query: initialQuery ?? "") }
         else if menuSearch { model.enterMenuSearch(directly: true) }
         else { model.prepareForPresentation() }
         presentation.sessionID = UUID()
@@ -344,6 +367,9 @@ final class LauncherController {
         LauncherPresentationTrace.record("layout-ready", panel: panel)
         panel.makeKeyAndOrderFront(nil)
         LauncherPresentationTrace.record("ordered-front", panel: panel)
+        if !windowSearch && !menuSearch, let initialQuery, !initialQuery.isEmpty {
+            model.setFilter(.all, query: initialQuery)
+        }
         if isFirstOpen {
             WindowDiagnostics.shared.recordLauncherFirstOpen(panel: panel)
         }
