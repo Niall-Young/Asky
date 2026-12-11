@@ -65,9 +65,9 @@ final class ShortcutsProvider: SearchProvider, @unchecked Sendable {
 }
 
 enum LauncherFilter: String, CaseIterable, Identifiable {
-    case all, applications, files, quickLinks, shortcuts, calculatorHistory, windows
+    case all, applications, files, quickLinks, shortcuts, calculatorHistory, windows, snippets
     static let commands: [(String, String, String)] = [
-        ("windows", "搜索窗口", "sw"), ("calculatorHistory", "计算历史", "calc"), ("files", "搜索文件", "file"), ("applications", "搜索应用", "app"),
+        ("windows", "搜索窗口", "sw"), ("snippets", "搜索文本片段", "sn"), ("calculatorHistory", "计算历史", "calc"), ("files", "搜索文件", "file"), ("applications", "搜索应用", "app"),
         ("quickLinks", "搜索指令", "ql"), ("shortcuts", "搜索快捷指令", "sc")
     ]
     init?(commandID: String) {
@@ -81,6 +81,7 @@ enum LauncherFilter: String, CaseIterable, Identifiable {
     var title: String {
         switch self {
         case .windows: "窗口"
+        case .snippets: "文本片段"
         case .calculatorHistory: "计算历史"
         case .all: "全部"
         case .applications: "应用"
@@ -92,6 +93,7 @@ enum LauncherFilter: String, CaseIterable, Identifiable {
     func includes(_ source: SearchSource) -> Bool {
         switch self {
         case .windows: source == .app
+        case .snippets: source == .keyword
         case .calculatorHistory: source == .calculator
         case .all: true
         case .applications: source == .app
@@ -145,6 +147,7 @@ final class LauncherModel {
     private var windowRefreshTask: Task<Void, Never>?
     private weak var behindLauncherOwnWindow: NSWindow?
     private var behindLauncherExternalPID: pid_t?
+    private var snippetPasteTarget: ClipboardPasteTarget = .unavailable
     var windowActionFullScreen: Bool? = false
     var windowActionCanMoveDisplay = ToolService.launcherHasMultipleDisplays
 
@@ -153,6 +156,10 @@ final class LauncherModel {
     func recordBehindLauncherTarget(ownWindow: NSWindow?, externalPID: pid_t?) {
         behindLauncherOwnWindow = ownWindow
         behindLauncherExternalPID = externalPID
+    }
+
+    func capturePasteTarget(_ target: ClipboardPasteTarget) {
+        snippetPasteTarget = target
     }
 
     var behindLauncherTarget: (ownWindow: NSWindow?, externalPID: pid_t?) {
@@ -517,6 +524,7 @@ final class LauncherModel {
         timeZoneConversions = []
         isShowingDefaultExpandedResults = false
         pendingApplicationLaunch = false
+        snippetPasteTarget = .unavailable
         isSearching = false
         remainingSearchProviders = 0
         status = nil
@@ -738,6 +746,10 @@ final class LauncherModel {
 
     func keyword(for result: SearchResult) -> String? {
         guard result.source == .keyword else { return nil }
+        if result.target.kind == "snippet" {
+            let keyword = app.snippets.first(where: { $0.id == result.target.identifier })?.normalizedKeyword ?? ""
+            return keyword.isEmpty ? nil : keyword
+        }
         if result.target.kind == "window-command",
            let command = WindowTilingCommandID(rawValue: result.target.identifier) {
             let alias = app.preferences.windowCommandAlias(command)
@@ -801,6 +813,22 @@ final class LauncherModel {
         }
         if filter == .windows {
             searchWindows()
+            return
+        }
+        if filter == .snippets {
+            batches = []
+            isSearching = false
+            remainingSearchProviders = 0
+            let matches = SnippetSearch.search(inputText, in: app.snippets)
+            direct = matches.map(Self.snippetSearchResult)
+            if direct.isEmpty {
+                status = inputText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                    ? NSLocalizedString("暂无文本片段", tableName: "Launcher", comment: "")
+                    : NSLocalizedString("没有匹配的文本片段", tableName: "Launcher", comment: "")
+            } else {
+                status = nil
+            }
+            publish()
             return
         }
         if filter == .calculatorHistory {
@@ -994,6 +1022,11 @@ final class LauncherModel {
                         }
                     }
                     direct += exactWindowMatches + fuzzyWindowMatches
+                }
+
+                if !trimmed.isEmpty {
+                    let snippetMatches = SnippetSearch.search(trimmed, in: app.snippets)
+                    direct += snippetMatches.prefix(8).map(Self.snippetSearchResult)
                 }
 
                 if app.preferences.systemActionsEnabled && !trimmed.isEmpty {
@@ -1459,7 +1492,7 @@ final class LauncherModel {
             // Generic search shortcuts are not local matches. Plain text with no
             // concrete target falls back to AI regardless of its wording.
             let hasLocalMatch = merged.contains {
-                if ["search-command", "plugin-command"].contains($0.target.kind) { return true }
+                if ["search-command", "plugin-command", "snippet"].contains($0.target.kind) { return true }
                 return ($0.source != .keyword || ($0.target.kind == "keyword-match" || $0.target.kind == "launcher-alias" || QuitAskyCommand.isResult($0))) && $0.source != .askAI && $0.target.kind != "bookmark-search" && $0.target.kind != "tab-search"
             }
             if !hasLocalMatch { merged = [] }
@@ -1474,9 +1507,10 @@ final class LauncherModel {
         }
         merged = merged.filter { filter.includes($0.source) && isPermitted($0) }
         let order: [SearchSource] = [.app, .link, .bookmark, .file, .chromeTab, .shortcut, .keyword, .calculator, .conversion, .currency, .timeZone, .terminal, .askAI]
-        let priority = merged.filter { ($0.target.kind == "keyword-match" || $0.target.kind == "launcher-alias") || $0.source == .shortcut }
-        let remaining = merged.filter { $0.target.kind != "keyword-match" && $0.target.kind != "launcher-alias" && $0.source != .shortcut }
-        merged = priority.filter { ($0.target.kind == "keyword-match" || $0.target.kind == "launcher-alias") }
+        let isPrioritySnippet: (SearchResult) -> Bool = { $0.target.kind == "snippet" && $0.score >= 1000 }
+        let priority = merged.filter { ($0.target.kind == "keyword-match" || $0.target.kind == "launcher-alias" || isPrioritySnippet($0)) || $0.source == .shortcut }
+        let remaining = merged.filter { $0.target.kind != "keyword-match" && $0.target.kind != "launcher-alias" && !isPrioritySnippet($0) && $0.source != .shortcut }
+        merged = priority.filter { ($0.target.kind == "keyword-match" || $0.target.kind == "launcher-alias" || isPrioritySnippet($0)) }
             + priority.filter { $0.source == .shortcut }
             + order.flatMap { source in remaining.filter { $0.source == source } }
         // An alias and its provider result open the same target. Keep the alias
@@ -1680,6 +1714,11 @@ final class LauncherModel {
                 default: break
                 }
             }
+            return
+        }
+        if r.target.kind == "snippet" {
+            guard let snippet = app.snippets.first(where: { $0.id == r.target.identifier }) else { return }
+            pasteSnippet(snippet)
             return
         }
         if r.target.kind == "system-action" {
@@ -2068,6 +2107,13 @@ extension LauncherModel {
                 return true
             }
         }
+        // ⌘Return copies expanded snippet text instead of submitting to AI.
+        if !isActionsMenuPresented, let snippet = selectedSnippet, Self.copySnippetShortcut.matches(event) {
+            if !event.isARepeat {
+                performLauncherAction(LauncherAction(title: "", icon: "", shortcut: nil, kind: .copySnippet(snippet.id)))
+            }
+            return true
+        }
         if matches(.execute) {
             if !event.isARepeat {
                 if isActionsMenuPresented { performHighlightedAction() }
@@ -2103,6 +2149,14 @@ extension LauncherModel {
         }
         if result.target.kind == "application-window" {
             return LauncherAction(title: "切换窗口", icon: "web", shortcut: actionPreferences.shortcut(.execute).label, kind: .result(action))
+        }
+        if result.target.kind == "snippet" {
+            return LauncherAction(
+                title: snippetPasteTarget.canPaste ? "粘贴片段" : "复制片段",
+                icon: "doc.on.clipboard",
+                shortcut: actionPreferences.shortcut(.execute).label,
+                kind: .result(action)
+            )
         }
         if result.target.kind == "window-command" {
             return LauncherAction(title: result.title, icon: "layout_4_line", shortcut: actionPreferences.shortcut(.execute).label, kind: .result(action))
@@ -2162,6 +2216,7 @@ extension LauncherModel {
     }
 
     static let fillAnswerShortcut = LauncherActionShortcut(code: 36, modifiers: 256, label: "⌘ ↵")
+    static let copySnippetShortcut = LauncherActionShortcut(code: 36, modifiers: 256, label: "⌘ ↵")
     static let copyCalculationShortcut = LauncherActionShortcut(code: 36, modifiers: 768, label: "⇧⌘ ↵")
     static let minimizeWindowShortcut = LauncherActionShortcut(code: 46, modifiers: 4608, label: "⌃⇧ M")
     static let hideWindowAppShortcut = LauncherActionShortcut(code: 4, modifiers: 4608, label: "⌃⇧ H")
@@ -2211,8 +2266,68 @@ extension LauncherModel {
         Calculator.format(value, fractionDigits: 2, groupingSeparator: groupingSeparator)
     }
 
+    var selectedSnippet: Snippet? {
+        guard let result = selectedActionResult, result.target.kind == "snippet" else { return nil }
+        return app.snippets.first { $0.id == result.target.identifier }
+    }
+
+    var selectedSnippetPreview: String? {
+        guard let snippet = selectedSnippet else { return nil }
+        return SnippetPasteAction.render(snippet, allSnippets: app.snippets).text
+    }
+
+    private static func snippetSearchResult(_ match: SnippetSearch.RankedMatch) -> SearchResult {
+        SearchResult(
+            source: .keyword,
+            target: TargetRef(kind: "snippet", identifier: match.snippet.id),
+            title: match.snippet.name,
+            subtitle: match.snippet.previewLine,
+            actions: [.open],
+            score: match.score
+        )
+    }
+
+    private func pasteSnippet(_ snippet: Snippet) {
+        let allSnippets = app.snippets
+        let target = snippetPasteTarget
+        let prepared = target.prepare()
+        if prepared == .posted {
+            onWillHide()
+            onHide()
+            Task { @MainActor in
+                let outcome = await SnippetPasteAction.paste(snippet, allSnippets: allSnippets, into: target)
+                if outcome != .posted {
+                    _ = SnippetPasteAction.copyOnly(snippet, allSnippets: allSnippets)
+                }
+            }
+        } else {
+            _ = SnippetPasteAction.copyOnly(snippet, allSnippets: allSnippets)
+            if prepared == .accessibilityRequired {
+                showToast(NSLocalizedString("需要辅助功能权限，已复制片段", tableName: "Launcher", comment: ""))
+            } else {
+                showToast(NSLocalizedString("已复制片段", tableName: "Launcher", comment: ""))
+            }
+        }
+    }
+
     var secondaryActions: [LauncherAction] {
         guard let result = selectedActionResult, result.primaryAction != nil else { return [] }
+        if result.target.kind == "snippet" {
+            return [
+                LauncherAction(
+                    title: "仅复制展开文本",
+                    icon: "doc.on.clipboard",
+                    shortcut: Self.copySnippetShortcut.label,
+                    kind: .copySnippet(result.target.identifier)
+                ),
+                LauncherAction(
+                    title: "编辑文本片段",
+                    icon: "pencil",
+                    shortcut: nil,
+                    kind: .editSnippet(result.target.identifier)
+                )
+            ]
+        }
         if let answer = selectedCalculationAnswer {
             return [LauncherAction(title: "将答案放入搜索栏", icon: "text.cursor",
                                    shortcut: Self.fillAnswerShortcut.label, kind: .fillAnswer(answer.answer)),
@@ -2398,6 +2513,13 @@ extension LauncherModel {
             app.preferences.disabledBuiltInCommands.insert(id)
             inputState.replaceRawQuery(inputState.rawQuery, keywords: app.keywords, bookmarksEnabled: canSearchBookmarks)
             update()
+        case .copySnippet(let id):
+            guard let snippet = app.snippets.first(where: { $0.id == id }) else { return }
+            _ = SnippetPasteAction.copyOnly(snippet, allSnippets: app.snippets)
+            onHide()
+        case .editSnippet(let id):
+            onHide()
+            app.openSettings(.extensionModule(.snippets, highlightID: "snippet-\(id)"))
         case .continueCalculation:
             guard let result, result.target.kind == "calculator-history",
                   let record = ToolService.calculatorHistory(in: app.store).first(where: { $0.id == result.target.identifier }) else { return }

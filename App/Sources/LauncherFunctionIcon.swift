@@ -17,7 +17,7 @@ enum ToolIconPalette {
 /// Built-in tools share a white MingCute glyph and a solid, circular-cornered tile.
 struct LauncherFunctionIcon: View {
     enum Kind {
-        case plugin, colorPicker, windowPreviousDisplay, windowNextDisplay, windowTiling(String), systemAction(String, SystemActionGroup), quickAction(String), clipboardImage, clipboardVideo, clipboardText, clipboardSource, bookmark, link, quickLinks, quit, conversion, tabs, windows, ai, calculator, files, applications, shortcuts
+        case plugin, colorPicker, windowPreviousDisplay, windowNextDisplay, windowTiling(String), systemAction(String, SystemActionGroup), quickAction(String), clipboardImage, clipboardVideo, clipboardText, clipboardSource, snippets, bookmark, link, quickLinks, quit, conversion, tabs, windows, ai, calculator, files, applications, shortcuts
 
         static func clipboardCommand(_ id: String) -> Self {
             switch id {
@@ -41,6 +41,7 @@ struct LauncherFunctionIcon: View {
             case "bookmark": .bookmark
             case "link": .link
             case "quickLinks": .quickLinks
+            case "snippets": .snippets
             case "files": .files
             case "applications": .applications
             case "shortcuts": .shortcuts
@@ -62,6 +63,7 @@ struct LauncherFunctionIcon: View {
             case .clipboardVideo: "video"
             case .clipboardText: "text.document"
             case .clipboardSource: "app.badge"
+            case .snippets: "note.text"
             case .bookmark: "bookmark"
             case .link: "link"
             case .quit: "power"
@@ -92,6 +94,7 @@ struct LauncherFunctionIcon: View {
             case .clipboardVideo: ToolIconPalette.purple
             case .clipboardText: ToolIconPalette.cyan
             case .clipboardSource: ToolIconPalette.green
+            case .snippets: ToolIconPalette.teal
             case .bookmark: ToolIconPalette.orange
             case .quit: ToolIconPalette.red
             case .conversion, .calculator: ToolIconPalette.cyan

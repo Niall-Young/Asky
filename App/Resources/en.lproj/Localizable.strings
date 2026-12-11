@@ -1099,6 +1099,39 @@
 "窗口分屏已停用" = "Window Tiling Disabled";
 "未找到匹配的分屏指令" = "No matching tiling commands";
 
+/* Snippets */
+"文本片段" = "Snippets";
+"搜索文本片段" = "Search Snippets";
+"文本片段模板、动态占位符与全局关键词自动展开" = "Reusable text templates, dynamic placeholders, and global keyword expansion";
+"%d 个片段" = "%d snippets";
+"搜索片段名称、关键词或内容" = "Search snippet name, keyword, or content";
+"新建片段" = "New Snippet";
+"编辑片段" = "Edit Snippet";
+"删除片段" = "Delete Snippet";
+"全局自动展开" = "Global Auto-Expansion";
+"全局关键词自动展开" = "Global Keyword Auto-Expansion";
+"默认关闭，开启后在任意应用中输入完整关键词将自动替换为片段内容，仅在内存中保留有限后缀缓冲" = "Off by default. When enabled, typing a full keyword in any app expands the snippet using a bounded in-memory suffix buffer";
+"尚未授予辅助功能权限，全局关键词自动展开无法生效" = "Accessibility permission is not granted yet, so global keyword auto-expansion cannot work";
+"密码管理器、系统密码输入框及已排除应用中不会触发自动展开" = "Auto-expansion is skipped in password managers, secure password fields, and excluded apps";
+"暂无文本片段，点击右上角新建片段" = "No snippets yet. Click New Snippet in the top right to create one";
+"没有匹配的文本片段" = "No matching snippets";
+"已删除文本片段" = "Snippet deleted";
+"已创建文本片段" = "Snippet created";
+"已保存文本片段" = "Snippet saved";
+"例如：邮件签名" = "e.g. Email Signature";
+"关键词" = "Keyword";
+"可选，例如 ;sig 或 //date" = "Optional, e.g. ;sig or //date";
+"启用此片段" = "Enable this snippet";
+"片段内容" = "Snippet Content";
+"支持 {clipboard}、{date}、{time}、{datetime}、{cursor}、{snippet:名称或关键词}" = "Supports {clipboard}, {date}, {time}, {datetime}, {cursor}, {snippet:name-or-keyword}";
+"可用占位符：{clipboard}、{date}、{date:yyyy-MM-dd}、{time}、{datetime}、{cursor}、{snippet:名称或关键词}" = "Placeholders: {clipboard}, {date}, {date:yyyy-MM-dd}, {time}, {datetime}, {cursor}, {snippet:name-or-keyword}";
+"展开预览" = "Expanded Preview";
+"请输入片段名称" = "Please enter a snippet name";
+"请输入片段内容" = "Please enter snippet content";
+"关键词不能包含空格" = "Keyword cannot contain spaces";
+"关键词不能超过 %d 个字符" = "Keyword cannot exceed %d characters";
+"该关键词已被其他文本片段使用" = "This keyword is already used by another snippet";
+
 "系统动作" = "System Actions";
 "锁屏、深色模式、保持唤醒、清理与常用 macOS 系统开关" = "Lock screen, Dark Mode, Keep Awake, cleanup, and common macOS toggles";
 "已启用 %d 项" = "%d enabled";
@@ -1110,7 +1143,6 @@
 "未找到匹配的系统动作" = "No matching system actions";
 "在启动器中显示此系统动作" = "Show this system action in Launcher";
 "需确认" = "Confirm";
-"关键词" = "Keyword";
 "外观与桌面" = "Appearance & Desktop";
 "电源与屏幕" = "Power & Display";
 "音频与外设" = "Audio & Peripherals";

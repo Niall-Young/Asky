@@ -69,6 +69,7 @@ enum SettingsTab: String, CaseIterable, Identifiable, Hashable {
 enum SettingsExtensionID: String, CaseIterable, Identifiable, Hashable {
     case search
     case clipboard
+    case snippets
     case windows
     case systemActions
     case quickActions
@@ -82,6 +83,7 @@ enum SettingsExtensionID: String, CaseIterable, Identifiable, Hashable {
         switch self {
         case .search: "搜索与导航"
         case .clipboard: "剪贴板"
+        case .snippets: "文本片段"
         case .windows: "窗口管理"
         case .systemActions: "系统动作"
         case .quickActions: "AI 快捷动作"
@@ -99,6 +101,7 @@ enum SettingsExtensionID: String, CaseIterable, Identifiable, Hashable {
         switch self {
         case .search: NSLocalizedString("文件搜索范围、文件夹导航、时区与货币换算", comment: "")
         case .clipboard: NSLocalizedString("剪贴板历史保留、隐私排除与搜索指令", comment: "")
+        case .snippets: NSLocalizedString("文本片段模板、动态占位符与全局关键词自动展开", comment: "")
         case .windows: NSLocalizedString("窗口分屏布局、间距选项、快捷键与预设", comment: "")
         case .systemActions: NSLocalizedString("锁屏、深色模式、保持唤醒、清理与常用 macOS 系统开关", comment: "")
         case .quickActions: NSLocalizedString("选中文本快速翻译、润色、纠错、总结与自定义提示词", comment: "")
@@ -112,6 +115,7 @@ enum SettingsExtensionID: String, CaseIterable, Identifiable, Hashable {
         switch self {
         case .search: "Settings-search"
         case .clipboard: "Settings-clipboard"
+        case .snippets: "Settings-snippets"
         case .windows: "Settings-windows"
         case .systemActions: "Settings-systemActions"
         case .quickActions: "Settings-quickActions"
@@ -184,7 +188,7 @@ enum SettingsDestination: Hashable {
 
 /// Compatibility enum preserving legacy page identifiers for external callers and regression tests.
 enum SettingsPage: String, CaseIterable, Identifiable {
-    case general = "advanced", search, clipboard, windows, systemActions, quickActions, model, hotkey, aliases, keywords, terminal
+    case general = "advanced", search, clipboard, snippets, windows, systemActions, quickActions, model, hotkey, aliases, keywords, terminal
     case mcp, data, sources, permissions, plugins, about, author
 
     var id: String { rawValue }
@@ -193,6 +197,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         switch self {
         case .search: NSLocalizedString("搜索与导航", comment: "")
         case .clipboard: NSLocalizedString("剪贴板", comment: "")
+        case .snippets: NSLocalizedString("文本片段", comment: "")
         case .windows: NSLocalizedString("窗口管理", comment: "")
         case .systemActions: NSLocalizedString("系统动作", comment: "")
         case .quickActions: NSLocalizedString("AI 快捷动作", comment: "")
@@ -221,6 +226,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         case .general: .tab(.general)
         case .search: .extensionModule(.search)
         case .clipboard: .extensionModule(.clipboard)
+        case .snippets: .extensionModule(.snippets)
         case .windows: .extensionModule(.windows)
         case .systemActions: .extensionModule(.systemActions)
         case .quickActions: .extensionModule(.quickActions)

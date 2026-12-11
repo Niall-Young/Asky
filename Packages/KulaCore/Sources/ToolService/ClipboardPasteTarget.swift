@@ -57,9 +57,50 @@ public struct ClipboardPasteTarget {
         return focusState != .nonInput ? .posted : .noInputFocus
     }
 
+    /// Marker attached to synthetic keyboard events posted by Asky so the snippet event tap ignores them.
+    public nonisolated static let syntheticEventUserData: Int64 = 0x41534B59
+
     /// `.posted` means the shortcut was delivered, not that the receiving app accepted its content.
     public func paste(expectedChangeCount: Int) async -> Result {
         await paste(expectedChangeCount: expectedChangeCount, validateFocus: { true })
+    }
+
+    /// Pastes and optionally moves the caret left to satisfy a `{cursor}` snippet placeholder.
+    public func pasteText(
+        expectedChangeCount: Int,
+        cursorStepsFromEnd: Int? = nil,
+        trailingUTF16Count: Int? = nil
+    ) async -> Result {
+        let outcome = await paste(expectedChangeCount: expectedChangeCount)
+        guard outcome == .posted else { return outcome }
+        if isLocal {
+            if let localEditor, let trailingUTF16Count, trailingUTF16Count > 0 {
+                let current = localEditor.selectedRange()
+                let targetLocation = max(0, current.location - trailingUTF16Count)
+                localEditor.setSelectedRange(NSRange(location: targetLocation, length: 0))
+            }
+            return .posted
+        }
+        if let steps = cursorStepsFromEnd, steps > 0 {
+            try? await Task.sleep(for: .milliseconds(45))
+            Self.postLeftArrowSteps(steps)
+        }
+        return .posted
+    }
+
+    public static func postLeftArrowSteps(_ steps: Int) {
+        let clamped = min(max(steps, 0), 512)
+        guard clamped > 0, let source = CGEventSource(stateID: .combinedSessionState) else { return }
+        for _ in 0..<clamped {
+            guard let down = CGEvent(keyboardEventSource: source, virtualKey: 123, keyDown: true),
+                  let up = CGEvent(keyboardEventSource: source, virtualKey: 123, keyDown: false) else { break }
+            down.flags = []
+            up.flags = []
+            down.setIntegerValueField(.eventSourceUserData, value: syntheticEventUserData)
+            up.setIntegerValueField(.eventSourceUserData, value: syntheticEventUserData)
+            down.post(tap: .cghidEventTap)
+            up.post(tap: .cghidEventTap)
+        }
     }
 
     func paste(expectedChangeCount: Int, validateFocus: @MainActor () -> Bool) async -> Result {
@@ -91,6 +132,8 @@ public struct ClipboardPasteTarget {
                 // normal key routing in custom/Chromium clients, so it is not used for this path.
                 down.flags = .maskCommand
                 up.flags = .maskCommand
+                down.setIntegerValueField(.eventSourceUserData, value: Self.syntheticEventUserData)
+                up.setIntegerValueField(.eventSourceUserData, value: Self.syntheticEventUserData)
                 guard NSWorkspace.shared.frontmostApplication?.processIdentifier == application.processIdentifier,
                       NSPasteboard.general.changeCount == expectedChangeCount else { return .unavailable }
                 down.post(tap: .cghidEventTap)

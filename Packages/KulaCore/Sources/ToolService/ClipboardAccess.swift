@@ -36,6 +36,67 @@ public enum ClipboardAccess {
         return pasteboard.writeObjects([item])
     }
 
+    /// Reads current plain text unless the pasteboard is concealed (e.g. password managers).
+    public static func currentPlainText(from pasteboard: NSPasteboard = .general) -> String {
+        if let gate = gate(from: pasteboard), gate.concealed {
+            return ""
+        }
+        return pasteboard.string(forType: .string) ?? ""
+    }
+
+    /// Serializable snapshot of pasteboard items for lossless restore after transient snippet pasting.
+    public struct PasteboardSnapshot: Sendable {
+        public let items: [[String: Data]]
+        public var isEmpty: Bool { items.isEmpty }
+
+        public init(items: [[String: Data]] = []) {
+            self.items = items
+        }
+    }
+
+    private static let maxSnapshotTypeBytes = 10 * 1024 * 1024
+
+    public static func capturePasteboardSnapshot(from pasteboard: NSPasteboard = .general) -> PasteboardSnapshot {
+        guard let pbItems = pasteboard.pasteboardItems, !pbItems.isEmpty else {
+            return PasteboardSnapshot()
+        }
+        var captured: [[String: Data]] = []
+        for pbItem in pbItems {
+            var map: [String: Data] = [:]
+            for type in pbItem.types where type != historyRestoreType {
+                if let data = pbItem.data(forType: type), data.count <= maxSnapshotTypeBytes {
+                    map[type.rawValue] = data
+                }
+            }
+            if !map.isEmpty {
+                captured.append(map)
+            }
+        }
+        return PasteboardSnapshot(items: captured)
+    }
+
+    /// Restores a captured pasteboard snapshot while tagging it so ClipboardMonitor ignores the restore.
+    @discardableResult
+    public static func restorePasteboardSnapshot(_ snapshot: PasteboardSnapshot, to pasteboard: NSPasteboard = .general) -> Bool {
+        pasteboard.clearContents()
+        guard !snapshot.items.isEmpty else {
+            return pasteboard.setString("snippet-restore-empty", forType: historyRestoreType)
+        }
+        var items: [NSPasteboardItem] = []
+        for map in snapshot.items {
+            let item = NSPasteboardItem()
+            for (rawType, data) in map {
+                item.setData(data, forType: NSPasteboard.PasteboardType(rawType))
+            }
+            items.append(item)
+        }
+        let ok = pasteboard.writeObjects(items)
+        if ok {
+            _ = pasteboard.setString("snippet-restore", forType: historyRestoreType)
+        }
+        return ok
+    }
+
     private static var activeTransientOperations = 0
     private static var suppressedChangeCounts: [ObjectIdentifier: Int] = [:]
 

@@ -286,6 +286,7 @@ final class LauncherController {
             guard !(window is LauncherPanel), window.isVisible, window.canBecomeMain, window.isMovable else { return nil }
             return window
         }
+        model.capturePasteTarget(ClipboardPasteTarget.capture())
         model.recordBehindLauncherTarget(ownWindow: behindOwnWindow, externalPID: ToolService.frontmostExternalApplicationPID())
         if !windowSearch { model.rebuildProviders() }
         let screen = targetScreen ?? NSScreen.screens.first { $0.frame.contains(NSEvent.mouseLocation) } ?? NSScreen.main
@@ -920,7 +921,12 @@ private struct ResultList: View {
         }
     }
 
-    private var footerHeight: CGFloat { model.primaryLauncherAction == nil ? 0 : LauncherLayout.actionBarHeight }
+    private var snippetPreviewHeight: CGFloat {
+        model.selectedSnippetPreview == nil ? 0 : 96
+    }
+    private var footerHeight: CGFloat {
+        (model.primaryLauncherAction == nil ? 0 : LauncherLayout.actionBarHeight) + snippetPreviewHeight
+    }
     private var bottomPadding: CGFloat { LauncherLayout.listBottomPadding + footerHeight }
 
     var body: some View {
@@ -988,7 +994,14 @@ private struct ResultList: View {
                 }
             }
             .overlay(alignment: .bottom) {
-                if footerHeight > 0 { LauncherActionBar(model: model) }
+                VStack(spacing: 0) {
+                    if let preview = model.selectedSnippetPreview {
+                        SnippetPreviewCard(text: preview)
+                    }
+                    if model.primaryLauncherAction != nil {
+                        LauncherActionBar(model: model)
+                    }
+                }
             }
             .frame(height: max(0, maxHeight))
             .onChange(of: model.query) { _, _ in
@@ -1026,6 +1039,9 @@ private struct ResultList: View {
         if result.target.kind == "search-command", result.target.identifier == "colorPicker" { return NSLocalizedString("取色", comment: "") }
         if result.target.kind == "window-command" {
             return NSLocalizedString("窗口分屏", comment: "")
+        }
+        if result.target.kind == "snippet" {
+            return NSLocalizedString("文本片段", comment: "")
         }
         if result.target.kind == "search-command", ["windowPreviousDisplay", "windowNextDisplay"].contains(result.target.identifier) {
             return NSLocalizedString("窗口", comment: "")
@@ -1155,7 +1171,7 @@ private struct ResultRow: View {
     }
 
     private var artworkRequest: LauncherArtworkRequest? {
-        if result.target.kind.hasPrefix("plugin-") || result.target.kind == "search-command" || result.target.kind == "window-command" || result.target.kind == "system-action" || QuitAskyCommand.isResult(result) { return nil }
+        if result.target.kind.hasPrefix("plugin-") || result.target.kind == "search-command" || result.target.kind == "window-command" || result.target.kind == "snippet" || result.target.kind == "system-action" || QuitAskyCommand.isResult(result) { return nil }
         if result.target.kind == "application-window", let applicationIconPath, !applicationIconPath.isEmpty {
             return .file(path: applicationIconPath)
         }
@@ -1188,7 +1204,7 @@ private struct ResultRow: View {
     var body: some View {
         HStack(spacing: 12) {
             icon.frame(width: LauncherLayout.rowIconSize, height: LauncherLayout.rowIconSize)
-            Text(keyword == nil ? result.title : result.title.components(separatedBy: "：").first ?? result.title)
+            Text(keyword == nil || result.target.kind == "snippet" ? result.title : result.title.components(separatedBy: "：").first ?? result.title)
                 .font(.system(size: 14)).lineLimit(1)
                 .truncationMode(result.source == .file ? .middle : .tail)
                 .foregroundStyle(ThemeColor.kText)
@@ -1227,6 +1243,9 @@ private struct ResultRow: View {
         if result.target.kind == "window-command" {
             return NSLocalizedString("窗口分屏", tableName: "Launcher", comment: "Result type")
         }
+        if result.target.kind == "snippet" {
+            return NSLocalizedString("文本片段", tableName: "Launcher", comment: "Result type")
+        }
         if result.target.kind == "system-action" {
             return result.subtitle.isEmpty
                 ? NSLocalizedString("系统动作", tableName: "Launcher", comment: "Result type")
@@ -1263,6 +1282,8 @@ private struct ResultRow: View {
         } else if result.target.kind == "window-command",
                   let cmd = WindowTilingCatalog.command(rawValue: result.target.identifier) {
             LauncherFunctionIcon(kind: .windowTiling(cmd.sfSymbol))
+        } else if result.target.kind == "snippet" {
+            LauncherFunctionIcon(kind: .snippets)
         } else if result.target.kind == "system-action",
                   let action = SystemActionCatalog.action(rawValue: result.target.identifier) {
             LauncherFunctionIcon(kind: .systemAction(action.sfSymbol, action.group))
@@ -1314,6 +1335,8 @@ private struct ResultRow: View {
             } else if result.target.kind == "window-command",
                   let cmd = WindowTilingCatalog.command(rawValue: result.target.identifier) {
             LauncherFunctionIcon(kind: .windowTiling(cmd.sfSymbol))
+        } else if result.target.kind == "snippet" {
+            LauncherFunctionIcon(kind: .snippets)
         } else if result.target.kind == "system-action",
                   let action = SystemActionCatalog.action(rawValue: result.target.identifier) {
             LauncherFunctionIcon(kind: .systemAction(action.sfSymbol, action.group))
@@ -1337,6 +1360,32 @@ private struct ResultRow: View {
         } else {
             LauncherFunctionIcon(kind: fallback)
         }
+    }
+}
+
+private struct SnippetPreviewCard: View {
+    let text: String
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(NSLocalizedString("片段预览", tableName: "Launcher", comment: "Snippet preview header"))
+                .font(.system(size: 11, weight: .medium))
+                .foregroundStyle(ThemeColor.kTextSubtlest)
+            ScrollView {
+                Text(text.isEmpty ? " " : text)
+                    .font(.system(size: 12.5))
+                    .foregroundStyle(ThemeColor.kText)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .scrollIndicators(.hidden)
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .frame(height: 84)
+        .background(ThemeColor.kBackgroundNeutral, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .padding(.horizontal, LauncherLayout.listHorizontalPadding + 4)
+        .padding(.bottom, 6)
     }
 }
 
