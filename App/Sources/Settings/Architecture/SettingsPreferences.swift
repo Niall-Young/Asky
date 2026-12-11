@@ -56,6 +56,8 @@ struct SettingsPreferences: Codable, Equatable, Sendable {
     var windowCommandHotKeys: [String: LauncherActionShortcut] = [:]
     var disabledWindowCommands: Set<String> = []
     var windowCommandAliases: [String: String] = [:]
+    /// Global keyword auto-expansion for Snippets (default OFF; never installs CGEventTap while OFF).
+    var snippetAutoExpandEnabled = false
     static let key = "app.preferences.v1"
     static let defaultWindowSearchHotKey = (code: UInt32(kVK_ANSI_W), modifiers: UInt32(controlKey | shiftKey), label: "⌃⇧ W")
     static let defaultClipboardHotKey = (code: UInt32(kVK_ANSI_C), modifiers: UInt32(controlKey | shiftKey), label: "⌃⇧ C")
@@ -168,6 +170,7 @@ struct SettingsPreferences: Codable, Equatable, Sendable {
         windowCommandHotKeys = try c.decodeIfPresent([String: LauncherActionShortcut].self, forKey: .windowCommandHotKeys) ?? [:]
         disabledWindowCommands = try c.decodeIfPresent(Set<String>.self, forKey: .disabledWindowCommands) ?? []
         windowCommandAliases = try c.decodeIfPresent([String: String].self, forKey: .windowCommandAliases) ?? [:]
+        snippetAutoExpandEnabled = try c.decodeIfPresent(Bool.self, forKey: .snippetAutoExpandEnabled) ?? d.snippetAutoExpandEnabled
         // Move saved legacy defaults without overwriting custom bindings or creating conflicts.
         if let saved = localShortcuts[LocalShortcutAction.askAI.rawValue],
            saved.code == 36, [UInt32(256), UInt32(4096)].contains(saved.modifiers) {

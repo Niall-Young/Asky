@@ -126,6 +126,7 @@ final class SettingsRouter {
             switch extensionPath.first {
             case .module(.search): return SettingsPage.search.rawValue
             case .module(.clipboard): return SettingsPage.clipboard.rawValue
+            case .module(.snippets): return SettingsPage.snippets.rawValue
             case .module(.windows): return SettingsPage.windows.rawValue
             case .module(.commands):
                 return (commandsTab == .app || commandsTab == .shortcut)

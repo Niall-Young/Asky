@@ -159,6 +159,27 @@ enum SettingsSearchIndex {
             ),
         ]
 
+        // Snippets details
+        let snippetsCrumb = "\(extCrumb) › \(SettingsExtensionID.snippets.title)"
+        items.append(SettingsSearchItem(
+            id: "snippets-auto-expand",
+            title: loc("全局关键词自动展开"),
+            breadcrumb: snippetsCrumb,
+            iconAsset: SettingsExtensionID.snippets.iconAsset,
+            keywords: ["snippets", "文本片段", "自动展开", "关键词", "占位符", "expand", "keyword", "placeholder"],
+            destination: .extensionModule(.snippets, highlightID: "snippets-auto-expand")
+        ))
+        for snippet in app.snippets {
+            items.append(SettingsSearchItem(
+                id: "snippet-\(snippet.id)",
+                title: snippet.name,
+                breadcrumb: snippetsCrumb,
+                iconAsset: SettingsExtensionID.snippets.iconAsset,
+                keywords: [snippet.normalizedKeyword, snippet.previewLine, "snippet", "文本片段"].filter { !$0.isEmpty },
+                destination: .extensionModule(.snippets, highlightID: "snippet-\(snippet.id)")
+            ))
+        }
+
         // Window Management details
         let winCrumb = "\(extCrumb) › \(SettingsExtensionID.windows.title)"
         items += [

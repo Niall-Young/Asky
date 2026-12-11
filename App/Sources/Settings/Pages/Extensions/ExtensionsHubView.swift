@@ -230,6 +230,8 @@ struct ExtensionsHubView: View {
             return app.settings.clipboardEnabled
                 ? NSLocalizedString("已启用", comment: "")
                 : NSLocalizedString("已停用", comment: "")
+        case .snippets:
+            return String(format: NSLocalizedString("%d 个片段", comment: ""), app.snippets.count)
         case .windows:
             if !app.preferences.windowManagementEnabled {
                 return NSLocalizedString("已停用", comment: "")
@@ -325,6 +327,10 @@ struct ExtensionsHubView: View {
         }
     }
 
+    private var matchingSnippets: [Snippet] {
+        SnippetSearch.search(trimmedQuery, in: app.snippets, includeDisabled: true).map(\.snippet)
+    }
+
     private var matchingPlugins: [InstalledPlugin] {
         installedPlugins.filter { PluginSettingsCategory.matches($0, query: trimmedQuery) }
     }
@@ -335,6 +341,7 @@ struct ExtensionsHubView: View {
             || !matchingBuiltInCommands.isEmpty
             || !matchingClipboardCommands.isEmpty
             || !matchingWindowCommands.isEmpty
+            || !matchingSnippets.isEmpty
             || !matchingPlugins.isEmpty
     }
 
@@ -481,6 +488,22 @@ struct ExtensionsHubView: View {
                 }
             }
 
+            if !matchingSnippets.isEmpty {
+                Section(SettingsExtensionID.snippets.title) {
+                    ForEach(matchingSnippets) { snippet in
+                        SettingsNavigationRow(
+                            snippet.name,
+                            subtitle: snippet.previewLine,
+                            value: snippet.hasKeyword ? snippet.normalizedKeyword : ""
+                        ) {
+                            app.settingsRouter.navigate(to: .extensionModule(.snippets, highlightID: "snippet-\(snippet.id)"))
+                        } leading: {
+                            extensionIconPlate(asset: SettingsExtensionID.snippets.iconAsset)
+                        }
+                    }
+                }
+            }
+
             if !matchingPlugins.isEmpty {
                 Section(NSLocalizedString("插件", comment: "")) {
                     ForEach(matchingPlugins) { plugin in
@@ -529,6 +552,8 @@ struct ExtensionsHubView: View {
             }
         case .module(.clipboard):
             ClipboardExtensionSettingsView(app: app, onBack: popTop)
+        case .module(.snippets):
+            SnippetsExtensionSettingsView(app: app, onBack: popTop)
         case .clipboardExcludedApps:
             SettingsEditableListSubpage(
                 title: NSLocalizedString("排除的应用 Bundle ID", comment: ""),

@@ -1,0 +1,534 @@
+import Foundation
+
+/// A reusable text template with an optional expansion keyword and dynamic placeholders.
+public struct Snippet: Codable, Equatable, Hashable, Identifiable, Sendable {
+    public var id: String
+    public var name: String
+    public var content: String
+    public var keyword: String
+    public var enabled: Bool
+    public var createdAt: Date
+    public var updatedAt: Date
+
+    public init(
+        id: String = UUID().uuidString,
+        name: String,
+        content: String,
+        keyword: String = "",
+        enabled: Bool = true,
+        createdAt: Date = Date(),
+        updatedAt: Date = Date()
+    ) {
+        self.id = id
+        self.name = name
+        self.content = content
+        self.keyword = keyword
+        self.enabled = enabled
+        self.createdAt = createdAt
+        self.updatedAt = updatedAt
+    }
+
+    public var normalizedKeyword: String {
+        keyword.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    public var hasKeyword: Bool {
+        !normalizedKeyword.isEmpty
+    }
+
+    public var previewLine: String {
+        content
+            .replacingOccurrences(of: "\r\n", with: " ")
+            .replacingOccurrences(of: "\n", with: " ")
+            .replacingOccurrences(of: "\r", with: " ")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+}
+
+/// Environment inputs used to render snippet placeholders deterministically.
+public struct SnippetRenderContext: Sendable {
+    public var clipboardText: @Sendable () -> String
+    public var now: Date
+    public var timeZone: TimeZone
+    public var locale: Locale
+
+    public init(
+        clipboardText: @escaping @Sendable () -> String = { "" },
+        now: Date = Date(),
+        timeZone: TimeZone = .current,
+        locale: Locale = .current
+    ) {
+        self.clipboardText = clipboardText
+        self.now = now
+        self.timeZone = timeZone
+        self.locale = locale
+    }
+}
+
+/// Rendered snippet text plus optional cursor repositioning metadata.
+public struct SnippetRenderResult: Equatable, Sendable {
+    public let text: String
+    /// Number of grapheme-cluster steps from the end of `text` to reach `{cursor}`.
+    public let cursorStepsFromEnd: Int?
+    /// UTF-16 offset from the start of `text` to reach `{cursor}`.
+    public let cursorUTF16Offset: Int?
+    /// UTF-16 code units after `{cursor}` in `text`.
+    public let trailingUTF16Count: Int?
+    /// True if a cyclic or overly deep `{snippet:...}` reference was truncated.
+    public let truncatedCycle: Bool
+    /// True if output was bounded by `SnippetRenderer.maxOutputLength`.
+    public let truncatedLength: Bool
+
+    public init(
+        text: String,
+        cursorStepsFromEnd: Int? = nil,
+        cursorUTF16Offset: Int? = nil,
+        trailingUTF16Count: Int? = nil,
+        truncatedCycle: Bool = false,
+        truncatedLength: Bool = false
+    ) {
+        self.text = text
+        self.cursorStepsFromEnd = cursorStepsFromEnd
+        self.cursorUTF16Offset = cursorUTF16Offset
+        self.trailingUTF16Count = trailingUTF16Count
+        self.truncatedCycle = truncatedCycle
+        self.truncatedLength = truncatedLength
+    }
+}
+
+/// Renders `{clipboard}`, `{date}`, `{time}`, `{datetime}`, `{cursor}`, and nested `{snippet:...}` placeholders.
+public enum SnippetRenderer {
+    public static let maxDepth = 8
+    public static let maxOutputLength = 100_000
+
+    public static func render(
+        _ snippet: Snippet,
+        allSnippets: [Snippet] = [],
+        context: SnippetRenderContext = SnippetRenderContext()
+    ) -> SnippetRenderResult {
+        render(
+            template: snippet.content,
+            allSnippets: allSnippets,
+            context: context,
+            initialVisitedIDs: [snippet.id]
+        )
+    }
+
+    public static func render(
+        template: String,
+        allSnippets: [Snippet] = [],
+        context: SnippetRenderContext = SnippetRenderContext(),
+        initialVisitedIDs: Set<String> = []
+    ) -> SnippetRenderResult {
+        var state = RenderState(
+            allSnippets: allSnippets,
+            context: context
+        )
+        state.expand(template, visitedIDs: initialVisitedIDs, depth: 0)
+        let finalText = state.output
+        let cursorStepsFromEnd: Int?
+        let cursorUTF16Offset: Int?
+        let trailingUTF16Count: Int?
+        if let markerCharIndex = state.cursorCharacterIndex, let markerUTF16 = state.cursorUTF16Offset {
+            let totalChars = finalText.count
+            let clampedChar = min(markerCharIndex, totalChars)
+            cursorStepsFromEnd = max(0, totalChars - clampedChar)
+            let totalUTF16 = finalText.utf16.count
+            let clampedUTF16 = min(markerUTF16, totalUTF16)
+            cursorUTF16Offset = clampedUTF16
+            trailingUTF16Count = max(0, totalUTF16 - clampedUTF16)
+        } else {
+            cursorStepsFromEnd = nil
+            cursorUTF16Offset = nil
+            trailingUTF16Count = nil
+        }
+        return SnippetRenderResult(
+            text: finalText,
+            cursorStepsFromEnd: cursorStepsFromEnd,
+            cursorUTF16Offset: cursorUTF16Offset,
+            trailingUTF16Count: trailingUTF16Count,
+            truncatedCycle: state.truncatedCycle,
+            truncatedLength: state.truncatedLength
+        )
+    }
+
+    private struct RenderState {
+        let allSnippets: [Snippet]
+        let context: SnippetRenderContext
+        var output = ""
+        var characterCount = 0
+        var utf16Count = 0
+        var cursorCharacterIndex: Int?
+        var cursorUTF16Offset: Int?
+        var truncatedCycle = false
+        var truncatedLength = false
+        private var cachedClipboard: String?
+
+        mutating func clipboard() -> String {
+            if let cachedClipboard { return cachedClipboard }
+            let value = context.clipboardText()
+            cachedClipboard = value
+            return value
+        }
+
+        mutating func appendLiteral(_ fragment: String) {
+            guard !fragment.isEmpty, !truncatedLength else { return }
+            let remaining = SnippetRenderer.maxOutputLength - characterCount
+            guard remaining > 0 else {
+                truncatedLength = true
+                return
+            }
+            let fragmentCount = fragment.count
+            if fragmentCount <= remaining {
+                output.append(fragment)
+                characterCount += fragmentCount
+                utf16Count += fragment.utf16.count
+            } else {
+                let slice = String(fragment.prefix(remaining))
+                output.append(slice)
+                characterCount += remaining
+                utf16Count += slice.utf16.count
+                truncatedLength = true
+            }
+        }
+
+        mutating func expand(_ template: String, visitedIDs: Set<String>, depth: Int) {
+            var index = template.startIndex
+            while index < template.endIndex, !truncatedLength {
+                guard let open = template[index...].firstIndex(of: "{") else {
+                    appendLiteral(String(template[index...]))
+                    return
+                }
+                if open > index {
+                    appendLiteral(String(template[index..<open]))
+                    if truncatedLength { return }
+                }
+                let afterOpen = template.index(after: open)
+                guard afterOpen < template.endIndex else {
+                    appendLiteral("{")
+                    return
+                }
+                // Find the nearest closing brace without crossing another `{` or newline.
+                var scan = afterOpen
+                var close: String.Index?
+                while scan < template.endIndex {
+                    let ch = template[scan]
+                    if ch == "}" {
+                        close = scan
+                        break
+                    }
+                    if ch == "{" || ch == "\n" || ch == "\r" {
+                        break
+                    }
+                    scan = template.index(after: scan)
+                }
+                guard let close else {
+                    appendLiteral(String(template[open..<scan]))
+                    index = scan
+                    continue
+                }
+                let token = String(template[afterOpen..<close])
+                if !resolveToken(token, visitedIDs: visitedIDs, depth: depth) {
+                    appendLiteral("{\(token)}")
+                }
+                index = template.index(after: close)
+            }
+        }
+
+        /// Returns true if the token was a recognized placeholder and handled.
+        private mutating func resolveToken(_ rawToken: String, visitedIDs: Set<String>, depth: Int) -> Bool {
+            let trimmed = rawToken.trimmingCharacters(in: .whitespaces)
+            guard !trimmed.isEmpty else { return false }
+
+            let kind: String
+            let argument: String?
+            if let colon = trimmed.firstIndex(of: ":") {
+                kind = String(trimmed[..<colon]).trimmingCharacters(in: .whitespaces).lowercased()
+                argument = String(trimmed[trimmed.index(after: colon)...]).trimmingCharacters(in: .whitespaces)
+            } else {
+                kind = trimmed.lowercased()
+                argument = nil
+            }
+
+            switch kind {
+            case "clipboard":
+                guard argument == nil else { return false }
+                appendLiteral(clipboard())
+                return true
+            case "cursor":
+                guard argument == nil else { return false }
+                if cursorCharacterIndex == nil {
+                    cursorCharacterIndex = characterCount
+                    cursorUTF16Offset = utf16Count
+                }
+                return true
+            case "date":
+                let format = (argument?.isEmpty == false) ? argument! : "yyyy-MM-dd"
+                appendLiteral(formatDate(format: format))
+                return true
+            case "time":
+                let format = (argument?.isEmpty == false) ? argument! : "HH:mm"
+                appendLiteral(formatDate(format: format))
+                return true
+            case "datetime":
+                let format = (argument?.isEmpty == false) ? argument! : "yyyy-MM-dd HH:mm"
+                appendLiteral(formatDate(format: format))
+                return true
+            case "snippet":
+                guard let reference = argument, !reference.isEmpty else { return false }
+                guard let referenced = findSnippet(reference: reference) else {
+                    return false
+                }
+                if visitedIDs.contains(referenced.id) || depth >= SnippetRenderer.maxDepth {
+                    truncatedCycle = true
+                    return true
+                }
+                expand(referenced.content, visitedIDs: visitedIDs.union([referenced.id]), depth: depth + 1)
+                return true
+            default:
+                return false
+            }
+        }
+
+        private func formatDate(format: String) -> String {
+            let formatter = DateFormatter()
+            formatter.calendar = Calendar(identifier: .gregorian)
+            formatter.locale = context.locale
+            formatter.timeZone = context.timeZone
+            formatter.dateFormat = format
+            return formatter.string(from: context.now)
+        }
+
+        private func findSnippet(reference: String) -> Snippet? {
+            if let hit = allSnippets.first(where: { $0.enabled && $0.hasKeyword && $0.normalizedKeyword.caseInsensitiveCompare(reference) == .orderedSame }) {
+                return hit
+            }
+            if let hit = allSnippets.first(where: { $0.enabled && $0.name.trimmingCharacters(in: .whitespacesAndNewlines).caseInsensitiveCompare(reference) == .orderedSame }) {
+                return hit
+            }
+            if let hit = allSnippets.first(where: { $0.hasKeyword && $0.normalizedKeyword.caseInsensitiveCompare(reference) == .orderedSame }) {
+                return hit
+            }
+            return allSnippets.first(where: { $0.name.trimmingCharacters(in: .whitespacesAndNewlines).caseInsensitiveCompare(reference) == .orderedSame })
+        }
+    }
+}
+
+/// Ranked search across snippets by keyword, name (including Pinyin), and content.
+public enum SnippetSearch {
+    public struct RankedMatch: Equatable, Sendable {
+        public let snippet: Snippet
+        public let score: Double
+        public let isExactKeyword: Bool
+
+        public init(snippet: Snippet, score: Double, isExactKeyword: Bool) {
+            self.snippet = snippet
+            self.score = score
+            self.isExactKeyword = isExactKeyword
+        }
+    }
+
+    public static func search(
+        _ query: String,
+        in snippets: [Snippet],
+        includeDisabled: Bool = false
+    ) -> [RankedMatch] {
+        let pool = includeDisabled ? snippets : snippets.filter(\.enabled)
+        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else {
+            return pool
+                .sorted { lhs, rhs in
+                    if lhs.updatedAt != rhs.updatedAt { return lhs.updatedAt > rhs.updatedAt }
+                    return lhs.name.localizedCompare(rhs.name) == .orderedAscending
+                }
+                .map { RankedMatch(snippet: $0, score: 100, isExactKeyword: false) }
+        }
+
+        let lowerQuery = trimmed.lowercased()
+        var matches: [RankedMatch] = []
+        for snippet in pool {
+            let keyword = snippet.normalizedKeyword
+            let lowerKeyword = keyword.lowercased()
+            let lowerName = snippet.name.lowercased()
+            var bestScore: Double = 0
+            var exactKeyword = false
+
+            if !lowerKeyword.isEmpty {
+                if lowerKeyword == lowerQuery {
+                    bestScore = max(bestScore, 1000)
+                    exactKeyword = true
+                } else if lowerKeyword.hasPrefix(lowerQuery) {
+                    bestScore = max(bestScore, 850)
+                } else if lowerKeyword.contains(lowerQuery) {
+                    bestScore = max(bestScore, 650)
+                }
+            }
+
+            if lowerName == lowerQuery {
+                bestScore = max(bestScore, 800)
+            } else if lowerName.hasPrefix(lowerQuery) {
+                bestScore = max(bestScore, 700)
+            } else if snippet.name.localizedStandardContains(trimmed) {
+                bestScore = max(bestScore, 600)
+            } else if PinyinMatcher.matches(trimmed, in: snippet.name) {
+                bestScore = max(bestScore, 520)
+            }
+
+            if bestScore == 0 {
+                if snippet.content.localizedStandardContains(trimmed) {
+                    bestScore = 350
+                } else if PinyinMatcher.matches(trimmed, in: snippet.content) {
+                    bestScore = 250
+                }
+            }
+
+            if bestScore > 0 {
+                matches.append(RankedMatch(snippet: snippet, score: bestScore, isExactKeyword: exactKeyword))
+            }
+        }
+
+        matches.sort { lhs, rhs in
+            if lhs.score != rhs.score { return lhs.score > rhs.score }
+            if lhs.snippet.updatedAt != rhs.snippet.updatedAt { return lhs.snippet.updatedAt > rhs.snippet.updatedAt }
+            return lhs.snippet.name.localizedCompare(rhs.snippet.name) == .orderedAscending
+        }
+        return matches
+    }
+}
+
+/// Candidate keyword registered for global suffix auto-expansion.
+public struct SnippetKeywordCandidate: Equatable, Hashable, Sendable {
+    public let id: String
+    public let keyword: String
+
+    public init(id: String, keyword: String) {
+        self.id = id
+        self.keyword = keyword
+    }
+}
+
+/// Match emitted when the rolling suffix buffer ends with a registered keyword.
+public struct SnippetKeywordMatch: Equatable, Sendable {
+    public let snippetID: String
+    public let keyword: String
+    public let backspaceCount: Int
+
+    public init(snippetID: String, keyword: String, backspaceCount: Int) {
+        self.snippetID = snippetID
+        self.keyword = keyword
+        self.backspaceCount = backspaceCount
+    }
+}
+
+/// Bounded in-memory-only rolling suffix buffer for global keyword expansion.
+/// Never persists or logs typed characters, and clears aggressively on navigation, focus changes, or idle timeout.
+public struct SnippetKeywordBuffer: Sendable {
+    public static let maxAllowedLength = 64
+    public static let defaultIdleTimeout: TimeInterval = 5.0
+
+    public var idleTimeout: TimeInterval
+    private var text = ""
+    private var lastInputAt: Date?
+
+    public init(idleTimeout: TimeInterval = Self.defaultIdleTimeout) {
+        self.idleTimeout = idleTimeout
+    }
+
+    public var isEmpty: Bool { text.isEmpty }
+    public var currentLength: Int { text.count }
+
+    public mutating func clear() {
+        text.removeAll(keepingCapacity: false)
+        lastInputAt = nil
+    }
+
+    public mutating func handleBackspace(at now: Date = Date()) {
+        if let lastInputAt, now.timeIntervalSince(lastInputAt) > idleTimeout {
+            clear()
+            return
+        }
+        guard !text.isEmpty else { return }
+        text.removeLast()
+        lastInputAt = text.isEmpty ? nil : now
+    }
+
+    public mutating func handleText(
+        _ input: String,
+        at now: Date = Date(),
+        candidates: [SnippetKeywordCandidate]
+    ) -> SnippetKeywordMatch? {
+        guard !input.isEmpty else { return nil }
+        let activeCandidates = candidates.filter { !$0.keyword.isEmpty }
+        guard let longestKeyword = activeCandidates.map(\.keyword.count).max(), longestKeyword > 0 else {
+            clear()
+            return nil
+        }
+        let maxLength = min(Self.maxAllowedLength, longestKeyword)
+        if let lastInputAt, now.timeIntervalSince(lastInputAt) > idleTimeout {
+            clear()
+        }
+        text.append(input)
+        lastInputAt = now
+        if text.count > maxLength {
+            text = String(text.suffix(maxLength))
+        }
+
+        var matched: SnippetKeywordCandidate?
+        for candidate in activeCandidates {
+            guard candidate.keyword.count <= maxLength, text.hasSuffix(candidate.keyword) else { continue }
+            if let current = matched {
+                if candidate.keyword.count > current.keyword.count {
+                    matched = candidate
+                }
+            } else {
+                matched = candidate
+            }
+        }
+        guard let matched else { return nil }
+        clear()
+        return SnippetKeywordMatch(
+            snippetID: matched.id,
+            keyword: matched.keyword,
+            backspaceCount: matched.keyword.count
+        )
+    }
+}
+
+/// Security & privacy exclusion policy for global snippet auto-expansion.
+public struct SnippetExclusionPolicy: Equatable, Sendable {
+    public static let defaultExcludedBundleIDs: Set<String> = [
+        "com.1password.1password",
+        "com.agilebits.onepassword7",
+        "com.bitwarden.desktop",
+        "com.apple.keychainaccess",
+        "com.apple.Passwords",
+        "com.apple.SecurityAgent"
+    ]
+
+    private let excludedBundleIDs: Set<String>
+
+    public init(excludedBundleIDs: some Sequence<String> = Self.defaultExcludedBundleIDs) {
+        var normalized = Set(excludedBundleIDs.map {
+            $0.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        }.filter { !$0.isEmpty })
+        normalized.insert("com.apple.securityagent")
+        self.excludedBundleIDs = normalized
+    }
+
+    public func isExcluded(
+        bundleID: String?,
+        isSecureInputEnabled: Bool,
+        focusedElementRole: String? = nil,
+        focusedElementSubrole: String? = nil
+    ) -> Bool {
+        if isSecureInputEnabled { return true }
+        if focusedElementSubrole == "AXSecureTextField" || focusedElementRole == "AXSecureTextField" {
+            return true
+        }
+        if let bundleID {
+            let normalized = bundleID.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            if excludedBundleIDs.contains(normalized) { return true }
+        }
+        return false
+    }
+}

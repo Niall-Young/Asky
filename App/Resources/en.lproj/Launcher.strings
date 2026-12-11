@@ -70,3 +70,15 @@
 "最大化" = "Maximize";
 "居中" = "Center";
 "恢复窗口" = "Restore Window";
+
+/* Snippets */
+"文本片段" = "Snippet";
+"片段预览" = "Snippet Preview";
+"暂无文本片段" = "No snippets yet";
+"没有匹配的文本片段" = "No matching snippets";
+"粘贴片段" = "Paste Snippet";
+"复制片段" = "Copy Snippet";
+"仅复制展开文本" = "Copy Expanded Text Only";
+"编辑文本片段" = "Edit Snippet";
+"已复制片段" = "Snippet copied";
+"需要辅助功能权限，已复制片段" = "Accessibility permission required; snippet copied";

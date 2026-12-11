@@ -69,6 +69,7 @@ enum SettingsTab: String, CaseIterable, Identifiable, Hashable {
 enum SettingsExtensionID: String, CaseIterable, Identifiable, Hashable {
     case search
     case clipboard
+    case snippets
     case windows
     case commands
     case terminal
@@ -80,6 +81,7 @@ enum SettingsExtensionID: String, CaseIterable, Identifiable, Hashable {
         switch self {
         case .search: "搜索与导航"
         case .clipboard: "剪贴板"
+        case .snippets: "文本片段"
         case .windows: "窗口管理"
         case .commands: "指令与别名"
         case .terminal: "终端"
@@ -95,6 +97,7 @@ enum SettingsExtensionID: String, CaseIterable, Identifiable, Hashable {
         switch self {
         case .search: NSLocalizedString("文件搜索范围、文件夹导航、时区与货币换算", comment: "")
         case .clipboard: NSLocalizedString("剪贴板历史保留、隐私排除与搜索指令", comment: "")
+        case .snippets: NSLocalizedString("文本片段模板、动态占位符与全局关键词自动展开", comment: "")
         case .windows: NSLocalizedString("窗口分屏布局、间距选项、快捷键与预设", comment: "")
         case .commands: NSLocalizedString("搜索指令、内置网站指令、应用与快捷指令别名", comment: "")
         case .terminal: NSLocalizedString("终端触发指令、执行终端与默认工作目录", comment: "")
@@ -106,6 +109,7 @@ enum SettingsExtensionID: String, CaseIterable, Identifiable, Hashable {
         switch self {
         case .search: "Settings-search"
         case .clipboard: "Settings-clipboard"
+        case .snippets: "Settings-snippets"
         case .windows: "Settings-windows"
         case .commands: "Settings-keywords"
         case .terminal: "Settings-terminal"
@@ -176,7 +180,7 @@ enum SettingsDestination: Hashable {
 
 /// Compatibility enum preserving legacy page identifiers for external callers and regression tests.
 enum SettingsPage: String, CaseIterable, Identifiable {
-    case general = "advanced", search, clipboard, windows, model, hotkey, aliases, keywords, terminal
+    case general = "advanced", search, clipboard, snippets, windows, model, hotkey, aliases, keywords, terminal
     case mcp, data, sources, permissions, plugins, about, author
 
     var id: String { rawValue }
@@ -185,6 +189,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         switch self {
         case .search: NSLocalizedString("搜索与导航", comment: "")
         case .clipboard: NSLocalizedString("剪贴板", comment: "")
+        case .snippets: NSLocalizedString("文本片段", comment: "")
         case .windows: NSLocalizedString("窗口管理", comment: "")
         case .general: NSLocalizedString("通用", comment: "")
         case .model: NSLocalizedString("模型配置", comment: "")
@@ -211,6 +216,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         case .general: .tab(.general)
         case .search: .extensionModule(.search)
         case .clipboard: .extensionModule(.clipboard)
+        case .snippets: .extensionModule(.snippets)
         case .windows: .extensionModule(.windows)
         case .keywords: .commands(tab: .search)
         case .aliases: .commands(tab: .app)

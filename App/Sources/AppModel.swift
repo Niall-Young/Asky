@@ -188,6 +188,7 @@ final class AppModel {
     @ObservationIgnored var onAgentHotKeyChange: ((UInt32, UInt32) -> Bool)?
     @ObservationIgnored var onWindowCommandHotKeyChange: ((WindowTilingCommandID, UInt32, UInt32) -> Bool)?
     @ObservationIgnored var onWindowCommandHotKeysSync: (() -> Void)?
+    @ObservationIgnored var onSnippetsConfigChange: (() -> Void)?
     @ObservationIgnored var onHotKeyRecordingChange: ((Bool) -> Void)?
     @ObservationIgnored var onMenuBarIconVisibilityChange: ((Bool) -> Void)?
     @ObservationIgnored var onDockIconVisibilityChange: ((Bool) -> Void)?
@@ -214,6 +215,9 @@ final class AppModel {
             if preferences.windowManagementEnabled != oldValue.windowManagementEnabled
                 || preferences.windowCommandHotKeys != oldValue.windowCommandHotKeys {
                 onWindowCommandHotKeysSync?()
+            }
+            if preferences.snippetAutoExpandEnabled != oldValue.snippetAutoExpandEnabled {
+                onSnippetsConfigChange?()
             }
             store.setCodableSetting(SettingsPreferences.key, preferences)
             if preferences.appearance != oldValue.appearance {
@@ -292,6 +296,9 @@ final class AppModel {
                 || settings.agentCustomInstructions != oldValue.agentCustomInstructions {
                 try? memory.syncSoulFromSettings(style: settings.agentPromptStyle.rawValue,
                                                  customInstructions: settings.agentCustomInstructions)
+            }
+            if settings.clipboardExcludedApps != oldValue.clipboardExcludedApps {
+                onSnippetsConfigChange?()
             }
             onSettingsChange?()
         }
@@ -418,6 +425,46 @@ final class AppModel {
     }
 
     var clipboardStore: ClipboardStore { ClipboardStore(store, retention: settings.clipboardRetention) }
+    var snippetStore: SnippetStore { SnippetStore(store) }
+    private(set) var snippetsRevision = 0
+
+    var snippets: [Snippet] {
+        _ = snippetsRevision
+        return snippetStore.all()
+    }
+
+    func upsertSnippet(_ snippet: Snippet) {
+        snippetStore.upsert(snippet)
+        snippetsRevision &+= 1
+        onSnippetsConfigChange?()
+    }
+
+    func deleteSnippet(id: String) {
+        snippetStore.delete(id: id)
+        snippetsRevision &+= 1
+        onSnippetsConfigChange?()
+    }
+
+    func setSnippetEnabled(id: String, enabled: Bool) {
+        snippetStore.setEnabled(id: id, enabled: enabled)
+        snippetsRevision &+= 1
+        onSnippetsConfigChange?()
+    }
+
+    func snippetKeywordProblem(_ value: String, excludingSnippetID id: String? = nil) -> String? {
+        let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+        if trimmed.contains(where: \.isWhitespace) {
+            return NSLocalizedString("关键词不能包含空格", comment: "")
+        }
+        if trimmed.count > SnippetKeywordBuffer.maxAllowedLength {
+            return String(format: NSLocalizedString("关键词不能超过 %d 个字符", comment: ""), SnippetKeywordBuffer.maxAllowedLength)
+        }
+        if snippets.contains(where: { $0.id != id && $0.hasKeyword && $0.normalizedKeyword == trimmed }) {
+            return NSLocalizedString("该关键词已被其他文本片段使用", comment: "")
+        }
+        return nil
+    }
     @ObservationIgnored var onSettingsChange: (() -> Void)?
     @ObservationIgnored var onModelAuthenticationFinished: (() -> Void)?
     @ObservationIgnored var onModelAuthenticationStarted: (() -> Void)?

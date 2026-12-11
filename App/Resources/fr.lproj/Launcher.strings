@@ -70,3 +70,15 @@
 "最大化" = "Maximiser";
 "居中" = "Centrer";
 "恢复窗口" = "Restaurer la fenêtre";
+
+/* Snippets */
+"文本片段" = "Extrait";
+"片段预览" = "Aperçu de l'extrait";
+"暂无文本片段" = "Aucun extrait";
+"没有匹配的文本片段" = "Aucun extrait correspondant";
+"粘贴片段" = "Coller l'extrait";
+"复制片段" = "Copier l'extrait";
+"仅复制展开文本" = "Copier le texte développé uniquement";
+"编辑文本片段" = "Modifier l'extrait";
+"已复制片段" = "Extrait copié";
+"需要辅助功能权限，已复制片段" = "Autorisation d'accessibilité requise ; extrait copié";

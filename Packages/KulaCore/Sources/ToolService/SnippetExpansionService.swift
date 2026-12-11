@@ -1,0 +1,403 @@
+import AppKit
+import ApplicationServices
+import Carbon.HIToolbox
+import Contracts
+
+/// Shared snippet render, transient paste, cursor positioning, and clipboard restore actions.
+@MainActor
+public enum SnippetPasteAction {
+    public static func render(_ snippet: Snippet, allSnippets: [Snippet]) -> SnippetRenderResult {
+        let clipboardText = ClipboardAccess.currentPlainText()
+        return SnippetRenderer.render(
+            snippet,
+            allSnippets: allSnippets,
+            context: SnippetRenderContext(clipboardText: { clipboardText })
+        )
+    }
+
+    @discardableResult
+    public static func copyOnly(_ snippet: Snippet, allSnippets: [Snippet]) -> String {
+        let rendered = render(snippet, allSnippets: allSnippets)
+        _ = ClipboardAccess.copyText(rendered.text)
+        return rendered.text
+    }
+
+    /// Pastes a rendered snippet into `target` without polluting Asky's clipboard history,
+    /// repositions `{cursor}`, and restores the previous pasteboard snapshot afterward.
+    public static func paste(
+        _ snippet: Snippet,
+        allSnippets: [Snippet],
+        into target: ClipboardPasteTarget
+    ) async -> ClipboardPasteTarget.Result {
+        let rendered = render(snippet, allSnippets: allSnippets)
+        let snapshot = ClipboardAccess.capturePasteboardSnapshot()
+        guard ClipboardAccess.copyTransient(rendered.text) else {
+            return .unavailable
+        }
+        let transientChangeCount = NSPasteboard.general.changeCount
+        let outcome = await target.pasteText(
+            expectedChangeCount: transientChangeCount,
+            cursorStepsFromEnd: rendered.cursorStepsFromEnd,
+            trailingUTF16Count: rendered.trailingUTF16Count
+        )
+        if outcome == .posted {
+            try? await Task.sleep(for: .milliseconds(220))
+        }
+        if NSPasteboard.general.changeCount == transientChangeCount {
+            _ = ClipboardAccess.restorePasteboardSnapshot(snapshot)
+        }
+        return outcome
+    }
+}
+
+/// Opt-in global keyword auto-expander.
+/// Privacy redlines:
+/// - Default OFF; never installs a CGEventTap unless explicitly enabled, unpaused, Accessibility-granted, and at least one keyword exists.
+/// - Bounded in-memory-only suffix buffer (never logged or persisted).
+/// - Skips password managers, secure event input, AXSecureTextField, and active CJK IME composing.
+@MainActor
+public final class SnippetExpansionService {
+    public private(set) var isTapInstalled = false
+    /// Optional hook to skip expansion inside sensitive own windows (e.g. Asky Settings).
+    public var shouldSkipFrontmostContext: (() -> Bool)?
+
+    private var isEnabled = false
+    private var isPaused = false
+    private var isExpanding = false
+    private var snippets: [Snippet] = []
+    private var candidates: [SnippetKeywordCandidate] = []
+    private var exclusionPolicy = SnippetExclusionPolicy()
+    private var buffer = SnippetKeywordBuffer()
+
+    private nonisolated(unsafe) var eventTap: CFMachPort?
+    private nonisolated(unsafe) var runLoopSource: CFRunLoopSource?
+    private var workspaceObserver: NSObjectProtocol?
+    private var expansionTask: Task<Void, Never>?
+
+    public init() {}
+
+    deinit {
+        // Ensure teardown if released without an explicit stop().
+        if let source = runLoopSource {
+            CFRunLoopRemoveSource(CFRunLoopGetMain(), source, .commonModes)
+        }
+        if let tap = eventTap {
+            CGEvent.tapEnable(tap: tap, enable: false)
+            CFMachPortInvalidate(tap)
+        }
+    }
+
+    public func configure(enabled: Bool, snippets: [Snippet], excludedBundleIDs: [String]) {
+        self.isEnabled = enabled
+        self.snippets = snippets
+        self.candidates = snippets.compactMap { snippet in
+            guard snippet.enabled, snippet.hasKeyword else { return nil }
+            return SnippetKeywordCandidate(id: snippet.id, keyword: snippet.normalizedKeyword)
+        }
+        self.exclusionPolicy = SnippetExclusionPolicy(excludedBundleIDs: excludedBundleIDs)
+        if !enabled {
+            buffer.clear()
+        }
+        reconcileTap()
+    }
+
+    public func setPaused(_ paused: Bool) {
+        guard isPaused != paused else { return }
+        isPaused = paused
+        if paused {
+            buffer.clear()
+        }
+        reconcileTap()
+    }
+
+    public func stop() {
+        isEnabled = false
+        expansionTask?.cancel()
+        expansionTask = nil
+        teardownTap()
+    }
+
+    public func refreshPermissionState() {
+        reconcileTap()
+    }
+
+    private func reconcileTap() {
+        let shouldInstall = isEnabled && !isPaused && !candidates.isEmpty && AXIsProcessTrusted()
+        guard shouldInstall else {
+            teardownTap()
+            return
+        }
+        guard eventTap == nil else { return }
+
+        let mask: CGEventMask =
+            (1 << CGEventType.keyDown.rawValue)
+            | (1 << CGEventType.leftMouseDown.rawValue)
+            | (1 << CGEventType.rightMouseDown.rawValue)
+            | (1 << CGEventType.otherMouseDown.rawValue)
+
+        let callback: CGEventTapCallBack = { _, type, event, userInfo in
+            guard let userInfo else { return Unmanaged.passUnretained(event) }
+            let service = Unmanaged<SnippetExpansionService>.fromOpaque(userInfo).takeUnretainedValue()
+            MainActor.assumeIsolated {
+                service.handleTapEvent(type: type, event: event)
+            }
+            return Unmanaged.passUnretained(event)
+        }
+
+        guard let tap = CGEvent.tapCreate(
+            tap: .cgSessionEventTap,
+            place: .tailAppendEventTap,
+            options: .listenOnly,
+            eventsOfInterest: mask,
+            callback: callback,
+            userInfo: Unmanaged.passUnretained(self).toOpaque()
+        ) else {
+            isTapInstalled = false
+            return
+        }
+
+        let source = CFMachPortCreateRunLoopSource(kCFAllocatorDefault, tap, 0)
+        CFRunLoopAddSource(CFRunLoopGetMain(), source, .commonModes)
+        CGEvent.tapEnable(tap: tap, enable: true)
+        eventTap = tap
+        runLoopSource = source
+        isTapInstalled = true
+
+        workspaceObserver = NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.didActivateApplicationNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.buffer.clear()
+            }
+        }
+    }
+
+    private func teardownTap() {
+        buffer.clear()
+        if let observer = workspaceObserver {
+            NSWorkspace.shared.notificationCenter.removeObserver(observer)
+            workspaceObserver = nil
+        }
+        if let source = runLoopSource {
+            CFRunLoopRemoveSource(CFRunLoopGetMain(), source, .commonModes)
+            runLoopSource = nil
+        }
+        if let tap = eventTap {
+            CGEvent.tapEnable(tap: tap, enable: false)
+            CFMachPortInvalidate(tap)
+            eventTap = nil
+        }
+        isTapInstalled = false
+    }
+
+    private func handleTapEvent(type: CGEventType, event: CGEvent) {
+        if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
+            if isEnabled && !isPaused, let tap = eventTap {
+                CGEvent.tapEnable(tap: tap, enable: true)
+            }
+            buffer.clear()
+            return
+        }
+
+        // Ignore synthetic keystrokes posted by Asky itself.
+        if event.getIntegerValueField(.eventSourceUserData) == ClipboardPasteTarget.syntheticEventUserData {
+            return
+        }
+        guard !isExpanding else { return }
+
+        if type == .leftMouseDown || type == .rightMouseDown || type == .otherMouseDown {
+            buffer.clear()
+            return
+        }
+        guard type == .keyDown else { return }
+
+        let commandModifiers: CGEventFlags = [.maskCommand, .maskControl, .maskAlternate]
+        if !event.flags.intersection(commandModifiers).isEmpty {
+            buffer.clear()
+            return
+        }
+
+        let keyCode = Int(event.getIntegerValueField(.keyboardEventKeycode))
+        if keyCode == kVK_Delete {
+            buffer.handleBackspace()
+            return
+        }
+        if Self.bufferClearingKeyCodes.contains(keyCode) {
+            buffer.clear()
+            return
+        }
+
+        if shouldSkipFrontmostContext?() == true {
+            buffer.clear()
+            return
+        }
+
+        let frontmost = NSWorkspace.shared.frontmostApplication
+        let axState = Self.inspectFocusedElement(pid: frontmost?.processIdentifier)
+        if exclusionPolicy.isExcluded(
+            bundleID: frontmost?.bundleIdentifier,
+            isSecureInputEnabled: IsSecureEventInputEnabled(),
+            focusedElementRole: axState.role,
+            focusedElementSubrole: axState.subrole
+        ) {
+            buffer.clear()
+            return
+        }
+        // CJK IME composing guard: never trigger expansion while marked text is active.
+        if axState.hasMarkedText {
+            buffer.clear()
+            return
+        }
+
+        guard let unicode = Self.unicodeString(from: event), !unicode.isEmpty,
+              !unicode.unicodeScalars.contains(where: { CharacterSet.controlCharacters.contains($0) }) else {
+            buffer.clear()
+            return
+        }
+
+        guard let match = buffer.handleText(unicode, candidates: candidates),
+              let snippet = snippets.first(where: { $0.id == match.snippetID && $0.enabled }) else {
+            return
+        }
+
+        let snapshotSnippets = snippets
+        expansionTask?.cancel()
+        expansionTask = Task { @MainActor [weak self] in
+            await self?.performExpansion(
+                snippet: snippet,
+                allSnippets: snapshotSnippets,
+                backspaceCount: match.backspaceCount
+            )
+        }
+    }
+
+    private func performExpansion(snippet: Snippet, allSnippets: [Snippet], backspaceCount: Int) async {
+        isExpanding = true
+        defer {
+            isExpanding = false
+            buffer.clear()
+        }
+
+        let rendered = SnippetPasteAction.render(snippet, allSnippets: allSnippets)
+        let snapshot = ClipboardAccess.capturePasteboardSnapshot()
+
+        // Let the triggering keystroke finish settling in the receiving application.
+        try? await Task.sleep(for: .milliseconds(15))
+        guard !Task.isCancelled else { return }
+
+        Self.postBackspaceSteps(backspaceCount)
+
+        guard ClipboardAccess.copyTransient(rendered.text) else { return }
+        let transientChangeCount = NSPasteboard.general.changeCount
+
+        try? await Task.sleep(for: .milliseconds(20))
+        guard !Task.isCancelled, NSPasteboard.general.changeCount == transientChangeCount else { return }
+
+        Self.postCommandV()
+
+        if let steps = rendered.cursorStepsFromEnd, steps > 0 {
+            try? await Task.sleep(for: .milliseconds(45))
+            guard !Task.isCancelled else { return }
+            ClipboardPasteTarget.postLeftArrowSteps(steps)
+        }
+
+        try? await Task.sleep(for: .milliseconds(220))
+        if NSPasteboard.general.changeCount == transientChangeCount {
+            _ = ClipboardAccess.restorePasteboardSnapshot(snapshot)
+        }
+    }
+
+    private static let bufferClearingKeyCodes: Set<Int> = [
+        kVK_Escape,
+        kVK_Return,
+        kVK_ANSI_KeypadEnter,
+        kVK_Tab,
+        kVK_LeftArrow,
+        kVK_RightArrow,
+        kVK_UpArrow,
+        kVK_DownArrow,
+        kVK_Home,
+        kVK_End,
+        kVK_PageUp,
+        kVK_PageDown,
+        kVK_ForwardDelete
+    ]
+
+    private static func unicodeString(from event: CGEvent) -> String? {
+        var length = 0
+        var buffer = [UniChar](repeating: 0, count: 8)
+        event.keyboardGetUnicodeString(maxStringLength: buffer.count, actualStringLength: &length, unicodeString: &buffer)
+        guard length > 0 else { return nil }
+        return String(utf16CodeUnits: buffer, count: length)
+    }
+
+    private struct FocusedElementState {
+        let role: String?
+        let subrole: String?
+        let hasMarkedText: Bool
+    }
+
+    private static func inspectFocusedElement(pid: pid_t?) -> FocusedElementState {
+        guard let pid, AXIsProcessTrusted() else {
+            return FocusedElementState(role: nil, subrole: nil, hasMarkedText: false)
+        }
+        let app = AXUIElementCreateApplication(pid)
+        AXUIElementSetMessagingTimeout(app, 0.08)
+        var focusedRef: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(app, kAXFocusedUIElementAttribute as CFString, &focusedRef) == .success,
+              let focusedRef, CFGetTypeID(focusedRef) == AXUIElementGetTypeID() else {
+            return FocusedElementState(role: nil, subrole: nil, hasMarkedText: false)
+        }
+        let element = focusedRef as! AXUIElement
+        AXUIElementSetMessagingTimeout(element, 0.08)
+
+        var roleRef: CFTypeRef?
+        _ = AXUIElementCopyAttributeValue(element, kAXRoleAttribute as CFString, &roleRef)
+        var subroleRef: CFTypeRef?
+        _ = AXUIElementCopyAttributeValue(element, kAXSubroleAttribute as CFString, &subroleRef)
+
+        var markedText = false
+        var markedRangeRef: CFTypeRef?
+        if AXUIElementCopyAttributeValue(element, "AXMarkedTextRange" as CFString, &markedRangeRef) == .success,
+           let markedRangeRef, CFGetTypeID(markedRangeRef) == AXValueGetTypeID() {
+            var range = CFRange()
+            if AXValueGetValue(markedRangeRef as! AXValue, .cfRange, &range), range.length > 0 {
+                markedText = true
+            }
+        }
+        return FocusedElementState(
+            role: roleRef as? String,
+            subrole: subroleRef as? String,
+            hasMarkedText: markedText
+        )
+    }
+
+    private static func postBackspaceSteps(_ count: Int) {
+        let clamped = min(max(count, 0), SnippetKeywordBuffer.maxAllowedLength)
+        guard clamped > 0, let source = CGEventSource(stateID: .combinedSessionState) else { return }
+        for _ in 0..<clamped {
+            guard let down = CGEvent(keyboardEventSource: source, virtualKey: CGKeyCode(kVK_Delete), keyDown: true),
+                  let up = CGEvent(keyboardEventSource: source, virtualKey: CGKeyCode(kVK_Delete), keyDown: false) else { break }
+            down.flags = []
+            up.flags = []
+            down.setIntegerValueField(.eventSourceUserData, value: ClipboardPasteTarget.syntheticEventUserData)
+            up.setIntegerValueField(.eventSourceUserData, value: ClipboardPasteTarget.syntheticEventUserData)
+            down.post(tap: .cghidEventTap)
+            up.post(tap: .cghidEventTap)
+        }
+    }
+
+    private static func postCommandV() {
+        guard let source = CGEventSource(stateID: .combinedSessionState),
+              let down = CGEvent(keyboardEventSource: source, virtualKey: 9, keyDown: true),
+              let up = CGEvent(keyboardEventSource: source, virtualKey: 9, keyDown: false) else { return }
+        down.flags = .maskCommand
+        up.flags = .maskCommand
+        down.setIntegerValueField(.eventSourceUserData, value: ClipboardPasteTarget.syntheticEventUserData)
+        up.setIntegerValueField(.eventSourceUserData, value: ClipboardPasteTarget.syntheticEventUserData)
+        down.post(tap: .cghidEventTap)
+        up.post(tap: .cghidEventTap)
+    }
+}

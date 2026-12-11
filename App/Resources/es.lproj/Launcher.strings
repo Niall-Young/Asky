@@ -70,3 +70,15 @@
 "最大化" = "Maximizar";
 "居中" = "Centrar";
 "恢复窗口" = "Restaurar ventana";
+
+/* Snippets */
+"文本片段" = "Fragmento";
+"片段预览" = "Vista previa del fragmento";
+"暂无文本片段" = "No hay fragmentos";
+"没有匹配的文本片段" = "No hay fragmentos coincidentes";
+"粘贴片段" = "Pegar fragmento";
+"复制片段" = "Copiar fragmento";
+"仅复制展开文本" = "Copiar solo texto expandido";
+"编辑文本片段" = "Editar fragmento";
+"已复制片段" = "Fragmento copiado";
+"需要辅助功能权限，已复制片段" = "Se requiere permiso de accesibilidad; fragmento copiado";

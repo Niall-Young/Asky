@@ -27,6 +27,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var clipboard: ClipboardMonitor!
     private var clipboardWindow: ClipboardController!
     private var clipboardHotKey: HotKey?
+    private var snippetExpander: SnippetExpansionService?
     private var reminders: ProactiveReminders!
     private var hotKey: HotKey?
     private var windowSearchHotKey: HotKey?
@@ -181,6 +182,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         clipboard = ClipboardMonitor(app: model)
         clipboard.start()
+        let expander = SnippetExpansionService()
+        expander.shouldSkipFrontmostContext = { [weak self] in
+            guard let self else { return false }
+            return NSApp.isActive && self.settingsWindow?.isVisible == true
+        }
+        snippetExpander = expander
+        model.onSnippetsConfigChange = { [weak self] in self?.syncSnippetExpander() }
+        syncSnippetExpander()
         reminders = ProactiveReminders(app: model)
         model.onSettingsChange = { [weak self] in self?.reminders.schedule() }
         model.updater.isQuiet = { [weak self] in self?.isQuietForUpdate ?? false }
@@ -289,6 +298,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             appearanceObserver?.stop()
             appearanceObserver = nil
             clipboard?.stop()
+            snippetExpander?.stop()
             clipboardWindow?.hide()
             clipboardHotKey?.unregister()
             reminders?.stop()
@@ -306,6 +316,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         guard hotKeysPausedForRecording != paused else { return }
         hotKeysPausedForRecording = paused
         if paused {
+            snippetExpander?.setPaused(true)
             hotKey?.unregister()
             hotKey = nil
             windowSearchHotKey?.unregister()
@@ -322,7 +333,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             _ = registerClipboardHotKey(code: p.clipboardHotKeyCode, modifiers: p.clipboardHotKeyModifiers)
             _ = registerAgentHotKey(code: p.agentHotKeyCode, modifiers: p.agentHotKeyModifiers)
             syncWindowCommandHotKeys()
+            snippetExpander?.setPaused(false)
+            syncSnippetExpander()
         }
+    }
+
+    func applicationDidBecomeActive(_ notification: Notification) {
+        snippetExpander?.refreshPermissionState()
+    }
+
+    private func syncSnippetExpander() {
+        guard let model else { return }
+        snippetExpander?.configure(
+            enabled: model.preferences.snippetAutoExpandEnabled,
+            snippets: model.snippets,
+            excludedBundleIDs: model.settings.clipboardExcludedApps
+        )
     }
 
     private func registerHotKeySlot(
