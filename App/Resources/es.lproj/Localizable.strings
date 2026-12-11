@@ -1040,3 +1040,7 @@
 "请输入有效的网页链接、应用 Deeplink 或本地路径" = "Introduce una URL web, deeplink de app o ruta local válidos";
 "请输入以 / 或 ~/ 开头的有效本地路径" = "Introduce una ruta local válida que comience con / o ~/";
 "本地路径不允许包含上级目录跳转（..）" = "Las rutas locales no pueden contener recorridos al directorio superior (..)";
+
+"无法识别该 Asky 链接" = "Enlace de Asky no reconocido";
+"外部链接参数过长，已安全忽略" = "El parámetro del enlace externo es demasiado largo y se ignoró de forma segura";
+"出于安全原因，外部链接不能直接执行终端命令" = "Los enlaces externos no pueden ejecutar comandos de terminal por motivos de seguridad";

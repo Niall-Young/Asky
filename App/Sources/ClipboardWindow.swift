@@ -441,7 +441,7 @@ final class ClipboardController {
         hide()
     }
 
-    func show() {
+    func show(query initialQuery: String? = nil) {
         pasteTask?.cancel()
         keepingOpenForPaste = false
         pasteTarget = pasteTargetProvider()
@@ -450,7 +450,7 @@ final class ClipboardController {
         selectedSource = nil
         sourceSuggestions = []
         updatingQueryInternally = true
-        query = ""
+        query = initialQuery ?? ""
         updatingQueryInternally = false
         items = []
         selection = 0
