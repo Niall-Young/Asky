@@ -256,6 +256,13 @@ final class ChatEmojiGlyphCache: @unchecked Sendable {
     private let lock = NSLock()
     private var warmedScaleBuckets: Set<Int> = []
 
+    func purge() {
+        cache.removeAllObjects()
+        lock.lock()
+        warmedScaleBuckets.removeAll()
+        lock.unlock()
+    }
+
     func prewarmCatalog(scale: CGFloat) {
         prewarmIfNeeded(emojis: ChatEmojiGridLayout.shared.allEmojis, scale: scale)
     }

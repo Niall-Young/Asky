@@ -261,6 +261,17 @@ private final class ChatLinkCoverCache {
             completedCards.remove(oldest)
         }
     }
+
+    func purgeImages(includeState: Bool = false) {
+        images.removeAll()
+        order.removeAll()
+        if includeState {
+            failedCovers.removeAll()
+            failedCoverOrder.removeAll()
+            completedCards.removeAll()
+            completedCardOrder.removeAll()
+        }
+    }
 }
 
 /// Visual surface tone for a link preview card so user-sent links inherit the user bubble tint.
@@ -403,6 +414,10 @@ struct ChatLinkCard: View {
 
     /// True when cached metadata or a completed lookup already guarantees the card renders immediately.
     @MainActor
+    static func purgeImageCache(includeState: Bool = false) {
+        ChatLinkCoverCache.shared.purgeImages(includeState: includeState)
+    }
+
     static func hasCachedContent(for url: URL) -> Bool {
         if ChatLinkService.shared.hasCompletedLookup(for: url)
             || ChatLinkCoverCache.shared.hasCompletedCard(for: url) { return true }

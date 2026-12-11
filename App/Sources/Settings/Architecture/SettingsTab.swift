@@ -70,6 +70,7 @@ enum SettingsExtensionID: String, CaseIterable, Identifiable, Hashable {
     case search
     case clipboard
     case windows
+    case systemActions
     case commands
     case terminal
     case plugins
@@ -81,6 +82,7 @@ enum SettingsExtensionID: String, CaseIterable, Identifiable, Hashable {
         case .search: "搜索与导航"
         case .clipboard: "剪贴板"
         case .windows: "窗口管理"
+        case .systemActions: "系统动作"
         case .commands: "指令与别名"
         case .terminal: "终端"
         case .plugins: "插件"
@@ -96,6 +98,7 @@ enum SettingsExtensionID: String, CaseIterable, Identifiable, Hashable {
         case .search: NSLocalizedString("文件搜索范围、文件夹导航、时区与货币换算", comment: "")
         case .clipboard: NSLocalizedString("剪贴板历史保留、隐私排除与搜索指令", comment: "")
         case .windows: NSLocalizedString("窗口分屏布局、间距选项、快捷键与预设", comment: "")
+        case .systemActions: NSLocalizedString("锁屏、深色模式、保持唤醒、清理与常用 macOS 系统开关", comment: "")
         case .commands: NSLocalizedString("搜索指令、内置网站指令、应用与快捷指令别名", comment: "")
         case .terminal: NSLocalizedString("终端触发指令、执行终端与默认工作目录", comment: "")
         case .plugins: NSLocalizedString("AI 插件与功能插件的安装、更新与配置", comment: "")
@@ -107,6 +110,7 @@ enum SettingsExtensionID: String, CaseIterable, Identifiable, Hashable {
         case .search: "Settings-search"
         case .clipboard: "Settings-clipboard"
         case .windows: "Settings-windows"
+        case .systemActions: "Settings-systemActions"
         case .commands: "Settings-keywords"
         case .terminal: "Settings-terminal"
         case .plugins: "Settings-plugins"
@@ -178,7 +182,7 @@ enum SettingsDestination: Hashable {
 
 /// Compatibility enum preserving legacy page identifiers for external callers and regression tests.
 enum SettingsPage: String, CaseIterable, Identifiable {
-    case general = "advanced", search, clipboard, windows, model, hotkey, aliases, keywords, terminal
+    case general = "advanced", search, clipboard, windows, systemActions, model, hotkey, aliases, keywords, terminal
     case mcp, data, sources, permissions, plugins, about, author
 
     var id: String { rawValue }
@@ -188,6 +192,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         case .search: NSLocalizedString("搜索与导航", comment: "")
         case .clipboard: NSLocalizedString("剪贴板", comment: "")
         case .windows: NSLocalizedString("窗口管理", comment: "")
+        case .systemActions: NSLocalizedString("系统动作", comment: "")
         case .general: NSLocalizedString("通用", comment: "")
         case .model: NSLocalizedString("模型配置", comment: "")
         case .mcp: "MCP"
@@ -214,6 +219,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         case .search: .extensionModule(.search)
         case .clipboard: .extensionModule(.clipboard)
         case .windows: .extensionModule(.windows)
+        case .systemActions: .extensionModule(.systemActions)
         case .keywords: .commands(tab: .search)
         case .aliases: .commands(tab: .app)
         case .terminal: .extensionModule(.terminal)

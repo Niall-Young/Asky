@@ -275,6 +275,22 @@ import TextRecognition
         #expect(await OCRHelperClient.recognize(paths: [missing], executable: notExecutable) == nil)
     }
 
+    @Test func ocrHelperWritesBoundedThumbnailInChildProcess() throws {
+        let helper = try #require(Self.builtOCRHelper(), "asky-ocr must be built next to the test bundle")
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let source = root.appending(path: "source.png")
+        let dest = root.appending(path: "thumb.png")
+        try renderTextPNG("Thumbnail Helper").write(to: source)
+
+        #expect(OCRHelperClient.writeThumbnail(from: source, to: dest, maxPixelSize: 160, executable: helper))
+        let image = try #require(NSImage(contentsOf: dest))
+        let rep = try #require(image.representations.first)
+        #expect(max(rep.pixelsWide, rep.pixelsHigh) <= 160)
+        #expect(rep.pixelsWide > 0 && rep.pixelsHigh > 0)
+    }
+
     @Test func ocrHelperTimeoutLeavesRoomForColdNeuralEngineCompile() {
         // A cold compile took up to ~30 s standalone; killing the helper mid-compile discards it.
         #expect(OCRHelperClient.timeoutSeconds(for: 1) >= 120)

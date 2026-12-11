@@ -130,6 +130,9 @@ final class LauncherModel {
         let localized = NSLocalizedString(command.titleKey, comment: "")
         return (command, localized, PinyinCandidate(command.titleKey), localized == command.titleKey ? nil : PinyinCandidate(localized))
     }
+    private static let systemActionMatcher = SystemActionMatcher(localize: { NSLocalizedString($0, comment: "") })
+    private var systemActionStates: [SystemActionID: SystemActionState] = [:]
+    private var systemActionProbeTask: Task<Void, Never>?
     private(set) var pluginScope: PluginLauncherCommand?
     private var pluginText = ""
     private var pluginCatalogTask: Task<Void, Never>?
@@ -491,6 +494,9 @@ final class LauncherModel {
         quicklinkText = ""
         pluginCatalogTask?.cancel()
         pluginTask?.cancel()
+        systemActionProbeTask?.cancel()
+        systemActionProbeTask = nil
+        systemActionStates = [:]
         pluginRunID = nil
         pluginScope = nil
         pluginText = ""
@@ -780,6 +786,11 @@ final class LauncherModel {
             let alias = app.preferences.windowCommandAlias(command)
             return alias.isEmpty ? nil : alias
         }
+        if result.target.kind == "system-action",
+           let actionID = SystemActionID(rawValue: result.target.identifier) {
+            let alias = app.preferences.systemActionAlias(actionID)
+            return alias.isEmpty ? nil : alias
+        }
         if result.target.kind == "keyword-match" {
             return KeywordCommand.builtIn.first { $0.url(for: "")?.absoluteString == result.target.identifier }?.keyword
         }
@@ -794,6 +805,8 @@ final class LauncherModel {
     private func update() {
         inputRevision += 1
         pluginTask?.cancel()
+        systemActionProbeTask?.cancel()
+        systemActionProbeTask = nil
         pluginRunID = nil
         cachedRoute = .empty
         closeActionsMenu()
@@ -1034,6 +1047,42 @@ final class LauncherModel {
                         }
                     }
                     direct += exactWindowMatches + fuzzyWindowMatches
+                }
+
+                if app.preferences.systemActionsEnabled && !trimmed.isEmpty {
+                    let matches = Self.systemActionMatcher.match(
+                        query: trimmed,
+                        disabledIDs: app.preferences.disabledSystemActionIDs,
+                        customAliases: app.preferences.systemActionAliasMap
+                    )
+                    if !matches.isEmpty {
+                        direct += matches.map { match in
+                            SearchResult(
+                                source: .keyword,
+                                target: TargetRef(kind: "system-action", identifier: match.action.id.rawValue),
+                                title: NSLocalizedString(match.action.titleKey, comment: ""),
+                                subtitle: systemActionRowStatus(for: match.action),
+                                actions: [.open],
+                                score: match.score
+                            )
+                        }
+                        let missingToggleIDs = matches
+                            .map(\.action)
+                            .filter { $0.isToggle && systemActionStates[$0.id] == nil }
+                            .map(\.id)
+                        if !missingToggleIDs.isEmpty {
+                            let revision = inputRevision
+                            systemActionProbeTask = Task { @MainActor [weak self] in
+                                let probed = await ToolService.probeSystemActionStates(for: missingToggleIDs)
+                                guard !Task.isCancelled, let self, revision == self.inputRevision else { return }
+                                for (id, state) in probed {
+                                    self.systemActionStates[id] = state
+                                }
+                                self.refreshSystemActionResultSubtitles()
+                                self.publish()
+                            }
+                        }
+                    }
                 }
             }
             let hasExactSearchCommand = direct.contains { $0.target.kind == "search-command" }
@@ -1689,6 +1738,51 @@ final class LauncherModel {
         }
     }
 
+    private func systemActionRowStatus(for action: SystemAction) -> String {
+        guard action.isToggle else {
+            return NSLocalizedString("系统动作", tableName: "Launcher", comment: "Result type")
+        }
+        guard let state = systemActionStates[action.id] else {
+            return NSLocalizedString("系统开关", tableName: "Launcher", comment: "Result type")
+        }
+        if !state.available {
+            return NSLocalizedString("不可用", tableName: "Launcher", comment: "System action state")
+        }
+        if !state.known {
+            return NSLocalizedString("系统开关", tableName: "Launcher", comment: "Result type")
+        }
+        if action.id == .bluetoothHeadphones, let device = state.detail, !device.isEmpty {
+            let statusWord = state.enabled
+                ? NSLocalizedString("已连接", tableName: "Launcher", comment: "System action state")
+                : NSLocalizedString("未连接", tableName: "Launcher", comment: "System action state")
+            return "\(device) · \(statusWord)"
+        }
+        return state.enabled
+            ? NSLocalizedString("已开启", tableName: "Launcher", comment: "System action state")
+            : NSLocalizedString("已关闭", tableName: "Launcher", comment: "System action state")
+    }
+
+    private func refreshSystemActionResultSubtitles() {
+        for index in direct.indices {
+            guard direct[index].target.kind == "system-action",
+                  let action = SystemActionCatalog.action(rawValue: direct[index].target.identifier) else {
+                continue
+            }
+            let updatedSubtitle = systemActionRowStatus(for: action)
+            if direct[index].subtitle != updatedSubtitle {
+                let item = direct[index]
+                direct[index] = SearchResult(
+                    source: item.source,
+                    target: item.target,
+                    title: item.title,
+                    subtitle: updatedSubtitle,
+                    actions: item.actions,
+                    score: item.score
+                )
+            }
+        }
+    }
+
     /// ⌘F reveals the selected file/app in Finder.
     func revealSelectionInFinder() -> Bool {
         guard currencyConversion == nil, timeZoneConversion == nil, unitConversion == nil, results.indices.contains(selection),
@@ -1756,6 +1850,60 @@ final class LauncherModel {
                     if ToolService.openLauncherURL(url) { self.onHide() }
                     else { self.status = NSLocalizedString("无法打开链接", tableName: "Plugins", comment: "") }
                 default: break
+                }
+            }
+            return
+        }
+        if r.target.kind == "system-action" {
+            guard app.preferences.systemActionsEnabled,
+                  let action = SystemActionCatalog.action(rawValue: r.target.identifier),
+                  app.preferences.isSystemActionEnabled(action.id) else { return }
+            let currentState = systemActionStates[action.id]
+            let frontPID = behindLauncherExternalPID
+            let localizedTitle = NSLocalizedString(action.titleKey, comment: "")
+            Task { @MainActor [weak self] in
+                if action.needsConfirmation {
+                    let alert = AppDialog.make()
+                    alert.messageText = NSLocalizedString(action.confirmTitleKey ?? action.titleKey, comment: "")
+                    alert.informativeText = NSLocalizedString(action.confirmMessageKey ?? action.detailKey, comment: "")
+                    let confirm = alert.addButton(withTitle: NSLocalizedString(action.confirmActionKey ?? "确定", comment: ""))
+                    confirm.hasDestructiveAction = action.isDestructiveConfirmation
+                    confirm.keyEquivalent = "\r"
+                    alert.addButton(withTitle: NSLocalizedString("取消", comment: "")).keyEquivalent = "\u{1b}"
+                    guard await AppDialog.present(alert) == .alertFirstButtonReturn else { return }
+                }
+                if action.hidesLauncherBeforeExecution {
+                    self?.onHide()
+                    try? await Task.sleep(for: .milliseconds(80))
+                }
+                do {
+                    let execution = try await ToolService.executeSystemAction(
+                        action.id,
+                        currentState: currentState,
+                        frontApplicationPID: frontPID,
+                        localizedTitle: localizedTitle
+                    )
+                    if !action.hidesLauncherBeforeExecution, let self {
+                        self.systemActionStates[action.id] = execution.state
+                        self.refreshSystemActionResultSubtitles()
+                        self.publish()
+                        self.showToast(execution.feedbackMessage)
+                    }
+                } catch {
+                    if let sysError = error as? SystemActionError, sysError.code == .unavailable, let self {
+                        self.systemActionStates[action.id] = SystemActionState(enabled: false, available: false, known: true)
+                        self.refreshSystemActionResultSubtitles()
+                        self.publish()
+                    }
+                    if action.hidesLauncherBeforeExecution {
+                        let alert = AppDialog.make()
+                        alert.messageText = localizedTitle
+                        alert.informativeText = error.localizedDescription
+                        alert.addButton(withTitle: NSLocalizedString("好", comment: ""))
+                        _ = await AppDialog.present(alert)
+                    } else {
+                        self?.showToast(error.localizedDescription)
+                    }
                 }
             }
             return
@@ -2127,6 +2275,20 @@ extension LauncherModel {
                 return LauncherAction(title: item.name, icon: "magnifyingglass", shortcut: actionPreferences.shortcut(.execute).label, kind: .openQuicklink(item.id))
             }
             return LauncherAction(title: "打开", icon: "arrow.up.right", shortcut: actionPreferences.shortcut(.execute).label, kind: .openQuicklink(item.id))
+        }
+        if result.target.kind == "system-action",
+           let sysAction = SystemActionCatalog.action(rawValue: result.target.identifier) {
+            let label: String
+            if sysAction.isToggle {
+                if let state = systemActionStates[sysAction.id], state.known && state.available {
+                    label = state.enabled ? "关闭" : "开启"
+                } else {
+                    label = "切换"
+                }
+            } else {
+                label = "执行"
+            }
+            return LauncherAction(title: label, icon: "sparkles", shortcut: actionPreferences.shortcut(.execute).label, kind: .result(action))
         }
         if ["search-command", "keyword-match"].contains(result.target.kind) {
             return LauncherAction(title: result.title, icon: "magnifyingglass", shortcut: actionPreferences.shortcut(.execute).label, kind: .result(action))

@@ -1,4 +1,6 @@
 import Foundation
+import ImageIO
+import UniformTypeIdentifiers
 import Vision
 
 /// On-device text recognition powered by Apple Vision (offline, zero external cost).
@@ -37,11 +39,13 @@ public enum ImageTextRecognizer {
 
 /// Wire format between the app and the `asky-ocr` helper.
 ///
-/// The app launches `asky-ocr <image-path>...`; the helper recognizes each image in order and
-/// writes one JSON object per line to stdout, then exits so Vision's memory returns to the system.
+/// The app launches `asky-ocr <image-path>...` for OCR (one JSON object per line to stdout)
+/// or `asky-ocr --thumbnail <source> <dest> <max-pixel-size>` to write a downsampled PNG,
+/// then exits so Vision and ImageIO allocations return to the system immediately.
 /// `text == nil` means recognition failed; an empty string means the image has no text.
 public enum OCRHelperProtocol {
     public static let executableName = "asky-ocr"
+    public static let thumbnailFlag = "--thumbnail"
 
     public struct Result: Codable, Equatable, Sendable {
         public var path: String
@@ -67,10 +71,33 @@ public enum OCRHelperProtocol {
     /// Entry point of the helper executable. Returns the process exit status.
     public static func runHelper(paths: [String], output: FileHandle = .standardOutput) -> Int32 {
         guard !paths.isEmpty else { return 64 }
+        if paths.first == thumbnailFlag {
+            guard paths.count == 4, let maxPixelSize = Int(paths[3]), maxPixelSize > 0 else { return 64 }
+            return writeThumbnail(from: URL(filePath: paths[1]), to: URL(filePath: paths[2]), maxPixelSize: maxPixelSize) ? 0 : 1
+        }
         for path in paths {
             let text = ImageTextRecognizer.recognizeText(at: URL(filePath: path))
             output.write(encodeLine(Result(path: path, text: text)))
         }
         return 0
+    }
+
+    private static func writeThumbnail(from source: URL, to dest: URL, maxPixelSize: Int) -> Bool {
+        autoreleasepool {
+            let srcOpts = [kCGImageSourceShouldCache: false] as CFDictionary
+            guard let src = CGImageSourceCreateWithURL(source as CFURL, srcOpts) else { return false }
+            let opts = [
+                kCGImageSourceCreateThumbnailFromImageAlways: true,
+                kCGImageSourceCreateThumbnailWithTransform: true,
+                kCGImageSourceShouldCacheImmediately: true,
+                kCGImageSourceThumbnailMaxPixelSize: maxPixelSize,
+            ] as CFDictionary
+            guard let img = CGImageSourceCreateThumbnailAtIndex(src, 0, opts),
+                  let destination = CGImageDestinationCreateWithURL(dest as CFURL, UTType.png.identifier as CFString, 1, nil) else {
+                return false
+            }
+            CGImageDestinationAddImage(destination, img, nil)
+            return CGImageDestinationFinalize(destination)
+        }
     }
 }

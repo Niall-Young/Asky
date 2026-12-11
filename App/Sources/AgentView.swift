@@ -73,18 +73,27 @@ final class AgentWindow: NSWindow {
 
 @MainActor
 final class AgentWindowController {
+    static let defaultIdleTeardownDelay: Duration = .seconds(60)
+
     private var window: AgentWindow?
+    private var lastFrame: NSRect?
+    private var closeObserver: NSObjectProtocol?
+    private var idleTeardownTask: Task<Void, Never>?
+    private let idleTeardownDelay: Duration
     private let presentation: WindowPresentation
     private var restoreAuthenticationWindow = false
     let model: AgentModel
 
-    init(model: AgentModel, presentation: WindowPresentation) {
+    init(model: AgentModel, presentation: WindowPresentation,
+         idleTeardownDelay: Duration = AgentWindowController.defaultIdleTeardownDelay) {
         self.model = model
         self.presentation = presentation
+        self.idleTeardownDelay = idleTeardownDelay
     }
 
     @discardableResult
     private func ensureWindow() -> AgentWindow {
+        cancelIdleTeardown()
         if let existing = window {
             WindowSurface.reconcile(existing)
             return existing
@@ -117,14 +126,75 @@ final class AgentWindowController {
         if let surface = w.contentView {
             WindowSurface.updateCorners(of: surface, radius: AgentLayout.radius, circular: true)
         }
-        w.center()
+        if let lastFrame, NSScreen.screens.contains(where: { $0.visibleFrame.intersects(lastFrame) }) {
+            w.setFrame(lastFrame, display: false)
+        } else {
+            w.center()
+        }
+        installCloseObserver(for: w)
         window = w
         return w
     }
 
-    /// Pre-creates the offscreen window and initial SwiftUI hierarchy during app idle time
-    /// without ordering it front, keeping `isVisible == false`.
+    private func installCloseObserver(for window: AgentWindow) {
+        clearCloseObserver()
+        closeObserver = NotificationCenter.default.addObserver(
+            forName: NSWindow.willCloseNotification,
+            object: window,
+            queue: .main
+        ) { [weak self, weak window] _ in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                if let window { self.lastFrame = window.frame }
+                self.scheduleIdleTeardown()
+            }
+        }
+    }
+
+    private func clearCloseObserver() {
+        if let closeObserver {
+            NotificationCenter.default.removeObserver(closeObserver)
+            self.closeObserver = nil
+        }
+    }
+
+    private func cancelIdleTeardown() {
+        idleTeardownTask?.cancel()
+        idleTeardownTask = nil
+    }
+
+    private func scheduleIdleTeardown() {
+        cancelIdleTeardown()
+        let delay = idleTeardownDelay
+        idleTeardownTask = Task { @MainActor [weak self] in
+            do { try await Task.sleep(for: delay) } catch { return }
+            self?.releaseIfIdle()
+        }
+    }
+
+    /// Releases the hidden AI window and its rendering caches so SwiftUI/MarkdownUI trees
+    /// and decoded media bitmaps do not stay resident while the chat window is closed.
+    func releaseIfIdle() {
+        cancelIdleTeardown()
+        guard !model.isRunning,
+              window?.isVisible != true,
+              window?.isMiniaturized != true else { return }
+        if let existing = window {
+            lastFrame = existing.frame
+            existing.contentView = nil
+        }
+        clearCloseObserver()
+        window = nil
+        ChatMarkdownCaches.purge()
+        ChatLinkCard.purgeImageCache(includeState: true)
+        ChatEmojiGlyphCache.shared.purge()
+        ChatMathRenderer.purgeCache()
+    }
+
+    /// Pre-creates the offscreen window and initial SwiftUI hierarchy without ordering it front,
+    /// keeping `isVisible == false`. Retained for regression tests and explicit callers.
     func prewarmIfNeeded() {
+        cancelIdleTeardown()
         guard window == nil else { return }
         if !model.isRunning && model.items.isEmpty {
             model.reloadConversations()
@@ -135,6 +205,7 @@ final class AgentWindowController {
     }
 
     func show(prompt: String? = nil) {
+        cancelIdleTeardown()
         let wasVisible = window?.isVisible == true
         // Restore history before the hosting view's first layout, rather than
         // animating from an empty greeting after the window is already visible.

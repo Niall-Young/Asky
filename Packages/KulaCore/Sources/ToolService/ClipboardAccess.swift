@@ -37,6 +37,18 @@ public enum ClipboardAccess {
         await thumbnails.thumbnail(for: URL(fileURLWithPath: path), maxPixelSize: maxPixelSize)
     }
 
+    /// Releases multi-MB preview bitmaps when the clipboard window hides while keeping row thumbnails warm.
+    public static func purgePreviewCaches() {
+        thumbnails.purgePreviews()
+    }
+
+    /// Releases every rebuildable clipboard image and icon cache under memory pressure.
+    public static func purgeAllCaches() {
+        thumbnails.purgeAll()
+        fileIconCache.removeAllObjects()
+        sourceIconCache.removeAllObjects()
+    }
+
     public nonisolated static func storeImage(_ data: Data, in dir: URL, store: ClipboardStore,
                                                sourceApp: String?, sourceBundleID: String?, contentHash: String,
                                                sourceFilePaths: [String] = []) {
@@ -45,7 +57,8 @@ public enum ClipboardAccess {
         let file = dir.appending(path: "\(id).img")
         let thumb = dir.appending(path: "\(id)-thumb.png")
         guard (try? data.write(to: file)) != nil else { return }
-        let hasThumb = ThumbnailService.writeThumbnail(from: file, to: thumb, maxPixelSize: 160)
+        let hasThumb = OCRHelperClient.writeThumbnail(from: file, to: thumb, maxPixelSize: 160)
+            || ThumbnailService.writeThumbnail(from: file, to: thumb, maxPixelSize: 160)
         if !hasThumb { try? FileManager.default.removeItem(at: thumb) }
         let thumbPath = hasThumb ? thumb.path : nil
         // Every owned path this call wrote; anything the database does not adopt must not stay on disk.
@@ -333,9 +346,17 @@ public enum ClipboardAccess {
                            byteSize: complete ? total : (item.kind == .image ? item.byteSize : nil))
     }
 
+    private final class SourceIconEntry {
+        let image: NSImage?
+        init(_ image: NSImage?) { self.image = image }
+    }
+
+    private static let cachedIconPixels = 64
+
     private static let fileIconCache: NSCache<NSString, NSImage> = {
         let cache = NSCache<NSString, NSImage>()
         cache.countLimit = 128
+        cache.totalCostLimit = 4 * 1024 * 1024
         return cache
     }()
 
@@ -343,19 +364,28 @@ public enum ClipboardAccess {
         guard item.kind == .file, let path = item.filePaths.first else { return nil }
         let key = path as NSString
         if let cached = fileIconCache.object(forKey: key) { return cached }
-        let icon = NSWorkspace.shared.icon(forFile: path)
-        fileIconCache.setObject(icon, forKey: key)
+        let raw = NSWorkspace.shared.icon(forFile: path)
+        let icon = ToolService.rasterizedIcon(raw, pixelSize: cachedIconPixels)
+        fileIconCache.setObject(icon, forKey: key, cost: cachedIconPixels * cachedIconPixels * 4)
         return icon
     }
 
-    private static var iconCache: [String: NSImage?] = [:]
+    private static let sourceIconCache: NSCache<NSString, SourceIconEntry> = {
+        let cache = NSCache<NSString, SourceIconEntry>()
+        cache.countLimit = 128
+        cache.totalCostLimit = 4 * 1024 * 1024
+        return cache
+    }()
 
     /// Prefers the bundle ID; legacy rows only stored the (possibly localized) app name.
     public static func sourceIcon(bundleID: String?, name: String?) -> NSImage? {
-        let key = (bundleID ?? "") + "|" + (name ?? "")
-        if let cached = iconCache[key] { return cached }
-        let icon = resolveIcon(bundleID: bundleID, name: name)
-        iconCache[key] = icon
+        let key = ((bundleID ?? "") + "|" + (name ?? "")) as NSString
+        if let cached = sourceIconCache.object(forKey: key) { return cached.image }
+        let icon = resolveIcon(bundleID: bundleID, name: name).map {
+            ToolService.rasterizedIcon($0, pixelSize: cachedIconPixels)
+        }
+        sourceIconCache.setObject(SourceIconEntry(icon), forKey: key,
+                                  cost: icon == nil ? 1 : cachedIconPixels * cachedIconPixels * 4)
         return icon
     }
 

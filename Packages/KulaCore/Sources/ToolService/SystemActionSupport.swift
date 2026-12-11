@@ -1,0 +1,772 @@
+import AppKit
+@preconcurrency import ApplicationServices
+import Contracts
+import CoreAudio
+import Darwin
+import Foundation
+@preconcurrency import IOBluetooth
+import IOKit.pwr_mgt
+import os
+
+/// Errors thrown by native system action operations; messages are localized through `CoreLocalization`.
+public struct SystemActionError: LocalizedError, Equatable, Sendable {
+    public enum Code: String, Equatable, Sendable {
+        case unavailable
+        case permissionDenied
+        case timedOut
+        case failed
+    }
+
+    public let code: Code
+    public let message: String
+
+    public var errorDescription: String? { message }
+
+    public init(_ code: Code, _ message: String) {
+        self.code = code
+        self.message = message
+    }
+}
+
+/// Pure, shell-free process invocation specification.
+public struct SystemCommandSpec: Equatable, Sendable {
+    public let executablePath: String
+    public let arguments: [String]
+    public let timeout: TimeInterval
+
+    public init(executablePath: String, arguments: [String], timeout: TimeInterval = 20) {
+        self.executablePath = executablePath
+        self.arguments = arguments
+        self.timeout = timeout
+    }
+}
+
+public struct SystemCommandOutput: Equatable, Sendable {
+    public let exitCode: Int32
+    public let stdout: String
+    public let stderr: String
+
+    public init(exitCode: Int32, stdout: String, stderr: String) {
+        self.exitCode = exitCode
+        self.stdout = stdout
+        self.stderr = stderr
+    }
+}
+
+/// Builds shell-free argv specifications for system controls so arguments are directly unit-testable.
+public enum SystemCommandBuilder {
+    public static func defaultsWriteBool(domain: String, key: String, value: Bool) -> SystemCommandSpec {
+        SystemCommandSpec(
+            executablePath: "/usr/bin/defaults",
+            arguments: ["write", domain, key, "-bool", value ? "true" : "false"]
+        )
+    }
+
+    public static func killall(_ processName: String) -> SystemCommandSpec {
+        SystemCommandSpec(executablePath: "/usr/bin/killall", arguments: [processName])
+    }
+
+    public static func appleScript(_ source: String, timeout: TimeInterval = 20) -> SystemCommandSpec {
+        SystemCommandSpec(executablePath: "/usr/bin/osascript", arguments: ["-e", source], timeout: timeout)
+    }
+
+    public static func darkMode(enabled: Bool) -> SystemCommandSpec {
+        appleScript("tell application \"System Events\" to tell appearance preferences to set dark mode to \(enabled ? "true" : "false")")
+    }
+
+    public static func readInputVolume() -> SystemCommandSpec {
+        appleScript("input volume of (get volume settings)")
+    }
+
+    public static func setInputVolume(_ volume: Int) -> SystemCommandSpec {
+        let clamped = min(max(volume, 0), 100)
+        return appleScript("set volume input volume \(clamped)")
+    }
+
+    public static func mediaPlayerState(appName: String) -> SystemCommandSpec {
+        appleScript("tell application \(SystemScript.literal(appName)) to get player state as string", timeout: 5)
+    }
+
+    public static func mediaPlayerSetPlaying(appName: String, playing: Bool) -> SystemCommandSpec {
+        appleScript("tell application \(SystemScript.literal(appName)) to \(playing ? "play" : "pause")")
+    }
+
+    public static func screenSaver() -> SystemCommandSpec {
+        SystemCommandSpec(executablePath: "/usr/bin/open", arguments: ["-a", "ScreenSaverEngine"])
+    }
+
+    public static func displaySleep() -> SystemCommandSpec {
+        SystemCommandSpec(executablePath: "/usr/bin/pmset", arguments: ["displaysleepnow"])
+    }
+
+    public static func highPowerProbe() -> SystemCommandSpec {
+        SystemCommandSpec(executablePath: "/usr/bin/pmset", arguments: ["-g", "custom"], timeout: 3)
+    }
+
+    public static func lockScreen() -> SystemCommandSpec {
+        appleScript("tell application \"System Events\" to keystroke \"q\" using {control down, command down}")
+    }
+
+    public static func emptyTrash() -> SystemCommandSpec {
+        appleScript(
+            "with timeout of 3600 seconds\ntell application \"Finder\" to empty trash\nend timeout",
+            timeout: 3610
+        )
+    }
+
+    public static func ejectDisk(path: String) -> SystemCommandSpec {
+        SystemCommandSpec(executablePath: "/usr/sbin/diskutil", arguments: ["eject", path], timeout: 30)
+    }
+
+    public static func parseHighPowerModeOutput(_ output: String) -> (supported: Bool, enabled: Bool) {
+        let supported = output.range(of: #"(?m)^\s*(highpowermode|powermode)\s+"#, options: .regularExpression) != nil
+        let enabled = output.range(of: #"(?m)^\s*(highpowermode\s+1|powermode\s+2)"#, options: .regularExpression) != nil
+        return (supported, enabled)
+    }
+}
+
+/// Runs system executables directly via `Foundation.Process` with isolated temp files and timeout enforcement.
+public enum SystemActionCommandRunner {
+    public static func execute(_ spec: SystemCommandSpec) throws -> SystemCommandOutput {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(
+            "asky-sysaction-" + UUID().uuidString
+        )
+        try FileManager.default.createDirectory(
+            at: directory,
+            withIntermediateDirectories: false,
+            attributes: [.posixPermissions: 0o700]
+        )
+        defer { try? FileManager.default.removeItem(at: directory) }
+
+        let outURL = directory.appendingPathComponent("stdout")
+        let errURL = directory.appendingPathComponent("stderr")
+        FileManager.default.createFile(atPath: outURL.path, contents: nil, attributes: [.posixPermissions: 0o600])
+        FileManager.default.createFile(atPath: errURL.path, contents: nil, attributes: [.posixPermissions: 0o600])
+        let outHandle = try FileHandle(forWritingTo: outURL)
+        let errHandle = try FileHandle(forWritingTo: errURL)
+        defer {
+            try? outHandle.close()
+            try? errHandle.close()
+        }
+
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: spec.executablePath)
+        process.arguments = spec.arguments
+        process.standardInput = FileHandle.nullDevice
+        process.standardOutput = outHandle
+        process.standardError = errHandle
+
+        let finished = DispatchSemaphore(value: 0)
+        process.terminationHandler = { _ in finished.signal() }
+        try process.run()
+
+        if finished.wait(timeout: .now() + spec.timeout) == .timedOut {
+            process.terminate()
+            if finished.wait(timeout: .now() + 2) == .timedOut {
+                kill(process.processIdentifier, SIGKILL)
+                process.waitUntilExit()
+            }
+            throw SystemActionError(.timedOut, CoreLocalization.text("操作超时，请重试"))
+        }
+
+        let stdout = String(decoding: try Data(contentsOf: outURL), as: UTF8.self)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        let stderr = String(decoding: try Data(contentsOf: errURL), as: UTF8.self)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        return SystemCommandOutput(exitCode: process.terminationStatus, stdout: stdout, stderr: stderr)
+    }
+
+    @discardableResult
+    public static func run(_ spec: SystemCommandSpec, acceptedExitCodes: Set<Int32> = [0]) throws -> String {
+        let output = try execute(spec)
+        guard acceptedExitCodes.contains(output.exitCode) else {
+            let reason = output.stderr.isEmpty ? CoreLocalization.text("macOS 拒绝了此操作") : output.stderr
+            throw SystemActionError(.failed, reason)
+        }
+        return output.stdout
+    }
+
+    public static func boolPreference(_ domain: String, _ key: String, fallback: Bool = false) -> Bool {
+        guard let raw = CFPreferencesCopyAppValue(key as CFString, domain as CFString) else { return fallback }
+        if let value = raw as? Bool { return value }
+        if let number = raw as? NSNumber { return number.boolValue }
+        if let text = raw as? String { return ["1", "true", "yes"].contains(text.lowercased()) }
+        return fallback
+    }
+
+    public static func globalStringPreference(_ key: String) -> String? {
+        CFPreferencesCopyAppValue(key as CFString, kCFPreferencesAnyApplication) as? String
+    }
+}
+
+/// CoreAudio default input device mute probe.
+enum SystemAudioProbe {
+    static func inputMuted() -> Bool? {
+        var deviceID = AudioDeviceID(kAudioObjectUnknown)
+        var size = UInt32(MemoryLayout<AudioDeviceID>.size)
+        var address = AudioObjectPropertyAddress(
+            mSelector: kAudioHardwarePropertyDefaultInputDevice,
+            mScope: kAudioObjectPropertyScopeGlobal,
+            mElement: kAudioObjectPropertyElementMain
+        )
+        guard AudioObjectGetPropertyData(
+            AudioObjectID(kAudioObjectSystemObject),
+            &address,
+            0,
+            nil,
+            &size,
+            &deviceID
+        ) == noErr, deviceID != kAudioObjectUnknown else {
+            return nil
+        }
+
+        var hasMuteProperty = false
+        for element: UInt32 in [kAudioObjectPropertyElementMain, 1, 2] {
+            var muteAddress = AudioObjectPropertyAddress(
+                mSelector: kAudioDevicePropertyMute,
+                mScope: kAudioDevicePropertyScopeInput,
+                mElement: element
+            )
+            if AudioObjectHasProperty(deviceID, &muteAddress) {
+                var muted: UInt32 = 0
+                var muteSize = UInt32(MemoryLayout<UInt32>.size)
+                if AudioObjectGetPropertyData(deviceID, &muteAddress, 0, nil, &muteSize, &muted) == noErr {
+                    hasMuteProperty = true
+                    if muted != 0 { return true }
+                    break
+                }
+            }
+        }
+
+        for element: UInt32 in [kAudioObjectPropertyElementMain, 1, 2] {
+            var volumeAddress = AudioObjectPropertyAddress(
+                mSelector: kAudioDevicePropertyVolumeScalar,
+                mScope: kAudioDevicePropertyScopeInput,
+                mElement: element
+            )
+            if AudioObjectHasProperty(deviceID, &volumeAddress) {
+                var scalar: Float32 = 0
+                var scalarSize = UInt32(MemoryLayout<Float32>.size)
+                if AudioObjectGetPropertyData(deviceID, &volumeAddress, 0, nil, &scalarSize, &scalar) == noErr {
+                    return Int((scalar * 100).rounded()) == 0
+                }
+            }
+        }
+        return hasMuteProperty ? false : nil
+    }
+}
+
+/// Paired Bluetooth audio device discovery and connect/disconnect control.
+enum BluetoothAudioControl {
+    static func isAudioDevice(deviceClassMajor: BluetoothDeviceClassMajor, name: String?) -> Bool {
+        deviceClassMajor == 4
+            || (name ?? "").localizedCaseInsensitiveContains("AirPods")
+            || (name ?? "").localizedCaseInsensitiveContains("Beats")
+    }
+
+    static func isAudioDevice(_ device: IOBluetoothDevice) -> Bool {
+        isAudioDevice(deviceClassMajor: device.deviceClassMajor, name: device.name)
+    }
+
+    static var audioDevices: [IOBluetoothDevice] {
+        (IOBluetoothDevice.pairedDevices() as? [IOBluetoothDevice] ?? []).filter(isAudioDevice)
+    }
+
+    static var preferred: IOBluetoothDevice? {
+        audioDevices.sorted { lhs, rhs in
+            if lhs.isConnected() != rhs.isConnected() { return lhs.isConnected() }
+            return (lhs.recentAccessDate() ?? .distantPast) > (rhs.recentAccessDate() ?? .distantPast)
+        }.first
+    }
+
+    static func probe() -> SystemActionState {
+        guard let device = preferred else {
+            return SystemActionState(enabled: false, available: false, known: true)
+        }
+        return SystemActionState(
+            enabled: device.isConnected(),
+            available: true,
+            known: true,
+            detail: device.name
+        )
+    }
+
+    static func setConnected(_ enabled: Bool) throws -> String? {
+        guard let device = preferred else {
+            throw SystemActionError(.unavailable, CoreLocalization.text("没有已配对的蓝牙耳机"))
+        }
+        let result = enabled ? device.openConnection() : device.closeConnection()
+        guard result == kIOReturnSuccess else {
+            throw SystemActionError(.failed, CoreLocalization.format("无法连接蓝牙设备（%@）", String(result)))
+        }
+        guard device.isConnected() == enabled else {
+            throw SystemActionError(.failed, CoreLocalization.text("蓝牙设备状态尚未改变，请重试"))
+        }
+        return device.name
+    }
+}
+
+/// AX automation for Control Center toggles (Focus, Low Power Mode, High Power Mode).
+enum ControlCenterAutomation {
+    private static func value(_ element: AXUIElement, _ attribute: String) -> CFTypeRef? {
+        var result: CFTypeRef?
+        AXUIElementCopyAttributeValue(element, attribute as CFString, &result)
+        return result
+    }
+
+    private static func descendants(_ root: AXUIElement, depth: Int = 12, match: (AXUIElement) -> Bool) -> AXUIElement? {
+        if match(root) { return root }
+        guard depth > 0 else { return nil }
+        for attr in [kAXChildrenAttribute, kAXWindowsAttribute] {
+            let children = value(root, attr) as? [AXUIElement] ?? []
+            for child in children {
+                if let found = descendants(child, depth: depth - 1, match: match) { return found }
+            }
+        }
+        return nil
+    }
+
+    private static func identifier(_ element: AXUIElement) -> String {
+        value(element, kAXIdentifierAttribute) as? String ?? ""
+    }
+
+    private static func isOn(_ element: AXUIElement) -> Bool {
+        (value(element, kAXValueAttribute) as? NSNumber)?.boolValue ?? false
+    }
+
+    static func set(menu: String, checkbox: String, enabled: Bool, focus: Bool = false) throws {
+        guard AXIsProcessTrusted() else {
+            throw SystemActionError(.permissionDenied, CoreLocalization.text("需要辅助功能权限"))
+        }
+        guard let app = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.controlcenter").first else {
+            throw SystemActionError(.unavailable, CoreLocalization.text("控制中心不可用"))
+        }
+        let root = AXUIElementCreateApplication(app.processIdentifier)
+        guard let menuBar = value(root, kAXMenuBarAttribute), CFGetTypeID(menuBar) == AXUIElementGetTypeID() else {
+            throw SystemActionError(.unavailable, CoreLocalization.text("无法读取控制中心菜单栏"))
+        }
+        let bar = unsafeDowncast(menuBar, to: AXUIElement.self)
+        guard let item = descendants(bar, match: { identifier($0) == menu }),
+              AXUIElementPerformAction(item, kAXPressAction as CFString) == .success else {
+            throw SystemActionError(.unavailable, CoreLocalization.text("请先在系统设置中将对应控制项显示在菜单栏"))
+        }
+        defer { _ = AXUIElementPerformAction(item, kAXPressAction as CFString) }
+
+        var checkboxElement: AXUIElement?
+        for _ in 0..<20 {
+            Thread.sleep(forTimeInterval: 0.05)
+            checkboxElement = descendants(root) {
+                let id = identifier($0)
+                return focus && !enabled ? id.hasPrefix("focus-mode-activity-") && isOn($0) : id == checkbox
+            }
+            if checkboxElement != nil { break }
+        }
+        if focus && !enabled && checkboxElement == nil { return }
+        guard let target = checkboxElement else {
+            throw SystemActionError(.unavailable, CoreLocalization.text("未找到系统开关，请在系统设置中操作"))
+        }
+        if isOn(target) != enabled {
+            guard AXUIElementPerformAction(target, kAXPressAction as CFString) == .success else {
+                throw SystemActionError(.failed, CoreLocalization.text("macOS 拒绝切换"))
+            }
+        }
+        Thread.sleep(forTimeInterval: 0.25)
+        guard isOn(target) == enabled else {
+            throw SystemActionError(.failed, CoreLocalization.text("系统开关未达到目标状态"))
+        }
+    }
+}
+
+/// Optional runtime-checked CoreBrightness bridge for Night Shift and True Tone.
+/// Degrades gracefully to unavailable on unsupported hardware or macOS builds.
+enum DisplayFeatureBridge {
+    enum Feature: Sendable {
+        case nightShift
+        case trueTone
+
+        var className: String {
+            switch self {
+            case .nightShift: "CBBlueLightClient"
+            case .trueTone: "CBTrueToneClient"
+            }
+        }
+    }
+
+    private static func client(_ feature: Feature) -> NSObject? {
+        _ = dlopen("/System/Library/PrivateFrameworks/CoreBrightness.framework/CoreBrightness", RTLD_LAZY)
+        guard let cls = NSClassFromString(feature.className),
+              let method = class_getClassMethod(cls, NSSelectorFromString("new")) else {
+            return nil
+        }
+        typealias New = @convention(c) (AnyClass, Selector) -> AnyObject
+        return unsafeBitCast(method_getImplementation(method), to: New.self)(cls, NSSelectorFromString("new")) as? NSObject
+    }
+
+    private static func boolProperty(_ object: NSObject, _ name: String) -> Bool? {
+        let selector = NSSelectorFromString(name)
+        guard object.responds(to: selector) else { return nil }
+        typealias Getter = @convention(c) (AnyObject, Selector) -> Bool
+        return unsafeBitCast(object.method(for: selector), to: Getter.self)(object, selector)
+    }
+
+    static func state(_ feature: Feature) -> SystemActionState {
+        guard let object = client(feature), boolProperty(object, "supported") == true else {
+            return SystemActionState(enabled: false, available: false, known: false)
+        }
+        if feature == .trueTone {
+            return SystemActionState(
+                enabled: boolProperty(object, "enabled") ?? false,
+                available: boolProperty(object, "available") ?? false,
+                known: true
+            )
+        }
+        let selector = NSSelectorFromString("getBlueLightStatus:")
+        guard object.responds(to: selector) else {
+            return SystemActionState(enabled: false, available: false, known: false)
+        }
+        let bytes = UnsafeMutableRawPointer.allocate(byteCount: 128, alignment: 16)
+        defer { bytes.deallocate() }
+        bytes.initializeMemory(as: UInt8.self, repeating: 0, count: 128)
+        typealias Reader = @convention(c) (AnyObject, Selector, UnsafeMutableRawPointer) -> Bool
+        let read = unsafeBitCast(object.method(for: selector), to: Reader.self)(object, selector, bytes)
+        return SystemActionState(
+            enabled: bytes.load(fromByteOffset: 1, as: UInt8.self) != 0,
+            available: read && bytes.load(fromByteOffset: 32, as: UInt8.self) != 0,
+            known: read
+        )
+    }
+
+    static func set(_ feature: Feature, enabled: Bool) throws {
+        guard state(feature).available, let object = client(feature) else {
+            throw SystemActionError(.unavailable, CoreLocalization.text("当前显示器不支持此功能"))
+        }
+        let selector = NSSelectorFromString("setEnabled:")
+        guard object.responds(to: selector) else {
+            throw SystemActionError(.unavailable, CoreLocalization.text("系统版本不支持此操作"))
+        }
+        typealias Setter = @convention(c) (AnyObject, Selector, Bool) -> Bool
+        guard unsafeBitCast(object.method(for: selector), to: Setter.self)(object, selector, enabled) else {
+            throw SystemActionError(.failed, CoreLocalization.text("显示器拒绝切换"))
+        }
+        Thread.sleep(forTimeInterval: 0.2)
+        guard state(feature).enabled == enabled else {
+            throw SystemActionError(.failed, CoreLocalization.text("显示器状态未改变"))
+        }
+    }
+}
+
+public struct RemovableVolume: Equatable, Sendable {
+    public let url: URL
+    public let name: String
+    public let id: String
+
+    public init(url: URL, name: String, id: String) {
+        self.url = url
+        self.name = name
+        self.id = id
+    }
+}
+
+enum RemovableVolumes {
+    static func inventory() -> [RemovableVolume] {
+        let keys: Set<URLResourceKey> = [
+            .volumeNameKey,
+            .volumeIsEjectableKey,
+            .volumeIsRemovableKey,
+            .volumeUUIDStringKey,
+        ]
+        let urls = FileManager.default.mountedVolumeURLs(
+            includingResourceValuesForKeys: Array(keys),
+            options: [.skipHiddenVolumes]
+        ) ?? []
+        return urls.compactMap { url in
+            guard let values = try? url.resourceValues(forKeys: keys),
+                  values.volumeIsEjectable == true || values.volumeIsRemovable == true else {
+                return nil
+            }
+            return RemovableVolume(
+                url: url,
+                name: values.volumeName ?? url.lastPathComponent,
+                id: values.volumeUUIDString ?? url.path
+            )
+        }
+    }
+}
+
+/// Thread-safe IOKit power assertion manager for Keep Awake.
+public final class KeepAwakeAssertionController: Sendable {
+    public typealias Acquire = @Sendable (String) -> (IOReturn, IOPMAssertionID)
+    public typealias Release = @Sendable (IOPMAssertionID) -> IOReturn
+
+    private let state = OSAllocatedUnfairLock<IOPMAssertionID>(initialState: 0)
+    private let acquire: Acquire
+    private let release: Release
+
+    public init(
+        acquire: @escaping Acquire = KeepAwakeAssertionController.systemAcquire,
+        release: @escaping Release = KeepAwakeAssertionController.systemRelease
+    ) {
+        self.acquire = acquire
+        self.release = release
+    }
+
+    public var isActive: Bool {
+        state.withLock { $0 != 0 }
+    }
+
+    public func setActive(_ enabled: Bool, reason: String = "Asky keep awake") throws {
+        if enabled {
+            if isActive { return }
+            let (code, assertionID) = acquire(reason)
+            guard code == kIOReturnSuccess, assertionID != 0 else {
+                throw SystemActionError(.failed, CoreLocalization.text("无法保持唤醒"))
+            }
+            let duplicate = state.withLock { current -> IOPMAssertionID? in
+                if current != 0 { return assertionID }
+                current = assertionID
+                return nil
+            }
+            if let duplicate {
+                _ = release(duplicate)
+            }
+        } else {
+            releaseIfActive()
+        }
+    }
+
+    public func releaseIfActive() {
+        let activeID = state.withLock { current -> IOPMAssertionID in
+            let id = current
+            current = 0
+            return id
+        }
+        if activeID != 0 {
+            _ = release(activeID)
+        }
+    }
+
+    public static let systemAcquire: Acquire = { reason in
+        var value: IOPMAssertionID = 0
+        let code = IOPMAssertionCreateWithName(
+            kIOPMAssertionTypePreventUserIdleDisplaySleep as CFString,
+            IOPMAssertionLevel(kIOPMAssertionLevelOn),
+            reason as CFString,
+            &value
+        )
+        return (code, value)
+    }
+
+    public static let systemRelease: Release = { assertionID in
+        IOPMAssertionRelease(assertionID)
+    }
+}
+
+/// Screen blackout and keyboard-lock cleaning helpers.
+/// Keyboard cleaning shows a small clickable floating pill so mouse/trackpad can always unlock cleanly.
+@MainActor
+final class SystemCleaningController {
+    private var keyboardTap: CFMachPort?
+    private var keyboardSource: CFRunLoopSource?
+    private var unlockWindow: NSWindow?
+    private var screenWindows: [NSWindow] = []
+    private var escapeTimer: Timer?
+    private var escapeStart: Date?
+
+    var onScreenStopped: (() -> Void)?
+    var onKeyboardStopped: (() -> Void)?
+
+    var keyboardActive: Bool { keyboardTap != nil }
+    var screenActive: Bool { !screenWindows.isEmpty }
+
+    func setKeyboard(_ enabled: Bool) throws {
+        if !enabled {
+            stopKeyboard()
+            return
+        }
+        if keyboardActive { return }
+        guard AXIsProcessTrusted() else {
+            throw SystemActionError(.permissionDenied, CoreLocalization.text("需要辅助功能权限"))
+        }
+        let mask = (1 << CGEventType.keyDown.rawValue)
+            | (1 << CGEventType.keyUp.rawValue)
+            | (1 << CGEventType.flagsChanged.rawValue)
+            | (1 << 14)
+        let context = Unmanaged.passUnretained(self).toOpaque()
+        guard let tap = CGEvent.tapCreate(
+            tap: .cgSessionEventTap,
+            place: .headInsertEventTap,
+            options: .defaultTap,
+            eventsOfInterest: CGEventMask(mask),
+            callback: { _, type, event, context in
+                guard let context else { return Unmanaged.passUnretained(event) }
+                if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
+                    let owner = Unmanaged<SystemCleaningController>.fromOpaque(context).takeUnretainedValue()
+                    MainActor.assumeIsolated {
+                        if let tap = owner.keyboardTap {
+                            CGEvent.tapEnable(tap: tap, enable: true)
+                        }
+                    }
+                    return Unmanaged.passUnretained(event)
+                }
+                return nil
+            },
+            userInfo: context
+        ) else {
+            throw SystemActionError(.permissionDenied, CoreLocalization.text("无法锁定键盘，请检查辅助功能权限"))
+        }
+        keyboardTap = tap
+        let source = CFMachPortCreateRunLoopSource(kCFAllocatorDefault, tap, 0)
+        keyboardSource = source
+        CFRunLoopAddSource(CFRunLoopGetMain(), source, .commonModes)
+        CGEvent.tapEnable(tap: tap, enable: true)
+        showKeyboardUnlockPill()
+    }
+
+    func stopKeyboard() {
+        if let tap = keyboardTap {
+            CGEvent.tapEnable(tap: tap, enable: false)
+            CFMachPortInvalidate(tap)
+        }
+        if let source = keyboardSource {
+            CFRunLoopRemoveSource(CFRunLoopGetMain(), source, .commonModes)
+        }
+        keyboardSource = nil
+        keyboardTap = nil
+        unlockWindow?.orderOut(nil)
+        unlockWindow = nil
+    }
+
+    func setScreen(_ enabled: Bool) {
+        if !enabled {
+            stopScreen()
+            return
+        }
+        if screenActive { return }
+        for screen in NSScreen.screens {
+            let window = CleaningBlackoutWindow(
+                contentRect: screen.frame,
+                styleMask: .borderless,
+                backing: .buffered,
+                defer: false
+            )
+            window.level = NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.screenSaverWindow)))
+            window.backgroundColor = .black
+            window.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+
+            let content = NSView(frame: NSRect(origin: .zero, size: screen.frame.size))
+            let title = NSTextField(labelWithString: CoreLocalization.text("屏幕清洁"))
+            title.font = .systemFont(ofSize: 22, weight: .medium)
+            title.textColor = .white
+            let hint = NSTextField(labelWithString: CoreLocalization.text("长按 Esc 退出"))
+            hint.textColor = .lightGray
+            let stack = NSStackView(views: [title, hint])
+            stack.orientation = .vertical
+            stack.spacing = 12
+            content.addSubview(stack)
+            stack.translatesAutoresizingMaskIntoConstraints = false
+            NSLayoutConstraint.activate([
+                stack.centerXAnchor.constraint(equalTo: content.centerXAnchor),
+                stack.centerYAnchor.constraint(equalTo: content.centerYAnchor),
+            ])
+            window.contentView = content
+            window.makeKeyAndOrderFront(nil)
+            screenWindows.append(window)
+        }
+
+        escapeTimer = Timer.scheduledTimer(withTimeInterval: 0.05, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                if CGEventSource.keyState(.combinedSessionState, key: 53) {
+                    if self.escapeStart == nil { self.escapeStart = Date() }
+                    if Date().timeIntervalSince(self.escapeStart!) >= 1.2 {
+                        self.stopScreen()
+                        self.onScreenStopped?()
+                    }
+                } else {
+                    self.escapeStart = nil
+                }
+            }
+        }
+    }
+
+    func stopScreen() {
+        escapeTimer?.invalidate()
+        escapeTimer = nil
+        escapeStart = nil
+        screenWindows.forEach { $0.orderOut(nil) }
+        screenWindows.removeAll()
+    }
+
+    func stopAll() {
+        stopKeyboard()
+        stopScreen()
+    }
+
+    private func showKeyboardUnlockPill() {
+        unlockWindow?.orderOut(nil)
+        guard let screen = NSScreen.main ?? NSScreen.screens.first else { return }
+        let width: CGFloat = 260
+        let height: CGFloat = 46
+        let origin = NSPoint(
+            x: screen.visibleFrame.midX - width / 2,
+            y: screen.visibleFrame.maxY - height - 28
+        )
+        let panel = NSPanel(
+            contentRect: NSRect(origin: origin, size: NSSize(width: width, height: height)),
+            styleMask: [.borderless, .nonactivatingPanel],
+            backing: .buffered,
+            defer: false
+        )
+        panel.level = .floating
+        panel.isOpaque = false
+        panel.backgroundColor = .clear
+        panel.hasShadow = true
+        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+
+        let container = NSVisualEffectView(frame: NSRect(x: 0, y: 0, width: width, height: height))
+        container.material = .hudWindow
+        container.state = .active
+        container.wantsLayer = true
+        container.layer?.cornerRadius = height / 2
+        container.layer?.masksToBounds = true
+
+        let label = NSTextField(labelWithString: CoreLocalization.text("键盘已锁定"))
+        label.font = .systemFont(ofSize: 13, weight: .medium)
+        label.textColor = .labelColor
+
+        let button = NSButton(
+            title: CoreLocalization.text("点击解锁"),
+            target: self,
+            action: #selector(handleUnlockButtonPressed)
+        )
+        button.bezelStyle = .rounded
+        button.controlSize = .small
+
+        let stack = NSStackView(views: [label, button])
+        stack.orientation = .horizontal
+        stack.alignment = .centerY
+        stack.spacing = 12
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        container.addSubview(stack)
+        NSLayoutConstraint.activate([
+            stack.centerXAnchor.constraint(equalTo: container.centerXAnchor),
+            stack.centerYAnchor.constraint(equalTo: container.centerYAnchor),
+        ])
+
+        panel.contentView = container
+        panel.orderFrontRegardless()
+        unlockWindow = panel
+    }
+
+    @objc private func handleUnlockButtonPressed() {
+        stopKeyboard()
+        onKeyboardStopped?()
+    }
+}
+
+private final class CleaningBlackoutWindow: NSWindow {
+    override var canBecomeKey: Bool { true }
+    override func keyDown(with event: NSEvent) {}
+    override func keyUp(with event: NSEvent) {}
+    override func cancelOperation(_ sender: Any?) {}
+}

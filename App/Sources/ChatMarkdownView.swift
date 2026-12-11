@@ -492,6 +492,22 @@ private final class ChatMarkdownCache {
         bulletCache[key] = attachment
         return attachment
     }
+
+    func purge() {
+        galleryCache.removeAll()
+        markdownContentCache.removeAll()
+        inlineCache.removeAll()
+        bulletCache.removeAll()
+    }
+}
+
+@MainActor
+enum ChatMarkdownCaches {
+    static func purge() {
+        ChatMarkdownCache.shared.purge()
+        ChatInlineTextMeasurer.shared.purge()
+        ChatInlineNativeText.purgeViewPool()
+    }
 }
 
 private struct ChatTableRowCountKey: EnvironmentKey {
@@ -1390,6 +1406,12 @@ private final class ChatInlineTextMeasurer {
         entry.cachedFirstBaseline = baseline
         return h
     }
+
+    func purge() {
+        cache.removeAll()
+        loadedEntry = nil
+        storage.setAttributedString(NSAttributedString())
+    }
 }
 
 private struct ChatInlineNativeText: NSViewRepresentable {
@@ -1501,7 +1523,8 @@ private final class ChatSourceTextViewPool {
     }
 
     func recycle(_ view: NSTextView) {
-        guard let sourceView = view as? ChatSourceTextView, available.count < Self.maxPoolSize else { return }
+        guard let sourceView = view as? ChatSourceTextView else { return }
+        sourceView.textStorage?.setAttributedString(NSAttributedString())
         sourceView.hasSourceBadges = false
         sourceView.quoteAction = nil
         sourceView.copyFeedbackAction = nil
@@ -1511,9 +1534,18 @@ private final class ChatSourceTextViewPool {
         sourceView.setSelectedRange(NSRange(location: 0, length: 0))
         sourceView.frame = .zero
         sourceView.textContainer?.containerSize = NSSize(width: 600, height: CGFloat.greatestFiniteMagnitude)
+        guard available.count < Self.maxPoolSize else { return }
         available.append(sourceView)
     }
+
+    func purge() {
+        available.removeAll()
+    }
 }
+
+    static func purgeViewPool() {
+        ChatSourceTextViewPool.shared.purge()
+    }
 
     func makeNSView(context: Context) -> NSTextView {
         ChatSourceTextViewPool.shared.dequeue()

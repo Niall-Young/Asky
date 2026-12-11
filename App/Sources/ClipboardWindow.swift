@@ -508,6 +508,7 @@ final class ClipboardController {
         panel.orderOut(nil)
         panel.contentView = nil
         items = []
+        ClipboardAccess.purgePreviewCaches()
     }
 
     private func updateOutsideClickDismissal() {
