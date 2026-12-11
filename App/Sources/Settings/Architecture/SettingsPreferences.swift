@@ -1,5 +1,6 @@
 import AppKit
 import Carbon.HIToolbox
+import Contracts
 import DirectActions
 import LocalStore
 import ToolService
@@ -62,6 +63,12 @@ struct SettingsPreferences: Codable, Equatable, Sendable {
     var systemActionsEnabled = true
     var disabledSystemActions: Set<String> = []
     var systemActionAliases: [String: String] = [:]
+    /// Global selected-text AI Quick Actions (hotkey defaults to unset to avoid conflicting with existing bindings).
+    var quickActionsEnabled = true
+    var quickActionsHotKey: LauncherActionShortcut? = nil
+    var quickActionsAllowClipboardFallback = false
+    var disabledBuiltInQuickActions: Set<String> = []
+    var customQuickActions: [QuickActionDefinition] = []
     static let key = "app.preferences.v1"
     static let defaultWindowSearchHotKey = (code: UInt32(kVK_ANSI_W), modifiers: UInt32(controlKey | shiftKey), label: "⌃⇧ W")
     static let defaultClipboardHotKey = (code: UInt32(kVK_ANSI_C), modifiers: UInt32(controlKey | shiftKey), label: "⌃⇧ C")
@@ -136,6 +143,17 @@ struct SettingsPreferences: Codable, Equatable, Sendable {
         return result
     }
 
+    func isBuiltInQuickActionEnabled(_ id: String) -> Bool {
+        !disabledBuiltInQuickActions.contains(id)
+    }
+
+    var resolvedQuickActions: [QuickActionDefinition] {
+        QuickActionCatalog.resolveActions(
+            disabledBuiltInIDs: disabledBuiltInQuickActions,
+            customActions: customQuickActions
+        )
+    }
+
     @MainActor
     func conflictingTitle(forWindowCommand command: WindowTilingCommandID, code: UInt32, modifiers: UInt32) -> String? {
         ShortcutCoordinator.conflictingTitle(in: self, for: .windowCommand(command), code: code, modifiers: modifiers)
@@ -200,6 +218,11 @@ struct SettingsPreferences: Codable, Equatable, Sendable {
         systemActionsEnabled = try c.decodeIfPresent(Bool.self, forKey: .systemActionsEnabled) ?? d.systemActionsEnabled
         disabledSystemActions = try c.decodeIfPresent(Set<String>.self, forKey: .disabledSystemActions) ?? []
         systemActionAliases = try c.decodeIfPresent([String: String].self, forKey: .systemActionAliases) ?? [:]
+        quickActionsEnabled = try c.decodeIfPresent(Bool.self, forKey: .quickActionsEnabled) ?? d.quickActionsEnabled
+        quickActionsHotKey = try c.decodeIfPresent(LauncherActionShortcut.self, forKey: .quickActionsHotKey) ?? d.quickActionsHotKey
+        quickActionsAllowClipboardFallback = try c.decodeIfPresent(Bool.self, forKey: .quickActionsAllowClipboardFallback) ?? d.quickActionsAllowClipboardFallback
+        disabledBuiltInQuickActions = try c.decodeIfPresent(Set<String>.self, forKey: .disabledBuiltInQuickActions) ?? []
+        customQuickActions = try c.decodeIfPresent([QuickActionDefinition].self, forKey: .customQuickActions) ?? []
         // Move saved legacy defaults without overwriting custom bindings or creating conflicts.
         if let saved = localShortcuts[LocalShortcutAction.askAI.rawValue],
            saved.code == 36, [UInt32(256), UInt32(4096)].contains(saved.modifiers) {

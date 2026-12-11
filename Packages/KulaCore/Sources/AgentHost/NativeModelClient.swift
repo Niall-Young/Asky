@@ -495,6 +495,23 @@ public struct NativeModelClient: Sendable {
         return reply
     }
 
+    /// Streams a lightweight single-turn text completion for AI Quick Actions using the active model
+    /// configuration and Asky's standard `ModelHTTPConnection` streaming transport without touching
+    /// conversation history, tool definitions, or memory extraction.
+    public func streamQuickAction(
+        config: RuntimeLaunchConfig,
+        systemPrompt: String,
+        userPrompt: String,
+        delta: @escaping @Sendable (String) -> Void
+    ) async throws -> NativeCompletion {
+        var messages: [JSONValue] = []
+        if !systemPrompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            messages.append(["role": "system", "content": .string(systemPrompt)])
+        }
+        messages.append(["role": "user", "content": .string(userPrompt)])
+        return try await complete(config: config, messages: messages, tools: [], phase: .initial, delta: delta)
+    }
+
     /// No shared disk cache, cookies or credential storage. Redirects cannot forward BYOK credentials.
     ///
     /// The session owns the timeouts: a streaming session keeps the stall timer and carries no fixed

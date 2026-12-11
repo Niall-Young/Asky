@@ -181,11 +181,15 @@ final class AppModel {
     var windowSearchHotKeyStatus = ""
     var clipboardHotKeyStatus = ""
     var agentHotKeyStatus = ""
+    var quickActionsHotKeyStatus = ""
     var windowCommandHotKeyErrors: [WindowTilingCommandID: String] = [:]
     @ObservationIgnored var onHotKeyChange: ((UInt32, UInt32) -> Bool)?
     @ObservationIgnored var onWindowSearchHotKeyChange: ((UInt32, UInt32) -> Bool)?
     @ObservationIgnored var onClipboardHotKeyChange: ((UInt32, UInt32) -> Bool)?
     @ObservationIgnored var onAgentHotKeyChange: ((UInt32, UInt32) -> Bool)?
+    @ObservationIgnored var onQuickActionsHotKeyChange: ((UInt32, UInt32) -> Bool)?
+    @ObservationIgnored var onQuickActionsHotKeyClear: (() -> Void)?
+    @ObservationIgnored var onQuickActionsHotKeySync: (() -> Void)?
     @ObservationIgnored var onWindowCommandHotKeyChange: ((WindowTilingCommandID, UInt32, UInt32) -> Bool)?
     @ObservationIgnored var onWindowCommandHotKeysSync: (() -> Void)?
     @ObservationIgnored var onSnippetsConfigChange: (() -> Void)?
@@ -218,6 +222,10 @@ final class AppModel {
             }
             if preferences.snippetAutoExpandEnabled != oldValue.snippetAutoExpandEnabled {
                 onSnippetsConfigChange?()
+            }
+            if preferences.quickActionsEnabled != oldValue.quickActionsEnabled
+                || preferences.quickActionsHotKey != oldValue.quickActionsHotKey {
+                onQuickActionsHotKeySync?()
             }
             if !preferences.systemActionsEnabled && oldValue.systemActionsEnabled {
                 Task { @MainActor in
@@ -486,6 +494,7 @@ final class AppModel {
         ("tabs", "搜索开启的标签页", "st"),
         ("bookmark", "搜索书签", "bm"),
         ("link", "搜索链接", "link"),
+        ("quickActions", "AI 快捷动作", "qa"),
         ("ai", "询问 AI", "ai"),
     ] + LauncherFilter.commands
 

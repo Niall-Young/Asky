@@ -151,6 +151,8 @@ final class LauncherModel {
     var windowActionFullScreen: Bool? = false
     var windowActionCanMoveDisplay = ToolService.launcherHasMultipleDisplays
 
+    @ObservationIgnored var onOpenQuickActions: ((pid_t?) -> Void)?
+
     func recordBehindLauncherTarget(ownWindow: NSWindow?, externalPID: pid_t?) {
         behindLauncherOwnWindow = ownWindow
         behindLauncherExternalPID = externalPID
@@ -1193,6 +1195,7 @@ final class LauncherModel {
         let windowMgmtInLauncher = app.preferences.windowManagementEnabled && app.preferences.windowManagementShowInLauncher
         return AppModel.searchCommands.compactMap { command in
             guard app.isSearchCommandEnabled(command.0),
+                  command.0 != "quickActions" || app.preferences.quickActionsEnabled,
                   command.0 != "bookmark" || canSearchBookmarks,
                   command.0 != "tabs" || tabCoordinator != nil else { return nil }
             if windowMgmtInLauncher,
@@ -1806,6 +1809,15 @@ final class LauncherModel {
         if r.target.kind == "search-command" {
             guard AppModel.searchCommands.contains(where: { $0.0 == r.target.identifier }),
                   app.isSearchCommandEnabled(r.target.identifier) else { return }
+            if r.target.identifier == "quickActions" {
+                let externalPID = behindLauncherExternalPID
+                onHide()
+                Task { @MainActor [weak self] in
+                    try? await Task.sleep(for: .milliseconds(60))
+                    self?.onOpenQuickActions?(externalPID)
+                }
+                return
+            }
             if r.target.identifier == "colorPicker" {
                 onHide()
                 Task { @MainActor in

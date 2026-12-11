@@ -197,6 +197,12 @@ struct ExtensionsHubView: View {
                     .toggleStyle(.settingsSwitch(showsLabel: false))
                     .controlSize(.small)
                     .fixedSize()
+            } else if ext == .quickActions {
+                Toggle(ext.title, isOn: $app.preferences.quickActionsEnabled)
+                    .labelsHidden()
+                    .toggleStyle(.settingsSwitch(showsLabel: false))
+                    .controlSize(.small)
+                    .fixedSize()
             }
 
             Button {
@@ -250,6 +256,12 @@ struct ExtensionsHubView: View {
             }
             let enabledCount = SystemActionCatalog.all.count - app.preferences.disabledSystemActionIDs.count
             return String(format: NSLocalizedString("已启用 %d 项", comment: ""), enabledCount)
+        case .quickActions:
+            if !app.preferences.quickActionsEnabled {
+                return NSLocalizedString("已停用", comment: "")
+            }
+            let totalCount = app.preferences.resolvedQuickActions.count
+            return String(format: NSLocalizedString("已启用 %d 项", comment: ""), totalCount)
         case .commands:
             let totalCommands = AppModel.searchCommands.count + KeywordCommand.builtIn.count
             let totalAliases = app.preferences.aliases.count
@@ -611,6 +623,8 @@ struct ExtensionsHubView: View {
             WindowTilingCommandsSubpage(app: app, onBack: popTop)
         case .module(.systemActions):
             SystemActionsSettingsView(app: app, onBack: popTop)
+        case .module(.quickActions):
+            QuickActionsSettingsView(app: app, onBack: popTop)
         case .module(.commands):
             CommandsAndAliasesSettingsView(app: app, onBack: popTop)
         case .module(.terminal):
