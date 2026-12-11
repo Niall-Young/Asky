@@ -70,3 +70,15 @@
 "最大化" = "Maximize";
 "居中" = "Center";
 "恢复窗口" = "Restore Window";
+
+"系统动作" = "System Action";
+"系统开关" = "System Toggle";
+"已开启" = "On";
+"已关闭" = "Off";
+"已连接" = "Connected";
+"未连接" = "Disconnected";
+"不可用" = "Unavailable";
+"开启" = "Turn On";
+"关闭" = "Turn Off";
+"切换" = "Toggle";
+"执行" = "Run";

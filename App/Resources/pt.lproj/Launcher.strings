@@ -70,3 +70,15 @@
 "最大化" = "Maximizar";
 "居中" = "Centralizar";
 "恢复窗口" = "Restaurar janela";
+
+"系统动作" = "Ação do sistema";
+"系统开关" = "Alternador do sistema";
+"已开启" = "Ativado";
+"已关闭" = "Desativado";
+"已连接" = "Conectado";
+"未连接" = "Desconectado";
+"不可用" = "Indisponível";
+"开启" = "Ativar";
+"关闭" = "Desativar";
+"切换" = "Alternar";
+"执行" = "Executar";
