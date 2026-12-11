@@ -208,6 +208,19 @@ enum SettingsSearchIndex {
             ))
         }
 
+        // AI Quick Actions details
+        let qaCrumb = "\(extCrumb) › \(SettingsExtensionID.quickActions.title)"
+        for action in app.preferences.resolvedQuickActions {
+            items.append(SettingsSearchItem(
+                id: "quick-action-\(action.id)",
+                title: action.isBuiltIn ? loc(action.title) : action.title,
+                breadcrumb: qaCrumb,
+                iconAsset: SettingsExtensionID.quickActions.iconAsset,
+                keywords: [action.title] + action.keywords + ["AI", "快捷动作", "quick action"],
+                destination: .extensionModule(.quickActions)
+            ))
+        }
+
         // Commands & Aliases
         let cmdCrumb = "\(extCrumb) › \(SettingsExtensionID.commands.title)"
         for item in AppModel.searchCommands {
@@ -270,6 +283,14 @@ enum SettingsSearchIndex {
                 destination: .tab(.shortcuts, highlightID: "hotkey-global-\(slot.rawValue)")
             ))
         }
+        items.append(SettingsSearchItem(
+            id: "hotkey-global-quickActions",
+            title: loc("AI 快捷动作"),
+            breadcrumb: "\(shortcutCrumb) › \(loc("全局快捷键"))",
+            iconAsset: SettingsTab.shortcuts.iconAsset,
+            keywords: [app.preferences.quickActionsHotKey?.label ?? "", "AI", "快捷动作", "翻译", "润色", "quick actions", "hotkey", "shortcut"].filter { !$0.isEmpty },
+            destination: .tab(.shortcuts, highlightID: "hotkey-global-quickActions")
+        ))
         for action in LocalShortcutAction.allCases where action.isConfigurable {
             items.append(SettingsSearchItem(
                 id: "hotkey-local-\(action.rawValue)",
