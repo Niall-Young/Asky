@@ -215,6 +215,11 @@ final class AppModel {
                 || preferences.windowCommandHotKeys != oldValue.windowCommandHotKeys {
                 onWindowCommandHotKeysSync?()
             }
+            if !preferences.systemActionsEnabled && oldValue.systemActionsEnabled {
+                Task { @MainActor in
+                    await ToolService.shutdownSystemActions()
+                }
+            }
             store.setCodableSetting(SettingsPreferences.key, preferences)
             if preferences.appearance != oldValue.appearance {
                 AppAppearance.apply(preferences.appearance)
@@ -566,6 +571,7 @@ final class AppModel {
         updater.setAutomatic(false)
         updater.installOnQuit()
         mcpServer?.stop()
+        await ToolService.shutdownSystemActions()
         await agent?.shutdown()
     }
 

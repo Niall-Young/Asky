@@ -56,6 +56,10 @@ struct SettingsPreferences: Codable, Equatable, Sendable {
     var windowCommandHotKeys: [String: LauncherActionShortcut] = [:]
     var disabledWindowCommands: Set<String> = []
     var windowCommandAliases: [String: String] = [:]
+    /// Built-in native macOS system actions & toggles (enabled by default; zero background polling).
+    var systemActionsEnabled = true
+    var disabledSystemActions: Set<String> = []
+    var systemActionAliases: [String: String] = [:]
     static let key = "app.preferences.v1"
     static let defaultWindowSearchHotKey = (code: UInt32(kVK_ANSI_W), modifiers: UInt32(controlKey | shiftKey), label: "⌃⇧ W")
     static let defaultClipboardHotKey = (code: UInt32(kVK_ANSI_C), modifiers: UInt32(controlKey | shiftKey), label: "⌃⇧ C")
@@ -106,6 +110,28 @@ struct SettingsPreferences: Codable, Equatable, Sendable {
 
     func windowCommandAlias(_ command: WindowTilingCommandID) -> String {
         windowCommandAliases[command.rawValue] ?? ""
+    }
+
+    func isSystemActionEnabled(_ action: SystemActionID) -> Bool {
+        !disabledSystemActions.contains(action.rawValue)
+    }
+
+    func systemActionAlias(_ action: SystemActionID) -> String {
+        systemActionAliases[action.rawValue] ?? ""
+    }
+
+    var disabledSystemActionIDs: Set<SystemActionID> {
+        Set(disabledSystemActions.compactMap(SystemActionID.init(rawValue:)))
+    }
+
+    var systemActionAliasMap: [SystemActionID: String] {
+        var result: [SystemActionID: String] = [:]
+        for (raw, value) in systemActionAliases {
+            guard let id = SystemActionID(rawValue: raw) else { continue }
+            let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !trimmed.isEmpty { result[id] = trimmed }
+        }
+        return result
     }
 
     @MainActor
@@ -168,6 +194,9 @@ struct SettingsPreferences: Codable, Equatable, Sendable {
         windowCommandHotKeys = try c.decodeIfPresent([String: LauncherActionShortcut].self, forKey: .windowCommandHotKeys) ?? [:]
         disabledWindowCommands = try c.decodeIfPresent(Set<String>.self, forKey: .disabledWindowCommands) ?? []
         windowCommandAliases = try c.decodeIfPresent([String: String].self, forKey: .windowCommandAliases) ?? [:]
+        systemActionsEnabled = try c.decodeIfPresent(Bool.self, forKey: .systemActionsEnabled) ?? d.systemActionsEnabled
+        disabledSystemActions = try c.decodeIfPresent(Set<String>.self, forKey: .disabledSystemActions) ?? []
+        systemActionAliases = try c.decodeIfPresent([String: String].self, forKey: .systemActionAliases) ?? [:]
         // Move saved legacy defaults without overwriting custom bindings or creating conflicts.
         if let saved = localShortcuts[LocalShortcutAction.askAI.rawValue],
            saved.code == 36, [UInt32(256), UInt32(4096)].contains(saved.modifiers) {
