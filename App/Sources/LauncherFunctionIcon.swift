@@ -1,4 +1,5 @@
 import SwiftUI
+import ToolService
 
 /// The only background colors allowed for built-in tool tiles.
 enum ToolIconPalette {
@@ -16,7 +17,7 @@ enum ToolIconPalette {
 /// Built-in tools share a white MingCute glyph and a solid, circular-cornered tile.
 struct LauncherFunctionIcon: View {
     enum Kind {
-        case plugin, colorPicker, windowPreviousDisplay, windowNextDisplay, windowTiling(String), clipboardImage, clipboardVideo, clipboardText, clipboardSource, snippets, bookmark, link, quickLinks, quit, conversion, tabs, windows, ai, calculator, files, applications, shortcuts
+        case plugin, colorPicker, windowPreviousDisplay, windowNextDisplay, windowTiling(String), systemAction(String, SystemActionGroup), clipboardImage, clipboardVideo, clipboardText, clipboardSource, snippets, bookmark, link, quickLinks, quit, conversion, tabs, windows, ai, calculator, files, applications, shortcuts
 
         static func clipboardCommand(_ id: String) -> Self {
             switch id {
@@ -55,6 +56,7 @@ struct LauncherFunctionIcon: View {
             case .windowPreviousDisplay: "arrow.left.to.line"
             case .windowNextDisplay: "arrow.right.to.line"
             case .windowTiling(let sfSymbol): sfSymbol
+            case .systemAction(let sfSymbol, _): sfSymbol
             case .clipboardImage: "photo"
             case .clipboardVideo: "video"
             case .clipboardText: "text.document"
@@ -79,6 +81,13 @@ struct LauncherFunctionIcon: View {
             case .plugin: ToolIconPalette.blue
             case .colorPicker: ToolIconPalette.pink
             case .windowPreviousDisplay, .windowNextDisplay, .windowTiling: ToolIconPalette.indigo
+            case .systemAction(_, let group):
+                switch group {
+                case .appearance: ToolIconPalette.purple
+                case .powerAndDisplay: ToolIconPalette.orange
+                case .audioAndDevices: ToolIconPalette.blue
+                case .sessionAndCleanup: ToolIconPalette.teal
+                }
             case .clipboardImage: ToolIconPalette.blue
             case .clipboardVideo: ToolIconPalette.purple
             case .clipboardText: ToolIconPalette.cyan
@@ -106,6 +115,10 @@ struct LauncherFunctionIcon: View {
             LauncherIconClip(radius: LauncherIconTile.toolCornerRadius)
                 .fill(kind.background)
             if case .windowTiling(let sfSymbol) = kind {
+                Image(systemName: sfSymbol)
+                    .font(.system(size: 13.5, weight: .semibold))
+                    .foregroundStyle(.white)
+            } else if case .systemAction(let sfSymbol, _) = kind {
                 Image(systemName: sfSymbol)
                     .font(.system(size: 13.5, weight: .semibold))
                     .foregroundStyle(.white)

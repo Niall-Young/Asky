@@ -35,6 +35,7 @@ struct ExtensionsHubView: View {
     @FocusState private var focusedSearchCommand: String?
     @FocusState private var focusedClipboardCommand: String?
     @FocusState private var focusedWindowAlias: WindowTilingCommandID?
+    @FocusState private var focusedSystemActionAlias: SystemActionID?
     @Environment(\.colorScheme) private var scheme
 
     private var trimmedQuery: String {
@@ -190,6 +191,12 @@ struct ExtensionsHubView: View {
                     .toggleStyle(.settingsSwitch(showsLabel: false))
                     .controlSize(.small)
                     .fixedSize()
+            } else if ext == .systemActions {
+                Toggle(ext.title, isOn: $app.preferences.systemActionsEnabled)
+                    .labelsHidden()
+                    .toggleStyle(.settingsSwitch(showsLabel: false))
+                    .controlSize(.small)
+                    .fixedSize()
             }
 
             Button {
@@ -237,6 +244,12 @@ struct ExtensionsHubView: View {
                 return NSLocalizedString("已停用", comment: "")
             }
             return String(format: NSLocalizedString("已设 %d 项快捷键", comment: ""), app.preferences.windowCommandHotKeys.count)
+        case .systemActions:
+            if !app.preferences.systemActionsEnabled {
+                return NSLocalizedString("已停用", comment: "")
+            }
+            let enabledCount = SystemActionCatalog.all.count - app.preferences.disabledSystemActionIDs.count
+            return String(format: NSLocalizedString("已启用 %d 项", comment: ""), enabledCount)
         case .commands:
             let totalCommands = AppModel.searchCommands.count + KeywordCommand.builtIn.count
             let totalAliases = app.preferences.aliases.count
@@ -331,6 +344,20 @@ struct ExtensionsHubView: View {
         SnippetSearch.search(trimmedQuery, in: app.snippets, includeDisabled: true).map(\.snippet)
     }
 
+    private var matchingSystemActions: [SystemAction] {
+        SystemActionCatalog.all.filter { action in
+            let localized = NSLocalizedString(action.titleKey, comment: "")
+            let alias = app.preferences.systemActionAlias(action.id)
+            return localized.localizedStandardContains(trimmedQuery)
+                || action.titleKey.localizedStandardContains(trimmedQuery)
+                || action.englishTitle.localizedStandardContains(trimmedQuery)
+                || alias.localizedStandardContains(trimmedQuery)
+                || action.defaultSearchAliases.contains(where: { $0.localizedStandardContains(trimmedQuery) })
+                || PinyinMatcher.matches(trimmedQuery, in: localized)
+                || PinyinMatcher.matches(trimmedQuery, in: action.titleKey)
+        }
+    }
+
     private var matchingPlugins: [InstalledPlugin] {
         installedPlugins.filter { PluginSettingsCategory.matches($0, query: trimmedQuery) }
     }
@@ -342,6 +369,7 @@ struct ExtensionsHubView: View {
             || !matchingClipboardCommands.isEmpty
             || !matchingWindowCommands.isEmpty
             || !matchingSnippets.isEmpty
+            || !matchingSystemActions.isEmpty
             || !matchingPlugins.isEmpty
     }
 
@@ -504,6 +532,19 @@ struct ExtensionsHubView: View {
                 }
             }
 
+            if !matchingSystemActions.isEmpty {
+                Section(SettingsExtensionID.systemActions.title) {
+                    ForEach(matchingSystemActions) { action in
+                        SystemActionSettingsRow(
+                            app: app,
+                            action: action,
+                            featureEnabled: app.preferences.systemActionsEnabled,
+                            aliasFocus: $focusedSystemActionAlias
+                        )
+                    }
+                }
+            }
+
             if !matchingPlugins.isEmpty {
                 Section(NSLocalizedString("插件", comment: "")) {
                     ForEach(matchingPlugins) { plugin in
@@ -568,6 +609,8 @@ struct ExtensionsHubView: View {
             WindowManagementSettingsView(app: app, onBack: popTop)
         case .windowTilingCommands:
             WindowTilingCommandsSubpage(app: app, onBack: popTop)
+        case .module(.systemActions):
+            SystemActionsSettingsView(app: app, onBack: popTop)
         case .module(.commands):
             CommandsAndAliasesSettingsView(app: app, onBack: popTop)
         case .module(.terminal):

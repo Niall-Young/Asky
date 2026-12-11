@@ -82,3 +82,15 @@
 "编辑文本片段" = "Modifier l'extrait";
 "已复制片段" = "Extrait copié";
 "需要辅助功能权限，已复制片段" = "Autorisation d'accessibilité requise ; extrait copié";
+
+"系统动作" = "Action système";
+"系统开关" = "Commutateur système";
+"已开启" = "Activé";
+"已关闭" = "Désactivé";
+"已连接" = "Connecté";
+"未连接" = "Déconnecté";
+"不可用" = "Indisponible";
+"开启" = "Activer";
+"关闭" = "Désactiver";
+"切换" = "Basculer";
+"执行" = "Exécuter";

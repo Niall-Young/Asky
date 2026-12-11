@@ -214,6 +214,21 @@ enum SettingsSearchIndex {
             ))
         }
 
+        // System Actions details
+        let sysCrumb = "\(extCrumb) › \(SettingsExtensionID.systemActions.title)"
+        for action in SystemActionCatalog.all {
+            let localized = loc(action.titleKey)
+            let alias = app.preferences.systemActionAlias(action.id)
+            items.append(SettingsSearchItem(
+                id: "sys-action-\(action.id.rawValue)",
+                title: localized,
+                breadcrumb: sysCrumb,
+                iconAsset: SettingsExtensionID.systemActions.iconAsset,
+                keywords: ([action.englishTitle, action.titleKey, alias] + action.defaultSearchAliases).filter { !$0.isEmpty },
+                destination: .extensionModule(.systemActions, highlightID: "sys-action-\(action.id.rawValue)")
+            ))
+        }
+
         // Commands & Aliases
         let cmdCrumb = "\(extCrumb) › \(SettingsExtensionID.commands.title)"
         for item in AppModel.searchCommands {

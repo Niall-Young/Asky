@@ -82,3 +82,15 @@
 "编辑文本片段" = "Editar fragmento";
 "已复制片段" = "Fragmento copiado";
 "需要辅助功能权限，已复制片段" = "Se requiere permiso de accesibilidad; fragmento copiado";
+
+"系统动作" = "Acción del sistema";
+"系统开关" = "Interruptor del sistema";
+"已开启" = "Activado";
+"已关闭" = "Desactivado";
+"已连接" = "Conectado";
+"未连接" = "Desconectado";
+"不可用" = "No disponible";
+"开启" = "Activar";
+"关闭" = "Desactivar";
+"切换" = "Alternar";
+"执行" = "Ejecutar";

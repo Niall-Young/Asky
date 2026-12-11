@@ -82,3 +82,15 @@
 "编辑文本片段" = "Editar snippet";
 "已复制片段" = "Snippet copiado";
 "需要辅助功能权限，已复制片段" = "Permissão de acessibilidade necessária; snippet copiado";
+
+"系统动作" = "Ação do sistema";
+"系统开关" = "Alternador do sistema";
+"已开启" = "Ativado";
+"已关闭" = "Desativado";
+"已连接" = "Conectado";
+"未连接" = "Desconectado";
+"不可用" = "Indisponível";
+"开启" = "Ativar";
+"关闭" = "Desativar";
+"切换" = "Alternar";
+"执行" = "Executar";

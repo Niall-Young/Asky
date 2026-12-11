@@ -128,6 +128,7 @@ final class SettingsRouter {
             case .module(.clipboard): return SettingsPage.clipboard.rawValue
             case .module(.snippets): return SettingsPage.snippets.rawValue
             case .module(.windows): return SettingsPage.windows.rawValue
+            case .module(.systemActions): return SettingsPage.systemActions.rawValue
             case .module(.commands):
                 return (commandsTab == .app || commandsTab == .shortcut)
                     ? SettingsPage.aliases.rawValue

@@ -1171,7 +1171,7 @@ private struct ResultRow: View {
     }
 
     private var artworkRequest: LauncherArtworkRequest? {
-        if result.target.kind.hasPrefix("plugin-") || result.target.kind == "search-command" || result.target.kind == "window-command" || result.target.kind == "snippet" || QuitAskyCommand.isResult(result) { return nil }
+        if result.target.kind.hasPrefix("plugin-") || result.target.kind == "search-command" || result.target.kind == "window-command" || result.target.kind == "snippet" || result.target.kind == "system-action" || QuitAskyCommand.isResult(result) { return nil }
         if result.target.kind == "application-window", let applicationIconPath, !applicationIconPath.isEmpty {
             return .file(path: applicationIconPath)
         }
@@ -1246,6 +1246,11 @@ private struct ResultRow: View {
         if result.target.kind == "snippet" {
             return NSLocalizedString("文本片段", tableName: "Launcher", comment: "Result type")
         }
+        if result.target.kind == "system-action" {
+            return result.subtitle.isEmpty
+                ? NSLocalizedString("系统动作", tableName: "Launcher", comment: "Result type")
+                : result.subtitle
+        }
         if result.target.kind == "application-window" {
             return NSLocalizedString("窗口", tableName: "Launcher", comment: "Result type")
         }
@@ -1279,6 +1284,9 @@ private struct ResultRow: View {
             LauncherFunctionIcon(kind: .windowTiling(cmd.sfSymbol))
         } else if result.target.kind == "snippet" {
             LauncherFunctionIcon(kind: .snippets)
+        } else if result.target.kind == "system-action",
+                  let action = SystemActionCatalog.action(rawValue: result.target.identifier) {
+            LauncherFunctionIcon(kind: .systemAction(action.sfSymbol, action.group))
         } else if result.target.kind == "search-command" {
             LauncherFunctionIcon(kind: .searchCommand(result.target.identifier))
         } else if result.target.kind == "application-window", let applicationIconPath, !applicationIconPath.isEmpty {
@@ -1329,6 +1337,9 @@ private struct ResultRow: View {
             LauncherFunctionIcon(kind: .windowTiling(cmd.sfSymbol))
         } else if result.target.kind == "snippet" {
             LauncherFunctionIcon(kind: .snippets)
+        } else if result.target.kind == "system-action",
+                  let action = SystemActionCatalog.action(rawValue: result.target.identifier) {
+            LauncherFunctionIcon(kind: .systemAction(action.sfSymbol, action.group))
         } else if result.target.kind == "search-command" {
                 LauncherFunctionIcon(kind: .searchCommand(result.target.identifier))
             } else if result.target.kind == "bookmark-search" {
