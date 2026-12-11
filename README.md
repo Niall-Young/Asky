@@ -32,7 +32,7 @@ Asky 是用 SwiftUI 与 AppKit 构建的 macOS 原生效率入口。搜索与剪
 
 ### 核心功能
 
-- **快速搜索**：应用、文件、Chrome 标签页与书签、应用窗口，支持中文拼音（全拼、首字母与混合）检索、分类过滤、文件夹浏览、网页搜索和终端命令。
+- **快速搜索与快速链接（Quicklinks）**：应用、文件、Chrome 标签页与书签、应用窗口，支持中文拼音（全拼、首字母与混合）检索、分类过滤、文件夹浏览、网页搜索、终端命令，以及自定义 Quicklinks（URL、本地路径、应用 Deeplink 与 `{query}` / `{clipboard}` / 日期时间等占位符模板，可在“设置 › 功能与扩展 › 指令与别名”中管理）。
 - **窗口分屏与多窗口场景（Rooms）**：内置 37 项单窗口分屏操作（二分屏、四分屏、四分之三、三分屏、最大化/居中/缩放、边缘微调、跨屏移动、切换全屏与恢复窗口），支持窗口间距（0–64 pt）、重复按键循环（`½ / ⅓ / ⅔` 或跨屏循环）及 Rectangle / Magnet、Spectacle 快捷键预设；同时支持将当前桌面多个应用窗口的位置与屏幕分布保存为命名场景（Rooms），通过启动器名称/拼音检索或全局快捷键一键启动缺失应用并批量归位（外接屏断开时自动回退主屏）；默认关闭，可在“设置 › 功能与扩展 › 窗口管理”中启用。
 - **计算、换算与取色**：单位、汇率与时区换算（可设置默认目标）、计算历史和屏幕取色，都在同一个输入框完成。
 - **剪贴板历史**：记录文本、富文本、图片与文件，支持本地 OCR 识别图片内文字，默认按名称/内容与 OCR 检索，并支持独立的 `txt` / `img` / `file` / `vid` / `src` 快捷指令筛选（可在“设置 › 功能与扩展 › 剪贴板”中自定义）；支持颜色预览、自动粘贴、拖拽和自定义保留期限。
@@ -154,7 +154,7 @@ Asky is a native macOS launcher built with SwiftUI and AppKit. Search and clipbo
 
 ### Features
 
-- **Quick search**: Find apps, local files, Chrome tabs and bookmarks, and app windows, with Chinese Pinyin matching (full Pinyin, initials, and mixed queries), category filters, folder browsing, web search, and terminal commands.
+- **Quick search & Quicklinks**: Find apps, local files, Chrome tabs and bookmarks, and app windows, with Chinese Pinyin matching (full Pinyin, initials, and mixed queries), category filters, folder browsing, web search, terminal commands, and custom Quicklinks (URLs, local paths, app deeplinks, and `{query}` / `{clipboard}` / date-time placeholder templates managed in Settings › Extensions › Commands & Aliases).
 - **Window tiling & multi-window Rooms**: 37 built-in window commands (halves, quarters, fourths, thirds, maximize/center/resize, nudges and edge moves, display moves, fullscreen toggle, and restore), with configurable window gaps (0–64 pt), repeat cycling (`½ / ⅓ / ⅔` or across displays), and Rectangle / Magnet and Spectacle shortcut presets; also supports capturing and editing named multi-window layouts (Rooms) that launch missing apps and restore windows across displays (with automatic primary-display fallback when an external display is disconnected) via launcher search or global hotkeys. Disabled by default; enable in Settings › Extensions › Window Management.
 - **Calculations, conversions, and color picking**: Unit, currency, and time-zone conversions with configurable defaults, calculation history, and a screen color picker — all from the same input field.
 - **Clipboard history**: Save text, rich text, images, and files; run on-device OCR to index text inside images, search names/content and OCR by default, and filter with dedicated `txt` / `img` / `file` / `vid` / `src` commands (customizable in Settings › Extensions › Clipboard); preview colors, paste automatically, drag items, and choose a retention period.
