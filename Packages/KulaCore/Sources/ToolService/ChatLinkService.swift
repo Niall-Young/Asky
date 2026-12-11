@@ -148,16 +148,19 @@ public actor ChatLinkService {
 
     /// Seed known metadata (e.g. from web_search or web_read_page) without overwriting richer HTML values.
     public nonisolated func seed(url: URL, title: String?, siteName: String? = nil, publishedAt: String? = nil,
-                                 description: String? = nil, post: PostPreview? = nil) {
+                                 description: String? = nil, image: URL? = nil, markCompleted: Bool = false,
+                                 post: PostPreview? = nil) {
         guard ChatImageService.supports(url) else { return }
         let cleanedTitle = title.flatMap { Self.cleanTitle($0, url: url) }
         let explicitSite = siteName.flatMap(Self.cleanSiteName)
         let inferredSite = explicitSite ?? cleanedTitle.flatMap { Self.inferSiteName(fromTitle: $0, url: url) }
         let cleanedDate = publishedAt.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.flatMap { $0.isEmpty ? nil : $0 }
         let cleanedDesc = description.flatMap { Self.cleanDescription($0, title: cleanedTitle, url: url) }
-        guard cleanedTitle != nil || inferredSite != nil || cleanedDate != nil || cleanedDesc != nil || post != nil else { return }
+        let validImage = image.flatMap { ChatImageService.supports($0) ? $0 : nil }
+        guard cleanedTitle != nil || inferredSite != nil || cleanedDate != nil || cleanedDesc != nil
+            || validImage != nil || post != nil || markCompleted else { return }
         let incoming = Preview(title: cleanedTitle, description: cleanedDesc, siteName: inferredSite,
-                               publishedAt: cleanedDate, post: post)
+                               publishedAt: cleanedDate, image: validImage, post: post)
         snapshot.withLock { state in
             let existing = state.previews[url]
             let merged = Preview(
@@ -169,7 +172,7 @@ public actor ChatLinkService {
                 favicon: existing?.favicon,
                 post: existing?.post ?? incoming.post
             )
-            Self.storePreview(merged, for: url, in: &state, markCompleted: false)
+            Self.storePreview(merged, for: url, in: &state, markCompleted: markCompleted)
         }
     }
 

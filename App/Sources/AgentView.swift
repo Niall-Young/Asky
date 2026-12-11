@@ -84,6 +84,8 @@ final class AgentWindowController {
     private var restoreAuthenticationWindow = false
     let model: AgentModel
 
+    var hasLoadedWindow: Bool { window != nil }
+
     init(model: AgentModel, presentation: WindowPresentation,
          idleTeardownDelay: Duration = AgentWindowController.defaultIdleTeardownDelay) {
         self.model = model
@@ -179,6 +181,7 @@ final class AgentWindowController {
         guard !model.isRunning,
               window?.isVisible != true,
               window?.isMiniaturized != true else { return }
+        model.cancelIdleLinkPrefetch()
         if let existing = window {
             lastFrame = existing.frame
             existing.contentView = nil
@@ -186,7 +189,7 @@ final class AgentWindowController {
         clearCloseObserver()
         window = nil
         ChatMarkdownCaches.purge()
-        ChatLinkCard.purgeImageCache(includeState: true)
+        ChatLinkCard.purgeImageCache()
         ChatEmojiGlyphCache.shared.purge()
         ChatMathRenderer.purgeCache()
     }
@@ -2245,7 +2248,10 @@ private final class TranscriptViewport {
             if abs(lhs.rect.minY - rhs.rect.minY) > 0.5 { return lhs.rect.minY < rhs.rect.minY }
             return lhs.rect.maxY < rhs.rect.maxY
         }
-        var candidates = sorted.filter { $0.rect.maxY > visibleTop && $0.rect.minY < visibleBottom }
+        let fullyStarted = sorted.filter { $0.rect.minY >= visibleTop - 4 && $0.rect.minY < visibleBottom }
+        var candidates = !fullyStarted.isEmpty
+            ? fullyStarted
+            : sorted.filter { $0.rect.maxY > visibleTop && $0.rect.minY < visibleBottom }
         if candidates.isEmpty {
             candidates = sorted.filter { $0.rect.intersects(clipBounds) }
         }
@@ -2253,6 +2259,21 @@ private final class TranscriptViewport {
             candidates = [first]
         }
         return candidates.prefix(4).map { WeakAnchor(id: $0.id, referenceY: $0.rect.minY, view: $0.view) }
+    }
+
+    private func hasActiveVisiblePreserveAnchor(in scroll: NSScrollView, document: NSView) -> Bool {
+        guard anchorMode == .preservePosition,
+              !readingAnchors.isEmpty,
+              let (_, marker) = resolveAnchorView(in: document) else {
+            return false
+        }
+        let rect = scroll.contentView.convert(marker.bounds, from: marker)
+        guard rect.height > 0.5 else { return false }
+        let clipBounds = scroll.contentView.bounds
+        let baselineY = scroll.contentView.constrainBoundsRect(clipBounds).minY
+        let visibleTop = baselineY + AgentLayout.headerHeight + 12
+        let visibleBottom = baselineY + clipBounds.height
+        return rect.maxY > visibleTop && rect.minY < visibleBottom
     }
 
     func preserveReadingPosition(_ update: () -> Void) {
@@ -2323,30 +2344,46 @@ private final class TranscriptViewport {
     /// (such as a link card finishing its fetch or a collapsed offscreen group re-expanding)
     /// without detaching bottom-following or interrupting active programmatic/prepend anchors.
     func preserveReadingPositionForAsyncLayoutChange(_ update: () -> Void) {
-        guard !followsLatestContent, !isProgrammaticallyScrolling, !isStagingPrepend,
+        let activelyFollowingBottom = followsLatestContent && !readerMoved && (isNearBottom || replyID != nil)
+        guard !activelyFollowingBottom, !isProgrammaticallyScrolling, !isStagingPrepend,
               let scroll, let document = scroll.documentView else {
             update()
             return
         }
+        if anchorMode == .preservePosition, !readingAnchors.isEmpty {
+            restoreReadingPosition(layoutIfNeeded: true)
+        }
         anchorTask?.cancel()
         anchorTask = nil
         anchorMode = .preservePosition
-        preUpdateDocumentHeight = document.bounds.height
-        readingAnchors = captureVisibleAnchors(in: scroll, document: document)
+        if preUpdateDocumentHeight == nil {
+            preUpdateDocumentHeight = document.bounds.height
+        }
+        if !hasActiveVisiblePreserveAnchor(in: scroll, document: document) {
+            readingAnchors = captureVisibleAnchors(in: scroll, document: document)
+        }
         update()
-        guard !readingAnchors.isEmpty else { return }
+        guard !readingAnchors.isEmpty else {
+            preUpdateDocumentHeight = nil
+            return
+        }
+        restoreReadingPosition(layoutIfNeeded: false)
         anchorTask = Task { @MainActor [weak self] in
             var lastHeight = self?.scroll?.documentView?.bounds.height ?? 0
+            var heightChanged = false
             var settledPasses = 0
-            for _ in 0..<16 {
+            for _ in 0..<24 {
                 do { try await Task.sleep(for: .milliseconds(25)) } catch { return }
                 guard let self, !Task.isCancelled else { return }
                 if self.readingAnchors.isEmpty || self.isStagingPrepend { return }
                 self.restoreReadingPosition(layoutIfNeeded: true)
                 let currentHeight = self.scroll?.documentView?.bounds.height ?? lastHeight
+                if let pre = self.preUpdateDocumentHeight, abs(currentHeight - pre) > 0.5 {
+                    heightChanged = true
+                }
                 if abs(currentHeight - lastHeight) <= 0.5 {
                     settledPasses += 1
-                    if settledPasses >= 3 { break }
+                    if settledPasses >= (heightChanged ? 4 : 10) { break }
                 } else {
                     settledPasses = 0
                 }
@@ -2460,7 +2497,17 @@ private final class TranscriptViewport {
             let newDocumentY = scroll.contentView.convert(marker.bounds, from: marker).minY
             let deltaY = newDocumentY - readingAnchors[index].referenceY
             guard abs(deltaY) > 0.5 else { return }
-            readingAnchors[index].referenceY = newDocumentY
+            for i in readingAnchors.indices {
+                if i == index {
+                    readingAnchors[i].referenceY = newDocumentY
+                } else if let other = readingAnchors[i].view,
+                          other.identifier == readingAnchors[i].id,
+                          other.isDescendant(of: document) {
+                    readingAnchors[i].referenceY = scroll.contentView.convert(other.bounds, from: other).minY
+                } else {
+                    readingAnchors[i].referenceY += deltaY
+                }
+            }
             var bounds = scroll.contentView.bounds
             // Absorb top rubber-band overscroll on upward prepends while preserving any live user delta.
             let baseY = deltaY > 0 ? max(0, bounds.minY) : bounds.minY
@@ -2744,6 +2791,9 @@ private struct TranscriptGroupWindow<Content: View>: View {
                     .onGeometryChange(for: CGSize.self) { $0.size } action: { measured = $0; settled = false }
                     .task(id: measured) {
                         do { try await Task.sleep(for: .milliseconds(600)) } catch { return }
+                        while hasPendingLinkCards {
+                            do { try await Task.sleep(for: .milliseconds(200)) } catch { return }
+                        }
                         settled = true
                     }
             }

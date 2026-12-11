@@ -4530,6 +4530,230 @@ enum AgentReplyRegression {
             precondition(abs(after - before) <= 1.5,
                          "Reading position drifted unexpectedly after link cards settled: \(before) -> \(after)")
         }
+        window.orderOut(nil)
+
+        try await linkCardIdleTeardownAndConcurrentAnchorRegression(app: app)
+    }
+
+    /// Regression for Issue #62 in live AgentWindowController + TranscriptGroupWindow + TranscriptViewport:
+    /// 1. `releaseIfIdle()` tears down the hidden AI window and purges decoded `NSImage` bitmaps; reopening keeps
+    ///    settled cover-card and unparseable fallback-card heights without shrink-then-expand jitter.
+    /// 2. Scrolling across `TranscriptGroupWindow` collapse/remount boundaries after bitmap purge/eviction AND
+    ///    concurrent multi-card resolution above the visible reading anchor preserves reading position within <= 1.5pt.
+    private static func linkCardIdleTeardownAndConcurrentAnchorRegression(app: AppModel) async throws {
+        func makePNG(width: Int, height: Int) -> Data {
+            let rep = NSBitmapImageRep(
+                bitmapDataPlanes: nil, pixelsWide: width, pixelsHigh: height,
+                bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+                colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0
+            )!
+            return rep.representation(using: .png, properties: [:])!
+        }
+        func findScroll(_ view: NSView) -> NSScrollView? {
+            if let scroll = view as? NSScrollView, scroll.contentSize.height > 200 { return scroll }
+            return view.subviews.compactMap(findScroll).first
+        }
+        func texts(_ view: NSView) -> [NSTextView] {
+            (view as? NSTextView).map { [$0] } ?? view.subviews.flatMap(texts)
+        }
+
+        let wideCoverPNG = makePNG(width: 2048, height: 819)
+        let tallCoverPNG = makePNG(width: 1200, height: 900)
+        var coverCardURLs: [URL] = []
+        var coverImageURLs: [URL] = []
+        for idx in 1...6 {
+            let pageURL = URL(string: "https://issue62-scroll.example.test/posts/\(idx)")!
+            let imgURL = URL(string: "https://cdn.issue62.example.test/images/cover-\(idx).png")!
+            _ = try await ChatImageService.shared.seedImageData(idx.isMultiple(of: 2) ? wideCoverPNG : tallCoverPNG, for: imgURL)
+            ChatLinkService.shared.seed(
+                url: pageURL,
+                title: "第 \(idx) 篇技术深度长文标题",
+                siteName: "Asky Blog",
+                description: "这段摘要超过最小长度阈值，若位图被回收后错误退化为 snippet 会立即导致卡片高度明显塌缩再二次撑开。",
+                image: imgURL,
+                markCompleted: true
+            )
+            coverCardURLs.append(pageURL)
+            coverImageURLs.append(imgURL)
+        }
+        let unparseableURL = URL(string: "https://issue62-blocked-fallback.invalid/interstitial/1")!
+
+        // Build a 36-message (18-turn) conversation (> 3500pt tall so top groups collapse in zone == 2 when at bottom,
+        // while fitting inside firstPage=40 so document height reflects pure layout stability without paging).
+        let store = ConversationStore(app.store)
+        let cid = try store.create(title: "Issue 62 idle release & remount stability")
+        for turn in 1...18 {
+            let userText: String
+            if turn <= 6 {
+                userText = "请帮我阅读这篇资料 \(coverCardURLs[turn - 1].absoluteString)"
+            } else if turn == 8 {
+                userText = "这个链接打不开 \(unparseableURL.absoluteString)"
+            } else {
+                userText = "第 \(turn) 轮讨论提问：验证长对话上下滚动与闲置释放后的布局稳定性。"
+            }
+            try store.append(conversationID: cid, role: "user", text: userText)
+            let replyParagraphs = (1...4).map {
+                "第 \(turn) 轮锚点消息段落 \($0)：在上方多张链接预览卡片经历位图回收、离屏折叠重挂或并发解析时，当前阅读行不得发生高度伸缩或回跳。"
+            }.joined(separator: "\n\n")
+            try store.append(conversationID: cid, role: "assistant", text: replyParagraphs)
+        }
+
+        let model = AgentModel(app: app)
+        let controller = AgentWindowController(model: model, presentation: WindowPresentation())
+        controller.show()
+        model.open(cid)
+        var activeWindow = NSApplication.shared.windows.last { $0.title == "Asky AI" && $0.isVisible }!
+        try await Task.sleep(for: .milliseconds(900))
+
+        var scroll = findScroll(activeWindow.contentView!)!
+        // Visit top of transcript so turns 1...8 mount, decode cover bitmaps, and settle unparseableURL.
+        NotificationCenter.default.post(name: NSScrollView.willStartLiveScrollNotification, object: scroll)
+        scroll.contentView.scroll(to: NSPoint(x: 0, y: 0))
+        scroll.reflectScrolledClipView(scroll.contentView)
+        NotificationCenter.default.post(name: NSScrollView.didEndLiveScrollNotification, object: scroll)
+        for _ in 0..<30 {
+            if ChatLinkCard.isLayoutSettled(for: unparseableURL),
+               coverImageURLs.allSatisfy({ ChatLinkCard.hasCachedBitmap(for: $0) }) {
+                break
+            }
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        precondition(ChatLinkCard.isLayoutSettled(for: unparseableURL),
+                     "Unparseable fallback card must settle on initial visit")
+        precondition(ChatLinkCard.cachedBitmapCount >= coverImageURLs.count,
+                     "Visiting cover cards must populate decoded NSImage bitmaps before idle release")
+
+        // Let TranscriptGroupWindow settle its measured heights, then scroll to bottom so top groups enter zone == 2 and collapse.
+        try await Task.sleep(for: .milliseconds(750))
+        let settledTotalHeight = scroll.documentView!.bounds.height
+        let bottomY = max(0, settledTotalHeight - scroll.contentView.bounds.height)
+        NotificationCenter.default.post(name: NSScrollView.willStartLiveScrollNotification, object: scroll)
+        scroll.contentView.scroll(to: NSPoint(x: 0, y: bottomY))
+        scroll.reflectScrolledClipView(scroll.contentView)
+        NotificationCenter.default.post(name: NSScrollView.didEndLiveScrollNotification, object: scroll)
+        // Wait >400ms for TranscriptGroupCollapseObserver to collapse far-offscreen top groups (zone == 2).
+        try await Task.sleep(for: .milliseconds(650))
+
+        // Purge decoded bitmaps while top groups are collapsed offscreen, then scroll back across the zone == 2 -> zone == 0
+        // remount boundary and verify neither document height nor reading anchor jitters.
+        ChatLinkCard.purgeImageCache()
+        precondition(ChatLinkCard.cachedBitmapCount == 0, "Expected decoded bitmaps to be purged while offscreen")
+
+        for fraction: CGFloat in [0.65, 0.35, 0.12, 0.0, 0.45] {
+            let targetY = max(0, (scroll.documentView!.bounds.height - scroll.contentView.bounds.height) * fraction)
+            NotificationCenter.default.post(name: NSScrollView.willStartLiveScrollNotification, object: scroll)
+            scroll.contentView.scroll(to: NSPoint(x: 0, y: targetY))
+            scroll.reflectScrolledClipView(scroll.contentView)
+            NotificationCenter.default.post(name: NSScrollView.didEndLiveScrollNotification, object: scroll)
+
+            let immediateHeight = scroll.documentView!.bounds.height
+            let immediateY = scroll.contentView.bounds.minY
+            precondition(abs(immediateHeight - settledTotalHeight) <= 1.5,
+                         "Remounting collapsed cover-card groups after bitmap purge shrank document height: \(immediateHeight) vs \(settledTotalHeight)")
+            try await Task.sleep(for: .milliseconds(250))
+            let postDecodeHeight = scroll.documentView!.bounds.height
+            let postDecodeY = scroll.contentView.bounds.minY
+            precondition(abs(postDecodeHeight - settledTotalHeight) <= 1.5,
+                         "Document height jumped after cover bitmaps re-decoded: \(postDecodeHeight) vs \(settledTotalHeight)")
+            precondition(abs(postDecodeY - immediateY) <= 1.5,
+                         "Scroll offset jumped while cover bitmaps re-decoded at fraction=\(fraction): \(immediateY) -> \(postDecodeY)")
+        }
+
+        // Verify AgentWindowController.releaseIfIdle() releases both the window view tree and decoded bitmaps,
+        // and reopening preserves immediate document height without re-expanding cover or fallback cards from smaller heights.
+        activeWindow.close()
+        controller.releaseIfIdle()
+        precondition(!controller.hasLoadedWindow, "releaseIfIdle() must destroy the closed AgentWindow view tree")
+        precondition(ChatLinkCard.cachedBitmapCount == 0, "releaseIfIdle() must purge decoded link card bitmaps")
+
+        controller.show()
+        model.open(cid)
+        activeWindow = NSApplication.shared.windows.last { $0.title == "Asky AI" && $0.isVisible }!
+        defer {
+            activeWindow.orderOut(nil)
+            ChatLinkCard.purgeImageCache()
+        }
+        try await Task.sleep(for: .milliseconds(350))
+        scroll = findScroll(activeWindow.contentView!)!
+        NotificationCenter.default.post(name: NSScrollView.willStartLiveScrollNotification, object: scroll)
+        scroll.contentView.scroll(to: NSPoint(x: 0, y: 0))
+        scroll.reflectScrolledClipView(scroll.contentView)
+        NotificationCenter.default.post(name: NSScrollView.didEndLiveScrollNotification, object: scroll)
+        let reopenedFrameHeight = scroll.documentView!.bounds.height
+        try await Task.sleep(for: .milliseconds(450))
+        let reopenedSettledHeight = scroll.documentView!.bounds.height
+        precondition(abs(reopenedFrameHeight - reopenedSettledHeight) <= 1.5,
+                     "Reopening after releaseIfIdle() caused link-card height expansion jitter: \(reopenedFrameHeight) -> \(reopenedSettledHeight)")
+
+        // Part 2: Concurrent cold multi-card expansion above the visible reading anchor must preserve reading position.
+        // Hold 4 cover resolutions in-flight while initial Markdown settles and the reader parks mid-transcript,
+        // then resolve all 4 covers on staggered ticks (~900pt total expansion above the viewport).
+        let concurrentCID = try store.create(title: "Issue 62 concurrent above-viewport cards")
+        var coldCardURLs: [URL] = []
+        var releaseHandlers: [@MainActor (NSImage?) -> Void] = []
+        for idx in 1...4 {
+            let pageURL = URL(string: "https://issue62-concurrent.example.test/article/\(idx)")!
+            let coverURL = URL(string: "https://cdn.issue62-concurrent.example.test/cover-\(idx).png")!
+            releaseHandlers.append(ChatLinkCard.holdCoverResolution(for: coverURL))
+            ChatLinkService.shared.seed(
+                url: pageURL,
+                title: "并发展开测试文章 \(idx)",
+                siteName: "Asky Engineering",
+                description: "在封面未完成探测前保持零高度占位，不先跳到 snippet 再二次撑开为 cover。",
+                image: coverURL,
+                markCompleted: true
+            )
+            coldCardURLs.append(pageURL)
+        }
+        for turn in 1...16 {
+            let userText = turn <= 4
+                ? "请看这个新链接 \(coldCardURLs[turn - 1].absoluteString)"
+                : "第 \(turn) 轮普通消息用于构造阅读视口。"
+            try store.append(conversationID: concurrentCID, role: "user", text: userText)
+            let reply = (1...3).map {
+                "并发锚点测试第 \(turn) 轮段落 \($0)：上方多张冷卡片同时完成解析展开时，当前可见消息的屏幕位置必须保持锁定。"
+            }.joined(separator: "\n\n")
+            try store.append(conversationID: concurrentCID, role: "assistant", text: reply)
+        }
+
+        model.open(concurrentCID)
+        // Let native Markdown finish initial layout while the 4 above-viewport link cards are still in-flight at 0pt height.
+        try await Task.sleep(for: .milliseconds(550))
+        let midTargetY: CGFloat = 920
+        NotificationCenter.default.post(name: NSScrollView.willStartLiveScrollNotification, object: scroll)
+        scroll.contentView.scroll(to: NSPoint(x: 0, y: midTargetY))
+        scroll.reflectScrolledClipView(scroll.contentView)
+        NotificationCenter.default.post(name: NSScrollView.didEndLiveScrollNotification, object: scroll)
+        try await Task.sleep(for: .milliseconds(120))
+
+        let heightBeforeExpansion = scroll.documentView!.bounds.height
+        let visibleRect = scroll.contentView.bounds.insetBy(dx: 0, dy: 90)
+        let anchorView = texts(scroll).first {
+            !$0.string.isEmpty
+                && scroll.contentView.convert($0.bounds, from: $0).minY >= visibleRect.minY
+                && scroll.contentView.convert($0.bounds, from: $0).minY < visibleRect.maxY
+        }!
+        let anchorPrefix = String(anchorView.string.prefix(18))
+        let initialScreenOffset = scroll.contentView.convert(anchorView.bounds, from: anchorView).minY - scroll.contentView.bounds.minY
+
+        // Release the 4 above-viewport cover images on staggered concurrent intervals (0ms, 15ms, 30ms, 45ms).
+        let coverBitmapA = NSImage(data: wideCoverPNG)!
+        let coverBitmapB = NSImage(data: tallCoverPNG)!
+        for (idx, release) in releaseHandlers.enumerated() {
+            if idx > 0 {
+                try await Task.sleep(for: .milliseconds(15))
+            }
+            release(idx.isMultiple(of: 2) ? coverBitmapA : coverBitmapB)
+        }
+
+        try await Task.sleep(for: .milliseconds(500))
+        let heightAfterExpansion = scroll.documentView!.bounds.height
+        precondition(heightAfterExpansion - heightBeforeExpansion > 700,
+                     "Expected 4 above-viewport cover cards to expand document height by >700pt, got \(heightAfterExpansion - heightBeforeExpansion)")
+        let settledAnchor = texts(scroll).first { $0.string.hasPrefix(anchorPrefix) }!
+        let finalScreenOffset = scroll.contentView.convert(settledAnchor.bounds, from: settledAnchor).minY - scroll.contentView.bounds.minY
+        precondition(abs(finalScreenOffset - initialScreenOffset) <= 1.5,
+                     "Concurrent above-viewport card resolutions drifted reading anchor: \(initialScreenOffset) -> \(finalScreenOffset)")
     }
 
     static func scrollPerfRegression(app: AppModel) async throws {

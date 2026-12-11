@@ -137,6 +137,7 @@ struct ChatLinkCardRegression {
         socialPostAndSnippetRenderTest()
         lazyVStackLifecycleTest()
         unparseableFallbackRenderTest()
+        coverBitmapPurgeAndEvictionStabilityTest()
         layoutStabilizerAndItemExtractionTest()
         print("ChatLinkCardRegression passed")
     }
@@ -317,6 +318,171 @@ struct ChatLinkCardRegression {
         ))
         precondition(remountedHost.fittingSize.width == ChatLinkCard.width && remountedHost.fittingSize.height > 0,
                      "Remounted fallback card must keep non-zero height on Frame 1, got \(remountedHost.fittingSize)")
+    }
+
+    private static func makeSolidPNG(width: Int, height: Int) -> Data {
+        let rep = NSBitmapImageRep(
+            bitmapDataPlanes: nil,
+            pixelsWide: width,
+            pixelsHigh: height,
+            bitsPerSample: 8,
+            samplesPerPixel: 4,
+            hasAlpha: true,
+            isPlanar: false,
+            colorSpaceName: .deviceRGB,
+            bytesPerRow: 0,
+            bitsPerPixel: 0
+        )!
+        return rep.representation(using: .png, properties: [:])!
+    }
+
+    /// Regression for Issue #62:
+    /// 1. Purging decoded bitmaps (`ChatLinkCard.purgeImageCache()`) or LRU-evicting >64 bitmaps frees `NSImage` bitmaps
+    ///    while remounted cover cards keep their exact `.cover` height on Frame 1 (delta <= 0.5pt) with zero shrink-to-snippet/compact.
+    /// 2. Unparseable/failed fallback cards retain non-zero Frame 1 height across `purgeImageCache()` (matching `releaseIfIdle()`).
+    private static func coverBitmapPurgeAndEvictionStabilityTest() {
+        let articleURL = URL(string: "https://cover-stability.example.test/articles/wide-banner")!
+        let coverURL = URL(string: "https://cdn.example.test/covers/wide-banner-2048x819.png")!
+        let coverlessControlURL = URL(string: "https://cover-stability.example.test/articles/snippet-only")!
+        let longDescription = "Decoupling lightweight cover geometry from heavy decoded NSImage bitmaps prevents shrink-then-expand jitter on scroll."
+
+        // Seed real PNG bytes into ChatImageService so re-decoding after bitmap purge runs the actual async pipeline.
+        let bannerData = makeSolidPNG(width: 2048, height: 819)
+        final class SeedFlag: @unchecked Sendable { var done = false }
+        let seedFlag = SeedFlag()
+        Task {
+            _ = try? await ChatImageService.shared.seedImageData(bannerData, for: coverURL)
+            seedFlag.done = true
+        }
+        let deadline = Date().addingTimeInterval(2.0)
+        while !seedFlag.done && Date() < deadline {
+            RunLoop.main.run(until: Date().addingTimeInterval(0.02))
+        }
+        precondition(seedFlag.done, "Failed to seed cover PNG into ChatImageService")
+
+        ChatLinkService.shared.seed(
+            url: articleURL,
+            title: "保持低内存占用的链接卡片稳定布局",
+            siteName: "Example Engineering",
+            description: longDescription,
+            image: coverURL,
+            markCompleted: true
+        )
+        ChatLinkService.shared.seed(
+            url: coverlessControlURL,
+            title: "保持低内存占用的链接卡片稳定布局",
+            siteName: "Example Engineering",
+            description: longDescription,
+            markCompleted: true
+        )
+
+        let snippetControlHost = NSHostingView(rootView: ChatLinkCard(
+            url: coverlessControlURL,
+            tone: .assistant,
+            grouping: ChatBubbleGrouping(connectsAbove: true),
+            allowsCopy: true
+        ))
+        let snippetHeight = snippetControlHost.fittingSize.height
+        precondition(snippetHeight > 100, "Expected non-trivial snippet control height, got \(snippetHeight)")
+
+        // Mount initial cover card and let async bitmap decode settle.
+        let initialHost = NSHostingView(rootView: ChatLinkCard(
+            url: articleURL,
+            tone: .assistant,
+            grouping: ChatBubbleGrouping(connectsAbove: true),
+            allowsCopy: true
+        ))
+        let initialWindow = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 420, height: 420),
+                                     styleMask: [.titled], backing: .buffered, defer: false)
+        initialWindow.contentView = initialHost
+        initialWindow.orderBack(nil)
+        RunLoop.main.run(until: Date().addingTimeInterval(0.45))
+        let settledCoverHeight = initialHost.fittingSize.height
+        precondition(ChatLinkCard.hasCachedBitmap(for: coverURL),
+                     "Initial cover card mount must populate decoded NSImage bitmap cache")
+        precondition(abs(settledCoverHeight - snippetHeight) > 12,
+                     "Cover card height (\(settledCoverHeight)) must be distinct from fallback snippet height (\(snippetHeight))")
+        initialWindow.close()
+
+        // 1) Purge decoded bitmaps (simulating releaseIfIdle() / handleMemoryPressure()).
+        let unreachable = URL(string: "https://unparseable.invalid/article/123")!
+        let fallbackBeforePurge = NSHostingView(rootView: ChatLinkCard(
+            url: unreachable,
+            tone: .assistant,
+            grouping: ChatBubbleGrouping(connectsAbove: true),
+            allowsCopy: true
+        )).fittingSize.height
+        precondition(fallbackBeforePurge > 0, "Expected settled fallback height before purge")
+
+        ChatLinkCard.purgeImageCache()
+        precondition(ChatLinkCard.cachedBitmapCount == 0 && !ChatLinkCard.hasCachedBitmap(for: coverURL),
+                     "purgeImageCache() must release all decoded NSImage bitmaps")
+        precondition(ChatLinkCard.isLayoutSettled(for: articleURL) && ChatLinkCard.hasCachedContent(for: articleURL),
+                     "Cover card layout must remain settled via lightweight geometry after bitmap purge")
+        precondition(ChatLinkCard.isLayoutSettled(for: unreachable) && ChatLinkCard.hasCachedContent(for: unreachable),
+                     "Unparseable fallback card settlement state must survive bitmap-only purge")
+
+        // Unparseable fallback card must render at its settled compact height on Frame 1 (never 0pt).
+        let fallbackAfterPurgeHost = NSHostingView(rootView: ChatLinkCard(
+            url: unreachable,
+            tone: .assistant,
+            grouping: ChatBubbleGrouping(connectsAbove: true),
+            allowsCopy: true
+        ))
+        precondition(abs(fallbackAfterPurgeHost.fittingSize.height - fallbackBeforePurge) <= 0.5,
+                     "Fallback card height regressed after bitmap purge: \(fallbackBeforePurge) -> \(fallbackAfterPurgeHost.fittingSize.height)")
+
+        // Remount cover card immediately after bitmap purge: Frame 1 height (before RunLoop runs `.task`)
+        // AND every intermediate frame through bitmap re-decoding must match settledCoverHeight within <= 0.5pt.
+        let remountHost = NSHostingView(rootView: ChatLinkCard(
+            url: articleURL,
+            tone: .assistant,
+            grouping: ChatBubbleGrouping(connectsAbove: true),
+            allowsCopy: true
+        ))
+        let frame1AfterPurge = remountHost.fittingSize.height
+        precondition(abs(frame1AfterPurge - settledCoverHeight) <= 0.5,
+                     "Frame 1 height after bitmap purge (\(frame1AfterPurge)) shrank away from final cover height (\(settledCoverHeight))")
+        let remountWindow = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 420, height: 420),
+                                     styleMask: [.titled], backing: .buffered, defer: false)
+        remountWindow.contentView = remountHost
+        remountWindow.orderBack(nil)
+        for _ in 0..<20 {
+            RunLoop.main.run(until: Date().addingTimeInterval(0.025))
+            let currentH = remountHost.fittingSize.height
+            precondition(abs(currentH - settledCoverHeight) <= 0.5,
+                         "Cover card height jittered during async bitmap reload: \(currentH) vs \(settledCoverHeight)")
+        }
+        precondition(ChatLinkCard.hasCachedBitmap(for: coverURL),
+                     "Remounted cover card should re-decode its NSImage bitmap asynchronously")
+        precondition(abs(remountHost.fittingSize.height - frame1AfterPurge) <= 0.5,
+                     "Frame 1 height (\(frame1AfterPurge)) != re-decoded height (\(remountHost.fittingSize.height))")
+        remountWindow.close()
+
+        // 2) Overflow the bounded 64-bitmap LRU cache to force eviction of `coverURL`'s NSImage,
+        //    verifying bounded bitmap count and Frame 1 height preservation upon remount.
+        let fillerImage = NSImage(size: NSSize(width: 640, height: 360))
+        for idx in 0..<(ChatLinkCard.bitmapCacheLimit + 16) {
+            let fillerURL = URL(string: "https://cdn.example.test/covers/filler-\(idx).png")!
+            ChatLinkCard.storeCoverBitmap(fillerImage, for: fillerURL)
+        }
+        precondition(ChatLinkCard.cachedBitmapCount <= ChatLinkCard.bitmapCacheLimit,
+                     "Decoded bitmap cache exceeded bounded capacity \(ChatLinkCard.bitmapCacheLimit): got \(ChatLinkCard.cachedBitmapCount)")
+        precondition(!ChatLinkCard.hasCachedBitmap(for: coverURL),
+                     "Expected \(coverURL) bitmap to be LRU-evicted after \(ChatLinkCard.bitmapCacheLimit + 16) insertions")
+        precondition(ChatLinkCard.cachedCoverSize(for: coverURL) != nil,
+                     "Lightweight cover geometry must remain available after bitmap LRU eviction")
+
+        let evictedRemountHost = NSHostingView(rootView: ChatLinkCard(
+            url: articleURL,
+            tone: .assistant,
+            grouping: ChatBubbleGrouping(connectsAbove: true),
+            allowsCopy: true
+        ))
+        let evictedFrame1Height = evictedRemountHost.fittingSize.height
+        precondition(abs(evictedFrame1Height - settledCoverHeight) <= 0.5,
+                     "Frame 1 height after LRU bitmap eviction (\(evictedFrame1Height)) != final cover height (\(settledCoverHeight))")
+        ChatLinkCard.purgeImageCache()
     }
 
     /// Verifies ChatItem link extraction parity and that layout stabilizer hooks run for above/visible cards

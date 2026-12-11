@@ -500,6 +500,10 @@ final class AgentModel {
         }
     }
 
+    func cancelIdleLinkPrefetch() {
+        cancelLinkPrefetch()
+    }
+
     private func cancelLinkPrefetch() {
         linkPrefetchTask?.cancel()
         linkPrefetchTask = nil
@@ -520,12 +524,18 @@ final class AgentModel {
             }
         }
         guard !urls.isEmpty || olderCursor != nil else { return }
+        let immediateURLs = Array(urls.prefix(6))
+        let remainingURLs = Array(urls.dropFirst(6))
         let localStore = app.store
         let isTimeline = timelineMode
         let lookaheadLimit = Self.scrollPage
-        linkPrefetchTask = Task(priority: .utility) {
-            if !urls.isEmpty {
-                await ChatLinkCard.prefetch(urls, concurrency: 3)
+        linkPrefetchTask = Task(priority: .userInitiated) {
+            if !immediateURLs.isEmpty {
+                await ChatLinkCard.prefetch(immediateURLs, concurrency: 3)
+            }
+            guard !Task.isCancelled else { return }
+            if !remainingURLs.isEmpty {
+                await ChatLinkCard.prefetch(remainingURLs, concurrency: 3)
             }
             guard !Task.isCancelled, let cursor = olderCursor else { return }
             let nextPage = await Task.detached(priority: .utility) {

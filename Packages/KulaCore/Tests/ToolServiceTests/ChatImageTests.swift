@@ -155,6 +155,56 @@ struct ChatImageTests {
         #expect(!(try await service.imageData(from: lookalike)).isEmpty)
         #expect(ImageFixtureProtocol.referers.value(for: lookalike) == nil)
     }
+
+    @Test func synchronousDisplayDimensionSnapshotSurvivesDataCachePurgeAndBoundsCapacity() async throws {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [ImageFixtureProtocol.self]
+        let service = ChatImageService(
+            session: URLSession(configuration: configuration),
+            policy: PublicFetchFixture.allowing(),
+            dimensionCacheLimit: 8
+        )
+        let root = "https://images.example/" + UUID().uuidString + "/"
+        let good = URL(string: root + "good.png")!
+        let tiny = URL(string: root + "tiny.png")!
+
+        let dims = try await service.illustrationDimensions(from: good)
+        let data = try await service.imageData(from: good)
+        #expect(dims == ChatImageService.ImageDimensions(width: 320, height: 240))
+        #expect(!data.isEmpty)
+        #expect(ImageFixtureProtocol.counts.count(for: good) == 1)
+
+        // Synchronous nonisolated dimension query returns exact thumbnail display dimensions.
+        #expect(service.cachedIllustrationDisplayDimensions(for: good) == ChatImageService.ImageDimensions(width: 320, height: 240))
+        #expect(!service.hasRejectedIllustration(for: good))
+
+        await #expect(throws: (any Error).self) { _ = try await service.illustrationDimensions(from: tiny) }
+        #expect(service.cachedIllustrationDisplayDimensions(for: tiny) == nil)
+        #expect(service.hasRejectedIllustration(for: tiny))
+
+        // Purging heavy PNG bytes frees data memory while preserving lightweight display dimensions.
+        #expect(await service.cachedDataByteCount > 0)
+        await service.purgeDataCache()
+        #expect(await service.cachedDataByteCount == 0)
+        #expect(service.cachedIllustrationDisplayDimensions(for: good) == ChatImageService.ImageDimensions(width: 320, height: 240))
+        #expect(service.hasRejectedIllustration(for: tiny))
+
+        // Dimension snapshot capacity stays strictly bounded (default 512, configured to 8 here).
+        #expect(ChatImageService.defaultDimensionCacheLimit == 512)
+        let seededPNG = try #require(NSBitmapImageRep(
+            bitmapDataPlanes: nil, pixelsWide: 240, pixelsHigh: 180,
+            bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+            colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0
+        )?.representation(using: .png, properties: [:]))
+        let evictedURL = URL(string: root + "seeded-0.png")!
+        for idx in 0..<12 {
+            let url = URL(string: root + "seeded-\(idx).png")!
+            _ = try await service.seedImageData(seededPNG, for: url)
+        }
+        let newestURL = URL(string: root + "seeded-11.png")!
+        #expect(service.cachedIllustrationDisplayDimensions(for: evictedURL) == nil)
+        #expect(service.cachedIllustrationDisplayDimensions(for: newestURL) == ChatImageService.ImageDimensions(width: 240, height: 180))
+    }
 }
 
 private final class ImageFixtureCounts: @unchecked Sendable {

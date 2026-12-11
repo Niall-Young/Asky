@@ -1,6 +1,7 @@
 import Foundation
 import ImageIO
 import UniformTypeIdentifiers
+import os
 
 /// Markdown image reads belong to the native ToolService module, never the agent or UI.
 public actor ChatImageService {
@@ -14,9 +15,20 @@ public actor ChatImageService {
         }
     }
 
-    private struct CachedImage {
+    private struct CachedImage: Sendable {
         let data: Data
         let dimensions: ImageDimensions
+        let displayDimensions: ImageDimensions
+    }
+
+    private enum IllustrationOutcome: Sendable, Equatable {
+        case accepted(displayDimensions: ImageDimensions)
+        case rejected
+    }
+
+    private struct DimensionSnapshot: Sendable {
+        var outcomes: [URL: IllustrationOutcome] = [:]
+        var order: [URL] = []
     }
 
     public static let shared = ChatImageService()
@@ -26,8 +38,11 @@ public actor ChatImageService {
     private var cache: [URL: CachedImage] = [:]
     private var order: [URL] = []
     private var cacheBytes = 0
+    private let dimensionSnapshot = OSAllocatedUnfairLock(initialState: DimensionSnapshot())
+    private let dimensionCacheLimit: Int
     private static let downloadLimit = 10 * 1024 * 1024
     private static let cacheLimit = 32 * 1024 * 1024
+    public static let defaultDimensionCacheLimit = 512
     private static let minIllustrationShortSide = 120
     private static let minIllustrationLongSide = 180
     private static let minIllustrationArea = 28_000
@@ -45,13 +60,16 @@ public actor ChatImageService {
         session = URLSession(configuration: configuration, delegate: PublicPageRedirects(policy: .shared), delegateQueue: nil)
         policy = .shared
         transfer = SystemFetchTransfer()
+        dimensionCacheLimit = Self.defaultDimensionCacheLimit
     }
 
     init(session: URLSession, policy: PublicFetchPolicy = .shared,
-         transfer: any PublicFetchTransferring = SystemFetchTransfer()) {
+         transfer: any PublicFetchTransferring = SystemFetchTransfer(),
+         dimensionCacheLimit: Int = ChatImageService.defaultDimensionCacheLimit) {
         self.session = session
         self.policy = policy
         self.transfer = transfer
+        self.dimensionCacheLimit = max(1, dimensionCacheLimit)
     }
 
     public static func supports(_ url: URL) -> Bool {
@@ -70,6 +88,79 @@ public actor ChatImageService {
         return longSide <= shortSide * maxIllustrationAspectRatio
     }
 
+    /// Synchronous lock-protected lookup of verified thumbnail display dimensions for zero-jitter first-frame layout.
+    public nonisolated func cachedIllustrationDisplayDimensions(for url: URL) -> ImageDimensions? {
+        dimensionSnapshot.withLock { state in
+            guard case .accepted(let dims) = state.outcomes[url] else { return nil }
+            return dims
+        }
+    }
+
+    /// True once an image URL was decoded and conclusively failed the illustration dimension gate.
+    public nonisolated func hasRejectedIllustration(for url: URL) -> Bool {
+        dimensionSnapshot.withLock { state in
+            state.outcomes[url] == .rejected
+        }
+    }
+
+    /// Releases cached thumbnail PNG bytes under memory pressure while retaining lightweight display dimensions.
+    public func purgeDataCache() {
+        cache.removeAll()
+        order.removeAll()
+        cacheBytes = 0
+    }
+
+    public var cachedDataByteCount: Int {
+        cacheBytes
+    }
+
+    /// Seeds in-memory image bytes through the real thumbnail & dimension pipeline (used by deterministic UI regressions).
+    @discardableResult
+    public func seedImageData(_ data: Data, for url: URL) throws -> ImageDimensions {
+        guard Self.supports(url) else { throw URLError(.unsupportedURL) }
+        let decoded = try Self.thumbnailWithDimensions(data)
+        storeCachedImage(decoded, for: url)
+        return decoded.displayDimensions
+    }
+
+    private nonisolated func recordDimensionOutcome(for url: URL, cached: CachedImage) {
+        let outcome: IllustrationOutcome = Self.isAcceptableIllustration(
+            width: cached.dimensions.width,
+            height: cached.dimensions.height
+        ) ? .accepted(displayDimensions: cached.displayDimensions) : .rejected
+        let cap = dimensionCacheLimit
+        dimensionSnapshot.withLock { state in
+            if let existingIndex = state.order.firstIndex(of: url) {
+                state.order.remove(at: existingIndex)
+            }
+            state.outcomes[url] = outcome
+            state.order.append(url)
+            while state.order.count > cap {
+                let oldest = state.order.removeFirst()
+                state.outcomes.removeValue(forKey: oldest)
+            }
+        }
+    }
+
+    private func storeCachedImage(_ decoded: CachedImage, for url: URL) {
+        recordDimensionOutcome(for: url, cached: decoded)
+        if let existing = cache.removeValue(forKey: url) {
+            cacheBytes -= existing.data.count
+            if let idx = order.firstIndex(of: url) {
+                order.remove(at: idx)
+            }
+        }
+        while cacheBytes + decoded.data.count > Self.cacheLimit, !order.isEmpty {
+            let oldest = order.removeFirst()
+            cacheBytes -= cache.removeValue(forKey: oldest)?.data.count ?? 0
+        }
+        if decoded.data.count <= Self.cacheLimit {
+            cache[url] = decoded
+            order.append(url)
+            cacheBytes += decoded.data.count
+        }
+    }
+
     public func imageData(from url: URL) async throws -> Data {
         try await loadCachedImage(from: url).data
     }
@@ -85,20 +176,22 @@ public actor ChatImageService {
 
     private func loadCachedImage(from url: URL) async throws -> CachedImage {
         guard Self.supports(url) else { throw URLError(.unsupportedURL) }
-        if let existing = cache[url] { return existing }
+        if let existing = cache[url] {
+            if order.last != url, let idx = order.firstIndex(of: url) {
+                order.remove(at: idx)
+                order.append(url)
+            }
+            recordDimensionOutcome(for: url, cached: existing)
+            return existing
+        }
         let data = try await remoteData(from: url)
         let decoded = try Self.thumbnailWithDimensions(data)
         // Another suspended request may have populated this URL in the meantime.
-        if let existing = cache[url] { return existing }
-        while cacheBytes + decoded.data.count > Self.cacheLimit, !order.isEmpty {
-            let oldest = order.removeFirst()
-            cacheBytes -= cache.removeValue(forKey: oldest)?.data.count ?? 0
+        if let existing = cache[url] {
+            recordDimensionOutcome(for: url, cached: existing)
+            return existing
         }
-        if decoded.data.count <= Self.cacheLimit {
-            cache[url] = decoded
-            order.append(url)
-            cacheBytes += decoded.data.count
-        }
+        storeCachedImage(decoded, for: url)
         return decoded
     }
 
@@ -233,14 +326,15 @@ public actor ChatImageService {
                 kCGImageSourceThumbnailMaxPixelSize: 1600,
                 kCGImageSourceShouldCacheImmediately: true
               ] as CFDictionary) else { throw CocoaError(.fileReadCorruptFile) }
-        let dimensions = sourceDimensions(from: source) ?? ImageDimensions(width: image.width, height: image.height)
+        let displayDimensions = ImageDimensions(width: image.width, height: image.height)
+        let dimensions = sourceDimensions(from: source) ?? displayDimensions
         let output = NSMutableData()
         guard let destination = CGImageDestinationCreateWithData(output, UTType.png.identifier as CFString, 1, nil) else {
             throw CocoaError(.fileReadCorruptFile)
         }
         CGImageDestinationAddImage(destination, image, nil)
         guard CGImageDestinationFinalize(destination) else { throw CocoaError(.fileReadCorruptFile) }
-        return CachedImage(data: output as Data, dimensions: dimensions)
+        return CachedImage(data: output as Data, dimensions: dimensions, displayDimensions: displayDimensions)
     }
 
     private static func sourceDimensions(from source: CGImageSource) -> ImageDimensions? {

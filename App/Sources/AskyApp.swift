@@ -272,7 +272,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         ToolService.purgeIconCaches()
         ChatEmojiGlyphCache.shared.purge()
         ChatMathRenderer.purgeCache()
-        ChatLinkCard.purgeImageCache(includeState: critical)
+        ChatLinkCard.purgeImageCache()
+        if critical {
+            Task { await ChatImageService.shared.purgeDataCache() }
+        }
         if !agentWindow.isVisible {
             agentWindow.releaseIfIdle()
         }

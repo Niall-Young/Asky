@@ -1,4 +1,5 @@
 import AppKit
+import ImageIO
 import SwiftUI
 import Theme
 import ToolService
@@ -208,37 +209,148 @@ extension EnvironmentValues {
     }
 }
 
-/// Bounded main-actor LRU cache for decoded link cover images and card settlement state.
-/// Strictly in-memory (zero disk usage) so scrolling back never flashes or re-expands from zero height.
+/// Bounded main-actor LRU cache for decoded link cover images, lightweight cover geometry, and card settlement state.
+/// Strictly in-memory (zero disk usage) so bitmap eviction or idle teardown never causes shrink-then-expand jitter.
 @MainActor
 private final class ChatLinkCoverCache {
     static let shared = ChatLinkCoverCache()
-    private static let limit = 64
-    private static let stateLimit = 256
+    static let limit = 64
+    private static let faviconLimit = 64
+    private static let stateLimit = 512
+
+    private struct CachedFavicon {
+        let image: NSImage
+        let byteCount: Int
+    }
+
+    private struct InFlightCover {
+        let id: UUID
+        let task: Task<NSImage?, Never>
+    }
+
     private var images: [URL: NSImage] = [:]
     private var order: [URL] = []
+    private var favicons: [String: CachedFavicon] = [:]
+    private var faviconOrder: [String] = []
+    private var coverSizes: [URL: NSSize] = [:]
+    private var coverSizeOrder: [URL] = []
     private var failedCovers: Set<URL> = []
     private var failedCoverOrder: [URL] = []
     private var completedCards: Set<URL> = []
     private var completedCardOrder: [URL] = []
+    private var inFlightCovers: [URL: InFlightCover] = [:]
 
-    func image(for url: URL) -> NSImage? { images[url] }
+    var cachedBitmapCount: Int {
+        images.count + favicons.count
+    }
 
-    func store(_ image: NSImage, for url: URL) {
+    func hasBitmap(for url: URL) -> Bool {
+        images[url] != nil
+    }
+
+    func image(for url: URL) -> NSImage? {
+        guard let existing = images[url] else { return nil }
+        if order.last != url, let idx = order.firstIndex(of: url) {
+            order.remove(at: idx)
+            order.append(url)
+        }
+        return existing
+    }
+
+    func store(_ image: NSImage, for url: URL, recordCoverSize: Bool = false) {
         failedCovers.remove(url)
-        if images[url] == nil { order.append(url) }
+        if let idx = order.firstIndex(of: url) {
+            order.remove(at: idx)
+        }
+        order.append(url)
         images[url] = image
         while order.count > Self.limit {
             let oldest = order.removeFirst()
             images.removeValue(forKey: oldest)
         }
+        if recordCoverSize {
+            storeCoverSize(image.size, for: url)
+        }
+    }
+
+    func coverSize(for url: URL) -> NSSize? {
+        if let size = coverSizes[url] {
+            if coverSizeOrder.last != url, let idx = coverSizeOrder.firstIndex(of: url) {
+                coverSizeOrder.remove(at: idx)
+                coverSizeOrder.append(url)
+            }
+            return size
+        }
+        if let dims = ChatImageService.shared.cachedIllustrationDisplayDimensions(for: url),
+           dims.width > 0, dims.height > 0 {
+            let size = NSSize(width: dims.width, height: dims.height)
+            storeCoverSize(size, for: url)
+            return size
+        }
+        return nil
+    }
+
+    func storeCoverSize(_ size: NSSize, for url: URL) {
+        guard size.width > 0, size.height > 0 else { return }
+        failedCovers.remove(url)
+        if let idx = coverSizeOrder.firstIndex(of: url) {
+            coverSizeOrder.remove(at: idx)
+        }
+        coverSizeOrder.append(url)
+        coverSizes[url] = size
+        while coverSizeOrder.count > Self.stateLimit {
+            let oldest = coverSizeOrder.removeFirst()
+            coverSizes.removeValue(forKey: oldest)
+        }
+    }
+
+    func favicon(for url: URL, data: Data) -> NSImage? {
+        guard !data.isEmpty else { return nil }
+        let key = Self.faviconCacheKey(for: url)
+        if let existing = favicons[key], existing.byteCount == data.count {
+            if faviconOrder.last != key, let idx = faviconOrder.firstIndex(of: key) {
+                faviconOrder.remove(at: idx)
+                faviconOrder.append(key)
+            }
+            return existing.image
+        }
+        guard let decoded = NSImage(data: data) else { return nil }
+        if let idx = faviconOrder.firstIndex(of: key) {
+            faviconOrder.remove(at: idx)
+        }
+        faviconOrder.append(key)
+        favicons[key] = CachedFavicon(image: decoded, byteCount: data.count)
+        while faviconOrder.count > Self.faviconLimit {
+            let oldest = faviconOrder.removeFirst()
+            favicons.removeValue(forKey: oldest)
+        }
+        return decoded
+    }
+
+    private static func faviconCacheKey(for url: URL) -> String {
+        if let scheme = url.scheme?.lowercased(), let host = url.host?.lowercased() {
+            if let port = url.port {
+                return "\(scheme)://\(host):\(port)"
+            }
+            return "\(scheme)://\(host)"
+        }
+        return url.absoluteString
     }
 
     func hasFailedCover(for url: URL) -> Bool {
-        failedCovers.contains(url)
+        if failedCovers.contains(url) { return true }
+        if ChatImageService.shared.hasRejectedIllustration(for: url) {
+            markFailedCover(for: url)
+            return true
+        }
+        return false
     }
 
     func markFailedCover(for url: URL) {
+        if coverSizes.removeValue(forKey: url) != nil,
+           let idx = coverSizeOrder.firstIndex(of: url) {
+            coverSizeOrder.remove(at: idx)
+        }
         guard !failedCovers.contains(url) else { return }
         failedCovers.insert(url)
         failedCoverOrder.append(url)
@@ -253,7 +365,13 @@ private final class ChatLinkCoverCache {
     }
 
     func markCompletedCard(for url: URL) {
-        guard !completedCards.contains(url) else { return }
+        if completedCards.contains(url) {
+            if completedCardOrder.last != url, let idx = completedCardOrder.firstIndex(of: url) {
+                completedCardOrder.remove(at: idx)
+                completedCardOrder.append(url)
+            }
+            return
+        }
         completedCards.insert(url)
         completedCardOrder.append(url)
         while completedCardOrder.count > Self.stateLimit {
@@ -262,10 +380,32 @@ private final class ChatLinkCoverCache {
         }
     }
 
+    func inFlightCoverTask(for url: URL) -> Task<NSImage?, Never>? {
+        inFlightCovers[url]?.task
+    }
+
+    func setInFlightCoverTask(_ task: Task<NSImage?, Never>, id: UUID, for url: URL) {
+        inFlightCovers[url] = InFlightCover(id: id, task: task)
+    }
+
+    func clearInFlightCoverTask(id: UUID, for url: URL) {
+        if inFlightCovers[url]?.id == id {
+            inFlightCovers.removeValue(forKey: url)
+        }
+    }
+
     func purgeImages(includeState: Bool = false) {
+        for entry in inFlightCovers.values {
+            entry.task.cancel()
+        }
+        inFlightCovers.removeAll()
         images.removeAll()
         order.removeAll()
+        favicons.removeAll()
+        faviconOrder.removeAll()
         if includeState {
+            coverSizes.removeAll()
+            coverSizeOrder.removeAll()
             failedCovers.removeAll()
             failedCoverOrder.removeAll()
             completedCards.removeAll()
@@ -342,10 +482,14 @@ struct ChatLinkCard: View {
     @Environment(\.transcriptLayoutStabilizer) private var layoutStabilizer
     @State private var preview: ChatLinkService.Preview?
     @State private var cover: NSImage?
+    @State private var coverSize: NSSize?
     @State private var postAvatar: NSImage?
     @State private var postBadge: NSImage?
     @State private var loadCompleted: Bool
+    @State private var allowUnresolvedCover: Bool
     @State private var copyFeedbackID: UUID?
+
+    private static let initialCoverSettleBudget: Duration = .milliseconds(1500)
 
     init(url: URL, tone: ChatLinkCardTone = .assistant, grouping: ChatBubbleGrouping = .solo,
          topSpacing: CGFloat = 0, allowsCopy: Bool = false, messageID: String? = nil,
@@ -366,10 +510,14 @@ struct ChatLinkCard: View {
             || ChatLinkCoverCache.shared.hasCompletedCard(for: url)
         _preview = State(initialValue: cached)
         let skipsCover = cached?.post?.prefersOverCoverImage == true
-        _cover = State(initialValue: skipsCover ? nil : cached?.image.flatMap { ChatLinkCoverCache.shared.image(for: $0) })
+        let initialCover = skipsCover ? nil : cached?.image.flatMap { ChatLinkCoverCache.shared.image(for: $0) }
+        let initialCoverSize = skipsCover ? nil : (initialCover?.size ?? cached?.image.flatMap { ChatLinkCoverCache.shared.coverSize(for: $0) })
+        _cover = State(initialValue: initialCover)
+        _coverSize = State(initialValue: initialCoverSize)
         _postAvatar = State(initialValue: cached?.post?.authorAvatar.flatMap { ChatLinkCoverCache.shared.image(for: $0) })
         _postBadge = State(initialValue: cached?.post?.badgeURL.flatMap { ChatLinkCoverCache.shared.image(for: $0) })
         _loadCompleted = State(initialValue: completed)
+        _allowUnresolvedCover = State(initialValue: false)
     }
 
     /// Builds concise markdown quote text for replying to or sharing a link preview card.
@@ -412,24 +560,92 @@ struct ChatLinkCard: View {
         replyQuoteText(url: url, preview: ChatLinkService.shared.cachedPreview(for: url))
     }
 
-    /// True when cached metadata or a completed lookup already guarantees the card renders immediately.
     @MainActor
     static func purgeImageCache(includeState: Bool = false) {
         ChatLinkCoverCache.shared.purgeImages(includeState: includeState)
     }
 
+    @MainActor
+    static var cachedBitmapCount: Int {
+        ChatLinkCoverCache.shared.cachedBitmapCount
+    }
+
+    @MainActor
+    static var bitmapCacheLimit: Int {
+        ChatLinkCoverCache.limit
+    }
+
+    @MainActor
+    static func hasCachedBitmap(for imageURL: URL) -> Bool {
+        ChatLinkCoverCache.shared.hasBitmap(for: imageURL)
+    }
+
+    @MainActor
+    static func cachedCoverSize(for imageURL: URL) -> NSSize? {
+        ChatLinkCoverCache.shared.coverSize(for: imageURL)
+    }
+
+    @MainActor
+    static func storeCoverBitmap(_ image: NSImage, for imageURL: URL) {
+        ChatLinkCoverCache.shared.store(image, for: imageURL, recordCoverSize: true)
+    }
+
+    /// Installs a controllable in-flight cover resolution gate (used by scroll-anchor concurrency regressions).
+    @MainActor
+    static func holdCoverResolution(for imageURL: URL) -> @MainActor (NSImage?) -> Void {
+        let taskID = UUID()
+        var continuationRef: CheckedContinuation<NSImage?, Never>?
+        let task = Task<NSImage?, Never> { @MainActor in
+            defer { ChatLinkCoverCache.shared.clearInFlightCoverTask(id: taskID, for: imageURL) }
+            let resolved = await withCheckedContinuation { (continuation: CheckedContinuation<NSImage?, Never>) in
+                continuationRef = continuation
+            }
+            guard !Task.isCancelled else { return nil }
+            if let resolved {
+                ChatLinkCoverCache.shared.store(resolved, for: imageURL, recordCoverSize: true)
+                return resolved
+            } else {
+                ChatLinkCoverCache.shared.markFailedCover(for: imageURL)
+                return nil
+            }
+        }
+        ChatLinkCoverCache.shared.setInFlightCoverTask(task, id: taskID, for: imageURL)
+        return { image in
+            continuationRef?.resume(returning: image)
+            continuationRef = nil
+        }
+    }
+
+    @MainActor
+    private static func isCoverSettled(for coverURL: URL) -> Bool {
+        ChatLinkCoverCache.shared.image(for: coverURL) != nil
+            || ChatLinkCoverCache.shared.coverSize(for: coverURL) != nil
+            || ChatLinkCoverCache.shared.hasFailedCover(for: coverURL)
+    }
+
+    /// True when cached metadata or a completed lookup already guarantees the card renders immediately
+    /// at a stable stage without waiting on an unresolved cover image probe.
+    @MainActor
     static func hasCachedContent(for url: URL) -> Bool {
+        let cached = ChatLinkService.shared.cachedPreview(for: url)
+        if let cached,
+           cached.post?.prefersOverCoverImage != true,
+           let coverURL = cached.image,
+           !isCoverSettled(for: coverURL) {
+            return false
+        }
         if ChatLinkService.shared.hasCompletedLookup(for: url)
             || ChatLinkCoverCache.shared.hasCompletedCard(for: url) { return true }
-        guard let cached = ChatLinkService.shared.cachedPreview(for: url) else { return false }
+        guard let cached else { return false }
         if cached.title != nil || cached.post != nil { return true }
         if cached.post?.prefersOverCoverImage != true, let image = cached.image {
-            return ChatLinkCoverCache.shared.image(for: image) != nil
+            return isCoverSettled(for: image)
         }
         return false
     }
 
-    /// True once the card's vertical layout (metadata and any cover image) has settled in memory.
+    /// True once the card's vertical layout (metadata and cover geometry/failure state) has settled in memory.
+    /// Remains true even after decoded `NSImage` bitmaps are purged or LRU-evicted.
     @MainActor
     static func isLayoutSettled(for url: URL) -> Bool {
         let completed = ChatLinkService.shared.hasCompletedLookup(for: url)
@@ -437,21 +653,41 @@ struct ChatLinkCard: View {
         guard completed else { return false }
         guard let cached = ChatLinkService.shared.cachedPreview(for: url) else { return true }
         if cached.post?.prefersOverCoverImage != true, let coverURL = cached.image {
-            return ChatLinkCoverCache.shared.image(for: coverURL) != nil
-                || ChatLinkCoverCache.shared.hasFailedCover(for: coverURL)
+            return isCoverSettled(for: coverURL)
         }
         return true
     }
 
+    @MainActor
+    private static func needsPrefetch(for url: URL) -> Bool {
+        if !isLayoutSettled(for: url) { return true }
+        guard let cached = ChatLinkService.shared.cachedPreview(for: url) else { return false }
+        if cached.post?.prefersOverCoverImage != true,
+           let coverURL = cached.image,
+           !ChatLinkCoverCache.shared.hasBitmap(for: coverURL),
+           !ChatLinkCoverCache.shared.hasFailedCover(for: coverURL) {
+            return true
+        }
+        if let avatarURL = cached.post?.authorAvatar,
+           !ChatLinkCoverCache.shared.hasBitmap(for: avatarURL) {
+            return true
+        }
+        if let badgeURL = cached.post?.badgeURL,
+           !ChatLinkCoverCache.shared.hasBitmap(for: badgeURL) {
+            return true
+        }
+        return false
+    }
+
     /// Warms link metadata and cover/avatar images purely in memory (zero disk) with bounded concurrency
-    /// so cards render at their final height before the user scrolls to them.
+    /// so cards render at their final height and bitmap readiness before the user scrolls to them.
     static func prefetch(_ urls: [URL], concurrency: Int = 3) async {
         var seen: Set<URL> = []
         var pending: [URL] = []
         for url in urls where ChatImageService.supports(url) {
             if seen.insert(url).inserted {
-                let settled = await MainActor.run { isLayoutSettled(for: url) }
-                if !settled { pending.append(url) }
+                let shouldWarm = await MainActor.run { needsPrefetch(for: url) }
+                if shouldWarm { pending.append(url) }
             }
         }
         guard !pending.isEmpty else { return }
@@ -475,7 +711,8 @@ struct ChatLinkCard: View {
     private static func prefetchSingle(_ url: URL) async {
         guard !Task.isCancelled else { return }
         let preview: ChatLinkService.Preview?
-        if ChatLinkService.shared.hasCompletedLookup(for: url) {
+        let hadCompletedLookup = ChatLinkService.shared.hasCompletedLookup(for: url)
+        if hadCompletedLookup {
             preview = ChatLinkService.shared.cachedPreview(for: url)
         } else {
             preview = try? await ChatLinkService.shared.preview(for: url)
@@ -486,46 +723,122 @@ struct ChatLinkCard: View {
             return
         }
         if preview.post?.prefersOverCoverImage != true, let coverURL = preview.image {
-            let needsCover = await MainActor.run {
-                ChatLinkCoverCache.shared.image(for: coverURL) == nil
-                    && !ChatLinkCoverCache.shared.hasFailedCover(for: coverURL)
-            }
-            if needsCover {
-                let dims = try? await ChatImageService.shared.illustrationDimensions(from: coverURL)
-                guard !Task.isCancelled else { return }
-                if dims != nil, let data = try? await ChatImageService.shared.imageData(from: coverURL) {
-                    guard !Task.isCancelled else { return }
-                    await MainActor.run {
-                        if let decoded = NSImage(data: data) {
-                            ChatLinkCoverCache.shared.store(decoded, for: coverURL)
-                        } else {
-                            ChatLinkCoverCache.shared.markFailedCover(for: coverURL)
-                        }
-                    }
-                } else if !Task.isCancelled {
-                    await MainActor.run { ChatLinkCoverCache.shared.markFailedCover(for: coverURL) }
-                }
-            }
+            _ = await resolveCover(from: coverURL)
+            guard !Task.isCancelled else { return }
         }
         if let avatarURL = preview.post?.authorAvatar {
-            let needsAvatar = await MainActor.run { ChatLinkCoverCache.shared.image(for: avatarURL) == nil }
-            if needsAvatar, let data = try? await ChatImageService.shared.imageData(from: avatarURL), !Task.isCancelled {
-                await MainActor.run {
-                    if let decoded = NSImage(data: data) {
-                        ChatLinkCoverCache.shared.store(decoded, for: avatarURL)
-                    }
-                }
-            }
+            _ = await resolveAuxiliaryImage(from: avatarURL)
+            guard !Task.isCancelled else { return }
         }
         if let badgeURL = preview.post?.badgeURL {
-            let needsBadge = await MainActor.run { ChatLinkCoverCache.shared.image(for: badgeURL) == nil }
-            if needsBadge, let data = try? await ChatImageService.shared.imageData(from: badgeURL), !Task.isCancelled {
-                await MainActor.run {
-                    if let decoded = NSImage(data: data) {
-                        ChatLinkCoverCache.shared.store(decoded, for: badgeURL)
-                    }
-                }
+            _ = await resolveAuxiliaryImage(from: badgeURL)
+            guard !Task.isCancelled else { return }
+        }
+        await MainActor.run {
+            ChatLinkCoverCache.shared.markCompletedCard(for: url)
+        }
+    }
+
+    /// Eagerly decompresses image bytes into a backed `CGImage` off the main thread so scroll frames never stall.
+    nonisolated private static func decodeBitmapOffMainActor(_ data: Data) async -> (CGImage, NSSize)? {
+        await Task.detached(priority: .userInitiated) {
+            guard let source = CGImageSourceCreateWithData(data as CFData, nil),
+                  let cgImage = CGImageSourceCreateImageAtIndex(source, 0, [
+                      kCGImageSourceShouldCacheImmediately: true
+                  ] as CFDictionary),
+                  cgImage.width > 0, cgImage.height > 0 else {
+                return nil
             }
+            return (cgImage, NSSize(width: cgImage.width, height: cgImage.height))
+        }.value
+    }
+
+    /// Deduplicated cover resolution that populates both `ChatLinkCoverCache.coverSizes` and `images`.
+    @MainActor
+    private static func resolveCover(from imageURL: URL) async -> NSImage? {
+        if let cached = ChatLinkCoverCache.shared.image(for: imageURL) {
+            if ChatLinkCoverCache.shared.coverSize(for: imageURL) == nil {
+                ChatLinkCoverCache.shared.storeCoverSize(cached.size, for: imageURL)
+            }
+            return cached
+        }
+        if ChatLinkCoverCache.shared.hasFailedCover(for: imageURL) {
+            return nil
+        }
+        if let existingTask = ChatLinkCoverCache.shared.inFlightCoverTask(for: imageURL) {
+            return await existingTask.value
+        }
+        let taskID = UUID()
+        let task = Task<NSImage?, Never> { @MainActor in
+            defer { ChatLinkCoverCache.shared.clearInFlightCoverTask(id: taskID, for: imageURL) }
+            guard (try? await ChatImageService.shared.illustrationDimensions(from: imageURL)) != nil else {
+                if !Task.isCancelled {
+                    ChatLinkCoverCache.shared.markFailedCover(for: imageURL)
+                }
+                return nil
+            }
+            guard !Task.isCancelled else { return nil }
+            if let dims = ChatImageService.shared.cachedIllustrationDisplayDimensions(for: imageURL),
+               dims.width > 0, dims.height > 0 {
+                ChatLinkCoverCache.shared.storeCoverSize(NSSize(width: dims.width, height: dims.height), for: imageURL)
+            }
+            guard let data = try? await ChatImageService.shared.imageData(from: imageURL),
+                  !Task.isCancelled else {
+                if !Task.isCancelled {
+                    ChatLinkCoverCache.shared.markFailedCover(for: imageURL)
+                }
+                return nil
+            }
+            guard let (cgImage, pixelSize) = await decodeBitmapOffMainActor(data) else {
+                if !Task.isCancelled {
+                    ChatLinkCoverCache.shared.markFailedCover(for: imageURL)
+                }
+                return nil
+            }
+            guard !Task.isCancelled else { return nil }
+            let decoded = NSImage(cgImage: cgImage, size: pixelSize)
+            ChatLinkCoverCache.shared.store(decoded, for: imageURL, recordCoverSize: true)
+            return decoded
+        }
+        ChatLinkCoverCache.shared.setInFlightCoverTask(task, id: taskID, for: imageURL)
+        return await task.value
+    }
+
+    @MainActor
+    private static func resolveAuxiliaryImage(from imageURL: URL) async -> NSImage? {
+        if let cached = ChatLinkCoverCache.shared.image(for: imageURL) {
+            return cached
+        }
+        guard let data = try? await ChatImageService.shared.imageData(from: imageURL),
+              !Task.isCancelled,
+              let (cgImage, pixelSize) = await decodeBitmapOffMainActor(data),
+              !Task.isCancelled else {
+            return nil
+        }
+        let decoded = NSImage(cgImage: cgImage, size: pixelSize)
+        ChatLinkCoverCache.shared.store(decoded, for: imageURL)
+        return decoded
+    }
+
+    /// Waits up to `budget` for `coverURL` to resolve or fail without cancelling the shared cover task on timeout.
+    @MainActor
+    private static func waitForCoverSettlement(from coverURL: URL, budget: Duration) async -> Bool {
+        if isCoverSettled(for: coverURL) { return true }
+        let coverTask = Task { @MainActor in
+            _ = await resolveCover(from: coverURL)
+            return true
+        }
+        return await withTaskGroup(of: Bool.self) { group in
+            group.addTask {
+                await coverTask.value
+            }
+            group.addTask {
+                try? await Task.sleep(for: budget)
+                return false
+            }
+            let first = await group.next() ?? false
+            group.cancelAll()
+            return first || isCoverSettled(for: coverURL)
         }
     }
 
@@ -545,14 +858,30 @@ struct ChatLinkCard: View {
         return .compact
     }
 
+    private var hasCoverStage: Bool {
+        guard preview?.post?.prefersOverCoverImage != true else { return false }
+        return cover != nil || coverSize != nil
+    }
+
     private var currentStageMode: StageMode {
-        Self.stageMode(for: preview, hasCover: cover != nil)
+        Self.stageMode(for: preview, hasCover: hasCoverStage)
+    }
+
+    private var isWaitingForCoverSettlement: Bool {
+        guard !allowUnresolvedCover,
+              let preview,
+              preview.post?.prefersOverCoverImage != true,
+              let coverURL = preview.image else {
+            return false
+        }
+        return !hasCoverStage && !ChatLinkCoverCache.shared.hasFailedCover(for: coverURL)
     }
 
     private var showsCard: Bool {
+        if isWaitingForCoverSettlement { return false }
         if loadCompleted { return true }
         guard let preview else { return false }
-        return preview.title != nil || cover != nil || preview.post != nil
+        return preview.title != nil || hasCoverStage || preview.post != nil
     }
 
     var body: some View {
@@ -615,8 +944,8 @@ struct ChatLinkCard: View {
                     case .post(let post):
                         postCardContent(post: post, cardRadii: radii)
                     case .cover:
-                        if let cover {
-                            coverCardContent(cover: cover, cardRadii: radii)
+                        if let effectiveSize = coverSize ?? cover?.size {
+                            coverCardContent(cover: cover, displaySize: effectiveSize, cardRadii: radii)
                         } else {
                             compactCardContent()
                         }
@@ -660,24 +989,30 @@ struct ChatLinkCard: View {
         .accessibilityLabel(preview?.title ?? ChatSourceTextView.domain(url))
     }
 
-    /// Rich cover layout (Muse style) when an article/video/photo cover image is available.
-    private func coverCardContent(cover: NSImage, cardRadii: RectangleCornerRadii) -> some View {
+    /// Rich cover layout (Muse style) when an article/video/photo cover image or its verified geometry is available.
+    private func coverCardContent(cover: NSImage?, displaySize: NSSize, cardRadii: RectangleCornerRadii) -> some View {
         let coverShape = UnevenRoundedRectangle(cornerRadii: Self.coverCornerRadii(for: cardRadii), style: .circular)
         let coverWidth = Self.width - Self.coverInset * 2
-        let fittedHeight = Self.fittedCoverHeight(for: cover.size, width: coverWidth)
+        let fittedHeight = Self.fittedCoverHeight(for: displaySize, width: coverWidth)
         return VStack(alignment: .leading, spacing: 0) {
-            Image(nsImage: cover)
-                .resizable()
-                .interpolation(.high)
-                .aspectRatio(contentMode: .fill)
-                .frame(width: coverWidth, height: fittedHeight)
-                .clipped()
-                .clipShape(coverShape)
-                .overlay {
-                    coverShape.strokeBorder(ThemeColor.kBorder, lineWidth: 0.5)
+            Group {
+                if let cover {
+                    Image(nsImage: cover)
+                        .resizable()
+                        .interpolation(.high)
+                        .aspectRatio(contentMode: .fill)
+                } else {
+                    SolidWindowPalette.linkPreviewStageFill(scheme)
                 }
-                .padding(.top, Self.coverInset)
-                .padding(.horizontal, Self.coverInset)
+            }
+            .frame(width: coverWidth, height: fittedHeight)
+            .clipped()
+            .clipShape(coverShape)
+            .overlay {
+                coverShape.strokeBorder(ThemeColor.kBorder, lineWidth: 0.5)
+            }
+            .padding(.top, Self.coverInset)
+            .padding(.horizontal, Self.coverInset)
 
             stageFooter(title: preview?.title)
         }
@@ -989,7 +1324,8 @@ struct ChatLinkCard: View {
 
     @ViewBuilder
     private func faviconView(size: CGFloat) -> some View {
-        if let data = preview?.favicon, let icon = NSImage(data: data) {
+        if let data = preview?.favicon,
+           let icon = ChatLinkCoverCache.shared.favicon(for: url, data: data) {
             Image(nsImage: icon)
                 .resizable()
                 .interpolation(.high)
@@ -1058,29 +1394,58 @@ struct ChatLinkCard: View {
         let cached = ChatLinkService.shared.cachedPreview(for: targetURL)
         let skipsCover = cached?.post?.prefersOverCoverImage == true
         let cachedCover = skipsCover ? nil : cached?.image.flatMap { ChatLinkCoverCache.shared.image(for: $0) }
+        let cachedCoverSize = skipsCover ? nil : (cachedCover?.size ?? cached?.image.flatMap { ChatLinkCoverCache.shared.coverSize(for: $0) })
         let cachedAvatar = cached?.post?.authorAvatar.flatMap { ChatLinkCoverCache.shared.image(for: $0) }
         let cachedBadge = cached?.post?.badgeURL.flatMap { ChatLinkCoverCache.shared.image(for: $0) }
         let alreadyCompleted = ChatLinkService.shared.hasCompletedLookup(for: targetURL)
             || ChatLinkCoverCache.shared.hasCompletedCard(for: targetURL)
-        if preview != cached || cover !== cachedCover || loadCompleted != alreadyCompleted {
+        if preview != cached || cover !== cachedCover || coverSize != cachedCoverSize || loadCompleted != alreadyCompleted {
             applyHeightAffectingChange(animate: false) {
                 preview = cached
                 cover = cachedCover
+                coverSize = cachedCoverSize
                 loadCompleted = alreadyCompleted
+                onVisibilityChange?(showsCard)
             }
         }
         if postAvatar !== cachedAvatar { postAvatar = cachedAvatar }
         if postBadge !== cachedBadge { postBadge = cachedBadge }
-        if alreadyCompleted { return }
+        if alreadyCompleted {
+            if let cached,
+               cached.post?.prefersOverCoverImage != true,
+               let pendingCoverURL = cached.image,
+               !Self.isCoverSettled(for: pendingCoverURL) {
+                let settled = await Self.waitForCoverSettlement(from: pendingCoverURL, budget: Self.initialCoverSettleBudget)
+                guard !Task.isCancelled, url == targetURL else { return }
+                apply(cached, completed: true, allowUnresolvedCover: !settled)
+            }
+            return
+        }
         let fetched = try? await ChatLinkService.shared.preview(for: targetURL, onUpdate: { partial in
             Task { @MainActor in
                 guard url == targetURL else { return }
-                apply(partial, completed: false)
+                if partial.post?.prefersOverCoverImage != true,
+                   let partialCoverURL = partial.image,
+                   !Self.isCoverSettled(for: partialCoverURL) {
+                    // Warm the cover immediately while favicon lookup finishes instead of flashing a shorter intermediate stage.
+                    Task { @MainActor in _ = await Self.resolveCover(from: partialCoverURL) }
+                } else {
+                    apply(partial, completed: false, allowUnresolvedCover: false)
+                }
             }
         })
         guard !Task.isCancelled, url == targetURL else { return }
         if let fetched {
-            apply(fetched, completed: true)
+            var allowUnresolved = true
+            if fetched.post?.prefersOverCoverImage != true,
+               let coverURL = fetched.image,
+               !Self.isCoverSettled(for: coverURL) {
+                let settled = await Self.waitForCoverSettlement(from: coverURL, budget: Self.initialCoverSettleBudget)
+                guard !Task.isCancelled, url == targetURL else { return }
+                allowUnresolved = !settled
+            }
+            ChatLinkCoverCache.shared.markCompletedCard(for: targetURL)
+            apply(fetched, completed: true, allowUnresolvedCover: allowUnresolved)
         } else {
             // Unparseable or blocked page: still show the compact favicon/domain fallback card.
             ChatLinkCoverCache.shared.markCompletedCard(for: targetURL)
@@ -1088,38 +1453,65 @@ struct ChatLinkCard: View {
             applyHeightAffectingChange {
                 if let latestCached { preview = latestCached }
                 loadCompleted = true
+                allowUnresolvedCover = true
+                onVisibilityChange?(showsCard)
             }
         }
     }
 
     private func loadCover(from imageURL: URL?) async {
         guard let imageURL else {
-            if cover != nil {
-                applyHeightAffectingChange(animate: false) { cover = nil }
+            if cover != nil || coverSize != nil {
+                applyHeightAffectingChange(animate: false) {
+                    cover = nil
+                    coverSize = nil
+                    onVisibilityChange?(showsCard)
+                }
             }
             return
         }
         if let cached = ChatLinkCoverCache.shared.image(for: imageURL) {
-            if cover !== cached {
-                applyHeightAffectingChange(animate: false) { cover = cached }
+            if cover === cached, coverSize == cached.size { return }
+            let stageWidth = Self.width - Self.coverInset * 2
+            let previousHeight = coverSize.map { Self.fittedCoverHeight(for: $0, width: stageWidth) }
+            let nextHeight = Self.fittedCoverHeight(for: cached.size, width: stageWidth)
+            if hasCoverStage, previousHeight == nextHeight {
+                cover = cached
+                coverSize = cached.size
+            } else {
+                applyHeightAffectingChange(animate: false) {
+                    cover = cached
+                    coverSize = cached.size
+                    onVisibilityChange?(showsCard)
+                }
             }
             return
+        }
+        if let knownSize = ChatLinkCoverCache.shared.coverSize(for: imageURL), coverSize != knownSize {
+            applyHeightAffectingChange(animate: false) {
+                coverSize = knownSize
+                onVisibilityChange?(showsCard)
+            }
         }
         if ChatLinkCoverCache.shared.hasFailedCover(for: imageURL) { return }
-        // The dimension gate rejects icons and tracking pixels and warms the shared image cache.
-        guard (try? await ChatImageService.shared.illustrationDimensions(from: imageURL)) != nil,
+        guard let decoded = await Self.resolveCover(from: imageURL),
               !Task.isCancelled,
-              let data = try? await ChatImageService.shared.imageData(from: imageURL),
-              !Task.isCancelled,
-              let decoded = NSImage(data: data) else {
-            if !Task.isCancelled {
-                ChatLinkCoverCache.shared.markFailedCover(for: imageURL)
-            }
+              coverFetchURL == imageURL else {
             return
         }
-        ChatLinkCoverCache.shared.store(decoded, for: imageURL)
-        applyHeightAffectingChange {
+        let stageWidth = Self.width - Self.coverInset * 2
+        let previousHeight = coverSize.map { Self.fittedCoverHeight(for: $0, width: stageWidth) }
+        let nextHeight = Self.fittedCoverHeight(for: decoded.size, width: stageWidth)
+        if hasCoverStage, let previousHeight, abs(previousHeight - nextHeight) <= 0.5 {
+            // Geometry was already reserved on Frame 1; swap in the decoded bitmap with zero layout shift.
             cover = decoded
+            if coverSize == nil { coverSize = decoded.size }
+        } else {
+            applyHeightAffectingChange {
+                cover = decoded
+                coverSize = decoded.size
+                onVisibilityChange?(showsCard)
+            }
         }
     }
 
@@ -1133,10 +1525,8 @@ struct ChatLinkCard: View {
             return
         }
         // Avatars are small (48-200px) so load directly without the illustration minimum-size gate.
-        guard let data = try? await ChatImageService.shared.imageData(from: imageURL),
-              !Task.isCancelled,
-              let decoded = NSImage(data: data) else { return }
-        ChatLinkCoverCache.shared.store(decoded, for: imageURL)
+        guard let decoded = await Self.resolveAuxiliaryImage(from: imageURL),
+              !Task.isCancelled else { return }
         let shouldAnimate = !reduceMotion && (layoutStabilizer?.placement(messageID) ?? .visible) == .visible
             && (layoutStabilizer?.isScrolling() != true)
         if shouldAnimate {
@@ -1155,10 +1545,8 @@ struct ChatLinkCard: View {
             postBadge = cached
             return
         }
-        guard let data = try? await ChatImageService.shared.imageData(from: imageURL),
-              !Task.isCancelled,
-              let decoded = NSImage(data: data) else { return }
-        ChatLinkCoverCache.shared.store(decoded, for: imageURL)
+        guard let decoded = await Self.resolveAuxiliaryImage(from: imageURL),
+              !Task.isCancelled else { return }
         let shouldAnimate = !reduceMotion && (layoutStabilizer?.placement(messageID) ?? .visible) == .visible
             && (layoutStabilizer?.isScrolling() != true)
         if shouldAnimate {
@@ -1205,21 +1593,51 @@ struct ChatLinkCard: View {
         }
     }
 
-    private func apply(_ incoming: ChatLinkService.Preview, completed: Bool) {
+    private func apply(_ incoming: ChatLinkService.Preview, completed: Bool, allowUnresolvedCover: Bool) {
         let skipsCover = incoming.post?.prefersOverCoverImage == true
         let warmedCover = skipsCover ? nil : incoming.image.flatMap { ChatLinkCoverCache.shared.image(for: $0) }
+        let warmedCoverSize = skipsCover ? nil : (warmedCover?.size ?? incoming.image.flatMap { ChatLinkCoverCache.shared.coverSize(for: $0) })
         let warmedAvatar = incoming.post?.authorAvatar.flatMap { ChatLinkCoverCache.shared.image(for: $0) }
         let warmedBadge = incoming.post?.badgeURL.flatMap { ChatLinkCoverCache.shared.image(for: $0) }
-        applyHeightAffectingChange {
+
+        let stageWidth = Self.width - Self.coverInset * 2
+        let previousVisible = showsCard
+        let previousMode = currentStageMode
+        let previousFitted = coverSize.map { Self.fittedCoverHeight(for: $0, width: stageWidth) }
+        let nextHasCover = !skipsCover && (warmedCover != nil || warmedCoverSize != nil || cover != nil || coverSize != nil)
+        let nextMode = Self.stageMode(for: incoming, hasCover: nextHasCover)
+        let nextFitted = (warmedCoverSize ?? coverSize).map { Self.fittedCoverHeight(for: $0, width: stageWidth) }
+
+        let mutatesHeight = !previousVisible
+            || previousMode != nextMode
+            || previousFitted != nextFitted
+            || preview?.title != incoming.title
+            || preview?.description != incoming.description
+            || preview?.siteName != incoming.siteName
+            || preview?.post != incoming.post
+            || (completed && !loadCompleted)
+            || (allowUnresolvedCover && !self.allowUnresolvedCover)
+
+        let performStateUpdate: @MainActor () -> Void = {
             preview = incoming
             if skipsCover {
                 cover = nil
-            } else if let warmedCover {
-                cover = warmedCover
+                coverSize = nil
+            } else {
+                if let warmedCover { cover = warmedCover }
+                if let warmedCoverSize { coverSize = warmedCoverSize }
             }
             if let warmedAvatar { postAvatar = warmedAvatar }
             if let warmedBadge { postBadge = warmedBadge }
             if completed { loadCompleted = true }
+            if allowUnresolvedCover { self.allowUnresolvedCover = true }
+            onVisibilityChange?(showsCard)
+        }
+
+        if mutatesHeight {
+            applyHeightAffectingChange(performStateUpdate)
+        } else {
+            performStateUpdate()
         }
     }
 }
