@@ -418,6 +418,14 @@ final class AgentModel {
         draft = text
     }
 
+    /// Replaces the composer draft text without submitting or triggering any model call.
+    func prefillDraft(_ text: String) {
+        draft = text
+        composerResetRevision += 1
+        pendingTextInsertions = text.isEmpty ? [] : [ComposerPlainTextInsertion(text: text)]
+        quoteFocusRevision += 1
+    }
+
     var attachments: [AttachmentRef] = []
     var attachmentThumbnails: [String: Data] = [:]
 

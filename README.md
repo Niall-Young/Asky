@@ -92,6 +92,19 @@ brew install --cask niall-young/asky/asky
 
 如果 macOS 已将 `⌃Space` 用于切换输入法，Asky 可在有预览可用时优先处理这组按键；也可在“设置 › 快捷键”中分别为“文件与应用”和“剪贴板历史”修改快捷键。
 
+#### URL Scheme（`asky://`）
+
+可通过终端 `open` 命令、Apple 快捷指令或外部链接直接唤起 Asky：
+
+| 链接 | 行为 |
+| --- | --- |
+| `asky://search` / `asky://search?q=swift` | 打开快速搜索并可选预填查询词（禁止终端前缀 `>`） |
+| `asky://clipboard` / `asky://clipboard?q=hello` | 打开剪贴板历史并可选预填搜索词 |
+| `asky://windows` / `asky://windows?q=Xcode` | 打开窗口搜索并可选预填搜索词 |
+| `asky://chat` / `asky://chat?prompt=你好&new=1` | 打开 AI 对话并仅预填输入框等待手动确认发送（可选 `new=1` 开启新对话） |
+| `asky://settings/<tab>` | 打开设置并跳转至 `general`、`extensions`、`shortcuts`、`model`、`agent`、`dataAndMCP`、`permissions` 或 `about` |
+| `asky://color-picker` | 启动屏幕取色 |
+
 ### 开发与构建
 
 需要带有 **Swift 6.2+** 的 Xcode 和 [XcodeGen](https://github.com/yonaskolb/XcodeGen)（`brew install xcodegen`）。在仓库根目录执行：
@@ -213,6 +226,19 @@ Change the interface language in Settings › General › App language; it takes
 Customize triggers in Settings › Extensions › Commands & Aliases. For supported items, Quick Preview and its current shortcut appear at the top of the More menu (`⌘K`). Source files are syntax-highlighted by language.
 
 If macOS uses `⌃Space` to switch input sources, Asky handles the shortcut first when a preview is available. You can also change Quick Preview for Files and Applications and Clipboard History in Settings › Shortcuts.
+
+#### URL Scheme (`asky://`)
+
+Invoke Asky directly from `open`, Apple Shortcuts, or external links:
+
+| URL | Behavior |
+| --- | --- |
+| `asky://search` / `asky://search?q=swift` | Open Quick Search with an optional prefilled query (terminal prefix `>` is blocked) |
+| `asky://clipboard` / `asky://clipboard?q=hello` | Open Clipboard History with an optional prefilled search term |
+| `asky://windows` / `asky://windows?q=Xcode` | Open Window Search with an optional prefilled search term |
+| `asky://chat` / `asky://chat?prompt=hello&new=1` | Open AI Chat and prefill the composer without auto-sending (optional `new=1` starts a fresh conversation) |
+| `asky://settings/<tab>` | Open Settings at `general`, `extensions`, `shortcuts`, `model`, `agent`, `dataAndMCP`, `permissions`, or `about` |
+| `asky://color-picker` | Launch the screen color picker |
 
 ### Development
 

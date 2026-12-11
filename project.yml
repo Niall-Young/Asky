@@ -54,6 +54,11 @@ targets:
         NSAppleEventsUsageDescription: Asky 用于列出与切换 Chrome 标签、在授权的备忘录文件夹中搜索与追加内容
         # Development diagnostics can locate source fixtures through this path.
         KHSourceRoot: $(SRCROOT)
+        CFBundleURLTypes:
+          - CFBundleTypeRole: Viewer
+            CFBundleURLName: app.kulahere.KulaHere
+            CFBundleURLSchemes:
+              - asky
     entitlements:
       path: App/Asky.entitlements
       properties:

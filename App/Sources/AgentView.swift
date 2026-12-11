@@ -244,6 +244,20 @@ final class AgentWindowController {
         model.resumeTimeline()
     }
 
+    /// Opens the chat window and optionally prefills the composer input without auto-sending.
+    /// Used by external `asky://chat` links so untrusted callers can never trigger model/tool runs.
+    func showPrefilling(prompt: String? = nil, startNewConversation: Bool = false) {
+        show()
+        if startNewConversation, !model.isRunning {
+            model.resumeTimeline()
+        }
+        if let prompt {
+            model.prefillDraft(prompt)
+        } else if startNewConversation, !model.isRunning {
+            model.prefillDraft("")
+        }
+    }
+
     func prepareForAuthentication() {
         restoreAuthenticationWindow = window?.isVisible == true && window?.isMiniaturized == false
         presentation.yieldToAuthentication()
