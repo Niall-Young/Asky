@@ -427,16 +427,6 @@ private struct SettingsInputChrome: ViewModifier {
     }
 }
 
-struct SettingsBackdrop: View {
-    @Environment(\.colorScheme) private var scheme
-    var body: some View {
-        Rectangle()
-            .fill(SolidWindowPalette.settingsWindowBackground(scheme))
-            .allowsHitTesting(false)
-            .accessibilityHidden(true)
-    }
-}
-
 /// Shared card surface for settings sections and dialogs on top of solid or glass backdrops.
 private struct SettingsCardSurface: ViewModifier {
     var cornerRadius: CGFloat

@@ -2328,6 +2328,14 @@ enum SettingsRegression {
         window.makeKeyAndOrderFront(nil)
         defer { window.close() }
 
+        precondition(window.isOpaque, "Settings window must be opaque to prevent partial dirty-rect compositing glitches")
+        if let rootContent = window.contentView {
+            precondition(rootContent.isOpaque && rootContent.layer?.isOpaque == true && rootContent.layer?.backgroundColor?.alpha == 1,
+                         "Settings root backing view must paint an opaque solid layer")
+            precondition(rootContent.subviews.count == 1,
+                         "Idle Settings window must not stack extra full-window backdrop or toast overlays (subviews: \(rootContent.subviews.count))")
+        }
+
         @MainActor func capture(_ name: String) throws {
             window.contentView?.layoutSubtreeIfNeeded()
             let view = window.contentView!
@@ -2354,6 +2362,8 @@ enum SettingsRegression {
             precondition(abs(toastRect.minY - 24) <= 2.0,
                          "Settings toast must sit 24 pt above window bottom for \(context) (minY=\(toastRect.minY))")
             let toastOverlayView = content.subviews.last!
+            precondition(toastOverlayView.bounds.height > 0 && toastOverlayView.bounds.height < content.bounds.height * 0.5,
+                         "Settings toast overlay must stay compact instead of covering the full window for \(context) (height=\(toastOverlayView.bounds.height))")
             let hitAtCenter = content.hitTest(NSPoint(x: toastRect.midX, y: toastRect.midY))
             precondition(hitAtCenter !== toastOverlayView && !(hitAtCenter?.isDescendant(of: toastOverlayView) ?? false),
                          "Settings toast overlay must not intercept pointer hit-testing for \(context)")
@@ -2383,7 +2393,9 @@ enum SettingsRegression {
         assertToastCenteredInWindow(context: "error-light-resized")
 
         app.settingsToast.dismiss()
-        try await Task.sleep(for: .milliseconds(250))
+        try await Task.sleep(for: .milliseconds(500))
         precondition(app.settingsToast.current == nil)
+        precondition(window.contentView?.subviews.count == 1,
+                     "Dismissed toast overlay must detach from Settings window (subviews: \(window.contentView?.subviews.count ?? -1))")
     }
 }

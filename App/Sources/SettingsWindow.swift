@@ -73,8 +73,8 @@ enum SettingsWindow {
                               styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
                               backing: .buffered, defer: false)
         window.animationBehavior = .none
-        window.isOpaque = false
-        window.backgroundColor = .clear
+        window.isOpaque = true
+        window.backgroundColor = SolidWindowPalette.settingsWindowBackgroundDynamicNSColor
         window.contentViewController = controller
         window.contentMinSize = minimumSize
         window.titleVisibility = .hidden
@@ -175,37 +175,41 @@ final class SettingsWindowController {
     }
 }
 
-/// Own the backdrop outside NSSplitView: adding it to the split view would make
-/// AppKit treat the glass as an extra pane and apply independent pane materials.
+/// Owns the opaque AppKit backing view outside NSSplitView so the window stays
+/// opaque (avoiding WindowServer partial dirty-rect compositing glitches over
+/// continuously animating controls) and mounts the toast overlay only while active.
 @MainActor
 private final class SettingsContainerController: NSViewController {
+    private static let toastDetachDelay: Duration = .milliseconds(350)
+
     private let app: AppModel
     let panes: SettingsSplitViewController
+    private var rootSurfaceView: SettingsWindowRootView?
+    private var toastOverlay: SettingsToastHostingView<SettingsToastOverlay>?
+    private var toastDetachTask: Task<Void, Never>?
+
     init(app: AppModel) {
         self.app = app
         panes = SettingsSplitViewController(app: app)
         super.init(nibName: nil, bundle: nil)
     }
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
     override func loadView() {
-        view = NSView()
-        view.wantsLayer = true
+        let surface = SettingsWindowRootView()
+        rootSurfaceView = surface
+        view = surface
         updateSurfaceChrome()
-        let backdrop = NSHostingView(rootView: SettingsBackdrop().ignoresSafeArea())
-        let toastOverlay = SettingsToastHostingView(rootView: SettingsToastOverlay(model: app.settingsToast))
-        toastOverlay.sizingOptions = []
-        toastOverlay.safeAreaRegions = []
         addChild(panes)
-        for child in [backdrop, panes.view, toastOverlay] {
-            child.translatesAutoresizingMaskIntoConstraints = false
-            view.addSubview(child)
-            NSLayoutConstraint.activate([
-                child.topAnchor.constraint(equalTo: view.topAnchor),
-                child.bottomAnchor.constraint(equalTo: view.bottomAnchor),
-                child.leadingAnchor.constraint(equalTo: view.leadingAnchor),
-                child.trailingAnchor.constraint(equalTo: view.trailingAnchor),
-            ])
-        }
+        panes.view.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(panes.view)
+        NSLayoutConstraint.activate([
+            panes.view.topAnchor.constraint(equalTo: view.topAnchor),
+            panes.view.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+            panes.view.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            panes.view.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+        ])
+        observeToastState()
     }
 
     func updateSurfaceChrome() {
@@ -217,6 +221,82 @@ private final class SettingsContainerController: NSViewController {
             view.layer?.cornerRadius = 0
             view.layer?.masksToBounds = false
         }
+        rootSurfaceView?.updateBackgroundColor()
+    }
+
+    private func observeToastState() {
+        let hasToast = withObservationTracking {
+            app.settingsToast.current != nil
+        } onChange: { [weak self] in
+            Task { @MainActor [weak self] in
+                self?.observeToastState()
+            }
+        }
+        syncToastOverlay(hasToast: hasToast)
+    }
+
+    private func syncToastOverlay(hasToast: Bool) {
+        if hasToast {
+            toastDetachTask?.cancel()
+            toastDetachTask = nil
+            if toastOverlay == nil {
+                let overlay = SettingsToastHostingView(rootView: SettingsToastOverlay(model: app.settingsToast))
+                overlay.sizingOptions = [.intrinsicContentSize]
+                overlay.safeAreaRegions = []
+                overlay.translatesAutoresizingMaskIntoConstraints = false
+                view.addSubview(overlay)
+                NSLayoutConstraint.activate([
+                    overlay.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+                    overlay.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+                    overlay.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+                    overlay.topAnchor.constraint(greaterThanOrEqualTo: view.topAnchor),
+                ])
+                toastOverlay = overlay
+            }
+        } else if toastOverlay != nil {
+            toastDetachTask?.cancel()
+            toastDetachTask = Task { @MainActor [weak self] in
+                try? await Task.sleep(for: Self.toastDetachDelay)
+                guard !Task.isCancelled, let self, self.app.settingsToast.current == nil else { return }
+                self.toastOverlay?.removeFromSuperview()
+                self.toastOverlay = nil
+                self.toastDetachTask = nil
+            }
+        }
+    }
+}
+
+private final class SettingsWindowRootView: NSView {
+    override var isOpaque: Bool { true }
+    override var wantsUpdateLayer: Bool { true }
+
+    override init(frame frameRect: NSRect) {
+        super.init(frame: frameRect)
+        wantsLayer = true
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        needsDisplay = true
+        updateBackgroundColor()
+    }
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        needsDisplay = true
+        updateBackgroundColor()
+    }
+
+    override func updateLayer() {
+        updateBackgroundColor()
+    }
+
+    func updateBackgroundColor() {
+        let isDark = effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+        layer?.isOpaque = true
+        layer?.backgroundColor = SolidWindowPalette.settingsWindowBackgroundNSColor(isDark: isDark).cgColor
     }
 }
 

@@ -108,6 +108,11 @@ enum AboutSettingsRegression {
                 try await Task.sleep(for: .milliseconds(350))
 
                 let content = window.contentView!
+                precondition(window.isOpaque, "Settings window must be opaque to prevent partial dirty-rect compositing glitches")
+                precondition(content.isOpaque && content.layer?.isOpaque == true && content.layer?.backgroundColor?.alpha == 1,
+                             "Settings root backing view must paint an opaque solid layer")
+                precondition(content.subviews.count == 1,
+                             "Idle Settings window must not stack extra full-window backdrop or toast overlays (subviews: \(content.subviews.count))")
                 let downloadingButtons = allPushButtons(in: content)
                 let cancelTitle = NSLocalizedString("取消下载", comment: "")
                 let downloadTitle = NSLocalizedString("下载更新", comment: "")

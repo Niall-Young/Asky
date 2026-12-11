@@ -614,6 +614,21 @@ enum SolidWindowPalette {
         scheme == .dark ? gray(0x17) : gray(0xFF)
     }
 
+    /// AppKit counterpart for the opaque Settings window and root backing layer.
+    static func settingsWindowBackgroundNSColor(isDark: Bool) -> NSColor {
+        let value: CGFloat = CGFloat(isDark ? 0x17 : 0xFF) / 255
+        return NSColor(srgbRed: value, green: value, blue: value, alpha: 1)
+    }
+
+    /// Dynamic AppKit color for `NSWindow.backgroundColor` so the Settings window stays
+    /// opaque and tracks light/dark appearance changes without a full-window SwiftUI backdrop.
+    static var settingsWindowBackgroundDynamicNSColor: NSColor {
+        NSColor(name: nil) { appearance in
+            let isDark = appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+            return settingsWindowBackgroundNSColor(isDark: isDark)
+        }
+    }
+
     /// Settings sidebar surface: unified white with the Settings canvas in light mode, subtle elevation in dark mode.
     static func sidebarBackground(_ scheme: ColorScheme) -> Color {
         scheme == .dark ? gray(0x1C) : gray(0xFF)

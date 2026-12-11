@@ -152,6 +152,7 @@ struct SettingsToastOverlay: View {
                     .shadow(color: .black.opacity(scheme == .dark ? 0.36 : 0.14), radius: 14, x: 0, y: 4)
                     .accessibilityElement(children: .combine)
                     .accessibilityIdentifier("settings-status-toast")
+                    .padding(.top, 20)
                     .padding(.bottom, 24)
                     .padding(.horizontal, 48)
                     .transition(
@@ -161,7 +162,7 @@ struct SettingsToastOverlay: View {
                     )
             }
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+        .frame(maxWidth: .infinity, alignment: .bottom)
         .allowsHitTesting(false)
         .animation(
             reduceMotion ? .easeOut(duration: 0.12) : .spring(response: 0.24, dampingFraction: 0.86),
