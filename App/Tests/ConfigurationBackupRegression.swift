@@ -1,0 +1,476 @@
+import Adapters
+import AppKit
+import Carbon.HIToolbox
+import Contracts
+import DirectActions
+import Foundation
+import LocalStore
+import ToolService
+
+@main @MainActor
+enum ConfigurationBackupRegression {
+    private struct SimulatedCommitError: Error {}
+
+    private static func require(_ condition: Bool, _ message: String) throws {
+        if !condition {
+            throw NSError(
+                domain: "ConfigurationBackupRegression",
+                code: 1,
+                userInfo: [NSLocalizedDescriptionKey: message]
+            )
+        }
+    }
+
+    static func main() {
+        let application = NSApplication.shared
+        application.setActivationPolicy(.accessory)
+        Task { @MainActor in
+            do {
+                try await run()
+                print("ConfigurationBackup native regression passed")
+                exit(0)
+            } catch {
+                fputs("ConfigurationBackup regression failed: \(error)\n", stderr)
+                exit(1)
+            }
+        }
+        application.run()
+    }
+
+    private static func run() async throws {
+        let baseTemp = FileManager.default.temporaryDirectory.appendingPathComponent("Asky-backup-\(UUID().uuidString)", isDirectory: true)
+        let sourceRoot = baseTemp.appendingPathComponent("source", isDirectory: true)
+        let targetRoot = baseTemp.appendingPathComponent("target", isDirectory: true)
+        let mergeRoot = baseTemp.appendingPathComponent("merge", isDirectory: true)
+        let minimalRoot = baseTemp.appendingPathComponent("minimal", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: baseTemp) }
+
+        // 0. Default export filename format
+        let fixedDate = ISO8601DateFormatter().date(from: "2026-12-11T10:00:00Z")!
+        let defaultName = ConfigurationBackupCodec.defaultExportFileName(date: fixedDate)
+        try require(defaultName.hasPrefix("Asky-Settings-2026-12-") && defaultName.hasSuffix(".json"),
+                    "default export filename must match Asky-Settings-YYYY-MM-DD.json, got \(defaultName)")
+
+        // 1. Populate rich source AppModel covering all portable settings & sensitive/machine-bound sentinels.
+        let sourceApp = try AppModel(root: sourceRoot)
+        let sourceBookmarkSentinel = Data("SOURCE-CHROME-BOOKMARK-BINARY-SECRET".utf8)
+        let sourceBookmarkBase64 = sourceBookmarkSentinel.base64EncodedString()
+
+        var srcSettings = AppSettings()
+        srcSettings.enabledSources = [.calendar, .notes, .memory]
+        srcSettings.fileScopes = ["/Users/example/Workspace", "/Users/example/Documents"]
+        srcSettings.excludedDirectories = ["Library", ".git", "DerivedData"]
+        srcSettings.notesFolders = [NotesFolder(account: "iCloud", folder: "Work", folderID: "folder-1")]
+        srcSettings.chromeBookmarkFolderAccess = sourceBookmarkSentinel
+        srcSettings.clipboardEnabled = false
+        srcSettings.conversationRetention = .sevenDays
+        srcSettings.clipboardRetention = .oneDay
+        srcSettings.clipboardExcludedApps = ["com.1password.1password", "com.example.secret"]
+        srcSettings.terminalApplicationID = "com.googlecode.iterm2"
+        srcSettings.terminalWorkingDirectory = "/Users/example/Workspace"
+        srcSettings.terminalKeyword = "$"
+        srcSettings.memoryExtractionPaused = true
+        srcSettings.backgroundAI = true
+        srcSettings.webSearchEnabled = false
+        srcSettings.proactiveReminders = true
+        srcSettings.advisorReadsMessages = true
+        srcSettings.messagesLookbackDays = 7
+        srcSettings.approvalMode = .fullAccess
+        srcSettings.agentPromptStyle = .rigorous
+        srcSettings.agentCustomInstructions = "Prefer concise bullet points."
+        srcSettings.generatedFilesDirectory = "~/Documents/AskyExports"
+        sourceApp.settings = srcSettings
+
+        var srcPrefs = SettingsPreferences()
+        srcPrefs.folderBackspaceBehavior = .exitNavigation
+        srcPrefs.launcherWindowMode = .expanded
+        srcPrefs.defaultCurrencyCode = "USD"
+        srcPrefs.defaultTimeZoneIdentifier = "Asia/Tokyo"
+        srcPrefs.useNumberGroupingSeparator = true
+        srcPrefs.brandColor = BrandColor.blue.rawValue
+        srcPrefs.appearance = "dark"
+        srcPrefs.showMenuBarIcon = false
+        srcPrefs.showDockIcon = true
+        srcPrefs.hasInitializedLoginItem = true
+        srcPrefs.liquidGlass = false
+        srcPrefs.automaticUpdates = false
+        srcPrefs.language = .english
+        srcPrefs.hotKeyCode = UInt32(kVK_ANSI_K)
+        srcPrefs.hotKeyModifiers = UInt32(cmdKey | shiftKey)
+        srcPrefs.hotKeyLabel = "⇧⌘ K"
+        srcPrefs.aliases = [
+            LauncherAlias(id: UUID(uuidString: "11111111-1111-1111-1111-111111111111")!, alias: "sf", kind: "app", target: "/Applications/Safari.app"),
+        ]
+        srcPrefs.quicklinks = [
+            Quicklink(
+                id: UUID(uuidString: "22222222-2222-2222-2222-222222222222")!,
+                name: "GitHub Search",
+                template: "https://github.com/search?q={query}",
+                keyword: "gh"
+            ),
+        ]
+        srcPrefs.commandKeywords = ["go": "gg", "ai": "ask"]
+        srcPrefs.disabledBuiltInCommands = ["bd", "wb"]
+        srcPrefs.disabledSearchCommands = ["tabs"]
+        srcPrefs.clipboardCommandKeywords = ["text": "tx"]
+        srcPrefs.disabledClipboardCommands = ["video"]
+        srcPrefs.windowManagementEnabled = true
+        srcPrefs.windowManagementShowInLauncher = false
+        srcPrefs.windowGap = 8
+        srcPrefs.windowCycleMode = .sizes
+        srcPrefs.windowWrapsDisplays = false
+        srcPrefs.windowKeepsProportions = false
+        srcPrefs.windowCommandHotKeys = [
+            WindowTilingCommandID.leftHalf.rawValue: LauncherActionShortcut(code: UInt32(kVK_LeftArrow), modifiers: UInt32(optionKey | controlKey), label: "⌃⌥ ←"),
+        ]
+        srcPrefs.disabledWindowCommands = [WindowTilingCommandID.rightHalf.rawValue]
+        srcPrefs.windowCommandAliases = [WindowTilingCommandID.maximize.rawValue: "full"]
+        srcPrefs.snippetAutoExpandEnabled = true
+        let roomID = UUID(uuidString: "33333333-3333-3333-3333-333333333333")!
+        srcPrefs.windowRooms = [
+            WindowRoom(
+                id: roomID,
+                name: "Coding",
+                iconSymbol: "laptopcomputer",
+                items: [
+                    WindowRoomItem(
+                        bundleIdentifier: "com.apple.Terminal",
+                        applicationName: "Terminal",
+                        placement: .preset(.leftHalf)
+                    ),
+                ],
+                hotKey: WindowShortcutSpec(code: UInt32(kVK_ANSI_1), modifiers: UInt32(optionKey | controlKey), label: "⌃⌥ 1")
+            ),
+        ]
+        srcPrefs.systemActionsEnabled = false
+        srcPrefs.disabledSystemActions = [SystemActionID.emptyTrash.rawValue]
+        srcPrefs.systemActionAliases = [SystemActionID.darkMode.rawValue: "dm"]
+        srcPrefs.quickActionsEnabled = true
+        srcPrefs.quickActionsHotKey = LauncherActionShortcut(code: UInt32(kVK_ANSI_Q), modifiers: UInt32(optionKey | shiftKey), label: "⌥⇧ Q")
+        srcPrefs.quickActionsAllowClipboardFallback = true
+        srcPrefs.disabledBuiltInQuickActions = [QuickActionCatalog.explainID]
+        srcPrefs.customQuickActions = [
+            QuickActionDefinition(
+                id: "custom-qa-1",
+                title: "Translate to JP",
+                promptTemplate: "Translate into Japanese:\n{{selection}}",
+                sfSymbol: "globe",
+                keywords: ["jp"]
+            ),
+        ]
+        sourceApp.preferences = srcPrefs
+
+        let snippet1 = Snippet(
+            id: "snip-1",
+            name: "Signature",
+            content: "Best regards,\nNiall ({date:yyyy-MM-dd})",
+            keyword: ";sig",
+            enabled: true,
+            createdAt: fixedDate,
+            updatedAt: fixedDate
+        )
+        sourceApp.upsertSnippet(snippet1)
+
+        let profile1 = ModelProfile(
+            id: "prof-openai",
+            provider: "openai",
+            configuration: ModelConfiguration(
+                baseURL: URL(string: "https://user:supersecret@api.openai.com/v1")!,
+                modelName: "gpt-4.1",
+                credentialRef: "model-api-key.prof-openai",
+                capabilities: ModelCapabilities(text: .available, image: .available, tools: .available),
+                reasoningEffort: .medium
+            )
+        )
+        let profile2 = ModelProfile(
+            id: "prof-claude",
+            provider: "anthropic",
+            configuration: ModelConfiguration(
+                baseURL: URL(string: "https://api.anthropic.com/v1")!,
+                modelName: "claude-sonnet-4",
+                credentialRef: "model-api-key",
+                capabilities: ModelCapabilities(text: .available, image: .unavailable, tools: .available),
+                reasoningEffort: .high
+            )
+        )
+        sourceApp.modelProfileCatalog = ModelProfileCatalog(profiles: [profile1, profile2], activeID: profile1.id)
+
+        // 2. Export JSON and assert schema, readability, zero Keychain secrets, and zero bookmark leakage.
+        let exportedData = try ConfigurationBackupService.exportData(from: sourceApp, exportedAt: fixedDate, appVersion: "1.2.3")
+        let exportedText = String(decoding: exportedData, as: UTF8.self)
+        try require(exportedText.contains("\"schemaVersion\" : 1"), "exported JSON must include schemaVersion: 1")
+        try require(exportedText.contains("\"appVersion\" : \"1.2.3\""), "exported JSON must include appVersion")
+        try require(exportedText.contains("\"exportedAt\" : \"2026-12-11T10:00:00Z\""), "exported JSON must include ISO8601 exportedAt")
+        try require(!exportedText.contains("chromeBookmarkFolderAccess"), "chromeBookmarkFolderAccess key must never be exported")
+        try require(!exportedText.contains(sourceBookmarkBase64), "chromeBookmarkFolderAccess bytes must never be exported")
+        try require(!exportedText.contains("credentialRef"), "credentialRef must never be exported")
+        try require(!exportedText.contains("model-api-key"), "Keychain account token must never be exported")
+        try require(!exportedText.contains("supersecret"), "URL credentials must be stripped on export")
+        try require(exportedText.contains("https://api.openai.com/v1"), "sanitized baseURL must be preserved")
+
+        // 3. Preview & replace-import into target AppModel with its own local bookmark + legacy credentialRef.
+        let targetApp = try AppModel(root: targetRoot)
+        let localBookmarkSentinel = Data("TARGET-LOCAL-BOOKMARK-DO-NOT-CLEAR".utf8)
+        targetApp.settings.chromeBookmarkFolderAccess = localBookmarkSentinel
+        targetApp.preferences.hasInitializedLoginItem = false
+        targetApp.modelProfileCatalog = ModelProfileCatalog(
+            profiles: [
+                ModelProfile(
+                    id: "prof-claude",
+                    provider: "anthropic",
+                    configuration: ModelConfiguration(
+                        baseURL: URL(string: "https://old.example.com/v1")!,
+                        modelName: "old-claude",
+                        credentialRef: "model-api-key"
+                    )
+                ),
+            ],
+            activeID: "prof-claude"
+        )
+
+        var importedHookFired = 0
+        var snippetsHookFired = 0
+        var settingsHookFired = 0
+        var menuBarVisibilityEvents: [Bool] = []
+        var dockVisibilityEvents: [Bool] = []
+        targetApp.onConfigurationImported = { importedHookFired += 1 }
+        targetApp.onSnippetsConfigChange = { snippetsHookFired += 1 }
+        targetApp.onSettingsChange = { settingsHookFired += 1 }
+        targetApp.onMenuBarIconVisibilityChange = { menuBarVisibilityEvents.append($0) }
+        targetApp.onDockIconVisibilityChange = { dockVisibilityEvents.append($0) }
+
+        let preview = try ConfigurationBackupService.previewImport(
+            from: exportedData,
+            sourceFileName: "Asky-Settings-2026-12-11.json",
+            currentApp: targetApp
+        )
+        try require(preview.summaryItems.count == 8, "preview must list all configuration categories")
+        try require(preview.languageWillChange, "preview must detect language change from system to english")
+
+        let replaceResult = try ConfigurationBackupService.applyImport(preview.backup, mode: .replace, into: targetApp)
+        try require(replaceResult.mode == .replace, "result must report replace mode")
+        try require(replaceResult.languageChanged, "result must report language change")
+        try require(replaceResult.rollbackSnapshotURL != nil, "rollback snapshot file must be created")
+        if let snapshotURL = replaceResult.rollbackSnapshotURL {
+            let snapshotText = try String(contentsOf: snapshotURL, encoding: .utf8)
+            try require(!snapshotText.contains(localBookmarkSentinel.base64EncodedString()),
+                        "rollback snapshot must not leak local bookmark bytes")
+            try require(!snapshotText.contains("model-api-key"),
+                        "rollback snapshot must not leak credentialRef")
+        }
+
+        try require(importedHookFired == 1, "onConfigurationImported must fire once")
+        try require(snippetsHookFired >= 1, "onSnippetsConfigChange must fire")
+        try require(settingsHookFired >= 1, "onSettingsChange must fire")
+        try require(menuBarVisibilityEvents.last == false, "menu bar visibility hook must update")
+        try require(dockVisibilityEvents.last == true, "dock visibility hook must update")
+        try require(BrandTheme.shared.color == .blue, "brand color runtime theme must update immediately")
+
+        // Verify local machine-bound data preserved while portable fields round-tripped identically.
+        try require(targetApp.settings.chromeBookmarkFolderAccess == localBookmarkSentinel,
+                    "local chromeBookmarkFolderAccess must be preserved on import")
+        try require(targetApp.preferences.hasInitializedLoginItem == false,
+                    "local hasInitializedLoginItem must be preserved on import")
+        try require(targetApp.settings.enabledSources == srcSettings.enabledSources, "enabledSources mismatch")
+        try require(targetApp.settings.terminalKeyword == "$", "terminalKeyword mismatch")
+        try require(targetApp.settings.agentPromptStyle == .rigorous, "agentPromptStyle mismatch")
+        try require(targetApp.settings.agentCustomInstructions == "Prefer concise bullet points.", "custom instructions mismatch")
+        try require(targetApp.preferences.appearance == "dark", "appearance mismatch")
+        try require(targetApp.preferences.launcherWindowMode == .expanded, "launcherWindowMode mismatch")
+        try require(targetApp.preferences.hotKeyCode == srcPrefs.hotKeyCode && targetApp.preferences.hotKeyLabel == "⇧⌘ K", "hotkey mismatch")
+        try require(targetApp.preferences.aliases == srcPrefs.aliases, "aliases mismatch")
+        try require(targetApp.preferences.quicklinks == srcPrefs.quicklinks, "quicklinks mismatch")
+        try require(targetApp.preferences.windowRooms == srcPrefs.windowRooms, "windowRooms mismatch")
+        try require(targetApp.preferences.systemActionsEnabled == false && targetApp.preferences.systemActionAliases == srcPrefs.systemActionAliases, "system actions mismatch")
+        try require(targetApp.preferences.quickActionsHotKey == srcPrefs.quickActionsHotKey && targetApp.preferences.customQuickActions == srcPrefs.customQuickActions, "quick actions mismatch")
+        try require(targetApp.snippets.count == 1 && targetApp.snippets[0].name == "Signature" && targetApp.snippets[0].keyword == ";sig", "snippets mismatch")
+        try require(targetApp.modelProfileCatalog.profiles.count == 2, "model profiles count mismatch")
+        try require(targetApp.modelProfileCatalog.activeID == "prof-openai", "active model profile ID mismatch")
+        let importedClaude = targetApp.modelProfileCatalog.profiles.first { $0.id == "prof-claude" }
+        try require(importedClaude?.configuration.credentialRef == "model-api-key",
+                    "existing local credentialRef must be preserved for matching profile ID")
+        let importedOpenAI = targetApp.modelProfileCatalog.profiles.first { $0.id == "prof-openai" }
+        try require(importedOpenAI?.configuration.credentialRef == ModelSettings.keyAccount(forProfileID: "prof-openai"),
+                    "new imported profile must bind to deterministic Keychain account ref")
+
+        // Verify persistence across AppModel restart.
+        let reopenedTarget = try AppModel(root: targetRoot)
+        try require(reopenedTarget.settings.chromeBookmarkFolderAccess == localBookmarkSentinel, "bookmark must persist across restart")
+        try require(reopenedTarget.preferences.quicklinks == srcPrefs.quicklinks, "quicklinks must persist across restart")
+        try require(reopenedTarget.preferences.windowRooms == srcPrefs.windowRooms, "rooms must persist across restart")
+        try require(reopenedTarget.preferences.customQuickActions == srcPrefs.customQuickActions, "quick actions must persist across restart")
+        try require(reopenedTarget.snippets.count == 1 && reopenedTarget.snippets[0].id == "snip-1", "snippets must persist across restart")
+        try require(reopenedTarget.modelProfileCatalog.activeID == "prof-openai", "model profiles must persist across restart")
+
+        // 4. Verify crafted JSON injecting chromeBookmarkFolderAccess still never overwrites local bookmark.
+        var craftedDict = try JSONSerialization.jsonObject(with: exportedData) as! [String: Any]
+        var craftedAppSettings = craftedDict["appSettings"] as! [String: Any]
+        craftedAppSettings["chromeBookmarkFolderAccess"] = Data("ATTACKER-BOOKMARK".utf8).base64EncodedString()
+        craftedDict["appSettings"] = craftedAppSettings
+        let craftedData = try JSONSerialization.data(withJSONObject: craftedDict)
+        let craftedBackup = try ConfigurationBackupCodec.decodeAndValidate(craftedData)
+        _ = try ConfigurationBackupService.applyImport(craftedBackup, mode: .replace, into: reopenedTarget)
+        try require(reopenedTarget.settings.chromeBookmarkFolderAccess == localBookmarkSentinel,
+                    "injected chromeBookmarkFolderAccess in JSON must be ignored")
+
+        // 5. Merge mode keeps local-only items while merging incoming items and resolving snippet keyword collisions.
+        let mergeApp = try AppModel(root: mergeRoot)
+        let localQuicklink = Quicklink(name: "Local Link", template: "https://local.example.com", keyword: "loc")
+        let localRoom = WindowRoom(name: "Local Room", items: [])
+        let localAction = QuickActionDefinition(id: "local-qa", title: "Local QA", promptTemplate: "Local: {{selection}}")
+        mergeApp.preferences.quicklinks = [localQuicklink]
+        mergeApp.preferences.windowRooms = [localRoom]
+        mergeApp.preferences.customQuickActions = [localAction]
+        mergeApp.upsertSnippet(Snippet(id: "local-snip", name: "Local Sig", content: "Local", keyword: ";sig"))
+        mergeApp.modelProfileCatalog = ModelProfileCatalog(
+            profiles: [
+                ModelProfile(
+                    id: "local-prof",
+                    provider: "custom",
+                    configuration: ModelConfiguration(
+                        baseURL: URL(string: "https://local.llm.example.com/v1")!,
+                        modelName: "local-model",
+                        credentialRef: "model-api-key.local-prof"
+                    )
+                ),
+            ],
+            activeID: "local-prof"
+        )
+
+        _ = try ConfigurationBackupService.applyImport(preview.backup, mode: .merge, into: mergeApp)
+        try require(mergeApp.preferences.quicklinks.count == 2, "merge mode must keep local quicklink and add imported quicklink")
+        try require(mergeApp.preferences.windowRooms.count == 2, "merge mode must keep local room and add imported room")
+        try require(mergeApp.preferences.customQuickActions.count == 2, "merge mode must keep local quick action and add imported action")
+        try require(mergeApp.snippets.count == 2, "merge mode must keep local snippet and add imported snippet")
+        let mergedLocalSnip = mergeApp.snippets.first { $0.id == "local-snip" }
+        try require(mergedLocalSnip?.keyword == "", "merge mode must clear colliding keyword on older snippet")
+        try require(mergeApp.modelProfileCatalog.profiles.count == 3, "merge mode must keep local model profile and add imported ones")
+        try require(mergeApp.modelProfileCatalog.activeID == "local-prof", "merge mode must retain existing local active model profile")
+
+        // 6. Backward compatibility with minimal older backup missing newer optional fields.
+        let minimalJSON = """
+        {
+          "schemaVersion": 1,
+          "appSettings": {
+            "clipboardEnabled": false
+          },
+          "preferences": {
+            "appearance": "light",
+            "brandColor": "green"
+          }
+        }
+        """
+        let minimalApp = try AppModel(root: minimalRoot)
+        let minimalPreview = try ConfigurationBackupService.previewImport(
+            from: Data(minimalJSON.utf8),
+            sourceFileName: "legacy-minimal.json",
+            currentApp: minimalApp
+        )
+        _ = try ConfigurationBackupService.applyImport(minimalPreview.backup, mode: .replace, into: minimalApp)
+        try require(minimalApp.settings.clipboardEnabled == false, "minimal backup clipboardEnabled must apply")
+        try require(minimalApp.preferences.appearance == "light", "minimal backup appearance must apply")
+        try require(minimalApp.preferences.brandColor == BrandColor.green.rawValue, "minimal backup brandColor must apply")
+        try require(minimalApp.snippets.isEmpty && minimalApp.modelProfileCatalog.profiles.isEmpty, "missing optional sections must default empty")
+
+        // 7. Rejection tests: malformed JSON, missing structure, unsupported schemaVersion, invalid fields, zero mutation.
+        let snapshotSettingsBeforeErrors = minimalApp.settings
+        let snapshotPrefsBeforeErrors = minimalApp.preferences
+
+        func assertRejects(_ data: Data, _ label: String, verify: (ConfigurationBackupError) -> Bool) throws {
+            do {
+                _ = try ConfigurationBackupCodec.decodeAndValidate(data)
+                throw NSError(domain: "ConfigurationBackupRegression", code: 2, userInfo: [NSLocalizedDescriptionKey: "Expected rejection for \(label)"])
+            } catch let error as ConfigurationBackupError {
+                try require(verify(error), "Unexpected error \(error) for \(label)")
+            }
+        }
+
+        try assertRejects(Data(), "empty file") { $0 == .emptyFile }
+        try assertRejects(Data(repeating: 0x20, count: AskyConfigurationBackup.maxImportFileBytes + 1), "oversized file") {
+            if case .fileTooLarge = $0 { return true }; return false
+        }
+        try assertRejects(Data("{corrupted".utf8), "corrupted JSON") { $0 == .malformedJSON }
+        try assertRejects(Data("[]".utf8), "non-object root") { $0 == .malformedJSON }
+        try assertRejects(Data(#"{"appSettings":{},"preferences":{}}"#.utf8), "missing schemaVersion") {
+            $0 == .missingRequiredField("schemaVersion")
+        }
+        try assertRejects(Data(#"{"schemaVersion":true,"appSettings":{},"preferences":{}}"#.utf8), "boolean schemaVersion") {
+            $0 == .missingRequiredField("schemaVersion")
+        }
+        try assertRejects(Data(#"{"schemaVersion":0,"appSettings":{},"preferences":{}}"#.utf8), "zero schemaVersion") {
+            $0 == .invalidSchemaVersion(0)
+        }
+        try assertRejects(Data(#"{"schemaVersion":99,"appSettings":{},"preferences":{}}"#.utf8), "future schemaVersion") {
+            $0 == .unsupportedSchemaVersion(found: 99, supported: 1)
+        }
+        try assertRejects(Data(#"{"schemaVersion":1,"preferences":{}}"#.utf8), "missing appSettings") {
+            $0 == .missingRequiredField("appSettings")
+        }
+        try assertRejects(Data(#"{"schemaVersion":1,"appSettings":{}}"#.utf8), "missing preferences") {
+            $0 == .missingRequiredField("preferences")
+        }
+        try assertRejects(Data(#"{"schemaVersion":1,"appSettings":{},"preferences":{"appearance":"neon"}}"#.utf8), "invalid appearance") {
+            $0 == .invalidValue("preferences.appearance")
+        }
+        try assertRejects(Data(#"{"schemaVersion":1,"appSettings":{"fileScopes":["/tmp/../etc/passwd"]},"preferences":{}}"#.utf8), "path traversal") {
+            $0 == .invalidValue("appSettings.fileScopes")
+        }
+        try assertRejects(Data(#"{"schemaVersion":1,"appSettings":{},"preferences":{"quicklinks":[{"name":"Bad","template":"javascript:alert(1)"}]}}"#.utf8), "blocked quicklink scheme") {
+            $0 == .invalidValue("preferences.quicklinks.template")
+        }
+        try assertRejects(Data(#"{"schemaVersion":1,"appSettings":{},"preferences":{"quicklinks":[{"name":"BadSpace","template":" javascript:alert(1)"}]}}"#.utf8), "leading-space blocked quicklink scheme") {
+            $0 == .invalidValue("preferences.quicklinks.template")
+        }
+        try assertRejects(Data(#"{"schemaVersion":1,"appSettings":{},"preferences":{"quicklinks":[{"name":"BadCred","template":"https://user:pass@example.com/search?q={query}"}]}}"#.utf8), "quicklink embedded credentials") {
+            $0 == .invalidValue("preferences.quicklinks.template")
+        }
+        try assertRejects(Data(#"{"schemaVersion":1,"appSettings":{},"preferences":{"quicklinks":[{"name":"BadPath","template":"/tmp/../etc/passwd"}]}}"#.utf8), "quicklink path traversal") {
+            $0 == .invalidValue("preferences.quicklinks.template")
+        }
+        try assertRejects(Data(#"{"schemaVersion":1,"appSettings":{},"preferences":{"windowRooms":[{"id":"33333333-3333-3333-3333-333333333333","name":"Room","iconSymbol":"rectangle.3.group","items":[{"bundleIdentifier":"com.apple.Terminal","applicationName":"Terminal","applicationPath":"/Applications/../../tmp/evil.app"}]}]}}"#.utf8), "windowRoom applicationPath traversal") {
+            $0 == .invalidValue("preferences.windowRooms.items.applicationPath")
+        }
+        let oversizedDisabled = Array(repeating: "x", count: 520).joined()
+        try assertRejects(Data("{\"schemaVersion\":1,\"appSettings\":{},\"preferences\":{\"disabledBuiltInCommands\":[\"\(oversizedDisabled)\"]}}".utf8), "overlong disabled command ID") {
+            $0 == .invalidValue("preferences.disabledBuiltInCommands")
+        }
+        try assertRejects(Data(#"{"schemaVersion":1,"appSettings":{},"preferences":{},"modelProfiles":{"profiles":[{"id":"p1","provider":"openai","baseURL":"https://user:pass@api.openai.com/v1","modelName":"gpt-4"}]}}"#.utf8), "model baseURL credentials") {
+            $0 == .invalidValue("modelProfiles.baseURL")
+        }
+        try assertRejects(Data(#"{"schemaVersion":1,"appSettings":{},"preferences":{},"modelProfiles":{"profiles":[],"activeID":"missing"}}"#.utf8), "dangling activeID") {
+            $0 == .invalidValue("modelProfiles.activeID")
+        }
+        try require(minimalApp.settings == snapshotSettingsBeforeErrors && minimalApp.preferences == snapshotPrefsBeforeErrors,
+                    "rejected files must leave existing configuration untouched")
+
+        // 8. Atomic rollback when SQLite commit fails.
+        do {
+            _ = try ConfigurationBackupService.applyImport(preview.backup, mode: .replace, into: minimalApp) {
+                throw SimulatedCommitError()
+            }
+            throw NSError(domain: "ConfigurationBackupRegression", code: 3, userInfo: [NSLocalizedDescriptionKey: "Expected commit failure"])
+        } catch let error as ConfigurationBackupError {
+            guard case .persistenceFailed = error else {
+                throw NSError(domain: "ConfigurationBackupRegression", code: 4, userInfo: [NSLocalizedDescriptionKey: "Unexpected error \(error)"])
+            }
+        }
+        try require(minimalApp.settings == snapshotSettingsBeforeErrors && minimalApp.preferences == snapshotPrefsBeforeErrors,
+                    "failed commit must leave in-memory state rolled back")
+        let reopenedAfterRollback = try AppModel(root: minimalRoot)
+        try require(reopenedAfterRollback.settings == snapshotSettingsBeforeErrors && reopenedAfterRollback.preferences == snapshotPrefsBeforeErrors,
+                    "failed commit must leave SQLite state rolled back")
+
+        // 9. SettingsSearchIndex discovers the Configuration Backup section.
+        let zhSearch = SettingsSearchIndex.search("导出配置", app: reopenedTarget)
+        try require(zhSearch.contains { $0.id == "general-backup" }, "Chinese search must find general-backup")
+        let enSearch = SettingsSearchIndex.search("backup", app: reopenedTarget)
+        try require(enSearch.contains { $0.id == "general-backup" }, "English search must find general-backup")
+
+        await sourceApp.shutdown()
+        await targetApp.shutdown()
+        await reopenedTarget.shutdown()
+        await mergeApp.shutdown()
+        await minimalApp.shutdown()
+        await reopenedAfterRollback.shutdown()
+    }
+}

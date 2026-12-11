@@ -38,6 +38,38 @@ func tempRoot() -> URL {
         #expect(s.setting("k") == nil)
     }
 
+    @Test func replaceSettingsIsAtomicAndRollsBackOnFailure() throws {
+        let s = try LocalStore(inMemoryWithRoot: tempRoot())
+        s.setSetting("k1", "orig1")
+        s.setSetting("k2", "orig2")
+        let revBefore = s.settingsRevision
+
+        struct SimulatedFailure: Error {}
+        #expect(throws: SimulatedFailure.self) {
+            try s.replaceSettings([
+                ("k1", "new1"),
+                ("k2", nil),
+                ("k3", "new3"),
+            ]) {
+                throw SimulatedFailure()
+            }
+        }
+        #expect(s.setting("k1") == "orig1")
+        #expect(s.setting("k2") == "orig2")
+        #expect(s.setting("k3") == nil)
+        #expect(s.settingsRevision == revBefore)
+
+        try s.replaceSettings([
+            ("k1", "updated1"),
+            ("k2", nil),
+            ("k3", "added3"),
+        ])
+        #expect(s.setting("k1") == "updated1")
+        #expect(s.setting("k2") == nil)
+        #expect(s.setting("k3") == "added3")
+        #expect(s.settingsRevision == revBefore &+ 1)
+    }
+
     @Test func clipboardCleanupExpiresLegacyPinnedAndRespectsBudget() throws {
         let s = try LocalStore(inMemoryWithRoot: tempRoot())
         let c = ClipboardStore(s)

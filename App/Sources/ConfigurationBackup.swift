@@ -1,0 +1,1085 @@
+import Adapters
+import AgentHost
+import Contracts
+import DirectActions
+import Foundation
+import LocalStore
+import Router
+import ToolService
+
+/// Portable, non-secret projection of `AppSettings`.
+/// Intentionally omits machine-bound security-scoped bookmarks (`chromeBookmarkFolderAccess`).
+struct BackupAppSettings: Codable, Equatable, Sendable {
+    var enabledSources: Set<DataSourceID>
+    var fileScopes: [String]
+    var excludedDirectories: [String]
+    var notesFolders: [NotesFolder]
+    var clipboardEnabled: Bool
+    var conversationRetentionDays: Int?
+    var clipboardRetentionHours: Int?
+    var clipboardExcludedApps: [String]
+    var terminalApplicationID: String?
+    var terminalWorkingDirectory: String
+    var terminalKeyword: String?
+    var memoryExtractionPaused: Bool
+    var backgroundAI: Bool
+    var webSearchEnabled: Bool?
+    var proactiveReminders: Bool
+    var advisorReadsMessages: Bool?
+    var messagesLookbackDays: Int?
+    var approvalMode: ApprovalMode?
+    var agentPromptStyleID: String?
+    var agentCustomInstructions: String?
+    var agentSystemPrompt: String?
+    var generatedFilesDirectory: String?
+
+    init(from settings: AppSettings) {
+        enabledSources = settings.enabledSources
+        fileScopes = settings.fileScopes
+        excludedDirectories = settings.excludedDirectories
+        notesFolders = settings.notesFolders
+        clipboardEnabled = settings.clipboardEnabled
+        conversationRetentionDays = settings.conversationRetentionDays
+        clipboardRetentionHours = settings.clipboardRetentionHours
+        clipboardExcludedApps = settings.clipboardExcludedApps
+        terminalApplicationID = settings.terminalApplicationID
+        terminalWorkingDirectory = settings.terminalWorkingDirectory
+        terminalKeyword = settings.terminalKeyword
+        memoryExtractionPaused = settings.memoryExtractionPaused
+        backgroundAI = settings.backgroundAI
+        webSearchEnabled = settings.webSearchEnabled
+        proactiveReminders = settings.proactiveReminders
+        advisorReadsMessages = settings.advisorReadsMessages
+        messagesLookbackDays = settings.messagesLookbackDays
+        approvalMode = settings.approvalMode
+        agentPromptStyleID = settings.agentPromptStyleID
+        agentCustomInstructions = settings.agentCustomInstructions
+        agentSystemPrompt = settings.agentSystemPrompt
+        generatedFilesDirectory = settings.generatedFilesDirectory
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        let d = AppSettings()
+        enabledSources = try c.decodeIfPresent(Set<DataSourceID>.self, forKey: .enabledSources) ?? d.enabledSources
+        fileScopes = try c.decodeIfPresent([String].self, forKey: .fileScopes) ?? d.fileScopes
+        excludedDirectories = try c.decodeIfPresent([String].self, forKey: .excludedDirectories) ?? d.excludedDirectories
+        notesFolders = try c.decodeIfPresent([NotesFolder].self, forKey: .notesFolders) ?? d.notesFolders
+        clipboardEnabled = try c.decodeIfPresent(Bool.self, forKey: .clipboardEnabled) ?? d.clipboardEnabled
+        conversationRetentionDays = try c.decodeIfPresent(Int.self, forKey: .conversationRetentionDays)
+        clipboardRetentionHours = try c.decodeIfPresent(Int.self, forKey: .clipboardRetentionHours)
+        clipboardExcludedApps = try c.decodeIfPresent([String].self, forKey: .clipboardExcludedApps) ?? d.clipboardExcludedApps
+        terminalApplicationID = try c.decodeIfPresent(String.self, forKey: .terminalApplicationID)
+        terminalWorkingDirectory = try c.decodeIfPresent(String.self, forKey: .terminalWorkingDirectory) ?? d.terminalWorkingDirectory
+        terminalKeyword = try c.decodeIfPresent(String.self, forKey: .terminalKeyword)
+        memoryExtractionPaused = try c.decodeIfPresent(Bool.self, forKey: .memoryExtractionPaused) ?? d.memoryExtractionPaused
+        backgroundAI = try c.decodeIfPresent(Bool.self, forKey: .backgroundAI) ?? d.backgroundAI
+        webSearchEnabled = try c.decodeIfPresent(Bool.self, forKey: .webSearchEnabled)
+        proactiveReminders = try c.decodeIfPresent(Bool.self, forKey: .proactiveReminders) ?? d.proactiveReminders
+        advisorReadsMessages = try c.decodeIfPresent(Bool.self, forKey: .advisorReadsMessages)
+        messagesLookbackDays = try c.decodeIfPresent(Int.self, forKey: .messagesLookbackDays)
+        approvalMode = try c.decodeIfPresent(ApprovalMode.self, forKey: .approvalMode)
+        agentPromptStyleID = try c.decodeIfPresent(String.self, forKey: .agentPromptStyleID)
+        agentCustomInstructions = try c.decodeIfPresent(String.self, forKey: .agentCustomInstructions)
+        agentSystemPrompt = try c.decodeIfPresent(String.self, forKey: .agentSystemPrompt)
+        generatedFilesDirectory = try c.decodeIfPresent(String.self, forKey: .generatedFilesDirectory)
+    }
+
+    func toAppSettings(preservingLocalBookmarkAccess localBookmarkAccess: Data?) -> AppSettings {
+        var result = AppSettings()
+        result.enabledSources = enabledSources
+        result.fileScopes = fileScopes
+        result.excludedDirectories = excludedDirectories
+        result.notesFolders = notesFolders
+        result.chromeBookmarkFolderAccess = localBookmarkAccess
+        result.clipboardEnabled = clipboardEnabled
+        result.conversationRetentionDays = conversationRetentionDays
+        result.clipboardRetentionHours = clipboardRetentionHours
+        result.clipboardExcludedApps = clipboardExcludedApps
+        result.terminalApplicationID = terminalApplicationID
+        result.terminalWorkingDirectory = terminalWorkingDirectory
+        result.terminalKeyword = terminalKeyword
+        result.memoryExtractionPaused = memoryExtractionPaused
+        result.backgroundAI = backgroundAI
+        result.webSearchEnabled = webSearchEnabled
+        result.proactiveReminders = proactiveReminders
+        result.advisorReadsMessages = advisorReadsMessages
+        result.messagesLookbackDays = messagesLookbackDays
+        result.approvalMode = approvalMode
+        result.agentPromptStyleID = agentPromptStyleID
+        result.agentCustomInstructions = agentCustomInstructions
+        result.agentSystemPrompt = agentSystemPrompt
+        result.generatedFilesDirectory = generatedFilesDirectory
+        return result
+    }
+}
+
+/// Non-secret model service metadata. Never contains Keychain API keys or credential account tokens.
+struct BackupModelProfile: Codable, Equatable, Identifiable, Sendable {
+    var id: String
+    var provider: String
+    var baseURL: String
+    var modelName: String
+    var reasoningEffort: ReasoningEffort?
+    var capabilities: ModelCapabilities
+
+    init(
+        id: String,
+        provider: String,
+        baseURL: String,
+        modelName: String,
+        reasoningEffort: ReasoningEffort? = nil,
+        capabilities: ModelCapabilities = .init()
+    ) {
+        self.id = id
+        self.provider = provider
+        self.baseURL = baseURL
+        self.modelName = modelName
+        self.reasoningEffort = reasoningEffort
+        self.capabilities = capabilities
+    }
+
+    init(from profile: ModelProfile) {
+        id = profile.id
+        provider = profile.provider
+        baseURL = Self.sanitizedURLString(profile.configuration.baseURL)
+        modelName = profile.configuration.modelName
+        reasoningEffort = profile.configuration.reasoningEffort
+        capabilities = profile.configuration.capabilities
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        provider = try c.decode(String.self, forKey: .provider)
+        baseURL = try c.decode(String.self, forKey: .baseURL)
+        modelName = try c.decode(String.self, forKey: .modelName)
+        reasoningEffort = try c.decodeIfPresent(ReasoningEffort.self, forKey: .reasoningEffort)
+        capabilities = try c.decodeIfPresent(ModelCapabilities.self, forKey: .capabilities) ?? .init()
+    }
+
+    /// Strips any accidental userinfo credentials from a base URL before writing to disk.
+    static func sanitizedURLString(_ url: URL) -> String {
+        guard var components = URLComponents(url: url, resolvingAgainstBaseURL: false) else {
+            return url.absoluteString
+        }
+        components.user = nil
+        components.password = nil
+        return components.string ?? url.absoluteString
+    }
+}
+
+struct BackupModelProfileCatalog: Codable, Equatable, Sendable {
+    var profiles: [BackupModelProfile]
+    var activeID: String?
+
+    init(profiles: [BackupModelProfile] = [], activeID: String? = nil) {
+        self.profiles = profiles
+        self.activeID = activeID
+    }
+
+    init(from catalog: ModelProfileCatalog) {
+        profiles = catalog.profiles.map(BackupModelProfile.init(from:))
+        activeID = catalog.activeID
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        profiles = try c.decodeIfPresent([BackupModelProfile].self, forKey: .profiles) ?? []
+        activeID = try c.decodeIfPresent(String.self, forKey: .activeID)
+    }
+}
+
+/// Versioned, readable JSON configuration backup covering all portable non-secret Asky settings.
+struct AskyConfigurationBackup: Codable, Equatable, Sendable {
+    static let currentSchemaVersion = 1
+    static let maxImportFileBytes = 10 * 1024 * 1024
+
+    var schemaVersion: Int
+    var exportedAt: Date
+    var appVersion: String
+    var appSettings: BackupAppSettings
+    var preferences: SettingsPreferences
+    var snippets: [Snippet]
+    var modelProfiles: BackupModelProfileCatalog
+
+    init(
+        schemaVersion: Int = Self.currentSchemaVersion,
+        exportedAt: Date = Date(),
+        appVersion: String,
+        appSettings: BackupAppSettings,
+        preferences: SettingsPreferences,
+        snippets: [Snippet],
+        modelProfiles: BackupModelProfileCatalog
+    ) {
+        self.schemaVersion = schemaVersion
+        self.exportedAt = exportedAt
+        self.appVersion = appVersion
+        self.appSettings = appSettings
+        self.preferences = preferences
+        self.snippets = snippets
+        self.modelProfiles = modelProfiles
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        schemaVersion = try c.decode(Int.self, forKey: .schemaVersion)
+        exportedAt = try c.decodeIfPresent(Date.self, forKey: .exportedAt) ?? Date(timeIntervalSince1970: 0)
+        appVersion = try c.decodeIfPresent(String.self, forKey: .appVersion) ?? ""
+        appSettings = try c.decode(BackupAppSettings.self, forKey: .appSettings)
+        preferences = try c.decode(SettingsPreferences.self, forKey: .preferences)
+        snippets = try c.decodeIfPresent([Snippet].self, forKey: .snippets) ?? []
+        modelProfiles = try c.decodeIfPresent(BackupModelProfileCatalog.self, forKey: .modelProfiles) ?? BackupModelProfileCatalog()
+    }
+}
+
+enum ConfigurationImportMode: String, CaseIterable, Identifiable, Sendable {
+    case replace
+    case merge
+
+    var id: String { rawValue }
+}
+
+struct ConfigurationBackupSummaryItem: Identifiable, Equatable, Sendable {
+    let id: String
+    let title: String
+    let detail: String
+}
+
+struct ConfigurationImportPreview: Equatable, Sendable {
+    let sourceFileName: String
+    let backup: AskyConfigurationBackup
+    let summaryItems: [ConfigurationBackupSummaryItem]
+    let languageWillChange: Bool
+}
+
+struct ConfigurationImportResult: Equatable, Sendable {
+    let mode: ConfigurationImportMode
+    let languageChanged: Bool
+    let rollbackSnapshotURL: URL?
+}
+
+enum ConfigurationBackupError: LocalizedError, Equatable, Sendable {
+    case emptyFile
+    case fileTooLarge(maxMegabytes: Int)
+    case malformedJSON
+    case missingRequiredField(String)
+    case invalidSchemaVersion(Int)
+    case unsupportedSchemaVersion(found: Int, supported: Int)
+    case invalidValue(String)
+    case persistenceFailed(String)
+
+    var errorDescription: String? {
+        switch self {
+        case .emptyFile:
+            return NSLocalizedString("所选配置文件为空，无法导入", comment: "")
+        case .fileTooLarge(let maxMB):
+            return String(format: NSLocalizedString("配置文件体积超过上限（%d MB），无法导入", comment: ""), maxMB)
+        case .malformedJSON:
+            return NSLocalizedString("配置文件格式损坏，无法解析为有效 JSON", comment: "")
+        case .missingRequiredField(let field):
+            return String(format: NSLocalizedString("配置文件缺少必要字段「%@」或类型不正确", comment: ""), field)
+        case .invalidSchemaVersion(let version):
+            return String(format: NSLocalizedString("配置文件版本号无效（%d）", comment: ""), version)
+        case .unsupportedSchemaVersion(let found, let supported):
+            return String(
+                format: NSLocalizedString("配置文件版本（v%d）高于当前 Asky 支持的最高版本（v%d），请先更新 Asky", comment: ""),
+                found,
+                supported
+            )
+        case .invalidValue(let detail):
+            return String(format: NSLocalizedString("配置文件内容校验未通过：%@", comment: ""), detail)
+        case .persistenceFailed(let detail):
+            return String(format: NSLocalizedString("写入配置失败，已自动回滚至导入前状态：%@", comment: ""), detail)
+        }
+    }
+}
+
+enum ConfigurationBackupCodec {
+    private static let maxCollectionCount = 2_000
+    private static let maxShortStringLength = 512
+    private static let maxPathLength = 2_048
+    private static let maxContentLength = 65_536
+    private static let allowedAppearances: Set<String> = ["system", "light", "dark"]
+
+    static func defaultExportFileName(date: Date = Date()) -> String {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.timeZone = .current
+        formatter.dateFormat = "yyyy-MM-dd"
+        return "Asky-Settings-\(formatter.string(from: date)).json"
+    }
+
+    static func encode(_ backup: AskyConfigurationBackup) throws -> Data {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
+        encoder.dateEncodingStrategy = .iso8601
+        return try encoder.encode(backup)
+    }
+
+    static func decodeAndValidate(_ data: Data) throws -> AskyConfigurationBackup {
+        guard !data.isEmpty else { throw ConfigurationBackupError.emptyFile }
+        guard data.count <= AskyConfigurationBackup.maxImportFileBytes else {
+            throw ConfigurationBackupError.fileTooLarge(maxMegabytes: AskyConfigurationBackup.maxImportFileBytes / (1024 * 1024))
+        }
+
+        let rawObject: Any
+        do {
+            rawObject = try JSONSerialization.jsonObject(with: data, options: [])
+        } catch {
+            throw ConfigurationBackupError.malformedJSON
+        }
+        guard let root = rawObject as? [String: Any] else {
+            throw ConfigurationBackupError.malformedJSON
+        }
+
+        guard let versionNumber = root["schemaVersion"] as? NSNumber,
+              CFGetTypeID(versionNumber) != CFBooleanGetTypeID(),
+              versionNumber.doubleValue.rounded() == versionNumber.doubleValue else {
+            throw ConfigurationBackupError.missingRequiredField("schemaVersion")
+        }
+        let schemaVersion = versionNumber.intValue
+        guard schemaVersion >= 1 else {
+            throw ConfigurationBackupError.invalidSchemaVersion(schemaVersion)
+        }
+        guard schemaVersion <= AskyConfigurationBackup.currentSchemaVersion else {
+            throw ConfigurationBackupError.unsupportedSchemaVersion(
+                found: schemaVersion,
+                supported: AskyConfigurationBackup.currentSchemaVersion
+            )
+        }
+
+        guard root["appSettings"] is [String: Any] else {
+            throw ConfigurationBackupError.missingRequiredField("appSettings")
+        }
+        guard root["preferences"] is [String: Any] else {
+            throw ConfigurationBackupError.missingRequiredField("preferences")
+        }
+        if let snippetsRaw = root["snippets"], !(snippetsRaw is [Any]) {
+            throw ConfigurationBackupError.missingRequiredField("snippets")
+        }
+        if let modelsRaw = root["modelProfiles"], !(modelsRaw is [String: Any]) {
+            throw ConfigurationBackupError.missingRequiredField("modelProfiles")
+        }
+
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        let backup: AskyConfigurationBackup
+        do {
+            backup = try decoder.decode(AskyConfigurationBackup.self, from: data)
+        } catch {
+            throw ConfigurationBackupError.malformedJSON
+        }
+
+        try validate(backup)
+        return backup
+    }
+
+    static func validate(_ backup: AskyConfigurationBackup) throws {
+        try validateShortString(backup.appVersion, field: "appVersion", allowEmpty: true)
+        try validateAppSettings(backup.appSettings)
+        try validatePreferences(backup.preferences)
+        try validateSnippets(backup.snippets)
+        try validateModelProfiles(backup.modelProfiles)
+    }
+
+    private static func validateAppSettings(_ settings: BackupAppSettings) throws {
+        try validateCollectionCount(settings.fileScopes.count, field: "appSettings.fileScopes")
+        for scope in settings.fileScopes {
+            try validateSafePath(scope, field: "appSettings.fileScopes")
+        }
+
+        try validateCollectionCount(settings.excludedDirectories.count, field: "appSettings.excludedDirectories")
+        for dir in settings.excludedDirectories {
+            try validateShortString(dir, field: "appSettings.excludedDirectories", allowEmpty: false)
+        }
+
+        try validateCollectionCount(settings.notesFolders.count, field: "appSettings.notesFolders")
+        for folder in settings.notesFolders {
+            try validateShortString(folder.account, field: "appSettings.notesFolders.account", allowEmpty: false)
+            try validateShortString(folder.folder, field: "appSettings.notesFolders.folder", allowEmpty: false)
+            if let folderID = folder.folderID {
+                try validateShortString(folderID, field: "appSettings.notesFolders.folderID", allowEmpty: true)
+            }
+        }
+
+        try validateCollectionCount(settings.clipboardExcludedApps.count, field: "appSettings.clipboardExcludedApps")
+        for bundleID in settings.clipboardExcludedApps {
+            try validateShortString(bundleID, field: "appSettings.clipboardExcludedApps", allowEmpty: false)
+        }
+
+        if let terminalID = settings.terminalApplicationID {
+            try validateShortString(terminalID, field: "appSettings.terminalApplicationID", allowEmpty: true)
+        }
+        try validateSafePath(settings.terminalWorkingDirectory, field: "appSettings.terminalWorkingDirectory")
+
+        if let keyword = settings.terminalKeyword {
+            try validateShortString(keyword, field: "appSettings.terminalKeyword", allowEmpty: false)
+            guard LauncherInputState.isValidTerminalKeyword(keyword) else {
+                throw ConfigurationBackupError.invalidValue("appSettings.terminalKeyword")
+            }
+        }
+
+        if let days = settings.conversationRetentionDays, ConversationRetention(rawValue: days) == nil {
+            throw ConfigurationBackupError.invalidValue("appSettings.conversationRetentionDays")
+        }
+        if let hours = settings.clipboardRetentionHours, ClipboardRetention(rawValue: hours) == nil {
+            throw ConfigurationBackupError.invalidValue("appSettings.clipboardRetentionHours")
+        }
+        if let lookback = settings.messagesLookbackDays, !AppSettings.messagesLookbackChoices.contains(lookback) {
+            throw ConfigurationBackupError.invalidValue("appSettings.messagesLookbackDays")
+        }
+        if let styleID = settings.agentPromptStyleID, AgentPromptStyle(rawValue: styleID) == nil {
+            throw ConfigurationBackupError.invalidValue("appSettings.agentPromptStyleID")
+        }
+        if let customInstructions = settings.agentCustomInstructions {
+            try validateContentString(customInstructions, field: "appSettings.agentCustomInstructions")
+        }
+        if let legacyPrompt = settings.agentSystemPrompt {
+            try validateContentString(legacyPrompt, field: "appSettings.agentSystemPrompt")
+        }
+        if let outputDir = settings.generatedFilesDirectory,
+           !outputDir.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            try validateSafePath(outputDir, field: "appSettings.generatedFilesDirectory")
+        }
+    }
+
+    private static func validatePreferences(_ preferences: SettingsPreferences) throws {
+        guard allowedAppearances.contains(preferences.appearance) else {
+            throw ConfigurationBackupError.invalidValue("preferences.appearance")
+        }
+        guard BrandColor(rawValue: preferences.brandColor) != nil else {
+            throw ConfigurationBackupError.invalidValue("preferences.brandColor")
+        }
+        try validateShortString(preferences.provider, field: "preferences.provider", allowEmpty: false)
+        try validateShortString(preferences.hotKeyLabel, field: "preferences.hotKeyLabel", allowEmpty: false)
+        try validateShortString(preferences.windowSearchHotKeyLabel, field: "preferences.windowSearchHotKeyLabel", allowEmpty: false)
+        try validateShortString(preferences.clipboardHotKeyLabel, field: "preferences.clipboardHotKeyLabel", allowEmpty: false)
+        try validateShortString(preferences.agentHotKeyLabel, field: "preferences.agentHotKeyLabel", allowEmpty: false)
+        try validateShortString(preferences.revealInFinderHotKey.label, field: "preferences.revealInFinderHotKey.label", allowEmpty: false)
+        try validateShortString(preferences.copyPathHotKey.label, field: "preferences.copyPathHotKey.label", allowEmpty: false)
+        if let quickActionsHotKey = preferences.quickActionsHotKey {
+            try validateShortString(quickActionsHotKey.label, field: "preferences.quickActionsHotKey.label", allowEmpty: false)
+        }
+        if let menuSearchHotKey = preferences.menuSearchHotKey {
+            try validateShortString(menuSearchHotKey.label, field: "preferences.menuSearchHotKey.label", allowEmpty: false)
+        }
+
+        try validateCollectionCount(preferences.localShortcuts.count, field: "preferences.localShortcuts")
+        for (key, shortcut) in preferences.localShortcuts {
+            try validateShortString(key, field: "preferences.localShortcuts.key", allowEmpty: false)
+            try validateShortString(shortcut.label, field: "preferences.localShortcuts.label", allowEmpty: false)
+        }
+
+        try validateCollectionCount(preferences.aliases.count, field: "preferences.aliases")
+        for alias in preferences.aliases {
+            try validateShortString(alias.alias, field: "preferences.aliases.alias", allowEmpty: false)
+            try validateShortString(alias.kind, field: "preferences.aliases.kind", allowEmpty: false)
+            try validateBoundedSingleLine(alias.target, field: "preferences.aliases.target", maxLength: maxPathLength, allowEmpty: false)
+            if ["app", "folder", "file"].contains(alias.kind) {
+                try validateSafePath(alias.target, field: "preferences.aliases.target")
+            }
+        }
+
+        let quicklinkProbe = QuicklinkContext(
+            query: "query",
+            clipboard: "clipboard",
+            date: Date(timeIntervalSince1970: 1_700_000_000),
+            timeZone: TimeZone(secondsFromGMT: 0) ?? .current,
+            homeDirectory: "/Users/asky"
+        )
+        try validateCollectionCount(preferences.quicklinks.count, field: "preferences.quicklinks")
+        for quicklink in preferences.quicklinks {
+            try validateShortString(quicklink.name, field: "preferences.quicklinks.name", allowEmpty: false)
+            try validateBoundedSingleLine(quicklink.template, field: "preferences.quicklinks.template", maxLength: maxPathLength, allowEmpty: false)
+            guard case .success(let resolution) = Quicklink.resolve(template: quicklink.template, context: quicklinkProbe) else {
+                throw ConfigurationBackupError.invalidValue("preferences.quicklinks.template")
+            }
+            if let components = URLComponents(url: resolution.url, resolvingAgainstBaseURL: false),
+               components.user != nil || components.password != nil {
+                throw ConfigurationBackupError.invalidValue("preferences.quicklinks.template")
+            }
+            if let keyword = quicklink.keyword {
+                try validateShortString(keyword, field: "preferences.quicklinks.keyword", allowEmpty: false)
+                guard !keyword.contains(where: \.isWhitespace) else {
+                    throw ConfigurationBackupError.invalidValue("preferences.quicklinks.keyword")
+                }
+            }
+            if let appPath = quicklink.applicationPath {
+                try validateSafePath(appPath, field: "preferences.quicklinks.applicationPath")
+            }
+        }
+
+        try validateStringMap(preferences.commandKeywords, field: "preferences.commandKeywords")
+        try validateStringMap(preferences.clipboardCommandKeywords, field: "preferences.clipboardCommandKeywords")
+        try validateStringMap(preferences.windowCommandAliases, field: "preferences.windowCommandAliases")
+        try validateStringMap(preferences.systemActionAliases, field: "preferences.systemActionAliases")
+
+        try validateStringSet(preferences.disabledBuiltInCommands, field: "preferences.disabledBuiltInCommands")
+        try validateStringSet(preferences.disabledSearchCommands, field: "preferences.disabledSearchCommands")
+        try validateStringSet(preferences.disabledClipboardCommands, field: "preferences.disabledClipboardCommands")
+        try validateStringSet(preferences.disabledWindowCommands, field: "preferences.disabledWindowCommands")
+        try validateStringSet(preferences.disabledSystemActions, field: "preferences.disabledSystemActions")
+        try validateStringSet(preferences.disabledBuiltInQuickActions, field: "preferences.disabledBuiltInQuickActions")
+
+        try validateCollectionCount(preferences.windowCommandHotKeys.count, field: "preferences.windowCommandHotKeys")
+        for (key, shortcut) in preferences.windowCommandHotKeys {
+            try validateShortString(key, field: "preferences.windowCommandHotKeys.key", allowEmpty: false)
+            try validateShortString(shortcut.label, field: "preferences.windowCommandHotKeys.label", allowEmpty: false)
+        }
+
+        try validateCollectionCount(preferences.windowRooms.count, field: "preferences.windowRooms")
+        for room in preferences.windowRooms {
+            try validateShortString(room.name, field: "preferences.windowRooms.name", allowEmpty: false)
+            try validateShortString(room.iconSymbol, field: "preferences.windowRooms.iconSymbol", allowEmpty: false)
+            if let hotKey = room.hotKey {
+                try validateShortString(hotKey.label, field: "preferences.windowRooms.hotKey.label", allowEmpty: false)
+            }
+            guard room.items.count <= 200 else {
+                throw ConfigurationBackupError.invalidValue("preferences.windowRooms.items")
+            }
+            for item in room.items {
+                try validateShortString(item.bundleIdentifier, field: "preferences.windowRooms.items.bundleIdentifier", allowEmpty: true)
+                try validateShortString(item.applicationName, field: "preferences.windowRooms.items.applicationName", allowEmpty: true)
+                if let titleHint = item.windowTitleHint {
+                    try validateShortString(titleHint, field: "preferences.windowRooms.items.windowTitleHint", allowEmpty: true)
+                }
+                if let appPath = item.applicationPath,
+                   !appPath.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    try validateSafePath(appPath, field: "preferences.windowRooms.items.applicationPath")
+                }
+            }
+        }
+
+        try validateCollectionCount(preferences.customQuickActions.count, field: "preferences.customQuickActions")
+        var seenQuickActionIDs: Set<String> = []
+        for action in preferences.customQuickActions {
+            try validateShortString(action.id, field: "preferences.customQuickActions.id", allowEmpty: false)
+            guard seenQuickActionIDs.insert(action.id).inserted else {
+                throw ConfigurationBackupError.invalidValue("preferences.customQuickActions.id")
+            }
+            try validateShortString(action.title, field: "preferences.customQuickActions.title", allowEmpty: false)
+            try validateShortString(action.sfSymbol, field: "preferences.customQuickActions.sfSymbol", allowEmpty: false)
+            guard !action.promptTemplate.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+                throw ConfigurationBackupError.invalidValue("preferences.customQuickActions.promptTemplate")
+            }
+            try validateContentString(action.promptTemplate, field: "preferences.customQuickActions.promptTemplate")
+            try validateCollectionCount(action.keywords.count, field: "preferences.customQuickActions.keywords")
+            for kw in action.keywords {
+                try validateShortString(kw, field: "preferences.customQuickActions.keywords", allowEmpty: false)
+            }
+        }
+    }
+
+    private static func validateSnippets(_ snippets: [Snippet]) throws {
+        try validateCollectionCount(snippets.count, field: "snippets")
+        var seenIDs: Set<String> = []
+        var seenKeywords: Set<String> = []
+        for snippet in snippets {
+            try validateShortString(snippet.id, field: "snippets.id", allowEmpty: false)
+            guard seenIDs.insert(snippet.id).inserted else {
+                throw ConfigurationBackupError.invalidValue("snippets.id")
+            }
+            try validateShortString(snippet.name, field: "snippets.name", allowEmpty: false)
+            try validateContentString(snippet.content, field: "snippets.content")
+            let normalizedKeyword = snippet.normalizedKeyword
+            if !normalizedKeyword.isEmpty {
+                guard !normalizedKeyword.contains(where: \.isWhitespace),
+                      normalizedKeyword.count <= SnippetKeywordBuffer.maxAllowedLength else {
+                    throw ConfigurationBackupError.invalidValue("snippets.keyword")
+                }
+                guard seenKeywords.insert(normalizedKeyword).inserted else {
+                    throw ConfigurationBackupError.invalidValue("snippets.keyword")
+                }
+            }
+        }
+    }
+
+    private static func validateModelProfiles(_ catalog: BackupModelProfileCatalog) throws {
+        try validateCollectionCount(catalog.profiles.count, field: "modelProfiles.profiles")
+        var seenIDs: Set<String> = []
+        for profile in catalog.profiles {
+            try validateShortString(profile.id, field: "modelProfiles.id", allowEmpty: false)
+            guard seenIDs.insert(profile.id).inserted else {
+                throw ConfigurationBackupError.invalidValue("modelProfiles.id")
+            }
+            try validateShortString(profile.provider, field: "modelProfiles.provider", allowEmpty: false)
+            try validateShortString(profile.modelName, field: "modelProfiles.modelName", allowEmpty: false)
+            try validateBoundedSingleLine(profile.baseURL, field: "modelProfiles.baseURL", maxLength: maxPathLength, allowEmpty: false)
+            guard let components = URLComponents(string: profile.baseURL),
+                  let scheme = components.scheme?.lowercased(),
+                  scheme == "http" || scheme == "https",
+                  let host = components.host, !host.isEmpty,
+                  components.user == nil, components.password == nil,
+                  URL(string: profile.baseURL) != nil else {
+                throw ConfigurationBackupError.invalidValue("modelProfiles.baseURL")
+            }
+        }
+        if let activeID = catalog.activeID, !seenIDs.contains(activeID) {
+            throw ConfigurationBackupError.invalidValue("modelProfiles.activeID")
+        }
+    }
+
+    private static func validateCollectionCount(_ count: Int, field: String) throws {
+        guard count <= maxCollectionCount else {
+            throw ConfigurationBackupError.invalidValue(field)
+        }
+    }
+
+    private static func validateStringMap(_ map: [String: String], field: String) throws {
+        try validateCollectionCount(map.count, field: field)
+        for (key, value) in map {
+            try validateShortString(key, field: field, allowEmpty: false)
+            try validateShortString(value, field: field, allowEmpty: true)
+        }
+    }
+
+    private static func validateStringSet(_ values: Set<String>, field: String) throws {
+        try validateCollectionCount(values.count, field: field)
+        for value in values {
+            try validateShortString(value, field: field, allowEmpty: false)
+        }
+    }
+
+    private static func validateShortString(_ value: String, field: String, allowEmpty: Bool) throws {
+        try validateBoundedSingleLine(value, field: field, maxLength: maxShortStringLength, allowEmpty: allowEmpty)
+    }
+
+    private static func validateBoundedSingleLine(_ value: String, field: String, maxLength: Int, allowEmpty: Bool) throws {
+        if !allowEmpty && value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            throw ConfigurationBackupError.invalidValue(field)
+        }
+        guard value.count <= maxLength else {
+            throw ConfigurationBackupError.invalidValue(field)
+        }
+        guard !containsDisallowedControlCharacters(value, allowNewlines: false) else {
+            throw ConfigurationBackupError.invalidValue(field)
+        }
+    }
+
+    private static func validateSafePath(_ path: String, field: String) throws {
+        try validateBoundedSingleLine(path, field: field, maxLength: maxPathLength, allowEmpty: false)
+        let components = (path as NSString).pathComponents
+        guard !components.contains("..") else {
+            throw ConfigurationBackupError.invalidValue(field)
+        }
+    }
+
+    private static func validateContentString(_ value: String, field: String) throws {
+        guard value.count <= maxContentLength else {
+            throw ConfigurationBackupError.invalidValue(field)
+        }
+        guard !containsDisallowedControlCharacters(value, allowNewlines: true) else {
+            throw ConfigurationBackupError.invalidValue(field)
+        }
+    }
+
+    private static func containsDisallowedControlCharacters(_ string: String, allowNewlines: Bool) -> Bool {
+        for scalar in string.unicodeScalars {
+            if scalar.value == 0 { return true }
+            if scalar.value < 0x20 || scalar.value == 0x7F {
+                if allowNewlines && (scalar == "\n" || scalar == "\r" || scalar == "\t") {
+                    continue
+                }
+                return true
+            }
+        }
+        return false
+    }
+}
+
+@MainActor
+enum ConfigurationBackupService {
+    static let rollbackSnapshotFileName = "configuration-rollback-snapshot.json"
+
+    static var currentAppVersion: String {
+        (Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String) ?? "0.1.0"
+    }
+
+    /// Creates a sanitized, non-secret configuration backup from the current `AppModel`.
+    /// Never accesses Keychain and never includes machine-bound security bookmarks.
+    static func makeBackup(
+        from app: AppModel,
+        exportedAt: Date = Date(),
+        appVersion: String = currentAppVersion
+    ) -> AskyConfigurationBackup {
+        AskyConfigurationBackup(
+            schemaVersion: AskyConfigurationBackup.currentSchemaVersion,
+            exportedAt: exportedAt,
+            appVersion: appVersion,
+            appSettings: BackupAppSettings(from: app.settings),
+            preferences: app.preferences,
+            snippets: app.snippets,
+            modelProfiles: BackupModelProfileCatalog(from: app.modelProfileCatalog)
+        )
+    }
+
+    static func exportData(
+        from app: AppModel,
+        exportedAt: Date = Date(),
+        appVersion: String = currentAppVersion
+    ) throws -> Data {
+        try ConfigurationBackupCodec.encode(makeBackup(from: app, exportedAt: exportedAt, appVersion: appVersion))
+    }
+
+    /// Parses and strictly validates backup JSON offline without modifying any app state,
+    /// returning a structured preview summary for the confirmation dialog.
+    static func previewImport(
+        from data: Data,
+        sourceFileName: String,
+        currentApp app: AppModel
+    ) throws -> ConfigurationImportPreview {
+        let backup = try ConfigurationBackupCodec.decodeAndValidate(data)
+        let summary = buildSummary(for: backup)
+        return ConfigurationImportPreview(
+            sourceFileName: sourceFileName,
+            backup: backup,
+            summaryItems: summary,
+            languageWillChange: backup.preferences.language != app.launchLanguage
+        )
+    }
+
+    static func buildSummary(for backup: AskyConfigurationBackup) -> [ConfigurationBackupSummaryItem] {
+        let prefs = backup.preferences
+        let appearanceText: String = switch prefs.appearance {
+        case "light": NSLocalizedString("浅色", comment: "")
+        case "dark": NSLocalizedString("深色", comment: "")
+        default: NSLocalizedString("跟随系统", comment: "")
+        }
+        let windowModeText = prefs.launcherWindowMode == .expanded
+            ? NSLocalizedString("展开", comment: "")
+            : NSLocalizedString("简洁", comment: "")
+
+        let customShortcutCount = prefs.localShortcuts.count
+            + prefs.windowCommandHotKeys.count
+            + (prefs.quickActionsHotKey == nil ? 0 : 1)
+            + (prefs.menuSearchHotKey == nil ? 0 : 1)
+            + prefs.windowRooms.filter { $0.hotKey != nil }.count
+
+        return [
+            ConfigurationBackupSummaryItem(
+                id: "appearance",
+                title: NSLocalizedString("外观与通用", comment: ""),
+                detail: String(
+                    format: NSLocalizedString("主题：%@ · 窗口模式：%@", comment: ""),
+                    appearanceText,
+                    windowModeText
+                )
+            ),
+            ConfigurationBackupSummaryItem(
+                id: "shortcuts",
+                title: NSLocalizedString("快捷键", comment: ""),
+                detail: String(
+                    format: NSLocalizedString("启动器 %@ · 附加自定义快捷键 %d 项", comment: ""),
+                    prefs.hotKeyLabel,
+                    customShortcutCount
+                )
+            ),
+            ConfigurationBackupSummaryItem(
+                id: "commands",
+                title: NSLocalizedString("指令与别名", comment: ""),
+                detail: String(
+                    format: NSLocalizedString("自定义关键词 %d 项 · 别名 %d 项", comment: ""),
+                    prefs.commandKeywords.count + prefs.clipboardCommandKeywords.count,
+                    prefs.aliases.count
+                )
+            ),
+            ConfigurationBackupSummaryItem(
+                id: "quicklinks",
+                title: NSLocalizedString("快速链接", comment: ""),
+                detail: String(format: NSLocalizedString("%d 项快速链接", comment: ""), prefs.quicklinks.count)
+            ),
+            ConfigurationBackupSummaryItem(
+                id: "snippets",
+                title: NSLocalizedString("文本片段", comment: ""),
+                detail: String(format: NSLocalizedString("%d 项文本片段", comment: ""), backup.snippets.count)
+            ),
+            ConfigurationBackupSummaryItem(
+                id: "windows",
+                title: NSLocalizedString("窗口管理与场景布局", comment: ""),
+                detail: String(
+                    format: NSLocalizedString("%@ · %d 个场景布局", comment: ""),
+                    prefs.windowManagementEnabled
+                        ? NSLocalizedString("已开启", comment: "")
+                        : NSLocalizedString("已关闭", comment: ""),
+                    prefs.windowRooms.count
+                )
+            ),
+            ConfigurationBackupSummaryItem(
+                id: "quickActions",
+                title: NSLocalizedString("AI 快捷动作与系统动作", comment: ""),
+                detail: String(
+                    format: NSLocalizedString("自定义动作 %d 项 · 已启用数据源 %d 项", comment: ""),
+                    prefs.customQuickActions.count,
+                    backup.appSettings.enabledSources.count
+                )
+            ),
+            ConfigurationBackupSummaryItem(
+                id: "models",
+                title: NSLocalizedString("模型配置（不含 API Key）", comment: ""),
+                detail: String(
+                    format: NSLocalizedString("%d 个模型配置元数据，不修改钥匙串中的 API Key", comment: ""),
+                    backup.modelProfiles.profiles.count
+                )
+            ),
+        ]
+    }
+
+    /// Applies a validated backup atomically to `LocalStore` and refreshes `AppModel` runtime state.
+    /// Captures an automatic sanitized local rollback snapshot first and rolls back completely on failure.
+    @discardableResult
+    static func applyImport(
+        _ backup: AskyConfigurationBackup,
+        mode: ConfigurationImportMode,
+        into app: AppModel,
+        beforeCommit: (() throws -> Void)? = nil
+    ) throws -> ConfigurationImportResult {
+        try ConfigurationBackupCodec.validate(backup)
+
+        let previousSettings = app.settings
+        let previousPreferences = app.preferences
+        let previousSnippets = app.snippets
+        let previousCatalog = app.modelProfileCatalog
+        let previousActiveModel = app.modelConfiguration
+
+        let target = computeTargetState(
+            backup: backup,
+            mode: mode,
+            currentSettings: previousSettings,
+            currentPreferences: previousPreferences,
+            currentSnippets: previousSnippets,
+            currentCatalog: previousCatalog
+        )
+
+        let encoder = JSONEncoder()
+        let encodedSettings: String
+        let encodedPreferences: String
+        let encodedSnippets: String
+        let encodedProfiles: String
+        let encodedActiveConfig: String?
+        do {
+            encodedSettings = String(decoding: try encoder.encode(target.settings), as: UTF8.self)
+            encodedPreferences = String(decoding: try encoder.encode(target.preferences), as: UTF8.self)
+            encodedSnippets = String(decoding: try encoder.encode(target.snippets), as: UTF8.self)
+            encodedProfiles = String(decoding: try encoder.encode(target.modelCatalog), as: UTF8.self)
+            if let activeConfig = target.modelCatalog.activeProfile?.configuration {
+                encodedActiveConfig = String(decoding: try encoder.encode(activeConfig), as: UTF8.self)
+            } else {
+                encodedActiveConfig = nil
+            }
+        } catch {
+            throw ConfigurationBackupError.persistenceFailed(error.localizedDescription)
+        }
+
+        let rollbackURL = writeRollbackSnapshotIfPossible(from: app)
+
+        do {
+            try app.store.replaceSettings(
+                [
+                    (AppSettings.key, encodedSettings),
+                    (SettingsPreferences.key, encodedPreferences),
+                    (SnippetStore.storageKey, encodedSnippets),
+                    (ModelSettings.profilesKey, encodedProfiles),
+                    (ModelSettings.configKey, encodedActiveConfig),
+                ],
+                beforeCommit: beforeCommit
+            )
+        } catch {
+            throw ConfigurationBackupError.persistenceFailed(error.localizedDescription)
+        }
+
+        let nextActiveModel = target.modelCatalog.activeProfile?.configuration
+        app.applyImportedConfiguration(
+            settings: target.settings,
+            preferences: target.preferences,
+            activeModelChanged: previousActiveModel != nextActiveModel
+        )
+
+        return ConfigurationImportResult(
+            mode: mode,
+            languageChanged: target.preferences.language != app.launchLanguage,
+            rollbackSnapshotURL: rollbackURL
+        )
+    }
+
+    private struct ResolvedImportState {
+        let settings: AppSettings
+        let preferences: SettingsPreferences
+        let snippets: [Snippet]
+        let modelCatalog: ModelProfileCatalog
+    }
+
+    private static func computeTargetState(
+        backup: AskyConfigurationBackup,
+        mode: ConfigurationImportMode,
+        currentSettings: AppSettings,
+        currentPreferences: SettingsPreferences,
+        currentSnippets: [Snippet],
+        currentCatalog: ModelProfileCatalog
+    ) -> ResolvedImportState {
+        // Always preserve local machine-bound security-scoped bookmark & login-item init flag.
+        var targetSettings = backup.appSettings.toAppSettings(
+            preservingLocalBookmarkAccess: currentSettings.chromeBookmarkFolderAccess
+        )
+        var targetPreferences = backup.preferences
+        targetPreferences.hasInitializedLoginItem = currentPreferences.hasInitializedLoginItem
+
+        let targetSnippets: [Snippet]
+        let targetCatalog: ModelProfileCatalog
+
+        switch mode {
+        case .replace:
+            targetSnippets = backup.snippets
+            targetCatalog = materializeModelCatalog(
+                backup.modelProfiles,
+                existingCatalog: currentCatalog,
+                mergeExisting: false
+            )
+        case .merge:
+            targetSettings.enabledSources = currentSettings.enabledSources.union(targetSettings.enabledSources)
+            targetSettings.fileScopes = mergeUnique(currentSettings.fileScopes, with: targetSettings.fileScopes)
+            targetSettings.excludedDirectories = mergeUnique(currentSettings.excludedDirectories, with: targetSettings.excludedDirectories)
+            targetSettings.notesFolders = mergeUnique(currentSettings.notesFolders, with: targetSettings.notesFolders)
+            targetSettings.clipboardExcludedApps = mergeUnique(currentSettings.clipboardExcludedApps, with: targetSettings.clipboardExcludedApps)
+
+            targetPreferences.localShortcuts = currentPreferences.localShortcuts.merging(targetPreferences.localShortcuts) { _, new in new }
+            targetPreferences.aliases = mergeByKey(currentPreferences.aliases, with: targetPreferences.aliases, key: \.id)
+            targetPreferences.quicklinks = mergeByKey(currentPreferences.quicklinks, with: targetPreferences.quicklinks, key: \.id)
+            targetPreferences.commandKeywords = currentPreferences.commandKeywords.merging(targetPreferences.commandKeywords) { _, new in new }
+            targetPreferences.clipboardCommandKeywords = currentPreferences.clipboardCommandKeywords.merging(targetPreferences.clipboardCommandKeywords) { _, new in new }
+            targetPreferences.windowCommandHotKeys = currentPreferences.windowCommandHotKeys.merging(targetPreferences.windowCommandHotKeys) { _, new in new }
+            targetPreferences.windowCommandAliases = currentPreferences.windowCommandAliases.merging(targetPreferences.windowCommandAliases) { _, new in new }
+            targetPreferences.windowRooms = mergeByKey(currentPreferences.windowRooms, with: targetPreferences.windowRooms, key: \.id)
+            targetPreferences.systemActionAliases = currentPreferences.systemActionAliases.merging(targetPreferences.systemActionAliases) { _, new in new }
+            targetPreferences.customQuickActions = mergeByKey(currentPreferences.customQuickActions, with: targetPreferences.customQuickActions, key: \.id)
+
+            targetSnippets = mergeSnippets(currentSnippets, with: backup.snippets)
+            targetCatalog = materializeModelCatalog(
+                backup.modelProfiles,
+                existingCatalog: currentCatalog,
+                mergeExisting: true
+            )
+        }
+
+        if let active = targetCatalog.activeProfile {
+            targetPreferences.provider = active.provider
+        }
+
+        return ResolvedImportState(
+            settings: targetSettings,
+            preferences: targetPreferences,
+            snippets: targetSnippets,
+            modelCatalog: targetCatalog
+        )
+    }
+
+    private static func materializeModelCatalog(
+        _ backupCatalog: BackupModelProfileCatalog,
+        existingCatalog: ModelProfileCatalog,
+        mergeExisting: Bool
+    ) -> ModelProfileCatalog {
+        let existingByID = Dictionary(uniqueKeysWithValues: existingCatalog.profiles.map { ($0.id, $0) })
+        let importedProfiles: [ModelProfile] = backupCatalog.profiles.compactMap { item in
+            guard let url = URL(string: item.baseURL) else { return nil }
+            // Preserve local credentialRef for matching profile IDs so existing Keychain entries remain bound.
+            let credentialRef = existingByID[item.id]?.configuration.credentialRef
+                ?? ModelSettings.keyAccount(forProfileID: item.id)
+            let config = ModelConfiguration(
+                baseURL: url,
+                modelName: item.modelName,
+                credentialRef: credentialRef,
+                capabilities: item.capabilities,
+                reasoningEffort: item.reasoningEffort
+            )
+            return ModelProfile(id: item.id, provider: item.provider, configuration: config)
+        }
+
+        let finalProfiles: [ModelProfile]
+        let finalActiveID: String?
+        if mergeExisting {
+            finalProfiles = mergeByKey(existingCatalog.profiles, with: importedProfiles, key: \.id)
+            if let existingActive = existingCatalog.activeID,
+               finalProfiles.contains(where: { $0.id == existingActive }) {
+                finalActiveID = existingActive
+            } else if let backupActive = backupCatalog.activeID,
+                      finalProfiles.contains(where: { $0.id == backupActive }) {
+                finalActiveID = backupActive
+            } else {
+                finalActiveID = finalProfiles.first?.id
+            }
+        } else {
+            finalProfiles = importedProfiles
+            if let backupActive = backupCatalog.activeID,
+               finalProfiles.contains(where: { $0.id == backupActive }) {
+                finalActiveID = backupActive
+            } else {
+                finalActiveID = finalProfiles.first?.id
+            }
+        }
+
+        return ModelProfileCatalog(profiles: finalProfiles, activeID: finalActiveID)
+    }
+
+    private static func mergeUnique<T: Hashable>(_ base: [T], with incoming: [T]) -> [T] {
+        var seen = Set(base)
+        var result = base
+        for item in incoming where seen.insert(item).inserted {
+            result.append(item)
+        }
+        return result
+    }
+
+    private static func mergeByKey<T, K: Hashable>(_ base: [T], with incoming: [T], key: KeyPath<T, K>) -> [T] {
+        var result = base
+        var indexByKey: [K: Int] = [:]
+        for (index, item) in result.enumerated() {
+            indexByKey[item[keyPath: key]] = index
+        }
+        for item in incoming {
+            let itemKey = item[keyPath: key]
+            if let existingIndex = indexByKey[itemKey] {
+                result[existingIndex] = item
+            } else {
+                indexByKey[itemKey] = result.count
+                result.append(item)
+            }
+        }
+        return result
+    }
+
+    private static func mergeSnippets(_ base: [Snippet], with incoming: [Snippet]) -> [Snippet] {
+        var merged = mergeByKey(base, with: incoming, key: \.id)
+        // Avoid duplicate expansion keywords across merged snippets by clearing older colliding keyword.
+        let incomingKeywords: [String: String] = Dictionary(
+            uniqueKeysWithValues: incoming.compactMap { snippet in
+                let kw = snippet.normalizedKeyword
+                return kw.isEmpty ? nil : (kw, snippet.id)
+            }
+        )
+        for index in merged.indices {
+            let kw = merged[index].normalizedKeyword
+            if !kw.isEmpty, let ownerID = incomingKeywords[kw], ownerID != merged[index].id {
+                merged[index].keyword = ""
+            }
+        }
+        return merged
+    }
+
+    private static func writeRollbackSnapshotIfPossible(from app: AppModel) -> URL? {
+        let root = app.store.root
+        var isDirectory: ObjCBool = false
+        guard FileManager.default.fileExists(atPath: root.path, isDirectory: &isDirectory),
+              isDirectory.boolValue else {
+            return nil
+        }
+        let targetURL = root.appendingPathComponent(rollbackSnapshotFileName)
+        do {
+            let snapshotData = try exportData(from: app)
+            try snapshotData.write(to: targetURL, options: .atomic)
+            try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: targetURL.path)
+            return targetURL
+        } catch {
+            return nil
+        }
+    }
+}

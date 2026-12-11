@@ -1048,3 +1048,47 @@
 /* Application Menu Search */
 "搜索应用菜单" = "Rechercher dans les menus de l’app";
 "检索并触发当前前台应用的顶部菜单栏命令" = "Rechercher et exécuter les commandes de la barre des menus de l’app active";
+
+/* Configuration Backup (Issue #61) */
+"所选配置文件为空，无法导入" = "Le fichier de configuration sélectionné est vide et ne peut pas être importé";
+"配置文件体积超过上限（%d MB），无法导入" = "Le fichier de configuration dépasse la limite de taille (%d Mo) et ne peut pas être importé";
+"配置文件格式损坏，无法解析为有效 JSON" = "Le fichier de configuration est corrompu et ne peut pas être analysé en JSON valide";
+"配置文件缺少必要字段「%@」或类型不正确" = "Le champ obligatoire « %@ » est manquant ou de type invalide dans le fichier de configuration";
+"配置文件版本号无效（%d）" = "Version de schéma de configuration invalide (%d)";
+"配置文件版本（v%d）高于当前 Asky 支持的最高版本（v%d），请先更新 Asky" = "La version de configuration (v%d) est supérieure à la version maximale prise en charge par Asky (v%d). Veuillez d'abord mettre à jour Asky";
+"配置文件内容校验未通过：%@" = "La validation de la configuration a échoué : %@";
+"写入配置失败，已自动回滚至导入前状态：%@" = "Échec de l'enregistrement de la configuration ; retour à l'état précédent : %@";
+"外观与通用" = "Apparence et général";
+"主题：%@ · 窗口模式：%@" = "Thème : %@ · Mode de fenêtre : %@";
+"启动器 %@ · 附加自定义快捷键 %d 项" = "Lanceur %@ · %d raccourcis personnalisés";
+"自定义关键词 %d 项 · 别名 %d 项" = "%d mots-clés personnalisés · %d alias";
+"%d 项快速链接" = "%d liens rapides";
+"%d 项文本片段" = "%d extraits de texte";
+"窗口管理与场景布局" = "Gestion des fenêtres et espaces";
+"%@ · %d 个场景布局" = "%@ · %d espaces";
+"已开启" = "Activé";
+"已关闭" = "Désactivé";
+"AI 快捷动作与系统动作" = "Actions rapides IA et système";
+"自定义动作 %d 项 · 已启用数据源 %d 项" = "%d actions personnalisées · %d sources activées";
+"模型配置（不含 API Key）" = "Profils de modèle (sans clés API)";
+"%d 个模型配置元数据，不修改钥匙串中的 API Key" = "%d profils de modèle (métadonnées) ; les clés API du trousseau ne sont pas modifiées";
+"配置备份" = "Sauvegarde de la configuration";
+"导出配置" = "Exporter la configuration";
+"导入配置" = "Importer la configuration";
+"导出与导入配置" = "Exporter et importer la configuration";
+"备份外观、快捷键、指令、快速链接、文本片段、窗口布局与模型元数据，不包含钥匙串中的 API Key 与本机权限书签" = "Sauvegardez l'apparence, les raccourcis, les commandes, les liens rapides, les extraits, les espaces et les métadonnées des modèles. Les clés API du trousseau et les signets d'autorisation locaux sont exclus";
+"导出内容不含钥匙串中的 API Key 及本机权限书签" = "Les fichiers exportés n'incluent jamais les clés API du trousseau ni les signets d'autorisation locaux";
+"配置已导出" = "Configuration exportée";
+"导出配置失败" = "Échec de l'exportation de la configuration";
+"无法导入配置" = "Impossible d'importer la configuration";
+"配置已导入，语言变更将在下次启动后生效" = "Configuration importée. Le changement de langue prendra effet au prochain démarrage";
+"配置已导入并立即生效" = "Configuration importée et appliquée";
+"导入配置失败" = "Échec de l'importation de la configuration";
+"确认导入配置" = "Confirmer l'importation de la configuration";
+"确认导入" = "Importer";
+"恢复方式" = "Mode de restauration";
+"覆盖当前配置" = "Remplacer la configuration actuelle";
+"合并保留本机现有项" = "Fusionner en conservant les éléments locaux";
+"确认后将替换当前配置，系统会先自动保留本地回滚快照；钥匙串中的 API Key 与本机书签权限不会被清空" = "La configuration actuelle sera remplacée après la sauvegarde automatique d'un instantané local de restauration. Les clés API du trousseau et les autorisations de signets locaux ne seront pas effacées";
+"确认后将与本机配置合并，系统会先自动保留本地回滚快照；钥匙串中的 API Key 与本机书签权限不会被清空" = "Les éléments de la sauvegarde seront fusionnés avec votre configuration locale après la sauvegarde automatique d'un instantané local de restauration. Les clés API du trousseau et les autorisations de signets locaux ne seront pas effacées";
+"检测到应用语言变更，导入后需要重启 Asky 使新语言生效" = "Un changement de langue a été détecté ; redémarrez Asky après l'importation pour l'appliquer";

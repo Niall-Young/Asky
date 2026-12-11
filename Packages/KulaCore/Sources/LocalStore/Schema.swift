@@ -186,6 +186,28 @@ public final class LocalStore: Sendable {
     public func setCodableSetting<T: Encodable>(_ key: String, _ value: T) {
         if let d = try? JSONEncoder().encode(value) { setSetting(key, String(decoding: d, as: UTF8.self)) }
     }
+
+    /// Atomically persists or removes multiple setting keys inside one SQLite transaction.
+    /// If any write or `beforeCommit` check throws, every change rolls back and `settingsRevision` stays unchanged.
+    public func replaceSettings(
+        _ updates: [(key: String, value: String?)],
+        beforeCommit: (() throws -> Void)? = nil
+    ) throws {
+        try db.transaction {
+            for (key, value) in updates {
+                if let value {
+                    _ = try db.run(
+                        "INSERT INTO settings(key, value) VALUES(?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                        [key, value]
+                    )
+                } else {
+                    _ = try db.run("DELETE FROM settings WHERE key = ?", [key])
+                }
+            }
+            try beforeCommit?()
+        }
+        settingsRev.withLock { $0 &+= 1 }
+    }
 }
 
 public enum JSONText {

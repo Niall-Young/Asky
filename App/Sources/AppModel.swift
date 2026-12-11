@@ -211,6 +211,8 @@ final class AppModel {
     @ObservationIgnored var onHotKeyRecordingChange: ((Bool) -> Void)?
     @ObservationIgnored var onMenuBarIconVisibilityChange: ((Bool) -> Void)?
     @ObservationIgnored var onDockIconVisibilityChange: ((Bool) -> Void)?
+    @ObservationIgnored var onConfigurationImported: (() -> Void)?
+    @ObservationIgnored private var isApplyingImportedConfiguration = false
     var preferences: SettingsPreferences {
         didSet {
             if preferences.showMenuBarIcon != oldValue.showMenuBarIcon {
@@ -255,7 +257,9 @@ final class AppModel {
                     await ToolService.shutdownSystemActions()
                 }
             }
-            store.setCodableSetting(SettingsPreferences.key, preferences)
+            if !isApplyingImportedConfiguration {
+                store.setCodableSetting(SettingsPreferences.key, preferences)
+            }
             if preferences.appearance != oldValue.appearance {
                 AppAppearance.apply(preferences.appearance)
             }
@@ -321,7 +325,9 @@ final class AppModel {
     var settings: AppSettings {
         didSet {
             guard settings != oldValue else { return }
-            store.setCodableSetting(AppSettings.key, settings)
+            if !isApplyingImportedConfiguration {
+                store.setCodableSetting(AppSettings.key, settings)
+            }
             if settings.clipboardRetention != oldValue.clipboardRetention {
                 ClipboardMonitor.cleanup(clipboardStore)
             }
@@ -337,6 +343,30 @@ final class AppModel {
                 onSnippetsConfigChange?()
             }
             onSettingsChange?()
+        }
+    }
+
+    /// Synchronizes in-memory model state and notifies runtime subsystems after an atomic configuration import.
+    func applyImportedConfiguration(
+        settings newSettings: AppSettings,
+        preferences newPreferences: SettingsPreferences,
+        activeModelChanged: Bool = false
+    ) {
+        isApplyingImportedConfiguration = true
+        defer { isApplyingImportedConfiguration = false }
+        settings = newSettings
+        preferences = newPreferences
+        snippetsRevision &+= 1
+        modelConfigurationRevision &+= 1
+        onSnippetsConfigChange?()
+        onSettingsChange?()
+        onConfigurationImported?()
+        if activeModelChanged, let agent {
+            Task {
+                if await agent.state != .busy {
+                    await agent.shutdown()
+                }
+            }
         }
     }
     @ObservationIgnored private var historyCleanupTask: Task<Void, Never>?

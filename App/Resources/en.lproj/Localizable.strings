@@ -1048,3 +1048,47 @@
 /* Application Menu Search */
 "搜索应用菜单" = "Search App Menus";
 "检索并触发当前前台应用的顶部菜单栏命令" = "Search and trigger menu bar commands of the frontmost app";
+
+/* Configuration Backup (Issue #61) */
+"所选配置文件为空，无法导入" = "The selected configuration file is empty and cannot be imported";
+"配置文件体积超过上限（%d MB），无法导入" = "The configuration file exceeds the size limit (%d MB) and cannot be imported";
+"配置文件格式损坏，无法解析为有效 JSON" = "The configuration file is corrupted and cannot be parsed as valid JSON";
+"配置文件缺少必要字段「%@」或类型不正确" = "The configuration file is missing required field \"%@\" or has an invalid type";
+"配置文件版本号无效（%d）" = "Invalid configuration schema version (%d)";
+"配置文件版本（v%d）高于当前 Asky 支持的最高版本（v%d），请先更新 Asky" = "Configuration version (v%d) is newer than supported by this Asky version (v%d). Please update Asky first";
+"配置文件内容校验未通过：%@" = "Configuration validation failed: %@";
+"写入配置失败，已自动回滚至导入前状态：%@" = "Failed to save configuration; rolled back to previous state: %@";
+"外观与通用" = "Appearance & General";
+"主题：%@ · 窗口模式：%@" = "Theme: %@ · Window Mode: %@";
+"启动器 %@ · 附加自定义快捷键 %d 项" = "Launcher %@ · %d custom shortcuts";
+"自定义关键词 %d 项 · 别名 %d 项" = "%d custom keywords · %d aliases";
+"%d 项快速链接" = "%d Quicklinks";
+"%d 项文本片段" = "%d Snippets";
+"窗口管理与场景布局" = "Window Management & Rooms";
+"%@ · %d 个场景布局" = "%@ · %d Rooms";
+"已开启" = "Enabled";
+"已关闭" = "Disabled";
+"AI 快捷动作与系统动作" = "AI Quick Actions & System Actions";
+"自定义动作 %d 项 · 已启用数据源 %d 项" = "%d custom actions · %d enabled sources";
+"模型配置（不含 API Key）" = "Model Profiles (No API Keys)";
+"%d 个模型配置元数据，不修改钥匙串中的 API Key" = "%d model profile metadata entries; Keychain API keys remain untouched";
+"配置备份" = "Configuration Backup";
+"导出配置" = "Export Settings";
+"导入配置" = "Import Settings";
+"导出与导入配置" = "Export & Import Settings";
+"备份外观、快捷键、指令、快速链接、文本片段、窗口布局与模型元数据，不包含钥匙串中的 API Key 与本机权限书签" = "Back up appearance, shortcuts, commands, Quicklinks, Snippets, Rooms, and model metadata. Keychain API keys and local permission bookmarks are excluded";
+"导出内容不含钥匙串中的 API Key 及本机权限书签" = "Exported files never include Keychain API keys or local permission bookmarks";
+"配置已导出" = "Settings exported";
+"导出配置失败" = "Failed to export settings";
+"无法导入配置" = "Cannot Import Settings";
+"配置已导入，语言变更将在下次启动后生效" = "Settings imported. Language changes will take effect after restarting Asky";
+"配置已导入并立即生效" = "Settings imported and applied";
+"导入配置失败" = "Failed to import settings";
+"确认导入配置" = "Confirm Configuration Import";
+"确认导入" = "Import";
+"恢复方式" = "Restore Mode";
+"覆盖当前配置" = "Replace Current Settings";
+"合并保留本机现有项" = "Merge with Local Items";
+"确认后将替换当前配置，系统会先自动保留本地回滚快照；钥匙串中的 API Key 与本机书签权限不会被清空" = "Current settings will be replaced after saving an automatic local rollback snapshot. Keychain API keys and local bookmark permissions will not be cleared";
+"确认后将与本机配置合并，系统会先自动保留本地回滚快照；钥匙串中的 API Key 与本机书签权限不会被清空" = "Backup items will be merged with local settings after saving an automatic local rollback snapshot. Keychain API keys and local bookmark permissions will not be cleared";
+"检测到应用语言变更，导入后需要重启 Asky 使新语言生效" = "App language change detected; restart Asky after import to apply the new language";

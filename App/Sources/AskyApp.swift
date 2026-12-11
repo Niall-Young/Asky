@@ -240,6 +240,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         syncSnippetExpander()
         reminders = ProactiveReminders(app: model)
         model.onSettingsChange = { [weak self] in self?.reminders.schedule() }
+        model.onConfigurationImported = { [weak self] in self?.resyncAfterConfigurationImport() }
         model.updater.isQuiet = { [weak self] in self?.isQuietForUpdate ?? false }
         ToolService.removeStaleAppUpdates()
         pressure = MemoryPressureMonitor { [weak self] critical in
@@ -422,6 +423,40 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             snippets: model.snippets,
             excludedBundleIDs: model.settings.clipboardExcludedApps
         )
+    }
+
+    private func resyncAfterConfigurationImport() {
+        guard let model else { return }
+        // Unregister first so swapped hotkeys never collide with our own prior registrations.
+        hotKey?.unregister()
+        hotKey = nil
+        windowSearchHotKey?.unregister()
+        windowSearchHotKey = nil
+        clipboardHotKey?.unregister()
+        clipboardHotKey = nil
+        newAgentHotKey?.unregister()
+        newAgentHotKey = nil
+        quickActionsHotKey?.unregister()
+        quickActionsHotKey = nil
+        menuSearchHotKey?.unregister()
+        menuSearchHotKey = nil
+        unregisterAllWindowCommandHotKeys()
+        unregisterAllWindowRoomHotKeys()
+        if !hotKeysPausedForRecording {
+            let p = model.preferences
+            _ = registerHotKey(code: p.hotKeyCode, modifiers: p.hotKeyModifiers)
+            _ = registerWindowSearchHotKey(code: p.windowSearchHotKeyCode, modifiers: p.windowSearchHotKeyModifiers)
+            _ = registerClipboardHotKey(code: p.clipboardHotKeyCode, modifiers: p.clipboardHotKeyModifiers)
+            _ = registerAgentHotKey(code: p.agentHotKeyCode, modifiers: p.agentHotKeyModifiers)
+            syncQuickActionsHotKey()
+            syncMenuSearchHotKey()
+            syncWindowCommandHotKeys()
+            syncWindowRoomHotKeys()
+        }
+        syncSnippetExpander()
+        AppAppearance.apply(model.preferences.appearance)
+        settingsWindow?.refreshAppearanceIfLoaded()
+        reminders?.schedule()
     }
 
     private func registerHotKeySlot(

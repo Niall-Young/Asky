@@ -86,6 +86,14 @@ enum SettingsSearchIndex {
                 keywords: ["中文", "English", "language", "locale"],
                 destination: .tab(.general, highlightID: "general-language")
             ),
+            SettingsSearchItem(
+                id: "general-backup",
+                title: loc("配置备份"),
+                breadcrumb: generalCrumb,
+                iconAsset: SettingsTab.general.iconAsset,
+                keywords: ["导出配置", "导入配置", "备份", "恢复", "迁移", "JSON", "export", "import", "backup", "restore"],
+                destination: .tab(.general, highlightID: "general-backup")
+            ),
         ]
 
         // MARK: Extensions Hub & Built-in Modules (declaratively contributed by each extension descriptor)
