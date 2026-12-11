@@ -16,12 +16,18 @@ struct LauncherAction {
     let icon: String
     let shortcut: String?
     let kind: Kind
+    let localizationTable: AppStringsTable
 
-    init(title: String, icon: String, shortcut: String?, kind: Kind) {
+    init(title: String, icon: String, shortcut: String?, kind: Kind, table: AppStringsTable = .launcher) {
         self.title = title
         self.icon = icon
         self.shortcut = shortcut
         self.kind = kind
+        self.localizationTable = table
+    }
+
+    var localizedTitle: String {
+        L10n.text(title, table: localizationTable, comment: "Launcher action")
     }
 
     init(action: ResultAction, source: SearchSource, shortcut: String? = nil) {
@@ -47,13 +53,13 @@ struct LauncherActionBar: View {
         HStack {
             if let primary = model.primaryLauncherAction {
                 Button { model.performLauncherAction(primary) } label: {
-                    LauncherActionLabel(title: primary.title, shortcut: primary.shortcut)
+                    LauncherActionLabel(title: primary.title, shortcut: primary.shortcut, tableName: primary.localizationTable.rawValue)
                 }
                 .buttonStyle(LauncherActionButtonStyle())
             }
             if let finder = model.finderLauncherAction {
                 Button { model.performLauncherAction(finder) } label: {
-                    LauncherActionLabel(title: finder.title, shortcut: finder.shortcut)
+                    LauncherActionLabel(title: finder.title, shortcut: finder.shortcut, tableName: finder.localizationTable.rawValue)
                 }
                 .buttonStyle(LauncherActionButtonStyle())
             }
@@ -226,7 +232,7 @@ struct LauncherActionsMenu: View {
             ForEach(Array(model.secondaryActions.enumerated()), id: \.offset) { index, action in
                 Button { model.performLauncherAction(action) } label: {
                     HStack(spacing: 10) {
-                        Text(NSLocalizedString(action.title, tableName: "Launcher", comment: "Launcher action"))
+                        Text(action.localizedTitle)
                         Spacer(minLength: 8)
                         if let shortcut = action.shortcut { LauncherActionKeyCap(value: shortcut) }
                     }

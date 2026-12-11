@@ -1,0 +1,121 @@
+import Contracts
+import Foundation
+import ToolService
+
+struct PluginsLauncherDomain: LauncherDomainHandler {
+    func execute(_ result: SearchResult, action: ResultAction, in model: LauncherModel) -> Bool {
+        if result.target.kind == "plugin-command" {
+            guard let entry = model.pluginCommands.first(where: { $0.id == result.target.identifier }) else { return true }
+            model.enterPlugin(entry, text: "")
+            if entry.command.mode == .action && entry.command.queryArgument == nil { model.runPlugin(entry) }
+            return true
+        }
+        if result.target.kind == "plugin-run", let entry = model.pluginScope {
+            model.runPlugin(entry)
+            return true
+        }
+        if result.target.kind == "plugin-result" {
+            guard let scope = model.pluginScope else { return true }
+            Task { [weak model] in
+                guard let model, await model.app.tools.plugins.launcherCommands().contains(scope), model.pluginScope == scope else { return }
+                switch action {
+                case .copy(let text):
+                    if ToolService.copyPluginText(text) { model.onHide() }
+                    else { model.status = L10n.text("复制失败", table: .plugins) }
+                case .openURL(let url):
+                    if ToolService.openLauncherURL(url) { model.onHide() }
+                    else { model.status = L10n.text("无法打开链接", table: .plugins) }
+                default: break
+                }
+            }
+            return true
+        }
+        return false
+    }
+
+    func primaryAction(for result: SearchResult, action: ResultAction, in model: LauncherModel) -> LauncherAction? {
+        guard ["plugin-command", "plugin-run"].contains(result.target.kind) else { return nil }
+        return LauncherAction(title: result.title, icon: "tool", shortcut: model.actionPreferences.shortcut(.execute).label, kind: .result(action))
+    }
+}
+
+extension LauncherModel {
+    var isConfirmingPluginCommand: Bool {
+        pluginRunID != nil && app.confirmations.queue.contains {
+            $0.request.origin == .launcher && $0.request.tool.hasPrefix("plugin_")
+        }
+    }
+
+    func pluginEntry(_ entry: PluginLauncherCommand, kind: String) -> SearchResult {
+        SearchResult(source: .keyword, target: TargetRef(kind: kind, identifier: entry.id),
+                     title: entry.command.title, subtitle: entry.command.subtitle ?? entry.pluginName,
+                     actions: [.open], score: 100)
+    }
+
+    func enterPluginCommand(_ value: String) -> Bool {
+        guard quicklinkScope == nil, pluginScope == nil, filter == .all, folderScope == nil, !inputState.hasScope,
+              let separator = value.firstIndex(where: \.isWhitespace) else { return false }
+        let token = String(value[..<separator])
+        // Existing user-defined and built-in triggers always keep their meaning.
+        guard token != app.settings.terminalCommandKeyword,
+              !app.keywords.commands.contains(where: { $0.keyword.caseInsensitiveCompare(token) == .orderedSame }),
+              !AppModel.searchCommands.contains(where: { app.isSearchCommandEnabled($0.0) && app.commandKeyword($0.0).caseInsensitiveCompare(token) == .orderedSame }),
+              !app.preferences.quicklinks.contains(where: { $0.normalizedKeyword?.caseInsensitiveCompare(token) == .orderedSame }),
+              !app.preferences.aliases.contains(where: { $0.alias.caseInsensitiveCompare(token) == .orderedSame }) else { return false }
+        let matches = pluginCommands.filter { $0.command.keyword?.caseInsensitiveCompare(token) == .orderedSame }
+        guard matches.count == 1, let entry = matches.first else { return false }
+        enterPlugin(entry, text: String(value[value.index(after: separator)...]))
+        return true
+    }
+
+    func enterPlugin(_ entry: PluginLauncherCommand, text: String) {
+        pluginScope = entry
+        pluginText = text
+        inputState.leaveCommand()
+        update()
+    }
+
+    func updatePluginScope(_ entry: PluginLauncherCommand) {
+        batches = []
+        remainingSearchProviders = 0
+        isSearching = false
+        if entry.command.mode == .search {
+            runPlugin(entry, debounce: true)
+        } else {
+            direct = [pluginEntry(entry, kind: "plugin-run")]
+            publish()
+        }
+    }
+
+    func runPlugin(_ entry: PluginLauncherCommand, debounce: Bool = false) {
+        guard pluginRunID == nil else { return }
+        let text = pluginText
+        let runID = UUID()
+        let revision = inputRevision
+        pluginRunID = runID
+        isSearching = true
+        // A debounced run must not leave the previous query's rows actionable either.
+        direct = []
+        publish()
+        pluginTask = Task { [weak self] in
+            guard let self else { return }
+            if debounce {
+                do { try await Task.sleep(for: .milliseconds(80)) } catch { return }
+            }
+            let result = await self.app.tools.runPluginCommand(id: entry.id, query: text)
+            guard !Task.isCancelled, revision == self.inputRevision, self.pluginRunID == runID,
+                  self.pluginScope == entry, self.pluginText == text else { return }
+            self.pluginRunID = nil
+            self.isSearching = false
+            if result.status == .completed, let output = result.output ?? result.readback {
+                do {
+                    self.direct = try PluginLauncherOutput.results(output, commandID: entry.id)
+                    self.status = self.direct.isEmpty ? L10n.text(entry.command.mode == .action ? "已完成" : "没有匹配结果", table: .plugins) : nil
+                } catch { self.status = error.localizedDescription }
+            } else {
+                self.status = result.error?.message ?? L10n.text(result.status == .pendingVerification ? "操作结果尚未核实" : "操作未完成", table: .plugins)
+            }
+            self.publish()
+        }
+    }
+}

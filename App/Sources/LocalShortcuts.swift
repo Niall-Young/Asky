@@ -149,7 +149,7 @@ extension SettingsPreferences {
         if windowManagementEnabled {
             for command in WindowTilingCommandID.allCases {
                 if let bound = windowCommandHotKeys[command.rawValue], bound.hasSameKeys(as: shortcut) {
-                    return NSLocalizedString(WindowTilingCatalog.command(command).titleKey, comment: "")
+                    return L10n.text(WindowTilingCatalog.command(command).titleKey, table: .windowManagement)
                 }
             }
         }

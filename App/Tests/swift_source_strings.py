@@ -47,7 +47,7 @@ def paren_end(source, start):
 
 def unlocalized_error_literals(source):
     localized = []
-    for match in re.finditer(r'(?:CoreLocalization\.(?:text|format)|NSLocalizedString)\(', source):
+    for match in re.finditer(r'(?:CoreLocalization\.(?:text|format)|L10n\.(?:text|format)|NSLocalizedString)\(', source):
         localized.append((match.end(), paren_end(source, match.end())))
     for match in re.finditer(r'\bToolError\(|\.failure\(|\.denied\(', source):
         index, end = match.end(), paren_end(source, match.end())

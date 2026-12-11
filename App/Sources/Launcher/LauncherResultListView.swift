@@ -1,0 +1,207 @@
+import AppKit
+import Contracts
+import SwiftUI
+import Theme
+
+struct LauncherResultListView: View {
+    @Bindable var model: LauncherModel
+    let maxHeight: CGFloat
+    @State private var pointerSelection: Int?
+    @State private var lastSelectionPointerLocation = NSEvent.mouseLocation
+    @State private var isRevealed: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    init(model: LauncherModel, maxHeight: CGFloat, initiallyRevealed: Bool = false) {
+        self.model = model
+        self.maxHeight = maxHeight
+        _isRevealed = State(initialValue: initiallyRevealed)
+    }
+
+    private var visibleResults: [SearchResult] {
+        model.results
+    }
+
+    private enum Row: Identifiable {
+        case header(String)
+        case result(index: Int, value: SearchResult)
+
+        var id: String {
+            switch self {
+            case .header(let title): "section:\(title)"
+            case .result(_, let value): value.id
+            }
+        }
+    }
+
+    /// Flatten sections so even an unrealized row has a scroll target in the lazy stack.
+    private var rows: [Row] {
+        let visible = Array(model.results.enumerated())
+        var order: [String] = []
+        var groups: [String: [Row]] = [:]
+        for (index, result) in visible {
+            let section = Self.section(for: result)
+            if groups[section] == nil { order.append(section) }
+            groups[section, default: []].append(.result(index: index, value: result))
+        }
+        let showsHeaders = !model.hasScope && Set(visible.filter { $0.element.source != .askAI }
+            .map { Self.section(for: $0.element) }).count > 1
+        return order.flatMap { section in
+            (showsHeaders ? [Row.header(section)] : []) + (groups[section] ?? [])
+        }
+    }
+
+    private var snippetPreviewHeight: CGFloat {
+        model.selectedSnippetPreview == nil ? 0 : 96
+    }
+    private var footerHeight: CGFloat {
+        (model.primaryLauncherAction == nil ? 0 : LauncherLayout.actionBarHeight) + snippetPreviewHeight
+    }
+    private var bottomPadding: CGFloat { LauncherLayout.listBottomPadding + footerHeight }
+
+    var body: some View {
+        let rows = self.rows
+        let topPadding: CGFloat = if case .header = rows.first { 0 } else { LauncherLayout.listTopPadding }
+        ScrollViewReader { proxy in
+            ScrollView {
+                LazyVStack(spacing: 0) {
+                    ForEach(rows) { row in
+                        switch row {
+                        case .header(let source):
+                            Text(source).font(.system(size: 12, weight: .medium))
+                                .foregroundStyle(ThemeColor.kTextSubtle)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .padding(.horizontal, 16)
+                                .padding(.top, 6).padding(.bottom, 4)
+                                .frame(height: LauncherLayout.sectionHeaderHeight)
+                        case .result(let i, let r):
+                            Button {
+                                model.selection = i
+                                model.submit(.executeSelection)
+                            } label: {
+                                if r.source == .currency || r.source == .timeZone {
+                                    ConversionResultRow(model: model, result: r, selected: i == model.selection)
+                                } else {
+                                    ResultRow(result: r, selected: i == model.selection, keyword: model.keyword(for: r),
+                                              shortcutBadge: model.windowCommandShortcutLabel(for: r),
+                                              terminalApplication: model.terminalApplication,
+                                              applicationIconPath: model.windowApplicationPath(for: r),
+                                              quicklink: model.quicklink(for: r),
+                                              windowRoomIconSymbol: model.windowRoomIconSymbol(for: r))
+                                }
+                            }
+                            .buttonStyle(.pressless)
+                            .accessibilityLabel(r.title)
+                            .accessibilityAddTraits(i == model.selection ? .isSelected : [])
+                            .onHover { inside in
+                                guard inside, !model.isActionsMenuPresented else { return }
+                                let location = NSEvent.mouseLocation
+                                guard location != lastSelectionPointerLocation else { return }
+                                lastSelectionPointerLocation = location
+                                guard model.selection != i else { return }
+                                pointerSelection = i
+                                model.selection = i
+                            }
+                            .padding(.bottom, r.id == visibleResults.last?.id ? bottomPadding : 0)
+                            .id(r.id)
+                        }
+                    }
+                }
+                .padding(.top, topPadding)
+                .padding(.horizontal, LauncherLayout.listHorizontalPadding)
+                .overlay(alignment: .top) {
+                    Color.clear.frame(height: 0).id("launcher-results-origin")
+                }
+            }
+            .scrollIndicators(.hidden)
+            .mask(alignment: .bottom) {
+                GeometryReader { geometry in
+                    let fade = footerHeight / max(1, geometry.size.height)
+                    LinearGradient(stops: [
+                        .init(color: .black, location: 0),
+                        .init(color: .black, location: max(0, 1 - fade - 0.06)),
+                        .init(color: .clear, location: max(0, 1 - fade * 0.35)),
+                        .init(color: .clear, location: 1)
+                    ], startPoint: .top, endPoint: .bottom)
+                }
+            }
+            .overlay(alignment: .bottom) {
+                VStack(spacing: 0) {
+                    if let preview = model.selectedSnippetPreview {
+                        SnippetPreviewCard(text: preview)
+                    }
+                    if model.primaryLauncherAction != nil {
+                        LauncherActionBar(model: model)
+                    }
+                }
+            }
+            .frame(height: max(0, maxHeight))
+            .onChange(of: model.query) { _, _ in
+                pointerSelection = nil
+                proxy.scrollTo("launcher-results-origin", anchor: .top)
+            }
+            .onChange(of: model.selection) { _, s in
+                // Hover must select the row without moving it away from the pointer.
+                let fromPointer = pointerSelection == s
+                pointerSelection = nil
+                if fromPointer { return }
+                guard model.results.indices.contains(s) else { return }
+                if s == 0 { proxy.scrollTo("launcher-results-origin", anchor: .top) }
+                else { proxy.scrollTo(model.results[s].id, anchor: .center) }
+            }
+        }
+        .onChange(of: model.isActionsMenuPresented) { _, _ in
+            // Revealing a row under the transforming surface is not pointer movement.
+            lastSelectionPointerLocation = NSEvent.mouseLocation
+        }
+        // Only reveal the list on initial compact-to-expanded insertion.
+        // Switching back from calculation/conversion cards or typing must not fade from 0.
+        .opacity(isRevealed ? 1 : 0)
+        .onAppear {
+            guard !isRevealed else { return }
+            withAnimation(.easeOut(duration: reduceMotion ? 0.10 : 0.18)) {
+                isRevealed = true
+            }
+        }
+    }
+
+    private static func section(for result: SearchResult) -> String {
+        if result.target.kind.hasPrefix("plugin-") { return L10n.text("插件", table: .plugins) }
+        if QuitAskyCommand.isResult(result) { return title(.app) }
+        if result.target.kind == "search-command", result.target.identifier == "colorPicker" { return L10n.text("取色") }
+        if result.target.kind == "window-command" {
+            return L10n.text("窗口分屏")
+        }
+        if result.target.kind == "snippet" {
+            return L10n.text("文本片段")
+        }
+        if result.target.kind == "window-room" || result.target.kind == "window-room-capture" {
+            return L10n.text("窗口场景")
+        }
+        if result.target.kind == "search-command", ["windowPreviousDisplay", "windowNextDisplay"].contains(result.target.identifier) {
+            return L10n.text("窗口")
+        }
+        if ["search-command", "tab-search"].contains(result.target.kind) { return L10n.text("搜索指令") }
+        if ["keyword-match", "quicklink-keyword-match", "launcher-alias"].contains(result.target.kind) { return L10n.text("别名匹配") }
+        if ["quicklink", "quicklink-expanded"].contains(result.target.kind) { return L10n.text("快速链接") }
+        switch result.source {
+        case .app, .link, .bookmark: return title(.app)
+        default: return title(result.source)
+        }
+    }
+
+    private static func title(_ source: SearchSource) -> String {
+        switch source {
+        case .app: L10n.text("APP 应用")
+        case .file: L10n.text("文件文档")
+        case .link: L10n.text("链接")
+        case .bookmark: L10n.text("书签")
+        case .chromeTab: L10n.text("Chrome 标签页")
+        case .shortcut: L10n.text("快捷指令")
+        case .keyword: L10n.text("默认搜索")
+        case .askAI: "AI"
+        case .calculator, .conversion, .currency, .timeZone: L10n.text("计算与换算")
+        case .terminal: L10n.text("终端命令")
+        case .clipboard: L10n.text("剪贴板")
+        }
+    }
+}

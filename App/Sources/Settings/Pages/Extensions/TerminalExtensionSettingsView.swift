@@ -81,3 +81,31 @@ struct TerminalExtensionSettingsView: View {
         terminals.contains(selectedTerminal) ? terminals : terminals + [selectedTerminal]
     }
 }
+
+struct TerminalExtensionDescriptor: SettingsExtensionDescriptor {
+    let id = SettingsExtensionID.terminal
+    let titleKey = "终端"
+    let subtitleKey = "终端触发指令、执行终端与默认工作目录"
+    let iconAsset = "Settings-terminal"
+
+    func hubSummary(app: AppModel, installedPluginCount: Int) -> String {
+        app.settings.terminalCommandKeyword
+    }
+
+    func searchItems(app: AppModel, hubBreadcrumb: String) -> [SettingsSearchItem] {
+        [
+            SettingsSearchItem(
+                id: "terminal-settings",
+                title: L10n.text("执行命令的终端"),
+                breadcrumb: moduleBreadcrumb(hubBreadcrumb: hubBreadcrumb),
+                iconAsset: iconAsset,
+                keywords: ["终端", "工作目录", "触发指令", "terminal", "shell", app.settings.terminalCommandKeyword],
+                destination: .extensionModule(.terminal)
+            ),
+        ]
+    }
+
+    func makeRootView(app: AppModel, onBack: @escaping () -> Void) -> AnyView {
+        AnyView(TerminalExtensionSettingsView(app: app, onBack: onBack))
+    }
+}

@@ -79,53 +79,15 @@ enum SettingsExtensionID: String, CaseIterable, Identifiable, Hashable {
 
     var id: String { rawValue }
 
-    var titleKey: String {
-        switch self {
-        case .search: "搜索与导航"
-        case .clipboard: "剪贴板"
-        case .snippets: "文本片段"
-        case .windows: "窗口管理"
-        case .systemActions: "系统动作"
-        case .quickActions: "AI 快捷动作"
-        case .commands: "指令与别名"
-        case .terminal: "终端"
-        case .plugins: "插件"
-        }
+    @MainActor var descriptor: any SettingsExtensionDescriptor {
+        SettingsExtensionRegistry.descriptor(for: self)
     }
 
-    var title: String {
-        NSLocalizedString(titleKey, comment: "")
-    }
-
-    var subtitle: String {
-        switch self {
-        case .search: NSLocalizedString("文件搜索范围、文件夹导航、时区与货币换算", comment: "")
-        case .clipboard: NSLocalizedString("剪贴板历史保留、隐私排除与搜索指令", comment: "")
-        case .snippets: NSLocalizedString("文本片段模板、动态占位符与全局关键词自动展开", comment: "")
-        case .windows: NSLocalizedString("窗口分屏布局、间距选项、快捷键与预设", comment: "")
-        case .systemActions: NSLocalizedString("锁屏、深色模式、保持唤醒、清理与常用 macOS 系统开关", comment: "")
-        case .quickActions: NSLocalizedString("选中文本快速翻译、润色、纠错、总结与自定义提示词", comment: "")
-        case .commands: NSLocalizedString("搜索指令、内置网站指令、应用与快捷指令别名", comment: "")
-        case .terminal: NSLocalizedString("终端触发指令、执行终端与默认工作目录", comment: "")
-        case .plugins: NSLocalizedString("AI 插件与功能插件的安装、更新与配置", comment: "")
-        }
-    }
-
-    var iconAsset: String {
-        switch self {
-        case .search: "Settings-search"
-        case .clipboard: "Settings-clipboard"
-        case .snippets: "Settings-snippets"
-        case .windows: "Settings-windows"
-        case .systemActions: "Settings-systemActions"
-        case .quickActions: "Settings-quickActions"
-        case .commands: "Settings-keywords"
-        case .terminal: "Settings-terminal"
-        case .plugins: "Settings-plugins"
-        }
-    }
-
-    var isBuiltIn: Bool { self != .plugins }
+    @MainActor var titleKey: String { descriptor.titleKey }
+    @MainActor var title: String { descriptor.title }
+    @MainActor var subtitle: String { descriptor.subtitle }
+    @MainActor var iconAsset: String { descriptor.iconAsset }
+    @MainActor var isBuiltIn: Bool { descriptor.isBuiltIn }
 }
 
 /// Subpage routes pushed inside the Extensions Hub navigation stack.

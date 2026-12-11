@@ -1,0 +1,478 @@
+import AppKit
+import Contracts
+import ToolService
+
+struct WindowManagementLauncherDomain: LauncherDomainHandler {
+    func rootSearchResults(for trimmedQuery: String, pinyinQuery: [UInt8]?, in model: LauncherModel) -> [SearchResult] {
+        model.matchWindowCommandsAndRooms(for: trimmedQuery, pinyinQuery: pinyinQuery)
+    }
+
+    func execute(_ result: SearchResult, action: ResultAction, in model: LauncherModel) -> Bool {
+        if result.target.kind == "window-room" {
+            model.executeWindowRoom(result)
+            return true
+        }
+        if result.target.kind == "window-room-capture" {
+            model.executeWindowRoomCapture()
+            return true
+        }
+        if result.target.kind == "window-command" {
+            model.executeWindowCommand(result)
+            return true
+        }
+        return false
+    }
+
+    func primaryAction(for result: SearchResult, action: ResultAction, in model: LauncherModel) -> LauncherAction? {
+        let shortcut = model.actionPreferences.shortcut(.execute).label
+        if result.target.kind == "application-window" {
+            return LauncherAction(title: "切换窗口", icon: "web", shortcut: shortcut, kind: .result(action))
+        }
+        if result.target.kind == "window-command" {
+            return LauncherAction(title: result.title, icon: "layout_4_line", shortcut: shortcut, kind: .result(action))
+        }
+        if result.target.kind == "window-room" {
+            return LauncherAction(title: L10n.text("恢复场景"), icon: "layout_4_line", shortcut: shortcut, kind: .result(action))
+        }
+        if result.target.kind == "window-room-capture" {
+            return LauncherAction(title: L10n.text("新建场景"), icon: "layout_4_line", shortcut: shortcut, kind: .result(action))
+        }
+        return nil
+    }
+
+    func secondaryActions(for result: SearchResult, in model: LauncherModel) -> [LauncherAction]? {
+        guard result.target.kind == "application-window" else { return nil }
+        var actions: [LauncherAction] = []
+        if model.app.preferences.windowManagementEnabled {
+            for id in WindowTilingCatalog.quickWindowSearchCommands {
+                let cmd = WindowTilingCatalog.command(id)
+                actions.append(LauncherAction(
+                    title: cmd.titleKey,
+                    icon: cmd.sfSymbol,
+                    shortcut: model.app.preferences.windowHotKey(for: id)?.label,
+                    kind: .tileWindow(id),
+                    table: .windowManagement
+                ))
+            }
+        }
+        if model.windowActionCanMoveDisplay {
+            actions.append(LauncherAction(title: "切换到上一块屏幕", icon: "arrow.left.to.line",
+                shortcut: model.actionPreferences.shortcut(.windowPreviousDisplay).label, kind: .moveWindowDisplay(-1)))
+            actions.append(LauncherAction(title: "切换到下一块屏幕", icon: "arrow.right.to.line",
+                shortcut: model.actionPreferences.shortcut(.windowNextDisplay).label, kind: .moveWindowDisplay(1)))
+        }
+        let isMinimized = model.windowSnapshot?.isMinimized(result.target.identifier) == true
+        if !isMinimized && model.windowActionFullScreen != true {
+            actions.append(LauncherAction(title: "最小化窗口", icon: "minus.rectangle",
+                shortcut: LauncherModel.minimizeWindowShortcut.label, kind: .minimizeWindow))
+        }
+        actions.append(LauncherAction(title: "隐藏 App", icon: "eye.slash",
+            shortcut: LauncherModel.hideWindowAppShortcut.label, kind: .hideWindowApplication))
+        actions.append(LauncherAction(title: "关闭窗口", icon: "xmark", shortcut: nil, kind: .closeWindow))
+        actions.append(LauncherAction(title: "退出 App", icon: "power",
+            shortcut: LauncherModel.quitWindowAppShortcut.label, kind: .quitWindowApplication))
+        return actions
+    }
+
+    func performLauncherAction(_ action: LauncherAction, for result: SearchResult?, in model: LauncherModel) -> Bool {
+        switch action.kind {
+        case .tileWindow, .closeWindow, .moveWindowDisplay, .minimizeWindow, .hideWindowApplication, .quitWindowApplication:
+            model.performWindowSearchAction(action, for: result)
+            return true
+        default:
+            return false
+        }
+    }
+}
+
+extension LauncherModel {
+    static let preparedWindowCommands: [(command: WindowTilingCommand, localizedTitle: String, rawPinyin: PinyinCandidate?, localizedPinyin: PinyinCandidate?)] = WindowTilingCatalog.all.map { command in
+        let localized = L10n.text(command.titleKey, table: .windowManagement)
+        return (command, localized, PinyinCandidate(command.titleKey), localized == command.titleKey ? nil : PinyinCandidate(localized))
+    }
+
+    func recordBehindLauncherTarget(ownWindow: NSWindow?, externalPID: pid_t?) {
+        behindLauncherOwnWindow = ownWindow
+        behindLauncherExternalPID = externalPID
+    }
+
+    var behindLauncherTarget: (ownWindow: NSWindow?, externalPID: pid_t?) {
+        (behindLauncherOwnWindow, behindLauncherExternalPID)
+    }
+
+    func enterWindowSearch() {
+        reset()
+        setFilter(.windows, query: "")
+    }
+
+    /// Tiles the currently highlighted window when Window Search (`sw` / `⌃⇧W`) is active.
+    @discardableResult
+    func tileSelectedSearchWindow(_ command: WindowTilingCommandID) -> Bool {
+        guard filter == .windows,
+              let result = selectedActionResult,
+              result.target.kind == "application-window",
+              windowSnapshot != nil else { return false }
+        performLauncherAction(LauncherAction(title: "", icon: "", shortcut: nil, kind: .tileWindow(command)))
+        return true
+    }
+
+    func windowCommandShortcutLabel(for result: SearchResult) -> String? {
+        if result.target.kind == "window-command",
+           let command = WindowTilingCommandID(rawValue: result.target.identifier) {
+            return app.preferences.windowHotKey(for: command)?.label
+        }
+        if result.target.kind == "window-room",
+           let roomID = UUID(uuidString: result.target.identifier) {
+            return app.preferences.windowRoomHotKey(for: roomID)?.label
+        }
+        return nil
+    }
+
+    func windowRoomIconSymbol(for result: SearchResult) -> String? {
+        if result.target.kind == "window-room",
+           let roomID = UUID(uuidString: result.target.identifier) {
+            return app.preferences.windowRoom(id: roomID)?.iconSymbol ?? WindowRoom.defaultIconSymbol
+        }
+        if result.target.kind == "window-room-capture" {
+            return "plus.rectangle.on.rectangle"
+        }
+        return nil
+    }
+
+    func windowApplicationPath(for result: SearchResult) -> String? {
+        guard result.target.kind == "application-window" else { return nil }
+        return windowSnapshot?.entries.first { $0.id == result.target.identifier }?.applicationPath
+    }
+
+    func windowSearchResults(from entries: [LauncherWindowSnapshot.Entry], query: String) -> [SearchResult] {
+        LauncherWindowSnapshot.results(
+            from: entries,
+            query: query,
+            minimizedLabel: L10n.text("已最小化", table: .launcher, comment: "Minimized window badge")
+        )
+    }
+
+    func observeWindowTerminations() {
+        if windowTerminationObserver == nil {
+            windowTerminationObserver = NSWorkspace.shared.notificationCenter.addObserver(
+                forName: NSWorkspace.didTerminateApplicationNotification,
+                object: NSWorkspace.shared,
+                queue: .main
+            ) { [weak self] note in
+                guard let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication else { return }
+                let pid = app.processIdentifier
+                Task { @MainActor [weak self] in
+                    guard let self, let snapshot = self.windowSnapshot else { return }
+                    let updated = snapshot.removing(processIdentifier: pid)
+                    guard updated.entries.count != snapshot.entries.count else { return }
+                    self.windowSnapshot = updated
+                    if self.filter == .windows {
+                        self.direct = self.windowSearchResults(from: updated.entries, query: self.inputText)
+                        self.status = self.direct.isEmpty ? L10n.text("没有匹配的窗口") : nil
+                        self.publish()
+                    }
+                }
+            }
+        }
+        if windowSpaceObserver == nil {
+            windowSpaceObserver = NSWorkspace.shared.notificationCenter.addObserver(
+                forName: NSWorkspace.activeSpaceDidChangeNotification,
+                object: NSWorkspace.shared,
+                queue: .main
+            ) { [weak self] _ in
+                Task { @MainActor [weak self] in
+                    self?.scheduleSilentWindowSnapshotRefresh()
+                }
+            }
+        }
+    }
+
+    func scheduleSilentWindowSnapshotRefresh(delay: Duration = .milliseconds(150)) {
+        guard filter == .windows else { return }
+        windowRefreshTask?.cancel()
+        windowRefreshTask = Task { @MainActor [weak self] in
+            do { try await Task.sleep(for: delay) } catch { return }
+            guard let self, self.filter == .windows else { return }
+            do {
+                let snapshot = try await ToolService.launcherWindows()
+                guard !Task.isCancelled, self.filter == .windows else { return }
+                self.windowSnapshot = snapshot
+                self.direct = self.windowSearchResults(from: snapshot.entries, query: self.inputText)
+                self.status = self.direct.isEmpty ? L10n.text("没有匹配的窗口") : nil
+                self.publish()
+            } catch {
+                // Keep existing list on transient refresh failure.
+            }
+        }
+    }
+
+    func stopObservingWindowTerminations() {
+        windowRefreshTask?.cancel()
+        windowRefreshTask = nil
+        if let token = windowTerminationObserver {
+            NSWorkspace.shared.notificationCenter.removeObserver(token)
+            windowTerminationObserver = nil
+        }
+        if let token = windowSpaceObserver {
+            NSWorkspace.shared.notificationCenter.removeObserver(token)
+            windowSpaceObserver = nil
+        }
+    }
+
+    func searchWindows() {
+        let text = inputText
+        let revision = inputRevision
+        batches = []
+        if let cached = windowSnapshot {
+            isSearching = false
+            remainingSearchProviders = 0
+            direct = windowSearchResults(from: cached.entries, query: text)
+            status = direct.isEmpty ? L10n.text("没有匹配的窗口") : nil
+            publish()
+            return
+        }
+        isSearching = true
+        remainingSearchProviders = 1
+        // The first snapshot needs accessibility access and takes time; drop the previous
+        // query's rows so Return cannot switch to a window that no longer matches the input.
+        direct = []
+        publish()
+        searchTask = Task { [weak self] in
+            do {
+                guard let self else { return }
+                let snapshot = try await ToolService.launcherWindows()
+                guard !Task.isCancelled, revision == self.inputRevision,
+                      self.filter == .windows, self.inputText == text else { return }
+                self.windowSnapshot = snapshot
+                self.observeWindowTerminations()
+                self.direct = self.windowSearchResults(from: snapshot.entries, query: text)
+                self.status = self.direct.isEmpty ? L10n.text("没有匹配的窗口") : nil
+            } catch {
+                guard let self, !Task.isCancelled, revision == self.inputRevision, self.filter == .windows else { return }
+                self.status = L10n.text("请在系统设置中授予 Asky 辅助功能权限后重新搜索窗口")
+            }
+            guard let self, !Task.isCancelled, revision == self.inputRevision else { return }
+            self.isSearching = false
+            self.remainingSearchProviders = 0
+            self.publish()
+        }
+    }
+
+    func matchWindowCommandsAndRooms(for trimmed: String, pinyinQuery: [UInt8]?) -> [SearchResult] {
+        let windowMgmtInLauncher = app.preferences.windowManagementEnabled && app.preferences.windowManagementShowInLauncher
+        guard windowMgmtInLauncher && !trimmed.isEmpty else { return [] }
+        let lowered = trimmed.lowercased()
+        let isSplitDiscovery = ["分屏", "窗口分屏", "fenping", "fp", "split", "tile"].contains(lowered)
+        var exactWindowMatches: [SearchResult] = []
+        var fuzzyWindowMatches: [SearchResult] = []
+        for item in Self.preparedWindowCommands {
+            let cmd = item.command
+            guard app.preferences.isWindowCommandVisibleInLauncher(cmd.id) else { continue }
+            let customAlias = app.preferences.windowCommandAlias(cmd.id)
+            let exactCustomAlias = !customAlias.isEmpty && customAlias.caseInsensitiveCompare(trimmed) == .orderedSame
+            let exactDefaultAlias = customAlias.isEmpty && cmd.defaultSearchAliases.contains {
+                $0.caseInsensitiveCompare(trimmed) == .orderedSame
+            }
+            var matched = exactCustomAlias || exactDefaultAlias
+            if !matched {
+                if cmd.titleKey.localizedStandardContains(trimmed)
+                    || item.localizedTitle.localizedStandardContains(trimmed)
+                    || cmd.englishTitle.localizedStandardContains(trimmed)
+                    || (!customAlias.isEmpty && customAlias.localizedStandardContains(trimmed))
+                    || (isSplitDiscovery && WindowTilingEngine.isTileCommand(cmd.id)) {
+                    matched = true
+                } else if let pinyinQuery {
+                    if let rawPinyin = item.rawPinyin,
+                       PinyinMatcher.matchesCommandName(queryBytes: pinyinQuery, in: rawPinyin) {
+                        matched = true
+                    } else if let localizedPinyin = item.localizedPinyin,
+                              PinyinMatcher.matchesCommandName(queryBytes: pinyinQuery, in: localizedPinyin) {
+                        matched = true
+                    }
+                }
+            }
+            guard matched else { continue }
+            let result = SearchResult(
+                source: .keyword,
+                target: TargetRef(kind: "window-command", identifier: cmd.id.rawValue),
+                title: item.localizedTitle,
+                subtitle: cmd.englishTitle,
+                actions: [.open],
+                score: exactCustomAlias ? 110 : (exactDefaultAlias ? 100 : 80)
+            )
+            if exactCustomAlias || exactDefaultAlias {
+                exactWindowMatches.append(result)
+            } else {
+                fuzzyWindowMatches.append(result)
+            }
+        }
+        var results = exactWindowMatches + fuzzyWindowMatches
+
+        let roomMatches = WindowRoomMatcher.match(query: trimmed, in: app.preferences.windowRooms)
+        for match in roomMatches {
+            let room = match.room
+            let countLabel = L10n.format("%d 个窗口", room.items.count)
+            let appSummary = room.uniqueApplicationNames.prefix(3).joined(separator: "、")
+            let subtitle = appSummary.isEmpty ? countLabel : "\(countLabel) · \(appSummary)"
+            results.append(SearchResult(
+                source: .keyword,
+                target: TargetRef(kind: "window-room", identifier: room.id.uuidString),
+                title: room.name,
+                subtitle: subtitle,
+                actions: [.open],
+                score: Double(match.score)
+            ))
+        }
+        if WindowRoomMatcher.matchesCaptureCommand(trimmed) {
+            results.append(SearchResult(
+                source: .keyword,
+                target: TargetRef(kind: "window-room-capture", identifier: "capture"),
+                title: L10n.text("捕获当前窗口为场景"),
+                subtitle: L10n.text("将当前桌面多个应用窗口保存为新场景"),
+                actions: [.open],
+                score: 78
+            ))
+        }
+        return results
+    }
+
+    func executeWindowRoom(_ r: SearchResult) {
+        guard app.preferences.windowManagementEnabled,
+              let roomID = UUID(uuidString: r.target.identifier),
+              let room = app.preferences.windowRoom(id: roomID) else { return }
+        onHide()
+        if let restore = app.onRestoreWindowRoom {
+            restore(room)
+        } else {
+            let options = app.preferences.windowTilingOptions
+            Task { @MainActor in
+                try? await Task.sleep(for: .milliseconds(50))
+                do {
+                    let report = try await ToolService.restoreWindowRoom(room, options: options)
+                    let message = WindowRoomHUD.summaryMessage(for: report)
+                    WindowRoomHUD.shared.show(message, kind: report.hasWarnings ? .neutral : .success)
+                } catch WindowSearchError.accessibility {
+                    let alert = AppDialog.make()
+                    alert.messageText = L10n.text("窗口操作需要辅助功能权限，请在系统设置中允许 Asky")
+                    alert.addButton(withTitle: L10n.text("前往系统权限"))
+                    alert.addButton(withTitle: L10n.text("好")).keyEquivalent = "\u{1b}"
+                    NSApp.activate()
+                    if await AppDialog.present(alert) == .alertFirstButtonReturn {
+                        app.openSettings(.permissions)
+                    }
+                } catch {
+                    WindowRoomHUD.shared.show(
+                        L10n.format("无法恢复场景「%@」", room.name),
+                        kind: .error
+                    )
+                }
+            }
+        }
+    }
+
+    func executeWindowRoomCapture() {
+        guard app.preferences.windowManagementEnabled else { return }
+        onHide()
+        app.pendingWindowRoomCaptureNonce &+= 1
+        app.openSettings(.extensionModule(.windows))
+    }
+
+    func executeWindowCommand(_ r: SearchResult) {
+        guard app.preferences.windowManagementEnabled,
+              let command = WindowTilingCommandID(rawValue: r.target.identifier) else { return }
+        if (command == .previousDisplay || command == .nextDisplay) && !ToolService.launcherHasMultipleDisplays {
+            status = L10n.text("当前仅有一块屏幕，无法切换")
+            return
+        }
+        let ownWindow = behindLauncherOwnWindow
+        let externalPID = behindLauncherExternalPID
+        let options = app.preferences.windowTilingOptions
+        onHide()
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(50))
+            do {
+                try await ToolService.applyWindowTilingCommand(
+                    command,
+                    options: options,
+                    ownWindow: ownWindow,
+                    externalPID: externalPID
+                )
+            } catch WindowSearchError.accessibility {
+                let alert = AppDialog.make()
+                alert.messageText = L10n.text("窗口操作需要辅助功能权限，请在系统设置中允许 Asky")
+                alert.addButton(withTitle: L10n.text("好"))
+                _ = await AppDialog.present(alert)
+            } catch {
+                // Ignore when no movable/resizable window is available behind the launcher.
+            }
+        }
+    }
+
+    func performWindowSearchAction(_ action: LauncherAction, for result: SearchResult?) {
+        guard let result, result.target.kind == "application-window", let snapshot = windowSnapshot else { return }
+        let tilingOptions = app.preferences.windowTilingOptions
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            do {
+                switch action.kind {
+                case .tileWindow(let command):
+                    try await ToolService.applyWindowTilingCommand(
+                        command,
+                        options: tilingOptions,
+                        forWindowID: result.target.identifier,
+                        in: snapshot
+                    )
+                    self.windowSnapshot = nil
+                    self.onHide()
+                case .closeWindow:
+                    let closedID = result.target.identifier
+                    try ToolService.closeLauncherWindow(closedID, in: snapshot)
+                    let updated = snapshot.removing(id: closedID)
+                    self.windowSnapshot = updated
+                    if self.filter == .windows {
+                        self.direct = self.windowSearchResults(from: updated.entries, query: self.inputText)
+                        self.status = self.direct.isEmpty ? L10n.text("没有匹配的窗口") : nil
+                        self.publish()
+                    }
+                    Task { @MainActor [weak self] in
+                        let disappeared = await ToolService.waitForLauncherWindowClosed(closedID, in: snapshot)
+                        guard let self, self.filter == .windows else { return }
+                        if !disappeared {
+                            self.scheduleSilentWindowSnapshotRefresh(delay: .zero)
+                        }
+                    }
+                case .moveWindowDisplay(let direction):
+                    try await ToolService.moveLauncherWindowDisplay(direction, for: result.target.identifier, in: snapshot)
+                    self.windowSnapshot = nil
+                    self.onHide()
+                case .minimizeWindow:
+                    let updated = try ToolService.minimizeLauncherWindow(result.target.identifier, in: snapshot)
+                    self.windowSnapshot = updated
+                    if self.filter == .windows {
+                        self.direct = self.windowSearchResults(from: updated.entries, query: self.inputText)
+                        self.status = self.direct.isEmpty ? L10n.text("没有匹配的窗口") : nil
+                        self.publish()
+                    }
+                case .hideWindowApplication:
+                    try ToolService.hideLauncherWindowApplication(result.target.identifier, in: snapshot)
+                    self.windowSnapshot = nil
+                    self.onHide()
+                case .quitWindowApplication:
+                    try ToolService.quitLauncherWindowApplication(result.target.identifier, in: snapshot)
+                default:
+                    break
+                }
+            } catch WindowSearchError.targetDisplayFullScreen {
+                self.status = L10n.text("目标屏幕当前处于全屏状态，无法移入")
+            } catch WindowSearchError.fullScreenDisplayMove {
+                self.status = L10n.text("请先退出全屏，再切换屏幕")
+            } catch WindowSearchError.accessibility {
+                self.windowSnapshot = nil
+                self.status = L10n.text("窗口操作需要辅助功能权限，请在系统设置中允许 Asky")
+            } catch {
+                self.windowSnapshot = nil
+                self.status = L10n.text("窗口已关闭或无法操作，请重新搜索")
+            }
+        }
+    }
+}

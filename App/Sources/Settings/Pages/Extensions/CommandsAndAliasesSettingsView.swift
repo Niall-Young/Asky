@@ -11,9 +11,9 @@ enum AliasKind: String, CaseIterable, Identifiable {
 
     var id: String { rawValue }
     var title: String { loc(self == .app ? "应用" : "快捷指令") }
-    var emptyTitle: String { loc(self == .app ? "暂无应用别名" : "暂无快捷指令别名") }
-    var addDialogTitle: String { loc(self == .app ? "添加应用别名" : "添加快捷指令别名") }
-    var editDialogTitle: String { loc(self == .app ? "编辑应用别名" : "编辑快捷指令别名") }
+    var emptyTitle: String { cmdLoc(self == .app ? "暂无应用别名" : "暂无快捷指令别名") }
+    var addDialogTitle: String { cmdLoc(self == .app ? "添加应用别名" : "添加快捷指令别名") }
+    var editDialogTitle: String { cmdLoc(self == .app ? "编辑应用别名" : "编辑快捷指令别名") }
 }
 
 /// Unified Commands & Aliases subpage: combines Launcher Search Commands, Built-in Website Commands,
@@ -170,7 +170,7 @@ struct CommandsAndAliasesSettingsView: View {
         if !isSearching || !filteredSearchCommands.isEmpty {
             Section {
                 if filteredSearchCommands.isEmpty {
-                    Text(loc("未找到匹配的指令"))
+                    Text(cmdLoc("未找到匹配的指令"))
                         .foregroundStyle(ThemeColor.kTextSubtle)
                 }
                 ForEach(filteredSearchCommands, id: \.0) { item in
@@ -217,7 +217,7 @@ struct CommandsAndAliasesSettingsView: View {
         if !isSearching || !filteredBuiltInCommands.isEmpty {
             Section {
                 if filteredBuiltInCommands.isEmpty {
-                    Text(loc("未找到匹配的指令"))
+                    Text(cmdLoc("未找到匹配的指令"))
                         .foregroundStyle(ThemeColor.kTextSubtle)
                 }
                 ForEach(filteredBuiltInCommands) { command in
@@ -265,7 +265,7 @@ struct CommandsAndAliasesSettingsView: View {
         if !isSearching || !items.isEmpty {
             Section {
                 if items.isEmpty {
-                    Text(isSearching ? loc("未找到匹配的快速链接") : loc("暂无自定义快速链接"))
+                    Text(isSearching ? cmdLoc("未找到匹配的快速链接") : cmdLoc("暂无自定义快速链接"))
                         .foregroundStyle(ThemeColor.kTextSubtle)
                 }
                 ForEach(items) { item in
@@ -295,7 +295,7 @@ struct CommandsAndAliasesSettingsView: View {
                 if !isSearching {
                     HStack {
                         Spacer()
-                        SettingsButton(loc("添加快速链接"), systemImage: "plus") {
+                        SettingsButton(cmdLoc("添加快速链接"), systemImage: "plus") {
                             quicklinkEditor = QuicklinkDraft()
                         }
                         .accessibilityIdentifier("add-quicklink-button")
@@ -326,7 +326,7 @@ struct CommandsAndAliasesSettingsView: View {
         if !isSearching || !items.isEmpty {
             Section {
                 if items.isEmpty {
-                    Text(isSearching ? loc("未找到匹配的别名") : kind.emptyTitle)
+                    Text(isSearching ? cmdLoc("未找到匹配的别名") : kind.emptyTitle)
                         .foregroundStyle(ThemeColor.kTextSubtle)
                 }
                 ForEach(items) { item in
@@ -369,7 +369,8 @@ struct CommandsAndAliasesSettingsView: View {
     }
 }
 
-private func loc(_ key: String) -> String { NSLocalizedString(key, comment: "") }
+private func loc(_ key: String) -> String { L10n.text(key) }
+private func cmdLoc(_ key: String) -> String { L10n.text(key, table: .commands) }
 
 private struct AliasDraft: Identifiable {
     let id: UUID
@@ -443,7 +444,7 @@ private struct AliasEditor: View {
                     SettingsDialogCardDivider()
                     SettingsDialogCardRow {
                         SettingsTextField(loc("别名"), text: $draft.alias,
-                                          prompt: Text(verbatim: loc("不能包含空格，不区分大小写。")))
+                                          prompt: Text(verbatim: cmdLoc("不能包含空格，不区分大小写。")))
                             .onSubmit(save)
                     }
                 }
@@ -467,7 +468,7 @@ private struct AliasEditor: View {
         LabeledContent(loc("应用")) {
             SettingsFilePicker(
                 value: draft.target.isEmpty ? nil : AliasDraft.displayName(kind: "app", target: draft.target),
-                emptyButtonTitle: loc("选择应用…"),
+                emptyButtonTitle: cmdLoc("选择应用…"),
                 changeButtonTitle: loc("更换…"),
                 onChoose: chooseApp
             ) {
@@ -482,10 +483,10 @@ private struct AliasEditor: View {
         LabeledContent(loc("快捷指令")) {
             HStack(spacing: 8) {
                 if shortcutChoices.isEmpty && !loadingShortcuts {
-                    Text(loc("暂无快捷指令")).foregroundStyle(ThemeColor.kTextSubtle)
+                    Text(cmdLoc("暂无快捷指令")).foregroundStyle(ThemeColor.kTextSubtle)
                 } else {
                     SettingsChoice(selection: $draft.target, options:
-                        [("", loc("请选择"))] + shortcutChoices.map { ($0, $0) },
+                        [("", cmdLoc("请选择"))] + shortcutChoices.map { ($0, $0) },
                         images: Dictionary(uniqueKeysWithValues: shortcutChoices.map {
                             ($0, ToolService.launcherIcon(filePath: "/System/Applications/Shortcuts.app"))
                         }))
@@ -493,7 +494,7 @@ private struct AliasEditor: View {
                 SettingsButton("", systemImage: "arrow.clockwise", isLoading: loadingShortcuts) {
                     Task { await refreshShortcuts() }
                 }
-                .help(loc("刷新快捷指令")).accessibilityLabel(loc("刷新快捷指令"))
+                .help(cmdLoc("刷新快捷指令")).accessibilityLabel(cmdLoc("刷新快捷指令"))
             }
         }
     }
@@ -620,7 +621,7 @@ private struct QuicklinkEditor: View {
     let close: () -> Void
 
     private var dialogTitle: String {
-        draft.isNew ? loc("添加快速链接") : loc("编辑快速链接")
+        draft.isNew ? cmdLoc("添加快速链接") : loc("编辑快速链接")
     }
 
     private var trimmedName: String {
@@ -677,7 +678,7 @@ private struct QuicklinkEditor: View {
                         SettingsTextField(
                             loc("名称"),
                             text: $draft.name,
-                            prompt: Text(verbatim: loc("例如：Linear 搜索、项目目录"))
+                            prompt: Text(verbatim: cmdLoc("例如：Linear 搜索、项目目录"))
                         )
                         .onSubmit(save)
                     }
@@ -685,7 +686,7 @@ private struct QuicklinkEditor: View {
                     SettingsDialogCardRow {
                         VStack(alignment: .leading, spacing: 8) {
                             SettingsTextField(
-                                loc("链接或路径"),
+                                cmdLoc("链接或路径"),
                                 text: $draft.template,
                                 prompt: Text(verbatim: "https://example.com/search?q={query}")
                             )
@@ -697,7 +698,7 @@ private struct QuicklinkEditor: View {
                                     }
                                 }
                                 Spacer(minLength: 0)
-                                SettingsButton(loc("选择路径…")) {
+                                SettingsButton(cmdLoc("选择路径…")) {
                                     chooseLocalTarget()
                                 }
                             }
@@ -706,22 +707,22 @@ private struct QuicklinkEditor: View {
                     SettingsDialogCardDivider()
                     SettingsDialogCardRow {
                         SettingsTextField(
-                            loc("关键词（可选）"),
+                            cmdLoc("关键词（可选）"),
                             text: $draft.keyword,
-                            prompt: Text(verbatim: loc("不能包含空格，不区分大小写。"))
+                            prompt: Text(verbatim: cmdLoc("不能包含空格，不区分大小写。"))
                         )
                         .onSubmit(save)
                     }
                     SettingsDialogCardDivider()
                     SettingsDialogCardRow {
-                        LabeledContent(loc("打开方式")) {
+                        LabeledContent(cmdLoc("打开方式")) {
                             SettingsFilePicker(
                                 value: applicationDisplayName,
                                 helpText: draft.applicationPath.isEmpty ? nil : draft.applicationPath,
-                                emptyButtonTitle: loc("默认应用…"),
+                                emptyButtonTitle: cmdLoc("默认应用…"),
                                 changeButtonTitle: loc("更换…"),
                                 moreMenuItems: applicationDisplayName == nil ? [] : [
-                                    .action(loc("使用默认应用")) { draft.applicationPath = "" },
+                                    .action(cmdLoc("使用默认应用")) { draft.applicationPath = "" },
                                 ],
                                 onChoose: chooseApplication
                             ) {
@@ -782,5 +783,88 @@ private struct QuicklinkEditor: View {
         }
         app.settingsToast.showSuccess(loc("已保存"))
         close()
+    }
+}
+
+struct CommandsAndAliasesExtensionDescriptor: SettingsExtensionDescriptor {
+    let id = SettingsExtensionID.commands
+    let titleKey = "指令与别名"
+    let subtitleKey = "搜索指令、内置网站指令、应用与快捷指令别名"
+    let iconAsset = "Settings-keywords"
+
+    func legacyTabID(router: SettingsRouter) -> String {
+        (router.commandsTab == .app || router.commandsTab == .shortcut)
+            ? SettingsPage.aliases.rawValue
+            : SettingsPage.keywords.rawValue
+    }
+
+    func hubSummary(app: AppModel, installedPluginCount: Int) -> String {
+        let totalCommands = AppModel.searchCommands.count + KeywordCommand.builtIn.count
+        let totalAliases = app.preferences.aliases.count
+        return L10n.format("%d 项指令 · %d 个别名", totalCommands, totalAliases)
+    }
+
+    func searchItems(app: AppModel, hubBreadcrumb: String) -> [SettingsSearchItem] {
+        let crumb = moduleBreadcrumb(hubBreadcrumb: hubBreadcrumb)
+        var items: [SettingsSearchItem] = []
+        for item in AppModel.searchCommands {
+            let keyword = app.commandKeyword(item.0)
+            items.append(SettingsSearchItem(
+                id: "cmd-search-\(item.0)",
+                title: L10n.text(item.1),
+                breadcrumb: "\(crumb) › \(CommandsAndAliasesTab.search.title)",
+                iconAsset: iconAsset,
+                keywords: [item.0, item.1, item.2, keyword],
+                destination: .commands(tab: .search, editCommandID: item.0)
+            ))
+        }
+        for cmd in KeywordCommand.builtIn {
+            let keyword = app.commandKeyword(cmd.keyword)
+            items.append(SettingsSearchItem(
+                id: "cmd-builtin-\(cmd.keyword)",
+                title: L10n.text(cmd.name),
+                breadcrumb: "\(crumb) › \(CommandsAndAliasesTab.builtIn.title)",
+                iconAsset: iconAsset,
+                keywords: [cmd.keyword, cmd.name, keyword],
+                destination: .commands(tab: .builtIn, editCommandID: cmd.keyword)
+            ))
+        }
+        items.append(SettingsSearchItem(
+            id: "cmd-quicklinks",
+            title: L10n.text("快速链接"),
+            breadcrumb: "\(crumb) › \(CommandsAndAliasesTab.quicklinks.title)",
+            iconAsset: iconAsset,
+            keywords: ["quicklink", "quicklinks", "url", "deeplink", "链接", "路径", "模板", "{query}", "{clipboard}", "{date}"],
+            destination: .commands(tab: .quicklinks)
+        ))
+        for quicklink in app.preferences.quicklinks {
+            items.append(SettingsSearchItem(
+                id: "quicklink-\(quicklink.id.uuidString)",
+                title: quicklink.normalizedKeyword.map { "\(quicklink.name) (\($0))" } ?? quicklink.name,
+                breadcrumb: "\(crumb) › \(CommandsAndAliasesTab.quicklinks.title)",
+                iconAsset: iconAsset,
+                keywords: [quicklink.name, quicklink.normalizedKeyword ?? "", quicklink.template, "quicklink", "快速链接"].filter { !$0.isEmpty },
+                destination: .commands(tab: .quicklinks, editQuicklinkID: quicklink.id)
+            ))
+        }
+        for alias in app.preferences.aliases {
+            let display = alias.kind == "app"
+                ? URL(filePath: alias.target).deletingPathExtension().lastPathComponent
+                : alias.target
+            let tab: CommandsAndAliasesTab = alias.kind == "app" ? .app : .shortcut
+            items.append(SettingsSearchItem(
+                id: "alias-\(alias.id.uuidString)",
+                title: "\(display) (\(alias.alias))",
+                breadcrumb: "\(crumb) › \(tab.title)",
+                iconAsset: "Settings-aliases",
+                keywords: [display, alias.alias, alias.kind],
+                destination: .commands(tab: tab)
+            ))
+        }
+        return items
+    }
+
+    func makeRootView(app: AppModel, onBack: @escaping () -> Void) -> AnyView {
+        AnyView(CommandsAndAliasesSettingsView(app: app, onBack: onBack))
     }
 }

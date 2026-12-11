@@ -130,21 +130,7 @@ final class SettingsRouter {
         case .general:
             return SettingsPage.general.rawValue
         case .extensions:
-            switch extensionPath.first {
-            case .module(.search): return SettingsPage.search.rawValue
-            case .module(.clipboard): return SettingsPage.clipboard.rawValue
-            case .module(.snippets): return SettingsPage.snippets.rawValue
-            case .module(.windows): return SettingsPage.windows.rawValue
-            case .module(.systemActions): return SettingsPage.systemActions.rawValue
-            case .module(.quickActions): return SettingsPage.quickActions.rawValue
-            case .module(.commands):
-                return (commandsTab == .app || commandsTab == .shortcut)
-                    ? SettingsPage.aliases.rawValue
-                    : SettingsPage.keywords.rawValue
-            case .module(.terminal): return SettingsPage.terminal.rawValue
-            case .module(.plugins): return SettingsPage.plugins.rawValue
-            default: return SettingsTab.extensions.rawValue
-            }
+            return SettingsExtensionRegistry.legacyTabID(for: extensionPath.first, router: self)
         case .shortcuts:
             return SettingsPage.hotkey.rawValue
         case .model:
@@ -164,14 +150,11 @@ final class SettingsRouter {
     var activePageTitle: String {
         switch selectedTab {
         case .extensions:
-            switch extensionPath.last {
-            case .module(let id): return id.title
-            case .searchIncludedFolders: return NSLocalizedString("包含的文件夹", comment: "")
-            case .searchExcludedDirectories: return NSLocalizedString("排除的目录名", comment: "")
-            case .clipboardExcludedApps: return NSLocalizedString("排除的应用 Bundle ID", comment: "")
-            case .windowTilingCommands: return NSLocalizedString("分屏指令与快捷键", comment: "")
-            case .none: return selectedTab.title
+            if let last = extensionPath.last,
+               let title = SettingsExtensionRegistry.routeTitle(for: last) {
+                return title
             }
+            return selectedTab.title
         case .dataAndMCP:
             if dataAndMCPPath.last == .notesFolders {
                 return NSLocalizedString("授权的备忘录文件夹", comment: "")
