@@ -199,7 +199,7 @@ struct SnippetFormView: View {
                 SnippetBodyEditor(form: form)
                     .padding(8)
                     .background(ThemeColor.kBackgroundNeutral, in: RoundedRectangle(cornerRadius: 10))
-                if !form.draft.content.isEmpty {
+                if form.original != nil, !form.draft.content.isEmpty {
                     Text(L10n.text("展开预览", table: .snippets)).foregroundStyle(ThemeColor.kTextSubtle)
                     ScrollView {
                         Text(preview).font(.system(size: 13)).foregroundStyle(ThemeColor.kTextSubtle)
