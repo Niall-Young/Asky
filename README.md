@@ -80,7 +80,7 @@ brew install --cask niall-young/asky/asky
 3. **快捷键**：在「设置 › 快捷键」录制自定义组合键或双击修饰键（`⌃` / `⌥` / `⇧` / `⌘`）。
 4. **AI 模型（可选）** 在「设置 › 智能 › 模型配置」中添加兼容 OpenAI 的 API 服务，或在「本机 AI」中连接已配置的 Codex、Claude Code、Cursor 或 OpenCode 2。在「已配置供应商」中，点左侧供应商即可使用上次选择的模型，直接在右侧选模型也会切换到对应供应商。自定义 API 可直接输入模型名。快速操作可单独指定模型。
 
-在聊天输入框点供应商或 Agent 图标，用滑杆调节思考强度。再点上方的模型名，即可搜索并切换已保存的配置。模型不支持调节强度时，点图标直接打开切换菜单。
+在聊天输入框点供应商或 Agent 图标，用滑杆调节思考强度。点滑杆上方的模型名，同一弹窗会切换到可搜索的模型列表。按 Esc 可返回滑杆。模型不支持调节强度时，点图标直接打开切换菜单。
 
 本机 AI 沿用命令行工具的账号和计费方式，请先在对应工具中完成登录或配置。Codex 与 Claude Code 可调用 Asky 工具，Cursor 与 OpenCode 目前仅接入文本。模型请求可能发往远程服务，详见[隐私说明](PRIVACY.md)。
 
@@ -218,7 +218,7 @@ Once launched, Asky lives in the menu bar:
 3. **Shortcuts**: Customize key combinations or modifier double-taps (`⌃` / `⌥` / `⇧` / `⌘`) in Settings › Shortcuts.
 4. **AI model (optional)** In Settings › Intelligence › Model Configuration, add an OpenAI-compatible API service or connect Codex, Claude Code, Cursor, or OpenCode 2 under Local AI. Under Configured Providers, click a provider on the left to use its last selected model, or choose a model on the right to activate that provider. For a custom API, type the model name directly. Quick Actions can use a separate model.
 
-In the chat composer, click the provider or agent icon to adjust reasoning effort with the slider. Click the model name above it to search and switch saved profiles. If the model has no adjustable effort, the icon opens the profile menu directly.
+In the chat composer, click the provider or agent icon to adjust reasoning effort with the slider. Click the model name above the slider to search saved profiles in the same popover. Press Esc to return to the slider. If the model has no adjustable effort, the icon opens the profile menu directly.
 
 Sign in to or configure the command-line tool first. Local AI uses that tool’s account and billing settings. Codex and Claude Code can call Asky tools. Cursor and OpenCode currently support text only. Requests may reach remote services. See the [privacy policy](PRIVACY.md).
 

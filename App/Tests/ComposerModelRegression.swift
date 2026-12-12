@@ -45,11 +45,14 @@ enum ComposerModelRegression {
 
         // Exercise the real menus in a window that is never ordered on screen.
         let state = PanelState()
+        let modelMenu = ComposerModelMenu()
         @Bindable var panel = state
         let content = ReasoningEffortPicker(model: model, showing: $panel.showing)
             .padding(24)
             .frame(width: 524, height: 430, alignment: .bottomTrailing)
-            .modifier(ReasoningEffortMenuPresentation(model: model, showing: $panel.showing, isOverlayMounted: $panel.mounted))
+            .modifier(ReasoningEffortMenuPresentation(
+                model: model, showing: $panel.showing, isOverlayMounted: $panel.mounted, modelMenu: modelMenu
+            ))
         let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 524, height: 430),
                               styleMask: [.borderless], backing: .buffered, defer: false)
         let host = NSHostingView(rootView: content)
@@ -70,34 +73,63 @@ enum ComposerModelRegression {
         try await wait()
         precondition(state.mounted)
         let presenter = SettingsChoicePresenter.shared
-        guard let button = anchor(host) else { fatalError("Missing expanded model header") }
-        button.openMenu()
-        try await wait()
-        guard let menu = presenter.activeOverlay?.model else { fatalError("Missing nested menu") }
+        func hasSearchField(_ view: NSView) -> Bool {
+            view is NSTextField || view.subviews.contains { hasSearchField($0) }
+        }
+        func openModels() async throws -> SettingsChoiceOverlayModel {
+            precondition(state.mounted && state.showing && anchor(host) == nil)
+            let trigger = CGRect(x: host.bounds.width - 24 - size.width, y: host.bounds.height - 24 - size.height,
+                                 width: size.width, height: size.height)
+            modelMenu.open(model: model, trigger: trigger, containerSize: host.bounds.size)
+            try await wait()
+            guard let menu = modelMenu.choices else { fatalError("Missing inline model search") }
+            precondition(state.mounted && state.showing && presenter.activeOverlay == nil)
+            precondition(menu.placement.menuRect.maxX == host.bounds.width - 24)
+            precondition(abs(menu.placement.menuRect.maxY - (host.bounds.height - 24)) <= 1)
+            precondition(hasSearchField(host), "Search should be in the original view hierarchy")
+            return menu
+        }
+        func press(_ code: UInt16) {
+            NSApp.sendEvent(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [],
+                timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+                context: nil, characters: "", charactersIgnoringModifiers: "", isARepeat: false, keyCode: code)!)
+        }
+        precondition(!hasSearchField(host))
+        let menu = try await openModels()
         precondition(menu.selectedIndex == 0 && menu.searchable && menu.options.allSatisfy { $0.image != nil })
         menu.searchQuery = "deepseek"
         precondition(menu.filteredOptions.map(\.title) == deepSeek.map(\.menuTitle))
-        menu.onRequestClose()
+        press(53)
         try await wait()
-        precondition(state.mounted && state.showing && presenter.activeOverlay == nil)
+        precondition(state.mounted && state.showing && modelMenu.choices == nil)
 
-        button.openMenu()
-        try await wait()
-        presenter.activeOverlay!.model.onSelect(1)
+        let reopened = try await openModels()
+        precondition(reopened.searchQuery.isEmpty)
+        press(125)
+        precondition(reopened.activeSelectionID == 1)
+        press(36)
         try await wait()
         precondition(model.modelCatalog.activeID == deepSeek[0].id && model.reasoningEffort == .off && state.mounted)
+        precondition(modelMenu.choices == nil)
         model.reasoningEffort = .high
         try await wait()
-        anchor(host)!.openMenu()
+        let next = try await openModels()
+        next.onSelect(choices.count - 1)
         try await wait()
-        presenter.activeOverlay!.model.onSelect(choices.count - 1)
-        try await wait()
-        precondition(!state.mounted && !state.showing && model.reasoningEffort == nil)
+        precondition(!state.mounted && !state.showing && model.reasoningEffort == nil && modelMenu.choices == nil)
         anchor(host)!.openMenu()
         try await wait()
         presenter.activeOverlay!.model.onSelect(1)
         try await wait()
         precondition(model.reasoningEffort == .high && !state.mounted && presenter.activeOverlay == nil)
+        state.showing = true
+        try await wait()
+        _ = try await openModels()
+        NSApp.sendEvent(NSEvent.mouseEvent(with: .leftMouseDown, location: NSPoint(x: 8, y: 8), modifierFlags: [],
+            timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+            context: nil, eventNumber: 1, clickCount: 1, pressure: 1)!)
+        try await wait()
+        precondition(!state.mounted && !state.showing && modelMenu.choices == nil && !hasSearchField(host))
         app.activeConversationIDs.insert("busy")
         await model.switchModel(to: fixed.id)
         precondition(model.modelCatalog.activeID == deepSeek[0].id)

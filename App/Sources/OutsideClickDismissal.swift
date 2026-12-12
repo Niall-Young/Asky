@@ -51,6 +51,7 @@ final class LocalPopoverDismissMonitor {
         views: @escaping @MainActor () -> [NSView?],
         dismissOnScroll: Bool = false,
         onScrollDismiss: (@MainActor () -> Void)? = nil,
+        onKeyDown: (@MainActor (NSEvent) -> Bool)? = nil,
         dismiss: @escaping @MainActor () -> Void
     ) {
         stop()
@@ -66,6 +67,9 @@ final class LocalPopoverDismissMonitor {
                     }
                 }
                 return event
+            }
+            if event.type == .keyDown, let onKeyDown {
+                return MainActor.assumeIsolated { onKeyDown(event) } ? nil : event
             }
             let isEscape = event.type == .keyDown && event.keyCode == 53
             if event.type == .keyDown && !isEscape { return event }

@@ -5038,7 +5038,6 @@ private struct ComposerModelLabel: View {
             }
             if let effort {
                 Text(effort.localizedTitle)
-                    .foregroundStyle(expanded ? ThemeColor.kTextLink : ThemeColor.kTextSubtle)
                     .fixedSize()
             }
             if showsChevron {
@@ -5061,13 +5060,17 @@ private struct ComposerModelChoice: View {
     let catalog: ModelProfileCatalog
     let active: ModelProfile
     let effort: ReasoningEffort?
-    var onOpenChanged: ((Bool) -> Void)?
+    var showModels: (() -> Void)?
 
     var body: some View {
         let canSwitch = catalog.profiles.count > 1 && model.canSwitchModel
         let label = ComposerModelLabel(profile: active, effort: effort, expanded: effort != nil, showsChevron: canSwitch)
         Group {
-            if canSwitch {
+            if canSwitch, let showModels {
+                Button(action: showModels) { label }
+                    .buttonStyle(SettingsChoiceTriggerButtonStyle())
+                    .accessibilityValue(active.menuTitle)
+            } else if canSwitch {
                 SettingsChoice(
                     selection: Binding(get: { active.id }, set: { id in
                         Task<Void, Never> { await model.switchModel(to: id) }
@@ -5075,8 +5078,7 @@ private struct ComposerModelChoice: View {
                     options: catalog.profiles.map { ($0.id, $0.menuTitle) },
                     images: Dictionary(catalog.profiles.map { ($0.id, $0.providerIcon) }, uniquingKeysWith: { first, _ in first }),
                     searchable: true,
-                    triggerLabel: AnyView(label),
-                    onOpenChanged: onOpenChanged
+                    triggerLabel: AnyView(label)
                 )
             } else {
                 label.accessibilityElement(children: .ignore)
@@ -5129,7 +5131,7 @@ struct ReasoningEffortMenu: View {
     @Bindable var model: AgentModel
     let catalog: ModelProfileCatalog
     let active: ModelProfile
-    let onModelMenuChanged: (Bool) -> Void
+    let showModels: () -> Void
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var dragX: CGFloat?
@@ -5174,7 +5176,7 @@ struct ReasoningEffortMenu: View {
 
         VStack(spacing: Self.titleTrackSpacing) {
             ComposerModelChoice(model: model, catalog: catalog, active: active, effort: activeOption,
-                                onOpenChanged: onModelMenuChanged)
+                                showModels: showModels)
                 .frame(height: Self.titleHeight)
 
             // Single flush track capsule — active fill shares the exact outer edge with no nested bezel.
@@ -5822,10 +5824,46 @@ private struct ReasoningMaxStarlightTrack: View {
     }
 }
 
+@MainActor @Observable
+final class ComposerModelMenu {
+    private(set) var choices: SettingsChoiceOverlayModel?
+
+    func open(model: AgentModel, trigger: CGRect, containerSize: CGSize) {
+        let catalog = model.modelCatalog
+        let profiles = catalog.profiles
+        guard model.canSwitchModel, profiles.count > 1,
+              let selected = profiles.firstIndex(where: { $0.id == catalog.activeID }) else { return }
+        let menuID = UUID()
+        let menu = SettingsChoiceOverlayModel(
+            id: menuID,
+            options: profiles.enumerated().map { index, profile in
+                SettingsChoiceOption(id: index, title: profile.menuTitle, image: profile.providerIcon)
+            },
+            selectedIndex: selected, triggerRect: trigger, containerSize: containerSize,
+            topInset: 0, searchable: true,
+            onSelect: { [weak self] index in
+                guard let self, self.choices?.id == menuID, profiles.indices.contains(index) else { return }
+                self.close()
+                let id = profiles[index].id
+                Task { await model.switchModel(to: id) }
+            },
+            onRequestClose: { [weak self] in self?.close() }
+        )
+        menu.isExpanded = true
+        choices = menu
+    }
+
+    func close() {
+        choices?.isClosing = true
+        choices = nil
+    }
+}
+
 struct ReasoningEffortMenuPresentation: ViewModifier {
     @Bindable var model: AgentModel
     @Binding var showing: Bool
     @Binding var isOverlayMounted: Bool
+    @State var modelMenu = ComposerModelMenu()
     @State private var isExpanded = false
     @State private var isClosing = false
     @State private var sessionID = UUID()
@@ -5860,8 +5898,17 @@ struct ReasoningEffortMenuPresentation: ViewModifier {
                             trigger: trigger,
                             containerSize: geometry.size
                         )
-                        let menu = ReasoningEffortMenu(model: model, catalog: catalog, active: active,
-                                                       onModelMenuChanged: modelMenuChanged)
+                        let menu = Group {
+                            if let choices = modelMenu.choices {
+                                SettingsChoiceMenuContent(model: choices)
+                                    .transition(.opacity)
+                            } else {
+                                ReasoningEffortMenu(model: model, catalog: catalog, active: active) {
+                                    modelMenu.open(model: model, trigger: trigger, containerSize: geometry.size)
+                                }
+                                .transition(.opacity)
+                            }
+                        }
                         let targetWidth = isExpanded ? placement.menuRect.width : trigger.width
                         let targetHeight = isExpanded ? placement.menuRect.height : trigger.height
                         let shape = RoundedRectangle(cornerRadius: SettingsChoiceLayout.menuCornerRadius, style: .continuous)
@@ -5915,6 +5962,7 @@ struct ReasoningEffortMenuPresentation: ViewModifier {
                             .background(AppDialogViewReader(box: menuView).allowsHitTesting(false))
                             .position(x: placement.menuRect.midX, y: placement.menuRect.midY)
                             .animation(morphAnimation, value: isExpanded)
+                            .animation(morphAnimation, value: modelMenu.choices != nil)
                         }
                         .frame(width: geometry.size.width, height: geometry.size.height, alignment: .topLeading)
                     }
@@ -5955,6 +6003,9 @@ struct ReasoningEffortMenuPresentation: ViewModifier {
         trigger: CGRect,
         containerSize: CGSize
     ) -> (menuRect: CGRect, alignment: Alignment) {
+        if let placement = modelMenu.choices?.placement {
+            return (placement.menuRect, placement.alignment)
+        }
         let margin = SettingsChoiceLayout.edgeMargin
         let menuWidth = max(ReasoningEffortMenu.width, trigger.width)
         let menuHeight = ReasoningEffortMenu.height
@@ -5982,6 +6033,7 @@ struct ReasoningEffortMenuPresentation: ViewModifier {
     }
 
     private func openOverlay() {
+        modelMenu.close()
         let nextID = UUID()
         sessionID = nextID
         isClosing = false
@@ -6016,6 +6068,7 @@ struct ReasoningEffortMenuPresentation: ViewModifier {
             isExpanded = false
             isClosing = false
             isOverlayMounted = false
+            modelMenu.close()
             return
         }
         guard !isClosing else { return }
@@ -6029,21 +6082,33 @@ struct ReasoningEffortMenuPresentation: ViewModifier {
             guard sessionID == closingID, isClosing else { return }
             isClosing = false
             isOverlayMounted = false
-        }
-    }
-
-    // The nested searchable menu owns outside clicks and Escape until it closes.
-    private func modelMenuChanged(_ open: Bool) {
-        if open {
-            stopMonitoring()
-        } else if showing && isOverlayMounted && !isClosing {
-            startMonitoring()
+            modelMenu.close()
         }
     }
 
     private func startMonitoring() {
         let box = menuView
-        dismissMonitor.start(views: { [box.view] }, dismiss: { closeOverlay(animated: true) })
+        dismissMonitor.start(views: { [box.view] }, dismissOnScroll: true, onScrollDismiss: {
+            if modelMenu.choices != nil { closeOverlay(animated: true) }
+        }, onKeyDown: { event in
+            guard event.window == nil || event.window === box.view?.window else { return false }
+            if let choices = modelMenu.choices {
+                guard (box.view?.window?.firstResponder as? NSTextView)?.hasMarkedText() != true else { return false }
+                switch event.keyCode {
+                case 53, 48: choices.onRequestClose()
+                case 126: choices.moveHighlight(delta: -1)
+                case 125: choices.moveHighlight(delta: 1)
+                case 36, 76:
+                    if let id = choices.activeSelectionID { choices.onSelect(id) }
+                    else { choices.onRequestClose() }
+                default: return false
+                }
+                return true
+            }
+            guard event.keyCode == 53 else { return false }
+            closeOverlay(animated: true)
+            return true
+        }, dismiss: { closeOverlay(animated: true) })
     }
 
     private func stopMonitoring() {

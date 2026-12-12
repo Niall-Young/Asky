@@ -541,7 +541,6 @@ private struct SettingsChoiceRowView: View {
 private struct SettingsChoiceOverlayView: View {
     @Bindable var model: SettingsChoiceOverlayModel
     let triggerLabel: AnyView?
-    @FocusState private var searchFocused: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.colorSchemeContrast) private var contrast
@@ -578,7 +577,7 @@ private struct SettingsChoiceOverlayView: View {
                             .overlay(alignment: placement.alignment) {
                                 ZStack(alignment: placement.alignment) {
                                     if model.isExpanded {
-                                        menuContainer(placement: placement)
+                                        SettingsChoiceMenuContent(model: model)
                                             .transition(.opacity)
                                     } else {
                                         collapsedTrigger(width: placement.collapsedTriggerWidth)
@@ -594,7 +593,7 @@ private struct SettingsChoiceOverlayView: View {
                 } else {
                     ZStack(alignment: placement.alignment) {
                         if model.isExpanded {
-                            menuContainer(placement: placement)
+                            SettingsChoiceMenuContent(model: model)
                                 .transition(.opacity)
                         } else {
                             collapsedTrigger(width: placement.collapsedTriggerWidth)
@@ -630,9 +629,15 @@ private struct SettingsChoiceOverlayView: View {
         }
         .frame(width: width, height: model.triggerRect.height)
     }
+}
 
-    @ViewBuilder
-    private func menuContainer(placement: SettingsChoiceMenuPlacement) -> some View {
+/// Menu body shared by standalone choices and the composer's existing glass surface.
+struct SettingsChoiceMenuContent: View {
+    @Bindable var model: SettingsChoiceOverlayModel
+    @FocusState private var searchFocused: Bool
+
+    var body: some View {
+        let placement = model.placement
         if model.searchable {
             VStack(spacing: 0) {
                 searchHeader
