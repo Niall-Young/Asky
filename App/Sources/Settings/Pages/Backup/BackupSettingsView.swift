@@ -346,22 +346,19 @@ private struct BackupExclusion: View {
     let asset: String
     let title: String
     let detail: String
-    @State private var showingDetail = false
 
     var body: some View {
         HStack(spacing: 10) {
             SettingsTile(asset: asset)
             Text(L10n.text(title))
             Spacer()
-            SettingsIconButton(systemImage: "info.circle") { showingDetail.toggle() }
+            Image(nsImage: MingCute.image("info.circle", size: 15, canvas: 28))
+                .renderingMode(.template)
+                .foregroundStyle(ThemeColor.kIconSubtle)
+                .fixedSize()
+                .contentShape(Rectangle())
                 .accessibilityLabel(L10n.text(title))
                 .help(L10n.text(detail))
-                .popover(isPresented: $showingDetail) {
-                    Text(L10n.text(detail))
-                        .fixedSize(horizontal: false, vertical: true)
-                        .frame(width: 240, alignment: .leading)
-                        .padding(14)
-                }
         }
     }
 }
