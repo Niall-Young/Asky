@@ -83,47 +83,9 @@ struct ShortcutsSettingsView: View {
                 .settingsHighlightTarget("hotkey-global-\(slot.rawValue)", router: app.settingsRouter)
             }
 
-            if app.systemPlugins.installed(.quickActions) {
-                VStack(alignment: .leading, spacing: 6) {
-                    HStack(spacing: SettingsMetrics.rowSpacing) {
-                        SettingsRowLabel(
-                            title: NSLocalizedString("AI 快捷动作", comment: ""),
-                            subtitle: NSLocalizedString("对当前选中文本执行翻译、润色、纠错、总结或自定义提示词", comment: "")
-                        )
-                        Spacer(minLength: 12)
-                        HotKeyRecorder(
-                            label: app.preferences.quickActionsHotKey?.label ?? "",
-                            allowsPlainKey: false,
-                            allowsDoubleTapModifier: true,
-                            placeholder: NSLocalizedString("未设置", comment: ""),
-                            onClear: { coordinator.clearQuickActionsHotKey() },
-                            onRecordingChange: { app.onHotKeyRecordingChange?($0) },
-                            apply: { code, modifiers, label in
-                                coordinator.applyQuickActionsHotKey(code: code, modifiers: modifiers, label: label)
-                            }
-                        )
-                        .frame(width: SettingsMetrics.hotkeyRecorderWidth, height: SettingsMetrics.controlHeight)
-                        SettingsButton(L10n.text("清除"), minimumWidth: SettingsShortcutRow.actionWidth) {
-                            coordinator.clearQuickActionsHotKey()
-                        }
-                        .disabled(app.preferences.quickActionsHotKey == nil)
-                    }
-                    if !app.quickActionsHotKeyStatus.isEmpty,
-                       app.quickActionsHotKeyStatus != NSLocalizedString("已注册", comment: "") {
-                        Text(app.quickActionsHotKeyStatus)
-                            .font(.system(size: SettingsMetrics.errorTextSize))
-                            .foregroundStyle(ThemeColor.kTextSubtlest)
-                    }
-                }
-                .settingsHighlightTarget("hotkey-global-quickActions", router: app.settingsRouter)
-            }
-
             VStack(alignment: .leading, spacing: 6) {
                 HStack(spacing: SettingsMetrics.rowSpacing) {
-                    SettingsRowLabel(
-                        title: NSLocalizedString("搜索应用菜单", comment: ""),
-                        subtitle: NSLocalizedString("检索并触发当前前台应用的顶部菜单栏命令", comment: "")
-                    )
+                    Text(NSLocalizedString("搜索应用菜单", comment: ""))
                     Spacer(minLength: 12)
                     HotKeyRecorder(
                         label: app.preferences.menuSearchHotKey?.label ?? "",
@@ -154,7 +116,6 @@ struct ShortcutsSettingsView: View {
             if app.systemPlugins.installed(.windows) {
                 SettingsNavigationRow(
                     NSLocalizedString("分屏指令与快捷键", comment: ""),
-                    subtitle: NSLocalizedString("管理窗口分屏全局快捷键与快捷键预设", comment: ""),
                     value: app.systemPlugins.active(.windows)
                         ? String(format: NSLocalizedString("已设 %d 项", comment: ""), boundWindowShortcutCount)
                         : NSLocalizedString("已停用", comment: "")

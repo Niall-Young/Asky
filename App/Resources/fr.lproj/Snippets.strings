@@ -6,10 +6,6 @@
 "删除片段" = "Supprimer l'extrait";
 "全局自动展开" = "Expansion automatique globale";
 "全局关键词自动展开" = "Expansion automatique globale par mot-clé";
-"默认关闭，开启后在任意应用中输入完整关键词将自动替换为片段内容，仅在内存中保留有限后缀缓冲" = "Désactivé par défaut. Une fois activé, saisir un mot-clé complet dans n'importe quelle app développe l'extrait via un tampon mémoire limité";
-"尚未授予辅助功能权限，全局关键词自动展开无法生效" = "L'autorisation d'accessibilité n'est pas accordée ; l'expansion globale ne peut pas fonctionner";
-"密码管理器、系统密码输入框及已排除应用中不会触发自动展开" = "L'expansion automatique est ignorée dans les gestionnaires de mots de passe, champs sécurisés et apps exclues";
-"暂无文本片段，点击右上角新建片段" = "Aucun extrait pour l'instant. Cliquez sur Nouvel extrait en haut à droite";
 "已删除文本片段" = "Extrait supprimé";
 "已创建文本片段" = "Extrait créé";
 "已保存文本片段" = "Extrait enregistré";
@@ -17,8 +13,8 @@
 "可选，例如 ;sig 或 //date" = "Facultatif, ex. ;sig ou //date";
 "启用此片段" = "Activer cet extrait";
 "片段内容" = "Contenu de l'extrait";
-"支持 {clipboard}、{date}、{time}、{datetime}、{cursor}、{snippet:名称或关键词}" = "Prend en charge {clipboard}, {date}, {time}, {datetime}, {cursor}, {snippet:nom-ou-mot-cle}";
-"可用占位符：{clipboard}、{date}、{date:yyyy-MM-dd}、{time}、{datetime}、{cursor}、{snippet:名称或关键词}" = "Espaces réservés : {clipboard}, {date}, {date:yyyy-MM-dd}, {time}, {datetime}, {cursor}, {snippet:nom-ou-mot-cle}";
 "展开预览" = "Aperçu développé";
 "请输入片段名称" = "Veuillez saisir un nom d'extrait";
 "请输入片段内容" = "Veuillez saisir le contenu de l'extrait";
+"暂无文本片段" = "Aucun extrait pour le moment";
+"支持 {clipboard}、{date}、{time}、{cursor}" = "Prend en charge {clipboard}, {date}, {time}, {cursor}";

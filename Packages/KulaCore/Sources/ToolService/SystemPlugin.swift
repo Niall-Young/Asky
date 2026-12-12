@@ -6,7 +6,6 @@ public enum SystemPlugin: String, CaseIterable, Sendable {
     case snippets
     case windows = "window-management"
     case systemActions = "system-actions"
-    case quickActions = "ai-quick-actions"
 
     public var id: String { "asky-" + rawValue }
     public var repository: String { "https://github.com/Niall-Young/asky-plugin-" + rawValue }
@@ -63,13 +62,6 @@ public enum SystemPlugin: String, CaseIterable, Sendable {
             guard !rules.actions.isEmpty, rules.actions.keys.allSatisfy({ SystemActionID(rawValue: $0) != nil })
             else { throw Self.invalid }
             return .systemActions(rules)
-        case .quickActions:
-            let rules = try decoder.decode(QuickRules.self, from: data)
-            guard !rules.templates.isEmpty, Set(rules.templates.map(\.id)).count == rules.templates.count,
-                  rules.templates.allSatisfy({ $0.isBuiltIn && $0.id.hasPrefix("builtin.") && !$0.title.isEmpty
-                      && !$0.sfSymbol.isEmpty && $0.promptTemplate.contains(QuickActionCatalog.selectionPlaceholder) })
-            else { throw Self.invalid }
-            return .quickActions(rules)
         }
     }
 
@@ -89,15 +81,10 @@ public enum SystemPlugin: String, CaseIterable, Sendable {
         public let discovery: Set<String>
     }
 
-    public struct QuickRules: Decodable, Equatable, Sendable {
-        public let templates: [QuickActionDefinition]
-    }
-
     enum Rules: Equatable, Sendable {
         case snippets(SnippetRules)
         case windows(WindowRules)
         case systemActions(ActionRules)
-        case quickActions(QuickRules)
     }
 }
 
@@ -148,9 +135,5 @@ public struct SystemPluginState: Equatable, Sendable {
             item.defaultSearchAliases = aliases
             return item
         }
-    }
-    public var quickActions: [QuickActionDefinition] {
-        if case .quickActions(let value) = rules[.quickActions] { return value.templates }
-        return []
     }
 }

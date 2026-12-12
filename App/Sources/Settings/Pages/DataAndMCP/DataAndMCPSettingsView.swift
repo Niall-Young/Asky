@@ -69,9 +69,9 @@ struct DataAndMCPSettingsView: View {
         (.contacts, NSLocalizedString("通讯录", comment: "")),
         (.chrome, NSLocalizedString("Chrome 标签与书签", comment: "")),
         (.shortcuts, NSLocalizedString("快捷指令", comment: "")),
-        (.messages, NSLocalizedString("信息（查询与草稿交接）", comment: "")),
+        (.messages, NSLocalizedString("信息", comment: "")),
         (.memory, NSLocalizedString("个人记忆", comment: "")),
-        (.maps, NSLocalizedString("路线时间（MapKit）", comment: "")),
+        (.maps, NSLocalizedString("路线时间", comment: "")),
     ]
 
     private var notesFoldersSummary: String {
@@ -195,7 +195,7 @@ struct DataAndMCPSettingsView: View {
             SettingsForm {
                 Section {
                     if displayedFolders.isEmpty {
-                        Text(NSLocalizedString(foldersLoaded ? "未找到文件夹，请先在 Apple 备忘录中添加账户或创建文件夹，再刷新" : "连接备忘录后，选择允许 AI 访问的文件夹", comment: ""))
+                        Text(NSLocalizedString(foldersLoaded ? "未找到文件夹" : "尚未连接备忘录", comment: ""))
                             .foregroundStyle(ThemeColor.kTextSubtle)
                     }
                     let accounts = Array(Set(displayedFolders.map(\.account))).sorted()
@@ -212,7 +212,7 @@ struct DataAndMCPSettingsView: View {
                                     HStack {
                                         Label { Text(folder.folder) } icon: { Image(mingCute: "folder") }
                                         if foldersLoaded && !availableFolders.contains(folder) {
-                                            Text(NSLocalizedString("未找到，请取消选择或刷新", comment: ""))
+                                            Text(NSLocalizedString("未找到", comment: ""))
                                                 .font(.system(size: SettingsMetrics.rowSubtitleSize))
                                                 .foregroundStyle(ThemeColor.kTextSubtlest)
                                         }

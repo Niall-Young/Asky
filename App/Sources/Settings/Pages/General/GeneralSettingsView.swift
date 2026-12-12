@@ -172,7 +172,7 @@ struct GeneralSettingsView: View {
         panel.isExtensionHidden = false
         panel.nameFieldStringValue = ConfigurationBackupCodec.defaultExportFileName()
         panel.title = NSLocalizedString("导出配置", comment: "")
-        panel.message = NSLocalizedString("导出内容不含钥匙串中的 API Key 及本机权限书签", comment: "")
+        panel.message = NSLocalizedString("不含 API Key 与本机权限", comment: "")
 
         let handleURL: (URL) -> Void = { url in
             do {
@@ -283,11 +283,10 @@ private struct ConfigurationImportConfirmDialog: View {
     }()
 
     private var metadataLine: String {
-        let versionPart = preview.backup.appVersion.isEmpty
-            ? "v\(preview.backup.schemaVersion)"
-            : "Asky \(preview.backup.appVersion) · schema v\(preview.backup.schemaVersion)"
+        let versionPart = preview.backup.appVersion.isEmpty ? "" : "Asky \(preview.backup.appVersion)"
         if preview.backup.exportedAt.timeIntervalSince1970 > 0 {
-            return "\(Self.dateFormatter.string(from: preview.backup.exportedAt)) · \(versionPart)"
+            let dateText = Self.dateFormatter.string(from: preview.backup.exportedAt)
+            return versionPart.isEmpty ? dateText : "\(dateText) · \(versionPart)"
         }
         return versionPart
     }
@@ -307,10 +306,12 @@ private struct ConfigurationImportConfirmDialog: View {
                         .font(.system(size: SettingsMetrics.rowTitleSize, weight: .medium))
                         .foregroundStyle(ThemeColor.kText)
                         .fileNameLineLimit(1)
-                    Text(metadataLine)
-                        .font(.system(size: SettingsMetrics.rowSubtitleSize))
-                        .foregroundStyle(ThemeColor.kTextSubtle)
-                        .lineLimit(1)
+                    if !metadataLine.isEmpty {
+                        Text(metadataLine)
+                            .font(.system(size: SettingsMetrics.rowSubtitleSize))
+                            .foregroundStyle(ThemeColor.kTextSubtle)
+                            .lineLimit(1)
+                    }
                 }
                 .padding(.horizontal, 12)
                 .padding(.vertical, 10)
@@ -359,17 +360,13 @@ private struct ConfigurationImportConfirmDialog: View {
                 .frame(maxHeight: 240)
 
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(
-                        mode == .replace
-                            ? NSLocalizedString("确认后将替换当前配置，系统会先自动保留本地回滚快照；钥匙串中的 API Key 与本机书签权限不会被清空", comment: "")
-                            : NSLocalizedString("确认后将与本机配置合并，系统会先自动保留本地回滚快照；钥匙串中的 API Key 与本机书签权限不会被清空", comment: "")
-                    )
-                    .font(.system(size: SettingsMetrics.rowSubtitleSize))
-                    .foregroundStyle(ThemeColor.kTextSubtlest)
-                    .fixedSize(horizontal: false, vertical: true)
+                    Text(NSLocalizedString("不会影响已保存的 API Key 与系统权限", comment: ""))
+                        .font(.system(size: SettingsMetrics.rowSubtitleSize))
+                        .foregroundStyle(ThemeColor.kTextSubtlest)
+                        .fixedSize(horizontal: false, vertical: true)
 
                     if preview.languageWillChange {
-                        Text(NSLocalizedString("检测到应用语言变更，导入后需要重启 Asky 使新语言生效", comment: ""))
+                        Text(NSLocalizedString("导入后需重启 Asky 使语言生效", comment: ""))
                             .font(.system(size: SettingsMetrics.rowSubtitleSize))
                             .foregroundStyle(ThemeColor.kWarning)
                             .fixedSize(horizontal: false, vertical: true)

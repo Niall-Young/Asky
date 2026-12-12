@@ -7,7 +7,6 @@ extension SystemPlugin {
         case .snippets: .snippets
         case .windows: .windows
         case .systemActions: .systemActions
-        case .quickActions: .quickActions
         }
     }
 }
@@ -86,7 +85,6 @@ enum SettingsExtensionRegistry {
         SnippetsExtensionDescriptor(),
         WindowManagementExtensionDescriptor(),
         SystemActionsExtensionDescriptor(),
-        QuickActionsExtensionDescriptor(),
         CommandsAndAliasesExtensionDescriptor(),
         TerminalExtensionDescriptor(),
         PluginExtensionDescriptor(),

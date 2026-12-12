@@ -3,7 +3,6 @@
 "操作未完成" = "Operation not completed";
 "复制失败" = "Could not copy";
 "无法打开链接" = "Could not open link";
-"%d 个命令" = "%d commands";
 "操作结果尚未核实" = "Operation result has not been verified";
 "已完成" = "Completed";
 "AI 插件" = "AI Plugins";
@@ -18,8 +17,7 @@
 "安装来源" = "Install Source";
 "插件目录" = "Plugin Folder";
 "选择文件夹…" = "Choose Folder…";
-"本地安装" = "Local";
-"有新版本 v%@" = "Update v%@";
 "更新到 v%@" = "Update to v%@";
 "发现 1 个插件更新" = "1 plugin update available";
 "发现 %d 个插件更新" = "%d plugin updates available";
+"本地" = "Local";

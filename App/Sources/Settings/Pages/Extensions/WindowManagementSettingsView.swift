@@ -28,20 +28,15 @@ struct WindowManagementSettingsView: View {
         } content: {
             SettingsForm {
                 Section {
-                    Toggle(isOn: app.pluginBinding(.windows)) {
-                        SettingsRowLabel(
-                            title: L10n.text("启用窗口分屏", table: .windowManagement),
-                            subtitle: L10n.text("操作当前活跃窗口，需要辅助功能权限", table: .windowManagement)
-                        )
-                    }
+                    Toggle(
+                        L10n.text("启用窗口分屏", table: .windowManagement),
+                        isOn: app.pluginBinding(.windows)
+                    )
                     .accessibilityIdentifier("window-management-enabled")
 
                     if let state = accessibilityState, state != .authorized {
                         HStack(spacing: SettingsMetrics.rowSpacing) {
-                            SettingsRowLabel(
-                                title: L10n.text("需要辅助功能权限"),
-                                subtitle: L10n.text("尚未授予辅助功能权限，分屏操作无法生效", table: .windowManagement)
-                            )
+                            Text(L10n.text("需要辅助功能权限"))
                             Spacer(minLength: 12)
                             SettingsButton(L10n.text("去授权")) {
                                 PermissionAuthorizationWindow.shared.show(.accessibility, colorScheme: scheme)
@@ -49,12 +44,10 @@ struct WindowManagementSettingsView: View {
                         }
                     }
 
-                    Toggle(isOn: $app.preferences.windowManagementShowInLauncher) {
-                        SettingsRowLabel(
-                            title: NSLocalizedString("在启动器中显示分屏与场景指令", comment: ""),
-                            subtitle: NSLocalizedString("开启后可在快速搜索中按名称或拼音触发分屏操作与多窗口场景", comment: "")
-                        )
-                    }
+                    Toggle(
+                        NSLocalizedString("在启动器中显示分屏与场景指令", comment: ""),
+                        isOn: $app.preferences.windowManagementShowInLauncher
+                    )
                     .disabled(!enabled)
                     .opacity(enabled ? 1 : 0.5)
                 }
@@ -82,14 +75,13 @@ struct WindowManagementSettingsView: View {
                 Section(L10n.text("分屏指令与快捷键", table: .windowManagement)) {
                     SettingsNavigationRow(
                         L10n.text("分屏指令与快捷键", table: .windowManagement),
-                        subtitle: L10n.text("配置每项分屏指令的启用状态、别名与快捷键", table: .windowManagement),
                         value: L10n.format("已设 %d 项", app.preferences.windowCommandHotKeys.count)
                     ) {
                         app.settingsRouter.extensionPath.append(.windowTilingCommands)
                     }
                     .accessibilityIdentifier("window-management-commands-entry")
 
-                    LabeledContent {
+                    LabeledContent(L10n.text("快捷键预设", table: .windowManagement)) {
                         HStack(spacing: 8) {
                             SettingsChoice(
                                 selection: $chosenPreset,
@@ -110,18 +102,13 @@ struct WindowManagementSettingsView: View {
                                 }
                             }
                         }
-                    } label: {
-                        SettingsRowLabel(
-                            title: L10n.text("快捷键预设", table: .windowManagement),
-                            subtitle: L10n.text("填入常用窗口管理工具的默认快捷键，其余指令保持不变", table: .windowManagement)
-                        )
                     }
                 }
                 .disabled(!enabled)
                 .opacity(enabled ? 1 : 0.5)
 
                 Section(L10n.text("选项")) {
-                    LabeledContent {
+                    LabeledContent(L10n.text("重复触发循环", table: .windowManagement)) {
                         SettingsChoice(
                             selection: Binding(
                                 get: { app.preferences.windowCycleMode.rawValue },
@@ -133,15 +120,10 @@ struct WindowManagementSettingsView: View {
                             ),
                             options: WindowCycleMode.allCases.map { ($0.rawValue, L10n.text($0.titleKey, table: .windowManagement)) }
                         ).fixedSize()
-                    } label: {
-                        SettingsRowLabel(
-                            title: L10n.text("重复触发循环", table: .windowManagement),
-                            subtitle: L10n.text(app.preferences.windowCycleMode.detailKey, table: .windowManagement)
-                        )
                     }
                     .settingsHighlightTarget("windows-options", router: app.settingsRouter)
 
-                    LabeledContent {
+                    LabeledContent(L10n.text("窗口间距", table: .windowManagement)) {
                         HStack(spacing: 8) {
                             Text("\(app.preferences.windowGap) pt")
                                 .monospacedDigit()
@@ -154,26 +136,11 @@ struct WindowManagementSettingsView: View {
                             )
                             .labelsHidden()
                         }
-                    } label: {
-                        SettingsRowLabel(
-                            title: L10n.text("窗口间距", table: .windowManagement),
-                            subtitle: L10n.text("分屏窗口之间与屏幕边缘的留白", table: .windowManagement)
-                        )
                     }
 
-                    Toggle(isOn: $app.preferences.windowWrapsDisplays) {
-                        SettingsRowLabel(
-                            title: L10n.text("跨屏循环", table: .windowManagement),
-                            subtitle: L10n.text("移动到最后一块屏幕后回到第一块", table: .windowManagement)
-                        )
-                    }
+                    Toggle(L10n.text("跨屏循环", table: .windowManagement), isOn: $app.preferences.windowWrapsDisplays)
 
-                    Toggle(isOn: $app.preferences.windowKeepsProportions) {
-                        SettingsRowLabel(
-                            title: L10n.text("跨屏保持比例", table: .windowManagement),
-                            subtitle: L10n.text("关闭后跨屏移动将保持窗口原有像素尺寸", table: .windowManagement)
-                        )
-                    }
+                    Toggle(L10n.text("跨屏保持比例", table: .windowManagement), isOn: $app.preferences.windowKeepsProportions)
                 }
                 .disabled(!enabled)
                 .opacity(enabled ? 1 : 0.5)
@@ -252,7 +219,7 @@ struct WindowManagementSettingsView: View {
     private func confirmDeleteRoom(_ room: WindowRoom) async {
         let alert = AppDialog.make()
         alert.messageText = String(format: NSLocalizedString("删除场景「%@」？", comment: ""), room.name)
-        alert.informativeText = NSLocalizedString("删除后无法恢复，场景关联的全局快捷键也会同时解除", comment: "")
+        alert.informativeText = NSLocalizedString("删除后无法恢复", comment: "")
         let confirm = alert.addButton(withTitle: NSLocalizedString("删除", comment: ""))
         confirm.hasDestructiveAction = true
         confirm.keyEquivalent = "\r"
@@ -497,7 +464,7 @@ private struct WindowCommandAliasField: View {
 struct WindowManagementExtensionDescriptor: PluginSettingsDescriptor {
     let id = SettingsExtensionID.windows
     let titleKey = "窗口管理"
-    let subtitleKey = "窗口分屏布局、间距选项、快捷键与预设"
+    let subtitleKey = "窗口分屏与多窗口场景"
     let iconAsset = "Settings-windows"
 
     func searchItems(app: AppModel, hubBreadcrumb: String) -> [SettingsSearchItem] {
@@ -514,7 +481,7 @@ struct WindowManagementExtensionDescriptor: PluginSettingsDescriptor {
             ),
             SettingsSearchItem(
                 id: "windows-rooms",
-                title: L10n.text("多窗口场景（Rooms）"),
+                title: L10n.text("多窗口场景"),
                 breadcrumb: crumb,
                 iconAsset: iconAsset,
                 keywords: ["场景", "工作区", "布局", "多窗口", "room", "rooms", "workspace", "layout", "scene"],
@@ -547,7 +514,7 @@ struct WindowManagementExtensionDescriptor: PluginSettingsDescriptor {
             items.append(SettingsSearchItem(
                 id: "win-room-\(room.id.uuidString)",
                 title: room.name,
-                breadcrumb: "\(crumb) › \(L10n.text("多窗口场景（Rooms）"))",
+                breadcrumb: "\(crumb) › \(L10n.text("多窗口场景"))",
                 iconAsset: iconAsset,
                 keywords: ([shortcut, "room", "场景", "工作区"] + room.uniqueApplicationNames).filter { !$0.isEmpty },
                 destination: .extensionModule(.windows, highlightID: "window-room-\(room.id.uuidString)")

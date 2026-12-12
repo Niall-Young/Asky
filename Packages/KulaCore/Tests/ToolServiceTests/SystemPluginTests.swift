@@ -83,9 +83,40 @@ struct SystemPluginTests {
         #expect(matcher.match(query: "dark").isEmpty)
     }
 
+    @Test func retiredQuickActionsCannotBeReinstalledOrRestoredOnStartup() async throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = try LocalStore(root: root)
+        let source = root.appending(path: "local-source")
+        let repository = "https://github.com/Niall-Young/asky-plugin-ai-quick-actions"
+        let json = #"{"id":"asky-ai-quick-actions","name":"Quick Actions","apiVersion":3,"version":"1","entry":"rules.json","tools":[]}"#
+        let manifest = try JSONDecoder().decode(PluginManifest.self, from: Data(json.utf8))
+        #expect(!PluginManager.officialRepositories.contains(repository))
+        #expect(throws: Error.self) { try SystemPlugin.checkSource(repository, manifest: manifest) }
+        #expect(throws: Error.self) { try SystemPlugin.checkSource(source.path, manifest: manifest) }
+
+        let retired = InstalledPlugin(manifest: manifest, repository: source.path, commit: "1", enabled: true, configuration: [:])
+        var remaining = retired
+        remaining.manifest.id = SystemPlugin.snippets.id
+        remaining.repository = SystemPlugin.snippets.repository
+        store.setCodableSetting("plugins.installed", [retired, remaining])
+        let current = root.appending(path: "plugins/\(retired.id)")
+        let previous = root.appending(path: "plugins/\(retired.id).previous")
+        for directory in [source, current, previous] {
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            try json.write(to: directory.appending(path: "asky-plugin.json"), atomically: true, encoding: .utf8)
+        }
+        let manager = PluginManager(store: store)
+        #expect(await manager.installed() == [remaining])
+        #expect(store.codableSetting("plugins.installed", as: [InstalledPlugin].self) == [remaining])
+        #expect(!FileManager.default.fileExists(atPath: current.path))
+        #expect(!FileManager.default.fileExists(atPath: previous.path))
+        #expect(FileManager.default.fileExists(atPath: source.appending(path: "asky-plugin.json").path))
+    }
+
     @Test func localSystemPluginInstallUpdateRollbackAndRejectUnknownID() async throws {
         let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
-        let localSource = FileManager.default.temporaryDirectory.appending(path: "local-quick-actions-\(UUID().uuidString)")
+        let localSource = FileManager.default.temporaryDirectory.appending(path: "local-snippets-\(UUID().uuidString)")
         let unknownSource = FileManager.default.temporaryDirectory.appending(path: "local-unknown-v3-\(UUID().uuidString)")
         defer {
             try? FileManager.default.removeItem(at: root)
@@ -96,14 +127,10 @@ struct SystemPluginTests {
         try FileManager.default.createDirectory(at: unknownSource, withIntermediateDirectories: true)
 
         let manifest = """
-        {"id":"asky-ai-quick-actions","name":"AI 快捷动作","apiVersion":3,"version":"1.0.0","entry":"rules.json","tools":[]}
+        {"id":"asky-snippets","name":"Snippets","apiVersion":3,"version":"1.0.0","entry":"rules.json","tools":[]}
         """
-        let rulesV1 = """
-        {"templates":[{"id":"builtin.translate","title":"翻译","promptTemplate":"V1 {{selection}}","sfSymbol":"globe","keywords":["translate"],"isBuiltIn":true}]}
-        """
-        let rulesV2 = """
-        {"templates":[{"id":"builtin.translate","title":"翻译","promptTemplate":"V2 {{selection}}","sfSymbol":"globe","keywords":["translate"],"isBuiltIn":true}]}
-        """
+        let rulesV1 = #"{"formats":{"date":"yyyy","time":"HH","datetime":"HH:mm"},"resultLimit":5}"#
+        let rulesV2 = rulesV1.replacingOccurrences(of: ":5", with: ":8")
         try manifest.write(to: localSource.appending(path: "asky-plugin.json"), atomically: true, encoding: .utf8)
         try rulesV1.write(to: localSource.appending(path: "rules.json"), atomically: true, encoding: .utf8)
 
@@ -124,23 +151,23 @@ struct SystemPluginTests {
         let installed = try #require(await manager.installed().first)
         #expect(installed.isLocal == true)
         #expect(installed.isOfficial == false)
-        #expect(installed.systemPlugin == .quickActions)
-        #expect(await manager.systemPlugins().installed(.quickActions))
-        #expect(await !manager.systemPlugins().active(.quickActions))
+        #expect(installed.systemPlugin == .snippets)
+        #expect(await manager.systemPlugins().installed(.snippets))
+        #expect(await !manager.systemPlugins().active(.snippets))
 
-        await manager.setEnabled(SystemPlugin.quickActions.id, true)
-        #expect(await manager.systemPlugins().active(.quickActions))
-        #expect(await manager.systemPlugins().quickActions.first?.promptTemplate == "V1 {{selection}}")
+        await manager.setEnabled(SystemPlugin.snippets.id, true)
+        #expect(await manager.systemPlugins().active(.snippets))
+        #expect(await manager.systemPlugins().snippets?.resultLimit == 5)
 
         try rulesV2.write(to: localSource.appending(path: "rules.json"), atomically: true, encoding: .utf8)
-        try await manager.update(SystemPlugin.quickActions.id)
-        #expect(await manager.systemPlugins().quickActions.first?.promptTemplate == "V2 {{selection}}")
+        try await manager.update(SystemPlugin.snippets.id)
+        #expect(await manager.systemPlugins().snippets?.resultLimit == 8)
 
-        try await manager.rollback(SystemPlugin.quickActions.id)
-        #expect(await manager.systemPlugins().quickActions.first?.promptTemplate == "V1 {{selection}}")
+        try await manager.rollback(SystemPlugin.snippets.id)
+        #expect(await manager.systemPlugins().snippets?.resultLimit == 5)
 
-        try await manager.uninstall(SystemPlugin.quickActions.id)
-        #expect(await !manager.systemPlugins().installed(.quickActions))
+        try await manager.uninstall(SystemPlugin.snippets.id)
+        #expect(await !manager.systemPlugins().installed(.snippets))
         #expect(FileManager.default.fileExists(atPath: localSource.appending(path: "rules.json").path))
     }
 }

@@ -74,7 +74,6 @@ enum GlobalHotKeySlot: String, CaseIterable, Identifiable, Hashable, Sendable {
 /// Identifies any configurable shortcut across Global, Window Management, and Local scopes.
 enum ShortcutBindingID: Hashable, Sendable {
     case global(GlobalHotKeySlot)
-    case quickActions
     case menuSearch
     case windowCommand(WindowTilingCommandID)
     case windowRoom(UUID)
@@ -96,17 +95,12 @@ struct ShortcutCoordinator {
     ) -> String? {
         let candidate = LauncherActionShortcut(code: code, modifiers: modifiers, label: "")
 
-        // 1. Check all 4 global slots + optional AI Quick Actions global hotkey
+        // 1. Check global shortcuts
         for slot in GlobalHotKeySlot.allCases {
             if case .global(let current) = target, current == slot { continue }
             if slot.shortcut(in: preferences).hasSameKeys(as: candidate) {
                 return slot.localizedTitle
             }
-        }
-        if target != .quickActions,
-           let quickActionsHotKey = preferences.quickActionsHotKey,
-           quickActionsHotKey.hasSameKeys(as: candidate) {
-            return NSLocalizedString("AI 快捷动作", comment: "")
         }
         if target != .menuSearch,
            let menuSearchHotKey = preferences.menuSearchHotKey,
@@ -147,7 +141,7 @@ struct ShortcutCoordinator {
             }) {
                 return NSLocalizedString(match.title, comment: "")
             }
-        case .global, .quickActions, .menuSearch, .windowCommand, .windowRoom:
+        case .global, .menuSearch, .windowCommand, .windowRoom:
             if let match = LocalShortcutAction.allCases.first(where: {
                 preferences.shortcut($0).hasSameKeys(as: candidate)
             }) {
@@ -161,7 +155,6 @@ struct ShortcutCoordinator {
     private var activePreferences: SettingsPreferences {
         var result = app.preferences
         result.windowManagementEnabled = app.systemPlugins.active(.windows)
-        if !app.systemPlugins.active(.quickActions) { result.quickActionsHotKey = nil }
         return result
     }
 
@@ -204,24 +197,6 @@ struct ShortcutCoordinator {
     func resetGlobal(_ slot: GlobalHotKeySlot) -> HotKeyApplyResult {
         let d = slot.defaultShortcut
         return applyGlobal(slot, code: d.code, modifiers: d.modifiers, label: d.label)
-    }
-
-    @discardableResult
-    func applyQuickActionsHotKey(code: UInt32, modifiers: UInt32, label: String) -> HotKeyApplyResult {
-        if let conflict = conflictMessage(for: .quickActions, code: code, modifiers: modifiers) {
-            return .rejected(conflict)
-        }
-        guard app.onQuickActionsHotKeyChange?(code, modifiers) == true else {
-            return .rejected(NSLocalizedString("组合键已被占用，请换一个", comment: ""))
-        }
-        app.preferences.quickActionsHotKey = LauncherActionShortcut(code: code, modifiers: modifiers, label: label)
-        return .accepted
-    }
-
-    func clearQuickActionsHotKey() {
-        app.preferences.quickActionsHotKey = nil
-        app.onQuickActionsHotKeyClear?()
-        app.quickActionsHotKeyStatus = ""
     }
 
     @discardableResult
@@ -305,7 +280,6 @@ struct ShortcutCoordinator {
             return .rejected(NSLocalizedString("组合键已被占用，请换一个", comment: ""))
         }
         updated.windowManagementEnabled = app.preferences.windowManagementEnabled
-        updated.quickActionsHotKey = app.preferences.quickActionsHotKey
         app.preferences = updated
         return .accepted
     }
@@ -328,7 +302,6 @@ struct ShortcutCoordinator {
                 let bound = slot.shortcut(in: app.preferences)
                 return bound.code == spec.code && bound.modifiers == spec.modifiers
             }
-                || (activePreferences.quickActionsHotKey.map { $0.code == spec.code && $0.modifiers == spec.modifiers } ?? false)
                 || (app.preferences.menuSearchHotKey.map { $0.code == spec.code && $0.modifiers == spec.modifiers } ?? false)
                 || app.preferences.windowRooms.contains { room in
                     guard let bound = room.hotKey else { return false }

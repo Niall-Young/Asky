@@ -82,7 +82,6 @@ enum SettingsExtensionID: String, CaseIterable, Identifiable, Hashable {
     case snippets
     case windows
     case systemActions
-    case quickActions
     case commands
     case terminal
     case plugins
@@ -95,7 +94,7 @@ enum SettingsExtensionID: String, CaseIterable, Identifiable, Hashable {
         case .clipboard: .clipboard
         case .commands: .commands
         case .terminal: .terminal
-        case .plugins, .windows, .quickActions, .snippets, .systemActions: .extensions
+        case .plugins, .windows, .snippets, .systemActions: .extensions
         }
     }
 
@@ -173,7 +172,7 @@ enum SettingsDestination: Hashable {
 
 /// Compatibility enum preserving legacy page identifiers for external callers and regression tests.
 enum SettingsPage: String, CaseIterable, Identifiable {
-    case general = "advanced", search, clipboard, snippets, windows, systemActions, quickActions, model, hotkey, aliases, keywords, terminal
+    case general = "advanced", search, clipboard, snippets, windows, systemActions, model, hotkey, aliases, keywords, terminal
     case mcp, data, sources, permissions, plugins, about, author
 
     var id: String { rawValue }
@@ -185,7 +184,6 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         case .snippets: NSLocalizedString("文本片段", comment: "")
         case .windows: NSLocalizedString("窗口管理", comment: "")
         case .systemActions: NSLocalizedString("系统动作", comment: "")
-        case .quickActions: NSLocalizedString("AI 快捷动作", comment: "")
         case .general: NSLocalizedString("通用", comment: "")
         case .model: NSLocalizedString("模型配置", comment: "")
         case .mcp: "MCP"
@@ -214,7 +212,6 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         case .snippets: .extensionModule(.snippets)
         case .windows: .extensionModule(.windows)
         case .systemActions: .extensionModule(.systemActions)
-        case .quickActions: .extensionModule(.quickActions)
         case .keywords: .commands(tab: .search)
         case .aliases: .commands(tab: .app)
         case .terminal: .extensionModule(.terminal)

@@ -64,8 +64,6 @@ final class LauncherModel {
     var windowActionFullScreen: Bool? = false
     var windowActionCanMoveDisplay = ToolService.launcherHasMultipleDisplays
 
-    @ObservationIgnored var onOpenQuickActions: ((pid_t?) -> Void)?
-
     var folderStack: [(url: URL, previousText: String)] = []
     var folderText = ""
     var lastSearchedFolder: URL?
@@ -651,7 +649,7 @@ final class LauncherModel {
             // Generic search shortcuts are not local matches. Plain text with no
             // concrete target falls back to AI regardless of its wording.
             let hasLocalMatch = merged.contains {
-                if ["search-command", "plugin-command", "snippet"].contains($0.target.kind) || Self.isQuicklinkKind($0.target.kind) { return true }
+                if ["search-command", "plugin-command", "snippet", "system-action"].contains($0.target.kind) || Self.isQuicklinkKind($0.target.kind) { return true }
                 return ($0.source != .keyword || ($0.target.kind == "keyword-match" || $0.target.kind == "launcher-alias" || QuitAskyCommand.isResult($0))) && $0.source != .askAI && $0.target.kind != "bookmark-search" && $0.target.kind != "tab-search"
             }
             if !hasLocalMatch { merged = [] }
@@ -666,9 +664,14 @@ final class LauncherModel {
         }
         merged = merged.filter { filter.includes($0.source) && isPermitted($0) }
         let order: [SearchSource] = [.app, .link, .bookmark, .file, .chromeTab, .shortcut, .keyword, .calculator, .conversion, .currency, .timeZone, .terminal, .askAI]
-        let isPrioritySnippet: (SearchResult) -> Bool = { $0.target.kind == "snippet" && $0.score >= 1000 }
-        let isPriorityEntry: (SearchResult) -> Bool = {
-            ["keyword-match", "quicklink-keyword-match", "launcher-alias"].contains($0.target.kind) || isPrioritySnippet($0)
+        let isPriorityEntry: (SearchResult) -> Bool = { result in
+            switch result.target.kind {
+            case "keyword-match", "quicklink-keyword-match", "launcher-alias": return true
+            case "snippet": return result.score >= 1000
+            case "system-action":
+                return self.keyword(for: result)?.caseInsensitiveCompare(self.query.trimmingCharacters(in: .whitespacesAndNewlines)) == .orderedSame
+            default: return false
+            }
         }
         let priority = merged.filter { isPriorityEntry($0) || $0.source == .shortcut }
         let remaining = merged.filter { !isPriorityEntry($0) && $0.source != .shortcut }

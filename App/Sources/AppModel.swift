@@ -153,9 +153,6 @@ final class AppModel {
                 onWindowCommandHotKeysSync?()
                 onWindowRoomHotKeysSync?()
             }
-            if oldValue.active(.quickActions) != systemPlugins.active(.quickActions) {
-                onQuickActionsHotKeySync?()
-            }
             if oldValue.active(.snippets) != systemPlugins.active(.snippets)
                 || oldValue.snippets != systemPlugins.snippets {
                 onSnippetsConfigChange?()
@@ -173,14 +170,6 @@ final class AppModel {
         return SystemActionMatcher(actions: state.systemActions, discovery: rules.discovery) {
             L10n.text($0, table: .systemActions)
         }
-    }
-
-    var resolvedQuickActions: [QuickActionDefinition] {
-        QuickActionCatalog.resolveActions(
-            builtIn: systemPlugins.quickActions,
-            disabledBuiltInIDs: preferences.disabledBuiltInQuickActions,
-            customActions: preferences.customQuickActions
-        )
     }
 
     let native: NativeTools
@@ -231,7 +220,6 @@ final class AppModel {
     var windowSearchHotKeyStatus = ""
     var clipboardHotKeyStatus = ""
     var agentHotKeyStatus = ""
-    var quickActionsHotKeyStatus = ""
     var menuSearchHotKeyStatus = ""
     var windowCommandHotKeyErrors: [WindowTilingCommandID: String] = [:]
     var windowRoomHotKeyErrors: [UUID: String] = [:]
@@ -240,9 +228,6 @@ final class AppModel {
     @ObservationIgnored var onWindowSearchHotKeyChange: ((UInt32, UInt32) -> Bool)?
     @ObservationIgnored var onClipboardHotKeyChange: ((UInt32, UInt32) -> Bool)?
     @ObservationIgnored var onAgentHotKeyChange: ((UInt32, UInt32) -> Bool)?
-    @ObservationIgnored var onQuickActionsHotKeyChange: ((UInt32, UInt32) -> Bool)?
-    @ObservationIgnored var onQuickActionsHotKeyClear: (() -> Void)?
-    @ObservationIgnored var onQuickActionsHotKeySync: (() -> Void)?
     @ObservationIgnored var onMenuSearchHotKeyChange: ((UInt32, UInt32) -> Bool)?
     @ObservationIgnored var onMenuSearchHotKeyClear: (() -> Void)?
     @ObservationIgnored var onMenuSearchHotKeySync: (() -> Void)?
@@ -286,9 +271,6 @@ final class AppModel {
             }
             if preferences.windowRooms != oldValue.windowRooms {
                 onWindowRoomHotKeysSync?()
-            }
-            if preferences.quickActionsHotKey != oldValue.quickActionsHotKey {
-                onQuickActionsHotKeySync?()
             }
             if preferences.menuSearchHotKey != oldValue.menuSearchHotKey
                 || preferences.disabledSearchCommands.contains("menuItems") != oldValue.disabledSearchCommands.contains("menuItems") {
@@ -588,7 +570,6 @@ final class AppModel {
         ("tabs", "搜索开启的标签页", "st"),
         ("bookmark", "搜索书签", "bm"),
         ("link", "搜索链接", "link"),
-        ("quickActions", "AI 快捷动作", "qa"),
         ("ai", "询问 AI", "ai"),
     ] + LauncherFilter.commands
 
@@ -627,7 +608,6 @@ final class AppModel {
     func isCommandAvailable(_ id: String) -> Bool {
         switch id {
         case "snippets": systemPlugins.active(.snippets)
-        case "quickActions": systemPlugins.active(.quickActions)
         default: true
         }
     }

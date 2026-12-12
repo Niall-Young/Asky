@@ -41,7 +41,7 @@ final class SettingsRouter {
         }
         selectedTab = module.sidebarTab
         if let plugin = module.systemPlugin {
-            pluginCategory = plugin.category
+            pluginCategory = .function
             guard isInstalled(plugin) else {
                 triggerHighlight("catalog-" + plugin.id)
                 return

@@ -130,16 +130,6 @@ enum SettingsSearchIndex {
                 destination: .tab(.shortcuts, highlightID: "hotkey-global-\(slot.rawValue)")
             ))
         }
-        if app.systemPlugins.installed(.quickActions) {
-            items.append(SettingsSearchItem(
-                id: "hotkey-global-quickActions",
-                title: loc("AI 快捷动作"),
-                breadcrumb: "\(shortcutCrumb) › \(loc("全局快捷键"))",
-                iconAsset: SettingsTab.shortcuts.iconAsset,
-                keywords: [app.preferences.quickActionsHotKey?.label ?? "", "AI", "快捷动作", "翻译", "润色", "quick actions", "hotkey", "shortcut"].filter { !$0.isEmpty },
-                destination: .tab(.shortcuts, highlightID: "hotkey-global-quickActions")
-            ))
-        }
         items.append(SettingsSearchItem(
             id: "hotkey-global-menuSearch",
             title: loc("搜索应用菜单"),

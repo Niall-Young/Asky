@@ -18,7 +18,6 @@
 "任务中断，涉及写入的结果待核实；请勿假定已完成。" = "La tarea se interrumpió. Los resultados con cambios deben verificarse; no asumas que se completaron.";
 "供应商" = "Proveedor";
 "保存" = "Guardar";
-"信息（查询与草稿交接）" = "Mensajes (búsqueda y entrega de borradores)";
 "停止" = "Detener";
 "停止生成" = "Detener generación";
 "全选" = "Seleccionar todo";
@@ -179,7 +178,6 @@
 "请求授权" = "Solicitar acceso";
 "请等待当前 AI 任务结束后保存模型设置。" = "Espera a que termine la tarea actual de IA antes de guardar los ajustes del modelo.";
 "跟随系统" = "Seguir al sistema";
-"路线时间（MapKit）" = "Tiempo de trayecto (MapKit)";
 "输入你的任务" = "Escribe tu tarea";
 "这个别名或关键词已存在。" = "Este alias o palabra clave ya existe.";
 "退出 Asky" = "Salir de Asky";
@@ -259,7 +257,6 @@
 "正在校验…" = "Verificando…";
 "正在安装…" = "Instalando…";
 "自动更新" = "Actualizaciones automáticas";
-"新版本 %@ 已就绪，将在你不使用 Asky 时自动完成更新" = "La versión %@ está lista y se instalará automáticamente cuando no uses Asky";
 "下载更新" = "Descargar actualización";
 "取消下载" = "Cancelar descarga";
 "立即重启" = "Reiniciar ahora";
@@ -291,9 +288,7 @@
 "安装插件" = "Instalar plugin";
 "仓库链接" = "Repositorio";
 "安装" = "Instalar";
-"添加项目，启动指定 Agent 并提交任务" = "Añade proyectos, inicia un agente y envía tareas";
 "官方" = "Oficial";
-"自行安装" = "Instalado por el usuario";
 "需要配置" = "Requiere configuración";
 "配置" = "Configurar";
 "更新" = "Actualizar";
@@ -308,7 +303,6 @@
 "操作完成" = "Operación completada";
 
 "飞书" = "Lark";
-"通过飞书 CLI 管理文档、日程、任务和消息" = "Gestiona documentos, calendarios, tareas y mensajes con Lark CLI";
 "关于作者" = "Acerca del autor";
 "作者" = "Autor";
 "联系与反馈" = "Contacto y comentarios";
@@ -348,7 +342,6 @@
 /* Notes folder connection */
 "连接备忘录" = "Conectar Notas";
 "刷新文件夹" = "Actualizar carpetas";
-"未找到，请取消选择或刷新" = "No encontrado; deselecciona o actualiza";
 "打开自动化权限设置…" = "Abrir ajustes de Automatización…";
 
 "联网搜索" = "Búsqueda web";
@@ -418,7 +411,6 @@
 
 // Individual exclusion list editor
 "排除的目录名" = "Nombres de directorios excluidos";
-"排除的应用 Bundle ID" = "Bundle ID de apps excluidas";
 "暂无排除项" = "Sin exclusiones";
 "确定" = "Aceptar";
 
@@ -429,7 +421,6 @@
 "包含的文件夹" = "Carpetas incluidas";
 "刷新" = "Actualizar";
 "连接" = "Conectar";
-"连接备忘录后，选择允许 AI 访问的文件夹" = "Conecta Notas y elige las carpetas a las que puede acceder la IA";
 "终端指令" = "Comando de terminal";
 "触发指令" = "Activador";
 "执行命令的终端" = "Terminal para comandos";
@@ -885,7 +876,6 @@
 "无法读取备忘录文件夹，请重试" = "No se pudieron cargar las carpetas de Notas. Inténtalo de nuevo";
 "未选文件夹" = "Ninguna carpeta seleccionada";
 "已选 %d 个文件夹" = "%d carpetas seleccionadas";
-"未找到文件夹，请先在 Apple 备忘录中添加账户或创建文件夹，再刷新" = "No se encontraron carpetas. Añade una cuenta o crea una carpeta en Notas de Apple y actualiza";
 "数据控制" = "Controles de datos";
 "已暂停记录" = "Registro en pausa";
 "人设" = "Persona";
@@ -897,7 +887,6 @@
 "记忆索引内容…" = "Contenido del índice de memoria…";
 "记忆索引（MEMORY.md）" = "Índice de memoria (MEMORY.md)";
 "主题记忆内容…" = "Contenido de la memoria del tema…";
-"已保留升级前保存的文本，不会自动生效。可按需复制部分内容到上方自定义提示词" = "El texto previo a la actualización se conserva sin aplicarse automáticamente. Copia lo que necesites en las instrucciones de arriba";
 "正在回复自己" = "Respondiendo a ti mismo";
 "正在回复 Asky" = "Respondiendo a Asky";
 "正在回复" = "Respondiendo";
@@ -920,10 +909,8 @@
 "已归档 %d 份主题" = "%d temas archivados";
 "按主题自动归档" = "Archivado por tema";
 "暂无主题记忆" = "Aún no hay memorias por tema";
-"对话中提到的项目、偏好与背景信息会自动按主题归档到这里" = "Los proyectos, preferencias y contexto de tus conversaciones se archivan aquí por tema";
 "在访达中打开目录" = "Abrir carpeta en Finder";
 "删除主题记忆？" = "¿Eliminar memoria del tema?";
-"删除后将移除 %@，并在备份文件夹中保留副本" = "Elimina %@ y conserva una copia en la carpeta de respaldo";
 "代码块" = "Bloque de código";
 "[图片]" = "[Imagen]";
 "思考强度" = "Nivel de razonamiento";
@@ -993,7 +980,6 @@
 "指令与别名" = "Comandos y alias";
 "文件搜索范围、文件夹导航、时区与货币换算" = "Ámbitos de archivo, navegación de carpetas, zona horaria y divisa";
 "剪贴板历史保留、隐私排除与搜索指令" = "Retención del historial, exclusiones de privacidad y comandos";
-"窗口分屏布局、间距选项、快捷键与预设" = "Diseños de mosaico, márgenes, atajos y ajustes predefinidos";
 "搜索指令、内置网站指令、应用与快捷指令别名" = "Comandos de búsqueda, sitios integrados, alias de apps y atajos";
 "终端触发指令、执行终端与默认工作目录" = "Comando de terminal, aplicación preferida y directorio de trabajo";
 "AI 插件与功能插件的安装、更新与配置" = "Instalar, actualizar y configurar plugins de IA y utilidades";
@@ -1013,11 +999,9 @@
 "功能模块" = "Módulos";
 "剪贴板指令" = "Comandos del portapapeles";
 "分屏指令与快捷键" = "Comandos de mosaico y atajos";
-"管理窗口分屏全局快捷键与快捷键预设" = "Gestiona los atajos globales y ajustes predefinidos de ventanas";
 
 "文本片段" = "Fragmentos";
 "搜索文本片段" = "Buscar fragmentos";
-"文本片段模板、动态占位符与全局关键词自动展开" = "Plantillas de texto, marcadores dinámicos y expansión global por palabra clave";
 "%d 个片段" = "%d fragmentos";
 "没有匹配的文本片段" = "No hay fragmentos coincidentes";
 "关键词" = "Palabra clave";
@@ -1026,7 +1010,6 @@
 "该关键词已被其他文本片段使用" = "Esta palabra clave ya la usa otro fragmento";
 
 "系统动作" = "Acciones del sistema";
-"锁屏、深色模式、保持唤醒、清理与常用 macOS 系统开关" = "Bloqueo de pantalla, modo oscuro, mantener despierto, limpieza y controles de macOS";
 "已启用 %d 项" = "%d activadas";
 "屏幕清洁" = "Limpiar pantalla";
 
@@ -1049,7 +1032,6 @@
 
 /* Application Menu Search */
 "搜索应用菜单" = "Buscar menús de la app";
-"检索并触发当前前台应用的顶部菜单栏命令" = "Buscar y ejecutar comandos de la barra de menús de la app activa";
 
 /* Configuration Backup (Issue #61) */
 "所选配置文件为空，无法导入" = "El archivo de configuración seleccionado está vacío y no se puede importar";
@@ -1070,15 +1052,10 @@
 "%@ · %d 个场景布局" = "%@ · %d salas";
 "已开启" = "Activado";
 "已关闭" = "Desactivado";
-"AI 快捷动作与系统动作" = "Acciones rápidas de IA y del sistema";
-"自定义动作 %d 项 · 已启用数据源 %d 项" = "%d acciones personalizadas · %d fuentes activadas";
-"模型配置（不含 API Key）" = "Perfiles de modelo (sin API Keys)";
-"%d 个模型配置元数据，不修改钥匙串中的 API Key" = "%d entradas de metadatos de modelos; las API Keys del llavero no se modifican";
 "配置备份" = "Copia de seguridad";
 "导出配置" = "Exportar configuración";
 "导入配置" = "Importar configuración";
 "恢复" = "Restaurar";
-"导出内容不含钥匙串中的 API Key 及本机权限书签" = "El archivo exportado nunca incluye API Keys del llavero ni marcadores de permisos locales";
 "配置已导出" = "Configuración exportada";
 "导出配置失败" = "Error al exportar la configuración";
 "无法导入配置" = "No se puede importar la configuración";
@@ -1090,6 +1067,25 @@
 "恢复方式" = "Modo de restauración";
 "覆盖当前配置" = "Reemplazar configuración actual";
 "合并保留本机现有项" = "Combinar manteniendo elementos locales";
-"确认后将替换当前配置，系统会先自动保留本地回滚快照；钥匙串中的 API Key 与本机书签权限不会被清空" = "Se reemplazará la configuración actual tras guardar automáticamente una instantánea local de reversión. Las API Keys del llavero y los permisos locales de marcadores no se borrarán";
-"确认后将与本机配置合并，系统会先自动保留本地回滚快照；钥匙串中的 API Key 与本机书签权限不会被清空" = "Los elementos de la copia se combinarán con tu configuración local tras guardar automáticamente una instantánea local de reversión. Las API Keys del llavero y los permisos locales de marcadores no se borrarán";
-"检测到应用语言变更，导入后需要重启 Asky 使新语言生效" = "Se detectó un cambio de idioma; reinicia Asky tras importar para aplicar el nuevo idioma";
+"管理飞书文档、日程、任务与消息" = "Gestionar documentos, calendario, tareas y mensajes de Feishu";
+"管理项目并指派 Agent 任务" = "Gestionar proyectos y asignar tareas a Agents";
+"快捷展开常用文本" = "Expandir texto frecuente al instante";
+"窗口分屏与多窗口场景" = "División de ventanas y espacios";
+"常用 macOS 系统开关与动作" = "Ajustes y acciones frecuentes de macOS";
+"排除的应用" = "Apps excluidas";
+"多窗口场景" = "Espacios de ventanas";
+"暂无可见窗口" = "No hay ventanas visibles";
+"暂无窗口" = "No hay ventanas";
+"删除后无法恢复" = "Esta acción no se puede deshacer";
+"不含 API Key 与本机权限" = "No incluye claves API ni permisos locales";
+"不会影响已保存的 API Key 与系统权限" = "Se conservarán las claves API y los permisos del sistema";
+"导入后需重启 Asky 使语言生效" = "Reinicia Asky tras importar para aplicar el idioma";
+"%d 项（不含 API Key）" = "%d elementos (sin claves API)";
+"信息" = "Mensajes";
+"路线时间" = "Tiempo de ruta";
+"未找到文件夹" = "No se encontraron carpetas";
+"尚未连接备忘录" = "Notas sin conectar";
+"未找到" = "No encontrado";
+"将移除 %@" = "Se eliminará %@";
+"不会自动生效，可复制后移除" = "No se aplica automáticamente; cópialo y elimínalo si quieres";
+"新版本 %@ 已就绪" = "La versión %@ está lista";

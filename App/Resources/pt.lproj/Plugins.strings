@@ -3,7 +3,6 @@
 "操作未完成" = "Operação não concluída";
 "复制失败" = "Não foi possível copiar";
 "无法打开链接" = "Não foi possível abrir o link";
-"%d 个命令" = "%d comandos";
 "操作结果尚未核实" = "O resultado da operação ainda não foi verificado";
 "已完成" = "Concluído";
 "AI 插件" = "Plugins de IA";
@@ -18,8 +17,7 @@
 "安装来源" = "Origem da instalação";
 "插件目录" = "Pasta do plugin";
 "选择文件夹…" = "Escolher pasta…";
-"本地安装" = "Local";
-"有新版本 v%@" = "Nova versão v%@";
 "更新到 v%@" = "Atualizar para v%@";
 "发现 1 个插件更新" = "1 atualização de plugin disponível";
 "发现 %d 个插件更新" = "%d atualizações de plugins disponíveis";
+"本地" = "Local";

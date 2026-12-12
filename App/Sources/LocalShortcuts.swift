@@ -143,9 +143,6 @@ extension SettingsPreferences {
                 return slot.localizedTitle
             }
         }
-        if let quickActionsHotKey, quickActionsHotKey.hasSameKeys(as: shortcut) {
-            return NSLocalizedString("AI 快捷动作", comment: "")
-        }
         if let menuSearchHotKey, menuSearchHotKey.hasSameKeys(as: shortcut) {
             return NSLocalizedString("搜索应用菜单", comment: "")
         }

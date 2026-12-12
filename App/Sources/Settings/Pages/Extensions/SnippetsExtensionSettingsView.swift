@@ -59,21 +59,16 @@ struct SnippetsExtensionSettingsView: View {
                 }
             } content: {
                 Section(L10n.text("全局自动展开", table: .snippets)) {
-                    Toggle(isOn: $app.preferences.snippetAutoExpandEnabled) {
-                        SettingsRowLabel(
-                            title: L10n.text("全局关键词自动展开", table: .snippets),
-                            subtitle: L10n.text("默认关闭，开启后在任意应用中输入完整关键词将自动替换为片段内容，仅在内存中保留有限后缀缓冲", table: .snippets)
-                        )
-                    }
+                    Toggle(
+                        L10n.text("全局关键词自动展开", table: .snippets),
+                        isOn: $app.preferences.snippetAutoExpandEnabled
+                    )
                     .accessibilityIdentifier("snippets-auto-expand-toggle")
                     .settingsHighlightTarget("snippets-auto-expand", router: app.settingsRouter)
 
                     if autoExpandEnabled, let state = accessibilityState, state != .authorized {
                         HStack(spacing: SettingsMetrics.rowSpacing) {
-                            SettingsRowLabel(
-                                title: L10n.text("需要辅助功能权限"),
-                                subtitle: L10n.text("尚未授予辅助功能权限，全局关键词自动展开无法生效", table: .snippets)
-                            )
+                            Text(L10n.text("需要辅助功能权限"))
                             Spacer(minLength: 12)
                             SettingsButton(L10n.text("去授权")) {
                                 PermissionAuthorizationWindow.shared.show(.accessibility, colorScheme: scheme)
@@ -82,8 +77,7 @@ struct SnippetsExtensionSettingsView: View {
                     }
 
                     SettingsNavigationRow(
-                        L10n.text("排除的应用 Bundle ID"),
-                        subtitle: L10n.text("密码管理器、系统密码输入框及已排除应用中不会触发自动展开", table: .snippets),
+                        L10n.text("排除的应用"),
                         value: L10n.format("%d 项", app.settings.clipboardExcludedApps.count)
                     ) {
                         app.settingsRouter.extensionPath.append(.clipboardExcludedApps)
@@ -94,7 +88,7 @@ struct SnippetsExtensionSettingsView: View {
                     if filteredSnippets.isEmpty {
                         Text(
                             query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                                ? L10n.text("暂无文本片段，点击右上角新建片段", table: .snippets)
+                                ? L10n.text("暂无文本片段", table: .snippets)
                                 : L10n.text("没有匹配的文本片段")
                         )
                         .foregroundStyle(ThemeColor.kTextSubtle)
@@ -276,16 +270,12 @@ private struct SnippetEditorDialog: View {
                         SettingsMultilineTextEditor(
                             text: $content,
                             isFocused: $contentFocused,
-                            placeholder: L10n.text("支持 {clipboard}、{date}、{time}、{datetime}、{cursor}、{snippet:名称或关键词}", table: .snippets),
+                            placeholder: L10n.text("支持 {clipboard}、{date}、{time}、{cursor}", table: .snippets),
                             accessibilityLabel: L10n.text("片段内容", table: .snippets),
                             accessibilityIdentifier: "snippet-content-editor",
                             minHeight: 110
                         )
                     }
-                    Text(L10n.text("可用占位符：{clipboard}、{date}、{date:yyyy-MM-dd}、{time}、{datetime}、{cursor}、{snippet:名称或关键词}", table: .snippets))
-                        .font(.system(size: SettingsMetrics.rowSubtitleSize))
-                        .foregroundStyle(ThemeColor.kTextSubtlest)
-                        .fixedSize(horizontal: false, vertical: true)
                 }
 
                 if !content.isEmpty {
@@ -350,7 +340,7 @@ private struct SnippetEditorDialog: View {
 struct SnippetsExtensionDescriptor: PluginSettingsDescriptor {
     let id = SettingsExtensionID.snippets
     let titleKey = "文本片段"
-    let subtitleKey = "文本片段模板、动态占位符与全局关键词自动展开"
+    let subtitleKey = "快捷展开常用文本"
     let iconAsset = "Settings-snippets"
 
     func searchItems(app: AppModel, hubBreadcrumb: String) -> [SettingsSearchItem] {

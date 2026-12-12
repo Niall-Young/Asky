@@ -12,7 +12,7 @@ extension ToolService {
     @MainActor
     public static func chooseSettingsExclusion(_ selection: SettingsExclusionSelection) async -> String? {
         let panel = NSOpenPanel()
-        panel.title = CoreLocalization.text(selection == .directory ? "排除的目录名" : "排除的应用 Bundle ID")
+        panel.title = CoreLocalization.text(selection == .directory ? "排除的目录名" : "排除的应用")
         panel.prompt = CoreLocalization.text("确定")
         panel.canChooseFiles = selection == .application
         panel.canChooseDirectories = selection == .directory

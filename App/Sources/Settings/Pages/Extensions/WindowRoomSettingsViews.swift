@@ -18,10 +18,8 @@ struct WindowRoomsSection: View {
         Section {
             if app.preferences.windowRooms.isEmpty {
                 HStack(spacing: SettingsMetrics.rowSpacing) {
-                    SettingsRowLabel(
-                        title: NSLocalizedString("暂无多窗口场景", comment: ""),
-                        subtitle: NSLocalizedString("将当前桌面多个应用窗口的位置保存为命名场景，随时一键恢复", comment: "")
-                    )
+                    Text(NSLocalizedString("暂无多窗口场景", comment: ""))
+                        .foregroundStyle(ThemeColor.kTextSubtle)
                     Spacer(minLength: 12)
                     SettingsButton(NSLocalizedString("手动新建", comment: "")) {
                         onCreateManual()
@@ -58,7 +56,7 @@ struct WindowRoomsSection: View {
                 }
             }
         } header: {
-            Text(NSLocalizedString("多窗口场景（Rooms）", comment: ""))
+            Text(NSLocalizedString("多窗口场景", comment: ""))
         }
         .disabled(!enabled)
         .opacity(enabled ? 1 : 0.5)
@@ -189,10 +187,7 @@ struct WindowRoomCaptureDialog: View {
                     SettingsDialogCard {
                         SettingsDialogCardRow {
                             HStack(spacing: SettingsMetrics.rowSpacing) {
-                                SettingsRowLabel(
-                                    title: NSLocalizedString("需要辅助功能权限", comment: ""),
-                                    subtitle: NSLocalizedString("授予辅助功能权限后才能读取桌面窗口位置并保存场景", comment: "")
-                                )
+                                Text(NSLocalizedString("需要辅助功能权限", comment: ""))
                                 Spacer(minLength: 12)
                                 SettingsButton(NSLocalizedString("去授权", comment: ""), isProminent: true) {
                                     PermissionAuthorizationWindow.shared.show(.accessibility, colorScheme: scheme)
@@ -211,21 +206,11 @@ struct WindowRoomCaptureDialog: View {
                         }
                         SettingsDialogCardDivider()
                         SettingsDialogCardRow {
-                            Toggle(isOn: $autoLaunchMissingApps) {
-                                SettingsRowLabel(
-                                    title: NSLocalizedString("恢复时自动启动未运行的应用", comment: ""),
-                                    subtitle: NSLocalizedString("关闭后仅调整当前已在运行的应用窗口", comment: "")
-                                )
-                            }
+                            Toggle(NSLocalizedString("恢复时自动启动未运行的应用", comment: ""), isOn: $autoLaunchMissingApps)
                         }
                         SettingsDialogCardDivider()
                         SettingsDialogCardRow {
-                            Toggle(isOn: $hideOtherWindows) {
-                                SettingsRowLabel(
-                                    title: NSLocalizedString("隐藏场景外的其他应用窗口", comment: ""),
-                                    subtitle: NSLocalizedString("默认关闭，避免恢复场景时打断其他工作", comment: "")
-                                )
-                            }
+                            Toggle(NSLocalizedString("隐藏场景外的其他应用窗口", comment: ""), isOn: $hideOtherWindows)
                         }
                     }
 
@@ -242,7 +227,7 @@ struct WindowRoomCaptureDialog: View {
                     SettingsDialogCard {
                         if candidates.isEmpty {
                             SettingsDialogCardRow {
-                                Text(captureError ?? NSLocalizedString("未检测到可捕获的可见应用窗口，请先打开目标应用窗口后刷新", comment: ""))
+                                Text(captureError ?? NSLocalizedString("暂无可见窗口", comment: ""))
                                     .font(.system(size: SettingsMetrics.rowSubtitleSize))
                                     .foregroundStyle(ThemeColor.kTextSubtle)
                             }
@@ -469,10 +454,7 @@ struct WindowRoomEditorDialog: View {
                     SettingsDialogCardDivider()
                     SettingsDialogCardRow {
                         HStack(spacing: SettingsMetrics.rowSpacing) {
-                            SettingsRowLabel(
-                                title: NSLocalizedString("全局快捷键", comment: ""),
-                                subtitle: NSLocalizedString("按下快捷键直接恢复此场景", comment: "")
-                            )
+                            Text(NSLocalizedString("全局快捷键", comment: ""))
                             Spacer(minLength: 12)
                             HotKeyRecorder(
                                 label: hotKey?.label ?? "",
@@ -500,21 +482,11 @@ struct WindowRoomEditorDialog: View {
                     }
                     SettingsDialogCardDivider()
                     SettingsDialogCardRow {
-                        Toggle(isOn: $autoLaunchMissingApps) {
-                            SettingsRowLabel(
-                                title: NSLocalizedString("恢复时自动启动未运行的应用", comment: ""),
-                                subtitle: NSLocalizedString("自动打开尚未运行的应用并等待窗口就绪后归位", comment: "")
-                            )
-                        }
+                        Toggle(NSLocalizedString("恢复时自动启动未运行的应用", comment: ""), isOn: $autoLaunchMissingApps)
                     }
                     SettingsDialogCardDivider()
                     SettingsDialogCardRow {
-                        Toggle(isOn: $hideOtherWindows) {
-                            SettingsRowLabel(
-                                title: NSLocalizedString("隐藏场景外的其他应用窗口", comment: ""),
-                                subtitle: NSLocalizedString("默认关闭，避免恢复场景时隐藏其他工作窗口", comment: "")
-                            )
-                        }
+                        Toggle(NSLocalizedString("隐藏场景外的其他应用窗口", comment: ""), isOn: $hideOtherWindows)
                     }
                 }
 
@@ -534,7 +506,7 @@ struct WindowRoomEditorDialog: View {
                 SettingsDialogCard {
                     if items.isEmpty {
                         SettingsDialogCardRow {
-                            Text(NSLocalizedString("请至少添加一个应用条目，或点击「追加当前窗口」自动捕获", comment: ""))
+                            Text(NSLocalizedString("暂无窗口", comment: ""))
                                 .font(.system(size: SettingsMetrics.rowSubtitleSize))
                                 .foregroundStyle(ThemeColor.kTextSubtle)
                         }

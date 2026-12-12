@@ -17,7 +17,7 @@ enum ToolIconPalette {
 /// Built-in tools share a white MingCute glyph and a solid, circular-cornered tile.
 struct LauncherFunctionIcon: View {
     enum Kind {
-        case plugin, colorPicker, windowPreviousDisplay, windowNextDisplay, windowTiling(String), systemAction(String, SystemActionGroup), quickAction(String), clipboardImage, clipboardVideo, clipboardText, clipboardSource, snippets, bookmark, link, quickLinks, quit, conversion, tabs, windows, menuItems, ai, calculator, files, applications, shortcuts
+        case plugin, colorPicker, windowPreviousDisplay, windowNextDisplay, windowTiling(String), systemAction(String, SystemActionGroup), clipboardImage, clipboardVideo, clipboardText, clipboardSource, snippets, bookmark, link, quickLinks, quit, conversion, tabs, windows, menuItems, ai, calculator, files, applications, shortcuts
 
         static func clipboardCommand(_ id: String) -> Self {
             switch id {
@@ -46,7 +46,6 @@ struct LauncherFunctionIcon: View {
             case "files": .files
             case "applications": .applications
             case "shortcuts": .shortcuts
-            case "quickActions": .quickAction("sparkles")
             default: .ai
             }
         }
@@ -59,7 +58,6 @@ struct LauncherFunctionIcon: View {
             case .windowNextDisplay: "arrow.right.to.line"
             case .windowTiling(let sfSymbol): sfSymbol
             case .systemAction(let sfSymbol, _): sfSymbol
-            case .quickAction(let sfSymbol): sfSymbol
             case .clipboardImage: "photo"
             case .clipboardVideo: "video"
             case .clipboardText: "text.document"
@@ -108,7 +106,7 @@ struct LauncherFunctionIcon: View {
             case .menuItems: ToolIconPalette.blue
             case .shortcuts: ToolIconPalette.pink
             case .files: ToolIconPalette.orange
-            case .ai, .quickAction: ToolIconPalette.purple
+            case .ai: ToolIconPalette.purple
             }
         }
     }
@@ -124,10 +122,6 @@ struct LauncherFunctionIcon: View {
                     .font(.system(size: 13.5, weight: .semibold))
                     .foregroundStyle(.white)
             } else if case .systemAction(let sfSymbol, _) = kind {
-                Image(systemName: sfSymbol)
-                    .font(.system(size: 13.5, weight: .semibold))
-                    .foregroundStyle(.white)
-            } else if case .quickAction(let sfSymbol) = kind {
                 Image(systemName: sfSymbol)
                     .font(.system(size: 13.5, weight: .semibold))
                     .foregroundStyle(.white)

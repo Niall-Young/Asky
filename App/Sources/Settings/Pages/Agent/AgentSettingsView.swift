@@ -814,8 +814,6 @@ private struct MemoryManagerSubpage: View {
 
     @State private var indexDraft: String
     @State private var savedIndex: String
-    @Environment(\.colorScheme) private var scheme
-    @Environment(\.colorSchemeContrast) private var contrast
 
     init(app: AppModel, initialContent: String, onBack: @escaping () -> Void) {
         self.app = app
@@ -836,34 +834,6 @@ private struct MemoryManagerSubpage: View {
         } content: {
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
-                    HStack(spacing: 24) {
-                        Text(NSLocalizedString("开启记忆", comment: ""))
-                            .font(.system(size: 14))
-                            .foregroundStyle(ThemeColor.kText)
-                        Spacer(minLength: 24)
-                        Toggle(NSLocalizedString("开启记忆", comment: ""), isOn: Binding(
-                            get: { !app.settings.memoryExtractionPaused },
-                            set: { app.settings.memoryExtractionPaused = !$0 }
-                        ))
-                        .labelsHidden()
-                        .toggleStyle(.settingsSwitch(showsLabel: false))
-                        .fixedSize()
-                    }
-                    .frame(maxWidth: .infinity, minHeight: 38, alignment: .leading)
-                    .padding(.horizontal, 16)
-                    .padding(.vertical, 12)
-                    .background(
-                        SolidWindowPalette.cardBackground(scheme),
-                        in: RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    )
-                    .overlay {
-                        if contrast == .increased {
-                            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                .strokeBorder(SolidWindowPalette.cardBorder(scheme, contrast: contrast), lineWidth: 1)
-                                .allowsHitTesting(false)
-                        }
-                    }
-
                     SettingsMarkdownDocumentCard(
                         draft: $indexDraft,
                         placeholder: NSLocalizedString("记忆索引内容…", comment: ""),
@@ -943,15 +913,9 @@ private struct MemoryTopicsSubpage: View {
                 VStack(alignment: .leading, spacing: 20) {
                     if topics.isEmpty {
                         VStack(alignment: .leading, spacing: 12) {
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text(NSLocalizedString("暂无主题记忆", comment: ""))
-                                    .font(.system(size: 14, weight: .medium))
-                                    .foregroundStyle(ThemeColor.kText)
-                                Text(NSLocalizedString("对话中提到的项目、偏好与背景信息会自动按主题归档到这里", comment: ""))
-                                    .font(.system(size: 14))
-                                    .foregroundStyle(ThemeColor.kTextSubtlest)
-                                    .lineSpacing(2)
-                            }
+                            Text(NSLocalizedString("暂无主题记忆", comment: ""))
+                                .font(.system(size: 14, weight: .medium))
+                                .foregroundStyle(ThemeColor.kText)
                             SettingsButton(NSLocalizedString("在访达中打开目录", comment: "")) {
                                 try? app.memory.ensureExists()
                                 ToolService.revealInFinder(app.memory.root)
@@ -1062,7 +1026,7 @@ private struct MemoryTopicDocumentCard: View {
         .appDialog(
             NSLocalizedString("删除主题记忆？", comment: ""),
             isPresented: $confirmingDelete,
-            message: String(format: NSLocalizedString("删除后将移除 %@，并在备份文件夹中保留副本", comment: ""), file),
+            message: String(format: NSLocalizedString("将移除 %@", comment: ""), file),
             buttons: [NSLocalizedString("删除", comment: ""), NSLocalizedString("取消", comment: "")],
             destructive: true
         ) { response in
@@ -1197,7 +1161,7 @@ private struct AgentPersonalizationSection: View {
                 VStack(alignment: .leading, spacing: 10) {
                     VStack(alignment: .leading, spacing: 4) {
                         Text(NSLocalizedString("旧版系统提示词", comment: ""))
-                        Text(NSLocalizedString("已保留升级前保存的文本，不会自动生效。可按需复制部分内容到上方自定义提示词", comment: ""))
+                        Text(NSLocalizedString("不会自动生效，可复制后移除", comment: ""))
                             .font(.system(size: 14))
                             .foregroundStyle(ThemeColor.kTextSubtlest)
                     }

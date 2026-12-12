@@ -23,6 +23,8 @@ private enum PluginLauncherRegression {
         defer { if let eventMonitor { NSEvent.removeMonitor(eventMonitor) } }
         Task { @MainActor in
             do {
+                try await checkSystemActionSearch()
+                if CommandLine.arguments.contains("--system-actions") { exit(0) }
                 for appearance in [NSAppearance.Name.aqua, .darkAqua] {
                     NSApp.appearance = NSAppearance(named: appearance)
                     try await check(appearance)
@@ -36,6 +38,40 @@ private enum PluginLauncherRegression {
         }
         NSApp.run()
     }
+
+    static func checkSystemActionSearch() async throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: "Asky-action-search-\(UUID())")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let source = root.appending(path: "source")
+        try FileManager.default.createDirectory(at: source, withIntermediateDirectories: true)
+        let manifest = #"{"id":"asky-system-actions","name":"System Actions","version":"1","apiVersion":3,"entry":"rules.json","tools":[]}"#
+        let rules = #"{"actions":{"lock-screen":["锁屏","sp","lock","suoping"]},"discovery":["sys"]}"#
+        try manifest.write(to: source.appending(path: "asky-plugin.json"), atomically: true, encoding: .utf8)
+        try rules.write(to: source.appending(path: "rules.json"), atomically: true, encoding: .utf8)
+        let app = try AppModel(root: root)
+        let model = LauncherModel(app: app, searchProviders: [])
+        try await app.tools.plugins.install(localDirectory: source.path)
+        await app.tools.plugins.setEnabled(SystemPlugin.systemActions.id, true)
+        try await until { app.systemPlugins.active(.systemActions) }
+        let id = SystemActionID.lockScreen.rawValue
+        app.preferences.systemActionAliases[id] = "myLock"
+        for query in ["MYLOCK", "mylo", "锁定屏幕", "锁屏", "sp", "sys"] {
+            model.inputText = query
+            try require(model.results.contains { $0.target.kind == "system-action" && $0.target.identifier == id },
+                        "Launcher dropped the only local match for \(query): \(model.results.map(\.title))")
+        }
+        model.inputText = "MYLOCK"
+        try require(model.results.first?.target.identifier == id, "Custom alias must precede generic web searches")
+        let reopened = try AppModel(root: root)
+        let restored = LauncherModel(app: reopened, searchProviders: [])
+        restored.inputText = "myLock"
+        try require(restored.results.first?.target.identifier == id, "Action alias must survive restart")
+        app.preferences.disabledSystemActions.insert(id)
+        model.inputText = "myLock"
+        try require(model.results.map(\.source) == [.askAI], "Disabled action must allow AI fallback")
+        print("System action alias, partial match, title, plugin keywords and disabled fallback passed")
+    }
+
     static func check(_ appearance: NSAppearance.Name) async throws {
         let root = FileManager.default.temporaryDirectory.appending(path: "Asky-plugin-\(UUID())")
         defer { try? FileManager.default.removeItem(at: root) }

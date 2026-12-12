@@ -53,20 +53,15 @@ struct SystemActionsSettingsView: View {
                 }
             } content: {
                 Section {
-                    Toggle(isOn: app.pluginBinding(.systemActions)) {
-                        SettingsRowLabel(
-                            title: L10n.text("启用系统动作", table: .systemActions),
-                            subtitle: L10n.text("在启动器中按需搜索并执行 macOS 系统开关与动作，未搜索时无后台开销", table: .systemActions)
-                        )
-                    }
+                    Toggle(
+                        L10n.text("启用系统动作", table: .systemActions),
+                        isOn: app.pluginBinding(.systemActions)
+                    )
                     .accessibilityIdentifier("system-actions-enabled")
 
                     if enabled, let state = accessibilityState, state != .authorized {
                         HStack(spacing: SettingsMetrics.rowSpacing) {
-                            SettingsRowLabel(
-                                title: L10n.text("部分开关需要辅助功能权限", table: .systemActions),
-                                subtitle: L10n.text("专注模式、低电量/高能耗模式与键盘清洁依赖辅助功能权限", table: .systemActions)
-                            )
+                            Text(L10n.text("部分开关需要辅助功能权限", table: .systemActions))
                             Spacer(minLength: 12)
                             SettingsButton(L10n.text("去授权")) {
                                 PermissionAuthorizationWindow.shared.show(.accessibility, colorScheme: scheme)
@@ -141,19 +136,8 @@ struct SystemActionSettingsRow: View {
             LauncherFunctionIcon(kind: .systemAction(action.sfSymbol, action.group))
                 .accessibilityHidden(true)
 
-            VStack(alignment: .leading, spacing: SettingsMetrics.subtitleSpacing) {
-                HStack(spacing: 6) {
-                    Text(L10n.text(action.titleKey, table: .systemActions))
-                        .lineLimit(1)
-                    if action.needsConfirmation {
-                        SettingsStatusBadge(title: L10n.text("需确认", table: .systemActions), tone: .warning)
-                    }
-                }
-                Text(L10n.text(action.detailKey, table: .systemActions))
-                    .font(.system(size: SettingsMetrics.rowSubtitleSize))
-                    .foregroundStyle(ThemeColor.kTextSubtle)
-                    .lineLimit(1)
-            }
+            Text(L10n.text(action.titleKey, table: .systemActions))
+                .lineLimit(1)
 
             Spacer(minLength: 12)
 
@@ -205,7 +189,7 @@ private struct SystemActionAliasField: View {
 struct SystemActionsExtensionDescriptor: PluginSettingsDescriptor {
     let id = SettingsExtensionID.systemActions
     let titleKey = "系统动作"
-    let subtitleKey = "锁屏、深色模式、保持唤醒、清理与常用 macOS 系统开关"
+    let subtitleKey = "常用 macOS 系统开关与动作"
     let iconAsset = "Settings-systemActions"
 
     func searchItems(app: AppModel, hubBreadcrumb: String) -> [SettingsSearchItem] {

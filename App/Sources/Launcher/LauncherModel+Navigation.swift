@@ -210,15 +210,6 @@ extension LauncherModel {
     func executeSearchCommand(_ r: SearchResult) {
         guard AppModel.searchCommands.contains(where: { $0.0 == r.target.identifier }),
               app.isSearchCommandEnabled(r.target.identifier) else { return }
-        if r.target.identifier == "quickActions" {
-            let externalPID = behindLauncherExternalPID
-            onHide()
-            Task { @MainActor [weak self] in
-                try? await Task.sleep(for: .milliseconds(60))
-                self?.onOpenQuickActions?(externalPID)
-            }
-            return
-        }
         if r.target.identifier == "colorPicker" {
             onHide()
             Task { @MainActor in

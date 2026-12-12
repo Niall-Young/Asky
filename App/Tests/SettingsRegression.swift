@@ -945,7 +945,7 @@ enum SettingsRegression {
                 searchLauncher.onAskAI = { unexpectedPrompts.append($0) }
                 let searchController = LauncherController(model: searchLauncher)
                 if CommandLine.arguments.contains("--search-commands") { searchController.show() }
-                let oneShotCommands = ["colorPicker", "windowPreviousDisplay", "windowNextDisplay", "quickActions"]
+                let oneShotCommands = ["colorPicker", "windowPreviousDisplay", "windowNextDisplay"]
                 for command in model.availableSearchCommands {
                     for customized in [false, true] {
                         let token = customized ? "custom" + command.0 : command.2
@@ -1180,7 +1180,7 @@ enum SettingsRegression {
                         window.contentView?.layoutSubtreeIfNeeded()
                         assertDetailFillsPane(split, window: window)
                         let visibleTitle: String = switch page {
-                        case .windows, .snippets, .systemActions, .quickActions: SettingsPage.plugins.title
+                        case .windows, .snippets, .systemActions: SettingsPage.plugins.title
                         case .aliases: SettingsPage.keywords.title
                         case .mcp: SettingsPage.sources.title
                         case .author: SettingsPage.about.title

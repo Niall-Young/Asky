@@ -50,7 +50,16 @@ public actor PluginManager {
     public init(store: LocalStore, runtime: PluginRuntimeConfiguration = .init()) {
         self.store = store; self.runtime = runtime
         root = store.root.appending(path: "plugins")
-        records = store.codableSetting("plugins.installed", as: [InstalledPlugin].self) ?? []
+        var installed = store.codableSetting("plugins.installed", as: [InstalledPlugin].self) ?? []
+        // Retire only the former v3 package. Local installs keep their source directory.
+        let retiredID = "asky-ai-quick-actions"
+        if installed.contains(where: { $0.id == retiredID && $0.manifest.apiVersion == 3 }) {
+            installed.removeAll { $0.id == retiredID && $0.manifest.apiVersion == 3 }
+            store.setCodableSetting("plugins.installed", installed)
+            try? FileManager.default.removeItem(at: root.appending(path: retiredID))
+            try? FileManager.default.removeItem(at: root.appending(path: retiredID + ".previous"))
+        }
+        records = installed
         initialSystemPlugins = SystemPluginState(records, root: root)
         (systemPluginChanges, changes) = AsyncStream.makeStream(of: SystemPluginState.self, bufferingPolicy: .bufferingNewest(1))
     }

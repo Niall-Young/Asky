@@ -74,7 +74,7 @@ struct ClipboardExtensionSettingsView: View {
 
                 Section(NSLocalizedString("隐私保护", comment: "")) {
                     SettingsNavigationRow(
-                        NSLocalizedString("排除的应用 Bundle ID", comment: ""),
+                        NSLocalizedString("排除的应用", comment: ""),
                         value: String(format: NSLocalizedString("%d 项", comment: ""), app.settings.clipboardExcludedApps.count)
                     ) {
                         app.settingsRouter.extensionPath.append(.clipboardExcludedApps)
@@ -114,10 +114,10 @@ struct ClipboardExtensionDescriptor: SettingsExtensionDescriptor {
             ),
             SettingsSearchItem(
                 id: "clipboard-excluded",
-                title: L10n.text("排除的应用 Bundle ID"),
+                title: L10n.text("排除的应用"),
                 breadcrumb: crumb,
                 iconAsset: iconAsset,
-                keywords: ["隐私保护", "排除", "1password", "privacy", "exclude"],
+                keywords: ["隐私保护", "排除", "Bundle ID", "1password", "privacy", "exclude"],
                 destination: .extensionPath([.module(.clipboard), .clipboardExcludedApps])
             ),
         ]
@@ -128,7 +128,7 @@ struct ClipboardExtensionDescriptor: SettingsExtensionDescriptor {
         guard route == .clipboardExcludedApps else { return nil }
         @Bindable var app = app
         return AnyView(SettingsEditableListSubpage(
-            title: L10n.text("排除的应用 Bundle ID"),
+            title: L10n.text("排除的应用"),
             emptyText: L10n.text("暂无排除项"),
             systemImage: nil,
             items: $app.settings.clipboardExcludedApps,
@@ -139,6 +139,6 @@ struct ClipboardExtensionDescriptor: SettingsExtensionDescriptor {
     }
 
     func subpageTitle(for route: SettingsExtensionRoute) -> String? {
-        route == .clipboardExcludedApps ? L10n.text("排除的应用 Bundle ID") : nil
+        route == .clipboardExcludedApps ? L10n.text("排除的应用") : nil
     }
 }

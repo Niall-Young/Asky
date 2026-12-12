@@ -15,7 +15,12 @@ struct AboutSettingsView: View {
             SettingsForm {
                 Section {
                     VStack(spacing: 12) {
-                        Image("AskyLogo").resizable().scaledToFit().frame(width: 52, height: 52)
+                        Image(nsImage: NSApp.applicationIconImage)
+                            .resizable()
+                            .scaledToFit()
+                            // The system icon includes a transparent margin around the 52 pt tile.
+                            .frame(width: 64, height: 64)
+                            .frame(width: 52, height: 52)
                             .accessibilityHidden(true)
                         VStack(spacing: 4) {
                             Text(verbatim: "Asky").font(.title2.weight(.semibold))
@@ -118,7 +123,7 @@ struct AboutSettingsView: View {
             .font(.system(size: SettingsMetrics.rowSubtitleSize))
             .foregroundStyle(ThemeColor.kTextSubtlest)
         case .ready(let staged):
-            Text(String(format: NSLocalizedString("新版本 %@ 已就绪，将在你不使用 Asky 时自动完成更新", comment: ""),
+            Text(String(format: NSLocalizedString("新版本 %@ 已就绪", comment: ""),
                         staged.release.version))
                 .font(.system(size: SettingsMetrics.rowSubtitleSize))
                 .foregroundStyle(ThemeColor.kTextSubtlest)

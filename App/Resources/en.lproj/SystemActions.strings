@@ -3,12 +3,9 @@
 "系统动作" = "System Actions";
 "搜索系统动作或关键词" = "Search system actions or keywords";
 "启用系统动作" = "Enable System Actions";
-"在启动器中按需搜索并执行 macOS 系统开关与动作，未搜索时无后台开销" = "Search and run macOS toggles and actions on demand from Launcher with zero background polling";
 "部分开关需要辅助功能权限" = "Some toggles require Accessibility permission";
-"专注模式、低电量/高能耗模式与键盘清洁依赖辅助功能权限" = "Focus Mode, Low/High Power Mode, and Keyboard Cleaning rely on Accessibility access";
 "未找到匹配的系统动作" = "No matching system actions";
 "在启动器中显示此系统动作" = "Show this system action in Launcher";
-"需确认" = "Confirm";
 "外观与桌面" = "Appearance & Desktop";
 "电源与屏幕" = "Power & Display";
 "音频与外设" = "Audio & Peripherals";

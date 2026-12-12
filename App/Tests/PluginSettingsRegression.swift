@@ -101,7 +101,6 @@ private enum PluginSettingsRegression {
         let launcher = LauncherModel(app: app, searchProviders: [])
         app.upsertSnippet(Snippet(name: "Signature", content: "{date}", keyword: ";sig"))
         app.preferences.windowManagementEnabled = true
-        app.preferences.quickActionsEnabled = true
         app.preferences.systemActionsEnabled = true
         func captureCatalog(_ suffix: String) async throws {
             guard CommandLine.arguments.contains("--snapshots") else { return }
@@ -134,7 +133,6 @@ private enum PluginSettingsRegression {
         try await captureCatalog("new")
         func verify(active: Bool) throws {
             try require(app.isSearchCommandEnabled("snippets") == active, "sn command mismatch")
-            try require(app.isSearchCommandEnabled("quickActions") == active, "qa command mismatch")
             try require(!launcher.matchSystemActions(for: "锁屏").isEmpty == active, "system action mismatch")
             try require(!launcher.matchWindowCommandsAndRooms(for: "left", pinyinQuery: nil).isEmpty == active, "window action mismatch")
             let matches = SnippetsLauncherDomain().rootSearchResults(for: ";sig", pinyinQuery: nil, in: launcher)
@@ -154,7 +152,6 @@ private enum PluginSettingsRegression {
             try await until { app.systemPlugins.active(plugin) }
         }
         try verify(active: true)
-        try require(app.resolvedQuickActions.count == 5, "quick action templates missing")
         try require(app.systemPlugins.windows?.menu.count == 7, "missing window menu")
         try require(launcher.matchSystemActions(for: "sys").count == 26, "incomplete system actions")
         try require(app.systemPlugins.snippets?.formats["date"] == "yyyy-MM-dd", "missing date format")
@@ -180,6 +177,7 @@ private enum PluginSettingsRegression {
         let root = FileManager.default.temporaryDirectory.appending(path: "Asky-plugin-settings-\(UUID())")
         defer { try? FileManager.default.removeItem(at: root) }
         let store = try LocalStore(root: root)
+        try require(!AppModel.searchCommands.contains { $0.0 == "quickActions" || $0.2 == "qa" }, "retired command is still registered")
         let ai = try fixture("agent_sample", name: "Agent Sample", functional: false, agentVisible: true)
         let function = try fixture("text_tools", name: "Text Tools", functional: true, agentVisible: false)
         let hybrid = try fixture("hybrid", name: "Hybrid", functional: true, agentVisible: true)
@@ -263,7 +261,7 @@ private enum PluginSettingsRegression {
         try require(tabs.selectedIndex == 0 && switches(window).count == 2,
                     "clearing search must restore the selected tab")
         let buttons = controls(window)
-        try require(buttons.filter { $0.title == NSLocalizedString("安装", comment: "") }.count == 3,
+        try require(buttons.filter { $0.title == NSLocalizedString("安装", comment: "") }.count == 2,
                     "AI catalog must offer one install button per uninstalled official plugin")
         guard let add = buttons.first(where: { $0.title == PluginSettingsCategory.ai.addTitle }) else {
             throw NSError(domain: "PluginSettings", code: 4, userInfo: [NSLocalizedDescriptionKey: "Missing add AI plugin button"])
@@ -426,7 +424,17 @@ private enum PluginSettingsRegression {
         window.close()
         let official = try fixture("official_orca", name: "Orca", functional: false, agentVisible: true,
                                    repository: PluginManager.officialRepositories[0])
-        store.setCodableSetting("plugins.installed", [ai, official])
+        let snippets = SystemPlugin.snippets
+        var installed = try fixture(snippets.id, name: "Snippets", functional: false, agentVisible: false,
+                                    repository: snippets.repository)
+        installed.manifest.apiVersion = 3
+        installed.manifest.tools = []
+        installed.manifest.entry = "rules.json"
+        let directory = root.appending(path: "plugins").appending(path: snippets.id)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let rules: JSONValue = ["resultLimit": 10, "formats": ["date": "yyyy-MM-dd", "time": "HH:mm", "datetime": "yyyy-MM-dd HH:mm"]]
+        try rules.canonicalData().write(to: directory.appending(path: installed.manifest.entry))
+        store.setCodableSetting("plugins.installed", [ai, official, installed])
         let merged = try AppModel(root: root)
         merged.settingsTab = SettingsPage.plugins.rawValue
         let mergedWindow = SettingsWindow.make(app: merged)
@@ -434,9 +442,25 @@ private enum PluginSettingsRegression {
         mergedWindow.makeKeyAndOrderFront(nil)
         try await until { switches(mergedWindow).count == 2 }
         let mergedButtons = controls(mergedWindow)
-        try require(mergedButtons.filter { $0.title == NSLocalizedString("安装", comment: "") }.count == 2,
+        try require(mergedButtons.filter { $0.title == NSLocalizedString("安装", comment: "") }.count == 1,
                     "installed official plugin must replace its catalog install button")
         try capture("official-installed", in: mergedWindow)
+        merged.settingsRouter.pluginCategory = .function
+        try await until { switches(mergedWindow).map(\.id) == ["plugin-enabled-function-" + snippets.id] }
+        let configure = NSLocalizedString("配置", comment: "")
+        for appearance in ["light", "dark"] {
+            merged.preferences.appearance = appearance
+            try await Task.sleep(for: .milliseconds(350))
+            try capture("function-mixed-" + appearance, in: mergedWindow)
+        }
+        let actions = controls(mergedWindow)
+        try require(actions.filter { $0.title == NSLocalizedString("安装", comment: "") }.count == 2,
+                    "only the two remaining system plugins should offer installation")
+        guard let settings = actions.first(where: { $0.title == configure }) else {
+            throw NSError(domain: "PluginSettings", code: 4, userInfo: [NSLocalizedDescriptionKey: "Missing configuration action"])
+        }
+        settings.performClick()
+        try await until { merged.settingsRouter.extensionPath.last == .module(snippets.module) }
         mergedWindow.close()
         store.setCodableSetting("plugins.installed", [ai])
         let onlyAI = try AppModel(root: root)

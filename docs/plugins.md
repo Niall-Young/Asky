@@ -4,20 +4,19 @@
 
 ## API v3 官方系统插件
 
-打开「设置 › 插件」，按「AI 插件」或「功能插件」分类安装、更新、回退或卸载插件。安装后手动启用。升级时不会自动安装，原有片段、窗口场景、快捷键、别名、自定义动作和提示词会保留。导入配置不会安装或开启插件。
+打开「设置 › 插件 › 功能插件」，安装、更新、回退或卸载插件。安装后手动启用。升级时不会自动安装，原有片段、窗口场景、快捷键和别名会保留。导入配置不会安装或开启插件。
 
 | 插件 | 分类 | 仓库提供的规则 |
 | --- | --- | --- |
 | [文本片段](https://github.com/Niall-Young/asky-plugin-snippets) | 功能 | 时间占位符格式、普通搜索结果上限 |
 | [窗口管理](https://github.com/Niall-Young/asky-plugin-window-management) | 功能 | 分屏指令注册表、默认别名、检索词、窗口菜单顺序 |
 | [系统动作](https://github.com/Niall-Young/asky-plugin-system-actions) | 功能 | 系统动作清单、检索词和别名 |
-| [AI 快捷动作](https://github.com/Niall-Young/asky-plugin-ai-quick-actions) | AI | 动作 ID、提示词、关键词、标题和图标 |
 
-每个仓库根目录有 `asky-plugin.json` 和 `rules.json`。清单使用 `apiVersion: 3`、`entry: "rules.json"`、`tools: []`，省略 commands、configuration 和 instructions。规则只作为数据读取。Asky 负责原生界面、文本渲染、快捷键、辅助功能权限、系统操作及确认和模型调用。规则更新不能添加宿主尚未支持的系统操作。四个包均不含可执行文件，无需单独进行 Apple 代码签名。
+每个仓库根目录有 `asky-plugin.json` 和 `rules.json`。清单使用 `apiVersion: 3`、`entry: "rules.json"`、`tools: []`，省略 commands、configuration 和 instructions。规则只作为数据读取。Asky 负责原生界面、文本渲染、快捷键、辅助功能权限、系统操作及确认。规则更新不能添加宿主尚未支持的系统操作。三个包均不含可执行文件，无需单独进行 Apple 代码签名。
 
 远程安装仅接受与官方 GitHub 来源配对的系统插件 ID；本地开发调试也可通过「添加 › 本地文件夹」安装并更新包含对应系统插件 ID 与规则的本地目录（显示为「本地安装」）。优先安装 Release ZIP。没有 ZIP 产物时从 GitHub 下载对应标签的源码 ZIP，未发布 Release 时使用 main 分支的 ZIP，无需本机 Git。安装、更新或回退时校验清单和规则。启动时缺失或损坏的规则不会激活功能。停用后撤销相应入口和快捷键，停止片段自动展开或系统动作服务。窗口搜索及其原有的窗口切换操作独立可用。API v1/v2 的工具和命令安装方式保持不变。
 
-运行 `python3 App/Tests/run-settings-regression.py --plugin-tabs --system-plugins-live` 可在临时数据目录中从 GitHub 安装四个插件并验证启停、重启和卸载。需先构建 Debug 应用。附加 `--snapshots` 可记录安装前后的设置页。
+运行 `python3 App/Tests/run-settings-regression.py --plugin-tabs --system-plugins-live` 可在临时数据目录中从 GitHub 安装三个插件并验证启停、重启和卸载。需先构建 Debug 应用。附加 `--snapshots` 可记录安装前后的设置页。
 
 ## API v2 原生插件
 

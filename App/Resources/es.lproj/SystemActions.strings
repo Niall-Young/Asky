@@ -3,12 +3,9 @@
 "系统动作" = "Acciones del sistema";
 "搜索系统动作或关键词" = "Buscar acciones del sistema o palabras clave";
 "启用系统动作" = "Activar acciones del sistema";
-"在启动器中按需搜索并执行 macOS 系统开关与动作，未搜索时无后台开销" = "Busca y ejecuta acciones y controles de macOS bajo demanda sin sondeo en segundo plano";
 "部分开关需要辅助功能权限" = "Algunos controles requieren permiso de Accesibilidad";
-"专注模式、低电量/高能耗模式与键盘清洁依赖辅助功能权限" = "Enfoque, modo de bajo/alto consumo y limpieza del teclado requieren Accesibilidad";
 "未找到匹配的系统动作" = "No se encontraron acciones del sistema coincidentes";
 "在启动器中显示此系统动作" = "Mostrar esta acción del sistema en el lanzador";
-"需确认" = "Confirmar";
 "外观与桌面" = "Apariencia y escritorio";
 "电源与屏幕" = "Energía y pantalla";
 "音频与外设" = "Audio y periféricos";

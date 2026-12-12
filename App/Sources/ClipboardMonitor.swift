@@ -52,10 +52,6 @@ final class ClipboardMonitor {
         }
         let changeCount = pasteboard.changeCount
         guard changeCount != lastChange else { return }
-        if ClipboardAccess.shouldSkipRecording(for: pasteboard, changeCount: changeCount) {
-            lastChange = changeCount
-            return
-        }
         // Decide with cheap metadata first: recording-off, concealed, history restores and excluded sources
         // must never pay for reading image data or file contents on the main thread. Every skipped change is
         // consumed here, so re-enabling recording or editing exclusions never backfills skipped content.

@@ -458,9 +458,6 @@ enum ConfigurationBackupCodec {
         try validateShortString(preferences.agentHotKeyLabel, field: "preferences.agentHotKeyLabel", allowEmpty: false)
         try validateShortString(preferences.revealInFinderHotKey.label, field: "preferences.revealInFinderHotKey.label", allowEmpty: false)
         try validateShortString(preferences.copyPathHotKey.label, field: "preferences.copyPathHotKey.label", allowEmpty: false)
-        if let quickActionsHotKey = preferences.quickActionsHotKey {
-            try validateShortString(quickActionsHotKey.label, field: "preferences.quickActionsHotKey.label", allowEmpty: false)
-        }
         if let menuSearchHotKey = preferences.menuSearchHotKey {
             try validateShortString(menuSearchHotKey.label, field: "preferences.menuSearchHotKey.label", allowEmpty: false)
         }
@@ -520,7 +517,6 @@ enum ConfigurationBackupCodec {
         try validateStringSet(preferences.disabledClipboardCommands, field: "preferences.disabledClipboardCommands")
         try validateStringSet(preferences.disabledWindowCommands, field: "preferences.disabledWindowCommands")
         try validateStringSet(preferences.disabledSystemActions, field: "preferences.disabledSystemActions")
-        try validateStringSet(preferences.disabledBuiltInQuickActions, field: "preferences.disabledBuiltInQuickActions")
 
         try validateCollectionCount(preferences.windowCommandHotKeys.count, field: "preferences.windowCommandHotKeys")
         for (key, shortcut) in preferences.windowCommandHotKeys {
@@ -548,25 +544,6 @@ enum ConfigurationBackupCodec {
                    !appPath.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                     try validateSafePath(appPath, field: "preferences.windowRooms.items.applicationPath")
                 }
-            }
-        }
-
-        try validateCollectionCount(preferences.customQuickActions.count, field: "preferences.customQuickActions")
-        var seenQuickActionIDs: Set<String> = []
-        for action in preferences.customQuickActions {
-            try validateShortString(action.id, field: "preferences.customQuickActions.id", allowEmpty: false)
-            guard seenQuickActionIDs.insert(action.id).inserted else {
-                throw ConfigurationBackupError.invalidValue("preferences.customQuickActions.id")
-            }
-            try validateShortString(action.title, field: "preferences.customQuickActions.title", allowEmpty: false)
-            try validateShortString(action.sfSymbol, field: "preferences.customQuickActions.sfSymbol", allowEmpty: false)
-            guard !action.promptTemplate.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
-                throw ConfigurationBackupError.invalidValue("preferences.customQuickActions.promptTemplate")
-            }
-            try validateContentString(action.promptTemplate, field: "preferences.customQuickActions.promptTemplate")
-            try validateCollectionCount(action.keywords.count, field: "preferences.customQuickActions.keywords")
-            for kw in action.keywords {
-                try validateShortString(kw, field: "preferences.customQuickActions.keywords", allowEmpty: false)
             }
         }
     }
@@ -752,7 +729,6 @@ enum ConfigurationBackupService {
 
         let customShortcutCount = prefs.localShortcuts.count
             + prefs.windowCommandHotKeys.count
-            + (prefs.quickActionsHotKey == nil ? 0 : 1)
             + (prefs.menuSearchHotKey == nil ? 0 : 1)
             + prefs.windowRooms.filter { $0.hotKey != nil }.count
 
@@ -806,19 +782,15 @@ enum ConfigurationBackupService {
                 )
             ),
             ConfigurationBackupSummaryItem(
-                id: "quickActions",
-                title: NSLocalizedString("AI 快捷动作与系统动作", comment: ""),
-                detail: String(
-                    format: NSLocalizedString("自定义动作 %d 项 · 已启用数据源 %d 项", comment: ""),
-                    prefs.customQuickActions.count,
-                    backup.appSettings.enabledSources.count
-                )
+                id: "sources",
+                title: NSLocalizedString("数据来源", comment: ""),
+                detail: String(format: NSLocalizedString("已启用 %d 项", comment: ""), backup.appSettings.enabledSources.count)
             ),
             ConfigurationBackupSummaryItem(
                 id: "models",
-                title: NSLocalizedString("模型配置（不含 API Key）", comment: ""),
+                title: NSLocalizedString("模型配置", comment: ""),
                 detail: String(
-                    format: NSLocalizedString("%d 个模型配置元数据，不修改钥匙串中的 API Key", comment: ""),
+                    format: NSLocalizedString("%d 项（不含 API Key）", comment: ""),
                     backup.modelProfiles.profiles.count
                 )
             ),
@@ -951,7 +923,6 @@ enum ConfigurationBackupService {
             targetPreferences.windowCommandAliases = currentPreferences.windowCommandAliases.merging(targetPreferences.windowCommandAliases) { _, new in new }
             targetPreferences.windowRooms = mergeByKey(currentPreferences.windowRooms, with: targetPreferences.windowRooms, key: \.id)
             targetPreferences.systemActionAliases = currentPreferences.systemActionAliases.merging(targetPreferences.systemActionAliases) { _, new in new }
-            targetPreferences.customQuickActions = mergeByKey(currentPreferences.customQuickActions, with: targetPreferences.customQuickActions, key: \.id)
 
             targetSnippets = mergeSnippets(currentSnippets, with: backup.snippets)
             targetCatalog = materializeModelCatalog(

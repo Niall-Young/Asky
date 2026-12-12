@@ -3,8 +3,6 @@
 "关闭" = "Fechar";
 "放大窗口" = "Expandir janela";
 "启用窗口分屏" = "Ativar divisão de janelas";
-"操作当前活跃窗口，需要辅助功能权限" = "Move e redimensiona a janela ativa. Requer permissão de Acessibilidade";
-"尚未授予辅助功能权限，分屏操作无法生效" = "A divisão de janelas não funcionará até que o acesso de Acessibilidade seja concedido";
 "重复触发循环" = "Alternância ao repetir";
 "循环 ½、⅓、⅔" = "Alternar entre ½, ⅓ e ⅔";
 "跨屏循环" = "Percorrer monitores";
@@ -12,14 +10,10 @@
 "重复触发同一半屏时依次切换 ½、⅓、⅔" = "Repetir a mesma metade alterna entre ½, ⅓ e ⅔";
 "重复触发同一半屏时沿所有屏幕依次移动" = "Repetir a mesma metade move a janela por todos os monitores";
 "窗口间距" = "Espaço entre janelas";
-"分屏窗口之间与屏幕边缘的留白" = "Espaço entre janelas divididas e as bordas da tela";
-"移动到最后一块屏幕后回到第一块" = "Ao passar do último monitor, volta ao primeiro";
 "跨屏保持比例" = "Manter proporção entre monitores";
-"关闭后跨屏移动将保持窗口原有像素尺寸" = "Desativado, mover para outro monitor mantém o tamanho original";
 "快捷键预设" = "Predefinição de atalhos";
 "选择预设…" = "Escolher predefinição…";
 "套用" = "Aplicar";
-"填入常用窗口管理工具的默认快捷键，其余指令保持不变" = "Preenche atalhos de gerenciadores populares mantendo os outros comandos";
 "套用「%@」快捷键预设？" = "Aplicar a predefinição de atalhos \"%@\"?";
 "将替换 %d 项已设置的分屏快捷键，其余未包含的指令保持不变" = "%d atalhos existentes serão substituídos. Os demais permanecem inalterados";
 "已套用预设，跳过 %d 项与主快捷键冲突的绑定" = "Predefinição aplicada; %d atalhos em conflito ignorados";
@@ -73,6 +67,5 @@
 "移到下一块屏幕" = "Mover para o próximo monitor";
 "切换全屏" = "Alternar tela cheia";
 "分屏指令与快捷键" = "Comandos de divisão e atalhos";
-"配置每项分屏指令的启用状态、别名与快捷键" = "Configure visibilidade, apelidos e atalhos de cada ação";
 "窗口分屏已停用" = "Divisão desativada";
 "未找到匹配的分屏指令" = "Nenhum comando de divisão correspondente";

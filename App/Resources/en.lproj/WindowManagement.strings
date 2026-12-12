@@ -3,8 +3,6 @@
 "关闭" = "Close";
 "放大窗口" = "Expand Window";
 "启用窗口分屏" = "Enable window tiling";
-"操作当前活跃窗口，需要辅助功能权限" = "Moves and resizes the active window. Requires Accessibility permission";
-"尚未授予辅助功能权限，分屏操作无法生效" = "Window tiling will not work until Accessibility access is granted";
 "重复触发循环" = "Repeat cycling";
 "循环 ½、⅓、⅔" = "Cycle ½, ⅓, and ⅔";
 "跨屏循环" = "Cycle across displays";
@@ -12,14 +10,10 @@
 "重复触发同一半屏时依次切换 ½、⅓、⅔" = "Repeating the same half steps through ½, ⅓, and ⅔";
 "重复触发同一半屏时沿所有屏幕依次移动" = "Repeating the same half moves across all displays";
 "窗口间距" = "Window gap";
-"分屏窗口之间与屏幕边缘的留白" = "Spacing between tiled windows and screen edges";
-"移动到最后一块屏幕后回到第一块" = "Moving past the last display wraps around to the first";
 "跨屏保持比例" = "Keep aspect ratio across displays";
-"关闭后跨屏移动将保持窗口原有像素尺寸" = "When off, moving to another display keeps the window's original point size";
 "快捷键预设" = "Shortcut preset";
 "选择预设…" = "Choose preset…";
 "套用" = "Apply";
-"填入常用窗口管理工具的默认快捷键，其余指令保持不变" = "Fills in shortcuts from popular window managers; other commands stay unchanged";
 "套用「%@」快捷键预设？" = "Apply \"%@\" shortcut preset?";
 "将替换 %d 项已设置的分屏快捷键，其余未包含的指令保持不变" = "This will replace %d existing window shortcuts. Commands outside the preset stay unchanged";
 "已套用预设，跳过 %d 项与主快捷键冲突的绑定" = "Preset applied; skipped %d bindings that conflict with main shortcuts";
@@ -73,6 +67,5 @@
 "移到下一块屏幕" = "Move to Next Display";
 "切换全屏" = "Toggle Fullscreen";
 "分屏指令与快捷键" = "Tiling Commands & Shortcuts";
-"配置每项分屏指令的启用状态、别名与快捷键" = "Configure visibility, aliases and global shortcuts for each tiling action";
 "窗口分屏已停用" = "Window Tiling Disabled";
 "未找到匹配的分屏指令" = "No matching tiling commands";

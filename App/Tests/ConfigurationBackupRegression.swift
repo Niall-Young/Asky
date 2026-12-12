@@ -145,19 +145,6 @@ enum ConfigurationBackupRegression {
         srcPrefs.systemActionsEnabled = false
         srcPrefs.disabledSystemActions = [SystemActionID.emptyTrash.rawValue]
         srcPrefs.systemActionAliases = [SystemActionID.darkMode.rawValue: "dm"]
-        srcPrefs.quickActionsEnabled = true
-        srcPrefs.quickActionsHotKey = LauncherActionShortcut(code: UInt32(kVK_ANSI_Q), modifiers: UInt32(optionKey | shiftKey), label: "⌥⇧ Q")
-        srcPrefs.quickActionsAllowClipboardFallback = true
-        srcPrefs.disabledBuiltInQuickActions = [QuickActionCatalog.explainID]
-        srcPrefs.customQuickActions = [
-            QuickActionDefinition(
-                id: "custom-qa-1",
-                title: "Translate to JP",
-                promptTemplate: "Translate into Japanese:\n{{selection}}",
-                sfSymbol: "globe",
-                keywords: ["jp"]
-            ),
-        ]
         sourceApp.preferences = srcPrefs
 
         let snippet1 = Snippet(
@@ -282,7 +269,6 @@ enum ConfigurationBackupRegression {
         try require(targetApp.preferences.quicklinks == srcPrefs.quicklinks, "quicklinks mismatch")
         try require(targetApp.preferences.windowRooms == srcPrefs.windowRooms, "windowRooms mismatch")
         try require(targetApp.preferences.systemActionsEnabled == false && targetApp.preferences.systemActionAliases == srcPrefs.systemActionAliases, "system actions mismatch")
-        try require(targetApp.preferences.quickActionsHotKey == srcPrefs.quickActionsHotKey && targetApp.preferences.customQuickActions == srcPrefs.customQuickActions, "quick actions mismatch")
         try require(targetApp.snippets.count == 1 && targetApp.snippets[0].name == "Signature" && targetApp.snippets[0].keyword == ";sig", "snippets mismatch")
         try require(targetApp.modelProfileCatalog.profiles.count == 2, "model profiles count mismatch")
         try require(targetApp.modelProfileCatalog.activeID == "prof-openai", "active model profile ID mismatch")
@@ -298,17 +284,25 @@ enum ConfigurationBackupRegression {
         try require(reopenedTarget.settings.chromeBookmarkFolderAccess == localBookmarkSentinel, "bookmark must persist across restart")
         try require(reopenedTarget.preferences.quicklinks == srcPrefs.quicklinks, "quicklinks must persist across restart")
         try require(reopenedTarget.preferences.windowRooms == srcPrefs.windowRooms, "rooms must persist across restart")
-        try require(reopenedTarget.preferences.customQuickActions == srcPrefs.customQuickActions, "quick actions must persist across restart")
         try require(reopenedTarget.snippets.count == 1 && reopenedTarget.snippets[0].id == "snip-1", "snippets must persist across restart")
         try require(reopenedTarget.modelProfileCatalog.activeID == "prof-openai", "model profiles must persist across restart")
 
-        // 4. Verify crafted JSON injecting chromeBookmarkFolderAccess still never overwrites local bookmark.
+        // 4. Legacy action settings are ignored and imported bookmarks never overwrite local access.
         var craftedDict = try JSONSerialization.jsonObject(with: exportedData) as! [String: Any]
+        var legacyPreferences = craftedDict["preferences"] as! [String: Any]
+        legacyPreferences["quickActionsHotKey"] = ["code": 12, "modifiers": 256, "label": "⌘ Q"]
+        legacyPreferences["customQuickActions"] = [["id": "custom-qa-1", "title": "Translate"]]
+        legacyPreferences["commandKeywords"] = srcPrefs.commandKeywords.merging(["quickActions": "qa"]) { _, new in new }
+        legacyPreferences["disabledSearchCommands"] = Array(srcPrefs.disabledSearchCommands.union(["quickActions"]))
+        craftedDict["preferences"] = legacyPreferences
         var craftedAppSettings = craftedDict["appSettings"] as! [String: Any]
         craftedAppSettings["chromeBookmarkFolderAccess"] = Data("ATTACKER-BOOKMARK".utf8).base64EncodedString()
         craftedDict["appSettings"] = craftedAppSettings
         let craftedData = try JSONSerialization.data(withJSONObject: craftedDict)
         let craftedBackup = try ConfigurationBackupCodec.decodeAndValidate(craftedData)
+        try require(craftedBackup.preferences.commandKeywords == srcPrefs.commandKeywords &&
+                    craftedBackup.preferences.disabledSearchCommands == srcPrefs.disabledSearchCommands,
+                    "legacy import must discard only the retired command")
         _ = try ConfigurationBackupService.applyImport(craftedBackup, mode: .replace, into: reopenedTarget)
         try require(reopenedTarget.settings.chromeBookmarkFolderAccess == localBookmarkSentinel,
                     "injected chromeBookmarkFolderAccess in JSON must be ignored")
@@ -317,10 +311,8 @@ enum ConfigurationBackupRegression {
         let mergeApp = try AppModel(root: mergeRoot)
         let localQuicklink = Quicklink(name: "Local Link", template: "https://local.example.com", keyword: "loc")
         let localRoom = WindowRoom(name: "Local Room", items: [])
-        let localAction = QuickActionDefinition(id: "local-qa", title: "Local QA", promptTemplate: "Local: {{selection}}")
         mergeApp.preferences.quicklinks = [localQuicklink]
         mergeApp.preferences.windowRooms = [localRoom]
-        mergeApp.preferences.customQuickActions = [localAction]
         mergeApp.upsertSnippet(Snippet(id: "local-snip", name: "Local Sig", content: "Local", keyword: ";sig"))
         mergeApp.modelProfileCatalog = ModelProfileCatalog(
             profiles: [
@@ -340,7 +332,6 @@ enum ConfigurationBackupRegression {
         _ = try ConfigurationBackupService.applyImport(preview.backup, mode: .merge, into: mergeApp)
         try require(mergeApp.preferences.quicklinks.count == 2, "merge mode must keep local quicklink and add imported quicklink")
         try require(mergeApp.preferences.windowRooms.count == 2, "merge mode must keep local room and add imported room")
-        try require(mergeApp.preferences.customQuickActions.count == 2, "merge mode must keep local quick action and add imported action")
         try require(mergeApp.snippets.count == 2, "merge mode must keep local snippet and add imported snippet")
         let mergedLocalSnip = mergeApp.snippets.first { $0.id == "local-snip" }
         try require(mergedLocalSnip?.keyword == "", "merge mode must clear colliding keyword on older snippet")
