@@ -233,9 +233,11 @@ final class AppModel {
     @ObservationIgnored var onMenuSearchHotKeySync: (() -> Void)?
     @ObservationIgnored var onWindowCommandHotKeyChange: ((WindowTilingCommandID, UInt32, UInt32) -> Bool)?
     @ObservationIgnored var onWindowCommandHotKeysSync: (() -> Void)?
+    @ObservationIgnored var onEditSnippet: ((Snippet?) -> Void)?
+    var snippetHotKeyErrors: [String: String] = [:]
     @ObservationIgnored var onSnippetsConfigChange: (() -> Void)?
     @ObservationIgnored var onWindowRoomHotKeyChange: ((UUID, UInt32, UInt32) -> Bool)?
-    @ObservationIgnored var onWindowRoomHotKeyProbe: ((UInt32, UInt32) -> Bool)?
+    @ObservationIgnored var onHotKeyProbe: ((UInt32, UInt32) -> Bool)?
     @ObservationIgnored var onWindowRoomHotKeysSync: (() -> Void)?
     @ObservationIgnored var onRestoreWindowRoom: ((WindowRoom) -> Void)?
     @ObservationIgnored var onHotKeyRecordingChange: ((Bool) -> Void)?
@@ -266,7 +268,7 @@ final class AppModel {
             if preferences.windowCommandHotKeys != oldValue.windowCommandHotKeys {
                 onWindowCommandHotKeysSync?()
             }
-            if preferences.snippetAutoExpandEnabled != oldValue.snippetAutoExpandEnabled {
+            if preferences.snippetAutoExpandEnabled != oldValue.snippetAutoExpandEnabled || preferences.snippetHotKeys != oldValue.snippetHotKeys {
                 onSnippetsConfigChange?()
             }
             if preferences.windowRooms != oldValue.windowRooms {
@@ -526,6 +528,7 @@ final class AppModel {
 
     func deleteSnippet(id: String) {
         snippetStore.delete(id: id)
+        preferences.snippetHotKeys.removeValue(forKey: id)
         snippetsRevision &+= 1
         onSnippetsConfigChange?()
     }

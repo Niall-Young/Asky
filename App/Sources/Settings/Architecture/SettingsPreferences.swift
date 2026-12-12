@@ -60,6 +60,7 @@ struct SettingsPreferences: Codable, Equatable, Sendable {
     var disabledWindowCommands: Set<String> = []
     var windowCommandAliases: [String: String] = [:]
     /// Global keyword auto-expansion for Snippets (default OFF; never installs CGEventTap while OFF).
+    var snippetHotKeys: [String: LauncherActionShortcut] = [:]
     var snippetAutoExpandEnabled = false
     var windowRooms: [WindowRoom] = []
     var systemActionsEnabled = true
@@ -225,6 +226,7 @@ struct SettingsPreferences: Codable, Equatable, Sendable {
         windowCommandHotKeys = try c.decodeIfPresent([String: LauncherActionShortcut].self, forKey: .windowCommandHotKeys) ?? [:]
         disabledWindowCommands = try c.decodeIfPresent(Set<String>.self, forKey: .disabledWindowCommands) ?? []
         windowCommandAliases = try c.decodeIfPresent([String: String].self, forKey: .windowCommandAliases) ?? [:]
+        snippetHotKeys = try c.decodeIfPresent([String: LauncherActionShortcut].self, forKey: .snippetHotKeys) ?? [:]
         snippetAutoExpandEnabled = try c.decodeIfPresent(Bool.self, forKey: .snippetAutoExpandEnabled) ?? d.snippetAutoExpandEnabled
         windowRooms = try c.decodeIfPresent([WindowRoom].self, forKey: .windowRooms) ?? []
         systemActionsEnabled = try c.decodeIfPresent(Bool.self, forKey: .systemActionsEnabled) ?? d.systemActionsEnabled

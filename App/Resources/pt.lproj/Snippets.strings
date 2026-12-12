@@ -18,3 +18,11 @@
 "请输入片段内容" = "Digite o conteúdo do snippet";
 "暂无文本片段" = "Nenhum snippet ainda";
 "支持 {clipboard}、{date}、{time}、{cursor}" = "Suporta {clipboard}, {date}, {time}, {cursor}";
+"置顶" = "Fixar";
+"取消置顶" = "Desafixar";
+"已置顶" = "Fixados";
+"字符数" = "Caracteres";
+"修改时间" = "Modificado";
+"请填写参数" = "Preencha os argumentos";
+"片段已更改，请重新打开" = "O trecho mudou. Abra-o novamente.";
+"插入占位符" = "Inserir marcador";

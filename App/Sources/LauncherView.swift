@@ -23,7 +23,7 @@ struct LauncherView: View {
     }
 
     private var inputHeight: CGFloat { LauncherLayout.inputHeight }
-    private var staysExpanded: Bool { model.launcherWindowMode == .expanded || model.isWindowSearch || model.isMenuSearch }
+    private var staysExpanded: Bool { model.snippetForm != nil || model.launcherWindowMode == .expanded || model.isWindowSearch || model.isMenuSearch }
     private var isEmptyRoot: Bool {
         !model.hasScope && model.query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             && model.terminal == nil
@@ -78,15 +78,38 @@ struct LauncherView: View {
                 guard presentation.isPresented else { return }
                 if expanded {
                     presentation.hasExpanded = true
-                    model.refreshForWindowModeChange()
+                    if model.snippetForm == nil { model.refreshForWindowModeChange() }
                 } else if isEmptyRoot {
                     presentation.hasExpanded = false
-                    model.refreshForWindowModeChange()
+                    if model.snippetForm == nil { model.refreshForWindowModeChange() }
                 }
             }
     }
 
     private var searchShell: some View {
+        Group {
+            if let form = model.snippetForm {
+                SnippetFormView(model: model, form: form).id(ObjectIdentifier(form))
+            } else {
+                searchContent
+            }
+        }
+        .frame(maxWidth: .infinity)
+        .frame(height: presentation.hasExpanded || model.snippetForm != nil ? maxShellHeight : inputHeight, alignment: .top)
+        .foregroundStyle(ThemeColor.kText.color(for: colorScheme))
+        .contentShape(shellShape)
+        .clipShape(shellShape)
+        .windowSurfaceBackground(in: shellShape)
+        .contentShape(shellShape)
+        .onChange(of: model.status) { _, status in
+            if status == nil { presentation.statusHeight = 0 }
+        }
+        .onChange(of: model.defaultCurrencyCode) { _, _ in model.refreshConversionDefaults() }
+        .onChange(of: model.defaultTimeZoneIdentifier) { _, _ in model.refreshConversionDefaults() }
+        .onChange(of: model.useNumberGroupingSeparator) { _, _ in model.refreshNumberFormatting() }
+    }
+
+    private var searchContent: some View {
         VStack(spacing: 0) {
             HStack(spacing: LauncherLayout.inputSpacing) {
                 if let folder = model.folderScope {
@@ -138,26 +161,6 @@ struct LauncherView: View {
                     .id(presentation.sessionID)
             }
         }
-        .frame(maxWidth: .infinity)
-        .frame(height: presentation.hasExpanded ? maxShellHeight : inputHeight, alignment: .top)
-        .foregroundStyle(ThemeColor.kText.color(for: colorScheme))
-        // Blank input/result areas must belong to the shell's pointer region.
-        .contentShape(shellShape)
-        .clipShape(shellShape)
-        .windowSurfaceBackground(in: shellShape)
-        .contentShape(shellShape)
-        .onChange(of: model.status) { _, status in
-            if status == nil { presentation.statusHeight = 0 }
-        }
-        .onChange(of: model.defaultCurrencyCode) { _, _ in
-            model.refreshConversionDefaults()
-        }
-        .onChange(of: model.defaultTimeZoneIdentifier) { _, _ in
-            model.refreshConversionDefaults()
-        }
-        .onChange(of: model.useNumberGroupingSeparator) { _, _ in
-            model.refreshNumberFormatting()
-        }
     }
 
     private var scopeAccessibilityLabel: String {
@@ -174,6 +177,7 @@ struct LauncherView: View {
     }
 
     private var searchFieldPlaceholder: String {
+        if model.filter == .snippets { return L10n.text("搜索片段名称、关键词或内容", table: .snippets) }
         if let quicklink = model.quicklinkScope {
             return L10n.format("输入 %@ 的参数", comment: "Quicklink scope placeholder", quicklink.name)
         }
@@ -244,6 +248,9 @@ struct LauncherView: View {
                         amount: conversion.target.formattedTime
                     )
                 }
+            } else if model.filter == .snippets {
+                inputDivider
+                SnippetBrowser(model: model)
             } else if presentation.hasExpanded || !model.results.isEmpty {
                 inputDivider
                 LauncherResultListView(model: model, maxHeight: maxShellHeight

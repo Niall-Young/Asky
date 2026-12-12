@@ -1,0 +1,170 @@
+import AppKit
+import Carbon.HIToolbox
+import Contracts
+import LocalStore
+import ToolService
+
+@main @MainActor
+private enum SnippetLauncherRegression {
+    static func main() {
+        NSApplication.shared.setActivationPolicy(.accessory)
+        Task { @MainActor in
+            do {
+                try await check()
+                print("Snippet launcher regression passed")
+                exit(0)
+            } catch {
+                print(error)
+                exit(1)
+            }
+        }
+        NSApp.run()
+    }
+
+    private final class Confirmation: AppDialogPresenting {
+        var response = NSApplication.ModalResponse.alertSecondButtonReturn
+        var count = 0
+        func present(_ alert: NSAlert, for owner: NSWindow?) async -> NSApplication.ModalResponse {
+            precondition(alert.buttons.count == 2 && alert.buttons[0].hasDestructiveAction)
+            count += 1
+            return response
+        }
+        func dismiss(_ alert: NSAlert) {}
+    }
+
+    static func check() async throws {
+        let monitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .leftMouseDown, .rightMouseDown]) { _ in nil }
+        defer { if let monitor { NSEvent.removeMonitor(monitor) } }
+        let root = FileManager.default.temporaryDirectory.appending(path: "Asky-snippets-\(UUID())")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = try LocalStore(root: root)
+        let system = SystemPlugin.snippets
+        let directory = root.appending(path: "plugins").appending(path: system.id)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let rules: JSONValue = ["resultLimit": 10, "formats": ["date": "yyyy-MM-dd", "time": "HH:mm", "datetime": "yyyy-MM-dd HH:mm"]]
+        try rules.canonicalData().write(to: directory.appending(path: "rules.json"))
+        let record: JSONValue = [
+            "manifest": ["id": .string(system.id), "name": "Snippets", "version": "1", "apiVersion": 3, "entry": "rules.json", "tools": []],
+            "repository": .string(system.repository), "commit": "fixture", "enabled": true, "configuration": [:]
+        ]
+        let plugin = try JSONDecoder().decode(InstalledPlugin.self, from: record.canonicalData())
+        store.setCodableSetting("plugins.installed", [plugin])
+        let app = try AppModel(root: root)
+        let model = LauncherModel(app: app, searchProviders: [])
+        let now = Date()
+        for (index, kind) in [ClipboardKind.text, .image, .text].enumerated() {
+            _ = try app.clipboardStore.insert(ClipboardItem(kind: kind, text: "fixture-\(index)", byteSize: 9,
+                contentHash: "clip-\(index)", createdAt: now.addingTimeInterval(-Double(index))))
+        }
+        precondition(app.clipboardStore.textClip(at: 1) == "fixture-2")
+        let source = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 200, height: 100),
+                              styleMask: [.nonactivatingPanel, .titled], backing: .buffered, defer: false)
+        let editor = NSTextView(frame: source.contentView!.bounds)
+        source.contentView = editor
+        editor.string = "选中此段"
+        for _ in 0..<20 {
+            source.makeKeyAndOrderFront(nil)
+            source.makeFirstResponder(editor)
+            if source.isKeyWindow { break }
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        editor.setSelectedRange(NSRange(location: 2, length: 2))
+        let target = ClipboardPasteTarget.capture()
+        precondition(target.selectedText() == "此段", "key \(source.isKeyWindow), editor \(source.firstResponder === editor), range \(editor.selectedRange())")
+        let controller = LauncherController(model: model)
+        controller.suppressAutoDismiss = true
+        controller.show()
+        defer { controller.hide() }
+        guard let panel = NSApp.windows.first(where: { $0 is LauncherPanel && $0.isVisible }) as? LauncherPanel else {
+            throw NSError(domain: "SnippetLauncher", code: 1)
+        }
+        func press(_ key: Int, flags: NSEvent.ModifierFlags = .command) {
+            panel.sendEvent(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: flags, timestamp: 0,
+                windowNumber: panel.windowNumber, context: nil, characters: "", charactersIgnoringModifiers: "",
+                isARepeat: false, keyCode: UInt16(key))!)
+        }
+        func capture(_ name: String) async throws {
+            try await Task.sleep(for: .milliseconds(400))
+            guard CommandLine.arguments.contains("--capture") else { return }
+            let task = Process()
+            task.executableURL = URL(filePath: "/usr/sbin/screencapture")
+            task.arguments = ["-x", "-l", String(panel.windowNumber), "build/snippets-\(name).png"]
+            try task.run()
+            task.waitUntilExit()
+            precondition(task.terminationStatus == 0)
+        }
+        model.inputText = "sn "
+        precondition(model.filter == .snippets && model.results.isEmpty)
+        press(kVK_ANSI_N)
+        guard let form = model.snippetForm else { preconditionFailure("No editor in an empty library") }
+        form.draft.name = "邮件签名"
+        form.draft.keyword = ";sig"
+        try await Task.sleep(for: .milliseconds(300))
+        form.insert("谢谢，\n林然")
+        press(kVK_Return)
+        precondition(model.snippetForm == nil && model.selectedSnippet?.content == "谢谢，\n林然")
+        for name in ["项目进度", "今日日期", "常用地址", "设计交付"] {
+            app.upsertSnippet(Snippet(name: name, content: "记录 {date}"))
+        }
+        let meeting = Snippet(name: "会议通知", content: "你好，{argument name=\"姓名\"}：\n\n明天将召开{argument name=\"会议\" options=\"设计评审, 需求评审\"}。\n\n{snippet:邮件签名}", keyword: ";meet")
+        app.upsertSnippet(meeting)
+        model.refreshSnippets(select: meeting.id)
+        press(kVK_ANSI_Period)
+        precondition(model.selectedSnippet?.isPinned == true && model.selection == 0)
+        try await Task.sleep(for: .milliseconds(1600))
+        try await capture("browser")
+        press(kVK_ANSI_K)
+        precondition(model.isActionsMenuPresented && model.secondaryActions.count == 5)
+        try await capture("actions")
+        press(kVK_ANSI_E)
+        precondition(model.snippetForm?.draft.id == meeting.id && !model.isActionsMenuPresented)
+        try await capture("editor")
+        model.snippetForm?.draft.name = "草稿"
+        press(kVK_Escape, flags: [])
+        precondition(model.selectedSnippet?.name == meeting.name)
+        press(kVK_Return, flags: [])
+        precondition(model.snippetForm?.arguments.count == 2)
+        try await capture("arguments")
+        press(kVK_Tab, flags: [])
+        press(kVK_DownArrow, flags: [])
+        precondition(model.snippetForm?.values["会议"] == "需求评审")
+        press(kVK_Escape, flags: [])
+        for _ in 0..<20 {
+            if !panel.isKeyWindow { panel.makeKey() }
+            if (panel.firstResponder as? NSTextView)?.isFieldEditor == true { break }
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        precondition((panel.firstResponder as? NSTextView)?.isFieldEditor == true)
+        let dialogs = Confirmation()
+        let previous = AppDialog.presenter
+        AppDialog.presenter = dialogs
+        defer { AppDialog.presenter = previous }
+        press(kVK_ANSI_X, flags: .control)
+        try await Task.sleep(for: .milliseconds(100))
+        precondition(dialogs.count == 1 && model.selectedSnippet?.id == meeting.id)
+        dialogs.response = .alertFirstButtonReturn
+        press(kVK_ANSI_X, flags: .control)
+        try await Task.sleep(for: .milliseconds(100))
+        precondition(dialogs.count == 2 && !app.snippets.contains { $0.id == meeting.id })
+        model.inputText = "记录"
+        precondition(model.results.count == 4)
+        model.setFilter(.all, query: "新建片段")
+        try await Task.sleep(for: .milliseconds(300))
+        guard let index = model.results.firstIndex(where: { $0.target.kind == "snippet-create" }) else {
+            preconditionFailure("Missing Create Snippet command")
+        }
+        model.capturePasteTarget(target)
+        model.selection = index
+        model.submit(.executeSelection)
+        precondition(model.snippetForm?.draft.content == "此段")
+        model.closeSnippetForm()
+        let dynamic = Snippet(name: "选区", content: "{selection}:{argument:姓名}")
+        model.runSnippet(dynamic, copy: true)
+        precondition(model.snippetForm?.arguments.first?.name == "姓名")
+        model.closeSnippetForm()
+        let saved = LauncherActionShortcut(code: 7, modifiers: 768, label: "⇧⌘ X")
+        app.preferences.snippetHotKeys["test"] = saved
+        precondition(ShortcutCoordinator.conflictingTitle(in: app.preferences, for: .snippet("other"),
+                                                          code: saved.code, modifiers: saved.modifiers) != nil)
+    }
+}

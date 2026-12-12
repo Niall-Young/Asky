@@ -7,6 +7,9 @@ public struct Snippet: Codable, Equatable, Hashable, Identifiable, Sendable {
     public var content: String
     public var keyword: String
     public var enabled: Bool
+    /// Optional for libraries and backups written before pinning was supported.
+    public var pinned: Bool?
+    public var isPinned: Bool { pinned == true }
     public var createdAt: Date
     public var updatedAt: Date
 
@@ -48,6 +51,11 @@ public struct Snippet: Codable, Equatable, Hashable, Identifiable, Sendable {
 /// Environment inputs used to render snippet placeholders deterministically.
 public struct SnippetRenderContext: Sendable {
     public var clipboardText: @Sendable () -> String
+    public var selection = ""
+    /// Positive offsets start at the clip immediately preceding the current pasteboard.
+    public var history: [Int: String] = [:]
+    public var arguments: [String: String] = [:]
+    public var uuid: @Sendable () -> String = { UUID().uuidString }
     public var now: Date
     public var timeZone: TimeZone
     public var locale: Locale
@@ -68,8 +76,17 @@ public struct SnippetRenderContext: Sendable {
     }
 }
 
+public struct SnippetArgument: Equatable, Sendable {
+    public let name: String
+    public let options: [String]
+}
+
 /// Rendered snippet text plus optional cursor repositioning metadata.
 public struct SnippetRenderResult: Equatable, Sendable {
+    public var missingArguments: [SnippetArgument] = []
+    public var historyOffsets: Set<Int> = []
+    public var readsSelection = false
+    public var readsClipboard = false
     public let text: String
     /// Number of grapheme-cluster steps from the end of `text` to reach `{cursor}`.
     public let cursorStepsFromEnd: Int?
@@ -145,7 +162,7 @@ public enum SnippetRenderer {
             cursorUTF16Offset = nil
             trailingUTF16Count = nil
         }
-        return SnippetRenderResult(
+        var result = SnippetRenderResult(
             text: finalText,
             cursorStepsFromEnd: cursorStepsFromEnd,
             cursorUTF16Offset: cursorUTF16Offset,
@@ -153,6 +170,11 @@ public enum SnippetRenderer {
             truncatedCycle: state.truncatedCycle,
             truncatedLength: state.truncatedLength
         )
+        result.missingArguments = state.missingArguments
+        result.historyOffsets = state.historyOffsets
+        result.readsSelection = state.readsSelection
+        result.readsClipboard = state.cachedClipboard != nil
+        return result
     }
 
     private struct RenderState {
@@ -165,7 +187,11 @@ public enum SnippetRenderer {
         var cursorUTF16Offset: Int?
         var truncatedCycle = false
         var truncatedLength = false
-        private var cachedClipboard: String?
+        var missingArguments: [SnippetArgument] = []
+        var historyOffsets: Set<Int> = []
+        var readsSelection = false
+        var cachedClipboard: String?
+        var tokenBudget = 10_000
 
         mutating func clipboard() -> String {
             if let cachedClipboard { return cachedClipboard }
@@ -230,6 +256,8 @@ public enum SnippetRenderer {
                     index = scan
                     continue
                 }
+                guard tokenBudget > 0 else { truncatedLength = true; return }
+                tokenBudget -= 1
                 let token = String(template[afterOpen..<close])
                 if !resolveToken(token, visitedIDs: visitedIDs, depth: depth) {
                     appendLiteral("{\(token)}")
@@ -243,21 +271,33 @@ public enum SnippetRenderer {
             let trimmed = rawToken.trimmingCharacters(in: .whitespaces)
             guard !trimmed.isEmpty else { return false }
 
-            let kind: String
-            let argument: String?
-            if let colon = trimmed.firstIndex(of: ":") {
-                kind = String(trimmed[..<colon]).trimmingCharacters(in: .whitespaces).lowercased()
-                argument = String(trimmed[trimmed.index(after: colon)...]).trimmingCharacters(in: .whitespaces)
-            } else {
-                kind = trimmed.lowercased()
-                argument = nil
-            }
-
+            guard let token = SnippetToken(trimmed) else { return false }
+            let kind = token.kind
+            let argument = token.value
+            let attributes = token.attributes
+            var value: String
             switch kind {
             case "clipboard":
-                guard argument == nil else { return false }
-                appendLiteral(clipboard())
-                return true
+                guard let offset = Int(attributes["offset"] ?? argument ?? "0"), offset >= 0 else { return false }
+                if offset > 0 { historyOffsets.insert(offset) }
+                value = offset == 0 ? clipboard() : context.history[offset] ?? ""
+            case "selection", "selectedtext":
+                readsSelection = true
+                value = context.selection
+            case "uuid":
+                value = context.uuid()
+            case "argument":
+                let name = attributes["name"] ?? argument ?? "Argument"
+                if let supplied = context.arguments[name] ?? attributes["default"] {
+                    value = supplied
+                } else {
+                    if !missingArguments.contains(where: { $0.name == name }) {
+                        let options = (attributes["options"] ?? "").split(separator: ",")
+                            .map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+                        missingArguments.append(SnippetArgument(name: name, options: options))
+                    }
+                    return false
+                }
             case "cursor":
                 guard argument == nil else { return false }
                 if cursorCharacterIndex == nil {
@@ -265,16 +305,14 @@ public enum SnippetRenderer {
                     cursorUTF16Offset = utf16Count
                 }
                 return true
-            case "date", "time", "datetime":
-                guard let fallback = context.formats[kind] else { return false }
-                let format = (argument?.isEmpty == false) ? argument! : fallback
-                appendLiteral(formatDate(format: format))
-                return true
+            case "date", "time", "datetime", "day":
+                guard let fallback = kind == "day" ? "EEEE" : context.formats[kind],
+                      let date = token.shiftedDate(context.now, in: context.timeZone) else { return false }
+                let format = attributes["format"] ?? argument ?? fallback
+                value = formatDate(date, format: format.isEmpty ? fallback : format)
             case "snippet":
-                guard let reference = argument, !reference.isEmpty else { return false }
-                guard let referenced = findSnippet(reference: reference) else {
-                    return false
-                }
+                guard let reference = attributes["name"] ?? argument, !reference.isEmpty,
+                      let referenced = findSnippet(reference: reference) else { return false }
                 if visitedIDs.contains(referenced.id) || depth >= SnippetRenderer.maxDepth {
                     truncatedCycle = true
                     return true
@@ -284,15 +322,17 @@ public enum SnippetRenderer {
             default:
                 return false
             }
+            appendLiteral(token.transform(value))
+            return true
         }
 
-        private func formatDate(format: String) -> String {
+        private func formatDate(_ date: Date, format: String) -> String {
             let formatter = DateFormatter()
             formatter.calendar = Calendar(identifier: .gregorian)
             formatter.locale = context.locale
             formatter.timeZone = context.timeZone
             formatter.dateFormat = format
-            return formatter.string(from: context.now)
+            return formatter.string(from: date)
         }
 
         private func findSnippet(reference: String) -> Snippet? {
@@ -322,6 +362,12 @@ public enum SnippetSearch {
             self.score = score
             self.isExactKeyword = isExactKeyword
         }
+    }
+
+    /// Keep relevance within each group and leave mixed launcher search unpinned.
+    public static func browser(_ query: String, in snippets: [Snippet]) -> [RankedMatch] {
+        let matches = search(query, in: snippets)
+        return matches.filter { $0.snippet.isPinned } + matches.filter { !$0.snippet.isPinned }
     }
 
     public static func search(

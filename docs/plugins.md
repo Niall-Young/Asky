@@ -36,11 +36,46 @@ Asky 主应用内置轻量级插件宿主，不随包捆绑具体插件实现；
 
 | 插件 | 分类 | API | 说明 | 仓库 |
 | --- | --- | --- | --- | --- |
-| **文本片段** | 功能插件 | v3 | 关键词自动展开文本，配置时间占位符格式与普通搜索结果上限 | [Niall-Young/asky-plugin-snippets](https://github.com/Niall-Young/asky-plugin-snippets) |
+| **文本片段** | 功能插件 | v3 | 在启动器中搜索、创建和编辑动态模板，支持关键词展开和单条片段快捷键 | [Niall-Young/asky-plugin-snippets](https://github.com/Niall-Young/asky-plugin-snippets) |
 | **窗口管理** | 功能插件 | v3 | 37 项窗口分屏操作、默认别名与检索词、窗口菜单顺序及多窗口场景（Rooms） | [Niall-Young/asky-plugin-window-management](https://github.com/Niall-Young/asky-plugin-window-management) |
 | **系统动作** | 功能插件 | v3 | macOS 常用系统动作清单、检索词与默认别名 | [Niall-Young/asky-plugin-system-actions](https://github.com/Niall-Young/asky-plugin-system-actions) |
 | **飞书 / Lark** | AI 插件 | v2 | 复用本机已登录的 `lark-cli`，查询与管理飞书文档、日程、任务与消息 | [Niall-Young/asky-plugin-lark](https://github.com/Niall-Young/asky-plugin-lark) |
 | **Orca** | AI 插件 | v2 | 复用本机 `orca` CLI，按名称发现项目并在独立 worktree 中向 Agent 派发任务 | [Niall-Young/asky-plugin-orca](https://github.com/Niall-Young/asky-plugin-orca) |
+
+### 使用文本片段
+
+启用「文本片段」后，在启动器输入 `sn` 并按空格，按名称、关键词、正文或拼音筛选。左侧列表优先展示置顶片段，右侧显示模板原文。想把当前选中的文字存成模板，可以在启动器全局搜索「新建片段」。如果原应用无法提供选区，编辑器会留空。
+
+| 操作 | 默认快捷键 |
+| --- | --- |
+| 粘贴到原输入位置，无可用输入位置时复制 | ↵ |
+| 仅复制展开结果 | ⌘↵ |
+| 打开操作菜单 | ⌘K |
+| 新建空白片段 / 编辑选中片段 | ⌘N / ⌘E |
+| 置顶或取消置顶 | ⌘. |
+| 确认后删除 | ⌃X |
+| 在编辑器中保存 / 取消 | ⌘↵ / Esc |
+
+在「设置 › 插件 › 文本片段」中可以为单个片段录制全局快捷键。全局关键词自动展开默认关闭，启用后需要辅助功能权限。
+
+编辑时可从「插入占位符」菜单选择模板字段。比如以下片段会在使用时询问姓名和会议类型。
+
+```text
+你好，{argument name="姓名"}。
+明天（{date offset="+1d" format="MM/dd"}）的{argument name="会议" options="设计评审, 需求评审"}请准时参加。
+{cursor}
+```
+
+用 Tab 切换字段，↑ ↓ 选择选项，回车确认，Esc 取消。同名参数只需填写一次。`{argument name="称呼" default="大家"}` 使用默认值。
+
+| 占位符 | 用途 |
+| --- | --- |
+| `{selection}` | 手动执行时原应用中可读取的选中文字 |
+| `{clipboard}`、`{clipboard offset=1}` | 当前剪贴板文本、前一条文本历史。历史记录跳过图片和文件，缺失时展开为空 |
+| `{date}`、`{time}`、`{datetime}`、`{day}` | 日期、时间、日期时间、星期。支持 `{time:HH:mm}` 和 `{time offset="+1h +30m"}` |
+| `{uuid}`、`{cursor}` | 生成 UUID、指定插入后的光标位置 |
+| `{snippet:邮件签名}` | 按名称或关键词嵌套其他片段 |
+| `{selection \| trim \| uppercase}` | 按顺序处理文本，也支持 `lowercase`、`percent-encode`、`json-stringify` |
 
 ### 官方 AI 插件说明
 

@@ -1,3 +1,4 @@
+import Carbon.HIToolbox
 import AppKit
 import ApplicationServices
 
@@ -45,6 +46,30 @@ public struct ClipboardPasteTarget {
         let frontmost = NSWorkspace.shared.frontmostApplication
         let target = frontmost?.processIdentifier == ProcessInfo.processInfo.processIdentifier ? nil : frontmost
         return Self(application: target, focusState: target.map { focusedInput(in: $0) } ?? .nonInput)
+    }
+
+    /// Read only on an explicit snippet action. Do not issue Cmd-C or touch the pasteboard.
+    public func selectedText() -> String {
+        if isLocal {
+            guard localInputIsAvailable, let localEditor, !(localEditor.delegate is NSSecureTextField) else { return "" }
+            let range = localEditor.selectedRange()
+            guard range.location != NSNotFound, NSMaxRange(range) <= localEditor.string.utf16.count else { return "" }
+            return (localEditor.string as NSString).substring(with: range)
+        }
+        guard let application, AXIsProcessTrusted(), !IsSecureEventInputEnabled() else { return "" }
+        let app = AXUIElementCreateApplication(application.processIdentifier)
+        AXUIElementSetMessagingTimeout(app, 0.15)
+        var value: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(app, kAXFocusedUIElementAttribute as CFString, &value) == .success,
+              let value, CFGetTypeID(value) == AXUIElementGetTypeID() else { return "" }
+        let element = value as! AXUIElement
+        AXUIElementSetMessagingTimeout(element, 0.15)
+        var role: CFTypeRef?
+        _ = AXUIElementCopyAttributeValue(element, kAXSubroleAttribute as CFString, &role)
+        guard (role as? String) != kAXSecureTextFieldSubrole else { return "" }
+        var selection: CFTypeRef?
+        _ = AXUIElementCopyAttributeValue(element, kAXSelectedTextAttribute as CFString, &selection)
+        return selection as? String ?? ""
     }
 
     /// Check before dismissing the panel so a copy-only fallback can leave it open.

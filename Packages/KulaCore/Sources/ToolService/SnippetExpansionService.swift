@@ -30,7 +30,10 @@ public enum SnippetPasteAction {
         formats: [String: String],
         into target: ClipboardPasteTarget
     ) async -> ClipboardPasteTarget.Result {
-        let rendered = render(snippet, allSnippets: allSnippets, formats: formats)
+        await paste(render(snippet, allSnippets: allSnippets, formats: formats), into: target)
+    }
+
+    public static func paste(_ rendered: SnippetRenderResult, into target: ClipboardPasteTarget) async -> ClipboardPasteTarget.Result {
         let snapshot = ClipboardAccess.capturePasteboardSnapshot()
         guard ClipboardAccess.copyTransient(rendered.text) else {
             return .unavailable
@@ -62,6 +65,10 @@ public final class SnippetExpansionService {
     /// Optional hook to skip expansion inside sensitive own windows (e.g. Asky Settings).
     public var shouldSkipFrontmostContext: (() -> Bool)?
 
+    public var makeContext: ((Snippet, [Snippet]) -> SnippetRenderContext)?
+    public var requestArguments: ((String, [SnippetArgument], @escaping ([String: String]) -> Void) -> Void)?
+    private var generation = 0
+
     private var isEnabled = false
     private var isPaused = false
     private var isExpanding = false
@@ -90,6 +97,7 @@ public final class SnippetExpansionService {
     }
 
     public func configure(enabled: Bool, snippets: [Snippet], excludedBundleIDs: [String], formats: [String: String] = [:]) {
+        generation &+= 1
         self.formats = formats
         self.isEnabled = enabled
         self.snippets = snippets
@@ -106,6 +114,7 @@ public final class SnippetExpansionService {
 
     public func setPaused(_ paused: Bool) {
         guard isPaused != paused else { return }
+        generation &+= 1
         isPaused = paused
         if paused {
             buffer.clear()
@@ -172,6 +181,7 @@ public final class SnippetExpansionService {
             queue: .main
         ) { [weak self] _ in
             MainActor.assumeIsolated {
+                self?.generation &+= 1
                 self?.buffer.clear()
             }
         }
@@ -209,6 +219,11 @@ public final class SnippetExpansionService {
             return
         }
         guard !isExpanding else { return }
+        if shouldSkipFrontmostContext?() == true {
+            buffer.clear()
+            return
+        }
+        generation &+= 1
 
         if type == .leftMouseDown || type == .rightMouseDown || type == .otherMouseDown {
             buffer.clear()
@@ -228,11 +243,6 @@ public final class SnippetExpansionService {
             return
         }
         if Self.bufferClearingKeyCodes.contains(keyCode) {
-            buffer.clear()
-            return
-        }
-
-        if shouldSkipFrontmostContext?() == true {
             buffer.clear()
             return
         }
@@ -265,51 +275,71 @@ public final class SnippetExpansionService {
             return
         }
 
-        let snapshotSnippets = snippets
+        guard let pid = frontmost?.processIdentifier else { return }
+        let revision = generation
+        let snapshot = snippets
         expansionTask?.cancel()
         expansionTask = Task { @MainActor [weak self] in
-            await self?.performExpansion(
-                snippet: snippet,
-                allSnippets: snapshotSnippets,
-                backspaceCount: match.backspaceCount
-            )
+            try? await Task.sleep(for: .milliseconds(15))
+            guard let self, !Task.isCancelled, self.canExpand(pid, revision: revision, element: axState.element) else { return }
+            let context: SnippetRenderContext
+            if let makeContext = self.makeContext {
+                context = makeContext(snippet, snapshot)
+            } else {
+                let clip = ClipboardAccess.currentPlainText()
+                context = SnippetRenderContext(clipboardText: { clip }, formats: self.formats)
+            }
+            let draft = SnippetRenderer.render(snippet, allSnippets: snapshot, context: context)
+            if draft.missingArguments.isEmpty {
+                await self.performExpansion(draft, count: match.backspaceCount, pid: pid, revision: revision, element: axState.element)
+                return
+            }
+            self.requestArguments?(snippet.name, draft.missingArguments) { [weak self] values in
+                var filled = context
+                filled.arguments = values
+                let result = SnippetRenderer.render(snippet, allSnippets: snapshot, context: filled)
+                self?.expansionTask = Task { @MainActor [weak self] in
+                    await self?.performExpansion(result, count: match.backspaceCount, pid: pid, revision: revision, element: axState.element)
+                }
+            }
         }
     }
 
-    private func performExpansion(snippet: Snippet, allSnippets: [Snippet], backspaceCount: Int) async {
-        isExpanding = true
-        defer {
-            isExpanding = false
-            buffer.clear()
+    private func canExpand(_ pid: pid_t, revision: Int, element: AXUIElement?) -> Bool {
+        guard generation == revision, isEnabled, !isPaused, AXIsProcessTrusted(),
+              shouldSkipFrontmostContext?() != true,
+              let app = NSWorkspace.shared.frontmostApplication, app.processIdentifier == pid else { return false }
+        let focus = Self.inspectFocusedElement(pid: pid)
+        if let element {
+            guard let current = focus.element, CFEqual(current, element) else { return false }
         }
+        return !focus.hasMarkedText && !exclusionPolicy.isExcluded(
+            bundleID: app.bundleIdentifier, isSecureInputEnabled: IsSecureEventInputEnabled(),
+            focusedElementRole: focus.role, focusedElementSubrole: focus.subrole)
+    }
 
-        let rendered = SnippetPasteAction.render(snippet, allSnippets: allSnippets, formats: formats)
+    private func performExpansion(_ rendered: SnippetRenderResult, count: Int, pid: pid_t, revision: Int, element: AXUIElement?) async {
+        guard !Task.isCancelled, canExpand(pid, revision: revision, element: element), rendered.missingArguments.isEmpty else { return }
+        isExpanding = true
+        defer { isExpanding = false; buffer.clear() }
         let snapshot = ClipboardAccess.capturePasteboardSnapshot()
-
-        // Let the triggering keystroke finish settling in the receiving application.
-        try? await Task.sleep(for: .milliseconds(15))
-        guard !Task.isCancelled else { return }
-
-        Self.postBackspaceSteps(backspaceCount)
-
         guard ClipboardAccess.copyTransient(rendered.text) else { return }
-        let transientChangeCount = NSPasteboard.general.changeCount
-
+        let change = NSPasteboard.general.changeCount
+        defer {
+            if NSPasteboard.general.changeCount == change {
+                _ = ClipboardAccess.restorePasteboardSnapshot(snapshot)
+            }
+        }
+        Self.postBackspaceSteps(count)
         try? await Task.sleep(for: .milliseconds(20))
-        guard !Task.isCancelled, NSPasteboard.general.changeCount == transientChangeCount else { return }
-
+        guard !Task.isCancelled, canExpand(pid, revision: revision, element: element), NSPasteboard.general.changeCount == change else { return }
         Self.postCommandV()
-
         if let steps = rendered.cursorStepsFromEnd, steps > 0 {
             try? await Task.sleep(for: .milliseconds(45))
-            guard !Task.isCancelled else { return }
+            guard !Task.isCancelled, canExpand(pid, revision: revision, element: element) else { return }
             ClipboardPasteTarget.postLeftArrowSteps(steps)
         }
-
         try? await Task.sleep(for: .milliseconds(220))
-        if NSPasteboard.general.changeCount == transientChangeCount {
-            _ = ClipboardAccess.restorePasteboardSnapshot(snapshot)
-        }
     }
 
     private static let bufferClearingKeyCodes: Set<Int> = [
@@ -340,6 +370,7 @@ public final class SnippetExpansionService {
         let role: String?
         let subrole: String?
         let hasMarkedText: Bool
+        var element: AXUIElement?
     }
 
     private static func inspectFocusedElement(pid: pid_t?) -> FocusedElementState {
@@ -373,7 +404,8 @@ public final class SnippetExpansionService {
         return FocusedElementState(
             role: roleRef as? String,
             subrole: subroleRef as? String,
-            hasMarkedText: markedText
+            hasMarkedText: markedText,
+            element: element
         )
     }
 

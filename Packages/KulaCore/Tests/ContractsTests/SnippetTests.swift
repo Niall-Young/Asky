@@ -219,4 +219,40 @@ struct SnippetTests {
         // Normal app without secure input is allowed.
         #expect(!policy.isExcluded(bundleID: "com.apple.Notes", isSecureInputEnabled: false, focusedElementRole: "AXTextArea", focusedElementSubrole: nil))
     }
+
+    @Test func promptsOnceAcrossReferencesAndInsertsLiteralValues() {
+        let child = Snippet(name: "Child", content: #"{argument name="客户"} {argument name="类型" options="邮件, 消息"}"#)
+        let template = #"{snippet:Child} {argument:客户} {argument name="地址" default="杭州"}{cursor}!"#
+        var context = Self.fixedContext()
+        let draft = SnippetRenderer.render(template: template, allSnippets: [child], context: context)
+        #expect(draft.missingArguments.map(\.name) == ["客户", "类型"])
+        #expect(draft.missingArguments.last?.options == ["邮件", "消息"])
+        context.arguments = ["客户": "{date}", "类型": "消息"]
+        let result = SnippetRenderer.render(template: template, allSnippets: [child], context: context)
+        #expect(result.text == "{date} 消息 {date} 杭州!")
+        #expect(result.cursorStepsFromEnd == 1)
+        #expect(result.missingArguments.isEmpty)
+    }
+
+    @Test func dynamicTokensAndInvalidSyntax() {
+        var context = Self.fixedContext()
+        context.selection = "  Hello world  "
+        context.history = [1: "previous", 2: "older"]
+        context.uuid = { "id" }
+        let result = SnippetRenderer.render(template:
+            #"{selection | trim | uppercase} {clipboard offset=1} {clipboard:2} {clipboard offset=8}{day} {date offset="+1d" format="MM/dd"} {time offset="+1h +30m"} {uuid}"#, context: context)
+        #expect(result.text == "HELLO WORLD previous older Wednesday 04/16 10:37 id")
+        let invalid = #"{selection | unknown} {date offset="bad"} {clipboard:-1} {argument bad=1}"#
+        #expect(SnippetRenderer.render(template: invalid, context: context).text == invalid)
+    }
+
+    @Test func browserPinningIsIndependentOfRootRankingAndOldData() throws {
+        let recent = Snippet(name: "Recent", content: "正文", updatedAt: Date())
+        let decoded = try JSONDecoder().decode(Snippet.self, from: JSONEncoder().encode(recent))
+        #expect(!decoded.isPinned)
+        var old = Snippet(name: "Old", content: "正文", updatedAt: .distantPast)
+        old.pinned = true
+        #expect(SnippetSearch.browser("正文", in: [recent, old]).first?.snippet == old)
+        #expect(SnippetSearch.search("正文", in: [recent, old]).first?.snippet == recent)
+    }
 }

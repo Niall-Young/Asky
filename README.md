@@ -48,7 +48,7 @@ Asky 主应用内置轻量插件宿主，可在 **设置 › 插件** 按需安�
 
 | 插件 | 分类 | 说明 | 仓库 |
 | --- | --- | --- | --- |
-| **文本片段** | 功能插件 | 关键词自动展开常用文本，支持日期/时间占位符 | [asky-plugin-snippets](https://github.com/Niall-Young/asky-plugin-snippets) |
+| **文本片段** | 功能插件 | 在启动器里双栏浏览和编辑模板，支持关键词展开、选中文字、剪贴板历史和动态参数 | [asky-plugin-snippets](https://github.com/Niall-Young/asky-plugin-snippets) |
 | **窗口管理** | 功能插件 | 37 项窗口分屏操作、快捷键预设与多窗口场景（Rooms）一键归位 | [asky-plugin-window-management](https://github.com/Niall-Young/asky-plugin-window-management) |
 | **系统动作** | 功能插件 | 锁屏、休眠、蓝牙耳机、外观切换等 macOS 快捷系统动作 | [asky-plugin-system-actions](https://github.com/Niall-Young/asky-plugin-system-actions) |
 | **飞书 / Lark** | AI 插件 | 复用本机 `lark-cli`，通过 AI 管理飞书文档、日程、任务与消息 | [asky-plugin-lark](https://github.com/Niall-Young/asky-plugin-lark) |
@@ -87,6 +87,7 @@ brew install --cask niall-young/asky/asky
 | --- | --- |
 | 快速搜索 | `⌥Space`（可自定义），`Return` 打开结果 |
 | 剪贴板历史 | `⌃⇧C`；`Return` 粘贴，`⌥Return` 粘贴并保持开启，`⌘Return` 仅复制 |
+| 文本片段（需启用插件） | 输入 `sn` 后按空格，`⌘N` 新建，`⌘E` 编辑，`⌘.` 切换置顶，`⌘K` 查看更多操作 |
 | AI 对话 | `⌃⇧A` |
 | 搜索窗口 / 应用菜单 | `⌃⇧W`（或输入 `sw`） / 输入 `menu`；窗口列表中 `⇧←` `⇧→` 跨屏移动 |
 | 快速预览 | 选中支持的文件或剪贴板项按 `⌃Space`，再按或按 `Esc` 关闭 |
@@ -174,7 +175,7 @@ Asky ships with a lightweight plugin host so you can install, update, or roll ba
 
 | Plugin | Category | Description | Repository |
 | --- | --- | --- | --- |
-| **Snippets** | Function | Keyword text expansion with date/time placeholders | [asky-plugin-snippets](https://github.com/Niall-Young/asky-plugin-snippets) |
+| **Snippets** | Function | Browse and edit templates in the launcher with keyword expansion, selected text, clipboard history and prompted fields | [asky-plugin-snippets](https://github.com/Niall-Young/asky-plugin-snippets) |
 | **Window Management** | Function | 37 window tiling actions, shortcut presets, and multi-window Rooms layouts | [asky-plugin-window-management](https://github.com/Niall-Young/asky-plugin-window-management) |
 | **System Actions** | Function | Quick macOS actions including lock, sleep, Bluetooth headphones, appearance toggle, and more | [asky-plugin-system-actions](https://github.com/Niall-Young/asky-plugin-system-actions) |
 | **Feishu / Lark** | AI | Uses your local `lark-cli` to manage Lark docs, calendars, tasks, and messages via AI | [asky-plugin-lark](https://github.com/Niall-Young/asky-plugin-lark) |
@@ -213,6 +214,7 @@ Once launched, Asky lives in the menu bar:
 | --- | --- |
 | Quick Search | `⌥Space` (customizable); `Return` to open |
 | Clipboard History | `⌃⇧C`; `Return` paste, `⌥Return` paste & stay open, `⌘Return` copy |
+| Snippets (plugin enabled) | Type `sn` then Space. Use `⌘N` to create, `⌘E` to edit, `⌘.` to toggle pinning and `⌘K` for more actions |
 | AI Conversation | `⌃⇧A` |
 | Search Windows / App Menus | `⌃⇧W` (or `sw`) / `menu`; `⇧←` `⇧→` to move windows across displays |
 | Quick Preview | `⌃Space` on a supported file or clipboard item; press again or `Esc` to close |

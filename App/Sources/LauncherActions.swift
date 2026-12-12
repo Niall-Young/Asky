@@ -4,8 +4,9 @@ import Theme
 import ToolService
 
 struct LauncherAction {
-    enum Kind { case tileWindow(WindowTilingCommandID), moveWindowDisplay(Int), minimizeWindow, hideWindowApplication, quitWindowApplication, closeWindow, continueCalculation, deleteCalculation, editCommand(String), disableCommand(String), copySnippet(String), editSnippet(String), openQuicklink(UUID), copyQuicklinkTarget(UUID), revealQuicklinkInFinder(UUID), editQuicklink(UUID), result(ResultAction), previewFile, copyPath, copyFile, copyFileName, showFileInfo, enterFolder, fillAnswer(String), copyCalculation(String) }
+    enum Kind { case tileWindow(WindowTilingCommandID), moveWindowDisplay(Int), minimizeWindow, hideWindowApplication, quitWindowApplication, closeWindow, continueCalculation, deleteCalculation, editCommand(String), disableCommand(String), snippet(SnippetOperation), openQuicklink(UUID), copyQuicklinkTarget(UUID), revealQuicklinkInFinder(UUID), editQuicklink(UUID), result(ResultAction), previewFile, copyPath, copyFile, copyFileName, showFileInfo, enterFolder, fillAnswer(String), copyCalculation(String) }
     var isNegative: Bool {
+        if case .snippet(.delete) = kind { return true }
         if case .disableCommand = kind { return true }
         if case .deleteCalculation = kind { return true }
         if case .closeWindow = kind { return true }

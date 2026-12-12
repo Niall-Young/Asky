@@ -166,7 +166,7 @@ struct ResultRow: View {
     }
 
     private var artworkRequest: LauncherArtworkRequest? {
-        if result.target.kind.hasPrefix("plugin-") || result.target.kind == "search-command" || result.target.kind == "window-command" || result.target.kind == "window-room" || result.target.kind == "window-room-capture" || result.target.kind == "snippet" || result.target.kind == "system-action" || result.target.kind == "application-menu-permission" || QuitAskyCommand.isResult(result) { return nil }
+        if result.target.kind.hasPrefix("plugin-") || result.target.kind == "search-command" || result.target.kind == "window-command" || result.target.kind == "window-room" || result.target.kind == "window-room-capture" || ["snippet", "snippet-create"].contains(result.target.kind) || result.target.kind == "system-action" || result.target.kind == "application-menu-permission" || QuitAskyCommand.isResult(result) { return nil }
         if let quicklink {
             if let appPath = quicklink.normalizedApplicationPath {
                 return .file(path: appPath)
@@ -212,7 +212,7 @@ struct ResultRow: View {
         HStack(spacing: 12) {
             icon.frame(width: LauncherLayout.rowIconSize, height: LauncherLayout.rowIconSize)
             HStack(alignment: keyword == nil ? .firstTextBaseline : .center, spacing: 8) {
-                Text(isQuicklinkResult || isMenuPermissionResult || keyword == nil || result.target.kind == "snippet" ? result.title : result.title.components(separatedBy: "：").first ?? result.title)
+                Text(isQuicklinkResult || isMenuPermissionResult || keyword == nil || ["snippet", "snippet-create"].contains(result.target.kind) ? result.title : result.title.components(separatedBy: "：").first ?? result.title)
                     .font(.system(size: 14)).lineLimit(1)
                     .truncationMode((result.source == .file || result.target.kind == "window-room") ? .middle : .tail)
                     .foregroundStyle(ThemeColor.kText)
@@ -267,7 +267,7 @@ struct ResultRow: View {
         if result.target.kind == "window-command" {
             return L10n.text("窗口分屏", table: .launcher, comment: "Result type")
         }
-        if result.target.kind == "snippet" {
+        if ["snippet", "snippet-create"].contains(result.target.kind) {
             return L10n.text("文本片段", table: .launcher, comment: "Result type")
         }
         if result.target.kind == "window-room" {
@@ -317,7 +317,7 @@ struct ResultRow: View {
         } else if result.target.kind == "window-command",
                   let cmd = WindowTilingCatalog.command(rawValue: result.target.identifier) {
             LauncherFunctionIcon(kind: .windowTiling(cmd.sfSymbol))
-        } else if result.target.kind == "snippet" {
+        } else if ["snippet", "snippet-create"].contains(result.target.kind) {
             LauncherFunctionIcon(kind: .snippets)
         } else if result.target.kind == "window-room" || result.target.kind == "window-room-capture" {
             LauncherFunctionIcon(kind: .windowTiling(windowRoomIconSymbol ?? WindowRoom.defaultIconSymbol))
@@ -380,7 +380,7 @@ struct ResultRow: View {
             } else if result.target.kind == "window-command",
                       let cmd = WindowTilingCatalog.command(rawValue: result.target.identifier) {
                 LauncherFunctionIcon(kind: .windowTiling(cmd.sfSymbol))
-            } else if result.target.kind == "snippet" {
+            } else if ["snippet", "snippet-create"].contains(result.target.kind) {
                 LauncherFunctionIcon(kind: .snippets)
             } else if result.target.kind == "window-room" || result.target.kind == "window-room-capture" {
                 LauncherFunctionIcon(kind: .windowTiling(windowRoomIconSymbol ?? WindowRoom.defaultIconSymbol))

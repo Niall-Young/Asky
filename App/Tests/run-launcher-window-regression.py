@@ -40,6 +40,9 @@ if "--window-search" in sys.argv:
     test_source = "WindowSearchRegression.swift"
 if "--window-search-live" in sys.argv:
     test_source = "WindowSearchLiveRegression.swift"
+if "--snippets" in sys.argv:
+    test_source = "SnippetLauncherRegression.swift"
+    command += ["-j", "4"]
 if "--menu-search" in sys.argv:
     test_source = "MenuSearchRegression.swift"
 command += [str(root / "App/Tests" / test_source)]
@@ -61,7 +64,7 @@ executable = bundle / "MacOS/LauncherWindowRegression"
 executable.unlink(missing_ok=True)
 shutil.copy2(binary, executable)
 shutil.copy2(products / "Asky.app/Contents/Resources/Assets.car", bundle / "Resources/Assets.car")
-if "--plugins" in sys.argv:
+if "--plugins" in sys.argv or "--snippets" in sys.argv:
     for language in ("en", "zh-Hans"):
         source = root / "App/Resources" / (language + ".lproj")
         shutil.copytree(source, bundle / "Resources" / source.name, dirs_exist_ok=True)

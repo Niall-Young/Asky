@@ -11,26 +11,8 @@ struct SnippetsExtensionSettingsView: View {
 
     @State private var query = ""
     @State private var accessibilityState: PermissionState?
-    @State private var editingTarget: EditingTarget?
     @FocusState private var searchFocused: Bool
     @Environment(\.colorScheme) private var scheme
-
-    private enum EditingTarget: Identifiable, Equatable {
-        case create
-        case edit(Snippet)
-
-        var id: String {
-            switch self {
-            case .create: "create"
-            case .edit(let snippet): snippet.id
-            }
-        }
-
-        var snippet: Snippet? {
-            if case .edit(let snippet) = self { return snippet }
-            return nil
-        }
-    }
 
     private var autoExpandEnabled: Bool {
         app.preferences.snippetAutoExpandEnabled
@@ -53,7 +35,7 @@ struct SnippetsExtensionSettingsView: View {
                     searchIdentifier: "snippets-search"
                 ) {
                     SettingsButton(L10n.text("新建片段", table: .snippets), systemImage: "plus") {
-                        editingTarget = .create
+                        app.onEditSnippet?(nil)
                     }
                     .accessibilityIdentifier("snippets-create-button")
                 }
@@ -100,15 +82,6 @@ struct SnippetsExtensionSettingsView: View {
                 }
             }
         }
-        .settingsDialog(isPresented: editingTarget != nil) {
-            if let editingTarget {
-                SnippetEditorDialog(
-                    app: app,
-                    initialSnippet: editingTarget.snippet,
-                    close: { self.editingTarget = nil }
-                )
-            }
-        }
         .task {
             await refreshAccessibility()
         }
@@ -148,9 +121,27 @@ struct SnippetsExtensionSettingsView: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
 
+            HotKeyRecorder(
+                label: app.preferences.snippetHotKeys[snippet.id]?.label ?? "",
+                allowsPlainKey: false,
+                placeholder: L10n.text("快捷键"),
+                onClear: { app.preferences.snippetHotKeys.removeValue(forKey: snippet.id) },
+                onRecordingChange: { app.onHotKeyRecordingChange?($0) }
+            ) { code, modifiers, label in
+                if let message = app.shortcutCoordinator.conflictMessage(for: .snippet(snippet.id), code: code, modifiers: modifiers) {
+                    return .rejected(message)
+                }
+                guard app.onHotKeyProbe?(code, modifiers) != false else {
+                    return .rejected(L10n.text("组合键已被占用，请换一个"))
+                }
+                app.preferences.snippetHotKeys[snippet.id] = LauncherActionShortcut(code: code, modifiers: modifiers, label: label)
+                return .accepted
+            }
+            .help(app.snippetHotKeyErrors[snippet.id] ?? L10n.text("快捷键"))
+
             HStack(spacing: 6) {
                 Button {
-                    editingTarget = .edit(snippet)
+                    app.onEditSnippet?(snippet)
                 } label: {
                     Image(mingCute: "pencil", size: 14)
                         .foregroundStyle(ThemeColor.kIconSubtle)
@@ -163,8 +154,12 @@ struct SnippetsExtensionSettingsView: View {
                 .accessibilityIdentifier("snippet-edit-\(snippet.id)")
 
                 Button {
-                    app.deleteSnippet(id: snippet.id)
-                    app.settingsToast.showSuccess(L10n.text("已删除文本片段", table: .snippets))
+                    let window = NSApp.keyWindow
+                    Task { @MainActor in
+                        if await app.confirmSnippetDeletion(snippet, in: window) {
+                            app.settingsToast.showSuccess(L10n.text("已删除文本片段", table: .snippets))
+                        }
+                    }
                 } label: {
                     Image(mingCute: "trash", size: 14)
                         .foregroundStyle(ThemeColor.kTextNegative)
@@ -185,155 +180,6 @@ struct SnippetsExtensionSettingsView: View {
             AXIsProcessTrusted()
         }.value
         accessibilityState = granted ? .authorized : .denied
-    }
-}
-
-private struct SnippetEditorDialog: View {
-    let app: AppModel
-    let initialSnippet: Snippet?
-    let close: () -> Void
-
-    @State private var name: String
-    @State private var keyword: String
-    @State private var content: String
-    @State private var enabled: Bool
-    @State private var contentFocused = false
-    @State private var errorMessage: String?
-
-    init(app: AppModel, initialSnippet: Snippet?, close: @escaping () -> Void) {
-        self.app = app
-        self.initialSnippet = initialSnippet
-        self.close = close
-        _name = State(initialValue: initialSnippet?.name ?? "")
-        _keyword = State(initialValue: initialSnippet?.keyword ?? "")
-        _content = State(initialValue: initialSnippet?.content ?? "")
-        _enabled = State(initialValue: initialSnippet?.enabled ?? true)
-    }
-
-    private var isNew: Bool { initialSnippet == nil }
-
-    private var canSave: Bool {
-        !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-            && !content.isEmpty
-    }
-
-    private var livePreview: String {
-        let draft = Snippet(
-            id: initialSnippet?.id ?? "__draft__",
-            name: name,
-            content: content,
-            keyword: keyword,
-            enabled: enabled
-        )
-        let rendered = SnippetPasteAction.render(draft, allSnippets: app.snippets, formats: app.systemPlugins.snippets?.formats ?? [:])
-        return rendered.text
-    }
-
-    var body: some View {
-        SettingsDialogScaffold(
-            title: L10n.text(isNew ? "新建片段" : "编辑片段", table: .snippets),
-            width: SettingsMetrics.dialogWidthStandard,
-            primaryTitle: L10n.text("保存"),
-            primaryDisabled: !canSave,
-            primaryAction: save,
-            cancelTitle: L10n.text("取消"),
-            close: close
-        ) {
-            VStack(alignment: .leading, spacing: 12) {
-                SettingsDialogCard {
-                    SettingsDialogCardRow {
-                        SettingsTextField(
-                            L10n.text("名称"),
-                            text: $name,
-                            prompt: Text(L10n.text("例如：邮件签名", table: .snippets))
-                        )
-                    }
-                    SettingsDialogCardDivider()
-                    SettingsDialogCardRow {
-                        SettingsTextField(
-                            L10n.text("关键词"),
-                            text: $keyword,
-                            prompt: Text(L10n.text("可选，例如 ;sig 或 //date", table: .snippets))
-                        )
-                    }
-                    SettingsDialogCardDivider()
-                    SettingsDialogCardRow {
-                        Toggle(L10n.text("启用此片段", table: .snippets), isOn: $enabled)
-                    }
-                }
-
-                VStack(alignment: .leading, spacing: 6) {
-                    Text(L10n.text("片段内容", table: .snippets))
-                        .font(.system(size: SettingsMetrics.sectionHeaderSize, weight: .medium))
-                        .foregroundStyle(ThemeColor.kTextSubtle)
-                    SettingsDialogCard {
-                        SettingsMultilineTextEditor(
-                            text: $content,
-                            isFocused: $contentFocused,
-                            placeholder: L10n.text("支持 {clipboard}、{date}、{time}、{cursor}", table: .snippets),
-                            accessibilityLabel: L10n.text("片段内容", table: .snippets),
-                            accessibilityIdentifier: "snippet-content-editor",
-                            minHeight: 110
-                        )
-                    }
-                }
-
-                if !content.isEmpty {
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text(L10n.text("展开预览", table: .snippets))
-                            .font(.system(size: SettingsMetrics.sectionHeaderSize, weight: .medium))
-                            .foregroundStyle(ThemeColor.kTextSubtle)
-                        SettingsDialogCard {
-                            ScrollView {
-                                Text(livePreview.isEmpty ? " " : livePreview)
-                                    .font(.system(size: 12.5, design: .monospaced))
-                                    .foregroundStyle(ThemeColor.kTextSubtle)
-                                    .frame(maxWidth: .infinity, alignment: .leading)
-                                    .padding(10)
-                            }
-                            .frame(maxHeight: 80)
-                        }
-                    }
-                }
-
-                if let errorMessage {
-                    Text(errorMessage)
-                        .font(.system(size: SettingsMetrics.errorTextSize))
-                        .foregroundStyle(ThemeColor.kTextNegative)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-            }
-        }
-        .labeledContentStyle(SettingsLabelStyle())
-    }
-
-    private func save() {
-        let trimmedName = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmedName.isEmpty else {
-            errorMessage = L10n.text("请输入片段名称", table: .snippets)
-            return
-        }
-        guard !content.isEmpty else {
-            errorMessage = L10n.text("请输入片段内容", table: .snippets)
-            return
-        }
-        let trimmedKeyword = keyword.trimmingCharacters(in: .whitespacesAndNewlines)
-        if let problem = app.snippetKeywordProblem(trimmedKeyword, excludingSnippetID: initialSnippet?.id) {
-            errorMessage = problem
-            return
-        }
-        let snippet = Snippet(
-            id: initialSnippet?.id ?? UUID().uuidString,
-            name: trimmedName,
-            content: content,
-            keyword: trimmedKeyword,
-            enabled: enabled,
-            createdAt: initialSnippet?.createdAt ?? Date(),
-            updatedAt: Date()
-        )
-        app.upsertSnippet(snippet)
-        app.settingsToast.showSuccess(L10n.text(isNew ? "已创建文本片段" : "已保存文本片段", table: .snippets))
-        close()
     }
 }
 

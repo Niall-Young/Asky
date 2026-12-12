@@ -1,131 +1,223 @@
+import AppKit
+import Carbon.HIToolbox
 import Contracts
-import Foundation
+import LocalStore
 import ToolService
+
+enum SnippetOperation: CaseIterable {
+    case copy, edit, create, pin, delete
+
+    var shortcut: LauncherActionShortcut {
+        switch self {
+        case .copy: .init(code: UInt32(kVK_Return), modifiers: UInt32(cmdKey), label: "⌘ ↵")
+        case .edit: .init(code: UInt32(kVK_ANSI_E), modifiers: UInt32(cmdKey), label: "⌘ E")
+        case .create: .init(code: UInt32(kVK_ANSI_N), modifiers: UInt32(cmdKey), label: "⌘ N")
+        case .pin: .init(code: UInt32(kVK_ANSI_Period), modifiers: UInt32(cmdKey), label: "⌘ .")
+        case .delete: .init(code: UInt32(kVK_ANSI_X), modifiers: UInt32(controlKey), label: "⌃ X")
+        }
+    }
+
+    func action(pinned: Bool) -> LauncherAction {
+        let (title, icon): (String, String) = switch self {
+        case .copy: ("仅复制展开文本", "doc.on.clipboard")
+        case .edit: ("编辑片段", "pencil")
+        case .create: ("新建片段", "plus")
+        case .pin: (pinned ? "取消置顶" : "置顶", "pin")
+        case .delete: ("删除片段", "trash")
+        }
+        return LauncherAction(title: title, icon: icon, shortcut: shortcut.label,
+                              kind: .snippet(self), table: self == .copy ? .launcher : .snippets)
+    }
+}
 
 struct SnippetsLauncherDomain: LauncherDomainHandler {
     func rootSearchResults(for trimmedQuery: String, pinyinQuery: [UInt8]?, in model: LauncherModel) -> [SearchResult] {
         guard model.app.systemPlugins.active(.snippets), let rules = model.app.systemPlugins.snippets, !trimmedQuery.isEmpty else { return [] }
-        let snippetMatches = SnippetSearch.search(trimmedQuery, in: model.app.snippets)
-        return snippetMatches.prefix(rules.resultLimit).map(LauncherModel.snippetSearchResult)
+        var results = SnippetSearch.search(trimmedQuery, in: model.app.snippets).prefix(rules.resultLimit).map(LauncherModel.snippetSearchResult)
+        let title = L10n.text("新建片段", table: .snippets)
+        if [title, "新建文本片段", "创建片段", "Create Snippet", "New Snippet"].contains(where: { $0.lowercased().hasPrefix(trimmedQuery.lowercased()) && trimmedQuery.count >= 2 }) {
+            results.append(SearchResult(source: .keyword, target: TargetRef(kind: "snippet-create", identifier: "snippet-create"),
+                                        title: title, subtitle: "", actions: [.open], score: 800))
+        }
+        return results
     }
 
     func execute(_ result: SearchResult, action: ResultAction, in model: LauncherModel) -> Bool {
-        guard model.app.systemPlugins.active(.snippets), result.target.kind == "snippet" else { return false }
-        guard let snippet = model.app.snippets.first(where: { $0.id == result.target.identifier }) else { return true }
-        model.pasteSnippet(snippet)
+        guard model.app.systemPlugins.active(.snippets) else { return false }
+        if result.target.kind == "snippet-create" {
+            model.editSnippet(nil, text: model.snippetPasteTarget.selectedText())
+            return true
+        }
+        guard result.target.kind == "snippet" else { return false }
+        if let snippet = model.app.snippets.first(where: { $0.id == result.target.identifier && $0.enabled }) {
+            model.runSnippet(snippet)
+        }
         return true
     }
 
     func primaryAction(for result: SearchResult, action: ResultAction, in model: LauncherModel) -> LauncherAction? {
-        guard model.app.systemPlugins.active(.snippets), result.target.kind == "snippet" else { return nil }
-        return LauncherAction(
-            title: model.snippetPasteTarget.canPaste ? "粘贴片段" : "复制片段",
-            icon: "doc.on.clipboard",
-            shortcut: model.actionPreferences.shortcut(.execute).label,
-            kind: .result(action)
-        )
+        guard model.app.systemPlugins.active(.snippets) else { return nil }
+        let shortcut = model.actionPreferences.shortcut(.execute).label
+        if result.target.kind == "snippet-create" {
+            return LauncherAction(title: "新建片段", icon: "plus", shortcut: shortcut, kind: .result(action), table: .snippets)
+        }
+        guard result.target.kind == "snippet" else { return nil }
+        return LauncherAction(title: model.snippetPasteTarget.canPaste ? "粘贴片段" : "复制片段",
+                              icon: "doc.on.clipboard", shortcut: shortcut, kind: .result(action))
     }
 
     func secondaryActions(for result: SearchResult, in model: LauncherModel) -> [LauncherAction]? {
-        guard model.app.systemPlugins.active(.snippets), result.target.kind == "snippet" else { return nil }
-        return [
-            LauncherAction(
-                title: "仅复制展开文本",
-                icon: "doc.on.clipboard",
-                shortcut: LauncherModel.copySnippetShortcut.label,
-                kind: .copySnippet(result.target.identifier)
-            ),
-            LauncherAction(
-                title: "编辑文本片段",
-                icon: "pencil",
-                shortcut: nil,
-                kind: .editSnippet(result.target.identifier)
-            ),
-        ]
+        if result.target.kind == "snippet-create" { return [] }
+        guard let snippet = model.selectedSnippet else { return nil }
+        return SnippetOperation.allCases.map { $0.action(pinned: snippet.isPinned) }
     }
 
     func performLauncherAction(_ action: LauncherAction, for result: SearchResult?, in model: LauncherModel) -> Bool {
-        guard model.app.systemPlugins.active(.snippets), let rules = model.app.systemPlugins.snippets else { return false }
-        switch action.kind {
-        case .copySnippet(let id):
-            guard let snippet = model.app.snippets.first(where: { $0.id == id }) else { return true }
-            _ = SnippetPasteAction.copyOnly(snippet, allSnippets: model.app.snippets, formats: rules.formats)
-            model.onHide()
-            return true
-        case .editSnippet(let id):
-            model.onHide()
-            model.app.openSettings(.extensionModule(.snippets, highlightID: "snippet-\(id)"))
-            return true
-        default:
-            return false
+        guard case .snippet(let operation) = action.kind else { return false }
+        model.performSnippetOperation(operation)
+        return true
+    }
+}
+
+extension AppModel {
+    func snippetContext(_ snippet: Snippet, library: [Snippet], target: ClipboardPasteTarget = .unavailable) -> SnippetRenderContext {
+        var context = SnippetRenderContext(formats: systemPlugins.snippets?.formats ?? [:])
+        // Resolve dependencies through the renderer so unrelated snippets cannot trigger AX or history reads.
+        let inputs = SnippetRenderer.render(snippet, allSnippets: library, context: context)
+        if inputs.readsSelection { context.selection = target.selectedText() }
+        if inputs.readsClipboard || !inputs.historyOffsets.isEmpty {
+            let current = ClipboardAccess.currentPlainText()
+            context.clipboardText = { current }
+            if !inputs.historyOffsets.isEmpty {
+                let store = clipboardStore
+                let latest = store.textClip(at: 0)
+                let skip = latest == current ? 1 : 0
+                for offset in inputs.historyOffsets {
+                    let index = offset - 1 + skip
+                    context.history[offset] = index == 0 ? latest : store.textClip(at: index)
+                }
+            }
         }
+        return context
+    }
+
+    func confirmSnippetDeletion(_ snippet: Snippet, in window: NSWindow?) async -> Bool {
+        let alert = AppDialog.make()
+        alert.messageText = L10n.text("删除片段", table: .snippets)
+        alert.informativeText = snippet.name
+        alert.addButton(withTitle: L10n.text("删除")).hasDestructiveAction = true
+        alert.addButton(withTitle: L10n.text("取消")).keyEquivalent = "\u{1b}"
+        guard let window, await AppDialog.present(alert, for: window) == .alertFirstButtonReturn,
+              snippets.contains(snippet) else { return false }
+        deleteSnippet(id: snippet.id)
+        return true
     }
 }
 
 extension LauncherModel {
-    func capturePasteTarget(_ target: ClipboardPasteTarget) {
-        snippetPasteTarget = target
-    }
+    func capturePasteTarget(_ target: ClipboardPasteTarget) { snippetPasteTarget = target }
 
     func searchSnippets() {
         batches = []
         isSearching = false
         remainingSearchProviders = 0
         guard app.systemPlugins.active(.snippets) else { setFilter(.all, query: ""); return }
-        let matches = SnippetSearch.search(inputText, in: app.snippets)
+        let matches = SnippetSearch.browser(inputText, in: app.snippets)
+        snippetRows = matches.map(\.snippet)
         direct = matches.map(Self.snippetSearchResult)
-        if direct.isEmpty {
-            status = inputText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                ? L10n.text("暂无文本片段", table: .launcher)
-                : L10n.text("没有匹配的文本片段", table: .launcher)
-        } else {
-            status = nil
-        }
         publish()
     }
 
     var selectedSnippet: Snippet? {
-        guard app.systemPlugins.active(.snippets), let result = selectedActionResult, result.target.kind == "snippet" else { return nil }
+        guard let result = selectedActionResult, result.target.kind == "snippet", app.systemPlugins.active(.snippets) else { return nil }
+        if filter == .snippets, snippetRows.indices.contains(selection) { return snippetRows[selection] }
         return app.snippets.first { $0.id == result.target.identifier }
     }
 
-    var selectedSnippetPreview: String? {
-        guard let snippet = selectedSnippet, let rules = app.systemPlugins.snippets else { return nil }
-        return SnippetPasteAction.render(snippet, allSnippets: app.snippets, formats: rules.formats).text
-    }
+    var selectedSnippetPreview: String? { selectedSnippet?.content }
 
     static func snippetSearchResult(_ match: SnippetSearch.RankedMatch) -> SearchResult {
-        SearchResult(
-            source: .keyword,
-            target: TargetRef(kind: "snippet", identifier: match.snippet.id),
-            title: match.snippet.name,
-            subtitle: match.snippet.previewLine,
-            actions: [.open],
-            score: match.score
-        )
+        SearchResult(source: .keyword, target: TargetRef(kind: "snippet", identifier: match.snippet.id),
+                     title: match.snippet.name, subtitle: match.snippet.previewLine, actions: [.open], score: match.score)
     }
 
-    func pasteSnippet(_ snippet: Snippet) {
-        guard app.systemPlugins.active(.snippets), let rules = app.systemPlugins.snippets else { return }
-        let allSnippets = app.snippets
+    func refreshSnippets(select id: String?) {
+        let previous = selection
+        update()
+        if filter == .snippets {
+            selection = snippetRows.firstIndex { $0.id == id } ?? min(previous, max(0, snippetRows.count - 1))
+        }
+    }
+
+    func performSnippetOperation(_ operation: SnippetOperation) {
+        closeActionsMenu()
+        guard app.systemPlugins.active(.snippets) else { return }
+        if operation == .create { editSnippet(nil); return }
+        guard var snippet = selectedSnippet, app.snippets.contains(snippet) else { return }
+        switch operation {
+        case .copy: runSnippet(snippet, copy: true)
+        case .edit: editSnippet(snippet)
+        case .pin:
+            snippet.pinned = !snippet.isPinned
+            app.upsertSnippet(snippet)
+            refreshSnippets(select: snippet.id)
+        case .delete:
+            let window = NSApp.keyWindow
+            Task { @MainActor in
+                if await app.confirmSnippetDeletion(snippet, in: window), window?.isVisible == true {
+                    refreshSnippets(select: nil)
+                    showToast(L10n.text("已删除文本片段", table: .snippets))
+                }
+            }
+        case .create: break
+        }
+    }
+
+    func editSnippet(_ snippet: Snippet?, text: String = "", direct: Bool = false) {
+        closeActionsMenu()
+        snippetForm = SnippetForm(draft: snippet ?? Snippet(name: "", content: text), original: snippet, direct: direct)
+    }
+
+    func closeSnippetForm() {
+        let direct = snippetForm?.direct == true
+        snippetForm = nil
+        if direct { onHide() }
+    }
+
+    func runSnippet(_ snippet: Snippet, copy: Bool = false, direct: Bool = false) {
+        let library = app.snippets
         let target = snippetPasteTarget
+        let context = app.snippetContext(snippet, library: library, target: target)
+        let result = SnippetRenderer.render(snippet, allSnippets: library, context: context)
+        if result.missingArguments.isEmpty {
+            deliver(result, to: target, copy: copy)
+        } else {
+            snippetForm = SnippetForm(name: snippet.name, arguments: result.missingArguments, direct: direct) { [weak self] values in
+                var filled = context
+                filled.arguments = values
+                self?.deliver(SnippetRenderer.render(snippet, allSnippets: library, context: filled), to: target, copy: copy)
+            }
+        }
+    }
+
+    private func deliver(_ rendered: SnippetRenderResult, to target: ClipboardPasteTarget, copy: Bool) {
+        if copy {
+            _ = ClipboardAccess.copyText(rendered.text)
+            onHide()
+            return
+        }
         let prepared = target.prepare()
         if prepared == .posted {
             onWillHide()
             onHide()
             Task { @MainActor in
-                let outcome = await SnippetPasteAction.paste(snippet, allSnippets: allSnippets, formats: rules.formats, into: target)
-                if outcome != .posted {
-                    _ = SnippetPasteAction.copyOnly(snippet, allSnippets: allSnippets, formats: rules.formats)
+                if await SnippetPasteAction.paste(rendered, into: target) != .posted {
+                    _ = ClipboardAccess.copyText(rendered.text)
                 }
             }
         } else {
-            _ = SnippetPasteAction.copyOnly(snippet, allSnippets: allSnippets, formats: rules.formats)
-            if prepared == .accessibilityRequired {
-                showToast(L10n.text("需要辅助功能权限，已复制片段", table: .launcher))
-            } else {
-                showToast(L10n.text("已复制片段", table: .launcher))
-            }
+            _ = ClipboardAccess.copyText(rendered.text)
+            showToast(L10n.text(prepared == .accessibilityRequired ? "需要辅助功能权限，已复制片段" : "已复制片段", table: .launcher))
         }
     }
 }

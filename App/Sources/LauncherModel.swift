@@ -60,6 +60,11 @@ final class LauncherModel {
     }
     weak var behindLauncherOwnWindow: NSWindow?
     var behindLauncherExternalPID: pid_t?
+    var onSnippetFormChange: (Bool) -> Void = { _ in }
+    var snippetForm: SnippetForm? {
+        didSet { onSnippetFormChange(snippetForm != nil) }
+    }
+    var snippetRows: [Snippet] = []
     var snippetPasteTarget: ClipboardPasteTarget = .unavailable
     var windowActionFullScreen: Bool? = false
     var windowActionCanMoveDisplay = ToolService.launcherHasMultipleDisplays
@@ -334,6 +339,8 @@ final class LauncherModel {
         timeZoneConversions = []
         isShowingDefaultExpandedResults = false
         pendingApplicationLaunch = false
+        snippetForm = nil
+        snippetRows = []
         snippetPasteTarget = .unavailable
         isSearching = false
         remainingSearchProviders = 0
@@ -649,7 +656,7 @@ final class LauncherModel {
             // Generic search shortcuts are not local matches. Plain text with no
             // concrete target falls back to AI regardless of its wording.
             let hasLocalMatch = merged.contains {
-                if ["search-command", "plugin-command", "snippet", "system-action"].contains($0.target.kind) || Self.isQuicklinkKind($0.target.kind) { return true }
+                if ["search-command", "plugin-command", "snippet-create", "snippet", "system-action"].contains($0.target.kind) || Self.isQuicklinkKind($0.target.kind) { return true }
                 return ($0.source != .keyword || ($0.target.kind == "keyword-match" || $0.target.kind == "launcher-alias" || QuitAskyCommand.isResult($0))) && $0.source != .askAI && $0.target.kind != "bookmark-search" && $0.target.kind != "tab-search"
             }
             if !hasLocalMatch { merged = [] }
@@ -667,7 +674,8 @@ final class LauncherModel {
         let isPriorityEntry: (SearchResult) -> Bool = { result in
             switch result.target.kind {
             case "keyword-match", "quicklink-keyword-match", "launcher-alias": return true
-            case "snippet": return result.score >= 1000
+            case "snippet": return self.filter == .all && result.score >= 1000
+            case "snippet-create": return true
             case "system-action":
                 return self.keyword(for: result)?.caseInsensitiveCompare(self.query.trimmingCharacters(in: .whitespacesAndNewlines)) == .orderedSame
             default: return false
@@ -699,7 +707,7 @@ final class LauncherModel {
             closeActionsMenu()
         }
         if merged.isEmpty { closeActionsMenu() }
-        if filter != .all && filter != .windows && filter != .menuItems { merged = Array(merged.prefix(filter.displayLimit)) }
+        if filter != .all && filter != .windows && filter != .menuItems && filter != .snippets { merged = Array(merged.prefix(filter.displayLimit)) }
         if results != merged { results = merged }
         selection = min(selection, max(0, results.count - 1))
     }

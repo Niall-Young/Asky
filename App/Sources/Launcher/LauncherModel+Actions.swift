@@ -5,7 +5,6 @@ import ToolService
 
 extension LauncherModel {
     static let fillAnswerShortcut = LauncherActionShortcut(code: 36, modifiers: 256, label: "⌘ ↵")
-    static let copySnippetShortcut = LauncherActionShortcut(code: 36, modifiers: 256, label: "⌘ ↵")
     static let copyCalculationShortcut = LauncherActionShortcut(code: 36, modifiers: 768, label: "⇧⌘ ↵")
     static let minimizeWindowShortcut = LauncherActionShortcut(code: 46, modifiers: 4608, label: "⌃⇧ M")
     static let hideWindowAppShortcut = LauncherActionShortcut(code: 4, modifiers: 4608, label: "⌃⇧ H")
@@ -24,6 +23,11 @@ extension LauncherModel {
         if matches(.launcherEscape) {
             guard isActionsMenuPresented else { return false }
             closeActionsMenu(); return true
+        }
+        if let operation = SnippetOperation.allCases.first(where: { $0.shortcut.matches(event) }),
+           selectedActionResult?.target.kind == "snippet" || filter == .snippets {
+            if !event.isARepeat { performSnippetOperation(operation) }
+            return true
         }
         if matches(.launcherMore) {
             if !event.isARepeat { toggleActionsMenu() }
@@ -77,13 +81,6 @@ extension LauncherModel {
                 return true
             }
         }
-        // ⌘Return copies expanded snippet text instead of submitting to AI.
-        if !isActionsMenuPresented, let snippet = selectedSnippet, Self.copySnippetShortcut.matches(event) {
-            if !event.isARepeat {
-                performLauncherAction(LauncherAction(title: "", icon: "", shortcut: nil, kind: .copySnippet(snippet.id)))
-            }
-            return true
-        }
         if matches(.execute) {
             if !event.isARepeat {
                 if isActionsMenuPresented { performHighlightedAction() }
@@ -110,6 +107,7 @@ extension LauncherModel {
     }
 
     var primaryLauncherAction: LauncherAction? {
+        if filter == .snippets && results.isEmpty { return SnippetOperation.create.action(pinned: false) }
         guard let result = selectedActionResult, let action = result.primaryAction else { return nil }
         if QuitAskyCommand.isResult(result) {
             return LauncherAction(title: "退出 Asky", icon: "xmark", shortcut: actionPreferences.shortcut(.execute).label, kind: .result(action))
@@ -280,7 +278,7 @@ extension LauncherModel {
         case .result(let value):
             if let result { execute(result, action: value) }
         case .tileWindow, .moveWindowDisplay, .minimizeWindow, .hideWindowApplication, .quitWindowApplication, .closeWindow,
-             .copySnippet, .editSnippet, .openQuicklink, .copyQuicklinkTarget, .revealQuicklinkInFinder, .editQuicklink:
+             .snippet, .openQuicklink, .copyQuicklinkTarget, .revealQuicklinkInFinder, .editQuicklink:
             break
         }
     }

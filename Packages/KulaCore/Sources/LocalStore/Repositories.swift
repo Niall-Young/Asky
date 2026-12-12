@@ -917,6 +917,17 @@ public struct ClipboardStore: Sendable {
 
     public var changeRevision: Int { (try? db.query("SELECT total_changes() AS revision"))?.first?.int("revision") ?? 0 }
 
+    /// Text offsets ignore images and files. Avoid loading every intervening clip for a deep lookup.
+    public func textClip(at offset: Int) -> String? {
+        guard offset >= 0 else { return nil }
+        let cutoff = Date().addingTimeInterval(-retentionInterval)
+        let rows = try? db.query("""
+            SELECT text FROM clipboard WHERE kind = ? AND text IS NOT NULL AND created_at > ?
+            ORDER BY created_at DESC, id DESC LIMIT 1 OFFSET ?
+            """, [ClipboardKind.text.rawValue, cutoff, offset])
+        return rows?.first?.string("text")
+    }
+
     /// Stable keyset pages; new captures do not shift an older page's boundary.
     public func page(limit: Int, before: ClipboardItem? = nil) -> [ClipboardItem] {
         let cutoff = Date().addingTimeInterval(-retentionInterval)

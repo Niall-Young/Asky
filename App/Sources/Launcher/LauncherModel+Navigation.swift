@@ -29,6 +29,7 @@ extension LauncherModel {
             menuSnapshot = nil
             menuSearchOpenedDirectly = false
         }
+        if value != .snippets { snippetRows = [] }
         filter = value
         filterText = text
         if value == .all { inputState.replaceRawQuery(text, keywords: app.keywords, bookmarksEnabled: canSearchBookmarks) }

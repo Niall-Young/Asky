@@ -77,6 +77,7 @@ enum ShortcutBindingID: Hashable, Sendable {
     case menuSearch
     case windowCommand(WindowTilingCommandID)
     case windowRoom(UUID)
+    case snippet(String)
     case local(LocalShortcutAction)
 }
 
@@ -132,6 +133,10 @@ struct ShortcutCoordinator {
             }
         }
 
+        for (id, shortcut) in preferences.snippetHotKeys {
+            if target != .snippet(id), shortcut.hasSameKeys(as: candidate) { return L10n.text("文本片段") }
+        }
+
         // 3. Check local shortcuts
         switch target {
         case .local(let action):
@@ -141,7 +146,7 @@ struct ShortcutCoordinator {
             }) {
                 return NSLocalizedString(match.title, comment: "")
             }
-        case .global, .menuSearch, .windowCommand, .windowRoom:
+        case .global, .menuSearch, .windowCommand, .windowRoom, .snippet:
             if let match = LocalShortcutAction.allCases.first(where: {
                 preferences.shortcut($0).hasSameKeys(as: candidate)
             }) {
@@ -256,7 +261,7 @@ struct ShortcutCoordinator {
         if let conflict = conflictMessage(for: .windowRoom(roomID), code: code, modifiers: modifiers) {
             return .rejected(conflict)
         }
-        guard app.onWindowRoomHotKeyProbe?(code, modifiers) != false else {
+        guard app.onHotKeyProbe?(code, modifiers) != false else {
             return .rejected(NSLocalizedString("组合键已被占用，请换一个", comment: ""))
         }
         return .accepted

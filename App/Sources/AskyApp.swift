@@ -28,6 +28,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var clipboard: ClipboardMonitor!
     private var clipboardWindow: ClipboardController!
     private var clipboardHotKey: HotKey?
+    private var snippetHotKeys: [String: HotKey] = [:]
     private var snippetExpander: SnippetExpansionService?
     private var menuSearchHotKey: HotKey?
     private var reminders: ProactiveReminders!
@@ -192,7 +193,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         model.onWindowRoomHotKeyChange = { [weak self] roomID, code, modifiers in
             self?.registerWindowRoomHotKey(roomID, code: code, modifiers: modifiers) ?? false
         }
-        model.onWindowRoomHotKeyProbe = { [weak self] code, modifiers in
+        model.onHotKeyProbe = { [weak self] code, modifiers in
             self?.probeHotKeyAvailable(code: code, modifiers: modifiers) ?? false
         }
         model.onWindowRoomHotKeysSync = { [weak self] in self?.syncWindowRoomHotKeys() }
@@ -220,6 +221,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             } else if launcher.isVisible {
                 launcherModel.update()
             }
+        }
+        model.onEditSnippet = { [weak self] snippet in
+            guard let self, self.model.systemPlugins.active(.snippets) else { return }
+            self.launcher.show()
+            self.launcherModel.editSnippet(snippet, direct: true)
         }
         model.onSnippetsConfigChange = { [weak self] in self?.syncSnippetExpander() }
         syncSnippetExpander()
@@ -348,6 +354,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             appearanceObserver?.stop()
             appearanceObserver = nil
             clipboard?.stop()
+            unregisterSnippetHotKeys()
             snippetExpander?.stop()
             clipboardWindow?.hide()
             clipboardHotKey?.unregister()
@@ -367,6 +374,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         guard hotKeysPausedForRecording != paused else { return }
         hotKeysPausedForRecording = paused
         if paused {
+            unregisterSnippetHotKeys()
             snippetExpander?.setPaused(true)
             hotKey?.unregister()
             hotKey = nil
@@ -398,17 +406,58 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         snippetExpander?.refreshPermissionState()
     }
 
+    private func unregisterSnippetHotKeys() {
+        for key in snippetHotKeys.values { key.unregister() }
+        snippetHotKeys.removeAll()
+    }
+
+    private func syncSnippetHotKeys() {
+        unregisterSnippetHotKeys()
+        model.snippetHotKeyErrors = [:]
+        guard !hotKeysPausedForRecording else { return }
+        for snippet in model.snippets where snippet.enabled {
+            let id = snippet.id
+            guard let shortcut = model.preferences.snippetHotKeys[id], shortcut.code <= 127,
+                  shortcut.modifiers != 0 else { continue }
+            do {
+                snippetHotKeys[id] = try HotKey(keyCode: shortcut.code, modifiers: shortcut.modifiers) { [weak self] in
+                    guard let self, !self.hotKeysPausedForRecording, self.launcherModel.snippetForm == nil,
+                          self.model.systemPlugins.active(.snippets),
+                          let item = self.model.snippets.first(where: { $0.id == id && $0.enabled }) else { return }
+                    if !self.launcher.isVisible {
+                        self.launcherModel.capturePasteTarget(ClipboardPasteTarget.capture())
+                    }
+                    self.launcherModel.runSnippet(item, direct: !self.launcher.isVisible)
+                    if self.launcherModel.snippetForm != nil { self.launcher.show() }
+                }
+            } catch {
+                model.snippetHotKeyErrors[id] = L10n.text("组合键已被占用，请换一个")
+            }
+        }
+    }
+
     private func syncSnippetExpander() {
         guard let model else { return }
         guard model.systemPlugins.active(.snippets), let rules = model.systemPlugins.snippets else {
+            unregisterSnippetHotKeys()
             snippetExpander?.stop()
             snippetExpander = nil
             return
         }
+        syncSnippetHotKeys()
         if snippetExpander == nil {
             let expander = SnippetExpansionService()
             expander.shouldSkipFrontmostContext = { [weak self] in
-                NSApp.isActive && self?.settingsWindow?.isVisible == true
+                self?.launcher.isVisible == true || self?.clipboardWindow.isVisible == true ||
+                    (NSApp.isActive && self?.settingsWindow?.isVisible == true)
+            }
+            expander.makeContext = { [weak self] snippet, library in
+                self?.model.snippetContext(snippet, library: library) ?? SnippetRenderContext()
+            }
+            expander.requestArguments = { [weak self] name, arguments, submit in
+                guard let self, !self.launcher.isVisible else { return }
+                self.launcher.show()
+                self.launcherModel.snippetForm = SnippetForm(name: name, arguments: arguments, direct: true, completion: submit)
             }
             expander.setPaused(hotKeysPausedForRecording)
             snippetExpander = expander

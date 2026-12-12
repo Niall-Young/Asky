@@ -9,6 +9,7 @@ import ToolService
 
 /// Floating, non-activating launcher panel that still takes key focus for the input field.
 final class LauncherPanel: NSPanel {
+    var editingSnippet = false
     var onEscape: () -> Void = {}
     var onBlur: () -> Void = {}
     var onKeyChange: (Bool) -> Void = { _ in }
@@ -40,6 +41,10 @@ final class LauncherPanel: NSPanel {
     }
 
     override func sendEvent(_ event: NSEvent) {
+        if editingSnippet {
+            if !onActionKey(event) { super.sendEvent(event) }
+            return
+        }
         if onActionKey(event) { return }
         if actionPreferences().shortcut(.settings).matches(event) { onOpenSettings(); return }
         if actionPreferences().shortcut(.launcherEscape).matches(event),
@@ -99,6 +104,9 @@ final class LauncherController {
     private let toastPanel = SurfacePanel()
     private let resultReveal = SurfaceSpring()
     private let outsideClickDismissal = OutsideClickDismissal()
+    #if DEBUG
+    var suppressAutoDismiss = false
+    #endif
     private let model: LauncherModel
     private var hosting: NSHostingView<AnyView>?
     private let presentation = LauncherPresentationState()
@@ -116,13 +124,17 @@ final class LauncherController {
         self.model = model
         panel.onEscape = { [weak self] in
             guard let self else { return }
-            if self.model.isActionsMenuPresented { self.model.closeActionsMenu() }
+            if self.model.snippetForm != nil { self.model.closeSnippetForm() }
+            else if self.model.isActionsMenuPresented { self.model.closeActionsMenu() }
             else if self.model.isWindowSearch || (self.model.isMenuSearch && self.model.menuSearchOpenedDirectly) { self.hide() }
             else if self.model.hasScope { self.model.leaveCommand() }
             else { self.hide() }
         }
         panel.onBlur = { [weak self] in
             guard let self else { return }
+            #if DEBUG
+            if self.suppressAutoDismiss { return }
+            #endif
             guard !ContentPreviewWindow.quick.isShowing(from: self.panel) else { return }
             guard !LauncherPresentationTrace.isEnabled else { return }
             self.model.closeActionsMenu()
@@ -133,6 +145,9 @@ final class LauncherController {
         }
         panel.onActionKey = { [weak self] event in
             guard let self else { return false }
+            if let form = self.model.snippetForm {
+                return form.handle(event, model: self.model)
+            }
             return self.handlePreviewKey(event) || self.model.handleActionKey(event)
         }
         panel.onKeyChange = { [weak self] key in
@@ -152,6 +167,17 @@ final class LauncherController {
         panel.actionPreferences = { [weak model] in model?.actionPreferences ?? SettingsPreferences() }
         panel.onCopyPath = { [weak model] in model?.copySelectedPath() ?? false }
         panel.onRevealInFinder = { [weak model] in model?.revealSelectionInFinder() ?? false }
+        model.onSnippetFormChange = { [weak self] editing in
+            guard let self else { return }
+            self.panel.editingSnippet = editing
+            if !editing {
+                DispatchQueue.main.async { [weak self] in
+                    guard let self, self.panel.isKeyWindow, !self.panel.editingSnippet,
+                          let field = self.searchField, field.window === self.panel else { return }
+                    self.panel.makeFirstResponder(field)
+                }
+            }
+        }
         model.onWillHide = { [weak self] in self?.prepareForHide() }
         model.onHide = { [weak self] in self?.hide() }
         model.onPreviewFile = { [weak self] file in
@@ -298,7 +324,7 @@ final class LauncherController {
                              y: (f.maxY - f.height * LauncherLayout.topInsetFraction).rounded())
         }
         // Every show is a fresh content session, but keeps the same glass and input.
-        let startsExpanded = windowSearch || menuSearch || model.launcherWindowMode == .expanded
+        let startsExpanded = model.snippetForm != nil || windowSearch || menuSearch || model.launcherWindowMode == .expanded
         if windowSearch { model.enterWindowSearch(query: initialQuery ?? "") }
         else if menuSearch { model.enterMenuSearch(directly: true) }
         else { model.prepareForPresentation() }
@@ -377,6 +403,9 @@ final class LauncherController {
     }
 
     private func updateOutsideClickDismissal() {
+        #if DEBUG
+        if suppressAutoDismiss { outsideClickDismissal.hide(); return }
+        #endif
         guard panel.isVisible else { outsideClickDismissal.hide(); return }
         outsideClickDismissal.show(contains: { [weak self] point in
             guard let self else { return false }
