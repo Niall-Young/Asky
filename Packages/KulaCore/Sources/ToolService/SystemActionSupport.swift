@@ -257,7 +257,7 @@ enum SystemAudioProbe {
     }
 }
 
-/// Only created when the user explicitly runs the headphones action.
+/// Created only when the user enables or runs the headphones action.
 @MainActor
 private final class BluetoothAccessRequest: NSObject, @preconcurrency CBCentralManagerDelegate {
     private var manager: CBCentralManager?
@@ -280,19 +280,48 @@ private final class BluetoothAccessRequest: NSObject, @preconcurrency CBCentralM
     }
 }
 
-/// Paired Bluetooth audio device discovery and connect/disconnect control.
-enum BluetoothAudioControl {
-    static func hasAccess(requestIfNeeded: Bool) async -> Bool {
-        // ToolService can also run in helper/test bundles without a Bluetooth usage description.
+public enum BluetoothPermission {
+    @MainActor private static var pending: Task<Bool, Never>?
+
+    public static var state: PermissionState {
+        // Helper and test bundles may lack the usage description required by macOS.
         guard let usage = Bundle.main.infoDictionary?["NSBluetoothAlwaysUsageDescription"] as? String,
-              !usage.isEmpty else { return false }
-        switch CBManager.authorization {
-        case .allowedAlways: return true
-        case .notDetermined where requestIfNeeded: return await BluetoothAccessRequest().request()
-        default: return false
+              !usage.isEmpty else { return .restricted }
+        return permissionState(for: CBManager.authorization)
+    }
+
+    static func permissionState(for authorization: CBManagerAuthorization) -> PermissionState {
+        switch authorization {
+        case .allowedAlways: .authorized
+        case .notDetermined: .notDetermined
+        case .denied: .denied
+        case .restricted: .restricted
+        @unknown default: .restricted
         }
     }
 
+    @MainActor
+    public static func request() async -> Bool {
+        if let pending { return await pending.value }
+        let current = state
+        guard current == .notDetermined else { return current == .authorized }
+        let task = Task { await BluetoothAccessRequest().request() }
+        pending = task
+        defer { pending = nil }
+        return await task.value
+    }
+
+    @MainActor
+    public static func openSettings() -> Bool {
+        guard let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Bluetooth") else {
+            return false
+        }
+        return NSWorkspace.shared.open(url)
+    }
+}
+
+/// Paired Bluetooth audio device discovery and connect/disconnect control.
+enum BluetoothAudioControl {
     static func isAudioDevice(deviceClassMajor: BluetoothDeviceClassMajor, name: String?) -> Bool {
         deviceClassMajor == 4
             || (name ?? "").localizedCaseInsensitiveContains("AirPods")

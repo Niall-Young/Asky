@@ -39,6 +39,54 @@ private enum PluginLauncherRegression {
         NSApp.run()
     }
 
+    private final class PermissionDialogs: AppDialogPresenting {
+        var response = NSApplication.ModalResponse.alertFirstButtonReturn
+        var buttonCounts: [Int] = []
+        func present(_ alert: NSAlert, for owner: NSWindow?) async -> NSApplication.ModalResponse {
+            buttonCounts.append(alert.buttons.count)
+            return response
+        }
+        func dismiss(_ alert: NSAlert) {}
+    }
+
+    static func checkBluetoothEnabling(_ app: AppModel) async throws {
+        let previous = AppDialog.presenter
+        let dialogs = PermissionDialogs()
+        AppDialog.presenter = dialogs
+        defer { AppDialog.presenter = previous }
+
+        var enables = 0
+        for id: SystemActionID in [.darkMode, .bluetoothHeadphones] {
+            app.setSystemActionVisible(id, false) { enables += 1 }
+            try require(!app.preferences.isSystemActionEnabled(id), "Disabling must hide the action")
+            for _ in 0..<2 { app.setSystemActionVisible(id, true) { enables += 1 } }
+            try require(app.preferences.isSystemActionEnabled(id), "Enabling must show the action")
+        }
+        try require(enables == 1, "Only an explicit Bluetooth off-to-on transition should request access")
+
+        var requests = 0
+        var settingsOpened = 0
+        func check(_ state: PermissionState, grant: Bool = false) async -> Bool {
+            await BluetoothActionAuthorization.ensureAccess(
+                state: state,
+                request: { requests += 1; return grant },
+                openSettings: { settingsOpened += 1; return true }
+            )
+        }
+        let authorized = await check(.authorized)
+        let granted = await check(.notDetermined, grant: true)
+        let refused = await check(.notDetermined)
+        try require(authorized && granted && !refused && requests == 2 && dialogs.buttonCounts.isEmpty,
+                    "A first decision belongs to the system, with no second dialog")
+        let denied = await check(.denied)
+        dialogs.response = .alertSecondButtonReturn
+        let cancelled = await check(.denied)
+        let restricted = await check(.restricted)
+        try require(!denied && !cancelled && !restricted && requests == 2 && settingsOpened == 1
+                    && dialogs.buttonCounts == [2, 2, 1], "Only confirmed recovery can open Bluetooth settings")
+        print("Bluetooth visibility, authorization and recovery passed")
+    }
+
     static func checkSystemActionSearch() async throws {
         let root = FileManager.default.temporaryDirectory.appending(path: "Asky-action-search-\(UUID())")
         defer { try? FileManager.default.removeItem(at: root) }
@@ -53,6 +101,7 @@ private enum PluginLauncherRegression {
         try await app.tools.plugins.install(localDirectory: source.path)
         await app.tools.plugins.setEnabled(SystemPlugin.systemActions.id, true)
         try await until { app.systemPlugins.active(.systemActions) }
+        try await checkBluetoothEnabling(app)
         let id = SystemActionID.lockScreen.rawValue
         app.preferences.systemActionAliases[id] = "myLock"
         for query in ["MYLOCK", "mylo", "锁定屏幕", "锁屏", "sp", "sys"] {

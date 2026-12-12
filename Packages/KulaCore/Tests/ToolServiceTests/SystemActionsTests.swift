@@ -1,3 +1,4 @@
+import CoreBluetooth
 import Foundation
 import IOKit.pwr_mgt
 import os
@@ -386,6 +387,13 @@ struct SystemActionsTests {
         #expect(!awakeController.isActive)
         #expect(releasedIDs.withLock { $0 } == [99])
         #expect(cleaningStopped.withLock { $0 } == true)
+    }
+
+    @Test func bluetoothAuthorizationDistinguishesFirstRequestFromDenial() {
+        #expect(BluetoothPermission.permissionState(for: .notDetermined) == .notDetermined)
+        #expect(BluetoothPermission.permissionState(for: .allowedAlways) == .authorized)
+        #expect(BluetoothPermission.permissionState(for: .denied) == .denied)
+        #expect(BluetoothPermission.permissionState(for: .restricted) == .restricted)
     }
 
     @Test func bluetoothSearchNeverRequestsAccessOrReadsDevicesWithoutPermission() async {

@@ -2,6 +2,44 @@ import AppKit
 import Contracts
 import ToolService
 
+@MainActor
+enum BluetoothActionAuthorization {
+    @discardableResult
+    static func ensureAccess(
+        state: PermissionState = BluetoothPermission.state,
+        request: @MainActor () async -> Bool = BluetoothPermission.request,
+        openSettings: @MainActor () -> Bool = BluetoothPermission.openSettings
+    ) async -> Bool {
+        switch state {
+        case .authorized: return true
+        case .notDetermined: return await request()
+        case .denied, .restricted: break
+        default: return false
+        }
+
+        let alert = AppDialog.make()
+        alert.messageText = CoreLocalization.text("需要蓝牙权限")
+        alert.informativeText = L10n.text(state.rawValue)
+        guard state == .denied else {
+            alert.addButton(withTitle: L10n.text("好"))
+            await AppDialog.present(alert)
+            return false
+        }
+        alert.addButton(withTitle: L10n.text("打开系统设置"))
+        alert.addButton(withTitle: L10n.text("取消")).keyEquivalent = "\u{1b}"
+        guard await AppDialog.present(alert) == .alertFirstButtonReturn else { return false }
+        if !openSettings() {
+            let error = AppDialog.make()
+            error.messageText = CoreLocalization.format(
+                "无法打开系统设置。请手动进入系统设置 › 隐私与安全性 › %@。", "Bluetooth"
+            )
+            error.addButton(withTitle: L10n.text("好"))
+            await AppDialog.present(error)
+        }
+        return false
+    }
+}
+
 struct SystemActionsLauncherDomain: LauncherDomainHandler {
     func rootSearchResults(for trimmedQuery: String, pinyinQuery: [UInt8]?, in model: LauncherModel) -> [SearchResult] {
         model.matchSystemActions(for: trimmedQuery)
@@ -135,6 +173,9 @@ extension LauncherModel {
             if action.hidesLauncherBeforeExecution {
                 self?.onHide()
                 try? await Task.sleep(for: .milliseconds(80))
+            }
+            if action.id == .bluetoothHeadphones {
+                guard await BluetoothActionAuthorization.ensureAccess() else { return }
             }
             do {
                 guard let app = self?.app, app.systemPlugins.active(.systemActions),

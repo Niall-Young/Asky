@@ -61,7 +61,10 @@ public struct SystemActionsEnvironment: Sendable {
             globalStringPreference: { SystemActionCommandRunner.globalStringPreference($0) },
             isLowPowerModeEnabled: { ProcessInfo.processInfo.isLowPowerModeEnabled },
             inputMuted: { SystemAudioProbe.inputMuted() },
-            bluetoothAccess: { await BluetoothAudioControl.hasAccess(requestIfNeeded: $0) },
+            bluetoothAccess: { requestIfNeeded in
+                if requestIfNeeded { return await BluetoothPermission.request() }
+                return BluetoothPermission.state == .authorized
+            },
             probeBluetooth: { BluetoothAudioControl.probe() },
             setBluetoothConnected: { try BluetoothAudioControl.setConnected($0) },
             probeDisplayFeature: { id in

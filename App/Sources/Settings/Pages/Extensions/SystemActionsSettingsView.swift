@@ -110,6 +110,22 @@ struct SystemActionsSettingsView: View {
     }
 }
 
+extension AppModel {
+    func setSystemActionVisible(
+        _ id: SystemActionID, _ visible: Bool,
+        onBluetoothEnabled: @MainActor () -> Void = {
+            Task { await BluetoothActionAuthorization.ensureAccess() }
+        }
+    ) {
+        guard visible else {
+            preferences.disabledSystemActions.insert(id.rawValue)
+            return
+        }
+        guard preferences.disabledSystemActions.remove(id.rawValue) != nil else { return }
+        if id == .bluetoothHeadphones { onBluetoothEnabled() }
+    }
+}
+
 struct SystemActionSettingsRow: View {
     @Bindable var app: AppModel
     let action: SystemAction
@@ -122,10 +138,7 @@ struct SystemActionSettingsRow: View {
         HStack(spacing: 10) {
             Toggle(L10n.text(action.titleKey, table: .systemActions), isOn: Binding(
                 get: { isEnabled },
-                set: { visible in
-                    if visible { app.preferences.disabledSystemActions.remove(action.id.rawValue) }
-                    else { app.preferences.disabledSystemActions.insert(action.id.rawValue) }
-                }
+                set: { app.setSystemActionVisible(action.id, $0) }
             ))
             .toggleStyle(.checkbox)
             .labelsHidden()
