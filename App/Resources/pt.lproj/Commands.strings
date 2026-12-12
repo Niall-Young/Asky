@@ -3,7 +3,7 @@
 "刷新快捷指令" = "Atualizar Atalhos";
 "暂无快捷指令" = "Nenhum atalho";
 "请选择" = "Escolher";
-"不能包含空格，不区分大小写。" = "Sem espaços. Não diferencia maiúsculas de minúsculas.";
+"不能包含空格，不区分大小写。" = "Sem espaços. Ignora maiúsculas.";
 "选择应用…" = "Escolher Aplicativo…";
 "未找到匹配的指令" = "Nenhum comando correspondente";
 "未找到匹配的别名" = "Nenhum apelido correspondente";

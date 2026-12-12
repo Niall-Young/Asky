@@ -590,11 +590,13 @@ private struct QuicklinkPlaceholderChip: View {
 
     var body: some View {
         Button(action: action) {
-            Text(token)
+            Text(verbatim: token)
                 .font(.system(size: 11.5, design: .monospaced))
                 .foregroundStyle(ThemeColor.kTextSubtle)
-                .padding(.horizontal, 7)
-                .padding(.vertical, 3)
+                .lineLimit(1)
+                .fixedSize()
+                .padding(.horizontal, 8)
+                .frame(maxWidth: .infinity, minHeight: 24)
                 .background(
                     hovered ? ThemeColor.kInteractionHover.color(for: scheme) : SolidWindowPalette.settingsButtonBackground(scheme),
                     in: RoundedRectangle(cornerRadius: 6, style: .continuous)
@@ -669,43 +671,37 @@ private struct QuicklinkEditor: View {
             VStack(alignment: .leading, spacing: 10) {
                 SettingsDialogCard {
                     SettingsDialogCardRow {
-                        SettingsTextField(
+                        quicklinkField(
                             loc("名称"),
                             text: $draft.name,
-                            prompt: Text(verbatim: cmdLoc("例如：Linear 搜索、项目目录"))
+                            prompt: cmdLoc("例如：Linear 搜索、项目目录")
                         )
-                        .onSubmit(save)
                     }
                     SettingsDialogCardDivider()
                     SettingsDialogCardRow {
                         VStack(alignment: .leading, spacing: 8) {
-                            SettingsTextField(
+                            quicklinkField(
                                 cmdLoc("链接或路径"),
                                 text: $draft.template,
-                                prompt: Text(verbatim: "https://example.com/search?q={query}")
+                                prompt: "https://example.com/?q={query}",
+                                choosePath: chooseLocalTarget
                             )
-                            .onSubmit(save)
                             HStack(spacing: 6) {
                                 ForEach(Quicklink.supportedPlaceholders, id: \.self) { token in
                                     QuicklinkPlaceholderChip(token: token) {
                                         draft.template += token
                                     }
                                 }
-                                Spacer(minLength: 0)
-                                SettingsButton(cmdLoc("选择路径…")) {
-                                    chooseLocalTarget()
-                                }
                             }
                         }
                     }
                     SettingsDialogCardDivider()
                     SettingsDialogCardRow {
-                        SettingsTextField(
+                        quicklinkField(
                             cmdLoc("关键词（可选）"),
                             text: $draft.keyword,
-                            prompt: Text(verbatim: cmdLoc("不能包含空格，不区分大小写。"))
+                            prompt: cmdLoc("不能包含空格，不区分大小写。")
                         )
-                        .onSubmit(save)
                     }
                     SettingsDialogCardDivider()
                     SettingsDialogCardRow {
@@ -736,6 +732,27 @@ private struct QuicklinkEditor: View {
             }
         }
         .labeledContentStyle(SettingsLabelStyle())
+    }
+
+    private func quicklinkField(
+        _ title: String, text: Binding<String>, prompt: String, choosePath: (() -> Void)? = nil
+    ) -> some View {
+        let spacing: CGFloat = 8
+        return HStack(spacing: spacing) {
+            Text(title)
+                .fixedSize(horizontal: true, vertical: false)
+            Spacer(minLength: 0)
+            HStack(spacing: spacing) {
+                SettingsInputField(title, text: text, prompt: Text(verbatim: prompt))
+                    .onSubmit(save)
+                if let choosePath {
+                    SettingsButton("", systemImage: "folder", action: choosePath)
+                        .help(cmdLoc("选择路径…"))
+                        .accessibilityLabel(cmdLoc("选择路径…"))
+                }
+            }
+            .frame(maxWidth: SettingsMetrics.standardInputWidth + spacing + SettingsMetrics.controlHeight)
+        }
     }
 
     private func chooseLocalTarget() {

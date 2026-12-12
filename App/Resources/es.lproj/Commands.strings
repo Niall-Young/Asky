@@ -3,7 +3,7 @@
 "刷新快捷指令" = "Actualizar atajos";
 "暂无快捷指令" = "Sin atajos";
 "请选择" = "Elegir";
-"不能包含空格，不区分大小写。" = "Sin espacios. No distingue mayúsculas ni minúsculas.";
+"不能包含空格，不区分大小写。" = "Sin espacios. Ignora mayúsculas.";
 "选择应用…" = "Elegir app…";
 "未找到匹配的指令" = "No hay comandos coincidentes";
 "未找到匹配的别名" = "No se encontraron alias coincidentes";
@@ -16,7 +16,7 @@
 "未找到匹配的快速链接" = "No se encontraron enlaces rápidos";
 "暂无自定义快速链接" = "Aún no hay enlaces rápidos personalizados";
 "添加快速链接" = "Añadir enlace rápido";
-"例如：Linear 搜索、项目目录" = "p. ej. Búsqueda en Linear, Carpeta de proyectos";
+"例如：Linear 搜索、项目目录" = "p. ej. Buscar en Linear, Proyectos";
 "链接或路径" = "Enlace o ruta";
 "选择路径…" = "Elegir ruta…";
 "关键词（可选）" = "Palabra clave (opcional)";
