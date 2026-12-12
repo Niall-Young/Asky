@@ -5007,7 +5007,6 @@ extension ReasoningEffort {
 }
 
 extension ModelProfile {
-    var menuTitle: String { configuration.modelName + " · " + providerDisplayName }
     var currentEffort: ReasoningEffort? { configuration.resolvedEffort(configuration.reasoningEffort) }
 
     @MainActor var providerIcon: NSImage {
@@ -5033,7 +5032,7 @@ private struct ComposerModelLabel: View {
                 .frame(width: 16, height: 16)
                 .accessibilityHidden(true)
             if expanded {
-                Text(profile.configuration.modelName)
+                Text(profile.menuTitle)
                     .truncationMode(.middle)
             }
             if let effort {
@@ -5069,7 +5068,7 @@ private struct ComposerModelChoice: View {
             if canSwitch, let showModels {
                 Button(action: showModels) { label }
                     .buttonStyle(SettingsChoiceTriggerButtonStyle())
-                    .accessibilityValue(active.menuTitle)
+                    .accessibilityValue(active.menuDetails)
             } else if canSwitch {
                 SettingsChoice(
                     selection: Binding(get: { active.id }, set: { id in
@@ -5078,14 +5077,15 @@ private struct ComposerModelChoice: View {
                     options: catalog.profiles.map { ($0.id, $0.menuTitle) },
                     images: Dictionary(catalog.profiles.map { ($0.id, $0.providerIcon) }, uniquingKeysWith: { first, _ in first }),
                     searchable: true,
+                    searchKeywords: Dictionary(catalog.profiles.map { ($0.id, $0.menuDetails) }, uniquingKeysWith: { first, _ in first }),
                     triggerLabel: AnyView(label)
                 )
             } else {
                 label.accessibilityElement(children: .ignore)
-                    .accessibilityValue(active.menuTitle)
+                    .accessibilityValue(active.menuDetails)
             }
         }
-        .help(active.menuTitle)
+        .help(active.menuDetails)
         .accessibilityLabel(NSLocalizedString("模型", comment: ""))
     }
 }
@@ -5108,9 +5108,9 @@ struct ReasoningEffortPicker: View {
                 .actionArrowCursor()
                 .opacity(isHiddenForOverlay ? 0 : 1)
                 .allowsHitTesting(!isHiddenForOverlay)
-                .help(active.menuTitle)
+                .help(active.menuDetails)
                 .accessibilityLabel(NSLocalizedString("思考强度", comment: ""))
-                .accessibilityValue(active.menuTitle + " · " + effort.localizedTitle)
+                .accessibilityValue(active.menuDetails + " · " + effort.localizedTitle)
                 .anchorPreference(key: ReasoningEffortMenuAnchorKey.self, value: .bounds) { $0 }
                 .accessibilityIdentifier("reasoning-effort-trigger")
             } else {
@@ -5837,7 +5837,8 @@ final class ComposerModelMenu {
         let menu = SettingsChoiceOverlayModel(
             id: menuID,
             options: profiles.enumerated().map { index, profile in
-                SettingsChoiceOption(id: index, title: profile.menuTitle, image: profile.providerIcon)
+                SettingsChoiceOption(id: index, title: profile.menuTitle, image: profile.providerIcon,
+                                     searchKeywords: profile.menuDetails)
             },
             selectedIndex: selected, triggerRect: trigger, containerSize: containerSize,
             topInset: 0, searchable: true,

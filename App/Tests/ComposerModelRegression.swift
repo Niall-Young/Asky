@@ -25,6 +25,28 @@ enum ComposerModelRegression {
         let glm = profiles.first { $0.provider == "glm" }!
         let fixed = profiles.first { $0.provider == "openai" }!
         let deepSeek = profiles.filter { $0.provider == "deepseek" }
+        precondition(glm.menuTitle == "GLM 5.3 Flash")
+        precondition(deepSeek.map(\.menuTitle) == ["DeepSeek Flash", "DeepSeek V4 Pro"])
+        precondition(profiles.first { $0.configuration.modelName == "MiniMax-M3.1-Flash" }?.menuTitle == "MiniMax 3.1 Flash")
+        precondition(Set(profiles.map(\.menuTitle)).count == profiles.count)
+        var localProfile = glm
+        localProfile.configuration.localProvider = .opencode
+        localProfile.configuration.modelName = "anthropic/claude-opus-5.6"
+        precondition(localProfile.menuTitle == "Opus 5.6")
+        localProfile.configuration.modelName = "vendor/unknown-model"
+        precondition(localProfile.menuTitle == "vendor/unknown-model")
+        localProfile.configuration.localProvider = .claude
+        localProfile.configuration.modelName = "claude-opus-5-5"
+        precondition(localProfile.menuTitle == "Opus 5.5")
+        localProfile.configuration.modelName = "claude-sonnet-4-5-20250929"
+        precondition(localProfile.menuTitle == "Sonnet 4.5 20250929")
+        localProfile.configuration.localProvider = .codex
+        localProfile.configuration.modelName = "gpt-5.6-luna"
+        precondition(localProfile.menuTitle == "GPT 5.6 Luna")
+        precondition(localProfile.menuDetails == "gpt-5.6-luna · Codex")
+        localProfile.configuration.localProvider = nil
+        localProfile.provider = "custom"
+        precondition(localProfile.menuTitle == "gpt-5.6-luna")
         let choices = [glm] + deepSeek + [fixed]
         app.modelProfileCatalog = ModelProfileCatalog(profiles: choices, activeID: glm.id)
         let icons = ModelProviderPreset.all.map(\.id) + LocalAIProvider.allCases.map(\.rawValue)
@@ -97,6 +119,10 @@ enum ComposerModelRegression {
         precondition(!hasSearchField(host))
         let menu = try await openModels()
         precondition(menu.selectedIndex == 0 && menu.searchable && menu.options.allSatisfy { $0.image != nil })
+        menu.searchQuery = "openai"
+        precondition(menu.filteredOptions.map(\.title) == [fixed.menuTitle])
+        menu.searchQuery = "glm-5.3-flash"
+        precondition(menu.filteredOptions.map(\.title) == [glm.menuTitle])
         menu.searchQuery = "deepseek"
         precondition(menu.filteredOptions.map(\.title) == deepSeek.map(\.menuTitle))
         press(53)

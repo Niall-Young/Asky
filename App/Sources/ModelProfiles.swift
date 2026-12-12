@@ -24,6 +24,46 @@ struct ModelProfile: Identifiable, Hashable, Codable, Sendable {
         ).provider
     }
 
+    /// Only the composer shortens model IDs. Keep routing, settings and custom names intact.
+    var menuTitle: String {
+        let id = configuration.modelName
+        guard configuration.localProvider != nil || resolvedProviderID != "custom" else { return id }
+        // OpenCode routes models as provider/model. Only shorten recognized families.
+        let model = configuration.localProvider == .opencode ? String(id.split(separator: "/").last ?? "") : id
+        var parts = model.split(whereSeparator: { $0 == "-" || $0 == " " }).map(String.init)
+        guard let first = parts.first?.lowercased() else { return id }
+        if first == "claude", parts.count > 1 { parts.removeFirst() }
+        let family = parts.removeFirst().lowercased()
+        let name: String
+        switch family {
+        case "opus", "sonnet", "haiku":
+            name = family.capitalized
+            // Claude IDs use both 5-5 and 5.5 for versions. Leave date suffixes separate.
+            if parts.count >= 2, parts[0].count == 1, parts[1].count <= 2,
+               Int(parts[0]) != nil, Int(parts[1]) != nil {
+                let minor = parts.remove(at: 1)
+                parts[0] += "." + minor
+            }
+        case "gpt": name = "GPT"
+        case "glm": name = "GLM"
+        case "deepseek": name = "DeepSeek"
+        case "minimax":
+            name = "MiniMax"
+            if let version = parts.first, version.lowercased().hasPrefix("m"),
+               version.dropFirst().first?.isNumber == true {
+                parts[0] = String(version.dropFirst())
+            }
+        case "kimi": name = "Kimi"
+        case "qwen": name = "Qwen"
+        default:
+            guard family.hasPrefix("qwen"), family.dropFirst(4).first?.isNumber == true else { return id }
+            name = "Qwen " + family.dropFirst(4)
+        }
+        return ([name] + parts.map { $0.capitalized }).joined(separator: " ")
+    }
+
+    var menuDetails: String { configuration.modelName + " · " + providerDisplayName }
+
     var providerDisplayName: String {
         if let local = configuration.localProvider { return local.title }
         if let preset = ModelProviderPreset.find(resolvedProviderID) {
