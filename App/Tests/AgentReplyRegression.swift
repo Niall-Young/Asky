@@ -1096,6 +1096,11 @@ enum AgentReplyRegression {
 
     static func composerIMELineWrapRegression(app: AppModel) async throws {
         let model = AgentModel(app: app)
+        // Include the model picker so the inline field is narrower than the expanded row.
+        let preset = ModelProviderPreset.all.first { $0.id == "glm" }!
+        let profile = ModelProfile(provider: preset.id, configuration: ModelConfiguration(
+            baseURL: URL(string: preset.baseURL)!, modelName: preset.models[0], credentialRef: "test"))
+        app.modelProfileCatalog = ModelProfileCatalog(profiles: [profile], activeID: profile.id)
         let controller = AgentWindowController(model: model, presentation: WindowPresentation())
         controller.prewarmIfNeeded()
         guard let window = controller.window, !window.isVisible,
@@ -1180,10 +1185,36 @@ enum AgentReplyRegression {
         precondition(!editor.hasMarkedText() && model.draft == line1 + "中")
         assertInline("short commit")
 
+        // Confirm enough text to move the toolbar down, but still fit one full-width line.
+        compose("zhongwenshuru")
+        try await waitLayout()
+        assertInline("before expansion")
+        editor.insertText("中文输入", replacementRange: editor.markedRange())
+        for _ in 0..<40 {
+            try await Task.sleep(for: .milliseconds(10))
+            window.contentView?.layoutSubtreeIfNeeded()
+            precondition(abs(scroll.frame.height - singleLineHeight) < 1,
+                         "Expansion reserved an unused text row: \(scroll.frame)")
+        }
+        precondition(scroll.frame.width > singleLineFrame.width + 10 && abs(scroll.contentView.bounds.minX) < 1,
+                     "The toolbar must move below the text and clear horizontal scrolling")
+        let expandedWidth = container.containerSize.width
+        layout.ensureLayout(for: container)
+        precondition(layout.usedRect(for: container).height <= singleLineHeight,
+                     "The expanded field must fit the committed text without clipping")
+        editor.insertText("啊", replacementRange: editor.selectedRange())
+        try await waitLayout()
+        precondition(abs(scroll.frame.height - singleLineHeight) < 1, "Next edit changed one-line height")
+
+        let longText = String(repeating: "文", count: Int(expandedWidth / glyphWidth) + 2)
+        editor.selectAll(nil)
+        editor.insertText(line1, replacementRange: editor.selectedRange())
+        try await waitLayout()
+        assertInline("collapsed after expansion")
         compose("zhongwenshurushiyanhuihuanhang")
         try await waitLayout()
         assertInline("before long commit")
-        editor.insertText("中文输入试验会换行", replacementRange: editor.markedRange())
+        editor.insertText(String(longText.dropFirst(line1.count)), replacementRange: editor.markedRange())
         try await waitLayout()
         precondition(scroll.frame.height > singleLineHeight + 10 && abs(scroll.contentView.bounds.minX) < 1,
                      "Long committed text must wrap with no horizontal offset")

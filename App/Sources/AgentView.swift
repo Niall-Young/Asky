@@ -327,6 +327,7 @@ enum AgentLayout {
     static let emptyGreetingHeight: CGFloat = 34
     static let emptyGreetingGap: CGFloat = 24
     static let multilineComposerMinEditorHeight: CGFloat = 28
+    static let multilineComposerHorizontalPadding: CGFloat = 8
     static let multilineComposerTopPadding: CGFloat = 12
     static let multilineComposerEditorBottomPadding: CGFloat = 48
     static let linkedBubbleCornerRadius: CGFloat = 4
@@ -4815,6 +4816,7 @@ private struct Composer: View {
                 isFocused: $editorFocused,
                 isSingleLine: !isExpandedLayout,
                 isCompact: isCompact,
+                expandedWidth: composerWidth - 2 * AgentLayout.multilineComposerHorizontalPadding,
                 resetRevision: model.composerResetRevision,
                 focusRevision: model.quoteFocusRevision,
                 pendingTextInsertions: model.pendingTextInsertions,
@@ -4842,8 +4844,8 @@ private struct Composer: View {
             )
             .environment(\.chatSelectionColor, model.brandColor.tint)
             .frame(height: activeEditorHeight)
-            .padding(.leading, isExpandedLayout ? 8 : AgentLayout.composerToolbarInset + AgentLayout.composerButtonSize)
-            .padding(.trailing, isExpandedLayout ? 8 : AgentLayout.composerToolbarInset + trailingControlsWidth)
+            .padding(.leading, isExpandedLayout ? AgentLayout.multilineComposerHorizontalPadding : AgentLayout.composerToolbarInset + AgentLayout.composerButtonSize)
+            .padding(.trailing, isExpandedLayout ? AgentLayout.multilineComposerHorizontalPadding : AgentLayout.composerToolbarInset + trailingControlsWidth)
             .padding(.bottom, isExpandedLayout ? AgentLayout.multilineComposerEditorBottomPadding : AgentLayout.composerToolbarInset)
 
             HStack(spacing: 8) {

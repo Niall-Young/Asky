@@ -278,6 +278,18 @@ private final class ComposerTextView: NSTextView {
         return ceil(rect.width)
     }
 
+    // The viewport animates from the narrow inline field to the full row. Use the
+    // destination width throughout so temporary wraps never add a blank line.
+    func layoutForExpandedWidth(_ width: CGFloat, in scroll: NSScrollView) {
+        guard let container = textContainer else { return }
+        let scrollerWidth = max(0, scroll.bounds.width - scroll.contentSize.width)
+        let textWidth = max(1, width - scrollerWidth - 2 * textContainerInset.width)
+        if container.widthTracksTextView { container.widthTracksTextView = false }
+        if abs(container.containerSize.width - textWidth) > 0.5 {
+            container.containerSize.width = textWidth
+        }
+    }
+
     // Keep the toolbar and text inset fixed while an IME spelling temporarily
     // overflows. If the spelling itself cannot fit, let it wrap normally.
     func fitSingleLineComposition(width: CGFloat, hasNewline: Bool, in scroll: NSScrollView) -> Bool {
@@ -905,6 +917,7 @@ struct ComposerTextEditor: NSViewRepresentable {
     @Binding var isFocused: Bool
     var isSingleLine = true
     var isCompact = false
+    var expandedWidth: CGFloat?
     var resetRevision: Int
     var focusRevision: Int = 0
     var pendingTextInsertions: [ComposerPlainTextInsertion] = []
@@ -1069,7 +1082,14 @@ struct ComposerTextEditor: NSViewRepresentable {
         private func syncLayoutMetrics(for editor: ComposerTextView, in scroll: NSScrollView) {
             let width = editor.singleLineContentWidth()
             let hasNewline = editor.containsNewline()
-            if editor.fitSingleLineComposition(width: width, hasNewline: hasNewline, in: scroll) { return }
+            if !parent.isSingleLine, let expandedWidth = parent.expandedWidth {
+                editor.layoutForExpandedWidth(expandedWidth, in: scroll)
+            } else {
+                if let container = editor.textContainer, !container.widthTracksTextView {
+                    container.widthTracksTextView = true
+                }
+                if editor.fitSingleLineComposition(width: width, hasNewline: hasNewline, in: scroll) { return }
+            }
             guard abs(width - lastSingleLineWidth) > 0.5 || hasNewline != lastHasNewline else { return }
             lastSingleLineWidth = width
             lastHasNewline = hasNewline
@@ -1120,6 +1140,9 @@ struct ComposerTextEditor: NSViewRepresentable {
             if scrollerChanged {
                 scroll.hasVerticalScroller = needsScroll
                 scroll.tile()
+                if let width = parent.expandedWidth {
+                    editor.layoutForExpandedWidth(width, in: scroll)
+                }
             }
             if needsScroll {
                 if editor.frame.height < natural {
