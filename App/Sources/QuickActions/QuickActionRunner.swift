@@ -7,12 +7,14 @@ import ToolService
 import Translation
 
 @MainActor @Observable
-final class QuickActionRunner: NSObject, NSWindowDelegate {
+final class QuickActionRunner {
     private var task: Task<Void, Never>?
-    private var panel: NSPanel?
+    private var panel: SurfacePanel?
+    private let outsideClick = OutsideClickDismissal()
+    private var anchor = NSRect.zero
     private weak var app: AppModel?
     private var selection: ClipboardPasteTarget.Selection?
-    private var action = QuickAction()
+    private(set) var action = QuickAction()
     private(set) var result = ""
     private(set) var message = ""
     private(set) var running = false
@@ -24,20 +26,31 @@ final class QuickActionRunner: NSObject, NSWindowDelegate {
         dismiss()
         self.app = app
         self.action = action
-        do {
-            let snapshot = try target.captureSelection()
-            guard snapshot.text.utf8.count <= 32_768 else {
-                return fail(L10n.text("选中文本超过 32 KB，请缩短后重试", table: .quickActions))
+        anchor = NSRect(origin: NSEvent.mouseLocation, size: .zero)
+        task = Task {
+            guard !Task.isCancelled else { return }
+            do {
+                let snapshot = try await target.captureSelection()
+                guard !Task.isCancelled else { return }
+                if let bounds = snapshot.screenBounds, !bounds.isEmpty,
+                   NSScreen.screens.contains(where: { $0.frame.intersects(bounds) }) {
+                    anchor = bounds
+                }
+                guard snapshot.text.utf8.count <= 32_768 else {
+                    return fail(L10n.text("选中文本超过 32 KB，请缩短后重试", table: .quickActions))
+                }
+                guard !snapshot.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+                    return fail(L10n.text("未读取到选中文本", table: .quickActions))
+                }
+                selection = snapshot
+                generate(replace: action.replacesSelection)
+            } catch {
+                guard !Task.isCancelled else { return }
+                if case ClipboardPasteTarget.SelectionError.accessibilityRequired = error {
+                    return fail(L10n.text("需要辅助功能权限"), recovery: .permissions)
+                }
+                fail(L10n.text("未读取到选中文本", table: .quickActions))
             }
-            guard !snapshot.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
-                return fail(L10n.text("未读取到选中文本", table: .quickActions))
-            }
-            selection = snapshot
-            generate(replace: action.replacesSelection)
-        } catch ClipboardPasteTarget.SelectionError.accessibilityRequired {
-            fail(L10n.text("需要辅助功能权限"), recovery: .permissions)
-        } catch {
-            fail(L10n.text("未读取到选中文本", table: .quickActions))
         }
     }
 
@@ -101,8 +114,8 @@ final class QuickActionRunner: NSObject, NSWindowDelegate {
                 }
                 result = output
                 running = false
-                canReplace = action.preset != .summarize
-                if replace { replaceSelection() }
+                canReplace = action.preset != .summarize && selection.canReplace
+                if replace && canReplace { replaceSelection() }
             } catch {
                 guard !Task.isCancelled else { return }
                 fail(NativeModelError.userMessage(for: error), recovery: .model)
@@ -134,8 +147,8 @@ final class QuickActionRunner: NSObject, NSWindowDelegate {
     func dismiss() {
         task?.cancel()
         task = nil
-        panel?.orderOut(nil)
-        panel?.contentView = nil
+        outsideClick.hide()
+        panel?.remove()
         panel = nil
         selection = nil
         action = QuickAction()
@@ -144,10 +157,6 @@ final class QuickActionRunner: NSObject, NSWindowDelegate {
         result = ""
         message = ""
         recovery = nil
-    }
-
-    func windowWillClose(_ notification: Notification) {
-        if let closing = notification.object as? NSPanel, closing === panel { dismiss() }
     }
 
     private func fail(_ message: String, recovery: SettingsTab? = nil) {
@@ -160,21 +169,32 @@ final class QuickActionRunner: NSObject, NSWindowDelegate {
 
     private func present() {
         guard panel == nil else { return }
-        let panel = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 480, height: selection == nil ? 118 : 264),
-                            styleMask: [.titled, .closable, .nonactivatingPanel, .resizable],
-                            backing: .buffered, defer: false)
-        panel.title = action.title
-        panel.isReleasedWhenClosed = false
-        panel.becomesKeyOnlyIfNeeded = true
-        panel.hidesOnDeactivate = false
-        panel.level = .floating
-        panel.collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary]
-        panel.contentMinSize = NSSize(width: 400, height: 118)
-        panel.delegate = self
-        panel.contentView = NSHostingView(rootView: QuickActionResultView(runner: self))
-        panel.center()
+        let panel = SurfacePanel()
+        panel.animationBehavior = .none
+        panel.collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary, .transient]
+        let content = QuickActionContent(runner: self)
+        let size = SurfacePanel.fittingSize(of: content, maxWidth: 400)
+        panel.setSurface(content, size: size, cornerRadius: QuickActionBubble.radius)
         self.panel = panel
+        resize(to: size)
+        panel.contentView?.layoutSubtreeIfNeeded()
+        panel.displayIfNeeded()
         panel.orderFrontRegardless()
+        outsideClick.show(contains: { [weak panel] point in
+            panel?.frame.contains(point) == true
+        }, dismiss: { [weak self] in self?.dismiss() })
+    }
+
+    fileprivate func resize(to size: NSSize) {
+        let center = NSPoint(x: anchor.midX, y: anchor.midY)
+        guard let panel, let screen = NSScreen.screens.first(where: { $0.frame.contains(center) }) ?? NSScreen.main,
+              size.width > 0, size.height > 0 else { return }
+        let frame = QuickActionBubble.frame(size: size, anchor: anchor, visible: screen.visibleFrame)
+        if panel.frame != frame { panel.setFrame(frame, display: false) }
+        if let surface = panel.contentView {
+            WindowSurface.updateCorners(of: surface, radius: QuickActionBubble.radius, circular: true)
+        }
+        panel.invalidateShadow()
     }
 
     @available(macOS 26, *)
@@ -192,44 +212,13 @@ final class QuickActionRunner: NSObject, NSWindowDelegate {
     private enum SelectionFailure: Error { case language }
 }
 
-private struct QuickActionResultView: View {
+private struct QuickActionContent: View {
     let runner: QuickActionRunner
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 10) {
-                    if !runner.result.isEmpty {
-                        Text(verbatim: runner.result).textSelection(.enabled)
-                            .font(.system(size: 15)).lineSpacing(4)
-                    }
-                    if !runner.message.isEmpty {
-                        Text(runner.message).foregroundStyle(ThemeColor.kTextSubtle)
-                    }
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-            }
-            Divider()
-            HStack {
-                if runner.running {
-                    ProgressView().controlSize(.small)
-                } else if runner.canRetry {
-                    SettingsButton(L10n.text("重试")) { runner.generate() }
-                }
-                Spacer()
-                if runner.recovery != nil {
-                    SettingsButton(L10n.text("打开设置")) { runner.openSettings() }
-                }
-                if !runner.running && !runner.result.isEmpty {
-                    SettingsButton(L10n.text("复制"), isProminent: !runner.canReplace) { runner.copy() }
-                    if runner.canReplace {
-                        SettingsButton(L10n.text("替换", table: .quickActions), isProminent: true) { runner.replaceSelection() }
-                    }
-                } else {
-                    SettingsButton(L10n.text(runner.running ? "取消" : "关闭")) { runner.dismiss() }
-                }
-            }
-        }
-        .padding(16)
+        QuickActionBubble(runner: runner, action: runner.action, result: runner.result, message: runner.message,
+                          running: runner.running, retry: runner.canRetry, settings: runner.recovery != nil,
+                          replace: runner.canReplace)
+            .onGeometryChange(for: CGSize.self) { $0.size } action: { runner.resize(to: $0) }
     }
 }

@@ -79,6 +79,18 @@ public enum ClipboardAccess {
         return PasteboardSnapshot(items: captured)
     }
 
+    /// Do not initiate a temporary copy if a promised or oversized type would be lost.
+    static func isComplete(_ snapshot: PasteboardSnapshot, on board: NSPasteboard) -> Bool {
+        guard let items = board.pasteboardItems else {
+            return snapshot.isEmpty && board.types?.isEmpty != false
+        }
+        if snapshot.isEmpty, items.count == 1, items[0].types == [historyRestoreType] { return true }
+        guard items.count == snapshot.items.count else { return false }
+        return zip(items, snapshot.items).allSatisfy { item, saved in
+            item.types.allSatisfy { $0 == historyRestoreType || saved[$0.rawValue] != nil }
+        }
+    }
+
     /// Restores a captured pasteboard snapshot while tagging it so ClipboardMonitor ignores the restore.
     @discardableResult
     public static func restorePasteboardSnapshot(_ snapshot: PasteboardSnapshot, to pasteboard: NSPasteboard = .general) -> Bool {
@@ -198,6 +210,7 @@ public enum ClipboardAccess {
         public let restoredFromHistory: Bool
     }
 
+    public static var isCopyingSelection: Bool { WeChatSelection.copying }
     public static var changeCount: Int { NSPasteboard.general.changeCount }
 
     private static let excludedTypes = ["org.nspasteboard.ConcealedType", "org.nspasteboard.TransientType",

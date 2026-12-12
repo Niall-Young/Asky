@@ -38,7 +38,7 @@ Asky 是使用 SwiftUI 与 AppKit 构建的 macOS 原生效率入口。搜索与
 - **剪贴板历史与快速预览**：记录纯文本、图片与文件，支持本地图片 OCR 检索、快捷类型筛选（`txt` / `img` / `file` / `vid` / `src`）、颜色预览、自动粘贴与拖拽；选中图片、视频、PDF、DOCX、RTF、Markdown 或源码文件后按 `⌃Space` 即可快速预览。
 - **计算、换算与取色**：在同一输入框内完成数学计算、单位/汇率/时区换算、计算历史回看与屏幕取色。
 - **Swift 原生 AI 助手**：支持兼容 OpenAI 的模型服务、免 Key 联网检索与本地 Markdown 记忆；支持文件/图片/PDF（含扫描件 OCR）附件、网页链接预览卡、AI 生成文件卡片、原生交互表单，以及日历、提醒事项、备忘录、通讯录、地图与短信草稿等系统能力集成。
-- **快速操作** 在「设置 › 智能 › 快速操作」添加自定义提示词、别名和全局快捷键。选中文字后，从启动器或快捷键执行修正语法、改写、翻译、总结或自定义操作。可预览或替换原文，总结始终预览。
+- **快速操作** 在「设置 › 智能 › 快速操作」添加自定义提示词、别名和全局快捷键。选中文字后，从启动器或快捷键执行修正语法、改写、翻译、总结或自定义操作。结果可在选区附近的气泡中预览，也可直接替换原文。总结或无法安全替换时只提供预览和复制。
 - **原生体验与隐私**：原生 SwiftUI / AppKit 交互，适配系统外观、减少动态效果与 macOS 26+ 液态玻璃，支持自定义品牌色、8 种界面语言与配置导入导出备份；不向作者服务器上传用户数据，API Key 存于系统钥匙串（详见[隐私政策](PRIVACY.md)）。
 
 ### 插件与生态
@@ -92,7 +92,7 @@ brew install --cask niall-young/asky/asky
 | 剪贴板历史 | `⌃⇧C`；`Return` 粘贴，`⌥Return` 粘贴并保持开启，`⌘Return` 仅复制 |
 | 文本片段（需启用插件） | 输入 `sn` 后按空格，`⌘N` 新建，`⌘E` 编辑，`⌘↵` 保存，`⌘K` 查看更多操作 |
 | AI 对话 | `⌃⇧A` |
-| 快速操作 | 选中文字后搜索操作名称或别名。跨应用需要辅助功能权限。macOS 26 及以上可用已安装的 Apple 翻译语言包在本机翻译，其余 AI 操作将选区和提示词发送给指定模型 |
+| 快速操作 | 选中文字后搜索操作名称或别名。跨应用需要辅助功能权限。微信无法直接提供选区时，Asky 会尝试用微信的「复制」读取文字，再恢复剪贴板。macOS 26 及以上可用已安装的 Apple 翻译语言包在本机翻译，其余 AI 操作将选区和提示词发送给指定模型 |
 | 搜索窗口 | `⌃⇧W` 或输入 `sw`，可搜到已打开的 Asky AI 和设置窗口，包括已最小化的窗口。按 `⇧←` `⇧→` 跨屏移动 |
 | 搜索应用菜单 | 输入 `menu` |
 | 多窗口场景（需启用窗口管理插件） | 在「设置 › 窗口管理 › 多窗口场景」查看和搜索场景，点击「从当前窗口创建」或「手动创建」新建场景 |
@@ -171,7 +171,7 @@ Asky is a native macOS launcher built with SwiftUI and AppKit. Search and clipbo
 - **Clipboard History & Quick Preview**: Track plain text, images, and files with on-device OCR search, type filters (`txt` / `img` / `file` / `vid` / `src`), color swatches, auto-paste, and drag-out. Press `⌃Space` to preview images, videos, PDFs, DOCX, RTF, Markdown, or syntax-highlighted source files.
 - **Calculations, Conversions & Color Picker**: Unit, currency, and time-zone conversions, calculation history, and a screen color picker in one input bar.
 - **Native Swift AI Assistant**: OpenAI-compatible model support, keyless web research, and local Markdown memory. Supports text, image, and PDF (with Vision OCR fallback) attachments, rich web link cards, AI-generated file cards, native forms, and system integrations for Calendar, Reminders, Notes, Contacts, Maps, and Messages drafts.
-- **Quick Actions** let you fix grammar, rewrite, translate, summarize, or apply a custom prompt to selected text. Set up prompts, aliases, and global shortcuts in Settings › Intelligence › Quick Actions. Run actions from the launcher or a shortcut. Choose preview or replacement. Summaries always open in preview.
+- **Quick Actions** let you fix grammar, rewrite, translate, summarize, or apply a custom prompt to selected text. Set up prompts, aliases, and global shortcuts in Settings › Intelligence › Quick Actions. Run actions from the launcher or a shortcut. Preview the result in a bubble near the selection or replace the original text. Summaries and results that can’t safely replace the selection are available to preview and copy.
 - **Native Experience & Privacy**: Built with SwiftUI and AppKit, supporting system appearance, Reduce Motion, macOS 26+ Liquid Glass, custom brand colors, 8 interface languages, and versioned JSON config backup. User data never goes to author servers, and API keys stay in Keychain (see [Privacy Policy](PRIVACY.md)).
 
 ### Plugins
@@ -225,7 +225,7 @@ In **Settings › Advanced › Backup**, choose from 12 categories to export a s
 | Clipboard History | `⌃⇧C`; `Return` paste, `⌥Return` paste & stay open, `⌘Return` copy |
 | Snippets (plugin enabled) | Type `sn` then Space. Use `⌘N` to create, `⌘E` to edit, `⌘↵` to save and `⌘K` for more actions |
 | AI Conversation | `⌃⇧A` |
-| Quick Actions | Select text and search for an action by name or alias. Cross-app use requires Accessibility access. On macOS 26 or later, installed Apple Translate languages support on-device translation. AI actions send the selection and prompt to the chosen model. |
+| Quick Actions | Select text and search for an action by name or alias. Cross-app use requires Accessibility access. If WeChat can’t provide selected text directly, Asky tries WeChat’s Copy command and restores the clipboard after reading the text. On macOS 26 or later, installed Apple Translate languages support on-device translation. AI actions send the selection and prompt to the chosen model. |
 | Search Windows | Press `⌃⇧W` or type `sw` to find windows, including open Asky AI and Settings windows even when minimized. Use `⇧←` or `⇧→` to move windows across displays. |
 | Search App Menus | Type `menu` |
 | Window Rooms (Window Management enabled) | Open Settings › Window Management › Window Rooms to browse or search rooms. Choose From Open Windows or Create Manually to add one. |

@@ -49,6 +49,54 @@ enum QuickActionsRegression {
         reopened.preferences.quickActions.enabled = false
         launcher.query = "快速操作"
         precondition(!launcher.results.contains { $0.target.kind == "quick-action" })
+        try checkBubbles()
         print("Quick Actions regression passed")
+    }
+
+    private static func checkBubbles() throws {
+        let runner = QuickActionRunner()
+        let action = QuickAction(preset: .grammar)
+        let visible = NSRect(x: -1280, y: 60, width: 1280, height: 740)
+        let selection = NSRect(x: -1200, y: 100, width: 500, height: 20)
+        let top = NSRect(x: -60, y: 750, width: 30, height: 20)
+        let samples = [
+            ("loading", "", "", true),
+            ("empty", "", "未读取到选中文本", false),
+            ("settings", "", "请检查 Apple 翻译的语言包或切换到 AI 模型", false),
+            ("short", "这段文字已修正。", "", false),
+            ("long", String(repeating: "这是一段长文字，用来检查气泡高度。\n", count: 30), "", false)
+        ]
+        for (name, result, message, running) in samples {
+            let bubble = QuickActionBubble(runner: runner, action: action, result: result, message: message,
+                                           running: running, retry: !result.isEmpty || name == "settings",
+                                           settings: name == "settings", replace: name == "long")
+            let size = SurfacePanel.fittingSize(of: bubble, maxWidth: 400)
+            precondition(size.width <= 400 && size.height >= 40 && size.height < 270)
+            if name == "loading" || name == "empty" { precondition(size.width < 250 && size.height == 40) }
+            if name == "short" { precondition(size.height < 100) }
+            if name == "long" { precondition(size.height > 160) }
+            let above = QuickActionBubble.frame(size: size, anchor: selection, visible: visible)
+            let below = QuickActionBubble.frame(size: size, anchor: top, visible: visible)
+            precondition(visible.contains(above) && above.minY > selection.maxY)
+            precondition(visible.contains(below) && below.maxY < top.minY)
+            let panel = SurfacePanel()
+            panel.setSurface(bubble, size: size, cornerRadius: QuickActionBubble.radius)
+            precondition(!panel.canBecomeKey && !panel.styleMask.contains(.titled) && !panel.isVisible)
+            if #available(macOS 26, *), WindowSurface.usesNativeGlass {
+                precondition(panel.contentView is NSGlassEffectView)
+            }
+            if let directory = ProcessInfo.processInfo.environment["ASKY_BUBBLE_SNAPSHOTS"],
+               let view = panel.contentView {
+                for style in [NSAppearance.Name.aqua, .darkAqua] {
+                    panel.appearance = NSAppearance(named: style)
+                    view.layoutSubtreeIfNeeded()
+                    let bitmap = view.bitmapImageRepForCachingDisplay(in: view.bounds)!
+                    view.cacheDisplay(in: view.bounds, to: bitmap)
+                    let file = URL(fileURLWithPath: directory).appendingPathComponent("\(name)-\(style.rawValue).png")
+                    try bitmap.representation(using: .png, properties: [:])!.write(to: file)
+                }
+            }
+            panel.remove()
+        }
     }
 }

@@ -50,6 +50,7 @@ final class ClipboardMonitor {
             ClipboardAccess.cleanExpiredDragFiles(now: now)
             lastCleanup = now
         }
+        guard !ClipboardAccess.isCopyingSelection else { return }
         let changeCount = pasteboard.changeCount
         guard changeCount != lastChange else { return }
         // Decide with cheap metadata first: recording-off, concealed, history restores and excluded sources
