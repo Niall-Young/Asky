@@ -27,7 +27,7 @@ struct SelectionCopyTarget {
         self.range = range
     }
 
-    private func isCurrent() -> Bool {
+    private func hasOriginalFocus() -> Bool {
         guard application.isActive, !application.isTerminated, AXIsProcessTrusted(),
               NSWorkspace.shared.frontmostApplication?.processIdentifier == application.processIdentifier,
               !IsSecureEventInputEnabled(),
@@ -39,7 +39,11 @@ struct SelectionCopyTarget {
         guard let focus, CFEqual(focus, currentFocus),
               ClipboardPasteTarget.attribute(focus, kAXSubroleAttribute) as? String != kAXSecureTextFieldSubrole
         else { return false }
-        return ClipboardPasteTarget.selectionRange(focus) == range
+        return true
+    }
+
+    private func isCurrent() -> Bool {
+        hasOriginalFocus() && focus.flatMap(ClipboardPasteTarget.selectionRange) == range
     }
 
     func read(inWebArea: Bool) async -> String? {
@@ -66,10 +70,12 @@ struct SelectionCopyTarget {
             bundleID == "com.bytedance.macos.feishu" || bundleID == "com.tencent.xinWeChat"
     }
 
-    private func requestCopy() -> Bool {
+    private func requestCopy() -> Bool { requestShortcut(kVK_ANSI_C) }
+
+    private func requestShortcut(_ key: Int) -> Bool {
         guard let source = CGEventSource(stateID: .combinedSessionState),
-              let down = CGEvent(keyboardEventSource: source, virtualKey: CGKeyCode(kVK_ANSI_C), keyDown: true),
-              let up = CGEvent(keyboardEventSource: source, virtualKey: CGKeyCode(kVK_ANSI_C), keyDown: false)
+              let down = CGEvent(keyboardEventSource: source, virtualKey: CGKeyCode(key), keyDown: true),
+              let up = CGEvent(keyboardEventSource: source, virtualKey: CGKeyCode(key), keyDown: false)
         else { return false }
         guard !Task.isCancelled, isCurrent() else { return false }
         for event in [down, up] {
@@ -82,37 +88,53 @@ struct SelectionCopyTarget {
 
     func replace(_ original: String, with result: String) async -> Bool {
         guard supportsMenuReplacement else { return false }
+        // The nonactivating panel may still own the keyboard just after orderOut.
+        do {
+            try await ClipboardPasteTarget.waitForSelectionFocus(valid: hasOriginalFocus)
+        } catch { return false }
         return await Self.replace(original, with: result, on: .general, range: range, valid: isCurrent,
-                                  performCopy: { press("c") }, performPaste: { press("v") })
+                                  performCopy: { press("c") }, fallbackCopy: requestCopy,
+                                  performPaste: { press("v", fallbackKey: kVK_ANSI_V) },
+                                  didReplace: {
+                                      guard let range, range.length > 0, let focus else { return true }
+                                      return hasOriginalFocus() && ClipboardPasteTarget.selectionRange(focus)?.length == 0
+                                  })
     }
 
-    private func press(_ key: String) -> Bool {
+    private func press(_ key: String, fallbackKey: Int? = nil) -> Bool {
         let expectedChange = NSPasteboard.general.changeCount
         func children(_ item: AXUIElement) -> [AXUIElement] {
             ClipboardPasteTarget.attribute(item, kAXChildrenAttribute) as? [AXUIElement] ?? []
         }
+        func missingMenu() -> Bool {
+            guard let fallbackKey, NSPasteboard.general.changeCount == expectedChange else { return false }
+            return requestShortcut(fallbackKey)
+        }
         guard let bar = ClipboardPasteTarget.attribute(app, kAXMenuBarAttribute),
-              CFGetTypeID(bar) == AXUIElementGetTypeID() else { return false }
+              CFGetTypeID(bar) == AXUIElementGetTypeID() else { return missingMenu() }
         for top in children(bar as! AXUIElement) {
             guard let menu = children(top).first else { continue }
             for item in children(menu) {
                 guard (ClipboardPasteTarget.attribute(item, kAXMenuItemCmdCharAttribute) as? String)?.lowercased() == key,
-                      ClipboardPasteTarget.attribute(item, kAXMenuItemCmdModifiersAttribute) as? Int == 0,
-                      ClipboardPasteTarget.attribute(item, kAXEnabledAttribute) as? Bool == true else { continue }
+                      ClipboardPasteTarget.attribute(item, kAXMenuItemCmdModifiersAttribute) as? Int == 0 else { continue }
+                guard ClipboardPasteTarget.attribute(item, kAXEnabledAttribute) as? Bool == true else { return false }
                 AXUIElementSetMessagingTimeout(item, 0.25)
                 guard isCurrent(), !Task.isCancelled, NSPasteboard.general.changeCount == expectedChange else { return false }
                 return AXUIElementPerformAction(item, kAXPressAction as CFString) == .success
             }
         }
-        return false
+        // Never post a second paste after attempting AXPress, even on timeout.
+        return missingMenu()
     }
 
     // An editor without AXSelectedText must prove it still has the same selection
     // by producing a fresh copy immediately before the paste.
     static func replace(_ original: String, with result: String, on board: NSPasteboard,
                         range: NSRange?, valid: () -> Bool,
-                        performCopy: () -> Bool, performPaste: () -> Bool) async -> Bool {
-        guard let current = await read(from: board, range: range, valid: valid, performCopy: performCopy),
+                        performCopy: () -> Bool, fallbackCopy: (() -> Bool)? = nil,
+                        performPaste: () -> Bool, didReplace: () -> Bool = { true }) async -> Bool {
+        guard let current = await read(from: board, range: range, valid: valid, performCopy: performCopy,
+                                       fallbackCopy: fallbackCopy),
               original.utf8.elementsEqual(current.utf8), !Task.isCancelled, valid(),
               let previous = ClipboardAccess.gate(from: board), !previous.concealed else { return false }
         let snapshot = ClipboardAccess.capturePasteboardSnapshot(from: board)
@@ -128,7 +150,14 @@ struct SelectionCopyTarget {
         guard !Task.isCancelled, valid(), board.changeCount == temporary, performPaste() else { return false }
         // WeChat can consume the pasteboard after AXPress returns.
         try? await Task.sleep(for: .milliseconds(180))
-        return true
+        // A successful AXPress can leave the selection untouched. Give delayed
+        // editors time to consume the clipboard without dispatching Paste twice.
+        for _ in 0..<6 {
+            if didReplace() { return true }
+            guard !Task.isCancelled, board.changeCount == temporary else { return false }
+            try? await Task.sleep(for: .milliseconds(50))
+        }
+        return didReplace()
     }
 
     static func read(from board: NSPasteboard, range: NSRange?,

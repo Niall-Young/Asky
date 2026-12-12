@@ -2,7 +2,6 @@ import AgentHost
 import Contracts
 import NaturalLanguage
 import SwiftUI
-import Theme
 import ToolService
 import Translation
 
@@ -19,14 +18,19 @@ final class QuickActionRunner {
     private(set) var message = ""
     private(set) var running = false
     private(set) var recovery: SettingsTab?
-    private(set) var canReplace = false
+    private var insertWhenReady = false
+    private var insertion: QuickActionKeyboard.Insertion {
+        guard !result.isEmpty, action.preset != .summarize, selection?.canReplace == true else { return .unavailable }
+        if !message.isEmpty { return .failed }
+        return running ? .streaming : .ready
+    }
     private(set) var changes: QuickActionDiff?
     private(set) var comparing = false
     private(set) var focused: LocalShortcutAction?
     var keyboard: QuickActionKeyboard {
         QuickActionKeyboard(preferences: app?.preferences ?? SettingsPreferences(),
                             compare: changes != nil && !running, retry: selection != nil && !running,
-                            settings: recovery != nil, copy: !running && !result.isEmpty, insert: canReplace && !running)
+                            settings: recovery != nil, copy: !running && !result.isEmpty, insertion: insertion)
     }
 
     func perform(_ command: LocalShortcutAction) {
@@ -46,6 +50,7 @@ final class QuickActionRunner {
         guard let intent = keyboard.intent(for: event, focused: focused) else { return false }
         switch intent {
         case .invoke(let command): perform(command)
+        case .insertWhenReady: insertWhenReady = true
         case .focus(let command): focused = command
         case .scroll(let key): panel?.scroll(key)
         case .consume: break
@@ -102,7 +107,7 @@ final class QuickActionRunner {
         message = ""
         recovery = nil
         result = ""
-        canReplace = false
+        insertWhenReady = replace
         present()
         task = Task {
             guard !Task.isCancelled else { return }
@@ -151,8 +156,7 @@ final class QuickActionRunner {
                 result = output
                 focused = nil
                 running = false
-                canReplace = action.preset != .summarize && selection.canReplace
-                if replace && canReplace {
+                if insertWhenReady && insertion == .ready {
                     replaceSelection()
                 } else if action.preset == .grammar || action.preset == .rewrite {
                     changes = QuickActionDiff(before: selection.text, after: output)
@@ -166,7 +170,7 @@ final class QuickActionRunner {
     }
 
     func replaceSelection() {
-        guard canReplace, !running, let selection else { return }
+        guard insertion == .ready, let selection else { return }
         running = true
         let output = result
         // Release the nonactivating panel's key focus before rechecking the
@@ -180,7 +184,6 @@ final class QuickActionRunner {
                 dismiss()
             } else {
                 running = false
-                canReplace = false
                 message = L10n.text("无法替换原选区，请复制结果", table: .quickActions)
                 present()
             }
@@ -215,7 +218,7 @@ final class QuickActionRunner {
         selection = nil
         action = QuickAction()
         running = false
-        canReplace = false
+        insertWhenReady = false
         result = ""
         message = ""
         recovery = nil
@@ -237,7 +240,7 @@ final class QuickActionRunner {
         panel.animationBehavior = .none
         panel.collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary, .transient]
         let content = QuickActionContent(runner: self)
-        let size = SurfacePanel.fittingSize(of: content, maxWidth: WindowMetrics.glassWindowWidth)
+        let size = QuickActionBubble.fittingSize(of: content, result: result)
         panel.setSurface(content, size: size, cornerRadius: QuickActionBubble.radius)
         self.panel = panel
         resize(to: size)

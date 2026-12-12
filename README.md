@@ -38,7 +38,7 @@ Asky 是使用 SwiftUI 与 AppKit 构建的 macOS 原生效率入口。搜索与
 - **剪贴板历史与快速预览**：记录纯文本、图片与文件，支持本地图片 OCR 检索、快捷类型筛选（`txt` / `img` / `file` / `vid` / `src`）、颜色预览、自动粘贴与拖拽；选中图片、视频、PDF、DOCX、RTF、Markdown 或源码文件后按 `⌃Space` 即可快速预览。
 - **计算、换算与取色**：在同一输入框内完成数学计算、单位/汇率/时区换算、计算历史回看与屏幕取色。
 - **Swift 原生 AI 助手**：支持本机 AI 命令行工具、兼容 OpenAI 的模型服务、免 Key 联网检索与本地 Markdown 记忆；支持文件/图片/PDF（含扫描件 OCR）附件、网页链接预览卡、AI 生成文件卡片、原生交互表单，以及日历、提醒事项、备忘录、通讯录、地图与短信草稿等系统能力集成。
-- **快速操作** 在「设置 › 智能 › 快速操作」添加自定义提示词、别名和全局快捷键。选中文字后，从启动器或快捷键执行修正语法、改写、翻译、总结或自定义操作。在选区附近的气泡里预览结果，按回车置入，也可设置为自动替换。总结始终只提供预览和复制。
+- **快速操作** 在「设置 › 智能 › 快速操作」添加自定义提示词、别名和全局快捷键。选中文字后，从启动器或快捷键执行修正语法、改写、翻译、总结或自定义操作。预览文字出现后，按一次回车即可置入。如果还在生成，Asky 会等结果完整后再替换选区。也可设置为自动替换。总结始终只提供预览和复制。
 - **原生体验与隐私**：原生 SwiftUI / AppKit 交互，适配系统外观、减少动态效果与 macOS 26+ 液态玻璃，支持自定义品牌色、8 种界面语言与配置导入导出备份；不向作者服务器上传用户数据，API Key 存于系统钥匙串（详见[隐私政策](PRIVACY.md)）。
 
 ### 插件与生态
@@ -181,7 +181,7 @@ Asky is a native macOS launcher built with SwiftUI and AppKit. Search and clipbo
 - **Clipboard History & Quick Preview**: Track plain text, images, and files with on-device OCR search, type filters (`txt` / `img` / `file` / `vid` / `src`), color swatches, auto-paste, and drag-out. Press `⌃Space` to preview images, videos, PDFs, DOCX, RTF, Markdown, or syntax-highlighted source files.
 - **Calculations, Conversions & Color Picker**: Unit, currency, and time-zone conversions, calculation history, and a screen color picker in one input bar.
 - **Native Swift AI Assistant**: Connect locally installed AI command-line tools or OpenAI-compatible services. Includes keyless web research and local Markdown memory. Supports text, image, and PDF (with Vision OCR fallback) attachments, rich web link cards, AI-generated file cards, native forms, and system integrations for Calendar, Reminders, Notes, Contacts, Maps, and Messages drafts.
-- **Quick Actions** let you fix grammar, rewrite, translate, summarize, or apply a custom prompt to selected text. Set up prompts, aliases, and global shortcuts in Settings › Intelligence › Quick Actions. Run actions from the launcher or a shortcut. Preview the result near the selection and press Return to replace the original text, or enable automatic replacement. You can preview and copy summaries, but they never replace the selection.
+- **Quick Actions** let you fix grammar, rewrite, translate, summarize, or apply a custom prompt to selected text. Set up prompts, aliases, and global shortcuts in Settings › Intelligence › Quick Actions. Run actions from the launcher or a shortcut. Once text appears in the preview, press Return once to replace the selection. If the result is still streaming, Asky waits for the full text before inserting it. You can also enable automatic replacement. You can preview and copy summaries, but they never replace the selection.
 - **Native Experience & Privacy**: Built with SwiftUI and AppKit, supporting system appearance, Reduce Motion, macOS 26+ Liquid Glass, custom brand colors, 8 interface languages, and versioned JSON config backup. User data never goes to author servers, and API keys stay in Keychain (see [Privacy Policy](PRIVACY.md)).
 
 ### Plugins

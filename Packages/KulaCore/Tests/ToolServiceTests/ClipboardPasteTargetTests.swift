@@ -226,6 +226,29 @@ struct ClipboardPasteTargetTests {
         }
     }
 
+    @Test func weChatInsertRechecksUsingCopyFallbackAndNeverPostsTwice() async {
+        let board = NSPasteboard.withUniqueName()
+        defer { board.releaseGlobally() }
+        ClipboardAccess.copyText("previous", to: board)
+        for delayedSuccess in [true, false] {
+            var pastes = 0
+            var checks = 0
+            let inserted = await SelectionCopyTarget.replace("original", with: "updated", on: board,
+                range: NSRange(location: 3, length: 8), valid: { true }, performCopy: { false },
+                fallbackCopy: { ClipboardAccess.copyText("original", to: board) }, performPaste: {
+                    pastes += 1
+                    return true
+                }, didReplace: {
+                    checks += 1
+                    #expect(board.string(forType: .string) == "updated")
+                    return delayedSuccess && checks >= 2
+                })
+            #expect(inserted == delayedSuccess)
+            #expect(pastes == 1)
+            #expect(board.string(forType: .string) == "previous")
+        }
+    }
+
     @Test func weChatPreviewRejectsDifferentSelectionOrFocusAndFailedPaste() async {
         let board = NSPasteboard.withUniqueName()
         defer { board.releaseGlobally() }

@@ -3,6 +3,7 @@ import Theme
 import Contracts
 
 struct QuickActionBubble: View {
+    private static let previewWidth: CGFloat = 380
     static let radius: CGFloat = 20
     let runner: QuickActionRunner
     let action: QuickAction
@@ -14,6 +15,11 @@ struct QuickActionBubble: View {
     var comparing = false
     var focused: LocalShortcutAction?
     @Environment(\.colorScheme) private var scheme
+
+    static func fittingSize<V: View>(of content: V, result: String) -> NSSize {
+        // Status bubbles size to their localized message and recovery buttons.
+        SurfacePanel.fittingSize(of: content, maxWidth: result.isEmpty ? WindowMetrics.glassWindowWidth : previewWidth)
+    }
 
     static func frame(size: NSSize, anchor: NSRect, visible: NSRect) -> NSRect {
         let limits = visible.insetBy(dx: 8, dy: 8)
@@ -46,12 +52,12 @@ struct QuickActionBubble: View {
 
     private var status: some View {
         HStack(spacing: 4) {
-            Text(message).fixedSize(horizontal: false, vertical: true).frame(maxWidth: 218, alignment: .leading)
+            Text(message).fixedSize(horizontal: false, vertical: true)
+                .frame(idealWidth: keyboard.actions.isEmpty ? nil : 218, maxWidth: 218, alignment: .leading)
             ForEach(keyboard.actions) { command in
                 Button { runner.perform(command) } label: {
                     Text(L10n.text(command.title))
                         .fontWeight(.medium)
-                        .foregroundStyle(ThemeColor.kTextLink)
                         .padding(.horizontal, 8).frame(height: 28)
                         .contentShape(Capsule())
                 }
@@ -112,7 +118,7 @@ struct QuickActionBubble: View {
         }
         .padding(.horizontal, 18)
         .padding(.top, 12).padding(.bottom, 14)
-        .frame(width: WindowMetrics.glassWindowWidth)
+        .frame(width: Self.previewWidth)
         .fixedSize(horizontal: false, vertical: true)
     }
 
@@ -126,9 +132,9 @@ struct QuickActionBubble: View {
         let shortcut = keyboard.preferences.shortcut(command).label
         return Button { runner.perform(command) } label: {
             Image(mingCute: symbol, size: 14)
-                .foregroundStyle(selected ? ThemeColor.kTextLink : ThemeColor.kTextSubtle)
+                .foregroundStyle(selected ? ThemeColor.kText : ThemeColor.kTextSubtle)
                 .frame(width: 26, height: 26)
-                .background(ThemeColor.kTextLink.opacity(selected ? 0.12 : 0), in: Capsule())
+                .background(ThemeColor.kText.opacity(selected ? 0.12 : 0), in: Capsule())
                 .contentShape(Capsule())
         }
         .buttonStyle(.pressless)
@@ -147,9 +153,8 @@ struct QuickActionBubble: View {
                 Text(label).fontWeight(.medium)
                 Text(verbatim: shortcut).font(.system(size: 11, weight: .medium)).opacity(0.8)
             }
-            .foregroundStyle(prominent ? ThemeColor.kTextLink : ThemeColor.kText)
             .padding(.horizontal, 12).frame(height: 32)
-            .background(prominent ? ThemeColor.kTextLink.opacity(0.15) : ThemeColor.kText.opacity(0.065), in: Capsule())
+            .background(ThemeColor.kText.opacity(prominent ? 0.15 : 0.065), in: Capsule())
             .nativeGlassBackground(in: Capsule(), clear: true)
             .contentShape(Capsule())
         }
@@ -162,7 +167,7 @@ struct QuickActionBubble: View {
     @ViewBuilder
     private func focusRing(_ command: LocalShortcutAction) -> some View {
         if focused == command {
-            RoundedRectangle(cornerRadius: 16).strokeBorder(ThemeColor.kTextLink, lineWidth: 1.5)
+            Capsule().strokeBorder(ThemeColor.kTextSubtle, lineWidth: 1.5)
                 .allowsHitTesting(false)
         }
     }

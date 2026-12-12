@@ -64,7 +64,7 @@ enum QuickActionsRegression {
         var preferences = SettingsPreferences()
         func preview() -> QuickActionKeyboard {
             QuickActionKeyboard(preferences: preferences, compare: true, retry: true,
-                                settings: false, copy: true, insert: true)
+                                settings: false, copy: true, insertion: .ready)
         }
         let keys = preview()
         precondition(keys.intent(for: event(36), focused: nil) == .invoke(.quickInsert))
@@ -84,21 +84,32 @@ enum QuickActionsRegression {
         precondition(keys.intent(for: event(121), focused: nil) == .scroll(121))
         precondition(keys.intent(for: event(8, [.command, .option]), focused: nil) == nil)
         let loading = QuickActionKeyboard(preferences: preferences, compare: false, retry: false,
-                                          settings: false, copy: false, insert: false)
+                                          settings: false, copy: false, insertion: .unavailable)
         precondition(loading.intent(for: event(36), focused: nil) == .consume)
         precondition(loading.intent(for: event(53), focused: nil) == .invoke(.quickEscape))
         precondition(loading.actions.isEmpty)
         precondition(loading.intent(for: event(48), focused: nil) == .consume)
         precondition(loading.intent(for: event(53, repeated: true), focused: nil) == .consume)
+        let streaming = QuickActionKeyboard(preferences: preferences, compare: false, retry: false,
+                                            settings: false, copy: false, insertion: .streaming)
+        precondition(streaming.actions.isEmpty)
+        precondition(streaming.intent(for: event(36), focused: nil) == .insertWhenReady)
+        precondition(streaming.intent(for: event(76), focused: nil) == .insertWhenReady)
+        precondition(streaming.intent(for: event(36, repeated: true), focused: nil) == .consume)
+        precondition(streaming.intent(for: event(53), focused: nil) == .invoke(.quickEscape))
+        let failed = QuickActionKeyboard(preferences: preferences, compare: false, retry: true,
+                                         settings: false, copy: true, insertion: .failed)
+        precondition(failed.intent(for: event(36), focused: nil) == .consume)
+        precondition(failed.intent(for: event(8, .command), focused: nil) == .invoke(.quickCopy))
         let permission = QuickActionKeyboard(preferences: preferences, compare: false, retry: false,
-                                             settings: true, copy: false, insert: false)
+                                             settings: true, copy: false, insertion: .unavailable)
         precondition(permission.intent(for: event(48), focused: nil) == .focus(.settings))
         precondition(permission.intent(for: event(53), focused: .settings) == .invoke(.quickEscape))
         let summary = QuickActionKeyboard(preferences: preferences, compare: false, retry: true,
-                                          settings: false, copy: true, insert: false)
+                                          settings: false, copy: true, insertion: .unavailable)
         precondition(summary.intent(for: event(36), focused: nil) == .invoke(.quickCopy))
         let error = QuickActionKeyboard(preferences: preferences, compare: false, retry: true,
-                                        settings: true, copy: false, insert: false)
+                                        settings: true, copy: false, insertion: .unavailable)
         precondition(error.intent(for: event(43, .command), focused: nil) == .invoke(.settings))
         precondition(error.intent(for: event(124), focused: .settings) == .focus(.quickRetry))
         precondition(!preferences.setShortcut(.quickCompare, preferences.shortcut(.quickCopy)))
@@ -144,9 +155,10 @@ enum QuickActionsRegression {
         let samples = [
             ("loading", "", "", true),
             ("empty", "", "未读取到选中文本", false),
-            ("settings", "", "请检查 Apple 翻译的语言包或切换到 AI 模型", false),
+            ("settings", "", L10n.text("请检查 Apple 翻译的语言包或切换到 AI 模型", table: .quickActions), false),
             ("streaming", "这段文字", "", true),
-            ("short", "这段文字已修正。", "", false),
+            ("short", "GPT 模型真不错", "", false),
+            ("wrapped", String(repeating: "这段文字会自动换行。", count: 4), "", false),
             ("diff", "模型下方的信息并不重要，保留模型名称就够了。\n这部分交互需要做较大的调整。", "", false),
             ("copyOnly", "总结内容", "", false),
             ("long", String(repeating: "这是一段长文字，用来检查气泡高度。\n", count: 30), "", false)
@@ -157,21 +169,23 @@ enum QuickActionsRegression {
             let keys = QuickActionKeyboard(preferences: SettingsPreferences(), compare: changes != nil,
                                             retry: !running && !result.isEmpty || name == "settings",
                                             settings: name == "settings", copy: !running && !result.isEmpty,
-                                            insert: ["short", "long", "diff"].contains(name))
+                                            insertion: ["short", "wrapped", "long", "diff"].contains(name) ? .ready : .unavailable)
             let bubble = QuickActionBubble(runner: runner, action: name == "diff" ? QuickAction(preset: .rewrite) : action,
                                            result: result, message: message, running: running, keyboard: keys,
                                            changes: changes, comparing: changes != nil,
                                            focused: name == "long" ? .quickCopy : nil)
-            let size = SurfacePanel.fittingSize(of: bubble, maxWidth: 750)
-            precondition(size.width <= 750 && size.height >= 40 && size.height < 320)
-            if !result.isEmpty { precondition(size.width == 750) }
+            let size = QuickActionBubble.fittingSize(of: bubble, result: result)
+            let ideal = NSHostingController(rootView: bubble).sizeThatFits(in: visible.size)
+            precondition(size.width >= ideal.width && size.height >= 40 && size.height < 320)
+            if !result.isEmpty { precondition(size.width == 380 && ideal.width == size.width) }
             if name == "loading" { precondition((60...61).contains(size.width) && size.height == 40) }
             if name == "empty" {
                 let text = Text(message).font(.system(size: 13)).fixedSize()
-                let textSize = SurfacePanel.fittingSize(of: text, maxWidth: 750)
+                let textSize = SurfacePanel.fittingSize(of: text, maxWidth: visible.width)
                 precondition(size.width == textSize.width + 32 && size.height == 40)
             }
             if name == "short" { precondition(size.height < 140) }
+            if name == "wrapped" { precondition((140...180).contains(size.height)) }
             if name == "long" { precondition(size.height > 200) }
             let above = QuickActionBubble.frame(size: size, anchor: selection, visible: visible)
             let below = QuickActionBubble.frame(size: size, anchor: top, visible: visible)

@@ -3,22 +3,25 @@ import AppKit
 /// Only visible controls participate in traversal. Escape works in every state.
 struct QuickActionKeyboard {
     typealias Action = LocalShortcutAction
+    enum Insertion { case unavailable, streaming, ready, failed }
+    private let insertion: Insertion
     let actions: [Action]
     let preferences: SettingsPreferences
 
-    init(preferences: SettingsPreferences, compare: Bool, retry: Bool, settings: Bool, copy: Bool, insert: Bool) {
+    init(preferences: SettingsPreferences, compare: Bool, retry: Bool, settings: Bool, copy: Bool, insertion: Insertion) {
+        self.insertion = insertion
         self.preferences = preferences
         var items: [Action] = []
         if compare { items.append(.quickCompare) }
         if retry { items.append(.quickRetry) }
         if settings { items.append(.settings) }
         if copy { items.append(.quickCopy) }
-        if insert { items.append(.quickInsert) }
+        if insertion == .ready { items.append(.quickInsert) }
         actions = items
     }
 
     enum Intent: Equatable {
-        case focus(Action), invoke(Action), scroll(UInt16), consume
+        case focus(Action), invoke(Action), insertWhenReady, scroll(UInt16), consume
     }
 
     static func isNavigationKey(_ shortcut: LauncherActionShortcut) -> Bool {
@@ -44,10 +47,15 @@ struct QuickActionKeyboard {
         if flags.isEmpty && [36, 76, 49].contains(key), let index {
             return event.isARepeat ? .consume : .invoke(actions[index])
         }
+        if insertion == .streaming, preferences.shortcut(.quickInsert).matches(event) {
+            return event.isARepeat ? .consume : .insertWhenReady
+        }
         if let hit = actions.first(where: { preferences.shortcut($0).matches(event) }) {
             return event.isARepeat ? .consume : .invoke(hit)
         }
         if flags.isEmpty && [36, 76, 49].contains(key) {
+            // After a failed insert, a second Return must not silently copy and close.
+            if insertion == .failed { return .consume }
             // A remapped Insert must not leave Return as a second, hidden write shortcut.
             if event.isARepeat || actions.contains(.quickInsert) || key == 49 { return .consume }
             for action: Action in [.quickCopy, .settings, .quickRetry] where actions.contains(action) {

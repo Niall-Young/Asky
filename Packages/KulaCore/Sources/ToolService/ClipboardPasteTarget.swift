@@ -134,7 +134,10 @@ public struct ClipboardPasteTarget {
            AXUIElementIsAttributeSettable(element, kAXSelectedTextAttribute as CFString, &editable) == .success,
            editable.boolValue {
             return Selection(text: text, screenBounds: bounds) { result in
-                guard application.isActive, !application.isTerminated, let current = self.focusedElement(),
+                do {
+                    try await Self.waitForSelectionFocus { application.isActive && !application.isTerminated }
+                } catch { return false }
+                guard let current = self.focusedElement(),
                       CFEqual(element, current), let currentRange = Self.selectionRange(current),
                       let value = Self.selectionText(in: current, range: currentRange),
                       Selection.matches(text, range: range, current: value, currentRange: currentRange)
