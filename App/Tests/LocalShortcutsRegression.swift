@@ -22,14 +22,34 @@ enum LocalShortcutsRegression {
         precondition(state.action(for: event(3, [.control, .command])) == .previewExpand)
         precondition(state.action(for: event(1, .command)) == nil)
         precondition(state.action(for: event(31, .command)) == nil)
+        precondition(state.action(for: event(40, .command)) == nil)
         state.file = .image(URL(filePath: "/tmp/test.img"))
+        state.zoom.isActive = true
+        precondition(state.menuActions == [.previewSave, .previewOpen, .previewZoomIn, .previewZoomOut, .previewZoomReset])
+        precondition(state.action(for: event(40, .command)) == .previewMore)
+        precondition(state.action(for: event(24, [.command, .shift])) == .previewZoomIn)
+        precondition(state.action(for: event(27, .command)) == .previewZoomOut)
+        precondition(state.action(for: event(29, .command)) == .previewZoomReset)
+        state.toggleMenu()
+        var invoked: LocalShortcutAction?
+        func menuKey(_ code: UInt16) -> Bool {
+            state.handleMenuKey(event(code)) { invoked = $0 }
+        }
+        precondition(menuKey(125) && state.selection == 1)
+        precondition(menuKey(36) && invoked == .previewOpen)
+        precondition(menuKey(126) && state.selection == 0)
+        precondition(menuKey(53) && !state.isMenuPresented && !menuKey(53))
+        state.toggleMenu()
         precondition(state.action(for: event(1, .command)) == .previewSave)
         precondition(state.action(for: event(31, .command)) == .previewOpen)
         precondition(state.action(for: event(8, [.shift, .command])) == nil)
         precondition(state.action(for: event(32, [.option, .command])) == nil)
         state.file = .plainText(URL(filePath: "/tmp/test.html"))
+        state.zoom.isActive = false
+        precondition(!state.isMenuPresented && state.action(for: event(24, .command)) == nil)
         state.canCopy = true
         state.supportsHTMLRender = true
+        precondition(state.menuActions == [.previewSave, .previewOpen, .previewCopy, .previewSource])
         precondition(state.action(for: event(8, .command)) == nil)
         precondition(state.action(for: event(8, [.shift, .command])) == .previewCopy)
         precondition(state.action(for: event(32, [.option, .command])) == .previewSource)
@@ -50,10 +70,28 @@ enum LocalShortcutsRegression {
         precondition(NSImage(named: "PreviewOpenExternal")?.isTemplate == true)
     }
 
+    static func checkPreviewLayout() {
+        let state = PreviewChromeState()
+        state.file = .image(URL(filePath: "/tmp/test.img"))
+        state.zoom.isActive = true
+        for width: CGFloat in [320, 750, 1440] {
+            state.isExpanded = width > 750
+            let bar = PreviewActionBar(state: state, perform: { _ in })
+            for open in [false, true] {
+                state.isMenuPresented = open
+                let measure = ImageRenderer(content: bar)
+                measure.proposedSize = ProposedViewSize(width: width, height: 56)
+                precondition(measure.cgImage?.width == Int(min(750, width)))
+            }
+            state.isMenuPresented = false
+        }
+    }
+
     static func main() {
         checkPreviewShortcuts()
         if CommandLine.arguments.contains("--preview-shortcuts") {
-            print("Preview toolbar bindings, visibility, remapping and conflicts passed")
+            checkPreviewLayout()
+            print("Preview footer widths, menu navigation, bindings, visibility, remapping and conflicts passed")
             return
         }
         _ = NSApplication.shared

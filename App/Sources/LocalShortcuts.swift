@@ -7,8 +7,12 @@ import ToolService
 enum LocalShortcutAction: String, CaseIterable, Identifiable {
     case windowPreviousDisplay, windowNextDisplay, reveal, copyPath, copyFile, copyName, fileInfo, execute, askAI, launcherPreview, launcherMore, launcherUp, launcherDown, enterFolder, back, launcherEscape, settings, paste, clipboardCopy, clipboardPasteKeepingOpen, delete, clipboardPreview, clipboardMore, clipboardUp, clipboardDown, clipboardEscape, send, newline, newChat, closeChat, agentEscape
     case quickInsert, quickCopy, quickRetry, quickCompare, quickEscape
-    case previewSource, previewCopy, previewSave, previewOpen, previewExpand
-    static let previewActions: [Self] = [.previewSource, .previewCopy, .previewSave, .previewOpen, .previewExpand]
+    case previewSource, previewCopy, previewSave, previewOpen, previewExpand, previewMore
+    case previewZoomIn, previewZoomOut, previewZoomReset
+    static let previewActions: [Self] = [
+        .previewExpand, .previewMore, .previewSave, .previewOpen, .previewCopy, .previewSource,
+        .previewZoomIn, .previewZoomOut, .previewZoomReset
+    ]
     var id: String { rawValue }
     var isConfigurable: Bool {
         switch self {
@@ -59,7 +63,11 @@ enum LocalShortcutAction: String, CaseIterable, Identifiable {
         case .previewCopy: "复制内容"
         case .previewSave: "另存为"
         case .previewOpen: "用默认应用打开"
-        case .previewExpand: "放大窗口"
+        case .previewExpand: L10n.text("全屏", table: .windowManagement)
+        case .previewMore: "更多"
+        case .previewZoomIn: "放大"
+        case .previewZoomOut: "缩小"
+        case .previewZoomReset: "重置缩放"
         }
     }
     var scope: String {
@@ -95,7 +103,8 @@ enum LocalShortcutAction: String, CaseIterable, Identifiable {
         case .closeChat: "agent"
         case .agentEscape: "agent"
         case .quickInsert, .quickCopy, .quickRetry, .quickCompare, .quickEscape: "quickActions"
-        case .previewSource, .previewCopy, .previewSave, .previewOpen, .previewExpand: "preview"
+        case .previewSource, .previewCopy, .previewSave, .previewOpen, .previewExpand, .previewMore,
+             .previewZoomIn, .previewZoomOut, .previewZoomReset: "preview"
         }
     }
     var defaultShortcut: LauncherActionShortcut {
@@ -110,7 +119,7 @@ enum LocalShortcutAction: String, CaseIterable, Identifiable {
         case .launcherPreview, .clipboardPreview: .init(code: 49, modifiers: 4096, label: "⌃ Space")
         case .execute, .quickInsert: .init(code: 36, modifiers: 0, label: "↵")
         case .askAI: .init(code: 36, modifiers: 768, label: "⇧⌘ ↵")
-        case .launcherMore: .init(code: 40, modifiers: 256, label: "⌘ K")
+        case .launcherMore, .previewMore: .init(code: 40, modifiers: 256, label: "⌘ K")
         case .launcherUp: .init(code: 126, modifiers: 0, label: "↑")
         case .launcherDown: .init(code: 125, modifiers: 0, label: "↓")
         case .enterFolder: .init(code: 48, modifiers: 0, label: "Tab")
@@ -135,6 +144,9 @@ enum LocalShortcutAction: String, CaseIterable, Identifiable {
         case .previewCopy: .init(code: 8, modifiers: 768, label: "⇧⌘ C")
         case .previewSave: .init(code: 1, modifiers: 256, label: "⌘ S")
         case .previewOpen: .init(code: 31, modifiers: 256, label: "⌘ O")
+        case .previewZoomIn: .init(code: 24, modifiers: 256, label: "⌘ +")
+        case .previewZoomOut: .init(code: 27, modifiers: 256, label: "⌘ -")
+        case .previewZoomReset: .init(code: 29, modifiers: 256, label: "⌘ 0")
         case .previewExpand: .init(code: 3, modifiers: 4352, label: "⌃⌘ F")
         case .agentEscape, .quickEscape: .init(code: 53, modifiers: 0, label: "Esc")
         }
@@ -168,8 +180,8 @@ extension SettingsPreferences {
         }
         if action.scope == "preview" {
             let reserved: [UInt32: Set<UInt32>] = [
-                0: [53, 123, 124], // Escape and gallery navigation
-                256: [8, 24, 27, 29], 768: [24, 27, 29] // Copy selection and image zoom
+                0: [36, 53, 76, 123, 124, 125, 126], // Menu and gallery navigation
+                256: [8], 768: [24, 27, 29] // Copy selection and shifted zoom equivalents
             ]
             if reserved[shortcut.modifiers]?.contains(shortcut.code) == true {
                 return NSLocalizedString("快速预览", comment: "")
