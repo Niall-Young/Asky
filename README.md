@@ -37,7 +37,7 @@ Asky 是使用 SwiftUI 与 AppKit 构建的 macOS 原生效率入口。搜索与
 - **快速搜索与 Quicklinks**：统一检索应用、本地文件、Chrome 标签页与书签、应用窗口与前台菜单栏命令；支持中文拼音匹配、分类过滤、文件夹浏览、网页搜索、终端命令，以及带 `{query}` / `{clipboard}` / 时间占位符的自定义 Quicklinks。
 - **剪贴板历史与快速预览**：记录纯文本、图片与文件，支持本地图片 OCR 检索、快捷类型筛选（`txt` / `img` / `file` / `vid` / `src`）、颜色预览、自动粘贴与拖拽；选中图片、视频、PDF、DOCX、RTF、Markdown 或源码文件后按 `⌃Space` 即可快速预览。
 - **计算、换算与取色**：在同一输入框内完成数学计算、单位/汇率/时区换算、计算历史回看与屏幕取色。
-- **Swift 原生 AI 助手**：支持兼容 OpenAI 的模型服务、免 Key 联网检索与本地 Markdown 记忆；支持文件/图片/PDF（含扫描件 OCR）附件、网页链接预览卡、AI 生成文件卡片、原生交互表单，以及日历、提醒事项、备忘录、通讯录、地图与短信草稿等系统能力集成。
+- **Swift 原生 AI 助手**：支持本机 AI 命令行工具、兼容 OpenAI 的模型服务、免 Key 联网检索与本地 Markdown 记忆；支持文件/图片/PDF（含扫描件 OCR）附件、网页链接预览卡、AI 生成文件卡片、原生交互表单，以及日历、提醒事项、备忘录、通讯录、地图与短信草稿等系统能力集成。
 - **快速操作** 在「设置 › 智能 › 快速操作」添加自定义提示词、别名和全局快捷键。选中文字后，从启动器或快捷键执行修正语法、改写、翻译、总结或自定义操作。结果可在选区附近的气泡中预览，也可直接替换原文。总结或无法安全替换时只提供预览和复制。
 - **原生体验与隐私**：原生 SwiftUI / AppKit 交互，适配系统外观、减少动态效果与 macOS 26+ 液态玻璃，支持自定义品牌色、8 种界面语言与配置导入导出备份；不向作者服务器上传用户数据，API Key 存于系统钥匙串（详见[隐私政策](PRIVACY.md)）。
 
@@ -78,9 +78,11 @@ brew install --cask niall-young/asky/asky
 1. **打开入口**：通过菜单栏图标或全局快捷键唤起快速搜索、剪贴板历史与 AI 助手（不配置模型即可使用全部本地功能）。
 2. **辅助功能权限**：自动粘贴、窗口搜索、应用菜单搜索与窗口分屏需要辅助功能权限，在「设置 › 系统权限」点击授权并按引导拖入 `Asky.app` 开启。
 3. **快捷键**：在「设置 › 快捷键」录制自定义组合键或双击修饰键（`⌃` / `⌥` / `⇧` / `⌘`）。
-4. **AI 模型（可选）**：在「设置 › 智能 › 模型配置」填写 API Key 或兼容 OpenAI 的服务地址与模型名。
+4. **AI 模型（可选）** 在「设置 › 智能 › 模型配置」中添加兼容 OpenAI 的 API 服务，或在「本机 AI」中连接已配置的 Codex、Claude Code、Cursor 或 OpenCode 2。连接后可继续添加其他模型，在聊天输入框中切换，也可为快速操作单独指定模型。
 
-在「设置 › 高级 › 备份」中，可从 12 类内容中勾选需要的项目，导出为一个 JSON 文件。导入时可以预览内容，再选择合并或覆盖哪些项目。旧版完整备份也支持按项恢复。剪贴板历史、对话与记忆、已安装的插件、授权和钥匙串密钥留在本机。
+本机 AI 沿用命令行工具的账号和计费方式，请先在对应工具中完成登录或配置。Codex 与 Claude Code 可调用 Asky 工具，Cursor 与 OpenCode 目前仅接入文本。模型请求可能发往远程服务，详见[隐私说明](PRIVACY.md)。
+
+在「设置 › 高级 › 备份」中，可从 12 类内容中勾选需要的项目，导出为一个 JSON 文件。导入时可以预览内容，再选择合并或覆盖哪些项目。旧版完整备份也支持按项恢复。剪贴板历史、对话与记忆、已安装的插件、本机 AI 连接、授权和钥匙串密钥留在本机。
 
 ### 常用快捷键
 
@@ -170,7 +172,7 @@ Asky is a native macOS launcher built with SwiftUI and AppKit. Search and clipbo
 - **Quick Search & Quicklinks**: Search apps, local files, Chrome tabs and bookmarks, open windows, and frontmost app menu commands — with Chinese Pinyin matching, category filters, folder browsing, web search, terminal commands, and custom Quicklinks supporting `{query}`, `{clipboard}`, and date/time placeholders.
 - **Clipboard History & Quick Preview**: Track plain text, images, and files with on-device OCR search, type filters (`txt` / `img` / `file` / `vid` / `src`), color swatches, auto-paste, and drag-out. Press `⌃Space` to preview images, videos, PDFs, DOCX, RTF, Markdown, or syntax-highlighted source files.
 - **Calculations, Conversions & Color Picker**: Unit, currency, and time-zone conversions, calculation history, and a screen color picker in one input bar.
-- **Native Swift AI Assistant**: OpenAI-compatible model support, keyless web research, and local Markdown memory. Supports text, image, and PDF (with Vision OCR fallback) attachments, rich web link cards, AI-generated file cards, native forms, and system integrations for Calendar, Reminders, Notes, Contacts, Maps, and Messages drafts.
+- **Native Swift AI Assistant**: Connect locally installed AI command-line tools or OpenAI-compatible services. Includes keyless web research and local Markdown memory. Supports text, image, and PDF (with Vision OCR fallback) attachments, rich web link cards, AI-generated file cards, native forms, and system integrations for Calendar, Reminders, Notes, Contacts, Maps, and Messages drafts.
 - **Quick Actions** let you fix grammar, rewrite, translate, summarize, or apply a custom prompt to selected text. Set up prompts, aliases, and global shortcuts in Settings › Intelligence › Quick Actions. Run actions from the launcher or a shortcut. Preview the result in a bubble near the selection or replace the original text. Summaries and results that can’t safely replace the selection are available to preview and copy.
 - **Native Experience & Privacy**: Built with SwiftUI and AppKit, supporting system appearance, Reduce Motion, macOS 26+ Liquid Glass, custom brand colors, 8 interface languages, and versioned JSON config backup. User data never goes to author servers, and API keys stay in Keychain (see [Privacy Policy](PRIVACY.md)).
 
@@ -211,9 +213,11 @@ Once launched, Asky lives in the menu bar:
 1. **Open Surfaces**: Launch Quick Search, Clipboard History, or AI Assistant from the menu bar or global shortcuts (all local features work without an AI model).
 2. **Accessibility Access**: Auto-paste, window search, app menu search, and window tiling require Accessibility permission. Grant access in Settings › System Permissions by dragging `Asky.app` into the System Settings list.
 3. **Shortcuts**: Customize key combinations or modifier double-taps (`⌃` / `⌥` / `⇧` / `⌘`) in Settings › Shortcuts.
-4. **AI Model (Optional)**: Enter your API key or OpenAI-compatible Base URL and model name in Settings › Intelligence › Model Configuration.
+4. **AI model (optional)** In Settings › Intelligence › Model Configuration, add an OpenAI-compatible API service or connect Codex, Claude Code, Cursor, or OpenCode 2 under Local AI. You can add more models, switch between them in the chat composer, and choose a separate model for Quick Actions.
 
-In **Settings › Advanced › Backup**, choose from 12 categories to export a single JSON file. Preview a backup and select which categories to merge or replace, even when restoring an older full backup. Clipboard history, chats and memories, installed plugins, permissions, and Keychain secrets stay on the Mac.
+Sign in to or configure the command-line tool first. Local AI uses that tool’s account and billing settings. Codex and Claude Code can call Asky tools. Cursor and OpenCode currently support text only. Requests may reach remote services. See the [privacy policy](PRIVACY.md).
+
+In **Settings › Advanced › Backup**, choose from 12 categories to export a single JSON file. Preview a backup and select which categories to merge or replace, even when restoring an older full backup. Clipboard history, chats and memories, installed plugins, Local AI connections, permissions, and Keychain secrets stay on the Mac.
 
 ### Shortcuts
 

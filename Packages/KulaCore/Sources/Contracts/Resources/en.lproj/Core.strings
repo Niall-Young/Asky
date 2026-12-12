@@ -529,3 +529,7 @@
 "目录已为空" = "Folder is already empty";
 "已将 %d 项移入废纸篓" = "Moved %d items to Trash";
 "排除的应用" = "Excluded Apps";
+"未找到本机 AI，请检查安装后重新连接" = "Local AI not found. Check the installation and reconnect.";
+"请先在命令行工具中登录，然后重新连接" = "Sign in to the command-line tool, then reconnect.";
+"无法连接本机 AI，请检查版本和配置" = "Cannot connect to local AI. Check the version and settings.";
+"本机 AI 已断开，请重新连接" = "Local AI disconnected. Reconnect to continue.";

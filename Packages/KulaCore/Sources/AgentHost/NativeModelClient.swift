@@ -188,7 +188,9 @@ public enum NativeModelError: LocalizedError, Equatable {
     /// Maps any runtime, HTTP, decoding, or transport error into natural language with a safe fallback.
     public static func userMessage(for error: Error, redacting secret: String? = nil) -> String {
         let message: String
-        if let modelError = error as? NativeModelError {
+        if let local = error as? LocalAIError {
+            message = local.localizedDescription
+        } else if let modelError = error as? NativeModelError {
             message = modelError.failureReasonCategory.userMessage
         } else if let hostError = error as? AgentHostError, let description = hostError.errorDescription {
             message = description
@@ -444,6 +446,15 @@ public struct NativeModelClient: Sendable {
         }
     }
 
+    public func backgroundReply(config: RuntimeLaunchConfig, system: String, user: String) async throws -> String {
+        let reply = try await complete(config: config, messages: [
+            ["role": "system", "content": .string(system)], ["role": "user", "content": .string(user)]
+        ], tools: [], phase: .initial, delta: { _ in })
+        try Task.checkCancellation()
+        guard !reply.text.isEmpty else { throw NativeModelError.failure(.emptyResponse) }
+        return reply.text
+    }
+
     /// One selection, one instruction. Never include chat history, memory or tool definitions.
     public func transform(config: RuntimeLaunchConfig, instructions: String, selection: String,
                           delta: @escaping @Sendable (String) -> Void = { _ in }) async throws -> String {
@@ -467,6 +478,9 @@ public struct NativeModelClient: Sendable {
 
     func complete(config: RuntimeLaunchConfig, messages: [JSONValue], tools: [JSONValue], phase: ModelRequestPhase,
                   delta: @escaping @Sendable (String) -> Void) async throws -> NativeCompletion {
+        if let provider = config.localProvider {
+            return try await LocalAIClient(provider).complete(config: config, messages: messages, tools: tools, delta: delta)
+        }
         guard let endpoint = try? ModelHTTPConnection.endpoint(config.baseURL) else { throw NativeModelError.invalidURL }
         // Idle timeout only: URLRequest.timeoutInterval is reset whenever new data arrives, so a long
         // SSE reply is bounded by the stall timer and cancellation, never by a fixed total budget.

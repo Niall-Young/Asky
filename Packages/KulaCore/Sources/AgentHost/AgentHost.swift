@@ -15,8 +15,11 @@ public struct RuntimeLaunchConfig: Sendable {
     public var baseURL: String
     public var model: String
     public var apiKey: String
+    public var localProvider: LocalAIProvider?
     public var reasoningEffort: ReasoningEffort?
-    public init(baseURL: String, model: String, apiKey: String, reasoningEffort: ReasoningEffort? = nil) {
+    public init(baseURL: String, model: String, apiKey: String, reasoningEffort: ReasoningEffort? = nil,
+                localProvider: LocalAIProvider? = nil) {
+        self.localProvider = localProvider
         self.baseURL = baseURL
         self.model = model
         self.apiKey = apiKey
@@ -205,7 +208,7 @@ public actor AgentHost {
             try await waitForReady()
             let tools = await toolsProvider()
             try p.write(HostMessage.configure(baseURL: cfg.baseURL, model: cfg.model, apiKey: cfg.apiKey,
-                                              reasoningEffort: cfg.reasoningEffort,
+                                              reasoningEffort: cfg.reasoningEffort, localProvider: cfg.localProvider,
                                               tools: tools, maxToolRounds: config.maxToolRounds,
                                               pluginGuidance: await guidanceProvider(),
                                               promptConfig: await promptConfigProvider()).encoded())

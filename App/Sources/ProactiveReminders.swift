@@ -133,12 +133,8 @@ final class ProactiveReminders: NSObject {
         let fallback = { resolvedPlans(cached?.plans ?? []) }
         if lastAdvisorCall.map({ now.timeIntervalSince($0) < Self.advisorMinGap }) == true { return fallback() }
 
-        let keychain = app.keychain, account = cfg.credentialRef
-        // Background work never prompts for the keychain; without a readable key we simply skip.
-        guard let key = await Task.detached(operation: { try? keychain.read(account: account, allowInteraction: false) }).value,
-              !key.isEmpty else { return fallback() }
-        let client = ChatCompletionClient(baseURL: cfg.baseURL, model: cfg.modelName, apiKey: key)
-        let complete: SmartAdvisor.Complete = { system, user in try await client.complete(system: system, user: user) }
+        guard let reply = await app.backgroundCompletion(for: cfg) else { return fallback() }
+        let complete: SmartAdvisor.Complete = { system, user in try await reply(system, user, 2048) }
 
         // Pass 1: only messages not read before, in small batches, condensed to open items.
         if s.advisorReadsMessages == true && s.enabledSources.contains(.messages) {

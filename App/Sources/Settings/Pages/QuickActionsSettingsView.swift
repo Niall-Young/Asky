@@ -55,11 +55,10 @@ struct QuickActionsSettingsView: View {
                     QuickActionModelPicker(app: app, selection: $app.preferences.quickActions.profileID,
                                            defaultTitle: L10n.text("当前模型", table: .quickActions))
                     if let config = defaultConfiguration {
-                        let control = ModelHTTPConnection.reasoningControl(endpoint: config.baseURL, model: config.modelName)
-                        if let effort = control.resolvedEffort(settings.effort ?? config.reasoningEffort) {
+                        if let effort = config.resolvedEffort(settings.effort ?? config.reasoningEffort) {
                             LabeledContent(L10n.text("思考强度")) {
                                 SettingsChoice(selection: Binding(get: { effort }, set: { app.preferences.quickActions.effort = $0 }),
-                                               options: control.supportedEfforts.map { ($0, $0.localizedTitle) })
+                                               options: config.availableEfforts.map { ($0, $0.localizedTitle) })
                             }
                         }
                     } else {

@@ -29,6 +29,34 @@ public enum ReasoningEffort: String, Sendable, Hashable, Codable, CaseIterable {
     case max
 }
 
+public enum LocalAIError: LocalizedError, Equatable {
+    case missing, signedOut, unavailable, disconnected, timeout, tooLarge
+
+    public var errorDescription: String? {
+        switch self {
+        case .timeout: CoreLocalization.text("连接或等待 AI 响应超时，请检查网络状况后重试")
+        case .tooLarge: CoreLocalization.text("AI 返回的内容过大，超出了单次处理上限，请缩小问题范围后重试")
+        case .missing: CoreLocalization.text("未找到本机 AI，请检查安装后重新连接")
+        case .signedOut: CoreLocalization.text("请先在命令行工具中登录，然后重新连接")
+        case .unavailable: CoreLocalization.text("无法连接本机 AI，请检查版本和配置")
+        case .disconnected: CoreLocalization.text("本机 AI 已断开，请重新连接")
+        }
+    }
+}
+
+public enum LocalAIProvider: String, CaseIterable, Codable, Sendable {
+    case codex, claude, cursor, opencode
+
+    public var title: String {
+        switch self {
+        case .codex: "Codex"
+        case .claude: "Claude Code"
+        case .cursor: "Cursor"
+        case .opencode: "OpenCode"
+        }
+    }
+}
+
 /// The API key itself never lives here — only a Keychain account reference.
 public struct ModelConfiguration: Sendable, Hashable, Codable {
     public var baseURL: URL
@@ -37,8 +65,11 @@ public struct ModelConfiguration: Sendable, Hashable, Codable {
     public var capabilities: ModelCapabilities
     public var reasoningEffort: ReasoningEffort?
 
+    public var localProvider: LocalAIProvider?
+    public var localEfforts: [ReasoningEffort]?
+
     private enum CodingKeys: String, CodingKey {
-        case baseURL, modelName, credentialRef, capabilities, reasoningEffort, reasoningEnabled
+        case localProvider, localEfforts, baseURL, modelName, credentialRef, capabilities, reasoningEffort, reasoningEnabled
     }
 
     public init(baseURL: URL, modelName: String, credentialRef: String, capabilities: ModelCapabilities = .init(),
@@ -52,6 +83,8 @@ public struct ModelConfiguration: Sendable, Hashable, Codable {
 
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
+        localProvider = try container.decodeIfPresent(LocalAIProvider.self, forKey: .localProvider)
+        localEfforts = try container.decodeIfPresent([ReasoningEffort].self, forKey: .localEfforts)
         baseURL = try container.decode(URL.self, forKey: .baseURL)
         modelName = try container.decode(String.self, forKey: .modelName)
         credentialRef = try container.decode(String.self, forKey: .credentialRef)
@@ -67,6 +100,8 @@ public struct ModelConfiguration: Sendable, Hashable, Codable {
 
     public func encode(to encoder: Encoder) throws {
         var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encodeIfPresent(localProvider, forKey: .localProvider)
+        try container.encodeIfPresent(localEfforts, forKey: .localEfforts)
         try container.encode(baseURL, forKey: .baseURL)
         try container.encode(modelName, forKey: .modelName)
         try container.encode(credentialRef, forKey: .credentialRef)

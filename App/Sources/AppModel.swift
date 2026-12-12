@@ -745,23 +745,38 @@ final class AppModel {
         guard !isRunningMemoryMaintenance, (shouldRunMemory || shouldRunRollover),
               let cfg = modelConfiguration else { return }
         isRunningMemoryMaintenance = true
-        let store = store, memory = memory, keychain = keychain, account = cfg.credentialRef
+        let store = store, memory = memory
         Task { [weak self] in
             defer { self?.isRunningMemoryMaintenance = false }
-            guard let key = await Task.detached(operation: { try? keychain.read(account: account, allowInteraction: false) }).value,
-                  !key.isEmpty else { return }
-            let client = ChatCompletionClient(baseURL: cfg.baseURL, model: cfg.modelName, apiKey: key)
+            guard let complete = await self?.backgroundCompletion(for: cfg) else { return }
             if shouldRunRollover {
-                let rolloverComplete: RollingContextSummarizer.Complete = { try await client.complete(system: $0, user: $1, maxTokens: 1024) }
+                let rolloverComplete: RollingContextSummarizer.Complete = { try await complete($0, $1, 1024) }
                 await RollingContextSummarizer(store: store, complete: rolloverComplete).run()
             }
             if shouldRunMemory {
-                let extractComplete: MemoryExtractor.Complete = { try await client.complete(system: $0, user: $1, maxTokens: 2048) }
-                let consolidateComplete: MemoryConsolidator.Complete = { try await client.complete(system: $0, user: $1, maxTokens: 4096) }
+                let extractComplete: MemoryExtractor.Complete = { try await complete($0, $1, 2048) }
+                let consolidateComplete: MemoryConsolidator.Complete = { try await complete($0, $1, 4096) }
                 await MemoryExtractor(store: store, memory: memory, complete: extractComplete).run()
                 await MemoryConsolidator(store: store, memory: memory, complete: consolidateComplete).run()
             }
         }
+    }
+
+    typealias BackgroundCompletion = @Sendable (String, String, Int) async throws -> String
+
+    func backgroundCompletion(for cfg: ModelConfiguration) async -> BackgroundCompletion? {
+        if cfg.localProvider != nil {
+            guard let config = try? await launchConfiguration(for: cfg) else { return nil }
+            return { system, user, _ in
+                try await NativeModelClient().backgroundReply(config: config, system: system, user: user)
+            }
+        }
+        let keychain = keychain
+        guard let key = await Task.detached(operation: {
+            try? keychain.read(account: cfg.credentialRef, allowInteraction: false)
+        }).value, !key.isEmpty else { return nil }
+        let client = ChatCompletionClient(baseURL: cfg.baseURL, model: cfg.modelName, apiKey: key)
+        return { system, user, limit in try await client.complete(system: system, user: user, maxTokens: limit) }
     }
 
     // MARK: Agent runtime
@@ -772,10 +787,7 @@ final class AppModel {
         return AgentHost(launcher: { NativeRuntime(storage: storage) }, configProvider: { [weak self] in
             guard let cfg = store.codableSetting(ModelSettings.configKey, as: ModelConfiguration.self) else { return nil }
             guard let self else { return nil }
-            let key = try await self.readModelCredential(account: cfg.credentialRef)
-            guard let key, !key.isEmpty else { throw AgentHostError.credentialMissing }
-            return RuntimeLaunchConfig(baseURL: cfg.baseURL.absoluteString, model: cfg.modelName, apiKey: key,
-                                       reasoningEffort: cfg.reasoningEffort)
+            return try await self.launchConfiguration(for: cfg)
         }, toolsProvider: {
             await tools.definitions(for: .agent(sessionID: ""))
         }, guidanceProvider: { await tools.plugins.guidance() }, promptConfigProvider: { [memory] in
@@ -785,6 +797,19 @@ final class AppModel {
         }, toolHandler: { request in
             await tools.submit(request)
         })
+    }
+
+    func launchConfiguration(for cfg: ModelConfiguration, effort: ReasoningEffort? = nil) async throws -> RuntimeLaunchConfig {
+        var key = ""
+        if cfg.localProvider == nil {
+            guard let value = try await readModelCredential(account: cfg.credentialRef), !value.isEmpty else {
+                throw AgentHostError.credentialMissing
+            }
+            key = value
+        }
+        return RuntimeLaunchConfig(baseURL: cfg.baseURL.absoluteString, model: cfg.modelName, apiKey: key,
+            reasoningEffort: cfg.localProvider == nil ? effort ?? cfg.reasoningEffort : cfg.resolvedEffort(effort),
+            localProvider: cfg.localProvider)
     }
 
     func readModelCredential(account: String) async throws -> String? {
@@ -888,7 +913,7 @@ final class AppModel {
         modelProfileCatalog = catalog
         let ref = removed.configuration.credentialRef
         let stillReferenced = catalog.profiles.contains { $0.configuration.credentialRef == ref }
-        if !stillReferenced {
+        if removed.configuration.localProvider == nil && !stillReferenced {
             keychain.delete(account: ref)
             return (wasActive, ref)
         }
@@ -897,6 +922,7 @@ final class AppModel {
 
     var isModelConfigured: Bool {
         guard let cfg = modelConfiguration else { return false }
+        if let provider = cfg.localProvider { return LocalAICatalog.installed(provider) }
         return keychain.contains(account: cfg.credentialRef)
     }
 

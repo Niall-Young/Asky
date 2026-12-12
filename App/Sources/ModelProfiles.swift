@@ -1,5 +1,7 @@
 import Foundation
 import Contracts
+import AgentHost
+import ToolService
 
 /// A saved model service profile with its own Keychain credential reference.
 struct ModelProfile: Identifiable, Hashable, Codable, Sendable {
@@ -23,6 +25,7 @@ struct ModelProfile: Identifiable, Hashable, Codable, Sendable {
     }
 
     var providerDisplayName: String {
+        if let local = configuration.localProvider { return local.title }
         if let preset = ModelProviderPreset.find(resolvedProviderID) {
             return NSLocalizedString(preset.name, comment: "")
         }
@@ -43,5 +46,35 @@ struct ModelProfileCatalog: Hashable, Codable, Sendable {
     var activeProfile: ModelProfile? {
         guard let activeID else { return nil }
         return profiles.first { $0.id == activeID }
+    }
+}
+
+extension ModelConfiguration {
+    var availableEfforts: [ReasoningEffort] {
+        if localProvider != nil { return localEfforts ?? [] }
+        return ModelHTTPConnection.reasoningControl(endpoint: baseURL, model: modelName).supportedEfforts
+    }
+
+    func resolvedEffort(_ requested: ReasoningEffort?) -> ReasoningEffort? {
+        if localProvider != nil {
+            if let requested, availableEfforts.contains(requested) { return requested }
+            return reasoningEffort.flatMap { availableEfforts.contains($0) ? $0 : nil } ?? availableEfforts.first
+        }
+        return ModelHTTPConnection.reasoningControl(endpoint: baseURL, model: modelName).resolvedEffort(requested)
+    }
+}
+
+extension ModelProfile {
+    static func local(_ provider: LocalAIProvider, model: LocalAIModel, existing: ModelProfile? = nil) -> ModelProfile {
+        let id = existing?.id ?? UUID().uuidString
+        let capabilities = ModelCapabilities(text: .available, image: model.images ? .available : .unavailable,
+            tools: provider == .codex || provider == .claude ? .available : .unavailable, checkedAt: Date())
+        var cfg = ModelConfiguration(baseURL: URL(string: "asky-local://" + provider.rawValue)!,
+                                     modelName: model.id, credentialRef: "local-" + id,
+                                     capabilities: capabilities, reasoningEffort: model.preferred)
+        cfg.localProvider = provider
+        cfg.localEfforts = model.efforts
+        cfg.reasoningEffort = cfg.resolvedEffort(existing?.configuration.reasoningEffort)
+        return ModelProfile(id: id, provider: provider.rawValue, configuration: cfg)
     }
 }

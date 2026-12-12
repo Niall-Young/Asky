@@ -62,7 +62,7 @@
 "实例名称" = "Instance name";
 "留空则命名为“%@”" = "Leave blank to name it “%@”";
 "尚未请求" = "Not requested";
-"尚未配置模型。请在 设置 › 模型 中填写 API 地址、模型名与 Key" = "No model is configured. Enter an API URL, model name, and key in Settings › Model Settings.";
+"尚未配置模型，请在设置中连接本机 AI 或添加 API 模型" = "No model configured. Connect local AI or add an API model in Settings.";
 "屏幕录制" = "Screen Recording";
 "工作目录" = "Working directory";
 "已保存" = "Saved";
@@ -1121,3 +1121,6 @@
 "新设备需重新授权 MCP 客户端" = "Authorize MCP clients again on the new Mac.";
 "系统权限和文件夹访问授权仅在本机有效" = "System permissions and folder access apply only to this Mac.";
 "备份不读取钥匙串。换机后需重新填写模型密钥" = "Backup does not read Keychain. Enter model API keys again on the new Mac.";
+"本机 AI" = "Local AI";
+"未安装" = "Not installed";
+"部分模型不可用，请重新选择" = "Some models are unavailable. Choose another model.";

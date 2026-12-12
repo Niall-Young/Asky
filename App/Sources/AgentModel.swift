@@ -126,6 +126,15 @@ final class AgentModel {
         set { app.brandColor = newValue }
     }
 
+    var modelCatalog: ModelProfileCatalog { app.modelProfileCatalog }
+
+    func switchModel(to id: String) async {
+        guard !isRunning, app.modelProfileCatalog.activeID != id,
+              app.activeConversationIDs.isEmpty, await app.agent?.state != .busy else { return }
+        app.selectModelProfile(id: id)
+        await app.agent?.shutdown()
+    }
+
     func openModelSettings() { app.openSettings(.model) }
     func openPersonaSettings() { app.openSettings(.data, agentRoute: .soul) }
     func openMemorySettings() { app.openSettings(.data, agentRoute: .memory) }
@@ -149,20 +158,18 @@ final class AgentModel {
     /// Supported reasoning effort levels for the currently configured model; empty when unsupported.
     var availableReasoningEfforts: [ReasoningEffort] {
         guard let cfg = app.modelConfiguration else { return [] }
-        return ModelHTTPConnection.reasoningControl(baseURL: cfg.baseURL.absoluteString, model: cfg.modelName).supportedEfforts
+        return cfg.availableEfforts
     }
 
     /// Active reasoning effort synced two-way with Settings › 模型 and pushed to the live runtime.
     var reasoningEffort: ReasoningEffort? {
         get {
             guard let cfg = app.modelConfiguration else { return nil }
-            let control = ModelHTTPConnection.reasoningControl(baseURL: cfg.baseURL.absoluteString, model: cfg.modelName)
-            return control.resolvedEffort(cfg.reasoningEffort)
+            return cfg.resolvedEffort(cfg.reasoningEffort)
         }
         set {
             guard var cfg = app.modelConfiguration else { return }
-            let control = ModelHTTPConnection.reasoningControl(baseURL: cfg.baseURL.absoluteString, model: cfg.modelName)
-            guard let resolved = control.resolvedEffort(newValue) else { return }
+            guard let resolved = cfg.resolvedEffort(newValue) else { return }
             guard cfg.reasoningEffort != resolved else { return }
             cfg.reasoningEffort = resolved
             app.modelConfiguration = cfg
@@ -1056,7 +1063,7 @@ final class AgentModel {
             return false
         }
         guard app.modelConfiguration != nil else {
-            appendTrimmed(ChatItem(id: UUID().uuidString, kind: .error, text: NSLocalizedString("尚未配置模型。请在 设置 › 模型 中填写 API 地址、模型名与 Key", comment: "")))
+            appendTrimmed(ChatItem(id: UUID().uuidString, kind: .error, text: NSLocalizedString("尚未配置模型，请在设置中连接本机 AI 或添加 API 模型", comment: "")))
             return false
         }
 

@@ -62,7 +62,7 @@
 "实例名称" = "Nom de l’instance";
 "留空则命名为“%@”" = "Si vide : « %@ »";
 "尚未请求" = "Non demandé";
-"尚未配置模型。请在 设置 › 模型 中填写 API 地址、模型名与 Key" = "Aucun modèle n’est configuré. Saisissez l’URL de l’API, le nom du modèle et la clé dans Réglages › Modèle.";
+"尚未配置模型，请在设置中连接本机 AI 或添加 API 模型" = "Aucun modèle configuré. Connectez une IA locale ou ajoutez un modèle API dans les réglages.";
 "屏幕录制" = "Enregistrement de l’écran";
 "工作目录" = "Répertoire de travail";
 "已保存" = "Enregistré";
@@ -1121,3 +1121,6 @@
 "新设备需重新授权 MCP 客户端" = "Autorisez à nouveau les clients MCP sur le nouveau Mac.";
 "系统权限和文件夹访问授权仅在本机有效" = "Les autorisations système et les accès aux dossiers ne valent que sur ce Mac.";
 "备份不读取钥匙串。换机后需重新填写模型密钥" = "La sauvegarde ne lit pas le trousseau. Saisissez les clés API des modèles sur le nouveau Mac.";
+"本机 AI" = "IA locale";
+"未安装" = "Non installé";
+"部分模型不可用，请重新选择" = "Certains modèles sont indisponibles. Choisissez-en un autre.";

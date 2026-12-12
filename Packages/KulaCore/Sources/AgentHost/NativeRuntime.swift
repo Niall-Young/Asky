@@ -2,7 +2,7 @@ import Foundation
 import Contracts
 import ToolService
 
-/// In-process Swift runtime behind the existing host lifecycle contract. No child process is launched.
+/// In-process Swift runtime. Local providers own separate, cancellable CLI processes.
 /// Negative identity is local to this adapter; terminate never sends a Unix signal.
 public final class NativeRuntime: RuntimeProcess, Sendable {
     public let pid = -Int32.random(in: 1...Int32.max)
@@ -136,7 +136,8 @@ private actor NativeAgentEngine {
                 guard let url = value["baseURL"]?.stringValue, let model = value["model"]?.stringValue,
                       let key = value["apiKey"]?.stringValue else { throw AgentHostError.notConfigured }
                 let effort = value["reasoningEffort"]?.stringValue.flatMap(ReasoningEffort.init(rawValue:))
-                config = RuntimeLaunchConfig(baseURL: url, model: model, apiKey: key, reasoningEffort: effort)
+                config = RuntimeLaunchConfig(baseURL: url, model: model, apiKey: key, reasoningEffort: effort,
+                    localProvider: value["localProvider"]?.stringValue.flatMap(LocalAIProvider.init(rawValue:)))
                 maxToolCalls = max(1, Int(value["maxToolRounds"]?.numberValue ?? 50))
                 try resources(value)
             case "reasoningEffort":
@@ -145,7 +146,9 @@ private actor NativeAgentEngine {
             case "prompt":
                 let request = try JSONDecoder().decode(AgentRequest.self, from: (value["request"] ?? [:]).canonicalData())
                 guard let config else { throw AgentHostError.notConfigured }
-                let catalogue = tools, guidance = guidance, promptConfig = promptConfig, limit = maxToolCalls
+                let supportsTools = config.localProvider != .cursor && config.localProvider != .opencode
+                let catalogue = supportsTools ? tools : [], guidance = supportsTools ? guidance : []
+                let promptConfig = promptConfig, limit = maxToolCalls
                 jobs[request.taskID] = Task {
                     await run(request, legacy: value["sessionFile"]?.stringValue, config: config,
                               catalogue: catalogue, guidance: guidance, promptConfig: promptConfig, limit: limit)

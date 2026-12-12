@@ -185,8 +185,8 @@ struct BackupModelProfileCatalog: Codable, Equatable, Sendable {
     }
 
     init(from catalog: ModelProfileCatalog) {
-        profiles = catalog.profiles.map(BackupModelProfile.init(from:))
-        activeID = catalog.activeID
+        profiles = catalog.profiles.filter { $0.configuration.localProvider == nil }.map(BackupModelProfile.init(from:))
+        activeID = catalog.activeProfile?.configuration.localProvider == nil ? catalog.activeID : nil
     }
 
     init(from decoder: Decoder) throws {
@@ -1072,7 +1072,8 @@ enum ConfigurationBackupService {
     ) -> ModelProfileCatalog {
         let existingByID = Dictionary(uniqueKeysWithValues: existingCatalog.profiles.map { ($0.id, $0) })
         let importedProfiles: [ModelProfile] = backupCatalog.profiles.compactMap { item in
-            guard let url = URL(string: item.baseURL) else { return nil }
+            guard let url = URL(string: item.baseURL), url.scheme != "asky-local",
+                  existingByID[item.id]?.configuration.localProvider == nil else { return nil }
             // Preserve local credentialRef for matching profile IDs so existing Keychain entries remain bound.
             let credentialRef = existingByID[item.id]?.configuration.credentialRef
                 ?? ModelSettings.keyAccount(forProfileID: item.id)
@@ -1100,7 +1101,7 @@ enum ConfigurationBackupService {
                 finalActiveID = finalProfiles.first?.id
             }
         } else {
-            finalProfiles = importedProfiles
+            finalProfiles = importedProfiles + existingCatalog.profiles.filter { $0.configuration.localProvider != nil }
             if let backupActive = backupCatalog.activeID,
                finalProfiles.contains(where: { $0.id == backupActive }) {
                 finalActiveID = backupActive

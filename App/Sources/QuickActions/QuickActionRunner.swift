@@ -84,13 +84,9 @@ final class QuickActionRunner {
                     guard let cfg = profileID.isEmpty ? app.modelConfiguration : profile?.configuration else {
                         return fail(L10n.text("尚未配置模型"), recovery: profileID.isEmpty ? .model : .quickActions)
                     }
-                    guard let key = try await app.readModelCredential(account: cfg.credentialRef), !key.isEmpty else {
-                        throw AgentHostError.credentialMissing
-                    }
+                    let config = try await app.launchConfiguration(for: cfg,
+                        effort: action.profileID.isEmpty ? settings.effort : nil)
                     try Task.checkCancellation()
-                    let config = RuntimeLaunchConfig(baseURL: cfg.baseURL.absoluteString, model: cfg.modelName,
-                                                     apiKey: key, reasoningEffort: action.profileID.isEmpty
-                                                        ? settings.effort ?? cfg.reasoningEffort : cfg.reasoningEffort)
                     let prompt = action.preset == .translate
                         ? "Translate the text to \(settings.targetLanguage). Preserve formatting and line breaks."
                         : action.instructions

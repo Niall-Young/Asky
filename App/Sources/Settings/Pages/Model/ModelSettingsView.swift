@@ -25,6 +25,11 @@ struct ModelSettingsView: View {
             SettingsPageHeader(title: SettingsTab.model.title)
         } content: {
             SettingsForm {
+                Section(NSLocalizedString("本机 AI", comment: "")) {
+                    ForEach(LocalAIProvider.allCases, id: \.self) { provider in
+                        LocalAIProviderRow(app: app, provider: provider)
+                    }
+                }
                 Section(NSLocalizedString("已配置模型", comment: "")) {
                     if catalog.profiles.isEmpty {
                         Text(NSLocalizedString("尚未配置模型", comment: ""))
@@ -77,7 +82,9 @@ struct ModelSettingsView: View {
                             set: { if !$0 { pendingDelete = nil } }
                         ),
                         message: pendingDelete.map {
-                            String(
+                            $0.configuration.localProvider != nil
+                            ? $0.providerDisplayName + " · " + $0.configuration.modelName
+                            : String(
                                 format: NSLocalizedString("将移除「%@」（%@）及其保存在钥匙串中的 API Key", comment: ""),
                                 $0.configuration.modelName,
                                 $0.providerDisplayName
@@ -174,6 +181,19 @@ struct ModelSettingsView: View {
         checkingActive = true
         defer { checkingActive = false }
         do {
+            if let provider = profile.configuration.localProvider {
+                let result = try await LocalAICatalog.connect(provider)
+                guard let model = result.models.first(where: { $0.id == profile.configuration.modelName }),
+                      let current = app.modelProfileCatalog.profiles.first(where: { $0.id == profile.id })
+                else { throw LocalAIError.unavailable }
+                app.upsertModelProfile(.local(provider, model: model, existing: current), activateIfNone: false)
+                if app.modelProfileCatalog.activeID == profile.id {
+                    checkedActive = true
+                    activeCheckFailed = false
+                    app.settingsToast.showSuccess(NSLocalizedString("检查完成", comment: ""))
+                }
+                return
+            }
             guard let key = try await app.readModelCredential(account: profile.configuration.credentialRef) else {
                 app.settingsToast.showError(NSLocalizedString("请先保存 API Key", comment: ""))
                 return
@@ -241,14 +261,16 @@ private struct ModelProfileRow: View {
                                 .font(.system(size: SettingsMetrics.rowSubtitleSize))
                                 .foregroundStyle(ThemeColor.kTextSubtle)
                                 .lineLimit(1)
-                            Text("·")
-                                .font(.system(size: SettingsMetrics.rowSubtitleSize))
-                                .foregroundStyle(ThemeColor.kTextSubtlest)
-                            Text(profile.configuration.baseURL.absoluteString)
-                                .font(.system(size: SettingsMetrics.rowSubtitleSize, design: .monospaced))
-                                .foregroundStyle(ThemeColor.kTextSubtlest)
-                                .lineLimit(1)
-                                .truncationMode(.middle)
+                            if profile.configuration.localProvider == nil {
+                                Text("·")
+                                    .font(.system(size: SettingsMetrics.rowSubtitleSize))
+                                    .foregroundStyle(ThemeColor.kTextSubtlest)
+                                Text(profile.configuration.baseURL.absoluteString)
+                                    .font(.system(size: SettingsMetrics.rowSubtitleSize, design: .monospaced))
+                                    .foregroundStyle(ThemeColor.kTextSubtlest)
+                                    .lineLimit(1)
+                                    .truncationMode(.middle)
+                            }
                         }
                     }
                     Spacer(minLength: 12)
@@ -261,9 +283,11 @@ private struct ModelProfileRow: View {
             .accessibilityAddTraits(isSelected ? .isSelected : [])
 
             HStack(spacing: 4) {
-                SettingsIconButton(systemImage: "pencil", action: onEdit)
-                    .help(NSLocalizedString("编辑", comment: ""))
-                    .accessibilityLabel(NSLocalizedString("编辑", comment: ""))
+                if profile.configuration.localProvider == nil {
+                    SettingsIconButton(systemImage: "pencil", action: onEdit)
+                        .help(NSLocalizedString("编辑", comment: ""))
+                        .accessibilityLabel(NSLocalizedString("编辑", comment: ""))
+                }
                 SettingsIconButton(systemImage: "trash", action: onDelete)
                     .help(NSLocalizedString("删除", comment: ""))
                     .accessibilityLabel(NSLocalizedString("删除", comment: ""))

@@ -529,3 +529,7 @@
 "目录已为空" = "Le dossier est déjà vide";
 "已将 %d 项移入废纸篓" = "%d éléments placés dans la Corbeille";
 "排除的应用" = "Applications exclues";
+"未找到本机 AI，请检查安装后重新连接" = "IA locale introuvable. Vérifiez l’installation et reconnectez-vous.";
+"请先在命令行工具中登录，然后重新连接" = "Connectez-vous à l’outil en ligne de commande, puis réessayez.";
+"无法连接本机 AI，请检查版本和配置" = "Connexion à l’IA locale impossible. Vérifiez la version et les réglages.";
+"本机 AI 已断开，请重新连接" = "IA locale déconnectée. Veuillez vous reconnecter.";

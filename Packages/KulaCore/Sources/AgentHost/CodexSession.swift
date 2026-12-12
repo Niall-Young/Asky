@@ -1,0 +1,142 @@
+import Contracts
+import ToolService
+import Foundation
+
+/// Each completion owns an ephemeral thread. Asky keeps the history and executes
+/// dynamic calls in NativeRuntime, including its existing permission checks.
+final class CodexSession {
+    private let cli: LocalAIProcess
+    private var sequence = 0
+
+    init(_ cli: LocalAIProcess, forChat: Bool) throws {
+        self.cli = cli
+        let disabled = ["apps", "plugins", "hooks", "memories", "multi_agent", "shell_tool", "unified_exec",
+                        "goals", "view_image", "browser_use", "computer_use", "in_app_browser", "image_generation", "js_repl"]
+        var flags = disabled.flatMap { ["-c", "features.\($0)=false"] }
+        flags += ["-c", "web_search=\"disabled\"", "-c", "project_doc_max_bytes=0", "-c", "notify=[]"]
+        try launch(flags)
+        if forChat {
+            let servers = try enabledServers()
+            if !servers.isEmpty {
+                for name in servers {
+                    guard name.range(of: #"^[A-Za-z0-9_-]+$"#, options: .regularExpression) != nil else {
+                        throw LocalAIError.unavailable
+                    }
+                    flags += ["-c", "mcp_servers.\(name).enabled=false"]
+                }
+                try launch(flags)
+                guard try enabledServers().isEmpty else { throw LocalAIError.unavailable }
+            }
+            _ = try account()
+        }
+    }
+
+    private func launch(_ flags: [String]) throws {
+        try cli.start(flags + ["app-server"])
+        _ = try request("initialize", [
+            "clientInfo": ["name": "asky", "version": "1.0"],
+            "capabilities": ["experimentalApi": true]
+        ])
+        try cli.send(["method": "initialized", "params": [:]])
+    }
+
+    private func enabledServers() throws -> [String] {
+        let response = try request("config/read")
+        guard let config = response["config"]?.objectValue else { throw LocalAIError.unavailable }
+        return (config["mcp_servers"]?.objectValue ?? [:]).compactMap { name, entry in
+            entry["enabled"] == false ? nil : name
+        }
+    }
+
+    private func account() throws -> JSONValue? {
+        let response = try request("account/read", ["refreshToken": false])
+        guard response["account"]?.objectValue != nil || response["requiresOpenaiAuth"] == false else {
+            throw LocalAIError.signedOut
+        }
+        return response["account"]
+    }
+
+    func catalog() throws -> LocalAICatalog {
+        let plan = try account()?["planType"]?.stringValue
+        var models = [LocalAIModel]()
+        var cursor: JSONValue = .null
+        repeat {
+            let page = try request("model/list", ["cursor": cursor, "limit": 100])
+            for entry in page["data"]?.arrayValue ?? [] where entry["hidden"] != true {
+                guard let id = entry["model"]?.stringValue ?? entry["id"]?.stringValue else { continue }
+                let levels = entry["supportedReasoningEfforts"]?.arrayValue?.compactMap { $0["reasoningEffort"]?.stringValue }
+                let model = LocalAIModel(id, efforts: levels ?? [], preferred: entry["defaultReasoningEffort"]?.stringValue,
+                                         images: entry["inputModalities"]?.arrayValue?.contains("image") ?? false)
+                if entry["isDefault"] == true { models.insert(model, at: 0) } else { models.append(model) }
+            }
+            cursor = page["nextCursor"] ?? .null
+        } while cursor.stringValue?.isEmpty == false && models.count < 1000
+        return try LocalAICatalog(models, plan: plan)
+    }
+
+    private func request(_ method: String, _ params: JSONValue = [:]) throws -> JSONValue {
+        sequence += 1
+        let id = JSONValue.number(Double(sequence))
+        try cli.send(["id": id, "method": .string(method), "params": params])
+        while let frame = try cli.next() {
+            guard frame["method"] == nil else {
+                if frame["id"] != nil { throw LocalAIError.unavailable }
+                continue
+            }
+            guard frame["id"] == id else { continue }
+            if let error = frame["error"] { throw LocalAIClient.failure(error) }
+            guard let result = frame["result"] else { throw LocalAIError.unavailable }
+            return result
+        }
+        throw LocalAIError.disconnected
+    }
+
+    func complete(_ config: RuntimeLaunchConfig, prompt: LocalAIPrompt, tools: [JSONValue],
+                  delta: (String) -> Void) throws -> NativeCompletion {
+        let functions = tools.compactMap { $0["function"] }
+        let specs: [JSONValue] = functions.map {
+            ["type": "function", "name": $0["name"] ?? "", "description": $0["description"] ?? "",
+             "inputSchema": $0["parameters"] ?? [:], "deferLoading": false]
+        }
+        let thread = try request("thread/start", [
+            "model": .string(config.model), "cwd": .string(cli.workspace.path),
+            "sandbox": "read-only", "ephemeral": true, "approvalPolicy": "untrusted",
+            "baseInstructions": .string(prompt.instructions), "dynamicTools": .array(specs)
+        ])
+        guard let id = thread["thread"]?["id"]?.stringValue else { throw LocalAIError.unavailable }
+        var input: [JSONValue] = [["type": "text", "text": .string(prompt.text)]]
+        input += prompt.images.map { ["type": "image", "url": .string($0)] }
+        var params: [String: JSONValue] = ["threadId": .string(id), "input": .array(input)]
+        if let effort = config.reasoningEffort { params["effort"] = .string(effort.rawValue) }
+        _ = try request("turn/start", .object(params))
+        var text = "", final = ""
+        while let frame = try cli.next() {
+            guard let event = frame["params"], event["threadId"] == .string(id) else { continue }
+            switch frame["method"] {
+            case "item/agentMessage/delta":
+                if let part = event["delta"]?.stringValue { text += part; delta(part) }
+            case "item/completed":
+                if event["item"]?["type"] == "agentMessage" { final = event["item"]?["text"]?.stringValue ?? "" }
+            case "item/tool/call":
+                guard frame["id"] != nil, let name = event["tool"]?.stringValue,
+                      functions.contains(where: { $0["name"] == .string(name) }),
+                      let arguments = event["arguments"], arguments.objectValue != nil else {
+                    throw NativeModelError.failure(.invalidToolCall)
+                }
+                // No execution in Codex. The next completion receives the checked result from Asky.
+                return NativeCompletion(text: text, calls: [[
+                    "id": .string(UUID().uuidString), "type": "function",
+                    "function": ["name": .string(name), "arguments": .string(String(decoding: arguments.canonicalData(), as: UTF8.self))]
+                ]])
+            case "error":
+                if event["willRetry"] != true { throw LocalAIClient.failure(event["error"]) }
+            case "turn/completed":
+                guard event["turn"]?["status"] == "completed" else { throw LocalAIClient.failure(event["turn"]?["error"]) }
+                return NativeCompletion(text: final.isEmpty ? text : final)
+            default:
+                if frame["id"] != nil { throw LocalAIError.unavailable }
+            }
+        }
+        throw LocalAIError.disconnected
+    }
+}

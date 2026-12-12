@@ -4851,6 +4851,16 @@ private struct Composer: View {
                 Spacer(minLength: 0)
 
                 HStack(spacing: 6) {
+                    if model.modelCatalog.profiles.count > 1, let active = model.modelCatalog.activeID {
+                        SettingsChoice(selection: Binding(
+                            get: { active }, set: { (id: String) in Task<Void, Never> { await model.switchModel(to: id) } }
+                        ), options: model.modelCatalog.profiles.map {
+                            ($0.id, $0.configuration.modelName + " · " + $0.providerDisplayName)
+                        }, searchable: true)
+                        .frame(maxWidth: 156)
+                        .disabled(model.isRunning)
+                        .accessibilityLabel(NSLocalizedString("模型", comment: ""))
+                    }
                     if !model.availableReasoningEfforts.isEmpty {
                         ReasoningEffortPicker(
                             model: model,

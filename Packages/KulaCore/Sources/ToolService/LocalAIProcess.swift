@@ -1,0 +1,153 @@
+import Contracts
+import Foundation
+import os
+
+/// Confined to a worker queue. Short poll intervals bound cancellation even if the CLI
+/// never reads its stdin or ignores SIGTERM. stderr is never logged or shown as UI text.
+package final class LocalAIProcess {
+    package static var searchPath: [String] {
+        let home = FileManager.default.homeDirectoryForCurrentUser.path
+        let inherited = (ProcessInfo.processInfo.environment["PATH"] ?? "").split(separator: ":").map(String.init)
+        return inherited.filter { $0.hasPrefix("/") } + [
+            home + "/.local/bin", home + "/.opencode/bin", home + "/.bun/bin",
+            home + "/.npm-global/bin", "/opt/homebrew/bin", "/usr/local/bin",
+            "/Applications/Codex.app/Contents/Resources", "/Applications/ChatGPT.app/Contents/Resources"
+        ]
+    }
+
+    package let workspace: URL
+    let executable: URL
+    private let timeout: TimeInterval
+    private let cancelled: OSAllocatedUnfairLock<Bool>
+    private var deadline: TimeInterval
+    private var process: Process?
+    private var input: FileHandle?
+    private var output: FileHandle?
+    private var buffer = Data()
+    private var received = 0
+
+    package init(_ executable: URL, timeout: TimeInterval, cancelled: OSAllocatedUnfairLock<Bool>) throws {
+        self.executable = executable
+        self.timeout = timeout
+        self.cancelled = cancelled
+        deadline = ProcessInfo.processInfo.systemUptime + timeout
+        workspace = FileManager.default.temporaryDirectory.appendingPathComponent("asky-ai-" + UUID().uuidString)
+        try FileManager.default.createDirectory(at: workspace, withIntermediateDirectories: false,
+                                               attributes: [.posixPermissions: 0o700])
+    }
+
+    package func cleanup() {
+        stop()
+        try? FileManager.default.removeItem(at: workspace)
+    }
+
+    private func stop() {
+        finishInput()
+        try? output?.close()
+        output = nil
+        if let process, process.isRunning {
+            process.terminate()
+            for _ in 0..<10 where process.isRunning { usleep(10_000) }
+            if process.isRunning { kill(process.processIdentifier, SIGKILL) }
+        }
+        process = nil
+        buffer.removeAll()
+    }
+
+    package func start(_ arguments: [String], environment: [String: String] = [:]) throws {
+        stop()
+        try check()
+        let child = Process(), stdin = Pipe(), stdout = Pipe()
+        child.executableURL = executable
+        child.arguments = arguments
+        child.currentDirectoryURL = workspace
+        var env = ProcessInfo.processInfo.environment
+        env["PWD"] = workspace.path
+        env["NO_COLOR"] = "1"
+        env["PATH"] = ([executable.deletingLastPathComponent().path] + Self.searchPath).joined(separator: ":")
+        child.environment = env.merging(environment) { _, new in new }
+        child.standardInput = stdin
+        child.standardOutput = stdout
+        child.standardError = FileHandle.nullDevice
+        do { try child.run() } catch { throw LocalAIError.unavailable }
+        process = child
+        input = stdin.fileHandleForWriting
+        output = stdout.fileHandleForReading
+        let fd = stdin.fileHandleForWriting.fileDescriptor
+        _ = fcntl(fd, F_SETNOSIGPIPE, 1)
+        _ = fcntl(fd, F_SETFL, O_NONBLOCK)
+    }
+
+    private func check() throws {
+        if cancelled.withLock({ $0 }) { throw CancellationError() }
+        if ProcessInfo.processInfo.systemUptime >= deadline { throw LocalAIError.timeout }
+    }
+
+    package func finishInput() {
+        try? input?.close()
+        input = nil
+    }
+
+    package func send(_ frame: JSONValue) throws { try write(frame.canonicalData() + [10]) }
+
+    package func write(_ data: Data) throws {
+        guard let fd = input?.fileDescriptor else { throw LocalAIError.disconnected }
+        try data.withUnsafeBytes { bytes in
+            var offset = 0
+            while offset < bytes.count {
+                try check()
+                let n = Darwin.write(fd, bytes.baseAddress!.advanced(by: offset), min(8192, bytes.count - offset))
+                if n > 0 { offset += n }
+                else if errno == EAGAIN || errno == EINTR { try read(timeout: 20) }
+                else { throw LocalAIError.disconnected }
+            }
+        }
+    }
+
+    private func read(timeout: Int32 = 100) throws {
+        try check()
+        guard let output else { throw LocalAIError.disconnected }
+        var descriptor = pollfd(fd: output.fileDescriptor, events: Int16(POLLIN), revents: 0)
+        let n = poll(&descriptor, 1, timeout)
+        if n == 0 || (n < 0 && errno == EINTR) { return }
+        guard n > 0 else { throw LocalAIError.disconnected }
+        let data = output.availableData
+        if data.isEmpty { self.output = nil; return }
+        received += data.count
+        guard received <= 32 * 1024 * 1024 else { throw LocalAIError.tooLarge }
+        if self.timeout > 30 { deadline = ProcessInfo.processInfo.systemUptime + self.timeout }
+        buffer.append(data)
+    }
+
+    package func next() throws -> JSONValue? {
+        while true {
+            try check()
+            if let index = buffer.firstIndex(of: 10) {
+                let data = buffer.prefix(upTo: index)
+                buffer.removeSubrange(...index)
+                if data.isEmpty { continue }
+                return try JSONDecoder().decode(JSONValue.self, from: data)
+            }
+            guard output != nil else {
+                if buffer.isEmpty { return nil }
+                defer { buffer.removeAll() }
+                return try JSONDecoder().decode(JSONValue.self, from: buffer)
+            }
+            try read()
+        }
+    }
+
+    package func requireSuccess(accepted: Set<Int32> = [0]) throws {
+        while process?.isRunning == true { try check(); usleep(10_000) }
+        guard let status = process?.terminationStatus, accepted.contains(status) else { throw LocalAIError.unavailable }
+    }
+
+    package func capture(_ arguments: [String], environment: [String: String] = [:],
+                 accepted: Set<Int32> = [0]) throws -> Data {
+        try start(arguments, environment: environment)
+        finishInput()
+        while output != nil { try read() }
+        try requireSuccess(accepted: accepted)
+        return buffer
+    }
+}
