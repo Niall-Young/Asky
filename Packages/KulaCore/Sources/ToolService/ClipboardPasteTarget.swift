@@ -106,7 +106,18 @@ public struct ClipboardPasteTarget {
         guard let application, application.isActive, !IsSecureEventInputEnabled() else {
             throw SelectionError.unavailable
         }
-        let element = focusedElement()
+        // Chromium creates the accessibility tree lazily. Ask only on an
+        // explicit Quick Action, never during ordinary launcher activation.
+        let app = AXUIElementCreateApplication(application.processIdentifier)
+        AXUIElementSetMessagingTimeout(app, 0.15)
+        let requestedTree = AXUIElementSetAttributeValue(app, "AXManualAccessibility" as CFString,
+                                                        kCFBooleanTrue) == .success
+        var element = focusedElement()
+        if requestedTree, element == nil {
+            try await Task.sleep(for: .milliseconds(60))
+            guard application.isActive, !IsSecureEventInputEnabled() else { throw SelectionError.unavailable }
+            element = focusedElement()
+        }
         let range = element.flatMap(Self.selectionRange)
         let bounds = element.flatMap { Self.bounds(of: range, in: $0) }
         let directText = element.flatMap { Self.selectionText(in: $0, range: range) }
@@ -123,17 +134,21 @@ public struct ClipboardPasteTarget {
                 return AXUIElementSetAttributeValue(current, kAXSelectedTextAttribute as CFString, result as CFString) == .success
             }
         }
-        if let editor = WeChatSelection(application: application, focus: element, range: range) {
-            let text: String
-            if let directText { text = directText }
-            else if let copied = await editor.read() { text = copied }
-            else { throw SelectionError.unavailable }
+        let editor = SelectionCopyTarget(application: application, focus: element, range: range)
+        let text: String
+        if let selected = directText ?? element.flatMap({ Self.webSelection(in: $0) }) {
+            text = selected
+        } else if let copied = await editor?.read() {
+            text = copied
+        } else {
+            throw SelectionError.unavailable
+        }
+        if let editor, editor.supportsMenuReplacement {
             return Selection(text: text, screenBounds: bounds) { result in
                 await editor.replace(text, with: result)
             }
         }
-        guard let directText else { throw SelectionError.unavailable }
-        return Selection(text: directText, screenBounds: bounds)
+        return Selection(text: text, screenBounds: bounds)
     }
 
     static func attribute(_ element: AXUIElement, _ name: String) -> CFTypeRef? {
@@ -156,11 +171,38 @@ public struct ClipboardPasteTarget {
 
     private static func parameter(_ name: String, in element: AXUIElement, range: NSRange) -> CFTypeRef? {
         var span = CFRange(location: range.location, length: range.length)
+        guard let argument = AXValueCreate(.cfRange, &span) else { return nil }
+        return parameter(name, in: element, argument: argument)
+    }
+
+    private static func parameter(_ name: String, in element: AXUIElement, argument: CFTypeRef) -> CFTypeRef? {
         var value: CFTypeRef?
-        guard let argument = AXValueCreate(.cfRange, &span),
-              AXUIElementCopyParameterizedAttributeValue(element, name as CFString, argument, &value) == .success
+        guard AXUIElementCopyParameterizedAttributeValue(element, name as CFString, argument, &value) == .success
         else { return nil }
         return value
+    }
+
+    // WebKit and Chromium may put the marker on the focused node or its
+    // enclosing web area. Never search sibling editors or the rest of the page.
+    static func webSelection(in element: AXUIElement,
+                             read: @MainActor (AXUIElement, String) -> CFTypeRef? = attribute,
+                             resolve: @MainActor (String, AXUIElement, CFTypeRef) -> CFTypeRef? = parameter(_:in:argument:)) -> String? {
+        var node = element
+        for depth in 0..<8 {
+            let role = read(node, kAXRoleAttribute) as? String
+            if depth == 0 || role == "AXWebArea" {
+                if let markers = read(node, kAXSelectedTextMarkerRangeAttribute),
+                   CFGetTypeID(markers) == AXTextMarkerRangeGetTypeID(),
+                   let text = resolve(kAXStringForTextMarkerRangeParameterizedAttribute, node, markers) as? String,
+                   !text.isEmpty { return text }
+            }
+            guard role != "AXWebArea", role != kAXWindowRole,
+                  let parent = read(node, kAXParentAttribute),
+                  CFGetTypeID(parent) == AXUIElementGetTypeID() else { break }
+            node = parent as! AXUIElement
+            AXUIElementSetMessagingTimeout(node, 0.05)
+        }
+        return nil
     }
 
     private static func bounds(of range: NSRange?, in element: AXUIElement) -> NSRect? {

@@ -210,7 +210,7 @@ public enum ClipboardAccess {
         public let restoredFromHistory: Bool
     }
 
-    public static var isCopyingSelection: Bool { WeChatSelection.copying }
+    public static var isCopyingSelection: Bool { SelectionCopyTarget.copying }
     public static var changeCount: Int { NSPasteboard.general.changeCount }
 
     private static let excludedTypes = ["org.nspasteboard.ConcealedType", "org.nspasteboard.TransientType",

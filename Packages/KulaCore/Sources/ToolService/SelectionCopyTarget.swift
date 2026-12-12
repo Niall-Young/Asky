@@ -1,19 +1,19 @@
 import AppKit
 import Carbon.HIToolbox
 
-/// Pin the original WeChat editor across generation. Use its own menu commands
-/// without activating the application or posting global keystrokes.
+/// Only an explicit Quick Action can borrow the clipboard. Keep the request
+/// scoped to the original process, window and control.
 @MainActor
-struct WeChatSelection {
+struct SelectionCopyTarget {
     private(set) static var copying = false
     private let application: NSRunningApplication
     private let app: AXUIElement
     private let window: AXUIElement
     private let focus: AXUIElement?
     private let range: NSRange?
+    var supportsMenuReplacement: Bool { application.bundleIdentifier == "com.tencent.xinWeChat" }
 
     init?(application: NSRunningApplication, focus: AXUIElement?, range: NSRange?) {
-        guard application.bundleIdentifier == "com.tencent.xinWeChat" else { return nil }
         let app = AXUIElementCreateApplication(application.processIdentifier)
         AXUIElementSetMessagingTimeout(app, 0.15)
         guard let window = ClipboardPasteTarget.attribute(app, kAXFocusedWindowAttribute),
@@ -27,6 +27,7 @@ struct WeChatSelection {
 
     private func isCurrent() -> Bool {
         guard application.isActive, !application.isTerminated, AXIsProcessTrusted(),
+              NSWorkspace.shared.frontmostApplication?.processIdentifier == application.processIdentifier,
               !IsSecureEventInputEnabled(),
               let current = ClipboardPasteTarget.attribute(app, kAXFocusedWindowAttribute),
               CFEqual(window, current) else { return false }
@@ -40,12 +41,37 @@ struct WeChatSelection {
     }
 
     func read() async -> String? {
-        await Self.read(from: .general, range: range, valid: isCurrent, performCopy: { press("c") })
+        if supportsMenuReplacement {
+            return await Self.read(from: .general, range: range, valid: isCurrent, performCopy: { press("c") })
+        }
+        let role = focus.flatMap { ClipboardPasteTarget.attribute($0, kAXRoleAttribute) as? String }
+        guard Self.allowsCopy(role: role, range: range) else { return nil }
+        return await Self.read(from: .general, range: range, valid: isCurrent, performCopy: requestCopy)
+    }
+
+    static func allowsCopy(role: String?, range: NSRange?) -> Bool {
+        // A web area can report a zero-length integer range for a DOM selection.
+        // In a native editor the same value is a caret and Copy may grab the whole line.
+        role == "AXWebArea" || range?.length != 0
+    }
+
+    private func requestCopy() -> Bool {
+        guard let source = CGEventSource(stateID: .combinedSessionState),
+              let down = CGEvent(keyboardEventSource: source, virtualKey: CGKeyCode(kVK_ANSI_C), keyDown: true),
+              let up = CGEvent(keyboardEventSource: source, virtualKey: CGKeyCode(kVK_ANSI_C), keyDown: false)
+        else { return false }
+        for event in [down, up] {
+            event.flags = .maskCommand
+            event.setIntegerValueField(.eventSourceUserData, value: ClipboardPasteTarget.syntheticEventUserData)
+            event.postToPid(application.processIdentifier)
+        }
+        return true
     }
 
     func replace(_ original: String, with result: String) async -> Bool {
-        await Self.replace(original, with: result, on: .general, range: range, valid: isCurrent,
-                           performCopy: { press("c") }, performPaste: { press("v") })
+        guard supportsMenuReplacement else { return false }
+        return await Self.replace(original, with: result, on: .general, range: range, valid: isCurrent,
+                                  performCopy: { press("c") }, performPaste: { press("v") })
     }
 
     private func press(_ key: String) -> Bool {
@@ -101,15 +127,21 @@ struct WeChatSelection {
         defer { copying = false }
         let snapshot = ClipboardAccess.capturePasteboardSnapshot(from: board)
         guard ClipboardAccess.isComplete(snapshot, on: board),
-              valid(), board.changeCount == previous.changeCount, performCopy() else { return nil }
+              !Task.isCancelled, valid(), board.changeCount == previous.changeCount, performCopy() else { return nil }
 
-        // Native menu actions can return before the editor publishes its selection.
-        for _ in 0..<15 {
-            if board.changeCount != previous.changeCount { break }
-            do { try await Task.sleep(for: .milliseconds(10)) } catch { break }
+        // Editors can clear the board before publishing the text on a later run loop.
+        let deadline = ContinuousClock.now.advanced(by: .milliseconds(600))
+        let expected = previous.changeCount &+ 1
+        while ContinuousClock.now < deadline {
+            let count = board.changeCount
+            if count != previous.changeCount {
+                guard count == expected else { return nil }
+                if board.availableType(from: [.string]) != nil { break }
+            }
+            do { try await Task.sleep(for: .milliseconds(15)) } catch { break }
         }
         // An intervening copy belongs to the user. Neither consume nor overwrite it.
-        guard let fresh = ClipboardAccess.gate(from: board), fresh.changeCount == previous.changeCount &+ 1,
+        guard let fresh = ClipboardAccess.gate(from: board), fresh.changeCount == expected,
               !fresh.concealed, !fresh.restoredFromHistory, valid(),
               board.pasteboardItems?.count == 1, board.availableType(from: [.fileURL]) == nil,
               let text = board.string(forType: .string), !text.isEmpty,

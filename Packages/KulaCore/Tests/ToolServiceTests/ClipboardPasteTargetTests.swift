@@ -13,14 +13,78 @@ struct ClipboardPasteTargetTests {
         }
     }
 
-    @Test func weChatCopyRequiresFreshTextAndRestoresRichClipboard() async {
+    @Test func webSelectionResolvesMarkersOnlyOnFocusOrItsWebArea() {
+        let focus = AXUIElementCreateApplication(getpid())
+        let web = AXUIElementCreateApplication(getppid())
+        let markers = AXTextMarkerRangeCreateWithBytes(nil, [1], 1, [2], 1)
+        for owner in [focus, web] {
+            let text = ClipboardPasteTarget.webSelection(in: focus, read: { node, name in
+                switch name {
+                case kAXRoleAttribute: return (CFEqual(node, focus) ? "AXTextArea" : "AXWebArea") as CFString
+                case kAXParentAttribute: return web
+                case kAXSelectedTextMarkerRangeAttribute: return CFEqual(node, owner) ? markers : nil
+                default: return nil
+                }
+            }, resolve: { name, node, argument in
+                #expect(name == kAXStringForTextMarkerRangeParameterizedAttribute)
+                #expect(CFEqual(node, owner))
+                #expect(CFEqual(argument, markers))
+                return "多行🍎\n选区" as CFString
+            })
+            #expect(text == "多行🍎\n选区")
+        }
+    }
+
+    @Test func malformedWebMarkersNeverReadSurroundingTextOrCrossWebAreas() {
+        let focus = AXUIElementCreateApplication(getpid())
+        let text = ClipboardPasteTarget.webSelection(in: focus, read: { _, name in
+            switch name {
+            case kAXRoleAttribute: return "AXWebArea" as CFString
+            case kAXSelectedTextMarkerRangeAttribute: return "invalid" as CFString
+            default: Issue.record("unexpected attribute: \(name)"); return nil
+            }
+        }, resolve: { _, _, _ in
+            Issue.record("must not resolve a non-marker value")
+            return nil
+        })
+        #expect(text == nil)
+    }
+
+    @Test func webAreaCanCopyDespiteEmptyNumericRangeButNativeCaretCannot() {
+        let caret = NSRange(location: 0, length: 0)
+        #expect(SelectionCopyTarget.allowsCopy(role: "AXWebArea", range: caret))
+        #expect(SelectionCopyTarget.allowsCopy(role: "AXGroup", range: nil))
+        #expect(!SelectionCopyTarget.allowsCopy(role: kAXTextAreaRole, range: caret))
+        #expect(!SelectionCopyTarget.allowsCopy(role: kAXTextFieldRole, range: caret))
+    }
+
+    @Test func delayedCopyFromCustomEditorPreservesMultilineSelectionAndOriginalClipboard() async {
+        let board = NSPasteboard.withUniqueName()
+        defer { board.releaseGlobally() }
+        ClipboardAccess.copyText("previous", to: board)
+        let selection = "第一段🍎\n第二段"
+        let text = await SelectionCopyTarget.read(from: board, range: nil, valid: { true }, performCopy: {
+            board.clearContents()
+            Task { @MainActor in
+                try? await Task.sleep(for: .milliseconds(200))
+                #expect(ClipboardAccess.isCopyingSelection)
+                board.setString(selection, forType: .string)
+            }
+            return true
+        })
+        #expect(text == selection)
+        #expect(board.string(forType: .string) == "previous")
+        #expect(!ClipboardAccess.isCopyingSelection)
+    }
+
+    @Test func selectionCopyRequiresFreshTextAndRestoresRichClipboard() async {
         let board = NSPasteboard.withUniqueName()
         defer { board.releaseGlobally() }
         board.clearContents()
         board.setString("previous", forType: .string)
         let rtf = Data(#"{\rtf1\ansi previous}"#.utf8)
         board.setData(rtf, forType: .rtf)
-        let text = await WeChatSelection.read(from: board, range: NSRange(location: 5, length: 4),
+        let text = await SelectionCopyTarget.read(from: board, range: NSRange(location: 5, length: 4),
                                               valid: { true }, performCopy: {
             ClipboardAccess.copyText("你好🍎", to: board)
         })
@@ -28,22 +92,22 @@ struct ClipboardPasteTargetTests {
         #expect(board.string(forType: .string) == "previous")
         #expect(board.data(forType: .rtf) == rtf)
         #expect(ClipboardAccess.gate(from: board)?.restoredFromHistory == true)
-        let stale = await WeChatSelection.read(from: board, range: nil, valid: { true }, performCopy: { true })
+        let stale = await SelectionCopyTarget.read(from: board, range: nil, valid: { true }, performCopy: { true })
         #expect(stale == nil)
         #expect(board.string(forType: .string) == "previous")
     }
 
-    @Test func weChatCopyPreservesNewerClipboardWritesAndHandlesEmptyRestores() async {
+    @Test func selectionCopyPreservesNewerClipboardWritesAndHandlesEmptyRestores() async {
         let board = NSPasteboard.withUniqueName()
         defer { board.releaseGlobally() }
         for _ in 0..<2 {
-            let text = await WeChatSelection.read(from: board, range: nil, valid: { true }, performCopy: {
+            let text = await SelectionCopyTarget.read(from: board, range: nil, valid: { true }, performCopy: {
                 ClipboardAccess.copyText("选中文本", to: board)
             })
             #expect(text == "选中文本")
             #expect(board.string(forType: .string) == nil)
         }
-        let raced = await WeChatSelection.read(from: board, range: nil, valid: { true }, performCopy: {
+        let raced = await SelectionCopyTarget.read(from: board, range: nil, valid: { true }, performCopy: {
             ClipboardAccess.copyText("选中文本", to: board)
             return ClipboardAccess.copyText("another copy", to: board)
         })
@@ -51,21 +115,21 @@ struct ClipboardPasteTargetTests {
         #expect(board.string(forType: .string) == "another copy")
     }
 
-    @Test func weChatCopyRejectsFocusChangesAndConcealedData() async {
+    @Test func selectionCopyRejectsFocusChangesAndConcealedData() async {
         let board = NSPasteboard.withUniqueName()
         defer { board.releaseGlobally() }
         var focused = true
-        let changed = await WeChatSelection.read(from: board, range: nil, valid: { focused }, performCopy: {
+        let changed = await SelectionCopyTarget.read(from: board, range: nil, valid: { focused }, performCopy: {
             focused = false
             return ClipboardAccess.copyText("new copy", to: board)
         })
         #expect(changed == nil)
         #expect(board.string(forType: .string) == "new copy")
-        let hidden = await WeChatSelection.read(from: board, range: nil, valid: { true }, performCopy: {
+        let hidden = await SelectionCopyTarget.read(from: board, range: nil, valid: { true }, performCopy: {
             ClipboardAccess.copyConcealed("hidden", to: board)
         })
         #expect(hidden == nil)
-        let skipped = await WeChatSelection.read(from: board, range: nil, valid: { true }, performCopy: {
+        let skipped = await SelectionCopyTarget.read(from: board, range: nil, valid: { true }, performCopy: {
             Issue.record("must not overwrite concealed data")
             return true
         })
@@ -79,7 +143,7 @@ struct ClipboardPasteTargetTests {
         ClipboardAccess.copyText("previous", to: board)
         for range in [nil, NSRange(location: 7, length: 4)] {
             var pasted: [String] = []
-            let inserted = await WeChatSelection.replace("你好🍎", with: "你好，🍎！", on: board, range: range,
+            let inserted = await SelectionCopyTarget.replace("你好🍎", with: "你好，🍎！", on: board, range: range,
                 valid: { true }, performCopy: { ClipboardAccess.copyText("你好🍎", to: board) }, performPaste: {
                     #expect(ClipboardAccess.gate(from: board)?.concealed == true)
                     pasted.append(board.string(forType: .string) ?? "")
@@ -96,7 +160,7 @@ struct ClipboardPasteTargetTests {
         defer { board.releaseGlobally() }
         ClipboardAccess.copyText("previous", to: board)
         for current in ["changed", "initial"] {
-            let inserted = await WeChatSelection.replace("initial", with: "result", on: board, range: nil,
+            let inserted = await SelectionCopyTarget.replace("initial", with: "result", on: board, range: nil,
                 valid: { ClipboardAccess.gate(from: board)?.concealed != true },
                 performCopy: { ClipboardAccess.copyText(current, to: board) }, performPaste: {
                     Issue.record("must not paste after selection or focus changed")
@@ -105,7 +169,7 @@ struct ClipboardPasteTargetTests {
             #expect(!inserted)
             #expect(board.string(forType: .string) == "previous")
         }
-        let failed = await WeChatSelection.replace("initial", with: "result", on: board, range: nil,
+        let failed = await SelectionCopyTarget.replace("initial", with: "result", on: board, range: nil,
             valid: { true }, performCopy: { ClipboardAccess.copyText("initial", to: board) },
             performPaste: { false })
         #expect(!failed)
@@ -115,7 +179,7 @@ struct ClipboardPasteTargetTests {
     @Test func weChatPreviewDoesNotRestoreOverANewerCopy() async {
         let board = NSPasteboard.withUniqueName()
         defer { board.releaseGlobally() }
-        let inserted = await WeChatSelection.replace("initial", with: "result", on: board, range: nil,
+        let inserted = await SelectionCopyTarget.replace("initial", with: "result", on: board, range: nil,
             valid: { true }, performCopy: { ClipboardAccess.copyText("initial", to: board) },
             performPaste: { ClipboardAccess.copyText("newer", to: board) })
         #expect(inserted)
