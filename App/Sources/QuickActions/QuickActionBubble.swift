@@ -32,7 +32,6 @@ struct QuickActionBubble: View {
             if running && result.isEmpty {
                 ChatTypingDots()
                     .frame(width: 60, height: 40)
-                    .accessibilityAction(named: Text(L10n.text("取消"))) { runner.dismiss() }
             } else if result.isEmpty {
                 status
             } else {
@@ -42,18 +41,30 @@ struct QuickActionBubble: View {
         .font(.system(size: 13))
         .foregroundStyle(ThemeColor.kText)
         .windowSurfaceBackground(in: RoundedRectangle(cornerRadius: Self.radius, style: .circular))
+        .accessibilityAction(named: Text(L10n.text(running ? "取消" : "关闭"))) { runner.dismiss() }
     }
 
     private var status: some View {
-        HStack(spacing: 6) {
-            Image(mingCute: "warning", size: 16).foregroundStyle(ThemeColor.kTextNegative)
+        HStack(spacing: 4) {
             Text(message).fixedSize(horizontal: false, vertical: true).frame(maxWidth: 218, alignment: .leading)
-            if keyboard.actions.contains(.quickRetry) { icon(.quickRetry, "arrow.clockwise") }
-            if keyboard.actions.contains(.settings) { button(.settings, prominent: true) }
-            icon(.quickEscape, "xmark")
+            ForEach(keyboard.actions) { command in
+                Button { runner.perform(command) } label: {
+                    Text(L10n.text(command.title))
+                        .fontWeight(.medium)
+                        .foregroundStyle(ThemeColor.kTextLink)
+                        .padding(.horizontal, 8).frame(height: 28)
+                        .contentShape(Capsule())
+                }
+                .buttonStyle(.pressless)
+                .glassHoverFeedback(in: Capsule())
+                .overlay { focusRing(command) }
+                .accessibilityValue(keyboard.preferences.shortcut(command).label)
+            }
         }
         .frame(minHeight: 28)
-        .padding(.leading, 8).padding(6)
+        .padding(.vertical, 6)
+        .padding(.leading, 16)
+        .padding(.trailing, keyboard.actions.isEmpty ? 16 : 8)
         .fixedSize()
     }
 
@@ -88,17 +99,16 @@ struct QuickActionBubble: View {
             if !message.isEmpty {
                 Text(message).foregroundStyle(ThemeColor.kTextSubtle)
             }
-            HStack(spacing: 8) {
-                Spacer(minLength: 0)
-                button(.quickEscape)
-                if keyboard.actions.contains(.quickCopy) {
+            if keyboard.actions.contains(.quickCopy) {
+                HStack(spacing: 8) {
+                    Spacer(minLength: 0)
                     button(.quickCopy, prominent: !keyboard.actions.contains(.quickInsert))
+                    if keyboard.actions.contains(.quickInsert) {
+                        button(.quickInsert, prominent: true)
+                    }
                 }
-                if keyboard.actions.contains(.quickInsert) {
-                    button(.quickInsert, prominent: true)
-                }
+                .padding(.top, 3)
             }
-            .padding(.top, 3)
         }
         .padding(.horizontal, 18)
         .padding(.top, 12).padding(.bottom, 14)
@@ -111,34 +121,26 @@ struct QuickActionBubble: View {
         return Text(verbatim: result)
     }
 
-    private func title(_ command: LocalShortcutAction) -> String {
-        if command == .quickEscape && running { return L10n.text("取消") }
-        return L10n.text(command.title)
-    }
-
     private func icon(_ command: LocalShortcutAction, _ symbol: String, selected: Bool = false) -> some View {
-        let label = title(command)
+        let label = L10n.text(command.title)
         let shortcut = keyboard.preferences.shortcut(command).label
         return Button { runner.perform(command) } label: {
-            HStack(spacing: 5) {
-                Image(mingCute: symbol, size: 14)
-                Text(verbatim: shortcut).font(.system(size: 11, weight: .medium))
-            }
-            .foregroundStyle(selected ? ThemeColor.kTextLink : ThemeColor.kTextSubtle)
-            .padding(.horizontal, 8).frame(height: 26)
-            .background(ThemeColor.kTextLink.opacity(selected ? 0.12 : 0), in: Capsule())
-            .contentShape(Capsule())
+            Image(mingCute: symbol, size: 14)
+                .foregroundStyle(selected ? ThemeColor.kTextLink : ThemeColor.kTextSubtle)
+                .frame(width: 26, height: 26)
+                .background(ThemeColor.kTextLink.opacity(selected ? 0.12 : 0), in: Capsule())
+                .contentShape(Capsule())
         }
         .buttonStyle(.pressless)
         .glassHoverFeedback(in: Capsule())
         .overlay { focusRing(command) }
         .accessibilityLabel(label).accessibilityValue(shortcut)
         .accessibilityAddTraits(selected ? .isSelected : [])
-        .help(label)
+        .help("\(label)  \(shortcut)")
     }
 
     private func button(_ command: LocalShortcutAction, prominent: Bool = false) -> some View {
-        let label = title(command)
+        let label = L10n.text(command.title)
         let shortcut = keyboard.preferences.shortcut(command).label
         return Button { runner.perform(command) } label: {
             HStack(spacing: 7) {

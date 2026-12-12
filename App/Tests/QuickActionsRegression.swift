@@ -74,6 +74,7 @@ enum QuickActionsRegression {
         precondition(keys.intent(for: event(2, .command), focused: nil) == .invoke(.quickCompare))
         precondition(keys.intent(for: event(15, .command), focused: nil) == .invoke(.quickRetry))
         precondition(keys.intent(for: event(53), focused: .quickRetry) == .invoke(.quickEscape))
+        precondition(keys.intent(for: event(48), focused: .quickRetry) == .focus(.quickCopy))
         precondition(keys.intent(for: event(48), focused: .quickInsert) == .focus(.quickCompare))
         precondition(keys.intent(for: event(48, .shift), focused: .quickCompare) == .focus(.quickInsert))
         precondition(keys.intent(for: event(123), focused: .quickInsert) == .focus(.quickCopy))
@@ -86,12 +87,20 @@ enum QuickActionsRegression {
                                           settings: false, copy: false, insert: false)
         precondition(loading.intent(for: event(36), focused: nil) == .consume)
         precondition(loading.intent(for: event(53), focused: nil) == .invoke(.quickEscape))
+        precondition(loading.actions.isEmpty)
+        precondition(loading.intent(for: event(48), focused: nil) == .consume)
+        precondition(loading.intent(for: event(53, repeated: true), focused: nil) == .consume)
+        let permission = QuickActionKeyboard(preferences: preferences, compare: false, retry: false,
+                                             settings: true, copy: false, insert: false)
+        precondition(permission.intent(for: event(48), focused: nil) == .focus(.settings))
+        precondition(permission.intent(for: event(53), focused: .settings) == .invoke(.quickEscape))
         let summary = QuickActionKeyboard(preferences: preferences, compare: false, retry: true,
                                           settings: false, copy: true, insert: false)
         precondition(summary.intent(for: event(36), focused: nil) == .invoke(.quickCopy))
         let error = QuickActionKeyboard(preferences: preferences, compare: false, retry: true,
                                         settings: true, copy: false, insert: false)
         precondition(error.intent(for: event(43, .command), focused: nil) == .invoke(.settings))
+        precondition(error.intent(for: event(124), focused: .settings) == .focus(.quickRetry))
         precondition(!preferences.setShortcut(.quickCompare, preferences.shortcut(.quickCopy)))
         precondition(!preferences.setShortcut(.quickCopy, preferences.shortcut(.enterFolder)))
         precondition(preferences.setShortcut(.quickCopy, .init(code: 38, modifiers: 256, label: "⌘ J")))
@@ -156,7 +165,11 @@ enum QuickActionsRegression {
             let size = SurfacePanel.fittingSize(of: bubble, maxWidth: 520)
             precondition(size.width <= 520 && size.height >= 40 && size.height < 320)
             if name == "loading" { precondition((60...61).contains(size.width) && size.height == 40) }
-            if name == "empty" { precondition(size.width < 280 && size.height == 40) }
+            if name == "empty" {
+                let text = Text(message).font(.system(size: 13)).fixedSize()
+                let textSize = SurfacePanel.fittingSize(of: text, maxWidth: 520)
+                precondition(size.width == textSize.width + 32 && size.height == 40)
+            }
             if name == "short" { precondition(size.height < 140) }
             if name == "long" { precondition(size.height > 200) }
             let above = QuickActionBubble.frame(size: size, anchor: selection, visible: visible)

@@ -30,7 +30,7 @@ final class QuickActionRunner {
     }
 
     func perform(_ command: LocalShortcutAction) {
-        guard keyboard.actions.contains(command) else { return }
+        guard command == .quickEscape || keyboard.actions.contains(command) else { return }
         switch command {
         case .quickEscape: dismiss()
         case .quickInsert: replaceSelection()

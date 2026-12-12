@@ -1,6 +1,6 @@
 import AppKit
 
-/// The same ordered set drives the visible controls, traversal and shortcut routing.
+/// Only visible controls participate in traversal. Escape works in every state.
 struct QuickActionKeyboard {
     typealias Action = LocalShortcutAction
     let actions: [Action]
@@ -12,7 +12,6 @@ struct QuickActionKeyboard {
         if compare { items.append(.quickCompare) }
         if retry { items.append(.quickRetry) }
         if settings { items.append(.settings) }
-        items.append(.quickEscape)
         if copy { items.append(.quickCopy) }
         if insert { items.append(.quickInsert) }
         actions = items
@@ -29,11 +28,14 @@ struct QuickActionKeyboard {
 
     func intent(for event: NSEvent, focused: Action?) -> Intent? {
         guard event.type == .keyDown else { return nil }
+        if preferences.shortcut(.quickEscape).matches(event) {
+            return event.isARepeat ? .consume : .invoke(.quickEscape)
+        }
         let flags = event.modifierFlags.intersection([.command, .shift, .option, .control])
         let key = event.keyCode
         let index = focused.flatMap { actions.firstIndex(of: $0) }
         if (flags.isEmpty && [48, 123, 124].contains(key)) || (flags == .shift && key == 48) {
-            guard actions.count > 1 else { return .consume }
+            guard !actions.isEmpty else { return .consume }
             let backwards = key == 123 || flags == .shift
             let next = (index ?? (backwards ? 0 : -1)) + (backwards ? -1 : 1)
             return .focus(actions[(next + actions.count) % actions.count])
