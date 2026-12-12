@@ -278,6 +278,31 @@ private final class ComposerTextView: NSTextView {
         return ceil(rect.width)
     }
 
+    // Keep the toolbar and text inset fixed while an IME spelling temporarily
+    // overflows. If the spelling itself cannot fit, let it wrap normally.
+    func fitSingleLineComposition(width: CGFloat, hasNewline: Bool, in scroll: NSScrollView) -> Bool {
+        let viewport = scroll.contentSize.width
+        guard viewport > 0 else { return false }
+        let insets = textContainerInset.width * 2
+        var keepInline = isSingleLine && !isCompact && hasMarkedText() && !hasNewline
+        if keepInline, width + insets > viewport, let storage = textStorage {
+            let marked = storage.attributedSubstring(from: markedRange())
+            keepInline = ceil(marked.size().width) + insets <= viewport
+        }
+        let targetWidth = keepInline ? max(viewport, width + insets) : viewport
+        if abs(frame.width - targetWidth) > 0.5 {
+            setFrameSize(NSSize(width: targetWidth, height: max(Self.minEditorHeight, frame.height)))
+        }
+        if keepInline, targetWidth > viewport, let layout = layoutManager, let container = textContainer {
+            let glyphs = layout.glyphRange(forCharacterRange: markedRange(), actualCharacterRange: nil)
+            let rect = layout.boundingRect(forGlyphRange: glyphs, in: container)
+            let offset = max(0, ceil(rect.maxX + insets - viewport))
+            scroll.contentView.scroll(to: NSPoint(x: offset, y: 0))
+            scroll.reflectScrolledClipView(scroll.contentView)
+        }
+        return keepInline
+    }
+
     func pinScrollToTop() {
         guard let scroll = enclosingScrollView else { return }
         if scroll.contentView.bounds.origin != .zero {
@@ -287,6 +312,7 @@ private final class ComposerTextView: NSTextView {
     }
 
     override func scrollToVisible(_ rect: NSRect) -> Bool {
+        if isSingleLine && hasMarkedText() { return false }
         if isCompact || isSingleLine || naturalContentHeight() <= Self.maxEditorHeight {
             pinScrollToTop()
             return false
@@ -952,10 +978,6 @@ struct ComposerTextEditor: NSViewRepresentable {
     func updateNSView(_ scroll: NSScrollView, context: Context) {
         guard let editor = scroll.documentView as? ComposerTextView else { return }
         context.coordinator.parent = self
-        let targetWidth = scroll.contentSize.width
-        if targetWidth > 0, abs(editor.frame.width - targetWidth) > 0.5 {
-            editor.setFrameSize(NSSize(width: targetWidth, height: max(ComposerTextView.minEditorHeight, editor.frame.height)))
-        }
         editor.pasteAttachment = pasteAttachment
         editor.pasteLongText = pasteLongText
         editor.onUserInteract = onUserInteract
@@ -1044,9 +1066,10 @@ struct ComposerTextEditor: NSViewRepresentable {
             }
         }
 
-        private func syncLayoutMetrics(for editor: ComposerTextView) {
+        private func syncLayoutMetrics(for editor: ComposerTextView, in scroll: NSScrollView) {
             let width = editor.singleLineContentWidth()
             let hasNewline = editor.containsNewline()
+            if editor.fitSingleLineComposition(width: width, hasNewline: hasNewline, in: scroll) { return }
             guard abs(width - lastSingleLineWidth) > 0.5 || hasNewline != lastHasNewline else { return }
             lastSingleLineWidth = width
             lastHasNewline = hasNewline
@@ -1069,7 +1092,7 @@ struct ComposerTextEditor: NSViewRepresentable {
 
         func updateHeight() {
             guard let editor, let scroll = editor.enclosingScrollView else { return }
-            syncLayoutMetrics(for: editor)
+            syncLayoutMetrics(for: editor, in: scroll)
             if parent.isCompact {
                 if scroll.hasVerticalScroller {
                     scroll.hasVerticalScroller = false
@@ -1083,7 +1106,7 @@ struct ComposerTextEditor: NSViewRepresentable {
                     scroll.hasVerticalScroller = false
                     scroll.tile()
                 }
-                editor.pinScrollToTop()
+                if !editor.hasMarkedText() { editor.pinScrollToTop() }
                 if abs(parent.height - ComposerTextView.minEditorHeight) > 1 {
                     DispatchQueue.main.async { [weak self] in
                         self?.parent.height = ComposerTextView.minEditorHeight

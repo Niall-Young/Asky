@@ -1097,20 +1097,20 @@ enum AgentReplyRegression {
     static func composerIMELineWrapRegression(app: AppModel) async throws {
         let model = AgentModel(app: app)
         let controller = AgentWindowController(model: model, presentation: WindowPresentation())
-        controller.show()
-        let window = NSApp.windows.first { $0.title == "Asky AI" }!
-        defer { window.orderOut(nil) }
-        try await Task.sleep(for: .milliseconds(400))
-
-        guard let editor = window.firstResponder as? NSTextView,
+        controller.prewarmIfNeeded()
+        guard let window = controller.window, !window.isVisible,
+              let editor = window.initialFirstResponder as? NSTextView,
               let scroll = editor.enclosingScrollView,
               let layout = editor.layoutManager,
               let container = editor.textContainer else {
-            preconditionFailure("Expected focused ComposerTextView with scroll view")
+            preconditionFailure("Expected an offscreen composer")
         }
 
         func waitLayout() async throws {
-            try await Task.sleep(for: .milliseconds(150))
+            for _ in 0..<10 {
+                try await Task.sleep(for: .milliseconds(35))
+                window.contentView?.layoutSubtreeIfNeeded()
+            }
             layout.ensureLayout(for: container)
         }
 
@@ -1124,60 +1124,76 @@ enum AgentReplyRegression {
         }
 
         try await waitLayout()
-        let singleLineHeight = scroll.frame.height
-
-        // 1. Fill line 1 right up to the wrapping boundary, then compose IME text that wraps onto line 2.
-        var line1 = ""
-        for ch in "不过听说 google 在今年 8 月份做了一次人员大换血，换掉了很多没啥用的人，然后" {
-            let candidate = line1 + String(ch)
-            editor.selectAll(nil)
-            editor.insertText(candidate, replacementRange: editor.selectedRange())
-            layout.ensureLayout(for: container)
-            let natural = ceil(layout.usedRect(for: container).height + editor.textContainerInset.height * 2)
-            if natural > singleLineHeight + 1 {
-                editor.selectAll(nil)
-                editor.insertText(line1, replacementRange: editor.selectedRange())
-                break
-            }
-            line1 = candidate
+        let singleLineFrame = scroll.convert(scroll.bounds, to: nil)
+        let singleLineHeight = singleLineFrame.height
+        let unspecified = NSRange(location: NSNotFound, length: 0)
+        func compose(_ spelling: String) {
+            editor.setMarkedText(spelling, selectedRange: NSRange(location: spelling.utf16.count, length: 0),
+                                 replacementRange: unspecified)
         }
+
+        func assertInline(_ label: String) {
+            let frame = scroll.convert(scroll.bounds, to: nil)
+            precondition(frame == singleLineFrame, "\(label): composer moved from \(singleLineFrame) to \(frame)")
+            precondition(layout.usedRect(for: container).height <= singleLineHeight, "\(label): text wrapped")
+            if editor.hasMarkedText() {
+                let range = editor.markedRange()
+                let anchor = editor.firstRect(forCharacterRange: range, actualRange: nil)
+                assertRectInsideWindow(anchor, label: label)
+                let glyphs = layout.glyphRange(forCharacterRange: range, actualCharacterRange: nil)
+                let spelling = layout.boundingRect(forGlyphRange: glyphs, in: container)
+                    .offsetBy(dx: editor.textContainerOrigin.x, dy: editor.textContainerOrigin.y)
+                precondition(editor.visibleRect.contains(spelling), "\(label): clipped spelling \(spelling) in \(editor.visibleRect)")
+                precondition(window.convertToScreen(frame).contains(anchor), "\(label): IME anchor outside editor")
+            } else {
+                precondition(abs(scroll.contentView.bounds.minX) < 0.5 && abs(editor.frame.width - frame.width) < 0.5,
+                             "\(label): temporary horizontal scrolling was not reset")
+            }
+        }
+
+        // Leave room for 中 but not its spelling, accounting for the current toolbar width.
+        let available = container.containerSize.width
+        let glyphWidth = ("文" as NSString).size(withAttributes: [.font: editor.font!]).width
+        let line1 = String(repeating: "文", count: Int((available - 10) / glyphWidth) - 1)
+        editor.insertText(line1, replacementRange: editor.selectedRange())
         try await waitLayout()
-        precondition(abs(scroll.frame.height - singleLineHeight) < 0.5,
-                     "Line 1 text should still be single-line: \(scroll.frame.height) vs \(singleLineHeight)")
-
-        editor.setMarkedText("jihe", selectedRange: NSRange(location: 4, length: 0),
-                             replacementRange: NSRange(location: NSNotFound, length: 0))
-        let markedRange = editor.markedRange()
-        precondition(markedRange.location != NSNotFound && markedRange.length == 4,
-                     "Expected active marked range, got \(markedRange)")
-
-        // Synchronously (before SwiftUI grows the scroll view), firstRect must NOT return NSZeroRect.
-        let immediateRect = editor.firstRect(forCharacterRange: markedRange, actualRange: nil)
-        assertRectInsideWindow(immediateRect, label: "immediate-wrap-marked-text")
-
-        // After layout, composer must have grown to 2 lines even while still composing (before commit).
+        assertInline("before composition")
+        compose("zhong")
+        precondition(editor.markedRange().length == 5 && scroll.contentView.bounds.minX > 0,
+                     "Test must overflow the single-line viewport")
+        assertInline("immediate")
         try await waitLayout()
-        let wrappedHeight = scroll.frame.height
-        precondition(wrappedHeight > singleLineHeight + 10,
-                     "Composer must grow while IME marked text wraps to line 2: single=\(singleLineHeight), wrapped=\(wrappedHeight)")
-        let settledRect = editor.firstRect(forCharacterRange: markedRange, actualRange: nil)
-        assertRectInsideWindow(settledRect, label: "settled-wrap-marked-text")
-        let scrollScreenRect = window.convertToScreen(scroll.convert(scroll.bounds, to: nil))
-        precondition(settledRect.minY >= scrollScreenRect.minY - 2 && settledRect.maxY <= scrollScreenRect.maxY + 2,
-                     "Settled IME rect \(settledRect) must sit inside scroll view \(scrollScreenRect)")
-
-        // 2. Cancelling composition must shrink composer back to 1 line.
-        editor.setMarkedText("", selectedRange: NSRange(location: 0, length: 0),
-                             replacementRange: NSRange(location: NSNotFound, length: 0))
+        assertInline("settled")
+        compose("zhongguoren")
+        try await waitLayout()
+        assertInline("extended spelling")
+        compose("")
         editor.unmarkText()
         try await waitLayout()
-        precondition(abs(scroll.frame.height - singleLineHeight) < 0.5,
-                     "Cancelling wrapped marked text must restore single-line height: \(scroll.frame.height) vs \(singleLineHeight)")
+        precondition(editor.string == line1)
+        assertInline("cancelled")
 
-        // 3. Explicit newline + IME marked text on the new empty line must also stay inside window.
+        compose("zhong")
+        try await waitLayout()
+        editor.insertText("中", replacementRange: editor.markedRange())
+        try await waitLayout()
+        precondition(!editor.hasMarkedText() && model.draft == line1 + "中")
+        assertInline("short commit")
+
+        compose("zhongwenshurushiyanhuihuanhang")
+        try await waitLayout()
+        assertInline("before long commit")
+        editor.insertText("中文输入试验会换行", replacementRange: editor.markedRange())
+        try await waitLayout()
+        precondition(scroll.frame.height > singleLineHeight + 10 && abs(scroll.contentView.bounds.minX) < 1,
+                     "Long committed text must wrap with no horizontal offset")
+
+        editor.selectAll(nil)
+        editor.insertText("第一行", replacementRange: editor.selectedRange())
+        try await waitLayout()
+        // Explicit newline + IME marked text on the new empty line must also stay inside window.
         editor.insertNewlineIgnoringFieldEditor(nil)
-        editor.setMarkedText("ceshi", selectedRange: NSRange(location: 5, length: 0),
-                             replacementRange: NSRange(location: NSNotFound, length: 0))
+        compose("ceshi")
         let newlineImmediateRect = editor.firstRect(forCharacterRange: editor.markedRange(), actualRange: nil)
         assertRectInsideWindow(newlineImmediateRect, label: "explicit-newline-marked-text")
         try await waitLayout()
@@ -1185,22 +1201,25 @@ enum AgentReplyRegression {
                      "Composer must grow for explicit newline + marked text")
         editor.unmarkText()
 
-        // 4. Empty composer + long marked text wrapping to 2 lines must grow before commit.
+        // Empty composer + long marked text wrapping to 2 lines must grow before commit.
         editor.selectAll(nil)
         editor.insertText("", replacementRange: editor.selectedRange())
         try await waitLayout()
         precondition(model.isComposerEmpty, "Composer should be empty before empty-compose check")
-        let longMarked = String(repeating: "pinyin ", count: 15)
-        editor.setMarkedText(longMarked, selectedRange: NSRange(location: (longMarked as NSString).length, length: 0),
-                             replacementRange: NSRange(location: NSNotFound, length: 0))
+        compose(String(repeating: "pinyin ", count: 15))
         let emptyImmediateRect = editor.firstRect(forCharacterRange: editor.markedRange(), actualRange: nil)
         assertRectInsideWindow(emptyImmediateRect, label: "empty-composer-long-marked")
         try await waitLayout()
         precondition(scroll.frame.height > singleLineHeight + 10,
                      "Empty composer must grow when marked text wraps before commit: \(scroll.frame.height) vs \(singleLineHeight)")
+        let settledRect = editor.firstRect(forCharacterRange: editor.markedRange(), actualRange: nil)
+        assertRectInsideWindow(settledRect, label: "settled-wrap-marked-text")
+        let scrollScreenRect = window.convertToScreen(scroll.convert(scroll.bounds, to: nil))
+        precondition(scrollScreenRect.insetBy(dx: -2, dy: -2).contains(settledRect),
+                     "Wrapped IME anchor \(settledRect) must stay inside \(scrollScreenRect)")
         editor.unmarkText()
 
-        print("Composer IME line wrap regression passed: single=\(singleLineHeight), wrapped=\(wrappedHeight), immediateRect=\(immediateRect), settledRect=\(settledRect)")
+        print("Composer IME regression passed: inline=\(singleLineFrame), wrapped=\(scroll.frame.height)")
     }
 
     static func composerBackspaceRegression(app: AppModel) async throws {
@@ -6057,7 +6076,7 @@ enum AgentReplyRegression {
 
     static func main() async throws {
         let application = NSApplication.shared
-        application.setActivationPolicy(.accessory)
+        application.setActivationPolicy(CommandLine.arguments.contains("--composer-ime-wrap") ? .prohibited : .accessory)
         if CommandLine.arguments.contains("--window-presentation") || CommandLine.arguments.contains("--first-open-stability") || CommandLine.arguments.contains("--header-cursor-preview") || CommandLine.arguments.contains("--header-drag") || CommandLine.arguments.contains("--action-cursor-preview") || CommandLine.arguments.contains("--user-bubble-hover") || CommandLine.arguments.contains("--approval-menu-hover") || CommandLine.arguments.contains("--bubble-menu-preview") || CommandLine.arguments.contains("--reaction-swap-preview") || CommandLine.arguments.contains("--delete-dialog-preview") || CommandLine.arguments.contains("--copy-toast-preview") || CommandLine.arguments.contains("--selection-copy-toast") {
             var completed = false
             Task { @MainActor in
