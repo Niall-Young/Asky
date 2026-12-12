@@ -49,8 +49,81 @@ enum QuickActionsRegression {
         reopened.preferences.quickActions.enabled = false
         launcher.query = "快速操作"
         precondition(!launcher.results.contains { $0.target.kind == "quick-action" })
+        try checkKeyboard()
+        checkDiff()
         try checkBubbles()
         print("Quick Actions regression passed")
+    }
+
+    private static func checkKeyboard() throws {
+        func event(_ code: UInt16, _ flags: NSEvent.ModifierFlags = [], repeated: Bool = false) -> NSEvent {
+            NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: flags, timestamp: 0,
+                             windowNumber: 0, context: nil, characters: "", charactersIgnoringModifiers: "",
+                             isARepeat: repeated, keyCode: code)!
+        }
+        var preferences = SettingsPreferences()
+        func preview() -> QuickActionKeyboard {
+            QuickActionKeyboard(preferences: preferences, compare: true, retry: true,
+                                settings: false, copy: true, insert: true)
+        }
+        let keys = preview()
+        precondition(keys.intent(for: event(36), focused: nil) == .invoke(.quickInsert))
+        precondition(keys.intent(for: event(76), focused: nil) == .invoke(.quickInsert))
+        precondition(keys.intent(for: event(36, repeated: true), focused: nil) == .consume)
+        precondition(keys.intent(for: event(8, .command), focused: nil) == .invoke(.quickCopy))
+        precondition(keys.intent(for: event(2, .command), focused: nil) == .invoke(.quickCompare))
+        precondition(keys.intent(for: event(15, .command), focused: nil) == .invoke(.quickRetry))
+        precondition(keys.intent(for: event(53), focused: .quickRetry) == .invoke(.quickEscape))
+        precondition(keys.intent(for: event(48), focused: .quickInsert) == .focus(.quickCompare))
+        precondition(keys.intent(for: event(48, .shift), focused: .quickCompare) == .focus(.quickInsert))
+        precondition(keys.intent(for: event(123), focused: .quickInsert) == .focus(.quickCopy))
+        precondition(keys.intent(for: event(124), focused: .quickCopy) == .focus(.quickInsert))
+        precondition(keys.intent(for: event(36), focused: .quickCopy) == .invoke(.quickCopy))
+        precondition(keys.intent(for: event(49), focused: .quickCompare) == .invoke(.quickCompare))
+        precondition(keys.intent(for: event(121), focused: nil) == .scroll(121))
+        precondition(keys.intent(for: event(8, [.command, .option]), focused: nil) == nil)
+        let loading = QuickActionKeyboard(preferences: preferences, compare: false, retry: false,
+                                          settings: false, copy: false, insert: false)
+        precondition(loading.intent(for: event(36), focused: nil) == .consume)
+        precondition(loading.intent(for: event(53), focused: nil) == .invoke(.quickEscape))
+        let summary = QuickActionKeyboard(preferences: preferences, compare: false, retry: true,
+                                          settings: false, copy: true, insert: false)
+        precondition(summary.intent(for: event(36), focused: nil) == .invoke(.quickCopy))
+        let error = QuickActionKeyboard(preferences: preferences, compare: false, retry: true,
+                                        settings: true, copy: false, insert: false)
+        precondition(error.intent(for: event(43, .command), focused: nil) == .invoke(.settings))
+        precondition(!preferences.setShortcut(.quickCompare, preferences.shortcut(.quickCopy)))
+        precondition(!preferences.setShortcut(.quickCopy, preferences.shortcut(.enterFolder)))
+        precondition(preferences.setShortcut(.quickCopy, .init(code: 38, modifiers: 256, label: "⌘ J")))
+        let restored = try JSONDecoder().decode(SettingsPreferences.self, from: JSONEncoder().encode(preferences))
+        precondition(restored.shortcut(.quickCopy) == preferences.shortcut(.quickCopy))
+        precondition(preview().intent(for: event(38, .command), focused: nil) == .invoke(.quickCopy))
+        precondition(preview().intent(for: event(8, .command), focused: nil) == nil)
+        precondition(preferences.setShortcut(.quickInsert, .init(code: 36, modifiers: 256, label: "⌘ ↵")))
+        precondition(preview().intent(for: event(36), focused: nil) == .consume)
+        precondition(preview().intent(for: event(36, .command), focused: nil) == .invoke(.quickInsert))
+        let panel = QuickActionPanel()
+        var invoked: [QuickActionKeyboard.Intent] = []
+        panel.handle = { event in
+            guard let intent = keys.intent(for: event, focused: nil) else { return false }
+            invoked.append(intent)
+            return true
+        }
+        panel.sendEvent(event(36))
+        precondition(panel.performKeyEquivalent(with: event(8, .command)))
+        precondition(invoked == [.invoke(.quickInsert), .invoke(.quickCopy)])
+        precondition(!panel.isVisible && !panel.isKeyWindow)
+    }
+
+    private static func checkDiff() {
+        for (before, after) in [("今天 今天下雨", "今天下雨。"), ("a🍎b\n文字", "a🍏b\n新文字"),
+                                ("first", "last"), ("ab", "abc"), ("abc", "ab")] {
+            let runs = QuickActionDiff(before: before, after: after)!.runs
+            precondition(runs.filter { $0.kind != .insertion }.map(\.text).joined() == before)
+            precondition(runs.filter { $0.kind != .deletion }.map(\.text).joined() == after)
+        }
+        precondition(QuickActionDiff(before: "一样", after: "一样") == nil)
+        precondition(QuickActionDiff(before: String(repeating: "a", count: 3000), after: "b")?.inlineByDefault == false)
     }
 
     private static func checkBubbles() throws {
@@ -65,26 +138,35 @@ enum QuickActionsRegression {
             ("settings", "", "请检查 Apple 翻译的语言包或切换到 AI 模型", false),
             ("streaming", "这段文字", "", true),
             ("short", "这段文字已修正。", "", false),
+            ("diff", "模型下方的信息并不重要，保留模型名称就够了。\n这部分交互需要做较大的调整。", "", false),
             ("copyOnly", "总结内容", "", false),
             ("long", String(repeating: "这是一段长文字，用来检查气泡高度。\n", count: 30), "", false)
         ]
         for (name, result, message, running) in samples {
-            let bubble = QuickActionBubble(runner: runner, action: action, result: result, message: message,
-                                           running: running, retry: !running && !result.isEmpty || name == "settings",
-                                           settings: name == "settings", replace: name == "short" || name == "long")
-            let size = SurfacePanel.fittingSize(of: bubble, maxWidth: 400)
-            precondition(size.width <= 400 && size.height >= 40 && size.height < 270)
+            let changes = name == "diff" ? QuickActionDiff(
+                before: "模型下面的信息没什么用，保留模型名称就可以了。\n这部分交互要大改一下。", after: result) : nil
+            let keys = QuickActionKeyboard(preferences: SettingsPreferences(), compare: changes != nil,
+                                            retry: !running && !result.isEmpty || name == "settings",
+                                            settings: name == "settings", copy: !running && !result.isEmpty,
+                                            insert: ["short", "long", "diff"].contains(name))
+            let bubble = QuickActionBubble(runner: runner, action: name == "diff" ? QuickAction(preset: .rewrite) : action,
+                                           result: result, message: message, running: running, keyboard: keys,
+                                           changes: changes, comparing: changes != nil,
+                                           focused: name == "long" ? .quickCopy : nil)
+            let size = SurfacePanel.fittingSize(of: bubble, maxWidth: 520)
+            precondition(size.width <= 520 && size.height >= 40 && size.height < 320)
             if name == "loading" { precondition((60...61).contains(size.width) && size.height == 40) }
-            if name == "empty" { precondition(size.width < 250 && size.height == 40) }
-            if name == "short" { precondition(size.height < 100) }
-            if name == "long" { precondition(size.height > 160) }
+            if name == "empty" { precondition(size.width < 280 && size.height == 40) }
+            if name == "short" { precondition(size.height < 140) }
+            if name == "long" { precondition(size.height > 200) }
             let above = QuickActionBubble.frame(size: size, anchor: selection, visible: visible)
             let below = QuickActionBubble.frame(size: size, anchor: top, visible: visible)
             precondition(visible.contains(above) && above.minY > selection.maxY)
             precondition(visible.contains(below) && below.maxY < top.minY)
-            let panel = SurfacePanel()
+            let panel = QuickActionPanel()
             panel.setSurface(bubble, size: size, cornerRadius: QuickActionBubble.radius)
-            precondition(!panel.canBecomeKey && !panel.styleMask.contains(.titled) && !panel.isVisible)
+            precondition(panel.canBecomeKey && panel.styleMask.contains(.nonactivatingPanel))
+            precondition(!panel.styleMask.contains(.titled) && !panel.isVisible)
             if #available(macOS 26, *), WindowSurface.usesNativeGlass {
                 precondition(panel.contentView is NSGlassEffectView)
             }
@@ -98,6 +180,22 @@ enum QuickActionsRegression {
                     let file = URL(fileURLWithPath: directory).appendingPathComponent("\(name)-\(style.rawValue).png")
                     try bitmap.representation(using: .png, properties: [:])!.write(to: file)
                 }
+            }
+            if name == "long" {
+                func findScroll(_ view: NSView) -> NSScrollView? {
+                    if let scroll = view as? NSScrollView { return scroll }
+                    for child in view.subviews {
+                        if let scroll = findScroll(child) { return scroll }
+                    }
+                    return nil
+                }
+                panel.contentView?.layoutSubtreeIfNeeded()
+                let clip = findScroll(panel.contentView!)!.contentView
+                let start = clip.bounds.minY
+                panel.scroll(121)
+                precondition(clip.bounds.minY != start)
+                panel.scroll(115)
+                precondition(clip.bounds.minY == start)
             }
             panel.remove()
         }

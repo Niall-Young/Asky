@@ -9,7 +9,7 @@ import Translation
 @MainActor @Observable
 final class QuickActionRunner {
     private var task: Task<Void, Never>?
-    private var panel: SurfacePanel?
+    private var panel: QuickActionPanel?
     private let outsideClick = OutsideClickDismissal()
     private var anchor = NSRect.zero
     private weak var app: AppModel?
@@ -20,7 +20,38 @@ final class QuickActionRunner {
     private(set) var running = false
     private(set) var recovery: SettingsTab?
     private(set) var canReplace = false
-    var canRetry: Bool { selection != nil && !running }
+    private(set) var changes: QuickActionDiff?
+    private(set) var comparing = false
+    private(set) var focused: LocalShortcutAction?
+    var keyboard: QuickActionKeyboard {
+        QuickActionKeyboard(preferences: app?.preferences ?? SettingsPreferences(),
+                            compare: changes != nil && !running, retry: selection != nil && !running,
+                            settings: recovery != nil, copy: !running && !result.isEmpty, insert: canReplace && !running)
+    }
+
+    func perform(_ command: LocalShortcutAction) {
+        guard keyboard.actions.contains(command) else { return }
+        switch command {
+        case .quickEscape: dismiss()
+        case .quickInsert: replaceSelection()
+        case .quickCopy: copy()
+        case .quickRetry: generate()
+        case .quickCompare: comparing.toggle()
+        case .settings: openSettings()
+        default: break
+        }
+    }
+
+    private func handle(_ event: NSEvent) -> Bool {
+        guard let intent = keyboard.intent(for: event, focused: focused) else { return false }
+        switch intent {
+        case .invoke(let command): perform(command)
+        case .focus(let command): focused = command
+        case .scroll(let key): panel?.scroll(key)
+        case .consume: break
+        }
+        return true
+    }
 
     func run(_ action: QuickAction, target: ClipboardPasteTarget, app: AppModel) {
         dismiss()
@@ -58,6 +89,9 @@ final class QuickActionRunner {
         guard !running, let app, let selection else { return }
         let settings = app.preferences.quickActions
         let action = action
+        focused = nil
+        changes = nil
+        comparing = false
         running = true
         message = ""
         recovery = nil
@@ -109,9 +143,15 @@ final class QuickActionRunner {
                     throw NativeModelError.failure(.emptyResponse)
                 }
                 result = output
+                focused = nil
                 running = false
                 canReplace = action.preset != .summarize && selection.canReplace
-                if replace && canReplace { replaceSelection() }
+                if replace && canReplace {
+                    replaceSelection()
+                } else if action.preset == .grammar || action.preset == .rewrite {
+                    changes = QuickActionDiff(before: selection.text, after: output)
+                    comparing = changes?.inlineByDefault == true
+                }
             } catch {
                 guard !Task.isCancelled else { return }
                 fail(NativeModelError.userMessage(for: error), recovery: .model)
@@ -123,6 +163,9 @@ final class QuickActionRunner {
         guard canReplace, !running, let selection else { return }
         running = true
         let output = result
+        // Release the nonactivating panel's key focus before rechecking the
+        // original editor. It must own the selection during the actual write.
+        hidePanel()
         task = Task {
             guard !Task.isCancelled else { return }
             let inserted = await selection.replace(with: output)
@@ -133,6 +176,7 @@ final class QuickActionRunner {
                 running = false
                 canReplace = false
                 message = L10n.text("无法替换原选区，请复制结果", table: .quickActions)
+                present()
             }
         }
     }
@@ -148,12 +192,20 @@ final class QuickActionRunner {
         app.openSettings()
     }
 
+    private func hidePanel() {
+        outsideClick.hide()
+        panel?.onBlur = {}
+        panel?.remove()
+        panel = nil
+        focused = nil
+    }
+
     func dismiss() {
         task?.cancel()
         task = nil
-        outsideClick.hide()
-        panel?.remove()
-        panel = nil
+        hidePanel()
+        comparing = false
+        changes = nil
         selection = nil
         action = QuickAction()
         running = false
@@ -173,17 +225,19 @@ final class QuickActionRunner {
 
     private func present() {
         guard panel == nil else { return }
-        let panel = SurfacePanel()
+        let panel = QuickActionPanel()
+        panel.handle = { [weak self] event in self?.handle(event) ?? false }
+        panel.onBlur = { [weak self] in self?.dismiss() }
         panel.animationBehavior = .none
         panel.collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary, .transient]
         let content = QuickActionContent(runner: self)
-        let size = SurfacePanel.fittingSize(of: content, maxWidth: 400)
+        let size = SurfacePanel.fittingSize(of: content, maxWidth: 520)
         panel.setSurface(content, size: size, cornerRadius: QuickActionBubble.radius)
         self.panel = panel
         resize(to: size)
         panel.contentView?.layoutSubtreeIfNeeded()
         panel.displayIfNeeded()
-        panel.orderFrontRegardless()
+        panel.makeKeyAndOrderFront(nil)
         outsideClick.show(contains: { [weak panel] point in
             panel?.frame.contains(point) == true
         }, dismiss: { [weak self] in self?.dismiss() })
@@ -221,8 +275,8 @@ private struct QuickActionContent: View {
 
     var body: some View {
         QuickActionBubble(runner: runner, action: runner.action, result: runner.result, message: runner.message,
-                          running: runner.running, retry: runner.canRetry, settings: runner.recovery != nil,
-                          replace: runner.canReplace)
+                          running: runner.running, keyboard: runner.keyboard, changes: runner.changes,
+                          comparing: runner.comparing, focused: runner.focused)
             .onGeometryChange(for: CGSize.self) { $0.size } action: { runner.resize(to: $0) }
     }
 }

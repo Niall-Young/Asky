@@ -970,9 +970,9 @@ final class FirstMouseHostingView<Content: View>: NSHostingView<Content> {
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 }
 
-/// A borderless panel sized to one surface. It never takes key focus, so the
-/// owning panel keeps the text field while this one handles clicks.
-final class SurfacePanel: NSPanel {
+/// A borderless panel sized to one surface. Only keyboard-driven subclasses
+/// opt into key focus. Attached menus leave the owning text field focused.
+class SurfacePanel: NSPanel {
     /// Matches this surface's glass to the active appearance of the window
     /// that owns its visual group while that window is key.
     var matchesActiveAppearance: Bool {

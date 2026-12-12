@@ -446,6 +446,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             do {
                 quickActionHotKeys[id] = try HotKey(keyCode: key.code, modifiers: key.modifiers) { [weak self] in
                     guard let self, !self.hotKeysPausedForRecording, self.launcherModel.snippetForm == nil else { return }
+                    self.model.quickActionRunner.dismiss()
                     let target = self.launcher.isVisible ? self.launcherModel.snippetPasteTarget : ClipboardPasteTarget.capture()
                     self.launcherModel.runQuickAction(id: id, target: target)
                 }

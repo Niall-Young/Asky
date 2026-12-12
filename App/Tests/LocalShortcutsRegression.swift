@@ -102,7 +102,9 @@ enum LocalShortcutsRegression {
                 guard let recorder = recorders.first(where: { $0.label == "⌘ C" }) else {
                     fatalError("Copy file must have a native editable recorder")
                 }
-                precondition(!recorders.contains { ["↑", "↓", "←", "→", "↵", "Tab", "⌫", "Esc", "⇧ ↵"].contains($0.label) },
+                precondition(recorders.filter { $0.label == "↵" }.count == 1,
+                             "Only the Quick Actions insert binding uses editable Return")
+                precondition(!recorders.contains { ["↑", "↓", "←", "→", "Tab", "⌫", "Esc", "⇧ ↵"].contains($0.label) },
                              "fixed keyboard operations must not appear as editable shortcuts")
                 var recordingStates: [Bool] = []
                 app.onHotKeyRecordingChange = { recordingStates.append($0) }

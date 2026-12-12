@@ -6,12 +6,13 @@ import ToolService
 /// Stored by stable action ID; missing IDs retain their defaults on older installations.
 enum LocalShortcutAction: String, CaseIterable, Identifiable {
     case windowPreviousDisplay, windowNextDisplay, reveal, copyPath, copyFile, copyName, fileInfo, execute, askAI, launcherPreview, launcherMore, launcherUp, launcherDown, enterFolder, back, launcherEscape, settings, paste, clipboardCopy, clipboardPasteKeepingOpen, delete, clipboardPreview, clipboardMore, clipboardUp, clipboardDown, clipboardEscape, send, newline, newChat, closeChat, agentEscape
+    case quickInsert, quickCopy, quickRetry, quickCompare, quickEscape
     var id: String { rawValue }
     var isConfigurable: Bool {
         switch self {
         case .execute, .launcherUp, .launcherDown, .enterFolder, .back, .launcherEscape,
              .paste, .clipboardUp, .clipboardDown, .clipboardEscape,
-             .send, .newline, .agentEscape: false
+             .send, .newline, .agentEscape, .quickEscape: false
         default: true
         }
     }
@@ -47,6 +48,11 @@ enum LocalShortcutAction: String, CaseIterable, Identifiable {
         case .newChat: "新对话"
         case .closeChat: "关闭对话窗口"
         case .agentEscape: "关闭对话窗口"
+        case .quickInsert: L10n.text("置入", table: .quickActions)
+        case .quickCopy: "复制"
+        case .quickRetry: "重试"
+        case .quickCompare: L10n.text("对比改动", table: .quickActions)
+        case .quickEscape: "关闭"
         }
     }
     var scope: String {
@@ -81,6 +87,7 @@ enum LocalShortcutAction: String, CaseIterable, Identifiable {
         case .newChat: "agent"
         case .closeChat: "agent"
         case .agentEscape: "agent"
+        case .quickInsert, .quickCopy, .quickRetry, .quickCompare, .quickEscape: "quickActions"
         }
     }
     var defaultShortcut: LauncherActionShortcut {
@@ -89,11 +96,11 @@ enum LocalShortcutAction: String, CaseIterable, Identifiable {
         case .windowNextDisplay: .init(code: 124, modifiers: 512, label: "⇧ →")
         case .reveal: .revealInFinder
         case .copyPath: .init(code: 8, modifiers: 2304, label: "⌥⌘ C")
-        case .copyFile: .init(code: 8, modifiers: 256, label: "⌘ C")
+        case .copyFile, .quickCopy: .init(code: 8, modifiers: 256, label: "⌘ C")
         case .copyName: .init(code: 47, modifiers: 768, label: "⌘⇧ .")
         case .fileInfo: .init(code: 34, modifiers: 256, label: "⌘ I")
         case .launcherPreview, .clipboardPreview: .init(code: 49, modifiers: 4096, label: "⌃ Space")
-        case .execute: .init(code: 36, modifiers: 0, label: "↵")
+        case .execute, .quickInsert: .init(code: 36, modifiers: 0, label: "↵")
         case .askAI: .init(code: 36, modifiers: 768, label: "⇧⌘ ↵")
         case .launcherMore: .init(code: 40, modifiers: 256, label: "⌘ K")
         case .launcherUp: .init(code: 126, modifiers: 0, label: "↑")
@@ -114,7 +121,9 @@ enum LocalShortcutAction: String, CaseIterable, Identifiable {
         case .newline: .init(code: 36, modifiers: 512, label: "⇧ ↵")
         case .newChat: .init(code: 45, modifiers: 256, label: "⌘ N")
         case .closeChat: .init(code: 13, modifiers: 256, label: "⌘ W")
-        case .agentEscape: .init(code: 53, modifiers: 0, label: "Esc")
+        case .quickRetry: .init(code: 15, modifiers: 256, label: "⌘ R")
+        case .quickCompare: .init(code: 2, modifiers: 256, label: "⌘ D")
+        case .agentEscape, .quickEscape: .init(code: 53, modifiers: 0, label: "Esc")
         }
     }
     var scopes: Set<String> {
@@ -138,6 +147,9 @@ extension SettingsPreferences {
 
     func conflictingShortcutTitle(for action: LocalShortcutAction, shortcut: LauncherActionShortcut) -> String? {
         guard action.isConfigurable else { return nil }
+        if action.scope == "quickActions", QuickActionKeyboard.isNavigationKey(shortcut) {
+            return L10n.text("快速操作", table: .quickActions)
+        }
         for slot in GlobalHotKeySlot.allCases {
             if slot.shortcut(in: self).hasSameKeys(as: shortcut) {
                 return slot.localizedTitle

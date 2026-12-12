@@ -9,9 +9,11 @@ struct QuickActionBubble: View {
     let result: String
     let message: String
     let running: Bool
-    let retry: Bool
-    let settings: Bool
-    let replace: Bool
+    let keyboard: QuickActionKeyboard
+    var changes: QuickActionDiff?
+    var comparing = false
+    var focused: LocalShortcutAction?
+    @Environment(\.colorScheme) private var scheme
 
     static func frame(size: NSSize, anchor: NSRect, visible: NSRect) -> NSRect {
         let limits = visible.insetBy(dx: 8, dy: 8)
@@ -31,92 +33,135 @@ struct QuickActionBubble: View {
                 ChatTypingDots()
                     .frame(width: 60, height: 40)
                     .accessibilityAction(named: Text(L10n.text("取消"))) { runner.dismiss() }
+            } else if result.isEmpty {
+                status
             } else {
-                content
-            }
-        }
-        .windowSurfaceBackground(in: RoundedRectangle(cornerRadius: Self.radius, style: .circular))
-    }
-
-    private var content: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 6) {
-                if running {
-                    ChatTypingDots()
-                } else if result.isEmpty {
-                    Image(mingCute: "warning", size: 16).foregroundStyle(ThemeColor.kTextNegative)
-                } else {
-                    Image(mingCute: LauncherFunctionIcon.Kind.quickAction(action.preset).symbol, size: 16)
-                }
-                if result.isEmpty && !message.isEmpty {
-                    Text(message).fixedSize(horizontal: false, vertical: true).frame(maxWidth: 210, alignment: .leading)
-                } else {
-                    Text(verbatim: action.title).fontWeight(.medium).lineLimit(1)
-                        .frame(maxWidth: 185, alignment: .leading)
-                }
-                if !result.isEmpty { Spacer(minLength: 0) }
-                if retry {
-                    icon("arrow.clockwise", label: L10n.text("重试")) { runner.generate() }
-                }
-                if settings {
-                    button(L10n.text("打开设置"), prominent: true) { runner.openSettings() }
-                }
-                if !running && !result.isEmpty {
-                    button(L10n.text("复制"), prominent: !replace) { runner.copy() }
-                    if replace {
-                        button(L10n.text("置入", table: .quickActions), prominent: true) { runner.replaceSelection() }
-                    }
-                }
-                icon("xmark", label: L10n.text(running ? "取消" : "关闭")) { runner.dismiss() }
-            }
-            .padding(.leading, 8)
-            .padding(.trailing, 1)
-            .frame(minHeight: 28)
-
-            if !result.isEmpty {
-                let text = Text(verbatim: result).font(.system(size: 14)).lineSpacing(3)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                // Measure at most nine lines. Keep a single scroll view as streamed text grows.
-                text.lineLimit(9).fixedSize(horizontal: false, vertical: true).hidden()
-                    .overlay {
-                        ScrollView {
-                            text.textSelection(.enabled)
-                        }
-                        .scrollBounceBehavior(.basedOnSize)
-                    }
-                    .padding(.horizontal, 9)
-                    .padding(.bottom, 8)
-                if !message.isEmpty {
-                    Text(message).foregroundStyle(ThemeColor.kTextSubtle)
-                        .padding(.horizontal, 9).padding(.bottom, 6)
-                }
+                preview
             }
         }
         .font(.system(size: 13))
         .foregroundStyle(ThemeColor.kText)
-        .padding(6)
-        .frame(width: result.isEmpty ? nil : 360)
-        .fixedSize(horizontal: result.isEmpty, vertical: true)
+        .windowSurfaceBackground(in: RoundedRectangle(cornerRadius: Self.radius, style: .circular))
     }
 
-    private func icon(_ name: String, label: String, perform: @escaping () -> Void) -> some View {
-        Button(action: perform) {
-            Image(mingCute: name, size: 13)
-                .frame(width: 26, height: 26).contentShape(Circle())
+    private var status: some View {
+        HStack(spacing: 6) {
+            Image(mingCute: "warning", size: 16).foregroundStyle(ThemeColor.kTextNegative)
+            Text(message).fixedSize(horizontal: false, vertical: true).frame(maxWidth: 218, alignment: .leading)
+            if keyboard.actions.contains(.quickRetry) { icon(.quickRetry, "arrow.clockwise") }
+            if keyboard.actions.contains(.settings) { button(.settings, prominent: true) }
+            icon(.quickEscape, "xmark")
         }
-        .buttonStyle(.pressless)
-        .glassHoverFeedback(in: Circle())
-        .accessibilityLabel(label).help(label)
+        .frame(minHeight: 28)
+        .padding(.leading, 8).padding(6)
+        .fixedSize()
     }
 
-    private func button(_ title: String, prominent: Bool, perform: @escaping () -> Void) -> some View {
-        Button(action: perform) {
-            Text(title).fontWeight(.medium).fixedSize()
-                .padding(.horizontal, 10).frame(height: 26)
-                .background(ThemeColor.kText.opacity(prominent ? 0.10 : 0), in: Capsule())
-                .contentShape(Capsule())
+    private var preview: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 7) {
+                if running {
+                    ChatTypingDots()
+                } else {
+                    Image(mingCute: LauncherFunctionIcon.Kind.quickAction(action.preset).symbol, size: 16)
+                        .foregroundStyle(ThemeColor.kIconSubtle)
+                }
+                Text(verbatim: action.title).fontWeight(.semibold).lineLimit(1)
+                Spacer(minLength: 6)
+                if keyboard.actions.contains(.quickCompare) {
+                    icon(.quickCompare, "arrow.left.arrow.right", selected: comparing)
+                }
+                if keyboard.actions.contains(.quickRetry) { icon(.quickRetry, "arrow.clockwise") }
+            }
+            .frame(height: 26)
+
+            let text = displayText.font(.system(size: 14)).lineSpacing(4)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            text.lineLimit(9).fixedSize(horizontal: false, vertical: true).hidden()
+                .overlay {
+                    ScrollView {
+                        text.textSelection(.enabled)
+                    }
+                    .scrollBounceBehavior(.basedOnSize)
+                }
+
+            if !message.isEmpty {
+                Text(message).foregroundStyle(ThemeColor.kTextSubtle)
+            }
+            HStack(spacing: 8) {
+                Spacer(minLength: 0)
+                button(.quickEscape)
+                if keyboard.actions.contains(.quickCopy) {
+                    button(.quickCopy, prominent: !keyboard.actions.contains(.quickInsert))
+                }
+                if keyboard.actions.contains(.quickInsert) {
+                    button(.quickInsert, prominent: true)
+                }
+            }
+            .padding(.top, 3)
+        }
+        .padding(.horizontal, 18)
+        .padding(.top, 12).padding(.bottom, 14)
+        .frame(width: 500)
+        .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private var displayText: Text {
+        if comparing, let changes { return Text(changes.attributed(for: scheme)) }
+        return Text(verbatim: result)
+    }
+
+    private func title(_ command: LocalShortcutAction) -> String {
+        if command == .quickEscape && running { return L10n.text("取消") }
+        return L10n.text(command.title)
+    }
+
+    private func icon(_ command: LocalShortcutAction, _ symbol: String, selected: Bool = false) -> some View {
+        let label = title(command)
+        let shortcut = keyboard.preferences.shortcut(command).label
+        return Button { runner.perform(command) } label: {
+            HStack(spacing: 5) {
+                Image(mingCute: symbol, size: 14)
+                Text(verbatim: shortcut).font(.system(size: 11, weight: .medium))
+            }
+            .foregroundStyle(selected ? ThemeColor.kTextLink : ThemeColor.kTextSubtle)
+            .padding(.horizontal, 8).frame(height: 26)
+            .background(ThemeColor.kTextLink.opacity(selected ? 0.12 : 0), in: Capsule())
+            .contentShape(Capsule())
         }
         .buttonStyle(.pressless)
         .glassHoverFeedback(in: Capsule())
+        .overlay { focusRing(command) }
+        .accessibilityLabel(label).accessibilityValue(shortcut)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+        .help(label)
+    }
+
+    private func button(_ command: LocalShortcutAction, prominent: Bool = false) -> some View {
+        let label = title(command)
+        let shortcut = keyboard.preferences.shortcut(command).label
+        return Button { runner.perform(command) } label: {
+            HStack(spacing: 7) {
+                Text(label).fontWeight(.medium)
+                Text(verbatim: shortcut).font(.system(size: 11, weight: .medium)).opacity(0.8)
+            }
+            .foregroundStyle(prominent ? ThemeColor.kTextLink : ThemeColor.kText)
+            .padding(.horizontal, 12).frame(height: 32)
+            .background(prominent ? ThemeColor.kTextLink.opacity(0.15) : ThemeColor.kText.opacity(0.065), in: Capsule())
+            .nativeGlassBackground(in: Capsule(), clear: true)
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.pressless)
+        .glassHoverFeedback(in: Capsule())
+        .overlay { focusRing(command) }
+        .accessibilityLabel(label).accessibilityValue(shortcut)
+    }
+
+    @ViewBuilder
+    private func focusRing(_ command: LocalShortcutAction) -> some View {
+        if focused == command {
+            RoundedRectangle(cornerRadius: 16).strokeBorder(ThemeColor.kTextLink, lineWidth: 1.5)
+                .allowsHitTesting(false)
+        }
     }
 }
