@@ -2,6 +2,8 @@
 
 "关闭" = "Fermer";
 "放大窗口" = "Agrandir la fenêtre";
+"从当前窗口创建" = "Depuis les fenêtres";
+"手动创建" = "Créer manuellement";
 "启用窗口分屏" = "Activer le fractionnement de fenêtres";
 "重复触发循环" = "Cycle lors de la répétition";
 "循环 ½、⅓、⅔" = "Alterner entre ½, ⅓ et ⅔";

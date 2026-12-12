@@ -15,51 +15,65 @@ struct WindowRoomsSection: View {
     let onDelete: (WindowRoom) -> Void
 
     var body: some View {
-        Section {
-            if app.preferences.windowRooms.isEmpty {
-                HStack(spacing: SettingsMetrics.rowSpacing) {
-                    Text(NSLocalizedString("暂无多窗口场景", comment: ""))
-                        .foregroundStyle(ThemeColor.kTextSubtle)
-                    Spacer(minLength: 12)
-                    SettingsButton(NSLocalizedString("手动新建", comment: "")) {
-                        onCreateManual()
-                    }
-                    .accessibilityIdentifier("window-rooms-manual-add-button")
-                    SettingsButton(NSLocalizedString("从当前窗口新建场景", comment: ""), isProminent: true) {
-                        onCaptureNew()
-                    }
-                    .accessibilityIdentifier("window-rooms-capture-button")
-                }
-            } else {
-                ForEach(app.preferences.windowRooms) { room in
-                    WindowRoomSettingsRow(
-                        app: app,
-                        room: room,
-                        enabled: enabled,
-                        onRestore: { onRestore(room) },
-                        onEdit: { onEdit(room) },
-                        onDelete: { onDelete(room) }
-                    )
-                    .settingsHighlightTarget("window-room-\(room.id.uuidString)", router: app.settingsRouter)
-                }
-
-                HStack(spacing: 8) {
-                    Spacer(minLength: 0)
-                    SettingsButton(NSLocalizedString("手动新建", comment: "")) {
-                        onCreateManual()
-                    }
-                    .accessibilityIdentifier("window-rooms-manual-add-button")
-                    SettingsButton(NSLocalizedString("从当前窗口新建场景", comment: ""), isProminent: true) {
-                        onCaptureNew()
-                    }
-                    .accessibilityIdentifier("window-rooms-capture-button")
-                }
+        Section(L10n.text("多窗口场景")) {
+            ForEach(app.preferences.windowRooms) { room in
+                WindowRoomSettingsRow(
+                    app: app,
+                    room: room,
+                    enabled: enabled,
+                    onRestore: { onRestore(room) },
+                    onEdit: { onEdit(room) },
+                    onDelete: { onDelete(room) }
+                )
+                .settingsHighlightTarget("window-room-\(room.id.uuidString)", router: app.settingsRouter)
             }
-        } header: {
-            Text(NSLocalizedString("多窗口场景", comment: ""))
+
+            HStack(spacing: SettingsMetrics.rowHorizontalPadding) {
+                WindowRoomCreationButton(
+                    title: L10n.text("从当前窗口创建", table: .windowManagement),
+                    identifier: "window-rooms-capture-button",
+                    symbol: WindowRoom.defaultIconSymbol,
+                    action: onCaptureNew
+                )
+
+                Divider().frame(height: 20)
+
+                WindowRoomCreationButton(
+                    title: L10n.text("手动创建", table: .windowManagement),
+                    identifier: "window-rooms-manual-add-button",
+                    symbol: "pencil",
+                    action: onCreateManual
+                )
+            }
         }
         .disabled(!enabled)
         .opacity(enabled ? 1 : 0.5)
+    }
+}
+
+private struct WindowRoomCreationButton: View {
+    let title: String
+    let identifier: String
+    let symbol: String
+    let action: () -> Void
+    @Environment(\.isEnabled) private var enabled
+    @State private var hovered = false
+
+    var body: some View {
+        SettingsNavigationRow(title, action: action) {
+            LauncherFunctionIcon(kind: .windowTiling(symbol))
+                .accessibilityHidden(true)
+        }
+        .accessibilityIdentifier(identifier)
+        .background {
+            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                .fill(ThemeColor.kInteractionHover)
+                .padding(.horizontal, -8)
+                .padding(.vertical, -4)
+                .opacity(enabled && hovered ? 1 : 0)
+                .allowsHitTesting(false)
+        }
+        .onHover { hovered = $0 }
     }
 }
 
@@ -112,7 +126,6 @@ private struct WindowRoomSettingsRow: View {
                         app.shortcutCoordinator.applyWindowRoomHotKey(room.id, code: code, modifiers: modifiers, label: label)
                     }
                 )
-                .frame(width: 128, height: SettingsMetrics.controlHeight)
 
                 SettingsButton(L10n.text("清除")) {
                     app.shortcutCoordinator.clearWindowRoomHotKey(room.id)

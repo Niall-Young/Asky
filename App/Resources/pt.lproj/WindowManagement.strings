@@ -2,6 +2,8 @@
 
 "关闭" = "Fechar";
 "放大窗口" = "Expandir janela";
+"从当前窗口创建" = "Usar janelas abertas";
+"手动创建" = "Criar manualmente";
 "启用窗口分屏" = "Ativar divisão de janelas";
 "重复触发循环" = "Alternância ao repetir";
 "循环 ½、⅓、⅔" = "Alternar entre ½, ⅓ e ⅔";

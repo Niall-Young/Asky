@@ -2,6 +2,8 @@
 
 "关闭" = "Close";
 "放大窗口" = "Expand Window";
+"从当前窗口创建" = "From Open Windows";
+"手动创建" = "Create Manually";
 "启用窗口分屏" = "Enable window tiling";
 "重复触发循环" = "Repeat cycling";
 "循环 ½、⅓、⅔" = "Cycle ½, ⅓, and ⅔";
