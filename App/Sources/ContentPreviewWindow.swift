@@ -534,12 +534,9 @@ final class PreviewChromeState {
         if shortcut(.previewExpand).matches(event) { return .previewExpand }
         let items = menuActions
         if !items.isEmpty, shortcut(.previewMore).matches(event) { return .previewMore }
-        if let match = items.first(where: { shortcut($0).matches(event) }) { return match }
-        // Keep the shifted forms of +, - and 0 when the default zoom keys are in use.
-        guard zoom.isActive, event.type == .keyDown,
-              event.modifierFlags.intersection([.command, .control, .shift, .option]) == [.command, .shift] else { return nil }
-        return [LocalShortcutAction.previewZoomIn, .previewZoomOut, .previewZoomReset].first {
-            shortcut($0).hasSameKeys(as: $0.defaultShortcut) && $0.defaultShortcut.code == event.keyCode
+        return items.first { action in
+            let binding = shortcut(action)
+            return binding.matches(event) || action.shiftedZoomShortcut(for: binding)?.matches(event) == true
         }
     }
 }

@@ -243,6 +243,7 @@ final class AppModel {
     @ObservationIgnored var onHotKeyProbe: ((UInt32, UInt32) -> Bool)?
     @ObservationIgnored var onWindowRoomHotKeysSync: (() -> Void)?
     @ObservationIgnored var onRestoreWindowRoom: ((WindowRoom) -> Void)?
+    @ObservationIgnored var onLocalShortcutChange: (() -> Void)?
     @ObservationIgnored var onHotKeyRecordingChange: ((Bool) -> Void)?
     @ObservationIgnored var onMenuBarIconVisibilityChange: ((Bool) -> Void)?
     @ObservationIgnored var onDockIconVisibilityChange: ((Bool) -> Void)?

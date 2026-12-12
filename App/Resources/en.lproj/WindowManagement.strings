@@ -20,7 +20,7 @@
 "套用" = "Apply";
 "套用「%@」快捷键预设？" = "Apply \"%@\" shortcut preset?";
 "将替换 %d 项已设置的分屏快捷键，其余未包含的指令保持不变" = "This will replace %d existing window shortcuts. Commands outside the preset stay unchanged";
-"已套用预设，跳过 %d 项与主快捷键冲突的绑定" = "Preset applied; skipped %d bindings that conflict with main shortcuts";
+"已跳过 %d 项冲突的快捷键" = "Skipped %d conflicting shortcuts";
 "已套用「%@」快捷键预设" = "Applied \"%@\" shortcut preset";
 "清空全部分屏快捷键？" = "Clear all window shortcuts?";
 "清空后仍可在启动器中搜索并执行分屏指令" = "You can still run window tiling commands from the launcher";

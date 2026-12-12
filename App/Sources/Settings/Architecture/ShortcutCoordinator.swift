@@ -89,7 +89,7 @@ struct ShortcutCoordinator {
 
     /// Returns the localized title of a conflicting shortcut, if any.
     /// Single source of truth used by global hotkeys, window management hotkeys, and local shortcuts.
-    static func conflictingTitle(
+    nonisolated static func conflictingTitle(
         in preferences: SettingsPreferences,
         for target: ShortcutBindingID,
         code: UInt32,
@@ -97,6 +97,17 @@ struct ShortcutCoordinator {
     ) -> String? {
         let candidate = LauncherActionShortcut(code: code, modifiers: modifiers, label: "")
 
+        if let title = conflict(in: preferences, for: target, candidate: candidate) { return title }
+        // Restoring a default zoom key also restores its shifted form.
+        if case .local(let action) = target, let shifted = action.shiftedZoomShortcut(for: candidate) {
+            return conflict(in: preferences, for: target, candidate: shifted)
+        }
+        return nil
+    }
+
+    private nonisolated static func conflict(
+        in preferences: SettingsPreferences, for target: ShortcutBindingID, candidate: LauncherActionShortcut
+    ) -> String? {
         // 1. Check global shortcuts
         for slot in GlobalHotKeySlot.allCases {
             if case .global(let current) = target, current == slot { continue }
@@ -141,24 +152,17 @@ struct ShortcutCoordinator {
             if target != .snippet(id), shortcut.hasSameKeys(as: candidate) { return L10n.text("文本片段") }
         }
 
-        // 3. Check local shortcuts
-        switch target {
-        case .local(let action):
-            guard action.isConfigurable else { return nil }
-            if let match = LocalShortcutAction.allCases.first(where: {
-                $0 != action && action.overlaps($0) && preferences.shortcut($0).hasSameKeys(as: candidate)
-            }) {
-                return NSLocalizedString(match.title, comment: "")
-            }
-        case .global, .menuSearch, .windowCommand, .windowRoom, .snippet, .quickAction:
-            if let match = LocalShortcutAction.allCases.first(where: {
-                preferences.shortcut($0).hasSameKeys(as: candidate)
-            }) {
-                return NSLocalizedString(match.title, comment: "")
-            }
+        if case .local(let action) = target {
+            return preferences.localShortcutConflict(for: candidate, editing: action)
         }
+        return preferences.localShortcutConflict(for: candidate)
+    }
 
-        return nil
+    /// A restored binding or a re-enabled plugin can predate the current local shortcuts.
+    func localConflictMessage(code: UInt32, modifiers: UInt32) -> String? {
+        let candidate = LauncherActionShortcut(code: code, modifiers: modifiers, label: "")
+        guard let title = app.preferences.localShortcutConflict(for: candidate) else { return nil }
+        return String(format: NSLocalizedString("与「%@」冲突", comment: ""), title)
     }
 
     private var activePreferences: SettingsPreferences {
@@ -290,6 +294,7 @@ struct ShortcutCoordinator {
         }
         updated.windowManagementEnabled = app.preferences.windowManagementEnabled
         app.preferences = updated
+        app.onLocalShortcutChange?()
         return .accepted
     }
 
@@ -299,35 +304,28 @@ struct ShortcutCoordinator {
         return applyLocal(action, code: target.code, modifiers: target.modifiers, label: target.label)
     }
 
-    /// Applies a window shortcut preset while skipping assignments that collide with primary global hotkeys.
-    func applyWindowPresetPlan(_ plan: WindowShortcutPresetPlan) -> Int {
+    static func windowPresetPlan(_ preset: WindowShortcutPreset, in preferences: SettingsPreferences) -> WindowShortcutPresetPlan {
+        // The plan handles swaps and confirmed displacements within the window commands.
+        var otherBindings = preferences
+        otherBindings.windowCommandHotKeys = [:]
+        return WindowShortcutPresetPlan(preset: preset, current: preferences.windowShortcutSpecs) { command, spec in
+            conflictingTitle(in: otherBindings, for: .windowCommand(command), code: spec.code, modifiers: spec.modifiers) != nil
+        }
+    }
+
+    /// A confirmation dialog can yield to other settings changes. Never commit a stale or unchecked plan.
+    func applyWindowPreset(_ preset: WindowShortcutPreset, confirming plan: WindowShortcutPresetPlan) -> Bool {
+        guard plan == Self.windowPresetPlan(preset, in: app.preferences) else { return false }
+        guard !plan.assignments.isEmpty else { return true }
         var updated = app.preferences.windowCommandHotKeys
         for displaced in plan.displaced {
             updated.removeValue(forKey: displaced.rawValue)
         }
-        var skippedCount = 0
         for (command, spec) in plan.assignments {
-            let collidesWithGlobal = GlobalHotKeySlot.allCases.contains { slot in
-                let bound = slot.shortcut(in: app.preferences)
-                return bound.code == spec.code && bound.modifiers == spec.modifiers
-            }
-                || (app.preferences.menuSearchHotKey.map { $0.code == spec.code && $0.modifiers == spec.modifiers } ?? false)
-                || app.preferences.windowRooms.contains { room in
-                    guard let bound = room.hotKey else { return false }
-                    return bound.code == spec.code && bound.modifiers == spec.modifiers
-                }
-            if collidesWithGlobal {
-                skippedCount += 1
-                continue
-            }
-            updated[command.rawValue] = LauncherActionShortcut(
-                code: spec.code,
-                modifiers: spec.modifiers,
-                label: spec.label
-            )
+            updated[command.rawValue] = .init(code: spec.code, modifiers: spec.modifiers, label: spec.label)
         }
         app.preferences.windowCommandHotKeys = updated
-        return skippedCount
+        return true
     }
 
     func clearAllWindowHotKeys() {

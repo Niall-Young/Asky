@@ -216,6 +216,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             self?.restoreWindowRoom(room)
         }
         syncWindowRoomHotKeys()
+        // Resetting a local binding can free a key without going through the recorder.
+        model.onLocalShortcutChange = { [weak self] in
+            guard let self, !self.hotKeysPausedForRecording else { return }
+            if !self.model.windowCommandHotKeyErrors.isEmpty { self.syncWindowCommandHotKeys() }
+            if !self.model.windowRoomHotKeyErrors.isEmpty { self.syncWindowRoomHotKeys() }
+            if !self.model.quickActionHotKeyErrors.isEmpty { self.syncQuickActionHotKeys() }
+            if !self.model.snippetHotKeyErrors.isEmpty, self.model.systemPlugins.active(.snippets) { self.syncSnippetHotKeys() }
+        }
         model.onHotKeyRecordingChange = { [weak self] recording in self?.setHotKeysPausedForRecording(recording) }
         installStatusItem()
         model.onMenuBarIconVisibilityChange = { [weak self] visible in
@@ -445,6 +453,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         for item in settings.actions where item.enabled && item.isValid {
             guard let key = item.shortcut, key.code <= 127, !key.modifierFlags.isEmpty else { continue }
             let id = item.id
+            if let conflict = model.shortcutCoordinator.localConflictMessage(code: key.code, modifiers: key.modifiers) {
+                model.quickActionHotKeyErrors[id] = conflict
+                continue
+            }
             do {
                 quickActionHotKeys[id] = try HotKey(keyCode: key.code, modifiers: key.modifiers) { [weak self] in
                     guard let self, !self.hotKeysPausedForRecording, self.launcherModel.snippetForm == nil else { return }
@@ -471,6 +483,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             let id = snippet.id
             guard let shortcut = model.preferences.snippetHotKeys[id], shortcut.code <= 127,
                   shortcut.modifiers != 0 else { continue }
+            if let conflict = model.shortcutCoordinator.localConflictMessage(code: shortcut.code, modifiers: shortcut.modifiers) {
+                model.snippetHotKeyErrors[id] = conflict
+                continue
+            }
             do {
                 snippetHotKeys[id] = try HotKey(keyCode: shortcut.code, modifiers: shortcut.modifiers) { [weak self] in
                     guard let self, !self.hotKeysPausedForRecording, self.launcherModel.snippetForm == nil,
@@ -721,6 +737,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         guard !hotKeysPausedForRecording, model.systemPlugins.active(.windows) else { return }
         for command in WindowTilingCommandID.allCases {
             guard let shortcut = model.preferences.windowHotKey(for: command) else { continue }
+            if let conflict = model.shortcutCoordinator.localConflictMessage(code: shortcut.code, modifiers: shortcut.modifiers) {
+                model.windowCommandHotKeyErrors[command] = conflict
+                continue
+            }
             do {
                 windowCommandHotKeys[command] = try HotKey(keyCode: shortcut.code, modifiers: shortcut.modifiers) { [weak self] in
                     self?.handleWindowCommandHotKey(command)
@@ -827,6 +847,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         for room in model.preferences.windowRooms {
             guard let shortcut = room.hotKey else { continue }
             let roomID = room.id
+            if let conflict = model.shortcutCoordinator.localConflictMessage(code: shortcut.code, modifiers: shortcut.modifiers) {
+                model.windowRoomHotKeyErrors[roomID] = conflict
+                continue
+            }
             do {
                 windowRoomHotKeys[roomID] = try HotKey(keyCode: shortcut.code, modifiers: shortcut.modifiers) { [weak self] in
                     self?.handleWindowRoomHotKey(roomID)

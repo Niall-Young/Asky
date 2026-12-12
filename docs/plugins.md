@@ -42,6 +42,12 @@ Asky 主应用内置轻量级插件宿主，不随包捆绑具体插件实现；
 | **飞书 / Lark** | AI 插件 | v2 | 复用本机已登录的 `lark-cli`，查询与管理飞书文档、日程、任务与消息 | [Niall-Young/asky-plugin-lark](https://github.com/Niall-Young/asky-plugin-lark) |
 | **Orca** | AI 插件 | v2 | 复用本机 `orca` CLI，按名称发现项目并在独立 worktree 中向 Agent 派发任务 | [Niall-Young/asky-plugin-orca](https://github.com/Niall-Young/asky-plugin-orca) |
 
+### 插件快捷键冲突
+
+为分屏指令、多窗口场景或文本片段录制全局快捷键时，Asky 会提示占用组合键的操作，并保留原绑定。只有使用场景互不重叠的应用内操作可以共用快捷键。
+
+套用窗口管理预设时，Asky 会跳过冲突项并显示数量。例如，Spectacle 的「居中」和默认的「复制文件路径」都使用 `⌥⌘C`。保留默认设置时，套用预设会跳过「居中」。如果想用这个组合键居中窗口，可以先在「设置 › 快捷键」修改「复制文件路径」，再套用预设。
+
 ### 使用文本片段
 
 启用「文本片段」后，在启动器输入 `sn` 并按空格，按名称、关键词、正文或拼音筛选。左侧列出匹配的片段，右侧显示模板原文。想把当前选中的文字存成模板，可以在启动器全局搜索「新建片段」。如果原应用无法提供选区，编辑器会留空。
@@ -378,6 +384,21 @@ python3 App/Tests/run-settings-regression.py --plugin-tabs --system-plugins-live
 ```
 
 附加 `--snapshots` 可在临时数据目录记录安装前后的设置页截图。
+
+### 插件快捷键接入规范
+
+API v3 规则包提供指令数据。Asky 宿主负责录制、保存和注册快捷键。新增插件快捷键时，遵守以下规则。
+
+- 在 `ShortcutBindingID` 标识绑定，并接入 `ShortcutCoordinator.conflictingTitle`。录制、恢复默认和批量应用都要按键码与修饰键检查全局入口、应用菜单搜索、分屏、场景、快速操作、文本片段和应用内操作。排除正在编辑的绑定，应用内操作按 `LocalShortcutAction.overlaps` 判断作用域。
+- 事件处理和校验共用等效组合键规则。例如，预览放大、缩小和重置使用默认键时还接受带 Shift 的组合。改绑后释放对应组合，恢复默认时同时检查两种按法。
+- 分屏预设使用 `ShortcutCoordinator.windowPresetPlan` 生成变更清单，先排除冲突，再计算需要确认的替换项。保留跳过项的原绑定，确认后重新校验。只有预设内部的换键和经确认的替换可以移走已有分屏绑定。
+- 启动、导入配置或重新启用插件时，在注册全局快捷键前检查应用内占用。冲突时保留配置，跳过注册，在对应设置项显示原因。系统注册失败也要反馈给用户。
+
+完成 Debug 构建后，运行以下离屏回归，覆盖手动录入、预览缩放和批量预设。
+
+```sh
+python3 App/Tests/run-settings-regression.py --local-shortcuts --shortcut-conflicts
+```
 
 ### 插件指令图标规范（宿主 UI）
 

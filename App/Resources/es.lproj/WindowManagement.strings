@@ -20,7 +20,7 @@
 "套用" = "Aplicar";
 "套用「%@」快捷键预设？" = "¿Aplicar el preajuste de atajos \"%@\"?";
 "将替换 %d 项已设置的分屏快捷键，其余未包含的指令保持不变" = "Se reemplazarán %d atajos existentes. El resto permanecerá sin cambios";
-"已套用预设，跳过 %d 项与主快捷键冲突的绑定" = "Preajuste aplicado; se omitieron %d atajos en conflicto";
+"已跳过 %d 项冲突的快捷键" = "Se omitieron %d atajos en conflicto";
 "已套用「%@」快捷键预设" = "Preajuste \"%@\" aplicado";
 "清空全部分屏快捷键？" = "¿Borrar todos los atajos de ventana?";
 "清空后仍可在启动器中搜索并执行分屏指令" = "Aún podrás ejecutar los comandos de división desde el lanzador";

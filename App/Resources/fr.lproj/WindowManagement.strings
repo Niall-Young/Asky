@@ -20,7 +20,7 @@
 "套用" = "Appliquer";
 "套用「%@」快捷键预设？" = "Appliquer le préréglage de raccourcis « %@ » ?";
 "将替换 %d 项已设置的分屏快捷键，其余未包含的指令保持不变" = "%d raccourcis existants seront remplacés. Les autres restent inchangés";
-"已套用预设，跳过 %d 项与主快捷键冲突的绑定" = "Préréglage appliqué ; %d raccourcis en conflit ignorés";
+"已跳过 %d 项冲突的快捷键" = "%d raccourcis en conflit ignorés";
 "已套用「%@」快捷键预设" = "Préréglage « %@ » appliqué";
 "清空全部分屏快捷键？" = "Effacer tous les raccourcis de fenêtre ?";
 "清空后仍可在启动器中搜索并执行分屏指令" = "Vous pourrez toujours exécuter les commandes depuis le lanceur";

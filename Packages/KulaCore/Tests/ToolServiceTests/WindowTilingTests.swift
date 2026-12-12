@@ -72,6 +72,26 @@ struct WindowTilingTests {
         #expect(repeatPlan.overwritten.isEmpty)
     }
 
+    @Test func blockedPresetKeysProtectPriorBindingsAndReassignmentChains() {
+        let bindings = WindowShortcutPreset.rectangle.bindings
+        let current: [WindowTilingCommandID: WindowShortcutSpec] = [
+            .leftHalf: bindings[.rightHalf]!, .rightHalf: bindings[.topHalf]!,
+            .moveLeft: bindings[.leftHalf]!, .moveRight: bindings[.bottomHalf]!
+        ]
+        let plan = WindowShortcutPresetPlan(preset: .rectangle, current: current) { id, _ in id == .leftHalf }
+        #expect(plan.skipped == [.leftHalf, .rightHalf, .topHalf])
+        #expect(plan.assignments.count == bindings.count - 3)
+        #expect(plan.displaced == [.moveRight])
+        #expect(plan.overwritten == [.moveRight])
+
+        let swap = WindowShortcutPresetPlan(preset: .rectangle, current: [
+            .leftHalf: bindings[.rightHalf]!, .rightHalf: bindings[.leftHalf]!
+        ])
+        #expect(swap.skipped.isEmpty)
+        #expect(swap.assignments == bindings)
+        #expect(swap.displaced.isEmpty)
+    }
+
     // MARK: - Fractional Tiles & Gaps
 
     @Test func halvesAndQuartersMeetCleanlyWithZeroAndPositiveGap() {

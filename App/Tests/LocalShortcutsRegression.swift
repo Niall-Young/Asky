@@ -2,6 +2,7 @@ import AppKit
 import Carbon.HIToolbox
 import SwiftUI
 import LocalStore
+import ToolService
 
 @main @MainActor
 enum LocalShortcutsRegression {
@@ -86,7 +87,87 @@ enum LocalShortcutsRegression {
         }
     }
 
-    static func main() {
+    static func checkPluginShortcutConflicts() throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let app = try AppModel(root: root)
+        let coordinator = app.shortcutCoordinator
+        app.onWindowCommandHotKeyChange = { _, _, _ in preconditionFailure("Conflict must precede registration") }
+        let state = PreviewChromeState()
+        state.zoom.isActive = true
+        for action in [LocalShortcutAction.previewZoomIn, .previewZoomOut, .previewZoomReset] {
+            app.preferences = SettingsPreferences()
+            let key = action.defaultShortcut
+            let shifted = UInt32(cmdKey | shiftKey)
+            let title = NSLocalizedString(action.title, comment: "")
+            let message = String(format: NSLocalizedString("与「%@」冲突", comment: ""), title)
+            let shiftedEvent = event(UInt16(key.code), [.command, .shift])
+            state.shortcut = app.preferences.shortcut
+            precondition(state.action(for: shiftedEvent) == action)
+            for modifiers in [key.modifiers, shifted] {
+                for target in [ShortcutBindingID.global(.launcher), .windowCommand(.leftHalf), .windowRoom(UUID()),
+                               .quickAction("new"), .snippet("new"), .menuSearch, .local(.previewOpen)] {
+                    precondition(coordinator.conflictMessage(for: target, code: key.code, modifiers: modifiers) == message)
+                }
+                precondition(coordinator.applyWindowCommand(.leftHalf, code: key.code, modifiers: modifiers, label: "key") == .rejected(message))
+                precondition(app.preferences.windowCommandHotKeys.isEmpty)
+                precondition(coordinator.localConflictMessage(code: key.code, modifiers: modifiers) == message)
+            }
+            precondition(coordinator.applyLocal(action, code: 38, modifiers: 4096, label: "⌃ J") == .accepted)
+            state.shortcut = app.preferences.shortcut
+            precondition(state.action(for: shiftedEvent) == nil)
+            precondition(coordinator.conflictMessage(for: .windowCommand(.leftHalf), code: key.code, modifiers: shifted) == nil)
+            app.preferences.snippetHotKeys["test"] = .init(code: key.code, modifiers: shifted, label: "key")
+            var retried = false
+            app.onLocalShortcutChange = { retried = true }
+            guard case .rejected = coordinator.resetLocal(action) else { preconditionFailure("Reset must check Shift") }
+            precondition(!retried && app.preferences.shortcut(action).code == 38)
+            app.preferences.snippetHotKeys = [:]
+            precondition(coordinator.resetLocal(action) == .accepted && retried)
+            app.onLocalShortcutChange = nil
+        }
+
+        app.preferences = SettingsPreferences()
+        let old = LauncherActionShortcut(code: 38, modifiers: 4096, label: "⌃ J")
+        app.preferences.windowCommandHotKeys[WindowTilingCommandID.center.rawValue] = old
+        let spectacle = ShortcutCoordinator.windowPresetPlan(.spectacle, in: app.preferences)
+        precondition(spectacle.skipped == [.center] && !spectacle.overwritten.contains(.center))
+        precondition(coordinator.applyWindowPreset(.spectacle, confirming: spectacle))
+        precondition(app.preferences.windowHotKey(for: .center) == old)
+        precondition(app.preferences.windowHotKey(for: .leftHalf) != nil)
+        let repeatPlan = ShortcutCoordinator.windowPresetPlan(.spectacle, in: app.preferences)
+        precondition(repeatPlan.assignments.isEmpty && repeatPlan.skipped == [.center])
+
+        app.preferences = SettingsPreferences()
+        let bindings = WindowShortcutPreset.rectangle.bindings
+        func shortcut(_ command: WindowTilingCommandID) -> LauncherActionShortcut {
+            let spec = bindings[command]!
+            return .init(code: spec.code, modifiers: spec.modifiers, label: spec.label)
+        }
+        let stale = ShortcutCoordinator.windowPresetPlan(.rectangle, in: app.preferences)
+        precondition(stale.skipped.isEmpty)
+        app.preferences.quickActions.actions[0].shortcut = shortcut(.leftHalf)
+        app.preferences.snippetHotKeys["test"] = shortcut(.rightHalf)
+        app.preferences.windowRooms = [WindowRoom(name: "Test", hotKey: bindings[.topHalf])]
+        app.preferences.menuSearchHotKey = shortcut(.bottomHalf)
+        GlobalHotKeySlot.agent.write(shortcut(.maximize), into: &app.preferences)
+        precondition(app.preferences.setShortcut(.previewZoomIn, shortcut(.makeLarger)))
+        precondition(!coordinator.applyWindowPreset(.rectangle, confirming: stale))
+        precondition(app.preferences.windowCommandHotKeys.isEmpty)
+        let plan = ShortcutCoordinator.windowPresetPlan(.rectangle, in: app.preferences)
+        precondition(plan.skipped == [.leftHalf, .rightHalf, .topHalf, .bottomHalf, .maximize, .makeLarger])
+        precondition(coordinator.applyWindowPreset(.rectangle, confirming: plan))
+        precondition(app.preferences.windowCommandHotKeys.count == bindings.count - plan.skipped.count)
+        precondition(plan.skipped.allSatisfy { app.preferences.windowHotKey(for: $0) == nil })
+    }
+
+    static func main() throws {
+        if CommandLine.arguments.contains("--shortcut-conflicts") {
+            NSApplication.shared.setActivationPolicy(.prohibited)
+            try checkPluginShortcutConflicts()
+            print("Plugin shortcut conflicts, zoom aliases, reset, preset preservation and revalidation passed")
+            return
+        }
         checkPreviewShortcuts()
         if CommandLine.arguments.contains("--preview-shortcuts") {
             checkPreviewLayout()

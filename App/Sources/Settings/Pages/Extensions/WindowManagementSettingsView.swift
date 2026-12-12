@@ -153,8 +153,7 @@ struct WindowManagementSettingsView: View {
     }
 
     private func applyPreset(_ preset: WindowShortcutPreset) async {
-        let plan = WindowShortcutPresetPlan(preset: preset, current: app.preferences.windowShortcutSpecs)
-        guard !plan.assignments.isEmpty || !plan.displaced.isEmpty else { return }
+        let plan = ShortcutCoordinator.windowPresetPlan(preset, in: app.preferences)
 
         if !plan.overwritten.isEmpty {
             let alert = AppDialog.make()
@@ -170,11 +169,18 @@ struct WindowManagementSettingsView: View {
             guard await AppDialog.present(alert) == .alertFirstButtonReturn else { return }
         }
 
-        let skippedCount = app.shortcutCoordinator.applyWindowPresetPlan(plan)
-        if skippedCount > 0 {
-            app.settingsToast.showSuccess(
-                L10n.format("已套用预设，跳过 %d 项与主快捷键冲突的绑定", table: .windowManagement, skippedCount)
-            )
+        guard app.shortcutCoordinator.applyWindowPreset(preset, confirming: plan) else {
+            await applyPreset(preset)
+            return
+        }
+        if !plan.skipped.isEmpty {
+            var message = L10n.format("已跳过 %d 项冲突的快捷键", table: .windowManagement, plan.skipped.count)
+            if plan.skipped.count == 1, let command = plan.skipped.first, let spec = preset.bindings[command],
+               let reason = app.shortcutCoordinator.conflictMessage(for: .windowCommand(command), code: spec.code, modifiers: spec.modifiers) {
+                let title = L10n.text(WindowTilingCatalog.command(command).titleKey, table: .windowManagement)
+                message += "\n\(title) \(spec.label) · \(reason)"
+            }
+            app.settingsToast.show(message, kind: plan.assignments.isEmpty ? .error : .neutral, duration: SettingsToastModel.errorDuration)
         } else {
             app.settingsToast.showSuccess(
                 L10n.format("已套用「%@」快捷键预设", table: .windowManagement, preset.title)

@@ -77,7 +77,7 @@ brew install --cask niall-young/asky/asky
 
 1. **打开入口**：通过菜单栏图标或全局快捷键唤起快速搜索、剪贴板历史与 AI 助手（不配置模型即可使用全部本地功能）。
 2. **辅助功能权限**：自动粘贴、窗口搜索、应用菜单搜索与窗口分屏需要辅助功能权限，在「设置 › 系统权限」点击授权并按引导拖入 `Asky.app` 开启。
-3. **快捷键**：在「设置 › 快捷键」录制自定义组合键或双击修饰键（`⌃` / `⌥` / `⇧` / `⌘`）。
+3. **快捷键**：在「设置 › 快捷键」录制自定义组合键或双击修饰键（`⌃` / `⌥` / `⇧` / `⌘`）。录制时会提示冲突并保留原绑定。窗口管理预设会跳过冲突项并显示数量。
 4. **AI 模型（可选）** 在「设置 › 智能 › 模型配置」中添加兼容 OpenAI 的 API 服务，或在「本机 AI」中连接已配置的 Codex、Claude Code、Cursor 或 OpenCode 2。在「已配置供应商」中，点左侧供应商即可使用上次选择的模型，直接在右侧选模型也会切换到对应供应商。自定义 API 可直接输入模型名。快速操作可单独指定模型。
 
 在聊天输入框点供应商或 Agent 图标，用滑杆调节思考强度。点滑杆上方的模型名，同一弹窗会切换到可搜索的模型列表。按 Esc 可返回滑杆。模型不支持调节强度时，点图标直接打开切换菜单。
@@ -219,7 +219,7 @@ Once launched, Asky lives in the menu bar:
 
 1. **Open Surfaces**: Launch Quick Search, Clipboard History, or AI Assistant from the menu bar or global shortcuts (all local features work without an AI model).
 2. **Accessibility Access**: Auto-paste, window search, app menu search, and window tiling require Accessibility permission. Grant access in Settings › System Permissions by dragging `Asky.app` into the System Settings list.
-3. **Shortcuts**: Customize key combinations or modifier double-taps (`⌃` / `⌥` / `⇧` / `⌘`) in Settings › Shortcuts.
+3. **Shortcuts**: Customize key combinations or modifier double-taps (`⌃` / `⌥` / `⇧` / `⌘`) in Settings › Shortcuts. If a shortcut conflicts, Asky shows which action uses it and keeps the previous binding. Window Management presets skip conflicting shortcuts and report how many were skipped.
 4. **AI model (optional)** In Settings › Intelligence › Model Configuration, add an OpenAI-compatible API service or connect Codex, Claude Code, Cursor, or OpenCode 2 under Local AI. Under Configured Providers, click a provider on the left to use its last selected model, or choose a model on the right to activate that provider. For a custom API, type the model name directly. Quick Actions can use a separate model.
 
 In the chat composer, click the provider or agent icon to adjust reasoning effort with the slider. Click the model name above the slider to search saved profiles in the same popover. Press Esc to return to the slider. If the model has no adjustable effort, the icon opens the profile menu directly.

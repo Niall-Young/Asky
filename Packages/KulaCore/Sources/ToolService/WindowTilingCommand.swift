@@ -376,13 +376,32 @@ public struct WindowShortcutPresetPlan: Equatable, Sendable {
     public let displaced: [WindowTilingCommandID]
     public let overwritten: [WindowTilingCommandID]
 
-    public init(preset: WindowShortcutPreset, current: [WindowTilingCommandID: WindowShortcutSpec]) {
+    public let skipped: Set<WindowTilingCommandID>
+
+    public init(
+        preset: WindowShortcutPreset,
+        current: [WindowTilingCommandID: WindowShortcutSpec],
+        conflicts: (WindowTilingCommandID, WindowShortcutSpec) -> Bool = { _, _ in false }
+    ) {
         var newAssignments: [WindowTilingCommandID: WindowShortcutSpec] = [:]
-        for (id, spec) in preset.bindings {
-            if current[id]?.hasSameKeys(as: spec) != true {
+        var blocked = Set<WindowTilingCommandID>()
+        for (id, spec) in preset.bindings where current[id]?.hasSameKeys(as: spec) != true {
+            if conflicts(id, spec) {
+                blocked.insert(id)
+            } else {
                 newAssignments[id] = spec
             }
         }
+        // A skipped command keeps its previous key. This can block another reassignment in a chain.
+        var pending = Array(blocked)
+        while let id = pending.popLast() {
+            guard let existing = current[id],
+                  let claimant = newAssignments.first(where: { $0.value.hasSameKeys(as: existing) })?.key else { continue }
+            newAssignments.removeValue(forKey: claimant)
+            blocked.insert(claimant)
+            pending.append(claimant)
+        }
+        skipped = blocked
         let claimedKeys = Set(newAssignments.values.map { "\($0.code):\($0.modifiers)" })
         let displacedIDs = WindowTilingCommandID.allCases.filter { id in
             guard newAssignments[id] == nil, let existing = current[id] else { return false }

@@ -151,6 +151,13 @@ enum LocalShortcutAction: String, CaseIterable, Identifiable {
         case .agentEscape, .quickEscape: .init(code: 53, modifiers: 0, label: "Esc")
         }
     }
+    // Preview accepts the shifted key only while this zoom action uses its default binding.
+    func shiftedZoomShortcut(for binding: LauncherActionShortcut) -> LauncherActionShortcut? {
+        guard self == .previewZoomIn || self == .previewZoomOut || self == .previewZoomReset,
+              binding.hasSameKeys(as: defaultShortcut) else { return nil }
+        return .init(code: binding.code, modifiers: binding.modifiers | UInt32(shiftKey), label: "⇧" + binding.label)
+    }
+
     var scopes: Set<String> {
         switch self {
         case .reveal: ["launcher", "clipboard"]
@@ -173,41 +180,27 @@ extension SettingsPreferences {
         return localShortcuts[action.rawValue] ?? action.defaultShortcut
     }
 
-    func conflictingShortcutTitle(for action: LocalShortcutAction, shortcut: LauncherActionShortcut) -> String? {
-        guard action.isConfigurable else { return nil }
-        if action.scope == "quickActions", QuickActionKeyboard.isNavigationKey(shortcut) {
+    func localShortcutConflict(for candidate: LauncherActionShortcut, editing action: LocalShortcutAction? = nil) -> String? {
+        if action?.scope == "quickActions", QuickActionKeyboard.isNavigationKey(candidate) {
             return L10n.text("快速操作", table: .quickActions)
         }
-        if action.scope == "preview" {
-            let reserved: [UInt32: Set<UInt32>] = [
-                0: [36, 53, 76, 123, 124, 125, 126], // Menu and gallery navigation
-                256: [8], 768: [24, 27, 29] // Copy selection and shifted zoom equivalents
-            ]
-            if reserved[shortcut.modifiers]?.contains(shortcut.code) == true {
-                return NSLocalizedString("快速预览", comment: "")
+        if action?.scope == "preview",
+           (candidate.modifiers == 0 && [36, 53, 76, 123, 124, 125, 126].contains(candidate.code)
+            || candidate.modifiers == UInt32(cmdKey) && candidate.code == UInt32(kVK_ANSI_C)) {
+            return NSLocalizedString("快速预览", comment: "")
+        }
+        for other in LocalShortcutAction.allCases {
+            if let action, action == other || !action.overlaps(other) { continue }
+            let binding = shortcut(other)
+            if binding.hasSameKeys(as: candidate) || other.shiftedZoomShortcut(for: binding)?.hasSameKeys(as: candidate) == true {
+                return NSLocalizedString(other.title, comment: "")
             }
-        }
-        for slot in GlobalHotKeySlot.allCases {
-            if slot.shortcut(in: self).hasSameKeys(as: shortcut) {
-                return slot.localizedTitle
-            }
-        }
-        if let menuSearchHotKey, menuSearchHotKey.hasSameKeys(as: shortcut) {
-            return NSLocalizedString("搜索应用菜单", comment: "")
-        }
-        if windowManagementEnabled {
-            for command in WindowTilingCommandID.allCases {
-                if let bound = windowCommandHotKeys[command.rawValue], bound.hasSameKeys(as: shortcut) {
-                    return L10n.text(WindowTilingCatalog.command(command).titleKey, table: .windowManagement)
-                }
-            }
-        }
-        if let match = LocalShortcutAction.allCases.first(where: {
-            $0 != action && action.overlaps($0) && self.shortcut($0).hasSameKeys(as: shortcut)
-        }) {
-            return NSLocalizedString(match.title, comment: "")
         }
         return nil
+    }
+
+    func conflictingShortcutTitle(for action: LocalShortcutAction, shortcut: LauncherActionShortcut) -> String? {
+        ShortcutCoordinator.conflictingTitle(in: self, for: .local(action), code: shortcut.code, modifiers: shortcut.modifiers)
     }
 
     mutating func setShortcut(_ action: LocalShortcutAction, _ shortcut: LauncherActionShortcut) -> Bool {
