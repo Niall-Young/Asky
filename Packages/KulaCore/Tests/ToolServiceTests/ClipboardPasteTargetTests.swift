@@ -332,9 +332,183 @@ struct ClipboardPasteTargetTests {
     }
 
     @Test func nativeAndChromiumTextInputsRemainRecognized() {
-        for role in [kAXTextFieldRole, kAXTextAreaRole, kAXComboBoxRole] {
+        for role in [kAXTextFieldRole, kAXTextAreaRole, kAXComboBoxRole, "AXSearchField"] {
             #expect(ClipboardPasteTarget.classify(role: role, enabled: true,
                 selectedTextSettable: false, hasSelectionRange: false) == .input)
         }
+        #expect(ClipboardPasteTarget.classify(role: "AXGroup", enabled: true,
+            selectedTextSettable: false, hasSelectionRange: false, hasEditableAncestor: true) == .input)
+    }
+
+    @Test func deepWebAreaSelectionReachesBeyondEightLevels() {
+        // Real-world DOM trees (e.g. X.com composer/search) nest focused AXGroup nodes ~40 levels below AXWebArea.
+        let chain = (0..<42).map { AXUIElementCreateApplication(pid_t(10_000 + $0)) }
+        let focus = chain.first!
+        let web = chain.last!
+        let markers = AXTextMarkerRangeCreateWithBytes(nil, [3], 1, [9], 1)
+        var parents: [Int: AXUIElement] = [:]
+        for index in 0..<(chain.count - 1) {
+            parents[index] = chain[index + 1]
+        }
+        let result = ClipboardPasteTarget.webSelection(in: focus, read: { node, name in
+            guard let index = chain.firstIndex(where: { CFEqual($0, node) }) else { return nil }
+            switch name {
+            case kAXRoleAttribute:
+                return (index == chain.count - 1 ? "AXWebArea" : "AXGroup") as CFString
+            case kAXParentAttribute:
+                return parents[index]
+            case kAXSelectedTextMarkerRangeAttribute:
+                return index == chain.count - 1 ? markers : nil
+            default:
+                return nil
+            }
+        }, resolve: { name, node, argument in
+            #expect(name == kAXStringForTextMarkerRangeParameterizedAttribute)
+            #expect(CFEqual(node, web))
+            #expect(CFEqual(argument, markers))
+            return "X 深度选区" as CFString
+        })
+        #expect(result.inWebArea)
+        #expect(result.text == "X 深度选区")
+        #expect(result.webArea.map { CFEqual($0, web) } == true)
+    }
+
+    @Test func directReplacementVerificationDetectsChromiumNoOpAndAcceptsRealEdit() {
+        let range = NSRange(location: 0, length: 8)
+        // Chromium's AXPlatformNodeCocoa returns .success on setAccessibilitySelectedText: without mutating value or range.
+        #expect(!ClipboardPasteTarget.didApplyDirectReplacement(
+            original: "GPT 模很不错",
+            replacement: "GPT 模型真不错",
+            previousRange: range,
+            previousValue: "GPT 模很不错",
+            readValue: { "GPT 模很不错" },
+            readRange: { range },
+            readSelected: { _ in "GPT 模很不错" }
+        ))
+        // Native AppKit mutates value and collapses selection to caret immediately.
+        #expect(ClipboardPasteTarget.didApplyDirectReplacement(
+            original: "GPT 模很不错",
+            replacement: "GPT 模型真不错",
+            previousRange: range,
+            previousValue: "GPT 模很不错",
+            readValue: { "GPT 模型真不错" },
+            readRange: { NSRange(location: 9, length: 0) },
+            readSelected: { _ in nil }
+        ))
+        // Controls that omit AXValue still prove replacement via changed range or selected text.
+        #expect(ClipboardPasteTarget.didApplyDirectReplacement(
+            original: "old",
+            replacement: "new",
+            previousRange: NSRange(location: 2, length: 3),
+            previousValue: nil,
+            readValue: { nil },
+            readRange: { NSRange(location: 5, length: 0) },
+            readSelected: { _ in nil }
+        ))
+    }
+
+    @Test func replaceabilityCoversFigmaChromeWebAndNativeWhileKeepingReadOnlyPagesCopyOnly() {
+        // Figma canvas text editing: AXGroup with enabled Edit > Cut/Paste menu items.
+        #expect(ClipboardPasteTarget.canReplaceSelection(
+            role: "AXGroup", enabled: true, selectedTextSettable: false,
+            valueSettable: false, hasEditableAncestor: false, inWebArea: true, menuEditState: .enabled))
+        // Chrome X.com [contenteditable] composer: AXGroup with AXEditableAncestor.
+        #expect(ClipboardPasteTarget.canReplaceSelection(
+            role: "AXGroup", enabled: true, selectedTextSettable: false,
+            valueSettable: false, hasEditableAncestor: true, inWebArea: true, menuEditState: .disabled))
+        // Chrome search <input> / Omnibox: AXTextField with valueSettable / selectedTextSettable.
+        #expect(ClipboardPasteTarget.canReplaceSelection(
+            role: kAXTextFieldRole, enabled: true, selectedTextSettable: true,
+            valueSettable: true, menuEditState: .enabled))
+        // Chat apps with stale closed menus (WeChat, Feishu, Lark).
+        for bundleID in ["com.tencent.xinWeChat", "com.bytedance.macos.feishu", "com.electron.lark"] {
+            #expect(ClipboardPasteTarget.canReplaceSelection(
+                role: "AXGroup", enabled: nil, selectedTextSettable: false,
+                menuEditState: .disabled, bundleID: bundleID))
+        }
+        // Read-only web article / tweet in Chrome: Copy-only, no Replace button.
+        #expect(!ClipboardPasteTarget.canReplaceSelection(
+            role: "AXWebArea", enabled: true, selectedTextSettable: false,
+            valueSettable: false, hasEditableAncestor: false, inWebArea: true, menuEditState: .disabled))
+        #expect(!ClipboardPasteTarget.canReplaceSelection(
+            role: "AXStaticText", enabled: true, selectedTextSettable: false,
+            valueSettable: false, hasEditableAncestor: false, inWebArea: true, menuEditState: .disabled))
+        // Read-only native document viewer and disabled input.
+        #expect(!ClipboardPasteTarget.canReplaceSelection(
+            role: kAXTextAreaRole, enabled: true, selectedTextSettable: false,
+            valueSettable: false, inWebArea: false, menuEditState: .disabled))
+        #expect(!ClipboardPasteTarget.canReplaceSelection(
+            role: kAXTextFieldRole, enabled: false, selectedTextSettable: true))
+    }
+
+    @Test func allowsCopySupportsCanvasGroupZeroRangeAndLarkWhileBlockingNativeCaret() {
+        let caret = NSRange(location: 0, length: 0)
+        #expect(SelectionCopyTarget.allowsCopy(role: "AXGroup", range: caret))
+        #expect(SelectionCopyTarget.allowsCopy(role: nil, range: caret))
+        #expect(SelectionCopyTarget.allowsCopy(role: kAXTextAreaRole, range: caret, bundleID: "com.electron.lark"))
+        #expect(!SelectionCopyTarget.allowsCopy(role: "AXSearchField", range: caret))
+    }
+
+    @Test func replaceUsesDirectOrWebSelectionVerifierWithoutRedundantClipboardCopy() async {
+        let board = NSPasteboard.withUniqueName()
+        defer { board.releaseGlobally() }
+        ClipboardAccess.copyText("previous", to: board)
+        var pasted: [String] = []
+        let ok = await SelectionCopyTarget.replace(
+            "原文",
+            with: "改写",
+            on: board,
+            range: NSRange(location: 0, length: 2),
+            valid: { true },
+            currentSelection: { "原文" },
+            performCopy: {
+                Issue.record("must not fire Cmd-C when direct/web AX already verified selection")
+                return false
+            },
+            performPaste: {
+                pasted.append(board.string(forType: .string) ?? "")
+                return true
+            }
+        )
+        #expect(ok)
+        #expect(pasted == ["改写"])
+        #expect(board.string(forType: .string) == "previous")
+
+        let mismatch = await SelectionCopyTarget.replace(
+            "原文",
+            with: "改写",
+            on: board,
+            range: NSRange(location: 0, length: 2),
+            valid: { true },
+            currentSelection: { "已变化" },
+            performCopy: { false },
+            performPaste: {
+                Issue.record("must not paste when AX selection changed")
+                return true
+            }
+        )
+        #expect(!mismatch)
+        #expect(board.string(forType: .string) == "previous")
+    }
+
+    @Test func nonTextCopyPayloadRestoresPreviousClipboardAndRichLengthDiffSucceeds() async {
+        let board = NSPasteboard.withUniqueName()
+        defer { board.releaseGlobally() }
+        ClipboardAccess.copyText("previous", to: board)
+        // Simulates copying a non-text canvas shape (HTML/custom metadata without plain text).
+        let rejected = await SelectionCopyTarget.read(from: board, range: nil, valid: { true }, performCopy: {
+            board.clearContents()
+            return board.setData(Data("<span>figmeta</span>".utf8), forType: .html)
+        })
+        #expect(rejected == nil)
+        #expect(board.string(forType: .string) == "previous")
+
+        // Rich editors where plain-text UTF-16 count differs from internal CFRange length still succeed.
+        let normalized = await SelectionCopyTarget.read(from: board, range: NSRange(location: 0, length: 12),
+                                                        valid: { true }, performCopy: {
+            ClipboardAccess.copyText("第一行\n第二行", to: board)
+        })
+        #expect(normalized == "第一行\n第二行")
+        #expect(board.string(forType: .string) == "previous")
     }
 }

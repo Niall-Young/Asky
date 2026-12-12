@@ -118,61 +118,107 @@ public struct ClipboardPasteTarget {
         // explicit Quick Action, never during ordinary launcher activation.
         let app = AXUIElementCreateApplication(application.processIdentifier)
         AXUIElementSetMessagingTimeout(app, 0.15)
+        let manualBefore = (Self.attribute(app, "AXManualAccessibility") as? Bool) == true
         _ = AXUIElementSetAttributeValue(app, "AXManualAccessibility" as CFString, kCFBooleanTrue)
         // orderOut returns before the window server hands keyboard focus back.
         // A nonactivating panel can still own it even when isActive is true.
-        let originalWindow = Self.attribute(app, kAXFocusedWindowAttribute)
+        let originalWindow = Self.focusedOrMainWindow(of: app)
         try await Self.waitForSelectionFocus {
             guard application.isActive, !application.isTerminated, !IsSecureEventInputEnabled(),
                   NSWorkspace.shared.frontmostApplication?.processIdentifier == application.processIdentifier else { return false }
             guard let originalWindow else { return true }
-            guard let window = Self.attribute(app, kAXFocusedWindowAttribute) else { return false }
+            guard let window = Self.focusedOrMainWindow(of: app) else { return false }
             return CFEqual(window, originalWindow)
         }
-        let element = focusedElement()
-        let range = element.flatMap(Self.selectionRange)
-        let bounds = element.flatMap { Self.bounds(of: range, in: $0) }
-        let directText = element.flatMap { Self.selectionText(in: $0, range: range) }
-        let keepFocused = SelectionCopyTarget.supportsMenuReplacement(application.bundleIdentifier) ? application : nil
-        var editable = DarwinBoolean(false)
-        if let element, let text = directText, let range, range.length > 0,
-           AXUIElementIsAttributeSettable(element, kAXSelectedTextAttribute as CFString, &editable) == .success,
-           editable.boolValue {
-            return Selection(text: text, screenBounds: bounds, keepFocused: keepFocused) { result in
-                do {
-                    try await Self.waitForSelectionFocus { application.isActive && !application.isTerminated }
-                } catch { return false }
-                guard let current = self.focusedElement(),
-                      CFEqual(element, current), let currentRange = Self.selectionRange(current),
-                      let value = Self.selectionText(in: current, range: currentRange),
-                      Selection.matches(text, range: range, current: value, currentRange: currentRange)
-                else { return false }
-                return AXUIElementSetAttributeValue(current, kAXSelectedTextAttribute as CFString, result as CFString) == .success
+        // Electron and Chromium build their renderer accessibility tree asynchronously on first query.
+        var element = focusedElement()
+        if element == nil {
+            let retries = manualBefore ? 3 : 7
+            for _ in 0..<retries {
+                try await Task.sleep(for: .milliseconds(35))
+                guard application.isActive, !application.isTerminated, !IsSecureEventInputEnabled() else {
+                    throw SelectionError.unavailable
+                }
+                if let resolved = focusedElement() {
+                    element = resolved
+                    break
+                }
             }
         }
-        let editor = SelectionCopyTarget(application: application, focus: element, range: range)
+        let range = element.flatMap(Self.selectionRange)
+        let directText = element.flatMap { Self.selectionText(in: $0, range: range) }
+        let web = element.map { Self.webSelection(in: $0) }
+        let bounds = element.flatMap { Self.bounds(of: range, in: $0) }
+            ?? web?.markerOwner.flatMap { Self.markerBounds(of: $0.markers, in: $0.node) }
+        let editor = SelectionCopyTarget(application: application, focus: element, range: range, webArea: web?.webArea)
+        let source: SelectionCopyTarget.Source
         let text: String
         if let directText {
             text = directText
+            source = .direct
+        } else if let selected = web?.text {
+            text = selected
+            source = .web
+        } else if let copied = await editor?.read(inWebArea: web?.inWebArea == true) {
+            text = copied
+            source = .clipboard
         } else {
-            let web = element.map { Self.webSelection(in: $0) }
-            if let selected = web?.text {
-                text = selected
-            } else if let copied = await editor?.read(inWebArea: web?.inWebArea == true) {
-                text = copied
-            } else {
-                let role = element.flatMap { Self.attribute($0, kAXRoleAttribute) as? String } ?? "none"
-                Self.selectionLog.notice("No selection: role=\(role, privacy: .public) window=\(editor != nil) web=\(web?.inWebArea == true)")
-                if application.bundleIdentifier == "com.tencent.xinWeChat" { throw SelectionError.weChatSelectionUnavailable }
-                throw SelectionError.unavailable
+            let role = element.flatMap { Self.attribute($0, kAXRoleAttribute) as? String } ?? "none"
+            Self.selectionLog.notice("No selection: role=\(role, privacy: .public) window=\(editor != nil) web=\(web?.inWebArea == true)")
+            if application.bundleIdentifier == "com.tencent.xinWeChat" { throw SelectionError.weChatSelectionUnavailable }
+            throw SelectionError.unavailable
+        }
+
+        let selectedTextSettable = element.map { Self.isAttributeSettable($0, kAXSelectedTextAttribute) } ?? false
+        let valueSettable = element.map { Self.isAttributeSettable($0, kAXValueAttribute) } ?? false
+        let role = element.flatMap { Self.attribute($0, kAXRoleAttribute) as? String }
+        let enabled = element.flatMap { Self.attribute($0, kAXEnabledAttribute) as? Bool }
+        let hasEditableAncestor = element.map(Self.hasEditableAncestor) ?? false
+        let menuEditState = SelectionCopyTarget.editMenuState(in: app)
+        let replaceable = Self.canReplaceSelection(
+            role: role,
+            enabled: enabled,
+            selectedTextSettable: selectedTextSettable,
+            valueSettable: valueSettable,
+            hasEditableAncestor: hasEditableAncestor,
+            inWebArea: web?.inWebArea == true,
+            menuEditState: menuEditState,
+            bundleID: application.bundleIdentifier
+        )
+        guard replaceable else {
+            return Selection(text: text, screenBounds: bounds, keepFocused: application)
+        }
+        return Selection(text: text, screenBounds: bounds, keepFocused: application) { result in
+            do {
+                try await Self.waitForSelectionFocus { application.isActive && !application.isTerminated }
+            } catch { return false }
+            if source == .direct, selectedTextSettable, let element, let range, range.length > 0,
+               let current = self.focusedElement(), CFEqual(element, current),
+               let currentRange = Self.selectionRange(current),
+               let value = Self.selectionText(in: current, range: currentRange),
+               Selection.matches(text, range: range, current: value, currentRange: currentRange) {
+                let beforeValue = Self.attribute(current, kAXValueAttribute) as? String
+                if AXUIElementSetAttributeValue(current, kAXSelectedTextAttribute as CFString, result as CFString) == .success,
+                   Self.didApplyDirectReplacement(original: text, replacement: result, previousRange: range,
+                                                  previousValue: beforeValue, in: current) {
+                    return true
+                }
+            }
+            guard let editor else { return false }
+            return await editor.replace(text, with: result, source: source) {
+                guard let current = self.focusedElement() else { return nil }
+                switch source {
+                case .direct:
+                    guard let element, CFEqual(element, current), let range, range.length > 0,
+                          let currentRange = Self.selectionRange(current), currentRange == range else { return nil }
+                    return Self.selectionText(in: current, range: currentRange)
+                case .web:
+                    return Self.webSelection(in: current).text
+                case .clipboard:
+                    return nil
+                }
             }
         }
-        if let editor, keepFocused != nil {
-            return Selection(text: text, screenBounds: bounds, keepFocused: keepFocused) { result in
-                await editor.replace(text, with: result)
-            }
-        }
-        return Selection(text: text, screenBounds: bounds)
     }
 
     static func waitForSelectionFocus(valid: () -> Bool,
@@ -218,37 +264,151 @@ public struct ClipboardPasteTarget {
         return value
     }
 
+    static func focusedOrMainWindow(of app: AXUIElement) -> AXUIElement? {
+        for key in [kAXFocusedWindowAttribute, kAXMainWindowAttribute] {
+            if let value = attribute(app, key), CFGetTypeID(value) == AXUIElementGetTypeID() {
+                return (value as! AXUIElement)
+            }
+        }
+        return nil
+    }
+
+    static func isAttributeSettable(_ element: AXUIElement, _ name: String) -> Bool {
+        var editable = DarwinBoolean(false)
+        return AXUIElementIsAttributeSettable(element, name as CFString, &editable) == .success && editable.boolValue
+    }
+
+    static func hasEditableAncestor(_ element: AXUIElement) -> Bool {
+        for key in ["AXEditableAncestor", "AXHighestEditableAncestor"] {
+            if let ancestor = attribute(element, key), CFGetTypeID(ancestor) == AXUIElementGetTypeID() {
+                return true
+            }
+        }
+        return false
+    }
+
+    /// Chromium's `AXPlatformNodeCocoa` inherits `NSAccessibilityElement`'s default no-op
+    /// `setAccessibilitySelectedText:` and returns `.success` without mutating the control.
+    /// Confirm that the element's value or selection actually changed before trusting direct AX write.
+    static func didApplyDirectReplacement(
+        original: String,
+        replacement: String,
+        previousRange: NSRange,
+        previousValue: String?,
+        readValue: () -> String?,
+        readRange: () -> NSRange?,
+        readSelected: (NSRange?) -> String?
+    ) -> Bool {
+        if original.utf8.elementsEqual(replacement.utf8) { return true }
+        let afterValue = readValue()
+        if let previousValue, let afterValue {
+            return !previousValue.utf8.elementsEqual(afterValue.utf8)
+        }
+        let afterRange = readRange()
+        if afterRange != previousRange { return true }
+        if let afterSelected = readSelected(afterRange) {
+            return !original.utf8.elementsEqual(afterSelected.utf8)
+        }
+        return false
+    }
+
+    private static func didApplyDirectReplacement(
+        original: String,
+        replacement: String,
+        previousRange: NSRange,
+        previousValue: String?,
+        in element: AXUIElement
+    ) -> Bool {
+        didApplyDirectReplacement(
+            original: original,
+            replacement: replacement,
+            previousRange: previousRange,
+            previousValue: previousValue,
+            readValue: { attribute(element, kAXValueAttribute) as? String },
+            readRange: { selectionRange(element) },
+            readSelected: { selectionText(in: element, range: $0) }
+        )
+    }
+
+    static func canReplaceSelection(
+        role: String?,
+        enabled: Bool?,
+        selectedTextSettable: Bool,
+        valueSettable: Bool = false,
+        hasEditableAncestor: Bool = false,
+        inWebArea: Bool = false,
+        menuEditState: SelectionCopyTarget.EditMenuState = .missing,
+        bundleID: String? = nil
+    ) -> Bool {
+        if enabled == false { return false }
+        if selectedTextSettable || valueSettable || hasEditableAncestor { return true }
+        if menuEditState == .enabled || SelectionCopyTarget.supportsMenuReplacement(bundleID) { return true }
+        if let role, [kAXTextFieldRole, kAXTextAreaRole, kAXComboBoxRole, "AXSearchField"].contains(role) {
+            return inWebArea || menuEditState != .disabled
+        }
+        return false
+    }
+
     struct WebSelection {
         let text: String?
         let inWebArea: Bool
+        var webArea: AXUIElement? = nil
+        var markerOwner: (node: AXUIElement, markers: CFTypeRef)? = nil
     }
 
     // WebKit and Chromium may put the marker on the focused node or its
-    // enclosing web area. Never search sibling editors or the rest of the page.
+    // enclosing web area, which can sit dozens of AXGroup levels above a deep DOM editor.
     static func webSelection(in element: AXUIElement,
                              read: @MainActor (AXUIElement, String) -> CFTypeRef? = attribute,
                              resolve: @MainActor (String, AXUIElement, CFTypeRef) -> CFTypeRef? = parameter(_:in:argument:)) -> WebSelection {
         var node = element
-        for depth in 0..<8 {
+        var resolvedText: String?
+        var resolvedMarkers: (node: AXUIElement, markers: CFTypeRef)?
+        for depth in 0..<64 {
             let role = read(node, kAXRoleAttribute) as? String
-            if depth == 0 || role == "AXWebArea" {
+            if resolvedText == nil, (depth == 0 || role == "AXWebArea") {
                 if depth > 0, let text = read(node, kAXSelectedTextAttribute) as? String,
                    usableSelection(text) {
-                    return WebSelection(text: text, inWebArea: true)
+                    resolvedText = text
+                } else if let markers = read(node, kAXSelectedTextMarkerRangeAttribute),
+                          CFGetTypeID(markers) == AXTextMarkerRangeGetTypeID(),
+                          let text = resolve(kAXStringForTextMarkerRangeParameterizedAttribute, node, markers) as? String,
+                          usableSelection(text) {
+                    resolvedText = text
+                    resolvedMarkers = (node, markers)
                 }
-                if let markers = read(node, kAXSelectedTextMarkerRangeAttribute),
-                   CFGetTypeID(markers) == AXTextMarkerRangeGetTypeID(),
-                   let text = resolve(kAXStringForTextMarkerRangeParameterizedAttribute, node, markers) as? String,
-                   usableSelection(text) { return WebSelection(text: text, inWebArea: true) }
             }
-            if role == "AXWebArea" { return WebSelection(text: nil, inWebArea: true) }
+            if role == "AXWebArea" {
+                return WebSelection(text: resolvedText, inWebArea: true, webArea: node, markerOwner: resolvedMarkers)
+            }
+            if resolvedText != nil, depth == 0 {
+                // Keep walking to capture the enclosing AXWebArea when present.
+            }
             guard role != kAXWindowRole,
                   let parent = read(node, kAXParentAttribute),
                   CFGetTypeID(parent) == AXUIElementGetTypeID() else { break }
-            node = parent as! AXUIElement
+            let next = parent as! AXUIElement
+            if CFEqual(next, node) { break }
+            node = next
             AXUIElementSetMessagingTimeout(node, 0.05)
         }
-        return WebSelection(text: nil, inWebArea: false)
+        return WebSelection(text: resolvedText, inWebArea: resolvedText != nil, webArea: nil, markerOwner: resolvedMarkers)
+    }
+
+    static func enclosingWebArea(of element: AXUIElement) -> AXUIElement? {
+        var node = element
+        for _ in 0..<64 {
+            let role = attribute(node, kAXRoleAttribute) as? String
+            if role == "AXWebArea" { return node }
+            guard role != kAXWindowRole,
+                  let parent = attribute(node, kAXParentAttribute),
+                  CFGetTypeID(parent) == AXUIElementGetTypeID() else { break }
+            let next = parent as! AXUIElement
+            if CFEqual(next, node) { break }
+            node = next
+            AXUIElementSetMessagingTimeout(node, 0.05)
+        }
+        return nil
     }
 
     private static func usableSelection(_ text: String) -> Bool {
@@ -256,16 +416,25 @@ public struct ClipboardPasteTarget {
     }
 
     private static func bounds(of range: NSRange?, in element: AXUIElement) -> NSRect? {
-        var rect = CGRect.zero
         guard let range, range.length > 0,
-              let value = parameter(kAXBoundsForRangeParameterizedAttribute, in: element, range: range),
-              CFGetTypeID(value) == AXValueGetTypeID(), AXValueGetValue(value as! AXValue, .cgRect, &rect),
+              let value = parameter(kAXBoundsForRangeParameterizedAttribute, in: element, range: range) else { return nil }
+        return screenRect(from: value)
+    }
+
+    private static func markerBounds(of markers: CFTypeRef, in element: AXUIElement) -> NSRect? {
+        guard let value = parameter("AXBoundsForTextMarkerRange", in: element, argument: markers) else { return nil }
+        return screenRect(from: value)
+    }
+
+    private static func screenRect(from value: CFTypeRef) -> NSRect? {
+        var rect = CGRect.zero
+        guard CFGetTypeID(value) == AXValueGetTypeID(), AXValueGetValue(value as! AXValue, .cgRect, &rect),
               !rect.isEmpty, let top = NSScreen.screens.first?.frame.maxY else { return nil }
         rect.origin.y = top - rect.maxY
         return rect
     }
 
-    private static func selectionText(in element: AXUIElement, range: NSRange?) -> String? {
+    static func selectionText(in element: AXUIElement, range: NSRange?) -> String? {
         if let text = attribute(element, kAXSelectedTextAttribute) as? String, usableSelection(text) { return text }
         guard let range, range.length > 0, range.location != NSNotFound else { return nil }
         let plain = parameter(kAXStringForRangeParameterizedAttribute, in: element, range: range) as? String
@@ -362,7 +531,7 @@ public struct ClipboardPasteTarget {
                   NSPasteboard.general.changeCount == expectedChangeCount else { return .unavailable }
             if NSWorkspace.shared.frontmostApplication?.processIdentifier == application.processIdentifier {
                 guard Self.focusedInput(in: application) != .nonInput, validateFocus() else { return .noInputFocus }
-                guard let source = CGEventSource(stateID: .combinedSessionState),
+                guard let source = CGEventSource(stateID: .privateState),
                       let down = CGEvent(keyboardEventSource: source, virtualKey: 9, keyDown: true),
                       let up = CGEvent(keyboardEventSource: source, virtualKey: 9, keyDown: false) else { return .unavailable }
                 // Match a physical shortcut after restoring focus. PID delivery bypasses parts of
@@ -386,11 +555,11 @@ public struct ClipboardPasteTarget {
     /// but marks selected text/value as non-settable. This cannot prove editable focus;
     /// preserve an unknown state so custom editors can still receive an explicit paste.
     static func classify(role: String?, enabled: Bool?, selectedTextSettable: Bool,
-                         hasSelectionRange: Bool) -> FocusState {
+                         hasSelectionRange: Bool, hasEditableAncestor: Bool = false) -> FocusState {
         if enabled == false { return .nonInput }
-        if selectedTextSettable { return .input }
+        if selectedTextSettable || hasEditableAncestor { return .input }
         guard let role else { return .unknown }
-        if [kAXTextFieldRole, kAXTextAreaRole, kAXComboBoxRole].contains(role) { return .input }
+        if [kAXTextFieldRole, kAXTextAreaRole, kAXComboBoxRole, "AXSearchField"].contains(role) { return .input }
         return hasSelectionRange ? .unknown : .nonInput
     }
 
@@ -407,11 +576,11 @@ public struct ClipboardPasteTarget {
         _ = AXUIElementCopyAttributeValue(element, kAXEnabledAttribute as CFString, &enabled)
         var role: CFTypeRef?
         _ = AXUIElementCopyAttributeValue(element, kAXRoleAttribute as CFString, &role)
-        var editable = DarwinBoolean(false)
-        let canReplace = AXUIElementIsAttributeSettable(element, kAXSelectedTextAttribute as CFString, &editable) == .success
-            && editable.boolValue
+        let canReplace = isAttributeSettable(element, kAXSelectedTextAttribute)
+            || isAttributeSettable(element, kAXValueAttribute)
         return classify(role: role as? String, enabled: enabled as? Bool,
-                        selectedTextSettable: canReplace, hasSelectionRange: selectionRange(element) != nil)
+                        selectedTextSettable: canReplace, hasSelectionRange: selectionRange(element) != nil,
+                        hasEditableAncestor: hasEditableAncestor(element))
     }
 
     static func selectionRange(_ element: AXUIElement) -> NSRange? {

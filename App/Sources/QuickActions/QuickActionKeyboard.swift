@@ -1,4 +1,5 @@
 import AppKit
+import ToolService
 
 /// Only visible controls participate in traversal. Escape works in every state.
 struct QuickActionKeyboard {
@@ -81,11 +82,15 @@ final class QuickActionPanel: SurfacePanel {
 
     func show(keepingFocusOn target: NSRunningApplication?) {
         guard let target else { makeKeyAndOrderFront(nil); return }
-        guard target.isActive, !target.isTerminated else { onBlur(); return }
+        guard !target.isTerminated else { onBlur(); return }
+        guard target.isActive else { makeKeyAndOrderFront(nil); return }
         let mask = (CGEventMask(1) << CGEventType.keyDown.rawValue) | (CGEventMask(1) << CGEventType.keyUp.rawValue)
         guard let port = CGEvent.tapCreateForPid(pid: target.processIdentifier, place: .headInsertEventTap,
             options: .defaultTap, eventsOfInterest: mask, callback: { _, type, event, context in
                 guard let context else { return Unmanaged.passUnretained(event) }
+                if event.getIntegerValueField(.eventSourceUserData) == ClipboardPasteTarget.syntheticEventUserData {
+                    return Unmanaged.passUnretained(event)
+                }
                 let panel = Unmanaged<QuickActionPanel>.fromOpaque(context).takeUnretainedValue()
                 let handled = MainActor.assumeIsolated {
                     if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
@@ -123,7 +128,7 @@ final class QuickActionPanel: SurfacePanel {
         if event.type == .keyUp {
             guard let pendingReturn, pendingReturn.keyCode == event.keyCode else { return false }
             self.pendingReturn = nil
-            _ = handle(pendingReturn)
+            if !handle(pendingReturn) { onBlur() }
             return true
         }
         if [36, 76].contains(event.keyCode) {

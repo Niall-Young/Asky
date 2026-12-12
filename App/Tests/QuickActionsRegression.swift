@@ -144,6 +144,10 @@ enum QuickActionsRegression {
         precondition(invoked == [.invoke(.quickInsert)])
         var blurred = false
         panel.onBlur = { blurred = true }
+        precondition(panel.routeEditorKey(event(36, .shift)))
+        precondition(!blurred)
+        precondition(panel.routeEditorKey(release) && blurred)
+        blurred = false
         precondition(!panel.routeEditorKey(event(0)) && blurred)
         precondition(!panel.isVisible && !panel.isKeyWindow)
     }
