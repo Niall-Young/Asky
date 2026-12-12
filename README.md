@@ -48,7 +48,7 @@ Asky 主应用内置轻量插件宿主，可在 **设置 › 插件** 按需安�
 
 | 插件 | 分类 | 说明 | 仓库 |
 | --- | --- | --- | --- |
-| **文本片段** | 功能插件 | 在启动器里双栏浏览和编辑模板，支持关键词展开、选中文字、剪贴板历史和动态参数 | [asky-plugin-snippets](https://github.com/Niall-Young/asky-plugin-snippets) |
+| **文本片段** | 功能插件 | 在启动器里双栏浏览和编辑模板，搜索并插入占位符或已有片段。支持关键词展开、选中文字、剪贴板历史和动态参数 | [asky-plugin-snippets](https://github.com/Niall-Young/asky-plugin-snippets) |
 | **窗口管理** | 功能插件 | 37 项窗口分屏操作、快捷键预设与多窗口场景（Rooms）一键归位 | [asky-plugin-window-management](https://github.com/Niall-Young/asky-plugin-window-management) |
 | **系统动作** | 功能插件 | 锁屏、休眠、蓝牙耳机、外观切换等 macOS 快捷系统动作 | [asky-plugin-system-actions](https://github.com/Niall-Young/asky-plugin-system-actions) |
 | **飞书 / Lark** | AI 插件 | 复用本机 `lark-cli`，通过 AI 管理飞书文档、日程、任务与消息 | [asky-plugin-lark](https://github.com/Niall-Young/asky-plugin-lark) |
@@ -175,7 +175,7 @@ Asky ships with a lightweight plugin host so you can install, update, or roll ba
 
 | Plugin | Category | Description | Repository |
 | --- | --- | --- | --- |
-| **Snippets** | Function | Browse and edit templates in the launcher with keyword expansion, selected text, clipboard history and prompted fields | [asky-plugin-snippets](https://github.com/Niall-Young/asky-plugin-snippets) |
+| **Snippets** | Function | Browse and edit templates in the launcher. Search for placeholders or existing snippets to insert. Supports keyword expansion, selected text, clipboard history and prompted fields | [asky-plugin-snippets](https://github.com/Niall-Young/asky-plugin-snippets) |
 | **Window Management** | Function | 37 window tiling actions, shortcut presets, and multi-window Rooms layouts | [asky-plugin-window-management](https://github.com/Niall-Young/asky-plugin-window-management) |
 | **System Actions** | Function | Quick macOS actions including lock, sleep, Bluetooth headphones, appearance toggle, and more | [asky-plugin-system-actions](https://github.com/Niall-Young/asky-plugin-system-actions) |
 | **Feishu / Lark** | AI | Uses your local `lark-cli` to manage Lark docs, calendars, tasks, and messages via AI | [asky-plugin-lark](https://github.com/Niall-Young/asky-plugin-lark) |

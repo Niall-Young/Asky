@@ -337,6 +337,7 @@ final class SettingsChoiceOverlayModel {
     let searchable: Bool
     let searchPlaceholder: String
     let originalSelectedIndex: Int
+    let actionTitle: String?
     var selectedIndex: Int {
         didSet {
             if selectedIndex != cachedSelectedIndexForWidth {
@@ -377,6 +378,7 @@ final class SettingsChoiceOverlayModel {
         id: UUID = UUID(),
         options: [SettingsChoiceOption],
         selectedIndex: Int,
+        actionTitle: String? = nil,
         triggerRect: CGRect,
         containerSize: CGSize,
         topInset: CGFloat,
@@ -390,6 +392,7 @@ final class SettingsChoiceOverlayModel {
         self.filteredOptions = options
         self.searchable = searchable
         self.searchPlaceholder = searchPlaceholder
+        self.actionTitle = actionTitle
         self.originalSelectedIndex = selectedIndex
         self.selectedIndex = selectedIndex
         self.highlightedIndex = options.indices.contains(selectedIndex) ? selectedIndex : (options.first?.id ?? 0)
@@ -614,7 +617,7 @@ private struct SettingsChoiceOverlayView: View {
 
     private func collapsedTrigger(width: CGFloat) -> some View {
         SettingsChoiceTriggerLabel(
-            title: model.currentOption?.title ?? "",
+            title: model.actionTitle ?? model.currentOption?.title ?? "",
             image: model.currentOption?.image,
             enabled: true
         )
@@ -1107,6 +1110,7 @@ final class SettingsChoicePresenter {
         from anchor: SettingsChoiceAnchorView,
         options: [SettingsChoiceOption],
         selectedIndex: Int,
+        actionTitle: String? = nil,
         searchable: Bool = false,
         searchPlaceholder: String = NSLocalizedString("搜索…", comment: ""),
         onSelect: @escaping (Int) -> Void,
@@ -1123,6 +1127,7 @@ final class SettingsChoicePresenter {
             id: sessionID,
             options: options,
             selectedIndex: selectedIndex,
+            actionTitle: actionTitle,
             triggerRect: resolved.rect,
             containerSize: resolved.contentView.bounds.size,
             topInset: resolved.topInset,
@@ -1173,7 +1178,7 @@ final class SettingsChoicePresenter {
     private func choose(index: Int, sessionID: UUID, apply: (Int) -> Void) {
         guard let overlay = activeOverlay, sessions.isActive(sessionID: sessionID),
               !overlay.model.isClosing, overlay.model.options.indices.contains(index) else { return }
-        overlay.model.selectedIndex = index
+        if overlay.model.actionTitle == nil { overlay.model.selectedIndex = index }
         overlay.model.highlightedIndex = index
         apply(index)
         dismiss(sessionID: sessionID, animated: true)

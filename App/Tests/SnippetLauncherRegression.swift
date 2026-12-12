@@ -129,6 +129,49 @@ private enum SnippetLauncherRegression {
         try await capture("short")
         precondition(abs(panel.frame.height - editorHeight) < 2)
         guard let editing = model.snippetForm else { preconditionFailure("Missing editor") }
+        func findChoice(_ view: NSView) -> SettingsChoiceAnchorView? {
+            if let anchor = view as? SettingsChoiceAnchorView { return anchor }
+            for child in view.subviews {
+                if let anchor = findChoice(child) { return anchor }
+            }
+            return nil
+        }
+        let picker = SettingsChoicePresenter.shared
+        guard let trigger = findChoice(panel.contentView!), let body = editing.editor else {
+            preconditionFailure("Missing placeholder picker")
+        }
+        NSApp.activate(ignoringOtherApps: true)
+        panel.makeKeyAndOrderFront(nil)
+        try await Task.sleep(for: .milliseconds(150))
+        body.setSelectedRange(NSRange(location: 0, length: 5))
+        trigger.openMenu()
+        precondition(picker.activeOverlay != nil, "Failed to mount menu")
+        try await capture("placeholders")
+        guard let menu = picker.activeOverlay?.model else { preconditionFailure("Menu dismissed. Key window \(panel.isKeyWindow)") }
+        precondition(menu.searchable && menu.isExpanded && menu.selectedIndex == -1)
+        precondition((panel.firstResponder as? NSTextView)?.isFieldEditor == true)
+        precondition(!menu.options.contains { $0.title == mail.name })
+        menu.searchQuery = ";sig"
+        precondition(menu.filteredOptions.map(\.title) == ["邮件签名"])
+        menu.searchQuery = "no-such-placeholder"
+        precondition(menu.filteredOptions.isEmpty && menu.activeSelectionID == nil)
+        menu.searchQuery = L10n.text("剪贴板", table: .snippets)
+        precondition(menu.filteredOptions.count == 3)
+        menu.searchQuery = "clipboard"
+        try await capture("placeholder-search")
+        precondition(menu.filteredOptions.count == 3)
+        menu.moveHighlight(delta: 1)
+        precondition(menu.highlightedIndex == menu.filteredOptions[1].id)
+        menu.onSelect(menu.highlightedIndex)
+        try await Task.sleep(for: .milliseconds(400))
+        precondition(picker.activeOverlay == nil && panel.firstResponder === body)
+        precondition(editing.draft.content == "{clipboard offset=1}@example.com")
+        trigger.openMenu()
+        try await Task.sleep(for: .milliseconds(400))
+        precondition(picker.activeOverlay?.model.searchQuery == "")
+        trigger.closeMenu()
+        try await Task.sleep(for: .milliseconds(400))
+        precondition(model.snippetForm === editing && panel.firstResponder === body)
         editing.insert(String(repeating: "\n{date}  项目更新", count: 30))
         try await capture("long")
         precondition(abs(panel.frame.height - editorHeight) < 2)

@@ -1188,7 +1188,11 @@ final class SettingsSolidSegmentedControlView: NSView {
 
 /// Liquid Glass select button that morphs in place into an AI-chat-styled floating menu.
 struct SettingsChoice<Value: Hashable>: View {
-    @Binding var selection: Value
+    private enum Destination {
+        case selection(Binding<Value>)
+        case action(title: String, perform: (Value) -> Void, onDismiss: () -> Void)
+    }
+    private let destination: Destination
     let options: [(Value, String)]
     var images: [Value: NSImage] = [:]
     var searchable: Bool = false
@@ -1199,8 +1203,35 @@ struct SettingsChoice<Value: Hashable>: View {
     @State private var isPresenting = false
     @Environment(\.isEnabled) private var enabled
 
+    init(selection: Binding<Value>, options: [(Value, String)], images: [Value: NSImage] = [:],
+         searchable: Bool = false, searchPlaceholder: String = NSLocalizedString("搜索…", comment: ""),
+         searchKeywords: [Value: String] = [:]) {
+        destination = .selection(selection)
+        self.options = options
+        self.images = images
+        self.searchable = searchable
+        self.searchPlaceholder = searchPlaceholder
+        self.searchKeywords = searchKeywords
+    }
+
+    // Insertion actions return to a fixed title and never mark an option as selected.
+    init(actionTitle: String, options: [(Value, String)], searchPlaceholder: String,
+         searchKeywords: [Value: String], onSelect: @escaping (Value) -> Void, onDismiss: @escaping () -> Void) {
+        destination = .action(title: actionTitle, perform: onSelect, onDismiss: onDismiss)
+        self.options = options
+        self.searchable = true
+        self.searchPlaceholder = searchPlaceholder
+        self.searchKeywords = searchKeywords
+    }
+
+    private var actionTitle: String? {
+        guard case let .action(title, _, _) = destination else { return nil }
+        return title
+    }
+
     private var selectedIndex: Int {
-        options.firstIndex(where: { $0.0 == selection }) ?? (options.isEmpty ? -1 : 0)
+        guard case let .selection(selection) = destination else { return -1 }
+        return options.firstIndex(where: { $0.0 == selection.wrappedValue }) ?? (options.isEmpty ? -1 : 0)
     }
 
     private var selectedOption: (Value, String)? {
@@ -1208,7 +1239,7 @@ struct SettingsChoice<Value: Hashable>: View {
     }
 
     private var selectedTitle: String {
-        selectedOption?.1 ?? ""
+        actionTitle ?? selectedOption?.1 ?? ""
     }
 
     private var selectedImage: NSImage? {
@@ -1263,6 +1294,7 @@ struct SettingsChoice<Value: Hashable>: View {
             from: anchor,
             options: items,
             selectedIndex: selectedIndex,
+            actionTitle: actionTitle,
             searchable: searchable,
             searchPlaceholder: searchPlaceholder,
             onSelect: { index in
@@ -1270,14 +1302,21 @@ struct SettingsChoice<Value: Hashable>: View {
             },
             onOpenChanged: { open in
                 isPresenting = open
-                if !open { activeSessionID = nil }
+                if !open {
+                    activeSessionID = nil
+                    if case let .action(_, _, onDismiss) = destination { onDismiss() }
+                }
             }
         )
     }
 
     private func selectOption(at index: Int) {
         guard options.indices.contains(index) else { return }
-        selection = options[index].0
+        let value = options[index].0
+        switch destination {
+        case let .selection(selection): selection.wrappedValue = value
+        case let .action(_, perform, _): perform(value)
+        }
     }
 
     private func closeMenu() {

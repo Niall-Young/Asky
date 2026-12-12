@@ -62,6 +62,7 @@ final class SnippetForm {
 
     func insert(_ token: String) {
         guard let editor else { return }
+        focusIndex = 0
         editor.window?.makeFirstResponder(editor)
         editor.insertText(token, replacementRange: editor.selectedRange())
     }
@@ -241,29 +242,53 @@ struct SnippetFormView: View {
     }
 
     private var placeholderMenu: some View {
-        Menu {
-            ForEach(Self.tokens, id: \.self) { token in
-                Button(token) { form.insert(token) }
-            }
-            let library = model.app.snippets.filter { $0.enabled && $0.id != form.draft.id }
-            if !library.isEmpty {
-                Menu(L10n.text("文本片段")) {
-                    ForEach(library) { item in
-                        Button(item.name) { form.insert("{snippet:\(item.name)}") }
-                    }
-                }
-            }
-        } label: { Text(L10n.text("插入占位符", table: .snippets)) }
-        .menuStyle(.borderlessButton).fixedSize()
+        var options = Self.tokens.map { ($0.token, L10n.text($0.label, table: .snippets)) }
+        var keywords = Dictionary(uniqueKeysWithValues: Self.tokens.map { ($0.token, $0.token) })
+        for snippet in model.app.snippets where snippet.enabled && snippet.id != form.draft.id {
+            let token = "{snippet:\(snippet.name)}"
+            options.append((token, snippet.name))
+            keywords[token] = "\(token) \(snippet.normalizedKeyword) \(L10n.text("文本片段"))"
+        }
+        return SettingsChoice(
+            actionTitle: L10n.text("插入占位符", table: .snippets),
+            options: options,
+            searchPlaceholder: L10n.text("搜索占位符或片段…", table: .snippets),
+            searchKeywords: keywords,
+            onSelect: form.insert,
+            onDismiss: restoreEditorFocus
+        )
+        .fixedSize()
+        .frame(height: 18)
     }
 
-    private static let tokens = [
-        "{selection}", "{clipboard}", "{clipboard offset=1}", "{cursor}",
-        "{date}", "{time}", "{datetime}", "{day}", "{date offset=\"+1d\"}",
-        "{date:yyyy-MM-dd}", "{uuid}", "{argument}", "{argument name=\"Name\"}",
-        "{argument name=\"Choice\" options=\"A, B\"}", "{argument default=\"Hi\"}",
-        "{clipboard | trim}", "{selection | uppercase}", "{selection | lowercase}",
-        "{selection | percent-encode}", "{selection | json-stringify}"
+    private func restoreEditorFocus() {
+        guard model.snippetForm === form, let editor = form.editor, let window = editor.window,
+              window.isKeyWindow else { return }
+        if form.focusIndex == 0 { window.makeFirstResponder(editor) }
+        else { field = form.focusIndex }
+    }
+
+    private static let tokens: [(token: String, label: String)] = [
+        ("{selection}", "选中文字"),
+        ("{clipboard}", "剪贴板"),
+        ("{clipboard offset=1}", "上一条剪贴板记录"),
+        ("{cursor}", "光标位置"),
+        ("{date}", "日期"),
+        ("{time}", "时间"),
+        ("{datetime}", "日期和时间"),
+        ("{day}", "星期"),
+        ("{date offset=\"+1d\"}", "明天"),
+        ("{date:yyyy-MM-dd}", "日期格式"),
+        ("{uuid}", "唯一标识符"),
+        ("{argument}", "参数"),
+        ("{argument name=\"Name\"}", "命名参数"),
+        ("{argument name=\"Choice\" options=\"A, B\"}", "选项参数"),
+        ("{argument default=\"Hi\"}", "默认值参数"),
+        ("{clipboard | trim}", "剪贴板去除首尾空格"),
+        ("{selection | uppercase}", "选中文字转大写"),
+        ("{selection | lowercase}", "选中文字转小写"),
+        ("{selection | percent-encode}", "选中文字 URL 编码"),
+        ("{selection | json-stringify}", "选中文字 JSON 转义"),
     ]
 }
 
