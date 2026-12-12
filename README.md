@@ -102,7 +102,7 @@ brew install --cask niall-young/asky/asky
 | 取色 / 计算历史 / 切屏 | `co` / `calc` / `prev`、`next` 后回车 |
 | 更多操作 / 设置 | `⌘K` / `⌘,`（窗口获焦时） |
 
-> 在「设置 › 启动器」下的「搜索指令」和「内置指令」中分别修改搜索和网页指令。剪贴板筛选词和终端前缀分别在「剪贴板」和「终端」中修改。
+> 在「设置 › 启动器」下的「搜索指令」和「内置指令」中分别修改搜索和网页指令。剪贴板筛选词和终端前缀分别在「剪贴板」和「终端」中修改。在「文本片段」列表中可直接修改每个片段的展开关键词和快捷键。
 
 更多示例见[使用指南](https://asky.work/docs)。配置模型后，也可以按 `⌃⇧A` 直接问 Asky「怎么把浏览器和笔记窗口一起保存为场景？」
 
@@ -235,7 +235,7 @@ In **Settings › Advanced › Backup**, choose from 12 categories to export a s
 | Color Picker / Calc History / Display | `co` / `calc` / `prev`, `next`, then `Return` |
 | Action Menu / Settings | `⌘K` / `⌘,` (when focused) |
 
-> Under Settings › Launcher, edit search keywords in Search Commands and web commands in Built-in Commands. Change clipboard filters in Clipboard and the terminal prefix in Terminal.
+> Under Settings › Launcher, edit search keywords in Search Commands and web commands in Built-in Commands. Change clipboard filters in Clipboard and the terminal prefix in Terminal. In Snippets, edit each snippet’s expansion keyword and keyboard shortcut directly in the list.
 
 See the [user guide (Chinese)](https://asky.work/docs) for examples. After configuring a model, press `⌃⇧A` and ask Asky “How do I save my browser and notes windows together as a window layout?”
 

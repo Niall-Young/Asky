@@ -11,6 +11,7 @@ struct SnippetsExtensionSettingsView: View {
     @State private var query = ""
     @State private var accessibilityState: PermissionState?
     @FocusState private var searchFocused: Bool
+    @FocusState private var focusedKeyword: String?
     @Environment(\.colorScheme) private var scheme
 
     private var autoExpandEnabled: Bool {
@@ -107,21 +108,28 @@ struct SnippetsExtensionSettingsView: View {
             .accessibilityIdentifier("snippet-enabled-\(snippet.id)")
 
             VStack(alignment: .leading, spacing: SettingsMetrics.subtitleSpacing) {
-                HStack(spacing: 8) {
-                    Text(snippet.name)
-                        .font(.system(size: SettingsMetrics.rowTitleSize, weight: .medium))
-                        .foregroundStyle(snippet.enabled ? ThemeColor.kText : ThemeColor.kTextSubtle)
-                        .lineLimit(1)
-                    if snippet.hasKeyword {
-                        SettingsStatusBadge(title: snippet.normalizedKeyword)
-                    }
-                }
+                Text(snippet.name)
+                    .font(.system(size: SettingsMetrics.rowTitleSize, weight: .medium))
+                    .foregroundStyle(snippet.enabled ? ThemeColor.kText : ThemeColor.kTextSubtle)
+                    .lineLimit(1)
                 Text(snippet.previewLine.isEmpty ? " " : snippet.previewLine)
                     .font(.system(size: SettingsMetrics.rowSubtitleSize))
                     .foregroundStyle(ThemeColor.kTextSubtlest)
                     .lineLimit(1)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
+
+            SettingsKeywordField(
+                placeholder: L10n.text("关键词"),
+                accessibilityLabel: snippet.name + " " + L10n.text("关键词"),
+                identifier: "snippet-keyword-\(snippet.id)",
+                initialValue: snippet.normalizedKeyword,
+                width: SettingsMetrics.keywordInputWidth,
+                focus: $focusedKeyword,
+                focusValue: snippet.id,
+                onCommit: { app.commandCoordinator.saveSnippetKeyword($0, for: snippet.id) }
+            )
+            .frame(width: SettingsMetrics.keywordInputWidth)
 
             HotKeyRecorder(
                 label: app.preferences.snippetHotKeys[snippet.id]?.label ?? "",

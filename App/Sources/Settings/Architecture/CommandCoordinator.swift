@@ -155,6 +155,20 @@ struct CommandCoordinator {
         return .success((defaultValue, changed))
     }
 
+    func saveSnippetKeyword(_ raw: String, for id: String) -> Result<String, CommandValidationError> {
+        guard var snippet = app.snippetStore.snippet(id: id) else {
+            return .failure(.invalid(L10n.text("片段已更改，请重新打开", table: .snippets)))
+        }
+        let value = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard value != snippet.normalizedKeyword else { return .success(value) }
+        if let problem = app.snippetKeywordProblem(value, excludingSnippetID: id) {
+            return .failure(.invalid(problem))
+        }
+        snippet.keyword = value
+        app.upsertSnippet(snippet)
+        return .success(value)
+    }
+
     @discardableResult
     func saveClipboardKeyword(_ raw: String, for id: String) -> Result<String, CommandValidationError> {
         let value = raw.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
