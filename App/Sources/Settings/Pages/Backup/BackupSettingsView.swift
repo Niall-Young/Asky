@@ -327,16 +327,17 @@ private struct BackupToggle: View {
 private struct BackupSelectAll: View {
     @Binding var selection: Set<BackupSection>
     let available: Set<BackupSection>
-    @Environment(\.colorScheme) private var scheme
 
     var body: some View {
         let all = selection == available
-        Button(L10n.text(all ? "取消全选" : "全选")) {
+        let select = L10n.text("全选")
+        let deselect = L10n.text("取消全选")
+        let width = [select, deselect].map {
+            ceil(($0 as NSString).size(withAttributes: [.font: NSFont.systemFont(ofSize: 14)]).width) + 24
+        }.max()
+        SettingsButton(all ? deselect : select, minimumWidth: width) {
             selection = all ? [] : available
         }
-        .buttonStyle(.pressless)
-        .font(.system(size: SettingsMetrics.rowSubtitleSize))
-        .foregroundStyle(SettingsPalette.brandTint(scheme))
         .accessibilityIdentifier("backup-select-all")
     }
 }
