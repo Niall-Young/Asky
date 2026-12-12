@@ -31,8 +31,10 @@ if "--image-gallery" in sys.argv:
     test_source = "ChatImageGalleryRegression.swift"
 elif "--link-card" in sys.argv:
     test_source = "ChatLinkCardRegression.swift"
+elif "--composer-model" in sys.argv:
+    test_source = "ComposerModelRegression.swift"
 command += [str(root / "App/Tests" / test_source)]
-if "--image-gallery" not in sys.argv and "--link-card" not in sys.argv:
+if test_source == "AgentReplyRegression.swift":
     command += [str(root / "App/Tests/AgentReactionRegression.swift")]
     command += [str(root / "App/Tests/ApprovalMenuRegression.swift")]
 command += [str(path) for path in sorted(products.glob("*.o"))]

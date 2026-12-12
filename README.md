@@ -78,7 +78,9 @@ brew install --cask niall-young/asky/asky
 1. **打开入口**：通过菜单栏图标或全局快捷键唤起快速搜索、剪贴板历史与 AI 助手（不配置模型即可使用全部本地功能）。
 2. **辅助功能权限**：自动粘贴、窗口搜索、应用菜单搜索与窗口分屏需要辅助功能权限，在「设置 › 系统权限」点击授权并按引导拖入 `Asky.app` 开启。
 3. **快捷键**：在「设置 › 快捷键」录制自定义组合键或双击修饰键（`⌃` / `⌥` / `⇧` / `⌘`）。
-4. **AI 模型（可选）** 在「设置 › 智能 › 模型配置」中添加兼容 OpenAI 的 API 服务，或在「本机 AI」中连接已配置的 Codex、Claude Code、Cursor 或 OpenCode 2。在「已配置供应商」中，点左侧供应商即可使用上次选择的模型，直接在右侧选模型也会切换到对应供应商。自定义 API 可直接输入模型名。你也可以在聊天输入框切换已有配置，或为快速操作单独指定模型。
+4. **AI 模型（可选）** 在「设置 › 智能 › 模型配置」中添加兼容 OpenAI 的 API 服务，或在「本机 AI」中连接已配置的 Codex、Claude Code、Cursor 或 OpenCode 2。在「已配置供应商」中，点左侧供应商即可使用上次选择的模型，直接在右侧选模型也会切换到对应供应商。自定义 API 可直接输入模型名。快速操作可单独指定模型。
+
+在聊天输入框点供应商或 Agent 图标，用滑杆调节思考强度。再点上方的模型名，即可搜索并切换已保存的配置。模型不支持调节强度时，点图标直接打开切换菜单。
 
 本机 AI 沿用命令行工具的账号和计费方式，请先在对应工具中完成登录或配置。Codex 与 Claude Code 可调用 Asky 工具，Cursor 与 OpenCode 目前仅接入文本。模型请求可能发往远程服务，详见[隐私说明](PRIVACY.md)。
 
@@ -214,7 +216,9 @@ Once launched, Asky lives in the menu bar:
 1. **Open Surfaces**: Launch Quick Search, Clipboard History, or AI Assistant from the menu bar or global shortcuts (all local features work without an AI model).
 2. **Accessibility Access**: Auto-paste, window search, app menu search, and window tiling require Accessibility permission. Grant access in Settings › System Permissions by dragging `Asky.app` into the System Settings list.
 3. **Shortcuts**: Customize key combinations or modifier double-taps (`⌃` / `⌥` / `⇧` / `⌘`) in Settings › Shortcuts.
-4. **AI model (optional)** In Settings › Intelligence › Model Configuration, add an OpenAI-compatible API service or connect Codex, Claude Code, Cursor, or OpenCode 2 under Local AI. Under Configured Providers, click a provider on the left to use its last selected model, or choose a model on the right to activate that provider. For a custom API, type the model name directly. You can also switch saved profiles in the chat composer. Quick Actions can use a separate model.
+4. **AI model (optional)** In Settings › Intelligence › Model Configuration, add an OpenAI-compatible API service or connect Codex, Claude Code, Cursor, or OpenCode 2 under Local AI. Under Configured Providers, click a provider on the left to use its last selected model, or choose a model on the right to activate that provider. For a custom API, type the model name directly. Quick Actions can use a separate model.
+
+In the chat composer, click the provider or agent icon to adjust reasoning effort with the slider. Click the model name above it to search and switch saved profiles. If the model has no adjustable effort, the icon opens the profile menu directly.
 
 Sign in to or configure the command-line tool first. Local AI uses that tool’s account and billing settings. Codex and Claude Code can call Asky tools. Cursor and OpenCode currently support text only. Requests may reach remote services. See the [privacy policy](PRIVACY.md).
 

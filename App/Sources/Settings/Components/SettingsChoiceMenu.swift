@@ -540,6 +540,7 @@ private struct SettingsChoiceRowView: View {
 
 private struct SettingsChoiceOverlayView: View {
     @Bindable var model: SettingsChoiceOverlayModel
+    let triggerLabel: AnyView?
     @FocusState private var searchFocused: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
@@ -616,11 +617,17 @@ private struct SettingsChoiceOverlayView: View {
     }
 
     private func collapsedTrigger(width: CGFloat) -> some View {
-        SettingsChoiceTriggerLabel(
-            title: model.actionTitle ?? model.currentOption?.title ?? "",
-            image: model.currentOption?.image,
-            enabled: true
-        )
+        Group {
+            if let triggerLabel {
+                triggerLabel
+            } else {
+                SettingsChoiceTriggerLabel(
+                    title: model.actionTitle ?? model.currentOption?.title ?? "",
+                    image: model.currentOption?.image,
+                    enabled: true
+                )
+            }
+        }
         .frame(width: width, height: model.triggerRect.height)
     }
 
@@ -789,9 +796,9 @@ final class SettingsChoiceOverlay: NSView {
     let model: SettingsChoiceOverlayModel
     private let hostingView: NSHostingView<SettingsChoiceOverlayView>
 
-    init(model: SettingsChoiceOverlayModel) {
+    init(model: SettingsChoiceOverlayModel, triggerLabel: AnyView?) {
         self.model = model
-        self.hostingView = NSHostingView(rootView: SettingsChoiceOverlayView(model: model))
+        self.hostingView = NSHostingView(rootView: SettingsChoiceOverlayView(model: model, triggerLabel: triggerLabel))
         super.init(frame: .zero)
         setAccessibilityIdentifier("settings-choice-overlay")
         hostingView.safeAreaRegions = []
@@ -1111,6 +1118,7 @@ final class SettingsChoicePresenter {
         options: [SettingsChoiceOption],
         selectedIndex: Int,
         actionTitle: String? = nil,
+        triggerLabel: AnyView? = nil,
         searchable: Bool = false,
         searchPlaceholder: String = NSLocalizedString("搜索…", comment: ""),
         onSelect: @escaping (Int) -> Void,
@@ -1141,7 +1149,7 @@ final class SettingsChoicePresenter {
             }
         )
 
-        let overlay = SettingsChoiceOverlay(model: model)
+        let overlay = SettingsChoiceOverlay(model: model, triggerLabel: triggerLabel)
         let window = resolved.window
         let session = SettingsMenuSessionController<SettingsChoiceOverlay>.Session(
             id: sessionID,

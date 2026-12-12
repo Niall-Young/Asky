@@ -128,9 +128,11 @@ final class AgentModel {
 
     var modelCatalog: ModelProfileCatalog { app.modelProfileCatalog }
 
+    var canSwitchModel: Bool { !isRunning && app.activeConversationIDs.isEmpty }
+
     func switchModel(to id: String) async {
-        guard !isRunning, app.modelProfileCatalog.activeID != id,
-              app.activeConversationIDs.isEmpty, await app.agent?.state != .busy else { return }
+        guard canSwitchModel, app.modelProfileCatalog.activeID != id,
+              await app.agent?.state != .busy else { return }
         app.selectModelProfile(id: id)
         await app.agent?.shutdown()
     }
@@ -153,12 +155,6 @@ final class AgentModel {
     var approvalMode: ApprovalMode {
         get { app.settings.approvalMode ?? .autoReview }
         set { app.settings.approvalMode = newValue }
-    }
-
-    /// Supported reasoning effort levels for the currently configured model; empty when unsupported.
-    var availableReasoningEfforts: [ReasoningEffort] {
-        guard let cfg = app.modelConfiguration else { return [] }
-        return cfg.availableEfforts
     }
 
     /// Active reasoning effort synced two-way with Settings › 模型 and pushed to the live runtime.

@@ -4859,23 +4859,11 @@ private struct Composer: View {
                 Spacer(minLength: 0)
 
                 HStack(spacing: 6) {
-                    if model.modelCatalog.profiles.count > 1, let active = model.modelCatalog.activeID {
-                        SettingsChoice(selection: Binding(
-                            get: { active }, set: { (id: String) in Task<Void, Never> { await model.switchModel(to: id) } }
-                        ), options: model.modelCatalog.profiles.map {
-                            ($0.id, $0.configuration.modelName + " · " + $0.providerDisplayName)
-                        }, searchable: true)
-                        .frame(maxWidth: 156)
-                        .disabled(model.isRunning)
-                        .accessibilityLabel(NSLocalizedString("模型", comment: ""))
-                    }
-                    if !model.availableReasoningEfforts.isEmpty {
-                        ReasoningEffortPicker(
-                            model: model,
-                            showing: $showingReasoningMenu,
-                            isHiddenForOverlay: hideReasoningTrigger
-                        )
-                    }
+                    ReasoningEffortPicker(
+                        model: model,
+                        showing: $showingReasoningMenu,
+                        isHiddenForOverlay: hideReasoningTrigger
+                    )
 
                     let primaryAction = model.composerPrimaryAction
                     let showsStop = primaryAction == .stop
@@ -5016,47 +5004,115 @@ extension ReasoningEffort {
     }
 }
 
-private struct ReasoningEffortTriggerLabel: View {
-    let title: String
+extension ModelProfile {
+    var menuTitle: String { configuration.modelName + " · " + providerDisplayName }
+    var currentEffort: ReasoningEffort? { configuration.resolvedEffort(configuration.reasoningEffort) }
 
-    var body: some View {
-        HStack(alignment: .center, spacing: 4) {
-            Text(title)
-                .font(.system(size: 13))
-                .lineLimit(1)
-            Image(mingCute: "chevron.down", size: 12)
-                .frame(width: 12, height: 12)
+    @MainActor var providerIcon: NSImage {
+        let id = configuration.localProvider?.rawValue ?? resolvedProviderID
+        guard id != "custom", let image = NSImage(named: "ModelProvider-\(id)") else {
+            return MingCute.image("brain")
         }
-        .foregroundStyle(ThemeColor.kTextSubtlest)
-        .padding(.horizontal, 10)
-        .frame(height: 28)
-        .contentShape(Capsule())
+        return image
     }
 }
 
-private struct ReasoningEffortPicker: View {
-    @Bindable var model: AgentModel
+private struct ComposerModelLabel: View {
+    let profile: ModelProfile
+    let effort: ReasoningEffort?
+    var expanded = false
+    var showsChevron = true
+
+    var body: some View {
+        HStack(spacing: 5) {
+            Image(nsImage: profile.providerIcon)
+                .resizable()
+                .scaledToFit()
+                .frame(width: 16, height: 16)
+                .accessibilityHidden(true)
+            if expanded {
+                Text(profile.configuration.modelName)
+                    .truncationMode(.middle)
+            }
+            if let effort {
+                Text(effort.localizedTitle)
+                    .foregroundStyle(expanded ? ThemeColor.kTextLink : ThemeColor.kTextSubtle)
+                    .fixedSize()
+            }
+            if showsChevron {
+                Image(mingCute: expanded ? "chevron.right" : "chevron.down", size: 11)
+                    .foregroundStyle(ThemeColor.kTextSubtlest)
+                    .accessibilityHidden(true)
+            }
+        }
+        .font(.system(size: 13, weight: expanded ? .medium : .regular))
+        .foregroundStyle(expanded ? ThemeColor.kText : ThemeColor.kTextSubtle)
+        .lineLimit(1)
+        .padding(.horizontal, 7)
+        .frame(height: 28)
+        .contentShape(Rectangle())
+    }
+}
+
+private struct ComposerModelChoice: View {
+    let model: AgentModel
+    let catalog: ModelProfileCatalog
+    let active: ModelProfile
+    let effort: ReasoningEffort?
+    var onOpenChanged: ((Bool) -> Void)?
+
+    var body: some View {
+        let canSwitch = catalog.profiles.count > 1 && model.canSwitchModel
+        let label = ComposerModelLabel(profile: active, effort: effort, expanded: effort != nil, showsChevron: canSwitch)
+        Group {
+            if canSwitch {
+                SettingsChoice(
+                    selection: Binding(get: { active.id }, set: { id in
+                        Task<Void, Never> { await model.switchModel(to: id) }
+                    }),
+                    options: catalog.profiles.map { ($0.id, $0.menuTitle) },
+                    images: Dictionary(catalog.profiles.map { ($0.id, $0.providerIcon) }, uniquingKeysWith: { first, _ in first }),
+                    searchable: true,
+                    triggerLabel: AnyView(label),
+                    onOpenChanged: onOpenChanged
+                )
+            } else {
+                label.accessibilityElement(children: .ignore)
+                    .accessibilityValue(active.menuTitle)
+            }
+        }
+        .help(active.menuTitle)
+        .accessibilityLabel(NSLocalizedString("模型", comment: ""))
+    }
+}
+
+struct ReasoningEffortPicker: View {
+    let model: AgentModel
     @Binding var showing: Bool
     var isHiddenForOverlay: Bool = false
 
     var body: some View {
-        let effort = model.reasoningEffort
-        let label = effort?.localizedTitle ?? NSLocalizedString("思考强度", comment: "")
-        Button {
-            if !isHiddenForOverlay {
-                showing = true
+        let catalog = model.modelCatalog
+        if let active = catalog.activeProfile {
+            if let effort = active.currentEffort {
+                Button {
+                    if !isHiddenForOverlay { showing = true }
+                } label: {
+                    ComposerModelLabel(profile: active, effort: effort)
+                }
+                .buttonStyle(ComposerTriggerButtonStyle())
+                .actionArrowCursor()
+                .opacity(isHiddenForOverlay ? 0 : 1)
+                .allowsHitTesting(!isHiddenForOverlay)
+                .help(active.menuTitle)
+                .accessibilityLabel(NSLocalizedString("思考强度", comment: ""))
+                .accessibilityValue(active.menuTitle + " · " + effort.localizedTitle)
+                .anchorPreference(key: ReasoningEffortMenuAnchorKey.self, value: .bounds) { $0 }
+                .accessibilityIdentifier("reasoning-effort-trigger")
+            } else {
+                ComposerModelChoice(model: model, catalog: catalog, active: active, effort: nil)
             }
-        } label: {
-            ReasoningEffortTriggerLabel(title: label)
         }
-        .buttonStyle(ComposerTriggerButtonStyle())
-        .actionArrowCursor()
-        .opacity(isHiddenForOverlay ? 0 : 1)
-        .allowsHitTesting(!isHiddenForOverlay)
-        .accessibilityLabel(NSLocalizedString("思考强度", comment: ""))
-        .accessibilityValue(effort?.localizedTitle ?? "")
-        .anchorPreference(key: ReasoningEffortMenuAnchorKey.self, value: .bounds) { $0 }
-        .accessibilityIdentifier("reasoning-effort-trigger")
     }
 }
 
@@ -5067,8 +5123,11 @@ private struct ReasoningEffortMenuAnchorKey: PreferenceKey {
     }
 }
 
-private struct ReasoningEffortMenu: View {
+struct ReasoningEffortMenu: View {
     @Bindable var model: AgentModel
+    let catalog: ModelProfileCatalog
+    let active: ModelProfile
+    let onModelMenuChanged: (Bool) -> Void
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var dragX: CGFloat?
@@ -5078,8 +5137,8 @@ private struct ReasoningEffortMenu: View {
     static let horizontalPadding: CGFloat = 12
     static let topPadding: CGFloat = 10
     static let bottomPadding: CGFloat = 12
-    static let titleHeight: CGFloat = 18
-    static let titleTrackSpacing: CGFloat = 10
+    static let titleHeight: CGFloat = 28
+    static let titleTrackSpacing: CGFloat = 8
     static let trackHeight: CGFloat = 28
     static let thumbInset: CGFloat = 3
     static let thumbDiameter: CGFloat = trackHeight - thumbInset * 2
@@ -5087,23 +5146,17 @@ private struct ReasoningEffortMenu: View {
 
     static let height: CGFloat = topPadding + titleHeight + titleTrackSpacing + trackHeight + bottomPadding
 
-    static func width(for optionCount: Int) -> CGFloat {
-        switch optionCount {
-        case ...2: 148
-        case 3: 184
-        case 4: 216
-        default: 244
-        }
-    }
+    static let width: CGFloat = 256
 
     var body: some View {
-        let options = model.availableReasoningEfforts
-        let currentIndex = model.reasoningEffort.flatMap { options.firstIndex(of: $0) } ?? 0
+        let options = active.configuration.availableEfforts
+        let current = active.currentEffort
+        let currentIndex = current.flatMap { options.firstIndex(of: $0) } ?? 0
         let activeIndex = previewIndex ?? currentIndex
-        let activeOption = options.indices.contains(activeIndex) ? options[activeIndex] : model.reasoningEffort
+        let activeOption = options.indices.contains(activeIndex) ? options[activeIndex] : current
         let isOff = activeOption == .off
         let isMax = options.count > 1 && activeIndex == options.count - 1
-        let menuWidth = Self.width(for: options.count)
+        let menuWidth = Self.width
         let trackWidth = menuWidth - Self.horizontalPadding * 2
         let endCapRadius = Self.trackHeight / 2
         let thumbRadius = Self.thumbDiameter / 2
@@ -5118,10 +5171,8 @@ private struct ReasoningEffortMenu: View {
         let snapAnimation: Animation? = reduceMotion ? nil : .spring(response: 0.24, dampingFraction: 0.84)
 
         VStack(spacing: Self.titleTrackSpacing) {
-            Text(activeOption?.localizedTitle ?? "")
-                .font(.system(size: 13, weight: .medium))
-                .foregroundStyle(ThemeColor.kText)
-                .lineLimit(1)
+            ComposerModelChoice(model: model, catalog: catalog, active: active, effort: activeOption,
+                                onOpenChanged: onModelMenuChanged)
                 .frame(height: Self.titleHeight)
 
             // Single flush track capsule — active fill shares the exact outer edge with no nested bezel.
@@ -5769,7 +5820,7 @@ private struct ReasoningMaxStarlightTrack: View {
     }
 }
 
-private struct ReasoningEffortMenuPresentation: ViewModifier {
+struct ReasoningEffortMenuPresentation: ViewModifier {
     @Bindable var model: AgentModel
     @Binding var showing: Bool
     @Binding var isOverlayMounted: Bool
@@ -5795,19 +5846,20 @@ private struct ReasoningEffortMenuPresentation: ViewModifier {
     }
 
     func body(content: Content) -> some View {
-        let options = model.availableReasoningEfforts
-        let collapsedTitle = model.reasoningEffort?.localizedTitle ?? NSLocalizedString("思考强度", comment: "")
+        let effort = model.reasoningEffort
 
         content
             .overlayPreferenceValue(ReasoningEffortMenuAnchorKey.self) { anchor in
-                if let anchor, !options.isEmpty, isOverlayMounted {
+                let catalog = isOverlayMounted ? model.modelCatalog : nil
+                if let catalog, let anchor, let effort, let active = catalog.activeProfile {
                     GeometryReader { geometry in
                         let trigger = geometry[anchor]
                         let placement = computePlacement(
                             trigger: trigger,
-                            containerSize: geometry.size,
-                            optionCount: options.count
+                            containerSize: geometry.size
                         )
+                        let menu = ReasoningEffortMenu(model: model, catalog: catalog, active: active,
+                                                       onModelMenuChanged: modelMenuChanged)
                         let targetWidth = isExpanded ? placement.menuRect.width : trigger.width
                         let targetHeight = isExpanded ? placement.menuRect.height : trigger.height
                         let shape = RoundedRectangle(cornerRadius: SettingsChoiceLayout.menuCornerRadius, style: .continuous)
@@ -5826,10 +5878,10 @@ private struct ReasoningEffortMenuPresentation: ViewModifier {
                                             .overlay(alignment: placement.alignment) {
                                                 ZStack(alignment: placement.alignment) {
                                                     if isExpanded {
-                                                        ReasoningEffortMenu(model: model)
+                                                        menu
                                                             .transition(.opacity)
                                                     } else {
-                                                        ReasoningEffortTriggerLabel(title: collapsedTitle)
+                                                        ComposerModelLabel(profile: active, effort: effort)
                                                             .frame(width: trigger.width, height: trigger.height)
                                                             .transition(.opacity)
                                                     }
@@ -5843,10 +5895,10 @@ private struct ReasoningEffortMenuPresentation: ViewModifier {
                                 } else {
                                     ZStack(alignment: placement.alignment) {
                                         if isExpanded {
-                                            ReasoningEffortMenu(model: model)
+                                            menu
                                                 .transition(.opacity)
                                         } else {
-                                            ReasoningEffortTriggerLabel(title: collapsedTitle)
+                                            ComposerModelLabel(profile: active, effort: effort)
                                                 .frame(width: trigger.width, height: trigger.height)
                                                 .transition(.opacity)
                                         }
@@ -5866,6 +5918,9 @@ private struct ReasoningEffortMenuPresentation: ViewModifier {
                     }
                     .allowsHitTesting(!isClosing)
                 }
+            }
+            .onChange(of: effort == nil) { _, unavailable in
+                if unavailable { closeOverlay(animated: false) }
             }
             .onChange(of: showing) { _, shown in
                 if shown {
@@ -5896,11 +5951,10 @@ private struct ReasoningEffortMenuPresentation: ViewModifier {
 
     private func computePlacement(
         trigger: CGRect,
-        containerSize: CGSize,
-        optionCount: Int
+        containerSize: CGSize
     ) -> (menuRect: CGRect, alignment: Alignment) {
         let margin = SettingsChoiceLayout.edgeMargin
-        let menuWidth = max(ReasoningEffortMenu.width(for: optionCount), trigger.width)
+        let menuWidth = max(ReasoningEffortMenu.width, trigger.width)
         let menuHeight = ReasoningEffortMenu.height
 
         let horizontal: HorizontalAlignment
@@ -5973,6 +6027,15 @@ private struct ReasoningEffortMenuPresentation: ViewModifier {
             guard sessionID == closingID, isClosing else { return }
             isClosing = false
             isOverlayMounted = false
+        }
+    }
+
+    // The nested searchable menu owns outside clicks and Escape until it closes.
+    private func modelMenuChanged(_ open: Bool) {
+        if open {
+            stopMonitoring()
+        } else if showing && isOverlayMounted && !isClosing {
+            startMonitoring()
         }
     }
 

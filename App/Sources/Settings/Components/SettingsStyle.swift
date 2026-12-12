@@ -1193,6 +1193,8 @@ struct SettingsChoice<Value: Hashable>: View {
         case action(title: String, perform: (Value) -> Void, onDismiss: () -> Void)
     }
     private let destination: Destination
+    private var triggerLabel: AnyView?
+    private var onOpenChanged: ((Bool) -> Void)?
     let options: [(Value, String)]
     var images: [Value: NSImage] = [:]
     var searchable: Bool = false
@@ -1205,8 +1207,11 @@ struct SettingsChoice<Value: Hashable>: View {
 
     init(selection: Binding<Value>, options: [(Value, String)], images: [Value: NSImage] = [:],
          searchable: Bool = false, searchPlaceholder: String = NSLocalizedString("搜索…", comment: ""),
-         searchKeywords: [Value: String] = [:]) {
+         searchKeywords: [Value: String] = [:], triggerLabel: AnyView? = nil,
+         onOpenChanged: ((Bool) -> Void)? = nil) {
         destination = .selection(selection)
+        self.triggerLabel = triggerLabel
+        self.onOpenChanged = onOpenChanged
         self.options = options
         self.images = images
         self.searchable = searchable
@@ -1248,11 +1253,11 @@ struct SettingsChoice<Value: Hashable>: View {
 
     var body: some View {
         Button(action: openMenu) {
-            SettingsChoiceTriggerLabel(
-                title: selectedTitle,
-                image: selectedImage,
-                enabled: enabled
-            )
+            if let triggerLabel {
+                triggerLabel
+            } else {
+                SettingsChoiceTriggerLabel(title: selectedTitle, image: selectedImage, enabled: enabled)
+            }
         }
         .buttonStyle(SettingsChoiceTriggerButtonStyle())
         .opacity(isPresenting ? 0 : 1)
@@ -1295,6 +1300,7 @@ struct SettingsChoice<Value: Hashable>: View {
             options: items,
             selectedIndex: selectedIndex,
             actionTitle: actionTitle,
+            triggerLabel: triggerLabel,
             searchable: searchable,
             searchPlaceholder: searchPlaceholder,
             onSelect: { index in
@@ -1302,6 +1308,7 @@ struct SettingsChoice<Value: Hashable>: View {
             },
             onOpenChanged: { open in
                 isPresenting = open
+                onOpenChanged?(open)
                 if !open {
                     activeSessionID = nil
                     if case let .action(_, _, onDismiss) = destination { onDismiss() }
