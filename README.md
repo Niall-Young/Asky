@@ -35,7 +35,7 @@ Asky 是使用 SwiftUI 与 AppKit 构建的 macOS 原生效率入口。搜索与
 ### 核心功能
 
 - **快速搜索与 Quicklinks**：统一检索应用、本地文件、Chrome 标签页与书签、应用窗口与前台菜单栏命令；支持中文拼音匹配、分类过滤、文件夹浏览、网页搜索、终端命令，以及带 `{query}` / `{clipboard}` / 时间占位符的自定义 Quicklinks。
-- **剪贴板历史与快速预览**：记录文本、富文本、图片与文件，支持本地图片 OCR 检索、快捷类型筛选（`txt` / `img` / `file` / `vid` / `src`）、颜色预览、自动粘贴与拖拽；选中图片、视频、PDF、Office/Markdown 或源码文件后按 `⌃Space` 即可快速预览。
+- **剪贴板历史与快速预览**：记录纯文本、图片与文件，支持本地图片 OCR 检索、快捷类型筛选（`txt` / `img` / `file` / `vid` / `src`）、颜色预览、自动粘贴与拖拽；选中图片、视频、PDF、DOCX、RTF、Markdown 或源码文件后按 `⌃Space` 即可快速预览。
 - **计算、换算与取色**：在同一输入框内完成数学计算、单位/汇率/时区换算、计算历史回看与屏幕取色。
 - **Swift 原生 AI 助手**：支持兼容 OpenAI 的模型服务、免 Key 联网检索与本地 Markdown 记忆；支持文件/图片/PDF（含扫描件 OCR）附件、网页链接预览卡、AI 生成文件卡片、原生交互表单，以及日历、提醒事项、备忘录、通讯录、地图与短信草稿等系统能力集成。
 - **原生体验与隐私**：原生 SwiftUI / AppKit 交互，适配系统外观、减少动态效果与 macOS 26+ 液态玻璃，支持自定义品牌色、8 种界面语言与配置导入导出备份；不向作者服务器上传用户数据，API Key 存于系统钥匙串（详见[隐私政策](PRIVACY.md)）。
@@ -91,11 +91,13 @@ brew install --cask niall-young/asky/asky
 | 搜索窗口 / 应用菜单 | `⌃⇧W`（或输入 `sw`） / 输入 `menu`；窗口列表中 `⇧←` `⇧→` 跨屏移动 |
 | 快速预览 | 选中支持的文件或剪贴板项按 `⌃Space`，再按或按 `Esc` 关闭 |
 | 分类检索 / 文件夹浏览 | `app ` / `file ` / `ql ` / `sc ` · 选中文件夹按 `Tab` |
-| 网页搜索 / 终端命令 | `go 关键词`、`yt 关键词` / `> pwd` |
+| 网页搜索 / 终端命令 | `go 关键词`、`gh 关键词` / `> pwd` |
 | 取色 / 计算历史 / 切屏 | `co` / `calc` / `prev`、`next` 后回车 |
 | 更多操作 / 设置 | `⌘K` / `⌘,`（窗口获焦时） |
 
-> 所有触发词均可在「设置 › 指令与别名」中自定义。
+> 在「设置 › 指令与别名」修改搜索和网页指令。剪贴板筛选词和终端前缀分别在「剪贴板」和「终端」中修改。
+
+更多示例见[使用指南](https://asky.work/docs)。配置模型后，也可以按 `⌃⇧A` 直接问 Asky「怎么把浏览器和笔记窗口一起保存为场景？」
 
 <details>
 <summary><b>URL Scheme（<code>asky://</code>）</b></summary>
@@ -159,7 +161,7 @@ Asky is a native macOS launcher built with SwiftUI and AppKit. Search and clipbo
 ### Features
 
 - **Quick Search & Quicklinks**: Search apps, local files, Chrome tabs and bookmarks, open windows, and frontmost app menu commands — with Chinese Pinyin matching, category filters, folder browsing, web search, terminal commands, and custom Quicklinks supporting `{query}`, `{clipboard}`, and date/time placeholders.
-- **Clipboard History & Quick Preview**: Track text, rich text, images, and files with on-device OCR search, type filters (`txt` / `img` / `file` / `vid` / `src`), color swatches, auto-paste, and drag-out. Press `⌃Space` to preview images, videos, PDFs, Office/Markdown documents, or syntax-highlighted source files.
+- **Clipboard History & Quick Preview**: Track plain text, images, and files with on-device OCR search, type filters (`txt` / `img` / `file` / `vid` / `src`), color swatches, auto-paste, and drag-out. Press `⌃Space` to preview images, videos, PDFs, DOCX, RTF, Markdown, or syntax-highlighted source files.
 - **Calculations, Conversions & Color Picker**: Unit, currency, and time-zone conversions, calculation history, and a screen color picker in one input bar.
 - **Native Swift AI Assistant**: OpenAI-compatible model support, keyless web research, and local Markdown memory. Supports text, image, and PDF (with Vision OCR fallback) attachments, rich web link cards, AI-generated file cards, native forms, and system integrations for Calendar, Reminders, Notes, Contacts, Maps, and Messages drafts.
 - **Native Experience & Privacy**: Built with SwiftUI and AppKit, supporting system appearance, Reduce Motion, macOS 26+ Liquid Glass, custom brand colors, 8 interface languages, and versioned JSON config backup. User data never goes to author servers, and API keys stay in Keychain (see [Privacy Policy](PRIVACY.md)).
@@ -215,11 +217,13 @@ Once launched, Asky lives in the menu bar:
 | Search Windows / App Menus | `⌃⇧W` (or `sw`) / `menu`; `⇧←` `⇧→` to move windows across displays |
 | Quick Preview | `⌃Space` on a supported file or clipboard item; press again or `Esc` to close |
 | Category Filters / Folder Browsing | `app ` / `file ` / `ql ` / `sc ` · `Tab` on a selected folder |
-| Web Search / Terminal Command | `go keyword`, `yt keyword` / `> pwd` |
+| Web Search / Terminal Command | `go keyword`, `gh keyword` / `> pwd` |
 | Color Picker / Calc History / Display | `co` / `calc` / `prev`, `next`, then `Return` |
 | Action Menu / Settings | `⌘K` / `⌘,` (when focused) |
 
-> Customize triggers anytime in Settings › Commands & Aliases.
+> Customize search and web commands in Settings › Commands & Aliases. Change clipboard filters in Clipboard and the terminal prefix in Terminal.
+
+See the [user guide (Chinese)](https://asky.work/docs) for examples. After configuring a model, press `⌃⇧A` and ask Asky “How do I save my browser and notes windows together as a window layout?”
 
 <details>
 <summary><b>URL Scheme (<code>asky://</code>)</b></summary>

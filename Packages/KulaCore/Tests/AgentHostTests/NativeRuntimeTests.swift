@@ -997,6 +997,22 @@ server.serve_forever()
         #expect(imageCaps.contains("优先维基百科、百度百科"))
     }
 
+    @Test func productHelpRemainsAvailableWithoutGrantingTools() throws {
+        for capabilities: NativePromptCapabilities in [[], .all] {
+            let prompt = NativeAgentPrompt.system(guidance: [], capabilities: capabilities)
+            let start = try #require(prompt.range(of: "<product_information>"))
+            let end = try #require(prompt.range(of: "</product_information>"))
+            let help = prompt[start.upperBound..<end.lowerBound]
+            for entry in ["⌥Space", "⌃⇧W", "⌃⇧C", "⌃⇧A", "指令与别名", "模型配置 › 添加模型",
+                          "多窗口场景", "全局关键词自动展开", "系统权限", "数据与连接 › 数据来源 › 路线时间"] {
+                #expect(help.contains(entry))
+            }
+            #expect(!prompt.contains("路线时间（MapKit）"))
+            #expect(prompt.contains("<maps_and_transit>") == capabilities.contains(.maps))
+            #expect(prompt.contains("maps_routes") == capabilities.contains(.maps))
+        }
+    }
+
     @Test func conditionalCapabilityMountingAndSecurityBlocks() {
         let base = NativeAgentPrompt.system(promptConfig: .default, guidance: [], capabilities: [])
         #expect(base.hasPrefix("<asky_system>\n"))
