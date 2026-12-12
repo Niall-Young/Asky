@@ -223,7 +223,7 @@ final class AppModel {
     var menuSearchHotKeyStatus = ""
     var windowCommandHotKeyErrors: [WindowTilingCommandID: String] = [:]
     var windowRoomHotKeyErrors: [UUID: String] = [:]
-    var pendingWindowRoomCaptureNonce: UInt64 = 0
+    var pendingWindowRoomCapture = false
     @ObservationIgnored var onHotKeyChange: ((UInt32, UInt32) -> Bool)?
     @ObservationIgnored var onWindowSearchHotKeyChange: ((UInt32, UInt32) -> Bool)?
     @ObservationIgnored var onClipboardHotKeyChange: ((UInt32, UInt32) -> Bool)?

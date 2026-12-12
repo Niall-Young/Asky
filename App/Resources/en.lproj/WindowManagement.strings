@@ -2,6 +2,8 @@
 
 "关闭" = "Close";
 "放大窗口" = "Expand Window";
+"搜索场景或应用" = "Search rooms or apps";
+"暂无场景" = "No rooms yet";
 "从当前窗口创建" = "From Open Windows";
 "手动创建" = "Create Manually";
 "启用窗口分屏" = "Enable window tiling";

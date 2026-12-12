@@ -2440,6 +2440,18 @@ enum SettingsRegression {
             navigation.navigate(to: .extensionModule(plugin.module))
             precondition(navigation.selectedTab.plugin == plugin && navigation.extensionPath.isEmpty)
         }
+        precondition(SettingsExtensionRegistry.routeTitle(for: .windowRooms) == L10n.text("多窗口场景"))
+        let room = WindowRoom(name: "Writing")
+        model.preferences.upsertWindowRoom(room)
+        let windowItems = WindowManagementExtensionDescriptor().searchItems(app: model, hubBreadcrumb: "")
+        precondition(windowItems.contains {
+            $0.id == "windows-rooms" && $0.destination == .extensionPath([.module(.windows), .windowRooms])
+        })
+        let roomItem = windowItems.first { $0.id == "win-room-\(room.id.uuidString)" }!
+        navigation.navigate(to: roomItem.destination)
+        precondition(navigation.selectedTab == .windows && navigation.extensionPath == [.windowRooms])
+        precondition(navigation.highlightTargetID == "window-room-\(room.id.uuidString)")
+        model.preferences.removeWindowRoom(id: room.id)
         navigation.navigate(to: .extensionPath([.module(.windows), .windowTilingCommands]))
         precondition(navigation.selectedTab == .windows && navigation.extensionPath == [.windowTilingCommands])
         navigation.selectTab(.backup)

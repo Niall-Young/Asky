@@ -4,50 +4,139 @@ import SwiftUI
 import Theme
 import ToolService
 
-/// Shared Rooms management section embedded in `WindowManagementSettingsView`.
-struct WindowRoomsSection: View {
+struct WindowRoomsSubpage: View {
+    private enum Dialog {
+        case capture
+        case editor(WindowRoom?)
+    }
+
     @Bindable var app: AppModel
-    let enabled: Bool
-    let onCaptureNew: () -> Void
-    let onCreateManual: () -> Void
-    let onEdit: (WindowRoom) -> Void
-    let onRestore: (WindowRoom) -> Void
-    let onDelete: (WindowRoom) -> Void
+    let onBack: () -> Void
+    @State private var query = ""
+    @State private var dialog: Dialog?
+    @FocusState private var searchFocused: Bool
+    @Environment(\.colorScheme) private var scheme
+
+    private var enabled: Bool { app.systemPlugins.active(.windows) }
+
+    private var filteredRooms: [WindowRoom] {
+        let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !term.isEmpty else { return app.preferences.windowRooms }
+        return app.preferences.windowRooms.filter { room in
+            room.name.localizedStandardContains(term)
+                || PinyinMatcher.matches(term, in: room.name)
+                || room.uniqueApplicationNames.contains { $0.localizedStandardContains(term) }
+        }
+    }
 
     var body: some View {
-        Section(L10n.text("多窗口场景")) {
-            ForEach(app.preferences.windowRooms) { room in
-                WindowRoomSettingsRow(
-                    app: app,
-                    room: room,
-                    enabled: enabled,
-                    onRestore: { onRestore(room) },
-                    onEdit: { onEdit(room) },
-                    onDelete: { onDelete(room) }
-                )
-                .settingsHighlightTarget("window-room-\(room.id.uuidString)", router: app.settingsRouter)
+        SettingsPageScaffold {
+            SettingsSubpageHeader(title: L10n.text("多窗口场景"), onBack: onBack)
+        } content: {
+            SettingsForm {
+                SettingsToolbarBar(
+                    query: $query,
+                    focus: $searchFocused,
+                    placeholder: "搜索场景或应用",
+                    placeholderTable: .windowManagement,
+                    searchIdentifier: "window-rooms-search"
+                ) {
+                    HStack(spacing: 8) {
+                        SettingsButton(L10n.text("从当前窗口创建", table: .windowManagement)) {
+                            dialog = .capture
+                        }
+                        .accessibilityIdentifier("window-rooms-capture-button")
+                        SettingsButton(L10n.text("手动创建", table: .windowManagement)) {
+                            dialog = .editor(nil)
+                        }
+                        .accessibilityIdentifier("window-rooms-manual-add-button")
+                    }
+                    .disabled(!enabled)
+                }
+            } content: {
+                let rooms = filteredRooms
+                Section {
+                    if rooms.isEmpty {
+                        Text(app.preferences.windowRooms.isEmpty
+                             ? L10n.text("暂无场景", table: .windowManagement)
+                             : L10n.text("没有匹配的内容"))
+                            .foregroundStyle(ThemeColor.kTextSubtle)
+                    }
+                    ForEach(rooms) { room in
+                        WindowRoomSettingsRow(
+                            app: app,
+                            room: room,
+                            enabled: enabled,
+                            onRestore: { Task { await restoreRoomFromSettings(room) } },
+                            onEdit: { dialog = .editor(room) },
+                            onDelete: { Task { await confirmDeleteRoom(room) } }
+                        )
+                        .settingsHighlightTarget("window-room-\(room.id.uuidString)", router: app.settingsRouter)
+                    }
+                }
+                .disabled(!enabled)
+                .opacity(enabled ? 1 : 0.5)
             }
-
-            SettingsNavigationRow(
-                L10n.text("从当前窗口创建", table: .windowManagement),
-                action: onCaptureNew
-            ) {
-                LauncherFunctionIcon(kind: .windowTiling(WindowRoom.defaultIconSymbol))
-                    .accessibilityHidden(true)
-            }
-            .accessibilityIdentifier("window-rooms-capture-button")
-
-            SettingsNavigationRow(
-                L10n.text("手动创建", table: .windowManagement),
-                action: onCreateManual
-            ) {
-                LauncherFunctionIcon(kind: .windowTiling("pencil"))
-                    .accessibilityHidden(true)
-            }
-            .accessibilityIdentifier("window-rooms-manual-add-button")
         }
-        .disabled(!enabled)
-        .opacity(enabled ? 1 : 0.5)
+        .onChange(of: app.settingsRouter.highlightNonce) { _, _ in query = "" }
+        .onChange(of: app.pendingWindowRoomCapture, initial: true) { _, pending in
+            guard pending else { return }
+            app.pendingWindowRoomCapture = false
+            if enabled { dialog = .capture }
+        }
+        .settingsDialog(isPresented: dialog != nil) {
+            switch dialog {
+            case .capture:
+                WindowRoomCaptureDialog(app: app, onSave: save, close: { dialog = nil })
+            case .editor(let room):
+                WindowRoomEditorDialog(app: app, initial: room, onSave: save, close: { dialog = nil })
+            case nil:
+                EmptyView()
+            }
+        }
+    }
+
+    private func save(_ room: WindowRoom) {
+        app.preferences.upsertWindowRoom(room)
+        dialog = nil
+        query = ""
+        app.settingsToast.showSuccess(
+            String(format: NSLocalizedString("已保存场景「%@」", comment: ""), room.name)
+        )
+    }
+
+    private func restoreRoomFromSettings(_ room: WindowRoom) async {
+        do {
+            let report = try await ToolService.restoreWindowRoom(room, options: app.preferences.windowTilingOptions)
+            let message = WindowRoomHUD.summaryMessage(for: report)
+            if report.hasWarnings {
+                app.settingsToast.show(message, kind: .neutral)
+            } else {
+                app.settingsToast.showSuccess(message)
+            }
+        } catch WindowSearchError.accessibility {
+            PermissionAuthorizationWindow.shared.show(.accessibility, colorScheme: scheme)
+        } catch {
+            app.settingsToast.showError(
+                String(format: NSLocalizedString("无法恢复场景「%@」", comment: ""), room.name)
+            )
+        }
+    }
+
+    private func confirmDeleteRoom(_ room: WindowRoom) async {
+        let alert = AppDialog.make()
+        alert.messageText = String(format: NSLocalizedString("删除场景「%@」？", comment: ""), room.name)
+        alert.informativeText = NSLocalizedString("删除后无法恢复", comment: "")
+        let confirm = alert.addButton(withTitle: NSLocalizedString("删除", comment: ""))
+        confirm.hasDestructiveAction = true
+        confirm.keyEquivalent = "\r"
+        alert.addButton(withTitle: NSLocalizedString("取消", comment: "")).keyEquivalent = "\u{1b}"
+        guard await AppDialog.present(alert) == .alertFirstButtonReturn else { return }
+        app.preferences.removeWindowRoom(id: room.id)
+        app.windowRoomHotKeyErrors.removeValue(forKey: room.id)
+        app.settingsToast.showSuccess(
+            String(format: NSLocalizedString("已删除场景「%@」", comment: ""), room.name)
+        )
     }
 }
 
@@ -101,27 +190,19 @@ private struct WindowRoomSettingsRow: View {
                     }
                 )
 
-                SettingsButton(L10n.text("清除")) {
-                    app.shortcutCoordinator.clearWindowRoomHotKey(room.id)
-                }
-                .disabled(room.hotKey == nil)
-                .help(L10n.text("清除快捷键", table: .windowManagement))
-                .accessibilityLabel(L10n.text("清除快捷键", table: .windowManagement))
+                SettingsButton(NSLocalizedString("恢复", comment: ""), action: onRestore)
+                    .disabled(!enabled || room.items.isEmpty)
 
-                SettingsButton(NSLocalizedString("恢复", comment: "")) {
-                    onRestore()
-                }
-                .disabled(!enabled || room.items.isEmpty)
-
-                SettingsButton(NSLocalizedString("编辑", comment: "")) {
-                    onEdit()
-                }
-
-                SettingsIconButton(systemImage: "trash") {
-                    onDelete()
-                }
-                .help(NSLocalizedString("删除场景", comment: ""))
-                .accessibilityLabel(NSLocalizedString("删除场景", comment: ""))
+                SettingsMoreMenu(items: [
+                    .action(L10n.text("编辑"), onEdit),
+                    .action(L10n.text("清除快捷键", table: .windowManagement), disabled: room.hotKey == nil) {
+                        app.shortcutCoordinator.clearWindowRoomHotKey(room.id)
+                    },
+                    .divider,
+                    .action(NSLocalizedString("删除场景", comment: ""), destructive: true, onDelete),
+                ])
+                .accessibilityLabel(L10n.text("更多操作") + " " + room.name)
+                .help(L10n.text("更多操作"))
             }
 
             if let registrationError, !registrationError.isEmpty {

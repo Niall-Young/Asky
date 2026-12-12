@@ -9,10 +9,6 @@ struct WindowManagementSettingsView: View {
     @Bindable var app: AppModel
     @State private var chosenPreset = ""
     @State private var accessibilityState: PermissionState?
-    @State private var captureDialogPresented = false
-    @State private var editorDialogPresented = false
-    @State private var editingRoom: WindowRoom?
-    @State private var lastHandledCaptureNonce: UInt64 = 0
     @Environment(\.colorScheme) private var scheme
 
     private var enabled: Bool { app.systemPlugins.active(.windows) }
@@ -52,25 +48,19 @@ struct WindowManagementSettingsView: View {
                     .opacity(enabled ? 1 : 0.5)
                 }
 
-                WindowRoomsSection(
-                    app: app,
-                    enabled: enabled,
-                    onCaptureNew: { captureDialogPresented = true },
-                    onCreateManual: {
-                        editingRoom = nil
-                        editorDialogPresented = true
-                    },
-                    onEdit: { room in
-                        editingRoom = room
-                        editorDialogPresented = true
-                    },
-                    onRestore: { room in
-                        Task { await restoreRoomFromSettings(room) }
-                    },
-                    onDelete: { room in
-                        Task { await confirmDeleteRoom(room) }
+                Section {
+                    SettingsNavigationRow(
+                        L10n.text("多窗口场景"),
+                        value: L10n.format("%d 项", app.preferences.windowRooms.count),
+                        action: { app.settingsRouter.extensionPath.append(.windowRooms) }
+                    ) {
+                        LauncherFunctionIcon(kind: .windowTiling(WindowRoom.defaultIconSymbol))
+                            .accessibilityHidden(true)
                     }
-                )
+                    .accessibilityIdentifier("window-management-rooms-entry")
+                }
+                .disabled(!enabled)
+                .opacity(enabled ? 1 : 0.5)
 
                 Section(L10n.text("分屏指令与快捷键", table: .windowManagement)) {
                     SettingsNavigationRow(
@@ -146,40 +136,9 @@ struct WindowManagementSettingsView: View {
                 .opacity(enabled ? 1 : 0.5)
             }
         }
-        .settingsDialog(isPresented: captureDialogPresented) {
-            WindowRoomCaptureDialog(
-                app: app,
-                onSave: { room in
-                    app.preferences.upsertWindowRoom(room)
-                    captureDialogPresented = false
-                    app.settingsToast.showSuccess(
-                        String(format: NSLocalizedString("已保存场景「%@」", comment: ""), room.name)
-                    )
-                },
-                close: { captureDialogPresented = false }
-            )
-        }
-        .settingsDialog(isPresented: editorDialogPresented) {
-            WindowRoomEditorDialog(
-                app: app,
-                initial: editingRoom,
-                onSave: { room in
-                    app.preferences.upsertWindowRoom(room)
-                    editorDialogPresented = false
-                    app.settingsToast.showSuccess(
-                        String(format: NSLocalizedString("已保存场景「%@」", comment: ""), room.name)
-                    )
-                },
-                close: { editorDialogPresented = false }
-            )
-        }
         .task {
             if let current = matchingPreset { chosenPreset = current.rawValue }
             await refreshAccessibility()
-            consumePendingCaptureIfNeeded()
-        }
-        .onChange(of: app.pendingWindowRoomCaptureNonce) { _, _ in
-            consumePendingCaptureIfNeeded()
         }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             Task { await refreshAccessibility() }
@@ -187,49 +146,6 @@ struct WindowManagementSettingsView: View {
         .onReceive(NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification)) { _ in
             Task { await refreshAccessibility() }
         }
-    }
-
-    private func consumePendingCaptureIfNeeded() {
-        let nonce = app.pendingWindowRoomCaptureNonce
-        guard nonce != 0, nonce != lastHandledCaptureNonce else { return }
-        lastHandledCaptureNonce = nonce
-        if enabled {
-            captureDialogPresented = true
-        }
-    }
-
-    private func restoreRoomFromSettings(_ room: WindowRoom) async {
-        do {
-            let report = try await ToolService.restoreWindowRoom(room, options: app.preferences.windowTilingOptions)
-            let message = WindowRoomHUD.summaryMessage(for: report)
-            if report.hasWarnings {
-                app.settingsToast.show(message, kind: .neutral)
-            } else {
-                app.settingsToast.showSuccess(message)
-            }
-        } catch WindowSearchError.accessibility {
-            PermissionAuthorizationWindow.shared.show(.accessibility, colorScheme: scheme)
-        } catch {
-            app.settingsToast.showError(
-                String(format: NSLocalizedString("无法恢复场景「%@」", comment: ""), room.name)
-            )
-        }
-    }
-
-    private func confirmDeleteRoom(_ room: WindowRoom) async {
-        let alert = AppDialog.make()
-        alert.messageText = String(format: NSLocalizedString("删除场景「%@」？", comment: ""), room.name)
-        alert.informativeText = NSLocalizedString("删除后无法恢复", comment: "")
-        let confirm = alert.addButton(withTitle: NSLocalizedString("删除", comment: ""))
-        confirm.hasDestructiveAction = true
-        confirm.keyEquivalent = "\r"
-        alert.addButton(withTitle: NSLocalizedString("取消", comment: "")).keyEquivalent = "\u{1b}"
-        guard await AppDialog.present(alert) == .alertFirstButtonReturn else { return }
-        app.preferences.removeWindowRoom(id: room.id)
-        app.windowRoomHotKeyErrors.removeValue(forKey: room.id)
-        app.settingsToast.showSuccess(
-            String(format: NSLocalizedString("已删除场景「%@」", comment: ""), room.name)
-        )
     }
 
     private func refreshAccessibility() async {
@@ -485,7 +401,7 @@ struct WindowManagementExtensionDescriptor: SettingsExtensionDescriptor {
                 breadcrumb: crumb,
                 iconAsset: iconAsset,
                 keywords: ["场景", "工作区", "布局", "多窗口", "room", "rooms", "workspace", "layout", "scene"],
-                destination: .extensionModule(.windows)
+                destination: .extensionPath([.module(.windows), .windowRooms])
             ),
             SettingsSearchItem(
                 id: "windows-commands",
@@ -517,18 +433,25 @@ struct WindowManagementExtensionDescriptor: SettingsExtensionDescriptor {
                 breadcrumb: "\(crumb) › \(L10n.text("多窗口场景"))",
                 iconAsset: iconAsset,
                 keywords: ([shortcut, "room", "场景", "工作区"] + room.uniqueApplicationNames).filter { !$0.isEmpty },
-                destination: .extensionModule(.windows, highlightID: "window-room-\(room.id.uuidString)")
+                destination: .extensionPath([.module(.windows), .windowRooms], highlightID: "window-room-\(room.id.uuidString)")
             ))
         }
         return items
     }
 
     func makeSubpageView(for route: SettingsExtensionRoute, app: AppModel, onBack: @escaping () -> Void) -> AnyView? {
-        guard route == .windowTilingCommands else { return nil }
-        return AnyView(WindowTilingCommandsSubpage(app: app, onBack: onBack))
+        switch route {
+        case .windowRooms: AnyView(WindowRoomsSubpage(app: app, onBack: onBack))
+        case .windowTilingCommands: AnyView(WindowTilingCommandsSubpage(app: app, onBack: onBack))
+        default: nil
+        }
     }
 
     func subpageTitle(for route: SettingsExtensionRoute) -> String? {
-        route == .windowTilingCommands ? L10n.text("分屏指令与快捷键", table: .windowManagement) : nil
+        switch route {
+        case .windowRooms: L10n.text("多窗口场景")
+        case .windowTilingCommands: L10n.text("分屏指令与快捷键", table: .windowManagement)
+        default: nil
+        }
     }
 }

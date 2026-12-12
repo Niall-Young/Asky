@@ -373,8 +373,8 @@ extension LauncherModel {
     func executeWindowRoomCapture() {
         guard app.systemPlugins.active(.windows) else { return }
         onHide()
-        app.pendingWindowRoomCaptureNonce &+= 1
-        app.openSettings(.extensionModule(.windows))
+        app.pendingWindowRoomCapture = true
+        app.openSettings(.extensionPath([.module(.windows), .windowRooms]))
     }
 
     func executeWindowCommand(_ r: SearchResult) {

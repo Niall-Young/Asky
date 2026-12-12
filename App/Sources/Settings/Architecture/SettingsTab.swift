@@ -151,6 +151,7 @@ enum SettingsExtensionRoute: Hashable {
     case searchIncludedFolders
     case searchExcludedDirectories
     case clipboardExcludedApps
+    case windowRooms
     case windowTilingCommands
 }
 
