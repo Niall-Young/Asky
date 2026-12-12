@@ -1717,7 +1717,7 @@ final class ChatShareWindowController: NSWindowController, NSWindowDelegate {
 
     private func makeWindow() -> NSWindow {
         let window = ChatShareWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 448, height: 516),
+            contentRect: NSRect(x: 0, y: 0, width: ChatSharePreviewSheet.modalWidth, height: ChatSharePreviewSheet.modalHeight),
             styleMask: [.borderless, .fullSizeContentView],
             backing: .buffered,
             defer: false
@@ -1822,8 +1822,8 @@ private final class ChatShareWindow: NSWindow {
 }
 
 private struct ChatSharePreviewSheet: View {
-    private static let modalWidth: CGFloat = 448
-    private static let modalHeight: CGFloat = 516
+    static let modalWidth: CGFloat = WindowMetrics.glassWindowWidth
+    static let modalHeight: CGFloat = 516
     private static let cardHorizontalInset: CGFloat = 24
     private static let maxCardHeight: CGFloat = 310
     private static let bottomFadeHeight: CGFloat = 78

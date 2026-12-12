@@ -174,7 +174,8 @@ public struct TextStyle: Sendable, Hashable {
 }
 
 public enum WindowMetrics {
-    public static let launcherWidth: Double = 640
+    public static let glassWindowWidth: Double = 750
+    public static let launcherWidth = glassWindowWidth
     public static let agentWidth: Double = 560
     public static let agentInitialSize = (width: agentWidth, height: 680.0)
     public static let agentMinSize = agentInitialSize

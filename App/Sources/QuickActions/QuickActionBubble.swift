@@ -112,7 +112,7 @@ struct QuickActionBubble: View {
         }
         .padding(.horizontal, 18)
         .padding(.top, 12).padding(.bottom, 14)
-        .frame(width: 500)
+        .frame(width: WindowMetrics.glassWindowWidth)
         .fixedSize(horizontal: false, vertical: true)
     }
 

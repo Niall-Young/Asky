@@ -6995,8 +6995,8 @@ enum AgentReplyRegression {
                let surface = shareWindow.contentView {
                 precondition(abs(shareWindow.alphaValue - 1) < 0.01,
                              "Expected share window entrance to settle at alpha 1, got \(shareWindow.alphaValue)")
-                precondition(shareWindow.frame.size == NSSize(width: 448, height: 516),
-                             "Expected share window size 448x516, got \(shareWindow.frame.size)")
+                precondition(shareWindow.frame.size == NSSize(width: 750, height: 516),
+                             "Expected share window size 750x516, got \(shareWindow.frame.size)")
                 if let expectedOrigin = settledOrigin {
                     precondition(abs(shareWindow.frame.origin.y - expectedOrigin.y) < 0.5,
                                  "Expected reopened share window origin to remain stable, got \(shareWindow.frame.origin) vs \(expectedOrigin)")

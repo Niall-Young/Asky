@@ -1263,8 +1263,8 @@ enum LauncherWindowRegression {
         try await Task.sleep(for: .milliseconds(80))
         try require(!NSApp.windows.contains { $0 is SurfacePanel && $0.isVisible },
                     "inline controls must not create separate visible surface windows")
-        try require(abs(panel.frame.width - 640) <= 1 && abs(panel.frame.height - 52) <= 1,
-                    "empty launcher must be a single 640 × 52 pt shell")
+        try require(abs(panel.frame.width - 750) <= 1 && abs(panel.frame.height - 52) <= 1,
+                    "empty launcher must be a single 750 × 52 pt shell")
         try require(panel.hasShadow, "shell must retain its native shadow")
         let capture = Process()
         capture.executableURL = URL(filePath: "/usr/sbin/screencapture")
@@ -1325,7 +1325,7 @@ enum LauncherWindowRegression {
             try await Task.sleep(for: .milliseconds(650))
             try require(!NSApp.windows.contains { $0 is SurfacePanel && $0.isVisible },
                         "reopen cycle \(cycle) must not create accessory windows")
-            try require(panel.frame.size == NSSize(width: 640, height: 52) && panel.hasShadow,
+            try require(panel.frame.size == NSSize(width: 750, height: 52) && panel.hasShadow,
                         "reopening must preserve the single shell geometry and shadow")
             controller.hide()
         }
@@ -2452,7 +2452,7 @@ enum LauncherWindowRegression {
         let baseline = panel.frame
         let screen = NSScreen.screens.first { $0.frame.contains(NSEvent.mouseLocation) } ?? NSScreen.main
         if let visibleFrame = screen?.visibleFrame {
-            try require(abs(baseline.width - 640) <= 1, "expanded launcher must be 640 pt wide")
+            try require(abs(baseline.width - 750) <= 1, "expanded launcher must be 750 pt wide")
             let expectedTop = (visibleFrame.maxY - visibleFrame.height * LauncherLayout.topInsetFraction).rounded()
             try require(abs(baseline.maxY - expectedTop) <= 1, "launcher must open at the unified screen anchor")
             let availableHeight = floor(visibleFrame.height * (1 - LauncherLayout.topInsetFraction) - LauncherLayout.bottomClearance)

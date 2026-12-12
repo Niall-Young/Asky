@@ -107,7 +107,7 @@ final class CalendarEditorEntranceState {
 
 @MainActor
 enum MessageCalendarEditor {
-    static let windowSize = NSSize(width: 460, height: 580)
+    static let windowSize = NSSize(width: WindowMetrics.glassWindowWidth, height: 580)
     static let cornerRadius: CGFloat = 24
 
     static func present(_ draft: MessageCalendarDraft, calendars: [MessageCalendarChoice], source: String,

@@ -214,6 +214,10 @@ enum ClipboardRegression {
                 try await Task.sleep(for: .milliseconds(400))
                 @MainActor func panel() -> NSWindow { application.windows.first { $0.title == "剪贴板历史" }! }
                 @MainActor func shellFrame() -> NSRect { panel().frame }
+                if let screen = panel().screen {
+                    precondition(shellFrame().width == min(750, screen.visibleFrame.width - 32),
+                                 "Clipboard must open at 750 pt within the available screen width")
+                }
                 @MainActor func snapshot(_ window: NSWindow, _ name: String) throws {
                     if CommandLine.arguments.contains("--video-preview") || name.hasPrefix("layout-actions-") {
                         // AVPlayer renders in a composited layer, absent from cacheDisplay bitmaps.

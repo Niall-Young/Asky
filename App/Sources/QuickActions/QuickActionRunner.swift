@@ -231,7 +231,7 @@ final class QuickActionRunner {
         panel.animationBehavior = .none
         panel.collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary, .transient]
         let content = QuickActionContent(runner: self)
-        let size = SurfacePanel.fittingSize(of: content, maxWidth: 520)
+        let size = SurfacePanel.fittingSize(of: content, maxWidth: WindowMetrics.glassWindowWidth)
         panel.setSurface(content, size: size, cornerRadius: QuickActionBubble.radius)
         self.panel = panel
         resize(to: size)

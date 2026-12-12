@@ -329,7 +329,7 @@ final class ContentPreviewWindow: NSWindowController, NSWindowDelegate {
         return ext == "html" || ext == "htm"
     }
 
-    private static let frame = NSRect(x: 0, y: 0, width: 680, height: 560)
+    private static let frame = NSRect(x: 0, y: 0, width: WindowMetrics.glassWindowWidth, height: 560)
     private static let style: NSWindow.StyleMask = [.borderless, .resizable, .fullSizeContentView]
 
     /// AppKit's own zoom fills the screen's visible frame exactly, with no inset and the

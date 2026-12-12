@@ -162,12 +162,13 @@ enum QuickActionsRegression {
                                            result: result, message: message, running: running, keyboard: keys,
                                            changes: changes, comparing: changes != nil,
                                            focused: name == "long" ? .quickCopy : nil)
-            let size = SurfacePanel.fittingSize(of: bubble, maxWidth: 520)
-            precondition(size.width <= 520 && size.height >= 40 && size.height < 320)
+            let size = SurfacePanel.fittingSize(of: bubble, maxWidth: 750)
+            precondition(size.width <= 750 && size.height >= 40 && size.height < 320)
+            if !result.isEmpty { precondition(size.width == 750) }
             if name == "loading" { precondition((60...61).contains(size.width) && size.height == 40) }
             if name == "empty" {
                 let text = Text(message).font(.system(size: 13)).fixedSize()
-                let textSize = SurfacePanel.fittingSize(of: text, maxWidth: 520)
+                let textSize = SurfacePanel.fittingSize(of: text, maxWidth: 750)
                 precondition(size.width == textSize.width + 32 && size.height == 40)
             }
             if name == "short" { precondition(size.height < 140) }
