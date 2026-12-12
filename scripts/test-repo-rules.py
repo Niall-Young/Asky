@@ -71,13 +71,25 @@ class RepoRulesTests(unittest.TestCase):
             errs = rules.check_launcher_icon_invariants(root)
             self.assertEqual(len(errs), 2)
 
+    def test_e5_rejects_fully_saturated_quit_icon(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            func = root / 'App/Sources/LauncherFunctionIcon.swift'
+            func.parent.mkdir(parents=True)
+            func.write_text(
+                'enum ToolIconPalette { static let red = Color(.sRGB, red: 1, green: 0, blue: 0, opacity: 1) }\n',
+                encoding='utf-8',
+            )
+            errs = rules.check_launcher_icon_invariants(root)
+            self.assertTrue(any('ToolIconPalette.red' in e for e in errs))
+
     def test_e5_plugin_icons_must_use_mingcute(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             func = root / 'App/Sources/LauncherFunctionIcon.swift'
             func.parent.mkdir(parents=True)
             func.write_text(
-                'enum ToolIconPalette { static let red = Color(.sRGB, red: 1, green: 0, blue: 0, opacity: 1) }\n'
+                'enum ToolIconPalette { static let red = Color(.sRGB, red: 226 / 255, green: 72 / 255, blue: 72 / 255, opacity: 1) }\n'
                 'let bad = Image(systemName: "moon.stars")\n',
                 encoding='utf-8',
             )

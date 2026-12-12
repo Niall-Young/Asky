@@ -3,15 +3,15 @@ import ToolService
 
 /// The only background colors allowed for built-in tool tiles.
 enum ToolIconPalette {
-    static let red = Color(.sRGB, red: 1, green: 0, blue: 0, opacity: 1)
-    static let orange = Color(.sRGB, red: 1, green: 154 / 255, blue: 2 / 255, opacity: 1)
-    static let cyan = Color(.sRGB, red: 0, green: 145 / 255, blue: 1, opacity: 1)
-    static let blue = Color(.sRGB, red: 45 / 255, green: 104 / 255, blue: 1, opacity: 1)
-    static let green = Color(.sRGB, red: 40 / 255, green: 167 / 255, blue: 69 / 255, opacity: 1)
-    static let teal = Color(.sRGB, red: 0, green: 158 / 255, blue: 154 / 255, opacity: 1)
-    static let pink = Color(.sRGB, red: 227 / 255, green: 79 / 255, blue: 140 / 255, opacity: 1)
-    static let indigo = Color(.sRGB, red: 88 / 255, green: 86 / 255, blue: 214 / 255, opacity: 1)
-    static let purple = Color(.sRGB, red: 125 / 255, green: 64 / 255, blue: 1, opacity: 1)
+    static let red = Color(.sRGB, red: 226 / 255, green: 72 / 255, blue: 72 / 255, opacity: 1)
+    static let orange = Color(.sRGB, red: 203 / 255, green: 147 / 255, blue: 66 / 255, opacity: 1)
+    static let cyan = Color(.sRGB, red: 67 / 255, green: 149 / 255, blue: 211 / 255, opacity: 1)
+    static let blue = Color(.sRGB, red: 84 / 255, green: 114 / 255, blue: 191 / 255, opacity: 1)
+    static let green = Color(.sRGB, red: 77 / 255, green: 160 / 255, blue: 96 / 255, opacity: 1)
+    static let teal = Color(.sRGB, red: 50 / 255, green: 156 / 255, blue: 153 / 255, opacity: 1)
+    static let pink = Color(.sRGB, red: 193 / 255, green: 107 / 255, blue: 142 / 255, opacity: 1)
+    static let indigo = Color(.sRGB, red: 97 / 255, green: 96 / 255, blue: 162 / 255, opacity: 1)
+    static let purple = Color(.sRGB, red: 122 / 255, green: 91 / 255, blue: 186 / 255, opacity: 1)
 }
 
 /// Built-in tools share a white MingCute glyph and a solid, circular-cornered tile.

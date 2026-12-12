@@ -171,8 +171,8 @@ def check_launcher_icon_invariants(root: Path) -> list[str]:
         func_src = func_path.read_text(encoding='utf-8')
         if '.continuous' in func_src:
             errors.append('App/Sources/LauncherFunctionIcon.swift: must not use .continuous superellipse')
-        if not re.search(r'static\s+let\s+red\s*=\s*Color\(\.sRGB,\s*red:\s*1,\s*green:\s*0,\s*blue:\s*0,\s*opacity:\s*1\)', func_src):
-            errors.append('App/Sources/LauncherFunctionIcon.swift: ToolIconPalette.red must stay #FF0000')
+        if not re.search(r'static\s+let\s+red\s*=\s*Color\(\.sRGB,\s*red:\s*226\s*/\s*255,\s*green:\s*72\s*/\s*255,\s*blue:\s*72\s*/\s*255,\s*opacity:\s*1\)', func_src):
+            errors.append('App/Sources/LauncherFunctionIcon.swift: ToolIconPalette.red must stay #E24848')
         if re.search(r'\bImage\(\s*systemName\s*:', strip_swift_line_comments(func_src)):
             errors.append('App/Sources/LauncherFunctionIcon.swift: must use MingCute icons, not Image(systemName:)')
     ext_dir = root / 'App/Sources/Settings/Pages/Extensions'
