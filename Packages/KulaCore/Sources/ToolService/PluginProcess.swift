@@ -277,7 +277,15 @@ enum PluginProcess {
     static func command(_ executable: String, _ arguments: [String], cwd: URL? = nil, seconds: Double = 60) async throws -> PluginCommandResult {
         let control = PluginProcessControl()
         return try await withTaskCancellationHandler {
-            try await Task.detached { try commandSync(executable, arguments, cwd: cwd, seconds: seconds, control: control) }.value
+            // Pipe drains and waitUntilExit block. Keep the cooperative executor available
+            // for cancellation and timeouts while ZIP installs or other commands run.
+            try await withCheckedThrowingContinuation { continuation in
+                DispatchQueue.global(qos: .utility).async {
+                    continuation.resume(with: Result {
+                        try commandSync(executable, arguments, cwd: cwd, seconds: seconds, control: control)
+                    })
+                }
+            }
         } onCancel: { control.cancel() }
     }
 }

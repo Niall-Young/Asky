@@ -10,8 +10,49 @@ private enum PluginSettingsRegression {
         if !value { throw NSError(domain: "PluginSettings", code: 1, userInfo: [NSLocalizedDescriptionKey: message]) }
     }
     static func descendants(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(descendants) }
-    static func switches(_ window: NSWindow) -> [NSSwitch] {
-        descendants(window.contentView!).compactMap { $0 as? NSSwitch }
+    /// Settings uses SwiftUI controls. Exercise their accessible actions and values
+    /// instead of assuming an NSSwitch or NSButton exists in the AppKit view tree.
+    struct Control {
+        let element: NSObject
+        func attribute(_ selector: Selector) -> AnyObject? {
+            guard element.responds(to: selector) else { return nil }
+            return element.perform(selector)?.takeUnretainedValue()
+        }
+        var id: String { attribute(#selector(NSAccessibilityProtocol.accessibilityIdentifier)) as? String ?? "" }
+        var title: String {
+            attribute(#selector(NSAccessibilityProtocol.accessibilityLabel)) as? String
+                ?? attribute(#selector(NSAccessibilityProtocol.accessibilityTitle)) as? String ?? ""
+        }
+        var state: NSControl.StateValue {
+            guard let value = attribute(#selector(NSAccessibilityProtocol.accessibilityValue)) as? NSNumber else { return .mixed }
+            return value.boolValue ? .on : .off
+        }
+        func performClick() { _ = element.perform(#selector(NSAccessibilityProtocol.accessibilityPerformPress)) }
+    }
+
+    static func controls(_ window: NSWindow) -> [Control] {
+        var seen = Set<ObjectIdentifier>()
+        var result = [Control]()
+        func walk(_ node: AnyObject) {
+            guard seen.insert(ObjectIdentifier(node)).inserted else { return }
+            if let element = node as? NSObject {
+                let control = Control(element: element)
+                let role = control.attribute(#selector(NSAccessibilityProtocol.accessibilityRole)) as? String
+                if role == NSAccessibility.Role.button.rawValue || control.id.hasPrefix("plugin-enabled-") {
+                    result.append(control)
+                }
+                if let children = control.attribute(#selector(NSAccessibilityProtocol.accessibilityChildren)) as? [AnyObject] {
+                    for child in children { walk(child) }
+                }
+            }
+            if let view = node as? NSView { view.subviews.forEach { walk($0) } }
+        }
+        walk(window.contentView!)
+        return result
+    }
+
+    static func switches(_ window: NSWindow) -> [Control] {
+        controls(window).filter { $0.id.hasPrefix("plugin-enabled-") }
     }
     static func until(line: Int = #line, _ condition: () -> Bool) async throws {
         for _ in 0..<100 {
@@ -37,6 +78,11 @@ private enum PluginSettingsRegression {
         defer { if let monitor { NSEvent.removeMonitor(monitor) } }
         Task { @MainActor in
             do {
+                if CommandLine.arguments.contains("--system-plugins-live") {
+                    try await checkSystemPlugins()
+                    print("Official system plugin GitHub install, activation, restart and uninstall passed")
+                    exit(0)
+                }
                 try await check()
                 print("Plugin settings tabs, mixed capabilities, shared enablement, global search, empty state and native snapshots passed")
                 exit(0)
@@ -47,7 +93,90 @@ private enum PluginSettingsRegression {
         }
         NSApp.run()
     }
+    /// Explicit network test, using a disposable store. Never executes a system action or an AI request.
+    static func checkSystemPlugins() async throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: "Asky-system-plugins-\(UUID())")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let app = try AppModel(root: root)
+        let launcher = LauncherModel(app: app, searchProviders: [])
+        app.upsertSnippet(Snippet(name: "Signature", content: "{date}", keyword: ";sig"))
+        app.preferences.windowManagementEnabled = true
+        app.preferences.quickActionsEnabled = true
+        app.preferences.systemActionsEnabled = true
+        func captureCatalog(_ suffix: String) async throws {
+            guard CommandLine.arguments.contains("--snapshots") else { return }
+            app.settingsRouter.selectTab(.extensions)
+            let window = SettingsWindow.make(app: app)
+            window.isReleasedWhenClosed = false
+            window.makeKeyAndOrderFront(nil)
+            defer { window.close() }
+            try await Task.sleep(for: .milliseconds(500))
+            func snapshot(_ name: String) async throws {
+                try await Task.sleep(for: .milliseconds(600))
+                window.contentView?.layoutSubtreeIfNeeded()
+                let capture = Process()
+                capture.executableURL = URL(filePath: "/usr/sbin/screencapture")
+                capture.arguments = ["-x", "-l", String(window.windowNumber), "build/system-plugins-\(suffix)-\(name).png"]
+                try capture.run()
+                capture.waitUntilExit()
+                try require(capture.terminationStatus == 0, "failed to capture plugin catalog")
+            }
+            try await snapshot("hub")
+            app.settingsRouter.navigate(to: .extensionModule(.plugins))
+            try await snapshot("ai")
+            guard let tabs = descendants(window.contentView!).compactMap({ $0 as? SettingsSolidSegmentedControlView })
+                .first(where: { $0.accessibilityIdentifier() == "plugin-tabs" }) else {
+                throw NSError(domain: "PluginSettings", code: 3, userInfo: [NSLocalizedDescriptionKey: "Missing plugin tabs"])
+            }
+            tabs.selectSegment(1)
+            try await snapshot("function")
+        }
+        try await captureCatalog("new")
+        func verify(active: Bool) throws {
+            try require(app.isSearchCommandEnabled("snippets") == active, "sn command mismatch")
+            try require(app.isSearchCommandEnabled("quickActions") == active, "qa command mismatch")
+            try require(!launcher.matchSystemActions(for: "锁屏").isEmpty == active, "system action mismatch")
+            try require(!launcher.matchWindowCommandsAndRooms(for: "left", pinyinQuery: nil).isEmpty == active, "window action mismatch")
+            let matches = SnippetsLauncherDomain().rootSearchResults(for: ";sig", pinyinQuery: nil, in: launcher)
+            try require(!matches.isEmpty == active, "snippet lookup mismatch")
+        }
+        try verify(active: false)
+        for plugin in SystemPlugin.allCases {
+            try require(!SettingsExtensionRegistry.builtIn.contains { $0.id == plugin.module }, "duplicate built-in entry")
+            try await app.tools.plugins.install(repository: plugin.repository)
+            try await until { app.systemPlugins.installed(plugin) }
+            try require(!app.systemPlugins.active(plugin), "install must remain disabled")
+            print("Installed \(plugin.repository)")
+        }
+        try verify(active: false)
+        for plugin in SystemPlugin.allCases {
+            app.pluginBinding(plugin).wrappedValue = true
+            try await until { app.systemPlugins.active(plugin) }
+        }
+        try verify(active: true)
+        try require(app.resolvedQuickActions.count == 5, "quick action templates missing")
+        try require(app.systemPlugins.windows?.menu.count == 7, "missing window menu")
+        try require(launcher.matchSystemActions(for: "sys").count == 26, "incomplete system actions")
+        try require(app.systemPlugins.snippets?.formats["date"] == "yyyy-MM-dd", "missing date format")
+        try await captureCatalog("active")
+        let reopened = try AppModel(root: root)
+        try require(SystemPlugin.allCases.allSatisfy { reopened.systemPlugins.active($0) }, "activation lost after restart")
+        for plugin in SystemPlugin.allCases {
+            await app.tools.plugins.setEnabled(plugin.id, false)
+            try await until { !app.systemPlugins.active(plugin) }
+        }
+        try verify(active: false)
+        for plugin in SystemPlugin.allCases {
+            try await app.tools.plugins.uninstall(plugin.id)
+            try await until { !app.systemPlugins.installed(plugin) }
+        }
+        try verify(active: false)
+        try require(app.snippets.first?.keyword == ";sig", "uninstall deleted user data")
+    }
+
     static func check() async throws {
+        AXUIElementSetAttributeValue(AXUIElementCreateApplication(getpid()),
+                                     "AXEnhancedUserInterface" as CFString, kCFBooleanTrue)
         let root = FileManager.default.temporaryDirectory.appending(path: "Asky-plugin-settings-\(UUID())")
         defer { try? FileManager.default.removeItem(at: root) }
         let store = try LocalStore(root: root)
@@ -102,8 +231,7 @@ private enum PluginSettingsRegression {
             try capture("function-" + appearance)
         }
         let toggle = switches(window).first { $0.state == .off }!
-        toggle.state = .on
-        NSApp.sendAction(toggle.action!, to: toggle.target, from: toggle)
+        toggle.performClick()
         for _ in 0..<100 {
             if await app.tools.plugins.installed().first(where: { $0.id == "hybrid" })?.enabled == true { break }
             try await Task.sleep(for: .milliseconds(30))
@@ -134,13 +262,13 @@ private enum PluginSettingsRegression {
         try await until { switches(window).count == 2 }
         try require(tabs.selectedIndex == 0 && switches(window).count == 2,
                     "clearing search must restore the selected tab")
-        let buttons = descendants(window.contentView!).compactMap { $0 as? NSButton }
-        try require(buttons.filter { $0.title == NSLocalizedString("安装", comment: "") }.count == 2,
+        let buttons = controls(window)
+        try require(buttons.filter { $0.title == NSLocalizedString("安装", comment: "") }.count == 3,
                     "AI catalog must offer one install button per uninstalled official plugin")
         guard let add = buttons.first(where: { $0.title == PluginSettingsCategory.ai.addTitle }) else {
             throw NSError(domain: "PluginSettings", code: 4, userInfo: [NSLocalizedDescriptionKey: "Missing add AI plugin button"])
         }
-        add.performClick(nil)
+        add.performClick()
         // SwiftUI renders a styled prompt as an attributed placeholder, not `placeholderString`.
         let repositoryField = { descendants(window.contentView!).compactMap { $0 as? NSTextField }.first {
             ($0.placeholderString ?? $0.placeholderAttributedString?.string)
@@ -246,7 +374,7 @@ private enum PluginSettingsRegression {
         try require(window.contentView?.subviews.contains(where: { $0 is SettingsDialogOverlay }) == false,
                     "cancel must remove the full-window blocker")
         try require(search.currentEditor() != nil, "cancel must restore the previous search focus")
-        add.performClick(nil)
+        controls(window).first { $0.id == "plugin-add" }?.performClick()
         try await until { repositoryField()?.currentEditor() != nil }
         let escape = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
                                      windowNumber: window.windowNumber, context: nil, characters: "\u{1b}",
@@ -276,12 +404,10 @@ private enum PluginSettingsRegression {
         configurationWindow.close()
         window.makeKeyAndOrderFront(nil)
         app.settingsTab = SettingsPage.aliases.rawValue
-        try await until { descendants(window.contentView!).compactMap { $0 as? NSButton }.contains {
+        try await until { controls(window).contains {
             $0.title == NSLocalizedString("添加别名", comment: "")
         } }
-        descendants(window.contentView!).compactMap { $0 as? NSButton }.first {
-            $0.title == NSLocalizedString("添加别名", comment: "")
-        }?.performClick(nil)
+        controls(window).first { $0.title == NSLocalizedString("添加别名", comment: "") }?.performClick()
         try await until { window.contentView?.subviews.contains(where: { $0 is SettingsDialogOverlay }) == true }
         let aliasOverlay = window.contentView!.subviews.compactMap { $0 as? SettingsDialogOverlay }.first!
         window.contentView?.layoutSubtreeIfNeeded()
@@ -307,8 +433,8 @@ private enum PluginSettingsRegression {
         mergedWindow.isReleasedWhenClosed = false
         mergedWindow.makeKeyAndOrderFront(nil)
         try await until { switches(mergedWindow).count == 2 }
-        let mergedButtons = descendants(mergedWindow.contentView!).compactMap { $0 as? NSButton }
-        try require(mergedButtons.filter { $0.title == NSLocalizedString("安装", comment: "") }.count == 1,
+        let mergedButtons = controls(mergedWindow)
+        try require(mergedButtons.filter { $0.title == NSLocalizedString("安装", comment: "") }.count == 2,
                     "installed official plugin must replace its catalog install button")
         try capture("official-installed", in: mergedWindow)
         mergedWindow.close()
@@ -326,8 +452,11 @@ private enum PluginSettingsRegression {
         }
         emptyTabs.selectSegment(1)
         try await until { switches(emptyWindow).isEmpty }
-        try capture("function-empty", in: emptyWindow)
-        try require(descendants(emptyWindow.contentView!).compactMap { $0 as? NSButton }.filter { $0.title == PluginSettingsCategory.function.addTitle }.count == 1,
+        try require(controls(emptyWindow).filter {
+            $0.title == NSLocalizedString("安装", comment: "")
+        }.count == 3, "function tab must offer three official system plugins")
+        try capture("function-catalog", in: emptyWindow)
+        try require(controls(emptyWindow).filter { $0.title == PluginSettingsCategory.function.addTitle }.count == 1,
                     "empty functional tab must retain the single add function plugin button")
 
         // Verify Liquid Glass SettingsMoreMenu on both Plugins and Aliases pages.

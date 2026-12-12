@@ -31,11 +31,9 @@ struct SystemActionsLauncherDomain: LauncherDomainHandler {
 }
 
 extension LauncherModel {
-    static let systemActionMatcher = SystemActionMatcher(localize: { L10n.text($0, table: .systemActions) })
-
     func matchSystemActions(for trimmed: String) -> [SearchResult] {
-        guard app.preferences.systemActionsEnabled && !trimmed.isEmpty else { return [] }
-        let matches = Self.systemActionMatcher.match(
+        guard let matcher = app.systemActionMatcher, !trimmed.isEmpty else { return [] }
+        let matches = matcher.match(
             query: trimmed,
             disabledIDs: app.preferences.disabledSystemActionIDs,
             customAliases: app.preferences.systemActionAliasMap
@@ -115,8 +113,9 @@ extension LauncherModel {
     }
 
     func executeSystemAction(_ r: SearchResult) {
-        guard app.preferences.systemActionsEnabled,
+        guard app.systemPlugins.active(.systemActions),
               let action = SystemActionCatalog.action(rawValue: r.target.identifier),
+              app.systemPlugins.actions?.actions[r.target.identifier] != nil,
               app.preferences.isSystemActionEnabled(action.id) else { return }
         let currentState = systemActionStates[action.id]
         let frontPID = behindLauncherExternalPID
@@ -138,6 +137,9 @@ extension LauncherModel {
                 try? await Task.sleep(for: .milliseconds(80))
             }
             do {
+                guard let app = self?.app, app.systemPlugins.active(.systemActions),
+                      app.systemPlugins.actions?.actions[action.id.rawValue] != nil,
+                      app.preferences.isSystemActionEnabled(action.id) else { return }
                 let execution = try await ToolService.executeSystemAction(
                     action.id,
                     currentState: currentState,

@@ -6,18 +6,18 @@ import Contracts
 /// Shared snippet render, transient paste, cursor positioning, and clipboard restore actions.
 @MainActor
 public enum SnippetPasteAction {
-    public static func render(_ snippet: Snippet, allSnippets: [Snippet]) -> SnippetRenderResult {
+    public static func render(_ snippet: Snippet, allSnippets: [Snippet], formats: [String: String]) -> SnippetRenderResult {
         let clipboardText = ClipboardAccess.currentPlainText()
         return SnippetRenderer.render(
             snippet,
             allSnippets: allSnippets,
-            context: SnippetRenderContext(clipboardText: { clipboardText })
+            context: SnippetRenderContext(clipboardText: { clipboardText }, formats: formats)
         )
     }
 
     @discardableResult
-    public static func copyOnly(_ snippet: Snippet, allSnippets: [Snippet]) -> String {
-        let rendered = render(snippet, allSnippets: allSnippets)
+    public static func copyOnly(_ snippet: Snippet, allSnippets: [Snippet], formats: [String: String]) -> String {
+        let rendered = render(snippet, allSnippets: allSnippets, formats: formats)
         _ = ClipboardAccess.copyText(rendered.text)
         return rendered.text
     }
@@ -27,9 +27,10 @@ public enum SnippetPasteAction {
     public static func paste(
         _ snippet: Snippet,
         allSnippets: [Snippet],
+        formats: [String: String],
         into target: ClipboardPasteTarget
     ) async -> ClipboardPasteTarget.Result {
-        let rendered = render(snippet, allSnippets: allSnippets)
+        let rendered = render(snippet, allSnippets: allSnippets, formats: formats)
         let snapshot = ClipboardAccess.capturePasteboardSnapshot()
         guard ClipboardAccess.copyTransient(rendered.text) else {
             return .unavailable
@@ -64,6 +65,7 @@ public final class SnippetExpansionService {
     private var isEnabled = false
     private var isPaused = false
     private var isExpanding = false
+    private var formats: [String: String] = [:]
     private var snippets: [Snippet] = []
     private var candidates: [SnippetKeywordCandidate] = []
     private var exclusionPolicy = SnippetExclusionPolicy()
@@ -87,7 +89,8 @@ public final class SnippetExpansionService {
         }
     }
 
-    public func configure(enabled: Bool, snippets: [Snippet], excludedBundleIDs: [String]) {
+    public func configure(enabled: Bool, snippets: [Snippet], excludedBundleIDs: [String], formats: [String: String] = [:]) {
+        self.formats = formats
         self.isEnabled = enabled
         self.snippets = snippets
         self.candidates = snippets.compactMap { snippet in
@@ -280,7 +283,7 @@ public final class SnippetExpansionService {
             buffer.clear()
         }
 
-        let rendered = SnippetPasteAction.render(snippet, allSnippets: allSnippets)
+        let rendered = SnippetPasteAction.render(snippet, allSnippets: allSnippets, formats: formats)
         let snapshot = ClipboardAccess.capturePasteboardSnapshot()
 
         // Let the triggering keystroke finish settling in the receiving application.

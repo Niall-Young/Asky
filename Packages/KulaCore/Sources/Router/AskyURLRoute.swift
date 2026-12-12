@@ -4,6 +4,7 @@ import Foundation
 public enum AskyURLSettingsTab: String, CaseIterable, Sendable, Equatable {
     case general
     case extensions
+    case search, commands, clipboard, terminal
     case shortcuts
     case model
     case agent
@@ -15,7 +16,11 @@ public enum AskyURLSettingsTab: String, CaseIterable, Sendable, Equatable {
         switch raw.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() {
         case "general":
             self = .general
-        case "extensions":
+        case "search": self = .search
+        case "commands": self = .commands
+        case "clipboard": self = .clipboard
+        case "terminal": self = .terminal
+        case "plugins", "extensions":
             self = .extensions
         case "shortcuts":
             self = .shortcuts

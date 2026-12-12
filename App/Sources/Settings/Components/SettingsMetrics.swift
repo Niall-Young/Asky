@@ -16,12 +16,12 @@ enum SettingsMetrics {
     static let contentHorizontalPadding: CGFloat = 24
     static let contentTopSpacing: CGFloat = 16
     static let contentBottomSpacing: CGFloat = 24
-    static let sectionSpacing: CGFloat = 18
-    static let sectionHeaderSpacing: CGFloat = 10
+    static let sectionSpacing: CGFloat = 20
+    static let sectionHeaderSpacing: CGFloat = 8
     static let cardCornerRadius: CGFloat = 12
     static let rowHorizontalPadding: CGFloat = 16
     static let rowVerticalPadding: CGFloat = 11
-    static let rowMinHeight: CGFloat = 40
+    static let rowMinHeight: CGFloat = 34
     static let rowSpacing: CGFloat = 12
     static let subtitleSpacing: CGFloat = 3
 
@@ -66,49 +66,56 @@ struct SettingsRowLabel: View {
     }
 }
 
-/// Unified toolbar row for searchable / segmented pages: Search field ALWAYS on the left,
-/// segmented filter or actions ALWAYS on the right.
+/// Measure the localized prompt with space for the magnifier and input insets.
+/// The same field keeps focus when resizing moves the actions to a second line.
 struct SettingsToolbarBar<Trailing: View>: View {
     @Binding var query: String
     let focus: FocusState<Bool>.Binding
     let placeholder: String
     var placeholderTable: AppStringsTable = .localizable
     let searchIdentifier: String
-    var searchWidth: CGFloat? = SettingsMetrics.searchFieldWidth
     @ViewBuilder var trailing: () -> Trailing
 
     var body: some View {
-        HStack(spacing: 16) {
+        let prompt = L10n.text(placeholder, table: placeholderTable)
+        let textWidth = (prompt as NSString).size(withAttributes: [
+            .font: NSFont.systemFont(ofSize: SettingsMetrics.rowTitleSize)
+        ]).width
+        SettingsToolbarLayout(fieldWidth: max(SettingsMetrics.searchFieldWidth, ceil(textWidth) + 60)) {
             SettingsSearchField(
                 query: $query,
                 focus: focus,
                 placeholder: placeholder,
                 placeholderTable: placeholderTable,
                 identifier: searchIdentifier,
-                width: searchWidth
+                width: nil
             )
-            Spacer(minLength: 16)
             trailing()
         }
     }
 }
 
-extension SettingsToolbarBar where Trailing == EmptyView {
-    init(
-        query: Binding<String>,
-        focus: FocusState<Bool>.Binding,
-        placeholder: String,
-        placeholderTable: AppStringsTable = .localizable,
-        searchIdentifier: String,
-        searchWidth: CGFloat? = nil
-    ) {
-        self._query = query
-        self.focus = focus
-        self.placeholder = placeholder
-        self.placeholderTable = placeholderTable
-        self.searchIdentifier = searchIdentifier
-        self.searchWidth = searchWidth
-        self.trailing = { EmptyView() }
+struct SettingsToolbarLayout: Layout {
+    let fieldWidth: CGFloat
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let actions = subviews.dropFirst().first?.sizeThatFits(.unspecified) ?? .zero
+        let width = proposal.width ?? fieldWidth + 16 + actions.width
+        let stacked = actions.width > 0 && fieldWidth + 16 + actions.width > width
+        return CGSize(width: width, height: stacked
+            ? SettingsMetrics.controlHeight + 12 + actions.height
+            : max(SettingsMetrics.controlHeight, actions.height))
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let actions = subviews.dropFirst().first
+        let size = actions?.sizeThatFits(.unspecified) ?? .zero
+        let stacked = size.width > 0 && fieldWidth + 16 + size.width > bounds.width
+        let width = stacked ? bounds.width : min(fieldWidth, bounds.width)
+        subviews.first?.place(at: bounds.origin, proposal: .init(width: width, height: SettingsMetrics.controlHeight))
+        actions?.place(at: CGPoint(x: stacked ? bounds.minX : bounds.maxX - size.width,
+                                   y: bounds.maxY - size.height),
+                       proposal: .init(width: min(size.width, bounds.width), height: size.height))
     }
 }
 
@@ -300,7 +307,12 @@ extension View {
     }
 }
 
+extension EnvironmentValues {
+    @Entry var settingsScrollProxy: ScrollViewProxy? = nil
+}
+
 private struct SettingsHighlightTargetModifier: ViewModifier {
+    @Environment(\.settingsScrollProxy) private var proxy
     let id: String
     let router: SettingsRouter
     @Environment(\.colorScheme) private var scheme
@@ -322,5 +334,11 @@ private struct SettingsHighlightTargetModifier: ViewModifier {
                 }
             }
             .animation(.easeOut(duration: 0.25), value: isActiveTarget)
+            .task(id: isActiveTarget ? router.highlightNonce : nil) {
+                guard isActiveTarget else { return }
+                await Task.yield()
+                guard !Task.isCancelled, isActiveTarget else { return }
+                proxy?.scrollTo(id, anchor: .center)
+            }
     }
 }

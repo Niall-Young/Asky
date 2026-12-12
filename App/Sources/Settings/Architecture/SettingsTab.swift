@@ -1,8 +1,9 @@
 import SwiftUI
 
-/// Primary sidebar groups for the reorganized 8-tab Settings window.
+/// Stable sidebar groups, independent of installed plugins.
 enum SettingsSidebarGroup: String, CaseIterable, Identifiable {
     case core
+    case features
     case intelligence
     case system
 
@@ -11,6 +12,7 @@ enum SettingsSidebarGroup: String, CaseIterable, Identifiable {
     var title: String {
         switch self {
         case .core: NSLocalizedString("常规", comment: "")
+        case .features: NSLocalizedString("功能与扩展", comment: "")
         case .intelligence: NSLocalizedString("智能", comment: "")
         case .system: NSLocalizedString("系统", comment: "")
         }
@@ -18,7 +20,8 @@ enum SettingsSidebarGroup: String, CaseIterable, Identifiable {
 
     var tabs: [SettingsTab] {
         switch self {
-        case .core: [.general, .extensions, .shortcuts]
+        case .core: [.general, .shortcuts]
+        case .features: [.search, .commands, .clipboard, .terminal, .extensions]
         case .intelligence: [.model, .agent, .dataAndMCP]
         case .system: [.permissions, .about]
         }
@@ -28,6 +31,7 @@ enum SettingsSidebarGroup: String, CaseIterable, Identifiable {
 /// Top-level Settings sidebar destinations.
 enum SettingsTab: String, CaseIterable, Identifiable, Hashable {
     case general = "advanced"
+    case search, commands, clipboard, terminal
     case extensions
     case shortcuts = "hotkey"
     case model
@@ -41,7 +45,11 @@ enum SettingsTab: String, CaseIterable, Identifiable, Hashable {
     var title: String {
         switch self {
         case .general: NSLocalizedString("通用", comment: "")
-        case .extensions: NSLocalizedString("功能与扩展", comment: "")
+        case .search: SettingsPage.search.title
+        case .commands: SettingsPage.keywords.title
+        case .clipboard: SettingsPage.clipboard.title
+        case .terminal: SettingsPage.terminal.title
+        case .extensions: SettingsPage.plugins.title
         case .shortcuts: NSLocalizedString("快捷键", comment: "")
         case .model: NSLocalizedString("模型配置", comment: "")
         case .agent: NSLocalizedString("智能体", comment: "")
@@ -54,6 +62,8 @@ enum SettingsTab: String, CaseIterable, Identifiable, Hashable {
     var iconAsset: String {
         switch self {
         case .general: "Settings-advanced"
+        case .commands: SettingsPage.keywords.iconAsset
+        case .search, .clipboard, .terminal: "Settings-" + rawValue
         case .extensions: "Settings-plugins"
         case .shortcuts: "Settings-hotkey"
         case .model: "Settings-model"
@@ -65,7 +75,7 @@ enum SettingsTab: String, CaseIterable, Identifiable, Hashable {
     }
 }
 
-/// Built-in & plugin feature modules registered inside the unified Extensions Hub.
+/// Modules addressed by search and legacy deep links.
 enum SettingsExtensionID: String, CaseIterable, Identifiable, Hashable {
     case search
     case clipboard
@@ -79,6 +89,16 @@ enum SettingsExtensionID: String, CaseIterable, Identifiable, Hashable {
 
     var id: String { rawValue }
 
+    var sidebarTab: SettingsTab {
+        switch self {
+        case .search: .search
+        case .clipboard: .clipboard
+        case .commands: .commands
+        case .terminal: .terminal
+        case .plugins, .windows, .quickActions, .snippets, .systemActions: .extensions
+        }
+    }
+
     @MainActor var descriptor: any SettingsExtensionDescriptor {
         SettingsExtensionRegistry.descriptor(for: self)
     }
@@ -90,7 +110,7 @@ enum SettingsExtensionID: String, CaseIterable, Identifiable, Hashable {
     @MainActor var isBuiltIn: Bool { descriptor.isBuiltIn }
 }
 
-/// Subpage routes pushed inside the Extensions Hub navigation stack.
+/// Feature routes. The router removes the sidebar root before presenting a stack.
 enum SettingsExtensionRoute: Hashable {
     case module(SettingsExtensionID)
     case searchIncludedFolders
@@ -145,8 +165,9 @@ enum SettingsDestination: Hashable {
     case tab(SettingsTab, highlightID: String? = nil)
     case extensionModule(SettingsExtensionID, highlightID: String? = nil)
     case extensionPath([SettingsExtensionRoute], highlightID: String? = nil)
-    case commands(tab: CommandsAndAliasesTab, editCommandID: String? = nil, editQuicklinkID: UUID? = nil)
+    case commands(tab: CommandsAndAliasesTab, editCommandID: String? = nil, editQuicklinkID: UUID? = nil, highlightID: String? = nil)
     case dataAndMCP(DataAndMCPSection, route: DataAndMCPRoute? = nil, highlightID: String? = nil)
+    case plugin(PluginSettingsCategory, id: String)
     case agent(AgentSettingsDeepLink)
 }
 
@@ -210,6 +231,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
     }
 
     static func resolve(_ id: String) -> Self {
+        if id == "commands" { return .keywords }
         if id == "extensions" { return .plugins }
         if id == "shortcuts" { return .hotkey }
         if id == "agent" { return .data }

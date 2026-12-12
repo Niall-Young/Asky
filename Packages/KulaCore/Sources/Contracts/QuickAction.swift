@@ -54,51 +54,9 @@ public enum QuickActionCatalog {
     public static let summarizeID = "builtin.summarize"
     public static let explainID = "builtin.explain"
 
-    public static let builtIn: [QuickActionDefinition] = [
-        QuickActionDefinition(
-            id: translateID,
-            title: "翻译",
-            promptTemplate: "如果以下文本主要是中文，请将其翻译为自然地道的英文；如果是其他语言，请将其翻译为流畅准确的简体中文。只输出译文结果，不要添加解释或引号。\n\n{{selection}}",
-            sfSymbol: "globe",
-            keywords: ["translate", "translation", "en", "zh", "fanyi", "fy", "中英互译", "译文"],
-            isBuiltIn: true
-        ),
-        QuickActionDefinition(
-            id: polishID,
-            title: "润色改写",
-            promptTemplate: "请润色并改写以下文本，使其表达更清晰、自然、专业，同时保持原意和原有语言不变。只输出改写后的文本，不要添加额外说明。\n\n{{selection}}",
-            sfSymbol: "wand.and.stars",
-            keywords: ["polish", "rewrite", "improve", "refine", "runse", "gaixie", "rs", "gx", "优化表达"],
-            isBuiltIn: true
-        ),
-        QuickActionDefinition(
-            id: fixGrammarID,
-            title: "语法纠错",
-            promptTemplate: "请检查并修正以下文本中的拼写、语法、用词与标点错误，尽量保留作者原有的表达风格、语气与格式。只输出修正后的文本。\n\n{{selection}}",
-            sfSymbol: "checkmark.bubble",
-            keywords: ["grammar", "fix", "proofread", "spell", "yufa", "jiucuo", "jc", "拼写检查", "校对"],
-            isBuiltIn: true
-        ),
-        QuickActionDefinition(
-            id: summarizeID,
-            title: "精简总结",
-            promptTemplate: "请用与原文相同的语言对以下文本进行精简总结，提炼核心要点与关键结论，保持简洁清晰。\n\n{{selection}}",
-            sfSymbol: "text.alignleft",
-            keywords: ["summarize", "summary", "tldr", "zongjie", "jingjian", "zj", "摘要", "要点"],
-            isBuiltIn: true
-        ),
-        QuickActionDefinition(
-            id: explainID,
-            title: "解释说明",
-            promptTemplate: "请用通俗清晰的方式解释以下内容的核心含义、背景或关键概念，使用与原文一致的语言（若为代码或英文术语，优先用简体中文解释）。\n\n{{selection}}",
-            sfSymbol: "lightbulb",
-            keywords: ["explain", "meaning", "what", "jieshi", "shuoming", "js", "解读", "原理"],
-            isBuiltIn: true
-        ),
-    ]
-
     /// Combines enabled built-in actions with normalized custom actions (built-in first, then user custom actions).
     public static func resolveActions(
+        builtIn: [QuickActionDefinition],
         disabledBuiltInIDs: Set<String> = [],
         customActions: [QuickActionDefinition] = []
     ) -> [QuickActionDefinition] {

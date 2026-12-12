@@ -1,12 +1,14 @@
 import SwiftUI
 import Theme
+import ToolService
 
-/// Reorganized 8-tab Settings sidebar with top global search (`⌘F`).
+/// Grouped navigation and global search (⌘F).
 struct SettingsSidebar: View {
     @Bindable var app: AppModel
     let subpageChrome: SettingsSubpageChrome
     let updateChrome: () -> Void
 
+    @State private var plugins: [InstalledPlugin] = []
     @State private var hoveredTab: SettingsTab?
     @State private var hoveredSearchID: String?
     @FocusState private var searchFocused: Bool
@@ -19,7 +21,7 @@ struct SettingsSidebar: View {
     }
 
     private var searchResults: [SettingsSearchItem] {
-        SettingsSearchIndex.search(router.searchQuery, app: app)
+        SettingsSearchIndex.search(router.searchQuery, app: app, plugins: plugins)
     }
 
     var body: some View {
@@ -45,6 +47,9 @@ struct SettingsSidebar: View {
             )
             .padding(.horizontal, 12)
             .padding(.bottom, 10)
+            .onSubmit {
+                if let first = searchResults.first { openResult(first) }
+            }
             .onExitCommand {
                 if !router.searchQuery.isEmpty {
                     router.searchQuery = ""
@@ -52,25 +57,33 @@ struct SettingsSidebar: View {
                 searchFocused = false
             }
 
-            ScrollView {
-                if isSearching {
-                    searchResultsList
+            GeometryReader { bounds in
+                let compact = bounds.size.height < 566
+                ScrollView {
+                    if isSearching {
+                        searchResultsList
+                            .padding(.horizontal, 10)
+                            .padding(.bottom, 14)
+                    } else {
+                        VStack(alignment: .leading, spacing: 0) {
+                            ForEach(Array(SettingsSidebarGroup.allCases.enumerated()), id: \.element) { index, group in
+                                sidebarGroup(group, isFirst: index == 0, compact: compact)
+                            }
+                        }
                         .padding(.horizontal, 10)
                         .padding(.bottom, 14)
-                } else {
-                    VStack(alignment: .leading, spacing: 0) {
-                        ForEach(Array(SettingsSidebarGroup.allCases.enumerated()), id: \.element) { index, group in
-                            sidebarGroup(group, isFirst: index == 0)
-                        }
                     }
-                    .padding(.horizontal, 10)
-                    .padding(.bottom, 14)
                 }
+                .id(isSearching)
             }
         }
         .background(SolidWindowPalette.sidebarBackground(scheme).ignoresSafeArea())
+        .task(id: isSearching) {
+            guard isSearching else { plugins = []; return }
+            let installed = await app.tools.plugins.installed()
+            if !Task.isCancelled { plugins = installed }
+        }
         .onChange(of: router.selectedTab) { _, _ in
-            subpageChrome.popToRoot()
             updateChrome()
         }
         .onChange(of: router.extensionPath) { _, _ in updateChrome() }
@@ -81,25 +94,22 @@ struct SettingsSidebar: View {
         .onChange(of: app.preferences.appearance) { _, _ in updateChrome() }
     }
 
-    private func sidebarGroup(_ group: SettingsSidebarGroup, isFirst: Bool) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
+    private func sidebarGroup(_ group: SettingsSidebarGroup, isFirst: Bool, compact: Bool) -> some View {
+        VStack(alignment: .leading, spacing: compact ? 0 : 2) {
             Text(group.title)
                 .font(.system(size: 12.5, weight: .medium))
                 .foregroundStyle(ThemeColor.kTextSubtlest)
                 .padding(.horizontal, 10)
-                .padding(.top, isFirst ? 6 : 16)
-                .padding(.bottom, 4)
+                .padding(.top, isFirst ? 2 : (compact ? 8 : 14))
+                .padding(.bottom, compact ? 2 : 4)
 
             ForEach(group.tabs) { tab in
                 let isSelected = router.selectedTab == tab
                 let isHovered = hoveredTab == tab && !isSelected
                 Button {
-                    if isSelected {
-                        subpageChrome.popToRoot()
-                        router.popActiveTabToRoot()
-                    } else {
-                        router.selectTab(tab)
-                    }
+                    searchFocused = false
+                    if isSelected { subpageChrome.popToRoot() }
+                    router.selectTab(tab)
                 } label: {
                     HStack(spacing: 9) {
                         Image(tab.iconAsset)
@@ -107,14 +117,15 @@ struct SettingsSidebar: View {
                             .resizable()
                             .frame(width: 16, height: 16)
                         Text(tab.title)
-                            .lineLimit(1)
+                            .lineLimit(2)
+                            .fixedSize(horizontal: false, vertical: true)
                         Spacer(minLength: 0)
                     }
                     .font(.system(size: SettingsMetrics.rowTitleSize, weight: isSelected ? .medium : .regular))
                     .foregroundStyle(isSelected ? ThemeColor.kText : ThemeColor.kTextSubtle)
                     .padding(.horizontal, 10)
-                    .padding(.vertical, 6)
-                    .frame(minHeight: 34)
+                    .padding(.vertical, 4)
+                    .frame(minHeight: compact ? 29 : 33)
                     .background(
                         isSelected
                             ? SolidWindowPalette.sidebarSelected(scheme)
@@ -138,6 +149,12 @@ struct SettingsSidebar: View {
         }
     }
 
+    private func openResult(_ item: SettingsSearchItem) {
+        searchFocused = false
+        router.searchQuery = ""
+        router.navigate(to: item.destination)
+    }
+
     @ViewBuilder
     private var searchResultsList: some View {
         let results = searchResults
@@ -154,9 +171,7 @@ struct SettingsSidebar: View {
                 ForEach(results) { item in
                     let isHovered = hoveredSearchID == item.id
                     Button {
-                        router.navigate(to: item.destination)
-                        router.searchQuery = ""
-                        searchFocused = false
+                        openResult(item)
                     } label: {
                         HStack(alignment: .center, spacing: 9) {
                             Image(item.iconAsset)
@@ -168,11 +183,13 @@ struct SettingsSidebar: View {
                                 Text(item.title)
                                     .font(.system(size: 13.5))
                                     .foregroundStyle(ThemeColor.kText)
-                                    .lineLimit(1)
+                                    .lineLimit(2)
+                                    .truncationMode(.middle)
                                 Text(item.breadcrumb)
                                     .font(.system(size: 11.5))
                                     .foregroundStyle(ThemeColor.kTextSubtlest)
-                                    .lineLimit(1)
+                                    .lineLimit(2)
+                                    .truncationMode(.middle)
                             }
                             Spacer(minLength: 0)
                         }

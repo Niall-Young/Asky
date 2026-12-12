@@ -13,10 +13,9 @@ struct SettingsView: View {
             switch app.settingsRouter.selectedTab {
             case .general:
                 GeneralSettingsView(app: app)
-            case .extensions:
-                ExtensionsHubView(app: app)
-            case .shortcuts:
-                ShortcutsSettingsView(app: app)
+            case .search, .clipboard, .commands, .terminal, .extensions, .shortcuts:
+                SettingsFeatureStack(app: app, tab: app.settingsRouter.selectedTab)
+                    .id(app.settingsRouter.selectedTab)
             case .model:
                 ModelSettingsView(app: app)
             case .agent:

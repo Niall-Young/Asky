@@ -1,4 +1,5 @@
 import Foundation
+import ToolService
 import Observation
 
 /// Single source of truth for Settings navigation: active sidebar tab, subpage stacks,
@@ -9,6 +10,9 @@ final class SettingsRouter {
     var extensionPath: [SettingsExtensionRoute] = []
     var dataAndMCPSection: DataAndMCPSection = .sources
     var dataAndMCPPath: [DataAndMCPRoute] = []
+    var pluginCategory: PluginSettingsCategory = .ai
+    var shortcutScope: ShortcutScope = .global
+    @ObservationIgnored var isInstalled: (SystemPlugin) -> Bool = { _ in false }
     var commandsTab: CommandsAndAliasesTab = .search
 
     var pendingAgentRoute: AgentSettingsDeepLink?
@@ -27,28 +31,26 @@ final class SettingsRouter {
     var onNavigationChange: (() -> Void)?
 
     func selectTab(_ tab: SettingsTab) {
-        if selectedTab == tab {
-            popActiveTabToRoot()
-        } else {
-            selectedTab = tab
-            clearSubpageStacks()
-            pendingAgentRoute = nil
-        }
-        onNavigationChange?()
+        navigate(to: .tab(tab))
     }
 
-    func popActiveTabToRoot() {
-        switch selectedTab {
-        case .extensions:
-            extensionPath.removeAll()
-        case .dataAndMCP:
-            dataAndMCPPath.removeAll()
-        case .agent:
-            pendingAgentRoute = nil
-        default:
-            break
+    private func openFeature(_ routes: [SettingsExtensionRoute], highlightID: String?) {
+        guard case .module(let module) = routes.first else {
+            selectedTab = .extensions
+            return
         }
-        onNavigationChange?()
+        selectedTab = module.sidebarTab
+        if let plugin = module.systemPlugin {
+            pluginCategory = plugin.category
+            guard isInstalled(plugin) else {
+                triggerHighlight("catalog-" + plugin.id)
+                return
+            }
+            extensionPath = routes
+        } else {
+            extensionPath = Array(routes.dropFirst())
+        }
+        triggerHighlight(highlightID)
     }
 
     func clearSubpageStacks() {
@@ -57,33 +59,29 @@ final class SettingsRouter {
     }
 
     func navigate(to destination: SettingsDestination) {
+        clearSubpageStacks()
+        pendingAgentRoute = nil
+        pendingCommandEditID = nil
+        pendingQuicklinkEditID = nil
+        triggerHighlight(nil)
         switch destination {
         case .tab(let tab, let highlightID):
             selectedTab = tab
-            clearSubpageStacks()
-            pendingAgentRoute = nil
+            if tab == .shortcuts, let highlightID {
+                shortcutScope = highlightID.hasPrefix("hotkey-local-") ? .local : .global
+            }
             triggerHighlight(highlightID)
 
         case .extensionModule(let module, let highlightID):
-            selectedTab = .extensions
-            dataAndMCPPath.removeAll()
-            pendingAgentRoute = nil
-            extensionPath = [.module(module)]
-            triggerHighlight(highlightID)
+            openFeature([.module(module)], highlightID: highlightID)
 
         case .extensionPath(let routes, let highlightID):
-            selectedTab = .extensions
-            dataAndMCPPath.removeAll()
-            pendingAgentRoute = nil
-            extensionPath = routes
-            triggerHighlight(highlightID)
+            openFeature(routes, highlightID: highlightID)
 
-        case .commands(let tab, let editCommandID, let editQuicklinkID):
-            selectedTab = .extensions
-            dataAndMCPPath.removeAll()
-            pendingAgentRoute = nil
+        case .commands(let tab, let editCommandID, let editQuicklinkID, let highlightID):
+            selectedTab = .commands
             commandsTab = tab
-            extensionPath = [.module(.commands)]
+            triggerHighlight(highlightID)
             if let editCommandID {
                 pendingCommandEditID = editCommandID
                 pendingCommandEditToken = UUID()
@@ -97,15 +95,17 @@ final class SettingsRouter {
 
         case .dataAndMCP(let section, let route, let highlightID):
             selectedTab = .dataAndMCP
-            extensionPath.removeAll()
-            pendingAgentRoute = nil
             dataAndMCPSection = section
             dataAndMCPPath = route.map { [$0] } ?? []
             triggerHighlight(highlightID)
 
+        case .plugin(let category, let id):
+            selectedTab = .extensions
+            pluginCategory = category
+            triggerHighlight("plugin-" + id)
+
         case .agent(let deepLink):
             selectedTab = .agent
-            clearSubpageStacks()
             pendingAgentRoute = deepLink
         }
         onNavigationChange?()
@@ -129,6 +129,10 @@ final class SettingsRouter {
         switch selectedTab {
         case .general:
             return SettingsPage.general.rawValue
+        case .commands:
+            return SettingsExtensionID.commands.descriptor.legacyTabID(router: self)
+        case .search, .clipboard, .terminal:
+            return selectedTab.rawValue
         case .extensions:
             return SettingsExtensionRegistry.legacyTabID(for: extensionPath.first, router: self)
         case .shortcuts:
@@ -149,7 +153,7 @@ final class SettingsRouter {
     /// Window display title reflecting the active tab or deepest extension/subpage route.
     var activePageTitle: String {
         switch selectedTab {
-        case .extensions:
+        case .extensions, .search, .clipboard, .shortcuts:
             if let last = extensionPath.last,
                let title = SettingsExtensionRegistry.routeTitle(for: last) {
                 return title

@@ -73,7 +73,7 @@ public struct SystemAction: Identifiable, Hashable, Sendable {
     /// Chinese base description key in `Localizable.strings`.
     public let detailKey: String
     /// Extra default keywords (Chinese aliases, English tokens, common shorthands).
-    public let defaultSearchAliases: [String]
+    public internal(set) var defaultSearchAliases: [String]
     public let sfSymbol: String
     public let group: SystemActionGroup
     public let kind: SystemActionKind
@@ -159,7 +159,6 @@ public enum SystemActionCatalog {
             titleKey: "深色模式",
             englishTitle: "Dark Mode",
             detailKey: "切换 macOS 深色与浅色外观",
-            defaultSearchAliases: ["dark", "theme", "appearance", "暗黑模式", "夜间模式", "浅色模式"],
             sfSymbol: "moon.stars",
             group: .appearance,
             kind: .toggle
@@ -169,7 +168,6 @@ public enum SystemActionCatalog {
             titleKey: "隐藏桌面图标",
             englishTitle: "Hide Desktop Icons",
             detailKey: "在访达中隐藏或显示桌面图标",
-            defaultSearchAliases: ["desktop", "icons", "桌面图标", "隐藏桌面"],
             sfSymbol: "square.grid.3x3",
             group: .appearance,
             kind: .toggle
@@ -179,7 +177,6 @@ public enum SystemActionCatalog {
             titleKey: "显示隐藏文件",
             englishTitle: "Show Hidden Files",
             detailKey: "在访达中显示或隐藏以点开头的文件",
-            defaultSearchAliases: ["hidden", "dotfiles", "隐藏文件"],
             sfSymbol: "folder",
             group: .appearance,
             kind: .toggle
@@ -189,7 +186,6 @@ public enum SystemActionCatalog {
             titleKey: "隐藏 Dock",
             englishTitle: "Hide Dock",
             detailKey: "切换程序坞自动隐藏",
-            defaultSearchAliases: ["dock", "autohide", "程序坞", "隐藏程序坞"],
             sfSymbol: "dock.rectangle",
             group: .appearance,
             kind: .toggle
@@ -199,7 +195,6 @@ public enum SystemActionCatalog {
             titleKey: "隐藏桌面小组件",
             englishTitle: "Hide Desktop Widgets",
             detailKey: "在普通桌面和台前调度中隐藏小组件",
-            defaultSearchAliases: ["widgets", "小组件", "桌面小组件"],
             sfSymbol: "rectangle.3.group",
             group: .appearance,
             kind: .toggle
@@ -209,7 +204,6 @@ public enum SystemActionCatalog {
             titleKey: "台前调度",
             englishTitle: "Stage Manager",
             detailKey: "开启或关闭台前调度窗口整理",
-            defaultSearchAliases: ["stage", "stage manager"],
             sfSymbol: "squares.leading.rectangle",
             group: .appearance,
             kind: .toggle
@@ -219,7 +213,6 @@ public enum SystemActionCatalog {
             titleKey: "夜览",
             englishTitle: "Night Shift",
             detailKey: "调暖显示屏色温以减少蓝光",
-            defaultSearchAliases: ["night", "nightshift", "护眼", "暖色"],
             sfSymbol: "moon.haze",
             group: .appearance,
             kind: .toggle
@@ -229,7 +222,6 @@ public enum SystemActionCatalog {
             titleKey: "原彩显示",
             englishTitle: "True Tone",
             detailKey: "根据环境光自动调整显示屏色彩",
-            defaultSearchAliases: ["truetone", "true tone", "原彩"],
             sfSymbol: "sun.max",
             group: .appearance,
             kind: .toggle
@@ -241,7 +233,6 @@ public enum SystemActionCatalog {
             titleKey: "锁定屏幕",
             englishTitle: "Lock Screen",
             detailKey: "立即锁定屏幕，需要密码继续",
-            defaultSearchAliases: ["锁屏", "sp", "lock", "suoping"],
             sfSymbol: "lock",
             group: .powerAndDisplay,
             kind: .action,
@@ -252,7 +243,6 @@ public enum SystemActionCatalog {
             titleKey: "显示器休眠",
             englishTitle: "Display Sleep",
             detailKey: "立即关闭显示屏",
-            defaultSearchAliases: ["sleep", "息屏", "黑屏", "关屏", "休眠"],
             sfSymbol: "display",
             group: .powerAndDisplay,
             kind: .action,
@@ -263,7 +253,6 @@ public enum SystemActionCatalog {
             titleKey: "屏幕保护程序",
             englishTitle: "Screen Saver",
             detailKey: "启动系统屏幕保护程序",
-            defaultSearchAliases: ["screensaver", "saver", "屏保"],
             sfSymbol: "sparkles.tv",
             group: .powerAndDisplay,
             kind: .action,
@@ -274,7 +263,6 @@ public enum SystemActionCatalog {
             titleKey: "保持唤醒",
             englishTitle: "Keep Awake",
             detailKey: "阻止显示器与系统自动休眠",
-            defaultSearchAliases: ["awake", "caffeine", "防休眠", "不休眠", "唤醒"],
             sfSymbol: "cup.and.saucer",
             group: .powerAndDisplay,
             kind: .toggle
@@ -284,7 +272,6 @@ public enum SystemActionCatalog {
             titleKey: "低电量模式",
             englishTitle: "Low Power Mode",
             detailKey: "降低 Mac 能耗以延长续航",
-            defaultSearchAliases: ["lowpower", "low power", "省电", "省电模式"],
             sfSymbol: "bolt",
             group: .powerAndDisplay,
             kind: .toggle,
@@ -295,7 +282,6 @@ public enum SystemActionCatalog {
             titleKey: "高能耗模式",
             englishTitle: "High Power Mode",
             detailKey: "在支持的 Mac 上提升持续性能",
-            defaultSearchAliases: ["highpower", "high power", "高性能", "高性能模式"],
             sfSymbol: "gauge.with.dots.needle.67percent",
             group: .powerAndDisplay,
             kind: .toggle,
@@ -307,7 +293,6 @@ public enum SystemActionCatalog {
             titleKey: "屏幕清洁",
             englishTitle: "Clean Screen",
             detailKey: "全屏黑屏便于擦拭，长按 Esc 退出",
-            defaultSearchAliases: ["cleanscreen", "擦屏", "黑屏清洁"],
             sfSymbol: "eye",
             group: .powerAndDisplay,
             kind: .toggle,
@@ -318,7 +303,6 @@ public enum SystemActionCatalog {
             titleKey: "键盘清洁",
             englishTitle: "Keyboard Cleaning",
             detailKey: "临时忽略键盘按键，点击屏幕提示即可解锁",
-            defaultSearchAliases: ["keyboard", "lockkeyboard", "锁键盘", "清理键盘"],
             sfSymbol: "keyboard",
             group: .powerAndDisplay,
             kind: .toggle
@@ -330,7 +314,6 @@ public enum SystemActionCatalog {
             titleKey: "麦克风静音",
             englishTitle: "Mute Microphone",
             detailKey: "静音麦克风并在取消静音时恢复输入音量",
-            defaultSearchAliases: ["mic", "mute", "microphone", "静音麦克风", "静音", "闭麦"],
             sfSymbol: "mic.slash",
             group: .audioAndDevices,
             kind: .toggle
@@ -340,7 +323,6 @@ public enum SystemActionCatalog {
             titleKey: "蓝牙耳机",
             englishTitle: "Bluetooth Headphones",
             detailKey: "连接或断开已配对的蓝牙音频设备",
-            defaultSearchAliases: ["airpods", "bluetooth", "headphones", "bt", "耳机", "蓝牙"],
             sfSymbol: "headphones",
             group: .audioAndDevices,
             kind: .toggle
@@ -350,7 +332,6 @@ public enum SystemActionCatalog {
             titleKey: "推出外置磁盘",
             englishTitle: "Eject External Disks",
             detailKey: "安全推出所有可移除的外置磁盘",
-            defaultSearchAliases: ["eject", "disk", "usb", "推出磁盘", "弹出磁盘", "推出U盘"],
             sfSymbol: "eject",
             group: .audioAndDevices,
             kind: .action,
@@ -365,7 +346,6 @@ public enum SystemActionCatalog {
             titleKey: "音乐播放",
             englishTitle: "Music Playback",
             detailKey: "播放或暂停 Apple Music",
-            defaultSearchAliases: ["music", "apple music", "音乐", "播放音乐"],
             sfSymbol: "music.note",
             group: .audioAndDevices,
             kind: .toggle,
@@ -376,7 +356,6 @@ public enum SystemActionCatalog {
             titleKey: "Spotify 播放",
             englishTitle: "Spotify Playback",
             detailKey: "播放或暂停 Spotify",
-            defaultSearchAliases: ["spotify"],
             sfSymbol: "waveform",
             group: .audioAndDevices,
             kind: .toggle,
@@ -389,7 +368,6 @@ public enum SystemActionCatalog {
             titleKey: "专注模式",
             englishTitle: "Focus Mode",
             detailKey: "开启或关闭勿扰专注模式",
-            defaultSearchAliases: ["dnd", "focus", "勿扰", "勿扰模式"],
             sfSymbol: "moon.fill",
             group: .sessionAndCleanup,
             kind: .toggle,
@@ -400,7 +378,6 @@ public enum SystemActionCatalog {
             titleKey: "清空废纸篓",
             englishTitle: "Empty Trash",
             detailKey: "永久删除废纸篓中的全部项目",
-            defaultSearchAliases: ["trash", "empty", "废纸篓", "垃圾桶", "清空垃圾桶"],
             sfSymbol: "trash",
             group: .sessionAndCleanup,
             kind: .action,
@@ -415,7 +392,6 @@ public enum SystemActionCatalog {
             titleKey: "清理下载文件夹",
             englishTitle: "Clear Downloads",
             detailKey: "将下载文件夹中的全部内容移入废纸篓",
-            defaultSearchAliases: ["downloads", "清理下载", "下载文件夹"],
             sfSymbol: "folder.badge.minus",
             group: .sessionAndCleanup,
             kind: .action,
@@ -430,7 +406,6 @@ public enum SystemActionCatalog {
             titleKey: "清理 Xcode 缓存",
             englishTitle: "Clean Xcode Cache",
             detailKey: "将 Xcode DerivedData 目录移入废纸篓",
-            defaultSearchAliases: ["xcode", "deriveddata", "xcode缓存"],
             sfSymbol: "paintbrush",
             group: .sessionAndCleanup,
             kind: .action,
@@ -445,7 +420,6 @@ public enum SystemActionCatalog {
             titleKey: "关闭其他应用",
             englishTitle: "Quit Other Apps",
             detailKey: "退出其他普通应用，保留当前应用、Asky 与访达",
-            defaultSearchAliases: ["quit", "close apps", "退出其他应用", "关闭应用"],
             sfSymbol: "rectangle.stack.badge.minus",
             group: .sessionAndCleanup,
             kind: .action,
@@ -470,9 +444,9 @@ public enum SystemActionCatalog {
         return byID[id]
     }
 
-    public static func grouped() -> [(group: SystemActionGroup, actions: [SystemAction])] {
+    public static func grouped(_ actions: [SystemAction] = all) -> [(group: SystemActionGroup, actions: [SystemAction])] {
         SystemActionGroup.allCases.compactMap { group in
-            let items = all.filter { $0.group == group }
+            let items = actions.filter { $0.group == group }
             return items.isEmpty ? nil : (group, items)
         }
     }
@@ -500,14 +474,13 @@ public struct SystemActionMatcher: Sendable {
         let aliasPinyins: [PinyinCandidate]
     }
 
-    private static let discoveryTokens: Set<String> = [
-        "系统动作", "系统开关", "系统控制", "xtdz", "xtkg", "system", "sys"
-    ]
-
+    private let discoveryTokens: Set<String>
     private let items: [PreparedItem]
 
-    public init(localize: (String) -> String = { $0 }) {
-        self.items = SystemActionCatalog.all.map { action in
+    public init(actions: [SystemAction] = SystemActionCatalog.all, discovery: Set<String> = [],
+                localize: (String) -> String = { $0 }) {
+        discoveryTokens = discovery
+        self.items = actions.map { action in
             let localized = localize(action.titleKey)
             return PreparedItem(
                 action: action,
@@ -528,7 +501,7 @@ public struct SystemActionMatcher: Sendable {
         guard !trimmed.isEmpty else { return [] }
         let lowered = trimmed.lowercased()
         let pinyinQuery = PinyinMatcher.normalizeQuery(trimmed)
-        let isDiscovery = Self.discoveryTokens.contains(lowered)
+        let isDiscovery = discoveryTokens.contains(lowered)
 
         var exactMatches: [SystemActionMatch] = []
         var fuzzyMatches: [SystemActionMatch] = []

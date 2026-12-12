@@ -158,8 +158,15 @@ struct ShortcutCoordinator {
         return nil
     }
 
+    private var activePreferences: SettingsPreferences {
+        var result = app.preferences
+        result.windowManagementEnabled = app.systemPlugins.active(.windows)
+        if !app.systemPlugins.active(.quickActions) { result.quickActionsHotKey = nil }
+        return result
+    }
+
     func conflictMessage(for target: ShortcutBindingID, code: UInt32, modifiers: UInt32) -> String? {
-        guard let title = Self.conflictingTitle(in: app.preferences, for: target, code: code, modifiers: modifiers) else {
+        guard let title = Self.conflictingTitle(in: activePreferences, for: target, code: code, modifiers: modifiers) else {
             return nil
         }
         return String(format: NSLocalizedString("与「%@」冲突", comment: ""), title)
@@ -293,9 +300,14 @@ struct ShortcutCoordinator {
         if let conflict = conflictMessage(for: .local(action), code: code, modifiers: modifiers) {
             return .rejected(conflict)
         }
-        return app.preferences.setShortcut(action, shortcut)
-            ? .accepted
-            : .rejected(NSLocalizedString("组合键已被占用，请换一个", comment: ""))
+        var updated = activePreferences
+        guard updated.setShortcut(action, shortcut) else {
+            return .rejected(NSLocalizedString("组合键已被占用，请换一个", comment: ""))
+        }
+        updated.windowManagementEnabled = app.preferences.windowManagementEnabled
+        updated.quickActionsHotKey = app.preferences.quickActionsHotKey
+        app.preferences = updated
+        return .accepted
     }
 
     @discardableResult
@@ -316,7 +328,7 @@ struct ShortcutCoordinator {
                 let bound = slot.shortcut(in: app.preferences)
                 return bound.code == spec.code && bound.modifiers == spec.modifiers
             }
-                || (app.preferences.quickActionsHotKey.map { $0.code == spec.code && $0.modifiers == spec.modifiers } ?? false)
+                || (activePreferences.quickActionsHotKey.map { $0.code == spec.code && $0.modifiers == spec.modifiers } ?? false)
                 || (app.preferences.menuSearchHotKey.map { $0.code == spec.code && $0.modifiers == spec.modifiers } ?? false)
                 || app.preferences.windowRooms.contains { room in
                     guard let bound = room.hotKey else { return false }

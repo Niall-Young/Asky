@@ -5,12 +5,11 @@ import ToolService
 
 struct ClipboardExtensionSettingsView: View {
     @Bindable var app: AppModel
-    let onBack: () -> Void
     @FocusState private var focusedCommand: String?
 
     var body: some View {
         SettingsPageScaffold {
-            SettingsSubpageHeader(title: SettingsExtensionID.clipboard.title, onBack: onBack)
+            SettingsPageHeader(title: SettingsExtensionID.clipboard.title)
         } content: {
             SettingsForm {
                 Section(NSLocalizedString("剪贴板", comment: "")) {
@@ -69,6 +68,7 @@ struct ClipboardExtensionSettingsView: View {
                                 Text(NSLocalizedString(item.title, tableName: "Clipboard", comment: ""))
                             }
                         }
+                        .settingsHighlightTarget("clipboard-command-" + item.id, router: app.settingsRouter)
                     }
                 }
 
@@ -91,20 +91,19 @@ struct ClipboardExtensionDescriptor: SettingsExtensionDescriptor {
     let subtitleKey = "剪贴板历史保留、隐私排除与搜索指令"
     let iconAsset = "Settings-clipboard"
 
-    func hubSummary(app: AppModel, installedPluginCount: Int) -> String {
-        app.settings.clipboardEnabled ? L10n.text("已启用") : L10n.text("已停用")
-    }
-
-    func hubToggleBinding(app: AppModel) -> Binding<Bool>? {
-        Binding(
-            get: { app.settings.clipboardEnabled },
-            set: { app.settings.clipboardEnabled = $0 }
-        )
-    }
-
     func searchItems(app: AppModel, hubBreadcrumb: String) -> [SettingsSearchItem] {
         let crumb = moduleBreadcrumb(hubBreadcrumb: hubBreadcrumb)
-        return [
+        let commands = AppModel.clipboardSearchCommands.map { item in
+            SettingsSearchItem(
+                id: "clipboard-command-" + item.id,
+                title: L10n.text(item.title, table: .clipboard),
+                breadcrumb: crumb,
+                iconAsset: iconAsset,
+                keywords: [item.id, app.clipboardCommandKeyword(item.id), item.defaultKeyword],
+                destination: .extensionModule(.clipboard, highlightID: "clipboard-command-" + item.id)
+            )
+        }
+        return commands + [
             SettingsSearchItem(
                 id: "clipboard-retention",
                 title: L10n.text("历史保留时间"),
@@ -124,9 +123,6 @@ struct ClipboardExtensionDescriptor: SettingsExtensionDescriptor {
         ]
     }
 
-    func makeRootView(app: AppModel, onBack: @escaping () -> Void) -> AnyView {
-        AnyView(ClipboardExtensionSettingsView(app: app, onBack: onBack))
-    }
 
     func makeSubpageView(for route: SettingsExtensionRoute, app: AppModel, onBack: @escaping () -> Void) -> AnyView? {
         guard route == .clipboardExcludedApps else { return nil }

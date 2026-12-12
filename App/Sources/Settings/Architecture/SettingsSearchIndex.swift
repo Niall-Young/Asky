@@ -13,14 +13,23 @@ struct SettingsSearchItem: Identifiable, Hashable {
     let destination: SettingsDestination
 }
 
-/// Builds and queries the global Settings search index across all 8 tabs, extension modules,
+/// Builds and queries the global Settings search index across sidebar pages, extension modules,
 /// subpages, commands, aliases, shortcuts, and settings fields (with Chinese, English, and Pinyin matching).
 @MainActor
 enum SettingsSearchIndex {
-    static func search(_ query: String, app: AppModel) -> [SettingsSearchItem] {
+    static func search(_ query: String, app: AppModel, plugins: [InstalledPlugin] = []) -> [SettingsSearchItem] {
         let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !term.isEmpty else { return [] }
-        let items = buildItems(app: app)
+        var items = buildItems(app: app)
+        for plugin in plugins where plugin.systemPlugin == nil && PluginSettingsCategory.matches(plugin, query: term) {
+            let category: PluginSettingsCategory = PluginSettingsCategory.ai.includes(plugin.manifest) ? .ai : .function
+            items.append(SettingsSearchItem(
+                id: "plugin-" + plugin.id, title: plugin.manifest.name,
+                breadcrumb: SettingsTab.extensions.title + " › " + category.title,
+                iconAsset: SettingsTab.extensions.iconAsset, keywords: [term],
+                destination: .plugin(category, id: plugin.id)
+            ))
+        }
         var scored: [(score: Int, item: SettingsSearchItem)] = []
         for item in items {
             if let score = matchScore(term: term, item: item) {
@@ -59,7 +68,7 @@ enum SettingsSearchIndex {
                 title: loc("登录时启动"),
                 breadcrumb: generalCrumb,
                 iconAsset: SettingsTab.general.iconAsset,
-                keywords: ["菜单栏", "Dock", "启动", "launch", "login", "menubar", "dock"],
+                keywords: ["启动", "launch", "login"],
                 destination: .tab(.general, highlightID: "general-launch")
             ),
             SettingsSearchItem(
@@ -96,7 +105,17 @@ enum SettingsSearchIndex {
             ),
         ]
 
-        // MARK: Extensions Hub & Built-in Modules (declaratively contributed by each extension descriptor)
+        for (id, key, terms) in [
+            ("general-dock", "在 Dock 栏显示", ["Dock"]),
+            ("general-menu-bar", "显示菜单栏图标", ["菜单栏", "menu bar", "menubar"]),
+            ("general-brand", "品牌色", ["外观", "brand", "color"])
+        ] {
+            items.append(SettingsSearchItem(id: id, title: loc(key), breadcrumb: generalCrumb,
+                                            iconAsset: SettingsTab.general.iconAsset, keywords: terms,
+                                            destination: .tab(.general, highlightID: id)))
+        }
+
+        // MARK: Feature pages and plugins (declaratively contributed by each extension descriptor)
         items += SettingsExtensionRegistry.searchItems(app: app, hubBreadcrumb: SettingsTab.extensions.title)
 
         // MARK: Shortcuts
@@ -111,14 +130,16 @@ enum SettingsSearchIndex {
                 destination: .tab(.shortcuts, highlightID: "hotkey-global-\(slot.rawValue)")
             ))
         }
-        items.append(SettingsSearchItem(
-            id: "hotkey-global-quickActions",
-            title: loc("AI 快捷动作"),
-            breadcrumb: "\(shortcutCrumb) › \(loc("全局快捷键"))",
-            iconAsset: SettingsTab.shortcuts.iconAsset,
-            keywords: [app.preferences.quickActionsHotKey?.label ?? "", "AI", "快捷动作", "翻译", "润色", "quick actions", "hotkey", "shortcut"].filter { !$0.isEmpty },
-            destination: .tab(.shortcuts, highlightID: "hotkey-global-quickActions")
-        ))
+        if app.systemPlugins.installed(.quickActions) {
+            items.append(SettingsSearchItem(
+                id: "hotkey-global-quickActions",
+                title: loc("AI 快捷动作"),
+                breadcrumb: "\(shortcutCrumb) › \(loc("全局快捷键"))",
+                iconAsset: SettingsTab.shortcuts.iconAsset,
+                keywords: [app.preferences.quickActionsHotKey?.label ?? "", "AI", "快捷动作", "翻译", "润色", "quick actions", "hotkey", "shortcut"].filter { !$0.isEmpty },
+                destination: .tab(.shortcuts, highlightID: "hotkey-global-quickActions")
+            ))
+        }
         items.append(SettingsSearchItem(
             id: "hotkey-global-menuSearch",
             title: loc("搜索应用菜单"),
@@ -162,11 +183,19 @@ enum SettingsSearchIndex {
             ),
             SettingsSearchItem(
                 id: "agent-memory",
-                title: loc("开启记忆"),
+                title: loc("记忆"),
                 breadcrumb: agentCrumb,
                 iconAsset: SettingsTab.agent.iconAsset,
                 keywords: ["记忆", "MEMORY.md", "memory", "长期记忆"],
                 destination: .agent(.memory)
+            ),
+            SettingsSearchItem(
+                id: "agent-memory-enabled",
+                title: loc("开启记忆"),
+                breadcrumb: agentCrumb,
+                iconAsset: SettingsTab.agent.iconAsset,
+                keywords: ["记忆", "memory"],
+                destination: .tab(.agent, highlightID: "agent-memory-enabled")
             ),
             SettingsSearchItem(
                 id: "agent-permissions",

@@ -91,6 +91,7 @@ enum LocalShortcutsRegression {
                 precondition(reloaded.preferences == app.preferences)
                 app.preferences = SettingsPreferences()
                 app.settingsTab = "hotkey"
+                app.settingsRouter.shortcutScope = .local
                 let window = SettingsWindow.make(app: app)
                 window.setContentSize(NSSize(width: 1000, height: 1100))
                 window.makeKeyAndOrderFront(nil)
@@ -128,8 +129,21 @@ enum LocalShortcutsRegression {
                 precondition(app.preferences.shortcut(.copyFile).code == 38, "occupied Return must be rejected")
                 precondition(recorder.rejectedMessage?.isEmpty == false, "rejection must expose an explanatory message")
                 window.makeFirstResponder(nil)
+                // Local shortcut recorder must NOT accept double-tap modifiers.
+                recorder.mouseDown(with: click)
+                precondition(recorder.recording)
+                recorder.flagsChanged(with: flagsEvent(UInt16(kVK_Command), .command, timestamp: 5.00, window: window))
+                recorder.flagsChanged(with: flagsEvent(UInt16(kVK_Command), [], timestamp: 5.06, window: window))
+                recorder.flagsChanged(with: flagsEvent(UInt16(kVK_Command), .command, timestamp: 5.16, window: window))
+                recorder.flagsChanged(with: flagsEvent(UInt16(kVK_Command), [], timestamp: 5.22, window: window))
+                precondition(recorder.recording && app.preferences.shortcut(.copyFile).code == 38,
+                             "local shortcut recorder must ignore modifier double-tap")
+                window.makeFirstResponder(nil)
+                app.settingsRouter.shortcutScope = .global
+                try await Task.sleep(for: .milliseconds(350))
+                let globalRecorders = views(content).compactMap { $0 as? HotKeyRecorderField }
                 // Global shortcut recorder rejects Shift-only combos and local conflicts with explicit messages.
-                guard let launcherRecorder = recorders.first(where: { $0.label == "⌥ Space" }) else {
+                guard let launcherRecorder = globalRecorders.first(where: { $0.label == "⌥ Space" }) else {
                     fatalError("Launcher global hotkey must have a native editable recorder")
                 }
                 launcherRecorder.mouseDown(with: click)
@@ -179,7 +193,7 @@ enum LocalShortcutsRegression {
                              afterDoubleTap.preferences.hotKeyLabel == "⌥ ⌥")
 
                 // Another global recorder rejects conflicting double-tap Option, but accepts double-tap Shift.
-                guard let agentRecorder = recorders.first(where: { $0.label == "⌃⇧ A" }) else {
+                guard let agentRecorder = globalRecorders.first(where: { $0.label == "⌃⇧ A" }) else {
                     fatalError("Agent global hotkey must have a native editable recorder")
                 }
                 agentRecorder.mouseDown(with: click)
@@ -199,16 +213,6 @@ enum LocalShortcutsRegression {
                 precondition(!agentRecorder.recording && app.preferences.agentHotKeyLabel == "⇧ ⇧",
                              "double-tap Shift must be accepted for global shortcuts")
 
-                // Local shortcut recorder must NOT accept double-tap modifiers.
-                recorder.mouseDown(with: click)
-                precondition(recorder.recording)
-                recorder.flagsChanged(with: flagsEvent(UInt16(kVK_Command), .command, timestamp: 5.00, window: window))
-                recorder.flagsChanged(with: flagsEvent(UInt16(kVK_Command), [], timestamp: 5.06, window: window))
-                recorder.flagsChanged(with: flagsEvent(UInt16(kVK_Command), .command, timestamp: 5.16, window: window))
-                recorder.flagsChanged(with: flagsEvent(UInt16(kVK_Command), [], timestamp: 5.22, window: window))
-                precondition(recorder.recording && app.preferences.shortcut(.copyFile).code == 38,
-                             "local shortcut recorder must ignore modifier double-tap")
-                window.makeFirstResponder(nil)
                 for appearance in ["light", "dark"] {
                     app.preferences.appearance = appearance
                     try await Task.sleep(for: .milliseconds(200))
@@ -252,10 +256,7 @@ enum LocalShortcutsRegression {
                 precondition(!agentPreferences.setShortcut(.newline, .init(code: 40, modifiers: 4096, label: "⌃ K")))
                 let composer = ComposerTextEditor(
                     height: .constant(44), isFocused: .constant(false), resetRevision: 0,
-                    pendingInsertions: [], consumeInsertions: { _ in },
-                    onSegmentsChanged: { segments in
-                        draft = segments.compactMap { if case .text(let s) = $0 { return s } else { return nil } }.joined()
-                    }, pasteAttachment: { false }, pasteLongText: { _ in nil },
+                    onTextChanged: { draft = $0 }, pasteAttachment: { false }, pasteLongText: { _ in false },
                     submit: { sends += 1 }, shortcuts: agentPreferences)
                 let host = NSHostingView(rootView: composer)
                 host.frame = NSRect(x: 0, y: 0, width: 400, height: 100)

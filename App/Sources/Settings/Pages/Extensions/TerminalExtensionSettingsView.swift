@@ -6,12 +6,11 @@ import ToolService
 
 struct TerminalExtensionSettingsView: View {
     @Bindable var app: AppModel
-    let onBack: () -> Void
     @State private var terminals: [LauncherTerminalApplication] = []
 
     var body: some View {
         SettingsPageScaffold {
-            SettingsSubpageHeader(title: SettingsExtensionID.terminal.title, onBack: onBack)
+            SettingsPageHeader(title: SettingsExtensionID.terminal.title)
         } content: {
             SettingsForm {
                 Section(NSLocalizedString("终端指令", comment: "")) {
@@ -88,10 +87,6 @@ struct TerminalExtensionDescriptor: SettingsExtensionDescriptor {
     let subtitleKey = "终端触发指令、执行终端与默认工作目录"
     let iconAsset = "Settings-terminal"
 
-    func hubSummary(app: AppModel, installedPluginCount: Int) -> String {
-        app.settings.terminalCommandKeyword
-    }
-
     func searchItems(app: AppModel, hubBreadcrumb: String) -> [SettingsSearchItem] {
         [
             SettingsSearchItem(
@@ -105,7 +100,4 @@ struct TerminalExtensionDescriptor: SettingsExtensionDescriptor {
         ]
     }
 
-    func makeRootView(app: AppModel, onBack: @escaping () -> Void) -> AnyView {
-        AnyView(TerminalExtensionSettingsView(app: app, onBack: onBack))
-    }
 }

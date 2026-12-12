@@ -169,7 +169,7 @@ extension LauncherModel {
     }
 
     func matchSearchCommands(for trimmed: String, pinyinQuery: [UInt8]?) -> [SearchResult] {
-        let windowMgmtInLauncher = app.preferences.windowManagementEnabled && app.preferences.windowManagementShowInLauncher
+        let windowMgmtInLauncher = app.systemPlugins.active(.windows) && app.preferences.windowManagementShowInLauncher
         var exactMatches: [SearchResult] = []
         var nameMatches: [SearchResult] = []
         for command in Self.preparedSearchCommands where app.isSearchCommandEnabled(command.id) {
@@ -274,10 +274,9 @@ extension LauncherModel {
     }
 
     func defaultBuiltInSearchCommands() -> [SearchResult] {
-        let windowMgmtInLauncher = app.preferences.windowManagementEnabled && app.preferences.windowManagementShowInLauncher
+        let windowMgmtInLauncher = app.systemPlugins.active(.windows) && app.preferences.windowManagementShowInLauncher
         return AppModel.searchCommands.compactMap { command in
             guard app.isSearchCommandEnabled(command.0),
-                  command.0 != "quickActions" || app.preferences.quickActionsEnabled,
                   command.0 != "bookmark" || canSearchBookmarks,
                   command.0 != "tabs" || tabCoordinator != nil else { return nil }
             if windowMgmtInLauncher,

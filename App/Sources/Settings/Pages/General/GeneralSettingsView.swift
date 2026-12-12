@@ -23,103 +23,97 @@ struct GeneralSettingsView: View {
         SettingsPageScaffold {
             SettingsPageHeader(title: SettingsTab.general.title)
         } content: {
-            ScrollViewReader { proxy in
-                SettingsForm {
-                    Section(NSLocalizedString("启动", comment: "")) {
-                        Toggle(NSLocalizedString("显示菜单栏图标", comment: ""), isOn: $app.preferences.showMenuBarIcon)
-                        Toggle(NSLocalizedString("在 Dock 栏显示", comment: ""), isOn: $app.preferences.showDockIcon)
-                        VStack(alignment: .leading, spacing: 8) {
-                            Toggle(isOn: Binding(
-                                get: { loginStatus == .enabled },
-                                set: { on in
-                                    do { try ToolService.setLaunchAtLogin(on) }
-                                    catch { app.settingsToast.showError(error.localizedDescription) }
-                                    loginStatus = ToolService.launchAtLoginStatus
-                                }
-                            )) {
-                                SettingsRowLabel(
-                                    title: NSLocalizedString("登录时启动", comment: ""),
-                                    subtitle: loginStatusSubtitle?.text,
-                                    subtitleColor: loginStatusSubtitle?.color ?? .kTextSubtlest
-                                )
+            SettingsForm {
+                Section(NSLocalizedString("启动", comment: "")) {
+                    Toggle(NSLocalizedString("显示菜单栏图标", comment: ""), isOn: $app.preferences.showMenuBarIcon)
+                    .settingsHighlightTarget("general-menu-bar", router: app.settingsRouter)
+                    Toggle(NSLocalizedString("在 Dock 栏显示", comment: ""), isOn: $app.preferences.showDockIcon)
+                    .settingsHighlightTarget("general-dock", router: app.settingsRouter)
+                    VStack(alignment: .leading, spacing: 8) {
+                        Toggle(isOn: Binding(
+                            get: { loginStatus == .enabled },
+                            set: { on in
+                                do { try ToolService.setLaunchAtLogin(on) }
+                                catch { app.settingsToast.showError(error.localizedDescription) }
+                                loginStatus = ToolService.launchAtLoginStatus
                             }
-                            if showsLoginItemSettingsButton {
-                                SettingsButton(NSLocalizedString("打开登录项设置…", comment: "")) {
-                                    ToolService.openLoginItemSettings()
-                                }
-                            }
-                        }
-                        .settingsHighlightTarget("general-launch", router: app.settingsRouter)
-                    }
-
-                    Section(NSLocalizedString("外观", comment: "")) {
-                        LabeledContent(NSLocalizedString("应用主题", comment: "")) {
-                            SettingsChoice(selection: $app.preferences.appearance, options: [
-                                ("system", NSLocalizedString("跟随系统", comment: "")),
-                                ("light", NSLocalizedString("浅色", comment: "")),
-                                ("dark", NSLocalizedString("深色", comment: ""))
-                            ]).fixedSize()
-                        }
-                        .settingsHighlightTarget("general-appearance", router: app.settingsRouter)
-
-                        LabeledContent(NSLocalizedString("品牌色", comment: "")) {
-                            BrandColorPicker(selection: $app.brandColor)
-                        }
-                        if SurfaceCompatibility.supportsLiquidGlass {
-                            Toggle(NSLocalizedString("液态玻璃", comment: ""), isOn: $app.preferences.liquidGlass)
-                        }
-                        LauncherWindowModeSetting(selection: $app.preferences.launcherWindowMode)
-                            .settingsHighlightTarget("general-window-mode", router: app.settingsRouter)
-                        LabeledContent {
-                            SettingsChoice(selection: $app.preferences.language, options: [
-                                (ApplicationLanguage.system, NSLocalizedString("跟随系统", comment: "")),
-                                (ApplicationLanguage.simplifiedChinese, "简体中文"),
-                                (ApplicationLanguage.traditionalChinese, "繁體中文"),
-                                (ApplicationLanguage.english, "English"),
-                                (ApplicationLanguage.japanese, "日本語"),
-                                (ApplicationLanguage.korean, "한국어"),
-                                (ApplicationLanguage.spanish, "Español"),
-                                (ApplicationLanguage.french, "Français"),
-                                (ApplicationLanguage.portuguese, "Português")
-                            ]).fixedSize()
-                        } label: {
+                        )) {
                             SettingsRowLabel(
-                                title: NSLocalizedString("应用语言", comment: ""),
-                                subtitle: app.preferences.language != app.launchLanguage
-                                    ? NSLocalizedString("已保存，下次启动生效。", comment: "")
-                                    : nil
+                                title: NSLocalizedString("登录时启动", comment: ""),
+                                subtitle: loginStatusSubtitle?.text,
+                                subtitleColor: loginStatusSubtitle?.color ?? .kTextSubtlest
                             )
                         }
-                        .settingsHighlightTarget("general-language", router: app.settingsRouter)
-                    }
-
-                    Section(NSLocalizedString("配置备份", comment: "")) {
-                        LabeledContent {
-                            HStack(spacing: 8) {
-                                SettingsButton(NSLocalizedString("导出配置", comment: "")) {
-                                    exportConfiguration()
-                                }
-                                .accessibilityIdentifier("general-export-configuration")
-                                SettingsButton(NSLocalizedString("导入配置", comment: "")) {
-                                    beginImportConfiguration()
-                                }
-                                .accessibilityIdentifier("general-import-configuration")
+                        if showsLoginItemSettingsButton {
+                            SettingsButton(NSLocalizedString("打开登录项设置…", comment: "")) {
+                                ToolService.openLoginItemSettings()
                             }
-                        } label: {
-                            SettingsRowLabel(
-                                title: NSLocalizedString("导出与导入配置", comment: ""),
-                                subtitle: NSLocalizedString("备份外观、快捷键、指令、快速链接、文本片段、窗口布局与模型元数据，不包含钥匙串中的 API Key 与本机权限书签", comment: "")
-                            )
                         }
-                        .settingsHighlightTarget("general-backup", router: app.settingsRouter)
                     }
+                    .settingsHighlightTarget("general-launch", router: app.settingsRouter)
                 }
-                .onChange(of: app.settingsRouter.highlightNonce) { _, _ in
-                    if let target = app.settingsRouter.highlightTargetID {
-                        withAnimation(.easeOut(duration: 0.2)) {
-                            proxy.scrollTo(target, anchor: .center)
-                        }
+
+                Section(NSLocalizedString("外观", comment: "")) {
+                    LabeledContent(NSLocalizedString("应用主题", comment: "")) {
+                        SettingsChoice(selection: $app.preferences.appearance, options: [
+                            ("system", NSLocalizedString("跟随系统", comment: "")),
+                            ("light", NSLocalizedString("浅色", comment: "")),
+                            ("dark", NSLocalizedString("深色", comment: ""))
+                        ]).fixedSize()
                     }
+                    .settingsHighlightTarget("general-appearance", router: app.settingsRouter)
+
+                    LabeledContent(NSLocalizedString("品牌色", comment: "")) {
+                        BrandColorPicker(selection: $app.brandColor)
+                    }
+                    .settingsHighlightTarget("general-brand", router: app.settingsRouter)
+                    if SurfaceCompatibility.supportsLiquidGlass {
+                        Toggle(NSLocalizedString("液态玻璃", comment: ""), isOn: $app.preferences.liquidGlass)
+                    }
+                    LauncherWindowModeSetting(selection: $app.preferences.launcherWindowMode)
+                        .settingsHighlightTarget("general-window-mode", router: app.settingsRouter)
+                    LabeledContent {
+                        SettingsChoice(selection: $app.preferences.language, options: [
+                            (ApplicationLanguage.system, NSLocalizedString("跟随系统", comment: "")),
+                            (ApplicationLanguage.simplifiedChinese, "简体中文"),
+                            (ApplicationLanguage.traditionalChinese, "繁體中文"),
+                            (ApplicationLanguage.english, "English"),
+                            (ApplicationLanguage.japanese, "日本語"),
+                            (ApplicationLanguage.korean, "한국어"),
+                            (ApplicationLanguage.spanish, "Español"),
+                            (ApplicationLanguage.french, "Français"),
+                            (ApplicationLanguage.portuguese, "Português")
+                        ]).fixedSize()
+                    } label: {
+                        SettingsRowLabel(
+                            title: NSLocalizedString("应用语言", comment: ""),
+                            subtitle: app.preferences.language != app.launchLanguage
+                                ? NSLocalizedString("已保存，下次启动生效。", comment: "")
+                                : nil
+                        )
+                    }
+                    .settingsHighlightTarget("general-language", router: app.settingsRouter)
+                }
+
+                Section(NSLocalizedString("配置备份", comment: "")) {
+                    LabeledContent {
+                        HStack(spacing: 8) {
+                            SettingsButton(NSLocalizedString("导出配置", comment: "")) {
+                                exportConfiguration()
+                            }
+                            .accessibilityIdentifier("general-export-configuration")
+                            SettingsButton(NSLocalizedString("导入配置", comment: "")) {
+                                beginImportConfiguration()
+                            }
+                            .accessibilityIdentifier("general-import-configuration")
+                        }
+                    } label: {
+                        SettingsRowLabel(
+                            title: NSLocalizedString("导出与导入配置", comment: ""),
+                            subtitle: NSLocalizedString("备份外观、快捷键、指令、快速链接、文本片段、窗口布局与模型元数据，不包含钥匙串中的 API Key 与本机权限书签", comment: "")
+                        )
+                    }
+                    .settingsHighlightTarget("general-backup", router: app.settingsRouter)
                 }
             }
         }

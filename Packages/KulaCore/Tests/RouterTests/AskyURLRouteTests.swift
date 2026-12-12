@@ -37,6 +37,11 @@ import Testing
     @Test(arguments: [
         ("general", AskyURLSettingsTab.general),
         ("extensions", .extensions),
+        ("plugins", .extensions),
+        ("search", .search),
+        ("commands", .commands),
+        ("clipboard", .clipboard),
+        ("terminal", .terminal),
         ("shortcuts", .shortcuts),
         ("model", .model),
         ("agent", .agent),

@@ -16,7 +16,7 @@ struct WindowManagementSettingsView: View {
     @State private var lastHandledCaptureNonce: UInt64 = 0
     @Environment(\.colorScheme) private var scheme
 
-    private var enabled: Bool { app.preferences.windowManagementEnabled }
+    private var enabled: Bool { app.systemPlugins.active(.windows) }
 
     private var matchingPreset: WindowShortcutPreset? {
         WindowShortcutPreset.matching(app.preferences.windowShortcutSpecs)
@@ -28,7 +28,7 @@ struct WindowManagementSettingsView: View {
         } content: {
             SettingsForm {
                 Section {
-                    Toggle(isOn: $app.preferences.windowManagementEnabled) {
+                    Toggle(isOn: app.pluginBinding(.windows)) {
                         SettingsRowLabel(
                             title: L10n.text("启用窗口分屏", table: .windowManagement),
                             subtitle: L10n.text("操作当前活跃窗口，需要辅助功能权限", table: .windowManagement)
@@ -322,7 +322,7 @@ struct WindowTilingCommandsSubpage: View {
     @FocusState private var searchFocused: Bool
     @FocusState private var focusedAlias: WindowTilingCommandID?
 
-    private var enabled: Bool { app.preferences.windowManagementEnabled }
+    private var enabled: Bool { app.systemPlugins.active(.windows) }
 
     private var filteredGroups: [(group: WindowTilingCommandGroup, commands: [WindowTilingCommand])] {
         let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -346,49 +346,39 @@ struct WindowTilingCommandsSubpage: View {
         SettingsPageScaffold {
             SettingsSubpageHeader(title: L10n.text("分屏指令与快捷键", table: .windowManagement), onBack: onBack)
         } content: {
-            ScrollViewReader { proxy in
-                SettingsForm {
-                    SettingsToolbarBar(
-                        query: $query,
-                        focus: $searchFocused,
-                        placeholder: "搜索分屏指令或名称",
-                        searchIdentifier: "window-command-search",
-                        searchWidth: SettingsMetrics.searchFieldWidth
-                    ) {
-                        if !enabled {
-                            SettingsStatusBadge(title: L10n.text("窗口分屏已停用", table: .windowManagement), tone: .warning)
-                        }
-                    }
-                } content: {
-                    if filteredGroups.isEmpty {
-                        Section {
-                            Text(L10n.text("未找到匹配的分屏指令", table: .windowManagement))
-                                .foregroundStyle(ThemeColor.kTextSubtle)
-                        }
-                    } else {
-                        ForEach(filteredGroups, id: \.group) { section in
-                            Section(L10n.text(section.group.titleKey, table: .windowManagement)) {
-                                ForEach(section.commands) { command in
-                                    WindowCommandSettingsRow(
-                                        app: app,
-                                        command: command,
-                                        featureEnabled: enabled,
-                                        showsInLauncher: app.preferences.windowManagementShowInLauncher,
-                                        aliasFocus: $focusedAlias
-                                    )
-                                    .settingsHighlightTarget("window-cmd-\(command.id.rawValue)", router: app.settingsRouter)
-                                }
-                            }
-                            .disabled(!enabled)
-                            .opacity(enabled ? 1 : 0.5)
-                        }
+            SettingsForm {
+                SettingsToolbarBar(
+                    query: $query,
+                    focus: $searchFocused,
+                    placeholder: "搜索分屏指令或名称",
+                    searchIdentifier: "window-command-search"
+                ) {
+                    if !enabled {
+                        SettingsStatusBadge(title: L10n.text("窗口分屏已停用", table: .windowManagement), tone: .warning)
                     }
                 }
-                .onChange(of: app.settingsRouter.highlightNonce) { _, _ in
-                    if let target = app.settingsRouter.highlightTargetID {
-                        withAnimation(.easeOut(duration: 0.2)) {
-                            proxy.scrollTo(target, anchor: .center)
+            } content: {
+                if filteredGroups.isEmpty {
+                    Section {
+                        Text(L10n.text("未找到匹配的分屏指令", table: .windowManagement))
+                            .foregroundStyle(ThemeColor.kTextSubtle)
+                    }
+                } else {
+                    ForEach(filteredGroups, id: \.group) { section in
+                        Section(L10n.text(section.group.titleKey, table: .windowManagement)) {
+                            ForEach(section.commands) { command in
+                                WindowCommandSettingsRow(
+                                    app: app,
+                                    command: command,
+                                    featureEnabled: enabled,
+                                    showsInLauncher: app.preferences.windowManagementShowInLauncher,
+                                    aliasFocus: $focusedAlias
+                                )
+                                .settingsHighlightTarget("window-cmd-\(command.id.rawValue)", router: app.settingsRouter)
+                            }
                         }
+                        .disabled(!enabled)
+                        .opacity(enabled ? 1 : 0.5)
                     }
                 }
             }
@@ -507,28 +497,11 @@ private struct WindowCommandAliasField: View {
     }
 }
 
-struct WindowManagementExtensionDescriptor: SettingsExtensionDescriptor {
+struct WindowManagementExtensionDescriptor: PluginSettingsDescriptor {
     let id = SettingsExtensionID.windows
     let titleKey = "窗口管理"
     let subtitleKey = "窗口分屏布局、间距选项、快捷键与预设"
     let iconAsset = "Settings-windows"
-
-    func hubSummary(app: AppModel, installedPluginCount: Int) -> String {
-        guard app.preferences.windowManagementEnabled else { return L10n.text("已停用") }
-        let roomCount = app.preferences.windowRooms.count
-        let hotKeyCount = app.preferences.windowCommandHotKeys.count
-        if roomCount > 0 {
-            return L10n.format("%d 个场景 · %d 项快捷键", roomCount, hotKeyCount)
-        }
-        return L10n.format("已设 %d 项快捷键", hotKeyCount)
-    }
-
-    func hubToggleBinding(app: AppModel) -> Binding<Bool>? {
-        Binding(
-            get: { app.preferences.windowManagementEnabled },
-            set: { app.preferences.windowManagementEnabled = $0 }
-        )
-    }
 
     func searchItems(app: AppModel, hubBreadcrumb: String) -> [SettingsSearchItem] {
         let crumb = moduleBreadcrumb(hubBreadcrumb: hubBreadcrumb)

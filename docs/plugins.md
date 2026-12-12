@@ -2,6 +2,23 @@
 
 当前 Agent 已迁移为 Swift 原生运行时，Asky 不再随包分发 Node / Pi。插件清单、安装配置、启停、工具命名和确认策略保持兼容。API v2 可执行文件由 Swift ToolService 直接启动；旧 API v1 JavaScript 插件使用本机 Node.js 22+，缺少 Node 时仅该插件调用不可用，不影响 Agent 与原生工具。
 
+## API v3 官方系统插件
+
+打开「设置 › 插件」，按「AI 插件」或「功能插件」分类安装、更新、回退或卸载插件。安装后手动启用。升级时不会自动安装，原有片段、窗口场景、快捷键、别名、自定义动作和提示词会保留。导入配置不会安装或开启插件。
+
+| 插件 | 分类 | 仓库提供的规则 |
+| --- | --- | --- |
+| [文本片段](https://github.com/Niall-Young/asky-plugin-snippets) | 功能 | 时间占位符格式、普通搜索结果上限 |
+| [窗口管理](https://github.com/Niall-Young/asky-plugin-window-management) | 功能 | 分屏指令注册表、默认别名、检索词、窗口菜单顺序 |
+| [系统动作](https://github.com/Niall-Young/asky-plugin-system-actions) | 功能 | 系统动作清单、检索词和别名 |
+| [AI 快捷动作](https://github.com/Niall-Young/asky-plugin-ai-quick-actions) | AI | 动作 ID、提示词、关键词、标题和图标 |
+
+每个仓库根目录有 `asky-plugin.json` 和 `rules.json`。清单使用 `apiVersion: 3`、`entry: "rules.json"`、`tools: []`，省略 commands、configuration 和 instructions。规则只作为数据读取。Asky 负责原生界面、文本渲染、快捷键、辅助功能权限、系统操作及确认和模型调用。规则更新不能添加宿主尚未支持的系统操作。四个包均不含可执行文件，无需单独进行 Apple 代码签名。
+
+远程安装仅接受与官方 GitHub 来源配对的系统插件 ID；本地开发调试也可通过「添加 › 本地文件夹」安装并更新包含对应系统插件 ID 与规则的本地目录（显示为「本地安装」）。优先安装 Release ZIP。没有 ZIP 产物时从 GitHub 下载对应标签的源码 ZIP，未发布 Release 时使用 main 分支的 ZIP，无需本机 Git。安装、更新或回退时校验清单和规则。启动时缺失或损坏的规则不会激活功能。停用后撤销相应入口和快捷键，停止片段自动展开或系统动作服务。窗口搜索及其原有的窗口切换操作独立可用。API v1/v2 的工具和命令安装方式保持不变。
+
+运行 `python3 App/Tests/run-settings-regression.py --plugin-tabs --system-plugins-live` 可在临时数据目录中从 GitHub 安装四个插件并验证启停、重启和卸载。需先构建 Debug 应用。附加 `--snapshots` 可记录安装前后的设置页。
+
 ## API v2 原生插件
 
 清单沿用下文全部配置、tools、commands 和指导字段，将 `apiVersion` 改为 `2`，`entry` 指向插件目录内有执行权限的程序。建议分发签名的 macOS arm64 Swift 可执行文件；Git 必须保留入口的可执行位。安装时验证文件与权限，不在用户设备编译、不安装 npm 依赖。示例源码与清单见 [native-echo](../examples/plugins/native-echo/main.swift)，作者在发布仓库前执行 `xcrun swiftc -O main.swift -o native-echo`，提交编译产物和清单；应用不内置或自动安装这个示例。
@@ -25,9 +42,9 @@
 
 Orca / 飞书插件已提供 API v2 Swift 原生入口，插件执行器不再需要 Node / npm。CLI 本身的安装、登录与运行环境仍由用户准备。插件 ID、工具名、配置字段与持久化状态保持兼容，旧安装可通过插件更新迁移；旧 API v1 版本仍可回退并通过本机 Node 兼容入口运行。独立仓库是否已发布，以其默认分支清单为准。
 
-Asky 插件是用户主动安装的可信本机代码。主应用携带插件宿主，不携带官方插件实现；官方与自行安装的插件使用同一套安装和执行接口。官方插件各自拥有独立仓库，包括 [Orca](https://github.com/Niall-Young/asky-plugin-orca) 与 [飞书 / Lark](https://github.com/Niall-Young/asky-plugin-lark)。不提供系统沙箱，也不宣称能力声明能限制插件自行执行的代码。
+API v1/v2 插件是用户主动安装的可信本机代码。主应用携带插件宿主，不携带官方插件实现；官方与自行安装的插件使用同一套安装和执行接口。官方插件各自拥有独立仓库，包括 [Orca](https://github.com/Niall-Young/asky-plugin-orca) 与 [飞书 / Lark](https://github.com/Niall-Young/asky-plugin-lark)。不提供系统沙箱，也不宣称能力声明能限制插件自行执行的代码。
 
-插件可以同时提供启动器功能和 Agent 工具，也可以只提供其中一种。启动器命令无需模型配置、不启动 AI 会话；既有只声明 `tools` 的插件继续兼容。已有 Orca / 飞书插件不会自动获得启动器入口，需要插件作者声明 `commands`。
+API v1/v2 插件可以同时提供启动器功能和 Agent 工具，也可以只提供其中一种。启动器命令无需模型配置、不启动 AI 会话；既有只声明 `tools` 的插件继续兼容。已有 Orca / 飞书插件不会自动获得启动器入口，需要插件作者声明 `commands`。
 
 ## 启动器功能扩展
 
@@ -79,11 +96,11 @@ return {
 
 顶部「添加」按钮打开窗口内对话框，支持在「GitHub」与「本地文件夹」两种来源间切换：填写公开 GitHub HTTPS 仓库根目录链接，或选择包含 `asky-plugin.json` 的本地文件夹即可安装；确认对话框同时说明插件会在本机执行代码。本地文件夹安装会将目录内容（跳过 `.git`）复制到 `plugins/<id>/`，无需 Git，后续可通过「更新」从原本地路径重新同步，在更多菜单中使用「在访达中显示」，且卸载不会删除原本地文件夹。当前暂不支持私有仓库认证、子目录安装或 Pi 扩展直接兼容。
 
-GitHub 插件安装与更新优先使用仓库的最新 GitHub Release（API 受限时自动回退到公开 Release 页面）：若该 Release 附带 `.zip` 产物（多产物时优先匹配当前 macOS 架构），则通过 HTTPS 下载并解压安装，无需本机 Git；若附带同名 `.sha256` 校验文件，安装前会强制校验 SHA-256，校验失败立即中止。ZIP 支持根目录直接包含 `asky-plugin.json`，也支持单层顶层目录包裹。若 Release 未附带 `.zip` 产物，则按该 Release tag 浅克隆；若仓库尚未发布任何 Release，则自动回退到默认分支浅克隆（这两种情况需要本机 Git）。
+GitHub 插件安装与更新优先使用仓库的最新 GitHub Release（API 受限时自动回退到公开 Release 页面）：若该 Release 附带 `.zip` 产物（多产物时优先匹配当前 macOS 架构），则通过 HTTPS 下载并解压安装，无需本机 Git；若附带同名 `.sha256` 校验文件，安装前会强制校验 SHA-256，校验失败立即中止。ZIP 支持根目录直接包含 `asky-plugin.json`，也支持单层顶层目录包裹。对于 API v1/v2，若 Release 未附带 `.zip` 产物，则按该 Release tag 浅克隆；若仓库尚未发布任何 Release，则自动回退到默认分支浅克隆（这两种情况需要本机 Git）。
 
 打开设置 › 插件页面时，应用会自动静默检查已安装 GitHub 插件的最新 Release，也可点击分类底部的「检查更新」手动触发。发现更高版本 Release 时，对应插件行会提示新版本号并提供快捷「更新」按钮，更多菜单中也会提供「更新到 vX.Y.Z」与「查看发布说明」；已是最新或远端 Release 版本更低时不会降级覆盖回退快照。
 
-插件存放在现有应用数据根目录的 `plugins/<id>/`；配置、来源、commit、Release tag、启用状态和运行状态保存在 LocalStore。安装时一次说明本机代码执行能力；安装完成默认停用，需要用户手动开启；更新或回退保留用户选择的启用状态，缺少必填配置时不提供工具。不会自动安装任何插件。
+插件存放在现有应用数据根目录的 `plugins/<id>/`；配置、来源、commit、Release tag、启用状态和运行状态保存在 LocalStore。安装可执行插件时一次说明本机代码执行能力；安装完成默认停用，需要用户手动开启；更新或回退保留用户选择的启用状态，缺少必填配置时不提供工具。不会自动安装任何插件。
 
 API v1 插件提供可直接运行的 JS/ESM 入口；不执行构建命令。有运行依赖时要求 package-lock.json 和本机 npm，执行 `npm ci --omit=dev --ignore-scripts --no-audit --no-fund`。不支持需要安装脚本的依赖。旧版 Orca 无 npm 依赖，使用用户本机 Node；不再使用随包 Node。
 

@@ -5,67 +5,59 @@ import ToolService
 
 struct SearchExtensionSettingsView: View {
     @Bindable var app: AppModel
-    let onBack: () -> Void
 
     var body: some View {
         SettingsPageScaffold {
-            SettingsSubpageHeader(title: SettingsExtensionID.search.title, onBack: onBack)
+            SettingsPageHeader(title: SettingsExtensionID.search.title)
         } content: {
-            ScrollViewReader { proxy in
-                SettingsForm {
-                    Section(NSLocalizedString("搜索范围", comment: "")) {
-                        SettingsNavigationRow(
-                            NSLocalizedString("包含的文件夹", comment: ""),
-                            value: String(format: NSLocalizedString("%d 个文件夹", comment: ""), app.settings.fileScopes.count)
-                        ) {
-                            app.settingsRouter.extensionPath.append(.searchIncludedFolders)
-                        }
-                        SettingsNavigationRow(
-                            NSLocalizedString("排除的目录名", comment: ""),
-                            value: String(format: NSLocalizedString("%d 项", comment: ""), app.settings.excludedDirectories.count)
-                        ) {
-                            app.settingsRouter.extensionPath.append(.searchExcludedDirectories)
-                        }
+            SettingsForm {
+                Section(NSLocalizedString("搜索范围", comment: "")) {
+                    SettingsNavigationRow(
+                        NSLocalizedString("包含的文件夹", comment: ""),
+                        value: String(format: NSLocalizedString("%d 个文件夹", comment: ""), app.settings.fileScopes.count)
+                    ) {
+                        app.settingsRouter.extensionPath.append(.searchIncludedFolders)
                     }
-
-                    Section(NSLocalizedString("文件夹导航", comment: "")) {
-                        LabeledContent(NSLocalizedString("输入框为空时按退格键", comment: "")) {
-                            SettingsChoice(selection: $app.preferences.folderBackspaceBehavior, options: [
-                                (FolderBackspaceBehavior.parent, NSLocalizedString("返回上一层", comment: "")),
-                                (FolderBackspaceBehavior.exitNavigation, NSLocalizedString("退出文件夹导航", comment: ""))
-                            ]).fixedSize()
-                        }
-                    }
-
-                    Section(NSLocalizedString("换算默认值", comment: "")) {
-                        LabeledContent(NSLocalizedString("默认目标时区", comment: "")) {
-                            SettingsChoice(selection: $app.preferences.defaultTimeZoneIdentifier,
-                                           options: Self.timeZoneOptions,
-                                           searchable: true,
-                                           searchPlaceholder: NSLocalizedString("搜索时区…", comment: ""),
-                                           searchKeywords: Self.timeZoneSearchKeywords).fixedSize()
-                        }
-                        .settingsHighlightTarget("search-defaults", router: app.settingsRouter)
-
-                        LabeledContent(NSLocalizedString("默认目标货币", comment: "")) {
-                            SettingsChoice(selection: $app.preferences.defaultCurrencyCode,
-                                           options: Self.currencyOptions,
-                                           searchable: true,
-                                           searchPlaceholder: NSLocalizedString("搜索货币…", comment: ""),
-                                           searchKeywords: Self.currencySearchKeywords).fixedSize()
-                        }
-                    }
-
-                    Section(NSLocalizedString("计算与换算", comment: "")) {
-                        Toggle(NSLocalizedString("数字千分位分隔", comment: ""), isOn: $app.preferences.useNumberGroupingSeparator)
+                    SettingsNavigationRow(
+                        NSLocalizedString("排除的目录名", comment: ""),
+                        value: String(format: NSLocalizedString("%d 项", comment: ""), app.settings.excludedDirectories.count)
+                    ) {
+                        app.settingsRouter.extensionPath.append(.searchExcludedDirectories)
                     }
                 }
-                .onChange(of: app.settingsRouter.highlightNonce) { _, _ in
-                    if let target = app.settingsRouter.highlightTargetID {
-                        withAnimation(.easeOut(duration: 0.2)) {
-                            proxy.scrollTo(target, anchor: .center)
-                        }
+
+                Section(NSLocalizedString("文件夹导航", comment: "")) {
+                    LabeledContent(NSLocalizedString("输入框为空时按退格键", comment: "")) {
+                        SettingsChoice(selection: $app.preferences.folderBackspaceBehavior, options: [
+                            (FolderBackspaceBehavior.parent, NSLocalizedString("返回上一层", comment: "")),
+                            (FolderBackspaceBehavior.exitNavigation, NSLocalizedString("退出文件夹导航", comment: ""))
+                        ]).fixedSize()
                     }
+                }
+
+                Section(NSLocalizedString("换算默认值", comment: "")) {
+                    LabeledContent(NSLocalizedString("默认目标时区", comment: "")) {
+                        SettingsChoice(selection: $app.preferences.defaultTimeZoneIdentifier,
+                                       options: Self.timeZoneOptions,
+                                       searchable: true,
+                                       searchPlaceholder: NSLocalizedString("搜索时区…", comment: ""),
+                                       searchKeywords: Self.timeZoneSearchKeywords).fixedSize()
+                    }
+                    .settingsHighlightTarget("search-defaults", router: app.settingsRouter)
+
+                    LabeledContent(NSLocalizedString("默认目标货币", comment: "")) {
+                        SettingsChoice(selection: $app.preferences.defaultCurrencyCode,
+                                       options: Self.currencyOptions,
+                                       searchable: true,
+                                       searchPlaceholder: NSLocalizedString("搜索货币…", comment: ""),
+                                       searchKeywords: Self.currencySearchKeywords).fixedSize()
+                    }
+                    .settingsHighlightTarget("search-currency", router: app.settingsRouter)
+                }
+
+                Section(NSLocalizedString("计算与换算", comment: "")) {
+                    Toggle(NSLocalizedString("数字千分位分隔", comment: ""), isOn: $app.preferences.useNumberGroupingSeparator)
+                        .settingsHighlightTarget("search-number-format", router: app.settingsRouter)
                 }
             }
         }
@@ -126,10 +118,6 @@ struct SearchExtensionDescriptor: SettingsExtensionDescriptor {
     let subtitleKey = "文件搜索范围、文件夹导航、时区与货币换算"
     let iconAsset = "Settings-search"
 
-    func hubSummary(app: AppModel, installedPluginCount: Int) -> String {
-        L10n.format("%d 个文件夹", app.settings.fileScopes.count)
-    }
-
     func searchItems(app: AppModel, hubBreadcrumb: String) -> [SettingsSearchItem] {
         let crumb = moduleBreadcrumb(hubBreadcrumb: hubBreadcrumb)
         return [
@@ -162,15 +150,20 @@ struct SearchExtensionDescriptor: SettingsExtensionDescriptor {
                 title: L10n.text("默认目标货币"),
                 breadcrumb: crumb,
                 iconAsset: iconAsset,
-                keywords: ["货币", "汇率", "换算", "千分位", "currency", "calculator"],
-                destination: .extensionModule(.search, highlightID: "search-defaults")
+                keywords: ["货币", "汇率", "换算", "currency", "calculator"],
+                destination: .extensionModule(.search, highlightID: "search-currency")
+            ),
+            SettingsSearchItem(
+                id: "search-number-format",
+                title: L10n.text("数字千分位分隔"),
+                breadcrumb: crumb,
+                iconAsset: iconAsset,
+                keywords: ["千分位", "number", "separator"],
+                destination: .extensionModule(.search, highlightID: "search-number-format")
             ),
         ]
     }
 
-    func makeRootView(app: AppModel, onBack: @escaping () -> Void) -> AnyView {
-        AnyView(SearchExtensionSettingsView(app: app, onBack: onBack))
-    }
 
     func makeSubpageView(for route: SettingsExtensionRoute, app: AppModel, onBack: @escaping () -> Void) -> AnyView? {
         @Bindable var app = app

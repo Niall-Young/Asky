@@ -126,7 +126,15 @@ struct SystemActionsTests {
     // MARK: - Search Matching (Chinese, English, Pinyin, Custom Aliases, Disabling)
 
     @Test func matcherFindsActionsByChineseEnglishPinyinAndAliases() {
-        let matcher = SystemActionMatcher()
+        var actions = SystemActionCatalog.all
+        for index in actions.indices {
+            switch actions[index].id {
+            case .lockScreen: actions[index].defaultSearchAliases = ["锁屏", "sp", "lock"]
+            case .muteMicrophone: actions[index].defaultSearchAliases = ["静音麦克风", "mic"]
+            default: break
+            }
+        }
+        let matcher = SystemActionMatcher(actions: actions)
 
         // Examples explicitly called out in Issue #56
         #expect(matcher.match(query: "锁屏").first?.action.id == .lockScreen)

@@ -194,7 +194,7 @@ struct SettingsWindowCloseButton: View {
 enum SettingsPageLayout {
     static let headerHeight: CGFloat = 52
     /// Height of the band below the header where scrolling content dissolves into the canvas.
-    static let topFadeHeight: CGFloat = 28
+    static let topFadeHeight: CGFloat = 14
 }
 
 private struct SettingsScrollTopInsetKey: EnvironmentKey {

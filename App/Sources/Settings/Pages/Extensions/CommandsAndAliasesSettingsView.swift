@@ -16,11 +16,9 @@ enum AliasKind: String, CaseIterable, Identifiable {
     var editDialogTitle: String { cmdLoc(self == .app ? "编辑应用别名" : "编辑快捷指令别名") }
 }
 
-/// Unified Commands & Aliases subpage: combines Launcher Search Commands, Built-in Website Commands,
-/// App Aliases, and Shortcut Aliases under one consistent toolbar (search left, tabs right).
+/// Search spans all command and alias categories.
 struct CommandsAndAliasesSettingsView: View {
     @Bindable var app: AppModel
-    let onBack: () -> Void
 
     @State private var query = ""
     @State private var editor: AliasDraft?
@@ -42,7 +40,7 @@ struct CommandsAndAliasesSettingsView: View {
 
     private var filteredSearchCommands: [(String, String, String)] {
         let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        return AppModel.searchCommands.filter {
+        return app.availableSearchCommands.filter {
             let localized = loc($0.1)
             return term.isEmpty
                 || app.commandKeyword($0.0).localizedStandardContains(term)
@@ -95,7 +93,7 @@ struct CommandsAndAliasesSettingsView: View {
     var body: some View {
         @Bindable var router = app.settingsRouter
         SettingsPageScaffold {
-            SettingsSubpageHeader(title: SettingsExtensionID.commands.title, onBack: onBack)
+            SettingsPageHeader(title: SettingsExtensionID.commands.title)
         } content: {
             ScrollViewReader { proxy in
                 SettingsForm(slideIndex: selectedTabIndex) {
@@ -105,15 +103,20 @@ struct CommandsAndAliasesSettingsView: View {
                         placeholder: "搜索指令或名称",
                         searchIdentifier: "command-search"
                     ) {
-                        SettingsSegmentedControl(
+                        SettingsChoice(
                             selection: $router.commandsTab,
-                            options: CommandsAndAliasesTab.allCases.map { ($0, $0.title) },
-                            identifier: "command-tabs",
-                            accessibilityLabel: SettingsExtensionID.commands.title
+                            options: CommandsAndAliasesTab.allCases.map { ($0, $0.title) }
                         )
-                        .fixedSize(horizontal: true, vertical: false)
+                        .fixedSize()
+                        .accessibilityLabel(SettingsExtensionID.commands.title)
                     }
                 } content: {
+                    if isSearching && filteredSearchCommands.isEmpty && filteredBuiltInCommands.isEmpty
+                        && filteredQuicklinks.isEmpty && filteredAliases(for: .app).isEmpty && filteredAliases(for: .shortcut).isEmpty {
+                        Section {
+                            Text(loc("未找到匹配的功能或指令")).foregroundStyle(ThemeColor.kTextSubtle)
+                        }
+                    }
                     if isSearching || selectedTab == .search {
                         searchCommandsSection
                     }
@@ -130,10 +133,11 @@ struct CommandsAndAliasesSettingsView: View {
                         aliasSection(for: .shortcut)
                     }
                 }
+                .onChange(of: router.highlightNonce) { _, _ in query = "" }
                 .task(id: router.pendingCommandEditToken) {
                     guard let commandID = router.pendingCommandEditID else { return }
                     query = ""
-                    router.commandsTab = AppModel.searchCommands.contains { $0.0 == commandID } ? .search : .builtIn
+                    router.commandsTab = app.availableSearchCommands.contains { $0.0 == commandID } ? .search : .builtIn
                     await Task.yield()
                     guard !Task.isCancelled else { return }
                     proxy.scrollTo(commandID, anchor: .center)
@@ -340,6 +344,7 @@ struct CommandsAndAliasesSettingsView: View {
                     }
                     .contentShape(Rectangle())
                     .onTapGesture(count: 2) { editor = AliasDraft(item) }
+                    .settingsHighlightTarget("alias-" + item.id.uuidString, router: app.settingsRouter)
                 }
                 if !isSearching {
                     HStack {
@@ -798,16 +803,10 @@ struct CommandsAndAliasesExtensionDescriptor: SettingsExtensionDescriptor {
             : SettingsPage.keywords.rawValue
     }
 
-    func hubSummary(app: AppModel, installedPluginCount: Int) -> String {
-        let totalCommands = AppModel.searchCommands.count + KeywordCommand.builtIn.count
-        let totalAliases = app.preferences.aliases.count
-        return L10n.format("%d 项指令 · %d 个别名", totalCommands, totalAliases)
-    }
-
     func searchItems(app: AppModel, hubBreadcrumb: String) -> [SettingsSearchItem] {
         let crumb = moduleBreadcrumb(hubBreadcrumb: hubBreadcrumb)
         var items: [SettingsSearchItem] = []
-        for item in AppModel.searchCommands {
+        for item in app.availableSearchCommands {
             let keyword = app.commandKeyword(item.0)
             items.append(SettingsSearchItem(
                 id: "cmd-search-\(item.0)",
@@ -858,13 +857,10 @@ struct CommandsAndAliasesExtensionDescriptor: SettingsExtensionDescriptor {
                 breadcrumb: "\(crumb) › \(tab.title)",
                 iconAsset: "Settings-aliases",
                 keywords: [display, alias.alias, alias.kind],
-                destination: .commands(tab: tab)
+                destination: .commands(tab: tab, highlightID: "alias-" + alias.id.uuidString)
             ))
         }
         return items
     }
 
-    func makeRootView(app: AppModel, onBack: @escaping () -> Void) -> AnyView {
-        AnyView(CommandsAndAliasesSettingsView(app: app, onBack: onBack))
-    }
 }

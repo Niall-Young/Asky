@@ -95,7 +95,6 @@ public struct WindowTilingCommand: Identifiable, Hashable, Sendable {
     /// English search title so English queries always match regardless of UI language.
     public let englishTitle: String
     /// Additional default search tokens (e.g. `prev`/`next` for display moves).
-    public let defaultSearchAliases: [String]
     public let sfSymbol: String
     public let kind: WindowTilingCommandKind
     public let group: WindowTilingCommandGroup
@@ -107,7 +106,6 @@ public struct WindowTilingCommand: Identifiable, Hashable, Sendable {
         id: WindowTilingCommandID,
         titleKey: String,
         englishTitle: String,
-        defaultSearchAliases: [String] = [],
         sfSymbol: String,
         kind: WindowTilingCommandKind,
         group: WindowTilingCommandGroup,
@@ -117,7 +115,6 @@ public struct WindowTilingCommand: Identifiable, Hashable, Sendable {
         self.id = id
         self.titleKey = titleKey
         self.englishTitle = englishTitle
-        self.defaultSearchAliases = defaultSearchAliases
         self.sfSymbol = sfSymbol
         self.kind = kind
         self.group = group
@@ -137,19 +134,12 @@ public enum WindowTilingCatalog {
         .moveToLeftEdge, .moveToRightEdge, .moveToTopEdge, .moveToBottomEdge,
     ]
 
-    /// Quick split-screen actions exposed in the Window Search (`⌘K`) action menu.
-    public static let quickWindowSearchCommands: [WindowTilingCommandID] = [
-        .leftHalf, .rightHalf, .topHalf, .bottomHalf,
-        .maximize, .center, .restore,
-    ]
-
     public static let all: [WindowTilingCommand] = WindowTilingCommandID.allCases.map { id in
         let meta = metadata(for: id)
         return WindowTilingCommand(
             id: id,
             titleKey: meta.titleKey,
             englishTitle: meta.englishTitle,
-            defaultSearchAliases: meta.aliases,
             sfSymbol: meta.sfSymbol,
             kind: kind(for: id),
             group: group(for: id),
@@ -200,45 +190,45 @@ public enum WindowTilingCatalog {
         }
     }
 
-    private static func metadata(for id: WindowTilingCommandID) -> (titleKey: String, englishTitle: String, sfSymbol: String, aliases: [String]) {
+    private static func metadata(for id: WindowTilingCommandID) -> (titleKey: String, englishTitle: String, sfSymbol: String) {
         switch id {
-        case .leftHalf: ("左半屏", "Left Half", "rectangle.lefthalf.filled", ["left"])
-        case .rightHalf: ("右半屏", "Right Half", "rectangle.righthalf.filled", ["right"])
-        case .topHalf: ("上半屏", "Top Half", "rectangle.tophalf.filled", ["top"])
-        case .bottomHalf: ("下半屏", "Bottom Half", "rectangle.bottomhalf.filled", ["bottom"])
-        case .topLeftQuarter: ("左上四分屏", "Top Left Quarter", "rectangle.inset.topleading.filled", [])
-        case .topRightQuarter: ("右上四分屏", "Top Right Quarter", "rectangle.inset.toptrailing.filled", [])
-        case .bottomLeftQuarter: ("左下四分屏", "Bottom Left Quarter", "rectangle.inset.bottomleading.filled", [])
-        case .bottomRightQuarter: ("右下四分屏", "Bottom Right Quarter", "rectangle.inset.bottomtrailing.filled", [])
-        case .firstThreeFourths: ("左侧四分之三", "First Three Fourths", "rectangle.lefthalf.inset.filled", [])
-        case .lastThreeFourths: ("右侧四分之三", "Last Three Fourths", "rectangle.righthalf.inset.filled", [])
-        case .firstThird: ("左侧三分屏", "First Third", "rectangle.leadingthird.inset.filled", [])
-        case .centerThird: ("中间三分屏", "Center Third", "rectangle.center.inset.filled", [])
-        case .lastThird: ("右侧三分屏", "Last Third", "rectangle.trailingthird.inset.filled", [])
-        case .firstTwoThirds: ("左侧三分之二", "First Two Thirds", "rectangle.leadingthird.inset.filled", [])
-        case .lastTwoThirds: ("右侧三分之二", "Last Two Thirds", "rectangle.trailingthird.inset.filled", [])
-        case .maximize: ("最大化", "Maximize", "arrow.up.left.and.arrow.down.right", ["max"])
-        case .almostMaximize: ("近乎最大化", "Almost Maximize", "rectangle.inset.filled", [])
-        case .reasonableSize: ("适中尺寸", "Reasonable Size", "macwindow", [])
-        case .maximizeHeight: ("高度最大化", "Maximize Height", "arrow.up.and.down", [])
-        case .maximizeWidth: ("宽度最大化", "Maximize Width", "arrow.left.and.right", [])
-        case .center: ("居中", "Center", "rectangle.center.inset.filled", [])
-        case .centerHalf: ("居中半宽", "Center Half", "rectangle.split.3x1", [])
-        case .centerTwoThirds: ("居中三分之二", "Center Two Thirds", "rectangle.split.3x1.fill", [])
-        case .makeLarger: ("放大窗口", "Make Larger", "plus.magnifyingglass", [])
-        case .makeSmaller: ("缩小窗口", "Make Smaller", "minus.magnifyingglass", [])
-        case .restore: ("恢复窗口", "Restore Window", "arrow.uturn.backward", ["undo"])
-        case .moveLeft: ("向左微调", "Move Left", "arrow.left", [])
-        case .moveRight: ("向右微调", "Move Right", "arrow.right", [])
-        case .moveUp: ("向上微调", "Move Up", "arrow.up", [])
-        case .moveDown: ("向下微调", "Move Down", "arrow.down", [])
-        case .moveToLeftEdge: ("贴齐左边缘", "Move to Left Edge", "arrow.left.to.line", [])
-        case .moveToRightEdge: ("贴齐右边缘", "Move to Right Edge", "arrow.right.to.line", [])
-        case .moveToTopEdge: ("贴齐顶边缘", "Move to Top Edge", "arrow.up.to.line", [])
-        case .moveToBottomEdge: ("贴齐底边缘", "Move to Bottom Edge", "arrow.down.to.line", [])
-        case .previousDisplay: ("移到上一块屏幕", "Move to Previous Display", "rectangle.on.rectangle.angled", ["prev"])
-        case .nextDisplay: ("移到下一块屏幕", "Move to Next Display", "rectangle.on.rectangle.angled", ["next"])
-        case .toggleFullscreen: ("切换全屏", "Toggle Fullscreen", "arrow.up.left.and.arrow.down.right.square", ["fullscreen"])
+        case .leftHalf: ("左半屏", "Left Half", "rectangle.lefthalf.filled")
+        case .rightHalf: ("右半屏", "Right Half", "rectangle.righthalf.filled")
+        case .topHalf: ("上半屏", "Top Half", "rectangle.tophalf.filled")
+        case .bottomHalf: ("下半屏", "Bottom Half", "rectangle.bottomhalf.filled")
+        case .topLeftQuarter: ("左上四分屏", "Top Left Quarter", "rectangle.inset.topleading.filled")
+        case .topRightQuarter: ("右上四分屏", "Top Right Quarter", "rectangle.inset.toptrailing.filled")
+        case .bottomLeftQuarter: ("左下四分屏", "Bottom Left Quarter", "rectangle.inset.bottomleading.filled")
+        case .bottomRightQuarter: ("右下四分屏", "Bottom Right Quarter", "rectangle.inset.bottomtrailing.filled")
+        case .firstThreeFourths: ("左侧四分之三", "First Three Fourths", "rectangle.lefthalf.inset.filled")
+        case .lastThreeFourths: ("右侧四分之三", "Last Three Fourths", "rectangle.righthalf.inset.filled")
+        case .firstThird: ("左侧三分屏", "First Third", "rectangle.leadingthird.inset.filled")
+        case .centerThird: ("中间三分屏", "Center Third", "rectangle.center.inset.filled")
+        case .lastThird: ("右侧三分屏", "Last Third", "rectangle.trailingthird.inset.filled")
+        case .firstTwoThirds: ("左侧三分之二", "First Two Thirds", "rectangle.leadingthird.inset.filled")
+        case .lastTwoThirds: ("右侧三分之二", "Last Two Thirds", "rectangle.trailingthird.inset.filled")
+        case .maximize: ("最大化", "Maximize", "arrow.up.left.and.arrow.down.right")
+        case .almostMaximize: ("近乎最大化", "Almost Maximize", "rectangle.inset.filled")
+        case .reasonableSize: ("适中尺寸", "Reasonable Size", "macwindow")
+        case .maximizeHeight: ("高度最大化", "Maximize Height", "arrow.up.and.down")
+        case .maximizeWidth: ("宽度最大化", "Maximize Width", "arrow.left.and.right")
+        case .center: ("居中", "Center", "rectangle.center.inset.filled")
+        case .centerHalf: ("居中半宽", "Center Half", "rectangle.split.3x1")
+        case .centerTwoThirds: ("居中三分之二", "Center Two Thirds", "rectangle.split.3x1.fill")
+        case .makeLarger: ("放大窗口", "Make Larger", "plus.magnifyingglass")
+        case .makeSmaller: ("缩小窗口", "Make Smaller", "minus.magnifyingglass")
+        case .restore: ("恢复窗口", "Restore Window", "arrow.uturn.backward")
+        case .moveLeft: ("向左微调", "Move Left", "arrow.left")
+        case .moveRight: ("向右微调", "Move Right", "arrow.right")
+        case .moveUp: ("向上微调", "Move Up", "arrow.up")
+        case .moveDown: ("向下微调", "Move Down", "arrow.down")
+        case .moveToLeftEdge: ("贴齐左边缘", "Move to Left Edge", "arrow.left.to.line")
+        case .moveToRightEdge: ("贴齐右边缘", "Move to Right Edge", "arrow.right.to.line")
+        case .moveToTopEdge: ("贴齐顶边缘", "Move to Top Edge", "arrow.up.to.line")
+        case .moveToBottomEdge: ("贴齐底边缘", "Move to Bottom Edge", "arrow.down.to.line")
+        case .previousDisplay: ("移到上一块屏幕", "Move to Previous Display", "rectangle.on.rectangle.angled")
+        case .nextDisplay: ("移到下一块屏幕", "Move to Next Display", "rectangle.on.rectangle.angled")
+        case .toggleFullscreen: ("切换全屏", "Toggle Fullscreen", "arrow.up.left.and.arrow.down.right.square")
         }
     }
 }

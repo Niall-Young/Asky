@@ -945,7 +945,8 @@ enum SettingsRegression {
                 searchLauncher.onAskAI = { unexpectedPrompts.append($0) }
                 let searchController = LauncherController(model: searchLauncher)
                 if CommandLine.arguments.contains("--search-commands") { searchController.show() }
-                for command in AppModel.searchCommands {
+                let oneShotCommands = ["colorPicker", "windowPreviousDisplay", "windowNextDisplay", "quickActions"]
+                for command in model.availableSearchCommands {
                     for customized in [false, true] {
                         let token = customized ? "custom" + command.0 : command.2
                         if customized { model.preferences.commandKeywords[command.0] = token }
@@ -966,8 +967,8 @@ enum SettingsRegression {
                                 try bitmap.representation(using: .png, properties: [:])!.write(to: URL(filePath: "build/search-entry-\(command.0)-\(appearance).png"))
                             }
                         }
-                        // The screen picker is a one-shot action, not an input scope.
-                        if command.0 != "colorPicker" {
+                        // Only scoped commands accept more input after selection.
+                        if !oneShotCommands.contains(command.0) {
                             searchLauncher.submit(.executeSelection)
                             precondition(searchLauncher.hasScope && searchLauncher.inputText.isEmpty)
                             precondition(searchLauncher.isTabScope == (command.0 == "tabs"))
@@ -975,7 +976,12 @@ enum SettingsRegression {
                             precondition(searchLauncher.isLinkScope == (command.0 == "link"))
                             precondition(searchLauncher.isAIScope == (command.0 == "ai"))
                             precondition(unexpectedPrompts.isEmpty)
-                            precondition(searchLauncher.backspaceOnEmptyInput() && !searchLauncher.hasScope)
+                            if command.0 == "windows" {
+                                precondition(!searchLauncher.backspaceOnEmptyInput() && searchLauncher.hasScope)
+                                searchLauncher.leaveCommand()
+                            } else {
+                                precondition(searchLauncher.backspaceOnEmptyInput() && !searchLauncher.hasScope)
+                            }
                             searchLauncher.query = token + " "
                             precondition(searchLauncher.hasScope && searchLauncher.inputText.isEmpty)
                             searchLauncher.leaveCommand()
@@ -1107,7 +1113,7 @@ enum SettingsRegression {
                 let window = SettingsWindow.make(app: model)
                 guard let split = window.contentViewController?.children.first as? NSSplitViewController,
                       split.splitViewItems.count == 2,
-                      split.splitViewItems[0].minimumThickness == 220,
+                      split.splitViewItems[0].minimumThickness == SettingsMetrics.sidebarWidth,
                       window.styleMask.contains(.resizable),
                       window.contentMinSize == SettingsWindow.minimumSize else {
                     fatalError("missing native settings sidebar or resize constraints")
@@ -1126,7 +1132,7 @@ enum SettingsRegression {
                         model.preferences.appearance = appearance
                         try await Task.sleep(for: .milliseconds(500))
                         window.contentView?.layoutSubtreeIfNeeded()
-                        assertDetailBelowToolbar(split, window: window)
+                        assertDetailFillsPane(split, window: window)
                         guard model.chromeBookmarkAccessState != nil,
                               let view = window.contentView,
                               let bitmap = view.bitmapImageRepForCachingDisplay(in: view.bounds) else {
@@ -1149,7 +1155,7 @@ enum SettingsRegression {
                         model.preferences.appearance = appearance
                         try await Task.sleep(for: .milliseconds(350))
                         window.contentView?.layoutSubtreeIfNeeded()
-                        assertDetailBelowToolbar(split, window: window)
+                        assertDetailFillsPane(split, window: window)
                         guard let view = window.contentView, let bitmap = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { fatalError("missing plugin view") }
                         view.cacheDisplay(in: view.bounds, to: bitmap)
                         let language = Bundle.main.preferredLocalizations.first ?? "unknown"
@@ -1169,10 +1175,18 @@ enum SettingsRegression {
                     for page in pages {
                         let tab = page.rawValue
                         model.settingsTab = tab
+                        if page == .hotkey { model.settingsRouter.shortcutScope = .local }
                         try await Task.sleep(for: .milliseconds(250))
                         window.contentView?.layoutSubtreeIfNeeded()
-                        assertDetailBelowToolbar(split, window: window)
-                        guard window.title == "\(page.title) — \(NSLocalizedString("Asky 设置", comment: ""))" else {
+                        assertDetailFillsPane(split, window: window)
+                        let visibleTitle: String = switch page {
+                        case .windows, .snippets, .systemActions, .quickActions: SettingsPage.plugins.title
+                        case .aliases: SettingsPage.keywords.title
+                        case .mcp: SettingsPage.sources.title
+                        case .author: SettingsPage.about.title
+                        default: page.title
+                        }
+                        guard window.title == "\(visibleTitle) — \(NSLocalizedString("Asky 设置", comment: ""))" else {
                             fatalError("settings title did not follow selection: \(tab)")
                         }
                         if page == .search {
@@ -1210,7 +1224,7 @@ enum SettingsRegression {
                             scroll.contentView.scroll(to: NSPoint(x: 0, y: document.isFlipped ? bottom : 0))
                             scroll.reflectScrolledClipView(scroll.contentView)
                             try await Task.sleep(for: .milliseconds(250))
-                            assertDetailBelowToolbar(split, window: window)
+                            assertDetailFillsPane(split, window: window)
                             view.cacheDisplay(in: view.bounds, to: bitmap)
                             let scrolled = bitmap.representation(using: .png, properties: [:])!
                             try scrolled.write(to: URL(filePath: "build/settings-\(appearance)-\(tab)-scrolled.png"))
@@ -1239,7 +1253,7 @@ enum SettingsRegression {
                 }
                 window.setContentSize(SettingsWindow.minimumSize)
                 window.contentView?.layoutSubtreeIfNeeded()
-                assertDetailBelowToolbar(split, window: window)
+                assertDetailFillsPane(split, window: window)
                 guard split.splitViewItems[0].isCollapsed == false,
                       split.splitViewItems[1].viewController.view.bounds.width >= 540 else {
                     fatalError("settings detail clipped at minimum window size")
@@ -1518,15 +1532,31 @@ enum SettingsRegression {
         guard capture.terminationStatus == 0 else { fatalError("authorization window capture failed") }
     }
 
-    private static func assertDetailBelowToolbar(_ split: NSSplitViewController, window: NSWindow) {
+    private static func assertDetailFillsPane(_ split: NSSplitViewController, window: NSWindow) {
         guard let hosting = split.splitViewItems[1].viewController.children.first else {
             fatalError("missing settings detail host")
         }
         let viewport = hosting.view.convert(hosting.view.bounds, to: nil)
-        guard viewport.maxY <= window.contentLayoutRect.maxY + 0.5,
+        // The 52pt header is part of the full-height SwiftUI pane. The standard
+        // AppKit title bar is transparent and its traffic lights are hidden.
+        let content = window.contentView!
+        let bounds = content.convert(content.bounds, to: nil)
+        guard abs(viewport.maxY - bounds.maxY) < 1,
+              abs(viewport.minY - bounds.minY) < 1,
+              abs(viewport.maxX - bounds.maxX) < 1,
+              abs(viewport.minX - bounds.minX - SettingsMetrics.sidebarWidth - split.splitView.dividerThickness) < 1,
               viewport.height > 400 else {
-            fatalError("settings scroll viewport overlaps toolbar: \(viewport), layout: \(window.contentLayoutRect)")
+            fatalError("Settings detail frame \(viewport) does not fill the pane in \(bounds)")
         }
+    }
+
+    private static func commandChoice(in views: [NSView]) -> SettingsChoiceAnchorView {
+        let titles = CommandsAndAliasesTab.allCases.map(\.title)
+        guard let choice = views.compactMap({ $0 as? SettingsChoiceAnchorView })
+            .first(where: { $0.itemTitles == titles && !$0.isHiddenOrHasHiddenAncestor }) else {
+            fatalError("Missing command category dropdown")
+        }
+        return choice
     }
 
     private static func assertCommandReset(_ model: AppModel, root: URL) async throws {
@@ -1559,21 +1589,21 @@ enum SettingsRegression {
             defer { window.orderOut(nil) }
             try await Task.sleep(for: .milliseconds(250))
             if id == "go" {
-                let tabs = descendants(window.contentView!).compactMap { $0 as? NSSegmentedControl }.first!
-                tabs.selectedSegment = 1
-                _ = tabs.sendAction(tabs.action, to: tabs.target)
-                try await Task.sleep(for: .milliseconds(150))
+                commandChoice(in: descendants(window.contentView!)).selectItem(at: 1)
+                try await Task.sleep(for: .milliseconds(400))
             }
             let views = descendants(window.contentView!)
             guard let field = views.compactMap({ $0 as? NSTextField }).first(where: { $0.isEditable && $0.stringValue == custom }) else {
                 fatalError("Missing command editor for reset scenario: \(scenario)")
             }
-            let fieldCenter = field.convert(NSPoint(x: field.bounds.midX, y: field.bounds.midY), to: nil)
-            guard let reset = views.compactMap({ $0 as? NSButton }).first(where: {
-                $0.title == NSLocalizedString("恢复默认", comment: "") &&
-                abs($0.convert(NSPoint(x: $0.bounds.midX, y: $0.bounds.midY), to: nil).y - fieldCenter.y) < 1
-            }) else { fatalError("Missing reset control for \(scenario)") }
-            reset.performClick(nil)
+            // Click inside the adjacent SwiftUI reset button after the 8pt gap.
+            let point = field.convert(NSPoint(x: field.bounds.maxX + 36, y: field.bounds.midY), to: nil)
+            for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+                let event = NSEvent.mouseEvent(with: type, location: point, modifierFlags: [],
+                    timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+                    context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!
+                window.sendEvent(event)
+            }
             try await Task.sleep(for: .milliseconds(150))
             let restored = try AppModel(root: root)
             if scenario == "available" {
@@ -1613,18 +1643,14 @@ enum SettingsRegression {
             capture.waitUntilExit()
             precondition(capture.terminationStatus == 0, "failed to capture native command controls")
         }
-        guard let tabs = descendants(window.contentView!).compactMap({ $0 as? SettingsSolidSegmentedControlView })
-            .first(where: { $0.accessibilityIdentifier() == "command-tabs" }) else {
-            fatalError("missing command tabs")
-        }
-        precondition(tabs.segmentCount == 2, "missing command tabs")
-        precondition(tabs.selectedIndex == 0, "first tab must start selected")
+        let choice = commandChoice(in: descendants(window.contentView!))
+        precondition(choice.selectedIndex == 0, "first category must start selected")
         precondition(keywords().contains("ql") && !keywords().contains("go"))
         precondition(AppModel.searchCommands.first { $0.0 == "quickLinks" }?.1 == "搜索指令")
         try capture("search")
-        tabs.selectSegment(1)
-        try await Task.sleep(for: .milliseconds(200))
-        precondition(tabs.selectedIndex == 1, "selected tab must move")
+        choice.selectItem(at: 1)
+        try await Task.sleep(for: .milliseconds(400))
+        precondition(choice.selectedIndex == 1 && model.settingsRouter.commandsTab == .builtIn)
         precondition(keywords().contains("go") && !keywords().contains("ql"))
         try capture("built-in")
         guard let search = fields().first(where: { $0.placeholderString == NSLocalizedString("搜索指令或名称", comment: "") }) else {
@@ -1635,19 +1661,19 @@ enum SettingsRegression {
         let editor = search.currentEditor()!
         editor.selectAll(nil)
         editor.insertText("搜索")
-        try await Task.sleep(for: .milliseconds(200))
+        try await Task.sleep(for: .milliseconds(400))
         precondition(keywords().contains("ql") && keywords().contains("go"), "search must include both groups")
         try capture("global-search")
         editor.selectAll(nil)
         editor.insertText("no-command-matches-179259")
-        try await Task.sleep(for: .milliseconds(200))
-        precondition(fields().count == 1, "unmatched search must hide every command editor")
+        try await Task.sleep(for: .milliseconds(400))
+        precondition(fields().count == 2, "unmatched search must leave only the sidebar and command search fields")
         model.editCommand("quickLinks")
-        try await Task.sleep(for: .milliseconds(250))
+        try await Task.sleep(for: .milliseconds(400))
         precondition(keywords().contains("ql") && !keywords().contains("go"))
         precondition(fields().first(where: { $0.stringValue == "ql" })?.currentEditor() != nil)
         model.editCommand("go")
-        try await Task.sleep(for: .milliseconds(250))
+        try await Task.sleep(for: .milliseconds(400))
         precondition(keywords().contains("go") && !keywords().contains("ql"))
         precondition(fields().first(where: { $0.stringValue == "go" })?.currentEditor() != nil)
         print("Command tabs, ql label, global cross-tab search, empty results and edit focus passed")
@@ -1662,8 +1688,8 @@ enum SettingsRegression {
                 $0.title == NSLocalizedString("恢复默认", comment: "") && !$0.isHiddenOrHasHiddenAncestor
             }
             precondition(!buttons.isEmpty)
-            let tabs = views.compactMap { $0 as? NSSegmentedControl }.first!
-            precondition(tabs.controlSize == .large, "focus transitions must not reset segmented control size")
+            let choice = commandChoice(in: views)
+            precondition(choice.bounds.height == SettingsChoiceLayout.triggerHeight, "focus transitions must preserve dropdown height")
             for button in buttons {
                 precondition(button.controlSize == .large, "focus transitions must not reset button size")
                 precondition(abs(button.bounds.height - 28) < 0.5, "native button must have the same 28pt surface height as inputs")
@@ -2299,10 +2325,10 @@ enum SettingsRegression {
     }
 
     private static func assertSettingsArchitecture(_ model: AppModel) async throws {
-        // 1. Sidebar structure: 8 tabs across 3 groups & declarative extension registry parity
+        // 1. Sidebar ownership and declarative extension registry parity
         let allGroupedTabs = SettingsSidebarGroup.allCases.flatMap(\.tabs)
-        precondition(allGroupedTabs.count == 8 && Set(allGroupedTabs).count == 8,
-                     "Sidebar must contain exactly 8 unique top-level tabs")
+        precondition(allGroupedTabs.count == Set(allGroupedTabs).count,
+                     "Each page must have exactly one sidebar entry")
         precondition(Set(allGroupedTabs) == Set(SettingsTab.allCases),
                      "Every SettingsTab must appear in a sidebar group")
         let registeredExtensionIDs = SettingsExtensionRegistry.all.map(\.id)
@@ -2321,28 +2347,34 @@ enum SettingsRegression {
         // 2. Router deep links & legacy compatibility
         let router = model.settingsRouter
         model.settingsTab = "windows"
-        precondition(router.selectedTab == .extensions && router.extensionPath == [.module(.windows)],
-                     "Legacy 'windows' tab must route into Extensions -> Window Management")
+        precondition(router.selectedTab == .extensions && router.extensionPath.isEmpty &&
+                     router.pluginCategory == .function && router.highlightTargetID == "catalog-" + SystemPlugin.windows.id,
+                     "Uninstalled plugin links must point directly at their catalog row")
         model.settingsTab = "mcp"
         precondition(router.selectedTab == .dataAndMCP && router.dataAndMCPSection == .mcp,
                      "Legacy 'mcp' tab must route into Data & Connections -> MCP")
         model.settingsTab = "aliases"
-        precondition(router.selectedTab == .extensions && router.extensionPath == [.module(.commands)] && router.commandsTab == .app,
-                     "Legacy 'aliases' tab must route into Extensions -> Commands & Aliases (Apps)")
+        precondition(router.selectedTab == .commands && router.extensionPath.isEmpty && router.commandsTab == .app,
+                     "Legacy 'aliases' tab must route into Commands & Aliases (Apps)")
         model.editCommand("go")
-        precondition(router.selectedTab == .extensions && router.extensionPath == [.module(.commands)] && router.commandsTab == .builtIn,
+        precondition(router.selectedTab == .commands && router.extensionPath.isEmpty && router.commandsTab == .builtIn,
                      "editCommand('go') must route into Built-in commands tab")
         model.openSettings(.data, agentRoute: .soul)
         precondition(router.selectedTab == .agent && router.pendingAgentRoute == .soul,
                      "openSettings(.data, agentRoute: .soul) must route to Agent + Soul")
         router.selectTab(.extensions)
         precondition(router.selectedTab == .extensions && router.extensionPath.isEmpty,
-                     "Selecting Extensions tab must show Hub root")
+                     "Selecting Extensions must show the plugin catalog")
 
         // 3. Global Settings Search (Chinese, English, Pinyin)
         let windowResults = SettingsSearchIndex.search("分屏", app: model)
-        precondition(windowResults.contains(where: { $0.id == "windows-commands" }),
-                     "Chinese search '分屏' must surface Window Tiling Commands")
+        precondition(windowResults.contains(where: { $0.id == "ext-windows" }) && !windowResults.contains(where: { $0.id == "windows-commands" }),
+                     "Uninstalled window management should expose only the catalog entry")
+        precondition(SettingsSearchIndex.search("默认目标货币", app: model).contains {
+            $0.destination == .extensionModule(.search, highlightID: "search-currency")
+        } || SettingsSearchIndex.search("currency", app: model).contains {
+            $0.destination == .extensionModule(.search, highlightID: "search-currency")
+        })
         let pinyinResults = SettingsSearchIndex.search("chuangkou", app: model)
         precondition(pinyinResults.contains(where: { $0.id == "ext-windows" || $0.id == "windows-options" }),
                      "Pinyin search 'chuangkou' must match Window Management")
@@ -2384,34 +2416,72 @@ enum SettingsRegression {
         precondition(cmdCoord.clipboardKeywordProblem("ai", excludingCommandID: "text") == nil,
                      "Clipboard namespace must stay isolated from launcher commands")
 
-        // 6. Live window render across all 8 tabs + Extensions drill-down + 2-level Window Commands
+        // 6. Exercise the native window at both supported sizes.
         let window = SettingsWindow.make(app: model)
+        window.isReleasedWhenClosed = false
         window.makeKeyAndOrderFront(nil)
         defer { window.close() }
+        let content = window.contentView!
+        func descendants(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(descendants) }
+        let snapshots = CommandLine.arguments.contains("--snapshots")
         for appearance in ["light", "dark"] {
             model.preferences.appearance = appearance
-            for tab in SettingsTab.allCases {
-                router.selectTab(tab)
-                try await Task.sleep(for: .milliseconds(60))
-                window.contentView?.layoutSubtreeIfNeeded()
-                precondition(window.title.hasPrefix(tab.title),
-                             "Window title '\(window.title)' must match active tab '\(tab.title)'")
+            for size in [SettingsWindow.initialSize, SettingsWindow.minimumSize] {
+                window.setContentSize(size)
+                for tab in SettingsTab.allCases {
+                    router.selectTab(tab)
+                    try await Task.sleep(for: .milliseconds(snapshots ? 320 : 100))
+                    content.layoutSubtreeIfNeeded()
+                    precondition(window.title.hasPrefix(tab.title),
+                                 "Window title '\(window.title)' must match active tab '\(tab.title)'")
+                    if tab == .commands || tab == .extensions {
+                        let key = tab == .commands ? "搜索指令或名称" : "搜索插件或命令"
+                        let prompt = NSLocalizedString(key, comment: "")
+                        let fields = descendants(content).compactMap { $0 as? NSTextField }
+                        guard let field = fields.first(where: { ($0.placeholderString ?? $0.placeholderAttributedString?.string) == prompt }) else {
+                            fatalError("Missing search field for \(tab)")
+                        }
+                        let width = (prompt as NSString).size(withAttributes: [.font: field.font ?? NSFont.systemFont(ofSize: 14)]).width
+                        let rect = field.convert(field.bounds, to: content)
+                        precondition(rect.width >= width && rect.minX > SettingsMetrics.sidebarWidth && rect.maxX < size.width,
+                                     "Clipped search prompt \(prompt) at \(rect), required \(width)")
+                        let views = descendants(content)
+                        let filter: NSView? = tab == .commands ? commandChoice(in: views)
+                            : views.first { $0 is SettingsSolidSegmentedControlView }
+                        if let filter {
+                            let frame = filter.convert(filter.bounds, to: content)
+                            precondition(!frame.intersects(rect) && frame.maxX <= size.width && frame.minX >= SettingsMetrics.sidebarWidth,
+                                         "Filter overlaps search or extends outside detail pane")
+                        }
+                    }
+                    if snapshots {
+                        let name = "build/settings-layout-\(appearance)-\(Int(size.width))-\(tab.rawValue).png"
+                        let bitmap = content.bitmapImageRepForCachingDisplay(in: content.bounds)!
+                        content.cacheDisplay(in: content.bounds, to: bitmap)
+                        try bitmap.representation(using: .png, properties: [:])!.write(to: URL(filePath: name))
+                    }
+                }
             }
             for ext in SettingsExtensionID.allCases {
                 router.navigate(to: .extensionModule(ext))
-                try await Task.sleep(for: .milliseconds(60))
-                window.contentView?.layoutSubtreeIfNeeded()
-                precondition(window.title.hasPrefix(ext.title),
-                             "Window title '\(window.title)' must match extension '\(ext.title)'")
+                try await Task.sleep(for: .milliseconds(100))
+                content.layoutSubtreeIfNeeded()
+                precondition(router.selectedTab == ext.sidebarTab && router.extensionPath.isEmpty)
+                precondition(window.title.hasPrefix(ext.sidebarTab.title), "Incorrect module title: \(window.title)")
             }
-            router.navigate(to: .extensionPath([.module(.windows), .windowTilingCommands]))
-            try await Task.sleep(for: .milliseconds(60))
-            window.contentView?.layoutSubtreeIfNeeded()
-            precondition(window.title.hasPrefix(NSLocalizedString("分屏指令与快捷键", comment: "")),
-                         "Level 2 window tiling subpage title mismatch: \(window.title)")
+            router.navigate(to: .extensionPath([.module(.search), .searchIncludedFolders]))
+            try await Task.sleep(for: .milliseconds(300))
+            precondition(router.selectedTab == .search && router.extensionPath == [.searchIncludedFolders])
+            precondition(window.title.hasPrefix(L10n.text("包含的文件夹")))
+            router.selectTab(.search)
+            precondition(router.extensionPath.isEmpty)
+            router.navigate(to: .tab(.shortcuts, highlightID: "hotkey-local-copyFile"))
+            precondition(router.shortcutScope == .local)
+            router.navigate(to: .tab(.shortcuts, highlightID: "hotkey-global-launcher"))
+            precondition(router.shortcutScope == .global)
         }
+        print("Settings architecture, direct links, search, shortcuts and native window layouts passed")
 
-        print("Settings architecture regression passed: 8-tab sidebar, router, global search, unified shortcut/command coordinators, and all live views")
     }
 
     private static func assertSettingsToasts() async throws {

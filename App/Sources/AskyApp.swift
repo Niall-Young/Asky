@@ -29,7 +29,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var clipboardWindow: ClipboardController!
     private var clipboardHotKey: HotKey?
     private var snippetExpander: SnippetExpansionService?
-    private var quickActionsWindow: QuickActionsController!
+    private var quickActionsWindow: QuickActionsController?
     private var quickActionsHotKey: HotKey?
     private var menuSearchHotKey: HotKey?
     private var reminders: ProactiveReminders!
@@ -164,19 +164,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         launcherModel.onAskAI = { [weak self] prompt in
             self?.launcher.hide()
-            self?.quickActionsWindow.hide()
+            self?.quickActionsWindow?.hide()
             self?.agentWindow.show(prompt: prompt)
         }
         launcherModel.onOpenQuickActions = { [weak self] externalPID in
             self?.clipboardWindow.hide()
-            self?.quickActionsWindow.show(preferredExternalPID: externalPID)
-        }
-
-        quickActionsWindow = QuickActionsController(app: model)
-        quickActionsWindow.onContinueInChat = { [weak self] prompt in
-            self?.launcher.hide()
-            self?.clipboardWindow.hide()
-            self?.agentWindow.show(prompt: prompt)
+            self?.quickActionsController()?.show(preferredExternalPID: externalPID)
         }
 
         model.onHotKeyChange = { [weak self] code, modifiers in self?.registerHotKey(code: code, modifiers: modifiers) ?? false }
@@ -230,12 +223,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         clipboard = ClipboardMonitor(app: model)
         clipboard.start()
-        let expander = SnippetExpansionService()
-        expander.shouldSkipFrontmostContext = { [weak self] in
-            guard let self else { return false }
-            return NSApp.isActive && self.settingsWindow?.isVisible == true
+        model.onSystemPluginsChange = { [weak self] in
+            guard let self else { return }
+            if !model.systemPlugins.active(.quickActions) {
+                quickActionsWindow?.stop()
+                quickActionsWindow = nil
+            }
+            if !model.systemPlugins.active(.windows) {
+                activeWindowRoomRestoreTask?.cancel()
+                activeWindowRoomRestoreTask = nil
+            }
+            launcherModel.systemActionProbeTask?.cancel()
+            launcherModel.systemActionStates = [:]
+            if launcherModel.filter == .snippets && !model.systemPlugins.active(.snippets) {
+                launcherModel.setFilter(.all, query: "")
+            } else if launcher.isVisible {
+                launcherModel.update()
+            }
         }
-        snippetExpander = expander
         model.onSnippetsConfigChange = { [weak self] in self?.syncSnippetExpander() }
         syncSnippetExpander()
         reminders = ProactiveReminders(app: model)
@@ -267,7 +272,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     private func handleMemoryPressure(critical: Bool) {
         launcher.hide()
-        quickActionsWindow.hide()
+        quickActionsWindow?.hide()
         ClipboardAccess.purgeAllCaches()
         ToolService.purgeIconCaches()
         ChatEmojiGlyphCache.shared.purge()
@@ -325,7 +330,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     /// Silent relaunch only when nothing is open, running or waiting for the user.
     private var isQuietForUpdate: Bool {
-        !launcher.isVisible && !clipboardWindow.isVisible && !quickActionsWindow.isVisible && !quickActionsWindow.isStreaming
+        !launcher.isVisible && !clipboardWindow.isVisible && quickActionsWindow?.isVisible != true && quickActionsWindow?.isStreaming != true
             && !agentWindow.isVisible && !agentWindow.model.isRunning
             && settingsWindow?.isVisible != true
             && model.confirmations.queue.isEmpty
@@ -421,10 +426,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     private func syncSnippetExpander() {
         guard let model else { return }
+        guard model.systemPlugins.active(.snippets), let rules = model.systemPlugins.snippets else {
+            snippetExpander?.stop()
+            snippetExpander = nil
+            return
+        }
+        if snippetExpander == nil {
+            let expander = SnippetExpansionService()
+            expander.shouldSkipFrontmostContext = { [weak self] in
+                NSApp.isActive && self?.settingsWindow?.isVisible == true
+            }
+            expander.setPaused(hotKeysPausedForRecording)
+            snippetExpander = expander
+        }
         snippetExpander?.configure(
             enabled: model.preferences.snippetAutoExpandEnabled,
             snippets: model.snippets,
-            excludedBundleIDs: model.settings.clipboardExcludedApps
+            excludedBundleIDs: model.settings.clipboardExcludedApps,
+            formats: rules.formats
         )
     }
 
@@ -514,7 +533,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             restoreAlways: true
         ) { [weak self] in
             self?.clipboardWindow.hide()
-            self?.quickActionsWindow.hide()
+            self?.quickActionsWindow?.hide()
             self?.launcher.toggle()
         }
     }
@@ -529,7 +548,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             failedFormat: NSLocalizedString("快捷键注册失败：%@。请选择其他快捷键，或从菜单栏打开搜索窗口。", comment: "")
         ) { [weak self] in
             self?.clipboardWindow.hide()
-            self?.quickActionsWindow.hide()
+            self?.quickActionsWindow?.hide()
             self?.launcher.toggleWindowSearch()
         }
     }
@@ -544,7 +563,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             failedFormat: NSLocalizedString("快捷键注册失败：%@。请选择其他快捷键，或从菜单栏打开剪贴板。", comment: "")
         ) { [weak self] in
             self?.launcher.hide()
-            self?.quickActionsWindow.hide()
+            self?.quickActionsWindow?.hide()
             self?.clipboardWindow.toggle()
         }
     }
@@ -562,11 +581,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
 
+    private func quickActionsController() -> QuickActionsController? {
+        guard model.systemPlugins.active(.quickActions) else { return nil }
+        if let quickActionsWindow { return quickActionsWindow }
+        let controller = QuickActionsController(app: model)
+        controller.onContinueInChat = { [weak self] prompt in
+            self?.launcher.hide()
+            self?.clipboardWindow.hide()
+            self?.agentWindow.show(prompt: prompt)
+        }
+        quickActionsWindow = controller
+        return controller
+    }
+
     private func syncQuickActionsHotKey() {
         quickActionsHotKey?.unregister()
         quickActionsHotKey = nil
         guard !hotKeysPausedForRecording,
-              model.preferences.quickActionsEnabled,
+              model.systemPlugins.active(.quickActions),
               let shortcut = model.preferences.quickActionsHotKey else {
             model.quickActionsHotKeyStatus = ""
             return
@@ -587,7 +619,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     private func registerQuickActionsHotKey(code: UInt32, modifiers: UInt32) -> Bool {
-        if !model.preferences.quickActionsEnabled || hotKeysPausedForRecording {
+        if !model.systemPlugins.active(.quickActions) || hotKeysPausedForRecording {
             do {
                 let probe = try HotKey(keyCode: code, modifiers: modifiers, action: {})
                 probe.unregister()
@@ -682,7 +714,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func syncWindowCommandHotKeys() {
         unregisterAllWindowCommandHotKeys()
         model.windowCommandHotKeyErrors = [:]
-        guard !hotKeysPausedForRecording, model.preferences.windowManagementEnabled else { return }
+        guard !hotKeysPausedForRecording, model.systemPlugins.active(.windows) else { return }
         for command in WindowTilingCommandID.allCases {
             guard let shortcut = model.preferences.windowHotKey(for: command) else { continue }
             do {
@@ -696,7 +728,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     private func registerWindowCommandHotKey(_ command: WindowTilingCommandID, code: UInt32, modifiers: UInt32) -> Bool {
-        if !model.preferences.windowManagementEnabled || hotKeysPausedForRecording {
+        if !model.systemPlugins.active(.windows) || hotKeysPausedForRecording {
             // Validate registration against system hotkeys even while paused, then immediately release.
             do {
                 let probe = try HotKey(keyCode: code, modifiers: modifiers, action: {})
@@ -727,7 +759,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     private func handleWindowCommandHotKey(_ command: WindowTilingCommandID) {
-        guard model.preferences.windowManagementEnabled else { return }
+        guard model.systemPlugins.active(.windows) else { return }
         let options = model.preferences.windowTilingOptions
         // When Window Search is open with a selected window, tile that exact window.
         if launcher.isVisible, launcherModel.tileSelectedSearchWindow(command) {
@@ -787,7 +819,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func syncWindowRoomHotKeys() {
         unregisterAllWindowRoomHotKeys()
         model.windowRoomHotKeyErrors = [:]
-        guard !hotKeysPausedForRecording, model.preferences.windowManagementEnabled else { return }
+        guard !hotKeysPausedForRecording, model.systemPlugins.active(.windows) else { return }
         for room in model.preferences.windowRooms {
             guard let shortcut = room.hotKey else { continue }
             let roomID = room.id
@@ -802,7 +834,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     private func registerWindowRoomHotKey(_ roomID: UUID, code: UInt32, modifiers: UInt32) -> Bool {
-        if !model.preferences.windowManagementEnabled || hotKeysPausedForRecording {
+        if !model.systemPlugins.active(.windows) || hotKeysPausedForRecording {
             guard probeHotKeyAvailable(code: code, modifiers: modifiers) else { return false }
             model.windowRoomHotKeyErrors.removeValue(forKey: roomID)
             return true
@@ -826,13 +858,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     private func handleWindowRoomHotKey(_ roomID: UUID) {
-        guard model.preferences.windowManagementEnabled,
+        guard model.systemPlugins.active(.windows),
               let room = model.preferences.windowRoom(id: roomID) else { return }
         restoreWindowRoom(room)
     }
 
     private func restoreWindowRoom(_ room: WindowRoom) {
-        guard model.preferences.windowManagementEnabled else { return }
+        guard model.systemPlugins.active(.windows) else { return }
         let options = model.preferences.windowTilingOptions
         if launcher.isVisible {
             launcher.hide()
@@ -898,7 +930,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         add(menu, "打开启动器", #selector(openLauncher), shortcut: model.preferences.launcherHotKey)
         add(menu, "搜索窗口", #selector(openWindowSearch), shortcut: model.preferences.windowSearchHotKey)
         add(menu, "剪贴板历史", #selector(openClipboard), shortcut: model.preferences.clipboardHotKey)
-        if model.preferences.quickActionsEnabled {
+        if model.systemPlugins.active(.quickActions) {
             if let shortcut = model.preferences.quickActionsHotKey {
                 add(menu, "AI 快捷动作", #selector(openQuickActions), shortcut: shortcut)
             } else {
@@ -989,36 +1021,36 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     @objc private func openLauncher() {
         clipboardWindow.hide()
-        quickActionsWindow.hide()
+        quickActionsWindow?.hide()
         if launcher.isVisible && (launcherModel.filter == .windows || (launcherModel.isMenuSearch && launcherModel.menuSearchOpenedDirectly)) { launcher.hide() }
         launcher.show()
     }
-    @objc private func openWindowSearch() { clipboardWindow.hide(); quickActionsWindow.hide(); launcher.showWindowSearch() }
-    @objc private func openMenuSearch() { clipboardWindow.hide(); quickActionsWindow.hide(); launcher.toggleMenuSearch() }
-    @objc private func openClipboard() { launcher.hide(); quickActionsWindow.hide(); clipboardWindow.show() }
+    @objc private func openWindowSearch() { clipboardWindow.hide(); quickActionsWindow?.hide(); launcher.showWindowSearch() }
+    @objc private func openMenuSearch() { clipboardWindow.hide(); quickActionsWindow?.hide(); launcher.toggleMenuSearch() }
+    @objc private func openClipboard() { launcher.hide(); quickActionsWindow?.hide(); clipboardWindow.show() }
     @objc private func openQuickActions() {
         launcher.hide()
         clipboardWindow.hide()
-        quickActionsWindow.toggle()
+        quickActionsController()?.toggle()
     }
     @objc private func openAgent() {
         launcher.hide()
         clipboardWindow.hide()
-        quickActionsWindow.hide()
+        quickActionsWindow?.hide()
         agentWindow.show()
     }
 
     private func openNewAgentConversation() {
         launcher.hide()
         clipboardWindow.hide()
-        quickActionsWindow.hide()
+        quickActionsWindow?.hide()
         agentWindow.showNewConversation()
     }
 
     @objc private func openSettings() {
         launcher.hide()
         clipboardWindow.hide()
-        quickActionsWindow.hide()
+        quickActionsWindow?.hide()
         settingsWindow.show(presentation: windowPresentation)
     }
 
@@ -1050,29 +1082,29 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         switch route {
         case .search(let query):
             clipboardWindow.hide()
-            quickActionsWindow.hide()
+            quickActionsWindow?.hide()
             launcher.showSearch(query: query)
 
         case .clipboard(let query):
             launcher.hide()
-            quickActionsWindow.hide()
+            quickActionsWindow?.hide()
             clipboardWindow.show(query: query)
 
         case .windows(let query):
             clipboardWindow.hide()
-            quickActionsWindow.hide()
+            quickActionsWindow?.hide()
             launcher.showWindowSearch(query: query)
 
         case .chat(let prompt, let startNewConversation):
             launcher.hide()
             clipboardWindow.hide()
-            quickActionsWindow.hide()
+            quickActionsWindow?.hide()
             agentWindow.showPrefilling(prompt: prompt, startNewConversation: startNewConversation)
 
         case .settings(let tab):
             launcher.hide()
             clipboardWindow.hide()
-            quickActionsWindow.hide()
+            quickActionsWindow?.hide()
             if let tab {
                 model.openSettings(.tab(tab.settingsTab))
             } else {
@@ -1080,10 +1112,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             }
 
         case .colorPicker:
-            let hadFloatingPanel = launcher.isVisible || clipboardWindow.isVisible || quickActionsWindow.isVisible
+            let hadFloatingPanel = launcher.isVisible || clipboardWindow.isVisible || quickActionsWindow?.isVisible == true
             launcher.hide()
             clipboardWindow.hide()
-            quickActionsWindow.hide()
+            quickActionsWindow?.hide()
             Task { @MainActor in
                 if hadFloatingPanel {
                     try? await Task.sleep(for: .milliseconds(250))
@@ -1120,6 +1152,10 @@ private extension AskyURLSettingsTab {
     var settingsTab: SettingsTab {
         switch self {
         case .general: .general
+        case .search: .search
+        case .commands: .commands
+        case .clipboard: .clipboard
+        case .terminal: .terminal
         case .extensions: .extensions
         case .shortcuts: .shortcuts
         case .model: .model

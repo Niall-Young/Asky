@@ -14,12 +14,12 @@ struct SystemActionsSettingsView: View {
     @FocusState private var focusedAlias: SystemActionID?
     @Environment(\.colorScheme) private var scheme
 
-    private var enabled: Bool { app.preferences.systemActionsEnabled }
+    private var enabled: Bool { app.systemPlugins.active(.systemActions) }
 
     private var filteredGroups: [(group: SystemActionGroup, actions: [SystemAction])] {
         let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !term.isEmpty else { return SystemActionCatalog.grouped() }
-        return SystemActionCatalog.grouped().compactMap { section in
+        guard !term.isEmpty else { return SystemActionCatalog.grouped(app.systemPlugins.systemActions) }
+        return SystemActionCatalog.grouped(app.systemPlugins.systemActions).compactMap { section in
             let matches = section.actions.filter { action in
                 let localized = L10n.text(action.titleKey, table: .systemActions)
                 let alias = app.preferences.systemActionAlias(action.id)
@@ -39,72 +39,62 @@ struct SystemActionsSettingsView: View {
         SettingsPageScaffold {
             SettingsSubpageHeader(title: SettingsExtensionID.systemActions.title, onBack: onBack)
         } content: {
-            ScrollViewReader { proxy in
-                SettingsForm {
-                    SettingsToolbarBar(
-                        query: $query,
-                        focus: $searchFocused,
-                        placeholder: "搜索系统动作或关键词",
-                        placeholderTable: .systemActions,
-                        searchIdentifier: "system-action-search",
-                        searchWidth: SettingsMetrics.searchFieldWidth
-                    ) {
-                        if !enabled {
-                            SettingsStatusBadge(title: L10n.text("已停用"), tone: .warning)
-                        }
+            SettingsForm {
+                SettingsToolbarBar(
+                    query: $query,
+                    focus: $searchFocused,
+                    placeholder: "搜索系统动作或关键词",
+                    placeholderTable: .systemActions,
+                    searchIdentifier: "system-action-search"
+                ) {
+                    if !enabled {
+                        SettingsStatusBadge(title: L10n.text("已停用"), tone: .warning)
                     }
-                } content: {
-                    Section {
-                        Toggle(isOn: $app.preferences.systemActionsEnabled) {
+                }
+            } content: {
+                Section {
+                    Toggle(isOn: app.pluginBinding(.systemActions)) {
+                        SettingsRowLabel(
+                            title: L10n.text("启用系统动作", table: .systemActions),
+                            subtitle: L10n.text("在启动器中按需搜索并执行 macOS 系统开关与动作，未搜索时无后台开销", table: .systemActions)
+                        )
+                    }
+                    .accessibilityIdentifier("system-actions-enabled")
+
+                    if enabled, let state = accessibilityState, state != .authorized {
+                        HStack(spacing: SettingsMetrics.rowSpacing) {
                             SettingsRowLabel(
-                                title: L10n.text("启用系统动作", table: .systemActions),
-                                subtitle: L10n.text("在启动器中按需搜索并执行 macOS 系统开关与动作，未搜索时无后台开销", table: .systemActions)
+                                title: L10n.text("部分开关需要辅助功能权限", table: .systemActions),
+                                subtitle: L10n.text("专注模式、低电量/高能耗模式与键盘清洁依赖辅助功能权限", table: .systemActions)
                             )
-                        }
-                        .accessibilityIdentifier("system-actions-enabled")
-
-                        if enabled, let state = accessibilityState, state != .authorized {
-                            HStack(spacing: SettingsMetrics.rowSpacing) {
-                                SettingsRowLabel(
-                                    title: L10n.text("部分开关需要辅助功能权限", table: .systemActions),
-                                    subtitle: L10n.text("专注模式、低电量/高能耗模式与键盘清洁依赖辅助功能权限", table: .systemActions)
-                                )
-                                Spacer(minLength: 12)
-                                SettingsButton(L10n.text("去授权")) {
-                                    PermissionAuthorizationWindow.shared.show(.accessibility, colorScheme: scheme)
-                                }
+                            Spacer(minLength: 12)
+                            SettingsButton(L10n.text("去授权")) {
+                                PermissionAuthorizationWindow.shared.show(.accessibility, colorScheme: scheme)
                             }
-                        }
-                    }
-
-                    if filteredGroups.isEmpty {
-                        Section {
-                            Text(L10n.text("未找到匹配的系统动作", table: .systemActions))
-                                .foregroundStyle(ThemeColor.kTextSubtle)
-                        }
-                    } else {
-                        ForEach(filteredGroups, id: \.group) { section in
-                            Section(L10n.text(section.group.titleKey, table: .systemActions)) {
-                                ForEach(section.actions) { action in
-                                    SystemActionSettingsRow(
-                                        app: app,
-                                        action: action,
-                                        featureEnabled: enabled,
-                                        aliasFocus: $focusedAlias
-                                    )
-                                    .settingsHighlightTarget("sys-action-\(action.id.rawValue)", router: app.settingsRouter)
-                                }
-                            }
-                            .disabled(!enabled)
-                            .opacity(enabled ? 1 : 0.5)
                         }
                     }
                 }
-                .onChange(of: app.settingsRouter.highlightNonce) { _, _ in
-                    if let target = app.settingsRouter.highlightTargetID {
-                        withAnimation(.easeOut(duration: 0.2)) {
-                            proxy.scrollTo(target, anchor: .center)
+
+                if filteredGroups.isEmpty {
+                    Section {
+                        Text(L10n.text("未找到匹配的系统动作", table: .systemActions))
+                            .foregroundStyle(ThemeColor.kTextSubtle)
+                    }
+                } else {
+                    ForEach(filteredGroups, id: \.group) { section in
+                        Section(L10n.text(section.group.titleKey, table: .systemActions)) {
+                            ForEach(section.actions) { action in
+                                SystemActionSettingsRow(
+                                    app: app,
+                                    action: action,
+                                    featureEnabled: enabled,
+                                    aliasFocus: $focusedAlias
+                                )
+                                .settingsHighlightTarget("sys-action-\(action.id.rawValue)", router: app.settingsRouter)
+                            }
                         }
+                        .disabled(!enabled)
+                        .opacity(enabled ? 1 : 0.5)
                     }
                 }
             }
@@ -212,28 +202,15 @@ private struct SystemActionAliasField: View {
     }
 }
 
-struct SystemActionsExtensionDescriptor: SettingsExtensionDescriptor {
+struct SystemActionsExtensionDescriptor: PluginSettingsDescriptor {
     let id = SettingsExtensionID.systemActions
     let titleKey = "系统动作"
     let subtitleKey = "锁屏、深色模式、保持唤醒、清理与常用 macOS 系统开关"
     let iconAsset = "Settings-systemActions"
 
-    func hubSummary(app: AppModel, installedPluginCount: Int) -> String {
-        guard app.preferences.systemActionsEnabled else { return L10n.text("已停用") }
-        let enabledCount = SystemActionCatalog.all.count - app.preferences.disabledSystemActionIDs.count
-        return L10n.format("已启用 %d 项", enabledCount)
-    }
-
-    func hubToggleBinding(app: AppModel) -> Binding<Bool>? {
-        Binding(
-            get: { app.preferences.systemActionsEnabled },
-            set: { app.preferences.systemActionsEnabled = $0 }
-        )
-    }
-
     func searchItems(app: AppModel, hubBreadcrumb: String) -> [SettingsSearchItem] {
         let crumb = moduleBreadcrumb(hubBreadcrumb: hubBreadcrumb)
-        return SystemActionCatalog.all.map { action in
+        return app.systemPlugins.systemActions.map { action in
             let localized = L10n.text(action.titleKey, table: .systemActions)
             let alias = app.preferences.systemActionAlias(action.id)
             return SettingsSearchItem(

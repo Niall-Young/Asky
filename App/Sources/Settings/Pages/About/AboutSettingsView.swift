@@ -12,69 +12,60 @@ struct AboutSettingsView: View {
         SettingsPageScaffold {
             SettingsPageHeader(title: SettingsTab.about.title)
         } content: {
-            ScrollViewReader { proxy in
-                SettingsForm {
-                    Section {
-                        VStack(spacing: 12) {
-                            Image("AskyLogo").resizable().scaledToFit().frame(width: 52, height: 52)
-                                .accessibilityHidden(true)
-                            VStack(spacing: 4) {
-                                Text(verbatim: "Asky").font(.title2.weight(.semibold))
-                                Text(NSLocalizedString("搜索、剪贴板与 AI，一个快捷键呼出", comment: ""))
-                                    .font(.system(size: SettingsMetrics.rowSubtitleSize))
-                                    .foregroundStyle(ThemeColor.kTextSubtlest)
-                                    .multilineTextAlignment(.center)
-                            }
-                        }
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 12)
-                    }
-
-                    Section(NSLocalizedString("软件更新", comment: "")) {
-                        HStack(alignment: .center, spacing: 16) {
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text(currentVersionText)
-                                    .textSelection(.enabled)
-                                statusText
-                            }
-                            Spacer(minLength: 16)
-                            actionArea
-                        }
-                        Toggle(NSLocalizedString("自动更新", comment: ""), isOn: $app.preferences.automaticUpdates)
-                    }
-
-                    Section(NSLocalizedString("开源项目", comment: "")) {
-                        StarRepositoryRow()
-                    }
-
-                    Section(NSLocalizedString("关于作者", comment: "")) {
-                        LabeledContent(NSLocalizedString("作者", comment: "")) {
-                            Text(verbatim: "Niall Young").textSelection(.enabled)
-                        }
-                        .settingsHighlightTarget("about-author", router: app.settingsRouter)
-
-                        LabeledContent(NSLocalizedString("邮箱", comment: "")) {
-                            Link("niallyoung2002@gmail.com", destination: URL(string: "mailto:niallyoung2002@gmail.com")!)
-                                .foregroundStyle(ThemeColor.kText)
-                                .underline()
-                        }
-                        LabeledContent("GitHub") {
-                            Link("github.com/Niall-Young", destination: URL(string: "https://github.com/Niall-Young")!)
-                                .foregroundStyle(ThemeColor.kText)
-                                .underline()
-                        }
-                        LabeledContent("X") {
-                            Link("x.com/NiallxYoung", destination: URL(string: "https://x.com/NiallxYoung")!)
-                                .foregroundStyle(ThemeColor.kText)
-                                .underline()
+            SettingsForm {
+                Section {
+                    VStack(spacing: 12) {
+                        Image("AskyLogo").resizable().scaledToFit().frame(width: 52, height: 52)
+                            .accessibilityHidden(true)
+                        VStack(spacing: 4) {
+                            Text(verbatim: "Asky").font(.title2.weight(.semibold))
+                            Text(NSLocalizedString("搜索、剪贴板与 AI，一个快捷键呼出", comment: ""))
+                                .font(.system(size: SettingsMetrics.rowSubtitleSize))
+                                .foregroundStyle(ThemeColor.kTextSubtlest)
+                                .multilineTextAlignment(.center)
                         }
                     }
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 12)
                 }
-                .onChange(of: app.settingsRouter.highlightNonce) { _, _ in
-                    if let target = app.settingsRouter.highlightTargetID {
-                        withAnimation(.easeOut(duration: 0.2)) {
-                            proxy.scrollTo(target, anchor: .center)
+
+                Section(NSLocalizedString("软件更新", comment: "")) {
+                    HStack(alignment: .center, spacing: 16) {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(currentVersionText)
+                                .textSelection(.enabled)
+                            statusText
                         }
+                        Spacer(minLength: 16)
+                        actionArea
+                    }
+                    Toggle(NSLocalizedString("自动更新", comment: ""), isOn: $app.preferences.automaticUpdates)
+                }
+
+                Section(NSLocalizedString("开源项目", comment: "")) {
+                    StarRepositoryRow()
+                }
+
+                Section(NSLocalizedString("关于作者", comment: "")) {
+                    LabeledContent(NSLocalizedString("作者", comment: "")) {
+                        Text(verbatim: "Niall Young").textSelection(.enabled)
+                    }
+                    .settingsHighlightTarget("about-author", router: app.settingsRouter)
+
+                    LabeledContent(NSLocalizedString("邮箱", comment: "")) {
+                        Link("niallyoung2002@gmail.com", destination: URL(string: "mailto:niallyoung2002@gmail.com")!)
+                            .foregroundStyle(ThemeColor.kText)
+                            .underline()
+                    }
+                    LabeledContent("GitHub") {
+                        Link("github.com/Niall-Young", destination: URL(string: "https://github.com/Niall-Young")!)
+                            .foregroundStyle(ThemeColor.kText)
+                            .underline()
+                    }
+                    LabeledContent("X") {
+                        Link("x.com/NiallxYoung", destination: URL(string: "https://x.com/NiallxYoung")!)
+                            .foregroundStyle(ThemeColor.kText)
+                            .underline()
                     }
                 }
             }

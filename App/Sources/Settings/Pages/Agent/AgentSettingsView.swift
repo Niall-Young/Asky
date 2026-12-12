@@ -115,6 +115,9 @@ struct AgentSettingsView: View {
             path.removeAll()
             consumePendingRoute()
         }
+        .onChange(of: app.settingsRouter.highlightNonce) { _, _ in
+            if app.settingsRouter.selectedTab == .agent { path.removeAll() }
+        }
         .onChange(of: app.settingsRouter.pendingAgentRoute) { _, _ in consumePendingRoute() }
         .task(id: path.isEmpty) {
             guard path.isEmpty, !soulDateText.isEmpty else { return }
@@ -157,6 +160,7 @@ struct AgentSettingsView: View {
                         (.fullAccess, NSLocalizedString("完全访问权限", comment: ""))
                     ]).fixedSize()
                 }
+                .settingsHighlightTarget("agent-data-control", router: app.settingsRouter)
             }
 
             Section(NSLocalizedString("数据控制", comment: "")) {
@@ -164,6 +168,7 @@ struct AgentSettingsView: View {
                     get: { !app.settings.memoryExtractionPaused },
                     set: { app.settings.memoryExtractionPaused = !$0 }
                 ))
+                .settingsHighlightTarget("agent-memory-enabled", router: app.settingsRouter)
                 LabeledContent(NSLocalizedString("保留时间", comment: "")) {
                     HStack(spacing: 12) {
                         SettingsChoice(selection: $app.settings.conversationRetention, options: [

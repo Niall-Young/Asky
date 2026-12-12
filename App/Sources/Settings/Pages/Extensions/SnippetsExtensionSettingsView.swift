@@ -231,7 +231,7 @@ private struct SnippetEditorDialog: View {
             keyword: keyword,
             enabled: enabled
         )
-        let rendered = SnippetPasteAction.render(draft, allSnippets: app.snippets)
+        let rendered = SnippetPasteAction.render(draft, allSnippets: app.snippets, formats: app.systemPlugins.snippets?.formats ?? [:])
         return rendered.text
     }
 
@@ -347,15 +347,11 @@ private struct SnippetEditorDialog: View {
     }
 }
 
-struct SnippetsExtensionDescriptor: SettingsExtensionDescriptor {
+struct SnippetsExtensionDescriptor: PluginSettingsDescriptor {
     let id = SettingsExtensionID.snippets
     let titleKey = "文本片段"
     let subtitleKey = "文本片段模板、动态占位符与全局关键词自动展开"
     let iconAsset = "Settings-snippets"
-
-    func hubSummary(app: AppModel, installedPluginCount: Int) -> String {
-        L10n.format("%d 个片段", app.snippets.count)
-    }
 
     func searchItems(app: AppModel, hubBreadcrumb: String) -> [SettingsSearchItem] {
         let crumb = moduleBreadcrumb(hubBreadcrumb: hubBreadcrumb)

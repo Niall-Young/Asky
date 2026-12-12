@@ -15,7 +15,7 @@ struct QuickActionsSettingsView: View {
     @Environment(\.colorScheme) private var scheme
     @Environment(SettingsToastModel.self) private var settingsToast: SettingsToastModel?
 
-    private var enabled: Bool { app.preferences.quickActionsEnabled }
+    private var enabled: Bool { app.systemPlugins.active(.quickActions) }
     private var coordinator: ShortcutCoordinator { app.shortcutCoordinator }
 
     var body: some View {
@@ -24,7 +24,7 @@ struct QuickActionsSettingsView: View {
         } content: {
             SettingsForm {
                 Section {
-                    Toggle(isOn: $app.preferences.quickActionsEnabled) {
+                    Toggle(isOn: app.pluginBinding(.quickActions)) {
                         SettingsRowLabel(
                             title: NSLocalizedString("启用 AI 快捷动作", comment: ""),
                             subtitle: NSLocalizedString("选中任意应用中的文字后通过快捷键或启动器唤起面板，执行翻译、润色、总结或自定义提示词", comment: "")
@@ -103,7 +103,7 @@ struct QuickActionsSettingsView: View {
                 }
 
                 Section(NSLocalizedString("内置快捷动作", comment: "")) {
-                    ForEach(QuickActionCatalog.builtIn) { action in
+                    ForEach(app.systemPlugins.quickActions) { action in
                         HStack(spacing: 10) {
                             Toggle(NSLocalizedString(action.title, comment: ""), isOn: Binding(
                                 get: { app.preferences.isBuiltInQuickActionEnabled(action.id) },
@@ -132,6 +132,7 @@ struct QuickActionsSettingsView: View {
                             }
                             Spacer(minLength: 12)
                         }
+                        .settingsHighlightTarget("quick-action-" + action.id, router: app.settingsRouter)
                     }
                 }
                 .disabled(!enabled)
@@ -176,6 +177,7 @@ struct QuickActionsSettingsView: View {
                                     deleteCustomAction(id: action.id)
                                 }
                             }
+                            .settingsHighlightTarget("quick-action-" + action.id, router: app.settingsRouter)
                         }
 
                         HStack {
@@ -388,34 +390,22 @@ private struct QuickActionEditorDialog: View {
     }
 }
 
-struct QuickActionsExtensionDescriptor: SettingsExtensionDescriptor {
+struct QuickActionsExtensionDescriptor: PluginSettingsDescriptor {
     let id = SettingsExtensionID.quickActions
     let titleKey = "AI 快捷动作"
     let subtitleKey = "选中文本快速翻译、润色、纠错、总结与自定义提示词"
     let iconAsset = "Settings-quickActions"
 
-    func hubSummary(app: AppModel, installedPluginCount: Int) -> String {
-        guard app.preferences.quickActionsEnabled else { return L10n.text("已停用") }
-        return L10n.format("已启用 %d 项", app.preferences.resolvedQuickActions.count)
-    }
-
-    func hubToggleBinding(app: AppModel) -> Binding<Bool>? {
-        Binding(
-            get: { app.preferences.quickActionsEnabled },
-            set: { app.preferences.quickActionsEnabled = $0 }
-        )
-    }
-
     func searchItems(app: AppModel, hubBreadcrumb: String) -> [SettingsSearchItem] {
         let crumb = moduleBreadcrumb(hubBreadcrumb: hubBreadcrumb)
-        return app.preferences.resolvedQuickActions.map { action in
+        return app.resolvedQuickActions.map { action in
             SettingsSearchItem(
                 id: "quick-action-\(action.id)",
                 title: action.isBuiltIn ? L10n.text(action.title) : action.title,
                 breadcrumb: crumb,
                 iconAsset: iconAsset,
                 keywords: [action.title] + action.keywords + ["AI", "快捷动作", "quick action"],
-                destination: .extensionModule(.quickActions)
+                destination: .extensionModule(.quickActions, highlightID: "quick-action-" + action.id)
             )
         }
     }

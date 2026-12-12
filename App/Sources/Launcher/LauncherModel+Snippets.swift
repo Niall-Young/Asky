@@ -4,20 +4,20 @@ import ToolService
 
 struct SnippetsLauncherDomain: LauncherDomainHandler {
     func rootSearchResults(for trimmedQuery: String, pinyinQuery: [UInt8]?, in model: LauncherModel) -> [SearchResult] {
-        guard !trimmedQuery.isEmpty else { return [] }
+        guard model.app.systemPlugins.active(.snippets), let rules = model.app.systemPlugins.snippets, !trimmedQuery.isEmpty else { return [] }
         let snippetMatches = SnippetSearch.search(trimmedQuery, in: model.app.snippets)
-        return snippetMatches.prefix(8).map(LauncherModel.snippetSearchResult)
+        return snippetMatches.prefix(rules.resultLimit).map(LauncherModel.snippetSearchResult)
     }
 
     func execute(_ result: SearchResult, action: ResultAction, in model: LauncherModel) -> Bool {
-        guard result.target.kind == "snippet" else { return false }
+        guard model.app.systemPlugins.active(.snippets), result.target.kind == "snippet" else { return false }
         guard let snippet = model.app.snippets.first(where: { $0.id == result.target.identifier }) else { return true }
         model.pasteSnippet(snippet)
         return true
     }
 
     func primaryAction(for result: SearchResult, action: ResultAction, in model: LauncherModel) -> LauncherAction? {
-        guard result.target.kind == "snippet" else { return nil }
+        guard model.app.systemPlugins.active(.snippets), result.target.kind == "snippet" else { return nil }
         return LauncherAction(
             title: model.snippetPasteTarget.canPaste ? "粘贴片段" : "复制片段",
             icon: "doc.on.clipboard",
@@ -27,7 +27,7 @@ struct SnippetsLauncherDomain: LauncherDomainHandler {
     }
 
     func secondaryActions(for result: SearchResult, in model: LauncherModel) -> [LauncherAction]? {
-        guard result.target.kind == "snippet" else { return nil }
+        guard model.app.systemPlugins.active(.snippets), result.target.kind == "snippet" else { return nil }
         return [
             LauncherAction(
                 title: "仅复制展开文本",
@@ -45,10 +45,11 @@ struct SnippetsLauncherDomain: LauncherDomainHandler {
     }
 
     func performLauncherAction(_ action: LauncherAction, for result: SearchResult?, in model: LauncherModel) -> Bool {
+        guard model.app.systemPlugins.active(.snippets), let rules = model.app.systemPlugins.snippets else { return false }
         switch action.kind {
         case .copySnippet(let id):
             guard let snippet = model.app.snippets.first(where: { $0.id == id }) else { return true }
-            _ = SnippetPasteAction.copyOnly(snippet, allSnippets: model.app.snippets)
+            _ = SnippetPasteAction.copyOnly(snippet, allSnippets: model.app.snippets, formats: rules.formats)
             model.onHide()
             return true
         case .editSnippet(let id):
@@ -70,6 +71,7 @@ extension LauncherModel {
         batches = []
         isSearching = false
         remainingSearchProviders = 0
+        guard app.systemPlugins.active(.snippets) else { setFilter(.all, query: ""); return }
         let matches = SnippetSearch.search(inputText, in: app.snippets)
         direct = matches.map(Self.snippetSearchResult)
         if direct.isEmpty {
@@ -83,13 +85,13 @@ extension LauncherModel {
     }
 
     var selectedSnippet: Snippet? {
-        guard let result = selectedActionResult, result.target.kind == "snippet" else { return nil }
+        guard app.systemPlugins.active(.snippets), let result = selectedActionResult, result.target.kind == "snippet" else { return nil }
         return app.snippets.first { $0.id == result.target.identifier }
     }
 
     var selectedSnippetPreview: String? {
-        guard let snippet = selectedSnippet else { return nil }
-        return SnippetPasteAction.render(snippet, allSnippets: app.snippets).text
+        guard let snippet = selectedSnippet, let rules = app.systemPlugins.snippets else { return nil }
+        return SnippetPasteAction.render(snippet, allSnippets: app.snippets, formats: rules.formats).text
     }
 
     static func snippetSearchResult(_ match: SnippetSearch.RankedMatch) -> SearchResult {
@@ -104,6 +106,7 @@ extension LauncherModel {
     }
 
     func pasteSnippet(_ snippet: Snippet) {
+        guard app.systemPlugins.active(.snippets), let rules = app.systemPlugins.snippets else { return }
         let allSnippets = app.snippets
         let target = snippetPasteTarget
         let prepared = target.prepare()
@@ -111,13 +114,13 @@ extension LauncherModel {
             onWillHide()
             onHide()
             Task { @MainActor in
-                let outcome = await SnippetPasteAction.paste(snippet, allSnippets: allSnippets, into: target)
+                let outcome = await SnippetPasteAction.paste(snippet, allSnippets: allSnippets, formats: rules.formats, into: target)
                 if outcome != .posted {
-                    _ = SnippetPasteAction.copyOnly(snippet, allSnippets: allSnippets)
+                    _ = SnippetPasteAction.copyOnly(snippet, allSnippets: allSnippets, formats: rules.formats)
                 }
             }
         } else {
-            _ = SnippetPasteAction.copyOnly(snippet, allSnippets: allSnippets)
+            _ = SnippetPasteAction.copyOnly(snippet, allSnippets: allSnippets, formats: rules.formats)
             if prepared == .accessibilityRequired {
                 showToast(L10n.text("需要辅助功能权限，已复制片段", table: .launcher))
             } else {

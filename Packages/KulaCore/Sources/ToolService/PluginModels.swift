@@ -65,6 +65,11 @@ public struct PluginManifest: Codable, Sendable, Hashable {
     public var commands: [PluginCommand]?
 
     public func validate(at root: URL) throws {
+        if apiVersion == 3 {
+            guard let plugin = SystemPlugin.allCases.first(where: { $0.id == id }) else { throw SystemPlugin.invalid }
+            _ = try plugin.load(self, in: root)
+            return
+        }
         let valid: (String) -> Bool = { $0.range(of: "^[a-z][a-z0-9_-]{0,63}$", options: .regularExpression) != nil }
         guard [1, 2].contains(apiVersion), valid(id), !name.isEmpty, !version.isEmpty, !tools.isEmpty,
               Set(tools.map(\.name)).count == tools.count,

@@ -38,6 +38,7 @@ struct SettingsForm<Hero: View, Leading: View, Interlude: View, Content: View>: 
     private let hasInterlude: Bool
     private let slideIndex: Int?
     private let slidesContent: Bool
+    @Environment(\.displayScale) private var displayScale
     @Environment(\.colorScheme) private var scheme
     @Environment(\.colorSchemeContrast) private var contrast
     /// Set by `SettingsPageScaffold` so content starts below a header it scrolls beneath.
@@ -70,6 +71,12 @@ struct SettingsForm<Hero: View, Leading: View, Interlude: View, Content: View>: 
     }
 
     var body: some View {
+        ScrollViewReader { proxy in
+            form.environment(\.settingsScrollProxy, proxy)
+        }
+    }
+
+    private var form: some View {
         Group {
             if #available(macOS 15, *), !SurfaceCompatibility.useMacOS14Compatibility {
                 sectionCards
@@ -106,25 +113,35 @@ struct SettingsForm<Hero: View, Leading: View, Interlude: View, Content: View>: 
     }
 
     @available(macOS 15, *)
-    private var sectionCards: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: SettingsMetrics.sectionSpacing) {
-                if hasHero {
-                    hero
-                        .padding(.horizontal, SettingsMetrics.contentHorizontalPadding)
-                }
-                if slidesContent {
-                    SettingsSegmentedSlideDeck(index: slideIndex) {
+    @ViewBuilder private var sectionCards: some View {
+        if slidesContent {
+            // Keep filters and search accessible at every scroll position. Each segment
+            // owns its scroll view so a shorter list never inherits a previous offset.
+            VStack(spacing: 0) {
+                hero
+                    .padding(.horizontal, SettingsMetrics.contentHorizontalPadding)
+                    .padding(.top, topInset + SettingsMetrics.contentTopSpacing)
+                    .padding(.bottom, 8)
+                SettingsSegmentedSlideDeck(index: slideIndex) {
+                    ScrollView {
                         sectionsStack
                             .padding(.horizontal, SettingsMetrics.contentHorizontalPadding)
+                            .padding(.top, 8)
+                            .padding(.bottom, SettingsMetrics.contentBottomSpacing)
                     }
-                } else {
-                    sectionsStack
-                        .padding(.horizontal, SettingsMetrics.contentHorizontalPadding)
                 }
+                .clipped()
             }
-            .padding(.top, topInset + SettingsMetrics.contentTopSpacing)
-            .padding(.bottom, SettingsMetrics.contentBottomSpacing)
+        } else {
+            ScrollView {
+                VStack(alignment: .leading, spacing: SettingsMetrics.sectionSpacing) {
+                    if hasHero { hero }
+                    sectionsStack
+                }
+                .padding(.horizontal, SettingsMetrics.contentHorizontalPadding)
+                .padding(.top, topInset + SettingsMetrics.contentTopSpacing)
+                .padding(.bottom, SettingsMetrics.contentBottomSpacing)
+            }
         }
     }
 
@@ -156,7 +173,7 @@ struct SettingsForm<Hero: View, Leading: View, Interlude: View, Content: View>: 
                     ForEach(subviews: section.content) { row in
                         if row.id != section.content.first?.id {
                             Rectangle().fill(SettingsPalette.separator(scheme))
-                                .frame(height: 1)
+                                .frame(height: 1 / displayScale)
                                 .padding(.horizontal, SettingsMetrics.rowHorizontalPadding)
                         }
                         row
@@ -651,6 +668,7 @@ struct SettingsButton: View {
     var isComplete: Bool
     var loadingTitle: String?
     var isProminent: Bool
+    var minimumWidth: CGFloat?
 
     @State private var hovered = false
     @Environment(\.isEnabled) private var enabled
@@ -660,10 +678,11 @@ struct SettingsButton: View {
 
     init(_ title: String, role: ButtonRole? = nil, systemImage: String? = nil, assetImage: String? = nil,
          isLoading: Bool = false, isComplete: Bool = false, loadingTitle: String? = nil,
-         isProminent: Bool = false, action: @escaping () -> Void) {
+         isProminent: Bool = false, minimumWidth: CGFloat? = nil, action: @escaping () -> Void) {
         self.title = title; self.role = role; self.systemImage = systemImage; self.assetImage = assetImage; self.action = action
         self.isLoading = isLoading; self.isComplete = isComplete; self.loadingTitle = loadingTitle
         self.isProminent = isProminent
+        self.minimumWidth = minimumWidth
     }
 
     private var foregroundColor: Color {
@@ -708,7 +727,7 @@ struct SettingsButton: View {
             }
             .foregroundStyle(foregroundColor)
             .padding(.horizontal, iconOnly ? 0 : 12)
-            .frame(minWidth: iconOnly ? 32 : nil, minHeight: 32)
+            .frame(minWidth: iconOnly ? 32 : minimumWidth, minHeight: 32)
             .frame(height: 32)
             .background {
                 if isProminent {

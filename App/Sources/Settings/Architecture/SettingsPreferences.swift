@@ -48,7 +48,8 @@ struct SettingsPreferences: Codable, Equatable, Sendable {
     /// Clipboard search commands are isolated from launcher search commands.
     var clipboardCommandKeywords: [String: String] = [:]
     var disabledClipboardCommands: Set<String> = []
-    /// Window split-screen & management preferences (disabled by default to avoid hijacking hotkeys).
+    // Retain the three legacy master flags for backup compatibility. Only the installed
+    // plugin state authorizes the corresponding feature at runtime.
     var windowManagementEnabled = false
     var windowManagementShowInLauncher = true
     var windowGap = 0
@@ -61,7 +62,6 @@ struct SettingsPreferences: Codable, Equatable, Sendable {
     /// Global keyword auto-expansion for Snippets (default OFF; never installs CGEventTap while OFF).
     var snippetAutoExpandEnabled = false
     var windowRooms: [WindowRoom] = []
-    /// Built-in native macOS system actions & toggles (enabled by default; zero background polling).
     var systemActionsEnabled = true
     var disabledSystemActions: Set<String> = []
     var systemActionAliases: [String: String] = [:]
@@ -170,13 +170,6 @@ struct SettingsPreferences: Codable, Equatable, Sendable {
 
     func isBuiltInQuickActionEnabled(_ id: String) -> Bool {
         !disabledBuiltInQuickActions.contains(id)
-    }
-
-    var resolvedQuickActions: [QuickActionDefinition] {
-        QuickActionCatalog.resolveActions(
-            disabledBuiltInIDs: disabledBuiltInQuickActions,
-            customActions: customQuickActions
-        )
     }
 
     @MainActor

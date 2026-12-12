@@ -12,7 +12,7 @@ struct CommandCoordinator {
         guard !value.isEmpty, !value.contains(where: \.isWhitespace) else {
             return NSLocalizedString("指令不能为空或包含空格。", comment: "")
         }
-        let ids = KeywordCommand.builtIn.map(\.keyword) + AppModel.searchCommands.map { $0.0 }
+        let ids = KeywordCommand.builtIn.map(\.keyword) + app.availableSearchCommands.map { $0.0 }
         if value.caseInsensitiveCompare(app.settings.terminalCommandKeyword) == .orderedSame
             || ids.contains(where: { $0 != id && app.commandKeyword($0).caseInsensitiveCompare(value) == .orderedSame })
             || app.preferences.aliases.contains(where: { $0.alias.caseInsensitiveCompare(value) == .orderedSame })
@@ -29,7 +29,7 @@ struct CommandCoordinator {
                 LauncherInputState.defaultTerminalKeyword
             )
         }
-        let clashes = AppModel.searchCommands.contains {
+        let clashes = app.availableSearchCommands.contains {
             app.commandKeyword($0.0).caseInsensitiveCompare(rawValue) == .orderedSame
         } || app.keywords.commands.contains {
             $0.keyword.caseInsensitiveCompare(rawValue) == .orderedSame
@@ -46,7 +46,7 @@ struct CommandCoordinator {
         let terminalKeyword = app.settings.terminalCommandKeyword
         if name.contains(where: \.isWhitespace)
             || name.caseInsensitiveCompare(terminalKeyword) == .orderedSame
-            || AppModel.searchCommands.contains(where: { app.commandKeyword($0.0).caseInsensitiveCompare(name) == .orderedSame }) {
+            || app.availableSearchCommands.contains(where: { app.commandKeyword($0.0).caseInsensitiveCompare(name) == .orderedSame }) {
             return NSLocalizedString("该指令与已有指令或别名重名。", comment: "")
         }
         if app.preferences.aliases.contains(where: { $0.id != id && $0.alias.caseInsensitiveCompare(name) == .orderedSame })
@@ -64,7 +64,7 @@ struct CommandCoordinator {
             return NSLocalizedString("指令不能为空或包含空格。", comment: "")
         }
         let terminalKeyword = app.settings.terminalCommandKeyword
-        let reservedIDs = KeywordCommand.builtIn.map(\.keyword) + AppModel.searchCommands.map { $0.0 }
+        let reservedIDs = KeywordCommand.builtIn.map(\.keyword) + app.availableSearchCommands.map { $0.0 }
         if trimmed.caseInsensitiveCompare(terminalKeyword) == .orderedSame
             || reservedIDs.contains(where: { app.commandKeyword($0).caseInsensitiveCompare(trimmed) == .orderedSame }) {
             return NSLocalizedString("该指令与已有指令或别名重名。", comment: "")
@@ -108,7 +108,7 @@ struct CommandCoordinator {
     }
 
     func defaultLauncherKeyword(for id: String) -> String {
-        AppModel.searchCommands.first { $0.0 == id }?.2 ?? id
+        app.availableSearchCommands.first { $0.0 == id }?.2 ?? id
     }
 
     func defaultClipboardKeyword(for id: String) -> String {

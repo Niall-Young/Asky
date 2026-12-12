@@ -49,6 +49,7 @@ final class QuickActionsController {
     private let panel: QuickActionsPanel
     private let outsideClickDismissal = OutsideClickDismissal()
     private let toastPanel = SurfacePanel()
+    private var blurObserver: NSObjectProtocol?
     private var toastDismissTask: Task<Void, Never>?
     private var streamTask: Task<Void, Never>?
     private var fallbackTask: Task<Void, Never>?
@@ -120,7 +121,7 @@ final class QuickActionsController {
         panel.handleKey = { [weak self] event in self?.handleKeyEvent(event) ?? false }
         panel.shortcuts = { [weak app] in app?.preferences ?? SettingsPreferences() }
 
-        NotificationCenter.default.addObserver(
+        blurObserver = NotificationCenter.default.addObserver(
             forName: NSWindow.didResignKeyNotification,
             object: panel,
             queue: .main
@@ -137,7 +138,7 @@ final class QuickActionsController {
     var isModelConfigured: Bool { app.isModelConfigured }
 
     var allActions: [QuickActionDefinition] {
-        app.preferences.resolvedQuickActions
+        app.resolvedQuickActions
     }
 
     var filteredActions: [QuickActionDefinition] {
@@ -186,7 +187,7 @@ final class QuickActionsController {
     }
 
     func show(preferredExternalPID: pid_t? = nil) {
-        guard app.preferences.quickActionsEnabled else {
+        guard app.systemPlugins.active(.quickActions) else {
             openQuickActionsSettings()
             return
         }
@@ -239,6 +240,14 @@ final class QuickActionsController {
         panel.orderFrontRegardless()
         panel.makeKey()
         updateOutsideClickDismissal()
+    }
+
+    func stop() {
+        applyTask?.cancel()
+        applyTask = nil
+        if let blurObserver { NotificationCenter.default.removeObserver(blurObserver) }
+        blurObserver = nil
+        hide()
     }
 
     func hide(preserveToast: Bool = false) {

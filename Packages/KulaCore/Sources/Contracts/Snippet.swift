@@ -51,17 +51,20 @@ public struct SnippetRenderContext: Sendable {
     public var now: Date
     public var timeZone: TimeZone
     public var locale: Locale
+    public var formats: [String: String]
 
     public init(
         clipboardText: @escaping @Sendable () -> String = { "" },
         now: Date = Date(),
         timeZone: TimeZone = .current,
-        locale: Locale = .current
+        locale: Locale = .current,
+        formats: [String: String] = ["date": "yyyy-MM-dd", "time": "HH:mm", "datetime": "yyyy-MM-dd HH:mm"]
     ) {
         self.clipboardText = clipboardText
         self.now = now
         self.timeZone = timeZone
         self.locale = locale
+        self.formats = formats
     }
 }
 
@@ -262,16 +265,9 @@ public enum SnippetRenderer {
                     cursorUTF16Offset = utf16Count
                 }
                 return true
-            case "date":
-                let format = (argument?.isEmpty == false) ? argument! : "yyyy-MM-dd"
-                appendLiteral(formatDate(format: format))
-                return true
-            case "time":
-                let format = (argument?.isEmpty == false) ? argument! : "HH:mm"
-                appendLiteral(formatDate(format: format))
-                return true
-            case "datetime":
-                let format = (argument?.isEmpty == false) ? argument! : "yyyy-MM-dd HH:mm"
+            case "date", "time", "datetime":
+                guard let fallback = context.formats[kind] else { return false }
+                let format = (argument?.isEmpty == false) ? argument! : fallback
                 appendLiteral(formatDate(format: format))
                 return true
             case "snippet":

@@ -6,7 +6,10 @@ public actor PluginManager {
     public static let officialRepositories = [
         "https://github.com/Niall-Young/asky-plugin-orca",
         "https://github.com/Niall-Young/asky-plugin-lark",
-    ]
+    ] + SystemPlugin.allCases.map(\.repository)
+    public nonisolated let initialSystemPlugins: SystemPluginState
+    public nonisolated let systemPluginChanges: AsyncStream<SystemPluginState>
+    private let changes: AsyncStream<SystemPluginState>.Continuation
     private let store: LocalStore
     private let runtime: PluginRuntimeConfiguration
     private let root: URL
@@ -48,6 +51,12 @@ public actor PluginManager {
         self.store = store; self.runtime = runtime
         root = store.root.appending(path: "plugins")
         records = store.codableSetting("plugins.installed", as: [InstalledPlugin].self) ?? []
+        initialSystemPlugins = SystemPluginState(records, root: root)
+        (systemPluginChanges, changes) = AsyncStream.makeStream(of: SystemPluginState.self, bufferingPolicy: .bufferingNewest(1))
+    }
+    deinit { changes.finish() }
+    public func systemPlugins() -> SystemPluginState {
+        SystemPluginState(records, root: root)
     }
     public func installed() -> [InstalledPlugin] { records }
     /// Read presentation resources through the same confined path rules as plugin code.
@@ -59,7 +68,10 @@ public actor PluginManager {
               let data = try? Data(contentsOf: file), data.count <= 2 * 1024 * 1024 else { return nil }
         return data
     }
-    private func save() { store.setCodableSetting("plugins.installed", records) }
+    private func save() {
+        store.setCodableSetting("plugins.installed", records)
+        changes.yield(systemPlugins())
+    }
     public static func repositoryURL(_ input: String) throws -> String {
         guard let u = URLComponents(string: input.trimmingCharacters(in: .whitespacesAndNewlines)),
               u.scheme == "https", u.host?.lowercased() == "github.com", u.user == nil, u.password == nil,
@@ -141,7 +153,7 @@ public actor PluginManager {
         }
         throw ToolError(.invalidArguments, CoreLocalization.text("插件压缩包缺少 asky-plugin.json"))
     }
-    private func populateFromReleaseArchive(_ release: PluginRelease, archiveURL: URL, to staging: URL) async throws {
+    private func populateFromArchive(_ archiveURL: URL, checksumURL: URL?, to staging: URL) async throws {
         guard archiveURL.scheme?.lowercased() == "https" else {
             throw ToolError(.invalidArguments, CoreLocalization.text("插件压缩包下载地址无效"))
         }
@@ -160,7 +172,7 @@ public actor PluginManager {
             throw ToolError(.adapterFailure, CoreLocalization.format("无法连接 GitHub：%@", error.localizedDescription))
         }
 
-        if let checksumURL = release.checksumURL {
+        if let checksumURL {
             guard checksumURL.scheme?.lowercased() == "https" else {
                 throw ToolError(.invalidArguments, CoreLocalization.text("安装包校验失败，已停止安装。"))
             }
@@ -194,10 +206,30 @@ public actor PluginManager {
     private func installRepositoryLocked(source: String, release: PluginRelease?,
                                          expectedID: String? = nil,
                                          skipIfSameCommit: String? = nil) async throws -> PluginUpdateOutcome {
+        // Official system packages are data only. GitHub supplies a ZIP even before the
+        // first release and for tags without assets. Do not trigger a developer-tools install.
+        if let plugin = SystemPlugin.official(source), release?.archiveURL == nil {
+            let ref = release.map { "tags/" + $0.tag } ?? "heads/main"
+            guard !ref.split(separator: "/").contains(".."), release?.tag.isEmpty != true else {
+                throw SystemPlugin.invalid
+            }
+            let remote = URL(string: "https://codeload.github.com")!
+                .appending(path: try PluginReleaseLookup.repositorySlug(from: plugin.repository))
+                .appending(path: "zip/refs").appending(path: ref)
+            return try await installPreparedLocked(source: source, release: release, expectedID: expectedID,
+                                                   skipIfSameCommit: skipIfSameCommit) { staging in
+                try await self.populateFromArchive(remote, checksumURL: nil, to: staging)
+            } revision: { staging in
+                let manifest = try self.manifest(at: staging)
+                let rules = try PluginManifest.resource(manifest.entry, at: staging)
+                let hash = try AppUpdate.sha256(of: staging.appending(path: "asky-plugin.json"))
+                return try "rules:" + hash + ":" + AppUpdate.sha256(of: rules)
+            }
+        }
         if let release {
             if let archiveURL = release.archiveURL {
                 return try await installPreparedLocked(source: source, release: release, expectedID: expectedID, skipIfSameCommit: nil) { staging in
-                    try await self.populateFromReleaseArchive(release, archiveURL: archiveURL, to: staging)
+                    try await self.populateFromArchive(archiveURL, checksumURL: release.checksumURL, to: staging)
                 } revision: { _ in
                     "release:\(release.tag)"
                 }
@@ -320,6 +352,7 @@ public actor PluginManager {
         defer { try? FileManager.default.removeItem(at: staging) }
         try await populate(staging)
         let m = try manifest(at: staging)
+        try SystemPlugin.checkSource(source, manifest: m)
         if let expectedID, m.id != expectedID {
             throw ToolError(.invalidArguments, CoreLocalization.text("插件清单无效或 API 版本不兼容"))
         }
@@ -374,6 +407,7 @@ public actor PluginManager {
             guard let index = records.firstIndex(where: { $0.id == id }), let commit = records[index].previousCommit else { throw ToolError(.unavailable, CoreLocalization.text("没有可回退的版本")) }
             let current = root.appending(path: id), previous = root.appending(path: id + ".previous"), temporary = root.appending(path: ".rollback-" + UUID().uuidString)
             let m = try manifest(at: previous)
+            try SystemPlugin.checkSource(records[index].repository, manifest: m)
             guard m.id == id else { throw ToolError(.invalidArguments, CoreLocalization.text("旧版插件 ID 不匹配")) }
             try FileManager.default.moveItem(at: current, to: temporary)
             do { try FileManager.default.moveItem(at: previous, to: current) }

@@ -11,6 +11,12 @@ enum HotKeyApplyResult: Equatable {
 
 /// Shared shortcut row used uniformly across Global Hotkeys and Local Shortcuts.
 struct SettingsShortcutRow: View {
+    static var actionWidth: CGFloat {
+        [L10n.text("清除"), L10n.text("恢复默认")].map {
+            ceil(($0 as NSString).size(withAttributes: [.font: NSFont.systemFont(ofSize: 14)]).width) + 24
+        }.max() ?? 0
+    }
+
     let title: String
     var subtitle: String? = nil
     let label: String
@@ -36,7 +42,7 @@ struct SettingsShortcutRow: View {
                     apply: apply
                 )
                 .frame(width: SettingsMetrics.hotkeyRecorderWidth, height: SettingsMetrics.controlHeight)
-                SettingsButton(NSLocalizedString("恢复默认", comment: "")) {
+                SettingsButton(L10n.text("恢复默认"), minimumWidth: Self.actionWidth) {
                     switch reset() {
                     case .accepted:
                         settingsToast?.showSuccess(NSLocalizedString("已恢复默认", comment: ""))

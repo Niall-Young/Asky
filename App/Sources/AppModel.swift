@@ -107,18 +107,24 @@ struct AppSettings: Codable, Equatable, Sendable {
 
 /// Reads settings with a lock-protected revision cache so `@Sendable` policy closures need no main-actor hop or repeated SQLite/JSON work.
 struct SettingsReader: Sendable {
-    private static let cache = OSAllocatedUnfairLock<[ObjectIdentifier: (revision: UInt64, value: AppSettings)]>(initialState: [:])
+    // Allocator reuse can give a newly opened store the address of a closed one.
+    private struct Entry: Sendable {
+        weak var store: LocalStore?
+        let revision: UInt64
+        let value: AppSettings
+    }
+    private static let cache = OSAllocatedUnfairLock<[ObjectIdentifier: Entry]>(initialState: [:])
     let store: LocalStore
     func load() -> AppSettings {
         let key = ObjectIdentifier(store)
         let revision = store.settingsRevision
-        if let hit = Self.cache.withLock({ $0[key] }), hit.revision == revision {
+        if let hit = Self.cache.withLock({ $0[key] }), hit.store === store, hit.revision == revision {
             return hit.value
         }
         let decoded = store.codableSetting(AppSettings.key, as: AppSettings.self) ?? AppSettings()
         Self.cache.withLock {
             if $0.count >= 16 { $0.removeAll() }
-            $0[key] = (revision, decoded)
+            $0[key] = Entry(store: store, revision: revision, value: decoded)
         }
         return decoded
     }
@@ -138,6 +144,45 @@ enum ModelSettings {
 final class AppModel {
     let store: LocalStore
     let tools: ToolService
+    @ObservationIgnored var onSystemPluginsChange: (() -> Void)?
+    private(set) var systemActionMatcher: SystemActionMatcher?
+    private(set) var systemPlugins: SystemPluginState {
+        didSet {
+            guard oldValue != systemPlugins else { return }
+            if oldValue.active(.windows) != systemPlugins.active(.windows) {
+                onWindowCommandHotKeysSync?()
+                onWindowRoomHotKeysSync?()
+            }
+            if oldValue.active(.quickActions) != systemPlugins.active(.quickActions) {
+                onQuickActionsHotKeySync?()
+            }
+            if oldValue.active(.snippets) != systemPlugins.active(.snippets)
+                || oldValue.snippets != systemPlugins.snippets {
+                onSnippetsConfigChange?()
+            }
+            if oldValue.active(.systemActions) && !systemPlugins.active(.systemActions) {
+                Task { await ToolService.shutdownSystemActions() }
+            }
+            systemActionMatcher = Self.matcher(for: systemPlugins)
+            onSystemPluginsChange?()
+        }
+    }
+
+    private static func matcher(for state: SystemPluginState) -> SystemActionMatcher? {
+        guard state.active(.systemActions), let rules = state.actions else { return nil }
+        return SystemActionMatcher(actions: state.systemActions, discovery: rules.discovery) {
+            L10n.text($0, table: .systemActions)
+        }
+    }
+
+    var resolvedQuickActions: [QuickActionDefinition] {
+        QuickActionCatalog.resolveActions(
+            builtIn: systemPlugins.quickActions,
+            disabledBuiltInIDs: preferences.disabledBuiltInQuickActions,
+            customActions: preferences.customQuickActions
+        )
+    }
+
     let native: NativeTools
     let memory: MemoryFolder
     let gateway: MCPGateway
@@ -233,29 +278,21 @@ final class AppModel {
             if preferences.language != oldValue.language {
                 ToolService.setApplicationLanguage(preferences.language)
             }
-            if preferences.windowManagementEnabled != oldValue.windowManagementEnabled
-                || preferences.windowCommandHotKeys != oldValue.windowCommandHotKeys {
+            if preferences.windowCommandHotKeys != oldValue.windowCommandHotKeys {
                 onWindowCommandHotKeysSync?()
             }
             if preferences.snippetAutoExpandEnabled != oldValue.snippetAutoExpandEnabled {
                 onSnippetsConfigChange?()
             }
-            if preferences.windowManagementEnabled != oldValue.windowManagementEnabled
-                || preferences.windowRooms != oldValue.windowRooms {
+            if preferences.windowRooms != oldValue.windowRooms {
                 onWindowRoomHotKeysSync?()
             }
-            if preferences.quickActionsEnabled != oldValue.quickActionsEnabled
-                || preferences.quickActionsHotKey != oldValue.quickActionsHotKey {
+            if preferences.quickActionsHotKey != oldValue.quickActionsHotKey {
                 onQuickActionsHotKeySync?()
             }
             if preferences.menuSearchHotKey != oldValue.menuSearchHotKey
                 || preferences.disabledSearchCommands.contains("menuItems") != oldValue.disabledSearchCommands.contains("menuItems") {
                 onMenuSearchHotKeySync?()
-            }
-            if !preferences.systemActionsEnabled && oldValue.systemActionsEnabled {
-                Task { @MainActor in
-                    await ToolService.shutdownSystemActions()
-                }
             }
             if !isApplyingImportedConfiguration {
                 store.setCodableSetting(SettingsPreferences.key, preferences)
@@ -583,7 +620,20 @@ final class AppModel {
     }
 
     func isSearchCommandEnabled(_ id: String) -> Bool {
-        !preferences.disabledSearchCommands.contains(id)
+        guard !preferences.disabledSearchCommands.contains(id) else { return false }
+        return isCommandAvailable(id)
+    }
+
+    func isCommandAvailable(_ id: String) -> Bool {
+        switch id {
+        case "snippets": systemPlugins.active(.snippets)
+        case "quickActions": systemPlugins.active(.quickActions)
+        default: true
+        }
+    }
+
+    var availableSearchCommands: [(String, String, String)] {
+        Self.searchCommands.filter { isCommandAvailable($0.0) }
     }
 
     func commandKeywordProblem(_ value: String, id: String) -> String? {
@@ -627,6 +677,9 @@ final class AppModel {
         }, presenter: { request in await confirmations.present(request) },
            pluginRuntime: .legacyCompatibility(bundleResources: Bundle.main.resourceURL),
            authorize: { source, origin in try await SystemPermissions.require(source, origin: origin) })
+        let initialPlugins = tools.plugins.initialSystemPlugins
+        systemPlugins = initialPlugins
+        systemActionMatcher = Self.matcher(for: initialPlugins)
         native = NativeTools(notesFolders: { reader.load().notesFolders },
                              messagesEnabled: {
                                  let s = reader.load()
@@ -637,6 +690,13 @@ final class AppModel {
         gateway = MCPGateway(store: store, tools: tools)
         exchange = ExchangeRateService(cacheURL: store.root.appending(path: "ecb-rates.json"))
         terminal = TerminalRunner(spillDirectory: store.outputDirectory)
+        settingsRouter.isInstalled = { [weak self] in self?.systemPlugins.installed($0) == true }
+        Task { [weak self, changes = tools.plugins.systemPluginChanges] in
+            for await snapshot in changes {
+                guard let self else { break }
+                self.systemPlugins = snapshot
+            }
+        }
     }
 
     func start() async {

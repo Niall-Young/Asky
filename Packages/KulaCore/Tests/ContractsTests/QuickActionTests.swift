@@ -4,20 +4,13 @@ import Testing
 
 @Suite
 struct QuickActionTests {
-    @Test func builtInCatalogContainsRequiredActions() {
-        let ids = Set(QuickActionCatalog.builtIn.map(\.id))
-        #expect(ids.contains(QuickActionCatalog.translateID))
-        #expect(ids.contains(QuickActionCatalog.polishID))
-        #expect(ids.contains(QuickActionCatalog.fixGrammarID))
-        #expect(ids.contains(QuickActionCatalog.summarizeID))
-        #expect(ids.contains(QuickActionCatalog.explainID))
-        for action in QuickActionCatalog.builtIn {
-            #expect(action.isBuiltIn)
-            #expect(!action.title.isEmpty)
-            #expect(!action.promptTemplate.isEmpty)
-            #expect(!action.sfSymbol.isEmpty)
-        }
-    }
+    private let templates: [QuickActionDefinition] = [
+        .init(id: QuickActionCatalog.translateID, title: "翻译", promptTemplate: "Translate", isBuiltIn: true),
+        .init(id: QuickActionCatalog.polishID, title: "润色改写", promptTemplate: "Polish", isBuiltIn: true),
+        .init(id: QuickActionCatalog.fixGrammarID, title: "语法纠错", promptTemplate: "Fix", keywords: ["grammar"], isBuiltIn: true),
+        .init(id: QuickActionCatalog.summarizeID, title: "精简总结", promptTemplate: "Summarize", keywords: ["zj"], isBuiltIn: true),
+        .init(id: QuickActionCatalog.explainID, title: "解释说明", promptTemplate: "Explain", isBuiltIn: true)
+    ]
 
     @Test func resolveActionsRespectsDisabledBuiltInsAndNormalizesCustom() {
         let customValid = QuickActionDefinition(
@@ -33,7 +26,7 @@ struct QuickActionTests {
             title: "   ",
             promptTemplate: "ignored"
         )
-        let resolved = QuickActionCatalog.resolveActions(
+        let resolved = QuickActionCatalog.resolveActions(builtIn: templates,
             disabledBuiltInIDs: [QuickActionCatalog.explainID],
             customActions: [customValid, customBlank]
         )
@@ -56,7 +49,7 @@ struct QuickActionTests {
             sfSymbol: "list.bullet",
             keywords: ["weekly", "汇报"]
         )
-        let actions = QuickActionCatalog.resolveActions(customActions: [custom])
+        let actions = QuickActionCatalog.resolveActions(builtIn: templates, customActions: [custom])
 
         // Full Pinyin & initials match built-in titles
         #expect(QuickActionCatalog.filter(actions, query: "fanyi").first?.id == QuickActionCatalog.translateID)
