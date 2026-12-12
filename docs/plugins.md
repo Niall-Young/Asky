@@ -1,153 +1,367 @@
-# GitHub 插件
+# Asky 插件开发与使用指南
 
-当前 Agent 已迁移为 Swift 原生运行时，Asky 不再随包分发 Node / Pi。插件清单、安装配置、启停、工具命名和确认策略保持兼容。API v2 可执行文件由 Swift ToolService 直接启动；旧 API v1 JavaScript 插件使用本机 Node.js 22+，缺少 Node 时仅该插件调用不可用，不影响 Agent 与原生工具。
+Asky 主应用内置轻量级插件宿主，不随包捆绑具体插件实现；官方与第三方插件使用同一套安装、更新、启停与执行机制。插件可以扩展**启动器功能命令**（无需配置 AI 模型）、**AI Agent 工具**，或同时提供两者。
 
-## API v3 官方系统插件
+> **安全边界**：API v1 / v2 插件属于用户主动安装的可信本机代码，运行在当前用户权限下，**不提供系统沙箱**；进程隔离用于生命周期管理与凭据隔离（模型 API Key 不会传入插件环境）。API v3 官方系统插件仅包含纯 JSON 规则，不含任何可执行文件。
 
-打开「设置 › 插件 › 功能插件」，安装、更新、回退或卸载插件。安装后手动启用。升级时不会自动安装，原有片段、窗口场景、快捷键和别名会保留。导入配置不会安装或开启插件。
+---
 
-| 插件 | 分类 | 仓库提供的规则 |
-| --- | --- | --- |
-| [文本片段](https://github.com/Niall-Young/asky-plugin-snippets) | 功能 | 时间占位符格式、普通搜索结果上限 |
-| [窗口管理](https://github.com/Niall-Young/asky-plugin-window-management) | 功能 | 分屏指令注册表、默认别名、检索词、窗口菜单顺序 |
-| [系统动作](https://github.com/Niall-Young/asky-plugin-system-actions) | 功能 | 系统动作清单、检索词和别名 |
+## 目录
 
-每个仓库根目录有 `asky-plugin.json` 和 `rules.json`。清单使用 `apiVersion: 3`、`entry: "rules.json"`、`tools: []`，省略 commands、configuration 和 instructions。规则只作为数据读取。Asky 负责原生界面、文本渲染、快捷键、辅助功能权限、系统操作及确认。规则更新不能添加宿主尚未支持的系统操作。三个包均不含可执行文件，无需单独进行 Apple 代码签名。
+- [1. 插件类型总览](#1-插件类型总览)
+- [2. 官方插件列表](#2-官方插件列表)
+- [3. 快速开始（API v2 原生插件）](#3-快速开始api-v2-原生插件)
+- [4. 清单规范（`asky-plugin.json`）](#4-清单规范asky-pluginjson)
+- [5. 启动器命令扩展（`commands`）](#5-启动器命令扩展commands)
+- [6. 运行时协议（API v2）](#6-运行时协议api-v2)
+- [7. 发布、安装与生命周期](#7-发布安装与生命周期)
+- [8. API v3 官方系统插件与宿主规范](#8-api-v3-官方系统插件与宿主规范)
+- [9. 旧版兼容（API v1）](#9-旧版兼容api-v1)
 
-远程安装仅接受与官方 GitHub 来源配对的系统插件 ID；本地开发调试也可通过「添加 › 本地文件夹」安装并更新包含对应系统插件 ID 与规则的本地目录（显示为「本地安装」）。优先安装 Release ZIP。没有 ZIP 产物时从 GitHub 下载对应标签的源码 ZIP，未发布 Release 时使用 main 分支的 ZIP，无需本机 Git。安装、更新或回退时校验清单和规则。启动时缺失或损坏的规则不会激活功能。停用后撤销相应入口和快捷键，停止片段自动展开或系统动作服务。窗口搜索及其原有的窗口切换操作独立可用。API v1/v2 的工具和命令安装方式保持不变。
+---
 
-运行 `python3 App/Tests/run-settings-regression.py --plugin-tabs --system-plugins-live` 可在临时数据目录中从 GitHub 安装三个插件并验证启停、重启和卸载。需先构建 Debug 应用。附加 `--snapshots` 可记录安装前后的设置页。
+## 1. 插件类型总览
 
-### 插件指令图标规范
+| API 版本 | 运行形式 | 适用场景 | 依赖要求 | 推荐程度 |
+| --- | --- | --- | --- | --- |
+| **API v2** | 原生可执行文件（Swift 等） | 第三方及官方 AI / 启动器功能插件 | 无（零 Node / 编译器依赖） | **推荐** |
+| **API v3** | 纯数据规则包（`rules.json`） | 官方系统功能模块（宿主原生渲染与执行） | 无（不含代码，无需代码签名） | 仅限官方系统插件 |
+| **API v1** | JavaScript / ESM 模块 | 旧版插件兼容 | 本机 Node.js 22+（缺省时仅该插件不可用） | 仅作兼容，新插件请用 v2 |
 
-- **统一使用 MingCute 图标**：所有插件指令（包括窗口分屏、多窗口场景、系统动作及后续新增功能插件指令）在设置页与启动器中必须统一使用 MingCute 线性矢量图标并经 `LauncherFunctionIcon` 渲染，禁止直接使用 `Image(systemName:)`（SF Symbols），避免与系统指令在视觉尺寸、描边粗细和留白上产生割裂。
-- **沿用系统图标底板与边距**：继续沿用系统指令的 `20×20 pt` 圆形圆角色块（`LauncherIconTile.size = 20`、`cornerRadius = 5 pt`，不使用 `.continuous`）、`24×24 pt` 行图标容器（`LauncherLayout.rowIconSize = 24`）与 `ToolIconPalette` 调色板；内部白色 MingCute 图标以 `16×16 pt` 居中绘制（基于 MingCute `24×24` 画布与四周 `3 px` 安全边距，实际视觉图形约 `12×12 pt`，四周保持约 `4 pt` 留白）。
-- **新增图标导入流程**：新增插件指令图标时，须在 `scripts/mingcute-icons.json` 注册对应 MingCute 键并通过 `scripts/import-mingcute-icons.py` 导入到 `App/Assets.xcassets` 与 `App/Sources/MingCute.swift`。若固定版本 MingCute 缺少特定 macOS 几何图形（例如窗口分屏比例图），可在 `App/Artwork/` 按 MingCute `24×24` viewBox、`x/y = 4..20` 外框、`stroke-width = 2` 规范补充自定义 SVG 并登记到 `customIcons`。该规范由 `scripts/check-repo-rules.py`（E5）自动校验。
+---
 
-## API v2 原生插件
+## 2. 官方插件列表
 
-清单沿用下文全部配置、tools、commands 和指导字段，将 `apiVersion` 改为 `2`，`entry` 指向插件目录内有执行权限的程序。建议分发签名的 macOS arm64 Swift 可执行文件；Git 必须保留入口的可执行位。安装时验证文件与权限，不在用户设备编译、不安装 npm 依赖。示例源码与清单见 [native-echo](../examples/plugins/native-echo/main.swift)，作者在发布仓库前执行 `xcrun swiftc -O main.swift -o native-echo`，提交编译产物和清单；应用不内置或自动安装这个示例。
+在 **设置 › 插件** 中，官方插件会按「AI 插件」和「功能插件」直接列出（带有「官方」标签），用户可按需一键安装、更新、回退或卸载。官方身份由 Asky 内的精确仓库白名单判定，不信任插件自行声明。
 
-每次工具执行或回读启动一个进程，通过 stdin / stdout 交换单行 JSON。stdin 第一行包含 `tool`、`arguments`、`requestID`、`configuration`、`state`、`inputSchema`、`readback`、`output`；`entry` 是宿主已校验的入口路径。宿主在执行前校验 JSON Schema。工具逻辑必须根据 `readback` 区分执行与核实，不重放写入。
+| 插件 | 分类 | API | 说明 | 仓库 |
+| --- | --- | --- | --- | --- |
+| **文本片段** | 功能插件 | v3 | 关键词自动展开文本，配置时间占位符格式与普通搜索结果上限 | [Niall-Young/asky-plugin-snippets](https://github.com/Niall-Young/asky-plugin-snippets) |
+| **窗口管理** | 功能插件 | v3 | 37 项窗口分屏操作、默认别名与检索词、窗口菜单顺序及多窗口场景（Rooms） | [Niall-Young/asky-plugin-window-management](https://github.com/Niall-Young/asky-plugin-window-management) |
+| **系统动作** | 功能插件 | v3 | macOS 常用系统动作清单、检索词与默认别名 | [Niall-Young/asky-plugin-system-actions](https://github.com/Niall-Young/asky-plugin-system-actions) |
+| **飞书 / Lark** | AI 插件 | v2 | 复用本机已登录的 `lark-cli`，查询与管理飞书文档、日程、任务与消息 | [Niall-Young/asky-plugin-lark](https://github.com/Niall-Young/asky-plugin-lark) |
+| **Orca** | AI 插件 | v2 | 复用本机 `orca` CLI，按名称发现项目并在独立 worktree 中向 Agent 派发任务 | [Niall-Young/asky-plugin-orca](https://github.com/Niall-Young/asky-plugin-orca) |
 
-```json
-{"type":"result","value":{"text":"完成后的实际结果"}}
+### 官方 AI 插件说明
+
+- **Orca** 与 **飞书 / Lark** 均已提供 API v2 原生入口，不再依赖 Node / npm；但对应的本机 CLI（`orca`、`lark-cli`）仍需由用户自行安装与登录授权。
+- **飞书 / Lark** 为 Asky 官方集成（非飞书官方出品），支持配置 CLI 路径与 `user` / `bot` 身份（默认 `user`）。所有写入操作均强制 `always` 确认，遇到 CLI `exit 10` 时需用户再次明确同意，不会自动附加 `--yes`。
+- **Orca** 支持通过实时文档发现 CLI 能力，交接默认基于项目默认分支创建独立 worktree，不复制未提交修改，也不会自动合并或发布。
+- 两者均遵循**先保存 `requestID` 检查点、未知结果不重放**的原则；通用写入口无法自动校验任意外部资源时，`readback` 返回 `null` 并保留 `pendingVerification`，由 Agent 通过查询工具核实真实状态。
+
+---
+
+## 3. 快速开始（API v2 原生插件）
+
+仓库内置两个可运行的 API v2 示例（应用不会自动安装示例）：
+
+- **[text-tools](../examples/plugins/text-tools/asky-plugin.json)**：纯启动器功能插件（URL 编解码、Base64、UUID），所有工具 `agentVisible: false`，含编译脚本 [build.sh](../examples/plugins/text-tools/build.sh) 与源码 [main.swift](../examples/plugins/text-tools/main.swift)。
+- **[native-echo](../examples/plugins/native-echo/asky-plugin.json)**：最小单文件回显插件，见 [main.swift](../examples/plugins/native-echo/main.swift)。
+
+### 最小目录结构
+
+```text
+my-plugin/
+├── asky-plugin.json     # 插件清单（必需）
+├── my-plugin            # 编译好的 macOS 可执行文件（须保留 +x 权限位）
+├── SKILL.md             # 可选：给 AI Agent 的操作指导
+└── assets/icon.png      # 可选：自定义图标（推荐方形透明 PNG）
 ```
 
-失败返回 `{"type":"result","error":"原因","errorCode":"invalidArguments"}`（其他错误为 adapterFailure）。stdout 仅承载协议，诊断写 stderr，由宿主限量保存到 execution.log。
+### 编译与本地调试
 
-插件可以请求宿主保存状态或以 argv 执行 CLI，等待 stdin 中同一 id 的响应：
+1. **编译可执行文件**（推荐为 macOS arm64 编译并签名，发布仓库前提交产物或打进 GitHub Release ZIP，**不要**指望用户设备现场编译）：
 
-```json
-{"type":"rpc","id":1,"method":"state","value":{"checkpoint":"attempting"}}
-{"type":"rpc","id":2,"method":"exec","executable":"/path/to/cli","arguments":["status","--json"],"timeoutSeconds":20}
-```
+   ```sh
+   xcrun swiftc -O -target arm64-apple-macosx14.0 main.swift -o my-plugin
+   codesign --force --sign - my-plugin
+   ```
 
-宿主响应为 `{"id":1,"value":true}` 或 `{"id":2,"value":{"stdout":"...","stderr":"...","exitCode":0}}`，失败为 `{"id":2,"error":"原因"}`。id 在调用内唯一。状态与 CLI 仍经 ToolService，模型 Key 不进入环境。API v2 复用 API v1 的超时、取消、输出上限、版本租约、回读和未知结果策略。可信插件仍不是沙箱；其自身代码拥有当前用户权限。
+2. **本地安装调试**：打开 **设置 › 插件 › 添加 › 本地文件夹**，选择包含 `asky-plugin.json` 的目录并启用插件。
+3. **热更新与排障**：修改代码并重新编译后，在插件更多菜单点击 **更新** 即可从原本地目录重新同步；运行期 `stderr` 诊断日志保存在插件安装目录的 `execution.log` 中（可在更多菜单点击「在访达中显示」快速定位）。
 
-Orca / 飞书插件已提供 API v2 Swift 原生入口，插件执行器不再需要 Node / npm。CLI 本身的安装、登录与运行环境仍由用户准备。插件 ID、工具名、配置字段与持久化状态保持兼容，旧安装可通过插件更新迁移；旧 API v1 版本仍可回退并通过本机 Node 兼容入口运行。独立仓库是否已发布，以其默认分支清单为准。
+---
 
-API v1/v2 插件是用户主动安装的可信本机代码。主应用携带插件宿主，不携带官方插件实现；官方与自行安装的插件使用同一套安装和执行接口。官方插件各自拥有独立仓库，包括 [Orca](https://github.com/Niall-Young/asky-plugin-orca) 与 [飞书 / Lark](https://github.com/Niall-Young/asky-plugin-lark)。不提供系统沙箱，也不宣称能力声明能限制插件自行执行的代码。
+## 4. 清单规范（`asky-plugin.json`）
 
-API v1/v2 插件可以同时提供启动器功能和 Agent 工具，也可以只提供其中一种。启动器命令无需模型配置、不启动 AI 会话；既有只声明 `tools` 的插件继续兼容。已有 Orca / 飞书插件不会自动获得启动器入口，需要插件作者声明 `commands`。
-
-## 启动器功能扩展
-
-`tools` 与 `commands` 共用 API v2 原生入口及权限生命周期：Agent 通过工具名调用，聚焦搜索通过命令引用调用，不启动模型。纯功能插件将工具的 `agentVisible` 设为 false；混合插件可同时声明两类入口。动态输入仍由宿主防抖、取消和丢弃过期结果，原生插件无需实现 UI。
-
-安装并启用后，在普通搜索中按命令标题、插件名称或触发词查找入口，回车进入。唯一且未与已有内置指令、网页指令或别名冲突的触发词可用 `触发词 空格` 直接进入。重名触发词不抢占已有路由，仍可按标题选择入口。Esc 返回普通搜索并保留输入，空输入退格退出；隐藏窗口取消当前调用并清理临时结果，不撤销已完成的外部操作。
-
-清单增加可选的 `commands` 数组，每个插件最多 64 项；每项引用同一清单中的一个工具：
-
-```json
-{
-  "commands": [
-    {"name": "text", "title": "Text Tools", "keyword": "text", "tool": "transform", "mode": "search", "queryArgument": "text"},
-    {"name": "uuid", "title": "Generate UUID", "keyword": "uuid", "tool": "uuid", "mode": "action"}
-  ]
-}
-```
-
-- `name`：插件内唯一标识，沿用工具名的字符规则；`title` 为入口名称，可选 `subtitle` 为描述。
-- `keyword`：可选触发词，沿用工具名的字符规则，不覆盖内置或用户已有触发词。
-- `tool`：引用工具名称；执行仍经 ToolService 的权限、确认、超时、取消、状态与回读流程。
-- `mode: "search"`：进入后按输入动态查询，150 ms 防抖，取消旧查询并丢弃过期结果；引用的工具必须为 `read`，空输入也会查询。最多显示前 200 项。
-- `mode: "action"`：无 `queryArgument` 时，选择入口立即执行；有该字段时，进入输入模式，编辑参数后回车执行，不随输入自动执行。
-- `queryArgument`：可选，指定接收输入文本的字符串属性。不声明时传入 `{}`；声明时传入例如 `{"text":"用户输入"}`。工具不能要求宿主未提供的其他必填参数，确认保留字段不能作为输入属性。
-
-工具新增可选的 `agentVisible`（默认 true）。设为 false 时，不向 Agent 发布该工具，Agent 也不能直接调用它；引用它的启动器命令仍可使用。因此纯功能插件可以将其所有工具设为 false，不要求提供 Agent 指导文件。所有插件仍需声明 `tools`，命令直接复用这些实现。
-
-工具通过既有 `execute(args, context)` 返回原生展示数据：
-
-```js
-return {
-  items: [
-    { id: 'encoded', title: 'hello%20world', subtitle: 'URL Encode', copy: 'hello%20world' },
-    { id: 'site', title: 'Example', url: 'https://example.com' }
-  ]
-};
-// 单个文本结果：return { text: 'value' };
-```
-
-列表项 `id` 在本次结果中唯一，`title` 非空，`subtitle` 可选。`copy` 添加复制动作，`url` 添加 HTTP/HTTPS 打开动作；同时声明时复制为主动作，打开位于 `⌘K` 菜单。无动作的项目只展示。`text` 生成可复制的单条结果，`items: []` 显示无匹配状态。宿主不会执行返回内容中的 HTML、脚本、Shell 或工具调用。写命令只有执行完成并通过原有回读流程后才展示成功结果；未知结果显示待核实，不自动重放。
-
-可运行的 API v2 [Text Tools 示例](../examples/plugins/text-tools/asky-plugin.json) 提供 URL 编解码、Base64 编码和 UUID 生成，是不向 Agent 暴露工具的纯聚焦搜索插件。原生 `text-tools` 可执行文件随示例分发，用户无需 Node、npm 或编译器。作者修改 Swift 源码后先运行 `./examples/plugins/text-tools/build.sh`，再将该目录内容放到公开 GitHub 仓库根目录，即可沿用设置中的 GitHub 安装流程；应用不会自动安装示例，也不修改用户现有插件配置。本版使用原生结果列表，不提供插件自定义 HTML 或任意窗口视图接口。
-
-## 安装与生命周期
-
-设置 › 插件沿用指令页的搜索框与分段 Tab，按「AI 插件」「功能插件」分别查看。提供可见 Agent 工具或操作指导的插件归入 AI 类；声明启动器 commands 的插件归入功能类；两者兼有时在两个分类显示，共用同一份安装、配置与启用状态。旧版未声明 commands 的插件保留在 AI 类。
-
-搜索框跨分类匹配插件名称、仓库链接、工具名称/说明及启动器命令名称、说明和触发词；搜索时按类别展示结果，清除搜索恢复当前 Tab。每个分类只有一张插件展示列表：官方插件无论是否安装都直接列出并带「官方」标签，未安装时显示安装按钮，安装后原地变为启用开关和更多菜单；自行安装的插件标注来源。安装成功后切到相应分类；混合插件优先显示功能类。当前未安装的官方 Orca/飞书插件属于 AI 类，不在功能类提供安装入口。
-
-顶部「添加」按钮打开窗口内对话框，支持在「GitHub」与「本地文件夹」两种来源间切换：填写公开 GitHub HTTPS 仓库根目录链接，或选择包含 `asky-plugin.json` 的本地文件夹即可安装；确认对话框同时说明插件会在本机执行代码。本地文件夹安装会将目录内容（跳过 `.git`）复制到 `plugins/<id>/`，无需 Git，后续可通过「更新」从原本地路径重新同步，在更多菜单中使用「在访达中显示」，且卸载不会删除原本地文件夹。当前暂不支持私有仓库认证、子目录安装或 Pi 扩展直接兼容。
-
-GitHub 插件安装与更新优先使用仓库的最新 GitHub Release（API 受限时自动回退到公开 Release 页面）：若该 Release 附带 `.zip` 产物（多产物时优先匹配当前 macOS 架构），则通过 HTTPS 下载并解压安装，无需本机 Git；若附带同名 `.sha256` 校验文件，安装前会强制校验 SHA-256，校验失败立即中止。ZIP 支持根目录直接包含 `asky-plugin.json`，也支持单层顶层目录包裹。对于 API v1/v2，若 Release 未附带 `.zip` 产物，则按该 Release tag 浅克隆；若仓库尚未发布任何 Release，则自动回退到默认分支浅克隆（这两种情况需要本机 Git）。
-
-打开设置 › 插件页面时，应用会自动静默检查已安装 GitHub 插件的最新 Release，也可点击分类底部的「检查更新」手动触发。发现更高版本 Release 时，对应插件行会提示新版本号并提供快捷「更新」按钮，更多菜单中也会提供「更新到 vX.Y.Z」与「查看发布说明」；已是最新或远端 Release 版本更低时不会降级覆盖回退快照。
-
-插件存放在现有应用数据根目录的 `plugins/<id>/`；配置、来源、commit、Release tag、启用状态和运行状态保存在 LocalStore。安装可执行插件时一次说明本机代码执行能力；安装完成默认停用，需要用户手动开启；更新或回退保留用户选择的启用状态，缺少必填配置时不提供工具。不会自动安装任何插件。
-
-API v1 插件提供可直接运行的 JS/ESM 入口；不执行构建命令。有运行依赖时要求 package-lock.json 和本机 npm，执行 `npm ci --omit=dev --ignore-scripts --no-audit --no-fund`。不支持需要安装脚本的依赖。旧版 Orca 无 npm 依赖，使用用户本机 Node；不再使用随包 Node。
-
-下载、清单检查和依赖安装在临时目录完成后切换。更新由用户触发，失败保留旧版本，成功后保留一个旧版供回退。执行期间固定版本与配置，更新/卸载等待该插件的调用和回读结束。停用立即阻止后续调用；工具与指导在下一次 AI 请求刷新，不取消其他会话。
-
-卸载删除安装和配置，保留历史执行记录与交接状态，不删除外部工作区或终止外部 Agent。重新安装相同 ID 可继续查询旧交接。
-
-官方身份由应用的精确来源清单判定，不信任插件自行声明。加入官方清单需要主项目变更；插件自身更新不要求更新 Asky。
-
-## API v1
-
-仓库包含 `asky-plugin.json`、JS/ESM 入口和可选操作指导。参考最小结构：
-
-清单可选 `icon` 字段指定插件目录内的本地图片相对路径，例如 `"icon": "assets/icon.png"`。推荐透明边缘的方形 PNG；宿主读取上限为 2 MiB，不加载远程 URL、绝对路径或目录外文件。安装与回退后使用该版本的图片；缺失、不可读或无法解码时，官方 Orca / 飞书插件使用本机对应应用的图标，其他情况使用内置蓝色玻璃拼图默认图标。未指定 `icon` 的旧版清单继续兼容。
+API v2 与 API v1 共用同一套清单结构。完整示例：
 
 ```json
 {
-  "id": "example",
-  "name": "Example",
-  "version": "0.1.0",
-  "apiVersion": 1,
-  "entry": "index.mjs",
+  "id": "text_tools",
+  "name": "Text Tools",
+  "version": "1.0.1",
+  "apiVersion": 2,
+  "entry": "text-tools",
+  "icon": "assets/icon.png",
   "instructions": "SKILL.md",
   "configuration": [
-    {"key": "cli_path", "label": "CLI", "type": "path", "defaultValue": "example"}
+    {
+      "key": "cli_path",
+      "label": "CLI Path",
+      "type": "path",
+      "required": false,
+      "defaultValue": "example"
+    }
   ],
-  "tools": [{
-    "name": "status",
-    "description": "查询 Example 状态",
-    "effect": "read",
-    "confirmation": "never",
-    "timeoutSeconds": 20,
-    "inputSchema": {"type": "object", "properties": {}, "additionalProperties": false}
-  }]
+  "tools": [
+    {
+      "name": "transform",
+      "description": "Encode and decode text",
+      "agentVisible": false,
+      "effect": "read",
+      "confirmation": "never",
+      "timeoutSeconds": 20,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "text": { "type": "string" }
+        },
+        "required": ["text"],
+        "additionalProperties": false
+      }
+    }
+  ],
+  "commands": [
+    {
+      "name": "text",
+      "title": "Text Tools",
+      "subtitle": "URL / Base64 编解码",
+      "keyword": "text",
+      "tool": "transform",
+      "mode": "search",
+      "queryArgument": "text"
+    }
+  ]
 }
 ```
 
-ID、工具名、配置 key 使用小写字母开头、字母/数字/下划线/短横线，最长 64 字符。配置支持 text、path、boolean、enum，字段可声明 required、defaultValue 和 options。工具名对模型显示为 `plugin_<id>__<tool>`，不能覆盖内置工具。
+### 顶层字段与校验规则
 
-工具参数支持 JSON Schema 的基本 type、required、properties、additionalProperties、enum、minLength 和数组 items 检查，不提供完整 JSON Schema 方言实现。入口与指导必须为插件目录内的普通文件；清单最多 128 KiB，指导最多 64 KiB。
+| 字段 | 必需 | 说明与约束 |
+| --- | --- | --- |
+| `id` | 是 | 插件唯一标识，匹配 `^[a-z][a-z0-9_-]{0,63}$` |
+| `name` | 是 | 非空展示名称 |
+| `version` | 是 | 非空语义化版本号 |
+| `apiVersion` | 是 | `2`（原生可执行）、`1`（旧版 JS）或 `3`（仅限官方系统插件） |
+| `entry` | 是 | 插件目录内的普通文件相对路径；API v2 必须具有可执行权限位 |
+| `instructions` | 否 | 注入给 AI Agent 的指导文档相对路径（如 `SKILL.md`），上限 **64 KiB** |
+| `icon` | 否 | 插件目录内的相对图片路径（推荐透明背景方形 PNG），上限 **2 MiB**；缺失或不可读时回退到官方对应应用图标或内置默认图标 |
+| `configuration` | 否 | 设置页渲染的表单配置项数组，`key` 不可重复 |
+| `tools` | 是 | 工具定义数组（v1/v2 至少 1 项），`name` 不可重复 |
+| `commands` | 否 | 启动器命令入口数组，最多 **64 项**，`name` 不可重复 |
 
-工具 effect 为 read 或 write。read 使用 never；write 使用 always、createDirectOtherwiseConfirm 或 explicitDirectOtherwiseConfirm。最后一种允许用户明确要求的插件任务直接执行，AI 自行推断的写操作仍只作为建议。首版写工具按 handoff 分类，所以 createDirectOtherwiseConfirm 会要求确认。
+> **文件与体积限制**：清单文件 `asky-plugin.json` 上限 **128 KiB**；`entry`、`instructions`、`icon` 均不允许绝对路径、符号链接逃逸或目录外路径。
+
+### 配置字段（`configuration`）
+
+每项包含：`key`（同 `id` 命名规则）、`label`、`type`、可选 `required`、`defaultValue`、`options`。
+
+- `type` 支持：`text`、`path`、`boolean`、`enum`（为 `enum` 时 `options` 不能为空）。
+- 当任一 `required: true` 字段尚未配置或为空字符串时，宿主不会暴露该插件的 Agent 工具与启动器命令。
+
+### 工具定义（`tools`）
+
+| 字段 | 必需 | 说明 |
+| --- | --- | --- |
+| `name` | 是 | 插件内唯一工具名（同 `id` 命名规则）；向模型暴露为 `plugin_<id>__<tool>`，不覆盖内置工具，不向外部 MCP 暴露 |
+| `description` | 是 | 工具描述 |
+| `inputSchema` | 是 | 顶层 `type` 必须为 `"object"` 的 JSON Schema |
+| `effect` | 是 | `"read"` 或 `"write"` |
+| `confirmation` | 是 | 见下表确认策略；`effect: "write"` 时**禁止**设为 `"never"` |
+| `timeoutSeconds` | 否 | 单次调用总超时，默认 `20` 秒，合法范围 `1–240` 秒 |
+| `agentVisible` | 否 | 默认 `true`；设为 `false` 时不向 Agent 暴露，仅供启动器 `commands` 调用（用于纯功能插件） |
+
+**确认策略（`confirmation`）**：
+- `never`：仅适用于 `read` 工具，直接执行。
+- `always`：每次调用均需用户确认。
+- `createDirectOtherwiseConfirm`：创建类直通（当前插件写工具统一按 `handoff` 分类，因此也会触发确认）。
+- `explicitDirectOtherwiseConfirm`：用户明确指令触发的任务可直接执行；AI 自行推断的写操作仍需用户确认。
+
+**`inputSchema` 校验子集**：宿主在执行前统一校验参数，支持 `type`（`object`、`array`、`string`、`boolean`、`number`、`integer`、`null`）、`required`、`properties`、`additionalProperties`、`enum`、`minLength`、`maxLength` 与数组 `items`，不实现完整 JSON Schema 方言。
+
+---
+
+## 5. 启动器命令扩展（`commands`）
+
+启动器命令复用 `tools` 的执行引擎、权限与确认策略，但**无需配置 AI 模型、不启动对话**。如果插件只做启动器功能，将所有工具设为 `"agentVisible": false` 即可，也无需提供 `instructions`。
+
+### 命令字段
+
+| 字段 | 必需 | 说明 |
+| --- | --- | --- |
+| `name` | 是 | 插件内唯一命令标识（同 `id` 命名规则） |
+| `title` | 是 | 启动器中展示的入口标题（非空） |
+| `subtitle` | 否 | 辅助描述 |
+| `keyword` | 否 | 快捷触发词（同 `id` 命名规则）；仅在唯一且不与内置指令/网页指令/别名冲突时支持 `触发词 + 空格` 直入，否则仍可按标题搜索 |
+| `tool` | 是 | 引用同一清单中某个工具的 `name` |
+| `mode` | 是 | `"search"` 或 `"action"` |
+| `queryArgument` | 否 | 接收启动器输入文本的字符串参数名；省略时传 `{}`。工具不得声明除此参数外的其他 `required` 字段，也不得使用宿主保留确认字段名 |
+
+- **`mode: "search"`**：引用的工具必须是 `effect: "read"`。进入命令后随输入实时查询（150 ms 防抖，自动取消旧请求并丢弃过期结果，空输入也会触发查询），最多渲染前 **200** 项。
+- **`mode: "action"`**：未声明 `queryArgument` 时选中即刻执行；声明后进入输入模式，编辑完毕按回车执行。
+- **交互约定**：`Esc` 返回普通搜索并保留输入，空输入按退格退出；隐藏窗口时取消未完成的调用并清理临时结果（不撤销已完成的外部操作）。
+
+### 返回数据格式
+
+启动器命令通过工具结果 `value` 返回原生展示数据（宿主不会渲染或执行 HTML、脚本或任意窗口视图）：
+
+```json
+{
+  "items": [
+    {
+      "id": "encoded",
+      "title": "hello%20world",
+      "subtitle": "URL Encode",
+      "copy": "hello%20world"
+    },
+    {
+      "id": "site",
+      "title": "Example",
+      "url": "https://example.com"
+    }
+  ]
+}
+```
+
+或返回单条可复制文本：
+
+```json
+{ "text": "550e8400-e29b-41d4-a716-446655440000" }
+```
+
+- 列表项 `id` 在当次结果中须唯一且非空，`title` 非空，`subtitle` 可选。
+- `copy` 添加复制动作，`url` 添加打开链接动作（仅允许无凭据的 `http` / `https` URL）；同时存在时复制为主动作，打开位于 `⌘K` 菜单；均省略时仅展示。
+- `items: []` 展示无匹配空状态；写命令仅在执行成功并通过回读核实后展示成功结果，未知结果展示待核实且不自动重放。
+
+---
+
+## 6. 运行时协议（API v2）
+
+每次工具执行或回读，宿主启动一次 `entry` 进程，通过 `stdin` / `stdout` 交换 **换行分隔的单行 JSON（NDJSON）**。`stdout` 专用于协议帧，任何诊断日志请写往 `stderr`。
+
+### 6.1 宿主请求（stdin 第一行）
+
+```json
+{
+  "entry": "/path/to/plugins/<id>/<entry>",
+  "tool": "transform",
+  "arguments": { "text": "hello world" },
+  "requestID": "uuid-string",
+  "configuration": { "cli_path": "example" },
+  "state": {},
+  "inputSchema": { "type": "object", "properties": { "text": { "type": "string" } } },
+  "readback": false,
+  "output": null
+}
+```
+
+### 6.2 插件最终结果（stdout）
+
+- **成功**：
+  ```json
+  {"type":"result","value":{"text":"完成后的实际结果"}}
+  ```
+- **失败**：
+  ```json
+  {"type":"result","error":"错误说明","errorCode":"invalidArguments"}
+  ```
+  `errorCode` 为 `"invalidArguments"` 时映射为参数错误，其他值或省略均映射为 `adapterFailure`。
+
+### 6.3 宿主 RPC（stdout → stdin 往返）
+
+在输出最终 `result` 之前，插件可向宿主发起同步 RPC，并从 `stdin` 等待同 `id` 的响应帧（`id` 在单次调用内唯一）：
+
+1. **持久化状态（`state`）**
+   - 请求：`{"type":"rpc","id":1,"method":"state","value":{"checkpoint":"attempting"}}`
+   - 响应：`{"id":1,"value":true}`
+2. **执行本机 CLI（`exec`）**
+   - 请求：`{"type":"rpc","id":2,"method":"exec","executable":"orca","arguments":["status","--json"],"cwd":"/path","timeoutSeconds":20}`
+   - 响应：`{"id":2,"value":{"stdout":"...","stderr":"...","exitCode":0}}`
+   - 失败：`{"id":2,"error":"原因"}`
+   - 参数以 argv 数组直接传递（不经 Shell 拼接）；`cwd` 省略时默认为插件安装目录；`timeoutSeconds` 默认 20 秒，范围 `1–120` 秒。
+
+### 6.4 写操作幂等与回读（`readback`）
+
+状态落盘与外部系统写入并非原子事务，写工具必须按以下约束实现：
+
+1. 执行写入前，先用 `requestID` 通过 `state` RPC 保存“尝试前”检查点。
+2. 当宿主以 `"readback": true`（附带先前 `output`，超时时为 `null`）再次调用时，**只核实外部真实状态，绝不重放写入**。
+3. 核实成功则返回真实结果；无法核实时返回 `{"type":"result","value":null}`，宿主会标记为 `pendingVerification`。回读超时固定为 **20 秒**。
+
+### 6.5 运行环境、限额与取消
+
+- **环境变量**：仅传入 `HOME`、`TMPDIR`、`LANG` 及标准 `PATH`（`/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin`，可执行文件查找同时包含 `~/.local/bin`），**绝不传入模型 API Key**。
+- **体积与日志**：单条协议帧与 CLI 单流（stdout/stderr）上限 **512 KiB**；插件 `stderr` 追加写入安装目录的 `execution.log`，调用间隙超过 **1 MiB** 自动截断清空。
+- **并发与取消**：同一插件的调用串行执行，执行期间锁定版本与配置；取消或超时会先发 `SIGTERM` 并在 0.5 秒后升级 `SIGKILL` 回收整个子进程组，不会终止外部独立 Agent。
+
+---
+
+## 7. 发布、安装与生命周期
+
+### 推荐发布方式（GitHub Release）
+
+Asky 支持直接从**公开 GitHub HTTPS 仓库根目录**安装与检查更新（暂不支持私有仓库认证或子目录安装）：
+
+1. 打包插件目录为 `.zip`（根目录直接包含 `asky-plugin.json`，或包裹在单层顶层目录内均可）。
+2. 为压缩包生成同名 `.sha256` 校验文件（推荐），与 `.zip` 一并上传为 GitHub Release 资产。若存在多架构产物，建议文件名包含 `macos` 与 `arm64` / `universal` 以便宿主自动匹配。
+3. **安装与回退链**：
+   - 优先查询最新 GitHub Release（API 限流时自动回退公开 Release 页面）。
+   - Release 附带 `.zip` 时直接通过 HTTPS 下载解压，**无需用户安装 Git**；若附带 `.sha256` 则强制校验，失败立即中止。
+   - API v1 / v2 若 Release 无 `.zip`，则按该 tag 浅克隆；若仓库尚无 Release，则回退默认分支浅克隆（需本机 Git）。
+
+### 设置页分类与生命周期
+
+- **分类规则**：在 **设置 › 插件** 中按「AI 插件」「功能插件」分 Tab 展示；提供可见 Agent 工具或 `instructions` 的归入 AI 类，声明 `commands` 的归入功能类，混合插件双显并共享配置与启停状态。顶部搜索框支持跨分类与拼音检索。
+- **本地文件夹安装**：复制目录内容（自动忽略 `.git`、`.DS_Store`、`__MACOSX`）到应用数据目录的 `plugins/<id>/`，不修改也不在卸载时删除原目录。
+- **静默检查更新**：进入设置 › 插件页自动检查已安装 GitHub 插件的新版本 Release，也可手动点击「检查更新」。版本低于或等于当前版本时不会覆盖已有回退快照。
+- **原子切换与回退**：下载、校验（及 v1 依赖安装）全部在临时目录完成后再替换；更新前会等待当前调用与回读结束，成功后保留上一版本（`.previous`）支持一键回退。
+- **启停与卸载**：新安装默认**停用**，需手动开启；更新与回退保留启停状态。卸载删除安装目录与插件配置，但保留历史执行记录与交接状态，重新安装同 ID 后仍可查询旧交接。
+
+---
+
+## 8. API v3 官方系统插件与宿主规范
+
+本节面向 Asky 主仓库维护者，说明官方系统插件（API v3）及宿主 UI 规范。
+
+### API v3 规则包规范
+
+- 仅允许与官方 GitHub 来源配对的三个系统插件 ID（`asky-snippets`、`asky-window-management`、`asky-system-actions`）；本地调试可通过「添加 › 本地文件夹」安装对应 ID 目录。
+- 清单固定使用 `apiVersion: 3`、`entry: "rules.json"`、`tools: []`，并省略 `commands`、`configuration`、`instructions`；`rules.json` 上限 **128 KiB**，纯数据读取，无法新增宿主未实现的系统操作。
+- 三个包均不含可执行文件，无需 Apple 代码签名；未附带 Release ZIP 时直接从 GitHub 下载 tag 或 `main` 分支的源码 ZIP，无需本机 Git。
+- 停用后立即撤销对应入口、快捷键、片段展开或系统动作服务，但保留已保存的片段、窗口场景（Rooms）、快捷键与别名；导入配置不会自动安装或开启插件。
+
+| 插件 ID | 规则文件提供的数据 |
+| --- | --- |
+| `asky-snippets` | `formats`（`date` / `time` / `datetime` 格式）、`resultLimit`（1–40） |
+| `asky-window-management` | `actions`（全量分屏指令及默认别名）、`discovery`（检索词）、`menu`（窗口菜单顺序） |
+| `asky-system-actions` | `actions`（系统动作清单及默认别名）、`discovery`（检索词） |
+
+**实网回归测试**（需先构建 Debug 应用）：
+
+```sh
+python3 App/Tests/run-settings-regression.py --plugin-tabs --system-plugins-live
+```
+
+附加 `--snapshots` 可在临时数据目录记录安装前后的设置页截图。
+
+### 插件指令图标规范（宿主 UI）
+
+所有系统与插件指令（包括窗口分屏、多窗口场景、系统动作及后续新增功能插件指令）在设置页与启动器中必须遵守以下视觉规范，并由 `scripts/check-repo-rules.py`（规则 E5）自动校验：
+
+- **统一使用 MingCute 图标**：经 `LauncherFunctionIcon` 渲染捆绑的 MingCute 线性矢量图标，**禁止**直接使用 `Image(systemName:)`（SF Symbols）。
+- **统一底板与边距**：沿用 `20×20 pt` 圆角色块（`LauncherIconTile.size = 20`，`cornerRadius = 5 pt`，不使用 `.continuous`）、`24×24 pt` 行图标容器（`LauncherLayout.rowIconSize = 24`）与 `ToolIconPalette` 调色板；内部白色 MingCute 图标以 `16×16 pt` 居中绘制（基于 `24×24` 画布与四周 `3 px` 安全边距，实际视觉约 `12×12 pt`）。
+- **新增图标流程**：在 `scripts/mingcute-icons.json` 登记 MingCute 键并执行 `scripts/import-mingcute-icons.py` 导入至 `App/Assets.xcassets` 与 `App/Sources/MingCute.swift`。若 MingCute 缺少特定 macOS 几何图形（如分屏比例图），可在 `App/Artwork/` 按 `24×24` viewBox、`x/y = 4..20` 外框、`stroke-width = 2` 规范补充自定义 SVG 并登记到 `customIcons`。
+
+---
+
+## 9. 旧版兼容（API v1）
+
+> 新插件请优先使用 [API v2](#3-快速开始api-v2-原生插件)。Asky 已迁移至 Swift 原生 Agent，不再随包分发 Node / Pi。
+
+- **运行环境**：由本机 Node.js 22+ 执行 `PluginSupport/plugin-runner.mjs` 加载入口；缺少 Node 时仅影响对应 v1 插件，不影响主应用与原生工具。
+- **依赖安装**：不执行构建命令；存在 `dependencies` 时必须提供 `package-lock.json`，安装阶段执行 `npm ci --omit=dev --ignore-scripts --no-audit --no-fund`（不支持带安装脚本的依赖）。
+- **最小入口示例**：
 
 ```js
 export default {
@@ -155,39 +369,11 @@ export default {
     status: {
       async execute(args, context) {
         return await context.exec(context.configuration.cli_path, ['status', '--json']);
-      }
+      },
+      // 写工具还应实现 readback(args, context, output)，核实真实状态或返回 null
     }
   }
 };
 ```
 
-宿主上下文：
-
-- `configuration`：本次调用固定的配置对象。
-- `signal`：本次调用的 AbortSignal；取消会终止宿主管理的执行进程。
-- `requestID`：原生稳定请求 ID。使用它记录检查点，避免重复产生外部操作。
-- `state`：该插件的持久化 JSON 状态快照。
-- `await saveState(value)`：通过宿主更新状态；同一插件调用串行执行。
-- `await exec(executable, argv, {cwd?, timeoutSeconds?})`：经 ToolService 执行 CLI，返回 stdout、stderr 和 exitCode。以数组传参，不通过 Shell 拼接。默认 20 秒，单次 CLI 上限 120 秒。
-
-写工具同时实现 `async readback(args, context, output)`。output 是执行返回值，超时后可能为 null。回读返回真实已核实结果；无法核实时返回 null，宿主标记 pendingVerification。回读不应重放创建或发送。插件状态落盘与外部操作并非原子事务，必须保存“尝试前”检查点并核实未知结果。
-
-工具调用总超时默认 20 秒，可声明 1–240 秒。CLI 每个输出流和插件协议帧上限 512 KiB；console 输出进入安装目录的 execution.log，调用间将超过 1 MiB 的旧日志清空。取消终止本次插件进程和 CLI 客户端，不撤销已完成操作，也不自动终止外部 Agent。
-
-插件执行进程继承用户 HOME 与常见程序 PATH，不继承模型 API Key。可信代码仍有本机用户权限；独立进程不构成安全隔离。插件工具不向外部 MCP 暴露。
-
-## Orca
-
-Orca 插件 0.2 的本地实现（尚未发布）使用 skill 指导 Agent 操作本机 CLI：`cli_query` 读取当前版本 `skills get orca-cli`、命令帮助和已打开项目，`cli_execute` 按 argv 执行用户要求的命令。通过 `repo list` 按名称发现 repo ID，已打开项目无需用户提供绝对路径；新项目添加才需要目录。歧义时展示候选，命令参数以当前 CLI 文档为准，不再限定三个固定交接工具。
-
-交接默认使用项目默认 base 的独立 worktree，原目录未提交修改不会复制；Agent、工作区和其他选项遵循用户要求。回报真实 worktree ID、终端 handle 与接收阶段，提交后不默认监控完成。通用写操作先保存 requestID 检查点，未知结果不重放；原生 readback 返回 null，保留 pendingVerification，由 Agent 使用 `cli_query` 按具体命令核实目标。旧版交接 ID 仍可用 query_handoff / send_message。
-
-CLI 支持的能力通过实时文档发现，插件不自动合并或发布。
-
-## 飞书 / Lark
-
-飞书插件复用用户已安装、授权的 `lark-cli`，无 npm 运行依赖，不进入应用包。配置 CLI 路径和 user/bot 身份；默认 user。此为 Asky 官方集成，非飞书官方出品。
-
-通过 `help` 浏览命令、`query` 读取内置 skills / schema 与业务资源、`execute` 执行确认后的写操作。业务查询前读取实时 CLI Risk；无法分类时拒绝执行。所有写入使用 always 确认，CLI exit 10 需用户进一步明确同意，不能自动加 --yes。
-
-写入先保存 requestID 检查点，未知结果不重放。通用写入口无法自动验证任意外部资源，readback 返回 null；模型随后用 query 回读真实对象。查询不自动清除历史 pendingVerification。首版不提供 raw api、登录、凭证或 CLI 更新管理。
+`context` 提供 `configuration`、`signal`（`AbortSignal`）、`requestID`、`state`、`await saveState(value)` 与 `await exec(executable, argv, { cwd?, timeoutSeconds? })`。`console.*` 输出重定向至插件目录的 `execution.log`。
