@@ -12,6 +12,7 @@ import ToolService
 @MainActor @Observable
 final class LauncherModel {
     static let domainHandlers: [any LauncherDomainHandler] = [
+        QuickActionsLauncherDomain(),
         QuicklinksLauncherDomain(),
         PluginsLauncherDomain(),
         WindowManagementLauncherDomain(),
@@ -656,7 +657,7 @@ final class LauncherModel {
             // Generic search shortcuts are not local matches. Plain text with no
             // concrete target falls back to AI regardless of its wording.
             let hasLocalMatch = merged.contains {
-                if ["search-command", "plugin-command", "snippet-create", "snippet", "system-action"].contains($0.target.kind) || Self.isQuicklinkKind($0.target.kind) { return true }
+                if ["search-command", "plugin-command", "snippet-create", "snippet", "quick-action", "system-action"].contains($0.target.kind) || Self.isQuicklinkKind($0.target.kind) { return true }
                 return ($0.source != .keyword || ($0.target.kind == "keyword-match" || $0.target.kind == "launcher-alias" || QuitAskyCommand.isResult($0))) && $0.source != .askAI && $0.target.kind != "bookmark-search" && $0.target.kind != "tab-search"
             }
             if !hasLocalMatch { merged = [] }
@@ -674,7 +675,7 @@ final class LauncherModel {
         let isPriorityEntry: (SearchResult) -> Bool = { result in
             switch result.target.kind {
             case "keyword-match", "quicklink-keyword-match", "launcher-alias": return true
-            case "snippet": return self.filter == .all && result.score >= 1000
+            case "snippet", "quick-action": return self.filter == .all && result.score >= 1000
             case "snippet-create": return true
             case "system-action":
                 return self.keyword(for: result)?.caseInsensitiveCompare(self.query.trimmingCharacters(in: .whitespacesAndNewlines)) == .orderedSame

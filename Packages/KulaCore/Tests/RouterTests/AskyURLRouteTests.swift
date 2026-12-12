@@ -48,6 +48,7 @@ import Testing
         ("terminal", .terminal),
         ("shortcuts", .shortcuts),
         ("model", .model),
+        ("quickActions", .quickActions),
         ("agent", .agent),
         ("dataAndMCP", .dataAndMCP),
         ("dataandmcp", .dataAndMCP),

@@ -262,6 +262,7 @@ enum BackupSection: String, Codable, CaseIterable, Identifiable, Sendable {
         case .clipboard: ["clipboardCommandKeywords", "disabledClipboardCommands"]
         case .search: ["folderBackspaceBehavior"]
         case .calculator: ["defaultCurrencyCode", "defaultTimeZoneIdentifier", "useNumberGroupingSeparator"]
+        case .agent: ["quickActions"]
         case .models: ["provider"]
         default: []
         }
@@ -666,6 +667,25 @@ enum ConfigurationBackupCodec {
             try validateShortString(shortcut.label, field: "preferences.windowCommandHotKeys.label", allowEmpty: false)
         }
 
+        let actions = preferences.quickActions.actions
+        try validateCollectionCount(actions.count, field: "preferences.quickActions")
+        guard Set(actions.map(\.id)).count == actions.count else {
+            throw ConfigurationBackupError.invalidValue("preferences.quickActions.id")
+        }
+        for action in actions {
+            guard action.isValid else { throw ConfigurationBackupError.invalidValue("preferences.quickActions") }
+            try validateShortString(action.id, field: "preferences.quickActions.id", allowEmpty: false)
+            try validateShortString(action.name, field: "preferences.quickActions.name", allowEmpty: true)
+            try validateShortString(action.alias, field: "preferences.quickActions.alias", allowEmpty: true)
+            try validateContentString(action.prompt, field: "preferences.quickActions.prompt")
+            if let shortcut = action.shortcut {
+                guard shortcut.code <= 127, !shortcut.modifierFlags.isEmpty else {
+                    throw ConfigurationBackupError.invalidValue("preferences.quickActions.shortcut")
+                }
+                try validateShortString(shortcut.label, field: "preferences.quickActions.shortcut", allowEmpty: false)
+            }
+        }
+
         try validateCollectionCount(preferences.snippetHotKeys.count, field: "preferences.snippetHotKeys")
         for (key, shortcut) in preferences.snippetHotKeys {
             try validateShortString(key, field: "preferences.snippetHotKeys.key", allowEmpty: false)
@@ -1013,6 +1033,9 @@ enum ConfigurationBackupService {
 
             targetPreferences.localShortcuts = currentPreferences.localShortcuts.merging(targetPreferences.localShortcuts) { _, new in new }
             targetPreferences.aliases = mergeByKey(currentPreferences.aliases, with: targetPreferences.aliases, key: \.id)
+            targetPreferences.quickActions.actions = mergeByKey(
+                currentPreferences.quickActions.actions, with: targetPreferences.quickActions.actions, key: \.id
+            )
             targetPreferences.quicklinks = mergeByKey(currentPreferences.quicklinks, with: targetPreferences.quicklinks, key: \.id)
             targetPreferences.commandKeywords = currentPreferences.commandKeywords.merging(targetPreferences.commandKeywords) { _, new in new }
             targetPreferences.clipboardCommandKeywords = currentPreferences.clipboardCommandKeywords.merging(targetPreferences.clipboardCommandKeywords) { _, new in new }

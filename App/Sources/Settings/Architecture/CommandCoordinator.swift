@@ -8,12 +8,27 @@ import Router
 struct CommandCoordinator {
     let app: AppModel
 
-    func launcherKeywordProblem(_ value: String, excludingCommandID id: String) -> String? {
+    private func usesQuickActionAlias(_ value: String, excluding id: String? = nil) -> Bool {
+        app.preferences.quickActions.actions.contains {
+            $0.id != id && !$0.alias.isEmpty && $0.alias.caseInsensitiveCompare(value) == .orderedSame
+        }
+    }
+
+    func quickActionAliasProblem(_ value: String, excluding id: String) -> String? {
+        if app.preferences.windowCommandAliases.values.contains(where: { $0.caseInsensitiveCompare(value) == .orderedSame })
+            || app.preferences.systemActionAliases.values.contains(where: { $0.caseInsensitiveCompare(value) == .orderedSame }) {
+            return NSLocalizedString("这个别名或关键词已存在。", comment: "")
+        }
+        return launcherKeywordProblem(value, excludingCommandID: "", excludingQuickActionID: id)
+    }
+
+    func launcherKeywordProblem(_ value: String, excludingCommandID id: String, excludingQuickActionID: String? = nil) -> String? {
         guard !value.isEmpty, !value.contains(where: \.isWhitespace) else {
             return NSLocalizedString("指令不能为空或包含空格。", comment: "")
         }
         let ids = KeywordCommand.builtIn.map(\.keyword) + app.availableSearchCommands.map { $0.0 }
-        if value.caseInsensitiveCompare(app.settings.terminalCommandKeyword) == .orderedSame
+        if usesQuickActionAlias(value, excluding: excludingQuickActionID)
+            || value.caseInsensitiveCompare(app.settings.terminalCommandKeyword) == .orderedSame
             || ids.contains(where: { $0 != id && app.commandKeyword($0).caseInsensitiveCompare(value) == .orderedSame })
             || app.preferences.aliases.contains(where: { $0.alias.caseInsensitiveCompare(value) == .orderedSame })
             || app.preferences.quicklinks.contains(where: { $0.normalizedKeyword?.caseInsensitiveCompare(value) == .orderedSame }) {
@@ -29,7 +44,7 @@ struct CommandCoordinator {
                 LauncherInputState.defaultTerminalKeyword
             )
         }
-        let clashes = app.availableSearchCommands.contains {
+        let clashes = usesQuickActionAlias(rawValue) || app.availableSearchCommands.contains {
             app.commandKeyword($0.0).caseInsensitiveCompare(rawValue) == .orderedSame
         } || app.keywords.commands.contains {
             $0.keyword.caseInsensitiveCompare(rawValue) == .orderedSame
@@ -44,7 +59,7 @@ struct CommandCoordinator {
     func aliasProblem(_ name: String, excludingAliasID id: UUID) -> String? {
         guard !name.isEmpty else { return nil }
         let terminalKeyword = app.settings.terminalCommandKeyword
-        if name.contains(where: \.isWhitespace)
+        if usesQuickActionAlias(name) || name.contains(where: \.isWhitespace)
             || name.caseInsensitiveCompare(terminalKeyword) == .orderedSame
             || app.availableSearchCommands.contains(where: { app.commandKeyword($0.0).caseInsensitiveCompare(name) == .orderedSame }) {
             return NSLocalizedString("该指令与已有指令或别名重名。", comment: "")
@@ -65,7 +80,7 @@ struct CommandCoordinator {
         }
         let terminalKeyword = app.settings.terminalCommandKeyword
         let reservedIDs = KeywordCommand.builtIn.map(\.keyword) + app.availableSearchCommands.map { $0.0 }
-        if trimmed.caseInsensitiveCompare(terminalKeyword) == .orderedSame
+        if usesQuickActionAlias(trimmed) || trimmed.caseInsensitiveCompare(terminalKeyword) == .orderedSame
             || reservedIDs.contains(where: { app.commandKeyword($0).caseInsensitiveCompare(trimmed) == .orderedSame }) {
             return NSLocalizedString("该指令与已有指令或别名重名。", comment: "")
         }

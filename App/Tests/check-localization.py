@@ -66,6 +66,7 @@ table_case_map = {
     "systemActions": "SystemActions",
     "windowManagement": "WindowManagement",
     "snippets": "Snippets",
+    "quickActions": "QuickActions",
     "commands": "Commands",
 }
 literal = re.compile(r'"((?:[^"\\]|\\.)*)"')

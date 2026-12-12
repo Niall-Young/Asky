@@ -166,7 +166,7 @@ struct ResultRow: View {
     }
 
     private var artworkRequest: LauncherArtworkRequest? {
-        if result.target.kind.hasPrefix("plugin-") || result.target.kind == "search-command" || result.target.kind == "window-command" || result.target.kind == "window-room" || result.target.kind == "window-room-capture" || ["snippet", "snippet-create"].contains(result.target.kind) || result.target.kind == "system-action" || result.target.kind == "application-menu-permission" || QuitAskyCommand.isResult(result) { return nil }
+        if result.target.kind.hasPrefix("plugin-") || result.target.kind == "search-command" || result.target.kind == "window-command" || result.target.kind == "window-room" || result.target.kind == "window-room-capture" || ["snippet", "snippet-create"].contains(result.target.kind) || result.target.kind == "quick-action" || result.target.kind == "system-action" || result.target.kind == "application-menu-permission" || QuitAskyCommand.isResult(result) { return nil }
         if let quicklink {
             if let appPath = quicklink.normalizedApplicationPath {
                 return .file(path: appPath)
@@ -278,6 +278,7 @@ struct ResultRow: View {
         if result.target.kind == "window-room-capture" {
             return L10n.text("窗口场景")
         }
+        if result.target.kind == "quick-action" { return result.subtitle }
         if result.target.kind == "system-action" {
             return result.subtitle.isEmpty
                 ? L10n.text("系统动作", table: .launcher, comment: "Result type")
@@ -312,7 +313,9 @@ struct ResultRow: View {
     }
 
     @ViewBuilder private var icon: some View {
-        if result.target.kind.hasPrefix("plugin-") {
+        if result.target.kind == "quick-action" {
+            LauncherFunctionIcon(kind: .quickAction(QuickAction.Preset(rawValue: result.target.identifier)))
+        } else if result.target.kind.hasPrefix("plugin-") {
             LauncherFunctionIcon(kind: .plugin)
         } else if result.target.kind == "window-command",
                   let cmd = WindowTilingCatalog.command(rawValue: result.target.identifier) {

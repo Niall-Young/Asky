@@ -28,6 +28,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var clipboard: ClipboardMonitor!
     private var clipboardWindow: ClipboardController!
     private var clipboardHotKey: HotKey?
+    private var quickActionHotKeys: [String: HotKey] = [:]
     private var snippetHotKeys: [String: HotKey] = [:]
     private var snippetExpander: SnippetExpansionService?
     private var menuSearchHotKey: HotKey?
@@ -227,6 +228,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             self.launcher.show()
             self.launcherModel.editSnippet(snippet, direct: true)
         }
+        model.onQuickActionsChange = { [weak self] in
+            guard let self else { return }
+            self.model.quickActionRunner.dismiss()
+            self.syncQuickActionHotKeys()
+            if self.launcher.isVisible { self.launcherModel.update() }
+        }
+        self.syncQuickActionHotKeys()
         model.onSnippetsConfigChange = { [weak self] in self?.syncSnippetExpander() }
         syncSnippetExpander()
         reminders = ProactiveReminders(app: model)
@@ -354,6 +362,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             appearanceObserver?.stop()
             appearanceObserver = nil
             clipboard?.stop()
+            unregisterQuickActionHotKeys()
+            model.quickActionRunner.dismiss()
             unregisterSnippetHotKeys()
             snippetExpander?.stop()
             clipboardWindow?.hide()
@@ -374,6 +384,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         guard hotKeysPausedForRecording != paused else { return }
         hotKeysPausedForRecording = paused
         if paused {
+            unregisterQuickActionHotKeys()
             unregisterSnippetHotKeys()
             snippetExpander?.setPaused(true)
             hotKey?.unregister()
@@ -398,12 +409,38 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             syncWindowCommandHotKeys()
             snippetExpander?.setPaused(false)
             syncSnippetExpander()
+            syncQuickActionHotKeys()
             syncWindowRoomHotKeys()
         }
     }
 
     func applicationDidBecomeActive(_ notification: Notification) {
         snippetExpander?.refreshPermissionState()
+    }
+
+    private func unregisterQuickActionHotKeys() {
+        for key in quickActionHotKeys.values { key.unregister() }
+        quickActionHotKeys.removeAll()
+    }
+
+    private func syncQuickActionHotKeys() {
+        unregisterQuickActionHotKeys()
+        model.quickActionHotKeyErrors = [:]
+        let settings = model.preferences.quickActions
+        guard !hotKeysPausedForRecording, settings.enabled else { return }
+        for item in settings.actions where item.enabled && item.isValid {
+            guard let key = item.shortcut, key.code <= 127, !key.modifierFlags.isEmpty else { continue }
+            let id = item.id
+            do {
+                quickActionHotKeys[id] = try HotKey(keyCode: key.code, modifiers: key.modifiers) { [weak self] in
+                    guard let self, !self.hotKeysPausedForRecording, self.launcherModel.snippetForm == nil else { return }
+                    let target = self.launcher.isVisible ? self.launcherModel.snippetPasteTarget : ClipboardPasteTarget.capture()
+                    self.launcherModel.runQuickAction(id: id, target: target)
+                }
+            } catch {
+                model.quickActionHotKeyErrors[id] = L10n.text("组合键已被占用，请换一个")
+            }
+        }
     }
 
     private func unregisterSnippetHotKeys() {
@@ -472,6 +509,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     private func resyncAfterConfigurationImport() {
         guard let model else { return }
+        unregisterQuickActionHotKeys()
         // Unregister first so swapped hotkeys never collide with our own prior registrations.
         hotKey?.unregister()
         hotKey = nil
@@ -496,6 +534,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             syncWindowRoomHotKeys()
         }
         syncSnippetExpander()
+        syncQuickActionHotKeys()
         AppAppearance.apply(model.preferences.appearance)
         settingsWindow?.refreshAppearanceIfLoaded()
         reminders?.schedule()
@@ -1096,6 +1135,7 @@ private extension AskyURLSettingsTab {
         case .terminal: .terminal
         case .extensions: .extensions
         case .shortcuts: .shortcuts
+        case .quickActions: .quickActions
         case .model: .model
         case .agent: .agent
         case .dataAndMCP: .dataAndMCP

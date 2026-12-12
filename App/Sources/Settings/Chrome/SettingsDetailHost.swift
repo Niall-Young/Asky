@@ -17,6 +17,8 @@ struct SettingsView: View {
                  .windows, .snippets, .systemActions, .commands, .apps, .builtIn, .quicklinks, .shortcutAliases:
                 SettingsFeatureStack(app: app, tab: app.settingsRouter.selectedTab)
                     .id(app.settingsRouter.selectedTab)
+            case .quickActions:
+                QuickActionsSettingsView(app: app)
             case .model:
                 ModelSettingsView(app: app)
             case .agent:

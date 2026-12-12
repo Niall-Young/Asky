@@ -17,6 +17,7 @@ enum ToolIconPalette {
 /// Built-in tools share a white MingCute glyph and a solid, circular-cornered tile.
 struct LauncherFunctionIcon: View {
     enum Kind {
+        case quickAction(QuickAction.Preset?)
         case plugin, colorPicker, windowPreviousDisplay, windowNextDisplay, windowTiling(String), systemAction(String, SystemActionGroup), clipboardImage, clipboardVideo, clipboardText, clipboardSource, snippets, bookmark, link, quickLinks, quit, conversion, tabs, windows, menuItems, ai, calculator, files, applications, shortcuts
 
         static func clipboardCommand(_ id: String) -> Self {
@@ -52,6 +53,11 @@ struct LauncherFunctionIcon: View {
 
         var symbol: String {
             switch self {
+            case .quickAction(.grammar): "checklist"
+            case .quickAction(.rewrite): "pencil"
+            case .quickAction(.translate): "globe"
+            case .quickAction(.summarize): "text.document"
+            case .quickAction(nil): "sparkles"
             case .plugin: "tool"
             case .colorPicker: "eyedropper"
             case .windowPreviousDisplay: "arrow.left.to.line"
@@ -110,7 +116,7 @@ struct LauncherFunctionIcon: View {
             case .menuItems: ToolIconPalette.blue
             case .shortcuts: ToolIconPalette.pink
             case .files: ToolIconPalette.orange
-            case .ai: ToolIconPalette.purple
+            case .ai, .quickAction: ToolIconPalette.purple
             }
         }
     }

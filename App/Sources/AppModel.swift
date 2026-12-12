@@ -234,6 +234,9 @@ final class AppModel {
     @ObservationIgnored var onWindowCommandHotKeyChange: ((WindowTilingCommandID, UInt32, UInt32) -> Bool)?
     @ObservationIgnored var onWindowCommandHotKeysSync: (() -> Void)?
     @ObservationIgnored var onEditSnippet: ((Snippet?) -> Void)?
+    @ObservationIgnored let quickActionRunner = QuickActionRunner()
+    @ObservationIgnored var onQuickActionsChange: (() -> Void)?
+    var quickActionHotKeyErrors: [String: String] = [:]
     var snippetHotKeyErrors: [String: String] = [:]
     @ObservationIgnored var onSnippetsConfigChange: (() -> Void)?
     @ObservationIgnored var onWindowRoomHotKeyChange: ((UUID, UInt32, UInt32) -> Bool)?
@@ -267,6 +270,9 @@ final class AppModel {
             }
             if preferences.windowCommandHotKeys != oldValue.windowCommandHotKeys {
                 onWindowCommandHotKeysSync?()
+            }
+            if preferences.quickActions != oldValue.quickActions {
+                onQuickActionsChange?()
             }
             if preferences.snippetAutoExpandEnabled != oldValue.snippetAutoExpandEnabled || preferences.snippetHotKeys != oldValue.snippetHotKeys {
                 onSnippetsConfigChange?()

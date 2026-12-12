@@ -38,6 +38,7 @@ Asky 是使用 SwiftUI 与 AppKit 构建的 macOS 原生效率入口。搜索与
 - **剪贴板历史与快速预览**：记录纯文本、图片与文件，支持本地图片 OCR 检索、快捷类型筛选（`txt` / `img` / `file` / `vid` / `src`）、颜色预览、自动粘贴与拖拽；选中图片、视频、PDF、DOCX、RTF、Markdown 或源码文件后按 `⌃Space` 即可快速预览。
 - **计算、换算与取色**：在同一输入框内完成数学计算、单位/汇率/时区换算、计算历史回看与屏幕取色。
 - **Swift 原生 AI 助手**：支持兼容 OpenAI 的模型服务、免 Key 联网检索与本地 Markdown 记忆；支持文件/图片/PDF（含扫描件 OCR）附件、网页链接预览卡、AI 生成文件卡片、原生交互表单，以及日历、提醒事项、备忘录、通讯录、地图与短信草稿等系统能力集成。
+- **快速操作** 在「设置 › 智能 › 快速操作」添加自定义提示词、别名和全局快捷键。选中文字后，从启动器或快捷键执行修正语法、改写、翻译、总结或自定义操作。可预览或替换原文，总结始终预览。
 - **原生体验与隐私**：原生 SwiftUI / AppKit 交互，适配系统外观、减少动态效果与 macOS 26+ 液态玻璃，支持自定义品牌色、8 种界面语言与配置导入导出备份；不向作者服务器上传用户数据，API Key 存于系统钥匙串（详见[隐私政策](PRIVACY.md)）。
 
 ### 插件与生态
@@ -91,6 +92,7 @@ brew install --cask niall-young/asky/asky
 | 剪贴板历史 | `⌃⇧C`；`Return` 粘贴，`⌥Return` 粘贴并保持开启，`⌘Return` 仅复制 |
 | 文本片段（需启用插件） | 输入 `sn` 后按空格，`⌘N` 新建，`⌘E` 编辑，`⌘↵` 保存，`⌘K` 查看更多操作 |
 | AI 对话 | `⌃⇧A` |
+| 快速操作 | 选中文字后搜索操作名称或别名。跨应用需要辅助功能权限。macOS 26 及以上可用已安装的 Apple 翻译语言包在本机翻译，其余 AI 操作将选区和提示词发送给指定模型 |
 | 搜索窗口 / 应用菜单 | `⌃⇧W`（或输入 `sw`） / 输入 `menu`；窗口列表中 `⇧←` `⇧→` 跨屏移动 |
 | 快速预览 | 选中支持的文件或剪贴板项按 `⌃Space`，再按或按 `Esc` 关闭 |
 | 分类检索 / 文件夹浏览 | `app ` / `file ` / `ql ` / `sc ` · 选中文件夹按 `Tab` |
@@ -113,7 +115,7 @@ brew install --cask niall-young/asky/asky
 | `asky://clipboard` / `asky://clipboard?q=hello` | 打开剪贴板历史并可选预填搜索词 |
 | `asky://windows` / `asky://windows?q=Xcode` | 打开窗口搜索并可选预填搜索词 |
 | `asky://chat` / `asky://chat?prompt=你好&new=1` | 打开 AI 对话并预填输入框（`new=1` 开启新对话，不自动发送） |
-| `asky://settings/<tab>` | 跳转到[设置页](Packages/KulaCore/Sources/Router/AskyURLRoute.swift)，例如 `apps`、`quicklinks`、`calculator`、`sources`、`mcp` 或 `backup`。旧链接 `dataAndMCP` 仍可打开数据来源。 |
+| `asky://settings/<tab>` | 跳转到[设置页](Packages/KulaCore/Sources/Router/AskyURLRoute.swift)，例如 `apps`、`quicklinks`、`calculator`、`quickActions`、`sources`、`mcp` 或 `backup`。旧链接 `dataAndMCP` 仍可打开数据来源。 |
 | `asky://color-picker` | 启动屏幕取色 |
 
 </details>
@@ -167,6 +169,7 @@ Asky is a native macOS launcher built with SwiftUI and AppKit. Search and clipbo
 - **Clipboard History & Quick Preview**: Track plain text, images, and files with on-device OCR search, type filters (`txt` / `img` / `file` / `vid` / `src`), color swatches, auto-paste, and drag-out. Press `⌃Space` to preview images, videos, PDFs, DOCX, RTF, Markdown, or syntax-highlighted source files.
 - **Calculations, Conversions & Color Picker**: Unit, currency, and time-zone conversions, calculation history, and a screen color picker in one input bar.
 - **Native Swift AI Assistant**: OpenAI-compatible model support, keyless web research, and local Markdown memory. Supports text, image, and PDF (with Vision OCR fallback) attachments, rich web link cards, AI-generated file cards, native forms, and system integrations for Calendar, Reminders, Notes, Contacts, Maps, and Messages drafts.
+- **Quick Actions** let you fix grammar, rewrite, translate, summarize, or apply a custom prompt to selected text. Set up prompts, aliases, and global shortcuts in Settings › Intelligence › Quick Actions. Run actions from the launcher or a shortcut. Choose preview or replacement. Summaries always open in preview.
 - **Native Experience & Privacy**: Built with SwiftUI and AppKit, supporting system appearance, Reduce Motion, macOS 26+ Liquid Glass, custom brand colors, 8 interface languages, and versioned JSON config backup. User data never goes to author servers, and API keys stay in Keychain (see [Privacy Policy](PRIVACY.md)).
 
 ### Plugins
@@ -220,6 +223,7 @@ In **Settings › Advanced › Backup**, choose from 12 categories to export a s
 | Clipboard History | `⌃⇧C`; `Return` paste, `⌥Return` paste & stay open, `⌘Return` copy |
 | Snippets (plugin enabled) | Type `sn` then Space. Use `⌘N` to create, `⌘E` to edit, `⌘↵` to save and `⌘K` for more actions |
 | AI Conversation | `⌃⇧A` |
+| Quick Actions | Select text and search for an action by name or alias. Cross-app use requires Accessibility access. On macOS 26 or later, installed Apple Translate languages support on-device translation. AI actions send the selection and prompt to the chosen model. |
 | Search Windows / App Menus | `⌃⇧W` (or `sw`) / `menu`; `⇧←` `⇧→` to move windows across displays |
 | Quick Preview | `⌃Space` on a supported file or clipboard item; press again or `Esc` to close |
 | Category Filters / Folder Browsing | `app ` / `file ` / `ql ` / `sc ` · `Tab` on a selected folder |
@@ -242,7 +246,7 @@ Invoke Asky from `open`, Apple Shortcuts, or external links:
 | `asky://clipboard` / `asky://clipboard?q=hello` | Open Clipboard History with an optional search term |
 | `asky://windows` / `asky://windows?q=Xcode` | Open Window Search with an optional search term |
 | `asky://chat` / `asky://chat?prompt=hello&new=1` | Open AI Chat with a prefilled prompt (`new=1` starts a new chat; never auto-sends) |
-| `asky://settings/<tab>` | Open a [settings page](Packages/KulaCore/Sources/Router/AskyURLRoute.swift), e.g. `apps`, `quicklinks`, `calculator`, `sources`, `mcp` or `backup`. `dataAndMCP` still opens Data Sources. |
+| `asky://settings/<tab>` | Open a [settings page](Packages/KulaCore/Sources/Router/AskyURLRoute.swift), e.g. `apps`, `quicklinks`, `calculator`, `quickActions`, `sources`, `mcp` or `backup`. `dataAndMCP` still opens Data Sources. |
 | `asky://color-picker` | Launch the screen color picker |
 
 </details>

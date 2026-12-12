@@ -11,6 +11,7 @@ enum AppStringsTable: String, CaseIterable, Sendable {
     case systemActions = "SystemActions"
     case windowManagement = "WindowManagement"
     case snippets = "Snippets"
+    case quickActions = "QuickActions"
     case commands = "Commands"
 
     var tableName: String? {

@@ -543,6 +543,7 @@ APP_STRINGS_TABLE_MAP = {
     'systemActions': 'SystemActions',
     'windowManagement': 'WindowManagement',
     'snippets': 'Snippets',
+    'quickActions': 'QuickActions',
     'commands': 'Commands',
 }
 L10N_TABLE_CALL = re.compile(

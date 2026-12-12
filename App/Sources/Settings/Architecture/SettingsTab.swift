@@ -25,7 +25,7 @@ enum SettingsSidebarGroup: String, CaseIterable, Identifiable {
         case .core: [.general, .shortcuts, .permissions]
         case .launcher: [.apps, .builtIn, .commands, .systemActions, .quicklinks, .shortcutAliases]
         case .features: [.clipboard, .snippets, .search, .windows, .calculator, .terminal]
-        case .intelligence: [.model, .agent, .dataAndMCP, .mcp]
+        case .intelligence: [.model, .quickActions, .agent, .dataAndMCP, .mcp]
         case .system: [.extensions, .backup, .about]
         }
     }
@@ -38,7 +38,7 @@ enum SettingsTab: String, CaseIterable, Identifiable, Hashable {
     case clipboard, snippets, search, windows, calculator, terminal, mcp, backup
     case extensions
     case shortcuts = "hotkey"
-    case model
+    case model, quickActions
     case agent = "data"
     case dataAndMCP = "sources"
     case permissions
@@ -66,6 +66,7 @@ enum SettingsTab: String, CaseIterable, Identifiable, Hashable {
         case .extensions: SettingsPage.plugins.title
         case .shortcuts: NSLocalizedString("快捷键", comment: "")
         case .model: NSLocalizedString("模型配置", comment: "")
+        case .quickActions: L10n.text("快速操作", table: .quickActions)
         case .agent: NSLocalizedString("智能体", comment: "")
         case .dataAndMCP: DataAndMCPSection.sources.title
         case .permissions: NSLocalizedString("系统权限", comment: "")
@@ -87,6 +88,7 @@ enum SettingsTab: String, CaseIterable, Identifiable, Hashable {
         case .extensions: "Settings-plugins"
         case .shortcuts: "Settings-hotkey"
         case .model: "Settings-model"
+        case .quickActions: "MingCute-sparkles"
         case .agent: "Settings-data"
         case .dataAndMCP: "Settings-sources"
         case .permissions: "Settings-permissions"

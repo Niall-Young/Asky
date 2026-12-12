@@ -56,20 +56,76 @@ public struct ClipboardPasteTarget {
             guard range.location != NSNotFound, NSMaxRange(range) <= localEditor.string.utf16.count else { return "" }
             return (localEditor.string as NSString).substring(with: range)
         }
-        guard let application, AXIsProcessTrusted(), !IsSecureEventInputEnabled() else { return "" }
+        return externalSelection()?.text ?? ""
+    }
+
+    /// A delayed edit is valid only while the same control still owns the same selection.
+    @MainActor
+    public struct Selection {
+        public let text: String
+        private let write: (String) -> Bool
+
+        fileprivate init(text: String, write: @escaping (String) -> Bool) {
+            self.text = text
+            self.write = write
+        }
+
+        public func replace(with result: String) -> Bool {
+            guard !result.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return false }
+            return write(result)
+        }
+
+        static func matches(_ text: String, range: NSRange?, current: String, currentRange: NSRange?) -> Bool {
+            guard let range, range.length > 0, range == currentRange else { return false }
+            return text.utf8.elementsEqual(current.utf8)
+        }
+    }
+
+    public enum SelectionError: Error { case accessibilityRequired, unavailable }
+
+    public func captureSelection() throws -> Selection {
+        if isLocal {
+            guard let editor = localEditor, localInputIsAvailable else { throw SelectionError.unavailable }
+            let range = editor.selectedRange()
+            let text = selectedText()
+            guard !text.isEmpty else { throw SelectionError.unavailable }
+            return Selection(text: text) { [weak editor] result in
+                guard let editor, self.localInputIsAvailable, self.localWindow?.isKeyWindow == true,
+                      self.localWindow?.firstResponder === editor,
+                      Selection.matches(text, range: range, current: self.selectedText(), currentRange: editor.selectedRange())
+                else { return false }
+                editor.insertText(result, replacementRange: range)
+                return true
+            }
+        }
+        guard AXIsProcessTrusted() else { throw SelectionError.accessibilityRequired }
+        guard let application, application.isActive,
+              let original = externalSelection(), !original.text.isEmpty else { throw SelectionError.unavailable }
+        return Selection(text: original.text) { result in
+            guard application.isActive, !application.isTerminated, let current = self.externalSelection(),
+                  CFEqual(original.element, current.element),
+                  Selection.matches(original.text, range: original.range, current: current.text, currentRange: current.range)
+            else { return false }
+            return AXUIElementSetAttributeValue(current.element, kAXSelectedTextAttribute as CFString, result as CFString) == .success
+        }
+    }
+
+    private func externalSelection() -> (element: AXUIElement, text: String, range: NSRange?)? {
+        guard let application, AXIsProcessTrusted(), !IsSecureEventInputEnabled() else { return nil }
         let app = AXUIElementCreateApplication(application.processIdentifier)
         AXUIElementSetMessagingTimeout(app, 0.15)
         var value: CFTypeRef?
         guard AXUIElementCopyAttributeValue(app, kAXFocusedUIElementAttribute as CFString, &value) == .success,
-              let value, CFGetTypeID(value) == AXUIElementGetTypeID() else { return "" }
+              let value, CFGetTypeID(value) == AXUIElementGetTypeID() else { return nil }
         let element = value as! AXUIElement
         AXUIElementSetMessagingTimeout(element, 0.15)
         var role: CFTypeRef?
         _ = AXUIElementCopyAttributeValue(element, kAXSubroleAttribute as CFString, &role)
-        guard (role as? String) != kAXSecureTextFieldSubrole else { return "" }
+        guard (role as? String) != kAXSecureTextFieldSubrole else { return nil }
         var selection: CFTypeRef?
         _ = AXUIElementCopyAttributeValue(element, kAXSelectedTextAttribute as CFString, &selection)
-        return selection as? String ?? ""
+        guard let text = selection as? String else { return nil }
+        return (element, text, Self.selectionRange(element))
     }
 
     /// Check before dismissing the panel so a copy-only fallback can leave it open.
@@ -198,14 +254,17 @@ public struct ClipboardPasteTarget {
         var editable = DarwinBoolean(false)
         let canReplace = AXUIElementIsAttributeSettable(element, kAXSelectedTextAttribute as CFString, &editable) == .success
             && editable.boolValue
-        var selection: CFTypeRef?
-        let selectionResult = AXUIElementCopyAttributeValue(element, kAXSelectedTextRangeAttribute as CFString, &selection)
-        var range = CFRange()
-        let hasRange = selectionResult == .success && selection.map {
-            CFGetTypeID($0) == AXValueGetTypeID() && AXValueGetValue($0 as! AXValue, .cfRange, &range)
-                && range.location != kCFNotFound
-        } == true
         return classify(role: role as? String, enabled: enabled as? Bool,
-                        selectedTextSettable: canReplace, hasSelectionRange: hasRange)
+                        selectedTextSettable: canReplace, hasSelectionRange: selectionRange(element) != nil)
+    }
+
+    private static func selectionRange(_ element: AXUIElement) -> NSRange? {
+        var selection: CFTypeRef?
+        var range = CFRange()
+        guard AXUIElementCopyAttributeValue(element, kAXSelectedTextRangeAttribute as CFString, &selection) == .success,
+              let selection, CFGetTypeID(selection) == AXValueGetTypeID(),
+              AXValueGetValue(selection as! AXValue, .cfRange, &range),
+              range.location >= 0, range.length >= 0 else { return nil }
+        return NSRange(location: range.location, length: range.length)
     }
 }

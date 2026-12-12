@@ -77,6 +77,7 @@ enum ShortcutBindingID: Hashable, Sendable {
     case menuSearch
     case windowCommand(WindowTilingCommandID)
     case windowRoom(UUID)
+    case quickAction(String)
     case snippet(String)
     case local(LocalShortcutAction)
 }
@@ -133,6 +134,9 @@ struct ShortcutCoordinator {
             }
         }
 
+        for item in preferences.quickActions.actions {
+            if target != .quickAction(item.id), item.shortcut?.hasSameKeys(as: candidate) == true { return item.title }
+        }
         for (id, shortcut) in preferences.snippetHotKeys {
             if target != .snippet(id), shortcut.hasSameKeys(as: candidate) { return L10n.text("文本片段") }
         }
@@ -146,7 +150,7 @@ struct ShortcutCoordinator {
             }) {
                 return NSLocalizedString(match.title, comment: "")
             }
-        case .global, .menuSearch, .windowCommand, .windowRoom, .snippet:
+        case .global, .menuSearch, .windowCommand, .windowRoom, .snippet, .quickAction:
             if let match = LocalShortcutAction.allCases.first(where: {
                 preferences.shortcut($0).hasSameKeys(as: candidate)
             }) {

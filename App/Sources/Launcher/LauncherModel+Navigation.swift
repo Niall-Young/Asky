@@ -153,6 +153,10 @@ extension LauncherModel {
             let alias = app.preferences.windowCommandAlias(command)
             return alias.isEmpty ? nil : alias
         }
+        if result.target.kind == "quick-action" {
+            let alias = app.preferences.quickActions.active(result.target.identifier)?.alias ?? ""
+            return alias.isEmpty ? nil : alias
+        }
         if result.target.kind == "system-action",
            let actionID = SystemActionID(rawValue: result.target.identifier) {
             let alias = app.preferences.systemActionAlias(actionID)

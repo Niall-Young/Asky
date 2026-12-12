@@ -4,6 +4,17 @@ import Testing
 
 @Suite @MainActor
 struct ClipboardPasteTargetTests {
+    @Test func replacementRequiresOriginalTextAndRange() {
+        let range = NSRange(location: 3, length: 2)
+        let moved = NSRange(location: 7, length: 2)
+        typealias Snapshot = ClipboardPasteTarget.Selection
+        #expect(Snapshot.matches("🍎", range: range, current: "🍎", currentRange: range))
+        #expect(!Snapshot.matches("🍎", range: range, current: "🍏", currentRange: range))
+        #expect(!Snapshot.matches("🍎", range: range, current: "🍎", currentRange: moved))
+        #expect(!Snapshot.matches("abc", range: nil, current: "abc", currentRange: nil))
+        #expect(!Snapshot.matches("abc", range: range, current: "abc", currentRange: nil))
+    }
+
     @Test func weChatTextSelectionDoesNotProveThereIsNoEditor() {
         // Observed in WeChat: AXButton, AXSelectedText not settable, readable AXSelectedTextRange.
         #expect(ClipboardPasteTarget.classify(role: kAXButtonRole, enabled: true,
