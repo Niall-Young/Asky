@@ -120,12 +120,20 @@ final class QuickActionRunner {
     }
 
     func replaceSelection() {
-        guard canReplace, !running else { return }
-        if selection?.replace(with: result) == true {
-            dismiss()
-        } else {
-            canReplace = false
-            message = L10n.text("无法替换原选区，请复制结果", table: .quickActions)
+        guard canReplace, !running, let selection else { return }
+        running = true
+        let output = result
+        task = Task {
+            guard !Task.isCancelled else { return }
+            let inserted = await selection.replace(with: output)
+            guard !Task.isCancelled else { return }
+            if inserted {
+                dismiss()
+            } else {
+                running = false
+                canReplace = false
+                message = L10n.text("无法替换原选区，请复制结果", table: .quickActions)
+            }
         }
     }
 

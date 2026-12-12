@@ -3634,6 +3634,18 @@ private struct ChatTypingBubble: View {
     var grouping: ChatBubbleGrouping = .solo
     var animated: Bool = true
     @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        ChatTypingDots(animated: animated)
+            .padding(.horizontal, AgentLayout.messageHorizontalInset).padding(.vertical, 19)
+            .background {
+                grouping.shape(for: .leading).fill(SolidWindowPalette.chatBubble(scheme))
+            }
+    }
+}
+
+struct ChatTypingDots: View {
+    var animated = true
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
@@ -3648,10 +3660,6 @@ private struct ChatTypingBubble: View {
                         .offset(y: (reduceMotion || !animated) ? 0 : -wave * 2)
                         .opacity(0.35 + wave * 0.65)
                 }
-            }
-            .padding(.horizontal, AgentLayout.messageHorizontalInset).padding(.vertical, 19)
-            .background {
-                grouping.shape(for: .leading).fill(SolidWindowPalette.chatBubble(scheme))
             }
         }
         .accessibilityElement(children: .ignore)

@@ -26,10 +26,23 @@ struct QuickActionBubble: View {
     }
 
     var body: some View {
+        Group {
+            if running && result.isEmpty {
+                ChatTypingDots()
+                    .frame(width: 60, height: 40)
+                    .accessibilityAction(named: Text(L10n.text("取消"))) { runner.dismiss() }
+            } else {
+                content
+            }
+        }
+        .windowSurfaceBackground(in: RoundedRectangle(cornerRadius: Self.radius, style: .circular))
+    }
+
+    private var content: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 6) {
                 if running {
-                    ProgressView().controlSize(.small).frame(width: 16, height: 16)
+                    ChatTypingDots()
                 } else if result.isEmpty {
                     Image(mingCute: "warning", size: 16).foregroundStyle(ThemeColor.kTextNegative)
                 } else {
@@ -51,7 +64,7 @@ struct QuickActionBubble: View {
                 if !running && !result.isEmpty {
                     button(L10n.text("复制"), prominent: !replace) { runner.copy() }
                     if replace {
-                        button(L10n.text("替换", table: .quickActions), prominent: true) { runner.replaceSelection() }
+                        button(L10n.text("置入", table: .quickActions), prominent: true) { runner.replaceSelection() }
                     }
                 }
                 icon("xmark", label: L10n.text(running ? "取消" : "关闭")) { runner.dismiss() }
@@ -84,7 +97,6 @@ struct QuickActionBubble: View {
         .padding(6)
         .frame(width: result.isEmpty ? nil : 360)
         .fixedSize(horizontal: result.isEmpty, vertical: true)
-        .windowSurfaceBackground(in: RoundedRectangle(cornerRadius: Self.radius, style: .circular))
     }
 
     private func icon(_ name: String, label: String, perform: @escaping () -> Void) -> some View {

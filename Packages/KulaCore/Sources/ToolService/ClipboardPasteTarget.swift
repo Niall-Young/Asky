@@ -64,18 +64,18 @@ public struct ClipboardPasteTarget {
     public struct Selection {
         public let text: String
         public let screenBounds: NSRect?
-        private let write: ((String) -> Bool)?
+        private let write: ((String) async -> Bool)?
         public var canReplace: Bool { write != nil }
 
-        fileprivate init(text: String, screenBounds: NSRect?, write: ((String) -> Bool)? = nil) {
+        fileprivate init(text: String, screenBounds: NSRect?, write: ((String) async -> Bool)? = nil) {
             self.screenBounds = screenBounds
             self.text = text
             self.write = write
         }
 
-        public func replace(with result: String) -> Bool {
+        public func replace(with result: String) async -> Bool {
             guard !result.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return false }
-            return write?(result) == true
+            return await write?(result) == true
         }
 
         static func matches(_ text: String, range: NSRange?, current: String, currentRange: NSRange?) -> Bool {
@@ -109,11 +109,11 @@ public struct ClipboardPasteTarget {
         let element = focusedElement()
         let range = element.flatMap(Self.selectionRange)
         let bounds = element.flatMap { Self.bounds(of: range, in: $0) }
-        if let element, let text = Self.selectionText(in: element, range: range) {
-            var editable = DarwinBoolean(false)
-            guard let range, range.length > 0,
-                  AXUIElementIsAttributeSettable(element, kAXSelectedTextAttribute as CFString, &editable) == .success,
-                  editable.boolValue else { return Selection(text: text, screenBounds: bounds) }
+        let directText = element.flatMap { Self.selectionText(in: $0, range: range) }
+        var editable = DarwinBoolean(false)
+        if let element, let text = directText, let range, range.length > 0,
+           AXUIElementIsAttributeSettable(element, kAXSelectedTextAttribute as CFString, &editable) == .success,
+           editable.boolValue {
             return Selection(text: text, screenBounds: bounds) { result in
                 guard application.isActive, !application.isTerminated, let current = self.focusedElement(),
                       CFEqual(element, current), let currentRange = Self.selectionRange(current),
@@ -123,13 +123,17 @@ public struct ClipboardPasteTarget {
                 return AXUIElementSetAttributeValue(current, kAXSelectedTextAttribute as CFString, result as CFString) == .success
             }
         }
-        // WeChat's custom editor can expose neither selected text nor a usable AX range.
-        // A menu copy alone cannot prove the original range still exists after generation.
-        guard application.bundleIdentifier == "com.tencent.xinWeChat",
-              let text = await WeChatSelection.read(in: application, focus: element, range: range) else {
-            throw SelectionError.unavailable
+        if let editor = WeChatSelection(application: application, focus: element, range: range) {
+            let text: String
+            if let directText { text = directText }
+            else if let copied = await editor.read() { text = copied }
+            else { throw SelectionError.unavailable }
+            return Selection(text: text, screenBounds: bounds) { result in
+                await editor.replace(text, with: result)
+            }
         }
-        return Selection(text: text, screenBounds: bounds)
+        guard let directText else { throw SelectionError.unavailable }
+        return Selection(text: directText, screenBounds: bounds)
     }
 
     static func attribute(_ element: AXUIElement, _ name: String) -> CFTypeRef? {

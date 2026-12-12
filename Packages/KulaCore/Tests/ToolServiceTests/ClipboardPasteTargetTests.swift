@@ -73,6 +73,55 @@ struct ClipboardPasteTargetTests {
         #expect(!ClipboardAccess.isCopyingSelection)
     }
 
+    @Test func weChatPreviewInsertsRecheckedTextAndRestoresClipboard() async {
+        let board = NSPasteboard.withUniqueName()
+        defer { board.releaseGlobally() }
+        ClipboardAccess.copyText("previous", to: board)
+        for range in [nil, NSRange(location: 7, length: 4)] {
+            var pasted: [String] = []
+            let inserted = await WeChatSelection.replace("你好🍎", with: "你好，🍎！", on: board, range: range,
+                valid: { true }, performCopy: { ClipboardAccess.copyText("你好🍎", to: board) }, performPaste: {
+                    #expect(ClipboardAccess.gate(from: board)?.concealed == true)
+                    pasted.append(board.string(forType: .string) ?? "")
+                    return true
+                })
+            #expect(inserted)
+            #expect(pasted == ["你好，🍎！"])
+            #expect(board.string(forType: .string) == "previous")
+        }
+    }
+
+    @Test func weChatPreviewRejectsDifferentSelectionOrFocusAndFailedPaste() async {
+        let board = NSPasteboard.withUniqueName()
+        defer { board.releaseGlobally() }
+        ClipboardAccess.copyText("previous", to: board)
+        for current in ["changed", "initial"] {
+            let inserted = await WeChatSelection.replace("initial", with: "result", on: board, range: nil,
+                valid: { ClipboardAccess.gate(from: board)?.concealed != true },
+                performCopy: { ClipboardAccess.copyText(current, to: board) }, performPaste: {
+                    Issue.record("must not paste after selection or focus changed")
+                    return true
+                })
+            #expect(!inserted)
+            #expect(board.string(forType: .string) == "previous")
+        }
+        let failed = await WeChatSelection.replace("initial", with: "result", on: board, range: nil,
+            valid: { true }, performCopy: { ClipboardAccess.copyText("initial", to: board) },
+            performPaste: { false })
+        #expect(!failed)
+        #expect(board.string(forType: .string) == "previous")
+    }
+
+    @Test func weChatPreviewDoesNotRestoreOverANewerCopy() async {
+        let board = NSPasteboard.withUniqueName()
+        defer { board.releaseGlobally() }
+        let inserted = await WeChatSelection.replace("initial", with: "result", on: board, range: nil,
+            valid: { true }, performCopy: { ClipboardAccess.copyText("initial", to: board) },
+            performPaste: { ClipboardAccess.copyText("newer", to: board) })
+        #expect(inserted)
+        #expect(board.string(forType: .string) == "newer")
+    }
+
     @Test func replacementRequiresOriginalTextAndRange() {
         let range = NSRange(location: 3, length: 2)
         let moved = NSRange(location: 7, length: 2)

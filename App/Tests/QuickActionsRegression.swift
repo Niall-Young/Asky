@@ -63,16 +63,19 @@ enum QuickActionsRegression {
             ("loading", "", "", true),
             ("empty", "", "未读取到选中文本", false),
             ("settings", "", "请检查 Apple 翻译的语言包或切换到 AI 模型", false),
+            ("streaming", "这段文字", "", true),
             ("short", "这段文字已修正。", "", false),
+            ("copyOnly", "总结内容", "", false),
             ("long", String(repeating: "这是一段长文字，用来检查气泡高度。\n", count: 30), "", false)
         ]
         for (name, result, message, running) in samples {
             let bubble = QuickActionBubble(runner: runner, action: action, result: result, message: message,
-                                           running: running, retry: !result.isEmpty || name == "settings",
-                                           settings: name == "settings", replace: name == "long")
+                                           running: running, retry: !running && !result.isEmpty || name == "settings",
+                                           settings: name == "settings", replace: name == "short" || name == "long")
             let size = SurfacePanel.fittingSize(of: bubble, maxWidth: 400)
             precondition(size.width <= 400 && size.height >= 40 && size.height < 270)
-            if name == "loading" || name == "empty" { precondition(size.width < 250 && size.height == 40) }
+            if name == "loading" { precondition((60...61).contains(size.width) && size.height == 40) }
+            if name == "empty" { precondition(size.width < 250 && size.height == 40) }
             if name == "short" { precondition(size.height < 100) }
             if name == "long" { precondition(size.height > 160) }
             let above = QuickActionBubble.frame(size: size, anchor: selection, visible: visible)
