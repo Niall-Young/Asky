@@ -56,8 +56,12 @@ struct LauncherFunctionIcon: View {
             case .colorPicker: "eyedropper"
             case .windowPreviousDisplay: "arrow.left.to.line"
             case .windowNextDisplay: "arrow.right.to.line"
-            case .windowTiling(let sfSymbol): sfSymbol
-            case .systemAction(let sfSymbol, _): sfSymbol
+            case .windowTiling(let symbol):
+                symbol == "arrow.down.to.line"
+                    ? "arrow_to_down"
+                    : MingCute.resolvedSymbol(symbol, fallback: WindowRoom.defaultIconSymbol)
+            case .systemAction(let symbol, _):
+                MingCute.resolvedSymbol(symbol, fallback: "tool")
             case .clipboardImage: "photo"
             case .clipboardVideo: "video"
             case .clipboardText: "text.document"
@@ -111,31 +115,16 @@ struct LauncherFunctionIcon: View {
         }
     }
 
-    /// MingCute 16pt assets ink ~12x12pt inside their 24x24 viewBox; constrain SF Symbols
-    /// to the same optical footprint so plugin commands match system command tiles.
-    private static let sfSymbolMaxWidth: CGFloat = 13
-    private static let sfSymbolMaxHeight: CGFloat = 12
-
     let kind: Kind
 
     var body: some View {
         ZStack {
             LauncherIconClip(radius: LauncherIconTile.toolCornerRadius)
                 .fill(kind.background)
-            switch kind {
-            case .windowTiling(let sfSymbol), .systemAction(let sfSymbol, _):
-                Image(systemName: sfSymbol)
-                    .resizable()
-                    .scaledToFit()
-                    .font(.system(size: 12, weight: .semibold))
-                    .frame(width: Self.sfSymbolMaxWidth, height: Self.sfSymbolMaxHeight)
-                    .foregroundStyle(.white)
-            default:
-                Image(mingCute: kind.symbol, size: 16)
-                    .resizable().scaledToFit()
-                    .frame(width: 16, height: 16)
-                    .foregroundStyle(.white)
-            }
+            Image(mingCute: kind.symbol, size: 16)
+                .resizable().scaledToFit()
+                .frame(width: 16, height: 16)
+                .foregroundStyle(.white)
         }
         .frame(width: LauncherIconTile.size, height: LauncherIconTile.size)
         .fixedSize()

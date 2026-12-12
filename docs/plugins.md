@@ -18,6 +18,12 @@
 
 运行 `python3 App/Tests/run-settings-regression.py --plugin-tabs --system-plugins-live` 可在临时数据目录中从 GitHub 安装三个插件并验证启停、重启和卸载。需先构建 Debug 应用。附加 `--snapshots` 可记录安装前后的设置页。
 
+### 插件指令图标规范
+
+- **统一使用 MingCute 图标**：所有插件指令（包括窗口分屏、多窗口场景、系统动作及后续新增功能插件指令）在设置页与启动器中必须统一使用 MingCute 线性矢量图标并经 `LauncherFunctionIcon` 渲染，禁止直接使用 `Image(systemName:)`（SF Symbols），避免与系统指令在视觉尺寸、描边粗细和留白上产生割裂。
+- **沿用系统图标底板与边距**：继续沿用系统指令的 `20×20 pt` 圆形圆角色块（`LauncherIconTile.size = 20`、`cornerRadius = 5 pt`，不使用 `.continuous`）、`24×24 pt` 行图标容器（`LauncherLayout.rowIconSize = 24`）与 `ToolIconPalette` 调色板；内部白色 MingCute 图标以 `16×16 pt` 居中绘制（基于 MingCute `24×24` 画布与四周 `3 px` 安全边距，实际视觉图形约 `12×12 pt`，四周保持约 `4 pt` 留白）。
+- **新增图标导入流程**：新增插件指令图标时，须在 `scripts/mingcute-icons.json` 注册对应 MingCute 键并通过 `scripts/import-mingcute-icons.py` 导入到 `App/Assets.xcassets` 与 `App/Sources/MingCute.swift`。若固定版本 MingCute 缺少特定 macOS 几何图形（例如窗口分屏比例图），可在 `App/Artwork/` 按 MingCute `24×24` viewBox、`x/y = 4..20` 外框、`stroke-width = 2` 规范补充自定义 SVG 并登记到 `customIcons`。该规范由 `scripts/check-repo-rules.py`（E5）自动校验。
+
 ## API v2 原生插件
 
 清单沿用下文全部配置、tools、commands 和指导字段，将 `apiVersion` 改为 `2`，`entry` 指向插件目录内有执行权限的程序。建议分发签名的 macOS arm64 Swift 可执行文件；Git 必须保留入口的可执行位。安装时验证文件与权限，不在用户设备编译、不安装 npm 依赖。示例源码与清单见 [native-echo](../examples/plugins/native-echo/main.swift)，作者在发布仓库前执行 `xcrun swiftc -O main.swift -o native-echo`，提交编译产物和清单；应用不内置或自动安装这个示例。

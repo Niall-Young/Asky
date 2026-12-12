@@ -71,6 +71,33 @@ class RepoRulesTests(unittest.TestCase):
             errs = rules.check_launcher_icon_invariants(root)
             self.assertEqual(len(errs), 2)
 
+    def test_e5_plugin_icons_must_use_mingcute(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            func = root / 'App/Sources/LauncherFunctionIcon.swift'
+            func.parent.mkdir(parents=True)
+            func.write_text(
+                'enum ToolIconPalette { static let red = Color(.sRGB, red: 1, green: 0, blue: 0, opacity: 1) }\n'
+                'let bad = Image(systemName: "moon.stars")\n',
+                encoding='utf-8',
+            )
+            ext = root / 'App/Sources/Settings/Pages/Extensions/WindowRoomSettingsViews.swift'
+            ext.parent.mkdir(parents=True)
+            ext.write_text('let bad = Image(systemName: "terminal")\n', encoding='utf-8')
+            manifest = root / 'scripts/mingcute-icons.json'
+            manifest.parent.mkdir(parents=True)
+            manifest.write_text('{"symbols": {"folder": "folder"}}\n', encoding='utf-8')
+            mingcute = root / 'App/Sources/MingCute.swift'
+            mingcute.write_text('enum MingCute { static let assets = [\n        "folder": "MingCute-folder",\n    ] }\n', encoding='utf-8')
+            sa = root / 'Packages/KulaCore/Sources/ToolService/SystemActionCatalog.swift'
+            sa.parent.mkdir(parents=True)
+            sa.write_text('let a = SystemAction(sfSymbol: "unmapped.icon")\n', encoding='utf-8')
+            errs = rules.check_launcher_icon_invariants(root)
+            self.assertTrue(any('LauncherFunctionIcon.swift' in e and 'Image(systemName:)' in e for e in errs))
+            self.assertTrue(any('WindowRoomSettingsViews.swift' in e and 'Image(systemName:)' in e for e in errs))
+            self.assertTrue(any('unmapped.icon' in e and 'mingcute-icons.json' in e for e in errs))
+            self.assertTrue(any('unmapped.icon' in e and 'MingCute.swift' in e for e in errs))
+
     def test_e6_homebrew_cask(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

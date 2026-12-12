@@ -434,8 +434,9 @@ struct WindowRoomEditorDialog: View {
                                     Button {
                                         iconSymbol = symbol
                                     } label: {
-                                        Image(systemName: symbol)
-                                            .font(.system(size: 14, weight: .medium))
+                                        Image(mingCute: MingCute.resolvedSymbol(symbol, fallback: WindowRoom.defaultIconSymbol), size: 16)
+                                            .resizable().scaledToFit()
+                                            .frame(width: 16, height: 16)
                                             .foregroundStyle(iconSymbol == symbol ? SettingsPalette.brandForeground(scheme) : ThemeColor.kIcon.color(for: scheme))
                                             .frame(width: 30, height: 30)
                                             .background(

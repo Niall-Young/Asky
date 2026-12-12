@@ -157,7 +157,7 @@ def check_glass_surface_invariants(root: Path) -> list[str]:
 
 
 def check_launcher_icon_invariants(root: Path) -> list[str]:
-    """Rule E5: Built-in tool tiles use 5pt circular corners, ToolIconPalette, and preserve Agent brand icon."""
+    """Rule E5: Built-in and plugin command tiles use MingCute 16pt icons, 5pt circular corners, ToolIconPalette, and preserve Agent brand icon."""
     errors: list[str] = []
     tile_path = root / 'App/Sources/LauncherIconTile.swift'
     if tile_path.exists():
@@ -173,6 +173,45 @@ def check_launcher_icon_invariants(root: Path) -> list[str]:
             errors.append('App/Sources/LauncherFunctionIcon.swift: must not use .continuous superellipse')
         if not re.search(r'static\s+let\s+red\s*=\s*Color\(\.sRGB,\s*red:\s*1,\s*green:\s*0,\s*blue:\s*0,\s*opacity:\s*1\)', func_src):
             errors.append('App/Sources/LauncherFunctionIcon.swift: ToolIconPalette.red must stay #FF0000')
+        if re.search(r'\bImage\(\s*systemName\s*:', strip_swift_line_comments(func_src)):
+            errors.append('App/Sources/LauncherFunctionIcon.swift: must use MingCute icons, not Image(systemName:)')
+    ext_dir = root / 'App/Sources/Settings/Pages/Extensions'
+    if ext_dir.exists():
+        for ext_file in sorted(ext_dir.rglob('*.swift')):
+            ext_src = strip_swift_line_comments(ext_file.read_text(encoding='utf-8'))
+            for match in re.finditer(r'\bImage\(\s*systemName\s*:', ext_src):
+                line = ext_src.count('\n', 0, match.start()) + 1
+                errors.append(
+                    f'{ext_file.relative_to(root)}:{line}: plugin settings must use MingCute icons, not Image(systemName:)'
+                )
+    mingcute_manifest = root / 'scripts/mingcute-icons.json'
+    mingcute_swift = root / 'App/Sources/MingCute.swift'
+    if mingcute_manifest.exists() and mingcute_swift.exists():
+        import json as _json
+        manifest_symbols = set(_json.loads(mingcute_manifest.read_text(encoding='utf-8')).get('symbols', {}).keys())
+        swift_symbols = set(re.findall(r'^\s*"([^"]+)"\s*:\s*"MingCute-[^"]+"', mingcute_swift.read_text(encoding='utf-8'), re.M))
+        plugin_symbol_sources: list[tuple[str, list[str]]] = []
+        wt_path = root / 'Packages/KulaCore/Sources/ToolService/WindowTilingCommand.swift'
+        if wt_path.exists():
+            wt_syms = sorted(set(re.findall(r'case\s+\.\w+:\s*\([^,]+,\s*[^,]+,\s*"([^"]+)"\)', wt_path.read_text(encoding='utf-8'))))
+            plugin_symbol_sources.append(('WindowTilingCommand.swift', wt_syms))
+        sa_path = root / 'Packages/KulaCore/Sources/ToolService/SystemActionCatalog.swift'
+        if sa_path.exists():
+            sa_syms = sorted(set(re.findall(r'sfSymbol:\s*"([^"]+)"', sa_path.read_text(encoding='utf-8'))))
+            plugin_symbol_sources.append(('SystemActionCatalog.swift', sa_syms))
+        wr_path = root / 'Packages/KulaCore/Sources/ToolService/WindowRoom.swift'
+        if wr_path.exists():
+            wr_src = wr_path.read_text(encoding='utf-8')
+            wr_match = re.search(r'curatedSymbols\s*:\s*\[String\]\s*=\s*\[(.*?)\]', wr_src, re.S)
+            if wr_match:
+                wr_syms = sorted(set(re.findall(r'"([^"]+)"', wr_match.group(1))))
+                plugin_symbol_sources.append(('WindowRoom.swift', wr_syms))
+        for source_name, symbols in plugin_symbol_sources:
+            for sym in symbols:
+                if sym not in manifest_symbols:
+                    errors.append(f'{source_name}: plugin icon key {sym!r} is missing from scripts/mingcute-icons.json')
+                if sym not in swift_symbols:
+                    errors.append(f'{source_name}: plugin icon key {sym!r} is missing from App/Sources/MingCute.swift')
     agent_asset = root / 'App/Assets.xcassets/Agent.imageset'
     if (root / 'App/Assets.xcassets').exists() and not agent_asset.is_dir():
         errors.append('App/Assets.xcassets/Agent.imageset: AI brand icon asset must be preserved')
