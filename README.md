@@ -94,7 +94,7 @@ brew install --cask niall-young/asky/asky
 | AI 对话 | `⌃⇧A` |
 | 快速操作 | 选中文字后搜索操作名称或别名。跨应用需要辅助功能权限。微信无法直接提供选区时，Asky 会尝试用微信的「复制」读取文字，再恢复剪贴板。macOS 26 及以上可用已安装的 Apple 翻译语言包在本机翻译，其余 AI 操作将选区和提示词发送给指定模型 |
 | 搜索窗口 | `⌃⇧W` 或输入 `sw`，可搜到已打开的 Asky AI 和设置窗口，包括已最小化的窗口。按 `⇧←` `⇧→` 跨屏移动 |
-| 搜索应用菜单 | 输入 `menu` |
+| 搜索应用菜单 | 输入 `menu` 后按空格，按菜单路径分组浏览。继续输入关键词，路径会显示在命令名旁，右侧保留快捷键 |
 | 多窗口场景（需启用窗口管理插件） | 在「设置 › 窗口管理 › 多窗口场景」查看和搜索场景，点击「从当前窗口创建」或「手动创建」新建场景 |
 | 快速预览 | 选中支持的文件或剪贴板项按 `⌃Space`，再按或按 `Esc` 关闭 |
 | 分类检索 / 文件夹浏览 | `app ` / `file ` / `ql ` / `sc ` · 选中文件夹按 `Tab` |
@@ -227,7 +227,7 @@ In **Settings › Advanced › Backup**, choose from 12 categories to export a s
 | AI Conversation | `⌃⇧A` |
 | Quick Actions | Select text and search for an action by name or alias. Cross-app use requires Accessibility access. If WeChat can’t provide selected text directly, Asky tries WeChat’s Copy command and restores the clipboard after reading the text. On macOS 26 or later, installed Apple Translate languages support on-device translation. AI actions send the selection and prompt to the chosen model. |
 | Search Windows | Press `⌃⇧W` or type `sw` to find windows, including open Asky AI and Settings windows even when minimized. Use `⇧←` or `⇧→` to move windows across displays. |
-| Search App Menus | Type `menu` |
+| Search App Menus | Type `menu` and press Space to browse commands grouped by menu path. Start typing to search. Each result shows its path beside the command and its shortcut on the right. |
 | Window Rooms (Window Management enabled) | Open Settings › Window Management › Window Rooms to browse or search rooms. Choose From Open Windows or Create Manually to add one. |
 | Quick Preview | `⌃Space` on a supported file or clipboard item; press again or `Esc` to close |
 | Category Filters / Folder Browsing | `app ` / `file ` / `ql ` / `sc ` · `Tab` on a selected folder |

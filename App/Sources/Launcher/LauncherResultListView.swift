@@ -22,12 +22,13 @@ struct LauncherResultListView: View {
     }
 
     private enum Row: Identifiable {
-        case header(id: String, title: String, spaced: Bool)
+        case header(id: String, title: String)
+        case menuHeader(id: String, title: String, spaced: Bool)
         case result(index: Int, value: SearchResult)
 
         var id: String {
             switch self {
-            case .header(let id, _, _): id
+            case .header(let id, _), .menuHeader(let id, _, _): id
             case .result(_, let value): value.id
             }
         }
@@ -38,20 +39,14 @@ struct LauncherResultListView: View {
         let visible = Array(model.results.enumerated())
         if model.isMenuSearchBrowsing {
             var flattened: [Row] = []
-            var lastTopMenu: String?
-            var sectionIndex = 0
+            var previous: SearchResult?
+            // Only merge adjacent paths. A submenu can interrupt its parent menu.
             for (index, result) in visible {
-                if result.target.kind == "application-menu-item",
-                   let topMenu = model.menuItemTopLevelMenu(for: result),
-                   !topMenu.isEmpty {
-                    if topMenu != lastTopMenu {
-                        let spaced = lastTopMenu != nil
-                        lastTopMenu = topMenu
-                        flattened.append(.header(id: "menu-section:\(sectionIndex):\(topMenu)", title: topMenu, spaced: spaced))
-                        sectionIndex += 1
-                    }
+                if let title = Self.menuHeader(for: result, after: previous) {
+                    flattened.append(.menuHeader(id: "menu-section:\(result.id)", title: title, spaced: index > 0))
                 }
                 flattened.append(.result(index: index, value: result))
+                previous = result
             }
             return flattened
         }
@@ -65,7 +60,7 @@ struct LauncherResultListView: View {
         let showsHeaders = !model.hasScope && Set(visible.filter { $0.element.source != .askAI }
             .map { Self.section(for: $0.element) }).count > 1
         return order.flatMap { section in
-            (showsHeaders ? [Row.header(id: "section:\(section)", title: section, spaced: false)] : []) + (groups[section] ?? [])
+            (showsHeaders ? [Row.header(id: "section:\(section)", title: section)] : []) + (groups[section] ?? [])
         }
     }
 
@@ -79,20 +74,27 @@ struct LauncherResultListView: View {
 
     var body: some View {
         let rows = self.rows
-        let topPadding: CGFloat = if case .header = rows.first { 0 } else { LauncherLayout.listTopPadding }
+        let topPadding: CGFloat = switch rows.first {
+        case .header, .menuHeader: 0
+        default: LauncherLayout.listTopPadding
+        }
         ScrollViewReader { proxy in
             ScrollView {
                 LazyVStack(spacing: 0) {
                     ForEach(rows) { row in
                         switch row {
-                        case .header(_, let source, let spaced):
+                        case .menuHeader(_, let title, let spaced):
+                            let appMenu = model.menuSnapshot?.applicationName
+                            MenuSectionHeader(title: title, applicationPath: title == appMenu ? model.menuSnapshot?.applicationPath : nil)
+                                .padding(.top, spaced ? 8 : 4)
+                        case .header(_, let source):
                             Text(source).font(.system(size: 12, weight: .medium))
                                 .foregroundStyle(ThemeColor.kTextSubtle)
                                 .frame(maxWidth: .infinity, alignment: .leading)
                                 .padding(.horizontal, 16)
-                                .padding(.top, spaced ? 12 : 6)
+                                .padding(.top, 6)
                                 .padding(.bottom, 4)
-                                .frame(height: spaced ? LauncherLayout.sectionHeaderHeight + 6 : LauncherLayout.sectionHeaderHeight, alignment: .bottom)
+                                .frame(height: LauncherLayout.sectionHeaderHeight, alignment: .bottom)
                         case .result(let i, let r):
                             Button {
                                 model.selection = i
@@ -103,7 +105,8 @@ struct LauncherResultListView: View {
                                 } else if r.target.kind == "application-menu-item" {
                                     MenuItemResultRow(
                                         title: r.title,
-                                        pathText: model.menuItemPathLabel(for: r),
+                                        menuPath: r.subtitle,
+                                        showsPath: !model.isMenuSearchBrowsing,
                                         shortcutBadge: model.menuItemShortcutLabel(for: r),
                                         selected: i == model.selection
                                     )
@@ -143,10 +146,12 @@ struct LauncherResultListView: View {
             .mask(alignment: .bottom) {
                 GeometryReader { geometry in
                     let fade = footerHeight / max(1, geometry.size.height)
+                    // Finish fading menu commands before their labels overlap the execute button.
+                    let fadeEnd = model.isMenuSearch ? 0.8 : 0.35
                     LinearGradient(stops: [
                         .init(color: .black, location: 0),
                         .init(color: .black, location: max(0, 1 - fade - 0.06)),
-                        .init(color: .clear, location: max(0, 1 - fade * 0.35)),
+                        .init(color: .clear, location: max(0, 1 - fade * fadeEnd)),
                         .init(color: .clear, location: 1)
                     ], startPoint: .top, endPoint: .bottom)
                 }
@@ -189,6 +194,12 @@ struct LauncherResultListView: View {
                 isRevealed = true
             }
         }
+    }
+
+    static func menuHeader(for result: SearchResult, after previous: SearchResult?) -> String? {
+        guard result.target.kind == "application-menu-item", !result.subtitle.isEmpty,
+              result.subtitle != previous?.subtitle else { return nil }
+        return result.subtitle
     }
 
     private static func section(for result: SearchResult) -> String {

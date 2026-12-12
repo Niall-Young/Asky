@@ -66,24 +66,6 @@ extension LauncherModel {
         return menuSnapshot?.entry(for: result.target.identifier)?.shortcut
     }
 
-    func menuItemTopLevelMenu(for result: SearchResult) -> String? {
-        guard result.target.kind == "application-menu-item" else { return nil }
-        return menuSnapshot?.entry(for: result.target.identifier)?.path.first
-    }
-
-    func menuItemPathLabel(for result: SearchResult) -> String? {
-        guard result.target.kind == "application-menu-item" else { return nil }
-        guard let entry = menuSnapshot?.entry(for: result.target.identifier) else {
-            return result.subtitle.isEmpty ? nil : result.subtitle
-        }
-        if isMenuSearchBrowsing {
-            guard entry.path.count > 1 else { return nil }
-            return entry.path.dropFirst().joined(separator: " › ")
-        }
-        let crumb = entry.breadcrumb
-        return crumb.isEmpty ? nil : crumb
-    }
-
     var menuSearchApplicationName: String? {
         if let name = menuSnapshot?.applicationName, !name.isEmpty { return name }
         guard let pid = resolvedMenuTargetPID,

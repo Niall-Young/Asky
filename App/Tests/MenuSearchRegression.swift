@@ -172,14 +172,29 @@ private enum MenuSearchRegression {
         model.setFilter(.menuItems, query: "")
         try await waitUntil { !model.isSearching && !model.results.isEmpty }
         try require(model.isMenuSearchBrowsing, "Empty query must be in menu browsing mode")
-        try require(model.menuItemTopLevelMenu(for: model.results[0]) == "文件",
-                    "Top-level menu helper must expose first path segment for section grouping")
-        try require(model.menuItemPathLabel(for: model.results[0]) == "导出",
-                    "Browsing mode must omit top-level section header prefix from nested submenu path")
-        try require(model.menuItemTopLevelMenu(for: model.results[1]) == "显示",
-                    "Second fixture must expose top-level menu 显示")
-        try require(model.menuItemPathLabel(for: model.results[1]) == nil,
-                    "Browsing mode must omit redundant path for direct top-level items")
+        let export = model.results[0], view = model.results[1]
+        try require(LauncherResultListView.menuHeader(for: export, after: nil) == "文件 › 导出",
+                    "Browsing must show the full submenu path in its header")
+        let sameMenu = ApplicationMenuSnapshot.results(from: [
+            .init(id: "png", title: "PNG", path: ["文件", "导出"]),
+            .init(id: "open", title: "打开", path: ["文件"]),
+        ], query: "")
+        try require(LauncherResultListView.menuHeader(for: sameMenu[0], after: export) == nil,
+                    "Adjacent commands from the same submenu must share a header")
+        try require(LauncherResultListView.menuHeader(for: sameMenu[1], after: sameMenu[0]) == "文件",
+                    "Returning from a submenu must restore the parent header")
+        try require(LauncherResultListView.menuHeader(for: view, after: export) == "显示",
+                    "Switching menus must start a new header")
+
+        let cut = MenuItemResultRow.symbol(title: "剪切", path: "编辑", shortcut: "⌘X")
+        try require(cut == "scissors" && MingCute.hasSymbol(cut), "Cut must use the bundled scissors glyph")
+        let positions = ["左侧", "右侧", "顶部", "底部", "左上", "右上", "左下", "右下"].map {
+            MenuItemResultRow.symbol(title: $0, path: "窗口 › 移动与调整大小", shortcut: nil)
+        }
+        try require(Set(positions).count == 8 && positions.allSatisfy { MingCute.hasSymbol($0) },
+                    "Each window position must have a distinct bundled glyph even without a shortcut")
+        try require(MenuItemResultRow.symbol(title: "左上", path: "编辑", shortcut: nil) == "command",
+                    "A direction outside the tiling submenu must not imply window placement")
 
         model.inputText = "dc"
         try require(!model.isMenuSearchBrowsing, "Non-empty query must switch to menu search mode")
@@ -187,8 +202,6 @@ private enum MenuSearchRegression {
                     "Pinyin initials `dc` must rank 导出为 PDF… first")
         try require(model.results.first?.subtitle == "文件 › 导出",
                     "Result subtitle must preserve breadcrumb path")
-        try require(model.menuItemPathLabel(for: model.results[0]) == "文件 › 导出",
-                    "Search mode must show full breadcrumb path on the right")
         try require(model.menuItemShortcutLabel(for: model.results[0]) == "⇧⌘E",
                     "Shortcut badge must expose formatted shortcut")
         try require(model.primaryLauncherAction?.title == "执行菜单项",
@@ -197,7 +210,7 @@ private enum MenuSearchRegression {
         model.inputText = "yccbl"
         try require(model.results.map(\.target.identifier) == ["hide-sidebar"],
                     "In-memory Pinyin filtering must match 隐藏侧边栏")
-        try require(model.menuItemPathLabel(for: model.results[0]) == "显示",
+        try require(model.results[0].subtitle == "显示",
                     "Search mode must show top-level menu name for direct items")
 
         model.submit(.executeSelection)
