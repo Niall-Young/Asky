@@ -11,7 +11,7 @@ struct LocalAIProviderRow: View {
     @State private var busy = false
     @State private var connectionError: String?
     @State private var refresh = 0
-    @State private var addOnConnect = false
+    @State private var connectRequested = false
 
     private var saved: [ModelProfile] {
         app.modelProfileCatalog.profiles.filter { $0.configuration.localProvider == provider }
@@ -46,21 +46,10 @@ struct LocalAIProviderRow: View {
             Spacer()
             if !installed {
                 Text(NSLocalizedString("未安装", comment: "")).foregroundStyle(ThemeColor.kTextSubtle)
-            } else if let result, !saved.isEmpty {
-                let remaining = result.models.filter { model in !saved.contains { $0.configuration.modelName == model.id } }
-                if !remaining.isEmpty {
-                    SettingsChoice<String>(actionTitle: NSLocalizedString("添加模型", comment: ""),
-                                   options: remaining.map { ($0.id, $0.id) },
-                                   searchPlaceholder: NSLocalizedString("搜索…", comment: ""), searchKeywords: [:],
-                                   onSelect: { id in
-                        if let model = remaining.first(where: { $0.id == id }) { add(model) }
-                    }, onDismiss: {})
-                    .disabled(busy)
-                }
-            } else {
+            } else if saved.isEmpty {
                 SettingsButton(NSLocalizedString("连接", comment: ""), isLoading: busy,
                                loadingTitle: NSLocalizedString("检查中…", comment: "")) {
-                    addOnConnect = true
+                    connectRequested = true
                     refresh += 1
                 }.disabled(busy)
             }
@@ -72,8 +61,8 @@ struct LocalAIProviderRow: View {
         }
         .task(id: refresh) {
             installed = LocalAICatalog.installed(provider)
-            let connecting = addOnConnect && saved.isEmpty
-            addOnConnect = false
+            let connecting = connectRequested && saved.isEmpty
+            connectRequested = false
             connectionError = nil
             guard installed, !saved.isEmpty || connecting else {
                 result = nil
@@ -85,8 +74,9 @@ struct LocalAIProviderRow: View {
                 let catalog = try await LocalAICatalog.connect(provider)
                 try Task.checkCancellation()
                 result = catalog
-                if connecting, let first = catalog.models.first {
-                    add(first)
+                if connecting, saved.isEmpty, let first = catalog.models.first {
+                    app.upsertModelProfile(.local(provider, model: first))
+                    app.settingsToast.showSuccess(NSLocalizedString("已保存", comment: ""))
                 }
             } catch {
                 guard !Task.isCancelled else { return }
@@ -94,11 +84,5 @@ struct LocalAIProviderRow: View {
                 connectionError = (error as? LocalAIError ?? .unavailable).localizedDescription
             }
         }
-    }
-
-    private func add(_ model: LocalAIModel) {
-        guard !saved.contains(where: { $0.configuration.modelName == model.id }) else { return }
-        app.upsertModelProfile(.local(provider, model: model))
-        app.settingsToast.showSuccess(NSLocalizedString("已保存", comment: ""))
     }
 }

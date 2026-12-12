@@ -26,7 +26,7 @@ struct ModelProfileEditorDialog: View {
 
     var body: some View {
         SettingsDialogScaffold(
-            title: NSLocalizedString(isNew ? "添加模型" : "编辑模型", comment: ""),
+            title: NSLocalizedString(isNew ? "添加 API 供应商" : "编辑 API 供应商", comment: ""),
             width: SettingsMetrics.dialogWidthStandard,
             primaryTitle: NSLocalizedString(saving ? "保存中…" : "保存", comment: ""),
             primaryDisabled: saving,

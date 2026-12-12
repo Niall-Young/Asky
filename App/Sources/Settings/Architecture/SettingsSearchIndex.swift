@@ -168,7 +168,7 @@ enum SettingsSearchIndex {
         let modelCrumb = SettingsTab.model.title
         items.append(SettingsSearchItem(
             id: "model-config",
-            title: loc("已配置模型"),
+            title: loc("已配置供应商"),
             breadcrumb: modelCrumb,
             iconAsset: SettingsTab.model.iconAsset,
             keywords: ["API Key", "模型能力", "供应商", "model", "provider", "openai", "claude", "gemini", "deepseek"],

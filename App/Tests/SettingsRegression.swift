@@ -2,7 +2,7 @@ import AppKit
 import ApplicationServices
 import SwiftUI
 import Adapters
-import AgentHost
+@testable import AgentHost
 import DirectActions
 import LocalStore
 import Router
@@ -1392,6 +1392,19 @@ enum SettingsRegression {
               renamed.configuration.baseURL == custom.configuration.baseURL,
               renamed.configuration.credentialRef == custom.configuration.credentialRef else {
             fatalError("custom endpoints must allow inline model names without inheriting preset choices")
+        }
+        // A local provider exposes its catalog through one row, even when another provider is active.
+        let models = [LocalAIModel("first", efforts: ["high"]), LocalAIModel("second", efforts: ["medium"], images: true)]
+        let codex = ModelProfile.local(.codex, model: models[0])
+        var local = ModelProfileCatalog(profiles: [first, codex], activeID: first.id)
+        guard local.modelNames(for: codex, localModels: models) == ["first", "second"],
+              let selected = local.switchModel(in: codex, to: "second", localModels: models),
+              local.profiles.map(\.id) == [first.id, codex.id],
+              local.activeProfile == selected, selected.configuration.modelName == "second",
+              selected.configuration.reasoningEffort == .medium,
+              selected.configuration.capabilities.image == .available,
+              local.switchModel(in: selected, to: "first", localModels: []) == nil else {
+            fatalError("choosing a local model must activate its provider in place and use the current catalog")
         }
         model.upsertModelProfile(second)
         model.selectModelProfile(id: first.id)

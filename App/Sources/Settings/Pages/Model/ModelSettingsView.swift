@@ -32,9 +32,9 @@ struct ModelSettingsView: View {
                         LocalAIProviderRow(app: app, provider: provider, result: $localCatalogs[provider])
                     }
                 }
-                Section(NSLocalizedString("已配置模型", comment: "")) {
+                Section(NSLocalizedString("已配置供应商", comment: "")) {
                     if catalog.profiles.isEmpty {
-                        Text(NSLocalizedString("尚未配置模型", comment: ""))
+                        Text(NSLocalizedString("尚未配置供应商", comment: ""))
                             .foregroundStyle(ThemeColor.kTextSubtle)
                     } else {
                         ForEach(catalog.profiles) { profile in
@@ -50,7 +50,7 @@ struct ModelSettingsView: View {
                     }
                     HStack(spacing: 12) {
                         Spacer(minLength: 12)
-                        SettingsButton(NSLocalizedString("添加模型", comment: ""), systemImage: "plus") {
+                        SettingsButton(NSLocalizedString("添加 API 供应商", comment: ""), systemImage: "plus") {
                             editor = ModelProfileEditorTarget(profileID: nil)
                         }
                     }
@@ -79,7 +79,7 @@ struct ModelSettingsView: View {
                         }
                     }
                     .appDialog(
-                        NSLocalizedString("删除此模型配置？", comment: ""),
+                        NSLocalizedString("删除此供应商配置？", comment: ""),
                         isPresented: Binding(
                             get: { pendingDelete != nil },
                             set: { if !$0 { pendingDelete = nil } }
@@ -257,29 +257,34 @@ private struct ModelProfileRow: View {
     @FocusState private var nameFocused: Bool
 
     private var name: String { profile.configuration.modelName }
+    private var providerTitle: String {
+        if profile.configuration.localProvider == nil, profile.resolvedProviderID == "custom",
+           let host = profile.configuration.baseURL.host { return host }
+        return profile.providerDisplayName
+    }
     private var trimmedName: String { (customName ?? "").trimmingCharacters(in: .whitespacesAndNewlines) }
 
     var body: some View {
         HStack(spacing: SettingsMetrics.rowSpacing) {
-            ZStack(alignment: .leading) {
-                Button { onSelect(name) } label: {
-                    HStack {
-                        radioIndicator
-                        Spacer(minLength: 0)
-                    }
-                    .frame(height: SettingsMetrics.controlHeight)
-                    .contentShape(Rectangle())
+            Button { onSelect(name) } label: {
+                HStack(spacing: SettingsMetrics.rowSpacing) {
+                    radioIndicator
+                    Text(providerTitle)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                    Spacer(minLength: 0)
                 }
-                .buttonStyle(.pressless)
-                .onHover { rowHovered = $0 }
-                .accessibilityLabel("\(name), \(profile.providerDisplayName)")
-                .accessibilityAddTraits(isSelected ? .isSelected : [])
-
-                modelControl
-                    .padding(.leading, 22)
-                    .help(profile.configuration.localProvider == nil ? profile.configuration.baseURL.host ?? profile.providerDisplayName : profile.providerDisplayName)
-                    .onChange(of: name) { _, _ in customName = nil }
+                .frame(height: SettingsMetrics.controlHeight)
+                .contentShape(Rectangle())
             }
+            .buttonStyle(.pressless)
+            .onHover { rowHovered = $0 }
+            .accessibilityLabel("\(providerTitle), \(name)")
+            .accessibilityAddTraits(isSelected ? .isSelected : [])
+
+            modelControl
+                .help(name)
+                .onChange(of: name) { _, _ in customName = nil }
 
             HStack(spacing: 4) {
                 if profile.configuration.localProvider == nil {
@@ -305,7 +310,11 @@ private struct ModelProfileRow: View {
             )
             .accessibilityLabel(NSLocalizedString("模型", comment: ""))
         } else if profile.configuration.localProvider != nil {
-            Text(name).lineLimit(1).padding(.leading, 8).allowsHitTesting(false)
+            Button { onSelect(name) } label: {
+                Text(name).lineLimit(1).padding(.horizontal, 8)
+                    .frame(height: SettingsMetrics.controlHeight)
+            }
+            .buttonStyle(.pressless)
         } else if let binding = Binding($customName) {
             HStack(spacing: 4) {
                 TextField(NSLocalizedString("模型名", comment: ""), text: binding)

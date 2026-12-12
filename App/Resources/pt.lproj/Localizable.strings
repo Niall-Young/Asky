@@ -924,10 +924,11 @@
 "最高" = "Máximo";
 "按需授权" = "Autorizado sob demanda";
 "搜索名称或别名" = "Buscar nome ou apelido";
-"已配置模型" = "Modelos configurados";
-"添加模型" = "Adicionar modelo";
-"编辑模型" = "Editar modelo";
-"删除此模型配置？" = "Excluir esta configuração de modelo?";
+"已配置供应商" = "Provedores configurados";
+"尚未配置供应商" = "Nenhum provedor configurado";
+"添加 API 供应商" = "Adicionar provedor de API";
+"编辑 API 供应商" = "Editar provedor de API";
+"删除此供应商配置？" = "Excluir a configuração deste provedor?";
 "将移除「%@」（%@）及其保存在钥匙串中的 API Key" = "Isso removerá \"%@\" (%@) e sua chave de API salva nas Chaves.";
 "请等待当前 AI 任务结束后切换模型" = "Aguarde a conclusão da tarefa de IA atual antes de trocar de modelo.";
 "请等待当前 AI 任务结束后删除当前模型" = "Aguarde a conclusão da tarefa de IA atual antes de excluir o modelo ativo.";
