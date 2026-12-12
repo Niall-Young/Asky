@@ -614,6 +614,8 @@ enum LauncherWindowRegression {
             ("⌘ ,", [.icon("command"), .text(",")]),
             ("⌘⇧ .", [.icon("command"), .icon("shift"), .text(".")]),
             ("⌃⌥⇧⌘ F12", [.icon("control"), .icon("option"), .icon("shift"), .icon("command"), .text("F12")]),
+            ("🌐 E", [.icon("globe"), .text("E")]),
+            ("🌐⌃ F", [.icon("globe"), .icon("control"), .text("F")]),
             ("⌥ Key 999", [.icon("option"), .text("Key 999")]),
         ]
         var seenSymbols: Set<String> = []
@@ -638,7 +640,7 @@ enum LauncherWindowRegression {
             }
         }
         let requiredSymbols: Set<String> = [
-            "command", "shift", "option", "control", "return", "delete.left",
+            "command", "shift", "option", "control", "globe", "return", "delete.left",
             "arrow.left", "arrow.right", "arrow.up", "arrow.down",
         ]
         try require(requiredSymbols.isSubset(of: seenSymbols), "shortcut token tests must exercise all icon symbols")

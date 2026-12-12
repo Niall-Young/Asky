@@ -159,6 +159,7 @@ struct LauncherActionKeyCap: View {
         case "⇧": "shift"
         case "⌥": "option"
         case "⌃": "control"
+        case "🌐": "globe"
         default: nil
         }
     }
@@ -175,6 +176,7 @@ struct LauncherActionKeyCap: View {
         case "⇧": "shift"
         case "⌥": "option"
         case "⌃": "control"
+        case "🌐": "globe"
         default: nil
         }
     }

@@ -91,11 +91,13 @@ struct ApplicationMenuSearchTests {
                     ApplicationMenuNode(id: "settings", title: "系统设置…"),
                     ApplicationMenuNode(id: "sleep", title: "睡眠"),
                     ApplicationMenuNode(id: "restart-zh", title: "重新启动…"),
+                    ApplicationMenuNode(id: "restart-short-zh", title: "重启…"),
                     ApplicationMenuNode(id: "shutdown-zh", title: "关机…"),
                     ApplicationMenuNode(id: "shutdown-en", title: "Shut Down..."),
                     ApplicationMenuNode(id: "logout-en", title: "Log Out Niall…"),
                     ApplicationMenuNode(id: "logout-zh", title: "退出登录“Niall”…"),
                     ApplicationMenuNode(id: "lock", title: "锁定屏幕"),
+                    ApplicationMenuNode(id: "lock-short", title: "锁屏"),
                     ApplicationMenuNode(id: "force-quit", title: "强制退出访达…"),
                 ]
             ),
@@ -213,9 +215,68 @@ struct ApplicationMenuSearchTests {
         // Virtual key fallback when cmdChar & glyph absent.
         #expect(ApplicationMenuShortcutFormatter.format(.init(modifiers: 0, virtualKey: kVK_LeftArrow)) == "⌘←")
         #expect(ApplicationMenuShortcutFormatter.format(.init(modifiers: 0, virtualKey: kVK_Space)) == "⌘Space")
+        // Bit 4 (functionModifierMask) emits Globe 🌐 (e.g. Emoji & Symbols, Full Screen, Window Fill/Center).
+        #expect(ApplicationMenuShortcutFormatter.format(.init(
+            cmdChar: "E",
+            modifiers: ApplicationMenuShortcutFormatter.functionModifierMask | ApplicationMenuShortcutFormatter.noCommandModifierMask
+        )) == "🌐E")
+        #expect(ApplicationMenuShortcutFormatter.format(.init(
+            cmdChar: "F",
+            modifiers: ApplicationMenuShortcutFormatter.functionModifierMask | ApplicationMenuShortcutFormatter.noCommandModifierMask
+        )) == "🌐F")
+        #expect(ApplicationMenuShortcutFormatter.format(.init(
+            cmdChar: "F",
+            modifiers: ApplicationMenuShortcutFormatter.functionModifierMask | ApplicationMenuShortcutFormatter.controlModifierMask | ApplicationMenuShortcutFormatter.noCommandModifierMask
+        )) == "🌐⌃F")
+        #expect(ApplicationMenuShortcutFormatter.format(.init(
+            modifiers: ApplicationMenuShortcutFormatter.functionModifierMask | ApplicationMenuShortcutFormatter.controlModifierMask | ApplicationMenuShortcutFormatter.shiftModifierMask | ApplicationMenuShortcutFormatter.noCommandModifierMask,
+            virtualKey: kVK_LeftArrow
+        )) == "🌐⌃⇧←")
         // Empty / nil shortcut yields nil.
         #expect(ApplicationMenuShortcutFormatter.format(nil) == nil)
         #expect(ApplicationMenuShortcutFormatter.format(.init(cmdChar: "", modifiers: 8, virtualKey: 0, glyph: 0)) == nil)
+    }
+
+    @Test("Extracts tab-delimited shortcuts from Electron/custom menu titles without breaking non-shortcut tabs")
+    func parsesTabEmbeddedShortcutsInMenuTitles() {
+        #expect(ApplicationMenuTitleParser.parse("强制重新加载\t⌘⇧R") == .init(title: "强制重新加载", embeddedShortcut: "⇧⌘R"))
+        #expect(ApplicationMenuTitleParser.parse("设置\t⌘,") == .init(title: "设置", embeddedShortcut: "⌘,"))
+        #expect(ApplicationMenuTitleParser.parse("重置尺寸\t⌘0") == .init(title: "重置尺寸", embeddedShortcut: "⌘0"))
+        #expect(ApplicationMenuTitleParser.parse("放大\t⌘=, ⌘⇧+, ⌘Numpad +") == .init(title: "放大", embeddedShortcut: "⌘="))
+        #expect(ApplicationMenuTitleParser.parse("缩小\t⌘-, ⌘Numpad -") == .init(title: "缩小", embeddedShortcut: "⌘-"))
+        #expect(ApplicationMenuTitleParser.parse("打开工作树面板\t⌘J") == .init(title: "打开工作树面板", embeddedShortcut: "⌘J"))
+        #expect(ApplicationMenuTitleParser.parse("Save\tCmd+Shift+S") == .init(title: "Save", embeddedShortcut: "⇧⌘S"))
+        #expect(ApplicationMenuTitleParser.parse("Toggle\tCtrl+Alt+I") == .init(title: "Toggle", embeddedShortcut: "⌃⌥I"))
+        #expect(ApplicationMenuTitleParser.parse("Item\t12 MB") == .init(title: "Item 12 MB", embeddedShortcut: nil))
+        #expect(ApplicationMenuTitleParser.parse("普通标题") == .init(title: "普通标题", embeddedShortcut: nil))
+
+        // Tree flattener uses embedded shortcut when AX shortcut is absent, and prefers AX shortcut when both exist.
+        let tree = [
+            ApplicationMenuNode(
+                id: "view",
+                title: "查看",
+                role: kAXMenuBarItemRole as String,
+                children: [
+                    ApplicationMenuNode(id: "force-reload", title: "强制重新加载\t⌘⇧R"),
+                    ApplicationMenuNode(id: "zoom-in", title: "放大\t⌘=, ⌘⇧+, ⌘Numpad +"),
+                    ApplicationMenuNode(
+                        id: "ax-preferred",
+                        title: "开发者工具\t⌘⇧I",
+                        shortcut: ApplicationMenuShortcutSpec(
+                            cmdChar: "I",
+                            modifiers: ApplicationMenuShortcutFormatter.optionModifierMask
+                        )
+                    ),
+                ]
+            ),
+        ]
+        let flattened = ApplicationMenuTreeFlattener.flatten(
+            topLevelMenus: tree,
+            applicationName: "Orca",
+            applicationPath: "/Applications/Orca.app"
+        )
+        #expect(flattened.entries.map(\.title) == ["强制重新加载", "放大", "开发者工具"])
+        #expect(flattened.entries.map(\.shortcut) == ["⇧⌘R", "⌘=", "⌥⌘I"])
     }
 
     @Test("Ranks Chinese, English, Pinyin, initials, and breadcrumb path queries accurately")

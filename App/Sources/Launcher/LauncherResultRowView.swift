@@ -163,33 +163,41 @@ struct ResultRow: View {
     var body: some View {
         HStack(spacing: 12) {
             icon.frame(width: LauncherLayout.rowIconSize, height: LauncherLayout.rowIconSize)
-            Text(isQuicklinkResult || isMenuSearchResult || keyword == nil || result.target.kind == "snippet" ? result.title : result.title.components(separatedBy: "：").first ?? result.title)
-                .font(.system(size: 14)).lineLimit(1)
-                .truncationMode((result.source == .file || result.target.kind == "window-room") ? .middle : .tail)
-                .foregroundStyle(ThemeColor.kText)
-                .layoutPriority(1)
-            if let keyword, result.target.kind != "quicklink-expanded" {
-                LauncherKeyCapTag(text: keyword)
+            HStack(alignment: keyword == nil ? .firstTextBaseline : .center, spacing: 8) {
+                Text(isQuicklinkResult || isMenuSearchResult || keyword == nil || result.target.kind == "snippet" ? result.title : result.title.components(separatedBy: "：").first ?? result.title)
+                    .font(.system(size: 14)).lineLimit(1)
+                    .truncationMode((result.source == .file || result.target.kind == "window-room") ? .middle : .tail)
+                    .foregroundStyle(ThemeColor.kText)
+                    .layoutPriority(1)
+                if let keyword, result.target.kind != "quicklink-expanded" {
+                    LauncherKeyCapTag(text: keyword)
+                        .fixedSize()
+                }
+                if (isQuicklinkResult || isMenuSearchResult), !result.subtitle.isEmpty {
+                    Text(result.subtitle)
+                        .font(.system(size: 12))
+                        .foregroundStyle(ThemeColor.kTextSubtle)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                        .help(result.subtitle)
+                }
             }
-            if (isQuicklinkResult || isMenuSearchResult), !result.subtitle.isEmpty {
-                Text(result.subtitle)
-                    .font(.system(size: 12))
-                    .foregroundStyle(ThemeColor.kTextSubtle)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-                    .help(result.subtitle)
-            }
+            .layoutPriority(1)
             Spacer(minLength: 12)
-            if let shortcutBadge, !shortcutBadge.isEmpty {
-                LauncherActionKeyCap(value: shortcutBadge)
+            HStack(spacing: 8) {
+                if let shortcutBadge, !shortcutBadge.isEmpty {
+                    LauncherActionKeyCap(value: shortcutBadge)
+                        .fixedSize()
+                }
+                CappedWidthLayout(maxWidth: 160) {
+                    Text(typeLabel)
+                        .font(.system(size: 12))
+                        .foregroundStyle(ThemeColor.kTextSubtlest)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                }
             }
-            Text(typeLabel)
-                .font(.system(size: 12))
-                .foregroundStyle(ThemeColor.kTextSubtlest)
-                .lineLimit(1)
-                .truncationMode(.tail)
-                .frame(maxWidth: 160, alignment: .trailing)
-                .layoutPriority(2)
+            .layoutPriority(2)
         }
         .padding(.horizontal, LauncherLayout.rowHorizontalPadding)
         .frame(height: LauncherLayout.rowHeight)
@@ -360,6 +368,27 @@ struct ResultRow: View {
         } else {
             LauncherFunctionIcon(kind: fallback)
         }
+    }
+}
+
+/// Caps a single child's width to `maxWidth` without expanding shorter content to fill `maxWidth`.
+private struct CappedWidthLayout: Layout {
+    let maxWidth: CGFloat
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        guard let subview = subviews.first else { return .zero }
+        let cappedWidth = proposal.width.map { min($0, maxWidth) } ?? maxWidth
+        return subview.sizeThatFits(ProposedViewSize(width: cappedWidth, height: proposal.height))
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        guard let subview = subviews.first else { return }
+        let cappedWidth = min(bounds.width, maxWidth)
+        subview.place(
+            at: CGPoint(x: bounds.maxX, y: bounds.midY),
+            anchor: .trailing,
+            proposal: ProposedViewSize(width: cappedWidth, height: bounds.height)
+        )
     }
 }
 

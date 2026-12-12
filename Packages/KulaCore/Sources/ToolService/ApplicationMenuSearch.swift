@@ -64,12 +64,14 @@ public enum ApplicationMenuShortcutFormatter {
     public static let optionModifierMask = 1 << 1      // kMenuOptionModifier
     public static let controlModifierMask = 1 << 2     // kMenuControlModifier
     public static let noCommandModifierMask = 1 << 3   // kMenuNoCommandModifier
+    public static let functionModifierMask = 1 << 4    // macOS Globe/Fn modifier in AXMenuItemCmdModifiers
 
     public static func format(_ spec: ApplicationMenuShortcutSpec?) -> String? {
         guard let spec else { return nil }
         guard let key = resolveKey(spec) else { return nil }
         let mask = spec.modifiers ?? 0
         var prefix = ""
+        if (mask & functionModifierMask) != 0 { prefix.append("🌐") }
         if (mask & controlModifierMask) != 0 { prefix.append("⌃") }
         if (mask & optionModifierMask) != 0 { prefix.append("⌥") }
         if (mask & shiftModifierMask) != 0 { prefix.append("⇧") }
@@ -179,6 +181,199 @@ public enum ApplicationMenuShortcutFormatter {
     }
 }
 
+/// Extracts tab-delimited shortcut suffixes embedded inside `AXTitle` by Electron/custom apps
+/// (e.g. `"强制重新加载\t⌘⇧R"`, `"设置\t⌘,"`, `"放大\t⌘=, ⌘⇧+, ⌘Numpad +"`).
+public enum ApplicationMenuTitleParser {
+    public struct Parsed: Sendable, Equatable {
+        public let title: String
+        public let embeddedShortcut: String?
+    }
+
+    private struct ParsedShortcut {
+        var hasGlobe = false
+        var hasControl = false
+        var hasOption = false
+        var hasShift = false
+        var hasCommand = false
+        var key: String
+
+        var hasAnyModifier: Bool {
+            hasGlobe || hasControl || hasOption || hasShift || hasCommand
+        }
+
+        var formatted: String {
+            var prefix = ""
+            if hasGlobe { prefix.append("🌐") }
+            if hasControl { prefix.append("⌃") }
+            if hasOption { prefix.append("⌥") }
+            if hasShift { prefix.append("⇧") }
+            if hasCommand { prefix.append("⌘") }
+            return prefix + key
+        }
+    }
+
+    public static func parse(_ rawTitle: String) -> Parsed {
+        let trimmed = rawTitle.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let tabIndex = trimmed.firstIndex(of: "\t") else {
+            return Parsed(title: trimmed, embeddedShortcut: nil)
+        }
+
+        let lhs = trimmed[..<tabIndex].trimmingCharacters(in: .whitespacesAndNewlines)
+        let rhs = trimmed[trimmed.index(after: tabIndex)...].trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !lhs.isEmpty else {
+            let collapsed = trimmed.replacingOccurrences(of: "\t", with: " ")
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            return Parsed(title: collapsed, embeddedShortcut: nil)
+        }
+        guard !rhs.isEmpty else {
+            return Parsed(title: lhs, embeddedShortcut: nil)
+        }
+
+        if let shortcut = parseEmbeddedShortcutList(rhs) {
+            return Parsed(title: lhs, embeddedShortcut: shortcut)
+        }
+
+        let cleanedRHS = rhs.replacingOccurrences(of: "\t", with: " ")
+        return Parsed(title: "\(lhs) \(cleanedRHS)", embeddedShortcut: nil)
+    }
+
+    private static func parseEmbeddedShortcutList(_ raw: String) -> String? {
+        if let single = parseSingleShortcut(raw) {
+            return single.formatted
+        }
+        guard raw.contains(", ") else { return nil }
+        let segments = raw.components(separatedBy: ", ")
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+        guard segments.count >= 2 else { return nil }
+        var parsed: [ParsedShortcut] = []
+        for segment in segments {
+            guard let item = parseSingleShortcut(segment) else { return nil }
+            parsed.append(item)
+        }
+        return parsed.first?.formatted
+    }
+
+    private static func parseSingleShortcut(_ raw: String) -> ParsedShortcut? {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+
+        // Symbol-prefixed shortcuts: e.g. "⌘⇧R", "⌘,", "⌘=", "⌘Numpad +", "🌐⌃F"
+        var index = trimmed.startIndex
+        var parsed = ParsedShortcut(key: "")
+        while index < trimmed.endIndex {
+            let ch = trimmed[index]
+            if ch.isWhitespace {
+                index = trimmed.index(after: index)
+                continue
+            }
+            switch ch {
+            case "🌐": parsed.hasGlobe = true
+            case "⌃": parsed.hasControl = true
+            case "⌥": parsed.hasOption = true
+            case "⇧": parsed.hasShift = true
+            case "⌘": parsed.hasCommand = true
+            default:
+                break
+            }
+            if "🌐⌃⌥⇧⌘".contains(ch) {
+                index = trimmed.index(after: index)
+                continue
+            }
+            break
+        }
+
+        if parsed.hasAnyModifier {
+            let remainder = trimmed[index...].trimmingCharacters(in: .whitespacesAndNewlines)
+            guard let key = normalizeKey(remainder, hasModifier: true) else { return nil }
+            parsed.key = key
+            return parsed
+        }
+
+        // Word/plus-delimited shortcuts: e.g. "Cmd+Shift+R", "Ctrl+Alt+I"
+        if trimmed.contains("+") {
+            let parts = splitPlusSeparatedShortcut(trimmed)
+            guard parts.count >= 2 else { return nil }
+            for modifierPart in parts.dropLast() {
+                switch modifierPart.lowercased() {
+                case "fn", "globe", "🌐": parsed.hasGlobe = true
+                case "ctrl", "control", "⌃": parsed.hasControl = true
+                case "opt", "option", "alt", "⌥": parsed.hasOption = true
+                case "shift", "⇧": parsed.hasShift = true
+                case "cmd", "command", "meta", "super", "⌘": parsed.hasCommand = true
+                default: return nil
+                }
+            }
+            guard parsed.hasAnyModifier,
+                  let key = normalizeKey(parts.last ?? "", hasModifier: true) else {
+                return nil
+            }
+            parsed.key = key
+            return parsed
+        }
+
+        // Unmodified special keys only (e.g. "F12", "Esc", "↩", "⌫")
+        if let key = normalizeKey(trimmed, hasModifier: false) {
+            return ParsedShortcut(key: key)
+        }
+        return nil
+    }
+
+    private static func splitPlusSeparatedShortcut(_ raw: String) -> [String] {
+        // Handle trailing literal "+" key such as "Cmd+Shift++" or "Cmd++".
+        if raw.hasSuffix("++") {
+            let prefix = String(raw.dropLast(2))
+            let head = prefix.split(separator: "+").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+            return head + ["+"]
+        }
+        return raw.split(separator: "+").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+    }
+
+    private static func normalizeKey(_ raw: String, hasModifier: Bool) -> String? {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+
+        let lowered = trimmed.lowercased()
+        switch lowered {
+        case "return", "enter", "↩", "↵", "⏎": return "↩"
+        case "tab", "⇥": return "⇥"
+        case "backtab", "⇤": return "⇤"
+        case "space", "spacebar": return "Space"
+        case "delete", "backspace", "del", "⌫": return "⌫"
+        case "forwarddelete", "forward delete", "⌦": return "⌦"
+        case "esc", "escape", "⎋": return "⎋"
+        case "up", "uparrow", "↑": return "↑"
+        case "down", "downarrow", "↓": return "↓"
+        case "left", "leftarrow", "←": return "←"
+        case "right", "rightarrow", "→": return "→"
+        case "home", "↖": return "↖"
+        case "end", "↘": return "↘"
+        case "pageup", "page up", "pgup", "⇞": return "⇞"
+        case "pagedown", "page down", "pgdn", "⇟": return "⇟"
+        case "plus": return hasModifier ? "+" : nil
+        case "minus": return hasModifier ? "-" : nil
+        default: break
+        }
+
+        if lowered.hasPrefix("f"), let number = Int(lowered.dropFirst()), (1...24).contains(number) {
+            return "F\(number)"
+        }
+
+        guard hasModifier else { return nil }
+
+        if lowered.hasPrefix("numpad ") || lowered.hasPrefix("num ") {
+            let suffix = trimmed.split(separator: " ", maxSplits: 1).last.map(String.init) ?? ""
+            guard !suffix.isEmpty, suffix.count <= 6 else { return nil }
+            return trimmed
+        }
+
+        guard trimmed.count == 1, let scalar = trimmed.unicodeScalars.first, scalar.value >= 0x21, scalar.value < 0x7F else {
+            return nil
+        }
+        return trimmed.uppercased()
+    }
+}
+
 /// Shared filtering rules for live AX menu traversal and pure unit-test trees.
 public enum ApplicationMenuFilter {
     private static let appleMenuTitles: Set<String> = ["apple", "", "\u{F8FF}"]
@@ -187,7 +382,7 @@ public enum ApplicationMenuFilter {
         // English
         "shut down", "restart", "sleep", "lock screen",
         // Simplified & Traditional Chinese
-        "关机", "關機", "重新启动", "重新啟動", "睡眠", "锁定屏幕", "鎖定螢幕",
+        "关机", "關機", "重新启动", "重新啟動", "重启", "重啟", "睡眠", "锁定屏幕", "鎖定螢幕", "锁屏", "鎖屏",
         // Japanese
         "システム終了", "再起動", "スリープ", "画面をロック",
         // Korean
@@ -311,7 +506,8 @@ public enum ApplicationMenuTreeFlattener {
                 visitedNodes += 1
                 guard node.role == (kAXMenuItemRole as String) else { continue }
                 guard node.isEnabled else { continue }
-                let trimmedTitle = node.title.trimmingCharacters(in: .whitespacesAndNewlines)
+                let parsedTitle = ApplicationMenuTitleParser.parse(node.title)
+                let trimmedTitle = parsedTitle.title
                 if node.isSeparator || ApplicationMenuFilter.isSeparator(title: trimmedTitle, subrole: node.subrole) {
                     continue
                 }
@@ -330,7 +526,7 @@ public enum ApplicationMenuTreeFlattener {
                     id: node.id,
                     title: trimmedTitle,
                     path: path,
-                    shortcut: ApplicationMenuShortcutFormatter.format(node.shortcut),
+                    shortcut: ApplicationMenuShortcutFormatter.format(node.shortcut) ?? parsedTitle.embeddedShortcut,
                     applicationName: applicationName,
                     applicationPath: applicationPath,
                     processIdentifier: processIdentifier
@@ -766,7 +962,8 @@ public final class ApplicationMenuSnapshot: @unchecked Sendable {
 
                 let subrole = values[1] as? String
                 let rawTitle = (values[2] as? String) ?? ""
-                let title = rawTitle.trimmingCharacters(in: .whitespacesAndNewlines)
+                let parsedTitle = ApplicationMenuTitleParser.parse(rawTitle)
+                let title = parsedTitle.title
                 if ApplicationMenuFilter.isSeparator(title: title, subrole: subrole) { continue }
 
                 let nestedChildren = (values[8] as? [AXUIElement]) ?? []
@@ -789,7 +986,7 @@ public final class ApplicationMenuSnapshot: @unchecked Sendable {
                     virtualKey: (values[6] as? NSNumber)?.intValue,
                     glyph: (values[7] as? NSNumber)?.intValue
                 )
-                let shortcut = ApplicationMenuShortcutFormatter.format(shortcutSpec)
+                let shortcut = ApplicationMenuShortcutFormatter.format(shortcutSpec) ?? parsedTitle.embeddedShortcut
                 let id = UUID().uuidString
                 entries.append(Entry(
                     id: id,
