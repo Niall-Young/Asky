@@ -1077,8 +1077,7 @@
 "配置备份" = "Configuration Backup";
 "导出配置" = "Export Settings";
 "导入配置" = "Import Settings";
-"导出与导入配置" = "Export & Import Settings";
-"备份外观、快捷键、指令、快速链接、文本片段、窗口布局与模型元数据，不包含钥匙串中的 API Key 与本机权限书签" = "Back up appearance, shortcuts, commands, Quicklinks, Snippets, Rooms, and model metadata. Keychain API keys and local permission bookmarks are excluded";
+"恢复" = "Restore";
 "导出内容不含钥匙串中的 API Key 及本机权限书签" = "Exported files never include Keychain API keys or local permission bookmarks";
 "配置已导出" = "Settings exported";
 "导出配置失败" = "Failed to export settings";

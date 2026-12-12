@@ -1074,11 +1074,10 @@
 "自定义动作 %d 项 · 已启用数据源 %d 项" = "%d acciones personalizadas · %d fuentes activadas";
 "模型配置（不含 API Key）" = "Perfiles de modelo (sin API Keys)";
 "%d 个模型配置元数据，不修改钥匙串中的 API Key" = "%d entradas de metadatos de modelos; las API Keys del llavero no se modifican";
-"配置备份" = "Copia de seguridad de configuración";
+"配置备份" = "Copia de seguridad";
 "导出配置" = "Exportar configuración";
 "导入配置" = "Importar configuración";
-"导出与导入配置" = "Exportar e importar configuración";
-"备份外观、快捷键、指令、快速链接、文本片段、窗口布局与模型元数据，不包含钥匙串中的 API Key 与本机权限书签" = "Haz copia de seguridad de apariencia, atajos, comandos, enlaces rápidos, fragmentos, salas y metadatos de modelos. No incluye API Keys del llavero ni marcadores de permisos locales";
+"恢复" = "Restaurar";
 "导出内容不含钥匙串中的 API Key 及本机权限书签" = "El archivo exportado nunca incluye API Keys del llavero ni marcadores de permisos locales";
 "配置已导出" = "Configuración exportada";
 "导出配置失败" = "Error al exportar la configuración";

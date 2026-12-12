@@ -1074,11 +1074,10 @@
 "自定义动作 %d 项 · 已启用数据源 %d 项" = "%d actions personnalisées · %d sources activées";
 "模型配置（不含 API Key）" = "Profils de modèle (sans clés API)";
 "%d 个模型配置元数据，不修改钥匙串中的 API Key" = "%d profils de modèle (métadonnées) ; les clés API du trousseau ne sont pas modifiées";
-"配置备份" = "Sauvegarde de la configuration";
+"配置备份" = "Sauvegarde des réglages";
 "导出配置" = "Exporter la configuration";
 "导入配置" = "Importer la configuration";
-"导出与导入配置" = "Exporter et importer la configuration";
-"备份外观、快捷键、指令、快速链接、文本片段、窗口布局与模型元数据，不包含钥匙串中的 API Key 与本机权限书签" = "Sauvegardez l'apparence, les raccourcis, les commandes, les liens rapides, les extraits, les espaces et les métadonnées des modèles. Les clés API du trousseau et les signets d'autorisation locaux sont exclus";
+"恢复" = "Restaurer";
 "导出内容不含钥匙串中的 API Key 及本机权限书签" = "Les fichiers exportés n'incluent jamais les clés API du trousseau ni les signets d'autorisation locaux";
 "配置已导出" = "Configuration exportée";
 "导出配置失败" = "Échec de l'exportation de la configuration";

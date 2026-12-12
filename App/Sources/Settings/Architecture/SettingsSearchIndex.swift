@@ -100,7 +100,7 @@ enum SettingsSearchIndex {
                 title: loc("配置备份"),
                 breadcrumb: generalCrumb,
                 iconAsset: SettingsTab.general.iconAsset,
-                keywords: ["导出配置", "导入配置", "备份", "恢复", "迁移", "JSON", "export", "import", "backup", "restore"],
+                keywords: [loc("保存"), loc("恢复"), "导出配置", "导入配置", "备份", "恢复", "迁移", "JSON", "export", "import", "backup", "restore"],
                 destination: .tab(.general, highlightID: "general-backup")
             ),
         ]

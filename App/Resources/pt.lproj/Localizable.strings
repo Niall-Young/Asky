@@ -1077,8 +1077,7 @@
 "配置备份" = "Backup de configuração";
 "导出配置" = "Exportar configurações";
 "导入配置" = "Importar configurações";
-"导出与导入配置" = "Exportar e importar configurações";
-"备份外观、快捷键、指令、快速链接、文本片段、窗口布局与模型元数据，不包含钥匙串中的 API Key 与本机权限书签" = "Faça backup de aparência, atalhos, comandos, links rápidos, trechos, salas e metadados de modelos. As API Keys do Chaves e favoritos de permissão locais são excluídos";
+"恢复" = "Restaurar";
 "导出内容不含钥匙串中的 API Key 及本机权限书签" = "O arquivo exportado nunca inclui API Keys do Chaves nem favoritos de permissão locais";
 "配置已导出" = "Configurações exportadas";
 "导出配置失败" = "Falha ao exportar configurações";

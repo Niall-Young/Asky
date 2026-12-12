@@ -95,23 +95,18 @@ struct GeneralSettingsView: View {
                     .settingsHighlightTarget("general-language", router: app.settingsRouter)
                 }
 
-                Section(NSLocalizedString("配置备份", comment: "")) {
-                    LabeledContent {
+                Section {
+                    LabeledContent(NSLocalizedString("配置备份", comment: "")) {
                         HStack(spacing: 8) {
-                            SettingsButton(NSLocalizedString("导出配置", comment: "")) {
+                            SettingsButton(NSLocalizedString("保存", comment: ""), systemImage: "arrow.down.to.line") {
                                 exportConfiguration()
                             }
                             .accessibilityIdentifier("general-export-configuration")
-                            SettingsButton(NSLocalizedString("导入配置", comment: "")) {
+                            SettingsButton(NSLocalizedString("恢复", comment: ""), systemImage: "folder") {
                                 beginImportConfiguration()
                             }
                             .accessibilityIdentifier("general-import-configuration")
                         }
-                    } label: {
-                        SettingsRowLabel(
-                            title: NSLocalizedString("导出与导入配置", comment: ""),
-                            subtitle: NSLocalizedString("备份外观、快捷键、指令、快速链接、文本片段、窗口布局与模型元数据，不包含钥匙串中的 API Key 与本机权限书签", comment: "")
-                        )
                     }
                     .settingsHighlightTarget("general-backup", router: app.settingsRouter)
                 }
