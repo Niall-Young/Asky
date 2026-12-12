@@ -236,9 +236,9 @@
 "Asky 应用授权卡片，拖到系统设置的应用列表" = "Cartão de permissão do Asky, arraste para a lista de aplicativos dos Ajustes do Sistema";
 "去授权" = "Conceder Acesso";
 "重新授权" = "Conceder Acesso Novamente";
-"先删除旧条目，再拖入卡片并开启。" = "Remova a entrada antiga, depois arraste o cartão e ative o acesso.";
-"将卡片拖入系统设置，开启 Asky 开关。" = "Arraste o cartão para os Ajustes do Sistema e ative o Asky.";
-"拖拽授权" = "Arraste para conceder acesso";
+"先移除旧的 Asky，再拖入列表并开启。" = "Remova a entrada antiga, arraste o cartão para a lista e ative o Asky.";
+"拖入权限列表并开启。" = "Arraste o cartão para a lista e ative o Asky.";
+"在列表中开启 Asky。" = "Ative o Asky na lista.";
 "关于 Asky" = "Sobre o Asky";
 "当前版本 %@" = "Versão atual %@";
 "开源项目" = "Código Aberto";
@@ -281,7 +281,8 @@
 "打开应用程序文件夹" = "Abrir Pasta Aplicativos";
 
 "正在准备授权…" = "Preparando acesso…";
-"将卡片拖入系统设置，然后重新启动 Asky 使屏幕录制生效。" = "Arraste o cartão para os Ajustes do Sistema e reinicie o Asky para que a gravação de tela entre em vigor.";
+"拖入列表并开启，然后重启 Asky。" = "Arraste o cartão para a lista, ative o Asky e reinicie o app.";
+"开启 Asky 后，重新启动应用。" = "Ative o Asky e reinicie o app.";
 "仍未生效，请再拖一次。" = "Ainda não está ativo. Arraste o cartão novamente.";
 
 "插件" = "Plugins";

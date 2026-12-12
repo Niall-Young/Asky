@@ -1408,7 +1408,8 @@ enum SettingsRegression {
     private static func assertNativeCardDrag(parent: NSWindow) async throws {
         var started = 0
         var accepted: [Bool] = []
-        let card = PermissionCardHostingView(rootView: PermissionAppCard(colorScheme: .light, reduceTransparency: false),
+        let card = PermissionCardHostingView(rootView: PermissionAppCard(colorScheme: .light, reduceTransparency: false,
+            instruction: L10n.text("拖入权限列表并开启。")),
             onStarted: { started += 1 }, onEnded: { accepted.append($0) })
         card.frame = NSRect(x: 12, y: 12, width: 320, height: 80)
         guard card.acceptsFirstMouse(for: nil), !card.mouseDownCanMoveWindow else {
@@ -1535,7 +1536,7 @@ enum SettingsRegression {
         guard let panel = controller.window, panel.isVisible, panel.isMovableByWindowBackground else {
             fatalError("waiting for Settings must leave a usable panel")
         }
-        guard panel.frame.width == 360, panel.frame.height > 96 else {
+        guard panel.frame.width == 400, panel.frame.height > PermissionCardLayout.dockedHeight else {
             fatalError("waiting for Settings should use the standalone layout")
         }
         for display in [screen] + NSScreen.screens.filter({ $0 != screen }) {
@@ -1544,7 +1545,8 @@ enum SettingsRegression {
             settingsFrame = frame
             try await Task.sleep(for: .milliseconds(500))
             guard !panel.isMovableByWindowBackground,
-                  panel.frame == CGRect(x: frame.minX + 232, y: frame.maxY - 100, width: 508, height: 96) else {
+                  panel.frame.minX == frame.minX + 232, panel.frame.maxX == frame.maxX,
+                  panel.frame.maxY == frame.maxY, panel.frame.height == 108 else {
                 fatalError("authorization did not dock over the detail header: \(panel.frame), \(frame)")
             }
             try assertDockedCard(panel)
@@ -1552,13 +1554,14 @@ enum SettingsRegression {
             settingsFrame = moved
             try await Task.sleep(for: .milliseconds(300))
             guard visible.contains(panel.frame), panel.frame.minX == moved.minX + 232,
-                  panel.frame.maxX == moved.maxX, panel.frame.maxY == moved.maxY - 4 else {
+                  panel.frame.maxX == moved.maxX, panel.frame.maxY == moved.maxY else {
                 fatalError("authorization did not follow a moved and resized pane")
             }
+            try assertDockedCard(panel)
         }
         settingsFrame = nil
         try await Task.sleep(for: .milliseconds(650))
-        guard panel.isMovableByWindowBackground, panel.frame.width == 360 else {
+        guard panel.isMovableByWindowBackground, panel.frame.width == 400 else {
             fatalError("the panel did not return to its standalone layout")
         }
     }
@@ -1569,13 +1572,15 @@ enum SettingsRegression {
             return view.subviews.lazy.compactMap(findCard).first
         }
         guard let content = panel.contentView, let card = findCard(content),
-              card.bounds.size == CGSize(width: 188, height: 72),
+              card.bounds.size == CGSize(width: panel.frame.width - 16, height: 60),
               card.cardSnapshot()?.size == card.bounds.size,
               card.acceptsFirstMouse(for: nil), !card.mouseDownCanMoveWindow else {
             fatalError("the docked drag target or its preview is missing")
         }
-        let center = card.convert(NSPoint(x: card.bounds.midX, y: card.bounds.midY), to: content.superview)
-        guard content.hitTest(center) === card else { fatalError("the docked card cannot receive drags") }
+        for x in [CGFloat(14), card.bounds.midX, card.bounds.maxX - 14] {
+            let point = card.convert(NSPoint(x: x, y: card.bounds.midY), to: content.superview)
+            guard content.hitTest(point) === card else { fatalError("the whole card must receive drags") }
+        }
         let frame = panel.frame
         card.beginCardDrag()
         guard card.alphaValue == 0 else { fatalError("the source card must hide during a drag") }
@@ -1585,8 +1590,8 @@ enum SettingsRegression {
 
     private static func assertAuthorizationSurface(_ panel: NSPanel, appearance: String) throws {
         guard let surface = panel.contentView,
-              panel.frame.width >= 420, panel.frame.height == 96, panel.hasShadow,
-              surface.layer?.cornerRadius == 24, surface.layer?.masksToBounds == true else {
+              panel.frame.width >= 420, panel.frame.height == 108, panel.hasShadow,
+              surface.layer?.cornerRadius == 16, surface.layer?.masksToBounds == true else {
             fatalError("authorization window must fit its clipped glass with no transparent padding")
         }
         if #available(macOS 26, *), WindowSurface.usesNativeGlass {

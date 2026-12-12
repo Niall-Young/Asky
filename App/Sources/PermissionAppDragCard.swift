@@ -7,7 +7,7 @@ import ToolService
 struct PermissionAppDragCard: NSViewRepresentable {
     let onStarted: () -> Void
     let onEnded: (Bool) -> Void
-    var compact = false
+    let instruction: String
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
@@ -22,7 +22,7 @@ struct PermissionAppDragCard: NSViewRepresentable {
     }
 
     private var card: PermissionAppCard {
-        PermissionAppCard(colorScheme: colorScheme, reduceTransparency: reduceTransparency, compact: compact)
+        PermissionAppCard(colorScheme: colorScheme, reduceTransparency: reduceTransparency, instruction: instruction)
     }
 }
 
@@ -50,7 +50,7 @@ final class PermissionCardHostingView: NSView, NSDraggingSource {
     @MainActor required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
     override var intrinsicContentSize: NSSize {
-        rootView.compact ? PermissionAppCard.dockedSize : NSSize(width: 320, height: 80)
+        NSSize(width: NSView.noIntrinsicMetric, height: PermissionCardLayout.cardHeight)
     }
     override var mouseDownCanMoveWindow: Bool { false }
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
@@ -111,36 +111,48 @@ final class PermissionCardHostingView: NSView, NSDraggingSource {
     }
 }
 
+enum PermissionCardLayout {
+    static let radius: CGFloat = 16
+    static let inset: CGFloat = 8
+    static let headerHeight: CGFloat = 28
+    static let spacing: CGFloat = 4
+    static let cardHeight: CGFloat = 60
+    static let dockedHeight = headerHeight + spacing + cardHeight + 2 * inset
+}
+
 struct PermissionAppCard: View {
-    static let dockedSize = CGSize(width: 188, height: 72)
     let colorScheme: ColorScheme
     let reduceTransparency: Bool
-    var compact = false
+    let instruction: String
 
     var body: some View {
-        HStack(spacing: compact ? 8 : 12) {
-            Image(nsImage: SystemPermissions.appIcon).resizable().frame(width: compact ? 40 : 48, height: compact ? 40 : 48)
+        let shape = RoundedRectangle(cornerRadius: PermissionCardLayout.radius - PermissionCardLayout.inset,
+                                     style: .continuous)
+        HStack(spacing: 10) {
+            Image(nsImage: SystemPermissions.appIcon)
+                .resizable().frame(width: 44, height: 44)
                 .accessibilityHidden(true)
-            let appName = Text("Asky.app").font(.system(size: 16, weight: .regular))
-            ViewThatFits(in: .horizontal) {
-                VStack(alignment: .leading, spacing: 5) {
-                    appName
-                    Text(NSLocalizedString("拖拽授权", comment: ""))
-                        .font(.system(size: 13)).foregroundStyle(ThemeColor.kTextSubtle)
-                }
-                .fixedSize()
-                appName
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Asky.app").font(.system(size: 15, weight: .medium))
+                Text(instruction)
+                    .font(.system(size: 13))
+                    .foregroundStyle(ThemeColor.kTextSubtle)
+                    .fixedSize(horizontal: false, vertical: true)
             }
             Spacer(minLength: 0)
-            Image(mingCute: "hand.draw").foregroundStyle(ThemeColor.kIconSubtle)
+            Image(mingCute: "hand.draw", size: 18)
+                .foregroundStyle(ThemeColor.kIconSubtle)
+                .accessibilityHidden(true)
         }
-        .padding(compact ? 12 : 16)
+        .padding(.leading, 10)
+        .padding(.trailing, 16)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .foregroundStyle(ThemeColor.kText)
-        .nativeGlassBackground(in: RoundedRectangle(cornerRadius: 16, style: .continuous), forceOpaque: reduceTransparency)
-        .contentShape(RoundedRectangle(cornerRadius: 16))
+        .nativeGlassBackground(in: shape, forceOpaque: reduceTransparency)
+        .contentShape(shape)
         .accessibilityElement(children: .combine)
         .accessibilityLabel(NSLocalizedString("Asky 应用授权卡片，拖到系统设置的应用列表", comment: ""))
+        .accessibilityHint(instruction)
         .environment(\.colorScheme, colorScheme)
     }
 }

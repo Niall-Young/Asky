@@ -65,7 +65,7 @@ brew install --cask niall-young/asky/asky
 启动后 Asky 常驻菜单栏，可按需在“设置”中完成基础配置：
 
 1. 通过菜单栏图标或全局快捷键打开快速搜索、剪贴板历史与 AI 助手。
-2. 自动粘贴、窗口搜索、应用菜单搜索和窗口分屏需要辅助功能权限。在“设置 › 系统权限”中点击“去授权”，将 Asky 卡片从系统设置右侧顶部的横条向下拖入权限列表。
+2. 自动粘贴、窗口搜索、应用菜单搜索和窗口分屏需要辅助功能权限。在“设置 › 系统权限”中点击“去授权”。将系统设置右侧顶部的 **Asky.app** 长卡片拖入下方的权限列表，打开 Asky 开关。
 3. 在“设置 › 快捷键”中确认或录制全局快捷键（支持组合键，或双击 `⌃` / `⌥` / `⇧` / `⌘`）。
 4. 需要使用 AI 时，在“设置 › 智能 › 模型配置”填写 API Key，或配置兼容 OpenAI 的 Base URL 与模型名。
 
@@ -203,7 +203,7 @@ Or download the DMG from [Releases](https://github.com/Niall-Young/Asky/releases
 Once launched, Asky stays in the menu bar. Finish initial setup in Settings as needed:
 
 1. Open Quick Search, Clipboard History, and AI Assistant from the menu bar icon or global shortcuts.
-2. Automatic pasting, window search, application menu search, and window tiling require Accessibility access. Click **Grant Access** in Settings › System Permissions. In System Settings, drag the Asky card from the bar at the top of the right pane into the permissions list below.
+2. Automatic pasting, window search, application menu search, and window tiling require Accessibility access. Click **Grant Access** in Settings › System Permissions. In System Settings, drag the **Asky.app** card at the top of the right pane into the permissions list below and turn on Asky.
 3. Confirm or record global shortcuts in Settings › Shortcuts (key combinations, or double-tapping `⌃` / `⌥` / `⇧` / `⌘`).
 4. To use AI, enter your API key in Settings › Intelligence › Model Configuration, or configure an OpenAI-compatible Base URL and model name.
 
