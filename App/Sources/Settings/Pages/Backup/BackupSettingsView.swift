@@ -313,7 +313,7 @@ private struct BackupToggle: View {
                 .accessibilityHint(Text(detail ?? ""))
                 .accessibilityIdentifier("backup-section-" + section.rawValue)
             HStack(spacing: 8) {
-                SettingsTile(tab: section.tab)
+                BackupTile(asset: section.tab.iconAsset)
                 SettingsRowLabel(title: section.title, subtitle: detail)
                 Spacer(minLength: 0)
             }
@@ -349,7 +349,7 @@ private struct BackupExclusion: View {
 
     var body: some View {
         HStack(spacing: 10) {
-            SettingsTile(asset: asset)
+            BackupTile(asset: asset)
             Text(L10n.text(title))
             Spacer()
             Image(nsImage: MingCute.image("info.circle", size: 15, canvas: 28))
@@ -360,5 +360,36 @@ private struct BackupExclusion: View {
                 .accessibilityLabel(L10n.text(title))
                 .help(L10n.text(detail))
         }
+    }
+}
+
+private struct BackupTile: View {
+    let asset: String
+
+    private var tint: Color {
+        switch asset {
+        case "Settings-data", "Settings-mcp", "Settings-model", "MingCute-chat_2": ToolIconPalette.purple
+        case "Settings-snippets": .brown
+        case "Settings-terminal", "MingCute-lock": .gray
+        case "Settings-windows", "Settings-sources": ToolIconPalette.teal
+        case "Settings-plugins": ToolIconPalette.green
+        case "Settings-systemActions", "Calculator": ToolIconPalette.orange
+        case "Settings-clipboard", "Settings-hotkey": ToolIconPalette.indigo
+        case "MingCute-layers": ToolIconPalette.pink
+        case "Settings-advanced", "Settings-about", "Settings-keywords": .gray
+        default: ToolIconPalette.blue
+        }
+    }
+
+    var body: some View {
+        Image(asset)
+            .renderingMode(.template)
+            .resizable()
+            .scaledToFit()
+            .frame(width: 16, height: 16)
+            .foregroundStyle(.white)
+            .frame(width: 20, height: 20)
+            .background(tint.gradient, in: RoundedRectangle(cornerRadius: 5, style: .continuous))
+            .accessibilityHidden(true)
     }
 }

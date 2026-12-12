@@ -120,7 +120,7 @@ struct SettingsSidebar: View {
                     router.selectTab(tab)
                 } label: {
                     HStack(spacing: 9) {
-                        SettingsTile(tab: tab)
+                        sidebarIcon(tab.iconAsset, size: 16)
                         Text(tab.title)
                             .lineLimit(2)
                             .fixedSize(horizontal: false, vertical: true)
@@ -155,6 +155,15 @@ struct SettingsSidebar: View {
         }
     }
 
+    private func sidebarIcon(_ asset: String, size: CGFloat) -> some View {
+        Image(asset)
+            .renderingMode(.template)
+            .resizable()
+            .scaledToFit()
+            .frame(width: size, height: size)
+            .accessibilityHidden(true)
+    }
+
     private func openResult(_ item: SettingsSearchItem) {
         searchFocused = false
         router.searchQuery = ""
@@ -180,7 +189,8 @@ struct SettingsSidebar: View {
                         openResult(item)
                     } label: {
                         HStack(alignment: .center, spacing: 9) {
-                            SettingsTile(asset: item.iconAsset)
+                            sidebarIcon(item.iconAsset, size: 15)
+                                .foregroundStyle(ThemeColor.kIconSubtle)
                             VStack(alignment: .leading, spacing: 1) {
                                 Text(item.title)
                                     .font(.system(size: 13.5))
@@ -216,40 +226,5 @@ struct SettingsSidebar: View {
             }
             .padding(.top, 4)
         }
-    }
-}
-
-/// The same glyph identifies a page in navigation, search and backup selection.
-struct SettingsTile: View {
-    let asset: String
-
-    init(asset: String) { self.asset = asset }
-    init(tab: SettingsTab) { asset = tab.iconAsset }
-
-    private var tint: Color {
-        switch asset {
-        case "Settings-data", "Settings-mcp", "Settings-model", "MingCute-chat_2": ToolIconPalette.purple
-        case "Settings-snippets": .brown
-        case "Settings-terminal", "MingCute-lock": .gray
-        case "Settings-windows", "Settings-sources": ToolIconPalette.teal
-        case "Settings-plugins": ToolIconPalette.green
-        case "Settings-systemActions", "Calculator": ToolIconPalette.orange
-        case "Settings-clipboard", "Settings-hotkey": ToolIconPalette.indigo
-        case "MingCute-layers": ToolIconPalette.pink
-        case "Settings-advanced", "Settings-about", "Settings-keywords": .gray
-        default: ToolIconPalette.blue
-        }
-    }
-
-    var body: some View {
-        Image(asset)
-            .renderingMode(.template)
-            .resizable()
-            .scaledToFit()
-            .frame(width: 16, height: 16)
-            .foregroundStyle(.white)
-            .frame(width: 20, height: 20)
-            .background(tint.gradient, in: RoundedRectangle(cornerRadius: 5, style: .continuous))
-            .accessibilityHidden(true)
     }
 }
