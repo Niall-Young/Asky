@@ -6,10 +6,10 @@ import Theme
 struct LocalAIProviderRow: View {
     let app: AppModel
     let provider: LocalAIProvider
+    @Binding var result: LocalAICatalog?
     @State private var installed = false
-    @State private var result: LocalAICatalog?
     @State private var busy = false
-    @State private var error: String?
+    @State private var connectionError: String?
     @State private var refresh = 0
     @State private var addOnConnect = false
 
@@ -17,15 +17,30 @@ struct LocalAIProviderRow: View {
         app.modelProfileCatalog.profiles.filter { $0.configuration.localProvider == provider }
     }
 
+    private var error: String? {
+        guard let result else { return connectionError }
+        let ids = Set(result.models.map(\.id))
+        return saved.contains { !ids.contains($0.configuration.modelName) }
+            ? NSLocalizedString("部分模型不可用，请重新选择", comment: "") : nil
+    }
+
     var body: some View {
         HStack(spacing: SettingsMetrics.rowSpacing) {
             VStack(alignment: .leading, spacing: SettingsMetrics.subtitleSpacing) {
-                Text(provider.title)
+                HStack(spacing: 8) {
+                    Text(provider.title)
+                    if let result, !saved.isEmpty, error == nil {
+                        let status = [NSLocalizedString("已连接", comment: ""), result.plan]
+                            .compactMap { $0 }.joined(separator: " · ")
+                        Circle()
+                            .fill(ThemeColor.kTextPositive)
+                            .frame(width: 7, height: 7)
+                            .accessibilityLabel(status)
+                            .help(status)
+                    }
+                }
                 if let error {
                     Text(error).foregroundStyle(ThemeColor.kTextNegative).font(.callout)
-                } else if let result, !saved.isEmpty {
-                    Text([NSLocalizedString("已连接", comment: ""), result.plan].compactMap { $0 }.joined(separator: " · "))
-                        .foregroundStyle(ThemeColor.kTextSubtle).font(.callout)
                 }
             }
             Spacer()
@@ -59,9 +74,12 @@ struct LocalAIProviderRow: View {
             installed = LocalAICatalog.installed(provider)
             let connecting = addOnConnect && saved.isEmpty
             addOnConnect = false
-            guard installed, !saved.isEmpty || connecting else { return }
+            connectionError = nil
+            guard installed, !saved.isEmpty || connecting else {
+                result = nil
+                return
+            }
             busy = true
-            error = nil
             defer { busy = false }
             do {
                 let catalog = try await LocalAICatalog.connect(provider)
@@ -69,16 +87,11 @@ struct LocalAIProviderRow: View {
                 result = catalog
                 if connecting, let first = catalog.models.first {
                     add(first)
-                } else if !saved.isEmpty {
-                    let ids = Set(catalog.models.map(\.id))
-                    if saved.contains(where: { !ids.contains($0.configuration.modelName) }) {
-                        error = NSLocalizedString("部分模型不可用，请重新选择", comment: "")
-                    }
                 }
             } catch {
                 guard !Task.isCancelled else { return }
                 result = nil
-                self.error = (error as? LocalAIError ?? .unavailable).localizedDescription
+                connectionError = (error as? LocalAIError ?? .unavailable).localizedDescription
             }
         }
     }

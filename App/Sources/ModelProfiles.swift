@@ -47,6 +47,41 @@ struct ModelProfileCatalog: Hashable, Codable, Sendable {
         guard let activeID else { return nil }
         return profiles.first { $0.id == activeID }
     }
+
+    func modelNames(for profile: ModelProfile, localModels: [LocalAIModel]) -> [String] {
+        guard let provider = profile.configuration.localProvider else {
+            return ModelProviderPreset.find(profile.resolvedProviderID)?.models ?? []
+        }
+        let taken = Set(profiles.filter { $0.id != profile.id && $0.configuration.localProvider == provider }
+            .map(\.configuration.modelName))
+        let current = profile.configuration.modelName
+        let names = localModels.map(\.id).filter { !taken.contains($0) }
+        // Keep showing the saved model even if a CLI refresh no longer returns it.
+        return names.contains(current) ? names : [current] + names
+    }
+
+    /// Switch in place so quick actions and Keychain references keep their profile ID.
+    mutating func switchModel(in profile: ModelProfile, to name: String, localModels: [LocalAIModel]) -> ModelProfile? {
+        let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty, let index = profiles.firstIndex(where: { $0.id == profile.id }),
+              profiles[index].matchesModel(of: profile) else { return nil }
+        var updated = profiles[index]
+        if name != updated.configuration.modelName {
+            let choices = modelNames(for: updated, localModels: localModels)
+            guard choices.isEmpty || choices.contains(name) else { return nil }
+            if let provider = updated.configuration.localProvider {
+                guard let model = localModels.first(where: { $0.id == name }) else { return nil }
+                updated = .local(provider, model: model, existing: updated)
+            } else {
+                updated.configuration.modelName = name
+                updated.configuration.capabilities = .init()
+                updated.configuration.reasoningEffort = updated.configuration.resolvedEffort(updated.configuration.reasoningEffort)
+            }
+            profiles[index] = updated
+        }
+        activeID = updated.id
+        return updated
+    }
 }
 
 extension ModelConfiguration {
@@ -65,6 +100,13 @@ extension ModelConfiguration {
 }
 
 extension ModelProfile {
+    func matchesModel(of other: ModelProfile) -> Bool {
+        id == other.id && provider == other.provider &&
+        configuration.baseURL == other.configuration.baseURL &&
+        configuration.credentialRef == other.configuration.credentialRef &&
+        configuration.modelName == other.configuration.modelName
+    }
+
     static func local(_ provider: LocalAIProvider, model: LocalAIModel, existing: ModelProfile? = nil) -> ModelProfile {
         let id = existing?.id ?? UUID().uuidString
         let capabilities = ModelCapabilities(text: .available, image: model.images ? .available : .unavailable,

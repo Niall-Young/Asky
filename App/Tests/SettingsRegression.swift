@@ -1325,7 +1325,7 @@ enum SettingsRegression {
         let legacyConfig = ModelConfiguration(
             baseURL: URL(string: "https://api.minimax.cn/v1")!,
             modelName: "MiniMax-M4",
-            credentialRef: ModelSettings.keyAccount,
+            credentialRef: "regression-" + UUID().uuidString,
             reasoningEffort: .high
         )
         seedStore.setCodableSetting(ModelSettings.configKey, legacyConfig)
@@ -1360,6 +1360,41 @@ enum SettingsRegression {
               model.modelConfiguration?.modelName == "MiniMax-M4" else {
             fatalError("adding a second profile must preserve active selection")
         }
+
+        // Switching an inactive API row also activates it, retaining its endpoint and credential.
+        var catalog = model.modelProfileCatalog
+        catalog.profiles[1].configuration.capabilities = .init(text: .available, checkedAt: Date())
+        guard catalog.modelNames(for: second, localModels: []) == ModelProviderPreset.find("deepseek")?.models,
+              catalog.switchModel(in: second, to: "unlisted", localModels: []) == nil,
+              let switched = catalog.switchModel(in: second, to: "deepseek-v4-pro", localModels: []),
+              switched.id == secondID, switched.configuration.baseURL == second.configuration.baseURL,
+              switched.configuration.credentialRef == second.configuration.credentialRef,
+              switched.configuration.capabilities == .init(),
+              switched.configuration.reasoningEffort == switched.configuration.resolvedEffort(nil),
+              !switched.matchesModel(of: second),
+              catalog.switchModel(in: second, to: "deepseek-flash", localModels: []) == nil else {
+            fatalError("inline switching must preserve identity, reject stale choices and reset capabilities")
+        }
+        model.modelProfileCatalog = catalog
+        let reloaded = try AppModel(root: root)
+        guard reloaded.modelProfileCatalog.activeID == secondID,
+              reloaded.modelConfiguration == switched.configuration,
+              reloaded.modelProfileCatalog.profiles.count == 2 else {
+            fatalError("inline model selection must persist across launches")
+        }
+        var custom = second
+        custom.configuration.baseURL = URL(string: "https://proxy.example/v1")!
+        var customCatalog = ModelProfileCatalog(profiles: [custom])
+        guard customCatalog.modelNames(for: custom, localModels: []).isEmpty,
+              customCatalog.switchModel(in: custom, to: "  ", localModels: []) == nil,
+              let renamed = customCatalog.switchModel(in: custom, to: "  team/model  ", localModels: []),
+              renamed.configuration.modelName == "team/model",
+              renamed.configuration.baseURL == custom.configuration.baseURL,
+              renamed.configuration.credentialRef == custom.configuration.credentialRef else {
+            fatalError("custom endpoints must allow inline model names without inheriting preset choices")
+        }
+        model.upsertModelProfile(second)
+        model.selectModelProfile(id: first.id)
 
         // 3. Single-selecting the second profile switches modelConfiguration and provider.
         model.selectModelProfile(id: secondID)
