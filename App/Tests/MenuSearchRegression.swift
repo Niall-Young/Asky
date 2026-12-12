@@ -9,7 +9,7 @@ import ToolService
 private enum MenuSearchRegression {
     static func main() {
         let app = NSApplication.shared
-        app.setActivationPolicy(.accessory)
+        app.setActivationPolicy(CommandLine.arguments.contains("--headless") ? .prohibited : .accessory)
         Task { @MainActor in
             do {
                 try await check()
@@ -186,18 +186,13 @@ private enum MenuSearchRegression {
         try require(LauncherResultListView.menuHeader(for: view, after: export) == "显示",
                     "Switching menus must start a new header")
 
-        let cut = MenuItemResultRow.symbol(title: "剪切", path: "编辑", shortcut: "⌘X")
-        try require(cut == "scissors" && MingCute.hasSymbol(cut), "Cut must use the bundled scissors glyph")
-        let positions = ["左侧", "右侧", "顶部", "底部", "左上", "右上", "左下", "右下"].map {
-            MenuItemResultRow.symbol(title: $0, path: "窗口 › 移动与调整大小", shortcut: nil)
-        }
-        try require(Set(positions).count == 8 && positions.allSatisfy { MingCute.hasSymbol($0) },
-                    "Each window position must have a distinct bundled glyph even without a shortcut")
-        try require(MenuItemResultRow.symbol(title: "左上", path: "编辑", shortcut: nil) == "command",
-                    "A direction outside the tiling submenu must not imply window placement")
+        try require(model.menuSearchApplicationPath == fixtureSnapshot.applicationPath,
+                    "Browsing must use the captured app icon even when the running PID has a different bundle")
 
         model.inputText = "dc"
         try require(!model.isMenuSearchBrowsing, "Non-empty query must switch to menu search mode")
+        try require(model.menuSearchApplicationPath == fixtureSnapshot.applicationPath,
+                    "Filtered commands must keep the same app icon as browsing")
         try require(model.results.first?.target.identifier == "export-pdf",
                     "Pinyin initials `dc` must rank 导出为 PDF… first")
         try require(model.results.first?.subtitle == "文件 › 导出",
@@ -236,7 +231,8 @@ private enum MenuSearchRegression {
         try await waitUntil { cancellationFlag.withLock { $0 } }
         try require(model.results.isEmpty && model.filter == .all, "Cancelled capture must not repopulate results")
 
-        // 7. Standalone controller entry & toggle.
+        // 7. Standalone controller entry & toggle. This presents a launcher panel.
+        if CommandLine.arguments.contains("--headless") { return }
         model.menuAccessibilityChecker = { false }
         let controller = LauncherController(model: model)
         controller.showMenuSearch()

@@ -105,7 +105,7 @@
 "应用菜单" = "Menus de l’app";
 "菜单" = "Menu";
 "系统权限" = "Autorisations";
-"搜索 %@ 菜单" = "Rechercher dans les menus de %@";
+"搜索菜单命令" = "Rechercher des commandes de menu";
 "执行菜单项" = "Exécuter l’élément";
 "前往系统权限" = "Ouvrir les autorisations système";
 "需要辅助功能权限以搜索应用菜单" = "L’autorisation Accessibilité est requise pour rechercher dans les menus";

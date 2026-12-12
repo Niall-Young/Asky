@@ -90,98 +90,25 @@ struct ConversionResultRow: View {
     }
 }
 
-struct MenuSectionHeader: View {
-    let title: String
-    let applicationPath: String?
-
-    private var symbol: String {
-        switch title.components(separatedBy: " › ").first?.lowercased() {
-        case "编辑", "編輯", "edit": "pencil"
-        case "文件", "檔案", "file": "folder"
-        case "显示", "顯示方式", "视图", "view": "eye"
-        case "窗口", "視窗", "window": "macwindow"
-        case "书签", "書籤", "bookmarks": "bookmark"
-        case "帮助", "輔助說明", "help": "info.circle"
-        default: "line.2.horizontal"
-        }
-    }
-
-    var body: some View {
-        HStack(spacing: 12) {
-            Group {
-                if let applicationPath, !applicationPath.isEmpty {
-                    LauncherSystemArtwork(request: .file(path: applicationPath), fallback: .menuItems)
-                } else {
-                    Image(mingCute: symbol, size: 16)
-                }
-            }
-            .frame(width: LauncherLayout.rowIconSize, height: LauncherLayout.rowIconSize)
-            .accessibilityHidden(true)
-            Text(title)
-                .font(.system(size: 12, weight: .medium))
-                .lineLimit(1)
-                .truncationMode(.middle)
-                .layoutPriority(1)
-                .help(title)
-            Rectangle().fill(ThemeColor.kBorder).frame(height: 1)
-        }
-        .foregroundStyle(ThemeColor.kTextSubtle)
-        .padding(.horizontal, LauncherLayout.rowHorizontalPadding)
-        .frame(height: LauncherLayout.sectionHeaderHeight)
-        .accessibilityAddTraits(.isHeader)
-    }
-}
-
 struct MenuItemResultRow: View {
+    let applicationPath: String?
     let title: String
     let menuPath: String
     let showsPath: Bool
     let shortcutBadge: String?
     let selected: Bool
 
-    // Prefer standard macOS bindings so localized commands share the same glyph.
-    static func symbol(title: String, path: String, shortcut: String?) -> String {
-        switch shortcut {
-        case "⌘,": return "gearshape"
-        case "⌘Q": return "power"
-        case "⌘Z": return "arrow.uturn.backward"
-        case "⇧⌘Z": return "arrow.uturn.forward"
-        case "⌘X": return "scissors"
-        case "⌘C": return "doc.on.doc"
-        case "⌘V", "⌥⇧⌘V": return "doc.on.clipboard"
-        case "⌘F": return "magnifyingglass"
-        case "⌘N": return "plus"
-        case "⌘O": return "folder"
-        case "⌘W": return "xmark"
-        case "⌃⌘F": return "arrow.up.left.and.arrow.down.right"
-        default: break
-        }
-
-        let name = title.lowercased()
-        if name.hasPrefix("关于") || name.hasPrefix("關於") || name.hasPrefix("about ") { return "info.circle" }
-        if path.hasSuffix("移动与调整大小") || path.hasSuffix("Move & Resize") || path.hasSuffix("移動與調整大小") {
-            let position: WindowTilingCommandID? = switch name {
-            case "左侧", "左側", "left": .leftHalf
-            case "右侧", "右側", "right": .rightHalf
-            case "顶部", "頂部", "top": .topHalf
-            case "底部", "bottom": .bottomHalf
-            case "左上", "top left": .topLeftQuarter
-            case "右上", "top right": .topRightQuarter
-            case "左下", "bottom left": .bottomLeftQuarter
-            case "右下", "bottom right": .bottomRightQuarter
-            default: nil
-            }
-            if let position { return WindowTilingCatalog.command(position).sfSymbol }
-        }
-        return "command"
-    }
-
     var body: some View {
         HStack(spacing: 12) {
-            Image(mingCute: Self.symbol(title: title, path: menuPath, shortcut: shortcutBadge), size: 18)
-                .foregroundStyle(ThemeColor.kTextSubtle)
-                .frame(width: LauncherLayout.rowIconSize, height: LauncherLayout.rowIconSize)
-                .accessibilityHidden(true)
+            Group {
+                if let applicationPath {
+                    LauncherSystemArtwork(request: .file(path: applicationPath), fallback: .menuItems)
+                } else {
+                    LauncherFunctionIcon(kind: .menuItems)
+                }
+            }
+            .frame(width: LauncherLayout.rowIconSize, height: LauncherLayout.rowIconSize)
+            .accessibilityHidden(true)
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Text(title)
                     .font(.system(size: 14))

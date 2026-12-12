@@ -182,10 +182,7 @@ struct LauncherView: View {
             return L10n.format("输入 %@ 的参数", comment: "Quicklink scope placeholder", quicklink.name)
         }
         if model.isMenuSearch {
-            if let appName = model.menuSearchApplicationName {
-                return L10n.format("搜索 %@ 菜单", table: .launcher, comment: "Menu search empty input placeholder with app name", appName)
-            }
-            return L10n.text("搜索应用菜单", comment: "Menu search empty input placeholder")
+            return L10n.text("搜索菜单命令", table: .launcher, comment: "Menu search empty input placeholder")
         }
         return model.isWindowSearch
             ? L10n.text("搜索窗口", comment: "Window search empty input placeholder")
@@ -296,8 +293,6 @@ struct LauncherView: View {
             }
         } else if model.pluginScope != nil {
             LauncherFunctionIcon(kind: .plugin)
-        } else if model.isMenuSearch, let appPath = model.menuSearchApplicationPath {
-            LauncherSystemArtwork(request: .file(path: appPath), fallback: .menuItems)
         } else if model.filter != .all {
             LauncherFunctionIcon(kind: .searchCommand(model.filter.rawValue))
         } else if model.isTerminalScope {

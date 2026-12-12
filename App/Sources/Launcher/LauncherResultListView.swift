@@ -23,12 +23,11 @@ struct LauncherResultListView: View {
 
     private enum Row: Identifiable {
         case header(id: String, title: String)
-        case menuHeader(id: String, title: String, spaced: Bool)
         case result(index: Int, value: SearchResult)
 
         var id: String {
             switch self {
-            case .header(let id, _), .menuHeader(let id, _, _): id
+            case .header(let id, _): id
             case .result(_, let value): value.id
             }
         }
@@ -43,7 +42,7 @@ struct LauncherResultListView: View {
             // Only merge adjacent paths. A submenu can interrupt its parent menu.
             for (index, result) in visible {
                 if let title = Self.menuHeader(for: result, after: previous) {
-                    flattened.append(.menuHeader(id: "menu-section:\(result.id)", title: title, spaced: index > 0))
+                    flattened.append(.header(id: "menu-section:\(result.id)", title: title))
                 }
                 flattened.append(.result(index: index, value: result))
                 previous = result
@@ -75,7 +74,7 @@ struct LauncherResultListView: View {
     var body: some View {
         let rows = self.rows
         let topPadding: CGFloat = switch rows.first {
-        case .header, .menuHeader: 0
+        case .header: 0
         default: LauncherLayout.listTopPadding
         }
         ScrollViewReader { proxy in
@@ -83,12 +82,11 @@ struct LauncherResultListView: View {
                 LazyVStack(spacing: 0) {
                     ForEach(rows) { row in
                         switch row {
-                        case .menuHeader(_, let title, let spaced):
-                            let appMenu = model.menuSnapshot?.applicationName
-                            MenuSectionHeader(title: title, applicationPath: title == appMenu ? model.menuSnapshot?.applicationPath : nil)
-                                .padding(.top, spaced ? 8 : 4)
-                        case .header(_, let source):
-                            Text(source).font(.system(size: 12, weight: .medium))
+                        case .header(_, let title):
+                            Text(title).font(.system(size: 12, weight: .medium))
+                                .lineLimit(1)
+                                .truncationMode(.middle)
+                                .accessibilityAddTraits(.isHeader)
                                 .foregroundStyle(ThemeColor.kTextSubtle)
                                 .frame(maxWidth: .infinity, alignment: .leading)
                                 .padding(.horizontal, 16)
@@ -104,6 +102,7 @@ struct LauncherResultListView: View {
                                     ConversionResultRow(model: model, result: r, selected: i == model.selection)
                                 } else if r.target.kind == "application-menu-item" {
                                     MenuItemResultRow(
+                                        applicationPath: model.menuSearchApplicationPath,
                                         title: r.title,
                                         menuPath: r.subtitle,
                                         showsPath: !model.isMenuSearchBrowsing,

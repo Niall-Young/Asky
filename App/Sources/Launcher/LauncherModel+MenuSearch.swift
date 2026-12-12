@@ -66,16 +66,6 @@ extension LauncherModel {
         return menuSnapshot?.entry(for: result.target.identifier)?.shortcut
     }
 
-    var menuSearchApplicationName: String? {
-        if let name = menuSnapshot?.applicationName, !name.isEmpty { return name }
-        guard let pid = resolvedMenuTargetPID,
-              let running = NSRunningApplication(processIdentifier: pid),
-              !running.isTerminated,
-              let name = running.localizedName,
-              !name.isEmpty else { return nil }
-        return name
-    }
-
     var menuSearchApplicationPath: String? {
         if let path = menuSnapshot?.applicationPath, !path.isEmpty { return path }
         guard let pid = resolvedMenuTargetPID,
