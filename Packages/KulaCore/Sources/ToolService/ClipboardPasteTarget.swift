@@ -1,6 +1,7 @@
 import Carbon.HIToolbox
 import AppKit
 import ApplicationServices
+import os
 
 /// A paste belongs to the native editor or external application focused before history opened.
 @MainActor
@@ -34,7 +35,7 @@ public struct ClipboardPasteTarget {
     public static func capture() -> Self {
         // Our nonactivating panels can own keyboard focus while another app is frontmost.
         // Capture the actual native editor before the history panel takes its place.
-        if let window = NSApp.keyWindow {
+        if let window = NSApp.keyWindow, window.isVisible {
             guard let editor = window.firstResponder as? NSTextView,
                   editor.isEditable, editor.window === window else { return .unavailable }
             var target = Self(application: nil, focusState: .input)
@@ -84,7 +85,9 @@ public struct ClipboardPasteTarget {
         }
     }
 
-    public enum SelectionError: Error { case accessibilityRequired, unavailable }
+    public enum SelectionError: Error { case accessibilityRequired, unavailable, weChatSelectionUnavailable }
+
+    private static let selectionLog = Logger(subsystem: "app.asky", category: "QuickActionSelection")
 
     public func captureSelection() async throws -> Selection {
         if isLocal {
@@ -104,20 +107,25 @@ public struct ClipboardPasteTarget {
         }
         guard AXIsProcessTrusted() else { throw SelectionError.accessibilityRequired }
         guard let application, application.isActive, !IsSecureEventInputEnabled() else {
+            Self.selectionLog.notice("Selection blocked: missing or inactive target, or secure input")
             throw SelectionError.unavailable
         }
         // Chromium creates the accessibility tree lazily. Ask only on an
         // explicit Quick Action, never during ordinary launcher activation.
         let app = AXUIElementCreateApplication(application.processIdentifier)
         AXUIElementSetMessagingTimeout(app, 0.15)
-        let requestedTree = AXUIElementSetAttributeValue(app, "AXManualAccessibility" as CFString,
-                                                        kCFBooleanTrue) == .success
-        var element = focusedElement()
-        if requestedTree, element == nil {
-            try await Task.sleep(for: .milliseconds(60))
-            guard application.isActive, !IsSecureEventInputEnabled() else { throw SelectionError.unavailable }
-            element = focusedElement()
+        _ = AXUIElementSetAttributeValue(app, "AXManualAccessibility" as CFString, kCFBooleanTrue)
+        // orderOut returns before the window server hands keyboard focus back.
+        // A nonactivating panel can still own it even when isActive is true.
+        let originalWindow = Self.attribute(app, kAXFocusedWindowAttribute)
+        try await Self.waitForSelectionFocus {
+            guard application.isActive, !application.isTerminated, !IsSecureEventInputEnabled(),
+                  NSWorkspace.shared.frontmostApplication?.processIdentifier == application.processIdentifier else { return false }
+            guard let originalWindow else { return true }
+            guard let window = Self.attribute(app, kAXFocusedWindowAttribute) else { return false }
+            return CFEqual(window, originalWindow)
         }
+        let element = focusedElement()
         let range = element.flatMap(Self.selectionRange)
         let bounds = element.flatMap { Self.bounds(of: range, in: $0) }
         let directText = element.flatMap { Self.selectionText(in: $0, range: range) }
@@ -136,12 +144,20 @@ public struct ClipboardPasteTarget {
         }
         let editor = SelectionCopyTarget(application: application, focus: element, range: range)
         let text: String
-        if let selected = directText ?? element.flatMap({ Self.webSelection(in: $0) }) {
-            text = selected
-        } else if let copied = await editor?.read() {
-            text = copied
+        if let directText {
+            text = directText
         } else {
-            throw SelectionError.unavailable
+            let web = element.map { Self.webSelection(in: $0) }
+            if let selected = web?.text {
+                text = selected
+            } else if let copied = await editor?.read(inWebArea: web?.inWebArea == true) {
+                text = copied
+            } else {
+                let role = element.flatMap { Self.attribute($0, kAXRoleAttribute) as? String } ?? "none"
+                Self.selectionLog.notice("No selection: role=\(role, privacy: .public) window=\(editor != nil) web=\(web?.inWebArea == true)")
+                if application.bundleIdentifier == "com.tencent.xinWeChat" { throw SelectionError.weChatSelectionUnavailable }
+                throw SelectionError.unavailable
+            }
         }
         if let editor, editor.supportsMenuReplacement {
             return Selection(text: text, screenBounds: bounds) { result in
@@ -149,6 +165,18 @@ public struct ClipboardPasteTarget {
             }
         }
         return Selection(text: text, screenBounds: bounds)
+    }
+
+    static func waitForSelectionFocus(valid: () -> Bool,
+                                      panelHasFocus: () -> Bool = { NSApp.keyWindow?.isVisible == true }) async throws {
+        // Let the editor process the focus event and refresh its selection/menu.
+        for _ in 0..<5 {
+            try await Task.sleep(for: .milliseconds(60))
+            guard valid() else { throw SelectionError.unavailable }
+            if !panelHasFocus() { return }
+        }
+        selectionLog.notice("Selection blocked: Asky still owns keyboard focus")
+        throw SelectionError.unavailable
     }
 
     static func attribute(_ element: AXUIElement, _ name: String) -> CFTypeRef? {
@@ -182,27 +210,41 @@ public struct ClipboardPasteTarget {
         return value
     }
 
+    struct WebSelection {
+        let text: String?
+        let inWebArea: Bool
+    }
+
     // WebKit and Chromium may put the marker on the focused node or its
     // enclosing web area. Never search sibling editors or the rest of the page.
     static func webSelection(in element: AXUIElement,
                              read: @MainActor (AXUIElement, String) -> CFTypeRef? = attribute,
-                             resolve: @MainActor (String, AXUIElement, CFTypeRef) -> CFTypeRef? = parameter(_:in:argument:)) -> String? {
+                             resolve: @MainActor (String, AXUIElement, CFTypeRef) -> CFTypeRef? = parameter(_:in:argument:)) -> WebSelection {
         var node = element
         for depth in 0..<8 {
             let role = read(node, kAXRoleAttribute) as? String
             if depth == 0 || role == "AXWebArea" {
+                if depth > 0, let text = read(node, kAXSelectedTextAttribute) as? String,
+                   usableSelection(text) {
+                    return WebSelection(text: text, inWebArea: true)
+                }
                 if let markers = read(node, kAXSelectedTextMarkerRangeAttribute),
                    CFGetTypeID(markers) == AXTextMarkerRangeGetTypeID(),
                    let text = resolve(kAXStringForTextMarkerRangeParameterizedAttribute, node, markers) as? String,
-                   !text.isEmpty { return text }
+                   usableSelection(text) { return WebSelection(text: text, inWebArea: true) }
             }
-            guard role != "AXWebArea", role != kAXWindowRole,
+            if role == "AXWebArea" { return WebSelection(text: nil, inWebArea: true) }
+            guard role != kAXWindowRole,
                   let parent = read(node, kAXParentAttribute),
                   CFGetTypeID(parent) == AXUIElementGetTypeID() else { break }
             node = parent as! AXUIElement
             AXUIElementSetMessagingTimeout(node, 0.05)
         }
-        return nil
+        return WebSelection(text: nil, inWebArea: false)
+    }
+
+    private static func usableSelection(_ text: String) -> Bool {
+        !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
     private static func bounds(of range: NSRange?, in element: AXUIElement) -> NSRect? {
@@ -216,14 +258,14 @@ public struct ClipboardPasteTarget {
     }
 
     private static func selectionText(in element: AXUIElement, range: NSRange?) -> String? {
-        if let text = attribute(element, kAXSelectedTextAttribute) as? String, !text.isEmpty { return text }
+        if let text = attribute(element, kAXSelectedTextAttribute) as? String, usableSelection(text) { return text }
         guard let range, range.length > 0, range.location != NSNotFound else { return nil }
         let plain = parameter(kAXStringForRangeParameterizedAttribute, in: element, range: range) as? String
-        if let plain, plain.utf16.count == range.length { return plain }
+        if let plain, plain.utf16.count == range.length, usableSelection(plain) { return plain }
         let rich = parameter(kAXAttributedStringForRangeParameterizedAttribute, in: element, range: range) as? NSAttributedString
-        if let rich, rich.length == range.length { return rich.string }
+        if let rich, rich.length == range.length, usableSelection(rich.string) { return rich.string }
         guard let value = attribute(element, kAXValueAttribute) as? String else { return nil }
-        return selectedSubstring(in: value, range: range)
+        return selectedSubstring(in: value, range: range).flatMap { usableSelection($0) ? $0 : nil }
     }
 
     static func selectedSubstring(in value: String, range: NSRange) -> String? {

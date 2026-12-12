@@ -1,10 +1,12 @@
 import AppKit
 import Carbon.HIToolbox
+import os
 
 /// Only an explicit Quick Action can borrow the clipboard. Keep the request
 /// scoped to the original process, window and control.
 @MainActor
 struct SelectionCopyTarget {
+    private static let log = Logger(subsystem: "app.asky", category: "QuickActionSelection")
     private(set) static var copying = false
     private let application: NSRunningApplication
     private let app: AXUIElement
@@ -40,19 +42,28 @@ struct SelectionCopyTarget {
         return ClipboardPasteTarget.selectionRange(focus) == range
     }
 
-    func read() async -> String? {
-        if supportsMenuReplacement {
-            return await Self.read(from: .general, range: range, valid: isCurrent, performCopy: { press("c") })
-        }
+    func read(inWebArea: Bool) async -> String? {
         let role = focus.flatMap { ClipboardPasteTarget.attribute($0, kAXRoleAttribute) as? String }
-        guard Self.allowsCopy(role: role, range: range) else { return nil }
+        let bundleID = application.bundleIdentifier
+        guard Self.allowsCopy(role: role, range: range, bundleID: bundleID, inWebArea: inWebArea) else {
+            Self.log.notice("Copy skipped: native caret")
+            return nil
+        }
+        // A Chromium child can report a caret even when its web area owns a DOM
+        // selection. Prefer the application's Copy command in custom editors.
+        if supportsMenuReplacement || bundleID == "com.bytedance.macos.feishu" || inWebArea {
+            return await Self.read(from: .general, range: range, valid: isCurrent,
+                                   performCopy: { press("c") }, fallbackCopy: requestCopy)
+        }
         return await Self.read(from: .general, range: range, valid: isCurrent, performCopy: requestCopy)
     }
 
-    static func allowsCopy(role: String?, range: NSRange?) -> Bool {
-        // A web area can report a zero-length integer range for a DOM selection.
-        // In a native editor the same value is a caret and Copy may grab the whole line.
-        role == "AXWebArea" || range?.length != 0
+    static func allowsCopy(role: String?, range: NSRange?, bundleID: String? = nil, inWebArea: Bool = false) -> Bool {
+        // Feishu reports AXTextArea with a zero-length range and no AXWebArea
+        // ancestor even when text is visibly selected. Native editors can copy
+        // the whole line at a caret, so keep this exception scoped to chat apps.
+        inWebArea || role == "AXWebArea" || range?.length != 0 ||
+            bundleID == "com.bytedance.macos.feishu" || bundleID == "com.tencent.xinWeChat"
     }
 
     private func requestCopy() -> Bool {
@@ -60,6 +71,7 @@ struct SelectionCopyTarget {
               let down = CGEvent(keyboardEventSource: source, virtualKey: CGKeyCode(kVK_ANSI_C), keyDown: true),
               let up = CGEvent(keyboardEventSource: source, virtualKey: CGKeyCode(kVK_ANSI_C), keyDown: false)
         else { return false }
+        guard !Task.isCancelled, isCurrent() else { return false }
         for event in [down, up] {
             event.flags = .maskCommand
             event.setIntegerValueField(.eventSourceUserData, value: ClipboardPasteTarget.syntheticEventUserData)
@@ -120,33 +132,59 @@ struct SelectionCopyTarget {
     }
 
     static func read(from board: NSPasteboard, range: NSRange?,
-                     valid: () -> Bool, performCopy: () -> Bool) async -> String? {
+                     valid: () -> Bool, performCopy: () -> Bool,
+                     fallbackCopy: (() -> Bool)? = nil) async -> String? {
         guard !copying, !Task.isCancelled, valid(),
               let previous = ClipboardAccess.gate(from: board), !previous.concealed else { return nil }
         copying = true
         defer { copying = false }
         let snapshot = ClipboardAccess.capturePasteboardSnapshot(from: board)
         guard ClipboardAccess.isComplete(snapshot, on: board),
-              !Task.isCancelled, valid(), board.changeCount == previous.changeCount, performCopy() else { return nil }
+              !Task.isCancelled, valid(), board.changeCount == previous.changeCount else {
+            log.notice("Copy skipped: clipboard incomplete or target changed")
+            return nil
+        }
 
-        // Editors can clear the board before publishing the text on a later run loop.
-        let deadline = ContinuousClock.now.advanced(by: .milliseconds(600))
+        // AXPress may succeed without dispatching Copy to the editor. Retry only
+        // if nothing was published, keeping the same snapshot and focus guards.
         let expected = previous.changeCount &+ 1
-        while ContinuousClock.now < deadline {
-            let count = board.changeCount
-            if count != previous.changeCount {
-                guard count == expected else { return nil }
-                if board.availableType(from: [.string]) != nil { break }
+        func waitForCopy() async {
+            let deadline = ContinuousClock.now.advanced(by: .milliseconds(600))
+            while ContinuousClock.now < deadline {
+                let count = board.changeCount
+                if count != previous.changeCount {
+                    if count != expected || board.availableType(from: [.string]) != nil { return }
+                }
+                do { try await Task.sleep(for: .milliseconds(15)) } catch { return }
             }
-            do { try await Task.sleep(for: .milliseconds(15)) } catch { break }
+        }
+        let requested = performCopy()
+        if requested { await waitForCopy() }
+        if let fallbackCopy, board.changeCount == previous.changeCount {
+            guard !Task.isCancelled, valid(), board.changeCount == previous.changeCount else { return nil }
+            log.notice("Copy menu unavailable or unchanged, trying original process")
+            guard fallbackCopy() else { return nil }
+            await waitForCopy()
+        } else if !requested {
+            return nil
+        }
+        guard board.changeCount != previous.changeCount else {
+            log.notice("No clipboard update after Copy")
+            return nil
         }
         // An intervening copy belongs to the user. Neither consume nor overwrite it.
         guard let fresh = ClipboardAccess.gate(from: board), fresh.changeCount == expected,
               !fresh.concealed, !fresh.restoredFromHistory, valid(),
               board.pasteboardItems?.count == 1, board.availableType(from: [.fileURL]) == nil,
               let text = board.string(forType: .string), !text.isEmpty,
-              board.changeCount == fresh.changeCount else { return nil }
-        if let range, range.length > 0, text.utf16.count != range.length { return nil }
+              board.changeCount == fresh.changeCount else {
+            log.notice("Copy rejected: clipboard changed, unsupported data or focus lost")
+            return nil
+        }
+        if let range, range.length > 0, text.utf16.count != range.length {
+            log.notice("Copy rejected: selection length mismatch")
+            return nil
+        }
         _ = ClipboardAccess.restorePasteboardSnapshot(snapshot, to: board)
         return Task.isCancelled ? nil : text
     }

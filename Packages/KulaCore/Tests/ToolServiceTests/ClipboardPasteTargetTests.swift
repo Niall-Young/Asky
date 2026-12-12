@@ -31,7 +31,7 @@ struct ClipboardPasteTargetTests {
                 #expect(CFEqual(argument, markers))
                 return "多行🍎\n选区" as CFString
             })
-            #expect(text == "多行🍎\n选区")
+            #expect(text.text == "多行🍎\n选区")
         }
     }
 
@@ -47,12 +47,83 @@ struct ClipboardPasteTargetTests {
             Issue.record("must not resolve a non-marker value")
             return nil
         })
-        #expect(text == nil)
+        #expect(text.text == nil)
+        #expect(text.inWebArea)
+    }
+
+    @Test func feishuWebChildCanUseParentSelectionOrCopyEvenWithCaret() {
+        let focus = AXUIElementCreateApplication(getpid())
+        let web = AXUIElementCreateApplication(getppid())
+        for selected in ["第一行🍎\n第二行", "  "] {
+            let result = ClipboardPasteTarget.webSelection(in: focus, read: { node, name in
+                switch name {
+                case kAXRoleAttribute: return (CFEqual(node, focus) ? "AXTextArea" : "AXWebArea") as CFString
+                case kAXParentAttribute: return web
+                case kAXSelectedTextAttribute:
+                    #expect(CFEqual(node, web))
+                    return selected as CFString
+                default: return nil
+                }
+            })
+            #expect(result.inWebArea)
+            #expect(result.text == (selected == "  " ? nil : selected))
+        }
+    }
+
+    @Test func captureWaitsForPanelReleaseAndStopsOnWindowChange() async throws {
+        var checks = 0
+        try await ClipboardPasteTarget.waitForSelectionFocus(valid: { true }, panelHasFocus: {
+            checks += 1
+            return checks == 1
+        })
+        #expect(checks == 2)
+        do {
+            try await ClipboardPasteTarget.waitForSelectionFocus(valid: { false }, panelHasFocus: { false })
+            Issue.record("must not read from a different window")
+        } catch ClipboardPasteTarget.SelectionError.unavailable {}
+    }
+
+    @Test func missingOrUnresponsiveMenuFallsBackWithoutLosingClipboard() async {
+        let board = NSPasteboard.withUniqueName()
+        defer { board.releaseGlobally() }
+        for accepted in [false, true] {
+            ClipboardAccess.copyText("before", to: board)
+            let text = await SelectionCopyTarget.read(from: board, range: nil, valid: { true },
+                performCopy: { accepted }, fallbackCopy: { ClipboardAccess.copyText("选区🍎", to: board) })
+            #expect(text == "选区🍎")
+            #expect(board.string(forType: .string) == "before")
+        }
+    }
+
+    @Test func copyFallbackRequiresUnchangedClipboardAndOriginalFocus() async {
+        let board = NSPasteboard.withUniqueName()
+        defer { board.releaseGlobally() }
+        for changeFocus in [true, false] {
+            var valid = true
+            ClipboardAccess.copyText("before", to: board)
+            let text = await SelectionCopyTarget.read(from: board, range: nil, valid: { valid }, performCopy: {
+                if changeFocus { valid = false }
+                else {
+                    ClipboardAccess.copyText("first", to: board)
+                    ClipboardAccess.copyText("newer", to: board)
+                }
+                return false
+            }, fallbackCopy: {
+                Issue.record("must not retry after losing focus or another clipboard write")
+                return false
+            })
+            #expect(text == nil)
+            #expect(board.string(forType: .string) == (changeFocus ? "before" : "newer"))
+        }
     }
 
     @Test func webAreaCanCopyDespiteEmptyNumericRangeButNativeCaretCannot() {
         let caret = NSRange(location: 0, length: 0)
         #expect(SelectionCopyTarget.allowsCopy(role: "AXWebArea", range: caret))
+        #expect(SelectionCopyTarget.allowsCopy(role: kAXTextAreaRole, range: caret, inWebArea: true))
+        for id in ["com.bytedance.macos.feishu", "com.tencent.xinWeChat"] {
+            #expect(SelectionCopyTarget.allowsCopy(role: kAXTextAreaRole, range: caret, bundleID: id))
+        }
         #expect(SelectionCopyTarget.allowsCopy(role: "AXGroup", range: nil))
         #expect(!SelectionCopyTarget.allowsCopy(role: kAXTextAreaRole, range: caret))
         #expect(!SelectionCopyTarget.allowsCopy(role: kAXTextFieldRole, range: caret))

@@ -15,6 +15,8 @@
 "翻译为" = "Traduire en";
 "输入内容过长" = "Le texte est trop long";
 "选中文本超过 32 KB，请缩短后重试" = "Sélectionnez au maximum 32 Ko de texte et réessayez";
+"请在微信中选中文字后直接按 %@" = "Sélectionnez le texte dans WeChat et appuyez directement sur %@.";
+"请为此操作设置全局快捷键，在微信中直接使用" = "Définissez un raccourci global pour cette action et utilisez-le directement dans WeChat.";
 "未读取到选中文本" = "Impossible de lire le texte sélectionné";
 "请检查 Apple 翻译的语言包或切换到 AI 模型" = "Vérifiez les langues installées dans Traduire d’Apple ou choisissez un modèle d’IA";
 "无法替换原选区，请复制结果" = "Impossible de remplacer la sélection initiale. Copiez le résultat.";

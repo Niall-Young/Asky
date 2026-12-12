@@ -98,7 +98,7 @@ brew install --cask niall-young/asky/asky
 | 剪贴板历史 | `⌃⇧C`；`Return` 粘贴，`⌥Return` 粘贴并保持开启，`⌘Return` 仅复制 |
 | 文本片段（需启用插件） | 输入 `sn` 后按空格，`⌘N` 新建，`⌘E` 编辑，`⌘↵` 保存，`⌘K` 查看更多操作 |
 | AI 对话 | `⌃⇧A` |
-| 快速操作 | 选中文字后搜索操作名称或别名。跨应用需要辅助功能权限。Asky 优先直接读取选区，包括网页编辑器中的选区。读不到时会尝试让原应用复制选区，读取后恢复剪贴板。微信还可通过「复制」核对原文，再用「粘贴」替换。macOS 26 及以上可用已安装的 Apple 翻译语言包在本机翻译，其余 AI 操作将选区和提示词发送给指定模型 |
+| 快速操作 | 跨应用需要辅助功能权限。选中文字后搜索操作名称或别名。微信可能在启动器打开时取消选区，请直接按该操作的全局快捷键。Asky 仅在执行时读取选区。若飞书等应用无法提供选区，会尝试复制选中文字并恢复剪贴板。微信中置入前会再次复制核对原文。macOS 26 及以上可用已安装的 Apple 翻译语言包在本机翻译，其余 AI 操作将选区和提示词发送给指定模型 |
 | 快速操作预览 | `Return` 置入，`⌘C` 复制，`⌘R` 重试，`⌘D` 切换语法修正和改写的改动对比。这四项可在「设置 › 快捷键 › 应用内快捷键」修改。用 `Tab` 或左右键选择按钮，空格或回车执行，上下键滚动，`Esc` 取消或关闭 |
 | 搜索窗口 | `⌃⇧W` 或输入 `sw`，可搜到已打开的 Asky AI 和设置窗口，包括已最小化的窗口。按 `⇧←` `⇧→` 跨屏移动 |
 | 搜索应用菜单 | 输入 `menu` 后按空格，按菜单路径分组浏览。继续输入关键词，路径会显示在命令名旁，右侧保留快捷键 |
@@ -240,7 +240,7 @@ In **Settings › Advanced › Backup**, choose from 12 categories to export a s
 | Clipboard History | `⌃⇧C`; `Return` paste, `⌥Return` paste & stay open, `⌘Return` copy |
 | Snippets (plugin enabled) | Type `sn` then Space. Use `⌘N` to create, `⌘E` to edit, `⌘↵` to save and `⌘K` for more actions |
 | AI Conversation | `⌃⇧A` |
-| Quick Actions | Select text and search for an action by name or alias. Cross-app use requires Accessibility access. Asky reads selections directly, including in web editors. If that fails, it tries the original app’s Copy command, then restores the clipboard. In WeChat, Asky can also verify the original text with Copy before replacing it with Paste. On macOS 26 or later, installed Apple Translate languages support on-device translation. AI actions send the selection and prompt to the chosen model. |
+| Quick Actions | Cross-app use requires Accessibility access. Select text and search by action name or alias. In WeChat, use the action’s global shortcut directly because opening the launcher can clear the selection. Asky reads text only when the action runs. If an app such as Feishu cannot expose the selection, Asky tries Copy and restores the clipboard. In WeChat, it copies again to verify the text before pasting. On macOS 26 or later, installed Apple Translate languages support on-device translation. AI actions send the selection and prompt to the chosen model. |
 | Quick Action Preview | `Return` inserts, `⌘C` copies, `⌘R` retries and `⌘D` toggles changes for Fix Grammar and Rewrite. Customize these four shortcuts in Settings › Shortcuts › In-App Shortcuts. Use `Tab` or Left/Right to select a button, Space or Return to activate it, Up/Down to scroll and `Esc` to cancel or close. |
 | Search Windows | Press `⌃⇧W` or type `sw` to find windows, including open Asky AI and Settings windows even when minimized. Use `⇧←` or `⇧→` to move windows across displays. |
 | Search App Menus | Type `menu` and press Space to browse commands grouped by menu path. Start typing to search. Each result shows its path beside the command and its shortcut on the right. |

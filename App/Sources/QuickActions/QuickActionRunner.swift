@@ -80,6 +80,12 @@ final class QuickActionRunner {
                 if case ClipboardPasteTarget.SelectionError.accessibilityRequired = error {
                     return fail(L10n.text("需要辅助功能权限"), recovery: .permissions)
                 }
+                if case ClipboardPasteTarget.SelectionError.weChatSelectionUnavailable = error {
+                    if let shortcut = action.shortcut, app.quickActionHotKeyErrors[action.id] == nil {
+                        return fail(L10n.format("请在微信中选中文字后直接按 %@", table: .quickActions, shortcut.label))
+                    }
+                    return fail(L10n.text("请为此操作设置全局快捷键，在微信中直接使用", table: .quickActions), recovery: .quickActions)
+                }
                 fail(L10n.text("未读取到选中文本", table: .quickActions))
             }
         }
