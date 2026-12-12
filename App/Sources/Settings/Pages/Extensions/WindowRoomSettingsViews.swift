@@ -28,52 +28,26 @@ struct WindowRoomsSection: View {
                 .settingsHighlightTarget("window-room-\(room.id.uuidString)", router: app.settingsRouter)
             }
 
-            HStack(spacing: SettingsMetrics.rowHorizontalPadding) {
-                WindowRoomCreationButton(
-                    title: L10n.text("从当前窗口创建", table: .windowManagement),
-                    identifier: "window-rooms-capture-button",
-                    symbol: WindowRoom.defaultIconSymbol,
-                    action: onCaptureNew
-                )
-
-                Divider().frame(height: 20)
-
-                WindowRoomCreationButton(
-                    title: L10n.text("手动创建", table: .windowManagement),
-                    identifier: "window-rooms-manual-add-button",
-                    symbol: "pencil",
-                    action: onCreateManual
-                )
+            SettingsNavigationRow(
+                L10n.text("从当前窗口创建", table: .windowManagement),
+                action: onCaptureNew
+            ) {
+                LauncherFunctionIcon(kind: .windowTiling(WindowRoom.defaultIconSymbol))
+                    .accessibilityHidden(true)
             }
+            .accessibilityIdentifier("window-rooms-capture-button")
+
+            SettingsNavigationRow(
+                L10n.text("手动创建", table: .windowManagement),
+                action: onCreateManual
+            ) {
+                LauncherFunctionIcon(kind: .windowTiling("pencil"))
+                    .accessibilityHidden(true)
+            }
+            .accessibilityIdentifier("window-rooms-manual-add-button")
         }
         .disabled(!enabled)
         .opacity(enabled ? 1 : 0.5)
-    }
-}
-
-private struct WindowRoomCreationButton: View {
-    let title: String
-    let identifier: String
-    let symbol: String
-    let action: () -> Void
-    @Environment(\.isEnabled) private var enabled
-    @State private var hovered = false
-
-    var body: some View {
-        SettingsNavigationRow(title, action: action) {
-            LauncherFunctionIcon(kind: .windowTiling(symbol))
-                .accessibilityHidden(true)
-        }
-        .accessibilityIdentifier(identifier)
-        .background {
-            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .fill(ThemeColor.kInteractionHover)
-                .padding(.horizontal, -8)
-                .padding(.vertical, -4)
-                .opacity(enabled && hovered ? 1 : 0)
-                .allowsHitTesting(false)
-        }
-        .onHover { hovered = $0 }
     }
 }
 
