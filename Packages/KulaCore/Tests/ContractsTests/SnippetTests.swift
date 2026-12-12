@@ -246,13 +246,14 @@ struct SnippetTests {
         #expect(SnippetRenderer.render(template: invalid, context: context).text == invalid)
     }
 
-    @Test func browserPinningIsIndependentOfRootRankingAndOldData() throws {
-        let recent = Snippet(name: "Recent", content: "正文", updatedAt: Date())
-        let decoded = try JSONDecoder().decode(Snippet.self, from: JSONEncoder().encode(recent))
-        #expect(!decoded.isPinned)
-        var old = Snippet(name: "Old", content: "正文", updatedAt: .distantPast)
-        old.pinned = true
-        #expect(SnippetSearch.browser("正文", in: [recent, old]).first?.snippet == old)
-        #expect(SnippetSearch.search("正文", in: [recent, old]).first?.snippet == recent)
+    @Test func legacyPinDoesNotChangeOrderingOrContent() throws {
+        let old = Snippet(name: "Old", content: "正文", keyword: ";mail", updatedAt: .distantPast)
+        var legacy = try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(old)) as? [String: Any])
+        legacy["pinned"] = true
+        let decoded = try JSONDecoder().decode(Snippet.self, from: JSONSerialization.data(withJSONObject: legacy))
+        #expect(decoded == old)
+        let recent = Snippet(name: "Recent", content: "正文")
+        #expect(SnippetSearch.search("", in: [decoded, recent]).first?.snippet == recent)
+        #expect(SnippetSearch.search("正文", in: [decoded, recent]).first?.snippet == recent)
     }
 }

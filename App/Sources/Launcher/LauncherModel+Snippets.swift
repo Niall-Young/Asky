@@ -5,24 +5,22 @@ import LocalStore
 import ToolService
 
 enum SnippetOperation: CaseIterable {
-    case copy, edit, create, pin, delete
+    case copy, edit, create, delete
 
     var shortcut: LauncherActionShortcut {
         switch self {
         case .copy: .init(code: UInt32(kVK_Return), modifiers: UInt32(cmdKey), label: "⌘ ↵")
         case .edit: .init(code: UInt32(kVK_ANSI_E), modifiers: UInt32(cmdKey), label: "⌘ E")
         case .create: .init(code: UInt32(kVK_ANSI_N), modifiers: UInt32(cmdKey), label: "⌘ N")
-        case .pin: .init(code: UInt32(kVK_ANSI_Period), modifiers: UInt32(cmdKey), label: "⌘ .")
         case .delete: .init(code: UInt32(kVK_ANSI_X), modifiers: UInt32(controlKey), label: "⌃ X")
         }
     }
 
-    func action(pinned: Bool) -> LauncherAction {
+    var action: LauncherAction {
         let (title, icon): (String, String) = switch self {
         case .copy: ("仅复制展开文本", "doc.on.clipboard")
         case .edit: ("编辑片段", "pencil")
         case .create: ("新建片段", "plus")
-        case .pin: (pinned ? "取消置顶" : "置顶", "pin")
         case .delete: ("删除片段", "trash")
         }
         return LauncherAction(title: title, icon: icon, shortcut: shortcut.label,
@@ -68,8 +66,8 @@ struct SnippetsLauncherDomain: LauncherDomainHandler {
 
     func secondaryActions(for result: SearchResult, in model: LauncherModel) -> [LauncherAction]? {
         if result.target.kind == "snippet-create" { return [] }
-        guard let snippet = model.selectedSnippet else { return nil }
-        return SnippetOperation.allCases.map { $0.action(pinned: snippet.isPinned) }
+        guard model.selectedSnippet != nil else { return nil }
+        return SnippetOperation.allCases.map(\.action)
     }
 
     func performLauncherAction(_ action: LauncherAction, for result: SearchResult?, in model: LauncherModel) -> Bool {
@@ -122,7 +120,7 @@ extension LauncherModel {
         isSearching = false
         remainingSearchProviders = 0
         guard app.systemPlugins.active(.snippets) else { setFilter(.all, query: ""); return }
-        let matches = SnippetSearch.browser(inputText, in: app.snippets)
+        let matches = SnippetSearch.search(inputText, in: app.snippets)
         snippetRows = matches.map(\.snippet)
         direct = matches.map(Self.snippetSearchResult)
         publish()
@@ -153,14 +151,10 @@ extension LauncherModel {
         closeActionsMenu()
         guard app.systemPlugins.active(.snippets) else { return }
         if operation == .create { editSnippet(nil); return }
-        guard var snippet = selectedSnippet, app.snippets.contains(snippet) else { return }
+        guard let snippet = selectedSnippet, app.snippets.contains(snippet) else { return }
         switch operation {
         case .copy: runSnippet(snippet, copy: true)
         case .edit: editSnippet(snippet)
-        case .pin:
-            snippet.pinned = !snippet.isPinned
-            app.upsertSnippet(snippet)
-            refreshSnippets(select: snippet.id)
         case .delete:
             let window = NSApp.keyWindow
             Task { @MainActor in

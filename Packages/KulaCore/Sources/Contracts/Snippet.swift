@@ -7,9 +7,6 @@ public struct Snippet: Codable, Equatable, Hashable, Identifiable, Sendable {
     public var content: String
     public var keyword: String
     public var enabled: Bool
-    /// Optional for libraries and backups written before pinning was supported.
-    public var pinned: Bool?
-    public var isPinned: Bool { pinned == true }
     public var createdAt: Date
     public var updatedAt: Date
 
@@ -362,12 +359,6 @@ public enum SnippetSearch {
             self.score = score
             self.isExactKeyword = isExactKeyword
         }
-    }
-
-    /// Keep relevance within each group and leave mixed launcher search unpinned.
-    public static func browser(_ query: String, in snippets: [Snippet]) -> [RankedMatch] {
-        let matches = search(query, in: snippets)
-        return matches.filter { $0.snippet.isPinned } + matches.filter { !$0.snippet.isPinned }
     }
 
     public static func search(

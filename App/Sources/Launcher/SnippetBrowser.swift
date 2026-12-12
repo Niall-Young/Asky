@@ -41,16 +41,6 @@ struct SnippetBrowser: View {
             ScrollView {
                 LazyVStack(spacing: LauncherLayout.rowSpacing) {
                     ForEach(Array(model.snippetRows.enumerated()), id: \.element.id) { index, snippet in
-                        if model.snippetRows.first?.isPinned == true,
-                           index == 0 || model.snippetRows[index - 1].isPinned != snippet.isPinned {
-                            Text(snippet.isPinned ? L10n.text("已置顶", table: .snippets) : L10n.text("文本片段"))
-                                .font(.system(size: 12, weight: .medium))
-                                .foregroundStyle(ThemeColor.kTextSubtle)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                                .padding(.horizontal, 16)
-                                .frame(height: LauncherLayout.sectionHeaderHeight)
-                                .accessibilityAddTraits(.isHeader)
-                        }
                         row(snippet, at: index).id(snippet.id)
                     }
                 }
@@ -71,8 +61,6 @@ struct SnippetBrowser: View {
     private func row(_ snippet: Snippet, at index: Int) -> some View {
         let selected = model.selection == index
         return HStack(spacing: 12) {
-            LauncherFunctionIcon(kind: .snippets)
-                .frame(width: LauncherLayout.rowIconSize, height: LauncherLayout.rowIconSize)
             Text(snippet.name).font(.system(size: 14)).lineLimit(1)
                 .frame(maxWidth: .infinity, alignment: .leading)
             if snippet.hasKeyword {
@@ -93,7 +81,7 @@ struct SnippetBrowser: View {
         .simultaneousGesture(TapGesture(count: 2).onEnded { model.selection = index; model.submit(.executeSelection) })
         .contextMenu {
             ForEach(SnippetOperation.allCases, id: \.self) { operation in
-                let action = operation.action(pinned: snippet.isPinned)
+                let action = operation.action
                 Button(role: action.isNegative ? .destructive : nil) {
                     guard let position = model.snippetRows.firstIndex(where: { $0.id == snippet.id }) else { return }
                     model.selection = position

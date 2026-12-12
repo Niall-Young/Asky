@@ -97,6 +97,15 @@ private enum SnippetLauncherRegression {
         precondition(model.filter == .snippets && model.results.isEmpty)
         press(kVK_ANSI_N)
         guard let form = model.snippetForm else { preconditionFailure("No editor in an empty library") }
+        try await capture("create")
+        let editorHeight = panel.frame.height
+        precondition(panel.firstResponder === form.editor)
+        press(kVK_Tab, flags: [])
+        precondition(form.focusIndex == 1)
+        press(kVK_Tab, flags: [])
+        precondition(form.focusIndex == 2)
+        press(kVK_Tab, flags: [])
+        precondition(form.focusIndex == 0)
         form.draft.name = "邮件签名"
         form.draft.keyword = ";sig"
         try await Task.sleep(for: .milliseconds(300))
@@ -109,12 +118,27 @@ private enum SnippetLauncherRegression {
         let meeting = Snippet(name: "会议通知", content: "你好，{argument name=\"姓名\"}：\n\n明天将召开{argument name=\"会议\" options=\"设计评审, 需求评审\"}。\n\n{snippet:邮件签名}", keyword: ";meet")
         app.upsertSnippet(meeting)
         model.refreshSnippets(select: meeting.id)
-        press(kVK_ANSI_Period)
-        precondition(model.selectedSnippet?.isPinned == true && model.selection == 0)
+        precondition(model.selectedSnippet?.id == meeting.id)
+        precondition(!SnippetOperation.allCases.contains { $0.shortcut.code == UInt32(kVK_ANSI_Period) })
         try await Task.sleep(for: .milliseconds(1600))
+        let mail = Snippet(name: "工作邮箱", content: "hello@example.com", keyword: ";mail")
+        app.upsertSnippet(mail)
+        model.inputText = ";mail"
+        precondition(model.selectedSnippet?.id == mail.id)
+        press(kVK_ANSI_E)
+        try await capture("short")
+        precondition(abs(panel.frame.height - editorHeight) < 2)
+        guard let editing = model.snippetForm else { preconditionFailure("Missing editor") }
+        editing.insert(String(repeating: "\n{date}  项目更新", count: 30))
+        try await capture("long")
+        precondition(abs(panel.frame.height - editorHeight) < 2)
+        press(kVK_Escape, flags: [])
+        precondition(model.selectedSnippet?.content == mail.content)
+        model.inputText = ""
+        model.refreshSnippets(select: meeting.id)
         try await capture("browser")
         press(kVK_ANSI_K)
-        precondition(model.isActionsMenuPresented && model.secondaryActions.count == 5)
+        precondition(model.isActionsMenuPresented && model.secondaryActions.count == 4)
         try await capture("actions")
         press(kVK_ANSI_E)
         precondition(model.snippetForm?.draft.id == meeting.id && !model.isActionsMenuPresented)

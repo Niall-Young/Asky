@@ -207,19 +207,31 @@ struct SnippetFormView: View {
                 }
             }.frame(maxWidth: .infinity, maxHeight: .infinity)
             Rectangle().fill(ThemeColor.kBorder).frame(width: 1)
-            VStack(alignment: .leading, spacing: 10) {
-                Text(L10n.text("名称"))
-                TextField(L10n.text("例如：邮件签名", table: .snippets), text: $form.draft.name)
-                    .focused($field, equals: 1).accessibilityLabel(L10n.text("名称"))
-                Text(L10n.text("关键词")).padding(.top, 6)
-                TextField(L10n.text("可选，例如 ;sig 或 //date", table: .snippets), text: $form.draft.keyword)
-                    .focused($field, equals: 2).accessibilityLabel(L10n.text("关键词"))
+            VStack(alignment: .leading, spacing: 24) {
+                detailField("名称", prompt: "例如：邮件签名", text: $form.draft.name, index: 1)
+                detailField("关键词", prompt: "可选，例如 ;sig 或 //date", text: $form.draft.keyword, index: 2)
                 Toggle(L10n.text("启用此片段", table: .snippets), isOn: $form.draft.enabled)
-                    .toggleStyle(.switch).padding(.top, 6)
+                    .toggleStyle(.settingsSwitch)
             }
-            .textFieldStyle(.roundedBorder).frame(width: 210)
+            .frame(width: 210)
         }
         .font(.system(size: 13)).padding(20)
+    }
+
+    private func detailField(_ label: String, prompt: String, text: Binding<String>, index: Int) -> some View {
+        let title = L10n.text(label)
+        return VStack(alignment: .leading, spacing: 8) {
+            Text(title)
+            TextField(L10n.text(prompt, table: .snippets), text: text)
+                .textFieldStyle(.plain)
+                .font(.system(size: 14))
+                .focused($field, equals: index)
+                .accessibilityLabel(title)
+                .frame(height: 32)
+            Rectangle().fill(ThemeColor.kBorder).frame(height: 1)
+        }
+        .contentShape(Rectangle())
+        .onTapGesture { field = index }
     }
 
     private var preview: String {

@@ -107,7 +107,7 @@ extension LauncherModel {
     }
 
     var primaryLauncherAction: LauncherAction? {
-        if filter == .snippets && results.isEmpty { return SnippetOperation.create.action(pinned: false) }
+        if filter == .snippets && results.isEmpty { return SnippetOperation.create.action }
         guard let result = selectedActionResult, let action = result.primaryAction else { return nil }
         if QuitAskyCommand.isResult(result) {
             return LauncherAction(title: "退出 Asky", icon: "xmark", shortcut: actionPreferences.shortcut(.execute).label, kind: .result(action))

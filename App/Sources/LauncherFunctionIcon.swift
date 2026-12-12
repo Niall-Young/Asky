@@ -66,7 +66,7 @@ struct LauncherFunctionIcon: View {
             case .clipboardVideo: "video"
             case .clipboardText: "text.document"
             case .clipboardSource: "app.badge"
-            case .snippets: "note.text"
+            case .snippets: "text.document"
             case .bookmark: "bookmark"
             case .link: "link"
             case .quit: "power"
