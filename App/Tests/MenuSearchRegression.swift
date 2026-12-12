@@ -169,12 +169,26 @@ private enum MenuSearchRegression {
             executedID = id
         }
 
-        model.setFilter(.menuItems, query: "dc")
+        model.setFilter(.menuItems, query: "")
         try await waitUntil { !model.isSearching && !model.results.isEmpty }
+        try require(model.isMenuSearchBrowsing, "Empty query must be in menu browsing mode")
+        try require(model.menuItemTopLevelMenu(for: model.results[0]) == "文件",
+                    "Top-level menu helper must expose first path segment for section grouping")
+        try require(model.menuItemPathLabel(for: model.results[0]) == "导出",
+                    "Browsing mode must omit top-level section header prefix from nested submenu path")
+        try require(model.menuItemTopLevelMenu(for: model.results[1]) == "显示",
+                    "Second fixture must expose top-level menu 显示")
+        try require(model.menuItemPathLabel(for: model.results[1]) == nil,
+                    "Browsing mode must omit redundant path for direct top-level items")
+
+        model.inputText = "dc"
+        try require(!model.isMenuSearchBrowsing, "Non-empty query must switch to menu search mode")
         try require(model.results.first?.target.identifier == "export-pdf",
                     "Pinyin initials `dc` must rank 导出为 PDF… first")
         try require(model.results.first?.subtitle == "文件 › 导出",
                     "Result subtitle must preserve breadcrumb path")
+        try require(model.menuItemPathLabel(for: model.results[0]) == "文件 › 导出",
+                    "Search mode must show full breadcrumb path on the right")
         try require(model.menuItemShortcutLabel(for: model.results[0]) == "⇧⌘E",
                     "Shortcut badge must expose formatted shortcut")
         try require(model.primaryLauncherAction?.title == "执行菜单项",
@@ -183,6 +197,8 @@ private enum MenuSearchRegression {
         model.inputText = "yccbl"
         try require(model.results.map(\.target.identifier) == ["hide-sidebar"],
                     "In-memory Pinyin filtering must match 隐藏侧边栏")
+        try require(model.menuItemPathLabel(for: model.results[0]) == "显示",
+                    "Search mode must show top-level menu name for direct items")
 
         model.submit(.executeSelection)
         try await waitUntil { executedID == "hide-sidebar" }

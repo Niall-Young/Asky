@@ -41,6 +41,10 @@ struct MenuSearchLauncherDomain: LauncherDomainHandler {
 extension LauncherModel {
     var isMenuSearch: Bool { filter == .menuItems }
 
+    var isMenuSearchBrowsing: Bool {
+        isMenuSearch && inputText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
     func enterMenuSearch(directly: Bool = false) {
         let ownWindow = behindLauncherOwnWindow
         let externalPID = behindLauncherExternalPID
@@ -62,10 +66,22 @@ extension LauncherModel {
         return menuSnapshot?.entry(for: result.target.identifier)?.shortcut
     }
 
-    func menuItemApplicationPath(for result: SearchResult) -> String? {
+    func menuItemTopLevelMenu(for result: SearchResult) -> String? {
         guard result.target.kind == "application-menu-item" else { return nil }
-        let path = menuSnapshot?.applicationPath ?? ""
-        return path.isEmpty ? nil : path
+        return menuSnapshot?.entry(for: result.target.identifier)?.path.first
+    }
+
+    func menuItemPathLabel(for result: SearchResult) -> String? {
+        guard result.target.kind == "application-menu-item" else { return nil }
+        guard let entry = menuSnapshot?.entry(for: result.target.identifier) else {
+            return result.subtitle.isEmpty ? nil : result.subtitle
+        }
+        if isMenuSearchBrowsing {
+            guard entry.path.count > 1 else { return nil }
+            return entry.path.dropFirst().joined(separator: " › ")
+        }
+        let crumb = entry.breadcrumb
+        return crumb.isEmpty ? nil : crumb
     }
 
     var menuSearchApplicationName: String? {

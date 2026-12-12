@@ -378,40 +378,23 @@ public enum ApplicationMenuTitleParser {
 public enum ApplicationMenuFilter {
     private static let appleMenuTitles: Set<String> = ["apple", "", "\u{F8FF}"]
 
-    private static let dangerousAppleMenuExact: Set<String> = [
-        // English
-        "shut down", "restart", "sleep", "lock screen",
-        // Simplified & Traditional Chinese
-        "关机", "關機", "重新启动", "重新啟動", "重启", "重啟", "睡眠", "锁定屏幕", "鎖定螢幕", "锁屏", "鎖屏",
-        // Japanese
-        "システム終了", "再起動", "スリープ", "画面をロック",
-        // Korean
-        "시스템 종료", "재시동", "잠자기", "화면 잠금",
-        // Spanish / French / Portuguese
-        "apagar", "reiniciar", "reposo", "bloquear pantalla",
-        "éteindre", "redémarrer", "suspendre", "verrouiller l'écran", "verrouiller l’écran",
-        "desligar", "repouso", "bloquear tela",
-    ]
-
-    private static let dangerousAppleMenuPrefixes: [String] = [
-        "log out", "force quit",
-        "退出登录", "登出", "强制退出", "強制結束",
-        "ログアウト", "強制終了",
-        "로그아웃", "강제 종료",
-        "cerrar sesión", "forzar salida",
-        "fermer la session", "forcer à quitter",
-        "finalizar sessão", "forçar encerramento",
+    private static let servicesMenuTitles: Set<String> = [
+        "services",
+        "服务", "服務",
+        "サービス",
+        "서비스",
+        "servicios",
+        "serviços",
+        "dienste",
+        "servizi",
     ]
 
     public static func isAppleMenu(title: String) -> Bool {
         appleMenuTitles.contains(title.trimmingCharacters(in: .whitespacesAndNewlines).lowercased())
     }
 
-    public static func isDangerousAppleMenuItem(_ title: String) -> Bool {
-        let normalized = normalizeTitleForComparison(title)
-        guard !normalized.isEmpty else { return false }
-        if dangerousAppleMenuExact.contains(normalized) { return true }
-        return dangerousAppleMenuPrefixes.contains { normalized.hasPrefix($0) }
+    public static func isServicesMenu(title: String) -> Bool {
+        servicesMenuTitles.contains(title.trimmingCharacters(in: .whitespacesAndNewlines).lowercased())
     }
 
     public static func isSeparator(title: String, subrole: String? = nil, roleDescription: String? = nil) -> Bool {
@@ -491,7 +474,7 @@ public enum ApplicationMenuTreeFlattener {
             items: [ApplicationMenuNode],
             path: [String],
             depth: Int,
-            inAppleMenu: Bool
+            inAppMenu: Bool
         ) {
             if isCancelled() { return }
             if items.count > limits.maxChildrenPerMenu {
@@ -512,14 +495,14 @@ public enum ApplicationMenuTreeFlattener {
                     continue
                 }
                 if node.hasSubmenu {
+                    if inAppMenu && depth == 1 && ApplicationMenuFilter.isServicesMenu(title: trimmedTitle) {
+                        continue
+                    }
                     if depth >= limits.maxDepth {
                         isTruncated = true
                         continue
                     }
-                    walk(items: node.children, path: path + [trimmedTitle], depth: depth + 1, inAppleMenu: inAppleMenu)
-                    continue
-                }
-                if inAppleMenu && ApplicationMenuFilter.isDangerousAppleMenuItem(trimmedTitle) {
+                    walk(items: node.children, path: path + [trimmedTitle], depth: depth + 1, inAppMenu: inAppMenu)
                     continue
                 }
                 entries.append(ApplicationMenuSnapshot.Entry(
@@ -534,6 +517,7 @@ public enum ApplicationMenuTreeFlattener {
             }
         }
 
+        var nonAppleMenuIndex = 0
         for menuBarItem in topLevelMenus {
             if isCancelled() { break }
             if visitedNodes >= limits.maxNodes || entries.count >= limits.maxItems {
@@ -544,8 +528,12 @@ public enum ApplicationMenuTreeFlattener {
             guard menuBarItem.isEnabled else { continue }
             let topTitle = menuBarItem.title.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !topTitle.isEmpty else { continue }
-            let isApple = ApplicationMenuFilter.isAppleMenu(title: topTitle)
-            walk(items: menuBarItem.children, path: [topTitle], depth: 1, inAppleMenu: isApple)
+            // Skip macOS's global Apple menu (About This Mac, System Settings, Recent Items of other apps, etc.).
+            if ApplicationMenuFilter.isAppleMenu(title: topTitle) { continue }
+            let isAppMenu = nonAppleMenuIndex == 0
+                || (!applicationName.isEmpty && topTitle.caseInsensitiveCompare(applicationName) == .orderedSame)
+            nonAppleMenuIndex += 1
+            walk(items: menuBarItem.children, path: [topTitle], depth: 1, inAppMenu: isAppMenu)
         }
 
         return Result(entries: entries, isTruncated: isTruncated)
@@ -613,6 +601,7 @@ public final class ApplicationMenuSnapshot: @unchecked Sendable {
     public let processIdentifier: pid_t
     public let entries: [Entry]
     public let isTruncated: Bool
+    private let entriesByID: [String: Entry]
     private let targets: [String: AXUIElement]
 
     public init(
@@ -627,6 +616,7 @@ public final class ApplicationMenuSnapshot: @unchecked Sendable {
         self.processIdentifier = processIdentifier
         self.entries = entries
         self.isTruncated = isTruncated
+        self.entriesByID = Dictionary(entries.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         self.targets = [:]
     }
 
@@ -642,12 +632,13 @@ public final class ApplicationMenuSnapshot: @unchecked Sendable {
         self.applicationPath = applicationPath
         self.processIdentifier = processIdentifier
         self.entries = entries
+        self.entriesByID = Dictionary(entries.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         self.targets = targets
         self.isTruncated = isTruncated
     }
 
     public func entry(for id: String) -> Entry? {
-        entries.first { $0.id == id }
+        entriesByID[id]
     }
 
     /// Filters and ranks menu entries by title, parent breadcrumb path, Chinese Pinyin (full and initials),
@@ -939,7 +930,7 @@ public final class ApplicationMenuSnapshot: @unchecked Sendable {
             return list
         }
 
-        func walkMenu(_ menuElement: AXUIElement, path: [String], depth: Int, inAppleMenu: Bool) throws {
+        func walkMenu(_ menuElement: AXUIElement, path: [String], depth: Int, inAppMenu: Bool) throws {
             try Task.checkCancellation()
             let children = axChildren(of: menuElement)
             if children.count > limits.maxChildrenPerMenu {
@@ -968,15 +959,14 @@ public final class ApplicationMenuSnapshot: @unchecked Sendable {
 
                 let nestedChildren = (values[8] as? [AXUIElement]) ?? []
                 if let submenu = nestedChildren.first(where: { axRole(of: $0) == (kAXMenuRole as String) }) {
+                    if inAppMenu && depth == 1 && ApplicationMenuFilter.isServicesMenu(title: title) {
+                        continue
+                    }
                     if depth >= limits.maxDepth {
                         isTruncated = true
                         continue
                     }
-                    try walkMenu(submenu, path: path + [title], depth: depth + 1, inAppleMenu: inAppleMenu)
-                    continue
-                }
-
-                if inAppleMenu && ApplicationMenuFilter.isDangerousAppleMenuItem(title) {
+                    try walkMenu(submenu, path: path + [title], depth: depth + 1, inAppMenu: inAppMenu)
                     continue
                 }
 
@@ -1001,6 +991,7 @@ public final class ApplicationMenuSnapshot: @unchecked Sendable {
             }
         }
 
+        var nonAppleMenuIndex = 0
         for topItem in topItems {
             try Task.checkCancellation()
             if visitedNodes >= limits.maxNodes || entries.count >= limits.maxItems {
@@ -1016,10 +1007,14 @@ public final class ApplicationMenuSnapshot: @unchecked Sendable {
             if let enabled = values[2] as? Bool, !enabled { continue }
             let topTitle = ((values[1] as? String) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
             guard !topTitle.isEmpty else { continue }
+            // Skip macOS's global Apple menu so search only exposes the active application's own menus.
+            if ApplicationMenuFilter.isAppleMenu(title: topTitle) { continue }
             let topChildren = (values[3] as? [AXUIElement]) ?? []
             guard let dropdown = topChildren.first(where: { axRole(of: $0) == (kAXMenuRole as String) }) else { continue }
-            let isApple = ApplicationMenuFilter.isAppleMenu(title: topTitle)
-            try walkMenu(dropdown, path: [topTitle], depth: 1, inAppleMenu: isApple)
+            let isAppMenu = nonAppleMenuIndex == 0
+                || (!applicationName.isEmpty && topTitle.caseInsensitiveCompare(applicationName) == .orderedSame)
+            nonAppleMenuIndex += 1
+            try walkMenu(dropdown, path: [topTitle], depth: 1, inAppMenu: isAppMenu)
         }
 
         return CapturedMenus(entries: entries, targets: targets, isTruncated: isTruncated)

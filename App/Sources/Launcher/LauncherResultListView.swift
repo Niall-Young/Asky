@@ -22,12 +22,12 @@ struct LauncherResultListView: View {
     }
 
     private enum Row: Identifiable {
-        case header(String)
+        case header(id: String, title: String, spaced: Bool)
         case result(index: Int, value: SearchResult)
 
         var id: String {
             switch self {
-            case .header(let title): "section:\(title)"
+            case .header(let id, _, _): id
             case .result(_, let value): value.id
             }
         }
@@ -36,6 +36,25 @@ struct LauncherResultListView: View {
     /// Flatten sections so even an unrealized row has a scroll target in the lazy stack.
     private var rows: [Row] {
         let visible = Array(model.results.enumerated())
+        if model.isMenuSearchBrowsing {
+            var flattened: [Row] = []
+            var lastTopMenu: String?
+            var sectionIndex = 0
+            for (index, result) in visible {
+                if result.target.kind == "application-menu-item",
+                   let topMenu = model.menuItemTopLevelMenu(for: result),
+                   !topMenu.isEmpty {
+                    if topMenu != lastTopMenu {
+                        let spaced = lastTopMenu != nil
+                        lastTopMenu = topMenu
+                        flattened.append(.header(id: "menu-section:\(sectionIndex):\(topMenu)", title: topMenu, spaced: spaced))
+                        sectionIndex += 1
+                    }
+                }
+                flattened.append(.result(index: index, value: result))
+            }
+            return flattened
+        }
         var order: [String] = []
         var groups: [String: [Row]] = [:]
         for (index, result) in visible {
@@ -46,7 +65,7 @@ struct LauncherResultListView: View {
         let showsHeaders = !model.hasScope && Set(visible.filter { $0.element.source != .askAI }
             .map { Self.section(for: $0.element) }).count > 1
         return order.flatMap { section in
-            (showsHeaders ? [Row.header(section)] : []) + (groups[section] ?? [])
+            (showsHeaders ? [Row.header(id: "section:\(section)", title: section, spaced: false)] : []) + (groups[section] ?? [])
         }
     }
 
@@ -66,13 +85,14 @@ struct LauncherResultListView: View {
                 LazyVStack(spacing: 0) {
                     ForEach(rows) { row in
                         switch row {
-                        case .header(let source):
+                        case .header(_, let source, let spaced):
                             Text(source).font(.system(size: 12, weight: .medium))
                                 .foregroundStyle(ThemeColor.kTextSubtle)
                                 .frame(maxWidth: .infinity, alignment: .leading)
                                 .padding(.horizontal, 16)
-                                .padding(.top, 6).padding(.bottom, 4)
-                                .frame(height: LauncherLayout.sectionHeaderHeight)
+                                .padding(.top, spaced ? 12 : 6)
+                                .padding(.bottom, 4)
+                                .frame(height: spaced ? LauncherLayout.sectionHeaderHeight + 6 : LauncherLayout.sectionHeaderHeight, alignment: .bottom)
                         case .result(let i, let r):
                             Button {
                                 model.selection = i
@@ -80,11 +100,18 @@ struct LauncherResultListView: View {
                             } label: {
                                 if r.source == .currency || r.source == .timeZone {
                                     ConversionResultRow(model: model, result: r, selected: i == model.selection)
+                                } else if r.target.kind == "application-menu-item" {
+                                    MenuItemResultRow(
+                                        title: r.title,
+                                        pathText: model.menuItemPathLabel(for: r),
+                                        shortcutBadge: model.menuItemShortcutLabel(for: r),
+                                        selected: i == model.selection
+                                    )
                                 } else {
                                     ResultRow(result: r, selected: i == model.selection, keyword: model.keyword(for: r),
-                                              shortcutBadge: model.windowCommandShortcutLabel(for: r) ?? model.menuItemShortcutLabel(for: r),
+                                              shortcutBadge: model.windowCommandShortcutLabel(for: r),
                                               terminalApplication: model.terminalApplication,
-                                              applicationIconPath: model.windowApplicationPath(for: r) ?? model.menuItemApplicationPath(for: r),
+                                              applicationIconPath: model.windowApplicationPath(for: r),
                                               quicklink: model.quicklink(for: r),
                                               windowRoomIconSymbol: model.windowRoomIconSymbol(for: r))
                                 }

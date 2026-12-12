@@ -79,8 +79,8 @@ struct ApplicationMenuSearchTests {
         #expect(pdf.processIdentifier == 4242)
     }
 
-    @Test("Filters dangerous Apple system menu items while preserving safe Apple items and non-Apple app items")
-    func filtersDangerousAppleMenuItemsOnlyInAppleMenu() {
+    @Test("Excludes macOS Apple menu and app Services submenu while preserving app menus")
+    func excludesAppleMenuAndAppServicesSubmenu() {
         let tree: [ApplicationMenuNode] = [
             ApplicationMenuNode(
                 id: "apple-bar",
@@ -89,16 +89,32 @@ struct ApplicationMenuSearchTests {
                 children: [
                     ApplicationMenuNode(id: "about", title: "关于本机"),
                     ApplicationMenuNode(id: "settings", title: "系统设置…"),
+                    ApplicationMenuNode(
+                        id: "recent-items",
+                        title: "最近使用的项目",
+                        children: [
+                            ApplicationMenuNode(id: "recent-wechat", title: "微信"),
+                            ApplicationMenuNode(id: "recent-figma", title: "Figma"),
+                        ]
+                    ),
                     ApplicationMenuNode(id: "sleep", title: "睡眠"),
-                    ApplicationMenuNode(id: "restart-zh", title: "重新启动…"),
-                    ApplicationMenuNode(id: "restart-short-zh", title: "重启…"),
-                    ApplicationMenuNode(id: "shutdown-zh", title: "关机…"),
                     ApplicationMenuNode(id: "shutdown-en", title: "Shut Down..."),
-                    ApplicationMenuNode(id: "logout-en", title: "Log Out Niall…"),
-                    ApplicationMenuNode(id: "logout-zh", title: "退出登录“Niall”…"),
-                    ApplicationMenuNode(id: "lock", title: "锁定屏幕"),
-                    ApplicationMenuNode(id: "lock-short", title: "锁屏"),
-                    ApplicationMenuNode(id: "force-quit", title: "强制退出访达…"),
+                ]
+            ),
+            ApplicationMenuNode(
+                id: "app-bar",
+                title: "Xcode",
+                role: kAXMenuBarItemRole as String,
+                children: [
+                    ApplicationMenuNode(id: "about-app", title: "关于 Xcode"),
+                    ApplicationMenuNode(
+                        id: "app-services",
+                        title: "服务",
+                        children: [
+                            ApplicationMenuNode(id: "service-item", title: "用终端打开"),
+                        ]
+                    ),
+                    ApplicationMenuNode(id: "app-prefs", title: "设置…"),
                 ]
             ),
             ApplicationMenuNode(
@@ -107,6 +123,13 @@ struct ApplicationMenuSearchTests {
                 role: kAXMenuBarItemRole as String,
                 children: [
                     ApplicationMenuNode(id: "debug-restart", title: "Restart"),
+                    ApplicationMenuNode(
+                        id: "non-app-services",
+                        title: "Services",
+                        children: [
+                            ApplicationMenuNode(id: "cloud-service", title: "Deploy Worker"),
+                        ]
+                    ),
                 ]
             ),
         ]
@@ -117,7 +140,7 @@ struct ApplicationMenuSearchTests {
             applicationPath: "/Applications/Xcode.app"
         )
 
-        #expect(flattened.entries.map(\.id) == ["about", "settings", "debug-restart"])
+        #expect(flattened.entries.map(\.id) == ["about-app", "app-prefs", "debug-restart", "cloud-service"])
     }
 
     @Test("Enforces depth cap, per-menu child cap, node cap, and immediate cancellation")
