@@ -29,6 +29,15 @@ enum SettingsRegression {
         application.setActivationPolicy(preview ? .regular : .accessory)
         Task { @MainActor in
             do {
+                if CommandLine.arguments.contains("--authorization-only") {
+                    let parent = NSWindow(contentRect: NSRect(x: 120, y: 180, width: 720, height: 480),
+                                          styleMask: [.titled], backing: .buffered, defer: false)
+                    parent.orderFront(nil)
+                    try await assertStandaloneAuthorizationFlow(parent: parent)
+                    try await assertNativeCardDrag(parent: parent)
+                    print("Authorization placement, lifecycle and card drag restoration passed")
+                    exit(0)
+                }
                 try await assertModelCheckFailures()
                 try assertModelProfileCatalog()
                 if CommandLine.arguments.contains("--model-check-only") {
@@ -1443,6 +1452,7 @@ enum SettingsRegression {
 
     /// Simulate permission changes without granting real TCC access or opening System Settings.
     private static func assertStandaloneAuthorizationFlow(parent: NSWindow) async throws {
+        try await assertAuthorizationAttachment()
         for regrant in [false, true] {
             var reads = 0
             var opened = 0
@@ -1508,6 +1518,45 @@ enum SettingsRegression {
         try await Task.sleep(for: .milliseconds(600))
         guard cancelled.window == nil, !dismissed else {
             fatalError("cancelling authorization should stop observation without dismissing System Settings")
+        }
+    }
+
+    private static func assertAuthorizationAttachment() async throws {
+        guard let screen = NSScreen.main else { fatalError("missing display") }
+        var settingsFrame: CGRect?
+        let controller = PermissionAuthorizationWindow(readState: { _ in .denied }, openSettings: { _ in
+            PermissionAuthorizationSettingsHandle(windowFrame: { settingsFrame }, dismiss: {})
+        }, resetAuthorization: { _ in })
+        controller.show(.fullDiskAccess, colorScheme: .light)
+        defer { controller.cancel() }
+
+        // Even a cold launch that misses the old two-second deadline must attach.
+        try await Task.sleep(for: .milliseconds(2200))
+        guard let panel = controller.window, panel.isVisible, panel.isMovableByWindowBackground else {
+            fatalError("waiting for Settings must leave a usable panel")
+        }
+        for display in [screen] + NSScreen.screens.filter({ $0 != screen }) {
+            let visible = display.visibleFrame
+            let frame = CGRect(x: visible.midX - 320, y: visible.minY, width: 640,
+                               height: visible.height - panel.frame.height - 80)
+            settingsFrame = frame
+            try await Task.sleep(for: .milliseconds(300))
+            guard !panel.isMovableByWindowBackground, abs(panel.frame.midX - frame.midX) < 1,
+                  abs(panel.frame.minY - frame.maxY - 8) < 1, visible.contains(panel.frame) else {
+                fatalError("authorization must attach above Settings on its display: \(panel.frame), \(frame)")
+            }
+            let moved = CGRect(x: frame.minX + 30, y: frame.minY, width: 700, height: frame.height + 40)
+            settingsFrame = moved
+            try await Task.sleep(for: .milliseconds(300))
+            guard abs(panel.frame.midX - moved.midX) < 1, abs(panel.frame.minY - moved.maxY - 8) < 1 else {
+                fatalError("authorization did not follow a moved and resized pane")
+            }
+            settingsFrame = CGRect(x: frame.minX, y: visible.minY, width: frame.width, height: visible.height)
+            try await Task.sleep(for: .milliseconds(300))
+            guard visible.contains(panel.frame), abs(panel.frame.maxY - visible.maxY + 8) < 1,
+                  abs(panel.frame.midX - frame.minX) < 1 else {
+                fatalError("a top-aligned pane must leave the drop area clear")
+            }
         }
     }
 

@@ -244,13 +244,16 @@ public final class PermissionSettingsSession {
         }
     }
 
-    /// Convert Quartz screen coordinates to AppKit coordinates for side-by-side placement.
+    /// A prompt can appear in front of the settings pane during authorization.
+    /// Follow the largest window and convert its Quartz bounds to AppKit coordinates.
     public var windowFrame: CGRect? {
-        guard let window = visibleWindows.first,
-              let bounds = window[kCGWindowBounds as String] as? [String: Any],
-              let rect = CGRect(dictionaryRepresentation: bounds as CFDictionary),
-              let primary = NSScreen.screens.first else { return nil }
-        return CGRect(x: rect.minX, y: primary.frame.maxY - rect.maxY, width: rect.width, height: rect.height)
+        guard let primary = NSScreen.screens.first else { return nil }
+        let frames = visibleWindows.compactMap { window -> CGRect? in
+            guard let bounds = window[kCGWindowBounds as String] as? [String: Any],
+                  let rect = CGRect(dictionaryRepresentation: bounds as CFDictionary), !rect.isEmpty else { return nil }
+            return CGRect(x: rect.minX, y: primary.frame.maxY - rect.maxY, width: rect.width, height: rect.height)
+        }
+        return frames.max { $0.width * $0.height < $1.width * $1.height }
     }
 
     /// Close a matching pane when Accessibility permits it. Otherwise hide that pane's app.

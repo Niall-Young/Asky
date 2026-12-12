@@ -23,7 +23,7 @@ struct PermissionAuthorizationSettingsHandle {
     let dismiss: () -> Void
 }
 
-/// A standalone, nonmodal panel stays beside System Settings without activating Asky.
+/// A standalone, nonmodal panel follows the top edge of System Settings without activating Asky.
 @MainActor
 final class PermissionAuthorizationWindow: NSObject, NSWindowDelegate {
     static let shared = PermissionAuthorizationWindow()
@@ -89,8 +89,13 @@ final class PermissionAuthorizationWindow: NSObject, NSWindowDelegate {
         panel.delegate = self
         panel.setContentSize(host.fittingSize)
         self.panel = panel
-        position(beside: nil)
-        panel.makeKeyAndOrderFront(nil)
+        // Avoid flashing the panel on the wrong display while Settings launches.
+        // Still show progress and allow cancellation if preparation or launch is slow.
+        Task { [weak self] in
+            do { try await Task.sleep(for: .milliseconds(500)) } catch { return }
+            guard let self, self.generation == generation else { return }
+            self.showUnattachedPanel()
+        }
 
         observation = Task { [weak self] in
             guard let self else { return }
@@ -107,15 +112,6 @@ final class PermissionAuthorizationWindow: NSObject, NSWindowDelegate {
             model.preparing = false
             var progress = PermissionAuthorizationProgress(initialState: initial)
             self.openSettings(for: model)
-            for _ in 0..<20 {
-                guard self.generation == generation, !Task.isCancelled else { return }
-                self.resizeToContent()
-                if let frame = self.settingsSession?.windowFrame() {
-                    self.position(beside: frame)
-                    break
-                }
-                do { try await Task.sleep(for: .milliseconds(100)) } catch { return }
-            }
             while self.generation == generation, !Task.isCancelled {
                 let state = await self.readState(permission)
                 guard self.generation == generation, !Task.isCancelled else { return }
@@ -127,13 +123,19 @@ final class PermissionAuthorizationWindow: NSObject, NSWindowDelegate {
                         model.needsRelaunch = true
                         model.cardAbsent = true
                         self.resizeToContent()
-                        self.panel?.makeKeyAndOrderFront(nil)
+                        self.panel?.isMovableByWindowBackground = true
+                        self.showUnattachedPanel()
                     } else {
                         self.cancel()
                     }
                     return
                 }
-                do { try await Task.sleep(for: .milliseconds(500)) } catch { return }
+                // Follow late launches, moves and pane resizes without increasing permission reads.
+                for _ in 0..<5 {
+                    do { try await Task.sleep(for: .milliseconds(100)) } catch { return }
+                    guard self.generation == generation, !Task.isCancelled else { return }
+                    self.followSettings()
+                }
             }
         }
     }
@@ -160,9 +162,12 @@ final class PermissionAuthorizationWindow: NSObject, NSWindowDelegate {
         do {
             settingsSession = try openPermissionSettings(model.permission)
             model.message = nil
-            if let frame = settingsSession?.windowFrame() { position(beside: frame) }
-            panel?.makeKeyAndOrderFront(nil)
-        } catch { model.message = error.localizedDescription }
+            resizeToContent()
+            followSettings()
+        } catch {
+            model.message = error.localizedDescription
+            showUnattachedPanel()
+        }
     }
 
     func cancel() {
@@ -189,25 +194,39 @@ final class PermissionAuthorizationWindow: NSObject, NSWindowDelegate {
         }
     }
 
-    private func position(beside settingsFrame: CGRect?) {
+    private func showUnattachedPanel() {
+        guard let panel, !panel.isVisible, let screen = NSScreen.main ?? NSScreen.screens.first else { return }
+        let visible = screen.visibleFrame
+        panel.setFrameTopLeftPoint(NSPoint(x: visible.midX - panel.frame.width / 2, y: visible.maxY - 8))
+        panel.makeKeyAndOrderFront(nil)
+    }
+
+    private func followSettings() {
         guard let panel else { return }
-        let screen = settingsFrame.flatMap { frame in
-            NSScreen.screens.first { $0.frame.contains(NSPoint(x: frame.midX, y: frame.midY)) }
-        } ?? NSScreen.main ?? NSScreen.screens.first
-        guard let screen else { return }
-        let visible = screen.visibleFrame.insetBy(dx: 12, dy: 12)
-        let size = panel.frame.size
-        var x = visible.minX
-        var y = visible.midY - size.height / 2
-        if let frame = settingsFrame {
-            let right = frame.maxX + 12
-            let left = frame.minX - size.width - 12
-            x = right + size.width <= visible.maxX ? right : max(visible.minX, left)
-            y = frame.maxY - size.height - 36
+        guard let frame = settingsSession?.windowFrame(),
+              let screen = NSScreen.screens.filter({ $0.frame.intersects(frame) }).max(by: {
+                  let a = $0.frame.intersection(frame)
+                  let b = $1.frame.intersection(frame)
+                  return a.width * a.height < b.width * b.height
+              }) else {
+            panel.isMovableByWindowBackground = true
+            return
         }
-        x = max(visible.minX, min(x, visible.maxX - size.width))
-        y = max(visible.minY, min(y, visible.maxY - size.height))
-        panel.setFrameOrigin(NSPoint(x: x, y: y))
+        panel.isMovableByWindowBackground = false
+        let origin = Self.attachedOrigin(size: panel.frame.size, settings: frame, visible: screen.visibleFrame)
+        if panel.frame.origin != origin { panel.setFrameOrigin(origin) }
+        if !panel.isVisible { panel.makeKeyAndOrderFront(nil) }
+    }
+
+    private static func attachedOrigin(size: CGSize, settings: CGRect, visible: CGRect) -> CGPoint {
+        let gap: CGFloat = 8
+        let bounds = visible.insetBy(dx: gap, dy: gap)
+        let y = min(settings.maxY + gap, bounds.maxY - size.height)
+        // If the panel would cover more than the toolbar, straddle the sidebar
+        // instead so the app list remains available as a drop target.
+        let center = settings.maxY - y > 52 ? settings.minX : settings.midX
+        let x = min(center - size.width / 2, bounds.maxX - size.width)
+        return CGPoint(x: max(bounds.minX, x.rounded()), y: max(bounds.minY, y.rounded()))
     }
 }
 
