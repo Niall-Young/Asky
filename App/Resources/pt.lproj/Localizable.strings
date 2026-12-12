@@ -748,6 +748,7 @@
 "删除全部聊天和附件，保留已保存的长期记忆。" = "Apagar todas as conversas e anexos. A memória de longo prazo salva será mantida.";
 
 "清空" = "Limpar";
+"清除" = "Limpar";
 
 /* Conversation avatar palette */
 "蓝色" = "Azul";

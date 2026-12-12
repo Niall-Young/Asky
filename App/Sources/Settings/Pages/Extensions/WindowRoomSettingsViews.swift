@@ -116,13 +116,12 @@ private struct WindowRoomSettingsRow: View {
                 )
                 .frame(width: 128, height: SettingsMetrics.controlHeight)
 
-                if room.hotKey != nil {
-                    SettingsIconButton(systemImage: "xmark") {
-                        app.shortcutCoordinator.clearWindowRoomHotKey(room.id)
-                    }
-                    .help(NSLocalizedString("清除快捷键", comment: ""))
-                    .accessibilityLabel(NSLocalizedString("清除快捷键", comment: ""))
+                SettingsButton(L10n.text("清除")) {
+                    app.shortcutCoordinator.clearWindowRoomHotKey(room.id)
                 }
+                .disabled(room.hotKey == nil)
+                .help(L10n.text("清除快捷键", table: .windowManagement))
+                .accessibilityLabel(L10n.text("清除快捷键", table: .windowManagement))
 
                 SettingsButton(NSLocalizedString("恢复", comment: "")) {
                     onRestore()
@@ -491,13 +490,12 @@ struct WindowRoomEditorDialog: View {
                                 }
                             )
                             .frame(width: 152, height: SettingsMetrics.controlHeight)
-                            if hotKey != nil {
-                                SettingsIconButton(systemImage: "xmark") {
-                                    hotKey = nil
-                                }
-                                .help(NSLocalizedString("清除快捷键", comment: ""))
-                                .accessibilityLabel(NSLocalizedString("清除快捷键", comment: ""))
+                            SettingsButton(L10n.text("清除")) {
+                                hotKey = nil
                             }
+                            .disabled(hotKey == nil)
+                            .help(L10n.text("清除快捷键", table: .windowManagement))
+                            .accessibilityLabel(L10n.text("清除快捷键", table: .windowManagement))
                         }
                     }
                     SettingsDialogCardDivider()

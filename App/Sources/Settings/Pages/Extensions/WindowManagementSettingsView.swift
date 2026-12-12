@@ -442,15 +442,12 @@ struct WindowCommandSettingsRow: View {
                 )
                 .frame(width: SettingsMetrics.hotkeyRecorderWidth, height: SettingsMetrics.controlHeight)
 
-                if shortcut != nil {
-                    SettingsIconButton(systemImage: "xmark") {
-                        app.shortcutCoordinator.clearWindowCommand(command.id)
-                    }
-                    .help(L10n.text("清除快捷键", table: .windowManagement))
-                    .accessibilityLabel(L10n.text("清除快捷键", table: .windowManagement))
-                } else {
-                    Color.clear.frame(width: 28, height: 28)
+                SettingsButton(L10n.text("清除")) {
+                    app.shortcutCoordinator.clearWindowCommand(command.id)
                 }
+                .disabled(shortcut == nil)
+                .help(L10n.text("清除快捷键", table: .windowManagement))
+                .accessibilityLabel(L10n.text("清除快捷键", table: .windowManagement))
             }
 
             if let registrationError, !registrationError.isEmpty {

@@ -748,6 +748,7 @@
 "删除全部聊天和附件，保留已保存的长期记忆。" = "Delete all chats and attachments. Saved long-term memory is kept.";
 
 "清空" = "Clear";
+"清除" = "Clear";
 
 /* Conversation avatar palette */
 "蓝色" = "Blue";
