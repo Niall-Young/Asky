@@ -747,8 +747,6 @@ struct PreviewActionBar: View {
             ForEach(Array(state.menuActions.enumerated()), id: \.element) { index, action in
                 Button { perform(action) } label: {
                     HStack(spacing: 10) {
-                        icon(for: action)
-                            .frame(width: 16, height: 16)
                         Text(label(for: action))
                             .lineLimit(1)
                         Spacer(minLength: 8)
@@ -780,19 +778,6 @@ struct PreviewActionBar: View {
         case .previewCopy where state.copiedFeedback: NSLocalizedString("已复制", comment: "")
         case .previewZoomReset: NSLocalizedString("重置缩放", comment: "") + " (\(Int((state.zoom.scale * 100).rounded()))%)"
         default: NSLocalizedString(action.title, comment: "")
-        }
-    }
-
-    @ViewBuilder private func icon(for action: LocalShortcutAction) -> some View {
-        switch action {
-        case .previewSource: Image(mingCute: state.showingHTMLSource ? "globe" : "chevron.left.forwardslash.chevron.right", size: 16)
-        case .previewCopy: Image(mingCute: state.copiedFeedback ? "checkmark" : "doc.on.clipboard", size: 16)
-        case .previewSave: Image(mingCute: "arrow.down.to.line", size: 16)
-        case .previewOpen: Image("PreviewOpenExternal").resizable()
-        case .previewZoomIn: Image(mingCute: "plus.magnifyingglass", size: 16)
-        case .previewZoomOut: Image(mingCute: "minus.magnifyingglass", size: 16)
-        case .previewZoomReset: Image(mingCute: "arrow.clockwise", size: 16)
-        default: EmptyView()
         }
     }
 }

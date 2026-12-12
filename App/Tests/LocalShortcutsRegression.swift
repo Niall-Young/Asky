@@ -67,7 +67,6 @@ enum LocalShortcutsRegression {
         precondition(state.action(for: event(31, .command)) == nil)
         precondition(state.action(for: event(38, .control)) == .previewOpen)
         precondition(state.shortcut(.previewOpen).label == "⌃ J")
-        precondition(NSImage(named: "PreviewOpenExternal")?.isTemplate == true)
     }
 
     static func checkPreviewLayout() {
