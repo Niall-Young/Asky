@@ -376,8 +376,8 @@ struct SettingsSecureField: View {
 }
 
 extension View {
-    func settingsInputSurface(scheme: ColorScheme, focused: Bool) -> some View {
-        modifier(SettingsInputSurface(scheme: scheme, focused: focused))
+    func settingsInputSurface(scheme: ColorScheme, focused: Bool, horizontalPadding: CGFloat = 12) -> some View {
+        modifier(SettingsInputSurface(scheme: scheme, focused: focused, horizontalPadding: horizontalPadding))
     }
 
     /// Solid or translucent field fill with a focus ring, shared by fields of any height.
@@ -391,6 +391,7 @@ extension View {
 private struct SettingsInputSurface: ViewModifier {
     let scheme: ColorScheme
     let focused: Bool
+    let horizontalPadding: CGFloat
     @Environment(\.settingsInputHeight) private var height
     @Environment(\.settingsInputCornerRadius) private var cornerRadius
     @Environment(\.displayScale) private var displayScale
@@ -406,7 +407,7 @@ private struct SettingsInputSurface: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .padding(.horizontal, 12)
+            .padding(.horizontal, horizontalPadding)
             .frame(height: height)
             .settingsInputChrome(scheme: scheme, focused: focused, cornerRadius: cornerRadius,
                                  borderWidth: borderWidth)

@@ -263,7 +263,8 @@ struct SettingsKeywordField<FocusID: Hashable>: View {
             .textFieldStyle(.plain)
             .font(.system(size: 13.5, design: .monospaced))
             .focused(focus, equals: focusValue)
-            .settingsInputSurface(scheme: scheme, focused: focused)
+            // Leave room for eight monospaced characters and the caret without scrolling on focus.
+            .settingsInputSurface(scheme: scheme, focused: focused, horizontalPadding: 8)
             .frame(width: width)
             .onSubmit(commit)
         if let identifier {

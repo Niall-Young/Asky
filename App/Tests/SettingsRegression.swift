@@ -26,9 +26,14 @@ enum SettingsRegression {
     static func main() {
         let application = NSApplication.shared
         let preview = CommandLine.arguments.contains("--preview")
-        application.setActivationPolicy(preview ? .regular : .accessory)
+        let keywordFocus = CommandLine.arguments.contains("--keyword-focus")
+        application.setActivationPolicy(keywordFocus ? .prohibited : (preview ? .regular : .accessory))
         Task { @MainActor in
             do {
+                if keywordFocus {
+                    try await assertKeywordFocus()
+                    exit(0)
+                }
                 if CommandLine.arguments.contains("--authorization-only") {
                     let parent = NSWindow(contentRect: NSRect(x: 120, y: 180, width: 720, height: 480),
                                           styleMask: [.titled], backing: .buffered, defer: false)
@@ -1845,6 +1850,42 @@ enum SettingsRegression {
         precondition(window.isKeyWindow)
         check()
         try capture("restored")
+    }
+
+    private static func assertKeywordFocus() async throws {
+        struct Fixture: View {
+            @FocusState var focus: String?
+            var body: some View {
+                VStack {
+                    ForEach([";qq", ";gmail", ";163mail"], id: \.self) { keyword in
+                        SettingsKeywordField(placeholder: "", accessibilityLabel: keyword, identifier: nil,
+                                             initialValue: keyword, width: SettingsMetrics.keywordInputWidth,
+                                             focus: $focus, focusValue: keyword, onCommit: { .success($0) })
+                    }
+                }
+            }
+        }
+        let host = NSHostingView(rootView: Fixture())
+        let window = NSWindow(contentRect: NSRect(origin: .zero, size: host.fittingSize),
+                              styleMask: .borderless, backing: .buffered, defer: false)
+        window.contentView = host
+        try await Task.sleep(for: .milliseconds(100))
+        host.layoutSubtreeIfNeeded()
+        func descendants(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(descendants) }
+        let fields = descendants(host).compactMap { $0 as? NSTextField }.filter(\.isEditable)
+        precondition(Set(fields.map(\.stringValue)) == [";qq", ";gmail", ";163mail"])
+        for field in fields {
+            let value = field.stringValue
+            let font = field.font
+            precondition(window.makeFirstResponder(field))
+            guard let editor = field.currentEditor() as? NSTextView else { fatalError("missing keyword editor") }
+            editor.setSelectedRange(NSRange(location: value.utf16.count, length: 0))
+            editor.scrollRangeToVisible(editor.selectedRange())
+            precondition(editor.font == font && editor.string == value)
+            precondition(editor.textContainerOrigin.x == 0, "keyword shifted on focus: \(value)")
+            precondition(window.makeFirstResponder(nil) && field.stringValue == value)
+        }
+        print("Offscreen keyword focus preserved font, text origin and value")
     }
 
     private static func assertSettingsClickOutsideEndsEditing(_ window: NSWindow) {
