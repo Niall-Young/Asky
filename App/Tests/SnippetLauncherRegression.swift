@@ -150,6 +150,27 @@ private enum SnippetLauncherRegression {
         guard let menu = picker.activeOverlay?.model else { preconditionFailure("Menu dismissed. Key window \(panel.isKeyWindow)") }
         precondition(menu.searchable && menu.isExpanded && menu.selectedIndex == -1)
         precondition((panel.firstResponder as? NSTextView)?.isFieldEditor == true)
+        // Check synchronously, before the menu's deferred cursor refresh can hide a flicker.
+        let rect = menu.placement.menuRect
+        let list = NSRect(x: rect.minX, y: panel.contentView!.bounds.height - rect.maxY,
+                          width: rect.width, height: rect.height - SettingsChoiceLayout.searchHeaderTotalHeight)
+        let overlap = body.convert(body.visibleRect, to: nil).intersection(list)
+        precondition(!overlap.isEmpty, "Placeholder options must cover the snippet editor")
+        func updateCursor(at point: NSPoint) {
+            body.cursorUpdate(with: NSEvent.enterExitEvent(with: .cursorUpdate, location: point, modifierFlags: [],
+                timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: panel.windowNumber,
+                context: nil, eventNumber: 0, trackingNumber: 0, userData: nil)!)
+        }
+        for step in 0..<12 {
+            let point = NSPoint(x: overlap.midX, y: overlap.minY + overlap.height * (CGFloat(step) + 0.5) / 12)
+            NSCursor.arrow.set()
+            updateCursor(at: point)
+            precondition(NSCursor.current == .arrow, "Editor must not override the placeholder menu cursor")
+            body.mouseMoved(with: NSEvent.mouseEvent(with: .mouseMoved, location: point, modifierFlags: [],
+                timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: panel.windowNumber,
+                context: nil, eventNumber: step, clickCount: 0, pressure: 0)!)
+            precondition(NSCursor.current == .arrow, "Moving across placeholder options must retain the arrow")
+        }
         precondition(!menu.options.contains { $0.title == mail.name })
         menu.searchQuery = ";sig"
         precondition(menu.filteredOptions.map(\.title) == ["邮件签名"])
@@ -165,6 +186,9 @@ private enum SnippetLauncherRegression {
         menu.onSelect(menu.highlightedIndex)
         try await Task.sleep(for: .milliseconds(400))
         precondition(picker.activeOverlay == nil && panel.firstResponder === body)
+        NSCursor.arrow.set()
+        updateCursor(at: NSPoint(x: overlap.midX, y: overlap.midY))
+        precondition(NSCursor.current == .iBeam, "Closing the menu must restore the text cursor")
         precondition(editing.draft.content == "{clipboard offset=1}@example.com")
         trigger.openMenu()
         try await Task.sleep(for: .milliseconds(400))

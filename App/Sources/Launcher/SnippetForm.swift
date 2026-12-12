@@ -292,12 +292,24 @@ struct SnippetFormView: View {
     ]
 }
 
+private final class SnippetBodyTextView: NSTextView {
+    override func cursorUpdate(with event: NSEvent) {
+        guard !ActionArrowCursor.applyIfCovered(event, in: window) else { return }
+        super.cursorUpdate(with: event)
+    }
+
+    override func mouseMoved(with event: NSEvent) {
+        guard !ActionArrowCursor.applyIfCovered(event, in: window) else { return }
+        super.mouseMoved(with: event)
+    }
+}
+
 private struct SnippetBodyEditor: NSViewRepresentable {
     let form: SnippetForm
 
     func makeNSView(context: Context) -> NSScrollView {
-        let scroll = NSTextView.scrollableTextView()
-        let text = scroll.documentView as! NSTextView
+        let scroll = SnippetBodyTextView.scrollableTextView()
+        let text = scroll.documentView as! SnippetBodyTextView
         scroll.drawsBackground = false
         text.drawsBackground = false
         text.isRichText = false
