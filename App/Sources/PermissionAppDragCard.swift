@@ -7,6 +7,7 @@ import ToolService
 struct PermissionAppDragCard: NSViewRepresentable {
     let onStarted: () -> Void
     let onEnded: (Bool) -> Void
+    var compact = false
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
@@ -21,7 +22,7 @@ struct PermissionAppDragCard: NSViewRepresentable {
     }
 
     private var card: PermissionAppCard {
-        PermissionAppCard(colorScheme: colorScheme, reduceTransparency: reduceTransparency)
+        PermissionAppCard(colorScheme: colorScheme, reduceTransparency: reduceTransparency, compact: compact)
     }
 }
 
@@ -48,7 +49,9 @@ final class PermissionCardHostingView: NSView, NSDraggingSource {
     }
     @MainActor required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
-    override var intrinsicContentSize: NSSize { NSSize(width: 320, height: 80) }
+    override var intrinsicContentSize: NSSize {
+        rootView.compact ? PermissionAppCard.dockedSize : NSSize(width: 320, height: 80)
+    }
     override var mouseDownCanMoveWindow: Bool { false }
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
     override func resetCursorRects() { addCursorRect(bounds, cursor: .openHand) }
@@ -109,22 +112,30 @@ final class PermissionCardHostingView: NSView, NSDraggingSource {
 }
 
 struct PermissionAppCard: View {
+    static let dockedSize = CGSize(width: 188, height: 72)
     let colorScheme: ColorScheme
     let reduceTransparency: Bool
+    var compact = false
 
     var body: some View {
-        HStack(spacing: 12) {
-            Image(nsImage: SystemPermissions.appIcon).resizable().frame(width: 48, height: 48)
+        HStack(spacing: compact ? 8 : 12) {
+            Image(nsImage: SystemPermissions.appIcon).resizable().frame(width: compact ? 40 : 48, height: compact ? 40 : 48)
                 .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 5) {
-                Text("Asky.app").font(.system(size: 16, weight: .regular))
-                Text(NSLocalizedString("拖拽授权", comment: ""))
-                    .font(.system(size: 13)).foregroundStyle(ThemeColor.kTextSubtle)
+            let appName = Text("Asky.app").font(.system(size: 16, weight: .regular))
+            ViewThatFits(in: .horizontal) {
+                VStack(alignment: .leading, spacing: 5) {
+                    appName
+                    Text(NSLocalizedString("拖拽授权", comment: ""))
+                        .font(.system(size: 13)).foregroundStyle(ThemeColor.kTextSubtle)
+                }
+                .fixedSize()
+                appName
             }
             Spacer(minLength: 0)
             Image(mingCute: "hand.draw").foregroundStyle(ThemeColor.kIconSubtle)
         }
-        .padding(16)
+        .padding(compact ? 12 : 16)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
         .foregroundStyle(ThemeColor.kText)
         .nativeGlassBackground(in: RoundedRectangle(cornerRadius: 16, style: .continuous), forceOpaque: reduceTransparency)
         .contentShape(RoundedRectangle(cornerRadius: 16))

@@ -1535,34 +1535,57 @@ enum SettingsRegression {
         guard let panel = controller.window, panel.isVisible, panel.isMovableByWindowBackground else {
             fatalError("waiting for Settings must leave a usable panel")
         }
+        guard panel.frame.width == 360, panel.frame.height > 96 else {
+            fatalError("waiting for Settings should use the standalone layout")
+        }
         for display in [screen] + NSScreen.screens.filter({ $0 != screen }) {
             let visible = display.visibleFrame
-            let frame = CGRect(x: visible.midX - 320, y: visible.minY, width: 640,
-                               height: visible.height - panel.frame.height - 80)
+            let frame = CGRect(x: visible.midX - 370, y: visible.midY - 300, width: 740, height: 600)
             settingsFrame = frame
-            try await Task.sleep(for: .milliseconds(300))
-            guard !panel.isMovableByWindowBackground, abs(panel.frame.midX - frame.midX) < 1,
-                  abs(panel.frame.minY - frame.maxY - 8) < 1, visible.contains(panel.frame) else {
-                fatalError("authorization must attach above Settings on its display: \(panel.frame), \(frame)")
+            try await Task.sleep(for: .milliseconds(500))
+            guard !panel.isMovableByWindowBackground,
+                  panel.frame == CGRect(x: frame.minX + 232, y: frame.maxY - 100, width: 508, height: 96) else {
+                fatalError("authorization did not dock over the detail header: \(panel.frame), \(frame)")
             }
-            let moved = CGRect(x: frame.minX + 30, y: frame.minY, width: 700, height: frame.height + 40)
+            try assertDockedCard(panel)
+            let moved = CGRect(x: frame.minX + 30, y: visible.maxY - 660, width: 700, height: 660)
             settingsFrame = moved
             try await Task.sleep(for: .milliseconds(300))
-            guard abs(panel.frame.midX - moved.midX) < 1, abs(panel.frame.minY - moved.maxY - 8) < 1 else {
+            guard visible.contains(panel.frame), panel.frame.minX == moved.minX + 232,
+                  panel.frame.maxX == moved.maxX, panel.frame.maxY == moved.maxY - 4 else {
                 fatalError("authorization did not follow a moved and resized pane")
             }
-            settingsFrame = CGRect(x: frame.minX, y: visible.minY, width: frame.width, height: visible.height)
-            try await Task.sleep(for: .milliseconds(300))
-            guard visible.contains(panel.frame), abs(panel.frame.maxY - visible.maxY + 8) < 1,
-                  abs(panel.frame.midX - frame.minX) < 1 else {
-                fatalError("a top-aligned pane must leave the drop area clear")
-            }
         }
+        settingsFrame = nil
+        try await Task.sleep(for: .milliseconds(650))
+        guard panel.isMovableByWindowBackground, panel.frame.width == 360 else {
+            fatalError("the panel did not return to its standalone layout")
+        }
+    }
+
+    private static func assertDockedCard(_ panel: NSPanel) throws {
+        func findCard(_ view: NSView) -> PermissionCardHostingView? {
+            if let card = view as? PermissionCardHostingView { return card }
+            return view.subviews.lazy.compactMap(findCard).first
+        }
+        guard let content = panel.contentView, let card = findCard(content),
+              card.bounds.size == CGSize(width: 188, height: 72),
+              card.cardSnapshot()?.size == card.bounds.size,
+              card.acceptsFirstMouse(for: nil), !card.mouseDownCanMoveWindow else {
+            fatalError("the docked drag target or its preview is missing")
+        }
+        let center = card.convert(NSPoint(x: card.bounds.midX, y: card.bounds.midY), to: content.superview)
+        guard content.hitTest(center) === card else { fatalError("the docked card cannot receive drags") }
+        let frame = panel.frame
+        card.beginCardDrag()
+        guard card.alphaValue == 0 else { fatalError("the source card must hide during a drag") }
+        card.finishCardDrag(operation: [])
+        guard panel.frame == frame, card.alphaValue == 1 else { fatalError("cancel must restore the docked card") }
     }
 
     private static func assertAuthorizationSurface(_ panel: NSPanel, appearance: String) throws {
         guard let surface = panel.contentView,
-              abs(panel.frame.width - 360) < 1, panel.hasShadow,
+              panel.frame.width >= 420, panel.frame.height == 96, panel.hasShadow,
               surface.layer?.cornerRadius == 24, surface.layer?.masksToBounds == true else {
             fatalError("authorization window must fit its clipped glass with no transparent padding")
         }

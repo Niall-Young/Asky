@@ -7,6 +7,7 @@ import ToolService
 @MainActor @Observable
 private final class PermissionAuthorizationModel {
     let permission: SystemPermission
+    var docked = false
     var preparing = true
     var regrant = false
     var cardAbsent = false
@@ -29,6 +30,7 @@ final class PermissionAuthorizationWindow: NSObject, NSWindowDelegate {
     static let shared = PermissionAuthorizationWindow()
     private var panel: NSPanel?
     private weak var hostingView: NSView?
+    private var model: PermissionAuthorizationModel?
     private var settingsSession: PermissionAuthorizationSettingsHandle?
     private var observation: Task<Void, Never>?
     private var generation = UUID()
@@ -56,6 +58,7 @@ final class PermissionAuthorizationWindow: NSObject, NSWindowDelegate {
         let generation = UUID()
         self.generation = generation
         let model = PermissionAuthorizationModel(permission: permission)
+        self.model = model
         let view = PermissionAuthorizationView(model: model, close: { [weak self] in self?.cancel() },
             reopenSettings: { [weak self] in self?.openSettings(for: model) },
             relaunch: {
@@ -122,8 +125,7 @@ final class PermissionAuthorizationWindow: NSObject, NSWindowDelegate {
                     if permission.requiresRelaunchAfterGrant {
                         model.needsRelaunch = true
                         model.cardAbsent = true
-                        self.resizeToContent()
-                        self.panel?.isMovableByWindowBackground = true
+                        self.undock()
                         self.showUnattachedPanel()
                     } else {
                         self.cancel()
@@ -178,6 +180,7 @@ final class PermissionAuthorizationWindow: NSObject, NSWindowDelegate {
         let oldPanel = panel
         panel = nil
         hostingView = nil
+        model = nil
         oldPanel?.delegate = nil
         oldPanel?.close()
     }
@@ -185,7 +188,7 @@ final class PermissionAuthorizationWindow: NSObject, NSWindowDelegate {
     func windowWillClose(_ notification: Notification) { cancel() }
 
     private func resizeToContent() {
-        guard let panel, let content = hostingView else { return }
+        guard model?.docked != true, let panel, let content = hostingView else { return }
         content.layoutSubtreeIfNeeded()
         let size = content.fittingSize
         if size.width > 0, size.height > 0, size != panel.frame.size {
@@ -201,32 +204,40 @@ final class PermissionAuthorizationWindow: NSObject, NSWindowDelegate {
         panel.makeKeyAndOrderFront(nil)
     }
 
+    private func undock() {
+        guard let panel, let model, model.docked else { return }
+        model.docked = false
+        panel.isMovableByWindowBackground = true
+        resizeToContent()
+    }
+
     private func followSettings() {
-        guard let panel else { return }
-        guard let frame = settingsSession?.windowFrame(),
+        guard let panel, let model else { return }
+        guard model.message == nil, let frame = settingsSession?.windowFrame(),
               let screen = NSScreen.screens.filter({ $0.frame.intersects(frame) }).max(by: {
                   let a = $0.frame.intersection(frame)
                   let b = $1.frame.intersection(frame)
                   return a.width * a.height < b.width * b.height
               }) else {
-            panel.isMovableByWindowBackground = true
+            undock()
             return
         }
+        let animate = !model.docked && panel.isVisible && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        model.docked = true
         panel.isMovableByWindowBackground = false
-        let origin = Self.attachedOrigin(size: panel.frame.size, settings: frame, visible: screen.visibleFrame)
-        if panel.frame.origin != origin { panel.setFrameOrigin(origin) }
+        let target = Self.dockedFrame(settings: frame, visible: screen.visibleFrame)
+        if panel.frame != target { panel.setFrame(target, display: true, animate: animate) }
         if !panel.isVisible { panel.makeKeyAndOrderFront(nil) }
     }
 
-    private static func attachedOrigin(size: CGSize, settings: CGRect, visible: CGRect) -> CGPoint {
-        let gap: CGFloat = 8
-        let bounds = visible.insetBy(dx: gap, dy: gap)
-        let y = min(settings.maxY + gap, bounds.maxY - size.height)
-        // If the panel would cover more than the toolbar, straddle the sidebar
-        // instead so the app list remains available as a drop target.
-        let center = settings.maxY - y > 52 ? settings.minX : settings.midX
-        let x = min(center - size.width / 2, bounds.maxX - size.width)
-        return CGPoint(x: max(bounds.minX, x.rounded()), y: max(bounds.minY, y.rounded()))
+    private static func dockedFrame(settings: CGRect, visible: CGRect) -> CGRect {
+        // Before Accessibility is granted Quartz exposes only the outer frame.
+        // The standard 740 pt Settings window has a 232 pt sidebar and a 508 pt detail pane.
+        let width = min(max(settings.width - 232, 420), 600, visible.width)
+        let height: CGFloat = 96
+        let x = min(max(settings.maxX - width, visible.minX), visible.maxX - width)
+        let top = min(max(settings.maxY - 4, visible.minY + height), visible.maxY)
+        return CGRect(x: x, y: top - height, width: width, height: height)
     }
 }
 
@@ -245,64 +256,97 @@ private struct PermissionAuthorizationView: View {
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.colorScheme) private var colorScheme
 
+    private var canDrag: Bool { SystemPermissions.canDragApp(at: SystemPermissions.appURL) }
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            HStack(alignment: .top) {
-                Text(NSLocalizedString(model.permission.title, comment: ""))
-                    .font(.system(size: 16, weight: .regular))
-                Spacer()
-                Button(action: close) {
-                    Image(mingCute: "xmark", size: 12)
-                        .frame(width: 28, height: 28).contentShape(.circle)
+        Group {
+            if model.docked {
+                HStack(spacing: 12) {
+                    card.frame(width: PermissionAppCard.dockedSize.width, height: PermissionAppCard.dockedSize.height)
+                    VStack(alignment: .leading, spacing: 5) {
+                        if !model.needsRelaunch { title }
+                        instructions
+                        if model.needsRelaunch { relaunchButton.controlSize(.small) }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    closeButton.frame(maxHeight: .infinity, alignment: .top)
                 }
-                .buttonStyle(.pressless).foregroundStyle(ThemeColor.kTextSubtle)
-                .accessibilityLabel(NSLocalizedString("关闭", comment: ""))
-            }
-            let canDrag = SystemPermissions.canDragApp(at: SystemPermissions.appURL)
-            if canDrag {
-                PermissionAppDragCard(onStarted: { model.cardAbsent = true }, onEnded: dropEnded)
-                    .frame(height: 80)
-                    .opacity(model.preparing || model.cardAbsent ? 0 : 1)
-                    .allowsHitTesting(!model.preparing && !model.cardAbsent)
+                .padding(12)
             } else {
-                PermissionAppCard(colorScheme: colorScheme, reduceTransparency: reduceTransparency).opacity(0.5)
-            }
-            Text(NSLocalizedString(model.preparing
-                ? "正在准备授权…"
-                : !canDrag
-                ? "请先将 Asky.app 移到“应用程序”文件夹并重新打开，再拖拽授权。"
-                : model.needsRelaunch
-                ? "将卡片拖入系统设置，然后重新启动 Asky 使屏幕录制生效。"
-                : model.dropped && !model.cardAbsent
-                ? "仍未生效，请再拖一次。"
-                : model.regrant
-                ? "先删除旧条目，再拖入卡片并开启。"
-                : "将卡片拖入系统设置，开启 Asky 开关。", comment: ""))
-                .font(.system(size: 14)).foregroundStyle(ThemeColor.kTextSubtle)
-                .fixedSize(horizontal: false, vertical: true)
-            if let message = model.message {
-                Text(message).font(.system(size: 13)).foregroundStyle(ThemeColor.kTextNegative)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            let showsOpenSettings = model.message != nil
-            let showsRelaunch = model.needsRelaunch && !model.preparing
-            if showsOpenSettings || showsRelaunch {
-                HStack(spacing: AppDialogLayout.buttonRowSpacing) {
-                    if showsOpenSettings {
-                        Button(NSLocalizedString("打开系统设置", comment: ""), action: reopenSettings)
-                            .compatibleGlassButtonStyle()
+                VStack(alignment: .leading, spacing: 16) {
+                    HStack(alignment: .top) {
+                        title
+                        Spacer()
+                        closeButton
                     }
-                    if showsRelaunch {
-                        Button(NSLocalizedString("重新启动 Asky", comment: ""), action: relaunch)
-                            .compatibleGlassButtonStyle(prominent: true)
+                    card.frame(height: 80)
+                    instructions
+                    if let message = model.message {
+                        Text(message).font(.system(size: 13)).foregroundStyle(ThemeColor.kTextNegative)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    if model.message != nil || model.needsRelaunch {
+                        HStack(spacing: AppDialogLayout.buttonRowSpacing) {
+                            if model.message != nil {
+                                Button(NSLocalizedString("打开系统设置", comment: ""), action: reopenSettings)
+                                    .compatibleGlassButtonStyle()
+                            }
+                            if model.needsRelaunch { relaunchButton }
+                        }
                     }
                 }
+                .padding(20)
+                .frame(width: 360)
             }
         }
-        .padding(20)
-        .frame(width: 360)
         .foregroundStyle(ThemeColor.kText)
         .windowSurfaceBackground(in: RoundedRectangle(cornerRadius: 24, style: .continuous))
     }
 
+    private var title: some View {
+        Text(NSLocalizedString(model.permission.title, comment: ""))
+            .font(.system(size: 16, weight: model.docked ? .medium : .regular))
+    }
+
+    private var closeButton: some View {
+        Button(action: close) {
+            Image(mingCute: "xmark", size: 12)
+                .frame(width: 28, height: 28).contentShape(.circle)
+        }
+        .buttonStyle(.pressless).foregroundStyle(ThemeColor.kTextSubtle)
+        .accessibilityLabel(NSLocalizedString("关闭", comment: ""))
+    }
+
+    private var relaunchButton: some View {
+        Button(NSLocalizedString("重新启动 Asky", comment: ""), action: relaunch)
+            .compatibleGlassButtonStyle(prominent: true)
+    }
+
+    @ViewBuilder private var card: some View {
+        if canDrag {
+            PermissionAppDragCard(onStarted: { model.cardAbsent = true }, onEnded: dropEnded, compact: model.docked)
+                .opacity(model.preparing || model.cardAbsent ? 0 : 1)
+                .allowsHitTesting(!model.preparing && !model.cardAbsent)
+        } else {
+            PermissionAppCard(colorScheme: colorScheme, reduceTransparency: reduceTransparency, compact: model.docked)
+                .opacity(0.5)
+        }
+    }
+
+    private var instructions: some View {
+        Text(NSLocalizedString(model.preparing
+            ? "正在准备授权…"
+            : !canDrag
+            ? "请先将 Asky.app 移到“应用程序”文件夹并重新打开，再拖拽授权。"
+            : model.needsRelaunch
+            ? "将卡片拖入系统设置，然后重新启动 Asky 使屏幕录制生效。"
+            : model.dropped && !model.cardAbsent
+            ? "仍未生效，请再拖一次。"
+            : model.regrant
+            ? "先删除旧条目，再拖入卡片并开启。"
+            : "将卡片拖入系统设置，开启 Asky 开关。", comment: ""))
+            .font(.system(size: model.docked ? 13 : 14)).foregroundStyle(ThemeColor.kTextSubtle)
+            .minimumScaleFactor(model.docked ? 0.85 : 1)
+            .fixedSize(horizontal: false, vertical: !model.docked)
+    }
 }
