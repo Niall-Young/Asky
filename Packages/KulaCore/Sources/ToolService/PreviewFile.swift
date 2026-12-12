@@ -1,5 +1,6 @@
 import Foundation
 import CoreGraphics
+import ImageIO
 import LocalStore
 import Resources
 import UniformTypeIdentifiers
@@ -94,6 +95,36 @@ public enum PreviewFile: Sendable {
         case .text:
             guard let text = clipboardItem.text, !text.isEmpty else { return nil }
             self = .text(text)
+        }
+    }
+
+    // Clipboard originals use .img internally, which Launch Services treats as a disk image.
+    private func cachedImageExtension() throws -> String? {
+        guard case .image(let url) = self, url.pathExtension.lowercased() == "img" else { return nil }
+        guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
+              let identifier = CGImageSourceGetType(source),
+              let type = UTType(identifier as String), type.conforms(to: .image),
+              let ext = type.preferredFilenameExtension, ext.lowercased() != "img" else {
+            throw CocoaError(.fileReadCorruptFile)
+        }
+        return ext
+    }
+
+    public func suggestedSaveName(_ title: String) throws -> String {
+        guard let url else { throw CocoaError(.fileNoSuchFile) }
+        let name = title.isEmpty ? url.lastPathComponent : title
+        guard let ext = try cachedImageExtension() else { return name }
+        return (name as NSString).deletingPathExtension + "." + ext
+    }
+
+    public func urlForExternalOpen() async throws -> URL {
+        guard let url else { throw CocoaError(.fileNoSuchFile) }
+        return try await Self.read {
+            guard let ext = try self.cachedImageExtension() else { return url }
+            // Keep the original bytes (including animation and metadata) and isolate external edits.
+            let copy = FileManager.default.temporaryDirectory.appending(path: "Asky-\(UUID()).\(ext)")
+            try FileManager.default.copyItem(at: url, to: copy)
+            return copy
         }
     }
 

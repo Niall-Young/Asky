@@ -65,6 +65,12 @@ final class ContentPreviewWindow: NSWindowController, NSWindowDelegate {
     private init() { super.init(window: nil) }
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
+    func bindShortcuts(to app: AppModel) {
+        chromeState.shortcut = { [weak app] action in
+            app?.preferences.shortcut(action) ?? action.defaultShortcut
+        }
+    }
+
     var isVisible: Bool { isWindowLoaded && window?.isVisible == true }
     var isExpanded: Bool { chromeState.isExpanded }
 
@@ -79,7 +85,7 @@ final class ContentPreviewWindow: NSWindowController, NSWindowDelegate {
         let title = label.isEmpty ? NSLocalizedString("图片预览", comment: "") : label
         chromeState.title = title
         chromeState.counter = nil
-        chromeState.fileURL = nil
+        chromeState.file = nil
         chromeState.canCopy = false
         chromeState.copiedFeedback = false
         chromeState.supportsHTMLRender = false
@@ -125,7 +131,7 @@ final class ContentPreviewWindow: NSWindowController, NSWindowDelegate {
         let title = label.isEmpty ? (file.url?.lastPathComponent ?? NSLocalizedString("预览", comment: "")) : label
         chromeState.title = title
         chromeState.counter = nil
-        chromeState.fileURL = file.url
+        chromeState.file = file
         chromeState.canCopy = file.url.map(GeneratedFileService.canCopyTextContent(of:)) ?? false
         chromeState.copiedFeedback = false
         chromeState.supportsHTMLRender = Self.isHTMLFile(file.url)
@@ -146,7 +152,7 @@ final class ContentPreviewWindow: NSWindowController, NSWindowDelegate {
         galleryState.clear()
         chromeState.title = label
         chromeState.counter = nil
-        chromeState.fileURL = file.url
+        chromeState.file = file
         chromeState.canCopy = file.url.map(GeneratedFileService.canCopyTextContent(of:)) ?? false
         chromeState.copiedFeedback = false
         chromeState.supportsHTMLRender = Self.isHTMLFile(file.url)
@@ -186,7 +192,7 @@ final class ContentPreviewWindow: NSWindowController, NSWindowDelegate {
         chromeState.counter = galleryState.items.count > 1
             ? "\(galleryState.currentIndex + 1) / \(galleryState.items.count)"
             : nil
-        chromeState.fileURL = item.file?.url
+        chromeState.file = item.file
         chromeState.canCopy = false
         chromeState.copiedFeedback = false
         chromeState.supportsHTMLRender = false
@@ -273,7 +279,7 @@ final class ContentPreviewWindow: NSWindowController, NSWindowDelegate {
         }
         chromeState.isExpanded = false
         chromeState.counter = nil
-        chromeState.fileURL = nil
+        chromeState.file = nil
         chromeState.canCopy = false
         chromeState.copiedFeedback = false
         chromeState.supportsHTMLRender = false
@@ -365,11 +371,11 @@ final class ContentPreviewWindow: NSWindowController, NSWindowDelegate {
     }
 
     private func handlePreviewShortcut(_ event: NSEvent) -> Bool {
-        guard event.type == .keyDown else { return false }
+        guard event.type == .keyDown, window?.attachedSheet == nil else { return false }
         let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
         let chars = event.charactersIgnoringModifiers?.lowercased() ?? ""
-        if flags == [.command, .control], chars == "f" {
-            toggleExpand()
+        if let action = chromeState.action(for: event) {
+            if !event.isARepeat { performToolbarAction(action) }
             return true
         }
         if flags.isEmpty, galleryState.items.count > 1 {
@@ -420,10 +426,7 @@ final class ContentPreviewWindow: NSWindowController, NSWindowDelegate {
         let root = PreviewWindowChrome(
             title: title,
             chromeState: chromeState,
-            copyContent: { [weak self] in self?.copyCurrentFileContent() },
-            saveCopy: { [weak self] in self?.saveCurrentFileCopy() },
-            openExternal: { [weak self] in self?.openCurrentFileExternally() },
-            toggleExpand: { [weak self] in self?.toggleExpand() },
+            perform: { [weak self] in self?.performToolbarAction($0) },
             close: { [weak window] in window?.close() }
         ) {
             content
@@ -438,8 +441,20 @@ final class ContentPreviewWindow: NSWindowController, NSWindowDelegate {
             WindowSurface.updateCorners(of: surface, radius: activeCornerRadius, circular: true)
         }
     }
+
+    private func performToolbarAction(_ action: LocalShortcutAction) {
+        switch action {
+        case .previewSource: chromeState.showingHTMLSource.toggle()
+        case .previewCopy: copyCurrentFileContent()
+        case .previewSave: saveCurrentFileCopy()
+        case .previewOpen: openCurrentFileExternally()
+        case .previewExpand: toggleExpand()
+        default: break
+        }
+    }
+
     private func copyCurrentFileContent() {
-        guard let url = chromeState.fileURL else { return }
+        guard let url = chromeState.file?.url else { return }
         if GeneratedFileService.copyTextContent(of: url) {
             chromeState.copiedFeedback = true
             Task { @MainActor [weak self] in
@@ -450,31 +465,54 @@ final class ContentPreviewWindow: NSWindowController, NSWindowDelegate {
     }
 
     private func saveCurrentFileCopy() {
-        guard let url = chromeState.fileURL else { return }
-        let name = chromeState.title.isEmpty ? url.lastPathComponent : chromeState.title
+        guard let file = chromeState.file, let url = file.url else { return }
+        let title = chromeState.title
         let hostWindow = window
         Task { @MainActor in
-            _ = try? await GeneratedFileService.saveCopy(of: url, suggestedName: name, for: hostWindow)
+            do {
+                let name = try file.suggestedSaveName(title)
+                try await GeneratedFileService.saveCopy(of: url, suggestedName: name, for: hostWindow)
+            } catch { NSSound.beep() }
         }
     }
 
     private func openCurrentFileExternally() {
-        guard let url = chromeState.fileURL else { return }
-        _ = GeneratedFileService.openWithDefaultApp(url)
+        guard let file = chromeState.file else { return }
+        Task { @MainActor in
+            guard let url = try? await file.urlForExternalOpen(),
+                  GeneratedFileService.openWithDefaultApp(url) else {
+                NSSound.beep()
+                return
+            }
+        }
     }
 }
 
 @MainActor
 @Observable
-private final class PreviewChromeState {
+final class PreviewChromeState {
     var isExpanded = false
     var title = ""
     var counter: String?
-    var fileURL: URL?
+    var file: PreviewFile?
     var canCopy = false
     var copiedFeedback = false
     var supportsHTMLRender = false
     var showingHTMLSource = false
+    var shortcut: (LocalShortcutAction) -> LauncherActionShortcut = { $0.defaultShortcut }
+
+    func action(for event: NSEvent) -> LocalShortcutAction? {
+        LocalShortcutAction.previewActions.first { action in
+            guard shortcut(action).matches(event) else { return false }
+            switch action {
+            case .previewSource: return supportsHTMLRender
+            case .previewCopy: return canCopy
+            case .previewSave, .previewOpen: return file?.url != nil
+            case .previewExpand: return true
+            default: return false
+            }
+        }
+    }
 }
 
 @MainActor
@@ -547,6 +585,10 @@ private final class PreviewWindow: NSWindow {
         close()
     }
 
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        onKeyShortcut?(event) == true || super.performKeyEquivalent(with: event)
+    }
+
     override func sendEvent(_ event: NSEvent) {
         if event.type == .keyDown, onKeyShortcut?(event) == true {
             return
@@ -558,12 +600,24 @@ private final class PreviewWindow: NSWindow {
 private struct PreviewWindowChrome<Content: View>: View {
     let title: String
     let chromeState: PreviewChromeState
-    let copyContent: () -> Void
-    let saveCopy: () -> Void
-    let openExternal: () -> Void
-    let toggleExpand: () -> Void
+    let perform: (LocalShortcutAction) -> Void
     let close: () -> Void
     @ViewBuilder let content: Content
+
+    private func toolbarButton(_ action: LocalShortcutAction, title: String? = nil, id: String,
+                               @ViewBuilder icon: () -> some View) -> some View {
+        let label = NSLocalizedString(title ?? action.title, comment: "")
+        let shortcut = chromeState.shortcut(action)
+        return Button { perform(action) } label: {
+            icon()
+                .foregroundStyle(ThemeColor.kIcon)
+                .frame(width: 28, height: 28)
+        }
+        .buttonStyle(GlassCircleButtonStyle())
+        .help("\(label)  \(shortcut.label)")
+        .accessibilityLabel(label)
+        .accessibilityIdentifier("content-preview-\(id)")
+    }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -583,79 +637,39 @@ private struct PreviewWindowChrome<Content: View>: View {
                 }
                 .frame(maxWidth: .infinity, minHeight: 28, alignment: .leading)
                 .contentShape(.rect)
-                .background(PreviewHeaderDragArea(onDoubleClick: toggleExpand))
+                .background(PreviewHeaderDragArea { perform(.previewExpand) })
 
                 if chromeState.supportsHTMLRender {
-                    Button {
-                        chromeState.showingHTMLSource.toggle()
-                    } label: {
+                    toolbarButton(.previewSource, title: chromeState.showingHTMLSource ? "切换网页预览" : "切换源码视图",
+                                  id: "html-toggle") {
                         Image(systemName: chromeState.showingHTMLSource ? "globe" : "chevron.left.forwardslash.chevron.right")
                             .font(.system(size: 11.5, weight: .semibold))
-                            .foregroundStyle(ThemeColor.kIcon)
-                            .frame(width: 28, height: 28)
                     }
-                    .buttonStyle(GlassCircleButtonStyle())
-                    .help(chromeState.showingHTMLSource
-                          ? NSLocalizedString("切换网页预览", comment: "")
-                          : NSLocalizedString("切换源码视图", comment: ""))
-                    .accessibilityLabel(chromeState.showingHTMLSource
-                                        ? NSLocalizedString("切换网页预览", comment: "")
-                                        : NSLocalizedString("切换源码视图", comment: ""))
-                    .accessibilityIdentifier("content-preview-html-toggle")
                 }
 
                 if chromeState.canCopy {
-                    Button(action: copyContent) {
+                    toolbarButton(.previewCopy, title: chromeState.copiedFeedback ? "已复制" : "复制内容", id: "copy") {
                         Image(mingCute: chromeState.copiedFeedback ? "checkmark" : "doc.on.clipboard", size: 13)
-                            .foregroundStyle(ThemeColor.kIcon)
-                            .frame(width: 28, height: 28)
                     }
-                    .buttonStyle(GlassCircleButtonStyle())
-                    .help(chromeState.copiedFeedback
-                          ? NSLocalizedString("已复制", comment: "")
-                          : NSLocalizedString("复制内容", comment: ""))
-                    .accessibilityLabel(NSLocalizedString("复制内容", comment: ""))
-                    .accessibilityIdentifier("content-preview-copy")
                 }
 
-                if chromeState.fileURL != nil {
-                    Button(action: saveCopy) {
+                if chromeState.file?.url != nil {
+                    toolbarButton(.previewSave, id: "save") {
                         Image(mingCute: "arrow.down.to.line", size: 13)
-                            .foregroundStyle(ThemeColor.kIcon)
-                            .frame(width: 28, height: 28)
                     }
-                    .buttonStyle(GlassCircleButtonStyle())
-                    .help(NSLocalizedString("另存为", comment: ""))
-                    .accessibilityLabel(NSLocalizedString("另存为", comment: ""))
-                    .accessibilityIdentifier("content-preview-save")
-
-                    Button(action: openExternal) {
-                        Image(mingCute: "arrow.up.right", size: 13)
-                            .foregroundStyle(ThemeColor.kIcon)
-                            .frame(width: 28, height: 28)
+                    toolbarButton(.previewOpen, id: "open-external") {
+                        Image("PreviewOpenExternal")
+                            .resizable()
+                            .frame(width: 15, height: 15)
                     }
-                    .buttonStyle(GlassCircleButtonStyle())
-                    .help(NSLocalizedString("用默认应用打开", comment: ""))
-                    .accessibilityLabel(NSLocalizedString("用默认应用打开", comment: ""))
-                    .accessibilityIdentifier("content-preview-open-external")
                 }
 
-                Button(action: toggleExpand) {
+                toolbarButton(.previewExpand, title: chromeState.isExpanded ? "还原窗口" : "放大窗口", id: "expand") {
                     Image(systemName: chromeState.isExpanded
                           ? "arrow.down.right.and.arrow.up.left"
                           : "arrow.up.left.and.arrow.down.right")
                         .font(.system(size: 11.5, weight: .semibold))
-                        .foregroundStyle(ThemeColor.kIcon)
-                        .frame(width: 28, height: 28)
                 }
-                .buttonStyle(GlassCircleButtonStyle())
-                .help(chromeState.isExpanded
-                      ? NSLocalizedString("还原窗口", comment: "")
-                      : NSLocalizedString("放大窗口", comment: ""))
-                .accessibilityLabel(chromeState.isExpanded
-                                    ? NSLocalizedString("还原窗口", comment: "")
-                                    : NSLocalizedString("放大窗口", comment: ""))
-                .accessibilityIdentifier("content-preview-expand")
 
                 Button(action: close) {
                     Image(mingCute: "xmark", size: 12.5)
@@ -851,6 +865,11 @@ private final class PreviewPanel: NSPanel {
     var onKeyShortcut: ((NSEvent) -> Bool)?
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { false }
+
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        if shortcut.matches(event) { return false } // sendEvent handles dismissal.
+        return onKeyShortcut?(event) == true || super.performKeyEquivalent(with: event)
+    }
 
     override func sendEvent(_ event: NSEvent) {
         if shortcut.matches(event) || LocalShortcutAction.launcherEscape.defaultShortcut.matches(event) {

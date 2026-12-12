@@ -125,6 +125,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             NSApp.terminate(nil)
             return
         }
+        ContentPreviewWindow.shared.bindShortcuts(to: model)
+        ContentPreviewWindow.quick.bindShortcuts(to: model)
         WindowDiagnostics.shared.configure(root: model.store.root)
         WindowDiagnostics.shared.record("app-launch", extra: [
             ("dock", model.preferences.showDockIcon ? "1" : "0"),

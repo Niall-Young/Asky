@@ -17,7 +17,45 @@ enum LocalShortcutsRegression {
                          charactersIgnoringModifiers: "", isARepeat: false, keyCode: code)!
     }
 
+    static func checkPreviewShortcuts() {
+        let state = PreviewChromeState()
+        precondition(state.action(for: event(3, [.control, .command])) == .previewExpand)
+        precondition(state.action(for: event(1, .command)) == nil)
+        precondition(state.action(for: event(31, .command)) == nil)
+        state.file = .image(URL(filePath: "/tmp/test.img"))
+        precondition(state.action(for: event(1, .command)) == .previewSave)
+        precondition(state.action(for: event(31, .command)) == .previewOpen)
+        precondition(state.action(for: event(8, [.shift, .command])) == nil)
+        precondition(state.action(for: event(32, [.option, .command])) == nil)
+        state.file = .plainText(URL(filePath: "/tmp/test.html"))
+        state.canCopy = true
+        state.supportsHTMLRender = true
+        precondition(state.action(for: event(8, .command)) == nil)
+        precondition(state.action(for: event(8, [.shift, .command])) == .previewCopy)
+        precondition(state.action(for: event(32, [.option, .command])) == .previewSource)
+        var settings = SettingsPreferences()
+        for action in LocalShortcutAction.previewActions {
+            precondition(settings.setShortcut(action, action.defaultShortcut))
+            precondition(!settings.setShortcut(action, settings.shortcut(.launcherPreview)))
+            precondition(!settings.setShortcut(action, settings.shortcut(.launcherEscape)))
+            precondition(!settings.setShortcut(action, settings.shortcut(.copyFile)))
+        }
+        precondition(!settings.setShortcut(.clipboardPreview, settings.shortcut(.previewOpen)))
+        precondition(!settings.setShortcut(.previewSave, settings.shortcut(.previewOpen)))
+        precondition(settings.setShortcut(.previewOpen, .init(code: 38, modifiers: 4096, label: "⌃ J")))
+        state.shortcut = settings.shortcut
+        precondition(state.action(for: event(31, .command)) == nil)
+        precondition(state.action(for: event(38, .control)) == .previewOpen)
+        precondition(state.shortcut(.previewOpen).label == "⌃ J")
+        precondition(NSImage(named: "PreviewOpenExternal")?.isTemplate == true)
+    }
+
     static func main() {
+        checkPreviewShortcuts()
+        if CommandLine.arguments.contains("--preview-shortcuts") {
+            print("Preview toolbar bindings, visibility, remapping and conflicts passed")
+            return
+        }
         _ = NSApplication.shared
         NSApp.setActivationPolicy(.accessory)
         Task { @MainActor in

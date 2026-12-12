@@ -7,6 +7,8 @@ import ToolService
 enum LocalShortcutAction: String, CaseIterable, Identifiable {
     case windowPreviousDisplay, windowNextDisplay, reveal, copyPath, copyFile, copyName, fileInfo, execute, askAI, launcherPreview, launcherMore, launcherUp, launcherDown, enterFolder, back, launcherEscape, settings, paste, clipboardCopy, clipboardPasteKeepingOpen, delete, clipboardPreview, clipboardMore, clipboardUp, clipboardDown, clipboardEscape, send, newline, newChat, closeChat, agentEscape
     case quickInsert, quickCopy, quickRetry, quickCompare, quickEscape
+    case previewSource, previewCopy, previewSave, previewOpen, previewExpand
+    static let previewActions: [Self] = [.previewSource, .previewCopy, .previewSave, .previewOpen, .previewExpand]
     var id: String { rawValue }
     var isConfigurable: Bool {
         switch self {
@@ -53,6 +55,11 @@ enum LocalShortcutAction: String, CaseIterable, Identifiable {
         case .quickRetry: "重试"
         case .quickCompare: L10n.text("对比改动", table: .quickActions)
         case .quickEscape: "关闭"
+        case .previewSource: "切换源码视图"
+        case .previewCopy: "复制内容"
+        case .previewSave: "另存为"
+        case .previewOpen: "用默认应用打开"
+        case .previewExpand: "放大窗口"
         }
     }
     var scope: String {
@@ -88,6 +95,7 @@ enum LocalShortcutAction: String, CaseIterable, Identifiable {
         case .closeChat: "agent"
         case .agentEscape: "agent"
         case .quickInsert, .quickCopy, .quickRetry, .quickCompare, .quickEscape: "quickActions"
+        case .previewSource, .previewCopy, .previewSave, .previewOpen, .previewExpand: "preview"
         }
     }
     var defaultShortcut: LauncherActionShortcut {
@@ -123,6 +131,11 @@ enum LocalShortcutAction: String, CaseIterable, Identifiable {
         case .closeChat: .init(code: 13, modifiers: 256, label: "⌘ W")
         case .quickRetry: .init(code: 15, modifiers: 256, label: "⌘ R")
         case .quickCompare: .init(code: 2, modifiers: 256, label: "⌘ D")
+        case .previewSource: .init(code: 32, modifiers: 2304, label: "⌥⌘ U")
+        case .previewCopy: .init(code: 8, modifiers: 768, label: "⇧⌘ C")
+        case .previewSave: .init(code: 1, modifiers: 256, label: "⌘ S")
+        case .previewOpen: .init(code: 31, modifiers: 256, label: "⌘ O")
+        case .previewExpand: .init(code: 3, modifiers: 4352, label: "⌃⌘ F")
         case .agentEscape, .quickEscape: .init(code: 53, modifiers: 0, label: "Esc")
         }
     }
@@ -133,7 +146,10 @@ enum LocalShortcutAction: String, CaseIterable, Identifiable {
         }
     }
     func overlaps(_ other: Self) -> Bool {
-        scopes.contains("all") || other.scopes.contains("all") || !scopes.isDisjoint(with: other.scopes)
+        // The shortcut that opened a quick preview remains active to dismiss it.
+        if scope == "preview" && [.launcherPreview, .clipboardPreview].contains(other) { return true }
+        if other.scope == "preview" && [.launcherPreview, .clipboardPreview].contains(self) { return true }
+        return scopes.contains("all") || other.scopes.contains("all") || !scopes.isDisjoint(with: other.scopes)
     }
 }
 
@@ -149,6 +165,15 @@ extension SettingsPreferences {
         guard action.isConfigurable else { return nil }
         if action.scope == "quickActions", QuickActionKeyboard.isNavigationKey(shortcut) {
             return L10n.text("快速操作", table: .quickActions)
+        }
+        if action.scope == "preview" {
+            let reserved: [UInt32: Set<UInt32>] = [
+                0: [53, 123, 124], // Escape and gallery navigation
+                256: [8, 24, 27, 29], 768: [24, 27, 29] // Copy selection and image zoom
+            ]
+            if reserved[shortcut.modifiers]?.contains(shortcut.code) == true {
+                return NSLocalizedString("快速预览", comment: "")
+            }
         }
         for slot in GlobalHotKeySlot.allCases {
             if slot.shortcut(in: self).hasSameKeys(as: shortcut) {

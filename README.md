@@ -104,6 +104,7 @@ brew install --cask niall-young/asky/asky
 | 搜索应用菜单 | 输入 `menu` 后按空格，按菜单路径分组浏览。继续输入关键词，路径会显示在命令名旁，右侧保留快捷键 |
 | 多窗口场景（需启用窗口管理插件） | 在「设置 › 窗口管理 › 多窗口场景」查看和搜索场景，点击「从当前窗口创建」或「手动创建」新建场景 |
 | 快速预览 | 选中支持的文件或剪贴板项按 `⌃Space`，再按或按 `Esc` 关闭 |
+| 预览工具栏 | `⌘S` 另存为，`⌘O` 用默认应用打开，`⌃⌘F` 放大或还原窗口，`⇧⌘C` 复制全部文本，`⌥⌘U` 切换 HTML 源码和网页预览。悬停查看快捷键，在「设置 › 快捷键 › 应用内快捷键 › 快速预览」修改 |
 | 分类检索 / 文件夹浏览 | `app ` / `file ` / `ql ` / `sc ` · 选中文件夹按 `Tab` |
 | 网页搜索 / 终端命令 | `go 关键词`、`gh 关键词` / `> pwd` |
 | 取色 / 计算历史 / 切屏 | `co` / `calc` / `prev`、`next` 后回车 |
@@ -243,7 +244,8 @@ In **Settings › Advanced › Backup**, choose from 12 categories to export a s
 | Search Windows | Press `⌃⇧W` or type `sw` to find windows, including open Asky AI and Settings windows even when minimized. Use `⇧←` or `⇧→` to move windows across displays. |
 | Search App Menus | Type `menu` and press Space to browse commands grouped by menu path. Start typing to search. Each result shows its path beside the command and its shortcut on the right. |
 | Window Rooms (Window Management enabled) | Open Settings › Window Management › Window Rooms to browse or search rooms. Choose From Open Windows or Create Manually to add one. |
-| Quick Preview | `⌃Space` on a supported file or clipboard item; press again or `Esc` to close |
+| Quick Preview | Press `⌃Space` on a supported file or clipboard item. Press it again or use `Esc` to close. |
+| Preview Toolbar | `⌘S` saves a copy, `⌘O` opens the file in the default app, `⌃⌘F` expands or restores the window, `⇧⌘C` copies all text and `⌥⌘U` toggles between HTML source and the rendered page. Hover over a button to see its shortcut. Customize these in Settings › Shortcuts › In-App Shortcuts › Quick Preview. |
 | Category Filters / Folder Browsing | `app ` / `file ` / `ql ` / `sc ` · `Tab` on a selected folder |
 | Web Search / Terminal Command | `go keyword`, `gh keyword` / `> pwd` |
 | Color Picker / Calc History / Display | `co` / `calc` / `prev`, `next`, then `Return` |

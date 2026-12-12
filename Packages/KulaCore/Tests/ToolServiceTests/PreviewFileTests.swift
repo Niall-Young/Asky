@@ -1,9 +1,42 @@
-import Foundation
+import AppKit
 import LocalStore
 import Testing
+import UniformTypeIdentifiers
 import ToolService
 
 struct PreviewFileTests {
+    @Test(arguments: ["png", "jpeg", "tiff"])
+    func exportsCachedImagesWithTheirOriginalFormat(_ format: String) async throws {
+        let bitmap = try #require(NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 8, pixelsHigh: 8,
+            bitsPerSample: 8, samplesPerPixel: 3, hasAlpha: false, isPlanar: false,
+            colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0))
+        let data = try #require(bitmap.representation(using: format == "png" ? .png : format == "jpeg" ? .jpeg : .tiff,
+                                                      properties: [:]))
+        let original = FileManager.default.temporaryDirectory.appending(path: "\(UUID()).img")
+        defer { try? FileManager.default.removeItem(at: original) }
+        try data.write(to: original)
+        let item = ClipboardItem(kind: .image, filePath: original.path, byteSize: data.count, contentHash: format)
+        let file = try #require(PreviewFile(clipboardItem: item))
+        let exported = try await file.urlForExternalOpen()
+        defer { try? FileManager.default.removeItem(at: exported) }
+        let expected = exported.pathExtension
+        #expect(UTType(filenameExtension: expected) == UTType(filenameExtension: format))
+        #expect(try file.suggestedSaveName("2026_12_12") == "2026_12_12." + expected)
+        #expect(try Data(contentsOf: exported) == data)
+        try Data().write(to: exported)
+        #expect(try Data(contentsOf: original) == data)
+    }
+
+    @Test func neverHandsAnUnrecognizedCacheFileToDiskImageMounter() async throws {
+        let url = FileManager.default.temporaryDirectory.appending(path: "\(UUID()).img")
+        defer { try? FileManager.default.removeItem(at: url) }
+        try Data("invalid".utf8).write(to: url)
+        await #expect(throws: CocoaError.self) { try await PreviewFile.image(url).urlForExternalOpen() }
+        #expect(throws: CocoaError.self) { try PreviewFile.image(url).suggestedSaveName("image") }
+        let regular = url.deletingPathExtension().appendingPathExtension("png")
+        #expect(try await PreviewFile.image(regular).urlForExternalOpen() == regular)
+    }
+
     @Test(arguments: ["notes.txt", "events.log", "table.TSV", "settings.yaml", "Cargo.toml",
                       "index.html", "main.tsx", "query.sql", "Makefile", "Dockerfile", ".gitignore"])
     func recognizesCommonTextFiles(_ name: String) {

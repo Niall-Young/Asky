@@ -56,6 +56,10 @@ struct ShortcutsSettingsView: View {
                         localRows([.clipboardCopy, .clipboardPasteKeepingOpen, .delete, .clipboardPreview, .clipboardMore])
                     }
 
+                    Section(NSLocalizedString("快速预览", comment: "")) {
+                        localRows(LocalShortcutAction.previewActions)
+                    }
+
                     Section(L10n.text("快速操作", table: .quickActions)) {
                         localRows([.quickInsert, .quickCopy, .quickRetry, .quickCompare])
                     }
