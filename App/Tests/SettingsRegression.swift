@@ -2441,16 +2441,15 @@ enum SettingsRegression {
             precondition(navigation.selectedTab.plugin == plugin && navigation.extensionPath.isEmpty)
         }
         navigation.navigate(to: .extensionPath([.module(.windows), .windowTilingCommands]))
-        navigation.selectTab(.backup)
-        navigation.goBack()
         precondition(navigation.selectedTab == .windows && navigation.extensionPath == [.windowTilingCommands])
-        navigation.goForward()
-        precondition(navigation.selectedTab == .backup && !navigation.canGoForward)
+        navigation.selectTab(.backup)
+        precondition(navigation.selectedTab == .backup && navigation.extensionPath.isEmpty)
+        navigation.selectTab(.windows)
+        precondition(navigation.selectedTab == .windows && navigation.extensionPath.isEmpty)
         navigation.isInstalled = { _ in false }
-        navigation.goBack()
-        precondition(navigation.selectedTab == .extensions && navigation.pluginCategory == .function)
-        navigation.selectTab(.mcp)
-        precondition(!navigation.canGoForward)
+        navigation.navigate(to: .extensionPath([.module(.windows), .windowTilingCommands]))
+        precondition(navigation.selectedTab == .extensions && navigation.pluginCategory == .function
+                     && navigation.extensionPath.isEmpty)
         precondition(SettingsSearchIndex.search("backup", app: model).contains {
             $0.destination == .tab(.backup, highlightID: "general-backup")
         })

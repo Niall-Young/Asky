@@ -17,48 +17,6 @@ final class SettingsRouter {
         CommandsAndAliasesTab.allCases.first { $0.sidebarTab == selectedTab } ?? .search
     }
 
-    private struct Location: Equatable {
-        let tab: SettingsTab
-        let path: [SettingsExtensionRoute]
-        let dataPath: [DataAndMCPRoute]
-        let category: PluginSettingsCategory
-        let scope: ShortcutScope
-    }
-
-    private var location: Location {
-        Location(tab: selectedTab, path: extensionPath, dataPath: dataAndMCPPath,
-                 category: pluginCategory, scope: shortcutScope)
-    }
-
-    private var previous: [Location] = []
-    private var following: [Location] = []
-    var canGoBack: Bool { !previous.isEmpty }
-    var canGoForward: Bool { !following.isEmpty }
-
-    func goBack() {
-        guard let destination = previous.popLast() else { return }
-        following.append(location)
-        restore(destination)
-    }
-
-    func goForward() {
-        guard let destination = following.popLast() else { return }
-        previous.append(location)
-        restore(destination)
-    }
-
-    private func restore(_ target: Location) {
-        searchQuery = ""
-        resetNavigation()
-        pluginCategory = target.category
-        shortcutScope = target.scope
-        if selectAvailableTab(target.tab) {
-            extensionPath = target.path.filter { $0 != .windowTilingCommands || isInstalled(.windows) }
-            dataAndMCPPath = target.dataPath
-        }
-        onNavigationChange?()
-    }
-
     @discardableResult
     private func selectAvailableTab(_ tab: SettingsTab) -> Bool {
         if let plugin = tab.plugin, !isInstalled(plugin) {
@@ -114,7 +72,6 @@ final class SettingsRouter {
     }
 
     func navigate(to destination: SettingsDestination) {
-        let origin = location
         resetNavigation()
         switch destination {
         case .tab(let tab, let highlightID):
@@ -157,11 +114,6 @@ final class SettingsRouter {
         case .agent(let deepLink):
             selectedTab = .agent
             pendingAgentRoute = deepLink
-        }
-        if location != origin {
-            previous.append(origin)
-            if previous.count > 64 { previous.removeFirst() }
-            following.removeAll()
         }
         onNavigationChange?()
     }

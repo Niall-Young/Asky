@@ -275,25 +275,7 @@ struct SettingsPageHeader: View {
     var onBack: (() -> Void)? = nil
     var trailingAction: SettingsSubpageTrailingAction? = nil
 
-    @Environment(SettingsRouter.self) private var router: SettingsRouter?
     @State private var backHovered = false
-    @State private var forwardHovered = false
-
-    private func historyButton(_ symbol: String, title: String, enabled: Bool,
-                               hovered: Binding<Bool>, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Image(mingCute: symbol, size: 15)
-                .foregroundStyle(ThemeColor.kText)
-                .opacity(enabled ? 1 : 0.3)
-        }
-        .buttonStyle(SettingsCircleHeaderButtonStyle(size: 26, hovered: enabled && hovered.wrappedValue, scheme: scheme))
-        .disabled(!enabled)
-        .onHover { hovered.wrappedValue = $0 }
-        .help(title)
-        .accessibilityLabel(title)
-        .accessibilityIdentifier("settings-history-" + symbol)
-    }
-
     @Environment(\.colorScheme) private var scheme
 
     var body: some View {
@@ -301,14 +283,7 @@ struct SettingsPageHeader: View {
             SettingsTitlebarDragArea()
 
             HStack(spacing: 10) {
-                if let router, onBack == nil {
-                    HStack(spacing: 5) {
-                        historyButton("chevron.left", title: L10n.text("返回"), enabled: router.canGoBack,
-                                      hovered: $backHovered, action: router.goBack)
-                        historyButton("chevron.right", title: L10n.text("前进"), enabled: router.canGoForward,
-                                      hovered: $forwardHovered, action: router.goForward)
-                    }
-                } else if let onBack {
+                if let onBack {
                     Button(action: onBack) {
                         Image(nsImage: MingCute.image("chevron.left", size: 12))
                             .foregroundStyle(ThemeColor.kText)

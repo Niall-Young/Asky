@@ -44,7 +44,6 @@ struct SettingsView: View {
                 .padding(.trailing, 12)
             }
         }
-        .environment(app.settingsRouter)
         .environment(app.settingsToast)
     }
 }
