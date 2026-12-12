@@ -442,7 +442,11 @@ struct WindowRoomEditorDialog: View {
                             Text(NSLocalizedString("图标", comment: ""))
                                 .font(.system(size: 13))
                                 .foregroundStyle(ThemeColor.kTextSubtle)
-                            LazyVGrid(columns: Array(repeating: GridItem(.fixed(32), spacing: 6), count: 6), alignment: .leading, spacing: 6) {
+                            LazyVGrid(
+                                columns: [GridItem(.adaptive(minimum: 32, maximum: 32), spacing: 6)],
+                                alignment: .leading,
+                                spacing: 6
+                            ) {
                                 ForEach(WindowRoomIconCatalog.curatedSymbols, id: \.self) { symbol in
                                     Button {
                                         iconSymbol = symbol
