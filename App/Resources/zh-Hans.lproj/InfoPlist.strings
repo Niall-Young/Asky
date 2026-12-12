@@ -2,3 +2,4 @@
 "NSRemindersFullAccessUsageDescription" = "Asky 在你明确要求时读取或创建提醒事项";
 "NSContactsUsageDescription" = "Asky 用于在你发起的任务中确认联系人";
 "NSAppleEventsUsageDescription" = "Asky 用于列出与切换 Chrome 标签、在授权的备忘录文件夹中搜索与追加内容";
+"NSBluetoothAlwaysUsageDescription" = "Asky 使用蓝牙查看已配对耳机的连接状态，并在你操作时连接或断开耳机";

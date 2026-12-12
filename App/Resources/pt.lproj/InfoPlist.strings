@@ -2,3 +2,4 @@
 "NSRemindersFullAccessUsageDescription" = "O Asky lê ou cria lembretes quando você solicita explicitamente.";
 "NSContactsUsageDescription" = "O Asky identifica contatos para tarefas iniciadas por você.";
 "NSAppleEventsUsageDescription" = "O Asky lista e alterna abas do Chrome, além de pesquisar e adicionar conteúdo em pastas autorizadas do Notas.";
+"NSBluetoothAlwaysUsageDescription" = "O Asky usa o Bluetooth para verificar o estado da conexão dos fones de ouvido emparelhados e conectá-los ou desconectá-los a seu pedido.";

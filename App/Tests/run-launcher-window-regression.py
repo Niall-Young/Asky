@@ -15,6 +15,11 @@ products = derived_data / "Build/Products/Debug"
 if not (products / "Search.o").exists():
     sys.exit("Build the Debug app with the README command first.")
 
+if "--plugins" in sys.argv:
+    with (products / "Asky.app/Contents/Info.plist").open("rb") as plist:
+        if not plistlib.load(plist).get("NSBluetoothAlwaysUsageDescription", "").strip():
+            sys.exit("The Bluetooth headphones action requires NSBluetoothAlwaysUsageDescription in Asky.app.")
+
 sources = [path for path in sorted((root / "App/Sources").rglob("*.swift"))
            if path.stem != "AskyApp"]
 command = ["xcrun", "swiftc", "-parse-as-library", "-swift-version", "6", "-D", "DEBUG",

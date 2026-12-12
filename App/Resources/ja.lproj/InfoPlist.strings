@@ -2,3 +2,4 @@
 "NSRemindersFullAccessUsageDescription" = "Askyは、ユーザーから明示的に指示された場合にリマインダーを読み取ったり作成したりするために使用します。";
 "NSContactsUsageDescription" = "Askyは、ユーザーが開始したタスクで連絡先を特定するために使用します。";
 "NSAppleEventsUsageDescription" = "Askyは、Chromeのタブの一覧表示と切り替え、および許可されたメモフォルダ内での検索と追記に使用します。";
+"NSBluetoothAlwaysUsageDescription" = "AskyはBluetoothを使用してペアリング済みのヘッドフォンの接続状態を確認し、操作に応じて接続または切断します。";

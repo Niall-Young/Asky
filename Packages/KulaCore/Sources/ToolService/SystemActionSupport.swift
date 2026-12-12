@@ -2,6 +2,7 @@ import AppKit
 @preconcurrency import ApplicationServices
 import Contracts
 import CoreAudio
+import CoreBluetooth
 import Darwin
 import Foundation
 @preconcurrency import IOBluetooth
@@ -256,8 +257,42 @@ enum SystemAudioProbe {
     }
 }
 
+/// Only created when the user explicitly runs the headphones action.
+@MainActor
+private final class BluetoothAccessRequest: NSObject, @preconcurrency CBCentralManagerDelegate {
+    private var manager: CBCentralManager?
+    private var continuation: CheckedContinuation<Bool, Never>?
+
+    func request() async -> Bool {
+        defer { manager = nil }
+        return await withCheckedContinuation { continuation in
+            self.continuation = continuation
+            manager = CBCentralManager(delegate: self, queue: .main, options: [
+                CBCentralManagerOptionShowPowerAlertKey: false
+            ])
+        }
+    }
+
+    func centralManagerDidUpdateState(_ central: CBCentralManager) {
+        guard central.state != .unknown, central.state != .resetting else { return }
+        continuation?.resume(returning: CBManager.authorization == .allowedAlways)
+        continuation = nil
+    }
+}
+
 /// Paired Bluetooth audio device discovery and connect/disconnect control.
 enum BluetoothAudioControl {
+    static func hasAccess(requestIfNeeded: Bool) async -> Bool {
+        // ToolService can also run in helper/test bundles without a Bluetooth usage description.
+        guard let usage = Bundle.main.infoDictionary?["NSBluetoothAlwaysUsageDescription"] as? String,
+              !usage.isEmpty else { return false }
+        switch CBManager.authorization {
+        case .allowedAlways: return true
+        case .notDetermined where requestIfNeeded: return await BluetoothAccessRequest().request()
+        default: return false
+        }
+    }
+
     static func isAudioDevice(deviceClassMajor: BluetoothDeviceClassMajor, name: String?) -> Bool {
         deviceClassMajor == 4
             || (name ?? "").localizedCaseInsensitiveContains("AirPods")

@@ -23,6 +23,7 @@ public struct SystemActionsEnvironment: Sendable {
     public var globalStringPreference: @Sendable (String) -> String?
     public var isLowPowerModeEnabled: @Sendable () -> Bool
     public var inputMuted: @Sendable () -> Bool?
+    public var bluetoothAccess: @Sendable (_ requestIfNeeded: Bool) async -> Bool
     public var probeBluetooth: @Sendable () -> SystemActionState
     public var setBluetoothConnected: @Sendable (Bool) throws -> String?
     public var probeDisplayFeature: @Sendable (SystemActionID) -> SystemActionState
@@ -60,6 +61,7 @@ public struct SystemActionsEnvironment: Sendable {
             globalStringPreference: { SystemActionCommandRunner.globalStringPreference($0) },
             isLowPowerModeEnabled: { ProcessInfo.processInfo.isLowPowerModeEnabled },
             inputMuted: { SystemAudioProbe.inputMuted() },
+            bluetoothAccess: { await BluetoothAudioControl.hasAccess(requestIfNeeded: $0) },
             probeBluetooth: { BluetoothAudioControl.probe() },
             setBluetoothConnected: { try BluetoothAudioControl.setConnected($0) },
             probeDisplayFeature: { id in
@@ -180,6 +182,13 @@ public final class SystemActionsController: Sendable {
                 results[id] = SystemActionState(enabled: active, available: true, known: true)
             case .keepAwake:
                 results[id] = SystemActionState(enabled: env.keepAwake.isActive, available: true, known: true)
+            case .bluetoothHeadphones:
+                // Even pairedDevices() can trigger a privacy prompt while typing a search.
+                if await env.bluetoothAccess(false) {
+                    backgroundIDs.append(id)
+                } else {
+                    results[id] = SystemActionState(known: false)
+                }
             default:
                 backgroundIDs.append(id)
             }
@@ -266,6 +275,12 @@ public final class SystemActionsController: Sendable {
     ) async throws -> SystemActionExecutionResult {
         let action = SystemActionCatalog.action(for: id)
         let displayTitle = localizedTitle ?? CoreLocalization.text(action.titleKey)
+
+        if id == .bluetoothHeadphones {
+            guard await env.bluetoothAccess(true) else {
+                throw SystemActionError(.permissionDenied, CoreLocalization.text("需要蓝牙权限"))
+            }
+        }
 
         // Determine desired target state for toggles (probe fresh if caller did not supply known state).
         let targetEnabled: Bool

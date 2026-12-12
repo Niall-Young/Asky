@@ -14,6 +14,7 @@ struct SystemActionsTests {
         globalStringPreference: @escaping @Sendable (String) -> String? = { _ in nil },
         isLowPowerModeEnabled: @escaping @Sendable () -> Bool = { false },
         inputMuted: @escaping @Sendable () -> Bool? = { false },
+        bluetoothAccess: @escaping @Sendable (Bool) async -> Bool = { _ in true },
         probeBluetooth: @escaping @Sendable () -> SystemActionState = { SystemActionState(enabled: false, available: false, known: true) },
         setBluetoothConnected: @escaping @Sendable (Bool) throws -> String? = { _ in
             throw SystemActionError(.unavailable, "No paired Bluetooth headphones")
@@ -52,6 +53,7 @@ struct SystemActionsTests {
             globalStringPreference: globalStringPreference,
             isLowPowerModeEnabled: isLowPowerModeEnabled,
             inputMuted: inputMuted,
+            bluetoothAccess: bluetoothAccess,
             probeBluetooth: probeBluetooth,
             setBluetoothConnected: setBluetoothConnected,
             probeDisplayFeature: probeDisplayFeature,
@@ -384,6 +386,58 @@ struct SystemActionsTests {
         #expect(!awakeController.isActive)
         #expect(releasedIDs.withLock { $0 } == [99])
         #expect(cleaningStopped.withLock { $0 } == true)
+    }
+
+    @Test func bluetoothSearchNeverRequestsAccessOrReadsDevicesWithoutPermission() async {
+        let controller = SystemActionsController(environment: Self.makeMockEnvironment(
+            bluetoothAccess: { request in
+                #expect(!request)
+                return false
+            },
+            probeBluetooth: {
+                Issue.record("Search enumerated paired devices without permission")
+                return SystemActionState()
+            }
+        ))
+        let states = await controller.probeStates(for: [.bluetoothHeadphones, .darkMode])
+        #expect(states[.bluetoothHeadphones] == SystemActionState(known: false))
+        #expect(states[.darkMode]?.known == true)
+    }
+
+    @Test func bluetoothActionChecksPermissionEvenWithCachedState() async {
+        let controller = SystemActionsController(environment: Self.makeMockEnvironment(
+            bluetoothAccess: { request in
+                #expect(request)
+                return false
+            },
+            setBluetoothConnected: { _ in
+                Issue.record("Tried to connect without permission")
+                return nil
+            }
+        ))
+        await #expect(throws: SystemActionError.self) {
+            try await controller.execute(.bluetoothHeadphones, currentState: SystemActionState())
+        }
+    }
+
+    @Test func bluetoothActionReadsConnectionAfterFirstGrant() async throws {
+        let granted = OSAllocatedUnfairLock(initialState: false)
+        let controller = SystemActionsController(environment: Self.makeMockEnvironment(
+            bluetoothAccess: { request in
+                granted.withLock {
+                    if request { $0 = true }
+                    return $0
+                }
+            },
+            probeBluetooth: { SystemActionState(enabled: true) },
+            setBluetoothConnected: { enabled in
+                #expect(!enabled)
+                return "Headphones"
+            }
+        ))
+        let result = try await controller.execute(.bluetoothHeadphones, currentState: SystemActionState(known: false))
+        #expect(!result.state.enabled)
+        #expect(result.state.detail == "Headphones")
     }
 
     @Test func bluetoothAudioDeviceFilterRecognizesHeadphonesAndAudioClass() {

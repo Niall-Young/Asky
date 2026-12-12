@@ -2,3 +2,4 @@
 "NSRemindersFullAccessUsageDescription" = "Asky는 사용자가 명시적으로 요청할 때 미리 알림을 읽거나 생성합니다.";
 "NSContactsUsageDescription" = "Asky는 사용자가 시작한 작업에서 연락처를 확인하는 데 사용됩니다.";
 "NSAppleEventsUsageDescription" = "Asky는 Chrome 탭 목록을 조회·전환하고, 권한이 부여된 메모 폴더에서 내용을 검색·추가하는 데 사용됩니다.";
+"NSBluetoothAlwaysUsageDescription" = "Asky는 Bluetooth를 사용하여 페어링된 헤드폰의 연결 상태를 확인하고 요청에 따라 연결하거나 연결을 해제합니다.";

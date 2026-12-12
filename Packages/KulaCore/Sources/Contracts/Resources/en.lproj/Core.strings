@@ -497,6 +497,7 @@
 "操作超时，请重试" = "Operation timed out; please try again";
 "macOS 拒绝了此操作" = "macOS rejected the operation";
 "无法保持唤醒" = "Cannot keep Mac awake";
+"需要蓝牙权限" = "Bluetooth access required";
 "没有已配对的蓝牙耳机" = "No paired Bluetooth headphones found";
 "无法连接蓝牙设备（%@）" = "Bluetooth operation failed (%@)";
 "蓝牙设备状态尚未改变，请重试" = "Bluetooth connection state did not change; try again";

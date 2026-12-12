@@ -497,6 +497,7 @@
 "操作超时，请重试" = "A operação expirou; tente novamente";
 "macOS 拒绝了此操作" = "O macOS recusou a operação";
 "无法保持唤醒" = "Não foi possível manter o Mac acordado";
+"需要蓝牙权限" = "É necessário permitir o acesso ao Bluetooth";
 "没有已配对的蓝牙耳机" = "Nenhum fone de ouvido Bluetooth emparelhado";
 "无法连接蓝牙设备（%@）" = "Falha na operação Bluetooth (%@)";
 "蓝牙设备状态尚未改变，请重试" = "O estado do Bluetooth não mudou; tente novamente";
