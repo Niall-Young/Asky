@@ -240,8 +240,8 @@ enum SettingsRegression {
                             try await Task.sleep(for: .milliseconds(450))
                         }
 
-                        // Search & Navigation page (searchable timezone + currency menus)
-                        model.settingsTab = SettingsPage.search.rawValue
+                        // Calculator page (searchable timezone + currency menus)
+                        model.settingsTab = SettingsTab.calculator.rawValue
                         try await Task.sleep(for: .milliseconds(450))
                         @MainActor func allChoices(in view: NSView) -> [SettingsChoiceAnchorView] {
                             var result: [SettingsChoiceAnchorView] = []
@@ -252,7 +252,7 @@ enum SettingsRegression {
                         let searchChoices = allChoices(in: window.contentView!)
                         guard let tzChoice = searchChoices.first(where: { $0.itemTitles.count == TimeZonePresentation.presets.count }),
                               let currencyChoice = searchChoices.first(where: { $0.itemTitles.count == CurrencyPresentation.allCodes.count }) else {
-                            fatalError("Expected timezone and currency SettingsChoice controls on Search & Navigation page")
+                            fatalError("Expected timezone and currency SettingsChoice controls on Calculator page")
                         }
 
                         // Timezone searchable menu
@@ -1190,8 +1190,8 @@ enum SettingsRegression {
                         assertDetailFillsPane(split, window: window)
                         let visibleTitle: String = switch page {
                         case .windows, .snippets, .systemActions: SettingsPage.plugins.title
-                        case .aliases: SettingsPage.keywords.title
-                        case .mcp: SettingsPage.sources.title
+                        case .aliases: SettingsTab.apps.title
+                        case .keywords: SettingsTab.commands.title
                         case .author: SettingsPage.about.title
                         default: page.title
                         }
@@ -1627,15 +1627,6 @@ enum SettingsRegression {
         }
     }
 
-    private static func commandChoice(in views: [NSView]) -> SettingsChoiceAnchorView {
-        let titles = CommandsAndAliasesTab.allCases.map(\.title)
-        guard let choice = views.compactMap({ $0 as? SettingsChoiceAnchorView })
-            .first(where: { $0.itemTitles == titles && !$0.isHiddenOrHasHiddenAncestor }) else {
-            fatalError("Missing command category dropdown")
-        }
-        return choice
-    }
-
     private static func assertCommandReset(_ model: AppModel, root: URL) async throws {
         let preferences = model.preferences
         let settings = model.settings
@@ -1666,7 +1657,7 @@ enum SettingsRegression {
             defer { window.orderOut(nil) }
             try await Task.sleep(for: .milliseconds(250))
             if id == "go" {
-                commandChoice(in: descendants(window.contentView!)).selectItem(at: 1)
+                model.settingsRouter.selectTab(.builtIn)
                 try await Task.sleep(for: .milliseconds(400))
             }
             let views = descendants(window.contentView!)
@@ -1720,14 +1711,13 @@ enum SettingsRegression {
             capture.waitUntilExit()
             precondition(capture.terminationStatus == 0, "failed to capture native command controls")
         }
-        let choice = commandChoice(in: descendants(window.contentView!))
-        precondition(choice.selectedIndex == 0, "first category must start selected")
+        precondition(model.settingsRouter.selectedTab == .commands, "first category must start selected")
         precondition(keywords().contains("ql") && !keywords().contains("go"))
         precondition(AppModel.searchCommands.first { $0.0 == "quickLinks" }?.1 == "搜索指令")
         try capture("search")
-        choice.selectItem(at: 1)
+        model.settingsRouter.selectTab(.builtIn)
         try await Task.sleep(for: .milliseconds(400))
-        precondition(choice.selectedIndex == 1 && model.settingsRouter.commandsTab == .builtIn)
+        precondition(model.settingsRouter.commandsTab == .builtIn)
         precondition(keywords().contains("go") && !keywords().contains("ql"))
         try capture("built-in")
         guard let search = fields().first(where: { $0.placeholderString == NSLocalizedString("搜索指令或名称", comment: "") }) else {
@@ -1765,8 +1755,8 @@ enum SettingsRegression {
                 $0.title == NSLocalizedString("恢复默认", comment: "") && !$0.isHiddenOrHasHiddenAncestor
             }
             precondition(!buttons.isEmpty)
-            let choice = commandChoice(in: views)
-            precondition(choice.bounds.height == SettingsChoiceLayout.triggerHeight, "focus transitions must preserve dropdown height")
+            precondition(!views.contains { ($0 as? SettingsChoiceAnchorView)?.itemTitles == CommandsAndAliasesTab.allCases.map(\.title) },
+                         "Launcher pages must not duplicate navigation in a dropdown")
             for button in buttons {
                 precondition(button.controlSize == .large, "focus transitions must not reset button size")
                 precondition(abs(button.bounds.height - 28) < 0.5, "native button must have the same 28pt surface height as inputs")
@@ -2428,13 +2418,13 @@ enum SettingsRegression {
                      router.pluginCategory == .function && router.highlightTargetID == "catalog-" + SystemPlugin.windows.id,
                      "Uninstalled plugin links must point directly at their catalog row")
         model.settingsTab = "mcp"
-        precondition(router.selectedTab == .dataAndMCP && router.dataAndMCPSection == .mcp,
-                     "Legacy 'mcp' tab must route into Data & Connections -> MCP")
+        precondition(router.selectedTab == .mcp && router.dataAndMCPSection == .mcp,
+                     "Legacy 'mcp' links must open the MCP page")
         model.settingsTab = "aliases"
-        precondition(router.selectedTab == .commands && router.extensionPath.isEmpty && router.commandsTab == .app,
-                     "Legacy 'aliases' tab must route into Commands & Aliases (Apps)")
+        precondition(router.selectedTab == .apps && router.extensionPath.isEmpty && router.commandsTab == .app,
+                     "Legacy 'aliases' links must open Apps")
         model.editCommand("go")
-        precondition(router.selectedTab == .commands && router.extensionPath.isEmpty && router.commandsTab == .builtIn,
+        precondition(router.selectedTab == .builtIn && router.extensionPath.isEmpty && router.commandsTab == .builtIn,
                      "editCommand('go') must route into Built-in commands tab")
         model.openSettings(.data, agentRoute: .soul)
         precondition(router.selectedTab == .agent && router.pendingAgentRoute == .soul,
@@ -2443,14 +2433,36 @@ enum SettingsRegression {
         precondition(router.selectedTab == .extensions && router.extensionPath.isEmpty,
                      "Selecting Extensions must show the plugin catalog")
 
+        precondition(SettingsSidebarGroup.allCases.count == 5)
+        let navigation = SettingsRouter()
+        navigation.isInstalled = { _ in true }
+        for plugin in SystemPlugin.allCases {
+            navigation.navigate(to: .extensionModule(plugin.module))
+            precondition(navigation.selectedTab.plugin == plugin && navigation.extensionPath.isEmpty)
+        }
+        navigation.navigate(to: .extensionPath([.module(.windows), .windowTilingCommands]))
+        navigation.selectTab(.backup)
+        navigation.goBack()
+        precondition(navigation.selectedTab == .windows && navigation.extensionPath == [.windowTilingCommands])
+        navigation.goForward()
+        precondition(navigation.selectedTab == .backup && !navigation.canGoForward)
+        navigation.isInstalled = { _ in false }
+        navigation.goBack()
+        precondition(navigation.selectedTab == .extensions && navigation.pluginCategory == .function)
+        navigation.selectTab(.mcp)
+        precondition(!navigation.canGoForward)
+        precondition(SettingsSearchIndex.search("backup", app: model).contains {
+            $0.destination == .tab(.backup, highlightID: "general-backup")
+        })
+
         // 3. Global Settings Search (Chinese, English, Pinyin)
         let windowResults = SettingsSearchIndex.search("分屏", app: model)
         precondition(windowResults.contains(where: { $0.id == "ext-windows" }) && !windowResults.contains(where: { $0.id == "windows-commands" }),
                      "Uninstalled window management should expose only the catalog entry")
         precondition(SettingsSearchIndex.search("默认目标货币", app: model).contains {
-            $0.destination == .extensionModule(.search, highlightID: "search-currency")
+            $0.destination == .tab(.calculator, highlightID: "search-currency")
         } || SettingsSearchIndex.search("currency", app: model).contains {
-            $0.destination == .extensionModule(.search, highlightID: "search-currency")
+            $0.destination == .tab(.calculator, highlightID: "search-currency")
         })
         let pinyinResults = SettingsSearchIndex.search("chuangkou", app: model)
         precondition(pinyinResults.contains(where: { $0.id == "ext-windows" || $0.id == "windows-options" }),
@@ -2493,10 +2505,40 @@ enum SettingsRegression {
         precondition(cmdCoord.clipboardKeywordProblem("ai", excludingCommandID: "text") == nil,
                      "Clipboard namespace must stay isolated from launcher commands")
 
+        // Exercise the restore chooser offscreen, including its empty-selection state.
+        let preview = try ConfigurationBackupService.previewImport(
+            from: ConfigurationBackupService.exportData(from: model),
+            sourceFileName: "Asky-Settings-2026-12-12.json", currentApp: model
+        )
+        for selection in [BackupSection.all, Set<BackupSection>()] {
+            let chooser = NSHostingView(rootView: ConfigurationImportConfirmDialog(
+                preview: preview, mode: .constant(.replace), selection: .constant(selection),
+                onConfirm: {}, close: {}
+            ))
+            let host = NSWindow(contentRect: NSRect(origin: .zero, size: chooser.fittingSize),
+                                styleMask: .borderless, backing: .buffered, defer: false)
+            host.isReleasedWhenClosed = false
+            defer { host.close() }
+            host.contentView = chooser
+            host.setContentSize(chooser.fittingSize)
+            chooser.layoutSubtreeIfNeeded()
+            try await Task.sleep(for: .milliseconds(120))
+            chooser.layoutSubtreeIfNeeded()
+            precondition(!host.isVisible && !host.isKeyWindow)
+            precondition(chooser.frame.height <= SettingsWindow.minimumSize.height,
+                         "Restore confirmation exceeds the smallest settings window")
+            if CommandLine.arguments.contains("--snapshots"), !selection.isEmpty {
+                let bitmap = chooser.bitmapImageRepForCachingDisplay(in: chooser.bounds)!
+                chooser.cacheDisplay(in: chooser.bounds, to: bitmap)
+                try bitmap.representation(using: .png, properties: [:])!.write(to: URL(filePath: "build/settings-restore.png"))
+            }
+        }
+
         // 6. Exercise the native window at both supported sizes.
         let window = SettingsWindow.make(app: model)
         window.isReleasedWhenClosed = false
-        window.makeKeyAndOrderFront(nil)
+        window.contentView?.layoutSubtreeIfNeeded()
+        precondition(!window.isVisible && !window.isKeyWindow)
         defer { window.close() }
         let content = window.contentView!
         func descendants(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(descendants) }
@@ -2505,10 +2547,11 @@ enum SettingsRegression {
             model.preferences.appearance = appearance
             for size in [SettingsWindow.initialSize, SettingsWindow.minimumSize] {
                 window.setContentSize(size)
-                for tab in SettingsTab.allCases {
+                for tab in SettingsTab.allCases where tab.plugin.map(router.isInstalled) ?? true {
                     router.selectTab(tab)
                     try await Task.sleep(for: .milliseconds(snapshots ? 320 : 100))
                     content.layoutSubtreeIfNeeded()
+                    precondition(!window.isVisible && !window.isKeyWindow)
                     precondition(window.title.hasPrefix(tab.title),
                                  "Window title '\(window.title)' must match active tab '\(tab.title)'")
                     if tab == .commands || tab == .extensions {
@@ -2523,8 +2566,7 @@ enum SettingsRegression {
                         precondition(rect.width >= width && rect.minX > SettingsMetrics.sidebarWidth && rect.maxX < size.width,
                                      "Clipped search prompt \(prompt) at \(rect), required \(width)")
                         let views = descendants(content)
-                        let filter: NSView? = tab == .commands ? commandChoice(in: views)
-                            : views.first { $0 is SettingsSolidSegmentedControlView }
+                        let filter = views.first { $0 is SettingsSolidSegmentedControlView }
                         if let filter {
                             let frame = filter.convert(filter.bounds, to: content)
                             precondition(!frame.intersects(rect) && frame.maxX <= size.width && frame.minX >= SettingsMetrics.sidebarWidth,
@@ -2543,8 +2585,9 @@ enum SettingsRegression {
                 router.navigate(to: .extensionModule(ext))
                 try await Task.sleep(for: .milliseconds(100))
                 content.layoutSubtreeIfNeeded()
-                precondition(router.selectedTab == ext.sidebarTab && router.extensionPath.isEmpty)
-                precondition(window.title.hasPrefix(ext.sidebarTab.title), "Incorrect module title: \(window.title)")
+                let tab: SettingsTab = (ext.systemPlugin.map(router.isInstalled) ?? true) ? ext.sidebarTab : .extensions
+                precondition(router.selectedTab == tab && router.extensionPath.isEmpty)
+                precondition(window.title.hasPrefix(tab.title), "Incorrect module title: \(window.title)")
             }
             router.navigate(to: .extensionPath([.module(.search), .searchIncludedFolders]))
             try await Task.sleep(for: .milliseconds(300))

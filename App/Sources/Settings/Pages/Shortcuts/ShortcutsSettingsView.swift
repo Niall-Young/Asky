@@ -67,20 +67,8 @@ struct ShortcutsSettingsView: View {
     private var globalSection: some View {
         Section {
             ForEach(GlobalHotKeySlot.allCases) { slot in
-                SettingsShortcutRow(
-                    title: slot.localizedTitle,
-                    label: slot.shortcut(in: app.preferences).label,
-                    status: coordinator.status(for: slot),
-                    allowsDoubleTapModifier: true,
-                    onRecordingChange: { app.onHotKeyRecordingChange?($0) },
-                    apply: { code, modifiers, label in
-                        coordinator.applyGlobal(slot, code: code, modifiers: modifiers, label: label)
-                    },
-                    reset: {
-                        coordinator.resetGlobal(slot)
-                    }
-                )
-                .settingsHighlightTarget("hotkey-global-\(slot.rawValue)", router: app.settingsRouter)
+                GlobalShortcutRow(app: app, slot: slot)
+                    .settingsHighlightTarget("hotkey-global-\(slot.rawValue)", router: app.settingsRouter)
             }
 
             VStack(alignment: .leading, spacing: 6) {
@@ -142,5 +130,27 @@ struct ShortcutsSettingsView: View {
             )
             .settingsHighlightTarget("hotkey-local-\(action.rawValue)", router: app.settingsRouter)
         }
+    }
+}
+
+struct GlobalShortcutRow: View {
+    @Bindable var app: AppModel
+    let slot: GlobalHotKeySlot
+
+    var body: some View {
+        let coordinator = app.shortcutCoordinator
+        SettingsShortcutRow(
+            title: slot.localizedTitle,
+            label: slot.shortcut(in: app.preferences).label,
+            status: coordinator.status(for: slot),
+            allowsDoubleTapModifier: true,
+            onRecordingChange: { app.onHotKeyRecordingChange?($0) },
+            apply: { code, modifiers, label in
+                coordinator.applyGlobal(slot, code: code, modifiers: modifiers, label: label)
+            },
+            reset: {
+                coordinator.resetGlobal(slot)
+            }
+        )
     }
 }

@@ -34,10 +34,6 @@ struct CommandsAndAliasesSettingsView: View {
         !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
-    private var selectedTabIndex: Int? {
-        isSearching ? nil : CommandsAndAliasesTab.allCases.firstIndex(of: selectedTab)
-    }
-
     private var filteredSearchCommands: [(String, String, String)] {
         let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
         return app.availableSearchCommands.filter {
@@ -93,22 +89,17 @@ struct CommandsAndAliasesSettingsView: View {
     var body: some View {
         @Bindable var router = app.settingsRouter
         SettingsPageScaffold {
-            SettingsPageHeader(title: SettingsExtensionID.commands.title)
+            SettingsPageHeader(title: selectedTab.title)
         } content: {
             ScrollViewReader { proxy in
-                SettingsForm(slideIndex: selectedTabIndex) {
+                SettingsForm {
                     SettingsToolbarBar(
                         query: $query,
                         focus: $searchFocused,
                         placeholder: "搜索指令或名称",
                         searchIdentifier: "command-search"
                     ) {
-                        SettingsChoice(
-                            selection: $router.commandsTab,
-                            options: CommandsAndAliasesTab.allCases.map { ($0, $0.title) }
-                        )
-                        .fixedSize()
-                        .accessibilityLabel(SettingsExtensionID.commands.title)
+                        EmptyView()
                     }
                 } content: {
                     if isSearching && filteredSearchCommands.isEmpty && filteredBuiltInCommands.isEmpty
@@ -137,7 +128,6 @@ struct CommandsAndAliasesSettingsView: View {
                 .task(id: router.pendingCommandEditToken) {
                     guard let commandID = router.pendingCommandEditID else { return }
                     query = ""
-                    router.commandsTab = app.availableSearchCommands.contains { $0.0 == commandID } ? .search : .builtIn
                     await Task.yield()
                     guard !Task.isCancelled else { return }
                     proxy.scrollTo(commandID, anchor: .center)
@@ -147,7 +137,6 @@ struct CommandsAndAliasesSettingsView: View {
                 .task(id: router.pendingQuicklinkEditToken) {
                     guard let quicklinkID = router.pendingQuicklinkEditID else { return }
                     query = ""
-                    router.commandsTab = .quicklinks
                     await Task.yield()
                     guard !Task.isCancelled else { return }
                     if let item = app.preferences.quicklinks.first(where: { $0.id == quicklinkID }) {
@@ -793,9 +782,9 @@ private struct QuicklinkEditor: View {
 
 struct CommandsAndAliasesExtensionDescriptor: SettingsExtensionDescriptor {
     let id = SettingsExtensionID.commands
-    let titleKey = "指令与别名"
+    let titleKey = "搜索指令"
     let subtitleKey = "搜索指令、内置网站指令、应用与快捷指令别名"
-    let iconAsset = "Settings-keywords"
+    var iconAsset: String { SettingsTab.commands.iconAsset }
 
     func legacyTabID(router: SettingsRouter) -> String {
         (router.commandsTab == .app || router.commandsTab == .shortcut)
@@ -804,7 +793,7 @@ struct CommandsAndAliasesExtensionDescriptor: SettingsExtensionDescriptor {
     }
 
     func searchItems(app: AppModel, hubBreadcrumb: String) -> [SettingsSearchItem] {
-        let crumb = moduleBreadcrumb(hubBreadcrumb: hubBreadcrumb)
+        let crumb = SettingsSidebarGroup.launcher.title
         var items: [SettingsSearchItem] = []
         for item in app.availableSearchCommands {
             let keyword = app.commandKeyword(item.0)
@@ -823,7 +812,7 @@ struct CommandsAndAliasesExtensionDescriptor: SettingsExtensionDescriptor {
                 id: "cmd-builtin-\(cmd.keyword)",
                 title: L10n.text(cmd.name),
                 breadcrumb: "\(crumb) › \(CommandsAndAliasesTab.builtIn.title)",
-                iconAsset: iconAsset,
+                iconAsset: SettingsTab.builtIn.iconAsset,
                 keywords: [cmd.keyword, cmd.name, keyword],
                 destination: .commands(tab: .builtIn, editCommandID: cmd.keyword)
             ))
@@ -832,7 +821,7 @@ struct CommandsAndAliasesExtensionDescriptor: SettingsExtensionDescriptor {
             id: "cmd-quicklinks",
             title: L10n.text("快速链接"),
             breadcrumb: "\(crumb) › \(CommandsAndAliasesTab.quicklinks.title)",
-            iconAsset: iconAsset,
+            iconAsset: SettingsTab.quicklinks.iconAsset,
             keywords: ["quicklink", "quicklinks", "url", "deeplink", "链接", "路径", "模板", "{query}", "{clipboard}", "{date}"],
             destination: .commands(tab: .quicklinks)
         ))
@@ -841,7 +830,7 @@ struct CommandsAndAliasesExtensionDescriptor: SettingsExtensionDescriptor {
                 id: "quicklink-\(quicklink.id.uuidString)",
                 title: quicklink.normalizedKeyword.map { "\(quicklink.name) (\($0))" } ?? quicklink.name,
                 breadcrumb: "\(crumb) › \(CommandsAndAliasesTab.quicklinks.title)",
-                iconAsset: iconAsset,
+                iconAsset: SettingsTab.quicklinks.iconAsset,
                 keywords: [quicklink.name, quicklink.normalizedKeyword ?? "", quicklink.template, "quicklink", "快速链接"].filter { !$0.isEmpty },
                 destination: .commands(tab: .quicklinks, editQuicklinkID: quicklink.id)
             ))
@@ -855,7 +844,7 @@ struct CommandsAndAliasesExtensionDescriptor: SettingsExtensionDescriptor {
                 id: "alias-\(alias.id.uuidString)",
                 title: "\(display) (\(alias.alias))",
                 breadcrumb: "\(crumb) › \(tab.title)",
-                iconAsset: "Settings-aliases",
+                iconAsset: tab.sidebarTab.iconAsset,
                 keywords: [display, alias.alias, alias.kind],
                 destination: .commands(tab: tab, highlightID: "alias-" + alias.id.uuidString)
             ))

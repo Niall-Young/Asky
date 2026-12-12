@@ -287,7 +287,7 @@ struct PluginExtensionSettingsView: View {
             }
             if let system = plugin.systemPlugin, app.systemPlugins.installed(system) {
                 SettingsIconButton(systemImage: "gearshape") {
-                    app.settingsRouter.extensionPath.append(.module(system.module))
+                    app.settingsRouter.navigate(to: .extensionModule(system.module))
                 }
                 .accessibilityLabel(label("配置"))
                 .help(label("配置"))

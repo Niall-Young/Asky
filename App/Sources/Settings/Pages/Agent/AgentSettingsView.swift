@@ -148,6 +148,7 @@ struct AgentSettingsView: View {
                 onOpenTopics: openTopics
             )
         } content: {
+            Section { GlobalShortcutRow(app: app, slot: .agent) }
             AgentPersonalizationSection(app: app)
 
             Section(NSLocalizedString("执行权限", comment: "")) {

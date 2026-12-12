@@ -162,7 +162,7 @@ enum ConfigurationBackupRegression {
             id: "prof-openai",
             provider: "openai",
             configuration: ModelConfiguration(
-                baseURL: URL(string: "https://user:supersecret@api.openai.com/v1")!,
+                baseURL: URL(string: "https://user:supersecret@api.openai.com/v1?api_key=supersecret#supersecret")!,
                 modelName: "gpt-4.1",
                 credentialRef: "model-api-key.prof-openai",
                 capabilities: ModelCapabilities(text: .available, image: .available, tools: .available),
@@ -231,7 +231,7 @@ enum ConfigurationBackupRegression {
             sourceFileName: "Asky-Settings-2026-12-11.json",
             currentApp: targetApp
         )
-        try require(preview.summaryItems.count == 8, "preview must list all configuration categories")
+        try require(preview.summaryItems.count == BackupSection.all.count, "preview must list all configuration categories")
         try require(preview.languageWillChange, "preview must detect language change from system to english")
 
         let replaceResult = try ConfigurationBackupService.applyImport(preview.backup, mode: .replace, into: targetApp)
@@ -392,7 +392,7 @@ enum ConfigurationBackupRegression {
             $0 == .invalidSchemaVersion(0)
         }
         try assertRejects(Data(#"{"schemaVersion":99,"appSettings":{},"preferences":{}}"#.utf8), "future schemaVersion") {
-            $0 == .unsupportedSchemaVersion(found: 99, supported: 1)
+            $0 == .unsupportedSchemaVersion(found: 99, supported: 2)
         }
         try assertRejects(Data(#"{"schemaVersion":1,"preferences":{}}"#.utf8), "missing appSettings") {
             $0 == .missingRequiredField("appSettings")
@@ -451,7 +451,85 @@ enum ConfigurationBackupRegression {
         try require(reopenedAfterRollback.settings == snapshotSettingsBeforeErrors && reopenedAfterRollback.preferences == snapshotPrefsBeforeErrors,
                     "failed commit must leave SQLite state rolled back")
 
-        // 9. SettingsSearchIndex discovers the Configuration Backup section.
+        // 9. Every partial file contains only its own fields and can be restored in isolation.
+        let partialApp = try AppModel(root: baseTemp.appendingPathComponent("partial"))
+        partialApp.settings.chromeBookmarkFolderAccess = localBookmarkSentinel
+        partialApp.preferences.appearance = "light"
+        partialApp.upsertSnippet(Snippet(id: "keep", name: "Local", content: "Keep"))
+        var projectedSettings = Set<String>()
+        var projectedPreferences = Set<String>()
+        for section in BackupSection.allCases {
+            let data = try ConfigurationBackupService.exportData(from: sourceApp, sections: [section])
+            let root = try JSONSerialization.jsonObject(with: data) as! [String: Any]
+            let settings = root["appSettings"] as! [String: Any]
+            let preferences = root["preferences"] as! [String: Any]
+            try require(root["schemaVersion"] as? Int == 2, "selective backups need a new schema")
+            try require(Set(settings.keys).isSubset(of: section.settingsKeys), "settings leakage in \(section)")
+            try require(Set(preferences.keys).isSubset(of: section.preferenceKeys), "preferences leakage in \(section)")
+            try require((root["snippets"] != nil) == (section == .snippets), "snippet leakage")
+            try require((root["modelProfiles"] != nil) == (section == .models), "model leakage")
+            try require(projectedSettings.isDisjoint(with: section.settingsKeys) &&
+                        projectedPreferences.isDisjoint(with: section.preferenceKeys), "overlapping field ownership")
+            projectedSettings.formUnion(section.settingsKeys)
+            projectedPreferences.formUnion(section.preferenceKeys)
+            let partial = try ConfigurationBackupService.previewImport(from: data, sourceFileName: "partial.json", currentApp: partialApp)
+            try require(partial.summaryItems.map(\.id) == [section], "preview must show only included sections")
+            try require(section == .general || !partial.languageWillChange, "unexpected language warning")
+            if section == .quicklinks {
+                do {
+                    try ConfigurationBackupService.applyImport(partial.backup, mode: .replace, into: partialApp, selection: [.models])
+                    throw SimulatedCommitError()
+                } catch ConfigurationBackupError.invalidValue("sections") {}
+
+                var broken = root
+                broken["preferences"] = [:]
+                try assertRejects(JSONSerialization.data(withJSONObject: broken), "missing selected array") {
+                    $0 == .missingRequiredField("preferences.quicklinks")
+                }
+                broken["sections"] = []
+                try assertRejects(JSONSerialization.data(withJSONObject: broken), "empty selection") { _ in true }
+            }
+            let before = try ConfigurationBackupService.exportData(from: partialApp, exportedAt: fixedDate)
+            try ConfigurationBackupService.applyImport(partial.backup, mode: .replace, into: partialApp)
+            let old = try ConfigurationBackupCodec.decodeAndValidate(before)
+            let after = ConfigurationBackupService.makeBackup(from: partialApp, exportedAt: fixedDate)
+            for other in BackupSection.allCases where other != section {
+                let left = try ConfigurationBackupCodec.encode(old, sections: [other])
+                let right = try ConfigurationBackupCodec.encode(after, sections: [other])
+                let lhs = try ConfigurationBackupCodec.decodeAndValidate(left)
+                let rhs = try ConfigurationBackupCodec.decodeAndValidate(right)
+                try require(lhs == rhs, "restoring \(section) changed \(other)")
+            }
+        }
+        let full = try JSONSerialization.jsonObject(with: exportedData) as! [String: Any]
+        try require(Set((full["appSettings"] as! [String: Any]).keys).isSubset(of: projectedSettings), "unassigned settings")
+        try require(Set((full["preferences"] as! [String: Any]).keys).subtracting(["hasInitializedLoginItem"])
+            .isSubset(of: projectedPreferences), "unassigned preferences")
+        try require(partialApp.settings.chromeBookmarkFolderAccess == localBookmarkSentinel, "local access changed")
+        try require(partialApp.preferences.quicklinks == srcPrefs.quicklinks, "partial quicklinks mismatch")
+        // The store stamps updatedAt with fractional seconds. The portable ISO 8601 file has second precision.
+        try require(partialApp.snippets == preview.backup.snippets, "partial snippets mismatch")
+        try require(partialApp.preferences.appearance == "dark", "partial appearance mismatch")
+        try require(partialApp.settings.fileScopes == srcSettings.fileScopes, "partial search scopes mismatch")
+        try require(partialApp.settings.terminalKeyword == srcSettings.terminalKeyword, "partial terminal mismatch")
+        try require(partialApp.settings.clipboardExcludedApps == srcSettings.clipboardExcludedApps, "partial clipboard mismatch")
+        try require(partialApp.settings.agentCustomInstructions == srcSettings.agentCustomInstructions, "partial agent mismatch")
+        try require(partialApp.preferences.windowRooms == srcPrefs.windowRooms, "partial rooms mismatch")
+        try require(partialApp.preferences.defaultCurrencyCode == srcPrefs.defaultCurrencyCode, "partial currency mismatch")
+        try require(partialApp.preferences.aliases == srcPrefs.aliases, "partial aliases mismatch")
+        try require(partialApp.settings.enabledSources == srcSettings.enabledSources, "partial sources mismatch")
+        try require(partialApp.modelProfileCatalog.activeID == "prof-openai", "partial active profile mismatch")
+        partialApp.preferences.appearance = "light"
+        partialApp.preferences.quicklinks = [localQuicklink]
+        try ConfigurationBackupService.applyImport(preview.backup, mode: .merge, into: partialApp, selection: [.quicklinks])
+        try require(partialApp.preferences.appearance == "light" && partialApp.preferences.quicklinks.count == 2,
+                    "selective merge must preserve other categories")
+        try ConfigurationBackupService.applyImport(preview.backup, mode: .replace, into: partialApp, selection: [.quicklinks])
+        try require(partialApp.preferences.appearance == "light" && partialApp.preferences.quicklinks == srcPrefs.quicklinks,
+                    "selective restore from a full v1 file must preserve other categories")
+        await partialApp.shutdown()
+
+        // 10. SettingsSearchIndex discovers the Configuration Backup section.
         let zhSearch = SettingsSearchIndex.search("导出配置", app: reopenedTarget)
         try require(zhSearch.contains { $0.id == "general-backup" }, "Chinese search must find general-backup")
         let enSearch = SettingsSearchIndex.search("backup", app: reopenedTarget)

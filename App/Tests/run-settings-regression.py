@@ -36,7 +36,7 @@ test_source = ("AboutSettingsRegression.swift" if "--about-page" in sys.argv els
 command += [str(root / "App/Tests" / test_source)]
 command += [str(path) for path in sorted(products.glob("*.o"))]
 binary = root / "build/settings-regression"
-command += ["-lsqlite3", "-lcurl", "-o", str(binary)]
+command += ["-lsqlite3", "-lcurl", "-lxml2", "-o", str(binary)]
 subprocess.run(command, env=environment, cwd=root, check=True)
 bundle = root / "build/SettingsRegression.app/Contents"
 (bundle / "MacOS").mkdir(parents=True, exist_ok=True)

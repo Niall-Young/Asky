@@ -4,10 +4,9 @@ import SwiftUI
 import Theme
 import ToolService
 
-/// Extension subpage for built-in native macOS system actions and toggles.
+/// Native macOS system actions and toggles.
 struct SystemActionsSettingsView: View {
     @Bindable var app: AppModel
-    let onBack: () -> Void
     @State private var query = ""
     @State private var accessibilityState: PermissionState?
     @FocusState private var searchFocused: Bool
@@ -37,7 +36,7 @@ struct SystemActionsSettingsView: View {
 
     var body: some View {
         SettingsPageScaffold {
-            SettingsSubpageHeader(title: SettingsExtensionID.systemActions.title, onBack: onBack)
+            SettingsPageHeader(title: SettingsTab.systemActions.title)
         } content: {
             SettingsForm {
                 SettingsToolbarBar(
@@ -199,7 +198,7 @@ private struct SystemActionAliasField: View {
     }
 }
 
-struct SystemActionsExtensionDescriptor: PluginSettingsDescriptor {
+struct SystemActionsExtensionDescriptor: SettingsExtensionDescriptor {
     let id = SettingsExtensionID.systemActions
     let titleKey = "系统动作"
     let subtitleKey = "常用 macOS 系统开关与动作"
@@ -219,9 +218,5 @@ struct SystemActionsExtensionDescriptor: PluginSettingsDescriptor {
                 destination: .extensionModule(.systemActions, highlightID: "sys-action-\(action.id.rawValue)")
             )
         }
-    }
-
-    func makeRootView(app: AppModel, onBack: @escaping () -> Void) -> AnyView {
-        AnyView(SystemActionsSettingsView(app: app, onBack: onBack))
     }
 }

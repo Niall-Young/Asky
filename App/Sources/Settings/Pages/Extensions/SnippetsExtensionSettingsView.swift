@@ -4,10 +4,9 @@ import SwiftUI
 import Theme
 import ToolService
 
-/// Extension subpage for managing text Snippets and opt-in global keyword auto-expansion.
+/// Snippets and opt-in global keyword auto-expansion.
 struct SnippetsExtensionSettingsView: View {
     @Bindable var app: AppModel
-    let onBack: () -> Void
 
     @State private var query = ""
     @State private var accessibilityState: PermissionState?
@@ -24,7 +23,7 @@ struct SnippetsExtensionSettingsView: View {
 
     var body: some View {
         SettingsPageScaffold {
-            SettingsSubpageHeader(title: SettingsExtensionID.snippets.title, onBack: onBack)
+            SettingsPageHeader(title: SettingsTab.snippets.title)
         } content: {
             SettingsForm {
                 SettingsToolbarBar(
@@ -40,6 +39,9 @@ struct SnippetsExtensionSettingsView: View {
                     .accessibilityIdentifier("snippets-create-button")
                 }
             } content: {
+                Section {
+                    Toggle(L10n.text("启用文本片段"), isOn: app.pluginBinding(.snippets))
+                }
                 Section(L10n.text("全局自动展开", table: .snippets)) {
                     Toggle(
                         L10n.text("全局关键词自动展开", table: .snippets),
@@ -183,7 +185,7 @@ struct SnippetsExtensionSettingsView: View {
     }
 }
 
-struct SnippetsExtensionDescriptor: PluginSettingsDescriptor {
+struct SnippetsExtensionDescriptor: SettingsExtensionDescriptor {
     let id = SettingsExtensionID.snippets
     let titleKey = "文本片段"
     let subtitleKey = "快捷展开常用文本"
@@ -212,9 +214,5 @@ struct SnippetsExtensionDescriptor: PluginSettingsDescriptor {
             ))
         }
         return items
-    }
-
-    func makeRootView(app: AppModel, onBack: @escaping () -> Void) -> AnyView {
-        AnyView(SnippetsExtensionSettingsView(app: app, onBack: onBack))
     }
 }

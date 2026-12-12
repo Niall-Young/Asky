@@ -6,7 +6,7 @@ import SwiftUI
 import Theme
 import ToolService
 
-/// Unified Data Sources & External MCP page with top segmented switcher and `SettingsSubpageStack` drill-down.
+/// Data sources and MCP share the connection editors.
 struct DataAndMCPSettingsView: View {
     @Bindable var app: AppModel
     @State private var availableFolders: [NotesFolder] = []
@@ -17,10 +17,6 @@ struct DataAndMCPSettingsView: View {
     @State private var instances: [MCPInstance] = []
     @State private var newInstanceName = ""
     @State private var issued: (name: String, credential: String)?
-
-    private var sectionIndex: Int? {
-        DataAndMCPSection.allCases.firstIndex(of: app.settingsRouter.dataAndMCPSection)
-    }
 
     var body: some View {
         @Bindable var router = app.settingsRouter
@@ -35,23 +31,11 @@ struct DataAndMCPSettingsView: View {
     }
 
     private var rootView: some View {
-        @Bindable var router = app.settingsRouter
-        return SettingsPageScaffold {
-            SettingsPageHeader(title: SettingsTab.dataAndMCP.title)
+        SettingsPageScaffold {
+            SettingsPageHeader(title: app.settingsRouter.dataAndMCPSection.title)
         } content: {
-            SettingsForm(slideIndex: sectionIndex) {
-                HStack {
-                    SettingsSegmentedControl(
-                        selection: $router.dataAndMCPSection,
-                        options: DataAndMCPSection.allCases.map { ($0, $0.title) },
-                        identifier: "data-mcp-tabs",
-                        accessibilityLabel: SettingsTab.dataAndMCP.title
-                    )
-                    .fixedSize(horizontal: true, vertical: false)
-                    Spacer()
-                }
-            } content: {
-                if router.dataAndMCPSection == .sources {
+            SettingsForm {
+                if app.settingsRouter.dataAndMCPSection == .sources {
                     sourcesSections
                 } else {
                     mcpSections

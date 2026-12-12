@@ -97,11 +97,11 @@ enum SettingsSearchIndex {
             ),
             SettingsSearchItem(
                 id: "general-backup",
-                title: loc("配置备份"),
-                breadcrumb: generalCrumb,
-                iconAsset: SettingsTab.general.iconAsset,
-                keywords: [loc("保存"), loc("恢复"), "导出配置", "导入配置", "备份", "恢复", "迁移", "JSON", "export", "import", "backup", "restore"],
-                destination: .tab(.general, highlightID: "general-backup")
+                title: SettingsTab.backup.title,
+                breadcrumb: SettingsSidebarGroup.system.title,
+                iconAsset: SettingsTab.backup.iconAsset,
+                keywords: [loc("保存"), loc("恢复"), "导出配置", "导入配置", "配置备份", "导出备份", "导入备份", "备份", "恢复", "迁移", "JSON", "export", "import", "backup", "restore"],
+                destination: .tab(.backup, highlightID: "general-backup")
             ),
         ]
 
@@ -117,6 +117,15 @@ enum SettingsSearchIndex {
 
         // MARK: Feature pages and plugins (declaratively contributed by each extension descriptor)
         items += SettingsExtensionRegistry.searchItems(app: app, hubBreadcrumb: SettingsTab.extensions.title)
+
+        for tab in [SettingsTab.apps, .shortcutAliases, .builtIn, .calculator] {
+            let group = tab == .calculator ? SettingsSidebarGroup.features : .launcher
+            items.append(SettingsSearchItem(
+                id: "page-" + tab.id, title: tab.title, breadcrumb: group.title,
+                iconAsset: tab.iconAsset, keywords: [tab.id, tab == .apps || tab == .shortcutAliases ? "别名 aliases" : tab.title],
+                destination: .tab(tab)
+            ))
+        }
 
         // MARK: Shortcuts
         let shortcutCrumb = SettingsTab.shortcuts.title
@@ -203,7 +212,7 @@ enum SettingsSearchIndex {
             SettingsSearchItem(
                 id: "sources-list",
                 title: loc("AI 与工具可使用的来源"),
-                breadcrumb: "\(dataCrumb) › \(DataAndMCPSection.sources.title)",
+                breadcrumb: dataCrumb,
                 iconAsset: SettingsTab.dataAndMCP.iconAsset,
                 keywords: ["日历", "提醒事项", "备忘录", "通讯录", "Chrome", "联网搜索", "主动提醒", "短信", "iMessage", "sources"],
                 destination: .dataAndMCP(.sources)
@@ -211,7 +220,7 @@ enum SettingsSearchIndex {
             SettingsSearchItem(
                 id: "sources-notes-folders",
                 title: loc("授权的备忘录文件夹"),
-                breadcrumb: "\(dataCrumb) › \(DataAndMCPSection.sources.title)",
+                breadcrumb: dataCrumb,
                 iconAsset: SettingsTab.dataAndMCP.iconAsset,
                 keywords: ["备忘录", "notes", "folder"],
                 destination: .dataAndMCP(.sources, route: .notesFolders)
@@ -219,7 +228,7 @@ enum SettingsSearchIndex {
             SettingsSearchItem(
                 id: "mcp-instances",
                 title: loc("外部 MCP"),
-                breadcrumb: "\(dataCrumb) › MCP",
+                breadcrumb: SettingsTab.mcp.title,
                 iconAsset: "Settings-mcp",
                 keywords: ["MCP", "实例", "本地连接", "bridge", "client"],
                 destination: .dataAndMCP(.mcp)

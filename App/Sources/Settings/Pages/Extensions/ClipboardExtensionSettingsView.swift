@@ -13,6 +13,7 @@ struct ClipboardExtensionSettingsView: View {
         } content: {
             SettingsForm {
                 Section(NSLocalizedString("剪贴板", comment: "")) {
+                    GlobalShortcutRow(app: app, slot: .clipboard)
                     Toggle(NSLocalizedString("记录剪贴板历史", comment: ""), isOn: $app.settings.clipboardEnabled)
                     LabeledContent(NSLocalizedString("历史保留时间", comment: "")) {
                         HStack(spacing: 12) {

@@ -79,6 +79,8 @@ brew install --cask niall-young/asky/asky
 3. **快捷键**：在「设置 › 快捷键」录制自定义组合键或双击修饰键（`⌃` / `⌥` / `⇧` / `⌘`）。
 4. **AI 模型（可选）**：在「设置 › 智能 › 模型配置」填写 API Key 或兼容 OpenAI 的服务地址与模型名。
 
+在「设置 › 高级 › 备份」中，可从 12 类内容中勾选需要的项目，导出为一个 JSON 文件。导入时可以预览内容，再选择合并或覆盖哪些项目。旧版完整备份也支持按项恢复。剪贴板历史、对话与记忆、已安装的插件、授权和钥匙串密钥留在本机。
+
 ### 常用快捷键
 
 `⌃` Control · `⌥` Option · `⇧` Shift · `⌘` Command
@@ -96,7 +98,7 @@ brew install --cask niall-young/asky/asky
 | 取色 / 计算历史 / 切屏 | `co` / `calc` / `prev`、`next` 后回车 |
 | 更多操作 / 设置 | `⌘K` / `⌘,`（窗口获焦时） |
 
-> 在「设置 › 指令与别名」修改搜索和网页指令。剪贴板筛选词和终端前缀分别在「剪贴板」和「终端」中修改。
+> 在「设置 › 启动器」下的「搜索指令」和「内置指令」中分别修改搜索和网页指令。剪贴板筛选词和终端前缀分别在「剪贴板」和「终端」中修改。
 
 更多示例见[使用指南](https://asky.work/docs)。配置模型后，也可以按 `⌃⇧A` 直接问 Asky「怎么把浏览器和笔记窗口一起保存为场景？」
 
@@ -111,7 +113,7 @@ brew install --cask niall-young/asky/asky
 | `asky://clipboard` / `asky://clipboard?q=hello` | 打开剪贴板历史并可选预填搜索词 |
 | `asky://windows` / `asky://windows?q=Xcode` | 打开窗口搜索并可选预填搜索词 |
 | `asky://chat` / `asky://chat?prompt=你好&new=1` | 打开 AI 对话并预填输入框（`new=1` 开启新对话，不自动发送） |
-| `asky://settings/<tab>` | 跳转设置页（`general`、`shortcuts`、`search`、`commands`、`clipboard`、`terminal`、`plugins`、`model`、`agent`、`dataAndMCP`、`permissions`、`about`） |
+| `asky://settings/<tab>` | 跳转到[设置页](Packages/KulaCore/Sources/Router/AskyURLRoute.swift)，例如 `apps`、`quicklinks`、`calculator`、`sources`、`mcp` 或 `backup`。旧链接 `dataAndMCP` 仍可打开数据来源。 |
 | `asky://color-picker` | 启动屏幕取色 |
 
 </details>
@@ -206,6 +208,8 @@ Once launched, Asky lives in the menu bar:
 3. **Shortcuts**: Customize key combinations or modifier double-taps (`⌃` / `⌥` / `⇧` / `⌘`) in Settings › Shortcuts.
 4. **AI Model (Optional)**: Enter your API key or OpenAI-compatible Base URL and model name in Settings › Intelligence › Model Configuration.
 
+In **Settings › Advanced › Backup**, choose from 12 categories to export a single JSON file. Preview a backup and select which categories to merge or replace, even when restoring an older full backup. Clipboard history, chats and memories, installed plugins, permissions, and Keychain secrets stay on the Mac.
+
 ### Shortcuts
 
 `⌃` Control · `⌥` Option · `⇧` Shift · `⌘` Command
@@ -223,7 +227,7 @@ Once launched, Asky lives in the menu bar:
 | Color Picker / Calc History / Display | `co` / `calc` / `prev`, `next`, then `Return` |
 | Action Menu / Settings | `⌘K` / `⌘,` (when focused) |
 
-> Customize search and web commands in Settings › Commands & Aliases. Change clipboard filters in Clipboard and the terminal prefix in Terminal.
+> Under Settings › Launcher, edit search keywords in Search Commands and web commands in Built-in Commands. Change clipboard filters in Clipboard and the terminal prefix in Terminal.
 
 See the [user guide (Chinese)](https://asky.work/docs) for examples. After configuring a model, press `⌃⇧A` and ask Asky “How do I save my browser and notes windows together as a window layout?”
 
@@ -238,7 +242,7 @@ Invoke Asky from `open`, Apple Shortcuts, or external links:
 | `asky://clipboard` / `asky://clipboard?q=hello` | Open Clipboard History with an optional search term |
 | `asky://windows` / `asky://windows?q=Xcode` | Open Window Search with an optional search term |
 | `asky://chat` / `asky://chat?prompt=hello&new=1` | Open AI Chat with a prefilled prompt (`new=1` starts a new chat; never auto-sends) |
-| `asky://settings/<tab>` | Jump to a Settings tab (`general`, `shortcuts`, `search`, `commands`, `clipboard`, `terminal`, `plugins`, `model`, `agent`, `dataAndMCP`, `permissions`, `about`) |
+| `asky://settings/<tab>` | Open a [settings page](Packages/KulaCore/Sources/Router/AskyURLRoute.swift), e.g. `apps`, `quicklinks`, `calculator`, `sources`, `mcp` or `backup`. `dataAndMCP` still opens Data Sources. |
 | `asky://color-picker` | Launch the screen color picker |
 
 </details>

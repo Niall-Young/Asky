@@ -1003,8 +1003,8 @@ server.serve_forever()
             let start = try #require(prompt.range(of: "<product_information>"))
             let end = try #require(prompt.range(of: "</product_information>"))
             let help = prompt[start.upperBound..<end.lowerBound]
-            for entry in ["⌥Space", "⌃⇧W", "⌃⇧C", "⌃⇧A", "指令与别名", "模型配置 › 添加模型",
-                          "多窗口场景", "全局关键词自动展开", "系统权限", "数据与连接 › 数据来源 › 路线时间"] {
+            for entry in ["⌥Space", "⌃⇧W", "⌃⇧C", "⌃⇧A", "搜索指令", "内置指令", "高级 › 备份", "模型配置 › 添加模型",
+                          "多窗口场景", "全局关键词自动展开", "系统权限", "数据来源 › 路线时间"] {
                 #expect(help.contains(entry))
             }
             #expect(!prompt.contains("路线时间（MapKit）"))

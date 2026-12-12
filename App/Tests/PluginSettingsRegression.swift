@@ -460,7 +460,7 @@ private enum PluginSettingsRegression {
             throw NSError(domain: "PluginSettings", code: 4, userInfo: [NSLocalizedDescriptionKey: "Missing configuration action"])
         }
         settings.performClick()
-        try await until { merged.settingsRouter.extensionPath.last == .module(snippets.module) }
+        try await until { merged.settingsRouter.selectedTab == .snippets && merged.settingsRouter.extensionPath.isEmpty }
         mergedWindow.close()
         store.setCodableSetting("plugins.installed", [ai])
         let onlyAI = try AppModel(root: root)

@@ -13,15 +13,19 @@ struct SettingsView: View {
             switch app.settingsRouter.selectedTab {
             case .general:
                 GeneralSettingsView(app: app)
-            case .search, .clipboard, .commands, .terminal, .extensions, .shortcuts:
+            case .search, .calculator, .clipboard, .terminal, .extensions, .shortcuts,
+                 .windows, .snippets, .systemActions, .commands, .apps, .builtIn, .quicklinks, .shortcutAliases:
                 SettingsFeatureStack(app: app, tab: app.settingsRouter.selectedTab)
                     .id(app.settingsRouter.selectedTab)
             case .model:
                 ModelSettingsView(app: app)
             case .agent:
                 AgentSettingsView(app: app)
-            case .dataAndMCP:
+            case .dataAndMCP, .mcp:
                 DataAndMCPSettingsView(app: app)
+                    .id(app.settingsRouter.selectedTab)
+            case .backup:
+                BackupSettingsView(app: app)
             case .permissions:
                 PermissionSettingsView(app: app)
             case .about:
@@ -40,6 +44,7 @@ struct SettingsView: View {
                 .padding(.trailing, 12)
             }
         }
+        .environment(app.settingsRouter)
         .environment(app.settingsToast)
     }
 }

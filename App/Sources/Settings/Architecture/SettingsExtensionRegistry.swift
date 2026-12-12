@@ -39,10 +39,6 @@ protocol SettingsExtensionDescriptor {
     func subpageTitle(for route: SettingsExtensionRoute) -> String?
 }
 
-protocol PluginSettingsDescriptor: SettingsExtensionDescriptor {
-    func makeRootView(app: AppModel, onBack: @escaping () -> Void) -> AnyView
-}
-
 extension SettingsExtensionDescriptor {
     var localizationTable: AppStringsTable { .localizable }
     var isBuiltIn: Bool { id.systemPlugin == nil }
@@ -72,7 +68,7 @@ extension SettingsExtensionDescriptor {
     }
 
     func moduleBreadcrumb(hubBreadcrumb: String) -> String {
-        id.systemPlugin == nil ? title : "\(hubBreadcrumb) › \(title)"
+        title
     }
 }
 
@@ -109,9 +105,6 @@ enum SettingsExtensionRegistry {
         app: AppModel,
         onBack: @escaping () -> Void
     ) -> AnyView {
-        if case .module(let id) = route, let plugin = descriptor(for: id) as? any PluginSettingsDescriptor {
-            return plugin.makeRootView(app: app, onBack: onBack)
-        }
         for item in all {
             if let view = item.makeSubpageView(for: route, app: app, onBack: onBack) {
                 return view
@@ -142,15 +135,17 @@ enum SettingsExtensionRegistry {
     static func searchItems(app: AppModel, hubBreadcrumb: String) -> [SettingsSearchItem] {
         var items: [SettingsSearchItem] = []
         for descriptor in all {
+            let installed = descriptor.id.systemPlugin.map(app.systemPlugins.installed) ?? true
+            let group = SettingsSidebarGroup.allCases.first { $0.tabs.contains(descriptor.id.sidebarTab) }
             items.append(SettingsSearchItem(
                 id: "ext-\(descriptor.id.rawValue)",
                 title: descriptor.title,
-                breadcrumb: descriptor.id.systemPlugin == nil ? SettingsSidebarGroup.features.title : hubBreadcrumb,
+                breadcrumb: installed ? (group?.title ?? hubBreadcrumb) : hubBreadcrumb,
                 iconAsset: descriptor.iconAsset,
                 keywords: [descriptor.titleKey, descriptor.subtitleKey, descriptor.subtitle, descriptor.id.rawValue],
                 destination: .extensionModule(descriptor.id)
             ))
-            if let plugin = descriptor.id.systemPlugin, !app.systemPlugins.installed(plugin) { continue }
+            guard installed else { continue }
             items += descriptor.searchItems(app: app, hubBreadcrumb: hubBreadcrumb)
         }
         return items

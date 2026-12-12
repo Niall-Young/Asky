@@ -165,6 +165,12 @@ struct BackupModelProfile: Codable, Equatable, Identifiable, Sendable {
         }
         components.user = nil
         components.password = nil
+        components.fragment = nil
+        let credentials: Set<String> = ["key", "api_key", "apikey", "api-key", "access_token", "token", "password", "auth"]
+        if let items = components.queryItems {
+            let safe = items.filter { !credentials.contains($0.name.lowercased()) }
+            components.queryItems = safe.isEmpty ? nil : safe
+        }
         return components.string ?? url.absoluteString
     }
 }
@@ -190,12 +196,92 @@ struct BackupModelProfileCatalog: Codable, Equatable, Sendable {
     }
 }
 
+/// A single field map controls both what leaves the Mac and what a restore may change.
+enum BackupSection: String, Codable, CaseIterable, Identifiable, Sendable {
+    case general, clipboard, snippets, quicklinks, commands, windows
+    case search, calculator, terminal, sources, agent, models
+
+    static let all = Set(allCases)
+    var id: Self { self }
+
+    var tab: SettingsTab {
+        switch self {
+        case .general: .general
+        case .clipboard: .clipboard
+        case .snippets: .snippets
+        case .quicklinks: .quicklinks
+        case .commands: .builtIn
+        case .windows: .windows
+        case .search: .search
+        case .calculator: .calculator
+        case .terminal: .terminal
+        case .sources: .dataAndMCP
+        case .agent: .agent
+        case .models: .model
+        }
+    }
+
+    var title: String {
+        switch self {
+        case .general: L10n.text("设置与快捷键")
+        case .clipboard: L10n.text("剪贴板设置")
+        case .commands: L10n.text("指令与别名")
+        default: tab.title
+        }
+    }
+
+    var settingsKeys: Set<String> {
+        switch self {
+        case .clipboard: ["clipboardEnabled", "clipboardRetentionHours", "clipboardExcludedApps"]
+        case .search: ["fileScopes", "excludedDirectories"]
+        case .terminal: ["terminalApplicationID", "terminalWorkingDirectory", "terminalKeyword"]
+        case .sources: ["enabledSources", "notesFolders", "webSearchEnabled", "advisorReadsMessages", "messagesLookbackDays"]
+        case .agent: ["conversationRetentionDays", "memoryExtractionPaused", "backgroundAI", "proactiveReminders",
+                      "approvalMode", "agentPromptStyleID", "agentCustomInstructions", "agentSystemPrompt", "generatedFilesDirectory"]
+        default: []
+        }
+    }
+
+    var preferenceKeys: Set<String> {
+        switch self {
+        case .general:
+            ["launcherWindowMode", "brandColor", "appearance", "showMenuBarIcon", "showDockIcon", "liquidGlass",
+             "automaticUpdates", "language", "hotKeyCode", "hotKeyModifiers", "hotKeyLabel", "windowSearchHotKeyCode",
+             "windowSearchHotKeyModifiers", "windowSearchHotKeyLabel", "clipboardHotKeyCode", "clipboardHotKeyModifiers",
+             "clipboardHotKeyLabel", "agentHotKeyCode", "agentHotKeyModifiers", "agentHotKeyLabel", "revealInFinderHotKey",
+             "copyPathHotKey", "localShortcuts", "menuSearchHotKey"]
+        case .commands:
+            ["aliases", "commandKeywords", "disabledBuiltInCommands", "disabledSearchCommands",
+             "systemActionsEnabled", "disabledSystemActions", "systemActionAliases"]
+        case .windows:
+            ["windowManagementEnabled", "windowManagementShowInLauncher", "windowGap", "windowCycleMode",
+             "windowWrapsDisplays", "windowKeepsProportions", "windowCommandHotKeys", "disabledWindowCommands",
+             "windowCommandAliases", "windowRooms"]
+        case .quicklinks: ["quicklinks"]
+        case .snippets: ["snippetHotKeys", "snippetAutoExpandEnabled"]
+        case .clipboard: ["clipboardCommandKeywords", "disabledClipboardCommands"]
+        case .search: ["folderBackspaceBehavior"]
+        case .calculator: ["defaultCurrencyCode", "defaultTimeZoneIdentifier", "useNumberGroupingSeparator"]
+        case .models: ["provider"]
+        default: []
+        }
+    }
+}
+
+private extension Set where Element == BackupSection {
+    var settingsKeys: Set<String> { Set<String>(flatMap(\.settingsKeys)) }
+    var preferenceKeys: Set<String> { Set<String>(flatMap(\.preferenceKeys)) }
+}
+
 /// Versioned, readable JSON configuration backup covering all portable non-secret Asky settings.
 struct AskyConfigurationBackup: Codable, Equatable, Sendable {
-    static let currentSchemaVersion = 1
+    static let currentSchemaVersion = 2
     static let maxImportFileBytes = 10 * 1024 * 1024
 
     var schemaVersion: Int
+    // Version 1 is the original complete backup. Older builds must reject partial files.
+    var sections: Set<BackupSection>?
+    var availableSections: Set<BackupSection> { sections ?? BackupSection.all }
     var exportedAt: Date
     var appVersion: String
     var appSettings: BackupAppSettings
@@ -204,7 +290,7 @@ struct AskyConfigurationBackup: Codable, Equatable, Sendable {
     var modelProfiles: BackupModelProfileCatalog
 
     init(
-        schemaVersion: Int = Self.currentSchemaVersion,
+        schemaVersion: Int = 1,
         exportedAt: Date = Date(),
         appVersion: String,
         appSettings: BackupAppSettings,
@@ -224,6 +310,13 @@ struct AskyConfigurationBackup: Codable, Equatable, Sendable {
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         schemaVersion = try c.decode(Int.self, forKey: .schemaVersion)
+        if schemaVersion == 2 {
+            let list = try c.decode([BackupSection].self, forKey: .sections)
+            sections = Set(list)
+            guard !list.isEmpty, sections?.count == list.count else {
+                throw ConfigurationBackupError.invalidValue("sections")
+            }
+        }
         exportedAt = try c.decodeIfPresent(Date.self, forKey: .exportedAt) ?? Date(timeIntervalSince1970: 0)
         appVersion = try c.decodeIfPresent(String.self, forKey: .appVersion) ?? ""
         appSettings = try c.decode(BackupAppSettings.self, forKey: .appSettings)
@@ -241,8 +334,7 @@ enum ConfigurationImportMode: String, CaseIterable, Identifiable, Sendable {
 }
 
 struct ConfigurationBackupSummaryItem: Identifiable, Equatable, Sendable {
-    let id: String
-    let title: String
+    let id: BackupSection
     let detail: String
 }
 
@@ -310,11 +402,42 @@ enum ConfigurationBackupCodec {
         return "Asky-Settings-\(formatter.string(from: date)).json"
     }
 
-    static func encode(_ backup: AskyConfigurationBackup) throws -> Data {
+    static func encode(_ backup: AskyConfigurationBackup, sections: Set<BackupSection> = BackupSection.all) throws -> Data {
+        guard !sections.isEmpty, sections.isSubset(of: backup.availableSections) else {
+            throw ConfigurationBackupError.invalidValue("sections")
+        }
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
         encoder.dateEncodingStrategy = .iso8601
-        return try encoder.encode(backup)
+        let data = try encoder.encode(backup)
+        guard sections != BackupSection.all else { return data }
+        var root = try object(data)
+        root["schemaVersion"] = AskyConfigurationBackup.currentSchemaVersion
+        root["sections"] = sections.map(\.rawValue).sorted()
+        let settingsKeys = sections.settingsKeys
+        let preferenceKeys = sections.preferenceKeys
+        root["appSettings"] = (root["appSettings"] as? [String: Any])?.filter { settingsKeys.contains($0.key) }
+        root["preferences"] = (root["preferences"] as? [String: Any])?.filter { preferenceKeys.contains($0.key) }
+        if !sections.contains(.snippets) { root.removeValue(forKey: "snippets") }
+        if !sections.contains(.models) { root.removeValue(forKey: "modelProfiles") }
+        return try JSONSerialization.data(withJSONObject: root, options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes])
+    }
+
+    private static func object(_ data: Data) throws -> [String: Any] {
+        guard let object = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+            throw ConfigurationBackupError.malformedJSON
+        }
+        return object
+    }
+
+    /// Replace selected keys even when an optional value was nil and therefore absent on disk.
+    static func overlay<T: Codable>(_ incoming: T, onto local: T, keys: Set<String>) throws -> T {
+        guard !keys.isEmpty else { return local }
+        let encoder = JSONEncoder()
+        let source = try object(encoder.encode(incoming))
+        var target = try object(encoder.encode(local))
+        for key in keys { target[key] = source[key] }
+        return try JSONDecoder().decode(T.self, from: JSONSerialization.data(withJSONObject: target))
     }
 
     static func decodeAndValidate(_ data: Data) throws -> AskyConfigurationBackup {
@@ -323,13 +446,7 @@ enum ConfigurationBackupCodec {
             throw ConfigurationBackupError.fileTooLarge(maxMegabytes: AskyConfigurationBackup.maxImportFileBytes / (1024 * 1024))
         }
 
-        let rawObject: Any
-        do {
-            rawObject = try JSONSerialization.jsonObject(with: data, options: [])
-        } catch {
-            throw ConfigurationBackupError.malformedJSON
-        }
-        guard let root = rawObject as? [String: Any] else {
+        guard let root = try? object(data) else {
             throw ConfigurationBackupError.malformedJSON
         }
 
@@ -355,6 +472,9 @@ enum ConfigurationBackupCodec {
         guard root["preferences"] is [String: Any] else {
             throw ConfigurationBackupError.missingRequiredField("preferences")
         }
+        if schemaVersion == 1, root["sections"] != nil {
+            throw ConfigurationBackupError.invalidValue("sections")
+        }
         if let snippetsRaw = root["snippets"], !(snippetsRaw is [Any]) {
             throw ConfigurationBackupError.missingRequiredField("snippets")
         }
@@ -371,6 +491,28 @@ enum ConfigurationBackupCodec {
             throw ConfigurationBackupError.malformedJSON
         }
 
+        if schemaVersion == 2 {
+            let sections = backup.availableSections
+            let settings = root["appSettings"] as? [String: Any] ?? [:]
+            let preferences = root["preferences"] as? [String: Any] ?? [:]
+            // Codable supplies defaults for old files. A truncated selective backup must not
+            // silently turn into a request to clear the corresponding local collections.
+            let encoder = JSONEncoder()
+            let requiredSettings = try object(encoder.encode(BackupAppSettings(from: AppSettings()))).keys
+            let requiredPrefs = try object(encoder.encode(SettingsPreferences())).keys
+            for key in sections.settingsKeys.intersection(requiredSettings) where settings[key] == nil || settings[key] is NSNull {
+                throw ConfigurationBackupError.missingRequiredField("appSettings." + key)
+            }
+            for key in sections.preferenceKeys.intersection(requiredPrefs) where preferences[key] == nil || preferences[key] is NSNull {
+                throw ConfigurationBackupError.missingRequiredField("preferences." + key)
+            }
+            if sections.contains(.snippets), root["snippets"] == nil {
+                throw ConfigurationBackupError.missingRequiredField("snippets")
+            }
+            if sections.contains(.models), (root["modelProfiles"] as? [String: Any])?["profiles"] as? [Any] == nil {
+                throw ConfigurationBackupError.missingRequiredField("modelProfiles.profiles")
+            }
+        }
         try validate(backup)
         return backup
     }
@@ -522,6 +664,12 @@ enum ConfigurationBackupCodec {
         for (key, shortcut) in preferences.windowCommandHotKeys {
             try validateShortString(key, field: "preferences.windowCommandHotKeys.key", allowEmpty: false)
             try validateShortString(shortcut.label, field: "preferences.windowCommandHotKeys.label", allowEmpty: false)
+        }
+
+        try validateCollectionCount(preferences.snippetHotKeys.count, field: "preferences.snippetHotKeys")
+        for (key, shortcut) in preferences.snippetHotKeys {
+            try validateShortString(key, field: "preferences.snippetHotKeys.key", allowEmpty: false)
+            try validateShortString(shortcut.label, field: "preferences.snippetHotKeys.label", allowEmpty: false)
         }
 
         try validateCollectionCount(preferences.windowRooms.count, field: "preferences.windowRooms")
@@ -681,7 +829,7 @@ enum ConfigurationBackupService {
         appVersion: String = currentAppVersion
     ) -> AskyConfigurationBackup {
         AskyConfigurationBackup(
-            schemaVersion: AskyConfigurationBackup.currentSchemaVersion,
+            schemaVersion: 1,
             exportedAt: exportedAt,
             appVersion: appVersion,
             appSettings: BackupAppSettings(from: app.settings),
@@ -694,9 +842,13 @@ enum ConfigurationBackupService {
     static func exportData(
         from app: AppModel,
         exportedAt: Date = Date(),
-        appVersion: String = currentAppVersion
+        appVersion: String = currentAppVersion,
+        sections: Set<BackupSection> = BackupSection.all
     ) throws -> Data {
-        try ConfigurationBackupCodec.encode(makeBackup(from: app, exportedAt: exportedAt, appVersion: appVersion))
+        let backup = makeBackup(from: app, exportedAt: exportedAt, appVersion: appVersion)
+        let data = try ConfigurationBackupCodec.encode(backup, sections: sections)
+        _ = try ConfigurationBackupCodec.decodeAndValidate(data)
+        return data
     }
 
     /// Parses and strictly validates backup JSON offline without modifying any app state,
@@ -712,89 +864,35 @@ enum ConfigurationBackupService {
             sourceFileName: sourceFileName,
             backup: backup,
             summaryItems: summary,
-            languageWillChange: backup.preferences.language != app.launchLanguage
+            languageWillChange: backup.availableSections.contains(.general) && backup.preferences.language != app.launchLanguage
         )
     }
 
     static func buildSummary(for backup: AskyConfigurationBackup) -> [ConfigurationBackupSummaryItem] {
         let prefs = backup.preferences
-        let appearanceText: String = switch prefs.appearance {
-        case "light": NSLocalizedString("浅色", comment: "")
-        case "dark": NSLocalizedString("深色", comment: "")
-        default: NSLocalizedString("跟随系统", comment: "")
+        let settings = backup.appSettings
+        return BackupSection.allCases.filter(backup.availableSections.contains).map { section in
+            let detail: String
+            switch section {
+            case .general:
+                let count = prefs.localShortcuts.count + (prefs.menuSearchHotKey == nil ? 0 : 1)
+                detail = L10n.format("启动器 %@ · 附加自定义快捷键 %d 项", prefs.hotKeyLabel, count)
+            case .commands:
+                detail = L10n.format("自定义关键词 %d 项 · 别名 %d 项", prefs.commandKeywords.count,
+                                     prefs.aliases.count + prefs.systemActionAliases.count)
+            case .quicklinks: detail = L10n.format("%d 项快速链接", prefs.quicklinks.count)
+            case .snippets: detail = L10n.format("%d 项文本片段", backup.snippets.count)
+            case .windows: detail = L10n.format("%d 个场景布局", prefs.windowRooms.count)
+            case .sources: detail = L10n.format("已启用 %d 项", settings.enabledSources.count)
+            case .models: detail = L10n.format("%d 项（不含 API Key）", backup.modelProfiles.profiles.count)
+            case .search: detail = L10n.format("%d 个文件夹", settings.fileScopes.count)
+            case .calculator: detail = prefs.defaultCurrencyCode + " · " + prefs.defaultTimeZoneIdentifier
+            case .terminal: detail = settings.terminalApplicationID ?? L10n.text("跟随系统")
+            case .clipboard: detail = L10n.text(settings.clipboardEnabled ? "已开启" : "已关闭")
+            case .agent: detail = L10n.text("执行权限") + " · " + L10n.text(settings.approvalMode == .fullAccess ? "完全访问权限" : "自动审批")
+            }
+            return ConfigurationBackupSummaryItem(id: section, detail: detail)
         }
-        let windowModeText = prefs.launcherWindowMode == .expanded
-            ? NSLocalizedString("展开", comment: "")
-            : NSLocalizedString("简洁", comment: "")
-
-        let customShortcutCount = prefs.localShortcuts.count
-            + prefs.windowCommandHotKeys.count
-            + (prefs.menuSearchHotKey == nil ? 0 : 1)
-            + prefs.windowRooms.filter { $0.hotKey != nil }.count
-
-        return [
-            ConfigurationBackupSummaryItem(
-                id: "appearance",
-                title: NSLocalizedString("外观与通用", comment: ""),
-                detail: String(
-                    format: NSLocalizedString("主题：%@ · 窗口模式：%@", comment: ""),
-                    appearanceText,
-                    windowModeText
-                )
-            ),
-            ConfigurationBackupSummaryItem(
-                id: "shortcuts",
-                title: NSLocalizedString("快捷键", comment: ""),
-                detail: String(
-                    format: NSLocalizedString("启动器 %@ · 附加自定义快捷键 %d 项", comment: ""),
-                    prefs.hotKeyLabel,
-                    customShortcutCount
-                )
-            ),
-            ConfigurationBackupSummaryItem(
-                id: "commands",
-                title: NSLocalizedString("指令与别名", comment: ""),
-                detail: String(
-                    format: NSLocalizedString("自定义关键词 %d 项 · 别名 %d 项", comment: ""),
-                    prefs.commandKeywords.count + prefs.clipboardCommandKeywords.count,
-                    prefs.aliases.count
-                )
-            ),
-            ConfigurationBackupSummaryItem(
-                id: "quicklinks",
-                title: NSLocalizedString("快速链接", comment: ""),
-                detail: String(format: NSLocalizedString("%d 项快速链接", comment: ""), prefs.quicklinks.count)
-            ),
-            ConfigurationBackupSummaryItem(
-                id: "snippets",
-                title: NSLocalizedString("文本片段", comment: ""),
-                detail: String(format: NSLocalizedString("%d 项文本片段", comment: ""), backup.snippets.count)
-            ),
-            ConfigurationBackupSummaryItem(
-                id: "windows",
-                title: NSLocalizedString("窗口管理与场景布局", comment: ""),
-                detail: String(
-                    format: NSLocalizedString("%@ · %d 个场景布局", comment: ""),
-                    prefs.windowManagementEnabled
-                        ? NSLocalizedString("已开启", comment: "")
-                        : NSLocalizedString("已关闭", comment: ""),
-                    prefs.windowRooms.count
-                )
-            ),
-            ConfigurationBackupSummaryItem(
-                id: "sources",
-                title: NSLocalizedString("数据来源", comment: ""),
-                detail: String(format: NSLocalizedString("已启用 %d 项", comment: ""), backup.appSettings.enabledSources.count)
-            ),
-            ConfigurationBackupSummaryItem(
-                id: "models",
-                title: NSLocalizedString("模型配置", comment: ""),
-                detail: String(
-                    format: NSLocalizedString("%d 项（不含 API Key）", comment: ""),
-                    backup.modelProfiles.profiles.count
-                )
-            ),
-        ]
     }
 
     /// Applies a validated backup atomically to `LocalStore` and refreshes `AppModel` runtime state.
@@ -804,17 +902,23 @@ enum ConfigurationBackupService {
         _ backup: AskyConfigurationBackup,
         mode: ConfigurationImportMode,
         into app: AppModel,
+        selection: Set<BackupSection>? = nil,
         beforeCommit: (() throws -> Void)? = nil
     ) throws -> ConfigurationImportResult {
         try ConfigurationBackupCodec.validate(backup)
 
+        let sections = selection ?? backup.availableSections
+        guard !sections.isEmpty, sections.isSubset(of: backup.availableSections) else {
+            throw ConfigurationBackupError.invalidValue("sections")
+        }
         let previousSettings = app.settings
         let previousPreferences = app.preferences
         let previousSnippets = app.snippets
         let previousCatalog = app.modelProfileCatalog
         let previousActiveModel = app.modelConfiguration
 
-        let target = computeTargetState(
+        let target = try computeTargetState(
+            sections: sections,
             backup: backup,
             mode: mode,
             currentSettings: previousSettings,
@@ -824,20 +928,21 @@ enum ConfigurationBackupService {
         )
 
         let encoder = JSONEncoder()
-        let encodedSettings: String
-        let encodedPreferences: String
-        let encodedSnippets: String
-        let encodedProfiles: String
-        let encodedActiveConfig: String?
+        var updates: [(String, String?)] = []
+        func write<T: Encodable>(_ value: T, for key: String) throws {
+            updates.append((key, String(decoding: try encoder.encode(value), as: UTF8.self)))
+        }
         do {
-            encodedSettings = String(decoding: try encoder.encode(target.settings), as: UTF8.self)
-            encodedPreferences = String(decoding: try encoder.encode(target.preferences), as: UTF8.self)
-            encodedSnippets = String(decoding: try encoder.encode(target.snippets), as: UTF8.self)
-            encodedProfiles = String(decoding: try encoder.encode(target.modelCatalog), as: UTF8.self)
-            if let activeConfig = target.modelCatalog.activeProfile?.configuration {
-                encodedActiveConfig = String(decoding: try encoder.encode(activeConfig), as: UTF8.self)
-            } else {
-                encodedActiveConfig = nil
+            if !sections.settingsKeys.isEmpty { try write(target.settings, for: AppSettings.key) }
+            if !sections.preferenceKeys.isEmpty { try write(target.preferences, for: SettingsPreferences.key) }
+            if sections.contains(.snippets) { try write(target.snippets, for: SnippetStore.storageKey) }
+            if sections.contains(.models) {
+                try write(target.modelCatalog, for: ModelSettings.profilesKey)
+                if let config = target.modelCatalog.activeProfile?.configuration {
+                    try write(config, for: ModelSettings.configKey)
+                } else {
+                    updates.append((ModelSettings.configKey, nil))
+                }
             }
         } catch {
             throw ConfigurationBackupError.persistenceFailed(error.localizedDescription)
@@ -846,16 +951,7 @@ enum ConfigurationBackupService {
         let rollbackURL = writeRollbackSnapshotIfPossible(from: app)
 
         do {
-            try app.store.replaceSettings(
-                [
-                    (AppSettings.key, encodedSettings),
-                    (SettingsPreferences.key, encodedPreferences),
-                    (SnippetStore.storageKey, encodedSnippets),
-                    (ModelSettings.profilesKey, encodedProfiles),
-                    (ModelSettings.configKey, encodedActiveConfig),
-                ],
-                beforeCommit: beforeCommit
-            )
+            try app.store.replaceSettings(updates, beforeCommit: beforeCommit)
         } catch {
             throw ConfigurationBackupError.persistenceFailed(error.localizedDescription)
         }
@@ -869,7 +965,7 @@ enum ConfigurationBackupService {
 
         return ConfigurationImportResult(
             mode: mode,
-            languageChanged: target.preferences.language != app.launchLanguage,
+            languageChanged: sections.contains(.general) && target.preferences.language != app.launchLanguage,
             rollbackSnapshotURL: rollbackURL
         )
     }
@@ -882,13 +978,14 @@ enum ConfigurationBackupService {
     }
 
     private static func computeTargetState(
+        sections: Set<BackupSection>,
         backup: AskyConfigurationBackup,
         mode: ConfigurationImportMode,
         currentSettings: AppSettings,
         currentPreferences: SettingsPreferences,
         currentSnippets: [Snippet],
         currentCatalog: ModelProfileCatalog
-    ) -> ResolvedImportState {
+    ) throws -> ResolvedImportState {
         // Always preserve local machine-bound security-scoped bookmark & login-item init flag.
         var targetSettings = backup.appSettings.toAppSettings(
             preservingLocalBookmarkAccess: currentSettings.chromeBookmarkFolderAccess
@@ -924,6 +1021,7 @@ enum ConfigurationBackupService {
             targetPreferences.windowRooms = mergeByKey(currentPreferences.windowRooms, with: targetPreferences.windowRooms, key: \.id)
             targetPreferences.systemActionAliases = currentPreferences.systemActionAliases.merging(targetPreferences.systemActionAliases) { _, new in new }
 
+            targetPreferences.snippetHotKeys = currentPreferences.snippetHotKeys.merging(targetPreferences.snippetHotKeys) { _, new in new }
             targetSnippets = mergeSnippets(currentSnippets, with: backup.snippets)
             targetCatalog = materializeModelCatalog(
                 backup.modelProfiles,
@@ -937,10 +1035,10 @@ enum ConfigurationBackupService {
         }
 
         return ResolvedImportState(
-            settings: targetSettings,
-            preferences: targetPreferences,
-            snippets: targetSnippets,
-            modelCatalog: targetCatalog
+            settings: try ConfigurationBackupCodec.overlay(targetSettings, onto: currentSettings, keys: sections.settingsKeys),
+            preferences: try ConfigurationBackupCodec.overlay(targetPreferences, onto: currentPreferences, keys: sections.preferenceKeys),
+            snippets: sections.contains(.snippets) ? targetSnippets : currentSnippets,
+            modelCatalog: sections.contains(.models) ? targetCatalog : currentCatalog
         )
     }
 

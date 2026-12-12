@@ -1,8 +1,9 @@
 import SwiftUI
+import ToolService
 
 /// Stable sidebar groups, independent of installed plugins.
 enum SettingsSidebarGroup: String, CaseIterable, Identifiable {
-    case core
+    case core, launcher
     case features
     case intelligence
     case system
@@ -11,19 +12,21 @@ enum SettingsSidebarGroup: String, CaseIterable, Identifiable {
 
     var title: String {
         switch self {
-        case .core: NSLocalizedString("常规", comment: "")
-        case .features: NSLocalizedString("功能与扩展", comment: "")
+        case .core: L10n.text("通用")
+        case .launcher: L10n.text("启动器")
+        case .features: L10n.text("功能")
         case .intelligence: NSLocalizedString("智能", comment: "")
-        case .system: NSLocalizedString("系统", comment: "")
+        case .system: L10n.text("高级")
         }
     }
 
     var tabs: [SettingsTab] {
         switch self {
-        case .core: [.general, .shortcuts]
-        case .features: [.search, .commands, .clipboard, .terminal, .extensions]
-        case .intelligence: [.model, .agent, .dataAndMCP]
-        case .system: [.permissions, .about]
+        case .core: [.general, .shortcuts, .permissions]
+        case .launcher: [.apps, .builtIn, .commands, .systemActions, .quicklinks, .shortcutAliases]
+        case .features: [.clipboard, .snippets, .search, .windows, .calculator, .terminal]
+        case .intelligence: [.model, .agent, .dataAndMCP, .mcp]
+        case .system: [.extensions, .backup, .about]
         }
     }
 }
@@ -31,7 +34,8 @@ enum SettingsSidebarGroup: String, CaseIterable, Identifiable {
 /// Top-level Settings sidebar destinations.
 enum SettingsTab: String, CaseIterable, Identifiable, Hashable {
     case general = "advanced"
-    case search, commands, clipboard, terminal
+    case apps, builtIn, commands, systemActions, quicklinks, shortcutAliases
+    case clipboard, snippets, search, windows, calculator, terminal, mcp, backup
     case extensions
     case shortcuts = "hotkey"
     case model
@@ -46,14 +50,24 @@ enum SettingsTab: String, CaseIterable, Identifiable, Hashable {
         switch self {
         case .general: NSLocalizedString("通用", comment: "")
         case .search: SettingsPage.search.title
-        case .commands: SettingsPage.keywords.title
+        case .apps: CommandsAndAliasesTab.app.title
+        case .builtIn: CommandsAndAliasesTab.builtIn.title
+        case .commands: CommandsAndAliasesTab.search.title
+        case .quicklinks: CommandsAndAliasesTab.quicklinks.title
+        case .shortcutAliases: CommandsAndAliasesTab.shortcut.title
+        case .windows: SettingsPage.windows.title
+        case .systemActions: SettingsPage.systemActions.title
+        case .snippets: SettingsPage.snippets.title
+        case .calculator: L10n.text("计算与换算")
+        case .backup: L10n.text("备份")
+        case .mcp: SettingsPage.mcp.title
         case .clipboard: SettingsPage.clipboard.title
         case .terminal: SettingsPage.terminal.title
         case .extensions: SettingsPage.plugins.title
         case .shortcuts: NSLocalizedString("快捷键", comment: "")
         case .model: NSLocalizedString("模型配置", comment: "")
         case .agent: NSLocalizedString("智能体", comment: "")
-        case .dataAndMCP: NSLocalizedString("数据与连接", comment: "")
+        case .dataAndMCP: DataAndMCPSection.sources.title
         case .permissions: NSLocalizedString("系统权限", comment: "")
         case .about: NSLocalizedString("关于", comment: "")
         }
@@ -62,8 +76,14 @@ enum SettingsTab: String, CaseIterable, Identifiable, Hashable {
     var iconAsset: String {
         switch self {
         case .general: "Settings-advanced"
-        case .commands: SettingsPage.keywords.iconAsset
-        case .search, .clipboard, .terminal: "Settings-" + rawValue
+        case .apps: SettingsPage.aliases.iconAsset
+        case .commands: "MingCute-list_check"
+        case .builtIn: SettingsPage.keywords.iconAsset
+        case .quicklinks: "MingCute-link"
+        case .shortcutAliases: "MingCute-layers"
+        case .calculator: "Calculator"
+        case .backup: "MingCute-transfer_vertical"
+        case .systemActions, .snippets, .windows, .mcp, .search, .clipboard, .terminal: "Settings-" + rawValue
         case .extensions: "Settings-plugins"
         case .shortcuts: "Settings-hotkey"
         case .model: "Settings-model"
@@ -71,6 +91,17 @@ enum SettingsTab: String, CaseIterable, Identifiable, Hashable {
         case .dataAndMCP: "Settings-sources"
         case .permissions: "Settings-permissions"
         case .about: "Settings-about"
+        }
+    }
+}
+
+extension SettingsTab {
+    var plugin: SystemPlugin? {
+        switch self {
+        case .windows: .windows
+        case .snippets: .snippets
+        case .systemActions: .systemActions
+        default: nil
         }
     }
 }
@@ -94,7 +125,10 @@ enum SettingsExtensionID: String, CaseIterable, Identifiable, Hashable {
         case .clipboard: .clipboard
         case .commands: .commands
         case .terminal: .terminal
-        case .plugins, .windows, .snippets, .systemActions: .extensions
+        case .plugins: .extensions
+        case .windows: .windows
+        case .snippets: .snippets
+        case .systemActions: .systemActions
         }
     }
 
@@ -118,7 +152,7 @@ enum SettingsExtensionRoute: Hashable {
     case windowTilingCommands
 }
 
-/// Segmented sections inside the unified Data & Connections page.
+/// Connection destinations retained for existing deep links.
 enum DataAndMCPSection: String, CaseIterable, Identifiable, Hashable {
     case sources
     case mcp
@@ -133,18 +167,28 @@ enum DataAndMCPSection: String, CaseIterable, Identifiable, Hashable {
     }
 }
 
-/// Subpage routes pushed inside the Data & Connections navigation stack.
+/// Data source subpages.
 enum DataAndMCPRoute: Hashable {
     case notesFolders
 }
 
-/// Segmented tabs inside the unified Commands & Aliases extension subpage.
+/// Shared editor modes for the launcher pages.
 enum CommandsAndAliasesTab: String, CaseIterable, Identifiable, Hashable {
     case search
     case builtIn
     case quicklinks
     case app
     case shortcut
+
+    var sidebarTab: SettingsTab {
+        switch self {
+        case .app: .apps
+        case .shortcut: .shortcutAliases
+        case .builtIn: .builtIn
+        case .search: .commands
+        case .quicklinks: .quicklinks
+        }
+    }
 
     var id: String { rawValue }
 
@@ -179,7 +223,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
 
     var title: String {
         switch self {
-        case .search: NSLocalizedString("搜索与导航", comment: "")
+        case .search: L10n.text("文件搜索")
         case .clipboard: NSLocalizedString("剪贴板", comment: "")
         case .snippets: NSLocalizedString("文本片段", comment: "")
         case .windows: NSLocalizedString("窗口管理", comment: "")
@@ -192,7 +236,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         case .aliases: NSLocalizedString("别名与快捷指令", comment: "")
         case .keywords: NSLocalizedString("指令与别名", comment: "")
         case .terminal: NSLocalizedString("终端", comment: "")
-        case .sources: NSLocalizedString("数据与连接", comment: "")
+        case .sources: DataAndMCPSection.sources.title
         case .permissions: NSLocalizedString("系统权限", comment: "")
         case .plugins: NSLocalizedString("插件", comment: "")
         case .about: NSLocalizedString("关于", comment: "")

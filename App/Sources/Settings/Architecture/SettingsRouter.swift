@@ -8,12 +8,68 @@ import Observation
 final class SettingsRouter {
     var selectedTab: SettingsTab = .general
     var extensionPath: [SettingsExtensionRoute] = []
-    var dataAndMCPSection: DataAndMCPSection = .sources
+    var dataAndMCPSection: DataAndMCPSection { selectedTab == .mcp ? .mcp : .sources }
     var dataAndMCPPath: [DataAndMCPRoute] = []
     var pluginCategory: PluginSettingsCategory = .ai
     var shortcutScope: ShortcutScope = .global
     @ObservationIgnored var isInstalled: (SystemPlugin) -> Bool = { _ in false }
-    var commandsTab: CommandsAndAliasesTab = .search
+    var commandsTab: CommandsAndAliasesTab {
+        CommandsAndAliasesTab.allCases.first { $0.sidebarTab == selectedTab } ?? .search
+    }
+
+    private struct Location: Equatable {
+        let tab: SettingsTab
+        let path: [SettingsExtensionRoute]
+        let dataPath: [DataAndMCPRoute]
+        let category: PluginSettingsCategory
+        let scope: ShortcutScope
+    }
+
+    private var location: Location {
+        Location(tab: selectedTab, path: extensionPath, dataPath: dataAndMCPPath,
+                 category: pluginCategory, scope: shortcutScope)
+    }
+
+    private var previous: [Location] = []
+    private var following: [Location] = []
+    var canGoBack: Bool { !previous.isEmpty }
+    var canGoForward: Bool { !following.isEmpty }
+
+    func goBack() {
+        guard let destination = previous.popLast() else { return }
+        following.append(location)
+        restore(destination)
+    }
+
+    func goForward() {
+        guard let destination = following.popLast() else { return }
+        previous.append(location)
+        restore(destination)
+    }
+
+    private func restore(_ target: Location) {
+        searchQuery = ""
+        resetNavigation()
+        pluginCategory = target.category
+        shortcutScope = target.scope
+        if selectAvailableTab(target.tab) {
+            extensionPath = target.path.filter { $0 != .windowTilingCommands || isInstalled(.windows) }
+            dataAndMCPPath = target.dataPath
+        }
+        onNavigationChange?()
+    }
+
+    @discardableResult
+    private func selectAvailableTab(_ tab: SettingsTab) -> Bool {
+        if let plugin = tab.plugin, !isInstalled(plugin) {
+            selectedTab = .extensions
+            pluginCategory = .function
+            triggerHighlight("catalog-" + plugin.id)
+            return false
+        }
+        selectedTab = tab
+        return true
+    }
 
     var pendingAgentRoute: AgentSettingsDeepLink?
     var pendingCommandEditID: String?
@@ -39,17 +95,8 @@ final class SettingsRouter {
             selectedTab = .extensions
             return
         }
-        selectedTab = module.sidebarTab
-        if let plugin = module.systemPlugin {
-            pluginCategory = .function
-            guard isInstalled(plugin) else {
-                triggerHighlight("catalog-" + plugin.id)
-                return
-            }
-            extensionPath = routes
-        } else {
-            extensionPath = Array(routes.dropFirst())
-        }
+        guard selectAvailableTab(module.sidebarTab) else { return }
+        extensionPath = Array(routes.dropFirst())
         triggerHighlight(highlightID)
     }
 
@@ -58,15 +105,20 @@ final class SettingsRouter {
         dataAndMCPPath.removeAll()
     }
 
-    func navigate(to destination: SettingsDestination) {
+    private func resetNavigation() {
         clearSubpageStacks()
         pendingAgentRoute = nil
         pendingCommandEditID = nil
         pendingQuicklinkEditID = nil
         triggerHighlight(nil)
+    }
+
+    func navigate(to destination: SettingsDestination) {
+        let origin = location
+        resetNavigation()
         switch destination {
         case .tab(let tab, let highlightID):
-            selectedTab = tab
+            guard selectAvailableTab(tab) else { break }
             if tab == .shortcuts, let highlightID {
                 shortcutScope = highlightID.hasPrefix("hotkey-local-") ? .local : .global
             }
@@ -79,8 +131,7 @@ final class SettingsRouter {
             openFeature(routes, highlightID: highlightID)
 
         case .commands(let tab, let editCommandID, let editQuicklinkID, let highlightID):
-            selectedTab = .commands
-            commandsTab = tab
+            selectedTab = tab.sidebarTab
             triggerHighlight(highlightID)
             if let editCommandID {
                 pendingCommandEditID = editCommandID
@@ -94,8 +145,7 @@ final class SettingsRouter {
             }
 
         case .dataAndMCP(let section, let route, let highlightID):
-            selectedTab = .dataAndMCP
-            dataAndMCPSection = section
+            selectedTab = section == .mcp ? .mcp : .dataAndMCP
             dataAndMCPPath = route.map { [$0] } ?? []
             triggerHighlight(highlightID)
 
@@ -108,16 +158,17 @@ final class SettingsRouter {
             selectedTab = .agent
             pendingAgentRoute = deepLink
         }
+        if location != origin {
+            previous.append(origin)
+            if previous.count > 64 { previous.removeFirst() }
+            following.removeAll()
+        }
         onNavigationChange?()
     }
 
     func navigate(legacyTabID: String) {
-        if legacyTabID == "extensions" {
-            navigate(to: .tab(.extensions))
-            return
-        }
-        if legacyTabID == "dataAndMCP" {
-            navigate(to: .tab(.dataAndMCP))
+        if let tab = SettingsTab(rawValue: legacyTabID) {
+            navigate(to: .tab(tab))
             return
         }
         let page = SettingsPage.resolve(legacyTabID)
@@ -129,9 +180,9 @@ final class SettingsRouter {
         switch selectedTab {
         case .general:
             return SettingsPage.general.rawValue
-        case .commands:
+        case .commands, .quicklinks, .apps, .builtIn, .shortcutAliases:
             return SettingsExtensionID.commands.descriptor.legacyTabID(router: self)
-        case .search, .clipboard, .terminal:
+        case .search, .clipboard, .terminal, .windows, .snippets, .systemActions, .calculator, .backup, .mcp:
             return selectedTab.rawValue
         case .extensions:
             return SettingsExtensionRegistry.legacyTabID(for: extensionPath.first, router: self)
@@ -142,7 +193,7 @@ final class SettingsRouter {
         case .agent:
             return SettingsPage.data.rawValue
         case .dataAndMCP:
-            return dataAndMCPSection == .mcp ? SettingsPage.mcp.rawValue : SettingsPage.sources.rawValue
+            return SettingsPage.sources.rawValue
         case .permissions:
             return SettingsPage.permissions.rawValue
         case .about:
@@ -153,7 +204,7 @@ final class SettingsRouter {
     /// Window display title reflecting the active tab or deepest extension/subpage route.
     var activePageTitle: String {
         switch selectedTab {
-        case .extensions, .search, .clipboard, .shortcuts:
+        case .extensions, .search, .clipboard, .shortcuts, .windows, .snippets:
             if let last = extensionPath.last,
                let title = SettingsExtensionRegistry.routeTitle(for: last) {
                 return title

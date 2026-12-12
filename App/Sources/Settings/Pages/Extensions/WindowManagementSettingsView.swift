@@ -4,10 +4,9 @@ import SwiftUI
 import Theme
 import ToolService
 
-/// Level 1 subpage: Window Management master switches, options, shortcut presets, and entry to the tiling commands subpage.
+/// Window Management settings and entry to tiling commands.
 struct WindowManagementSettingsView: View {
     @Bindable var app: AppModel
-    let onBack: () -> Void
     @State private var chosenPreset = ""
     @State private var accessibilityState: PermissionState?
     @State private var captureDialogPresented = false
@@ -24,7 +23,7 @@ struct WindowManagementSettingsView: View {
 
     var body: some View {
         SettingsPageScaffold {
-            SettingsSubpageHeader(title: SettingsExtensionID.windows.title, onBack: onBack)
+            SettingsPageHeader(title: SettingsTab.windows.title)
         } content: {
             SettingsForm {
                 Section {
@@ -34,6 +33,7 @@ struct WindowManagementSettingsView: View {
                     )
                     .accessibilityIdentifier("window-management-enabled")
 
+                    GlobalShortcutRow(app: app, slot: .windowSearch)
                     if let state = accessibilityState, state != .authorized {
                         HStack(spacing: SettingsMetrics.rowSpacing) {
                             Text(L10n.text("需要辅助功能权限"))
@@ -461,7 +461,7 @@ private struct WindowCommandAliasField: View {
     }
 }
 
-struct WindowManagementExtensionDescriptor: PluginSettingsDescriptor {
+struct WindowManagementExtensionDescriptor: SettingsExtensionDescriptor {
     let id = SettingsExtensionID.windows
     let titleKey = "窗口管理"
     let subtitleKey = "窗口分屏与多窗口场景"
@@ -521,10 +521,6 @@ struct WindowManagementExtensionDescriptor: PluginSettingsDescriptor {
             ))
         }
         return items
-    }
-
-    func makeRootView(app: AppModel, onBack: @escaping () -> Void) -> AnyView {
-        AnyView(WindowManagementSettingsView(app: app, onBack: onBack))
     }
 
     func makeSubpageView(for route: SettingsExtensionRoute, app: AppModel, onBack: @escaping () -> Void) -> AnyView? {

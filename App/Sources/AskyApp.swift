@@ -1082,6 +1082,16 @@ private extension AskyURLSettingsTab {
         case .general: .general
         case .search: .search
         case .commands: .commands
+        case .apps: .apps
+        case .builtIn: .builtIn
+        case .systemActions: .systemActions
+        case .quicklinks: .quicklinks
+        case .shortcutAliases: .shortcutAliases
+        case .snippets: .snippets
+        case .windows: .windows
+        case .calculator: .calculator
+        case .mcp: .mcp
+        case .backup: .backup
         case .clipboard: .clipboard
         case .terminal: .terminal
         case .extensions: .extensions

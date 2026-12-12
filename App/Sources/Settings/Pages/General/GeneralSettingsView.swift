@@ -2,7 +2,6 @@ import AppKit
 import SwiftUI
 import Theme
 import ToolService
-import UniformTypeIdentifiers
 
 @MainActor
 private enum LaunchAtLoginStatusCache {
@@ -13,18 +12,13 @@ struct GeneralSettingsView: View {
     @Bindable var app: AppModel
     @State private var loginStatus: LaunchAtLoginStatus = LaunchAtLoginStatusCache.latest ?? .enabled
     @State private var loginRefreshTask: Task<Void, Never>?
-    @State private var pendingImportPreview: ConfigurationImportPreview?
-    @State private var importMode: ConfigurationImportMode = .replace
-    @State private var backupErrorTitle = ""
-    @State private var backupErrorMessage = ""
-    @State private var showingBackupError = false
-
     var body: some View {
         SettingsPageScaffold {
             SettingsPageHeader(title: SettingsTab.general.title)
         } content: {
             SettingsForm {
                 Section(NSLocalizedString("启动", comment: "")) {
+                    GlobalShortcutRow(app: app, slot: .launcher)
                     Toggle(NSLocalizedString("显示菜单栏图标", comment: ""), isOn: $app.preferences.showMenuBarIcon)
                     .settingsHighlightTarget("general-menu-bar", router: app.settingsRouter)
                     Toggle(NSLocalizedString("在 Dock 栏显示", comment: ""), isOn: $app.preferences.showDockIcon)
@@ -94,40 +88,8 @@ struct GeneralSettingsView: View {
                     }
                     .settingsHighlightTarget("general-language", router: app.settingsRouter)
                 }
-
-                Section {
-                    LabeledContent(NSLocalizedString("配置备份", comment: "")) {
-                        HStack(spacing: 8) {
-                            SettingsButton(NSLocalizedString("保存", comment: ""), systemImage: "arrow.down.to.line") {
-                                exportConfiguration()
-                            }
-                            .accessibilityIdentifier("general-export-configuration")
-                            SettingsButton(NSLocalizedString("恢复", comment: ""), systemImage: "folder") {
-                                beginImportConfiguration()
-                            }
-                            .accessibilityIdentifier("general-import-configuration")
-                        }
-                    }
-                    .settingsHighlightTarget("general-backup", router: app.settingsRouter)
-                }
             }
         }
-        .settingsDialog(isPresented: pendingImportPreview != nil) {
-            if let preview = pendingImportPreview {
-                ConfigurationImportConfirmDialog(
-                    preview: preview,
-                    mode: $importMode,
-                    onConfirm: { confirmImportConfiguration(preview) },
-                    close: { pendingImportPreview = nil }
-                )
-            }
-        }
-        .appDialog(
-            backupErrorTitle,
-            isPresented: $showingBackupError,
-            message: backupErrorMessage,
-            buttons: [NSLocalizedString("好", comment: "")]
-        ) { _ in }
         .onAppear { refreshLoginStatus() }
         .onDisappear { loginRefreshTask?.cancel(); loginRefreshTask = nil }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
@@ -165,216 +127,6 @@ struct GeneralSettingsView: View {
         }
     }
 
-    private func exportConfiguration() {
-        let panel = NSSavePanel()
-        panel.allowedContentTypes = [.json]
-        panel.canCreateDirectories = true
-        panel.isExtensionHidden = false
-        panel.nameFieldStringValue = ConfigurationBackupCodec.defaultExportFileName()
-        panel.title = NSLocalizedString("导出配置", comment: "")
-        panel.message = NSLocalizedString("不含 API Key 与本机权限", comment: "")
-
-        let handleURL: (URL) -> Void = { url in
-            do {
-                let data = try ConfigurationBackupService.exportData(from: app)
-                try data.write(to: url, options: .atomic)
-                try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
-                app.settingsToast.showSuccess(NSLocalizedString("配置已导出", comment: ""))
-            } catch {
-                presentBackupError(
-                    title: NSLocalizedString("导出配置失败", comment: ""),
-                    message: error.localizedDescription
-                )
-            }
-        }
-
-        if let window = NSApp.keyWindow {
-            panel.beginSheetModal(for: window) { response in
-                guard response == .OK, let url = panel.url else { return }
-                handleURL(url)
-            }
-        } else if panel.runModal() == .OK, let url = panel.url {
-            handleURL(url)
-        }
-    }
-
-    private func beginImportConfiguration() {
-        let panel = NSOpenPanel()
-        panel.allowedContentTypes = [.json]
-        panel.canChooseFiles = true
-        panel.canChooseDirectories = false
-        panel.allowsMultipleSelection = false
-        panel.title = NSLocalizedString("导入配置", comment: "")
-
-        let handleURL: (URL) -> Void = { url in
-            do {
-                let values = try url.resourceValues(forKeys: [.fileSizeKey])
-                if let size = values.fileSize, size > AskyConfigurationBackup.maxImportFileBytes {
-                    throw ConfigurationBackupError.fileTooLarge(
-                        maxMegabytes: AskyConfigurationBackup.maxImportFileBytes / (1024 * 1024)
-                    )
-                }
-                let data = try Data(contentsOf: url)
-                let preview = try ConfigurationBackupService.previewImport(
-                    from: data,
-                    sourceFileName: url.lastPathComponent,
-                    currentApp: app
-                )
-                importMode = .replace
-                pendingImportPreview = preview
-            } catch {
-                presentBackupError(
-                    title: NSLocalizedString("无法导入配置", comment: ""),
-                    message: error.localizedDescription
-                )
-            }
-        }
-
-        if let window = NSApp.keyWindow {
-            panel.beginSheetModal(for: window) { response in
-                guard response == .OK, let url = panel.url else { return }
-                handleURL(url)
-            }
-        } else if panel.runModal() == .OK, let url = panel.url {
-            handleURL(url)
-        }
-    }
-
-    private func confirmImportConfiguration(_ preview: ConfigurationImportPreview) {
-        let selectedMode = importMode
-        pendingImportPreview = nil
-        do {
-            let result = try ConfigurationBackupService.applyImport(preview.backup, mode: selectedMode, into: app)
-            if result.languageChanged {
-                app.settingsToast.showSuccess(
-                    NSLocalizedString("配置已导入，语言变更将在下次启动后生效", comment: ""),
-                    duration: .seconds(4)
-                )
-            } else {
-                app.settingsToast.showSuccess(NSLocalizedString("配置已导入并立即生效", comment: ""))
-            }
-        } catch {
-            presentBackupError(
-                title: NSLocalizedString("导入配置失败", comment: ""),
-                message: error.localizedDescription
-            )
-        }
-    }
-
-    private func presentBackupError(title: String, message: String) {
-        backupErrorTitle = title
-        backupErrorMessage = message
-        showingBackupError = true
-    }
-}
-
-private struct ConfigurationImportConfirmDialog: View {
-    let preview: ConfigurationImportPreview
-    @Binding var mode: ConfigurationImportMode
-    let onConfirm: () -> Void
-    let close: () -> Void
-    @Environment(\.colorScheme) private var scheme
-
-    private static let dateFormatter: DateFormatter = {
-        let formatter = DateFormatter()
-        formatter.dateStyle = .medium
-        formatter.timeStyle = .short
-        return formatter
-    }()
-
-    private var metadataLine: String {
-        let versionPart = preview.backup.appVersion.isEmpty ? "" : "Asky \(preview.backup.appVersion)"
-        if preview.backup.exportedAt.timeIntervalSince1970 > 0 {
-            let dateText = Self.dateFormatter.string(from: preview.backup.exportedAt)
-            return versionPart.isEmpty ? dateText : "\(dateText) · \(versionPart)"
-        }
-        return versionPart
-    }
-
-    var body: some View {
-        SettingsDialogScaffold(
-            title: NSLocalizedString("确认导入配置", comment: ""),
-            width: 480,
-            primaryTitle: NSLocalizedString("确认导入", comment: ""),
-            primaryAction: onConfirm,
-            cancelTitle: NSLocalizedString("取消", comment: ""),
-            close: close
-        ) {
-            VStack(alignment: .leading, spacing: 14) {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(preview.sourceFileName)
-                        .font(.system(size: SettingsMetrics.rowTitleSize, weight: .medium))
-                        .foregroundStyle(ThemeColor.kText)
-                        .fileNameLineLimit(1)
-                    if !metadataLine.isEmpty {
-                        Text(metadataLine)
-                            .font(.system(size: SettingsMetrics.rowSubtitleSize))
-                            .foregroundStyle(ThemeColor.kTextSubtle)
-                            .lineLimit(1)
-                    }
-                }
-                .padding(.horizontal, 12)
-                .padding(.vertical, 10)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(
-                    SolidWindowPalette.cardBackground(scheme),
-                    in: RoundedRectangle(cornerRadius: 10, style: .continuous)
-                )
-
-                LabeledContent(NSLocalizedString("恢复方式", comment: "")) {
-                    SettingsChoice(selection: $mode, options: [
-                        (ConfigurationImportMode.replace, NSLocalizedString("覆盖当前配置", comment: "")),
-                        (ConfigurationImportMode.merge, NSLocalizedString("合并保留本机现有项", comment: "")),
-                    ]).fixedSize()
-                }
-                .labeledContentStyle(SettingsLabelStyle())
-
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 0) {
-                        ForEach(Array(preview.summaryItems.enumerated()), id: \.element.id) { index, item in
-                            if index > 0 {
-                                Rectangle()
-                                    .fill(SettingsPalette.separator(scheme))
-                                    .frame(height: 1)
-                                    .padding(.horizontal, 12)
-                            }
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(item.title)
-                                    .font(.system(size: SettingsMetrics.rowTitleSize, weight: .medium))
-                                    .foregroundStyle(ThemeColor.kText)
-                                Text(item.detail)
-                                    .font(.system(size: SettingsMetrics.rowSubtitleSize))
-                                    .foregroundStyle(ThemeColor.kTextSubtle)
-                                    .fixedSize(horizontal: false, vertical: true)
-                            }
-                            .padding(.horizontal, 12)
-                            .padding(.vertical, 8)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                        }
-                    }
-                    .background(
-                        SolidWindowPalette.cardBackground(scheme),
-                        in: RoundedRectangle(cornerRadius: 10, style: .continuous)
-                    )
-                }
-                .frame(maxHeight: 240)
-
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(NSLocalizedString("不会影响已保存的 API Key 与系统权限", comment: ""))
-                        .font(.system(size: SettingsMetrics.rowSubtitleSize))
-                        .foregroundStyle(ThemeColor.kTextSubtlest)
-                        .fixedSize(horizontal: false, vertical: true)
-
-                    if preview.languageWillChange {
-                        Text(NSLocalizedString("导入后需重启 Asky 使语言生效", comment: ""))
-                            .font(.system(size: SettingsMetrics.rowSubtitleSize))
-                            .foregroundStyle(ThemeColor.kWarning)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                }
-            }
-        }
-    }
 }
 
 private struct LauncherWindowModeSetting: View {

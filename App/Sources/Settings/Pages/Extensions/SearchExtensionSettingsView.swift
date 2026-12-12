@@ -34,7 +34,19 @@ struct SearchExtensionSettingsView: View {
                         ]).fixedSize()
                     }
                 }
+            }
+        }
+    }
+}
 
+struct CalculatorSettingsView: View {
+    @Bindable var app: AppModel
+
+    var body: some View {
+        SettingsPageScaffold {
+            SettingsPageHeader(title: SettingsTab.calculator.title)
+        } content: {
+            SettingsForm {
                 Section(NSLocalizedString("换算默认值", comment: "")) {
                     LabeledContent(NSLocalizedString("默认目标时区", comment: "")) {
                         SettingsChoice(selection: $app.preferences.defaultTimeZoneIdentifier,
@@ -114,8 +126,8 @@ struct SearchExtensionSettingsView: View {
 
 struct SearchExtensionDescriptor: SettingsExtensionDescriptor {
     let id = SettingsExtensionID.search
-    let titleKey = "搜索与导航"
-    let subtitleKey = "文件搜索范围、文件夹导航、时区与货币换算"
+    let titleKey = "文件搜索"
+    let subtitleKey = "文件夹导航"
     let iconAsset = "Settings-search"
 
     func searchItems(app: AppModel, hubBreadcrumb: String) -> [SettingsSearchItem] {
@@ -140,26 +152,26 @@ struct SearchExtensionDescriptor: SettingsExtensionDescriptor {
             SettingsSearchItem(
                 id: "search-timezone",
                 title: L10n.text("默认目标时区"),
-                breadcrumb: crumb,
-                iconAsset: iconAsset,
+                breadcrumb: SettingsTab.calculator.title,
+                iconAsset: SettingsTab.calculator.iconAsset,
                 keywords: ["时区", "换算", "timezone", "time"],
-                destination: .extensionModule(.search, highlightID: "search-defaults")
+                destination: .tab(.calculator, highlightID: "search-defaults")
             ),
             SettingsSearchItem(
                 id: "search-currency",
                 title: L10n.text("默认目标货币"),
-                breadcrumb: crumb,
-                iconAsset: iconAsset,
+                breadcrumb: SettingsTab.calculator.title,
+                iconAsset: SettingsTab.calculator.iconAsset,
                 keywords: ["货币", "汇率", "换算", "currency", "calculator"],
-                destination: .extensionModule(.search, highlightID: "search-currency")
+                destination: .tab(.calculator, highlightID: "search-currency")
             ),
             SettingsSearchItem(
                 id: "search-number-format",
                 title: L10n.text("数字千分位分隔"),
-                breadcrumb: crumb,
-                iconAsset: iconAsset,
+                breadcrumb: SettingsTab.calculator.title,
+                iconAsset: SettingsTab.calculator.iconAsset,
                 keywords: ["千分位", "number", "separator"],
-                destination: .extensionModule(.search, highlightID: "search-number-format")
+                destination: .tab(.calculator, highlightID: "search-number-format")
             ),
         ]
     }
