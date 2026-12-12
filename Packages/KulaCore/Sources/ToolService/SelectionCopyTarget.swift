@@ -13,7 +13,9 @@ struct SelectionCopyTarget {
     private let window: AXUIElement
     private let focus: AXUIElement?
     private let range: NSRange?
-    var supportsMenuReplacement: Bool { application.bundleIdentifier == "com.tencent.xinWeChat" }
+    static func supportsMenuReplacement(_ bundleID: String?) -> Bool {
+        bundleID == "com.tencent.xinWeChat" || bundleID == "com.bytedance.macos.feishu"
+    }
 
     init?(application: NSRunningApplication, focus: AXUIElement?, range: NSRange?) {
         let app = AXUIElementCreateApplication(application.processIdentifier)
@@ -55,7 +57,7 @@ struct SelectionCopyTarget {
         }
         // A Chromium child can report a caret even when its web area owns a DOM
         // selection. Prefer the application's Copy command in custom editors.
-        if supportsMenuReplacement || bundleID == "com.bytedance.macos.feishu" || inWebArea {
+        if Self.supportsMenuReplacement(bundleID) || inWebArea {
             return await Self.read(from: .general, range: range, valid: isCurrent,
                                    performCopy: { press("c") }, fallbackCopy: requestCopy)
         }
@@ -66,8 +68,7 @@ struct SelectionCopyTarget {
         // Feishu reports AXTextArea with a zero-length range and no AXWebArea
         // ancestor even when text is visibly selected. Native editors can copy
         // the whole line at a caret, so keep this exception scoped to chat apps.
-        inWebArea || role == "AXWebArea" || range?.length != 0 ||
-            bundleID == "com.bytedance.macos.feishu" || bundleID == "com.tencent.xinWeChat"
+        inWebArea || role == "AXWebArea" || range?.length != 0 || supportsMenuReplacement(bundleID)
     }
 
     private func requestCopy() -> Bool { requestShortcut(kVK_ANSI_C) }
@@ -87,7 +88,7 @@ struct SelectionCopyTarget {
     }
 
     func replace(_ original: String, with result: String) async -> Bool {
-        guard supportsMenuReplacement else { return false }
+        guard Self.supportsMenuReplacement(application.bundleIdentifier) else { return false }
         // The nonactivating panel may still own the keyboard just after orderOut.
         do {
             try await ClipboardPasteTarget.waitForSelectionFocus(valid: hasOriginalFocus)

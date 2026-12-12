@@ -132,6 +132,19 @@ enum QuickActionsRegression {
         panel.sendEvent(event(36))
         precondition(panel.performKeyEquivalent(with: event(8, .command)))
         precondition(invoked == [.invoke(.quickInsert), .invoke(.quickCopy)])
+        invoked.removeAll()
+        let release = NSEvent.keyEvent(with: .keyUp, location: .zero, modifierFlags: [], timestamp: 0,
+            windowNumber: 0, context: nil, characters: "", charactersIgnoringModifiers: "",
+            isARepeat: false, keyCode: 36)!
+        precondition(!panel.routeEditorKey(release))
+        precondition(panel.routeEditorKey(event(36)))
+        precondition(panel.routeEditorKey(event(36, repeated: true)))
+        precondition(invoked.isEmpty)
+        precondition(panel.routeEditorKey(release))
+        precondition(invoked == [.invoke(.quickInsert)])
+        var blurred = false
+        panel.onBlur = { blurred = true }
+        precondition(!panel.routeEditorKey(event(0)) && blurred)
         precondition(!panel.isVisible && !panel.isKeyWindow)
     }
 

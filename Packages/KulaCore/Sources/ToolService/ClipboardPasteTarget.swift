@@ -65,10 +65,14 @@ public struct ClipboardPasteTarget {
     public struct Selection {
         public let text: String
         public let screenBounds: NSRect?
+        /// Chat editors that clear their selection as soon as another window takes keyboard focus.
+        public let keepFocused: NSRunningApplication?
         private let write: ((String) async -> Bool)?
         public var canReplace: Bool { write != nil }
 
-        fileprivate init(text: String, screenBounds: NSRect?, write: ((String) async -> Bool)? = nil) {
+        fileprivate init(text: String, screenBounds: NSRect?, keepFocused: NSRunningApplication? = nil,
+                         write: ((String) async -> Bool)? = nil) {
+            self.keepFocused = keepFocused
             self.screenBounds = screenBounds
             self.text = text
             self.write = write
@@ -129,11 +133,12 @@ public struct ClipboardPasteTarget {
         let range = element.flatMap(Self.selectionRange)
         let bounds = element.flatMap { Self.bounds(of: range, in: $0) }
         let directText = element.flatMap { Self.selectionText(in: $0, range: range) }
+        let keepFocused = SelectionCopyTarget.supportsMenuReplacement(application.bundleIdentifier) ? application : nil
         var editable = DarwinBoolean(false)
         if let element, let text = directText, let range, range.length > 0,
            AXUIElementIsAttributeSettable(element, kAXSelectedTextAttribute as CFString, &editable) == .success,
            editable.boolValue {
-            return Selection(text: text, screenBounds: bounds) { result in
+            return Selection(text: text, screenBounds: bounds, keepFocused: keepFocused) { result in
                 do {
                     try await Self.waitForSelectionFocus { application.isActive && !application.isTerminated }
                 } catch { return false }
@@ -162,8 +167,8 @@ public struct ClipboardPasteTarget {
                 throw SelectionError.unavailable
             }
         }
-        if let editor, editor.supportsMenuReplacement {
-            return Selection(text: text, screenBounds: bounds) { result in
+        if let editor, keepFocused != nil {
+            return Selection(text: text, screenBounds: bounds, keepFocused: keepFocused) { result in
                 await editor.replace(text, with: result)
             }
         }

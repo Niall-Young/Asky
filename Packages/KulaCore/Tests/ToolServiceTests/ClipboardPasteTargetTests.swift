@@ -208,6 +208,28 @@ struct ClipboardPasteTargetTests {
         #expect(!ClipboardAccess.isCopyingSelection)
     }
 
+    @Test func chatReplacementIsScopedAndRechecksEvenWhenFeishuReportsACaret() async {
+        #expect(SelectionCopyTarget.supportsMenuReplacement("com.bytedance.macos.feishu"))
+        #expect(SelectionCopyTarget.supportsMenuReplacement("com.tencent.xinWeChat"))
+        #expect(!SelectionCopyTarget.supportsMenuReplacement("com.apple.TextEdit"))
+        #expect(!SelectionCopyTarget.supportsMenuReplacement(nil))
+        let board = NSPasteboard.withUniqueName()
+        defer { board.releaseGlobally() }
+        ClipboardAccess.copyText("previous", to: board)
+        for text in ["原文", "已改变"] {
+            var writes = 0
+            let inserted = await SelectionCopyTarget.replace("原文", with: "改写", on: board,
+                range: NSRange(location: 0, length: 0), valid: { true },
+                performCopy: { ClipboardAccess.copyText(text, to: board) }, performPaste: {
+                    writes += 1
+                    return board.string(forType: .string) == "改写"
+                })
+            #expect(inserted == (text == "原文"))
+            #expect(writes == (text == "原文" ? 1 : 0))
+            #expect(board.string(forType: .string) == "previous")
+        }
+    }
+
     @Test func weChatPreviewInsertsRecheckedTextAndRestoresClipboard() async {
         let board = NSPasteboard.withUniqueName()
         defer { board.releaseGlobally() }

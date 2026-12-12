@@ -246,7 +246,8 @@ final class QuickActionRunner {
         resize(to: size)
         panel.contentView?.layoutSubtreeIfNeeded()
         panel.displayIfNeeded()
-        panel.makeKeyAndOrderFront(nil)
+        panel.show(keepingFocusOn: selection?.keepFocused)
+        guard self.panel === panel else { return }
         outsideClick.show(contains: { [weak panel] point in
             panel?.frame.contains(point) == true
         }, dismiss: { [weak self] in self?.dismiss() })

@@ -67,13 +67,89 @@ struct QuickActionKeyboard {
     }
 }
 
-/// Only the visible nonactivating panel receives keys. No global event monitor
-/// or temporary system shortcut is needed while another app owns the selection.
+/// WeChat and Feishu can discard a selection even when a nonactivating panel
+/// becomes key. Route shortcuts only for the original process while its bubble is open.
 final class QuickActionPanel: SurfacePanel {
     var handle: (NSEvent) -> Bool = { _ in false }
     var onBlur: () -> Void = {}
 
-    override var canBecomeKey: Bool { true }
+    private var shortcutTap: CFMachPort?
+    private var activationObserver: NSObjectProtocol?
+    private var editor: NSRunningApplication?
+    private var pendingReturn: NSEvent?
+    override var canBecomeKey: Bool { editor == nil }
+
+    func show(keepingFocusOn target: NSRunningApplication?) {
+        guard let target else { makeKeyAndOrderFront(nil); return }
+        guard target.isActive, !target.isTerminated else { onBlur(); return }
+        let mask = (CGEventMask(1) << CGEventType.keyDown.rawValue) | (CGEventMask(1) << CGEventType.keyUp.rawValue)
+        guard let port = CGEvent.tapCreateForPid(pid: target.processIdentifier, place: .headInsertEventTap,
+            options: .defaultTap, eventsOfInterest: mask, callback: { _, type, event, context in
+                guard let context else { return Unmanaged.passUnretained(event) }
+                let panel = Unmanaged<QuickActionPanel>.fromOpaque(context).takeUnretainedValue()
+                let handled = MainActor.assumeIsolated {
+                    if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
+                        panel.onBlur()
+                        return false
+                    }
+                    guard panel.isVisible, panel.editor?.isActive == true,
+                          let key = NSEvent(cgEvent: event) else { return false }
+                    return panel.routeEditorKey(key)
+                }
+                return handled ? nil : Unmanaged.passUnretained(event)
+            }, userInfo: Unmanaged.passUnretained(self).toOpaque()),
+            let source = CFMachPortCreateRunLoopSource(nil, port, 0) else {
+            // Never let Return reach the chat while displaying an Insert shortcut.
+            makeKeyAndOrderFront(nil)
+            return
+        }
+        editor = target
+        shortcutTap = port
+        CFRunLoopAddSource(CFRunLoopGetMain(), source, .commonModes)
+        activationObserver = NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self, let editor = self.editor, !editor.isActive else { return }
+                self.onBlur()
+            }
+        }
+        orderFrontRegardless()
+    }
+
+    func routeEditorKey(_ event: NSEvent) -> Bool {
+        // Consume both halves and all repeats before a Return can close the
+        // bubble. A held key must never turn into Send in the underlying chat.
+        if event.type == .keyUp {
+            guard let pendingReturn, pendingReturn.keyCode == event.keyCode else { return false }
+            self.pendingReturn = nil
+            _ = handle(pendingReturn)
+            return true
+        }
+        if [36, 76].contains(event.keyCode) {
+            if !event.isARepeat { pendingReturn = event }
+            return true
+        }
+        if handle(event) { return true }
+        onBlur()
+        return false
+    }
+
+    override func remove() {
+        stopRouting()
+        super.remove()
+    }
+
+    private func stopRouting() {
+        if let shortcutTap { CFMachPortInvalidate(shortcutTap) }
+        if let activationObserver { NSWorkspace.shared.notificationCenter.removeObserver(activationObserver) }
+        activationObserver = nil
+        shortcutTap = nil
+        pendingReturn = nil
+        editor = nil
+    }
+
+    isolated deinit { stopRouting() }
 
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
         handle(event) || super.performKeyEquivalent(with: event)
