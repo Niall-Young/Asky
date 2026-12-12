@@ -504,7 +504,7 @@ final class PreviewChromeState {
         if file?.url != nil { items += [.previewSave, .previewOpen] }
         if canCopy { items.append(.previewCopy) }
         if supportsHTMLRender { items.append(.previewSource) }
-        if zoom.isActive { items += [.previewZoomIn, .previewZoomOut, .previewZoomReset] }
+        if zoom.isActive { items.append(.previewZoomReset) }
         return items
     }
 
@@ -532,8 +532,9 @@ final class PreviewChromeState {
 
     func action(for event: NSEvent) -> LocalShortcutAction? {
         if shortcut(.previewExpand).matches(event) { return .previewExpand }
-        let items = menuActions
+        var items = menuActions
         if !items.isEmpty, shortcut(.previewMore).matches(event) { return .previewMore }
+        if zoom.isActive { items += [.previewZoomIn, .previewZoomOut] }
         return items.first { action in
             let binding = shortcut(action)
             return binding.matches(event) || action.shiftedZoomShortcut(for: binding)?.matches(event) == true
@@ -575,6 +576,8 @@ final class PreviewZoomState {
     var scale: CGFloat = 1.0
     var offset: CGSize = .zero
     var isActive = false
+
+    var percentage: String { "\(Int((scale * 100).rounded()))%" }
 
     func zoomIn() {
         let next = min(Self.maxScale, scale * Self.stepFactor)
@@ -692,23 +695,25 @@ struct PreviewActionBar: View {
     let state: PreviewChromeState
     let perform: (LocalShortcutAction) -> Void
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        HStack {
+        HStack(spacing: 6) {
             // Leave room for the expanded menu in a manually narrowed window.
             ViewThatFits(in: .horizontal) {
-                Button { perform(.previewExpand) } label: {
-                    LauncherActionLabel(title: state.isExpanded ? "还原窗口" : "全屏",
-                                        shortcut: state.shortcut(.previewExpand).label,
-                                        tableName: state.isExpanded ? "Localizable" : "WindowManagement")
-                }
-                .buttonStyle(LauncherActionButtonStyle())
-                .focusable(false)
-                .accessibilityIdentifier("content-preview-expand")
+                expandButton(shortcut: state.shortcut(.previewExpand).label)
+                expandButton(shortcut: nil)
                 Color.clear.frame(width: 0, height: 0)
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
 
-            Spacer(minLength: 12)
+            if state.zoom.isActive {
+                ViewThatFits(in: .horizontal) {
+                    zoomControls
+                    Color.clear.frame(width: 0, height: 0)
+                }
+                .layoutPriority(1)
+            }
 
             if !state.menuActions.isEmpty {
                 let shortcut = state.shortcut(.previewMore).label
@@ -730,6 +735,7 @@ struct PreviewActionBar: View {
                         }
                         .frame(height: state.isMenuPresented ? height : nil, alignment: .bottomTrailing)
                     }
+                    .frame(maxWidth: .infinity, alignment: .trailing)
             }
         }
         .padding(.horizontal, 14)
@@ -737,6 +743,56 @@ struct PreviewActionBar: View {
         .frame(maxWidth: WindowMetrics.launcherWidth, minHeight: LauncherLayout.actionBarHeight,
                maxHeight: LauncherLayout.actionBarHeight, alignment: .bottom)
         .accessibilityIdentifier("content-preview-action-bar")
+    }
+
+    private func expandButton(shortcut: String?) -> some View {
+        Button { perform(.previewExpand) } label: {
+            LauncherActionLabel(title: state.isExpanded ? "还原窗口" : "全屏",
+                                shortcut: shortcut,
+                                tableName: state.isExpanded ? "Localizable" : "WindowManagement")
+        }
+        .buttonStyle(LauncherActionButtonStyle())
+        .focusable(false)
+        .accessibilityIdentifier("content-preview-expand")
+    }
+
+    private var zoomControls: some View {
+        HStack(spacing: 2) {
+            zoomButton(.previewZoomOut, symbol: "minus", disabled: state.zoom.scale <= PreviewZoomState.minScale)
+            Text(state.zoom.percentage)
+                .font(.system(size: 11.5, weight: .medium, design: .rounded))
+                .monospacedDigit()
+                .foregroundStyle(ThemeColor.kText)
+                .frame(minWidth: 44)
+            zoomButton(.previewZoomIn, symbol: "plus", disabled: state.zoom.scale >= PreviewZoomState.maxScale)
+        }
+        .padding(.horizontal, 6)
+        .padding(.vertical, 3)
+        .fixedSize()
+        .nativeGlassBackground(in: Capsule())
+    }
+
+    private func zoomButton(_ action: LocalShortcutAction, symbol: String, disabled: Bool) -> some View {
+        let title = NSLocalizedString(action.title, comment: "")
+        return Button {
+            withAnimation(reduceMotion ? nil : .spring(response: 0.22, dampingFraction: 0.86)) {
+                perform(action)
+            }
+        } label: {
+            Image(systemName: symbol)
+                .font(.system(size: 11.5, weight: .semibold))
+                .foregroundStyle(ThemeColor.kIcon)
+                .frame(width: 26, height: 26)
+                .contentShape(.rect)
+                .glassHoverFeedback(in: Capsule())
+        }
+        .buttonStyle(.pressless)
+        .focusable(false)
+        .disabled(disabled)
+        .opacity(disabled ? 0.4 : 1)
+        .help("\(title)  \(state.shortcut(action).label)")
+        .accessibilityLabel(title)
+        .accessibilityIdentifier(action == .previewZoomIn ? "content-preview-zoom-in" : "content-preview-zoom-out")
     }
 
     private var menu: some View {
@@ -773,7 +829,7 @@ struct PreviewActionBar: View {
         switch action {
         case .previewSource where state.showingHTMLSource: NSLocalizedString("切换网页预览", comment: "")
         case .previewCopy where state.copiedFeedback: NSLocalizedString("已复制", comment: "")
-        case .previewZoomReset: NSLocalizedString("重置缩放", comment: "") + " (\(Int((state.zoom.scale * 100).rounded()))%)"
+        case .previewZoomReset: NSLocalizedString("重置缩放", comment: "") + " (\(state.zoom.percentage))"
         default: NSLocalizedString(action.title, comment: "")
         }
     }
