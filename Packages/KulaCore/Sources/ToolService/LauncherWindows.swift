@@ -442,7 +442,7 @@ enum AXWindowHelper {
     }
 }
 
-/// A panel-scoped snapshot retains exact AX references, including identically titled windows.
+/// A panel-scoped snapshot identifies exact windows even when titles match.
 public final class LauncherWindowSnapshot: @unchecked Sendable {
     public struct Entry: Sendable {
         public let id: String
@@ -466,10 +466,37 @@ public final class LauncherWindowSnapshot: @unchecked Sendable {
             self.processIdentifier = processIdentifier
         }
     }
-    public let entries: [Entry]
-    private let targets: [String: (pid_t, AXUIElement)]
+    /// Only the app knows which of its windows are user-facing. Never enumerate our own
+    /// AX tree, or retain a closed window beyond its controller's normal lifetime.
+    @MainActor public final class OwnWindow {
+        fileprivate weak var window: NSWindow?
+        fileprivate let application: String
+        fileprivate let title: String
+        fileprivate let present: @MainActor (NSWindow) -> Void
 
-    private init(entries: [Entry], targets: [String: (pid_t, AXUIElement)]) {
+        public init(_ window: NSWindow, application: String, title: String,
+                    present: @escaping @MainActor (NSWindow) -> Void) {
+            self.window = window
+            self.application = application
+            self.title = title
+            self.present = present
+        }
+
+        fileprivate var openWindow: NSWindow? {
+            guard let window, window.isVisible || window.isMiniaturized else { return nil }
+            return window
+        }
+    }
+
+    private enum Target {
+        case external(pid_t, AXUIElement)
+        case own(OwnWindow)
+    }
+
+    public let entries: [Entry]
+    private let targets: [String: Target]
+
+    private init(entries: [Entry], targets: [String: Target]) {
         self.entries = entries
         self.targets = targets
     }
@@ -559,7 +586,7 @@ public final class LauncherWindowSnapshot: @unchecked Sendable {
 
     private struct CapturedAppWindows: @unchecked Sendable {
         var entries: [Entry]
-        var targets: [String: (pid_t, AXUIElement)]
+        var targets: [String: Target]
     }
 
     private nonisolated(unsafe) static let windowAttributeNames: CFArray = [
@@ -580,7 +607,7 @@ public final class LauncherWindowSnapshot: @unchecked Sendable {
             return CapturedAppWindows(entries: [], targets: [:])
         }
         var entries: [Entry] = []
-        var targets: [String: (pid_t, AXUIElement)] = [:]
+        var targets: [String: Target] = [:]
         for window in windows {
             if Task.isCancelled { break }
             AXUIElementSetMessagingTimeout(window, 0.2)
@@ -610,12 +637,12 @@ public final class LauncherWindowSnapshot: @unchecked Sendable {
                 appRank: rank,
                 processIdentifier: pid
             ))
-            targets[id] = (pid, window)
+            targets[id] = .external(pid, window)
         }
         return CapturedAppWindows(entries: entries, targets: targets)
     }
 
-    fileprivate static func capture() async throws -> LauncherWindowSnapshot {
+    fileprivate static func capture(ownWindows: [OwnWindow]) async throws -> LauncherWindowSnapshot {
         guard AXIsProcessTrusted() else { throw WindowSearchError.accessibility }
         let ranks = LauncherWindowZOrder.appRanks()
         let ownPID = getpid()
@@ -626,7 +653,7 @@ public final class LauncherWindowSnapshot: @unchecked Sendable {
                 return (pid, app.localizedName ?? "", app.bundleURL?.path ?? "", ranks[pid] ?? .max)
             }
         var entries: [Entry] = []
-        var targets: [String: (pid_t, AXUIElement)] = [:]
+        var targets: [String: Target] = [:]
         let maxConcurrency = 8
         try await withThrowingTaskGroup(of: CapturedAppWindows.self) { group in
             var next = 0
@@ -650,12 +677,42 @@ public final class LauncherWindowSnapshot: @unchecked Sendable {
                 }
             }
         }
+        if !ownWindows.isEmpty {
+            let local = await ownSnapshot(ownWindows, rank: ranks[ownPID] ?? .max)
+            entries += local.entries
+            targets.merge(local.targets) { _, new in new }
+        }
         return LauncherWindowSnapshot(entries: ordered(entries), targets: targets)
+    }
+
+    @MainActor static func ownSnapshot(_ windows: [OwnWindow], rank: Int) -> LauncherWindowSnapshot {
+        var entries: [Entry] = []
+        var targets: [String: Target] = [:]
+        for target in windows {
+            guard let window = target.openWindow else { continue }
+            let id = UUID().uuidString
+            entries.append(Entry(id: id, title: target.title, application: target.application,
+                                 applicationPath: Bundle.main.bundlePath, isMinimized: window.isMiniaturized,
+                                 appRank: rank, processIdentifier: getpid()))
+            targets[id] = .own(target)
+        }
+        return LauncherWindowSnapshot(entries: entries, targets: targets)
+    }
+
+    public func isOwnWindow(_ id: String) -> Bool {
+        if case .own = targets[id] { return true }
+        return false
+    }
+
+    @MainActor func ownWindow(_ id: String) throws -> NSWindow? {
+        guard case .own(let target) = targets[id] else { return nil }
+        guard let window = target.openWindow else { throw WindowSearchError.unavailable }
+        return window
     }
 
     @MainActor func validatedTarget(_ id: String) throws -> (NSRunningApplication, AXUIElement) {
         guard AXIsProcessTrusted() else { throw WindowSearchError.accessibility }
-        guard let (pid, window) = targets[id], let app = NSRunningApplication(processIdentifier: pid), !app.isTerminated else {
+        guard case .external(let pid, let window) = targets[id], let app = NSRunningApplication(processIdentifier: pid), !app.isTerminated else {
             throw WindowSearchError.unavailable
         }
         // Revalidate by AX identity; never fall back to another window in the same app.
@@ -667,6 +724,10 @@ public final class LauncherWindowSnapshot: @unchecked Sendable {
     }
 
     @MainActor fileprivate func close(_ id: String) throws {
+        if let window = try ownWindow(id) {
+            window.close()
+            return
+        }
         let (_, window) = try validatedTarget(id)
         guard let button = AXWindowHelper.element(window, kAXCloseButtonAttribute),
               AXUIElementPerformAction(button, kAXPressAction as CFString) == .success else {
@@ -675,6 +736,7 @@ public final class LauncherWindowSnapshot: @unchecked Sendable {
     }
 
     @MainActor fileprivate func waitUntilClosed(_ id: String, timeout: Duration) async -> Bool {
+        if isOwnWindow(id) { return (try? ownWindow(id)) == nil }
         let deadline = ContinuousClock.now + timeout
         while ContinuousClock.now < deadline {
             if (try? validatedTarget(id)) == nil { return true }
@@ -684,6 +746,12 @@ public final class LauncherWindowSnapshot: @unchecked Sendable {
     }
 
     @MainActor fileprivate func minimize(_ id: String) throws -> LauncherWindowSnapshot {
+        if let window = try ownWindow(id) {
+            guard !window.isMiniaturized, window.styleMask.contains(.miniaturizable),
+                  !window.styleMask.contains(.fullScreen) else { throw WindowSearchError.unavailable }
+            window.miniaturize(nil)
+            return markingMinimized(id)
+        }
         let (_, window) = try validatedTarget(id)
         guard AXWindowHelper.bool(window, kAXMinimizedAttribute) != true,
               AXWindowHelper.fullScreenState(window) != true,
@@ -709,6 +777,7 @@ public final class LauncherWindowSnapshot: @unchecked Sendable {
     }
 
     @MainActor fileprivate func fullScreenState(_ id: String) throws -> Bool {
+        if let window = try ownWindow(id) { return window.styleMask.contains(.fullScreen) }
         let (_, window) = try validatedTarget(id)
         guard let state = AXWindowHelper.fullScreenState(window) else { throw WindowSearchError.unavailable }
         return state
@@ -716,6 +785,10 @@ public final class LauncherWindowSnapshot: @unchecked Sendable {
 
     @MainActor fileprivate func moveDisplay(_ direction: Int, for id: String) async throws {
         guard direction == -1 || direction == 1, NSScreen.screens.count > 1 else { throw WindowSearchError.unavailable }
+        if let window = try ownWindow(id) {
+            try await activate(id)
+            return try await AXWindowHelper.moveOwnWindow(window, direction: direction)
+        }
         let (_, preWindow) = try validatedTarget(id)
         if AXWindowHelper.bool(preWindow, kAXMinimizedAttribute) != true,
            let frame = AXWindowHelper.frame(of: preWindow) {
@@ -738,6 +811,11 @@ public final class LauncherWindowSnapshot: @unchecked Sendable {
     }
 
     @MainActor func activate(_ id: String) async throws {
+        if case .own(let target) = targets[id] {
+            guard let window = target.openWindow else { throw WindowSearchError.unavailable }
+            target.present(window)
+            return
+        }
         let (app, window) = try validatedTarget(id)
         let pid = app.processIdentifier
         let application = AXWindowHelper.application(for: pid)
@@ -805,8 +883,8 @@ extension ToolService {
         try await AXWindowHelper.moveOwnWindow(window, direction: direction)
     }
 
-    public static func launcherWindows() async throws -> LauncherWindowSnapshot {
-        let task = Task.detached(priority: .userInitiated) { try await LauncherWindowSnapshot.capture() }
+    public static func launcherWindows(ownWindows: [LauncherWindowSnapshot.OwnWindow] = []) async throws -> LauncherWindowSnapshot {
+        let task = Task.detached(priority: .userInitiated) { try await LauncherWindowSnapshot.capture(ownWindows: ownWindows) }
         return try await withTaskCancellationHandler { try await task.value } onCancel: { task.cancel() }
     }
 

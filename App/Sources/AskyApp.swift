@@ -156,6 +156,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         launcher = LauncherController(model: launcherModel)
         launcher.onOpenSettings = { [weak self] in self?.openSettings() }
         agentWindow = AgentWindowController(model: AgentModel(app: model), presentation: windowPresentation)
+        launcherModel.ownSearchWindows = { [weak self] in
+            guard let self else { return [] }
+            return [self.agentWindow.window, self.settingsWindow.window].compactMap { window in
+                guard let window else { return nil }
+                return LauncherWindowSnapshot.OwnWindow(
+                    window, application: "Asky",
+                    title: window.title.isEmpty ? L10n.text("Asky 设置") : window.title
+                ) { [presentation = self.windowPresentation] target in
+                    presentation.show(target, level: target.level)
+                }
+            }
+        }
         model.onModelAuthenticationStarted = { [weak self] in
             self?.agentWindow.prepareForAuthentication()
         }

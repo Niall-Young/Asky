@@ -93,7 +93,8 @@ brew install --cask niall-young/asky/asky
 | 文本片段（需启用插件） | 输入 `sn` 后按空格，`⌘N` 新建，`⌘E` 编辑，`⌘↵` 保存，`⌘K` 查看更多操作 |
 | AI 对话 | `⌃⇧A` |
 | 快速操作 | 选中文字后搜索操作名称或别名。跨应用需要辅助功能权限。macOS 26 及以上可用已安装的 Apple 翻译语言包在本机翻译，其余 AI 操作将选区和提示词发送给指定模型 |
-| 搜索窗口 / 应用菜单 | `⌃⇧W`（或输入 `sw`） / 输入 `menu`；窗口列表中 `⇧←` `⇧→` 跨屏移动 |
+| 搜索窗口 | `⌃⇧W` 或输入 `sw`，可搜到已打开的 Asky AI 和设置窗口，包括已最小化的窗口。按 `⇧←` `⇧→` 跨屏移动 |
+| 搜索应用菜单 | 输入 `menu` |
 | 多窗口场景（需启用窗口管理插件） | 在「设置 › 窗口管理 › 多窗口场景」查看和搜索场景，点击「从当前窗口创建」或「手动创建」新建场景 |
 | 快速预览 | 选中支持的文件或剪贴板项按 `⌃Space`，再按或按 `Esc` 关闭 |
 | 分类检索 / 文件夹浏览 | `app ` / `file ` / `ql ` / `sc ` · 选中文件夹按 `Tab` |
@@ -225,7 +226,8 @@ In **Settings › Advanced › Backup**, choose from 12 categories to export a s
 | Snippets (plugin enabled) | Type `sn` then Space. Use `⌘N` to create, `⌘E` to edit, `⌘↵` to save and `⌘K` for more actions |
 | AI Conversation | `⌃⇧A` |
 | Quick Actions | Select text and search for an action by name or alias. Cross-app use requires Accessibility access. On macOS 26 or later, installed Apple Translate languages support on-device translation. AI actions send the selection and prompt to the chosen model. |
-| Search Windows / App Menus | `⌃⇧W` (or `sw`) / `menu`; `⇧←` `⇧→` to move windows across displays |
+| Search Windows | Press `⌃⇧W` or type `sw` to find windows, including open Asky AI and Settings windows even when minimized. Use `⇧←` or `⇧→` to move windows across displays. |
+| Search App Menus | Type `menu` |
 | Window Rooms (Window Management enabled) | Open Settings › Window Management › Window Rooms to browse or search rooms. Choose From Open Windows or Create Manually to add one. |
 | Quick Preview | `⌃Space` on a supported file or clipboard item; press again or `Esc` to close |
 | Category Filters / Folder Browsing | `app ` / `file ` / `ql ` / `sc ` · `Tab` on a selected folder |

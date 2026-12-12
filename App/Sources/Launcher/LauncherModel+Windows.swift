@@ -66,6 +66,10 @@ struct WindowManagementLauncherDomain: LauncherDomainHandler {
             actions.append(LauncherAction(title: "最小化窗口", icon: "minus.rectangle",
                 shortcut: LauncherModel.minimizeWindowShortcut.label, kind: .minimizeWindow))
         }
+        if model.windowSnapshot?.isOwnWindow(result.target.identifier) == true {
+            actions.append(LauncherAction(title: "关闭窗口", icon: "xmark", shortcut: nil, kind: .closeWindow))
+            return actions
+        }
         actions.append(LauncherAction(title: "隐藏 App", icon: "eye.slash",
             shortcut: LauncherModel.hideWindowAppShortcut.label, kind: .hideWindowApplication))
         actions.append(LauncherAction(title: "关闭窗口", icon: "xmark", shortcut: nil, kind: .closeWindow))
@@ -194,7 +198,7 @@ extension LauncherModel {
             do { try await Task.sleep(for: delay) } catch { return }
             guard let self, self.filter == .windows else { return }
             do {
-                let snapshot = try await ToolService.launcherWindows()
+                let snapshot = try await ToolService.launcherWindows(ownWindows: self.ownSearchWindows())
                 guard !Task.isCancelled, self.filter == .windows else { return }
                 self.windowSnapshot = snapshot
                 self.direct = self.windowSearchResults(from: snapshot.entries, query: self.inputText)
@@ -240,7 +244,7 @@ extension LauncherModel {
         searchTask = Task { [weak self] in
             do {
                 guard let self else { return }
-                let snapshot = try await ToolService.launcherWindows()
+                let snapshot = try await ToolService.launcherWindows(ownWindows: self.ownSearchWindows())
                 guard !Task.isCancelled, revision == self.inputRevision,
                       self.filter == .windows, self.inputText == text else { return }
                 self.windowSnapshot = snapshot
@@ -410,6 +414,13 @@ extension LauncherModel {
 
     func performWindowSearchAction(_ action: LauncherAction, for result: SearchResult?) {
         guard let result, result.target.kind == "application-window", let snapshot = windowSnapshot else { return }
+        // App-level shortcuts bypass the menu. Never hide or terminate the launcher itself.
+        if snapshot.isOwnWindow(result.target.identifier) {
+            switch action.kind {
+            case .hideWindowApplication, .quitWindowApplication: return
+            default: break
+            }
+        }
         let tilingOptions = app.preferences.windowTilingOptions
         Task { @MainActor [weak self] in
             guard let self else { return }

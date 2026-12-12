@@ -44,6 +44,7 @@ final class LauncherModel {
     var systemActionStates: [SystemActionID: SystemActionState] = [:]
     var systemActionProbeTask: Task<Void, Never>?
 
+    @ObservationIgnored var ownSearchWindows: @MainActor () -> [LauncherWindowSnapshot.OwnWindow] = { [] }
     var windowSnapshot: LauncherWindowSnapshot?
     var windowTerminationObserver: NSObjectProtocol?
     var windowSpaceObserver: NSObjectProtocol?

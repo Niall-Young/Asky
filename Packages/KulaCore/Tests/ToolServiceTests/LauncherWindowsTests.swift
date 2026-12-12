@@ -1,3 +1,4 @@
+import AppKit
 import Testing
 import Contracts
 import ApplicationServices
@@ -51,5 +52,53 @@ struct LauncherWindowsTests {
         #expect(LauncherWindowSnapshot.results(from: entries, query: "EDITOR readme").count == 2)
         #expect(LauncherWindowSnapshot.results(from: entries, query: "文档").map(\.target.identifier) == ["browser-1"])
         #expect(LauncherWindowSnapshot.results(from: entries, query: "missing").isEmpty)
+    }
+}
+
+/// No ordering, activation or Dock animation. Only the state observed by the snapshot changes.
+@MainActor private final class SearchWindowFixture: NSWindow {
+    var shown = false
+    var minimized = false
+    override var isVisible: Bool { shown }
+    override var isMiniaturized: Bool { minimized }
+    override func close() { shown = false; minimized = false }
+    override func miniaturize(_ sender: Any?) { shown = false; minimized = true }
+}
+
+extension LauncherWindowsTests {
+    @Test @MainActor func ownWindowsMatchAndSwitchByIdentityWithoutReopeningClosedWindows() async throws {
+        _ = NSApplication.shared
+        func fixture() -> SearchWindowFixture {
+            SearchWindowFixture(contentRect: .zero, styleMask: [.miniaturizable], backing: .buffered, defer: true)
+        }
+        let ai = fixture(), settings = fixture(), prewarmed = fixture()
+        ai.shown = true
+        settings.minimized = true
+        var presented: NSWindow?
+        let snapshot = LauncherWindowSnapshot.ownSnapshot([
+            .init(ai, application: "Asky", title: "Asky AI") { presented = $0 },
+            .init(settings, application: "Asky", title: "通用 — Asky 设置") { presented = $0 },
+            .init(prewarmed, application: "Asky", title: "Hidden") { _ in Issue.record("Hidden window") }
+        ], rank: 2)
+        let rows = LauncherWindowSnapshot.results(from: snapshot.entries, query: "asky")
+        #expect(rows.count == 2)
+        #expect(snapshot.entries.allSatisfy { $0.appRank == 2 && $0.processIdentifier == getpid() })
+        let aiID = try #require(LauncherWindowSnapshot.results(from: snapshot.entries, query: "ai").first?.target.identifier)
+        let settingsID = try #require(LauncherWindowSnapshot.results(from: snapshot.entries, query: "Asky 设置").first?.target.identifier)
+        #expect(snapshot.isOwnWindow(aiID) && !snapshot.isMinimized(aiID))
+        #expect(snapshot.isMinimized(settingsID))
+        try await ToolService.activateLauncherWindow(settingsID, in: snapshot)
+        #expect(presented === settings)
+        let updated = try ToolService.minimizeLauncherWindow(aiID, in: snapshot)
+        #expect(updated.isMinimized(aiID) && ai.minimized)
+        try await ToolService.activateLauncherWindow(aiID, in: updated)
+        #expect(presented === ai)
+        try ToolService.closeLauncherWindow(settingsID, in: updated)
+        #expect(await ToolService.waitForLauncherWindowClosed(settingsID, in: updated))
+        await #expect(throws: WindowSearchError.unavailable) {
+            try await ToolService.activateLauncherWindow(settingsID, in: updated)
+        }
+        #expect(presented === ai)
+        #expect(!updated.removing(id: settingsID).isOwnWindow(settingsID))
     }
 }

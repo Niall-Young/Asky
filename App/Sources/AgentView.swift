@@ -75,7 +75,7 @@ final class AgentWindow: NSWindow {
 final class AgentWindowController {
     static let defaultIdleTeardownDelay: Duration = .seconds(60)
 
-    private var window: AgentWindow?
+    private(set) var window: AgentWindow?
     private var lastFrame: NSRect?
     private var closeObserver: NSObjectProtocol?
     private var idleTeardownTask: Task<Void, Never>?

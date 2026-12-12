@@ -221,6 +221,12 @@ final class WindowTilingController {
         forWindowID id: String,
         in snapshot: LauncherWindowSnapshot
     ) async throws {
+        if let window = try snapshot.ownWindow(id) {
+            try await snapshot.activate(id)
+            guard window.isVisible, window.isMovable else { throw WindowSearchError.unavailable }
+            let target = ResolvedTarget(key: .own(ObjectIdentifier(window)), surface: .own(window))
+            return try await execute(command, on: target, options: options)
+        }
         guard AXIsProcessTrusted() else { throw WindowSearchError.accessibility }
         try await snapshot.activate(id)
         let (app, window) = try snapshot.validatedTarget(id)
