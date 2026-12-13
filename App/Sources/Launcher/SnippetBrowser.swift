@@ -60,38 +60,34 @@ struct SnippetBrowser: View {
 
     private func row(_ snippet: Snippet, at index: Int) -> some View {
         let selected = model.selection == index
-        return HStack(spacing: 12) {
-            Text(snippet.name).font(.system(size: 14)).lineLimit(1)
-                .frame(maxWidth: .infinity, alignment: .leading)
-            if snippet.hasKeyword {
-                Text(snippet.normalizedKeyword).font(.system(size: 12))
-                    .foregroundStyle(ThemeColor.kTextSubtle).lineLimit(1).frame(maxWidth: 82, alignment: .trailing)
+        return Text(snippet.name)
+            .font(.system(size: 14))
+            .lineLimit(1)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, LauncherLayout.rowHorizontalPadding)
+            .frame(height: LauncherLayout.rowHeight)
+            .background(hoveredID == snippet.id ? AnyShapeStyle(ThemeColor.kInteractionHover) :
+                            selected ? AnyShapeStyle(ThemeColor.kBackgroundSelected) : AnyShapeStyle(.clear),
+                        in: RoundedRectangle(cornerRadius: LauncherLayout.rowCornerRadius))
+            .contentShape(Rectangle())
+            .onHover { inside in
+                if inside { hoveredID = snippet.id } else if hoveredID == snippet.id { hoveredID = nil }
             }
-        }
-        .padding(.horizontal, LauncherLayout.rowHorizontalPadding)
-        .frame(height: LauncherLayout.rowHeight)
-        .background(hoveredID == snippet.id ? AnyShapeStyle(ThemeColor.kInteractionHover) :
-                        selected ? AnyShapeStyle(ThemeColor.kBackgroundSelected) : AnyShapeStyle(.clear),
-                    in: RoundedRectangle(cornerRadius: LauncherLayout.rowCornerRadius))
-        .contentShape(Rectangle())
-        .onHover { inside in
-            if inside { hoveredID = snippet.id } else if hoveredID == snippet.id { hoveredID = nil }
-        }
-        .onTapGesture { model.selection = index }
-        .simultaneousGesture(TapGesture(count: 2).onEnded { model.selection = index; model.submit(.executeSelection) })
-        .contextMenu {
-            ForEach(SnippetOperation.allCases, id: \.self) { operation in
-                let action = operation.action
-                Button(role: action.isNegative ? .destructive : nil) {
-                    guard let position = model.snippetRows.firstIndex(where: { $0.id == snippet.id }) else { return }
-                    model.selection = position
-                    model.performSnippetOperation(operation)
-                } label: { Text(action.localizedTitle) }
+            .onTapGesture { model.selection = index }
+            .simultaneousGesture(TapGesture(count: 2).onEnded { model.selection = index; model.submit(.executeSelection) })
+            .contextMenu {
+                ForEach(SnippetOperation.allCases, id: \.self) { operation in
+                    let action = operation.action
+                    Button(role: action.isNegative ? .destructive : nil) {
+                        guard let position = model.snippetRows.firstIndex(where: { $0.id == snippet.id }) else { return }
+                        model.selection = position
+                        model.performSnippetOperation(operation)
+                    } label: { Text(action.localizedTitle) }
+                }
             }
-        }
-        .accessibilityElement(children: .combine)
-        .accessibilityAddTraits(selected ? [.isSelected, .isButton] : [.isButton])
-        .accessibilityAction { model.selection = index; model.submit(.executeSelection) }
+            .accessibilityElement(children: .combine)
+            .accessibilityAddTraits(selected ? [.isSelected, .isButton] : [.isButton])
+            .accessibilityAction { model.selection = index; model.submit(.executeSelection) }
     }
 
     private func detail(_ snippet: Snippet) -> some View {
