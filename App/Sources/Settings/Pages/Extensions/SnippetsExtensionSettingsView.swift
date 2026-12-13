@@ -182,6 +182,7 @@ struct SnippetsExtensionSettingsView: View {
                 .accessibilityIdentifier("snippet-delete-\(snippet.id)")
             }
         }
+        .commandLinkMenu(app, .snippet, snippet.id)
         .settingsHighlightTarget("snippet-\(snippet.id)", router: app.settingsRouter)
     }
 

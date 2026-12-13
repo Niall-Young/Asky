@@ -29,6 +29,13 @@ extension LauncherModel {
             if !event.isARepeat { performSnippetOperation(operation) }
             return true
         }
+        if matches(.copyCommandLink), let result = selectedActionResult, let url = commandLink(for: result)?.url {
+            if !event.isARepeat {
+                closeActionsMenu()
+                copyCommandLink(url)
+            }
+            return true
+        }
         if matches(.launcherMore) {
             if !event.isARepeat { toggleActionsMenu() }
             return true
@@ -151,6 +158,17 @@ extension LauncherModel {
 
     var secondaryActions: [LauncherAction] {
         guard let result = selectedActionResult, result.primaryAction != nil else { return [] }
+        var actions = secondaryActions(for: result)
+        if let url = commandLink(for: result)?.url {
+            let copy = LauncherAction(title: "复制深层链接", icon: "link",
+                                      shortcut: actionPreferences.shortcut(.copyCommandLink).label,
+                                      kind: .copyCommandLink(url), table: .localizable)
+            actions.insert(copy, at: actions.firstIndex(where: \.isNegative) ?? actions.endIndex)
+        }
+        return actions
+    }
+
+    private func secondaryActions(for result: SearchResult) -> [LauncherAction] {
         for handler in Self.domainHandlers {
             if let actions = handler.secondaryActions(for: result, in: self) {
                 return actions
@@ -241,6 +259,9 @@ extension LauncherModel {
             }
         }
         switch action.kind {
+        case .copyCommandLink(let url):
+            guard let result, commandLink(for: result)?.url == url else { return }
+            copyCommandLink(url)
         case .editCommand(let id):
             guard let result, builtInCommandIDs[result.id] == id else { return }
             onHide()

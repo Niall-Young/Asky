@@ -182,3 +182,46 @@ import Testing
         #expect(buffer.receive([u4]) == [u4])
     }
 }
+
+@Suite struct AskyCommandLinkTests {
+    @Test(arguments: AskyCommandLink.Kind.allCases)
+    func roundTrip(kind: AskyCommandLink.Kind) throws {
+        let id: String = switch kind {
+        case .plugin: "test_plugin/search"
+        case .windowRoom, .quicklink: UUID().uuidString
+        case .shortcut: "早安 & Coffee #1?"
+        default: "example-id"
+        }
+        let link = AskyCommandLink(kind, id)
+        let url = try #require(link.url)
+        #expect(AskyURLRoute.parse(url.absoluteString) == .success(.command(link)))
+        #expect(link.requiresConsent == (kind != .command && kind != .clipboardCommand))
+    }
+
+    @Test func parametersAndConsent() throws {
+        for kind in [AskyCommandLink.Kind.command, .quicklink, .plugin, .clipboardCommand] {
+            let id = kind == .plugin ? "my_plugin/search" : kind == .quicklink ? UUID().uuidString : "files"
+            let link = AskyCommandLink(kind, id, query: "Swift & 中文 + #1?x=2%")
+            let url = try #require(link.url)
+            #expect(url.absoluteString.contains("%2B"))
+            #expect(AskyURLRoute.parse(url.absoluteString) == .success(.command(link)))
+            #expect(link.requiresConsent)
+        }
+        #expect(AskyCommandLink(.command, "windowNextDisplay").requiresConsent)
+        #expect(AskyCommandLink(.command, "files", query: String(repeating: "x", count: 513)).url == nil)
+    }
+
+    @Test(arguments: [
+        "command/terminal", "command/quit", "command/exec", "command/files?send=true",
+        "command/files?q=a&Q=b", "command/files?q=a%0Ab", "command/files#x",
+        "command/files/extra", "plugin/a", "plugin/a/b/c", "plugin/a%2Fb", "plugin/../b",
+        "window-room/missing", "quicklink/123", "window-command/left-half?q=1",
+        "system-action/lock-screen?q=x", "snippet/%00", "shortcut/--help", "quick-action/"
+    ])
+    func rejectsInvalidCommandLinks(_ path: String) {
+        guard case .failure = AskyURLRoute.parse("asky://" + path) else {
+            Issue.record("Unexpected accepted command link: \(path)")
+            return
+        }
+    }
+}

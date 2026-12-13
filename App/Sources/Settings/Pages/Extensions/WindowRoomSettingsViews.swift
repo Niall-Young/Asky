@@ -71,6 +71,7 @@ struct WindowRoomsSubpage: View {
                             onEdit: { dialog = .editor(room) },
                             onDelete: { Task { await confirmDeleteRoom(room) } }
                         )
+                        .commandLinkMenu(app, .windowRoom, room.id.uuidString)
                         .settingsHighlightTarget("window-room-\(room.id.uuidString)", router: app.settingsRouter)
                     }
                 }

@@ -1,7 +1,9 @@
 import AppKit
 import Contracts
 import DirectActions
+import Router
 import Search
+import ToolService
 
 @main @MainActor
 enum QuicklinksRegression {
@@ -88,6 +90,10 @@ enum QuicklinksRegression {
         try require(model.quicklinkScope?.id == webLink.id, "keyword + space must enter quicklink scope")
         try require(model.results.count == 1, "quicklink scope must display live preview row")
         try require(model.results[0].subtitle.contains("C%2B%2B%20"), "live preview must percent-encode + as %2B")
+        let scopedLink = try requireURL(model.commandLink(for: model.results[0])?.url, "missing query link")
+        try require(AskyURLRoute.parse(scopedLink) == .success(.command(.init(.quicklink, webLink.id.uuidString,
+                                                                             query: model.quicklinkText))),
+                    "copy must include only typed input")
         model.submit(.executeSelection)
         try require(openedURLs.last?.absoluteString.contains("q=C%2B%2B%20") == true, "Return must open encoded web URL")
 
@@ -136,6 +142,7 @@ enum QuicklinksRegression {
 
         // 4f. Cmd+K secondary actions include Open, Copy expanded target, and Edit quicklink.
         let titles = model.secondaryActions.map(\.title)
+        try require(titles.contains("复制深层链接"), "Cmd+K must offer the stable quicklink URL")
         try require(titles.contains("打开"), "Cmd+K menu must include Open")
         try require(titles.contains("复制展开后的路径"), "Cmd+K menu must include Copy Expanded Path for local path")
         try require(titles.contains("编辑快速链接"), "Cmd+K menu must include Edit Quicklink")
@@ -146,6 +153,87 @@ enum QuicklinksRegression {
         try require(settingsOpened == 1 && reopened.settingsRouter.commandsTab == .quicklinks
                     && reopened.settingsRouter.pendingQuicklinkEditID == localLink.id,
                     "Edit Quicklink action must navigate Settings to the Quicklink editor")
+
+        // Resolve commands without presenting windows, running actions or writing to the system clipboard.
+        let dispatch = CommandLinkDispatcher(app: reopened, model: model, launcher: LauncherController(model: model),
+                                             clipboard: ClipboardController(app: reopened),
+                                             performWindowCommand: { _ in preconditionFailure("unexpected execution") })
+        for (id, _, _) in AppModel.searchCommands where !["bookmark", "tabs", "snippets"].contains(id) {
+            try require(await dispatch.resolve(.init(.command, id)) != nil, "missing search command " + id)
+        }
+        for preset in KeywordCommand.builtIn {
+            let enabled = !reopened.preferences.disabledBuiltInCommands.contains(preset.keyword)
+            let resolved = await dispatch.resolve(.init(.command, preset.keyword))
+            try require((resolved != nil) == enabled, "preset enablement mismatch " + preset.keyword)
+        }
+        reopened.preferences.disabledBuiltInCommands.removeAll()
+        for preset in KeywordCommand.builtIn {
+            try require(await dispatch.resolve(.init(.command, preset.keyword)) != nil, "missing enabled preset " + preset.keyword)
+        }
+        for id in ["quit", "terminal", "unknown"] {
+            try require(await dispatch.resolve(.init(.command, id)) == nil, "invalid command " + id)
+        }
+        for item in WindowTilingCatalog.all {
+            let row = SearchResult(source: .keyword, target: TargetRef(kind: "window-command", identifier: item.id.rawValue),
+                                   title: item.titleKey, actions: [.open], score: 100)
+            let link = try requireURL(model.commandLink(for: row)?.url, "missing window link")
+            try require(AskyURLRoute.parse(link) == .success(.command(.init(.windowCommand, item.id.rawValue))),
+                        "window command must round-trip")
+        }
+        for action in SystemActionCatalog.all {
+            let row = SearchResult(source: .keyword, target: TargetRef(kind: "system-action", identifier: action.id.rawValue),
+                                   title: action.titleKey, actions: [.open], score: 100)
+            let link = try requireURL(model.commandLink(for: row)?.url, "missing system link")
+            try require(AskyURLRoute.parse(link) == .success(.command(.init(.systemAction, action.id.rawValue))),
+                        "system command must round-trip")
+        }
+        reopened.preferences.commandKeywords["go"] = "web"
+        model.setFilter(.all, query: "web swift")
+        let presetRow = model.results.first.flatMap { model.commandLink(for: $0) }
+        try require(presetRow == .init(.command, "go", query: "swift"), "preset ID must survive keyword change")
+        reopened.preferences.disabledBuiltInCommands.insert("go")
+        reopened.preferences.disabledSearchCommands.insert("files")
+        try require(await dispatch.resolve(.init(.command, "go")) == nil, "disabled preset must not run")
+        try require(await dispatch.resolve(.init(.command, "files")) == nil, "disabled command must not run")
+        let suite = "Asky.link-test." + UUID().uuidString
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let grants = CommandLinkGrants(defaults: defaults)
+        let request = AskyCommandLink(.quicklink, webLink.id.uuidString, query: "C++ 中文")
+        let cancelled = try await dispatch.authorizedCommand(request, grants: grants) { _, url, _ in
+            precondition(url == scopedLink)
+            return .alertFirstButtonReturn
+        }
+        try require(cancelled == nil && grants.labels.isEmpty, "Cancel must not authorize anything")
+        let once = try await dispatch.authorizedCommand(request, grants: grants) { _, _, _ in .alertSecondButtonReturn }
+        try require(once != nil && grants.labels.isEmpty, "Run Once must not persist")
+        let allowed = try await dispatch.authorizedCommand(request, grants: grants) { _, _, _ in .alertThirdButtonReturn }
+        guard let allowed else { throw NSError(domain: "QuicklinksRegression", code: 3) }
+        let grant = allowed.key(for: scopedLink)
+        try require(CommandLinkGrants(defaults: defaults).labels[grant] == webLink.name, "grant should persist")
+        let repeated = try await dispatch.authorizedCommand(request, grants: grants) { _, _, _ in
+            preconditionFailure("same link should reuse consent")
+        }
+        try require(repeated != nil, "same link should remain authorized")
+        let other = AskyCommandLink(.quicklink, webLink.id.uuidString, query: "other")
+        let denied = try await dispatch.authorizedCommand(other, grants: grants) { _, _, _ in .alertFirstButtonReturn }
+        try require(denied == nil, "grant must bind exact input")
+        reopened.preferences.quicklinks[0].template = "https://example.org/{query}"
+        let changed = try await dispatch.authorizedCommand(request, grants: grants) { _, _, _ in .alertFirstButtonReturn }
+        try require(changed == nil, "edited templates must require fresh approval")
+        grants.revoke(grant)
+        try require(CommandLinkGrants(defaults: defaults).labels.isEmpty, "revoking should persist")
+        do {
+            _ = try await dispatch.authorizedCommand(request, grants: grants) { _, _, _ in
+                reopened.preferences.quicklinks[0].template = "https://example.com/{query}"
+                return .alertThirdButtonReturn
+            }
+            throw NSError(domain: "QuicklinksRegression", code: 4)
+        } catch CommandLinkDispatcher.Failure.unavailable {
+            try require(grants.labels.isEmpty, "a target changed during approval must not receive consent")
+        }
+        reopened.preferences.quicklinks[0].template = scopedLink.absoluteString
+        try require(await dispatch.resolve(.init(.quicklink, webLink.id.uuidString)) == nil, "prevent link recursion")
 
         await app.shutdown()
         await reopened.shutdown()

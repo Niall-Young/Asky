@@ -1125,3 +1125,13 @@
 "本机 AI" = "Local AI";
 "未安装" = "Not installed";
 "部分模型不可用，请重新选择" = "Some models are unavailable. Choose another model.";
+
+"复制深层链接" = "Copy Deep Link";
+"已允许的深层链接" = "Allowed Deep Links";
+"撤销授权" = "Revoke Access";
+"允许外部链接运行此指令？" = "Allow an external link to run this command?";
+"仅运行一次" = "Run Once";
+"始终允许" = "Always Allow";
+"指令不可用或已停用" = "Command unavailable or disabled";
+"始终允许后，任何应用或网页都能使用此链接" = "Always Allow lets any app or website use this exact link.";
+"捕获当前窗口为场景" = "Capture Current Windows as a Room";

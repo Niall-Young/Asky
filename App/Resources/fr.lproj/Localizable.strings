@@ -1125,3 +1125,13 @@
 "本机 AI" = "IA locale";
 "未安装" = "Non installé";
 "部分模型不可用，请重新选择" = "Certains modèles sont indisponibles. Choisissez-en un autre.";
+
+"复制深层链接" = "Copier le lien profond";
+"已允许的深层链接" = "Liens profonds autorisés";
+"撤销授权" = "Révoquer l’accès";
+"允许外部链接运行此指令？" = "Autoriser un lien externe à exécuter cette commande ?";
+"仅运行一次" = "Exécuter une fois";
+"始终允许" = "Toujours autoriser";
+"指令不可用或已停用" = "Commande indisponible ou désactivée";
+"始终允许后，任何应用或网页都能使用此链接" = "Si vous autorisez toujours ce lien, toute app ou tout site pourra l’utiliser.";
+"捕获当前窗口为场景" = "Enregistrer les fenêtres actuelles comme scène";

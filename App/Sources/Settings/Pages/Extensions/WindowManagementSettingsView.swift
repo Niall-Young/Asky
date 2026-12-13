@@ -263,6 +263,7 @@ struct WindowTilingCommandsSubpage: View {
                                     showsInLauncher: app.preferences.windowManagementShowInLauncher,
                                     aliasFocus: $focusedAlias
                                 )
+                                .commandLinkMenu(app, .windowCommand, command.id.rawValue)
                                 .settingsHighlightTarget("window-cmd-\(command.id.rawValue)", router: app.settingsRouter)
                             }
                         }

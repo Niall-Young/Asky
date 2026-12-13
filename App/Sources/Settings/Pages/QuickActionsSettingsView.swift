@@ -30,6 +30,7 @@ struct QuickActionsSettingsView: View {
                 Section(L10n.text("快速操作", table: .quickActions)) {
                     ForEach($app.preferences.quickActions.actions) { $item in
                         row($item)
+                            .commandLinkMenu(app, .quickAction, item.id)
                     }
                     HStack {
                         SettingsButton(L10n.text("添加快速操作", table: .quickActions), systemImage: "plus") {

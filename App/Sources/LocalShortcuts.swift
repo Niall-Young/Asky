@@ -9,6 +9,7 @@ enum LocalShortcutAction: String, CaseIterable, Identifiable {
     case quickInsert, quickCopy, quickRetry, quickCompare, quickEscape
     case previewSource, previewCopy, previewSave, previewOpen, previewExpand, previewMore
     case previewZoomIn, previewZoomOut, previewZoomReset
+    case copyCommandLink
     static let previewActions: [Self] = [
         .previewExpand, .previewMore, .previewSave, .previewOpen, .previewCopy, .previewSource,
         .previewZoomIn, .previewZoomOut, .previewZoomReset
@@ -30,6 +31,7 @@ enum LocalShortcutAction: String, CaseIterable, Identifiable {
         case .copyPath: "复制文件路径"
         case .copyFile: "复制文件"
         case .copyName: "复制文件名"
+        case .copyCommandLink: "复制深层链接"
         case .fileInfo: "展示文件信息"
         case .launcherPreview, .clipboardPreview: "快速预览"
         case .execute: "执行选中结果"
@@ -77,6 +79,7 @@ enum LocalShortcutAction: String, CaseIterable, Identifiable {
         case .copyPath: "launcher"
         case .copyFile: "launcher"
         case .copyName: "launcher"
+        case .copyCommandLink: "launcher"
         case .fileInfo: "launcher"
         case .launcherPreview: "launcher"
         case .execute: "launcher"
@@ -115,6 +118,7 @@ enum LocalShortcutAction: String, CaseIterable, Identifiable {
         case .copyPath: .init(code: 8, modifiers: 2304, label: "⌥⌘ C")
         case .copyFile, .quickCopy: .init(code: 8, modifiers: 256, label: "⌘ C")
         case .copyName: .init(code: 47, modifiers: 768, label: "⌘⇧ .")
+        case .copyCommandLink: .init(code: 8, modifiers: 768, label: "⇧⌘ C")
         case .fileInfo: .init(code: 34, modifiers: 256, label: "⌘ I")
         case .launcherPreview, .clipboardPreview: .init(code: 49, modifiers: 4096, label: "⌃ Space")
         case .execute, .quickInsert: .init(code: 36, modifiers: 0, label: "↵")

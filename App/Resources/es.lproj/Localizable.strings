@@ -1125,3 +1125,13 @@
 "本机 AI" = "IA local";
 "未安装" = "Sin instalar";
 "部分模型不可用，请重新选择" = "Algunos modelos no están disponibles. Elige otro.";
+
+"复制深层链接" = "Copiar enlace profundo";
+"已允许的深层链接" = "Enlaces profundos permitidos";
+"撤销授权" = "Revocar acceso";
+"允许外部链接运行此指令？" = "¿Permitir que un enlace externo ejecute este comando?";
+"仅运行一次" = "Ejecutar una vez";
+"始终允许" = "Permitir siempre";
+"指令不可用或已停用" = "Comando no disponible o desactivado";
+"始终允许后，任何应用或网页都能使用此链接" = "Si lo permites siempre, cualquier app o sitio web podrá usar este enlace exacto.";
+"捕获当前窗口为场景" = "Guardar las ventanas actuales como escena";

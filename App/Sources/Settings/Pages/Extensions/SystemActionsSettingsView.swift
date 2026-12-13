@@ -84,6 +84,7 @@ struct SystemActionsSettingsView: View {
                                     featureEnabled: enabled,
                                     aliasFocus: $focusedAlias
                                 )
+                                .commandLinkMenu(app, .systemAction, action.id.rawValue)
                                 .settingsHighlightTarget("sys-action-\(action.id.rawValue)", router: app.settingsRouter)
                             }
                         }

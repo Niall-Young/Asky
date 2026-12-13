@@ -88,6 +88,18 @@ struct GeneralSettingsView: View {
                     }
                     .settingsHighlightTarget("general-language", router: app.settingsRouter)
                 }
+
+                if !app.commandLinkGrants.labels.isEmpty {
+                    Section(L10n.text("已允许的深层链接")) {
+                        ForEach(app.commandLinkGrants.labels.keys.sorted(), id: \.self) { key in
+                            LabeledContent {
+                                SettingsButton(L10n.text("撤销授权")) { app.commandLinkGrants.revoke(key) }
+                            } label: {
+                                Text(app.commandLinkGrants.labels[key] ?? "").fileNameLineLimit(2)
+                            }
+                        }
+                    }
+                }
             }
         }
         .onAppear { refreshLoginStatus() }

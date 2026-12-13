@@ -1,6 +1,7 @@
 import AppKit
 import Contracts
 import DirectActions
+import Router
 import SwiftUI
 import Theme
 import ToolService
@@ -197,6 +198,7 @@ struct CommandsAndAliasesSettingsView: View {
                             Text(loc(item.1))
                         }
                     }
+                    .commandLinkMenu(app, .command, item.0)
                     .settingsHighlightTarget("command-\(item.0)", router: app.settingsRouter)
                 }
             } header: {
@@ -244,6 +246,7 @@ struct CommandsAndAliasesSettingsView: View {
                             Text(loc(command.name))
                         }
                     }
+                    .commandLinkMenu(app, .command, command.keyword)
                     .settingsHighlightTarget("command-\(command.keyword)", router: app.settingsRouter)
                 }
             } header: {
@@ -283,6 +286,7 @@ struct CommandsAndAliasesSettingsView: View {
                     }
                     .contentShape(Rectangle())
                     .onTapGesture(count: 2) { quicklinkEditor = QuicklinkDraft(item) }
+                    .commandLinkMenu(app, url: item.canOpenFromCommandLink ? AskyCommandLink(.quicklink, item.id.uuidString).url : nil)
                     .settingsHighlightTarget("quicklink-\(item.id.uuidString)", router: app.settingsRouter)
                 }
                 if !isSearching {
@@ -333,6 +337,7 @@ struct CommandsAndAliasesSettingsView: View {
                     }
                     .contentShape(Rectangle())
                     .onTapGesture(count: 2) { editor = AliasDraft(item) }
+                    .commandLinkMenu(app, url: item.kind == "shortcut" ? AskyCommandLink(.shortcut, item.target).url : nil)
                     .settingsHighlightTarget("alias-" + item.id.uuidString, router: app.settingsRouter)
                 }
                 if !isSearching {

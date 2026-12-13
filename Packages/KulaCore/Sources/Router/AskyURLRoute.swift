@@ -68,8 +68,8 @@ public enum AskyURLRouteError: Error, Sendable, Equatable {
 /// Strongly-typed, strictly validated external URL routes for the `asky://` URL scheme.
 ///
 /// Security boundary:
-/// - External URLs are untrusted input and may never trigger terminal commands, destructive
-///   actions, settings mutations, plugin execution, or automatic AI message submission.
+/// - Command links are requests only. The app resolves enabled catalog entries and checks
+///   consent before dispatch. There is no arbitrary shell, file, tool or AI submission route.
 /// - `.chat` intentionally exposes only prefill parameters (`prompt`, `startNewConversation`)
 ///   and never an auto-send flag.
 public enum AskyURLRoute: Sendable, Equatable {
@@ -79,6 +79,7 @@ public enum AskyURLRoute: Sendable, Equatable {
     case chat(prompt: String?, startNewConversation: Bool)
     case settings(tab: AskyURLSettingsTab?)
     case colorPicker
+    case command(AskyCommandLink)
 
     public static let scheme = "asky"
     public static let maxURLLength = 8192
@@ -141,6 +142,37 @@ public enum AskyURLRoute: Sendable, Equatable {
         let host = rawHost.lowercased()
         let pathSegments = components.path.split(separator: "/").map(String.init)
         let queryItems = components.queryItems ?? []
+
+        if let kind = AskyCommandLink.Kind(rawValue: host) {
+            guard components.fragment == nil,
+                  !components.percentEncodedPath.lowercased().contains("%2f"),
+                  pathSegments.count == (kind == .plugin ? 2 : 1),
+                  pathSegments.allSatisfy({ segment in
+                      segment != "." && segment != ".." && !segment.contains("\\")
+                          && !containsDisallowedControlCharacters(segment, allowMultiline: false)
+                          && !segment.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                  }) else { return .failure(.malformedURL) }
+            let id = pathSegments.joined(separator: "/")
+            switch kind {
+            case .windowRoom, .quicklink:
+                guard UUID(uuidString: id) != nil else { return .failure(.malformedURL) }
+            case .shortcut:
+                guard !id.hasPrefix("-") else { return .failure(.malformedURL) }
+            case .command:
+                guard !["terminal", "shell", "quit", "exec"].contains(id.lowercased()) else {
+                    return .failure(.unknownRoute(host))
+                }
+            default: break
+            }
+            guard queryItems.isEmpty || (
+                [.command, .clipboardCommand, .quicklink, .plugin].contains(kind)
+                    && queryItems.count == 1 && queryItems[0].name.lowercased() == "q"
+            ) else { return .failure(.invalidParameter(name: "q")) }
+            return validateTextParameter(named: "q", in: queryItems, maxLength: maxSearchQueryLength,
+                                         allowMultiline: false).map {
+                .command(AskyCommandLink(kind, id, query: $0))
+            }
+        }
 
         switch host {
         case "search":

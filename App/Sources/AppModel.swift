@@ -142,6 +142,7 @@ enum ModelSettings {
 
 @MainActor @Observable
 final class AppModel {
+    let commandLinkGrants = CommandLinkGrants()
     let store: LocalStore
     let tools: ToolService
     @ObservationIgnored var onSystemPluginsChange: (() -> Void)?

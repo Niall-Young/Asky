@@ -1,4 +1,5 @@
 import AppKit
+import Router
 import SwiftUI
 import Contracts
 import ToolService
@@ -170,6 +171,17 @@ struct PluginExtensionSettingsView: View {
                             if entries.isEmpty { Text(category.emptyTitle).foregroundStyle(ThemeColor.kTextSubtle) }
                             ForEach(entries) { entry in
                                 pluginRow(entry, category: category)
+                                    .contextMenu {
+                                        if let plugin = entry.installed, let commands = plugin.manifest.commands, !commands.isEmpty {
+                                            Menu(L10n.text("复制深层链接")) {
+                                                ForEach(commands, id: \.name) { command in
+                                                    if let url = AskyCommandLink(.plugin, plugin.id + "/" + command.name).url {
+                                                        Button(command.title) { app.copyCommandLink(url) }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
                             }
                             if !isSearching {
                                 HStack(spacing: 8) {

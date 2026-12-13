@@ -49,7 +49,7 @@ struct ShortcutsSettingsView: View {
                     }
 
                     Section(NSLocalizedString("启动器", comment: "")) {
-                        localRows([.askAI, .launcherMore, .windowPreviousDisplay, .windowNextDisplay])
+                        localRows([.askAI, .launcherMore, .copyCommandLink, .windowPreviousDisplay, .windowNextDisplay])
                     }
 
                     Section(NSLocalizedString("剪贴板历史", comment: "")) {
@@ -107,6 +107,7 @@ struct ShortcutsSettingsView: View {
                         .foregroundStyle(ThemeColor.kTextSubtlest)
                 }
             }
+            .commandLinkMenu(app, .command, "menuItems")
             .settingsHighlightTarget("hotkey-global-menuSearch", router: app.settingsRouter)
 
             if app.systemPlugins.installed(.windows) {
@@ -160,5 +161,15 @@ struct GlobalShortcutRow: View {
                 coordinator.resetGlobal(slot)
             }
         )
+        .commandLinkMenu(app, url: URL(string: "asky://" + linkHost))
+    }
+
+    private var linkHost: String {
+        switch slot {
+        case .launcher: "search"
+        case .windowSearch: "windows"
+        case .clipboard: "clipboard"
+        case .agent: "chat"
+        }
     }
 }

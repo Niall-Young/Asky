@@ -48,6 +48,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let termination = ApplicationTermination()
     private let dockVisibility = DockVisibilityController()
     private let windowPresentation = WindowPresentation()
+    private var handlingCommandLink = false
     private var pendingExternalURLs = AskyPendingURLBuffer()
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -1091,7 +1092,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     private func performExternalURLRoute(_ route: AskyURLRoute) {
+        guard !handlingCommandLink else { return }
         switch route {
+        case .command(let link):
+            handlingCommandLink = true
+            Task { @MainActor in
+                defer { handlingCommandLink = false }
+                let dispatcher = CommandLinkDispatcher(app: model, model: launcherModel, launcher: launcher,
+                                                       clipboard: clipboardWindow, performWindowCommand: handleWindowCommandHotKey)
+                await dispatcher.open(link)
+            }
+
         case .search(let query):
             clipboardWindow.hide()
             launcher.showSearch(query: query)

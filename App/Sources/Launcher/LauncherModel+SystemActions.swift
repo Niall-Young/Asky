@@ -150,12 +150,12 @@ extension LauncherModel {
         }
     }
 
-    func executeSystemAction(_ r: SearchResult) {
+    func executeSystemAction(_ r: SearchResult, fromLink: Bool = false) {
         guard app.systemPlugins.active(.systemActions),
               let action = SystemActionCatalog.action(rawValue: r.target.identifier),
               app.systemPlugins.actions?.actions[r.target.identifier] != nil,
               app.preferences.isSystemActionEnabled(action.id) else { return }
-        let currentState = systemActionStates[action.id]
+        let currentState = fromLink ? nil : systemActionStates[action.id]
         let frontPID = behindLauncherExternalPID
         let localizedTitle = L10n.text(action.titleKey, table: .systemActions)
         Task { @MainActor [weak self] in
@@ -191,7 +191,8 @@ extension LauncherModel {
                     self.systemActionStates[action.id] = execution.state
                     self.refreshSystemActionResultSubtitles()
                     self.publish()
-                    self.showToast(execution.feedbackMessage)
+                    if !fromLink { self.showToast(execution.feedbackMessage) }
+                    else { WindowRoomHUD.shared.show(execution.feedbackMessage, kind: .neutral) }
                 }
             } catch {
                 if let sysError = error as? SystemActionError, sysError.code == .unavailable, let self {
@@ -206,7 +207,8 @@ extension LauncherModel {
                     alert.addButton(withTitle: L10n.text("好"))
                     _ = await AppDialog.present(alert)
                 } else {
-                    self?.showToast(error.localizedDescription)
+                    if !fromLink { self?.showToast(error.localizedDescription) }
+                    else { WindowRoomHUD.shared.show(error.localizedDescription, kind: .neutral) }
                 }
             }
         }

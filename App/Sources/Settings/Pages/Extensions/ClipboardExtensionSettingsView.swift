@@ -69,6 +69,7 @@ struct ClipboardExtensionSettingsView: View {
                                 Text(NSLocalizedString(item.title, tableName: "Clipboard", comment: ""))
                             }
                         }
+                        .commandLinkMenu(app, .clipboardCommand, item.id)
                         .settingsHighlightTarget("clipboard-command-" + item.id, router: app.settingsRouter)
                     }
                 }

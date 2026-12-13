@@ -129,6 +129,19 @@ brew install --cask niall-young/asky/asky
 | `asky://chat` / `asky://chat?prompt=你好&new=1` | 打开 AI 对话并预填输入框（`new=1` 开启新对话，不自动发送） |
 | `asky://settings/<tab>` | 跳转到[设置页](Packages/KulaCore/Sources/Router/AskyURLRoute.swift)，例如 `apps`、`quicklinks`、`calculator`、`quickActions`、`sources`、`mcp` 或 `backup`。旧链接 `dataAndMCP` 仍可打开数据来源。 |
 | `asky://color-picker` | 启动屏幕取色 |
+| `asky://command/files?q=PDF` / `asky://command/go?q=Swift` | 进入文件搜索或内置网站指令，预填搜索词 |
+| `asky://clipboard-command/image?q=logo` | 在剪贴板图片中搜索 |
+| `asky://window-command/left-half` / `asky://window-room/<UUID>` | 将窗口移到左半屏或恢复窗口场景 |
+| `asky://system-action/lock-screen` | 执行已启用的系统动作 |
+| `asky://quicklink/<UUID>?q=Asky` / `asky://quick-action/<ID>` | 打开快速链接或对选中文本运行快速操作 |
+| `asky://snippet/<ID>` / `asky://shortcut/<名称>` | 展开文本片段或运行 Apple 快捷指令 |
+| `asky://plugin/<插件 ID>/<指令名>?q=swift` | 调用已启用且配置完成的插件指令，保留插件自身的确认流程 |
+
+在启动器选中指令，按 `⇧⌘C` 或从 `⌘K` 菜单选择「复制深层链接」。也可以在设置中右键点击对应指令。修改触发词后，链接仍然有效。Apple 快捷指令按名称匹配，改名后需要重新复制。
+
+支持输入的指令可用 `q` 传入最多 512 个字符。复制链接时会带上已输入的参数，分享前请检查内容。外部链接不能直接运行终端命令、退出 Asky 或自动发送聊天消息。
+
+新指令链接携带参数或会操作其他应用或系统时，Asky 会先询问。选择「始终允许」后，任何应用或网页都能调用这条指令及相同参数。在「设置 → 通用 → 已允许的深层链接」可撤销授权。授权不随配置备份。
 
 </details>
 
@@ -273,6 +286,19 @@ Invoke Asky from `open`, Apple Shortcuts, or external links:
 | `asky://chat` / `asky://chat?prompt=hello&new=1` | Open AI Chat with a prefilled prompt (`new=1` starts a new chat; never auto-sends) |
 | `asky://settings/<tab>` | Open a [settings page](Packages/KulaCore/Sources/Router/AskyURLRoute.swift), e.g. `apps`, `quicklinks`, `calculator`, `quickActions`, `sources`, `mcp` or `backup`. `dataAndMCP` still opens Data Sources. |
 | `asky://color-picker` | Launch the screen color picker |
+| `asky://command/files?q=PDF` / `asky://command/go?q=Swift` | Prefill file search or a built-in website command |
+| `asky://clipboard-command/image?q=logo` | Search clipboard images |
+| `asky://window-command/left-half` / `asky://window-room/<UUID>` | Tile a window or restore a window room |
+| `asky://system-action/lock-screen` | Run an enabled system action |
+| `asky://quicklink/<UUID>?q=Asky` / `asky://quick-action/<ID>` | Open a quicklink or run a quick action on selected text |
+| `asky://snippet/<ID>` / `asky://shortcut/<name>` | Expand a snippet or run an Apple Shortcut |
+| `asky://plugin/<plugin ID>/<command name>?q=swift` | Invoke a configured, enabled plugin command with its usual approval checks |
+
+Select a command in the launcher and press `⇧⌘C`, choose **Copy Deep Link** from the `⌘K` menu, or right-click the command in Settings. Changing a trigger keyword preserves the link. Apple Shortcuts use names, so copy a new link after renaming one.
+
+Commands with input accept up to 512 characters in `q`. Copied links include typed arguments, so check them before sharing. Links cannot directly run terminal commands, quit Asky, or send chat messages automatically.
+
+Asky asks before running new command links that carry input or act outside the app. **Always Allow** lets any app or website repeat that command with the same input. Revoke access in **Settings → General → Allowed Deep Links**. Grants stay out of configuration backups.
 
 </details>
 
