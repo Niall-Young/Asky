@@ -108,6 +108,11 @@ struct SnippetFormView: View {
     let model: LauncherModel
     @Bindable var form: SnippetForm
     @FocusState private var field: Int?
+    @State private var cachedLibrary: [Snippet] = []
+    @State private var hasLoadedLibrary = false
+    private var librarySnapshot: [Snippet] {
+        hasLoadedLibrary ? cachedLibrary : model.app.snippets
+    }
     private var title: String {
         form.isPrompt ? form.draft.name : L10n.text(form.original == nil ? "新建片段" : "编辑片段", table: .snippets)
     }
@@ -135,6 +140,10 @@ struct SnippetFormView: View {
             }
             .buttonStyle(LauncherActionButtonStyle())
             .padding(.horizontal, 14).padding(.bottom, 12)
+        }
+        .onAppear {
+            cachedLibrary = model.app.snippets
+            hasLoadedLibrary = true
         }
         .onChange(of: field) { _, next in if let next { form.focusIndex = next } }
         .onChange(of: form.focusIndex, initial: true) { _, index in
@@ -236,7 +245,7 @@ struct SnippetFormView: View {
     }
 
     private var preview: String {
-        let library = model.app.snippets
+        let library = librarySnapshot
         let context = model.app.snippetContext(form.draft, library: library, target: model.snippetPasteTarget)
         return SnippetRenderer.render(form.draft, allSnippets: library, context: context).text
     }
@@ -244,7 +253,7 @@ struct SnippetFormView: View {
     private var placeholderMenu: some View {
         var options = Self.tokens.map { ($0.token, L10n.text($0.label, table: .snippets)) }
         var keywords = Dictionary(uniqueKeysWithValues: Self.tokens.map { ($0.token, $0.token) })
-        for snippet in model.app.snippets where snippet.enabled && snippet.id != form.draft.id {
+        for snippet in librarySnapshot where snippet.enabled && snippet.id != form.draft.id {
             let token = "{snippet:\(snippet.name)}"
             options.append((token, snippet.name))
             keywords[token] = "\(token) \(snippet.normalizedKeyword) \(L10n.text("文本片段"))"

@@ -95,18 +95,6 @@ struct ChatForm: Equatable {
                 }
             }.joined(separator: ":")
         }
-        var dateTimePlaceholder: String {
-            "YYYY-MM-DD \(temporalPlaceholder)"
-        }
-        var dateTimeRangePlaceholder: String {
-            "YYYY-MM-DD \(temporalPlaceholder)\(ChatForm.rangeSeparator)\(temporalPlaceholder)"
-        }
-        var dateRangePlaceholder: String {
-            "YYYY-MM-DD\(ChatForm.rangeSeparator)YYYY-MM-DD"
-        }
-        var timeRangePlaceholder: String {
-            "\(temporalPlaceholder)\(ChatForm.rangeSeparator)\(temporalPlaceholder)"
-        }
         /// Strict `yyyy-MM-dd HH:mm` (or requested time components) validation for `datetime` fields.
         func dateTimeComponents(_ value: String) -> (date: Date, time: [Int])? {
             let parts = value.split(separator: " ", omittingEmptySubsequences: false)

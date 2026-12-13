@@ -42,7 +42,7 @@ final class ContentPreviewWindow: NSWindowController, NSWindowDelegate {
         return 10
     }
 
-    private let presentation = WindowPresentation()
+    private let presentation = WindowPresentation.shared
     private let chromeState = PreviewChromeState()
     private var zoomState: PreviewZoomState { chromeState.zoom }
     private let galleryState = PreviewGalleryState()
@@ -286,8 +286,7 @@ final class ContentPreviewWindow: NSWindowController, NSWindowDelegate {
         chromeState.showingHTMLSource = false
         galleryState.clear()
         restoredFrame = nil
-        zoomState.reset()
-        zoomState.isActive = false
+        zoomState.deactivateAll()
         window?.contentView = nil
         if let previousOwner {
             // Restore the existing field editor after AppKit has finished closing the preview.
@@ -434,7 +433,7 @@ final class ContentPreviewWindow: NSWindowController, NSWindowDelegate {
         case .previewMore: chromeState.toggleMenu(); return
         case .previewZoomIn: zoomState.zoomIn(); return
         case .previewZoomOut: zoomState.zoomOut(); return
-        case .previewZoomReset: zoomState.reset(); return
+        case .previewZoomReset: zoomState.reset()
         case .previewCopy: copyCurrentFileContent(); return
         case .previewSource: chromeState.showingHTMLSource.toggle()
         case .previewSave: saveCurrentFileCopy()
@@ -575,7 +574,32 @@ final class PreviewZoomState {
 
     var scale: CGFloat = 1.0
     var offset: CGSize = .zero
-    var isActive = false
+    private static let manualToken = UUID()
+    private var activeTokens: Set<UUID> = []
+
+    var isActive: Bool {
+        get { !activeTokens.isEmpty }
+        set {
+            if newValue {
+                activeTokens.insert(Self.manualToken)
+            } else {
+                activeTokens.removeAll()
+            }
+        }
+    }
+
+    func activate(_ token: UUID) {
+        activeTokens.insert(token)
+    }
+
+    func deactivate(_ token: UUID) {
+        activeTokens.remove(token)
+    }
+
+    func deactivateAll() {
+        activeTokens.removeAll()
+        reset()
+    }
 
     var percentage: String { "\(Int((scale * 100).rounded()))%" }
 
@@ -1021,6 +1045,7 @@ private struct PreviewImage: View {
     let label: String
     let zoomState: PreviewZoomState
 
+    @State private var activeToken = UUID()
     @State private var pinchScale: CGFloat = 1.0
     @State private var dragTranslation: CGSize = .zero
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -1096,8 +1121,8 @@ private struct PreviewImage: View {
                     }
                 }
         }
-        .onAppear { zoomState.isActive = true }
-        .onDisappear { zoomState.isActive = false }
+        .onAppear { zoomState.activate(activeToken) }
+        .onDisappear { zoomState.deactivate(activeToken) }
     }
 }
 
@@ -1283,22 +1308,47 @@ private struct PreviewWrappedText: NSViewRepresentable {
 /// bottom gap with its horizontal gap without replacing the playback controls.
 private final class AlignedPlayerView: AVPlayerView {
     private var controlsBottom: NSLayoutConstraint?
-    private var controlsLayoutObserver: CFRunLoopObserver?
+    nonisolated(unsafe) private var controlsLayoutObserver: CFRunLoopObserver?
 
-    override func viewDidMoveToWindow() {
-        super.viewDidMoveToWindow()
-        if let controlsLayoutObserver { CFRunLoopObserverInvalidate(controlsLayoutObserver) }
-        controlsLayoutObserver = nil
-        guard window != nil else { return }
+    deinit {
+        if let controlsLayoutObserver {
+            CFRunLoopObserverInvalidate(controlsLayoutObserver)
+        }
+    }
+
+    private func stopControlsObserver() {
+        if let controlsLayoutObserver {
+            CFRunLoopObserverInvalidate(controlsLayoutObserver)
+            self.controlsLayoutObserver = nil
+        }
+    }
+
+    private func armControlsObserverIfNeeded() {
+        guard window != nil, controlsLayoutObserver == nil else { return }
         guard #available(macOS 26.0, *), !SurfaceCompatibility.useLegacyMaterial else { return }
         // AVKit creates its pane asynchronously. Resolve its position at the
-        // end of the event cycle, before the window server receives the frame.
+        // end of the event cycle, then disarm the observer once aligned so idle
+        // main-runloop turns never traverse the view tree.
         let observer = CFRunLoopObserverCreateWithHandler(nil,
             CFRunLoopActivity.beforeWaiting.rawValue, true, 0) { [weak self] _, _ in
-                MainActor.assumeIsolated { self?.alignFloatingControls() }
+                MainActor.assumeIsolated {
+                    guard let self else { return }
+                    if self.alignFloatingControls() {
+                        self.stopControlsObserver()
+                    }
+                }
             }
         controlsLayoutObserver = observer
         CFRunLoopAddObserver(CFRunLoopGetMain(), observer, .commonModes)
+    }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        stopControlsObserver()
+        guard window != nil else { return }
+        if !alignFloatingControls() {
+            armControlsObserverIfNeeded()
+        }
     }
 
     override func layout() {
@@ -1306,19 +1356,22 @@ private final class AlignedPlayerView: AVPlayerView {
         // AVKit lays out the floating pane below this view in its hierarchy.
         // Resolve that layout before locating and positioning its glass surface.
         subviews.forEach { $0.layoutSubtreeIfNeeded() }
-        alignFloatingControls()
+        if !alignFloatingControls() {
+            armControlsObserverIfNeeded()
+        }
     }
 
-    private func alignFloatingControls() {
+    @discardableResult
+    private func alignFloatingControls() -> Bool {
         guard controlsStyle == .floating,
-              let glass = glassSurface(in: self) else { return }
+              let glass = glassSurface(in: self) else { return false }
         var controls: NSView = glass
         while let parent = controls.superview, parent !== self,
               abs(parent.bounds.height - controls.frame.height) < 0.5 {
             controls = parent
         }
         guard let container = controls.superview, container !== self,
-              controls.bounds.height > 0, controls.bounds.height < container.bounds.height else { return }
+              controls.bounds.height > 0, controls.bounds.height < container.bounds.height else { return false }
         let frame = convert(controls.bounds, from: controls)
         let inset = max(8, (bounds.width - frame.width) / 2)
         if controlsBottom?.firstItem as? NSView !== controls {
@@ -1337,6 +1390,7 @@ private final class AlignedPlayerView: AVPlayerView {
             context.allowsImplicitAnimation = false
             container.layoutSubtreeIfNeeded()
         }
+        return true
     }
 
     private func glassSurface(in view: NSView) -> NSView? {

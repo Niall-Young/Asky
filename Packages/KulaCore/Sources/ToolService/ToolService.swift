@@ -212,9 +212,41 @@ public actor ToolService {
             let out = try await withTimeout(adapter.executionTimeout ?? timeout) {
                 try await adapter.execute(request.arguments, requestID: request.requestID, origin: request.origin)
             }
-            return ExecutionResult(requestID: request.requestID, status: .completed, targets: out.targets, output: out.output)
+            let result = ExecutionResult(requestID: request.requestID, status: .completed, targets: out.targets, output: out.output)
+            if request.tool == "web_search" || request.tool == "web_read_page" {
+                ChatLinkService.shared.seed(fromTool: request.tool, output: out.output)
+                if let compactOutput = Self.compactWebPreviewOutput(tool: request.tool, output: out.output) {
+                    let storedResult = ExecutionResult(requestID: request.requestID, status: .completed, output: compactOutput)
+                    persist(request, status: .completed, result: storedResult)
+                }
+            }
+            return result
         } catch {
             return failure(request, error)
+        }
+    }
+
+    private static func compactWebPreviewOutput(tool: String, output: JSONValue?) -> JSONValue? {
+        guard let output else { return nil }
+        switch tool {
+        case "web_search":
+            let rows = (output["results"]?.arrayValue ?? []).compactMap { row -> JSONValue? in
+                guard let url = row["url"]?.stringValue, !url.isEmpty else { return nil }
+                var item: [String: JSONValue] = ["url": .string(url)]
+                if let title = row["title"]?.stringValue { item["title"] = .string(title) }
+                if let siteName = row["siteName"]?.stringValue { item["siteName"] = .string(siteName) }
+                if let publishedAt = row["publishedAt"]?.stringValue { item["publishedAt"] = .string(publishedAt) }
+                return .object(item)
+            }
+            guard !rows.isEmpty else { return nil }
+            return .object(["results": .array(rows)])
+        case "web_read_page":
+            guard let url = output["url"]?.stringValue, !url.isEmpty else { return nil }
+            var item: [String: JSONValue] = ["url": .string(url)]
+            if let title = output["title"]?.stringValue { item["title"] = .string(title) }
+            return .object(item)
+        default:
+            return nil
         }
     }
 
@@ -320,14 +352,23 @@ public actor ToolService {
         return result
     }
 
-    private static let seededWebPreviewConversations = OSAllocatedUnfairLock(initialState: Set<String>())
+    private static let maxSeededConversationCache = 512
+    private static let seededWebPreviewConversations = OSAllocatedUnfairLock(initialState: (seen: Set<String>(), order: [String]()))
 
     /// Hydrate ChatLinkService from saved web_search / web_read_page results for the opened conversations.
     public static func seedChatLinkPreviews(conversationIDs: [String], in store: LocalStore, into service: ChatLinkService = .shared) {
         let pending: [String]
         if service === ChatLinkService.shared {
-            pending = seededWebPreviewConversations.withLock { seen in
-                let fresh = conversationIDs.filter { !$0.isEmpty && seen.insert($0).inserted }
+            pending = seededWebPreviewConversations.withLock { state in
+                var fresh: [String] = []
+                for id in conversationIDs where !id.isEmpty && state.seen.insert(id).inserted {
+                    state.order.append(id)
+                    fresh.append(id)
+                }
+                while state.order.count > maxSeededConversationCache {
+                    let evicted = state.order.removeFirst()
+                    state.seen.remove(evicted)
+                }
                 return fresh
             }
         } else {

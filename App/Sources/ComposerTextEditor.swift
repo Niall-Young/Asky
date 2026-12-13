@@ -143,13 +143,17 @@ private final class ComposerTextView: NSTextView {
     var focusChanged: (Bool) -> Void = { _ in }
     var placeholderColor: NSColor = .placeholderTextColor {
         didSet {
-            if (textStorage?.length ?? 0) == 0 { needsDisplay = true }
+            if placeholderColor != oldValue {
+                placeholderLayoutCache = nil
+                if (textStorage?.length ?? 0) == 0 { needsDisplay = true }
+            }
         }
     }
     var baseTextColor: NSColor = .labelColor
     var listMarkerColor: NSColor = .secondaryLabelColor
     var linkTextColor: NSColor = .linkColor
     private var cachedListParagraphStyles: [Int: NSParagraphStyle] = [:]
+    private var placeholderLayoutCache: (storage: NSTextStorage, layout: NSLayoutManager, container: NSTextContainer, text: String)?
     private var composerLayoutManager: ComposerLayoutManager? { layoutManager as? ComposerLayoutManager }
 
     static let lineHeight: CGFloat = 22
@@ -503,15 +507,32 @@ private final class ComposerTextView: NSTextView {
     override func draw(_ dirtyRect: NSRect) {
         super.draw(dirtyRect)
         guard (textStorage?.length ?? 0) == 0, !hasMarkedText(), let textContainer else { return }
-        let storage = NSTextStorage(string: NSLocalizedString("输入你的任务", comment: ""), attributes: [
-            .font: Self.bodyFont, .foregroundColor: placeholderColor, .paragraphStyle: Self.bodyParagraphStyle
-        ])
-        let layout = NSLayoutManager()
-        layout.delegate = lineLayoutDelegate
-        let container = NSTextContainer(containerSize: textContainer.containerSize)
-        container.lineFragmentPadding = textContainer.lineFragmentPadding
-        storage.addLayoutManager(layout)
-        layout.addTextContainer(container)
+        let placeholderText = NSLocalizedString("输入你的任务", comment: "")
+        let layout: NSLayoutManager
+        let container: NSTextContainer
+        if let cached = placeholderLayoutCache, cached.text == placeholderText {
+            layout = cached.layout
+            container = cached.container
+            if container.containerSize != textContainer.containerSize {
+                container.containerSize = textContainer.containerSize
+            }
+            if container.lineFragmentPadding != textContainer.lineFragmentPadding {
+                container.lineFragmentPadding = textContainer.lineFragmentPadding
+            }
+        } else {
+            let storage = NSTextStorage(string: placeholderText, attributes: [
+                .font: Self.bodyFont, .foregroundColor: placeholderColor, .paragraphStyle: Self.bodyParagraphStyle
+            ])
+            let newLayout = NSLayoutManager()
+            newLayout.delegate = lineLayoutDelegate
+            let newContainer = NSTextContainer(containerSize: textContainer.containerSize)
+            newContainer.lineFragmentPadding = textContainer.lineFragmentPadding
+            storage.addLayoutManager(newLayout)
+            newLayout.addTextContainer(newContainer)
+            placeholderLayoutCache = (storage, newLayout, newContainer, placeholderText)
+            layout = newLayout
+            container = newContainer
+        }
         let glyphs = layout.glyphRange(for: container)
         layout.drawGlyphs(forGlyphRange: glyphs, at: textContainerOrigin)
     }

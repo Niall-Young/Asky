@@ -186,13 +186,16 @@ public enum ClipboardAccess {
     }
 
     public static func cleanExpiredDragFiles(now: Date) {
-        let directory = FileManager.default.temporaryDirectory.appending(path: "AskyDrag")
         let keys: Set<URLResourceKey> = [.contentModificationDateKey, .isRegularFileKey]
-        guard let urls = try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: Array(keys)) else { return }
-        for url in urls where url.pathExtension == "png" {
-            if let values = try? url.resourceValues(forKeys: keys), values.isRegularFile == true,
-               let date = values.contentModificationDate, now.timeIntervalSince(date) > 86400 {
-                try? FileManager.default.removeItem(at: url)
+        for folder in ["AskyDrag", "AskyPreview"] {
+            let directory = FileManager.default.temporaryDirectory.appending(path: folder)
+            guard let urls = try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: Array(keys)) else { continue }
+            for url in urls {
+                if folder == "AskyDrag", url.pathExtension != "png" { continue }
+                if let values = try? url.resourceValues(forKeys: keys), values.isRegularFile == true,
+                   let date = values.contentModificationDate, now.timeIntervalSince(date) > 86400 {
+                    try? FileManager.default.removeItem(at: url)
+                }
             }
         }
     }
@@ -534,7 +537,12 @@ public enum ClipboardAccess {
             pasteboard.clearContents()
             return markRestored(item, on: pasteboard, success: pasteboard.setString(text, forType: .string))
         }
-        guard let path = item.filePath, let image = NSImage(contentsOfFile: path), let data = image.tiffRepresentation else { return false }
+        guard let path = item.filePath else { return false }
+        if let raw = FileManager.default.contents(atPath: path), raw.starts(with: [0x89, 0x50, 0x4E, 0x47]) {
+            pasteboard.clearContents()
+            return markRestored(item, on: pasteboard, success: pasteboard.setData(raw, forType: .png))
+        }
+        guard let image = NSImage(contentsOfFile: path), let data = image.tiffRepresentation else { return false }
         pasteboard.clearContents()
         return markRestored(item, on: pasteboard, success: pasteboard.setData(data, forType: .tiff))
     }

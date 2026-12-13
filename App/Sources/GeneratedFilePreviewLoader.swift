@@ -72,14 +72,21 @@ final class GeneratedFilePreviewCache {
 
     private init() {}
 
+    func purge() {
+        entries.removeAll()
+        order.removeAll()
+    }
+
     func cachedPreview(for url: URL) -> GeneratedFilePreviewContent? {
-        guard let key = Self.cacheKey(for: url) else { return nil }
-        return entries[key]
+        guard let key = Self.cacheKey(for: url), let hit = entries[key] else { return nil }
+        touch(key)
+        return hit
     }
 
     func loadPreview(for url: URL, fileExtension: String) async -> GeneratedFilePreviewContent {
         guard let key = Self.cacheKey(for: url) else { return .none }
         if let hit = entries[key] {
+            touch(key)
             return hit
         }
         if let existing = inFlight[key] {
@@ -89,19 +96,27 @@ final class GeneratedFilePreviewCache {
         let ext = fileExtension.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         let task = Task<GeneratedFilePreviewContent, Never> { @MainActor in
             let content = await self.buildPreview(for: url, ext: ext)
+            self.inFlight.removeValue(forKey: key)
+            if content.hasVisualStage {
+                self.store(content, for: key)
+            }
             return content
         }
         inFlight[key] = task
-        let result = await task.value
-        inFlight.removeValue(forKey: key)
-        if !Task.isCancelled {
-            store(result, for: key)
+        return await task.value
+    }
+
+    private func touch(_ key: CacheKey) {
+        if order.last != key, let idx = order.firstIndex(of: key) {
+            order.remove(at: idx)
+            order.append(key)
         }
-        return result
     }
 
     private func store(_ content: GeneratedFilePreviewContent, for key: CacheKey) {
-        if entries[key] == nil {
+        if entries[key] != nil {
+            touch(key)
+        } else {
             order.append(key)
         }
         entries[key] = content
@@ -151,9 +166,12 @@ final class GeneratedFilePreviewCache {
             return image.map { .pdfPage($0) } ?? .none
         }
 
-        // 4. DOCX / RTF: extract clean opening text so preview adapts natively to Light and Dark surfaces.
+        // 4. DOCX / RTF: extract clean opening text off the main thread so preview adapts natively to Light and Dark surfaces.
         if ext == "docx" || ext == "rtf" {
-            if let excerpt = Self.loadRichDocumentExcerpt(url: url) {
+            let excerpt = await Task.detached(priority: .utility) {
+                Self.loadRichDocumentExcerpt(url: url)
+            }.value
+            if let excerpt {
                 return .richText(excerpt)
             }
             return .none
@@ -432,7 +450,7 @@ final class GeneratedFilePreviewCache {
 
     // MARK: - DOCX / RTF Excerpt
 
-    private static func loadRichDocumentExcerpt(url: URL) -> String? {
+    private nonisolated static func loadRichDocumentExcerpt(url: URL) -> String? {
         guard let loaded = try? NSAttributedString(url: url, options: [:], documentAttributes: nil) else {
             return nil
         }

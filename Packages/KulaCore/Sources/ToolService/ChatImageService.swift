@@ -31,6 +31,11 @@ public actor ChatImageService {
         var order: [URL] = []
     }
 
+    private struct ImageFlight {
+        let task: Task<CachedImage, Error>
+        var waiters: [UUID: CheckedContinuation<CachedImage, Error>]
+    }
+
     public static let shared = ChatImageService()
     private let session: URLSession
     private let policy: PublicFetchPolicy
@@ -38,6 +43,7 @@ public actor ChatImageService {
     private var cache: [URL: CachedImage] = [:]
     private var order: [URL] = []
     private var cacheBytes = 0
+    private var inFlight: [URL: ImageFlight] = [:]
     private let dimensionSnapshot = OSAllocatedUnfairLock(initialState: DimensionSnapshot())
     private let dimensionCacheLimit: Int
     private static let downloadLimit = 10 * 1024 * 1024
@@ -175,6 +181,7 @@ public actor ChatImageService {
     }
 
     private func loadCachedImage(from url: URL) async throws -> CachedImage {
+        try Task.checkCancellation()
         guard Self.supports(url) else { throw URLError(.unsupportedURL) }
         if let existing = cache[url] {
             if order.last != url, let idx = order.firstIndex(of: url) {
@@ -184,15 +191,60 @@ public actor ChatImageService {
             recordDimensionOutcome(for: url, cached: existing)
             return existing
         }
-        let data = try await remoteData(from: url)
-        let decoded = try Self.thumbnailWithDimensions(data)
-        // Another suspended request may have populated this URL in the meantime.
-        if let existing = cache[url] {
-            recordDimensionOutcome(for: url, cached: existing)
-            return existing
+        let waiterID = UUID()
+        return try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<CachedImage, Error>) in
+                if Task.isCancelled {
+                    continuation.resume(throwing: CancellationError())
+                    return
+                }
+                if inFlight[url] != nil {
+                    inFlight[url]?.waiters[waiterID] = continuation
+                    return
+                }
+                let task = Task<CachedImage, Error> {
+                    let data = try await self.remoteData(from: url)
+                    return try Self.thumbnailWithDimensions(data)
+                }
+                inFlight[url] = ImageFlight(task: task, waiters: [waiterID: continuation])
+                Task {
+                    let outcome: Result<CachedImage, Error>
+                    do { outcome = .success(try await task.value) }
+                    catch { outcome = .failure(error) }
+                    self.finishImageFlight(for: url, outcome: outcome)
+                }
+            }
+        } onCancel: {
+            Task { await self.cancelImageWaiter(for: url, waiterID: waiterID) }
         }
-        storeCachedImage(decoded, for: url)
-        return decoded
+    }
+
+    private func cancelImageWaiter(for url: URL, waiterID: UUID) {
+        guard let continuation = inFlight[url]?.waiters.removeValue(forKey: waiterID) else { return }
+        continuation.resume(throwing: CancellationError())
+        if inFlight[url]?.waiters.isEmpty == true {
+            inFlight.removeValue(forKey: url)?.task.cancel()
+        }
+    }
+
+    private func finishImageFlight(for url: URL, outcome: Result<CachedImage, Error>) {
+        guard let flight = inFlight.removeValue(forKey: url) else { return }
+        let resolved: Result<CachedImage, Error>
+        switch outcome {
+        case .success(let decoded):
+            if let existing = cache[url] {
+                recordDimensionOutcome(for: url, cached: existing)
+                resolved = .success(existing)
+            } else {
+                storeCachedImage(decoded, for: url)
+                resolved = .success(decoded)
+            }
+        case .failure(let error):
+            resolved = .failure(error)
+        }
+        for continuation in flight.waiters.values {
+            continuation.resume(with: resolved)
+        }
     }
 
     /// Verify every selected illustration before publication and warm the UI's thumbnail cache.

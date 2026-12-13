@@ -103,16 +103,6 @@ enum ClipboardHistoryAction {
         }
     }
 
-    var icon: String {
-        switch self {
-        case .preview: "eye"
-        case .copy: "doc.on.clipboard"
-        case .pasteKeepingOpen: "cursor_3"
-        case .delete: "trash"
-        case .clearAll: "trash"
-        }
-    }
-
     var shortcut: LocalShortcutAction? {
         switch self {
         case .preview: .clipboardPreview

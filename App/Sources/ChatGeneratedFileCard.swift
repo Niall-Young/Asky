@@ -5,37 +5,6 @@ import SwiftUI
 import Theme
 import ToolService
 
-/// File card stack rendered below assistant replies when AI generates files.
-struct ChatGeneratedFileCardStack: View {
-    let files: [GeneratedFileCard]
-    var grouping: ChatBubbleGrouping = .solo
-    var onPreview: (GeneratedFileCard) -> Void
-    var onSave: (GeneratedFileCard) -> Void
-    var onCopy: (GeneratedFileCard) -> Void
-    var onOpenExternal: (GeneratedFileCard) -> Void
-    var onRevealInFinder: (GeneratedFileCard) -> Void
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            ForEach(Array(files.enumerated()), id: \.element.id) { index, file in
-                let cardGrouping = ChatBubbleGrouping(
-                    connectsAbove: index == 0 ? grouping.connectsAbove : true,
-                    connectsBelow: index == files.count - 1 ? grouping.connectsBelow : true
-                )
-                ChatGeneratedFileCard(
-                    card: file,
-                    grouping: cardGrouping,
-                    onPreview: { onPreview(file) },
-                    onSave: { onSave(file) },
-                    onCopy: { onCopy(file) },
-                    onOpenExternal: { onOpenExternal(file) },
-                    onRevealInFinder: { onRevealInFinder(file) }
-                )
-            }
-        }
-    }
-}
-
 /// Native file card matching Figma `169:179` (360 × 254 pt):
 /// - Single-row header with filename (14/400) + file size (14/400) and 1 pt bottom divider.
 /// - 120 pt rounded-12 preview stage whose bottom melts seamlessly into the card surface.
@@ -68,17 +37,17 @@ struct ChatGeneratedFileCard: View {
     private static let previewCornerRadius: CGFloat = 12
 
     private var fileURL: URL { URL(filePath: card.path) }
-    private var fileExists: Bool { FileManager.default.fileExists(atPath: card.path) }
-    private var canCopyText: Bool { fileExists && GeneratedFileService.canCopyTextContent(of: fileURL) }
 
-    private var sizeLine: String {
-        guard fileExists else {
+    private func sizeLine(exists: Bool) -> String {
+        guard exists else {
             return NSLocalizedString("文件已移除", comment: "")
         }
         return ByteCountFormatter.string(fromByteCount: Int64(card.byteSize), countStyle: .file)
     }
 
     var body: some View {
+        let exists = FileManager.default.fileExists(atPath: card.path)
+        let currentSizeLine = sizeLine(exists: exists)
         let bubbleShape = UnevenRoundedRectangle(
             cornerRadii: grouping.cornerRadii(
                 for: .leading,
@@ -89,9 +58,9 @@ struct ChatGeneratedFileCard: View {
         )
 
         VStack(alignment: .leading, spacing: 0) {
-            headerSection
+            headerSection(exists: exists, sizeLine: currentSizeLine)
 
-            if fileExists {
+            if exists {
                 Rectangle()
                     .fill(SolidWindowPalette.separator(scheme))
                     .frame(height: 1)
@@ -120,26 +89,26 @@ struct ChatGeneratedFileCard: View {
         }
         .clipShape(bubbleShape)
         .contentShape(bubbleShape)
-        .pointingHandCursor(enabled: fileExists)
+        .pointingHandCursor(enabled: exists)
         .onTapGesture {
-            if fileExists { onPreview() }
+            if FileManager.default.fileExists(atPath: card.path) { onPreview() }
         }
         .onDrag {
             GeneratedFileService.dragItemProvider(for: fileURL, fileName: card.fileName)
         }
         .contextMenu {
-            if fileExists {
+            if exists {
                 Button(NSLocalizedString("打开", comment: ""), action: onOpenExternal)
                 Button(NSLocalizedString("预览", comment: ""), action: onPreview)
                 Button(NSLocalizedString("另存为", comment: ""), action: onSave)
                 Button(NSLocalizedString("访达中显示", comment: ""), action: onRevealInFinder)
-                if canCopyText {
+                if GeneratedFileService.canCopyTextContent(of: fileURL) {
                     Divider()
                     Button(NSLocalizedString("复制内容", comment: ""), action: onCopy)
                 }
             }
             if onReply != nil || onShare != nil {
-                if fileExists {
+                if exists {
                     Divider()
                 }
                 if let onReply {
@@ -151,10 +120,10 @@ struct ChatGeneratedFileCard: View {
             }
         }
         .accessibilityElement(children: .contain)
-        .accessibilityLabel("\(card.fileName), \(sizeLine)")
+        .accessibilityLabel("\(card.fileName), \(currentSizeLine)")
         .accessibilityIdentifier("generated-file-card-" + card.id)
         .task(id: card.path) {
-            guard fileExists else {
+            guard FileManager.default.fileExists(atPath: card.path) else {
                 preview = nil
                 return
             }
@@ -175,11 +144,11 @@ struct ChatGeneratedFileCard: View {
 
     // MARK: - Header (`169:180`)
 
-    private var headerSection: some View {
+    private func headerSection(exists: Bool, sizeLine: String) -> some View {
         HStack(alignment: .center, spacing: 20) {
             Text(card.fileName)
                 .font(.system(size: 14, weight: .regular))
-                .foregroundStyle(fileExists ? ThemeColor.kText.color(for: scheme) : ThemeColor.kTextSubtle.color(for: scheme))
+                .foregroundStyle(exists ? ThemeColor.kText.color(for: scheme) : ThemeColor.kTextSubtle.color(for: scheme))
                 .fileNameLineLimit(1)
                 .frame(maxWidth: .infinity, minHeight: Self.headerLineHeight, alignment: .leading)
 
@@ -192,7 +161,7 @@ struct ChatGeneratedFileCard: View {
                 .frame(minHeight: Self.headerLineHeight, alignment: .trailing)
         }
         .padding(.top, 12)
-        .padding(.bottom, fileExists ? 11 : 12)
+        .padding(.bottom, exists ? 11 : 12)
     }
 
     // MARK: - Preview Stage (`169:183` / `169:372`)

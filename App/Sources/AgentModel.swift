@@ -85,11 +85,6 @@ struct ChatItem: Identifiable, Hashable {
             generatedFiles: generatedFiles.isEmpty ? nil : generatedFiles)
     }
 
-    var toolSource: DataSourceID? {
-        guard let name = toolName else { return nil }
-        return DataSourceID.allCases.first { name.hasPrefix($0.rawValue + "_") }
-    }
-
     var pluginID: String? {
         guard let name = toolName, name.hasPrefix("plugin_"),
               let end = name.range(of: "__") else { return nil }
@@ -148,8 +143,6 @@ final class AgentModel {
     func clearConversationHistory() {
         Task { await app.clearConversationHistory() }
     }
-
-    var pluginManager: PluginManager { app.tools.plugins }
 
     /// Global setting shared by every conversation; ToolService reads it on each call.
     var approvalMode: ApprovalMode {
@@ -1055,7 +1048,7 @@ final class AgentModel {
         }
         let text = input.isEmpty ? fallbackPrompt : input
         guard let agent = app.agent else {
-            appendTrimmed(ChatItem(id: UUID().uuidString, kind: .error, text: app.agentUnavailableReason ?? NSLocalizedString("AI 服务当前不可用，请稍后重试或重启 Asky", comment: "")))
+            appendTrimmed(ChatItem(id: UUID().uuidString, kind: .error, text: NSLocalizedString("AI 服务当前不可用，请稍后重试或重启 Asky", comment: "")))
             return false
         }
         guard app.modelConfiguration != nil else {

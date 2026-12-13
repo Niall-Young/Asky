@@ -47,7 +47,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var appearanceObserver: AppAppearanceObserver?
     private let termination = ApplicationTermination()
     private let dockVisibility = DockVisibilityController()
-    private let windowPresentation = WindowPresentation()
+    private let windowPresentation = WindowPresentation.shared
     private var handlingCommandLink = false
     private var pendingExternalURLs = AskyPendingURLBuffer()
 
@@ -295,7 +295,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         ChatEmojiGlyphCache.shared.purge()
         ChatMathRenderer.purgeCache()
         ChatLinkCard.purgeImageCache()
+        GeneratedFilePreviewCache.shared.purge()
         if critical {
+            ChatMarkdownCaches.purge()
             Task { await ChatImageService.shared.purgeDataCache() }
         }
         if !agentWindow.isVisible {
@@ -349,6 +351,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var isQuietForUpdate: Bool {
         !launcher.isVisible && !clipboardWindow.isVisible
             && !agentWindow.isVisible && !agentWindow.model.isRunning
+            && !model.quickActionRunner.isActive
             && settingsWindow?.isVisible != true
             && model.confirmations.queue.isEmpty
             && !ContentPreviewWindow.shared.isVisible && !ContentPreviewWindow.quick.isVisible

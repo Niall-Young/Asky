@@ -119,7 +119,7 @@ enum MessageCalendarEditor {
     @MainActor private final class Session: NSObject, NSWindowDelegate {
         let model: MessageCalendarEditorModel
         let submit: @MainActor (MessageCalendarDraft) async -> ExecutionResult
-        private let presentation = WindowPresentation()
+        private let presentation = WindowPresentation.shared
         private let entranceAnimator = WindowEntranceAnimator()
         private var entranceState: CalendarEditorEntranceState?
         var window: CalendarEditorWindow?
@@ -230,11 +230,16 @@ enum MessageCalendarEditor {
             self.continuation = nil
             entranceAnimator.stop()
             entranceState = nil
-            window?.delegate = nil
-            window?.orderOut(nil)
-            window?.alphaValue = 1
-            window?.contentView = nil
+            let closingWindow = window
             window = nil
+            closingWindow?.delegate = nil
+            if closingWindow?.isVisible == true {
+                closingWindow?.close()
+            } else {
+                closingWindow?.orderOut(nil)
+            }
+            closingWindow?.alphaValue = 1
+            closingWindow?.contentView = nil
             continuation.resume(returning: result)
         }
 
@@ -631,12 +636,6 @@ private struct CalendarDestinationField: View {
             .settingsInputSurface(scheme: scheme, focused: focused)
             .background(ChatFormControlMarker(id: "calendar-editor-calendar"))
             .accessibilityIdentifier("calendar-editor-calendar")
-    }
-}
-
-extension View {
-    func calendarEditorRow() -> some View {
-        background(ThemeColor.kBackgroundNeutral.opacity(0.55), in: RoundedRectangle(cornerRadius: 14))
     }
 }
 

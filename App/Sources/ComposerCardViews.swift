@@ -40,10 +40,6 @@ enum ComposerTextPreview {
         )
     }
 
-    static func replyPlain(_ text: String) -> String {
-        replySummary(text).plainText
-    }
-
     static func quotePreviewContent(_ quote: MessageQuote) -> ComposerQuotePreviewContent {
         if quote.kind == .reply {
             let summary = replySummary(quote.text)

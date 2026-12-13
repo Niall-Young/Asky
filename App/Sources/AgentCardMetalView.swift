@@ -58,10 +58,6 @@ final class AgentCardMetalPipeline {
         startAsyncCompilation()
     }
 
-    static func warmUp() {
-        _ = shared
-    }
-
     private func startAsyncCompilation() {
         guard !startedCompilation, let device else { return }
         startedCompilation = true

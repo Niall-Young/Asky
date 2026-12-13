@@ -182,7 +182,6 @@ final class AppModel {
     let terminal: TerminalRunner
     private(set) var updater = AppUpdater()
     private(set) var agent: AgentHost?
-    private(set) var agentUnavailableReason: String?
 
     #if DEBUG
     func replaceAgentForTesting(_ host: AgentHost?) {
@@ -305,12 +304,6 @@ final class AppModel {
     var brandColor: BrandColor {
         get { BrandColor(rawValue: preferences.brandColor) ?? .purple }
         set { preferences.brandColor = newValue.rawValue }
-    }
-
-    /// Agent settings subpage to reveal the next time the 智能体 page is shown.
-    var pendingAgentSettingsRoute: AgentSettingsDeepLink? {
-        get { settingsRouter.pendingAgentRoute }
-        set { settingsRouter.pendingAgentRoute = newValue }
     }
 
     func openSettings(_ page: SettingsPage, agentRoute: AgentSettingsDeepLink? = nil) {
@@ -600,10 +593,6 @@ final class AppModel {
 
     func isClipboardCommandEnabled(_ id: String) -> Bool {
         !preferences.disabledClipboardCommands.contains(id)
-    }
-
-    func clipboardCommandKeywordProblem(_ value: String, id: String) -> String? {
-        commandCoordinator.clipboardKeywordProblem(value, excludingCommandID: id)
     }
 
     func commandKeyword(_ id: String) -> String {
@@ -920,12 +909,6 @@ final class AppModel {
             return (wasActive, ref)
         }
         return (wasActive, nil)
-    }
-
-    var isModelConfigured: Bool {
-        guard let cfg = modelConfiguration else { return false }
-        if let provider = cfg.localProvider { return LocalAICatalog.installed(provider) }
-        return keychain.contains(account: cfg.credentialRef)
     }
 
     // MARK: External MCP

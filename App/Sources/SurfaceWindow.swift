@@ -889,37 +889,6 @@ enum SolidWindowPalette {
         prominent ? .clear : composerSurfaceBorder(scheme)
     }
 
-    /// AppKit fill color for inline tag pills in the composer and chat bubbles.
-    static func inlineTagFill(for scheme: ColorScheme, inBubble: Bool, reduceTransparency: Bool) -> NSColor {
-        if reduceTransparency {
-            return ThemeColor.kBackground.nsColor(for: scheme)
-        }
-        let isDark = scheme == .dark
-        if inBubble {
-            return NSColor(white: 1, alpha: isDark ? 0.12 : 0.62)
-        }
-        return isDark
-            ? NSColor(white: 1, alpha: 0.10)
-            : ThemeColor.kBackgroundNeutral.nsColor(for: .light)
-    }
-
-    /// AppKit border color for inline tag pills when reduce-transparency is active.
-    static func inlineTagBorder(for scheme: ColorScheme, reduceTransparency: Bool) -> NSColor? {
-        reduceTransparency ? ThemeColor.kBorder.nsColor(for: scheme) : nil
-    }
-
-    /// AppKit label color for inline tag pills.
-    static func inlineTagText(for scheme: ColorScheme) -> NSColor {
-        ThemeColor.kText.nsColor(for: scheme).withAlphaComponent(scheme == .dark ? 0.86 : 0.84)
-    }
-
-    /// AppKit hairline border around inline image thumbnails.
-    static func inlineTagThumbBorder(for scheme: ColorScheme) -> NSColor {
-        scheme == .dark
-            ? NSColor(white: 1, alpha: 0.12)
-            : ThemeColor.kBorder.nsColor(for: .light)
-    }
-
     /// Subtle outer border for borderless solid windows so edges stay defined over similar desktops.
     static func windowBorder(_ scheme: ColorScheme, contrast: ColorSchemeContrast = .standard) -> Color {
         if contrast == .increased {

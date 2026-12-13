@@ -15,7 +15,6 @@ enum AppDialogLayout {
     static let headerToBodySpacing: CGFloat = 8
     static let bodyToActionsSpacing: CGFloat = 20
     static let headerToActionsSpacing: CGFloat = 18
-    static let buttonRowSpacing: CGFloat = 12
     static let cardButtonRowSpacing: CGFloat = 10
     static let buttonStackSpacing: CGFloat = 8
     static let buttonHeight: CGFloat = 36
@@ -605,10 +604,6 @@ final class AppDialogPresenter: AppDialogPresenting {
 
     func activeOverlay(in window: NSWindow) -> AppDialogOverlay? {
         sessions.values.first { !$0.finished && $0.ownerWindow === window }?.overlay
-    }
-
-    var activeStandalonePanel: AppDialogPanel? {
-        sessions.values.first { !$0.finished && $0.panel != nil }?.panel
     }
 
     func present(_ alert: NSAlert, for owner: NSWindow?) async -> NSApplication.ModalResponse {

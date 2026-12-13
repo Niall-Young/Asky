@@ -4,6 +4,8 @@ import CoreGraphics
 /// Foreground requests are one-shot. Ordinary windows never acquire a floating level.
 @MainActor
 final class WindowPresentation: NSObject {
+    static let shared = WindowPresentation()
+
     struct WindowListEntry {
         let windowNumber: Int
         let ownerPID: pid_t
@@ -30,6 +32,9 @@ final class WindowPresentation: NSObject {
     /// Windows temporarily barred from AppKit's automatic key/main promotion while another
     /// window is dismissing, so background windows stay where they are instead of jumping front.
     private static var suppressedPromotionWindowIDs: Set<ObjectIdentifier> = []
+    /// Tracks windows managed by this `WindowPresentation` instance so bystander instances
+    /// never handle global `willCloseNotification` / `didBecomeKeyNotification` for foreign windows.
+    private var managedWindowIDs: Set<ObjectIdentifier> = []
     /// Window presented while downgrading `.regular -> .accessory`. macOS asynchronously
     /// deactivates the app when removing the Dock icon and hands focus back to the previous
     /// regular app; reassert once if that happens without a new user click.
@@ -63,7 +68,9 @@ final class WindowPresentation: NSObject {
     }
 
     func show(_ window: NSWindow, level: NSWindow.Level = .normal, reveal: ((NSWindow, CGFloat) -> Void)? = nil) {
-        Self.suppressedPromotionWindowIDs.remove(ObjectIdentifier(window))
+        let windowID = ObjectIdentifier(window)
+        managedWindowIDs.insert(windowID)
+        Self.suppressedPromotionWindowIDs.remove(windowID)
         if pendingWindow !== window { cancelPending() }
         // Only snapshot background windows when transitioning from another app; when Asky is
         // already active, ordering `window` front does not pull background windows up.
@@ -203,6 +210,7 @@ final class WindowPresentation: NSObject {
     @objc private func windowDidBecomeKey(_ notification: Notification) {
         guard pendingWindow == nil,
               let keyWindow = notification.object as? NSWindow,
+              managedWindowIDs.contains(ObjectIdentifier(keyWindow)),
               keyWindow !== presentedFromExternalAppWindow,
               keyWindow.level == .normal,
               keyWindow.parent == nil,
@@ -212,7 +220,8 @@ final class WindowPresentation: NSObject {
     }
 
     @objc private func windowDismissed(_ notification: Notification) {
-        guard let dismissed = notification.object as? NSWindow else { return }
+        guard let dismissed = notification.object as? NSWindow,
+              managedWindowIDs.contains(ObjectIdentifier(dismissed)) else { return }
         if dismissed === reassertWindow {
             clearPolicyReassertion()
         }

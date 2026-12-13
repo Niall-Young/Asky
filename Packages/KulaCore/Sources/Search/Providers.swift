@@ -108,12 +108,19 @@ public final class AppsProvider: SearchProvider {
     private func rankDefaultResults(from apps: [IndexedApp], limit: Int) -> [SearchResult] {
         let recent = usage.withLock { $0 }
         let homeApps = NSHomeDirectory() + "/Applications/"
-        let ranked = apps.sorted { lhs, rhs in
-            let lDate = recent[lhs.path] ?? recent[Self.normalizedLaunchPath(lhs.path)]
-            let rDate = recent[rhs.path] ?? recent[Self.normalizedLaunchPath(rhs.path)]
-            if let lDate, let rDate, lDate != rDate { return lDate > rDate }
-            if lDate != nil, rDate == nil { return true }
-            if lDate == nil, rDate != nil { return false }
+        func recentLaunchDate(for path: String) -> Date? {
+            guard !recent.isEmpty else { return nil }
+            return recent[path] ?? recent[Self.normalizedLaunchPath(path)]
+        }
+        let launchDates: [Date?] = recent.isEmpty ? [] : apps.map { recentLaunchDate(for: $0.path) }
+        let sortedIndices = apps.indices.sorted { li, ri in
+            let lhs = apps[li], rhs = apps[ri]
+            if !launchDates.isEmpty {
+                let lDate = launchDates[li], rDate = launchDates[ri]
+                if let lDate, let rDate, lDate != rDate { return lDate > rDate }
+                if lDate != nil, rDate == nil { return true }
+                if lDate == nil, rDate != nil { return false }
+            }
             let lUser = lhs.path.hasPrefix("/Applications/") || lhs.path.hasPrefix(homeApps)
             let rUser = rhs.path.hasPrefix("/Applications/") || rhs.path.hasPrefix(homeApps)
             if lUser != rUser { return lUser }
@@ -121,8 +128,9 @@ public final class AppsProvider: SearchProvider {
             if cmp != .orderedSame { return cmp == .orderedAscending }
             return lhs.path < rhs.path
         }
-        return ranked.prefix(limit).enumerated().map { offset, app in
-            SearchResult(
+        return sortedIndices.prefix(limit).enumerated().map { offset, idx in
+            let app = apps[idx]
+            return SearchResult(
                 source: .app,
                 target: TargetRef(kind: "app", identifier: app.path),
                 title: app.name,
@@ -280,7 +288,7 @@ public final class AppsProvider: SearchProvider {
         var localizedNames: [String] = []
         let bundleNames = keys.compactMap { info?[$0] as? String }
             .filter { !$0.isEmpty }
-        var names = Set([fileName] + localizedNames + bundleNames)
+        var names = Set([fileName] + bundleNames)
         // Index the app's own translations, even when macOS uses a different language.
         // InfoPlist.strings may be XML/binary plists or OpenStep strings in UTF-16.
         let resources = url.appendingPathComponent("Contents/Resources", isDirectory: true)
@@ -324,7 +332,10 @@ public final class AppsProvider: SearchProvider {
         if let language = Bundle.preferredLocalizations(from: languages, forPreferences: preferredLanguages).first,
            let dictionary = translations[language] {
             let preferredNames = keys.compactMap { dictionary[$0] as? String }.filter { !$0.isEmpty }
-            if !preferredNames.isEmpty { localizedNames = preferredNames }
+            if !preferredNames.isEmpty {
+                localizedNames = preferredNames
+                names.formUnion(preferredNames)
+            }
         }
         return IndexedApp(name: localizedNames.first ?? bundleNames.first ?? fileName,
                           path: url.path, searchNames: names, stamp: stamp)

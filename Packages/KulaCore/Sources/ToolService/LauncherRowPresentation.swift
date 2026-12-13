@@ -88,19 +88,7 @@ private actor LauncherArtworkWorker {
     }
 
     private static func bitmap(for path: String) -> NSImage? {
-        let side = 96
-        guard let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: side, pixelsHigh: side,
-                                         bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
-                                         colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0),
-              let context = NSGraphicsContext(bitmapImageRep: rep) else { return nil }
-        let source = NSWorkspace.shared.icon(forFile: path)
-        NSGraphicsContext.saveGraphicsState()
-        NSGraphicsContext.current = context
-        source.draw(in: NSRect(x: 0, y: 0, width: side, height: side))
-        NSGraphicsContext.restoreGraphicsState()
-        let image = NSImage(size: NSSize(width: side, height: side))
-        image.addRepresentation(rep)
-        return image
+        ToolService.rasterizedIcon(NSWorkspace.shared.icon(forFile: path), pixelSize: 96)
     }
 }
 

@@ -343,10 +343,10 @@ extension ToolService {
     @MainActor
     public static func applicationIcon(bundleIdentifier: String, fallbackPath: String?) -> NSImage? {
         if let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleIdentifier) {
-            return NSWorkspace.shared.icon(forFile: url.path)
+            return launcherIcon(filePath: url.path)
         }
         if let fallbackPath, !fallbackPath.isEmpty, FileManager.default.fileExists(atPath: fallbackPath) {
-            return NSWorkspace.shared.icon(forFile: fallbackPath)
+            return launcherIcon(filePath: fallbackPath)
         }
         return nil
     }

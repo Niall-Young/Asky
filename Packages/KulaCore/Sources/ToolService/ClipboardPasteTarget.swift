@@ -101,8 +101,13 @@ public struct ClipboardPasteTarget {
             guard !text.isEmpty else { throw SelectionError.unavailable }
             let bounds = editor.firstRect(forCharacterRange: range, actualRange: nil)
             return Selection(text: text, screenBounds: bounds) { [weak editor] result in
-                guard let editor, self.localInputIsAvailable, self.localWindow?.isKeyWindow == true,
-                      self.localWindow?.firstResponder === editor,
+                guard let editor, self.localInputIsAvailable, let window = self.localWindow else { return false }
+                if !window.isKeyWindow {
+                    window.makeKeyAndOrderFront(nil)
+                }
+                guard window.isKeyWindow,
+                      window.firstResponder === editor || window.makeFirstResponder(editor),
+                      window.firstResponder === editor,
                       Selection.matches(text, range: range, current: self.selectedText(), currentRange: editor.selectedRange())
                 else { return false }
                 editor.insertText(result, replacementRange: range)
@@ -489,6 +494,11 @@ public struct ClipboardPasteTarget {
         }
         if let steps = cursorStepsFromEnd, steps > 0 {
             try? await Task.sleep(for: .milliseconds(45))
+            guard !Task.isCancelled,
+                  let application, !application.isTerminated,
+                  NSWorkspace.shared.frontmostApplication?.processIdentifier == application.processIdentifier else {
+                return .posted
+            }
             Self.postLeftArrowSteps(steps)
         }
         return .posted

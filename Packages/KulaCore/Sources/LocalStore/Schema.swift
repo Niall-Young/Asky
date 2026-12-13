@@ -91,6 +91,11 @@ public enum Schema {
         """,
         // v9: locally recognized text extracted from clipboard images for search.
         "ALTER TABLE clipboard ADD COLUMN ocr_text TEXT;",
+        // v10: indexes on attachments foreign key and file path for conversation cleanup and deletion.
+        """
+        CREATE INDEX IF NOT EXISTS attachments_conversation ON attachments(conversation_id);
+        CREATE INDEX IF NOT EXISTS attachments_path ON attachments(path);
+        """,
     ]
 
     public static func migrate(_ db: Database) throws {

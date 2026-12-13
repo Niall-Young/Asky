@@ -23,6 +23,7 @@ public struct MemoryConsolidator: Sendable {
     static let dirtyKey = "memory.consolidate.dirty"
     static let lastRunKey = "memory.consolidate.last"
     static let englishMigrationKey = "memory.consolidate.english_v1"
+    static let incrementalCursorKey = "memory.consolidate.cursor"
     /// Folders up to this character count are consolidated in one atomic pass; larger folders use incremental per-file consolidation.
     static let fullRewriteThreshold = 24000
 
@@ -66,6 +67,7 @@ public struct MemoryConsolidator: Sendable {
                   let result = Self.parse(reply) else { return false }
             do { try memory.replaceAll(result.files, ifMatching: Dictionary(uniqueKeysWithValues: files)) } catch { return false }
             store.setSetting(Self.dirtyKey, nil)
+            store.setSetting(Self.incrementalCursorKey, nil)
             if store.setting(Self.englishMigrationKey) == "pending" {
                 store.setSetting(Self.englishMigrationKey, "1")
             }
@@ -75,13 +77,23 @@ public struct MemoryConsolidator: Sendable {
         return await runIncremental(now: now)
     }
 
-    /// Incremental consolidation for large memory folders: cleans up to 3 largest/newest topic files individually,
-    /// then refreshes `MEMORY.md` without needing to fit every file into one JSON output.
+    /// Incremental consolidation for large memory folders: cleans up to 3 topic files per pass in round-robin
+    /// alphabetical order so older files are never starved by recently rewritten files, then refreshes `MEMORY.md`.
     private func runIncremental(now: Date) async -> Bool {
         let day = MemoryExtractor.isoDay(now)
         var changed = false
-        let topics = memory.topicFiles()
-        for name in topics.prefix(3) {
+        let sortedTopics = memory.topicFiles().sorted()
+        let lastCursor = store.setting(Self.incrementalCursorKey)
+        let startIndex: Int
+        if let lastCursor, let next = sortedTopics.firstIndex(where: { $0 > lastCursor }) {
+            startIndex = next
+        } else {
+            startIndex = 0
+        }
+        let batch = Array(sortedTopics.dropFirst(startIndex).prefix(3))
+        let completedCycle = startIndex + batch.count >= sortedTopics.count
+
+        for name in batch {
             let before = memory.read(name)
             guard !before.isEmpty, before.count <= MemoryFolder.maxTopicCharacters else { continue }
             let prompt = "Current date: \(day)\n\nConsolidate this single topic memory file (do not change the filename):\n\n=== \(name) ===\n\(before)"
@@ -93,6 +105,7 @@ public struct MemoryConsolidator: Sendable {
                 if (try? memory.replaceFile(name, content: content, ifMatching: before)) != nil { changed = true }
             }
         }
+        store.setSetting(Self.incrementalCursorKey, completedCycle ? nil : batch.last)
 
         let currentTopics = memory.topicFiles()
         let indexBefore = memory.read()
@@ -114,8 +127,10 @@ public struct MemoryConsolidator: Sendable {
            let newIndex = Self.parseIndexOnly(reply, expectedTopics: currentTopics) {
             if (try? memory.replaceFile(MemoryFolder.indexName, content: newIndex, ifMatching: indexBefore)) != nil {
                 changed = true
-                store.setSetting(Self.dirtyKey, nil)
-                if store.setting(Self.englishMigrationKey) == "pending" {
+                if completedCycle {
+                    store.setSetting(Self.dirtyKey, nil)
+                }
+                if store.setting(Self.englishMigrationKey) == "pending", !memory.hasCJKMemoryContent() {
                     store.setSetting(Self.englishMigrationKey, "1")
                 }
             }

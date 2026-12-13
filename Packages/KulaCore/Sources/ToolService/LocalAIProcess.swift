@@ -24,7 +24,12 @@ package final class LocalAIProcess {
     private var input: FileHandle?
     private var output: FileHandle?
     private var buffer = Data()
+    private var readOffset = 0
     private var received = 0
+
+    deinit {
+        cleanup()
+    }
 
     package init(_ executable: URL, timeout: TimeInterval, cancelled: OSAllocatedUnfairLock<Bool>) throws {
         self.executable = executable
@@ -52,6 +57,7 @@ package final class LocalAIProcess {
         }
         process = nil
         buffer.removeAll()
+        readOffset = 0
     }
 
     package func start(_ arguments: [String], environment: [String: String] = [:]) throws {
@@ -112,7 +118,11 @@ package final class LocalAIProcess {
         if n == 0 || (n < 0 && errno == EINTR) { return }
         guard n > 0 else { throw LocalAIError.disconnected }
         let data = output.availableData
-        if data.isEmpty { self.output = nil; return }
+        if data.isEmpty {
+            try? self.output?.close()
+            self.output = nil
+            return
+        }
         received += data.count
         guard received <= 32 * 1024 * 1024 else { throw LocalAIError.tooLarge }
         if self.timeout > 30 { deadline = ProcessInfo.processInfo.systemUptime + self.timeout }
@@ -122,16 +132,26 @@ package final class LocalAIProcess {
     package func next() throws -> JSONValue? {
         while true {
             try check()
-            if let index = buffer.firstIndex(of: 10) {
-                let data = buffer.prefix(upTo: index)
-                buffer.removeSubrange(...index)
+            if readOffset < buffer.count, let index = buffer[readOffset...].firstIndex(of: 10) {
+                let data = Data(buffer[readOffset..<index])
+                readOffset = index + 1
+                if readOffset >= 64 * 1024 || readOffset == buffer.count {
+                    buffer.removeSubrange(0..<readOffset)
+                    readOffset = 0
+                }
                 if data.isEmpty { continue }
                 return try JSONDecoder().decode(JSONValue.self, from: data)
             }
             guard output != nil else {
-                if buffer.isEmpty { return nil }
-                defer { buffer.removeAll() }
-                return try JSONDecoder().decode(JSONValue.self, from: buffer)
+                if readOffset >= buffer.count {
+                    buffer.removeAll()
+                    readOffset = 0
+                    return nil
+                }
+                let remaining = Data(buffer[readOffset...])
+                buffer.removeAll()
+                readOffset = 0
+                return try JSONDecoder().decode(JSONValue.self, from: remaining)
             }
             try read()
         }

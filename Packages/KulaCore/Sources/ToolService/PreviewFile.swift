@@ -122,7 +122,9 @@ public enum PreviewFile: Sendable {
         return try await Self.read {
             guard let ext = try self.cachedImageExtension() else { return url }
             // Keep the original bytes (including animation and metadata) and isolate external edits.
-            let copy = FileManager.default.temporaryDirectory.appending(path: "Asky-\(UUID()).\(ext)")
+            let directory = FileManager.default.temporaryDirectory.appending(path: "AskyPreview")
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            let copy = directory.appending(path: "Asky-\(UUID()).\(ext)")
             try FileManager.default.copyItem(at: url, to: copy)
             return copy
         }

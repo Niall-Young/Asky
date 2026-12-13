@@ -17,6 +17,7 @@ final class QuickActionRunner {
     private(set) var result = ""
     private(set) var message = ""
     private(set) var running = false
+    var isActive: Bool { running || panel != nil }
     private(set) var recovery: SettingsTab?
     private var insertWhenReady = false
     private var insertion: QuickActionKeyboard.Insertion {

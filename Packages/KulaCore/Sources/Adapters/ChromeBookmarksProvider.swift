@@ -1,10 +1,16 @@
 import Foundation
+import os
 import Contracts
 import Search
 import ToolService
 
 public struct ChromeBookmarksProvider: SearchProvider {
     public let source = SearchSource.bookmark
+    private struct PreparedCache: Sendable {
+        var bookmarks: [ChromeBookmark] = []
+        var preparedTitles: [FuzzyMatch.PreparedCandidate] = []
+    }
+    private let preparedCache = OSAllocatedUnfairLock(initialState: PreparedCache())
     private let load: @Sendable () throws -> [ChromeBookmark]
     private let onFailure: @Sendable (String, ChromeBookmarkService.ReadFailure) -> Void
 
@@ -24,15 +30,37 @@ public struct ChromeBookmarksProvider: SearchProvider {
             onFailure(q, error as? ChromeBookmarkService.ReadFailure ?? .unreadable)
             return []
         }
-        return bookmarks.compactMap { bookmark -> SearchResult? in
-            guard !Task.isCancelled else { return nil }
-            let titleScore = FuzzyMatch.score(q, in: bookmark.title)
-            let urlScore = bookmark.url.absoluteString.localizedCaseInsensitiveContains(q) ? 0.5 : 0.0
+        let preparedTitles: [FuzzyMatch.PreparedCandidate] = preparedCache.withLock { state in
+            if state.bookmarks == bookmarks {
+                return state.preparedTitles
+            }
+            let built = bookmarks.map { FuzzyMatch.PreparedCandidate($0.title) }
+            state.bookmarks = bookmarks
+            state.preparedTitles = built
+            return built
+        }
+        let normalizedQuery = FuzzyMatch.normalize(q)
+        let pinyinQuery = PinyinMatcher.normalizeQuery(q)
+        var matches: [SearchResult] = []
+        for idx in bookmarks.indices {
+            guard !Task.isCancelled else { return [] }
+            let bookmark = bookmarks[idx]
+            let titleScore: Double? = normalizedQuery.isEmpty
+                ? nil
+                : FuzzyMatch.score(normalizedQuery: normalizedQuery, pinyinQuery: pinyinQuery, in: preparedTitles[idx])
+            let urlString = bookmark.url.absoluteString
+            let urlScore = urlString.localizedCaseInsensitiveContains(q) ? 0.5 : 0.0
             let score = max(titleScore ?? 0, urlScore)
-            guard score > 0 else { return nil }
-            return SearchResult(source: .bookmark, target: TargetRef(kind: "url", identifier: bookmark.url.absoluteString),
-                                title: bookmark.title, subtitle: bookmark.url.absoluteString,
-                                actions: [.openURL(bookmark.url), .copy(bookmark.url.absoluteString)], score: score)
-        }.sorted { $0.score == $1.score ? $0.id < $1.id : $0.score > $1.score }.prefix(limit).map { $0 }
+            guard score > 0 else { continue }
+            matches.append(SearchResult(
+                source: .bookmark,
+                target: TargetRef(kind: "url", identifier: urlString),
+                title: bookmark.title,
+                subtitle: urlString,
+                actions: [.openURL(bookmark.url), .copy(urlString)],
+                score: score
+            ))
+        }
+        return matches.sorted { $0.score == $1.score ? $0.id < $1.id : $0.score > $1.score }.prefix(limit).map { $0 }
     }
 }

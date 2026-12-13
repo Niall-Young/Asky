@@ -72,11 +72,12 @@ public struct WebSearchTool: ToolAdapter {
             }
         }
         // Prefer a complete identity in one source while demoting content farms and challenge shells.
-        results = results.enumerated().sorted { a, b in
-            let x = quality.matchedTerms(in: [a.element]).count + (quality.relevant(a.element) ? 1000 : 0) - quality.rankPenalty(for: a.element) * 10
-            let y = quality.matchedTerms(in: [b.element]).count + (quality.relevant(b.element) ? 1000 : 0) - quality.rankPenalty(for: b.element) * 10
-            return x == y ? a.offset < b.offset : x > y
-        }.map(\.element)
+        let scores = results.map { candidate in
+            quality.matchedTerms(in: [candidate]).count + (quality.relevant(candidate) ? 1000 : 0) - quality.rankPenalty(for: candidate) * 10
+        }
+        results = results.indices.sorted { a, b in
+            scores[a] == scores[b] ? a < b : scores[a] > scores[b]
+        }.map { results[$0] }
         let selected = Array(results.prefix(count))
         let missing = quality.terms.filter { !quality.matchedTerms(in: selected).contains($0) }
         let failures = attempts.filter { ["unavailable", "rate_limited"].contains($0["status"]?.stringValue ?? "") }

@@ -5,7 +5,7 @@ import ToolService
 
 /// Stored by stable action ID; missing IDs retain their defaults on older installations.
 enum LocalShortcutAction: String, CaseIterable, Identifiable {
-    case windowPreviousDisplay, windowNextDisplay, reveal, copyPath, copyFile, copyName, fileInfo, execute, askAI, launcherPreview, launcherMore, launcherUp, launcherDown, enterFolder, back, launcherEscape, settings, paste, clipboardCopy, clipboardPasteKeepingOpen, delete, clipboardPreview, clipboardMore, clipboardUp, clipboardDown, clipboardEscape, send, newline, newChat, closeChat, agentEscape
+    case windowPreviousDisplay, windowNextDisplay, reveal, copyPath, copyFile, copyName, fileInfo, execute, askAI, launcherPreview, launcherMore, launcherUp, launcherDown, enterFolder, back, launcherEscape, settings, paste, clipboardCopy, clipboardPasteKeepingOpen, delete, clipboardPreview, clipboardMore, clipboardUp, clipboardDown, clipboardEscape, send, newline, closeChat, agentEscape
     case quickInsert, quickCopy, quickRetry, quickCompare, quickEscape
     case previewSource, previewCopy, previewSave, previewOpen, previewExpand, previewMore
     case previewZoomIn, previewZoomOut, previewZoomReset
@@ -53,7 +53,6 @@ enum LocalShortcutAction: String, CaseIterable, Identifiable {
         case .clipboardEscape: "关闭菜单或剪贴板"
         case .send: "发送消息"
         case .newline: "输入换行"
-        case .newChat: "新对话"
         case .closeChat: "关闭对话窗口"
         case .agentEscape: "关闭对话窗口"
         case .quickInsert: L10n.text("置入", table: .quickActions)
@@ -102,7 +101,6 @@ enum LocalShortcutAction: String, CaseIterable, Identifiable {
         case .clipboardEscape: "clipboard"
         case .send: "agent"
         case .newline: "agent"
-        case .newChat: "agent"
         case .closeChat: "agent"
         case .agentEscape: "agent"
         case .quickInsert, .quickCopy, .quickRetry, .quickCompare, .quickEscape: "quickActions"
@@ -140,7 +138,6 @@ enum LocalShortcutAction: String, CaseIterable, Identifiable {
         case .clipboardEscape: .init(code: 53, modifiers: 0, label: "Esc")
         case .send: .init(code: 36, modifiers: 0, label: "↵")
         case .newline: .init(code: 36, modifiers: 512, label: "⇧ ↵")
-        case .newChat: .init(code: 45, modifiers: 256, label: "⌘ N")
         case .closeChat: .init(code: 13, modifiers: 256, label: "⌘ W")
         case .quickRetry: .init(code: 15, modifiers: 256, label: "⌘ R")
         case .quickCompare: .init(code: 2, modifiers: 256, label: "⌘ D")

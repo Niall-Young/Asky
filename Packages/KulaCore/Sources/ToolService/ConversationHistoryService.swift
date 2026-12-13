@@ -21,8 +21,9 @@ public actor ConversationHistoryService {
     public func cleanup(retention: ConversationRetention, protecting active: Set<String> = [],
                         draftPaths: Set<String> = [], now: Date = Date()) throws -> CleanupResult {
         var deleted = Set<String>()
+        var prunedLegacy = false
         if let interval = retention.interval {
-            try pruneLegacyTurns(before: now.addingTimeInterval(-interval), protecting: active)
+            prunedLegacy = try pruneLegacyTurns(before: now.addingTimeInterval(-interval), protecting: active)
             // A keyset cursor keeps both the scan and each transaction bounded, including protected sessions.
             var cursor = ""
             while true {
@@ -36,7 +37,7 @@ public actor ConversationHistoryService {
                 }
             }
         }
-        if !deleted.isEmpty { try invalidateDerivedSnapshots(protecting: active) }
+        if prunedLegacy || !deleted.isEmpty { try invalidateDerivedSnapshots(protecting: active) }
         deleted.formUnion(try removeOrphanRecords(protecting: active, now: now))
         try queueOrphans(protecting: active, draftPaths: draftPaths, now: now)
         let pending = try drainFiles(draftPaths: draftPaths, protecting: active)
@@ -51,19 +52,20 @@ public actor ConversationHistoryService {
     }
 
     /// Legacy segments may contain many rounds. Remove only expired complete rounds.
-    private func pruneLegacyTurns(before cutoff: Date, protecting active: Set<String>) throws {
+    private func pruneLegacyTurns(before cutoff: Date, protecting active: Set<String>) throws -> Bool {
+        var didPrune = false
         let ids = try store.db.query("SELECT DISTINCT conversation_id AS id FROM messages WHERE role = 'user' AND created_at <= ?", [cutoff])
         for row in ids {
             guard let id = row.string("id"), !active.contains(id) else { continue }
             let keep = try store.db.query("SELECT MIN(seq) AS seq FROM messages WHERE conversation_id = ? AND role = 'user' AND created_at > ?", [id, cutoff]).first?.int("seq")
             guard let keep else { continue } // Whole expired segments are removed by the existing path.
+            didPrune = true
             store.setSetting("history.revision", UUID().uuidString)
-            try invalidateDerivedSnapshots(protecting: active)
             try store.db.transaction {
                 let paths = try store.db.query("SELECT DISTINCT json_extract(j.value, '$.path') AS path FROM messages m, json_each(m.attachments_json) j WHERE m.conversation_id = ? AND m.seq < ?", [id, keep])
                 for path in paths { if let path = path.string("path") { try queue(path, kind: "attachment") } }
-                try queue(store.root.appending(path: "runtime/native-sessions/\(id).json").path, kind: "runtime")
-                if let ref = try store.db.query("SELECT runtime_session_ref FROM conversations WHERE id = ?", [id]).first?.string("runtime_session_ref") { try queue(ref, kind: "runtime") }
+                try queue(store.root.appending(path: "runtime/native-sessions/\(id).json").path, kind: "derived-runtime")
+                if let ref = try store.db.query("SELECT runtime_session_ref FROM conversations WHERE id = ?", [id]).first?.string("runtime_session_ref") { try queue(ref, kind: "derived-runtime") }
                 try store.db.run("DELETE FROM attachments WHERE conversation_id = ? AND path IN (SELECT path FROM conversation_file_cleanup WHERE kind = 'attachment')", [id])
                 try store.db.run("DELETE FROM messages_fts WHERE id IN (SELECT id FROM messages WHERE conversation_id = ? AND seq < ?)", [id, keep])
                 try store.db.run("DELETE FROM executions WHERE origin = ? AND task_id IN (SELECT json_extract(presentation_json, '$.responseID') FROM messages WHERE conversation_id = ? AND seq < ?)", ["agent:\(id)", id, keep])
@@ -74,6 +76,7 @@ public actor ConversationHistoryService {
                 try store.db.run("UPDATE conversations SET runtime_session_ref = NULL WHERE id = ?", [id])
             }
         }
+        return didPrune
     }
 
     public func clear(draftPaths: Set<String> = []) throws -> CleanupResult {
@@ -151,7 +154,11 @@ public actor ConversationHistoryService {
     private func queue(_ path: String, kind: String) throws {
         // Do not store or remove external originals, memory files, or paths through a symlinked parent.
         guard let url = ownedURL(path, kind: kind) else { return }
-        try store.db.run("INSERT OR IGNORE INTO conversation_file_cleanup(path, kind) VALUES(?, ?)", [url.path, kind])
+        if kind == "derived-runtime" {
+            try store.db.run("INSERT INTO conversation_file_cleanup(path, kind) VALUES(?, ?) ON CONFLICT(path) DO UPDATE SET kind = excluded.kind", [url.path, kind])
+        } else {
+            try store.db.run("INSERT OR IGNORE INTO conversation_file_cleanup(path, kind) VALUES(?, ?)", [url.path, kind])
+        }
     }
 
     private func removeRecord(_ id: String) throws {
@@ -213,30 +220,63 @@ public actor ConversationHistoryService {
         return drafts.contains { URL(filePath: $0).resolvingSymlinksInPath().path == canonical }
     }
 
-    private func isReferenced(_ path: String, kind: String) throws -> Bool {
+    private struct ReferenceSnapshot {
+        let attachmentPaths: Set<String>
+        let conversationIDs: Set<String>
+        let runtimeRefs: Set<String>
+    }
+
+    private func loadReferenceSnapshot() throws -> ReferenceSnapshot {
+        var attachmentPaths = Set<String>()
+        for row in try store.db.query("""
+            SELECT DISTINCT json_extract(j.value, '$.path') AS path
+            FROM messages m, json_each(m.attachments_json) j
+            WHERE m.attachments_json != '[]'
+            UNION
+            SELECT path FROM attachments
+            """) {
+            if let path = row.string("path"), !path.isEmpty {
+                attachmentPaths.insert(path)
+            }
+        }
+        var conversationIDs = Set<String>()
+        var runtimeRefs = Set<String>()
+        for row in try store.db.query("SELECT id, runtime_session_ref FROM conversations") {
+            if let id = row.string("id"), !id.isEmpty { conversationIDs.insert(id) }
+            if let ref = row.string("runtime_session_ref"), !ref.isEmpty { runtimeRefs.insert(ref) }
+        }
+        return ReferenceSnapshot(
+            attachmentPaths: attachmentPaths,
+            conversationIDs: conversationIDs,
+            runtimeRefs: runtimeRefs
+        )
+    }
+
+    private func isReferenced(_ path: String, kind: String, in snapshot: ReferenceSnapshot) -> Bool {
         let names = aliases(path)
         if kind == "attachment" {
-            return try store.db.scalarInt("""
-                SELECT EXISTS(SELECT 1 FROM messages m, json_each(m.attachments_json) j
-                    WHERE json_extract(j.value, '$.path') IN (?, ?, ?))
-                    OR EXISTS(SELECT 1 FROM attachments WHERE path IN (?, ?, ?))
-                """, names + names) != 0
+            return names.contains { snapshot.attachmentPaths.contains($0) }
         }
         let id = URL(filePath: path).deletingPathExtension().lastPathComponent
-        return try store.db.scalarInt("SELECT EXISTS(SELECT 1 FROM conversations WHERE runtime_session_ref IN (?, ?, ?) OR id = ?)", names + [id]) != 0
+        return snapshot.conversationIDs.contains(id) || names.contains { snapshot.runtimeRefs.contains($0) }
     }
 
     private func invalidateDerivedSnapshots(protecting active: Set<String>) throws {
-        for row in try store.db.query("SELECT id, runtime_session_ref FROM conversations") {
-            guard let id = row.string("id") else { continue }
-            let native = store.root.appending(path: "runtime/native-sessions/\(id).json").path
-            if files.fileExists(atPath: native) { try queue(native, kind: "derived-runtime") }
-            if let ref = row.string("runtime_session_ref") { try queue(ref, kind: "derived-runtime") }
-            if !active.contains(id) { try store.db.run("UPDATE conversations SET runtime_session_ref = NULL WHERE id = ?", [id]) }
+        let rows = try store.db.query("SELECT id, runtime_session_ref FROM conversations")
+        guard !rows.isEmpty else { return }
+        try store.db.transaction {
+            for row in rows {
+                guard let id = row.string("id") else { continue }
+                let native = store.root.appending(path: "runtime/native-sessions/\(id).json").path
+                if files.fileExists(atPath: native) { try queue(native, kind: "derived-runtime") }
+                if let ref = row.string("runtime_session_ref") { try queue(ref, kind: "derived-runtime") }
+                if !active.contains(id) { try store.db.run("UPDATE conversations SET runtime_session_ref = NULL WHERE id = ?", [id]) }
+            }
         }
     }
 
     private func drainFiles(draftPaths: Set<String>, protecting active: Set<String> = []) throws -> Int {
+        let references = try loadReferenceSnapshot()
         var cursor = ""
         while true {
             let rows = try store.db.query("SELECT path, kind FROM conversation_file_cleanup WHERE path > ? ORDER BY path LIMIT 100", [cursor])
@@ -246,7 +286,7 @@ public actor ConversationHistoryService {
                 cursor = path
                 if active.contains(URL(filePath: path).deletingPathExtension().lastPathComponent) { continue }
                 if isDraft(path, drafts: draftPaths) { continue }
-                if kind != "derived-runtime", try isReferenced(path, kind: kind) {
+                if kind != "derived-runtime", isReferenced(path, kind: kind, in: references) {
                     try store.db.run("DELETE FROM conversation_file_cleanup WHERE path = ?", [path])
                     continue
                 }
@@ -304,6 +344,7 @@ public actor ConversationHistoryService {
 
     /// Reclaims leftovers from older versions; a one-day grace period also protects fresh unattached imports.
     private func queueOrphans(protecting active: Set<String>, draftPaths: Set<String>, now: Date) throws {
+        let references = try loadReferenceSnapshot()
         for (relative, kind) in [("Attachments", "attachment"), ("runtime/native-sessions", "runtime"), ("runtime/pi/sessions", "runtime")] {
             let directory = store.root.resolvingSymlinksInPath().appending(path: relative).standardizedFileURL
             guard directory.resolvingSymlinksInPath().path == store.root.resolvingSymlinksInPath().appending(path: relative).path,
@@ -314,7 +355,7 @@ public actor ConversationHistoryService {
                 guard values.isDirectory != true, !isDraft(url.path, drafts: draftPaths),
                       let modified = values.contentModificationDate, modified <= now.addingTimeInterval(-86400),
                       !active.contains(url.deletingPathExtension().lastPathComponent),
-                      try !isReferenced(url.path, kind: kind) else { continue }
+                      !isReferenced(url.path, kind: kind, in: references) else { continue }
                 try queue(url.path, kind: kind)
             }
         }

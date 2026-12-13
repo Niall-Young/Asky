@@ -14,8 +14,6 @@ final class WindowDiagnostics: NSObject {
     private let startTime = CACurrentMediaTime()
     private var firstOpenSampleTask: Task<Void, Never>?
 
-    var logFileURL: URL? { log?.fileURL }
-
     func configure(root: URL) {
         log = WindowDiagnosticLog(directory: root.appending(path: "Diagnostics"))
         guard !observing else { return }

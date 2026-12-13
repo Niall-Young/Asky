@@ -10,6 +10,7 @@ struct WebSearchQuality {
     let domains: [String]
     let excludedDomains: [String]
     let subjects: [String]
+    private let termRegexes: [String: [NSRegularExpression]]
     private let calendarTerms: Set<String>
     private let comparison: Bool
     private let wantsLLMsTxt: Bool
@@ -47,10 +48,22 @@ struct WebSearchQuality {
         terms = words.filter { !Self.queryWords.contains($0) && seen.insert($0).inserted }
         let dates = calendarTerms
         subjects = terms.filter { Self.facet($0) == nil && !Self.isDate($0) && !dates.contains($0) && !Self.isMeasurement($0) }
+        var compiled: [String: [NSRegularExpression]] = [:]
+        for term in terms {
+            compiled[term] = (Self.facet(term) ?? [term]).compactMap(Self.compileRegex)
+        }
+        termRegexes = compiled
     }
 
     func matchedTerms(in results: [JSONValue]) -> [String] {
-        terms.filter { term in results.contains { Self.matchesTerm(term, in: Self.searchable($0)) } }
+        let texts = results.map(Self.searchable)
+        return terms.filter { term in
+            let regexes = termRegexes[term] ?? []
+            return texts.contains { text in
+                let range = NSRange(location: 0, length: (text as NSString).length)
+                return regexes.contains { $0.firstMatch(in: text, range: range) != nil }
+            }
+        }
     }
 
     func relevant(_ result: JSONValue) -> Bool { rejectionReason(result) == nil }
@@ -158,8 +171,13 @@ struct WebSearchQuality {
         facets.first { $0.contains(term) }
     }
 
-    private static func matchesTerm(_ term: String, in text: String) -> Bool {
-        (facet(term) ?? [term]).contains { contains($0, in: text) }
+    private static func compileRegex(_ term: String) -> NSRegularExpression? {
+        // Latin terms need word boundaries (e.g. Go must not match Google); CJK words can be adjacent.
+        let latin = term.unicodeScalars.allSatisfy { $0.isASCII }
+        let escaped = NSRegularExpression.escapedPattern(for: term)
+            .replacingOccurrences(of: "-", with: #"[\s_-]+"#)
+        let pattern = latin ? "(?<![a-z0-9])" + escaped + "(?![a-z0-9])" : escaped
+        return try? NSRegularExpression(pattern: pattern)
     }
 
     private static func isMeasurement(_ term: String) -> Bool {
@@ -185,15 +203,6 @@ struct WebSearchQuality {
 
     private static func searchable(_ value: JSONValue) -> String {
         ["title", "snippet", "url"].compactMap { value[$0]?.stringValue }.joined(separator: " ").lowercased()
-    }
-
-    private static func contains(_ term: String, in text: String) -> Bool {
-        // Latin terms need word boundaries (e.g. Go must not match Google); CJK words can be adjacent.
-        let latin = term.unicodeScalars.allSatisfy { $0.isASCII }
-        let escaped = NSRegularExpression.escapedPattern(for: term)
-            .replacingOccurrences(of: "-", with: #"[\s_-]+"#)
-        let pattern = latin ? "(?<![a-z0-9])" + escaped + "(?![a-z0-9])" : escaped
-        return text.range(of: pattern, options: .regularExpression) != nil
     }
 
     private static func matches(_ pattern: String, _ value: String) -> [String] {

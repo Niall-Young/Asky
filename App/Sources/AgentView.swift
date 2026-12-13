@@ -192,6 +192,7 @@ final class AgentWindowController {
         ChatLinkCard.purgeImageCache()
         ChatEmojiGlyphCache.shared.purge()
         ChatMathRenderer.purgeCache()
+        GeneratedFilePreviewCache.shared.purge()
     }
 
     /// Pre-creates the offscreen window and initial SwiftUI hierarchy without ordering it front,
@@ -243,15 +244,19 @@ final class AgentWindowController {
     var isVisible: Bool { window?.isVisible == true }
 
     func showNewConversation() {
+        let wasVisible = window?.isVisible == true
         show()
-        model.resumeTimeline()
+        if wasVisible {
+            model.resumeTimeline()
+        }
     }
 
     /// Opens the chat window and optionally prefills the composer input without auto-sending.
     /// Used by external `asky://chat` links so untrusted callers can never trigger model/tool runs.
     func showPrefilling(prompt: String? = nil, startNewConversation: Bool = false) {
+        let wasVisible = window?.isVisible == true
         show()
-        if startNewConversation, !model.isRunning {
+        if startNewConversation, wasVisible, !model.isRunning {
             model.resumeTimeline()
         }
         if let prompt {
@@ -1338,7 +1343,6 @@ private struct Transcript: View {
     // Value snapshots let an outgoing transcript finish fading after model.open
     // clears/replaces the active conversation. The live model still owns actions.
     private let items: [ChatItem]
-    private let streaming: String
     private let hasOlder: Bool
     private let taskID: String?
     private let taskStartedAt: Date?
@@ -1363,7 +1367,6 @@ private struct Transcript: View {
         self.bubblePopover = bubblePopover
         self.composerCompact = composerCompact
         items = model.items
-        streaming = model.streaming
         hasOlder = model.hasOlder
         taskID = model.taskID
         taskStartedAt = model.taskStartedAt
@@ -1594,7 +1597,6 @@ private struct Transcript: View {
             result[result.count - 1].startedAt = taskStartedAt
             result[result.count - 1].isRunning = true
             result[result.count - 1].suppressThinkingIndicator = false
-            result[result.count - 1].streaming = streaming
             result[result.count - 1].state = state
         }
         return result.filter { $0.showsThinkingIndicator || !$0.content.isEmpty }
@@ -3153,7 +3155,6 @@ struct ChatResponseGroup: Identifiable, Equatable {
     var startedAt: Date?
     var isRunning = false
     var state: AgentTaskState?
-    var streaming = ""
     var suppressThinkingIndicator = false
 
     var tools: [ChatItem] { items.filter { if case .tool = $0.kind { true } else { false } } }
@@ -3233,10 +3234,14 @@ enum ChatCompletionTime {
         return exact(date)
     }
 
-    static func exact(_ date: Date) -> String {
+    private static let exactFormatter: DateFormatter = {
         let formatter = DateFormatter()
         formatter.dateFormat = "yyyy-MM-dd HH:mm:ss"
-        return formatter.string(from: date)
+        return formatter
+    }()
+
+    static func exact(_ date: Date) -> String {
+        exactFormatter.string(from: date)
     }
 }
 

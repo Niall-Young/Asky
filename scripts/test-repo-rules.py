@@ -47,7 +47,7 @@ class RepoRulesTests(unittest.TestCase):
     def test_e3_plugin_settings_isolation(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            ps = root / 'App/Sources/PluginSettings.swift'
+            ps = root / 'App/Sources/Settings/Pages/Extensions/PluginExtensionSettingsView.swift'
             ps.parent.mkdir(parents=True)
             ps.write_text('let _ = executeTool("foo")\n', encoding='utf-8')
             errs = rules.check_plugin_settings_isolation(root)

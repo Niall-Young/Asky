@@ -290,6 +290,7 @@ enum FreeWebMCP {
             }
             if notification { return (.null, http) }
             let isSSE = http.value(forHTTPHeaderField: "Content-Type")?.contains("text/event-stream") == true
+            var sseScanCursor = 0
             for try await byte in bytes {
                 try Task.checkCancellation()
                 guard data.count < 2_097_152 else {
@@ -297,9 +298,12 @@ enum FreeWebMCP {
                 }
                 data.append(byte)
                 // Finish as soon as the matching SSE envelope arrives; a server may leave the stream open.
+                // Slice from `sseScanCursor` so earlier non-matching SSE events are never re-parsed (O(N) vs O(N^2)).
                 if isSSE, byte == 10, let id,
                    (data.suffix(2) == Data([10, 10]) || data.suffix(4) == Data([13, 10, 13, 10])) {
-                    if let envelope = try envelope(data, id: id) { return (envelope, http) }
+                    let eventSlice = Data(data[sseScanCursor...])
+                    sseScanCursor = data.count
+                    if let envelope = try envelope(eventSlice, id: id) { return (envelope, http) }
                 }
             }
             if let id { return (try decode(data, id: id), http) }

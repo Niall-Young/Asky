@@ -1,3 +1,4 @@
+import Darwin
 import Foundation
 import Contracts
 import os
@@ -56,6 +57,19 @@ public final class TerminalRunner: Sendable {
             p.standardError = err
 
             let spill = Spill(limit: memoryLimit, directory: spillDirectory)
+            do {
+                try process.withLock { current in
+                    if let current { Self.stop(current) }
+                    try p.run()
+                    current = p
+                }
+            } catch {
+                continuation.yield(.stderr(CoreLocalization.format("无法启动命令：%@\n", String(describing: error.localizedDescription))))
+                continuation.yield(.exited(code: -1, spilledOutput: nil))
+                continuation.finish()
+                return
+            }
+
             let group = DispatchGroup()
             for (pipe, isErr) in [(out, false), (err, true)] {
                 group.enter()
@@ -81,17 +95,6 @@ public final class TerminalRunner: Sendable {
             continuation.onTermination = { reason in
                 if case .cancelled = reason { Self.stop(p) }
             }
-            do {
-                try process.withLock { current in
-                    if let current { Self.stop(current) }
-                    try p.run()
-                    current = p
-                }
-            } catch {
-                continuation.yield(.stderr(CoreLocalization.format("无法启动命令：%@\n", String(describing: error.localizedDescription))))
-                continuation.yield(.exited(code: -1, spilledOutput: nil))
-                continuation.finish()
-            }
         }
     }
 
@@ -103,11 +106,29 @@ public final class TerminalRunner: Sendable {
     }
 
     private static func stop(_ p: Process) {
-        guard p.isRunning else { return }
-        p.terminate()
         let pid = p.processIdentifier
+        guard pid > 1 else { return }
+        // Foundation launches each Process as its own process-group leader (`pgid == pid`).
+        // Signal the entire group when confirmed so grandchildren holding stdout/stderr pipes exit cleanly.
+        var info = proc_bsdinfo()
+        let infoSize = Int32(MemoryLayout<proc_bsdinfo>.size)
+        let hasInfo = proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, &info, infoSize) == infoSize
+        let isGroupLeader = hasInfo && pid_t(Int32(bitPattern: info.pbi_pgid)) == pid
+        let startSec = info.pbi_start_tvsec
+        let startUsec = info.pbi_start_tvusec
+        if p.isRunning { p.terminate() }
+        if isGroupLeader { _ = killpg(pid, SIGTERM) }
         DispatchQueue.global().asyncAfter(deadline: .now() + 2) {
-            if p.isRunning { kill(pid, SIGKILL) }
+            var check = proc_bsdinfo()
+            let sameLeader = hasInfo
+                && proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, &check, infoSize) == infoSize
+                && check.pbi_start_tvsec == startSec
+                && check.pbi_start_tvusec == startUsec
+            if isGroupLeader && sameLeader {
+                _ = killpg(pid, SIGKILL)
+            } else if p.isRunning {
+                _ = kill(pid, SIGKILL)
+            }
         }
     }
 

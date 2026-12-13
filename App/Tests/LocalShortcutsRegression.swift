@@ -237,7 +237,7 @@ enum LocalShortcutsRegression {
                 precondition(!app.preferences.setShortcut(.clipboardCopy, app.preferences.shortcut(.settings)))
                 precondition(!app.preferences.setShortcut(.reveal, app.preferences.shortcut(.clipboardCopy)))
                 precondition(!app.preferences.setShortcut(.clipboardCopy, app.preferences.shortcut(.reveal)))
-                precondition(app.preferences.setShortcut(.newChat, app.preferences.shortcut(.launcherMore)))
+                precondition(app.preferences.setShortcut(.closeChat, app.preferences.shortcut(.launcherMore)))
                 app.preferences = SettingsPreferences()
                 // Configurable actions round-trip; two legacy fields retain their existing storage.
                 for (index, action) in LocalShortcutAction.allCases.enumerated() {

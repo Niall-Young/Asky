@@ -699,7 +699,7 @@ public struct ConversationStore: Sendable {
     }
 
     public func after(conversationID: String, seq: Int, limit: Int) -> [StoredMessage] {
-        ((try? db.query("SELECT * FROM messages WHERE conversation_id = ? AND seq > ? AND role IN ('user','assistant') ORDER BY seq LIMIT ?",
+        ((try? db.query("SELECT * FROM messages WHERE conversation_id = ? AND seq > ? AND role IN ('user','assistant','tool') ORDER BY seq LIMIT ?",
                        [conversationID, seq, limit])) ?? []).map(Self.decode)
     }
 
@@ -985,14 +985,25 @@ public struct ClipboardStore: Sendable {
         guard !ids.isEmpty else { return [] }
         return try db.transaction {
             var paths: [String] = []
-            for id in ids {
-                if let r = try db.query("SELECT kind, file_path, thumb_path FROM clipboard WHERE id = ?", [id]).first {
-                    if r.string("kind") == ClipboardKind.image.rawValue {
-                        paths += [r.string("file_path"), r.string("thumb_path")].compactMap { $0 }
-                    }
+            // SQLite binds up to 999+ host parameters per statement; chunk at 256 to stay bounded.
+            let chunkSize = 256
+            var start = 0
+            while start < ids.count {
+                let end = min(start + chunkSize, ids.count)
+                let slice = Array(ids[start..<end])
+                let placeholders = Array(repeating: "?", count: slice.count).joined(separator: ",")
+                let bindings: [(any SQLBindable)?] = slice
+                let rows = try db.query(
+                    "SELECT file_path, thumb_path FROM clipboard WHERE kind = 'image' AND id IN (\(placeholders))",
+                    bindings
+                )
+                for r in rows {
+                    if let file = r.string("file_path") { paths.append(file) }
+                    if let thumb = r.string("thumb_path") { paths.append(thumb) }
                 }
-                try db.run("DELETE FROM clipboard_fts WHERE id = ?", [id])
-                try db.run("DELETE FROM clipboard WHERE id = ?", [id])
+                try db.run("DELETE FROM clipboard_fts WHERE id IN (\(placeholders))", bindings)
+                try db.run("DELETE FROM clipboard WHERE id IN (\(placeholders))", bindings)
+                start = end
             }
             return paths
         }

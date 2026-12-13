@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 
 /// Theme-tinted halftone/dither glow centered behind the empty-chat hero greeting and composer.
@@ -10,6 +11,7 @@ struct EmptyComposerDitherBackdrop: View {
     var revealID: Int = 0
 
     @State private var animationStartDate: Date = .now
+    @State private var isWindowVisibleOnScreen = true
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -29,7 +31,7 @@ struct EmptyComposerDitherBackdrop: View {
                 ? min(max(1.0 - Double(heroCenterFromBottom / size.height), 0.25), 0.78)
                 : 0.48
 
-            TimelineView(.animation(minimumInterval: 1.0 / 60, paused: reduceMotion)) { timeline in
+            TimelineView(.animation(minimumInterval: 1.0 / 60, paused: reduceMotion || !isWindowVisibleOnScreen)) { timeline in
                 let elapsed = reduceMotion ? 10.0 : max(0, timeline.date.timeIntervalSince(animationStartDate))
 
                 // 1. Dither starlight expands outward first with a velvety cubic-out bloom.
@@ -74,6 +76,7 @@ struct EmptyComposerDitherBackdrop: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(WindowVisibilityObserverView(isVisibleOnScreen: $isWindowVisibleOnScreen))
         .clipShape(RoundedRectangle(cornerRadius: AgentLayout.radius, style: .circular))
         .allowsHitTesting(false)
         .accessibilityHidden(true)
@@ -418,4 +421,62 @@ struct EmptyComposerDitherBackdrop: View {
          3.0 / 16.0, 11.0 / 16.0,  1.0 / 16.0,  9.0 / 16.0,
         15.0 / 16.0,  7.0 / 16.0, 13.0 / 16.0,  5.0 / 16.0,
     ]
+}
+
+/// Observes `NSWindow.didChangeOcclusionStateNotification` so continuous background animations
+/// pause at 0 FPS whenever the window is hidden, miniaturized, or completely occluded behind other apps.
+private struct WindowVisibilityObserverView: NSViewRepresentable {
+    @Binding var isVisibleOnScreen: Bool
+
+    func makeNSView(context: Context) -> ObserverNSView {
+        let view = ObserverNSView()
+        view.onVisibilityChange = { visible in
+            if isVisibleOnScreen != visible {
+                isVisibleOnScreen = visible
+            }
+        }
+        return view
+    }
+
+    func updateNSView(_ nsView: ObserverNSView, context: Context) {
+        nsView.onVisibilityChange = { visible in
+            if isVisibleOnScreen != visible {
+                isVisibleOnScreen = visible
+            }
+        }
+    }
+
+    final class ObserverNSView: NSView {
+        var onVisibilityChange: ((Bool) -> Void)?
+        nonisolated(unsafe) private var occlusionObserver: NSObjectProtocol?
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            if let occlusionObserver {
+                NotificationCenter.default.removeObserver(occlusionObserver)
+                self.occlusionObserver = nil
+            }
+            guard let window else {
+                onVisibilityChange?(false)
+                return
+            }
+            onVisibilityChange?(window.occlusionState.contains(.visible))
+            occlusionObserver = NotificationCenter.default.addObserver(
+                forName: NSWindow.didChangeOcclusionStateNotification,
+                object: window,
+                queue: .main
+            ) { [weak self, weak window] _ in
+                MainActor.assumeIsolated {
+                    let visible = window?.occlusionState.contains(.visible) ?? false
+                    self?.onVisibilityChange?(visible)
+                }
+            }
+        }
+
+        deinit {
+            if let occlusionObserver {
+                NotificationCenter.default.removeObserver(occlusionObserver)
+            }
+        }
+    }
 }

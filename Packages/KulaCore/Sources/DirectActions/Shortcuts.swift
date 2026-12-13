@@ -66,10 +66,32 @@ public enum ShortcutsService {
                 guard !stopped else { throw CancellationError() }
                 try p.run()
             }
-            let stdout = Task.detached { try drain(out.fileHandleForReading) }
-            let stderr = Task.detached { try drain(err.fileHandleForReading) }
-            await Task.detached { p.waitUntilExit() }.value
-            let result = try await ToolResult(status: p.terminationStatus, stdout: stdout.value, stderr: stderr.value)
+            let result = try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<ToolResult, Error>) in
+                DispatchQueue.global(qos: .utility).async {
+                    let group = DispatchGroup()
+                    let stdoutBox = OSAllocatedUnfairLock<Result<String, Error>?>(initialState: nil)
+                    let stderrBox = OSAllocatedUnfairLock<Result<String, Error>?>(initialState: nil)
+                    group.enter()
+                    DispatchQueue.global(qos: .utility).async {
+                        let r = Result { try drain(out.fileHandleForReading) }
+                        stdoutBox.withLock { $0 = r }
+                        group.leave()
+                    }
+                    group.enter()
+                    DispatchQueue.global(qos: .utility).async {
+                        let r = Result { try drain(err.fileHandleForReading) }
+                        stderrBox.withLock { $0 = r }
+                        group.leave()
+                    }
+                    p.waitUntilExit()
+                    group.wait()
+                    continuation.resume(with: Result {
+                        let outText = try stdoutBox.withLock { $0 }!.get()
+                        let errText = try stderrBox.withLock { $0 }!.get()
+                        return ToolResult(status: p.terminationStatus, stdout: outText, stderr: errText)
+                    })
+                }
+            }
             try Task.checkCancellation()
             return result
         } onCancel: {

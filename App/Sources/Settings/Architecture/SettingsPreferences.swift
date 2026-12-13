@@ -164,11 +164,6 @@ struct SettingsPreferences: Codable, Equatable, Sendable {
         return result
     }
 
-    @MainActor
-    func conflictingTitle(forWindowCommand command: WindowTilingCommandID, code: UInt32, modifiers: UInt32) -> String? {
-        ShortcutCoordinator.conflictingTitle(in: self, for: .windowCommand(command), code: code, modifiers: modifiers)
-    }
-
     init() {}
 
     // Saved preferences from older builds lack newer fields; fill defaults instead of discarding everything.

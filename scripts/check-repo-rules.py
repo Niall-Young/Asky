@@ -98,9 +98,6 @@ def check_plugin_settings_isolation(root: Path) -> list[str]:
     """Rule E3: Plugin settings UI only manages host install/config/toggle APIs, never executes plugins/CLI directly."""
     errors: list[str] = []
     candidates: list[Path] = []
-    legacy = root / 'App/Sources/PluginSettings.swift'
-    if legacy.exists():
-        candidates.append(legacy)
     settings_dir = root / 'App/Sources/Settings'
     if settings_dir.exists():
         candidates.extend(sorted(settings_dir.rglob('*Plugin*Settings*.swift')))
@@ -138,16 +135,17 @@ def check_glass_surface_invariants(root: Path) -> list[str]:
     floating_surface_files = [
         'SurfaceWindow.swift',
         'LauncherView.swift',
-        'ClipboardPanel.swift',
+        'ClipboardWindow.swift',
         'ContentPreviewWindow.swift',
         'ChatSourcePreview.swift',
         'ChatShareCard.swift',
         'ChatTextSelection.swift',
     ]
     floating_surface_paths = [app_sources / name for name in floating_surface_files if (app_sources / name).exists()]
-    launcher_dir = app_sources / 'Launcher'
-    if launcher_dir.exists():
-        floating_surface_paths.extend(sorted(launcher_dir.rglob('*.swift')))
+    for subdir in ('Launcher', 'QuickActions'):
+        surface_dir = app_sources / subdir
+        if surface_dir.exists():
+            floating_surface_paths.extend(sorted(surface_dir.rglob('*.swift')))
     for path in floating_surface_paths:
         source = strip_swift_line_comments(path.read_text(encoding='utf-8'))
         for match in re.finditer(r'\.blendMode\(\s*\.destinationOut\s*\)', source):
@@ -337,24 +335,16 @@ COLOR_RAW_ALLOWLIST_FILES = {
 COLOR_RAW_ALLOWLIST_BLOCKS: dict[str, tuple[re.Pattern[str], ...]] = {
     'ChatMarkdownView.swift': (re.compile(r'\bprivate\s+enum\s+ChatSyntaxPalette\b'),),
     'AgentSettingsView.swift': (re.compile(r'\bvar\s+fallbackBaseColors\s*:\s*\[Color\]'),),
-    'AgentIdentityCards.swift': (re.compile(r'\bvar\s+fallbackBaseColors\s*:\s*\[Color\]'),),
     'ContentPreviewWindow.swift': (re.compile(r'\bprivate\s+static\s+func\s+dynamic\s*\(\s*_\s+light\s*:\s*UInt32'),),
 }
 
 SETTINGS_PALETTE_ALLOWED_FILES = {
-    'AboutSettings.swift',
     'AgentSettingsView.swift',
-    'AliasSettings.swift',
-    'CommandSettings.swift',
-    'PermissionSettings.swift',
-    'PluginSettings.swift',
     'SettingsChoiceMenu.swift',
     'SettingsDialog.swift',
-    'SettingsExclusionList.swift',
     'SettingsMoreMenu.swift',
     'SettingsSearchField.swift',
     'SettingsStyle.swift',
-    'SettingsView.swift',
 }
 
 
@@ -1130,7 +1120,7 @@ def main() -> int:
     if errors:
         print('\n'.join(errors), file=sys.stderr)
         return 1
-    print('PASS: all repository rule checks passed (E1-E12)')
+    print('PASS: all repository rule checks passed (E1-E20)')
     return 0
 
 

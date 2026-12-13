@@ -248,10 +248,18 @@ public final class SnippetExpansionService {
         }
 
         let frontmost = NSWorkspace.shared.frontmostApplication
+        let secureInput = IsSecureEventInputEnabled()
+        if exclusionPolicy.isExcluded(
+            bundleID: frontmost?.bundleIdentifier,
+            isSecureInputEnabled: secureInput
+        ) {
+            buffer.clear()
+            return
+        }
         let axState = Self.inspectFocusedElement(pid: frontmost?.processIdentifier)
         if exclusionPolicy.isExcluded(
             bundleID: frontmost?.bundleIdentifier,
-            isSecureInputEnabled: IsSecureEventInputEnabled(),
+            isSecureInputEnabled: secureInput,
             focusedElementRole: axState.role,
             focusedElementSubrole: axState.subrole
         ) {
@@ -281,7 +289,7 @@ public final class SnippetExpansionService {
         expansionTask?.cancel()
         expansionTask = Task { @MainActor [weak self] in
             try? await Task.sleep(for: .milliseconds(15))
-            guard let self, !Task.isCancelled, self.canExpand(pid, revision: revision, element: axState.element) else { return }
+            guard let self, !Task.isCancelled, self.canExpand(pid, revision: revision, element: axState.element, localResponder: axState.localResponder) else { return }
             let context: SnippetRenderContext
             if let makeContext = self.makeContext {
                 context = makeContext(snippet, snapshot)
@@ -291,7 +299,7 @@ public final class SnippetExpansionService {
             }
             let draft = SnippetRenderer.render(snippet, allSnippets: snapshot, context: context)
             if draft.missingArguments.isEmpty {
-                await self.performExpansion(draft, count: match.backspaceCount, pid: pid, revision: revision, element: axState.element)
+                await self.performExpansion(draft, count: match.backspaceCount, pid: pid, revision: revision, element: axState.element, localResponder: axState.localResponder)
                 return
             }
             self.requestArguments?(snippet.name, draft.missingArguments) { [weak self] values in
@@ -299,27 +307,33 @@ public final class SnippetExpansionService {
                 filled.arguments = values
                 let result = SnippetRenderer.render(snippet, allSnippets: snapshot, context: filled)
                 self?.expansionTask = Task { @MainActor [weak self] in
-                    await self?.performExpansion(result, count: match.backspaceCount, pid: pid, revision: revision, element: axState.element)
+                    await self?.performExpansion(result, count: match.backspaceCount, pid: pid, revision: revision, element: axState.element, localResponder: axState.localResponder)
                 }
             }
         }
     }
 
-    private func canExpand(_ pid: pid_t, revision: Int, element: AXUIElement?) -> Bool {
+    private func canExpand(_ pid: pid_t, revision: Int, element: AXUIElement?, localResponder: NSResponder?) -> Bool {
         guard generation == revision, isEnabled, !isPaused, AXIsProcessTrusted(),
               shouldSkipFrontmostContext?() != true,
               let app = NSWorkspace.shared.frontmostApplication, app.processIdentifier == pid else { return false }
+        let secureInput = IsSecureEventInputEnabled()
+        if exclusionPolicy.isExcluded(bundleID: app.bundleIdentifier, isSecureInputEnabled: secureInput) {
+            return false
+        }
         let focus = Self.inspectFocusedElement(pid: pid)
-        if let element {
+        if pid == ProcessInfo.processInfo.processIdentifier {
+            if let localResponder, focus.localResponder !== localResponder { return false }
+        } else if let element {
             guard let current = focus.element, CFEqual(current, element) else { return false }
         }
         return !focus.hasMarkedText && !exclusionPolicy.isExcluded(
-            bundleID: app.bundleIdentifier, isSecureInputEnabled: IsSecureEventInputEnabled(),
+            bundleID: app.bundleIdentifier, isSecureInputEnabled: secureInput,
             focusedElementRole: focus.role, focusedElementSubrole: focus.subrole)
     }
 
-    private func performExpansion(_ rendered: SnippetRenderResult, count: Int, pid: pid_t, revision: Int, element: AXUIElement?) async {
-        guard !Task.isCancelled, canExpand(pid, revision: revision, element: element), rendered.missingArguments.isEmpty else { return }
+    private func performExpansion(_ rendered: SnippetRenderResult, count: Int, pid: pid_t, revision: Int, element: AXUIElement?, localResponder: NSResponder?) async {
+        guard !Task.isCancelled, canExpand(pid, revision: revision, element: element, localResponder: localResponder), rendered.missingArguments.isEmpty else { return }
         isExpanding = true
         defer { isExpanding = false; buffer.clear() }
         let snapshot = ClipboardAccess.capturePasteboardSnapshot()
@@ -332,11 +346,11 @@ public final class SnippetExpansionService {
         }
         Self.postBackspaceSteps(count)
         try? await Task.sleep(for: .milliseconds(20))
-        guard !Task.isCancelled, canExpand(pid, revision: revision, element: element), NSPasteboard.general.changeCount == change else { return }
+        guard !Task.isCancelled, canExpand(pid, revision: revision, element: element, localResponder: localResponder), NSPasteboard.general.changeCount == change else { return }
         Self.postCommandV()
         if let steps = rendered.cursorStepsFromEnd, steps > 0 {
             try? await Task.sleep(for: .milliseconds(45))
-            guard !Task.isCancelled, canExpand(pid, revision: revision, element: element) else { return }
+            guard !Task.isCancelled, canExpand(pid, revision: revision, element: element, localResponder: localResponder) else { return }
             ClipboardPasteTarget.postLeftArrowSteps(steps)
         }
         try? await Task.sleep(for: .milliseconds(220))
@@ -371,9 +385,26 @@ public final class SnippetExpansionService {
         let subrole: String?
         let hasMarkedText: Bool
         var element: AXUIElement?
+        weak var localResponder: NSResponder?
     }
 
     private static func inspectFocusedElement(pid: pid_t?) -> FocusedElementState {
+        if let pid, pid == ProcessInfo.processInfo.processIdentifier {
+            // Querying AX on our own PID from the main runloop deadlocks against self-serviced AX IPC.
+            // Inspect the key window's AppKit first responder directly instead.
+            guard let responder = NSApp.keyWindow?.firstResponder else {
+                return FocusedElementState(role: nil, subrole: nil, hasMarkedText: false)
+            }
+            let isSecure = (responder is NSSecureTextField)
+                || ((responder as? NSTextView)?.delegate is NSSecureTextField)
+            let markedText = (responder as? any NSTextInputClient)?.hasMarkedText() == true
+            return FocusedElementState(
+                role: (responder is NSTextView) ? (kAXTextAreaRole as String) : nil,
+                subrole: isSecure ? (kAXSecureTextFieldSubrole as String) : nil,
+                hasMarkedText: markedText,
+                localResponder: responder
+            )
+        }
         guard let pid, AXIsProcessTrusted() else {
             return FocusedElementState(role: nil, subrole: nil, hasMarkedText: false)
         }
@@ -387,23 +418,30 @@ public final class SnippetExpansionService {
         let element = focusedRef as! AXUIElement
         AXUIElementSetMessagingTimeout(element, 0.08)
 
-        var roleRef: CFTypeRef?
-        _ = AXUIElementCopyAttributeValue(element, kAXRoleAttribute as CFString, &roleRef)
-        var subroleRef: CFTypeRef?
-        _ = AXUIElementCopyAttributeValue(element, kAXSubroleAttribute as CFString, &subroleRef)
-
+        let attrNames: [CFString] = [
+            kAXRoleAttribute as CFString,
+            kAXSubroleAttribute as CFString,
+            "AXMarkedTextRange" as CFString,
+        ]
+        var valuesRef: CFArray?
+        var role: String?
+        var subrole: String?
         var markedText = false
-        var markedRangeRef: CFTypeRef?
-        if AXUIElementCopyAttributeValue(element, "AXMarkedTextRange" as CFString, &markedRangeRef) == .success,
-           let markedRangeRef, CFGetTypeID(markedRangeRef) == AXValueGetTypeID() {
-            var range = CFRange()
-            if AXValueGetValue(markedRangeRef as! AXValue, .cfRange, &range), range.length > 0 {
-                markedText = true
+        if AXUIElementCopyMultipleAttributeValues(element, attrNames as CFArray, [], &valuesRef) == .success,
+           let values = valuesRef as? [Any], values.count == attrNames.count {
+            role = values[0] as? String
+            subrole = values[1] as? String
+            let markedRef = values[2] as CFTypeRef
+            if CFGetTypeID(markedRef) == AXValueGetTypeID() {
+                var range = CFRange()
+                if AXValueGetValue(markedRef as! AXValue, .cfRange, &range), range.length > 0 {
+                    markedText = true
+                }
             }
         }
         return FocusedElementState(
-            role: roleRef as? String,
-            subrole: subroleRef as? String,
+            role: role,
+            subrole: subrole,
             hasMarkedText: markedText,
             element: element
         )

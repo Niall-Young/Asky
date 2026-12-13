@@ -1517,7 +1517,7 @@ final class ChatShareWindowController: NSWindowController, NSWindowDelegate {
     static let shared = ChatShareWindowController()
 
     private static let cornerRadius: CGFloat = 24
-    private let presentation = WindowPresentation()
+    private let presentation = WindowPresentation.shared
     private let outsideClickDismissal = OutsideClickDismissal()
     private let entranceAnimator = WindowEntranceAnimator()
     private var entranceState: ChatShareEntranceState?

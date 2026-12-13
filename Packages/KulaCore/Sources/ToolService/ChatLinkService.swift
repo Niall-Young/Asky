@@ -68,9 +68,11 @@ public actor ChatLinkService {
         var previews: [URL: Preview] = [:]
         var previewOrder: [URL] = []
         var completed: Set<URL> = []
+        var completedOrder: [URL] = []
         var favicons: [URL: Data] = [:]
         var faviconOrder: [URL] = []
         var missingFavicons: Set<URL> = []
+        var missingFaviconOrder: [URL] = []
     }
 
     public static let shared = ChatLinkService()
@@ -350,7 +352,7 @@ public actor ChatLinkService {
                                   markCompleted: hasUsablePage || socialPreview != nil || merged.title != nil || merged.post != nil)
             } else if hasUsablePage {
                 // Page responded cleanly with empty metadata; avoid spinning on every hover.
-                state.completed.insert(url)
+                Self.markCompleted(url, in: &state)
             }
             return merged
         }
@@ -397,7 +399,7 @@ public actor ChatLinkService {
             if let result {
                 Self.storeFavicon(result, for: origin, in: &state)
             } else {
-                state.missingFavicons.insert(origin)
+                Self.storeMissingFavicon(for: origin, in: &state)
             }
         }
         if result != nil { notifyOrigin(origin) }
@@ -602,10 +604,30 @@ public actor ChatLinkService {
         )
     }
 
+    private static func markCompleted(_ url: URL, in state: inout SnapshotState) {
+        if state.completed.insert(url).inserted {
+            state.completedOrder.append(url)
+        }
+        while state.completedOrder.count > maxPreviewCache * 2 {
+            let oldest = state.completedOrder.removeFirst()
+            state.completed.remove(oldest)
+        }
+    }
+
+    private static func storeMissingFavicon(for origin: URL, in state: inout SnapshotState) {
+        if state.missingFavicons.insert(origin).inserted {
+            state.missingFaviconOrder.append(origin)
+        }
+        while state.missingFaviconOrder.count > maxFaviconCache * 2 {
+            let oldest = state.missingFaviconOrder.removeFirst()
+            state.missingFavicons.remove(oldest)
+        }
+    }
+
     private static func storePreview(_ preview: Preview, for url: URL, in state: inout SnapshotState, markCompleted: Bool) {
         if state.previews[url] == nil { state.previewOrder.append(url) }
         state.previews[url] = preview
-        if markCompleted { state.completed.insert(url) }
+        if markCompleted { Self.markCompleted(url, in: &state) }
         while state.previewOrder.count > maxPreviewCache {
             let oldest = state.previewOrder.removeFirst()
             state.previews.removeValue(forKey: oldest)
