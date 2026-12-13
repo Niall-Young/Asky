@@ -19,30 +19,20 @@ struct V {
 };
 double sat(double a){return clamp(a,0.,1.);}
 V lerp(V a,V b,double k){return a+(b-a)*sat(k);}
-double strip(double x,double c,double w,double blur){return sat((w-abs(x-c))/blur+.5);}
+// Broad softbox lighting on satin glass. Deeper folds pick up a cool tint.
 V color(V n,V p){
     V eye=(V{0,0,10}-p).unit();
-    double d=abs(n.dot(eye));
+    double facing=abs(n.dot(eye));
     V r=n*(2*n.dot(eye))-eye;
-    double h=r.y+.2*r.x-.21*r.z;
-    V white{255,255,255},black{3,5,21},cyan{0,230,255},purple{91,46,255};
-    V col=lerp(black,{144,177,216},.45+.61*h);
-    col=lerp(col,white,strip(h,-.43,.2,.26));
-    col=lerp(col,black,strip(h,.025,.16,.036));
-    col=lerp(col,{55,87,255},strip(h,-.101,.063,.09));
-    col=lerp(col,{223,242,255},strip(h,.48,.27,.4));
-    col=lerp(col,black,strip(h,.36,.023,.017));
-    col=lerp(col,purple,strip(h,.87,.17,.22));
-    double window=r.x+.41*r.z-.12*r.y;
-    col=lerp(col,black,strip(window,-.67,.16,.08));
-    col=lerp(col,white,strip(window,-.76,.06,.018));
-    col=lerp(col,cyan,strip(window,-.5,.06,.04)*.8);
-    col=lerp(col,{204,255,42},strip(window,.77,.12,.047)*sat(-r.y*4+.28));
-    col=lerp(col,white,strip(window,.89,.032,.02));
-    col=lerp(col,{244,120,255},strip(h,-.79,.105,.19));
-    col=lerp(col,white,strip(h,-.68,.02,.009));
-    col=lerp(col,white,pow(1-d,4));
-    return col*(.84+.14*sin(p.z*1.75)+.12*abs(r.z));
+    double light=.51+.49*n.dot({-.44,-.76,.47});
+    double depth=sat(.5+.36*p.z);
+    V col=lerp({103,134,182},{250,251,255},.08+.76*light+.19*depth);
+    double rim=pow(1-facing,2.4);
+    col=lerp(col,{173,198,238},.52*rim);
+    col=lerp(col,{255,249,238},.4*sat(-r.x-.35*r.y)*light);
+    col=lerp(col,{255,255,255},.84*pow(sat(-.85*r.y+.48*r.z),5));
+    col=lerp(col,{255,255,255},.8*pow(1-facing,8));
+    return col;
 }
 const int N=1152,U=580,A=162;
 vector<float> depth(N*N);
