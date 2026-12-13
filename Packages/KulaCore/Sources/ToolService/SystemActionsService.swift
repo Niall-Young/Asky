@@ -276,6 +276,7 @@ public final class SystemActionsController: Sendable {
         frontApplicationPID: pid_t? = nil,
         localizedTitle: String? = nil
     ) async throws -> SystemActionExecutionResult {
+        let env = self.env
         let action = SystemActionCatalog.action(for: id)
         let displayTitle = localizedTitle ?? CoreLocalization.text(action.titleKey)
 
@@ -341,7 +342,6 @@ public final class SystemActionsController: Sendable {
             break
         }
 
-        let env = self.env
         return try await Task.detached(priority: .userInitiated) {
             try Self.executeBackground(
                 id,
