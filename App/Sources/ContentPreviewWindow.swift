@@ -1101,6 +1101,19 @@ private struct PreviewImage: View {
     }
 }
 
+/// Guards covered preview text against leaking an I-beam cursor onto the floating More menu or chrome.
+private final class PreviewCursorGuardedTextView: NSTextView {
+    override func cursorUpdate(with event: NSEvent) {
+        guard !ActionArrowCursor.applyIfCovered(event, in: window) else { return }
+        super.cursorUpdate(with: event)
+    }
+
+    override func mouseMoved(with event: NSEvent) {
+        guard !ActionArrowCursor.applyIfCovered(event, in: window) else { return }
+        super.mouseMoved(with: event)
+    }
+}
+
 private struct PreviewPlainText: NSViewRepresentable {
     let text: String
     let highlights: [SyntaxHighlight]
@@ -1109,7 +1122,7 @@ private struct PreviewPlainText: NSViewRepresentable {
     private static let boldFont = NSFont.monospacedSystemFont(ofSize: 13, weight: .semibold)
 
     func makeNSView(context: Context) -> NSScrollView {
-        let scroll = NSTextView.scrollableTextView()
+        let scroll = PreviewCursorGuardedTextView.scrollableTextView()
         scroll.drawsBackground = false
         scroll.hasHorizontalScroller = true
         scroll.autohidesScrollers = true
@@ -1233,7 +1246,7 @@ private struct PreviewWrappedText: NSViewRepresentable {
     }()
 
     func makeNSView(context: Context) -> NSScrollView {
-        let scroll = NSTextView.scrollableTextView()
+        let scroll = PreviewCursorGuardedTextView.scrollableTextView()
         scroll.drawsBackground = false
         scroll.hasHorizontalScroller = false
         scroll.autohidesScrollers = true
@@ -1441,7 +1454,7 @@ private struct PreviewRichDocument: NSViewRepresentable {
     let url: URL
 
     func makeNSView(context: Context) -> NSScrollView {
-        let scroll = NSTextView.scrollableTextView()
+        let scroll = PreviewCursorGuardedTextView.scrollableTextView()
         scroll.drawsBackground = false
         scroll.hasHorizontalScroller = false
         scroll.autohidesScrollers = true

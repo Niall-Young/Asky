@@ -628,6 +628,471 @@ def check_app_localization_parity(root: Path) -> list[str]:
     return errors
 
 
+def _extract_brace_block(source: str, open_idx: int) -> tuple[int, int] | None:
+    """Return (open_idx, close_idx_exclusive) for a balanced `{ ... }` block, ignoring string literals."""
+    if open_idx < 0 or open_idx >= len(source) or source[open_idx] != '{':
+        return None
+    end_idx = _skip_balanced(source, open_idx, '{', '}')
+    if end_idx <= open_idx or source[end_idx - 1] != '}':
+        return None
+    return (open_idx, end_idx)
+
+
+def _find_type_body(source: str, type_header_pattern: re.Pattern[str]) -> list[tuple[re.Match[str], str, int]]:
+    """Return [(match, body_text, body_start_offset)] for Swift declarations matching `type_header_pattern`."""
+    results: list[tuple[re.Match[str], str, int]] = []
+    for match in type_header_pattern.finditer(source):
+        open_idx = source.find('{', match.end() - 1)
+        span = _extract_brace_block(source, open_idx)
+        if span is None:
+            continue
+        start, end = span
+        results.append((match, source[start:end], start))
+    return results
+
+
+def check_textview_cursor_guard(root: Path) -> list[str]:
+    """Rule E13: NSTextView instances in App/Sources must guard cursorUpdate/mouseMoved with ActionArrowCursor.applyIfCovered.
+
+    Prevents I-beam cursor leaks/flicker over floating headers, menus, popovers, and dialogs
+    (repeated fixes: 32e582c4, 0095a6bf, adaa1eb8, 2cfd3a9f).
+    """
+    errors: list[str] = []
+    app_sources = root / 'App/Sources'
+    if not app_sources.exists():
+        return errors
+
+    raw_textview_re = re.compile(r'\bNSTextView\s*\.\s*scrollableTextView\s*\(|\bNSTextView\s*\(')
+    subclass_re = re.compile(r'\bclass\s+([A-Za-z_][A-Za-z0-9_]*)\s*:[^{]*\bNSTextView\b[^{]*\{')
+    cursor_override_re = re.compile(r'\boverride\s+func\s+cursorUpdate\s*\(\s*with\b[^{]*\{')
+    mouse_moved_override_re = re.compile(r'\boverride\s+func\s+mouseMoved\s*\(\s*with\b[^{]*\{')
+
+    for path in sorted(app_sources.rglob('*.swift')):
+        source = strip_swift_line_comments(path.read_text(encoding='utf-8'))
+        rel = path.relative_to(root)
+
+        for match in raw_textview_re.finditer(source):
+            line = source.count('\n', 0, match.start()) + 1
+            errors.append(
+                f'{rel}:{line}: [E13] raw NSTextView instantiation leaks I-beam cursor over floating menus; '
+                'use an NSTextView subclass guarding cursorUpdate/mouseMoved with ActionArrowCursor.applyIfCovered'
+            )
+
+        for match, body, _ in _find_type_body(source, subclass_re):
+            cls_name = match.group(1)
+            cls_line = source.count('\n', 0, match.start()) + 1
+            for method_name, method_re in (('cursorUpdate(with:)', cursor_override_re), ('mouseMoved(with:)', mouse_moved_override_re)):
+                m_matches = _find_type_body(body, method_re)
+                if not m_matches:
+                    errors.append(
+                        f'{rel}:{cls_line}: [E13] {cls_name} (: NSTextView) must override {method_name} '
+                        'and guard with ActionArrowCursor.applyIfCovered'
+                    )
+                elif not any('ActionArrowCursor.applyIfCovered' in m_body for _, m_body, _ in m_matches):
+                    errors.append(
+                        f'{rel}:{cls_line}: [E13] {cls_name}.{method_name} must call ActionArrowCursor.applyIfCovered'
+                    )
+    return errors
+
+
+def check_liquid_glass_morphing_invariants(root: Path) -> list[str]:
+    """Rule E14: Liquid Glass popovers use single-surface morphing, and non-key SurfacePanel subclasses keep active glass appearance.
+
+    Prevents broken matchedGeometry glass transitions (648651ef, 1922a561, c7684fe3) and washed-out
+    inactive glass on non-activating panels (dc772741, d16245b4).
+    """
+    errors: list[str] = []
+    app_sources = root / 'App/Sources'
+    if not app_sources.exists():
+        return errors
+
+    forbidden_glass_morph = [
+        (re.compile(r'\.glassEffectTransition\(\s*\.matchedGeometry\s*\)'),
+         '.glassEffectTransition(.matchedGeometry) breaks Liquid Glass menu morphing (use single-surface .glassEffect(.identity))'),
+        (re.compile(r'\.glassEffectID\s*\('),
+         '.glassEffectID(...) breaks Liquid Glass menu morphing (use single-surface .glassEffect(.identity))'),
+    ]
+    surface_panel_subclass_re = re.compile(r'\bclass\s+([A-Za-z_][A-Za-z0-9_]*)\s*:[^{]*\bSurfacePanel\b[^{]*\{')
+    always_key_re = re.compile(r'\boverride\s+var\s+canBecomeKey\s*:\s*Bool\s*\{\s*true\s*\}')
+
+    for path in sorted(app_sources.rglob('*.swift')):
+        source = strip_swift_line_comments(path.read_text(encoding='utf-8'))
+        rel = path.relative_to(root)
+
+        for pattern, label in forbidden_glass_morph:
+            for match in pattern.finditer(source):
+                line = source.count('\n', 0, match.start()) + 1
+                errors.append(f'{rel}:{line}: [E14] {label}')
+
+        for match, body, _ in _find_type_body(source, surface_panel_subclass_re):
+            cls_name = match.group(1)
+            cls_line = source.count('\n', 0, match.start()) + 1
+            if always_key_re.search(body):
+                continue
+            if 'matchesActiveAppearance' not in body and 'onActiveAppearanceChange' not in body:
+                errors.append(
+                    f'{rel}:{cls_line}: [E14] non-key SurfacePanel subclass {cls_name} must wire '
+                    'matchesActiveAppearance / onActiveAppearanceChange to avoid washed-out inactive glass'
+                )
+
+    quick_bubble = app_sources / 'QuickActions/QuickActionBubble.swift'
+    if quick_bubble.exists():
+        src = strip_swift_line_comments(quick_bubble.read_text(encoding='utf-8'))
+        if r'\.matchesActiveGlassAppearance' not in src:
+            errors.append(
+                'App/Sources/QuickActions/QuickActionBubble.swift: [E14] QuickActionBubble must propagate '
+                r'.environment(\.matchesActiveGlassAppearance, ...) for non-activating glass controls'
+            )
+
+    for rel_name in ('ChatSourcePreview.swift', 'ChatTextSelection.swift'):
+        p = app_sources / rel_name
+        if p.exists():
+            src = strip_swift_line_comments(p.read_text(encoding='utf-8'))
+            if 'matchesActiveAppearance' not in src:
+                errors.append(
+                    f'App/Sources/{rel_name}: [E14] glass SurfacePanel must sync panel.matchesActiveAppearance '
+                    'with its parent window key state'
+                )
+    return errors
+
+
+def check_sent_card_invariants(root: Path) -> list[str]:
+    """Rule E15: Sent chat attachment, note, and link cards stay flat without drop shadows or hover lift/recolor.
+
+    Prevents repeated regressions adding shadows or hover animations to sent cards
+    (f36bcd41, 2dda22a2, de4f1f93, 0080a4ac, b2e520da, bdf52801).
+    """
+    errors: list[str] = []
+    app_sources = root / 'App/Sources'
+    if not app_sources.exists():
+        return errors
+
+    composer_cards = app_sources / 'ComposerCardViews.swift'
+    if composer_cards.exists():
+        src = strip_swift_line_comments(composer_cards.read_text(encoding='utf-8'))
+        sent_card_re = re.compile(
+            r'\bstruct\s+(SentGridImageTile|SentHeroImageCard|SentTactileFileCard|SentDogEarNoteCard)\s*:[^{]*\{'
+        )
+        for match, body, start in _find_type_body(src, sent_card_re):
+            card_name = match.group(1)
+            for m in re.finditer(r'\.shadow\s*\(', body):
+                line = src.count('\n', 0, start + m.start()) + 1
+                errors.append(
+                    f'App/Sources/ComposerCardViews.swift:{line}: [E15] {card_name} must not add .shadow(...) to sent message cards'
+                )
+            for m in re.finditer(r'\.(?:offset|scaleEffect)\s*\([^)\n]*hover(?:ing|ed)\b', body):
+                line = src.count('\n', 0, start + m.start()) + 1
+                errors.append(
+                    f'App/Sources/ComposerCardViews.swift:{line}: [E15] {card_name} must not animate offset/scale on hover'
+                )
+
+    link_card = app_sources / 'ChatLinkCard.swift'
+    if link_card.exists():
+        src = strip_swift_line_comments(link_card.read_text(encoding='utf-8'))
+        for _, body, start in _find_type_body(src, re.compile(r'\bstruct\s+ChatLinkCard\s*:[^{]*\{')):
+            for m in re.finditer(r'\.glassHoverFeedback\s*\(([^)]*)\)', body):
+                if not re.search(r'illumination\s*:\s*false\b', m.group(1)):
+                    line = src.count('\n', 0, start + m.start()) + 1
+                    errors.append(
+                        f'App/Sources/ChatLinkCard.swift:{line}: [E15] ChatLinkCard .glassHoverFeedback must pass illumination: false (no hover recolor)'
+                    )
+            for m in re.finditer(r'\.shadow\s*\(', body):
+                line = src.count('\n', 0, start + m.start()) + 1
+                errors.append(
+                    f'App/Sources/ChatLinkCard.swift:{line}: [E15] ChatLinkCard must not add .shadow(...)'
+                )
+    return errors
+
+
+def check_more_actions_menu_invariants(root: Path) -> list[str]:
+    """Rule E16: 'More' actions menu rows start with the action title and omit leading icons / icon placeholders.
+
+    Mechanically enforces App/.agent-guides/more-actions.md (repeated fixes: 3b4c97e9, 4542ac6d).
+    """
+    errors: list[str] = []
+    app_sources = root / 'App/Sources'
+    if not app_sources.exists():
+        return errors
+
+    targets: list[tuple[Path, re.Pattern[str], str]] = [
+        (app_sources / 'LauncherActions.swift', re.compile(r'\bstruct\s+LauncherActionsMenu\s*:[^{]*\{'), 'LauncherActionsMenu'),
+        (app_sources / 'ClipboardWindow.swift', re.compile(r'\bstruct\s+ClipboardActionsMenu\s*:[^{]*\{'), 'ClipboardActionsMenu'),
+        (app_sources / 'Settings/Components/SettingsMoreMenu.swift', re.compile(r'\bstruct\s+SettingsMoreMenuRowView\s*:[^{]*\{'), 'SettingsMoreMenuRowView'),
+        (app_sources / 'ContentPreviewWindow.swift', re.compile(r'\bprivate\s+var\s+menu\s*:\s*some\s+View\s*\{'), 'PreviewActionBar.menu'),
+    ]
+    hstack_re = re.compile(r'\bHStack(?:\s*\([^)]*\))?\s*\{')
+    leading_icon_re = re.compile(r'^\s*(?:Image\s*\(|MingCute\b|icon\s*\(|Color\.clear\b|EmptyView\s*\()')
+
+    for path, decl_re, label in targets:
+        if not path.exists():
+            continue
+        src = strip_swift_line_comments(path.read_text(encoding='utf-8'))
+        rel = path.relative_to(root)
+        for _, body, start in _find_type_body(src, decl_re):
+            for hm in hstack_re.finditer(body):
+                span = _extract_brace_block(body, hm.end() - 1)
+                if span is None:
+                    continue
+                inner = body[span[0] + 1 : span[1] - 1]
+                if leading_icon_re.search(inner):
+                    line = src.count('\n', 0, start + hm.start()) + 1
+                    errors.append(
+                        f'{rel}:{line}: [E16] {label} row must start with Text(...) and omit leading icons or reserved icon space'
+                    )
+    return errors
+
+
+def check_shortcut_coordination_invariants(root: Path) -> list[str]:
+    """Rule E17: All ShortcutBindingID cases participate in conflict checks; global hotkey syncs check local conflicts; shortcut clear uses standard button.
+
+    Mechanically enforces .agent-guides/plugin-shortcuts.md and docs/plugins.md (fixes: 8e60e942, 98c8fc15).
+    """
+    errors: list[str] = []
+    app_sources = root / 'App/Sources'
+    if not app_sources.exists():
+        return errors
+
+    coord_path = app_sources / 'Settings/Architecture/ShortcutCoordinator.swift'
+    if coord_path.exists():
+        src = strip_swift_line_comments(coord_path.read_text(encoding='utf-8'))
+        enum_blocks = _find_type_body(src, re.compile(r'\benum\s+ShortcutBindingID\s*:[^{]*\{'))
+        conflict_blocks = _find_type_body(src, re.compile(r'\bfunc\s+conflict\s*\([^)]*\)\s*->\s*String\?\s*\{'))
+        if enum_blocks and conflict_blocks:
+            enum_body = enum_blocks[0][1]
+            conflict_body = conflict_blocks[0][1]
+            cases: list[str] = []
+            for m in re.finditer(r'^\s*case\s+(.+)$', enum_body, re.M):
+                for part in m.group(1).split(','):
+                    name_m = re.match(r'\s*([A-Za-z_][A-Za-z0-9_]*)', part)
+                    if name_m:
+                        cases.append(name_m.group(1))
+            for case_name in cases:
+                if not re.search(rf'\.{re.escape(case_name)}\b', conflict_body):
+                    errors.append(
+                        f'App/Sources/Settings/Architecture/ShortcutCoordinator.swift: [E17] ShortcutBindingID.{case_name} '
+                        'is not checked inside ShortcutCoordinator.conflict(...)'
+                    )
+
+    asky_app = app_sources / 'AskyApp.swift'
+    if asky_app.exists():
+        src = strip_swift_line_comments(asky_app.read_text(encoding='utf-8'))
+        sync_fn_re = re.compile(r'\bprivate\s+func\s+(sync\w*HotKey\w*)\s*\([^)]*\)\s*\{')
+        for match, body, start in _find_type_body(src, sync_fn_re):
+            fn_name = match.group(1)
+            if re.search(r'\btry\s+HotKey\s*\(', body) and 'localConflictMessage(' not in body:
+                line = src.count('\n', 0, start) + 1
+                errors.append(
+                    f'App/Sources/AskyApp.swift:{line}: [E17] {fn_name}() registers HotKey without checking '
+                    'shortcutCoordinator.localConflictMessage(...) first'
+                )
+
+    ext_dir = app_sources / 'Settings/Pages/Extensions'
+    if ext_dir.exists():
+        for path in sorted(ext_dir.rglob('*.swift')):
+            src = strip_swift_line_comments(path.read_text(encoding='utf-8'))
+            rel = path.relative_to(root)
+            for match in re.finditer(r'SettingsIconButton\s*\(\s*systemImage\s*:\s*"xmark"', src):
+                line = src.count('\n', 0, match.start()) + 1
+                errors.append(
+                    f'{rel}:{line}: [E17] use standard SettingsButton(L10n.text("清除")) instead of SettingsIconButton(systemImage: "xmark")'
+                )
+    return errors
+
+
+def check_window_and_dialog_invariants(root: Path) -> list[str]:
+    """Rule E18: Preserve window opacity/hit-testing, dialog response ordering/chrome, sidebar monochrome icons, menu bar icon hiding, and canonical widths.
+
+    Guards against repeated regressions: 2e82a87e, 0f8e15b2, ed23f6bd, 821dc568, c1b910e9, 975956c6,
+    52a61048, dc0ed0c0, d915b8ce, a51a324d.
+    """
+    errors: list[str] = []
+    app_sources = root / 'App/Sources'
+
+    settings_window = app_sources / 'Settings/Chrome/SettingsWindow.swift'
+    if settings_window.exists():
+        src = strip_swift_line_comments(settings_window.read_text(encoding='utf-8'))
+        for match, body, start in _find_type_body(src, re.compile(r'\bstatic\s+func\s+make\s*\([^)]*\)\s*->\s*NSWindow\s*\{')):
+            if re.search(r'window\.isOpaque\s*=\s*false', body) or not re.search(r'window\.isOpaque\s*=\s*true', body):
+                line = src.count('\n', 0, start) + 1
+                errors.append(
+                    f'App/Sources/Settings/Chrome/SettingsWindow.swift:{line}: [E18] SettingsWindow must keep window.isOpaque = true '
+                    'to prevent partial dirty-rect brightening artifacts'
+                )
+
+    surface_window = app_sources / 'SurfaceWindow.swift'
+    if surface_window.exists():
+        src = strip_swift_line_comments(surface_window.read_text(encoding='utf-8'))
+        for _, body, start in _find_type_body(src, re.compile(r'\bclass\s+SolidSurfaceContainerView\s*:[^{]*\{')):
+            if 'layer?.backgroundColor' not in body:
+                line = src.count('\n', 0, start) + 1
+                errors.append(
+                    f'App/Sources/SurfaceWindow.swift:{line}: [E18] SolidSurfaceContainerView must paint opaque layer?.backgroundColor '
+                    'so borderless window edges never become click-through'
+                )
+
+    agent_view = app_sources / 'AgentView.swift'
+    if agent_view.exists():
+        src = strip_swift_line_comments(agent_view.read_text(encoding='utf-8'))
+        if 'WindowDragArea()' not in src or '.actionArrowCursor()' not in src:
+            errors.append(
+                'App/Sources/AgentView.swift: [E18] AI window header must keep WindowDragArea() and .actionArrowCursor()'
+            )
+
+    dialog_modifier = app_sources / 'AppDialogModifier.swift'
+    if dialog_modifier.exists():
+        src = strip_swift_line_comments(dialog_modifier.read_text(encoding='utf-8'))
+        resp_m = re.search(r'\bonResponse\s*\(', src)
+        clear_m = re.search(r'\bisPresented\s*=\s*false\b', src)
+        if resp_m and clear_m and clear_m.start() < resp_m.start():
+            line = src.count('\n', 0, clear_m.start()) + 1
+            errors.append(
+                f'App/Sources/AppDialogModifier.swift:{line}: [E18] invoke onResponse(...) before setting isPresented = false '
+                'so optional-derived bindings still hold their target'
+            )
+
+    dialog_presenter = app_sources / 'AppDialogPresenter.swift'
+    if dialog_presenter.exists():
+        src = strip_swift_line_comments(dialog_presenter.read_text(encoding='utf-8'))
+        if re.search(r'\bAppDialogCloseButton\b', src):
+            errors.append(
+                'App/Sources/AppDialogPresenter.swift: [E18] confirmation dialogs (AppDialogCard) must not include a top-right close button'
+            )
+
+    settings_dialog = app_sources / 'Settings/Components/SettingsDialog.swift'
+    if settings_dialog.exists():
+        src = strip_swift_line_comments(settings_dialog.read_text(encoding='utf-8'))
+        for _, body, start in _find_type_body(src, re.compile(r'\bstruct\s+SettingsDialogSurface\s*:[^{]*\{')):
+            if re.search(r'\.solidWindowBackground\([^)]*\)\s*\.shadow\s*\(', body, re.S):
+                line = src.count('\n', 0, start) + 1
+                errors.append(
+                    f'App/Sources/Settings/Components/SettingsDialog.swift:{line}: [E18] apply .shadow(...) on the background shape fill, '
+                    'never directly on content after .solidWindowBackground(...)'
+                )
+
+    sidebar = app_sources / 'Settings/Chrome/SettingsSidebar.swift'
+    if sidebar.exists():
+        src = strip_swift_line_comments(sidebar.read_text(encoding='utf-8'))
+        for pat, desc in (
+            (re.compile(r'\bSettingsTile\b'), 'SettingsTile colored badge'),
+            (re.compile(r'\bToolIconPalette\b'), 'ToolIconPalette colored fill'),
+            (re.compile(r'\.gradient\b'), 'gradient icon tile'),
+        ):
+            m = pat.search(src)
+            if m:
+                line = src.count('\n', 0, m.start()) + 1
+                errors.append(
+                    f'App/Sources/Settings/Chrome/SettingsSidebar.swift:{line}: [E18] sidebar must keep monochrome template icons (found {desc})'
+                )
+
+    asky_app = app_sources / 'AskyApp.swift'
+    if asky_app.exists():
+        src = strip_swift_line_comments(asky_app.read_text(encoding='utf-8'))
+        for m in re.finditer(r'\b(?:menu|sub)\s*\.\s*addItem\s*\(\s*withTitle\s*:', src):
+            # Look at the next ~6 lines in the same method for hideAutomaticImage(...)
+            window_slice = src[m.start() : m.start() + 450]
+            if 'hideAutomaticImage(' not in window_slice:
+                line = src.count('\n', 0, m.start()) + 1
+                errors.append(
+                    f'App/Sources/AskyApp.swift:{line}: [E18] menu bar item added via addItem(withTitle:) must call hideAutomaticImage(...)'
+                )
+
+    tokens_path = root / 'Packages/KulaCore/Sources/Theme/Tokens.swift'
+    if tokens_path.exists():
+        src = strip_swift_line_comments(tokens_path.read_text(encoding='utf-8'))
+        if re.search(r'\bglassWindowWidth\b', src) and not re.search(r'glassWindowWidth\s*:\s*Double\s*=\s*750\b', src):
+            errors.append('Packages/KulaCore/Sources/Theme/Tokens.swift: [E18] WindowMetrics.glassWindowWidth must stay 750 pt')
+
+    cal_editor = app_sources / 'MessageCalendarEditor.swift'
+    if cal_editor.exists():
+        src = strip_swift_line_comments(cal_editor.read_text(encoding='utf-8'))
+        if re.search(r'\bwindowSize\b', src) and not re.search(r'windowSize\s*=\s*NSSize\(\s*width\s*:\s*460\b', src):
+            errors.append('App/Sources/MessageCalendarEditor.swift: [E18] MessageCalendarEditor.windowSize width must stay 460 pt')
+
+    return errors
+
+
+def check_concurrency_and_plist_safety(root: Path) -> list[str]:
+    """Rule E19: EventKit fetchReminders callbacks must be @Sendable; project.yml must preserve critical Info.plist guards.
+
+    Prevents Swift 6 EventKit background-queue isolation crash (e5c48e3e), launcher cold-start autofill
+    flash (61409872), and Bluetooth permission crash (7b55d4ee).
+    """
+    errors: list[str] = []
+
+    for base in (root / 'App/Sources', root / 'Packages/KulaCore/Sources'):
+        if not base.exists():
+            continue
+        for path in sorted(base.rglob('*.swift')):
+            src = strip_swift_line_comments(path.read_text(encoding='utf-8'))
+            rel = path.relative_to(root)
+            for m in re.finditer(r'\bfetchReminders\s*\([^)]*\)\s*\{([^\n]*)', src):
+                header = m.group(1)
+                if '@Sendable' not in header:
+                    line = src.count('\n', 0, m.start()) + 1
+                    errors.append(
+                        f'{rel}:{line}: [E19] EventKit fetchReminders callback runs on a background queue and must be marked @Sendable'
+                    )
+
+    project_yml = root / 'project.yml'
+    if project_yml.exists():
+        text = project_yml.read_text(encoding='utf-8')
+        if not re.search(r'^\s*NSAutoFillRequiresTextContentTypeForOneTimeCodeOnMac\s*:\s*true\b', text, re.M):
+            errors.append(
+                'project.yml: [E19] must keep NSAutoFillRequiresTextContentTypeForOneTimeCodeOnMac: true to prevent launcher cold-start flash'
+            )
+        if not re.search(r'^\s*NSBluetoothAlwaysUsageDescription\s*:\s*\S+', text, re.M):
+            errors.append(
+                'project.yml: [E19] must keep non-empty NSBluetoothAlwaysUsageDescription to prevent Bluetooth permission crash'
+            )
+    return errors
+
+
+def check_unlocalized_errors_and_core_keys(root: Path) -> list[str]:
+    """Rule E20: Reject raw Chinese error literals and verify static CoreLocalization keys exist in Core.strings.
+
+    Prevents unlocalized errors and missing Core.strings keys from slipping past scripts/check.sh
+    (fixes: 5e7d46eb, 720251b1, 756f636c, 31cf57fd).
+    """
+    errors: list[str] = []
+
+    # Load helper from App/Tests/swift_source_strings.py if available.
+    helper_path = root / 'App/Tests/swift_source_strings.py'
+    unlocalized_fn = None
+    if helper_path.exists():
+        import importlib.util as _ilu
+        spec = _ilu.spec_from_file_location('_asky_swift_source_strings', helper_path)
+        if spec and spec.loader:
+            mod = _ilu.module_from_spec(spec)
+            spec.loader.exec_module(mod)
+            unlocalized_fn = getattr(mod, 'unlocalized_error_literals', None)
+
+    core_keys: set[str] | None = None
+    core_strings = root / 'Packages/KulaCore/Sources/Contracts/Resources/zh-Hans.lproj/Core.strings'
+    if core_strings.exists():
+        core_keys = {k for k, _ in STRINGS_ENTRY.findall(core_strings.read_text(encoding='utf-8'))}
+
+    core_call_re = re.compile(r'\bCoreLocalization\.(?:text|format)\(\s*"((?:[^"\\]|\\.)*)"')
+    for base in (root / 'App/Sources', root / 'Packages/KulaCore/Sources', root / 'MCPBridge/Sources'):
+        if not base.exists():
+            continue
+        for path in sorted(base.rglob('*.swift')):
+            raw = path.read_text(encoding='utf-8')
+            source = strip_swift_line_comments(raw)
+            rel = path.relative_to(root)
+            if unlocalized_fn is not None:
+                for line, literal_val in unlocalized_fn(source):
+                    errors.append(f'{rel}:{line}: [E20] unlocalized Chinese error literal {literal_val}')
+            if core_keys is not None:
+                for m in core_call_re.finditer(source):
+                    key = m.group(1)
+                    if '\\(' in key:
+                        continue
+                    if key not in core_keys:
+                        line = source.count('\n', 0, m.start()) + 1
+                        errors.append(f'{rel}:{line}: [E20] CoreLocalization key {key!r} not found in Core.strings')
+    return errors
+
+
 def run_all_checks(root: Path) -> list[str]:
     checks = [
         check_toolservice_boundary,
@@ -642,6 +1107,14 @@ def run_all_checks(root: Path) -> list[str]:
         check_color_token_discipline,
         check_filename_middle_truncation,
         check_app_localization_parity,
+        check_textview_cursor_guard,
+        check_liquid_glass_morphing_invariants,
+        check_sent_card_invariants,
+        check_more_actions_menu_invariants,
+        check_shortcut_coordination_invariants,
+        check_window_and_dialog_invariants,
+        check_concurrency_and_plist_safety,
+        check_unlocalized_errors_and_core_keys,
     ]
     errors: list[str] = []
     for check in checks:

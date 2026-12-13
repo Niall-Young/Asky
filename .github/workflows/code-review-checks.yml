@@ -1,0 +1,45 @@
+name: Code Review & Regression Checks
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  repo-rules-and-review:
+    name: Mechanical Rules & Diff Review
+    runs-on: macos-15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Run repository invariants (E1-E20) and rule tests
+        run: |
+          python3 scripts/check-repo-rules.py
+          python3 scripts/test-repo-rules.py
+          python3 scripts/test-review-diff.py
+
+      - name: Run diff-aware mechanical review gate
+        if: github.event_name == 'pull_request'
+        shell: bash
+        run: |
+          set -o pipefail
+          python3 scripts/review-diff.py --base "origin/${{ github.base_ref }}" --markdown | tee -a "$GITHUB_STEP_SUMMARY"
+
+  swift-packages:
+    name: MCPBridge Build & KulaCore Tests
+    runs-on: macos-15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Build MCPBridge
+        run: (cd MCPBridge && swift build)
+
+      - name: Test KulaCore
+        run: (cd Packages/KulaCore && swift test)

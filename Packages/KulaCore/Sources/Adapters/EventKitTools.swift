@@ -398,7 +398,8 @@ public struct RemindersListTool: ToolAdapter {
         _ = try ek.calendars(for: .reminder)
         let pred = ek.store.predicateForIncompleteReminders(withDueDateStarting: nil, ending: nil, calendars: nil)
         let items: [JSONValue] = try await withCheckedThrowingContinuation { cont in
-            ek.store.fetchReminders(matching: pred) { rs in
+            // EventKit invokes this completion handler on a background queue; @Sendable keeps it nonisolated.
+            ek.store.fetchReminders(matching: pred) { @Sendable rs in
                 guard let rs else {
                     cont.resume(throwing: ToolError(.adapterFailure, CoreLocalization.text("系统提醒事项读取失败，不能据此判断没有提醒事项。请重新打开 Asky 后重试。")))
                     return

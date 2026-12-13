@@ -322,6 +322,202 @@ class RepoRulesTests(unittest.TestCase):
             swift.write_text('let title = L10n.text("深色模式", table: .systemActions)\n', encoding='utf-8')
             self.assertEqual(rules.check_app_localization_parity(root), [])
 
+    def test_e13_textview_cursor_guard_catches_raw_and_unguarded_subclasses(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            bad = root / 'App/Sources/BadEditor.swift'
+            bad.parent.mkdir(parents=True)
+            bad.write_text(
+                'let s = NSTextView.scrollableTextView()\n'
+                'final class LeakyTextView: NSTextView {\n'
+                '    override func cursorUpdate(with event: NSEvent) {\n'
+                '        super.cursorUpdate(with: event)\n'
+                '    }\n'
+                '}\n',
+                encoding='utf-8',
+            )
+            errs = rules.check_textview_cursor_guard(root)
+            self.assertEqual(len(errs), 3)
+            self.assertTrue(any('raw NSTextView' in e for e in errs))
+            self.assertTrue(any('cursorUpdate' in e for e in errs))
+            self.assertTrue(any('mouseMoved' in e for e in errs))
+
+    def test_e13_textview_cursor_guard_allows_guarded_subclass(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            good = root / 'App/Sources/GoodEditor.swift'
+            good.parent.mkdir(parents=True)
+            good.write_text(
+                'final class SafeTextView: NSTextView {\n'
+                '    override func cursorUpdate(with event: NSEvent) {\n'
+                '        guard !ActionArrowCursor.applyIfCovered(event, in: window) else { return }\n'
+                '        super.cursorUpdate(with: event)\n'
+                '    }\n'
+                '    override func mouseMoved(with event: NSEvent) {\n'
+                '        guard !ActionArrowCursor.applyIfCovered(event, in: window) else { return }\n'
+                '        super.mouseMoved(with: event)\n'
+                '    }\n'
+                '}\n',
+                encoding='utf-8',
+            )
+            self.assertEqual(rules.check_textview_cursor_guard(root), [])
+
+    def test_e14_liquid_glass_morphing_and_nonkey_panel_invariants(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            menu = root / 'App/Sources/BadMenu.swift'
+            menu.parent.mkdir(parents=True)
+            menu.write_text(
+                'let a = view.glassEffectTransition(.matchedGeometry)\n'
+                'let b = view.glassEffectID("id", in: ns)\n'
+                'final class FloatingPanel: SurfacePanel {\n'
+                '    override var canBecomeKey: Bool { false }\n'
+                '}\n',
+                encoding='utf-8',
+            )
+            errs = rules.check_liquid_glass_morphing_invariants(root)
+            self.assertEqual(len(errs), 3)
+            self.assertTrue(any('.matchedGeometry' in e for e in errs))
+            self.assertTrue(any('.glassEffectID' in e for e in errs))
+            self.assertTrue(any('FloatingPanel' in e for e in errs))
+
+    def test_e15_sent_card_invariants_rejects_shadow_hover_lift_and_recolor(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            cards = root / 'App/Sources/ComposerCardViews.swift'
+            cards.parent.mkdir(parents=True)
+            cards.write_text(
+                'private struct SentDogEarNoteCard: View {\n'
+                '    @State var hovering = false\n'
+                '    var body: some View {\n'
+                '        Color.clear\n'
+                '            .shadow(radius: 4)\n'
+                '            .offset(y: hovering ? -1.5 : 0)\n'
+                '    }\n'
+                '}\n',
+                encoding='utf-8',
+            )
+            link = root / 'App/Sources/ChatLinkCard.swift'
+            link.write_text(
+                'struct ChatLinkCard: View {\n'
+                '    var body: some View {\n'
+                '        Color.clear.glassHoverFeedback(in: shape)\n'
+                '    }\n'
+                '}\n',
+                encoding='utf-8',
+            )
+            errs = rules.check_sent_card_invariants(root)
+            self.assertEqual(len(errs), 3)
+
+    def test_e16_more_actions_menu_rejects_leading_icons(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            preview = root / 'App/Sources/ContentPreviewWindow.swift'
+            preview.parent.mkdir(parents=True)
+            preview.write_text(
+                'struct PreviewActionBar: View {\n'
+                '    private var menu: some View {\n'
+                '        HStack(spacing: 10) {\n'
+                '            Image(mingCute: "doc", size: 16)\n'
+                '            Text("Copy")\n'
+                '        }\n'
+                '    }\n'
+                '}\n',
+                encoding='utf-8',
+            )
+            errs = rules.check_more_actions_menu_invariants(root)
+            self.assertEqual(len(errs), 1)
+            self.assertIn('[E16]', errs[0])
+
+    def test_e17_shortcut_coordination_catches_unhandled_case_and_unchecked_sync(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            coord = root / 'App/Sources/Settings/Architecture/ShortcutCoordinator.swift'
+            coord.parent.mkdir(parents=True)
+            coord.write_text(
+                'enum ShortcutBindingID: Hashable {\n'
+                '    case global(GlobalHotKeySlot)\n'
+                '    case orphanFeature(String)\n'
+                '}\n'
+                'struct ShortcutCoordinator {\n'
+                '    private nonisolated static func conflict(in preferences: SettingsPreferences, for target: ShortcutBindingID, candidate: LauncherActionShortcut) -> String? {\n'
+                '        if case .global(let current) = target { return nil }\n'
+                '        return nil\n'
+                '    }\n'
+                '}\n',
+                encoding='utf-8',
+            )
+            app = root / 'App/Sources/AskyApp.swift'
+            app.write_text(
+                'final class AppDelegate {\n'
+                '    private func syncPluginHotKeys() {\n'
+                '        _ = try HotKey(keyCode: 1, modifiers: 2) {}\n'
+                '    }\n'
+                '}\n',
+                encoding='utf-8',
+            )
+            ext = root / 'App/Sources/Settings/Pages/Extensions/WindowManagementSettingsView.swift'
+            ext.parent.mkdir(parents=True)
+            ext.write_text('let b = SettingsIconButton(systemImage: "xmark") {}\n', encoding='utf-8')
+            errs = rules.check_shortcut_coordination_invariants(root)
+            self.assertEqual(len(errs), 3)
+            self.assertTrue(any('orphanFeature' in e for e in errs))
+            self.assertTrue(any('syncPluginHotKeys' in e for e in errs))
+            self.assertTrue(any('SettingsIconButton' in e for e in errs))
+
+    def test_e18_window_and_dialog_invariants(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            sw = root / 'App/Sources/Settings/Chrome/SettingsWindow.swift'
+            sw.parent.mkdir(parents=True)
+            sw.write_text('enum SettingsWindow { static func make(app: AppModel) -> NSWindow { window.isOpaque = false } }\n', encoding='utf-8')
+            dm = root / 'App/Sources/AppDialogModifier.swift'
+            dm.write_text('isPresented = false\nonResponse(0)\n', encoding='utf-8')
+            sb = root / 'App/Sources/Settings/Chrome/SettingsSidebar.swift'
+            sb.write_text('let v = SettingsTile(tab: tab)\n', encoding='utf-8')
+            app = root / 'App/Sources/AskyApp.swift'
+            app.write_text('let item = menu.addItem(withTitle: "Settings", action: nil, keyEquivalent: ",")\n', encoding='utf-8')
+            cal = root / 'App/Sources/MessageCalendarEditor.swift'
+            cal.write_text('enum MessageCalendarEditor { static let windowSize = NSSize(width: 750, height: 580) }\n', encoding='utf-8')
+            errs = rules.check_window_and_dialog_invariants(root)
+            self.assertEqual(len(errs), 5)
+
+    def test_e19_concurrency_and_plist_safety(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            ek = root / 'Packages/KulaCore/Sources/Adapters/EventKitTools.swift'
+            ek.parent.mkdir(parents=True)
+            ek.write_text('ek.store.fetchReminders(matching: pred) { rs in _ = rs }\n', encoding='utf-8')
+            (root / 'project.yml').write_text('name: Asky\n', encoding='utf-8')
+            errs = rules.check_concurrency_and_plist_safety(root)
+            self.assertEqual(len(errs), 3)
+            self.assertTrue(any('@Sendable' in e for e in errs))
+            self.assertTrue(any('NSAutoFillRequiresTextContentTypeForOneTimeCodeOnMac' in e for e in errs))
+            self.assertTrue(any('NSBluetoothAlwaysUsageDescription' in e for e in errs))
+
+    def test_e20_unlocalized_errors_and_core_keys(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            # Copy helper module into temp root so E20 exercises real unlocalized_error_literals
+            helper_dst = root / 'App/Tests/swift_source_strings.py'
+            helper_dst.parent.mkdir(parents=True)
+            helper_dst.write_text((SCRIPTS_DIR.parent / 'App/Tests/swift_source_strings.py').read_text(encoding='utf-8'), encoding='utf-8')
+            core_strings = root / 'Packages/KulaCore/Sources/Contracts/Resources/zh-Hans.lproj/Core.strings'
+            core_strings.parent.mkdir(parents=True)
+            core_strings.write_text('"已知键" = "Known";\n', encoding='utf-8')
+            swift = root / 'Packages/KulaCore/Sources/ToolService/Sample.swift'
+            swift.parent.mkdir(parents=True)
+            swift.write_text(
+                'let a = ToolError(.adapterFailure, "未本地化的中文错误")\n'
+                'let b = CoreLocalization.text("不存在的核心键")\n'
+                'let c = CoreLocalization.text("已知键")\n',
+                encoding='utf-8',
+            )
+            errs = rules.check_unlocalized_errors_and_core_keys(root)
+            self.assertEqual(len(errs), 2)
+            self.assertTrue(any('未本地化的中文错误' in e for e in errs))
+            self.assertTrue(any('不存在的核心键' in e for e in errs))
+
 
 if __name__ == '__main__':
     unittest.main()

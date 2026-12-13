@@ -220,6 +220,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         // Resetting a local binding can free a key without going through the recorder.
         model.onLocalShortcutChange = { [weak self] in
             guard let self, !self.hotKeysPausedForRecording else { return }
+            if self.menuSearchHotKey == nil, self.model.preferences.menuSearchHotKey != nil { self.syncMenuSearchHotKey() }
             if !self.model.windowCommandHotKeyErrors.isEmpty { self.syncWindowCommandHotKeys() }
             if !self.model.windowRoomHotKeyErrors.isEmpty { self.syncWindowRoomHotKeys() }
             if !self.model.quickActionHotKeyErrors.isEmpty { self.syncQuickActionHotKeys() }
@@ -676,6 +677,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
               model.isSearchCommandEnabled("menuItems"),
               let shortcut = model.preferences.menuSearchHotKey else {
             model.menuSearchHotKeyStatus = ""
+            return
+        }
+        if let conflict = model.shortcutCoordinator.localConflictMessage(code: shortcut.code, modifiers: shortcut.modifiers) {
+            model.menuSearchHotKeyStatus = conflict
             return
         }
         do {
