@@ -12,12 +12,17 @@ weights.forEach((w,i)=>GlobalFonts.registerFromPath('/Library/Fonts/SF-Pro-Displ
 const icon=await loadImage('../../docs/assets/icon.png')
 const mark=new Path2D(fs.readFileSync('../../App/Branding/AskyNative.icon/Assets/Mark.svg','utf8').match(/ d="([^"]+)"/)[1])
 const film=createCanvas(1920,1080),halo=createCanvas(480,270),metal=createCanvas(1152,1152)
-const {sin,cos,PI,abs,pow,exp,floor,min,max}=Math,TAU=2*PI
+const {sin,cos,PI,abs,pow,floor,min,max}=Math,TAU=2*PI
 const paper='#f6f7fb',ink='#0b0c12',lime='#d4ff39',azure='#2347ff',iris='#7c3cff',pink='#ff439d'
 let b=0,c=film.getContext('2d'),hit=0,index=-1
 const sat=x=>max(0,min(1,x)),lerp=(a,z,t)=>a+(z-a)*t
 function ramp(a,d,u=b){return sat((u-a)/(d-a))}
 function soft(a,d,u=b){let k=ramp(a,d,u);return k*k*(3-2*k)}
+// Approach the beat over six frames, peak on the kick and settle before the next one.
+function beatPulse(frame){
+ const phase=frame%25
+ return phase>=19?soft(19,25,phase):1-soft(0,14,phase)
+}
 function ease(a,d,u=b){let k=ramp(a,d,u);return k<.5?8*k**4:1-8*(1-k)**4}
 function pop(a,d,u=b){return 1-(1-ramp(a,d,u))**4}
 function push(fn){c.save();fn();c.restore()}
@@ -242,22 +247,25 @@ function searchSequence(){
 }
 function deck(){
  field(0,.32)
- const open=pop(24,24.72),fly=ease(25.89,28.09)
+ const open=pop(24,24.72),fly=soft(25.89,28.09)
  for(let i=0;i<9;i++){
  let a=i*TAU/9-.28*(b-24)+1.3*fly
  let x=1100*cos(a),y=600*sin(a),w=.173+.05*sin(a)
- tilt(960+x*open+1520*fly*Math.sign(x),540+y*open,w*open,.61*sin(a+b),.27*cos(a-b*.4),()=>{
+ tilt(960+x*(open+1.38*fly),540+y*(open+1.38*fly),w*open,.61*sin(a+b),.27*cos(a-b*.4),()=>{
  shade(40,27,'#02145933',()=>rect(-960,-540,1920,1080,75,ink))
  push(()=>{rect(-960,-540,1920,1080,75);c.clip();poster(i%3,false)})
  },open*(1-fly))
  }
  center(1+fly*.64,()=>words([['刚才'],['复制','grad'],['的图呢？']],113,24.06,.32,3),0,1-fly)
 }
+const posterScale=624/1920,fullScale=1.078
 function clipboard(u){
- const a=pop(0,.94,u),pick=ease(1.25,1.8,u),z=ease(3.16,4.75,u)
- let s=.95+.071*a+2.28*z
+ const a=pop(0,.94,u),pick=soft(1.25,1.8,u),z=soft(3.06,4.72,u)
+ const s=lerp(.95+.071*a,fullScale/posterScale,z)
  field(1,.85)
- tilt(960+1197*(1-a)-s*269*z,540+83*s*z,s,.6*(1-a),-.15*(1-a)+.03*(1-z),()=>{
+ // Keep the preview on a straight path into the full-screen poster.
+ const offset=fullScale/posterScale*z
+ tilt(960+1197*(1-a)-offset*269,540+83*offset,s,.6*(1-a),-.15*(1-a)+.03*(1-z),()=>{
  c.translate(-632,-470);surface(1264,940,57,true)
  txt('搜索剪贴板内容',59,59,33,'#b5bdd1',1,'left');rect(52,39,4,40,2,'#5a9fff')
  line(55,112,1209,112,'#ffffff26',1.5);line(538,139,538,798,'#ffffff26',1.5)
@@ -268,10 +276,10 @@ function clipboard(u){
  else pos(81,y,.82,()=>file(0,0,i===1?0:3))
  txt(s,133,y,29,'white',1,'left')
  })
- pos(901,387,624/1920,()=>{
+ pos(901,387,posterScale,()=>{
  rect(-960,-540,1920,1080,0,lime);c.clip()
  if(pick<1)txt('#D4FF39',0,0,231,ink,4)
- pos(0,(1-pick)*1080,1,()=>poster(0,u>2.28),0,pick)
+ pos(0,(1-pick)*1080,1,()=>poster(0),0,pick)
  })
  line(589,614,1213,614,'#ffffff26',2)
  ;[['类型',pick>.5?'PNG 图像':'文本'],[pick>.5?'尺寸':'字符数',pick>.5?'1920 × 1080 px':'7'],['复制时间','今天 18:36']].forEach(([l,r],i)=>{
@@ -280,10 +288,10 @@ function clipboard(u){
  })
 }
 function found(){
- const z=ease(35.13,36),a=ease(32.8,33.76)
+ const z=soft(35.13,36),a=soft(32.72,33.83)
  field(0,.2)
  pos(960-480*a-1020*z,540,1,()=>{
- const s=lerp(1.078,.5,a)
+ const s=lerp(fullScale,.5,a)
  rect(-960*s,-560,1920*s,1120,0,ink);c.clip()
  pos(0,0,s,()=>{
  txt('PULSE',0,-803,421,lime,5,'center',4)
@@ -291,16 +299,16 @@ function found(){
  poster(0)
  })
  })
- pos(1440+260*(1-a)-428*z,540,1,()=>words([['找','grad'],['回来。']],132,33.32,.2,3),0,a*(1-z))
+ pos(1440+260*(1-a)-428*z,540,1,()=>words([['找','grad'],['回来']],132,33.32,.2,3),0,a*(1-z))
 }
 function question(){
  field(0,.2)
  const fade=ease(39.24,40)
  center(1+.13*fade,()=>{
- words([['还差'],['一句'],['开场白','grad'],['。']],125,36,.4,3)
+ words([['还差'],['一句'],['开场白','grad']],125,36,.4,3)
  },0,1-fade)
 }
-const prompt='给 PULSE 音乐节写一句开场白',answer='把心跳，交给低音。'
+const prompt='给 PULSE 音乐节写一句开场白',answer='把心跳，交给低音'
 function composer(q,w){
  rect(-w/2,-65,w,130,65,'#ffffffed','#36334122',1.6)
  dot(-w/2+64,0,39,'#eeeff8')
@@ -312,7 +320,7 @@ function composer(q,w){
 }
 function ai(u){
  const a=pop(0,.87,u),q=prompt.slice(0,floor(ramp(.57,4.06,u)*prompt.length))
- const open=ease(4.52,5.48,u),p=ease(7.26,8,u)
+ const open=soft(4.52,5.48,u),p=soft(7.26,8,u)
  field(0,.3+.19*open)
  tilt(960+355*p,540+30*p,.76+.63*a-.32*open+.99*p,-.43*(1-a),.16*(1-a)-.035*open,()=>{
  if(open>0){
@@ -327,7 +335,7 @@ function ai(u){
  rect(1250-w,174,w,112,56,'#e5e2fa')
  txt(prompt,1250-w/2,230,38,ink,1)
  let k=pop(5.46,6.19,u)
- rect(62,362,169+k*329,118,59,'#ffffffcd')
+ rect(62,362,lerp(169,width(answer,43,2)+92,k),118,59,'#ffffffcd')
  if(u<5.9){for(let i=0;i<3;i++)dot(112+38*i,419+sin(i+u*13)*6,10,iris)}
  else txt(answer.slice(0,Math.ceil(ramp(5.9,6.92,u)*answer.length)),108,422,43,ink,2,'left')
  })
@@ -370,7 +378,7 @@ function drop(){
  }
  })
  if(u>2.9)pos(960,540,1,()=>{
- const k=ease(2.89,4,u)
+ const k=soft(2.89,4,u)
  metalAt(1760-1550*k,60,1340*k+1020,.5*k)
  },0,soft(2.92,3.31,u))
 }
@@ -425,7 +433,7 @@ function endcard(){
  })
 }
 function draw(frame){
- b=frame/25;hit=exp(-6*(b%1))
+ b=frame/25;hit=beatPulse(frame)
  if(b<8)intro()
  else if(b<24)searchSequence()
  else if(b<28)deck()
