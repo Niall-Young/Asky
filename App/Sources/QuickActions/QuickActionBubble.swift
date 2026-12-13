@@ -14,6 +14,7 @@ struct QuickActionBubble: View {
     var changes: QuickActionDiff?
     var comparing = false
     var focused: LocalShortcutAction?
+    var matchesActiveAppearance = false
     @Environment(\.colorScheme) private var scheme
 
     static func fittingSize<V: View>(of content: V, result: String) -> NSSize {
@@ -46,6 +47,7 @@ struct QuickActionBubble: View {
         }
         .font(.system(size: 13))
         .foregroundStyle(ThemeColor.kText)
+        .environment(\.matchesActiveGlassAppearance, matchesActiveAppearance)
         .windowSurfaceBackground(in: RoundedRectangle(cornerRadius: Self.radius, style: .circular))
         .accessibilityAction(named: Text(L10n.text(running ? "取消" : "关闭"))) { runner.dismiss() }
     }

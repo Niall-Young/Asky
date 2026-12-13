@@ -27,6 +27,7 @@ final class QuickActionRunner {
     private(set) var changes: QuickActionDiff?
     private(set) var comparing = false
     private(set) var focused: LocalShortcutAction?
+    private(set) var matchesActiveAppearance = false
     var keyboard: QuickActionKeyboard {
         QuickActionKeyboard(preferences: app?.preferences ?? SettingsPreferences(),
                             compare: changes != nil && !running, retry: selection != nil && !running,
@@ -204,9 +205,11 @@ final class QuickActionRunner {
     private func hidePanel() {
         outsideClick.hide()
         panel?.onBlur = {}
+        panel?.onActiveAppearanceChange = { _ in }
         panel?.remove()
         panel = nil
         focused = nil
+        matchesActiveAppearance = false
     }
 
     func dismiss() {
@@ -237,11 +240,15 @@ final class QuickActionRunner {
         let panel = QuickActionPanel()
         panel.handle = { [weak self] event in self?.handle(event) ?? false }
         panel.onBlur = { [weak self] in self?.dismiss() }
+        panel.onActiveAppearanceChange = { [weak self] active in self?.matchesActiveAppearance = active }
         panel.animationBehavior = .none
         panel.collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary, .transient]
+        let wantsActiveCompensation = selection?.keepFocused != nil
+        matchesActiveAppearance = wantsActiveCompensation
         let content = QuickActionContent(runner: self)
         let size = QuickActionBubble.fittingSize(of: content, result: result)
         panel.setSurface(content, size: size, cornerRadius: QuickActionBubble.radius)
+        panel.matchesActiveAppearance = wantsActiveCompensation
         self.panel = panel
         resize(to: size)
         panel.contentView?.layoutSubtreeIfNeeded()
@@ -286,7 +293,8 @@ private struct QuickActionContent: View {
     var body: some View {
         QuickActionBubble(runner: runner, action: runner.action, result: runner.result, message: runner.message,
                           running: runner.running, keyboard: runner.keyboard, changes: runner.changes,
-                          comparing: runner.comparing, focused: runner.focused)
+                          comparing: runner.comparing, focused: runner.focused,
+                          matchesActiveAppearance: runner.matchesActiveAppearance)
             .onGeometryChange(for: CGSize.self) { $0.size } action: { runner.resize(to: $0) }
     }
 }

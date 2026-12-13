@@ -215,6 +215,24 @@ enum QuickActionsRegression {
             if #available(macOS 26, *), WindowSurface.usesNativeGlass {
                 precondition(panel.contentView is NSGlassEffectView)
             }
+            if name == "short" {
+                let compensated = QuickActionBubble(runner: runner, action: action, result: result, message: message,
+                                                    running: running, keyboard: keys, matchesActiveAppearance: true)
+                precondition(QuickActionBubble.fittingSize(of: compensated, result: result) == size)
+                var synced: [Bool] = []
+                panel.onActiveAppearanceChange = { synced.append($0) }
+                panel.show(keepingFocusOn: nil)
+                precondition(panel.isKeyWindow != panel.matchesActiveAppearance)
+                if !panel.isKeyWindow {
+                    precondition(synced.last == true)
+                    SurfaceCompatibility.state.liquidGlassEnabled = false
+                    precondition(panel.matchesActiveAppearance)
+                    SurfaceCompatibility.state.liquidGlassEnabled = true
+                    precondition(panel.matchesActiveAppearance)
+                }
+                panel.becomeKey()
+                precondition(!panel.matchesActiveAppearance && synced.last == false)
+            }
             if let directory = ProcessInfo.processInfo.environment["ASKY_BUBBLE_SNAPSHOTS"],
                let view = panel.contentView {
                 for style in [NSAppearance.Name.aqua, .darkAqua] {

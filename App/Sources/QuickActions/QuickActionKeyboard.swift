@@ -73,6 +73,7 @@ struct QuickActionKeyboard {
 final class QuickActionPanel: SurfacePanel {
     var handle: (NSEvent) -> Bool = { _ in false }
     var onBlur: () -> Void = {}
+    var onActiveAppearanceChange: (Bool) -> Void = { _ in }
 
     private var shortcutTap: CFMachPort?
     private var activationObserver: NSObjectProtocol?
@@ -81,9 +82,9 @@ final class QuickActionPanel: SurfacePanel {
     override var canBecomeKey: Bool { editor == nil }
 
     func show(keepingFocusOn target: NSRunningApplication?) {
-        guard let target else { makeKeyAndOrderFront(nil); return }
+        guard let target else { showAsKey(); return }
         guard !target.isTerminated else { onBlur(); return }
-        guard target.isActive else { makeKeyAndOrderFront(nil); return }
+        guard target.isActive else { showAsKey(); return }
         let mask = (CGEventMask(1) << CGEventType.keyDown.rawValue) | (CGEventMask(1) << CGEventType.keyUp.rawValue)
         guard let port = CGEvent.tapCreateForPid(pid: target.processIdentifier, place: .headInsertEventTap,
             options: .defaultTap, eventsOfInterest: mask, callback: { _, type, event, context in
@@ -105,7 +106,7 @@ final class QuickActionPanel: SurfacePanel {
             }, userInfo: Unmanaged.passUnretained(self).toOpaque()),
             let source = CFMachPortCreateRunLoopSource(nil, port, 0) else {
             // Never let Return reach the chat while displaying an Insert shortcut.
-            makeKeyAndOrderFront(nil)
+            showAsKey()
             return
         }
         editor = target
@@ -119,7 +120,26 @@ final class QuickActionPanel: SurfacePanel {
                 self.onBlur()
             }
         }
+        syncActiveAppearance(true)
+        displayIfNeeded()
         orderFrontRegardless()
+    }
+
+    private func showAsKey() {
+        syncActiveAppearance(false)
+        makeKeyAndOrderFront(nil)
+        if !isKeyWindow {
+            syncActiveAppearance(true)
+            displayIfNeeded()
+        }
+    }
+
+    private func syncActiveAppearance(_ active: Bool) {
+        if matchesActiveAppearance != active {
+            matchesActiveAppearance = active
+        }
+        onActiveAppearanceChange(active)
+        contentView?.layoutSubtreeIfNeeded()
     }
 
     func routeEditorKey(_ event: NSEvent) -> Bool {
@@ -142,6 +162,7 @@ final class QuickActionPanel: SurfacePanel {
 
     override func remove() {
         stopRouting()
+        syncActiveAppearance(false)
         super.remove()
     }
 
@@ -163,6 +184,11 @@ final class QuickActionPanel: SurfacePanel {
     override func sendEvent(_ event: NSEvent) {
         if event.type == .keyDown, handle(event) { return }
         super.sendEvent(event)
+    }
+
+    override func becomeKey() {
+        super.becomeKey()
+        syncActiveAppearance(false)
     }
 
     override func resignKey() {

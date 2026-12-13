@@ -38,6 +38,84 @@ enum SurfaceCompatibility {
     }
 }
 
+private struct MatchesActiveGlassAppearanceKey: EnvironmentKey {
+    static let defaultValue = false
+}
+
+extension EnvironmentValues {
+    var matchesActiveGlassAppearance: Bool {
+        get { self[MatchesActiveGlassAppearanceKey.self] }
+        set { self[MatchesActiveGlassAppearanceKey.self] = newValue }
+    }
+}
+
+/// Restores the active-window brightness lift on SwiftUI glass controls hosted in a non-key panel.
+private struct ActiveGlassFillLift<S: InsettableShape>: View {
+    let shape: S
+    let clear: Bool
+    let glassOpacity: Double
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        if scheme == .dark {
+            shape.fill(Color.white.opacity((clear ? 0.13 : 0.05) * glassOpacity))
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+        } else {
+            shape.fill(Color.white.opacity((clear ? 0.064 : 0.05) * glassOpacity))
+                .blendMode(.plusLighter)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+        }
+    }
+}
+
+/// Redraws the active specular rim that SwiftUI omits when the hosting panel avoids taking key focus.
+private struct ActiveGlassSpecularRim<S: InsettableShape>: View {
+    let shape: S
+    let clear: Bool
+    let glassOpacity: Double
+    @Environment(\.colorScheme) private var scheme
+
+    private func rimGradient(_ alpha: Double) -> LinearGradient {
+        let scaled = alpha * glassOpacity
+        let stops: [Gradient.Stop] = clear
+            ? [
+                .init(color: .white.opacity(scaled), location: 0),
+                .init(color: .white.opacity(scaled * 0.35), location: 0.22),
+                .init(color: .white.opacity(0), location: 0.42),
+                .init(color: .white.opacity(0), location: 0.58),
+                .init(color: .white.opacity(scaled * 0.35), location: 0.78),
+                .init(color: .white.opacity(scaled), location: 1),
+              ]
+            : [
+                .init(color: .white.opacity(scaled), location: 0),
+                .init(color: .white.opacity(scaled * 0.45), location: 0.20),
+                .init(color: .white.opacity(scaled * 0.10), location: 0.35),
+                .init(color: .white.opacity(scaled * 0.10), location: 0.65),
+                .init(color: .white.opacity(scaled * 0.45), location: 0.80),
+                .init(color: .white.opacity(scaled), location: 1),
+              ]
+        return LinearGradient(stops: stops, startPoint: .top, endPoint: .bottom)
+    }
+
+    var body: some View {
+        let bands: (Double, Double, Double) = switch (scheme == .dark, clear) {
+        case (true, true): (0.64, 0.15, 0.05)
+        case (false, true): (0.90, 0.24, 0.08)
+        case (true, false): (0.24, 0.055, 0.022)
+        case (false, false): (0.40, 0.085, 0.035)
+        }
+        ZStack {
+            shape.strokeBorder(rimGradient(bands.0), lineWidth: 1)
+            shape.inset(by: 1).strokeBorder(rimGradient(bands.1), lineWidth: 1)
+            shape.inset(by: 2).strokeBorder(rimGradient(bands.2), lineWidth: 2.5)
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+}
+
 /// One system-managed frosted surface, with an opaque accessibility fallback.
 private struct NativeGlassBackground<S: InsettableShape>: ViewModifier {
     let shape: S
@@ -46,11 +124,16 @@ private struct NativeGlassBackground<S: InsettableShape>: ViewModifier {
     var glassOpacity: Double
     var forceOpaque: Bool
     var windowBackdrop: Bool
+    var matchesActiveAppearance: Bool
+    @Environment(\.matchesActiveGlassAppearance) private var inheritedMatchesActiveAppearance
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.colorScheme) private var scheme
 
     private var opaque: Bool { forceOpaque || reduceTransparency || contrast == .increased }
+    private var activeCompensation: Bool {
+        (matchesActiveAppearance || inheritedMatchesActiveAppearance) && !opaque && WindowSurface.usesNativeGlass
+    }
 
     @ViewBuilder
     func body(content: Content) -> some View {
@@ -60,10 +143,15 @@ private struct NativeGlassBackground<S: InsettableShape>: ViewModifier {
                 .background {
                     if opaque {
                         shape.fill(ThemeColor.kBackground.color(for: scheme, opaque: true))
-                    } else if glassOpacity < 1 {
-                        shape.fill(.clear)
-                            .glassEffect(interactive ? glass.interactive() : glass, in: shape)
-                            .opacity(glassOpacity)
+                    } else {
+                        if glassOpacity < 1 {
+                            shape.fill(.clear)
+                                .glassEffect(interactive ? glass.interactive() : glass, in: shape)
+                                .opacity(glassOpacity)
+                        }
+                        if activeCompensation {
+                            ActiveGlassFillLift(shape: shape, clear: clear, glassOpacity: glassOpacity)
+                        }
                     }
                 }
                 .glassEffect(opaque || glassOpacity < 1 ? .identity : interactive ? glass.interactive() : glass, in: shape)
@@ -72,6 +160,8 @@ private struct NativeGlassBackground<S: InsettableShape>: ViewModifier {
                         shape.strokeBorder(ThemeColor.kText.color(for: scheme).opacity(0.55), lineWidth: 1)
                             .allowsHitTesting(false)
                             .accessibilityHidden(true)
+                    } else if activeCompensation {
+                        ActiveGlassSpecularRim(shape: shape, clear: clear, glassOpacity: glassOpacity)
                     }
                 }
         } else {
@@ -150,10 +240,12 @@ private struct LegacyFloatingShadow: ViewModifier {
 extension View {
     func nativeGlassBackground<S: InsettableShape>(in shape: S, interactive: Bool = false,
                                                    clear: Bool = false, glassOpacity: Double = 1,
-                                                   forceOpaque: Bool = false, windowBackdrop: Bool = false) -> some View {
+                                                   forceOpaque: Bool = false, windowBackdrop: Bool = false,
+                                                   matchesActiveAppearance: Bool = false) -> some View {
         modifier(NativeGlassBackground(shape: shape, interactive: interactive, clear: clear,
                                        glassOpacity: glassOpacity, forceOpaque: forceOpaque,
-                                       windowBackdrop: windowBackdrop))
+                                       windowBackdrop: windowBackdrop,
+                                       matchesActiveAppearance: matchesActiveAppearance))
     }
 
     func legacyFloatingShadow(radius: CGFloat = 16, y: CGFloat = 6) -> some View {
