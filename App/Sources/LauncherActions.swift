@@ -52,20 +52,17 @@ struct LauncherActionBar: View {
 
     var body: some View {
         HStack {
-            if let primary = model.primaryLauncherAction {
-                Button { model.performLauncherAction(primary) } label: {
-                    LauncherActionLabel(title: primary.title, shortcut: primary.shortcut, tableName: primary.localizationTable.rawValue)
-                }
-                .buttonStyle(LauncherActionButtonStyle())
-            }
-            if let finder = model.finderLauncherAction {
-                Button { model.performLauncherAction(finder) } label: {
-                    LauncherActionLabel(title: finder.title, shortcut: finder.shortcut, tableName: finder.localizationTable.rawValue)
-                }
-                .buttonStyle(LauncherActionButtonStyle())
-            }
+            if let primary = model.primaryLauncherAction { actionButton(primary) }
+            if let finder = model.finderLauncherAction { actionButton(finder) }
             Spacer(minLength: 12)
-            if !model.secondaryActions.isEmpty {
+            switch model.secondaryActionPresentation {
+            case .none:
+                EmptyView()
+            case .direct(let action):
+                actionButton(action)
+                    .fixedSize()
+                    .accessibilityIdentifier("launcher-secondary-button")
+            case .menu:
                 LauncherActionLabel(title: "更多", shortcut: model.actionPreferences.shortcut(.launcherMore).label)
                     .fixedSize()
                     .hidden()
@@ -78,12 +75,20 @@ struct LauncherActionBar: View {
         .frame(height: LauncherLayout.actionBarHeight, alignment: .bottom)
     }
 
+    private func actionButton(_ action: LauncherAction) -> some View {
+        Button { model.performLauncherAction(action) } label: {
+            LauncherActionLabel(title: action.title, shortcut: action.shortcut,
+                                tableName: action.localizationTable.rawValue, isNegative: action.isNegative)
+        }
+        .buttonStyle(LauncherActionButtonStyle())
+    }
 }
 
 struct LauncherActionLabel: View {
     let title: String
     let shortcut: String?
     var tableName = "Launcher"
+    var isNegative = false
 
     var body: some View {
         HStack(spacing: 8) {
@@ -92,7 +97,7 @@ struct LauncherActionLabel: View {
             if let shortcut { LauncherActionKeyCap(value: shortcut) }
         }
         .font(.system(size: 12, weight: .medium))
-        .foregroundStyle(ThemeColor.kText)
+        .foregroundStyle(isNegative ? ThemeColor.kTextNegative : ThemeColor.kText)
         .padding(.leading, 12)
         .padding(.trailing, shortcut == nil ? 12 : 7)
         .frame(height: 32)

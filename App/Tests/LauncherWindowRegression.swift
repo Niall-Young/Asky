@@ -38,14 +38,17 @@ enum LauncherWindowRegression {
             runScrollBackground()
             return
         }
-        application.setActivationPolicy(.accessory)
+        let secondaryActionsOnly = CommandLine.arguments.contains("--secondary-actions")
+        application.setActivationPolicy(secondaryActionsOnly ? .prohibited : .accessory)
         Task { @MainActor in
             do {
                 let appearances: [NSAppearance.Name] = CommandLine.arguments.contains("--dark-only")
                     ? [.darkAqua] : [.aqua, .darkAqua]
                 for appearance in appearances {
                     application.appearance = NSAppearance(named: appearance)
-                    if CommandLine.arguments.contains("--app-opening") {
+                    if secondaryActionsOnly {
+                        try checkSecondaryActions()
+                    } else if CommandLine.arguments.contains("--app-opening") {
                         try await checkAppOpening()
                     } else if CommandLine.arguments.contains("--shell-lifecycle") {
                         try await checkShellLifecycle()
@@ -655,7 +658,36 @@ enum LauncherWindowRegression {
                     "keycap geometry constants must match design system")
     }
 
+    private static func checkSecondaryActions() throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: "Asky-secondary-actions-\(UUID())")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let app = try AppModel(root: root)
+        let model = LauncherModel(app: app, searchProviders: [])
+        model.results = [
+            SearchResult(source: .bookmark, target: TargetRef(kind: LauncherModel.bookmarkSearchKind, identifier: "orca"),
+                         title: "搜索书签", actions: [.open], score: 1),
+            SearchResult(source: .calculator, target: TargetRef(kind: "calculator-history", identifier: "1"),
+                         title: "1+1 = 2", actions: [.open], score: 1),
+            SearchResult(source: .askAI, target: TargetRef(kind: "test", identifier: "orca"),
+                         title: "AI", actions: [.askAI(prompt: "orca")], score: 1),
+        ]
+        guard case .direct(let action) = model.secondaryActionPresentation,
+              case .copyCommandLink(let url) = action.kind else {
+            throw NSError(domain: "LauncherWindowRegression", code: 1,
+                          userInfo: [NSLocalizedDescriptionKey: "Bookmark search must expose Copy Deep Link directly"])
+        }
+        try require(url == model.commandLink(for: model.results[0])?.url &&
+                    action.shortcut == app.preferences.shortcut(.copyCommandLink).label,
+                    "Direct action must preserve the selected command URL and shortcut")
+        try require(!model.toggleActionsMenu() && !model.isActionsMenuPresented, "No single-item More menu")
+        model.selection = 1
+        try require(model.toggleActionsMenu() && model.isActionsMenuPresented, "Two actions must keep More")
+        model.selection = 2
+        try require(!model.isActionsMenuPresented && !model.toggleActionsMenu(), "No empty More menu")
+    }
+
     private static func checkActionBar() async throws {
+        try checkSecondaryActions()
         try checkShortcutKeyCaps()
         let root = FileManager.default.temporaryDirectory.appending(path: "Asky-actions-\(UUID())")
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
@@ -2099,7 +2131,7 @@ enum LauncherWindowRegression {
         }
         if let actionableIndex = model.results.indices.first(where: { index in
             model.selection = index
-            return !model.secondaryActions.isEmpty
+            return model.secondaryActions.count > 1
         }) {
             model.selection = actionableIndex
             model.toggleActionsMenu()

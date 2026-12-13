@@ -156,6 +156,16 @@ extension LauncherModel {
                               shortcut: actionPreferences.shortcut(.launcherPreview).label, kind: .previewFile)
     }
 
+    enum SecondaryActionPresentation {
+        case none, direct(LauncherAction), menu
+    }
+
+    var secondaryActionPresentation: SecondaryActionPresentation {
+        let actions = secondaryActions
+        guard let first = actions.first else { return .none }
+        return actions.count == 1 ? .direct(first) : .menu
+    }
+
     var secondaryActions: [LauncherAction] {
         guard let result = selectedActionResult, result.primaryAction != nil else { return [] }
         var actions = secondaryActions(for: result)
@@ -231,7 +241,7 @@ extension LauncherModel {
         } else {
             windowActionFullScreen = nil
         }
-        guard !secondaryActions.isEmpty else { return false }
+        guard case .menu = secondaryActionPresentation else { return false }
         actionSelection = 0
         actionMenuTarget = selectedActionResult
         isActionsMenuPresented = true

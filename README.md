@@ -110,7 +110,8 @@ brew install --cask niall-young/asky/asky
 | 分类检索 / 文件夹浏览 | `app ` / `file ` / `ql ` / `sc ` · 选中文件夹按 `Tab` |
 | 网页搜索 / 终端命令 | `go 关键词`、`gh 关键词` / `> pwd` |
 | 取色 / 计算历史 / 切屏 | `co` / `calc` / `prev`、`next` 后回车 |
-| 更多操作 / 设置 | `⌘K` / `⌘,`（窗口获焦时） |
+| 启动器操作 | 只有一个附加操作时，直接点击右下角的按钮。有多个时，点击「更多」或按 `⌘K` |
+| 设置 | `⌘,`（窗口获焦时） |
 
 > 在「设置 › 启动器」下的「搜索指令」和「内置指令」中分别修改搜索和网页指令。剪贴板筛选词和终端前缀分别在「剪贴板」和「终端」中修改。在「文本片段」列表中可直接修改每个片段的展开关键词和快捷键。
 
@@ -137,7 +138,7 @@ brew install --cask niall-young/asky/asky
 | `asky://snippet/<ID>` / `asky://shortcut/<名称>` | 展开文本片段或运行 Apple 快捷指令 |
 | `asky://plugin/<插件 ID>/<指令名>?q=swift` | 调用已启用且配置完成的插件指令，保留插件自身的确认流程 |
 
-在启动器选中指令，按 `⇧⌘C` 或从 `⌘K` 菜单选择「复制深层链接」。也可以在设置中右键点击对应指令。修改触发词后，链接仍然有效。Apple 快捷指令按名称匹配，改名后需要重新复制。
+在启动器选中指令，按 `⇧⌘C` 即可复制深层链接。「复制深层链接」按钮位于右下角或「更多」菜单中。也可以在设置中右键点击对应指令。修改触发词后，链接仍然有效。Apple 快捷指令按名称匹配，改名后需要重新复制。
 
 支持输入的指令可用 `q` 传入最多 512 个字符。复制链接时会带上已输入的参数，分享前请检查内容。外部链接不能直接运行终端命令、退出 Asky 或自动发送聊天消息。
 
@@ -267,7 +268,8 @@ In **Settings › Advanced › Backup**, choose from 12 categories to export a s
 | Category Filters / Folder Browsing | `app ` / `file ` / `ql ` / `sc ` · `Tab` on a selected folder |
 | Web Search / Terminal Command | `go keyword`, `gh keyword` / `> pwd` |
 | Color Picker / Calc History / Display | `co` / `calc` / `prev`, `next`, then `Return` |
-| Action Menu / Settings | `⌘K` / `⌘,` (when focused) |
+| Launcher Actions | A single additional action appears as a button at the bottom right. For multiple actions, click More or press `⌘K`. |
+| Settings | `⌘,` (when focused) |
 
 > Under Settings › Launcher, edit search keywords in Search Commands and web commands in Built-in Commands. Change clipboard filters in Clipboard and the terminal prefix in Terminal. In Snippets, edit each snippet’s expansion keyword and keyboard shortcut directly in the list.
 
@@ -294,7 +296,7 @@ Invoke Asky from `open`, Apple Shortcuts, or external links:
 | `asky://snippet/<ID>` / `asky://shortcut/<name>` | Expand a snippet or run an Apple Shortcut |
 | `asky://plugin/<plugin ID>/<command name>?q=swift` | Invoke a configured, enabled plugin command with its usual approval checks |
 
-Select a command in the launcher and press `⇧⌘C`, choose **Copy Deep Link** from the `⌘K` menu, or right-click the command in Settings. Changing a trigger keyword preserves the link. Apple Shortcuts use names, so copy a new link after renaming one.
+Select a command in the launcher and press `⇧⌘C` to copy its deep link. You’ll find **Copy Deep Link** at the bottom right or in the **More** menu. You can also right-click the command in Settings. Changing a trigger keyword preserves the link. Apple Shortcuts use names, so copy a new link after renaming one.
 
 Commands with input accept up to 512 characters in `q`. Copied links include typed arguments, so check them before sharing. Links cannot directly run terminal commands, quit Asky, or send chat messages automatically.
 
