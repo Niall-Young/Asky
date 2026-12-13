@@ -157,6 +157,7 @@ open build/DerivedData/Build/Products/Debug/Asky.app
 | `MCPBridge/` | 原生 MCP 桥接服务 |
 | `PluginSupport/` | 旧版 JavaScript 插件（API v1）兼容脚本 |
 | `examples/plugins/` | API v2 原生插件示例 |
+| [`docs/films/pulse/`](docs/films/pulse/README.md) | Asky 宣传片的动画、原创配乐与渲染说明 |
 
 延伸阅读：[开发与发布指南](docs/development.md) · [插件开发与使用指南](docs/plugins.md) · [贡献指南](CONTRIBUTING.md)
 
@@ -300,6 +301,7 @@ Run repository rule checks and unit tests (pass `--app` to also build the Debug 
 | `MCPBridge/` | Native MCP bridge |
 | `PluginSupport/` | Legacy JavaScript plugin (API v1) compatibility runner |
 | `examples/plugins/` | API v2 native plugin examples |
+| [`docs/films/pulse/`](docs/films/pulse/README.md#english) | Animation, original score and rendering instructions for the Asky film |
 
 Further reading: [Development & Release Guide](docs/development.md) · [Plugin Guide](docs/plugins.md) · [Contributing](CONTRIBUTING.md)
 
