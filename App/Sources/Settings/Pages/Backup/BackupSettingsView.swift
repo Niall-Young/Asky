@@ -351,14 +351,26 @@ private struct BackupExclusion: View {
             BackupTile(asset: asset)
             Text(L10n.text(title))
             Spacer()
-            Image(nsImage: MingCute.image("info.circle", size: 15, canvas: 28))
-                .renderingMode(.template)
-                .foregroundStyle(ThemeColor.kIconSubtle)
-                .fixedSize()
-                .contentShape(Rectangle())
-                .accessibilityLabel(L10n.text(title))
-                .help(L10n.text(detail))
+            BackupInfoIcon(title: L10n.text(title), detail: L10n.text(detail))
+                .frame(width: 28, height: 28)
         }
+    }
+}
+
+/// Register the tooltip on the full icon view inside the scrolling settings card.
+private struct BackupInfoIcon: NSViewRepresentable {
+    let title: String
+    let detail: String
+
+    func makeNSView(context: Context) -> NSImageView {
+        NSImageView(image: MingCute.image("info.circle", size: 15, canvas: 28))
+    }
+
+    func updateNSView(_ view: NSImageView, context: Context) {
+        view.contentTintColor = ThemeColor.kIconSubtle.nsColor(for: context.environment.colorScheme)
+        view.toolTip = detail
+        view.setAccessibilityLabel(title)
+        view.setAccessibilityHelp(detail)
     }
 }
 
