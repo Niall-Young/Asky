@@ -546,9 +546,9 @@ enum ConfigurationBackupRegression {
         try ConfigurationBackupService.applyImport(avatarBackup, mode: .replace, into: partialApp)
         try require(partialApp.agentAvatar == sourceApp.agentAvatar && partialApp.agentAvatar.preset == nil,
                     "custom avatar must survive selective restore")
-        partialApp.agentAvatar.step(1)
+        partialApp.agentAvatar.step(-1)
         let reopened = try AppModel(root: baseTemp.appendingPathComponent("partial", isDirectory: true))
-        try require(reopened.agentAvatar.preset == .moonstoneBear && reopened.agentAvatar.custom == custom,
+        try require(reopened.agentAvatar.preset == .chubbyAstronaut && reopened.agentAvatar.custom == custom,
                     "changing presets must retain the custom image across restarts")
         await reopened.shutdown()
         await partialApp.shutdown()

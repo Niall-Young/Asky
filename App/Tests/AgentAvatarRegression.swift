@@ -11,9 +11,10 @@ enum AgentAvatarRegression {
         precondition(selection.count == 4 && selection.index == 0)
         checkCarousel(selection)
         selection.step(-1)
-        precondition(selection.preset == .chubbyAstronaut)
-        selection.step(1)
         precondition(selection.preset == .moonstoneBear)
+        selection.step(1)
+        precondition(selection.preset == .warmCreamCat)
+        selection.step(-1)
         for preset in AgentAvatar.allCases {
             precondition(NSImage(named: preset.assetName) != nil)
             checkFit(AgentAvatarSelection(rawValue: preset.rawValue, custom: nil), width: 80, height: 80)
@@ -37,9 +38,9 @@ enum AgentAvatarRegression {
         precondition(selection.count == 5 && selection.index == 4 && original.custom == nil)
         checkCarousel(selection)
         selection.step(1)
-        precondition(selection.preset == .moonstoneBear && selection.custom != nil)
+        precondition(selection.preset == nil && selection.custom != nil)
         selection.step(-1)
-        precondition(selection.preset == nil)
+        precondition(selection.preset == .chubbyAstronaut && selection.custom != nil)
         selection.selectCustom(image)
         precondition(selection.count == 5 && selection.custom == image)
         checkFit(selection, width: 128, height: 8)
@@ -48,7 +49,9 @@ enum AgentAvatarRegression {
 
         if CommandLine.arguments.contains("--snapshots") {
             try renderPortraits()
-            selection.step(-1)
+            try render(selection, scheme: .light, name: "first")
+            selection.step(selection.count - 1)
+            try render(selection, scheme: .light, name: "upload", showingUpload: true)
             try render(selection, scheme: .light, name: "light")
             selection.step(-1)
             try render(selection, scheme: .dark, name: "dark")
@@ -108,18 +111,22 @@ enum AgentAvatarRegression {
 
     private static func checkCarousel(_ initial: AgentAvatarSelection) {
         var current = initial
-        for _ in 0..<current.count {
-            let slots = AvatarCarouselItem.visible(around: current)
-            precondition(slots.map(\.offset) == [-1, 0, 1])
-            precondition(Set(slots.map(\.id)).count == 3 && slots[1].avatar == current)
+        current.step(-current.index)
+        for index in 0..<current.count {
+            let slots = AvatarCarouselItem.visible(around: current, showingUpload: false)
+            precondition(slots.map(\.offset) == (index == 0 ? [0, 1] : [-1, 0, 1]))
+            precondition(Set(slots.map(\.id)).count == slots.count)
+            precondition(slots.first { $0.offset == 0 }?.avatar == current)
+            precondition((slots.last?.avatar == nil) == (index == current.count - 1))
+            for slot in slots {
+                if let avatar = slot.avatar { precondition(avatar.index == index + slot.offset) }
+            }
             current.step(1)
-            let next = AvatarCarouselItem.visible(around: current)
-            precondition(next[0].id == slots[1].id && next[1].id == slots[2].id)
-            var previous = next[1].avatar
-            previous.step(-1)
-            precondition(previous == slots[1].avatar)
         }
-        precondition(current == initial)
+        precondition(current.index == current.count - 1)
+        let upload = AvatarCarouselItem.visible(around: current, showingUpload: true)
+        precondition(upload.map(\.offset) == [-1, 0])
+        precondition(upload[0].avatar == current && upload[1].avatar == nil)
     }
 
     private static func reject(_ data: Data, _ expected: AgentAvatarImage.ImportError) throws {
@@ -150,14 +157,23 @@ enum AgentAvatarRegression {
         return NSBitmapImageRep(cgImage: context.makeImage()!).representation(using: .png, properties: [:])!
     }
 
-    private static func render(_ selection: AgentAvatarSelection, scheme: ColorScheme, name: String) throws {
+    private static func render(_ selection: AgentAvatarSelection, scheme: ColorScheme, name: String,
+                               showingUpload: Bool = false) throws {
         let size = CGSize(width: WindowMetrics.agentWidth, height: WindowMetrics.agentInitialSize.height)
         let windowsBefore = NSApp.windows.filter(\.isVisible).count
         let window = NSWindow(contentRect: CGRect(origin: .zero, size: size), styleMask: .borderless,
                               backing: .buffered, defer: true)
         window.appearance = NSAppearance(named: scheme == .dark ? .darkAqua : .aqua)
-        let picker = SolidWindowPalette.windowBackground(scheme)
-            .modifier(AgentAvatarPickerPresentation(selection: .constant(selection), isPresented: .constant(true)))
+        let background = SolidWindowPalette.windowBackground(scheme)
+        let picker = Group {
+            if showingUpload {
+                background.overlay {
+                    AgentAvatarPicker(selection: .constant(selection), chooseFile: { _ in }, close: {}, showingUpload: true)
+                }
+            } else {
+                background.modifier(AgentAvatarPickerPresentation(selection: .constant(selection), isPresented: .constant(true)))
+            }
+        }
             .clipShape(RoundedRectangle(cornerRadius: AgentLayout.radius, style: .circular))
             .environment(\.colorScheme, scheme)
         let host = NSHostingView(rootView: picker)

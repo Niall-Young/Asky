@@ -17,10 +17,7 @@ struct AgentAvatarPickerPresentation: ViewModifier {
             .background(AppDialogViewReader(box: anchor).allowsHitTesting(false))
             .overlay {
                 if isPresented {
-                    AgentAvatarPicker(draft: selection, chooseFile: chooseFile) { result in
-                        if let result { selection = result }
-                        isPresented = false
-                    }
+                    AgentAvatarPicker(selection: $selection, chooseFile: chooseFile, close: { isPresented = false })
                     .clipShape(RoundedRectangle(cornerRadius: AgentLayout.radius, style: .circular))
                     .transition(.opacity)
                 }
@@ -44,52 +41,59 @@ struct AgentAvatarPickerPresentation: ViewModifier {
     }
 }
 
-/// Stable identities let each portrait travel between slots, including across the wrap boundary.
+/// The final slot is an action. It can be centered without changing the saved portrait.
 struct AvatarCarouselItem: Identifiable {
     let offset: Int
-    let avatar: AgentAvatarSelection
-    var id: String { avatar.rawValue }
+    let avatar: AgentAvatarSelection?
+    var id: String { avatar?.rawValue ?? "upload" }
 
-    static func visible(around selection: AgentAvatarSelection) -> [Self] {
-        (-1...1).map { offset in
+    static func visible(around selection: AgentAvatarSelection, showingUpload: Bool) -> [Self] {
+        let center = showingUpload ? selection.count : selection.index
+        return (-1...1).compactMap { offset in
+            let index = center + offset
+            guard (0...selection.count).contains(index) else { return nil }
+            if index == selection.count { return Self(offset: offset, avatar: nil) }
             var avatar = selection
-            avatar.step(offset)
+            avatar.step(index - selection.index)
             return Self(offset: offset, avatar: avatar)
         }
     }
 }
 
 struct AgentAvatarPicker: View {
-    @State var draft: AgentAvatarSelection
+    @Binding var selection: AgentAvatarSelection
     let chooseFile: (@escaping (URL) -> Void) -> Void
-    let finish: (AgentAvatarSelection?) -> Void
+    let close: () -> Void
+    @State var showingUpload = false
 
     @GestureState private var drag: CGFloat = 0
     @FocusState private var focused: Bool
-    @State private var importing = false
+    @State private var importURL: URL?
     @State private var error: String?
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
-    private var brand: BrandColor { BrandTheme.shared.color }
+    private var currentIndex: Int { showingUpload ? selection.count : selection.index }
+    private var items: [AvatarCarouselItem] {
+        AvatarCarouselItem.visible(around: selection, showingUpload: showingUpload)
+    }
     private var ink: Color { ThemeColor.kText.color(for: scheme) }
 
     var body: some View {
         GeometryReader { proxy in
             let size = proxy.size
             let diameter = min(size.width * 0.32, size.height * 0.28)
-            let previewHeight = size.height * 0.36
+            let previewHeight = size.height * 0.41
             ZStack {
                 backdrop
                     .contentShape(Rectangle())
-                    .onTapGesture { finish(nil) }
+                    .onTapGesture(perform: close)
 
                 VStack(spacing: 0) {
                     carousel(diameter: diameter, width: size.width)
                     pageIndicator.padding(.top, 20)
-                    actions.padding(.top, 22)
-                    Color.clear.frame(height: size.height * 0.075)
+                    Color.clear.frame(height: size.height * 0.10)
                         .overlay {
                             if let error {
                                 Text(error)
@@ -99,12 +103,12 @@ struct AgentAvatarPicker: View {
                                     .padding(.horizontal, 20)
                             }
                         }
-                    AvatarWindowPreview(selection: draft)
+                    AvatarWindowPreview(selection: selection)
                         .frame(width: size.width * 0.8, height: previewHeight)
                 }
                 .padding(.top, 52)
 
-                iconButton("xmark", label: NSLocalizedString("取消", comment: "")) { finish(nil) }
+                iconButton("xmark", label: NSLocalizedString("关闭", comment: ""), action: close)
                     .keyboardShortcut(.cancelAction)
                     .padding(AgentLayout.headerControlInset)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
@@ -115,6 +119,27 @@ struct AgentAvatarPicker: View {
         .focusEffectDisabled()
         .focused($focused)
         .onAppear { focused = true }
+        .onKeyPress(.return) {
+            guard showingUpload, importURL == nil else { return .ignored }
+            requestUpload()
+            return .handled
+        }
+        .task(id: importURL) {
+            guard let url = importURL else { return }
+            do {
+                let image = try await Task.detached(priority: .userInitiated) {
+                    try AgentAvatarImage.load(from: url)
+                }.value
+                guard !Task.isCancelled else { return }
+                withAnimation(slideAnimation) {
+                    selection.selectCustom(image)
+                    showingUpload = false
+                }
+            } catch {
+                self.error = error.localizedDescription
+            }
+            importURL = nil
+        }
         .foregroundStyle(ink)
         .accessibilityIdentifier("agent-header-avatar-picker")
     }
@@ -134,28 +159,20 @@ struct AgentAvatarPicker: View {
 
     private func carousel(diameter: CGFloat, width: CGFloat) -> some View {
         let stride = width * 0.28
-        let progress = reduceMotion ? 0 : max(-1, min(1, drag / stride))
+        let progress = reduceMotion ? 0 : max(showingUpload ? 0 : -1, min(currentIndex == 0 ? 0 : 1, drag / stride))
         return ZStack {
-            ForEach(AvatarCarouselItem.visible(around: draft)) { item in
+            ForEach(items) { item in
                 let position = CGFloat(item.offset) + progress
                 let distance = min(1, abs(position))
-                Button { if item.offset != 0 { step(item.offset) } } label: {
-                    AgentAvatarPortrait(avatar: item.avatar, size: diameter)
-                        .contentShape(Circle())
-                }
-                .buttonStyle(.pressless)
-                .focusable(false)
+                slide(item, diameter: diameter)
                 .shadow(color: .black.opacity(scheme == .dark ? 0.28 : 0.12), radius: 12, y: 6)
                 .scaleEffect(1 - 0.48 * distance)
                 .offset(x: stride * position)
                 .zIndex(1 - distance)
                 .transition(.opacity)
-                .accessibilityLabel(item.avatar.title)
-                .accessibilityAddTraits(item.offset == 0 ? .isSelected : [])
-                .accessibilityIdentifier("agent-avatar-slide-\(item.id)")
             }
         }
-        .animation(reduceMotion || drag != 0 ? nil : .spring(response: 0.36, dampingFraction: 0.88), value: drag)
+        .animation(drag == 0 ? slideAnimation : nil, value: drag)
         .frame(width: width - 128, height: diameter)
         .contentShape(Rectangle())
         .highPriorityGesture(
@@ -172,83 +189,77 @@ struct AgentAvatarPicker: View {
         .frame(width: width)
         .overlay {
             HStack {
-                iconButton("chevron.left", label: NSLocalizedString("上一个形象", comment: "")) { step(-1) }
-                    .keyboardShortcut(.leftArrow, modifiers: [])
+                if currentIndex > 0 {
+                    iconButton("chevron.left", label: NSLocalizedString("上一个形象", comment: "")) { step(-1) }
+                        .keyboardShortcut(.leftArrow, modifiers: [])
+                }
                 Spacer()
-                iconButton("chevron.right", label: NSLocalizedString("下一个形象", comment: "")) { step(1) }
-                    .keyboardShortcut(.rightArrow, modifiers: [])
+                if !showingUpload {
+                    iconButton("chevron.right", label: NSLocalizedString("下一个形象", comment: "")) { step(1) }
+                        .keyboardShortcut(.rightArrow, modifiers: [])
+                }
             }
             .frame(width: width - 2 * AgentLayout.headerControlInset)
         }
-        .disabled(importing)
+        .disabled(importURL != nil)
     }
 
     private var pageIndicator: some View {
         HStack(spacing: 7) {
-            ForEach(0..<draft.count, id: \.self) { index in
-                Circle().fill(ink.opacity(index == draft.index ? 0.85 : 0.2))
+            ForEach(0...selection.count, id: \.self) { index in
+                Circle().fill(ink.opacity(index == currentIndex ? 0.85 : 0.2))
                     .frame(width: 6, height: 6)
             }
         }
         .accessibilityHidden(true)
     }
 
-    private var actions: some View {
-        HStack(spacing: 12) {
-            Button {
-                chooseFile { url in
-                    error = nil
-                    importing = true
-                    Task {
-                        defer { importing = false }
-                        do {
-                            let image = try await Task.detached(priority: .userInitiated) {
-                                try AgentAvatarImage.load(from: url)
-                            }.value
-                            draft.selectCustom(image)
-                        } catch {
-                            self.error = error.localizedDescription
+    @ViewBuilder
+    private func slide(_ item: AvatarCarouselItem, diameter: CGFloat) -> some View {
+        if let avatar = item.avatar {
+            Button { step(item.offset) } label: {
+                AgentAvatarPortrait(avatar: avatar, size: diameter)
+                    .contentShape(Circle())
+            }
+            .buttonStyle(.pressless)
+            .focusable(false)
+            .accessibilityLabel(avatar.title)
+            .accessibilityAddTraits(item.offset == 0 ? .isSelected : [])
+            .accessibilityIdentifier("agent-avatar-slide-\(item.id)")
+            .overlay(alignment: .bottomTrailing) {
+                if item.offset == 0, avatar.preset == nil {
+                    iconButton("trash", label: NSLocalizedString("移除自定义形象", comment: "")) {
+                        error = nil
+                        withAnimation(slideAnimation) { selection.removeCustom() }
+                    }
+                }
+            }
+        } else {
+            Button(action: requestUpload) {
+                Circle()
+                    .fill(SolidWindowPalette.windowBackground(scheme))
+                    .overlay {
+                        Circle().strokeBorder(ink.opacity(0.28), style: StrokeStyle(lineWidth: 2, dash: [6, 5]))
+                        if importURL == nil {
+                            Image(mingCute: "plus", size: diameter * 0.32)
+                                .foregroundStyle(ink.opacity(0.65))
+                        } else {
+                            ProgressView()
                         }
                     }
-                }
-            } label: {
-                HStack(spacing: 7) {
-                    if importing {
-                        ProgressView().controlSize(.small)
-                    } else {
-                        Image(mingCute: "photo", size: 18)
-                    }
-                    Text(NSLocalizedString("上传图片", comment: ""))
-                }
-                .padding(.horizontal, 18)
-                .frame(height: 40)
-                .nativeGlassBackground(in: Capsule())
-                .glassHoverFeedback(in: Capsule())
-                .contentShape(Capsule())
+                    .frame(width: diameter, height: diameter)
+                    .glassHoverFeedback(in: Circle())
+                    .contentShape(Circle())
             }
             .buttonStyle(.pressless)
+            .accessibilityLabel(NSLocalizedString("上传图片", comment: ""))
             .accessibilityIdentifier("agent-avatar-upload")
-            if draft.preset == nil {
-                iconButton("trash", label: NSLocalizedString("移除自定义形象", comment: "")) {
-                    error = nil
-                    draft.removeCustom()
-                }
-            }
-            Button { finish(draft) } label: {
-                Text(NSLocalizedString("完成", comment: ""))
-                    .foregroundStyle(brand.foreground(for: scheme))
-                    .padding(.horizontal, 22)
-                    .frame(minWidth: 84, minHeight: 40)
-                    .background(brand.color(for: scheme), in: Capsule())
-                    .glassHoverFeedback(in: Capsule())
-                    .contentShape(Capsule())
-            }
-            .buttonStyle(.pressless)
-            .keyboardShortcut(.defaultAction)
-            .accessibilityIdentifier("agent-avatar-done")
         }
-        .font(.system(size: 14, weight: .medium))
-        .disabled(importing)
+    }
+
+    private func requestUpload() {
+        error = nil
+        chooseFile { url in importURL = url }
     }
 
     private func iconButton(_ icon: String, label: String, action: @escaping () -> Void) -> some View {
@@ -260,9 +271,17 @@ struct AgentAvatarPicker: View {
         .help(label)
     }
 
+    private var slideAnimation: Animation? {
+        reduceMotion ? nil : .spring(response: 0.36, dampingFraction: 0.88)
+    }
+
     private func step(_ delta: Int) {
+        guard delta != 0, let target = items.first(where: { $0.offset == delta }) else { return }
         error = nil
-        withAnimation(reduceMotion ? nil : .spring(response: 0.36, dampingFraction: 0.88)) { draft.step(delta) }
+        withAnimation(slideAnimation) {
+            showingUpload = target.avatar == nil
+            if let avatar = target.avatar, avatar != selection { selection = avatar }
+        }
     }
 }
 

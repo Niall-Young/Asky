@@ -49,7 +49,7 @@ struct AgentAvatarSelection: Equatable, Sendable {
     var index: Int { AgentAvatar.allCases.firstIndex { $0 == preset } ?? AgentAvatar.allCases.count }
 
     mutating func step(_ delta: Int) {
-        let next = (index + delta + count) % count
+        let next = min(count - 1, max(0, index + delta))
         preset = next < AgentAvatar.allCases.count ? AgentAvatar.allCases[next] : nil
     }
 
