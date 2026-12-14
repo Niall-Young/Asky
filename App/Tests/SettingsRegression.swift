@@ -27,9 +27,14 @@ enum SettingsRegression {
         let application = NSApplication.shared
         let preview = CommandLine.arguments.contains("--preview")
         let keywordFocus = CommandLine.arguments.contains("--keyword-focus")
-        application.setActivationPolicy(keywordFocus ? .prohibited : (preview ? .regular : .accessory))
+        let dialogSurfaces = CommandLine.arguments.contains("--dialog-surfaces")
+        application.setActivationPolicy(keywordFocus || dialogSurfaces ? .prohibited : (preview ? .regular : .accessory))
         Task { @MainActor in
             do {
+                if dialogSurfaces {
+                    try await assertDialogSurfaces()
+                    exit(0)
+                }
                 if keywordFocus {
                     try await assertKeywordFocus()
                     exit(0)
@@ -2009,6 +2014,59 @@ enum SettingsRegression {
         window.close()
     }
 
+    /// Render the actual editor and confirmation without ordering a window on screen.
+    private static func assertDialogSurfaces() async throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: "Asky-dialogs-\(UUID())")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let model = try AppModel(root: root)
+        let window = SettingsEditingWindow(contentRect: .zero, styleMask: [.borderless], backing: .buffered, defer: false)
+        let surface = AppDialogCard.Surface(parent: window)
+        precondition(surface == .settings && AppDialogCard.Surface(parent: window, standalone: true) == .settings)
+        precondition(AppDialogCard.Surface(parent: nil) == .glass && AppDialogCard.Surface(parent: nil, standalone: true) == .window)
+        let editor = ModelProfileEditorDialog(app: model, initialProfileID: nil, onSaved: { _ in }, close: {})
+        let alert = AppDialogCard(title: "删除配置？", message: "删除后无法恢复", buttons: [
+            AppDialogButtonSpec(id: 0, title: "删除", role: .destructive, keyEquivalent: "\r", accessibilityID: "delete", action: {}),
+            AppDialogButtonSpec(id: 1, title: "取消", role: .neutral, keyEquivalent: "\u{1b}", accessibilityID: "cancel", action: {})
+        ], surface: surface)
+
+        for scheme in [ColorScheme.light, .dark] {
+            window.appearance = NSAppearance(named: scheme == .dark ? .darkAqua : .aqua)
+            let fill = NSColor(SolidWindowPalette.settingsDialogBackground(scheme)).usingColorSpace(.sRGB)!
+            precondition(fill.alphaComponent == 1)
+            if scheme == .dark {
+                let levels = [SolidWindowPalette.settingsWindowBackground(scheme),
+                              SolidWindowPalette.settingsInputBackground(scheme),
+                              SolidWindowPalette.cardBackground(scheme),
+                              SolidWindowPalette.settingsDialogBackground(scheme)]
+                    .map { NSColor($0).usingColorSpace(.sRGB)!.redComponent }
+                precondition(zip(levels, levels.dropFirst()).allSatisfy { $0 < $1 })
+            }
+            for (name, content) in [("editor", AnyView(editor)), ("confirmation", AnyView(alert))] {
+                let host = NSHostingView(rootView: content.environment(\.colorScheme, scheme))
+                window.setContentSize(host.fittingSize)
+                window.contentView = host
+                try await Task.sleep(for: .milliseconds(100))
+                host.layoutSubtreeIfNeeded()
+                precondition(!window.isVisible)
+                let bitmap = host.bitmapImageRepForCachingDisplay(in: host.bounds)!
+                host.cacheDisplay(in: host.bounds, to: bitmap)
+                try bitmap.representation(using: .png, properties: [:])!.write(
+                    to: URL(filePath: "build/settings-\(name)-\(scheme).png"))
+                // The 20pt padding contains only the dialog background.
+                let x = Int(10 * CGFloat(bitmap.pixelsWide) / host.bounds.width)
+                // colorAt reports calibrated RGB even for Display P3. Compare in the bitmap's own space.
+                let expected = fill.usingColorSpace(bitmap.colorSpace)!
+                let pixel = bitmap.colorAt(x: x, y: bitmap.pixelsHigh / 2)!
+                precondition(pixel.alphaComponent == 1 &&
+                             abs(pixel.redComponent - expected.redComponent) < 0.01 &&
+                             abs(pixel.greenComponent - expected.greenComponent) < 0.01 &&
+                             abs(pixel.blueComponent - expected.blueComponent) < 0.01,
+                             "Unexpected \(scheme) \(name) background: \(pixel)")
+            }
+        }
+        print("Offscreen settings editor and confirmation backgrounds passed in light and dark")
+    }
+
     private static func assertClearHistoryDialog(_ model: AppModel) async throws {
         let conversations = ConversationStore(model.store)
         let cid = try conversations.create(title: "待清空对话")
@@ -2034,7 +2092,7 @@ enum SettingsRegression {
                 }
                 try await Task.sleep(for: .milliseconds(30))
             }
-            fatalError("Clear conversation history must present an in-window Liquid Glass dialog")
+            fatalError("Clear conversation history must present an in-window solid dialog")
         }
 
         func capture(_ name: String) throws {
@@ -2082,7 +2140,7 @@ enum SettingsRegression {
         precondition(confirmOutcome == .cleared, "Confirming must report .cleared outcome")
         precondition(conversations.list(limit: 10).isEmpty, "Confirming must clear conversation history")
         window.close()
-        print("Settings clear-history Liquid Glass dialog regression passed in light and dark")
+        print("Settings clear-history solid dialog regression passed in light and dark")
     }
 
     private static func assertModelProfileDeleteDialog(_ model: AppModel) async throws {

@@ -4,7 +4,7 @@ import SwiftUI
 import Theme
 import ToolService
 
-/// Shared geometry and spacing tokens for all Liquid Glass alert and confirmation dialogs.
+/// Shared geometry and spacing tokens for all alert and confirmation dialogs.
 enum AppDialogLayout {
     static let cornerRadius: CGFloat = 22
     static let standardWidth: CGFloat = 280
@@ -39,14 +39,23 @@ struct AppDialogButtonSpec: Identifiable {
     let action: () -> Void
 }
 
-/// Unified Liquid Glass card shared by in-window confirmation dialogs and global `AppDialog` alerts.
+/// Card shared by in-window confirmation dialogs and global `AppDialog` alerts.
 struct AppDialogCard: View {
+    enum Surface {
+        case glass, settings, window
+
+        @MainActor
+        init(parent: NSWindow?, standalone: Bool = false) {
+            self = parent is SettingsEditingWindow ? .settings : (standalone ? .window : .glass)
+        }
+    }
+
     let title: String
     let message: String
     var width: CGFloat = AppDialogLayout.standardWidth
     let buttons: [AppDialogButtonSpec]
     var dialogAccessibilityID: String = "app-dialog-card"
-    var usesNativeGlassSurface: Bool = true
+    var surface: Surface = .glass
 
     private var trimmedMessage: String {
         message.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -92,11 +101,14 @@ struct AppDialogCard: View {
         .foregroundStyle(ThemeColor.kText)
 
         Group {
-            if usesNativeGlassSurface {
+            switch surface {
+            case .settings:
+                cardContent.modifier(SettingsDialogBackground(cornerRadius: AppDialogLayout.cornerRadius))
+            case .glass:
                 cardContent
                     .nativeGlassBackground(in: RoundedRectangle(cornerRadius: AppDialogLayout.cornerRadius, style: .continuous))
                     .legacyFloatingShadow(radius: 22, y: 10)
-            } else {
+            case .window:
                 cardContent
                     .windowSurfaceBackground(in: RoundedRectangle(cornerRadius: AppDialogLayout.cornerRadius, style: .continuous))
             }
@@ -405,7 +417,7 @@ struct AppDialogViewReader: NSViewRepresentable {
 
 // MARK: - Global AppDialog Presenter
 
-/// Full-window Liquid Glass alert overlay mounted inside an owning window's content container.
+/// Full-window alert overlay mounted inside an owning window's content container.
 @MainActor
 final class AppDialogOverlay: NSView {
     let hostingView: NSHostingView<AppDialogOverlayView>
@@ -462,7 +474,7 @@ final class AppDialogOverlay: NSView {
     }
 }
 
-/// Spotlight-style standalone Liquid Glass dialog panel used when no suitable parent window is visible.
+/// Standalone dialog panel used when no suitable parent window is visible.
 @MainActor
 final class AppDialogPanel: NSPanel {
     init(contentRect: NSRect) {
@@ -498,14 +510,17 @@ final class AppDialogOverlayModel {
     let message: String
     let width: CGFloat
     let buttons: [AppDialogButtonSpec]
+    let surface: AppDialogCard.Surface
     var isPresented: Bool = false
 
     init(
         title: String,
         message: String,
         width: CGFloat,
-        buttons: [AppDialogButtonSpec]
+        buttons: [AppDialogButtonSpec],
+        surface: AppDialogCard.Surface
     ) {
+        self.surface = surface
         self.title = title
         self.message = message
         self.width = width
@@ -551,7 +566,8 @@ struct AppDialogOverlayView: View {
                     title: model.title,
                     message: model.message,
                     width: model.width,
-                    buttons: model.buttons
+                    buttons: model.buttons,
+                    surface: model.surface
                 )
                 .background(AppDialogViewReader(box: cardBox).allowsHitTesting(false))
                 .transition(cardTransition)
@@ -563,8 +579,7 @@ struct AppDialogOverlayView: View {
     }
 }
 
-/// Global presenter installed into `AppDialog.presenter` so every alert and confirmation dialog
-/// across Asky renders with the unified Liquid Glass style.
+/// Global presenter for alerts and confirmations, styled to match their owning window.
 @MainActor
 final class AppDialogPresenter: AppDialogPresenting {
     static let shared = AppDialogPresenter()
@@ -684,7 +699,8 @@ final class AppDialogPresenter: AppDialogPresenting {
             title: title,
             message: message,
             width: width,
-            buttons: buttons
+            buttons: buttons,
+            surface: .init(parent: parent)
         )
         let overlay = AppDialogOverlay(model: model, cardBox: cardBox)
         overlay.frame = container.bounds
@@ -783,7 +799,7 @@ final class AppDialogPresenter: AppDialogPresenting {
             message: message,
             width: width,
             buttons: buttons,
-            usesNativeGlassSurface: false
+            surface: .init(parent: parent, standalone: true)
         )
         let size = SurfacePanel.fittingSize(of: card, maxWidth: width)
         let panel = AppDialogPanel(contentRect: NSRect(origin: .zero, size: size))
@@ -792,7 +808,9 @@ final class AppDialogPresenter: AppDialogPresenting {
         }
         let host = NSHostingView(rootView: card)
         host.frame = NSRect(origin: .zero, size: size)
-        panel.contentView = WindowSurface.glassContentView(host, cornerRadius: AppDialogLayout.cornerRadius)
+        panel.contentView = card.surface == .settings
+            ? WindowSurface.solidContentView(host, cornerRadius: AppDialogLayout.cornerRadius)
+            : WindowSurface.glassContentView(host, cornerRadius: AppDialogLayout.cornerRadius)
         if let surface = panel.contentView {
             WindowSurface.updateCorners(of: surface, radius: AppDialogLayout.cornerRadius, circular: false)
         }
@@ -912,7 +930,8 @@ final class AppDialogPresenter: AppDialogPresenting {
     ) -> Bool {
         let minWidth = width + 32
         guard container.bounds.width >= minWidth else { return false }
-        let probe = AppDialogCard(title: title, message: message, width: width, buttons: buttons)
+        let probe = AppDialogCard(title: title, message: message, width: width, buttons: buttons,
+                                  surface: .init(parent: container.window))
         let size = SurfacePanel.fittingSize(of: probe, maxWidth: width)
         return container.bounds.height >= size.height + 32
     }

@@ -614,6 +614,17 @@ enum SolidWindowPalette {
         scheme == .dark ? gray(0x17) : gray(0xFF)
     }
 
+    /// In dark mode the dialog sits above the page (#171717), with inset cards (#212121)
+    /// and deeper input wells (#191919). Keep the fill opaque even with Liquid Glass enabled.
+    static func settingsDialogBackground(_ scheme: ColorScheme) -> Color {
+        scheme == .dark ? gray(0x2A) : gray(0xFF)
+    }
+
+    static func settingsDialogBorder(_ scheme: ColorScheme, contrast: ColorSchemeContrast) -> Color {
+        if scheme == .dark && contrast == .standard { return gray(0x45) }
+        return windowBorder(scheme, contrast: contrast)
+    }
+
     /// AppKit counterpart for the opaque Settings window and root backing layer.
     static func settingsWindowBackgroundNSColor(isDark: Bool) -> NSColor {
         let value: CGFloat = CGFloat(isDark ? 0x17 : 0xFF) / 255

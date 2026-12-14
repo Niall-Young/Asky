@@ -208,10 +208,8 @@ private struct SettingsDialogActionButton: View {
 private struct SettingsDialogSurface: ViewModifier {
     let width: CGFloat
     @Environment(\.colorScheme) private var scheme
-    @Environment(\.colorSchemeContrast) private var contrast
 
     func body(content: Content) -> some View {
-        let shape = RoundedRectangle(cornerRadius: 24, style: .continuous)
         content
             .padding(.horizontal, 20)
             .padding(.top, 18)
@@ -220,8 +218,21 @@ private struct SettingsDialogSurface: ViewModifier {
             .font(.system(size: 14))
             .foregroundStyle(ThemeColor.kText)
             .tint(SettingsPalette.switchTint(scheme))
+            .modifier(SettingsDialogBackground(cornerRadius: 24))
+    }
+}
+
+/// Share the same opaque surface across settings forms and confirmation cards.
+struct SettingsDialogBackground: ViewModifier {
+    let cornerRadius: CGFloat
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.colorSchemeContrast) private var contrast
+
+    func body(content: Content) -> some View {
+        let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+        content
             .background {
-                shape.fill(SolidWindowPalette.settingsWindowBackground(scheme))
+                shape.fill(SolidWindowPalette.settingsDialogBackground(scheme))
                     .shadow(
                         color: Color.black.opacity(scheme == .dark ? 0.45 : 0.14),
                         radius: 22,
@@ -233,7 +244,7 @@ private struct SettingsDialogSurface: ViewModifier {
             }
             .overlay {
                 shape.strokeBorder(
-                    SolidWindowPalette.windowBorder(scheme, contrast: contrast),
+                    SolidWindowPalette.settingsDialogBorder(scheme, contrast: contrast),
                     lineWidth: 1
                 )
                 .allowsHitTesting(false)
