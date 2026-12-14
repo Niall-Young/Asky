@@ -1,17 +1,16 @@
 import AppKit
+import AVFoundation
 import Contracts
-import ImageIO
 import SwiftUI
 import Theme
 
 /// Runs entirely offscreen, including the optional picker snapshots. No system input or live chat.
 @main @MainActor
 enum AgentAvatarRegression {
-    static func main() throws {
+    static func main() async throws {
         NSApplication.shared.setActivationPolicy(.prohibited)
         let selection = AgentAvatarSelection(rawValue: "moonstoneBear", custom: nil)
-        checkAnimation(.light)
-        checkAnimation(.dark)
+        try await checkAnimation()
         for preset in AgentAvatar.allCases {
             let artwork = NSImage(named: preset.assetName)!
             let bitmap = NSBitmapImageRep(data: artwork.tiffRepresentation!)!
@@ -40,9 +39,9 @@ enum AgentAvatarRegression {
         if CommandLine.arguments.contains("--snapshots") {
             try renderFullBody()
             try renderPortraits()
-            try render(selection, scheme: .light, name: "light")
-            try render(.init(rawValue: "chubbyAstronaut", custom: nil), scheme: .dark, name: "dark")
-            try render(legacy, scheme: .light, name: "custom")
+            try await render(selection, scheme: .light, name: "light")
+            try await render(.init(rawValue: "chubbyAstronaut", custom: nil), scheme: .dark, name: "dark")
+            try await render(legacy, scheme: .light, name: "custom")
         }
         try checkPicker(legacy)
         print("Agent avatar regression passed")
@@ -169,32 +168,36 @@ enum AgentAvatarRegression {
             .write(to: URL(fileURLWithPath: "build/agent-avatar-badges.png"))
     }
 
-    private static func checkAnimation(_ scheme: ColorScheme) {
-        let data = NSDataAsset(name: AvatarFriendsAnimation.assetName(for: scheme))!.data
-        let source = CGImageSourceCreateWithData(data as CFData, nil)!
-        let count = CGImageSourceGetCount(source)
-        precondition(count > 1)
-        let properties = CGImageSourceCopyProperties(source, nil) as! [CFString: Any]
-        let gif = properties[kCGImagePropertyGIFDictionary] as! [CFString: Any]
-        precondition(gif[kCGImagePropertyGIFLoopCount] as? Int == 0)
-        for i in 0..<count {
-            let frame = CGImageSourceCopyPropertiesAtIndex(source, i, nil) as! [CFString: Any]
-            let info = frame[kCGImagePropertyGIFDictionary] as! [CFString: Any]
-            let delay = info[kCGImagePropertyGIFUnclampedDelayTime] as! Double
-            precondition(delay > 0 && delay <= 1.0 / 30)
-        }
-        let first = CGImageSourceCreateImageAtIndex(source, 0, nil)!
-        precondition(first.width == first.height * 3)
+    private static func checkAnimation() async throws {
+        let url = Bundle.main.url(forResource: "AgentAvatarFriends", withExtension: "mov")!
+        let movie = AVURLAsset(url: url)
+        let tracks = try await movie.loadTracks(withMediaCharacteristic: .containsAlphaChannel)
+        let sound = try await movie.loadTracks(withMediaType: .audio)
+        precondition(tracks.count == 1 && sound.isEmpty)
+        let (size, fps) = try await tracks[0].load(.naturalSize, .nominalFrameRate)
+        let duration = try await movie.load(.duration)
+        precondition(size.width == size.height * 3 && fps >= 30 && duration.seconds > 0)
 
-        let still = NSHostingView(rootView: AvatarFriendsAnimation(scheme: scheme, animate: false))
+        let still = NSHostingView(rootView: AvatarFriendsAnimation(animate: false))
         still.setFrameSize(NSSize(width: AgentAvatarPicker.sceneWidth, height: AgentAvatarPicker.sceneHeight))
         still.layoutSubtreeIfNeeded()
         let view = animationView(in: still)!
-        precondition(view.image != nil && !view.animates)
+        precondition(view.image != nil && view.looper == nil)
+        view.setPlaybackEnabled(true)
+        let loop = view.looper!
+        view.setPlaybackEnabled(true)
+        precondition(view.looper === loop)
+        for _ in 0..<100 {
+            if loop.status != .unknown { break }
+            try await Task.sleep(for: .milliseconds(30))
+        }
+        precondition(loop.status == .ready)
+        view.setPlaybackEnabled(false)
+        precondition(view.image != nil && view.looper == nil)
     }
 
-    private static func animationView(in view: NSView) -> NSImageView? {
-        if let imageView = view as? NSImageView { return imageView }
+    private static func animationView(in view: NSView) -> AvatarFriendsView? {
+        if let imageView = view as? AvatarFriendsView { return imageView }
         for child in view.subviews {
             if let match = animationView(in: child) { return match }
         }
@@ -284,7 +287,7 @@ enum AgentAvatarRegression {
         .background(SolidWindowPalette.windowBackground(scheme))
     }
 
-    private static func render(_ selection: AgentAvatarSelection, scheme: ColorScheme, name: String) throws {
+    private static func render(_ selection: AgentAvatarSelection, scheme: ColorScheme, name: String) async throws {
         let size = CGSize(width: WindowMetrics.agentWidth, height: WindowMetrics.agentInitialSize.height)
         let windowsBefore = NSApp.windows.filter(\.isVisible).count
         let window = NSWindow(contentRect: CGRect(origin: .zero, size: size), styleMask: .borderless,
@@ -300,7 +303,7 @@ enum AgentAvatarRegression {
         window.contentView = host
         host.frame = CGRect(origin: .zero, size: size)
         host.layoutSubtreeIfNeeded()
-        RunLoop.main.run(until: Date().addingTimeInterval(0.65))
+        try await Task.sleep(for: .milliseconds(650))
         let image = animationView(in: host)!
         let scene = image.convert(image.bounds, to: host)
         precondition(abs(scene.width - AgentAvatarPicker.sceneWidth) <= 1)
@@ -315,6 +318,8 @@ enum AgentAvatarRegression {
                 precondition(host.hitTest(NSPoint(x: x, y: y)) === host, "Both the figure and portrait must receive clicks")
             }
         }
+        // AVPlayerLayer draws outside AppKit's bitmap cache. Capture the matching still frame.
+        image.setPlaybackEnabled(false)
         let bitmap = host.bitmapImageRepForCachingDisplay(in: host.bounds)!
         host.cacheDisplay(in: host.bounds, to: bitmap)
         precondition(!window.isVisible && NSApp.windows.filter(\.isVisible).count == windowsBefore)

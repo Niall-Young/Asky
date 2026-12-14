@@ -1,4 +1,5 @@
 import AppKit
+import AVFoundation
 import SwiftUI
 import Theme
 
@@ -83,8 +84,7 @@ struct AgentAvatarPicker: View {
                 }
             }
             .background(alignment: .top) {
-                AvatarFriendsAnimation(scheme: scheme, animate: !reduceMotion)
-                    .id(scheme)
+                AvatarFriendsAnimation(animate: !reduceMotion)
                     .frame(width: Self.sceneWidth, height: Self.sceneHeight)
                     .allowsHitTesting(false)
                     .accessibilityHidden(true)
@@ -155,35 +155,69 @@ struct AgentAvatarPicker: View {
     }
 }
 
-/// Let AppKit advance the GIF without invalidating the SwiftUI chat on each frame.
+/// The silent movie has an alpha channel so it can play over either dialog background.
 struct AvatarFriendsAnimation: NSViewRepresentable {
-    let scheme: ColorScheme
     let animate: Bool
 
-    static func assetName(for scheme: ColorScheme) -> String {
-        scheme == .dark ? "AgentAvatarFriendsDark" : "AgentAvatarFriends"
+    func makeNSView(context: Context) -> AvatarFriendsView {
+        AvatarFriendsView(frame: .zero)
     }
 
-    func makeNSView(context: Context) -> NSImageView {
-        let view = NSImageView()
-        view.imageScaling = .scaleProportionallyUpOrDown
-        view.animates = animate
-        if let data = NSDataAsset(name: Self.assetName(for: scheme))?.data {
-            view.image = NSImage(data: data)
-        }
-        return view
-    }
-
-    func sizeThatFits(_ proposal: ProposedViewSize, nsView: NSImageView, context: Context) -> CGSize? {
+    func sizeThatFits(_ proposal: ProposedViewSize, nsView: AvatarFriendsView, context: Context) -> CGSize? {
         proposal.replacingUnspecifiedDimensions()
     }
 
-    func updateNSView(_ view: NSImageView, context: Context) {
-        view.animates = animate
+    func updateNSView(_ view: AvatarFriendsView, context: Context) {
+        view.setPlaybackEnabled(animate)
     }
 
-    static func dismantleNSView(_ view: NSImageView, coordinator: ()) {
-        view.animates = false
-        view.image = nil
+    static func dismantleNSView(_ view: AvatarFriendsView, coordinator: ()) {
+        view.setPlaybackEnabled(false)
+    }
+}
+
+final class AvatarFriendsView: NSImageView {
+    private let poster = NSImage(named: "AgentAvatarFriends")
+    private let video = AVPlayerLayer()
+    private var ready: NSKeyValueObservation?
+    private(set) var looper: AVPlayerLooper?
+
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        imageScaling = .scaleProportionallyUpOrDown
+        image = poster
+        wantsLayer = true
+        video.frame = bounds
+        video.autoresizingMask = [.layerWidthSizable, .layerHeightSizable]
+        layer?.addSublayer(video)
+    }
+
+    required init?(coder: NSCoder) { nil }
+
+    func setPlaybackEnabled(_ enabled: Bool) {
+        guard enabled != (looper != nil) else { return }
+        guard enabled else {
+            ready = nil
+            video.player?.pause()
+            looper?.disableLooping()
+            looper = nil
+            video.player = nil
+            image = poster
+            return
+        }
+
+        guard let url = Bundle.main.url(forResource: "AgentAvatarFriends", withExtension: "mov") else { return }
+        let player = AVQueuePlayer()
+        player.isMuted = true
+        looper = AVPlayerLooper(player: player, templateItem: AVPlayerItem(url: url))
+        video.player = player
+        // Keep the first frame visible while the hardware decoder starts.
+        ready = video.observe(\.isReadyForDisplay, options: [.initial, .new]) { [weak self] _, _ in
+            Task { @MainActor [weak self] in
+                guard let self, looper != nil else { return }
+                image = video.isReadyForDisplay ? nil : poster
+            }
+        }
+        player.play()
     }
 }
