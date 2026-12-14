@@ -1,4 +1,5 @@
 import AppKit
+import CoreImage.CIFilterBuiltins
 import SwiftUI
 import Theme
 
@@ -7,6 +8,9 @@ struct AgentAvatarPickerPresentation: ViewModifier {
     @Binding var selection: AgentAvatarSelection
     @Binding var isPresented: Bool
     @State private var anchor = AppDialogWeakViewBox()
+    @State private var prepared = false
+    @State private var blurredChat: CGImage?
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     func body(content: Content) -> some View {
@@ -16,18 +20,45 @@ struct AgentAvatarPickerPresentation: ViewModifier {
             .accessibilityHidden(isPresented)
             .background(AppDialogViewReader(box: anchor).allowsHitTesting(false))
             .overlay {
-                if isPresented {
-                    AgentAvatarPicker(selection: $selection, chooseFile: chooseFile, close: { isPresented = false })
+                if isPresented && prepared {
+                    AgentAvatarPicker(selection: $selection, chooseFile: chooseFile,
+                                      close: { isPresented = false }, blurredChat: blurredChat)
                     .clipShape(RoundedRectangle(cornerRadius: AgentLayout.radius, style: .circular))
                     .transition(.opacity)
                 }
             }
-            .animation(reduceMotion ? nil : .easeOut(duration: 0.16), value: isPresented)
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.16), value: isPresented && prepared)
+            .task(id: isPresented) {
+                guard isPresented else {
+                    prepared = false
+                    blurredChat = nil
+                    return
+                }
+                // Let AppKit finish layout before sampling the chat, with the picker still unmounted.
+                await Task.yield()
+                guard !Task.isCancelled else { return }
+                let snapshot = reduceTransparency ? nil : snapshotChat()
+                prepared = true
+                guard let snapshot else { return }
+                let image = await Task.detached(priority: .userInitiated) {
+                    AvatarChatBlur.render(snapshot)
+                }.value
+                guard !Task.isCancelled else { return }
+                blurredChat = image
+            }
             .onReceive(NotificationCenter.default.publisher(for: NSWindow.willCloseNotification)) { event in
                 if isPresented, let window = anchor.view?.window, event.object as? NSWindow === window {
                     isPresented = false
                 }
             }
+    }
+
+    private func snapshotChat() -> CGImage? {
+        guard let view = anchor.view, let content = view.window?.contentView else { return nil }
+        let rect = view.convert(view.bounds, to: content).intersection(content.bounds)
+        guard !rect.isEmpty, let bitmap = content.bitmapImageRepForCachingDisplay(in: rect) else { return nil }
+        content.cacheDisplay(in: rect, to: bitmap)
+        return bitmap.cgImage
     }
 
     private func chooseFile(_ completion: @escaping (URL) -> Void) {
@@ -38,6 +69,30 @@ struct AgentAvatarPickerPresentation: ViewModifier {
         dialog.beginSheetModal(for: window) { response in
             if response == .OK, let url = dialog.url { completion(url) }
         }
+    }
+}
+
+/// Render once per presentation at point resolution. The chat can contain native text views,
+/// so a SwiftUI-only layer effect would miss parts of the transcript.
+enum AvatarChatBlur {
+    private static let context = CIContext(options: [.cacheIntermediates: false])
+
+    static func render(_ snapshot: CGImage) -> CGImage? {
+        let scale = min(1, WindowMetrics.agentWidth / CGFloat(snapshot.width))
+        let input = CIImage(cgImage: snapshot).transformed(by: .init(scaleX: scale, y: scale))
+        let extent = input.extent
+        // Core Image coordinates start at the bottom. Keep the composer softly visible there.
+        let gradient = CIFilter.smoothLinearGradient()
+        gradient.point0 = CGPoint(x: 0, y: extent.height * 0.04)
+        gradient.point1 = CGPoint(x: 0, y: extent.height * 0.91)
+        gradient.color0 = CIColor(red: 0.38, green: 0.38, blue: 0.38)
+        gradient.color1 = .white
+        let blur = CIFilter.maskedVariableBlur()
+        blur.inputImage = input.clampedToExtent()
+        blur.mask = gradient.outputImage
+        blur.radius = 21
+        guard let output = blur.outputImage else { return nil }
+        return context.createCGImage(output, from: extent)
     }
 }
 
@@ -64,6 +119,7 @@ struct AgentAvatarPicker: View {
     @Binding var selection: AgentAvatarSelection
     let chooseFile: (@escaping (URL) -> Void) -> Void
     let close: () -> Void
+    var blurredChat: CGImage? = nil
     @State var showingUpload = false
 
     @GestureState private var drag: CGFloat = 0
@@ -146,15 +202,29 @@ struct AgentAvatarPicker: View {
 
     private var backdrop: some View {
         let base = SolidWindowPalette.windowBackground(scheme)
+        let tint = BrandTheme.shared.color.color(for: scheme)
+        let dark = scheme == .dark
         return ZStack {
-            if !reduceTransparency {
-                Rectangle().fill(.regularMaterial)
+            if reduceTransparency {
+                base
+            } else {
+                if let blurredChat {
+                    Image(decorative: blurredChat, scale: 1)
+                        .resizable()
+                        .transition(.opacity)
+                } else {
+                    Rectangle().fill(.ultraThinMaterial)
+                }
+                LinearGradient(stops: [
+                    .init(color: base.opacity(0.38), location: 0),
+                    .init(color: base.opacity(0.24), location: 0.42),
+                    .init(color: base.opacity(0.12), location: 1)
+                ], startPoint: .top, endPoint: .bottom)
+                EllipticalGradient(colors: [tint.opacity(dark ? 0.22 : 0.13), .clear],
+                                   center: UnitPoint(x: 0.5, y: 0.25), endRadiusFraction: 0.58)
             }
-            LinearGradient(colors: [base.opacity(reduceTransparency ? 1 : 0.32),
-                                     base.opacity(reduceTransparency ? 1 : 0.68),
-                                     base.opacity(reduceTransparency ? 1 : 0.9)],
-                           startPoint: .top, endPoint: .bottom)
         }
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.15), value: blurredChat != nil)
     }
 
     private func carousel(diameter: CGFloat, width: CGFloat) -> some View {

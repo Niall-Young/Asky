@@ -21,6 +21,7 @@ enum AgentAvatarRegression {
             checkFit(AgentAvatarSelection(rawValue: preset.rawValue, custom: nil), width: 80, height: 80)
         }
         checkPortraitFraming()
+        checkProgressiveBlur()
         try checkThinkingIndicator()
 
         let image = try AgentAvatarImage(importing: png(2048, 128))
@@ -207,6 +208,53 @@ enum AgentAvatarRegression {
         return NSBitmapImageRep(cgImage: context.makeImage()!).representation(using: .png, properties: [:])!
     }
 
+    private static func checkProgressiveBlur() {
+        // Measure the same vertical edge at three heights, independent of the picker tint.
+        let source = HStack(spacing: 0) { Color.black; Color.white }.frame(width: 200, height: 300)
+        let input = ImageRenderer(content: source).cgImage!
+        let bitmap = NSBitmapImageRep(cgImage: AvatarChatBlur.render(input)!)
+        func contrast(_ y: Int) -> CGFloat {
+            bitmap.colorAt(x: 103, y: y)!.brightnessComponent - bitmap.colorAt(x: 97, y: y)!.brightnessComponent
+        }
+        precondition(contrast(24) < contrast(150) && contrast(150) < contrast(276))
+        precondition(contrast(276) < 1, "Even the lightest blur should soften the composer")
+    }
+
+    // Synthetic conversation keeps the snapshots free of personal chat history.
+    private static func chatBackground(_ scheme: ColorScheme) -> some View {
+        let accent = BrandTheme.shared.color.color(for: scheme)
+        return VStack(alignment: .leading, spacing: 22) {
+            HStack {
+                Image(mingCute: "line.2.horizontal", size: 20)
+                Spacer()
+                AgentAvatarPortrait(avatar: .init(rawValue: "moonstoneBear", custom: nil), size: 56)
+                Spacer()
+                Image(mingCute: "pin", size: 20)
+            }
+            ForEach(0..<3) { _ in
+                Text("周六去海边，几点出发合适？")
+                    .padding(12)
+                    .background(accent.opacity(0.19), in: Capsule())
+                    .frame(maxWidth: .infinity, alignment: .trailing)
+                Text("可以早上八点出发。沿着海岸线向北走，先去灯塔看看，午后再到码头附近的咖啡馆休息。")
+                    .lineSpacing(6)
+            }
+            Spacer(minLength: 0)
+            HStack {
+                Text("帮我安排一下路线")
+                Spacer()
+                Circle().fill(accent).frame(width: 36, height: 36)
+            }
+            .padding(14)
+            .background(SolidWindowPalette.windowBackground(scheme), in: Capsule())
+            .shadow(color: .black.opacity(0.18), radius: 12)
+        }
+        .font(.system(size: 15))
+        .foregroundStyle(ThemeColor.kText.color(for: scheme))
+        .padding(22)
+        .background(SolidWindowPalette.windowBackground(scheme))
+    }
+
     private static func render(_ selection: AgentAvatarSelection, scheme: ColorScheme, name: String,
                                showingUpload: Bool = false) throws {
         let size = CGSize(width: WindowMetrics.agentWidth, height: WindowMetrics.agentInitialSize.height)
@@ -214,11 +262,17 @@ enum AgentAvatarRegression {
         let window = NSWindow(contentRect: CGRect(origin: .zero, size: size), styleMask: .borderless,
                               backing: .buffered, defer: true)
         window.appearance = NSAppearance(named: scheme == .dark ? .darkAqua : .aqua)
-        let background = SolidWindowPalette.windowBackground(scheme)
+        let background = chatBackground(scheme).environment(\.colorScheme, scheme)
+        // The upload fixture starts on the last slide, bypassing the presentation modifier.
+        let uploadBackdrop: CGImage? = showingUpload
+            ? ImageRenderer(content: background.frame(width: size.width, height: size.height))
+                .cgImage.flatMap(AvatarChatBlur.render)
+            : nil
         let picker = Group {
             if showingUpload {
                 background.overlay {
-                    AgentAvatarPicker(selection: .constant(selection), chooseFile: { _ in }, close: {}, showingUpload: true)
+                    AgentAvatarPicker(selection: .constant(selection), chooseFile: { _ in }, close: {},
+                                      blurredChat: uploadBackdrop, showingUpload: true)
                 }
             } else {
                 background.modifier(AgentAvatarPickerPresentation(selection: .constant(selection), isPresented: .constant(true)))
@@ -231,7 +285,7 @@ enum AgentAvatarRegression {
         window.contentView = host
         host.frame = CGRect(origin: .zero, size: size)
         host.layoutSubtreeIfNeeded()
-        RunLoop.main.run(until: Date().addingTimeInterval(0.2))
+        RunLoop.main.run(until: Date().addingTimeInterval(0.65))
         let bitmap = host.bitmapImageRepForCachingDisplay(in: host.bounds)!
         host.cacheDisplay(in: host.bounds, to: bitmap)
         precondition(!window.isVisible && NSApp.windows.filter(\.isVisible).count == windowsBefore)
