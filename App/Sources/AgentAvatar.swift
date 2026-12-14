@@ -27,9 +27,6 @@ enum AgentAvatar: String, CaseIterable, Codable, Identifiable, Sendable {
         case .chubbyAstronaut: NSLocalizedString("宇航员", comment: "")
         }
     }
-
-    // The cat's tail shifts the center of its canvas away from the face.
-    var portraitOffsetX: CGFloat { self == .warmCreamCat ? 0.035 : 0 }
 }
 
 /// A nil preset denotes the user's image. Switching back to a preset keeps that image available.
@@ -90,11 +87,11 @@ struct AgentAvatarPortrait: View {
                     .opacity(colorScheme == .dark ? 0.24 : 0.38))
             }
             .overlay {
-                if let preset = avatar.preset {
-                    let side = size * 1.18
+                if avatar.preset != nil {
+                    let side = size * 1.22
                     avatar.fittedArtwork
                         .frame(width: side, height: side)
-                        .offset(x: size * preset.portraitOffsetX, y: size * 0.15)
+                        .offset(y: size * 0.135)
                 } else {
                     avatar.fittedArtwork.padding(size * 0.03)
                 }

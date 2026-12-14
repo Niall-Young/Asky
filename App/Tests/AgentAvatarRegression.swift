@@ -51,6 +51,7 @@ enum AgentAvatarRegression {
         precondition(selection == original)
 
         if CommandLine.arguments.contains("--snapshots") {
+            try renderFullBody()
             try renderPortraits()
             try render(selection, scheme: .light, name: "first")
             selection.step(selection.count - 1)
@@ -89,6 +90,19 @@ enum AgentAvatarRegression {
         precondition(result?.width == width && result?.height == height, "Distorted avatar: \(selection.rawValue)")
     }
 
+    private static func renderFullBody() throws {
+        let lineup = HStack(spacing: 0) {
+            ForEach(AgentAvatar.allCases) { preset in
+                AgentAvatarSelection(rawValue: preset.rawValue, custom: nil)
+                    .fittedArtwork
+                    .frame(width: 512, height: 512)
+            }
+        }
+        let bitmap = NSBitmapImageRep(cgImage: ImageRenderer(content: lineup).cgImage!)
+        try bitmap.representation(using: .png, properties: [:])!
+            .write(to: URL(fileURLWithPath: "build/agent-avatar-fullbody.png"))
+    }
+
     private static func checkPortraitFraming() {
         for scheme in [ColorScheme.light, .dark] {
             var background: NSColor?
@@ -101,6 +115,9 @@ enum AgentAvatarRegression {
                 let top = bitmap.colorAt(x: 50, y: 6)!
                 precondition(background == nil || top == background, "Avatar backgrounds must match")
                 background = top
+                for x in [8, 92] {
+                    precondition(bitmap.colorAt(x: x, y: 50) == top, "Expected side margin for \(preset) at x = \(x)")
+                }
                 precondition(bitmap.colorAt(x: 50, y: 94) != top, "Expected a bust crop for \(preset)")
             }
         }
