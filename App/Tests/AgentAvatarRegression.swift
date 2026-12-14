@@ -184,10 +184,10 @@ enum AgentAvatarRegression {
             precondition(delay > 0 && delay <= 1.0 / 30)
         }
         let first = CGImageSourceCreateImageAtIndex(source, 0, nil)!
-        precondition(first.width * 3 == first.height * 7)
+        precondition(first.width == first.height * 3)
 
         let still = NSHostingView(rootView: AvatarFriendsAnimation(scheme: scheme, animate: false))
-        still.setFrameSize(NSSize(width: 472, height: 202))
+        still.setFrameSize(NSSize(width: AgentAvatarPicker.sceneWidth, height: AgentAvatarPicker.sceneHeight))
         still.layoutSubtreeIfNeeded()
         let view = animationView(in: still)!
         precondition(view.image != nil && !view.animates)
@@ -306,9 +306,14 @@ enum AgentAvatarRegression {
         precondition(abs(scene.width - AgentAvatarPicker.sceneWidth) <= 1)
         precondition(abs(scene.height - AgentAvatarPicker.sceneHeight) <= 1)
         precondition(abs(scene.midX - size.width / 2) <= 1)
+        let dialogWidth = scene.width + 2 * AppDialogLayout.horizontalPadding
+        precondition(dialogWidth <= 400)
         for index in AgentAvatarPicker.lineup.indices {
-            let point = NSPoint(x: scene.minX + (CGFloat(index) + 0.5) * scene.width / 4, y: scene.midY)
-            precondition(host.hitTest(point) === host, "The native animation must not intercept avatar clicks")
+            let x = scene.minX + (CGFloat(index) + 0.5) * scene.width / 4
+            let portraitY = scene.maxY + 12 + AgentAvatarPicker.portraitSize / 2 + 4
+            for y in [scene.midY, portraitY] {
+                precondition(host.hitTest(NSPoint(x: x, y: y)) === host, "Both the figure and portrait must receive clicks")
+            }
         }
         let bitmap = host.bitmapImageRepForCachingDisplay(in: host.bounds)!
         host.cacheDisplay(in: host.bounds, to: bitmap)

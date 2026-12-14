@@ -39,8 +39,9 @@ struct AgentAvatarPickerPresentation: ViewModifier {
 struct AgentAvatarPicker: View {
     // Each quarter of the animation is a stable target, independent of the stored preset order.
     static let lineup: [AgentAvatar] = [.mutedVioletSprite, .chubbyAstronaut, .moonstoneBear, .warmCreamCat]
-    static let sceneWidth: CGFloat = 472
-    static let sceneHeight = sceneWidth * 360 / 840
+    static let sceneWidth: CGFloat = 352
+    static let sceneHeight = sceneWidth / 3
+    static let portraitSize: CGFloat = 44
 
     @Binding var selection: AgentAvatarSelection
     let close: () -> Void
@@ -58,11 +59,20 @@ struct AgentAvatarPicker: View {
                 .overlay(alignment: .trailing) {
                     Button(action: close) {
                         Image(mingCute: "xmark", size: 15)
-                            .frame(width: 30, height: 30)
-                            .contentShape(Circle())
-                            .glassHoverFeedback(in: Circle())
+                            .frame(width: 32, height: 32)
                     }
-                    .buttonStyle(.pressless)
+                    .buttonStyle(GlassCircleButtonStyle())
+                    .environment(\.matchesActiveGlassAppearance, true)
+                    .background {
+                        Circle()
+                            .fill(SolidWindowPalette.settingsDialogBackground(scheme))
+                            .shadow(color: .black.opacity(0.15), radius: 5, y: 2)
+                    }
+                    .overlay {
+                        Circle()
+                            .strokeBorder(SolidWindowPalette.windowBorder(scheme), lineWidth: 0.75)
+                            .allowsHitTesting(false)
+                    }
                     .keyboardShortcut(.cancelAction)
                     .accessibilityLabel(NSLocalizedString("关闭", comment: ""))
                 }
@@ -79,11 +89,12 @@ struct AgentAvatarPicker: View {
                     .allowsHitTesting(false)
                     .accessibilityHidden(true)
             }
+            .padding(.top, 12)
         }
         .frame(width: Self.sceneWidth)
         .padding(.horizontal, AppDialogLayout.horizontalPadding)
         .padding(.top, 14)
-        .padding(.bottom, 22)
+        .padding(.bottom, 18)
         .foregroundStyle(ThemeColor.kText.color(for: scheme))
         .modifier(SettingsDialogBackground(cornerRadius: AppDialogLayout.cornerRadius))
         .contentShape(RoundedRectangle(cornerRadius: AppDialogLayout.cornerRadius))
@@ -101,32 +112,22 @@ struct AgentAvatarPicker: View {
     private func choice(_ preset: AgentAvatar) -> some View {
         let selected = selection.preset == preset
         let accent = BrandTheme.shared.color.color(for: scheme)
-        let hoverFill = hovered == preset ? ThemeColor.kInteractionHover.color(for: scheme) : .clear
+        let highlight = hovered == preset || focused == preset
         return Button {
             select(preset)
         } label: {
-            VStack(spacing: 8) {
-                Color.clear
-                    .frame(height: Self.sceneHeight)
-                HStack(spacing: 4) {
-                    if selected {
-                        Image(mingCute: "checkmark", size: 13)
-                    }
-                    Text(preset.title)
-                        .font(.system(size: 13, weight: selected ? .semibold : .medium))
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.85)
-                }
-                .foregroundStyle(selected ? accent : ThemeColor.kText.color(for: scheme))
-                .padding(.horizontal, 10)
-                .frame(height: 28)
-                .background {
-                    Capsule().fill(selected ? accent.opacity(0.14) : hoverFill)
-                }
+            VStack(spacing: 12) {
+                Color.clear.frame(height: Self.sceneHeight)
+                AgentAvatarPortrait(
+                    avatar: AgentAvatarSelection(rawValue: preset.rawValue, custom: nil),
+                    size: Self.portraitSize
+                )
+                .padding(4)
                 .overlay {
-                    if focused == preset && !selected {
-                        Capsule().strokeBorder(accent, lineWidth: 1.5)
-                    }
+                    Circle().strokeBorder(
+                        selected ? accent : accent.opacity(highlight ? 0.45 : 0),
+                        lineWidth: selected ? 2 : 1.5
+                    )
                 }
             }
             .frame(width: Self.sceneWidth / CGFloat(Self.lineup.count))
@@ -140,6 +141,7 @@ struct AgentAvatarPicker: View {
             if inside { hovered = preset }
             else if hovered == preset { hovered = nil }
         }
+        .help(preset.title)
         .accessibilityLabel(preset.title)
         .accessibilityAddTraits(selected ? .isSelected : [])
         .accessibilityIdentifier("agent-avatar-\(preset.rawValue)")
