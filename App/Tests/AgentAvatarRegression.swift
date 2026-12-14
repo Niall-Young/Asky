@@ -15,6 +15,7 @@ enum AgentAvatarRegression {
         let legacyPreferences = try JSONDecoder().decode(SettingsPreferences.self, from: Data("{}".utf8))
         precondition(legacyPreferences.agentAvatar == selection.rawValue)
         try checkCrop()
+        precondition(NSImage(named: "AgentAvatarGroupPortrait") != nil)
         for preset in AgentAvatar.allCases {
             let artwork = NSImage(named: preset.assetName)!
             let bitmap = NSBitmapImageRep(data: artwork.tiffRepresentation!)!

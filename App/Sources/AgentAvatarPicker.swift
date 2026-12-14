@@ -171,6 +171,7 @@ struct AgentAvatarPicker: View {
         }
         .frame(width: Self.width)
         .overlay(alignment: .topTrailing) {
+            let closeScheme = draft.source == nil && context != .quickPick ? ColorScheme.dark : scheme
             Button {
                 if draft.source != nil {
                     draft.source = nil
@@ -185,6 +186,8 @@ struct AgentAvatarPicker: View {
                     .contentShape(Circle())
             }
             .buttonStyle(.pressless)
+            .foregroundStyle(ThemeColor.kText.color(for: closeScheme))
+            .environment(\.colorScheme, closeScheme)
             .keyboardShortcut(.cancelAction)
             .accessibilityIdentifier("agent-avatar-close")
             .accessibilityLabel(NSLocalizedString("关闭", comment: ""))
@@ -216,42 +219,31 @@ struct AgentAvatarPicker: View {
     }
 
     private var groupPortrait: some View {
-        ZStack(alignment: .topLeading) {
-            LinearGradient(
-                colors: [.blue.opacity(0.21), scheme == .dark ? .purple.opacity(0.22) : .orange.opacity(0.1)],
-                startPoint: .topLeading, endPoint: .bottomTrailing
-            )
-            figure(.chubbyAstronaut, size: 182, x: 137, y: 109, angle: -7)
-            figure(.moonstoneBear, size: 160, x: 226, y: 111, angle: 8)
-            figure(.mutedVioletSprite, size: 172, x: 77, y: 147, angle: -24)
-            figure(.warmCreamCat, size: 160, x: 284, y: 145, angle: 24)
-        }
-        .frame(width: Self.width, height: 190)
-        .mask(LinearGradient(stops: [
-            .init(color: .black, location: 0.64), .init(color: .clear, location: 1)
-        ], startPoint: .top, endPoint: .bottom))
-        .accessibilityHidden(true)
-        .overlay {
-            HStack(spacing: 0) {
-                ForEach(Self.lineup) { preset in
-                    Button { draft.pending = .init(rawValue: preset.rawValue, custom: selection.custom) } label: {
-                        Color.clear.contentShape(Rectangle())
-                    }
-                    .buttonStyle(.pressless)
-                    .focusable(false)
-                    .accessibilityHidden(true)
-                }
-            }
-        }
-    }
-
-    private func figure(_ preset: AgentAvatar, size: CGFloat, x: CGFloat, y: CGFloat, angle: Double) -> some View {
-        Image(decorative: preset.assetName)
+        Image(decorative: "AgentAvatarGroupPortrait")
             .resizable()
             .interpolation(.high)
-            .frame(width: size, height: size)
-            .rotationEffect(.degrees(angle))
-            .position(x: x, y: y)
+            .scaledToFill()
+            .frame(width: Self.width, height: 190)
+            .clipped()
+            .mask(LinearGradient(stops: [
+                .init(color: .black, location: 0.60),
+                .init(color: .black.opacity(0.88), location: 0.70),
+                .init(color: .black.opacity(0.12), location: 0.92),
+                .init(color: .clear, location: 1)
+            ], startPoint: .top, endPoint: .bottom))
+            .accessibilityHidden(true)
+            .overlay {
+                HStack(spacing: 0) {
+                    ForEach(Self.lineup) { preset in
+                        Button { draft.pending = .init(rawValue: preset.rawValue, custom: selection.custom) } label: {
+                            Color.clear.contentShape(Rectangle())
+                        }
+                        .buttonStyle(.pressless)
+                        .focusable(false)
+                        .accessibilityHidden(true)
+                    }
+                }
+            }
     }
 
     static func galleryHeight(count: Int) -> CGFloat {
