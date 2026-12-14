@@ -486,6 +486,10 @@ final class AgentModel {
     private var store: ConversationStore { ConversationStore(app.store) }
 
     var isRunning: Bool { taskID != nil }
+    var isGenerating: Bool {
+        guard let taskID, stoppedTaskID != taskID else { return false }
+        return state == .starting || state == .running || state == .compacting
+    }
     var isCleaningHistory: Bool { app.isCleaningConversationHistory }
 
     // MARK: History (native reads only; never starts Pi)

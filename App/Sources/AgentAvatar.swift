@@ -86,6 +86,10 @@ struct AgentAvatarPortrait: View {
             .fill(SolidWindowPalette.agentAvatarBackdrop(colorScheme))
             .frame(width: size, height: size)
             .overlay {
+                Circle().fill(BrandTheme.shared.color.color(for: colorScheme)
+                    .opacity(colorScheme == .dark ? 0.24 : 0.38))
+            }
+            .overlay {
                 if let preset = avatar.preset {
                     let side = size * 1.18
                     avatar.fittedArtwork

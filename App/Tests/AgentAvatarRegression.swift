@@ -1,4 +1,5 @@
 import AppKit
+import Contracts
 import SwiftUI
 import Theme
 
@@ -20,6 +21,7 @@ enum AgentAvatarRegression {
             checkFit(AgentAvatarSelection(rawValue: preset.rawValue, custom: nil), width: 80, height: 80)
         }
         checkPortraitFraming()
+        try checkThinkingIndicator()
 
         let image = try AgentAvatarImage(importing: png(2048, 128))
         precondition(image.image.width == 512 && image.image.height == 32)
@@ -61,6 +63,24 @@ enum AgentAvatarRegression {
         print("Agent avatar regression passed")
     }
 
+    private static func checkThinkingIndicator() throws {
+        precondition(NSImage(named: "AgentThinkingBulb") != nil)
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let model = AgentModel(app: try AppModel(root: root))
+        precondition(!model.isGenerating)
+        model.beginResponse(taskID: "test")
+        precondition(model.isGenerating)
+        for state: AgentTaskState in [.running, .compacting, .awaitingConfirmation, .running, .awaitingInput,
+                                      .completed, .cancelled, .failed, .pendingVerification] {
+            model.handle(.taskState(taskID: "test", state), conversationID: "test")
+            precondition(model.isGenerating == (state == .running || state == .compacting))
+        }
+        let bottom = AgentLayout.avatarTopInset + AgentLayout.avatarDiameter
+            + AgentLayout.avatarTagHeight - AgentLayout.avatarTagOverlap
+        precondition(bottom <= AgentLayout.headerHeight)
+    }
+
     private static func checkFit(_ selection: AgentAvatarSelection, width: Int, height: Int) {
         let renderer = ImageRenderer(content: selection.fittedArtwork)
         renderer.proposedSize = ProposedViewSize(width: 128, height: 80)
@@ -86,6 +106,7 @@ enum AgentAvatarRegression {
     }
 
     private static func renderPortraits() throws {
+        try renderBadges()
         let portraits = VStack(spacing: 0) {
             ForEach([ColorScheme.light, .dark], id: \.self) { scheme in
                 HStack(spacing: 24) {
@@ -107,6 +128,35 @@ enum AgentAvatarRegression {
         let bitmap = NSBitmapImageRep(cgImage: renderer.cgImage!)
         try bitmap.representation(using: .png, properties: [:])!
             .write(to: URL(fileURLWithPath: "build/agent-avatar-portraits.png"))
+    }
+
+    private static func renderBadges() throws {
+        let badges = VStack(spacing: 0) {
+            ForEach([ColorScheme.light, .dark], id: \.self) { scheme in
+                HStack(spacing: 36) {
+                    ForEach(AgentAvatar.allCases) { preset in
+                        let selection = AgentAvatarSelection(rawValue: preset.rawValue, custom: nil)
+                        VStack(spacing: 24) {
+                            AgentAvatarBadge(selection: selection)
+                            AgentAvatarBadge(selection: selection, isGenerating: true)
+                        }
+                    }
+                }
+                .padding(24)
+                .background(SolidWindowPalette.windowBackground(scheme))
+                .environment(\.colorScheme, scheme)
+            }
+        }
+        let host = NSHostingView(rootView: badges)
+        host.setFrameSize(host.fittingSize)
+        let window = NSWindow(contentRect: host.bounds, styleMask: .borderless, backing: .buffered, defer: true)
+        window.contentView = host
+        host.layoutSubtreeIfNeeded()
+        let bitmap = host.bitmapImageRepForCachingDisplay(in: host.bounds)!
+        host.cacheDisplay(in: host.bounds, to: bitmap)
+        precondition(!window.isVisible)
+        try bitmap.representation(using: .png, properties: [:])!
+            .write(to: URL(fileURLWithPath: "build/agent-avatar-badges.png"))
     }
 
     private static func checkCarousel(_ initial: AgentAvatarSelection) {

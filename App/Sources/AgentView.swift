@@ -300,8 +300,8 @@ enum AgentLayout {
     static let headerControlInset: CGFloat = radius - headerControlSize / 2
     static let avatarDiameter: CGFloat = 56
     static let avatarTopInset: CGFloat = 10
-    static let avatarTagHeight: CGFloat = 20
-    static let avatarTagOverlap: CGFloat = 3
+    static let avatarTagHeight: CGFloat = 26
+    static let avatarTagOverlap: CGFloat = 6
     static let message = TextStyle(size: 14, weight: 400, mode: .default)
     static let headerHeight: CGFloat = 86
     static let toastTopInset: CGFloat = headerHeight + 4
@@ -646,6 +646,7 @@ struct AgentView: View {
         .overlay(alignment: .top) {
             AgentHeaderAvatar(
                 selection: model.agentAvatar,
+                isGenerating: model.isGenerating,
                 showingPicker: $showingAvatarPicker
             )
             .padding(.top, AgentLayout.avatarTopInset)

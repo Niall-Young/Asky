@@ -733,9 +733,9 @@ enum SolidWindowPalette {
         scheme == .dark ? gray(0x2C) : gray(0xEB)
     }
 
-    /// One neutral background for every transparent portrait in the header and picker.
+    /// A deeper base than the chat bubbles keeps pale portraits legible under the brand tint.
     static func agentAvatarBackdrop(_ scheme: ColorScheme) -> Color {
-        scheme == .dark ? gray(0x48) : gray(0xB8)
+        scheme == .dark ? gray(0x30) : gray(0x64)
     }
 
     /// Subtle hairline ring around the solid circular AI companion avatar.
