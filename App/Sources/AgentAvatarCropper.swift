@@ -37,7 +37,6 @@ struct AgentAvatarCrop {
 
 struct AgentAvatarCropper: View {
     let image: CGImage
-    let cancel: () -> Void
     let save: (CGRect) -> Void
     @State private var crop: AgentAvatarCrop
     @State private var dragStart: AgentAvatarCrop?
@@ -45,9 +44,8 @@ struct AgentAvatarCropper: View {
     @Environment(\.colorScheme) private var scheme
     static let diameter: CGFloat = 248
 
-    init(image: CGImage, cancel: @escaping () -> Void, save: @escaping (CGRect) -> Void) {
+    init(image: CGImage, save: @escaping (CGRect) -> Void) {
         self.image = image
-        self.cancel = cancel
         self.save = save
         _crop = State(initialValue: AgentAvatarCrop(image: image))
     }
@@ -56,6 +54,7 @@ struct AgentAvatarCropper: View {
         VStack(spacing: 16) {
             Text(NSLocalizedString("裁剪头像", comment: ""))
                 .font(.system(size: 15, weight: .semibold))
+                .padding(.trailing, 36)
                 .frame(maxWidth: .infinity, alignment: .leading)
             viewport
             HStack(spacing: 10) {
@@ -78,20 +77,13 @@ struct AgentAvatarCropper: View {
                 .accessibilityLabel(NSLocalizedString("放大", comment: ""))
             }
             .tint(SolidWindowPalette.actionFill(scheme))
-            HStack(spacing: AppDialogLayout.cardButtonRowSpacing) {
-                Button(action: cancel) {
-                    Text(NSLocalizedString("取消", comment: "")).frame(maxWidth: .infinity)
-                }
-                .buttonStyle(SolidActionButtonStyle(minHeight: AppDialogLayout.buttonHeight))
-                .keyboardShortcut(.cancelAction)
-                Button { save(crop.rect) } label: {
-                    Text(NSLocalizedString("完成", comment: "")).frame(maxWidth: .infinity)
-                }
-                .buttonStyle(SolidActionButtonStyle(prominent: true, minHeight: AppDialogLayout.buttonHeight))
-                .keyboardShortcut(.defaultAction)
-                .accessibilityIdentifier("agent-avatar-crop-save")
+            Button { save(crop.rect) } label: {
+                Text(NSLocalizedString("完成", comment: "")).frame(maxWidth: .infinity)
             }
             .font(.system(size: 14, weight: .semibold))
+            .buttonStyle(SolidActionButtonStyle(prominent: true, minHeight: AppDialogLayout.buttonHeight))
+            .keyboardShortcut(.defaultAction)
+            .accessibilityIdentifier("agent-avatar-crop-save")
         }
         .padding(.horizontal, AppDialogLayout.horizontalPadding)
         .padding(.top, AppDialogLayout.topPadding)

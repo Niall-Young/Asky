@@ -91,7 +91,7 @@ struct AgentAvatarPicker: View {
     var body: some View {
         Group {
             if let source = draft.source {
-                AgentAvatarCropper(image: source, cancel: { draft.source = nil }, save: add)
+                AgentAvatarCropper(image: source, save: add)
             } else {
                 VStack(spacing: 0) {
                     groupPortrait
@@ -107,11 +107,7 @@ struct AgentAvatarPicker: View {
                         .accessibilityIdentifier("agent-avatar-confirm")
 
                         Button { importing = true } label: {
-                            HStack(spacing: 6) {
-                                Image(mingCute: "plus", size: 16)
-                                Text(NSLocalizedString("添加用户", comment: ""))
-                            }
-                            .frame(maxWidth: .infinity)
+                            Text(NSLocalizedString("添加用户", comment: "")).frame(maxWidth: .infinity)
                         }
                         .buttonStyle(SolidActionButtonStyle(minHeight: AppDialogLayout.buttonHeight))
                         .accessibilityIdentifier("agent-avatar-add")
@@ -121,23 +117,29 @@ struct AgentAvatarPicker: View {
                     .padding(.horizontal, AppDialogLayout.horizontalPadding)
                     .padding(.bottom, AppDialogLayout.bottomPadding)
                 }
-                .overlay(alignment: .topTrailing) {
-                    Button(action: close) {
-                        Image(mingCute: "xmark", size: 15)
-                            .frame(width: 32, height: 32)
-                            .nativeGlassBackground(in: Circle(), clear: true, matchesActiveAppearance: true)
-                            .shadow(color: .black.opacity(0.12), radius: 5, y: 2)
-                            .contentShape(Circle())
-                    }
-                    .buttonStyle(.pressless)
-                    .keyboardShortcut(.cancelAction)
-                    .accessibilityIdentifier("agent-avatar-close")
-                    .accessibilityLabel(NSLocalizedString("关闭", comment: ""))
-                    .padding(14)
-                }
             }
         }
         .frame(width: Self.width)
+        .overlay(alignment: .topTrailing) {
+            Button {
+                if draft.source != nil {
+                    draft.source = nil
+                } else {
+                    close()
+                }
+            } label: {
+                Image(mingCute: "xmark", size: 15)
+                    .frame(width: 32, height: 32)
+                    .nativeGlassBackground(in: Circle(), clear: true, matchesActiveAppearance: true)
+                    .shadow(color: .black.opacity(0.12), radius: 5, y: 2)
+                    .contentShape(Circle())
+            }
+            .buttonStyle(.pressless)
+            .keyboardShortcut(.cancelAction)
+            .accessibilityIdentifier("agent-avatar-close")
+            .accessibilityLabel(NSLocalizedString("关闭", comment: ""))
+            .padding(14)
+        }
         .foregroundStyle(ThemeColor.kText.color(for: scheme))
         .clipShape(RoundedRectangle(cornerRadius: AppDialogLayout.cornerRadius, style: .continuous))
         .modifier(SettingsDialogBackground(cornerRadius: AppDialogLayout.cornerRadius))
