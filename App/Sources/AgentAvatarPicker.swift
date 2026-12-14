@@ -38,7 +38,7 @@ struct AgentAvatarPickerPresentation: ViewModifier {
     }
 }
 
-/// A completed crop belongs to the gallery immediately. Only confirmation changes the chat.
+/// Gallery edits persist immediately. Choosing a different portrait still requires confirmation.
 struct AgentAvatarDraft {
     var pending: AgentAvatarSelection?
     var source: CGImage?
@@ -50,6 +50,21 @@ struct AgentAvatarDraft {
         uploads = try library.add(image, preserving: previous)
         pending = .init(rawValue: AgentAvatarSelection.customID, custom: image)
         self.source = nil
+    }
+
+    mutating func remove(_ image: AgentAvatarImage, selection: Binding<AgentAvatarSelection>,
+                         library: AgentAvatarLibrary) throws {
+        guard uploads.contains(image.id) else { return }
+        try library.remove(image)
+        uploads.removeAll { $0 == image.id }
+        let current = selection.wrappedValue
+        if current.custom?.id == image.id {
+            selection.wrappedValue = .init(rawValue: current.rawValue, custom: nil)
+        }
+        // Presets also remember the previous upload. Confirming one must not restore it.
+        if let pending, pending.custom?.id == image.id {
+            self.pending = pending.preset.map { .init(rawValue: $0.rawValue, custom: nil) }
+        }
     }
 
     func confirm(selection: Binding<AgentAvatarSelection>, library: AgentAvatarLibrary, close: () -> Void) throws {
@@ -78,6 +93,7 @@ struct AgentAvatarPicker: View {
     @State private var importing = false
     @State private var sourceURL: URL?
     @State private var errorMessage: String?
+    @State private var removal: AgentAvatarImage?
     @State private var hovered: String?
     @FocusState private var focused: String?
     @Environment(\.colorScheme) private var scheme
@@ -160,6 +176,19 @@ struct AgentAvatarPicker: View {
         .alert(errorMessage ?? "", isPresented: Binding(
             get: { errorMessage != nil }, set: { if !$0 { errorMessage = nil } }
         )) { Button(NSLocalizedString("确定", comment: "")) { errorMessage = nil } }
+        .appDialog(NSLocalizedString("删除这个自定义伙伴？", comment: ""), isPresented: Binding(
+            get: { removal != nil }, set: { if !$0 { removal = nil } }
+        ), message: selection.preset == nil && selection.custom?.id == removal?.id
+            ? NSLocalizedString("聊天头像将恢复为月光小熊", comment: "") : "",
+            buttons: [NSLocalizedString("删除", comment: ""), NSLocalizedString("取消", comment: "")],
+            destructive: true) { response in
+            guard response == 0, let removal else { return }
+            do {
+                try draft.remove(removal, selection: $selection, library: library)
+            } catch {
+                errorMessage = error.localizedDescription
+            }
+        }
         .accessibilityElement(children: .contain)
         .accessibilityLabel(NSLocalizedString("Asky 的伙伴", comment: ""))
         .accessibilityIdentifier("agent-header-avatar-picker")
@@ -275,11 +304,36 @@ struct AgentAvatarPicker: View {
         .focused($focused, equals: id)
         .focusEffectDisabled()
         .onKeyPress(.return) { draft.pending = avatar; return .handled }
-        .onHover { inside in hovered = inside ? id : nil }
         .help(label)
         .accessibilityLabel(label)
         .accessibilityAddTraits(selected ? .isSelected : [])
         .accessibilityIdentifier("agent-avatar-\(id)")
+        .overlay(alignment: .topTrailing) {
+            if avatar.preset == nil, let image = avatar.custom, selected || highlight {
+                Button { removal = image } label: {
+                    Capsule().fill(.white)
+                        .frame(width: 9, height: 2)
+                        .frame(width: 17, height: 17)
+                        .background(ThemeColor.kBackgroundNegative, in: Circle())
+                        .overlay(Circle().strokeBorder(.white, lineWidth: 1))
+                        .frame(width: 22, height: 22)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.pressless)
+                .focusable(false)
+                .help(NSLocalizedString("删除", comment: ""))
+                .accessibilityLabel(NSLocalizedString("删除", comment: "") + " " + label)
+                .accessibilityIdentifier("agent-avatar-delete-\(id)")
+            }
+        }
+        .onHover { inside in
+            if inside { hovered = id } else if hovered == id { hovered = nil }
+        }
+        .onKeyPress(.delete) {
+            guard avatar.preset == nil, let image = avatar.custom else { return .ignored }
+            removal = image
+            return .handled
+        }
     }
 
     private func confirm() {

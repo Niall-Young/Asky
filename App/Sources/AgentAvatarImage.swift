@@ -150,6 +150,26 @@ struct AgentAvatarLibrary: Sendable {
         store.codableSetting(key(id), as: AgentAvatarImage.self)
     }
 
+    func remove(_ image: AgentAvatarImage) throws {
+        let encoder = JSONEncoder()
+        var updates: [(key: String, value: String?)] = [(key(image.id), nil)]
+        if let index = store.setting(Self.indexKey) {
+            let ids = try JSONDecoder().decode([String].self, from: Data(index.utf8))
+            let remaining = ids.filter { $0 != image.id }
+            updates.append((Self.indexKey, String(decoding: try encoder.encode(remaining), as: UTF8.self)))
+        }
+        // A restored upload may exist only in preferences. Clear both copies atomically.
+        if var preferences = store.codableSetting(SettingsPreferences.key, as: SettingsPreferences.self),
+           preferences.customAgentAvatar?.id == image.id {
+            preferences.customAgentAvatar = nil
+            if preferences.agentAvatar == AgentAvatarSelection.customID {
+                preferences.agentAvatar = AgentAvatar.moonstoneBear.rawValue
+            }
+            updates.append((SettingsPreferences.key, String(decoding: try encoder.encode(preferences), as: UTF8.self)))
+        }
+        try store.replaceSettings(updates)
+    }
+
     func add(_ image: AgentAvatarImage, preserving previous: AgentAvatarImage?) throws -> [String] {
         var ids = store.codableSetting(Self.indexKey, as: [String].self) ?? []
         var updates: [(key: String, value: String?)] = []

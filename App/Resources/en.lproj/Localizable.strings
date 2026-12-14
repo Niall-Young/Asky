@@ -1144,6 +1144,8 @@
 "Asky 的伙伴" = "Asky’s Companions";
 "自定义伙伴" = "Custom Companion";
 "自定义伙伴 %d" = "Custom Companion %d";
+"删除这个自定义伙伴？" = "Delete this custom companion?";
+"聊天头像将恢复为月光小熊" = "Your chat avatar will switch back to Moon Bear.";
 "确认选择" = "Confirm Selection";
 "添加用户" = "Add User";
 "裁剪头像" = "Crop Avatar";

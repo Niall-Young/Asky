@@ -35,6 +35,7 @@ enum AgentAvatarRegression {
 
         let legacy = AgentAvatarSelection(rawValue: AgentAvatarSelection.customID, custom: restored)
         checkFit(legacy, width: 128, height: 8)
+        try checkRemoval(legacy)
 
         if CommandLine.arguments.contains("--snapshots") {
             try renderFullBody()
@@ -42,6 +43,7 @@ enum AgentAvatarRegression {
             try await render(selection, scheme: .light, name: "light")
             try await render(.init(rawValue: "chubbyAstronaut", custom: nil), scheme: .dark, name: "dark")
             try await render(legacy, scheme: .light, name: "custom")
+            try await render(selection, scheme: .dark, name: "custom-dark", uploads: 1)
             try await render(selection, scheme: .light, name: "gallery", uploads: 17)
         }
         try await checkPicker(legacy)
@@ -223,6 +225,56 @@ enum AgentAvatarRegression {
             precondition(bitmap.colorAt(x: 10, y: 10)!.alphaComponent == 0)
             precondition(bitmap.colorAt(x: 10, y: 64)!.alphaComponent == 1)
         }
+    }
+
+    private static func checkRemoval(_ legacy: AgentAvatarSelection) throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let app = try AppModel(root: root)
+        let model = AgentModel(app: app)
+        let selection = Binding(get: { model.agentAvatar }, set: { model.agentAvatar = $0 })
+        let library = model.avatarLibrary
+        let first = legacy.custom!
+        let second = try AgentAvatarImage(importing: png(256, 256))
+        let fallback = AgentAvatarSelection(rawValue: "moonstoneBear", custom: nil)
+
+        // A backup can restore a portrait with no gallery record.
+        model.agentAvatar = legacy
+        var draft = AgentAvatarDraft(uploads: library.ids(including: first))
+        precondition(library.image(id: first.id) == nil)
+        try draft.remove(first, selection: selection, library: library)
+        precondition(draft.uploads.isEmpty && model.agentAvatar == fallback)
+        let reopened = try AppModel(root: root)
+        precondition(reopened.agentAvatar == fallback)
+
+        // Removing the pending choice leaves the active portrait and the remaining order intact.
+        model.agentAvatar = legacy
+        draft.uploads = try library.add(second, preserving: first)
+        draft.pending = .init(rawValue: AgentAvatarSelection.customID, custom: second)
+        try draft.remove(second, selection: selection, library: library)
+        precondition(draft.pending == nil && model.agentAvatar == legacy)
+        precondition(draft.uploads == [first.id] && library.ids(including: nil) == [first.id])
+        precondition(library.image(id: second.id) == nil && library.image(id: first.id) == first)
+
+        // Re-import, delete the active upload, then confirm a different pending upload.
+        draft.uploads = try library.add(second, preserving: first)
+        draft.pending = .init(rawValue: AgentAvatarSelection.customID, custom: second)
+        try draft.remove(first, selection: selection, library: library)
+        precondition(model.agentAvatar == fallback && draft.pending?.custom == second)
+        precondition(library.image(id: first.id) == nil)
+        try draft.confirm(selection: selection, library: library, close: {})
+        precondition(model.agentAvatar.custom == second && library.ids(including: nil) == [second.id])
+
+        // Neither the current nor the pending preset may bring the deleted portrait back.
+        model.agentAvatar.select(.warmCreamCat)
+        draft.pending = .init(rawValue: "chubbyAstronaut", custom: second)
+        try draft.remove(second, selection: selection, library: library)
+        precondition(model.agentAvatar.preset == .warmCreamCat && model.agentAvatar.custom == nil)
+        try draft.confirm(selection: selection, library: library, close: {})
+        let saved = AgentModel(app: try AppModel(root: root))
+        precondition(saved.agentAvatar.preset == .chubbyAstronaut && saved.agentAvatar.custom == nil)
+        precondition(saved.avatarLibrary.ids(including: saved.agentAvatar.custom).isEmpty)
+        precondition(saved.avatarLibrary.image(id: second.id) == nil)
     }
 
     private static func checkPicker(_ legacy: AgentAvatarSelection) async throws {

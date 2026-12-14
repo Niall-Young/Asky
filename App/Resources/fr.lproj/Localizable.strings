@@ -1144,6 +1144,8 @@
 "Asky 的伙伴" = "Les compagnons d’Asky";
 "自定义伙伴" = "Compagnon personnalisé";
 "自定义伙伴 %d" = "Compagnon personnalisé %d";
+"删除这个自定义伙伴？" = "Supprimer ce compagnon personnalisé ?";
+"聊天头像将恢复为月光小熊" = "L’Ours Lunaire redeviendra votre avatar de discussion.";
 "确认选择" = "Confirmer la sélection";
 "添加用户" = "Ajouter un utilisateur";
 "裁剪头像" = "Recadrer l’avatar";
