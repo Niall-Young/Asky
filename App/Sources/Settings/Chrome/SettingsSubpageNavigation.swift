@@ -151,39 +151,17 @@ struct SettingsTitlebarDragArea: NSViewRepresentable {
     }
 }
 
-private struct SettingsCircleHeaderButtonStyle: ButtonStyle {
-    let size: CGFloat
-    let hovered: Bool
-    let scheme: ColorScheme
-
-    func makeBody(configuration: Configuration) -> some View {
-        let fill: Color = {
-            if scheme == .dark {
-                return Color.white.opacity(hovered ? 0.16 : 0.10)
-            } else {
-                return Color.black.opacity(hovered ? 0.11 : 0.06)
-            }
-        }()
-        configuration.label
-            .frame(width: size, height: size)
-            .background(Circle().fill(fill))
-            .contentShape(Circle())
-    }
-}
-
 /// Circular close button pinned to the top-right of the Settings header.
 struct SettingsWindowCloseButton: View {
     let action: () -> Void
-    @State private var hovered = false
-    @Environment(\.colorScheme) private var scheme
 
     var body: some View {
         Button(action: action) {
             Image(mingCute: "xmark", size: 16)
                 .foregroundStyle(ThemeColor.kIconSubtle)
+                .frame(width: 32, height: 32)
         }
-        .buttonStyle(SettingsCircleHeaderButtonStyle(size: 32, hovered: hovered, scheme: scheme))
-        .onHover { hovered = $0 }
+        .buttonStyle(GlassCircleButtonStyle())
         .help(NSLocalizedString("关闭", comment: ""))
         .accessibilityLabel(NSLocalizedString("关闭", comment: ""))
         .accessibilityIdentifier("settings-window-close")
@@ -275,9 +253,6 @@ struct SettingsPageHeader: View {
     var onBack: (() -> Void)? = nil
     var trailingAction: SettingsSubpageTrailingAction? = nil
 
-    @State private var backHovered = false
-    @Environment(\.colorScheme) private var scheme
-
     var body: some View {
         ZStack {
             SettingsTitlebarDragArea()
@@ -287,9 +262,9 @@ struct SettingsPageHeader: View {
                     Button(action: onBack) {
                         Image(nsImage: MingCute.image("chevron.left", size: 12))
                             .foregroundStyle(ThemeColor.kText)
+                            .frame(width: 26, height: 26)
                     }
-                    .buttonStyle(SettingsCircleHeaderButtonStyle(size: 26, hovered: backHovered, scheme: scheme))
-                    .onHover { backHovered = $0 }
+                    .buttonStyle(GlassCircleButtonStyle())
                     .help(NSLocalizedString("返回", comment: ""))
                     .accessibilityLabel(NSLocalizedString("返回", comment: ""))
                 }
