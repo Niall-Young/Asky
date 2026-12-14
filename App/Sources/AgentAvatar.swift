@@ -31,10 +31,10 @@ enum AgentAvatar: String, CaseIterable, Codable, Identifiable, Sendable {
     /// Fractions of the circle diameter, tuned for each silhouette's ears, crest or helmet.
     fileprivate var portraitFraming: (scale: CGFloat, offsetY: CGFloat) {
         switch self {
-        case .moonstoneBear: (1.78, 0.46)
-        case .warmCreamCat: (1.42, 0.28)
-        case .mutedVioletSprite: (1.24, 0.20)
-        case .chubbyAstronaut: (1.64, 0.345)
+        case .moonstoneBear: (1.18, 0.21)
+        case .warmCreamCat: (1.30, 0.24)
+        case .mutedVioletSprite: (1.40, 0.24)
+        case .chubbyAstronaut: (1.42, 0.265)
         }
     }
 }
