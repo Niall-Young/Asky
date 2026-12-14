@@ -179,6 +179,14 @@ enum SettingsSearchIndex {
         let agentCrumb = SettingsTab.agent.title
         items += [
             SettingsSearchItem(
+                id: "agent-avatar",
+                title: loc("Asky 的伙伴"),
+                breadcrumb: agentCrumb,
+                iconAsset: SettingsTab.agent.iconAsset,
+                keywords: ["头像", "伙伴", "添加用户", "avatar", "companion"],
+                destination: .tab(.agent, highlightID: "agent-avatar")
+            ),
+            SettingsSearchItem(
                 id: "agent-soul",
                 title: "Soul",
                 breadcrumb: agentCrumb,

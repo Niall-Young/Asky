@@ -144,6 +144,7 @@ enum ModelSettings {
 final class AppModel {
     let commandLinkGrants = CommandLinkGrants()
     let store: LocalStore
+    let avatarLibrary: AgentAvatarLibrary
     let tools: ToolService
     @ObservationIgnored var onSystemPluginsChange: (() -> Void)?
     private(set) var systemActionMatcher: SystemActionMatcher?
@@ -641,6 +642,7 @@ final class AppModel {
         AppDialogPresenter.installIfNeeded()
         let store = try LocalStore(root: root)
         self.store = store
+        avatarLibrary = AgentAvatarLibrary(store: store)
         conversationHistory = ConversationHistoryService(store: store)
         let reader = SettingsReader(store: store)
         settings = reader.load()

@@ -2,6 +2,7 @@ import CryptoKit
 import Foundation
 import ImageIO
 import LocalStore
+import Observation
 import UniformTypeIdentifiers
 
 /// Store only a bounded, re-encoded thumbnail, never a file reference or the original metadata.
@@ -140,18 +141,25 @@ struct AgentAvatarImage: Codable, Equatable, Sendable {
 
 /// Keep the gallery out of general preferences so changing an unrelated setting never
 /// re-encodes every PNG. Only the selected upload travels with the existing AI backup.
-struct AgentAvatarLibrary: Sendable {
-    let store: LocalStore
-    private static let indexKey = "agent.avatarLibrary"
-    private func key(_ id: String) -> String { Self.indexKey + "." + id }
+@MainActor @Observable
+final class AgentAvatarLibrary {
+    private nonisolated let store: LocalStore
+    private nonisolated static let indexKey = "agent.avatarLibrary"
+    private nonisolated func key(_ id: String) -> String { Self.indexKey + "." + id }
+    private var storedIDs: [String]
+
+    init(store: LocalStore) {
+        self.store = store
+        storedIDs = store.codableSetting(Self.indexKey, as: [String].self) ?? []
+    }
 
     func ids(including previous: AgentAvatarImage?) -> [String] {
-        var ids = store.codableSetting(Self.indexKey, as: [String].self) ?? []
+        var ids = storedIDs
         if let previous, !ids.contains(previous.id) { ids.append(previous.id) }
         return ids
     }
 
-    func image(id: String) -> AgentAvatarImage? {
+    nonisolated func image(id: String) -> AgentAvatarImage? {
         store.codableSetting(key(id), as: AgentAvatarImage.self)
     }
 
@@ -173,10 +181,11 @@ struct AgentAvatarLibrary: Sendable {
             updates.append((SettingsPreferences.key, String(decoding: try encoder.encode(preferences), as: UTF8.self)))
         }
         try store.replaceSettings(updates)
+        storedIDs.removeAll { $0 == image.id }
     }
 
     func add(_ image: AgentAvatarImage, preserving previous: AgentAvatarImage?) throws -> [String] {
-        var ids = store.codableSetting(Self.indexKey, as: [String].self) ?? []
+        var ids = storedIDs
         var updates: [(key: String, value: String?)] = []
         let encoder = JSONEncoder()
         for entry in [previous, image].compactMap({ $0 }) where !ids.contains(entry.id) {
@@ -186,6 +195,7 @@ struct AgentAvatarLibrary: Sendable {
         if !updates.isEmpty {
             updates.append((Self.indexKey, String(decoding: try encoder.encode(ids), as: UTF8.self)))
             try store.replaceSettings(updates)
+            storedIDs = ids
         }
         return ids
     }

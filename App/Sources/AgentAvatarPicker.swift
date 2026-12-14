@@ -22,7 +22,7 @@ struct AgentAvatarPickerPresentation: ViewModifier {
                         Color.black.opacity(0.22)
                             .onTapGesture { isPresented = false }
                             .accessibilityHidden(true)
-                        AgentAvatarPicker(selection: $selection, library: library, close: { isPresented = false })
+                        AgentAvatarPicker(selection: $selection, library: library, context: .chat, close: { isPresented = false })
                     }
                     .actionArrowCursor()
                     .clipShape(RoundedRectangle(cornerRadius: AgentLayout.radius, style: .circular))
@@ -39,35 +39,42 @@ struct AgentAvatarPickerPresentation: ViewModifier {
 }
 
 /// Gallery edits persist immediately. Choosing a different portrait still requires confirmation.
+@MainActor
 struct AgentAvatarDraft {
     var pending: AgentAvatarSelection?
     var source: CGImage?
-    var uploads: [String] = []
 
     mutating func add(_ crop: CGRect, to library: AgentAvatarLibrary, preserving previous: AgentAvatarImage?) throws {
         guard let source else { return }
         let image = try AgentAvatarImage(cropping: source, to: crop)
-        uploads = try library.add(image, preserving: previous)
+        _ = try library.add(image, preserving: previous)
         pending = .init(rawValue: AgentAvatarSelection.customID, custom: image)
         self.source = nil
     }
 
     mutating func remove(_ image: AgentAvatarImage, selection: Binding<AgentAvatarSelection>,
                          library: AgentAvatarLibrary) throws {
-        guard uploads.contains(image.id) else { return }
+        guard library.ids(including: selection.wrappedValue.custom).contains(image.id) else { return }
         try library.remove(image)
-        uploads.removeAll { $0 == image.id }
         let current = selection.wrappedValue
         if current.custom?.id == image.id {
             selection.wrappedValue = .init(rawValue: current.rawValue, custom: nil)
         }
-        // Presets also remember the previous upload. Confirming one must not restore it.
-        if let pending, pending.custom?.id == image.id {
-            self.pending = pending.preset.map { .init(rawValue: $0.rawValue, custom: nil) }
+        reconcile(with: selection.wrappedValue, library: library)
+    }
+
+    // Settings can delete an upload while chat still has a pending choice.
+    mutating func reconcile(with current: AgentAvatarSelection, library: AgentAvatarLibrary) {
+        guard let pending else { return }
+        if let preset = pending.preset {
+            self.pending = .init(rawValue: preset.rawValue, custom: current.custom)
+        } else if let image = pending.custom, !library.ids(including: current.custom).contains(image.id) {
+            self.pending = nil
         }
     }
 
-    func confirm(selection: Binding<AgentAvatarSelection>, library: AgentAvatarLibrary, close: () -> Void) throws {
+    mutating func confirm(selection: Binding<AgentAvatarSelection>, library: AgentAvatarLibrary, close: () -> Void) throws {
+        reconcile(with: selection.wrappedValue, library: library)
         if let pending, pending != selection.wrappedValue {
             // A restored avatar may still exist only in preferences.
             if pending.preset == nil, let image = pending.custom {
@@ -80,6 +87,14 @@ struct AgentAvatarDraft {
 }
 
 struct AgentAvatarPicker: View {
+    enum Context {
+        case chat, settings
+
+        func removalTarget(for avatar: AgentAvatarSelection) -> AgentAvatarImage? {
+            self == .settings && avatar.preset == nil ? avatar.custom : nil
+        }
+    }
+
     static let lineup: [AgentAvatar] = [.mutedVioletSprite, .chubbyAstronaut, .moonstoneBear, .warmCreamCat]
     static let width: CGFloat = 360
     static let portraitSize: CGFloat = 52
@@ -88,6 +103,7 @@ struct AgentAvatarPicker: View {
 
     @Binding var selection: AgentAvatarSelection
     let library: AgentAvatarLibrary
+    let context: Context
     let close: () -> Void
     @State var draft = AgentAvatarDraft()
     @State private var importing = false
@@ -98,7 +114,8 @@ struct AgentAvatarPicker: View {
     @FocusState private var focused: String?
     @Environment(\.colorScheme) private var scheme
 
-    private var ids: [String] { Self.lineup.map(\.rawValue) + draft.uploads }
+    private var uploads: [String] { library.ids(including: selection.custom) }
+    private var ids: [String] { Self.lineup.map(\.rawValue) + uploads }
     private var selectedID: String {
         let avatar = draft.pending ?? selection
         return avatar.preset?.rawValue ?? avatar.custom?.id ?? ""
@@ -160,7 +177,7 @@ struct AgentAvatarPicker: View {
         .clipShape(RoundedRectangle(cornerRadius: AppDialogLayout.cornerRadius, style: .continuous))
         .modifier(SettingsDialogBackground(cornerRadius: AppDialogLayout.cornerRadius))
         .contentShape(RoundedRectangle(cornerRadius: AppDialogLayout.cornerRadius))
-        .onAppear { draft.uploads = library.ids(including: selection.custom) }
+        .onChange(of: uploads) { _, _ in draft.reconcile(with: selection, library: library) }
         .fileImporter(isPresented: $importing, allowedContentTypes: [.png]) { result in
             do { sourceURL = try result.get() } catch { errorMessage = error.localizedDescription }
         }
@@ -191,7 +208,7 @@ struct AgentAvatarPicker: View {
         }
         .accessibilityElement(children: .contain)
         .accessibilityLabel(NSLocalizedString("Asky 的伙伴", comment: ""))
-        .accessibilityIdentifier("agent-header-avatar-picker")
+        .accessibilityIdentifier(context == .chat ? "agent-header-avatar-picker" : "settings-agent-avatar-picker")
     }
 
     private var groupPortrait: some View {
@@ -247,10 +264,10 @@ struct AgentAvatarPicker: View {
                         choice(.init(rawValue: preset.rawValue, custom: selection.custom), id: preset.rawValue, label: preset.title)
                             .id(preset.rawValue)
                     }
-                    ForEach(draft.uploads, id: \.self) { id in
+                    ForEach(uploads, id: \.self) { id in
                         UploadedPortrait(id: id, library: library, current: selection.custom) { image in
                             let label = String(format: NSLocalizedString("自定义伙伴 %d", comment: ""),
-                                               (draft.uploads.firstIndex(of: id) ?? 0) + 1)
+                                               (uploads.firstIndex(of: id) ?? 0) + 1)
                             choice(.init(rawValue: AgentAvatarSelection.customID, custom: image), id: id, label: label)
                         }
                         .id(id)
@@ -309,7 +326,7 @@ struct AgentAvatarPicker: View {
         .accessibilityAddTraits(selected ? .isSelected : [])
         .accessibilityIdentifier("agent-avatar-\(id)")
         .overlay(alignment: .topTrailing) {
-            if avatar.preset == nil, let image = avatar.custom, selected || highlight {
+            if let image = context.removalTarget(for: avatar) {
                 Button { removal = image } label: {
                     Capsule().fill(.white)
                         .frame(width: 9, height: 2)
@@ -330,7 +347,7 @@ struct AgentAvatarPicker: View {
             if inside { hovered = id } else if hovered == id { hovered = nil }
         }
         .onKeyPress(.delete) {
-            guard avatar.preset == nil, let image = avatar.custom else { return .ignored }
+            guard let image = context.removalTarget(for: avatar) else { return .ignored }
             removal = image
             return .handled
         }

@@ -1065,6 +1065,28 @@ private struct MemoryTopicDocumentCard: View {
 
 // MARK: - Personalization Section (Preserves Prompt Style & Custom Instructions)
 
+struct AgentAvatarSettingsRow: View {
+    @Bindable var app: AppModel
+    @State var showingPicker = false
+
+    var body: some View {
+        LabeledContent(NSLocalizedString("Asky 的伙伴", comment: "")) {
+            HStack(spacing: 12) {
+                AgentAvatarPortrait(avatar: app.agentAvatar, size: 32)
+                    .accessibilityLabel(app.agentAvatar.title)
+                SettingsButton(NSLocalizedString("配置", comment: "")) { showingPicker = true }
+                    .accessibilityIdentifier("settings-agent-avatar-configure")
+            }
+        }
+        .settingsHighlightTarget("agent-avatar", router: app.settingsRouter)
+        .settingsDialog(isPresented: showingPicker) {
+            AgentAvatarPicker(selection: $app.agentAvatar, library: app.avatarLibrary, context: .settings,
+                              close: { showingPicker = false })
+                .actionArrowCursor()
+        }
+    }
+}
+
 private struct AgentPersonalizationSection: View {
     @Bindable var app: AppModel
     @State private var draft = ""
@@ -1092,6 +1114,7 @@ private struct AgentPersonalizationSection: View {
 
     var body: some View {
         Section(NSLocalizedString("个性化", comment: "")) {
+            AgentAvatarSettingsRow(app: app)
             LabeledContent(NSLocalizedString("回复风格", comment: "")) {
                 SettingsChoice(selection: $app.settings.agentPromptStyle, options: [
                     (.friendly, NSLocalizedString("亲和", comment: "")),

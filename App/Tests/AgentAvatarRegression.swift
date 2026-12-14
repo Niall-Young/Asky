@@ -36,6 +36,7 @@ enum AgentAvatarRegression {
         let legacy = AgentAvatarSelection(rawValue: AgentAvatarSelection.customID, custom: restored)
         checkFit(legacy, width: 128, height: 8)
         try checkRemoval(legacy)
+        try await checkSettingsPicker()
 
         if CommandLine.arguments.contains("--snapshots") {
             try renderFullBody()
@@ -255,6 +256,41 @@ enum AgentAvatarRegression {
         }
     }
 
+    private static func checkSettingsPicker() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let app = try AppModel(root: root)
+        for query in ["头像", "avatar"] {
+            precondition(SettingsSearchIndex.search(query, app: app).contains {
+                $0.destination == .tab(.agent, highlightID: "agent-avatar")
+            })
+        }
+        for preset in AgentAvatarPicker.lineup.prefix(2) {
+            let bitmap = NSBitmapImageRep(data: NSImage(named: preset.assetName)!.tiffRepresentation!)!
+            let item = try AgentAvatarImage(cropping: bitmap.cgImage!, to: CGRect(x: 76, y: 0, width: 360, height: 360))
+            _ = try app.avatarLibrary.add(item, preserving: nil)
+            app.agentAvatar = .init(rawValue: AgentAvatarSelection.customID, custom: item)
+        }
+        let window = SettingsEditingWindow(contentRect: CGRect(x: 0, y: 0, width: 740, height: 640),
+                                           styleMask: .borderless, backing: .buffered, defer: true)
+        let row = AgentAvatarSettingsRow(app: app, showingPicker: true)
+        let host = NSHostingView(rootView: row)
+        host.sizingOptions = []
+        window.contentView = host
+        host.layoutSubtreeIfNeeded()
+        try await Task.sleep(for: .milliseconds(350))
+        let overlay = host.subviews.compactMap { $0 as? SettingsDialogOverlay }.first!
+        let card = overlay.card
+        precondition(!window.isVisible && card.frame.width == AgentAvatarPicker.width)
+        precondition(overlay.bounds.contains(card.frame))
+        if CommandLine.arguments.contains("--snapshots") {
+            let bitmap = card.bitmapImageRepForCachingDisplay(in: card.bounds)!
+            card.cacheDisplay(in: card.bounds, to: bitmap)
+            try bitmap.representation(using: .png, properties: [:])!
+                .write(to: URL(fileURLWithPath: "build/agent-avatar-settings.png"))
+        }
+    }
+
     private static func checkRemoval(_ legacy: AgentAvatarSelection) throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
@@ -265,27 +301,37 @@ enum AgentAvatarRegression {
         let first = legacy.custom!
         let second = try AgentAvatarImage(importing: png(256, 256))
         let fallback = AgentAvatarSelection(rawValue: "moonstoneBear", custom: nil)
+        precondition(library === app.avatarLibrary)
+        precondition(AgentAvatarPicker.Context.chat.removalTarget(for: legacy) == nil)
+        precondition(AgentAvatarPicker.Context.settings.removalTarget(for: legacy) == first)
+        var preset = legacy
+        preset.select(.warmCreamCat)
+        precondition(AgentAvatarPicker.Context.settings.removalTarget(for: preset) == nil)
 
         // A backup can restore a portrait with no gallery record.
         model.agentAvatar = legacy
-        var draft = AgentAvatarDraft(uploads: library.ids(including: first))
+        var draft = AgentAvatarDraft()
+        var chat = AgentAvatarDraft(pending: legacy)
         precondition(library.image(id: first.id) == nil)
         try draft.remove(first, selection: selection, library: library)
-        precondition(draft.uploads.isEmpty && model.agentAvatar == fallback)
+        try chat.confirm(selection: selection, library: library, close: {})
+        precondition(library.ids(including: model.agentAvatar.custom).isEmpty && model.agentAvatar == fallback)
         let reopened = try AppModel(root: root)
         precondition(reopened.agentAvatar == fallback)
 
         // Removing the pending choice leaves the active portrait and the remaining order intact.
         model.agentAvatar = legacy
-        draft.uploads = try library.add(second, preserving: first)
+        _ = try library.add(second, preserving: first)
         draft.pending = .init(rawValue: AgentAvatarSelection.customID, custom: second)
+        chat.pending = draft.pending
         try draft.remove(second, selection: selection, library: library)
+        try chat.confirm(selection: selection, library: library, close: {})
         precondition(draft.pending == nil && model.agentAvatar == legacy)
-        precondition(draft.uploads == [first.id] && library.ids(including: nil) == [first.id])
+        precondition(library.ids(including: nil) == [first.id])
         precondition(library.image(id: second.id) == nil && library.image(id: first.id) == first)
 
         // Re-import, delete the active upload, then confirm a different pending upload.
-        draft.uploads = try library.add(second, preserving: first)
+        _ = try library.add(second, preserving: first)
         draft.pending = .init(rawValue: AgentAvatarSelection.customID, custom: second)
         try draft.remove(first, selection: selection, library: library)
         precondition(model.agentAvatar == fallback && draft.pending?.custom == second)
@@ -352,7 +398,7 @@ enum AgentAvatarRegression {
         let size = CGSize(width: WindowMetrics.agentWidth, height: WindowMetrics.agentInitialSize.height)
         let window = NSWindow(contentRect: CGRect(origin: .zero, size: size),
                               styleMask: .borderless, backing: .buffered, defer: true)
-        let picker = AgentAvatarPicker(selection: selection, library: library, close: {}, draft: draft)
+        let picker = AgentAvatarPicker(selection: selection, library: library, context: .chat, close: {}, draft: draft)
         let cropHost = NSHostingView(rootView: picker.actionArrowCursor())
         cropHost.sizingOptions = []
         window.contentView = cropHost
@@ -389,7 +435,7 @@ enum AgentAvatarRegression {
         try draft.add(AgentAvatarCrop(image: source).rect, to: library, preserving: last)
         precondition(draft.source == nil && model.agentAvatar.custom == last)
         let added = draft.pending!.custom!
-        precondition(draft.uploads.last == added.id && library.image(id: added.id) == added)
+        precondition(library.ids(including: nil).last == added.id && library.image(id: added.id) == added)
         // Discarding the draft leaves the original selection intact. Re-select the saved upload.
         draft = AgentAvatarDraft()
         precondition(draft.pending == nil && model.agentAvatar.custom == last)
