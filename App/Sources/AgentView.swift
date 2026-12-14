@@ -645,7 +645,7 @@ struct AgentView: View {
         .overlay(alignment: .top) { header }
         .overlay(alignment: .top) {
             AgentHeaderAvatar(
-                selection: $model.agentAvatar,
+                selection: model.agentAvatar,
                 showingPicker: $showingAvatarPicker
             )
             .padding(.top, AgentLayout.avatarTopInset)
@@ -746,6 +746,7 @@ struct AgentView: View {
                 bubblePopover.dismiss()
             }
         }
+        .modifier(AgentAvatarPickerPresentation(selection: $model.agentAvatar, isPresented: $showingAvatarPicker))
         .foregroundStyle(ThemeColor.kText.color(for: colorScheme))
         .solidWindowBackground(in: shape)
         .ignoresSafeArea()

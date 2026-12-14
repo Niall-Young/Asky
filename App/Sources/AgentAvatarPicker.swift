@@ -1,11 +1,71 @@
+import AppKit
 import SwiftUI
 import Theme
+
+/// Keep the chat mounted so opening the picker preserves the draft and transcript position.
+struct AgentAvatarPickerPresentation: ViewModifier {
+    @Binding var selection: AgentAvatarSelection
+    @Binding var isPresented: Bool
+    @State private var anchor = AppDialogWeakViewBox()
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func body(content: Content) -> some View {
+        content
+            .disabled(isPresented)
+            .allowsHitTesting(!isPresented)
+            .accessibilityHidden(isPresented)
+            .background(AppDialogViewReader(box: anchor).allowsHitTesting(false))
+            .overlay {
+                if isPresented {
+                    AgentAvatarPicker(draft: selection, chooseFile: chooseFile) { result in
+                        if let result { selection = result }
+                        isPresented = false
+                    }
+                    .clipShape(RoundedRectangle(cornerRadius: AgentLayout.radius, style: .circular))
+                    .transition(.opacity)
+                }
+            }
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.16), value: isPresented)
+            .onReceive(NotificationCenter.default.publisher(for: NSWindow.willCloseNotification)) { event in
+                if isPresented, let window = anchor.view?.window, event.object as? NSWindow === window {
+                    isPresented = false
+                }
+            }
+    }
+
+    private func chooseFile(_ completion: @escaping (URL) -> Void) {
+        guard let window = anchor.view?.window, window.attachedSheet == nil else { return }
+        let dialog = NSOpenPanel()
+        dialog.allowedContentTypes = [.png]
+        dialog.message = NSLocalizedString("透明背景 PNG，宽高各 128–2048 像素，最大 5 MB", comment: "")
+        dialog.beginSheetModal(for: window) { response in
+            if response == .OK, let url = dialog.url { completion(url) }
+        }
+    }
+}
+
+/// Stable identities let each portrait travel between slots, including across the wrap boundary.
+struct AvatarCarouselItem: Identifiable {
+    let offset: Int
+    let avatar: AgentAvatarSelection
+    var id: String { avatar.rawValue }
+
+    static func visible(around selection: AgentAvatarSelection) -> [Self] {
+        (-1...1).map { offset in
+            var avatar = selection
+            avatar.step(offset)
+            return Self(offset: offset, avatar: avatar)
+        }
+    }
+}
 
 struct AgentAvatarPicker: View {
     @State var draft: AgentAvatarSelection
     let chooseFile: (@escaping (URL) -> Void) -> Void
     let finish: (AgentAvatarSelection?) -> Void
 
+    @GestureState private var drag: CGFloat = 0
+    @FocusState private var focused: Bool
     @State private var importing = false
     @State private var error: String?
     @Environment(\.colorScheme) private var scheme
@@ -18,18 +78,18 @@ struct AgentAvatarPicker: View {
     var body: some View {
         GeometryReader { proxy in
             let size = proxy.size
-            let diameter = min(320, size.height * 0.32, size.width * 0.5)
-            let previewHeight = min(WindowMetrics.agentInitialSize.height / 2, size.height * 0.39)
+            let diameter = min(size.width * 0.32, size.height * 0.28)
+            let previewHeight = size.height * 0.36
             ZStack {
                 backdrop
                     .contentShape(Rectangle())
                     .onTapGesture { finish(nil) }
 
                 VStack(spacing: 0) {
-                    carousel(diameter: diameter)
-                    pageIndicator.padding(.top, 14)
-                    actions.padding(.top, 24)
-                    Color.clear.frame(height: min(72, size.height * 0.08))
+                    carousel(diameter: diameter, width: size.width)
+                    pageIndicator.padding(.top, 20)
+                    actions.padding(.top, 22)
+                    Color.clear.frame(height: size.height * 0.075)
                         .overlay {
                             if let error {
                                 Text(error)
@@ -40,19 +100,21 @@ struct AgentAvatarPicker: View {
                             }
                         }
                     AvatarWindowPreview(selection: draft)
-                        .frame(width: min(WindowMetrics.agentWidth, size.width - 48), height: previewHeight)
+                        .frame(width: size.width * 0.8, height: previewHeight)
                 }
-                .padding(.top, min(52, size.height * 0.06))
+                .padding(.top, 52)
 
                 iconButton("xmark", label: NSLocalizedString("取消", comment: "")) { finish(nil) }
                     .keyboardShortcut(.cancelAction)
-                    .padding(.trailing, 32)
-                    .padding(.top, 48)
+                    .padding(AgentLayout.headerControlInset)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
             }
             .frame(width: size.width, height: size.height)
         }
-        .ignoresSafeArea()
+        .focusable()
+        .focusEffectDisabled()
+        .focused($focused)
+        .onAppear { focused = true }
         .foregroundStyle(ink)
         .accessibilityIdentifier("agent-header-avatar-picker")
     }
@@ -62,7 +124,7 @@ struct AgentAvatarPicker: View {
         let tint = draft.backdropColor(for: scheme)
         return ZStack {
             if !reduceTransparency {
-                LegacyBackdropBlur(scheme: scheme).allowsHitTesting(false)
+                Rectangle().fill(.regularMaterial)
             }
             LinearGradient(colors: [base.opacity(reduceTransparency ? 1 : 0.32),
                                      base.opacity(reduceTransparency ? 1 : 0.68),
@@ -74,33 +136,54 @@ struct AgentAvatarPicker: View {
         .animation(reduceMotion ? nil : .easeInOut(duration: 0.28), value: draft.rawValue)
     }
 
-    private func carousel(diameter: CGFloat) -> some View {
-        HStack(spacing: min(56, diameter * 0.17)) {
-            iconButton("chevron.left", label: NSLocalizedString("上一个形象", comment: "")) { step(-1) }
-                .keyboardShortcut(.leftArrow, modifiers: [])
-            ZStack {
-                draft.artwork
-                    .resizable()
-                    .interpolation(.high)
-                    .scaledToFit()
-                    .mask {
-                        if draft.preset == nil {
-                            Color.black
-                        } else {
-                            LinearGradient(colors: [.black, .clear],
-                                           startPoint: UnitPoint(x: 0.5, y: 0.86), endPoint: .bottom)
-                        }
-                    }
-                    .id(draft.rawValue)
-                    .transition(.opacity)
+    private func carousel(diameter: CGFloat, width: CGFloat) -> some View {
+        let stride = width * 0.28
+        let progress = reduceMotion ? 0 : max(-1, min(1, drag / stride))
+        return ZStack {
+            ForEach(AvatarCarouselItem.visible(around: draft)) { item in
+                let position = CGFloat(item.offset) + progress
+                let distance = min(1, abs(position))
+                Button { if item.offset != 0 { step(item.offset) } } label: {
+                    AgentAvatarPortrait(avatar: item.avatar, size: diameter)
+                        .contentShape(Circle())
+                }
+                .buttonStyle(.pressless)
+                .focusable(false)
+                .shadow(color: .black.opacity(scheme == .dark ? 0.28 : 0.12), radius: 12, y: 6)
+                .scaleEffect(1 - 0.48 * distance)
+                .opacity(1 - 0.52 * distance)
+                .offset(x: stride * position)
+                .zIndex(1 - distance)
+                .transition(.opacity)
+                .accessibilityLabel(item.avatar.title)
+                .accessibilityAddTraits(item.offset == 0 ? .isSelected : [])
+                .accessibilityIdentifier("agent-avatar-slide-\(item.id)")
             }
-            .frame(width: diameter, height: diameter)
-            .shadow(color: .black.opacity(scheme == .dark ? 0.32 : 0.13), radius: 20, y: 14)
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel(draft.title)
-            .accessibilityValue("\(draft.index + 1) / \(draft.count)")
-            iconButton("chevron.right", label: NSLocalizedString("下一个形象", comment: "")) { step(1) }
-                .keyboardShortcut(.rightArrow, modifiers: [])
+        }
+        .animation(reduceMotion || drag != 0 ? nil : .spring(response: 0.36, dampingFraction: 0.88), value: drag)
+        .frame(width: width - 128, height: diameter)
+        .contentShape(Rectangle())
+        .highPriorityGesture(
+            DragGesture(minimumDistance: 8)
+                .updating($drag) { value, state, _ in
+                    state = value.translation.width
+                }
+                .onEnded { value in
+                    let delta = value.translation.width
+                    guard abs(delta) > 32, abs(delta) > abs(value.translation.height) else { return }
+                    step(delta < 0 ? 1 : -1)
+                }
+        )
+        .frame(width: width)
+        .overlay {
+            HStack {
+                iconButton("chevron.left", label: NSLocalizedString("上一个形象", comment: "")) { step(-1) }
+                    .keyboardShortcut(.leftArrow, modifiers: [])
+                Spacer()
+                iconButton("chevron.right", label: NSLocalizedString("下一个形象", comment: "")) { step(1) }
+                    .keyboardShortcut(.rightArrow, modifiers: [])
+            }
+            .frame(width: width - 2 * AgentLayout.headerControlInset)
         }
         .disabled(importing)
     }
@@ -184,7 +267,7 @@ struct AgentAvatarPicker: View {
 
     private func step(_ delta: Int) {
         error = nil
-        withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.2)) { draft.step(delta) }
+        withAnimation(reduceMotion ? nil : .spring(response: 0.36, dampingFraction: 0.88)) { draft.step(delta) }
     }
 }
 

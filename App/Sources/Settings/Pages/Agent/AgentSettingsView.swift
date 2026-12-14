@@ -1094,10 +1094,6 @@ private struct AgentPersonalizationSection: View {
 
     var body: some View {
         Section(NSLocalizedString("个性化", comment: "")) {
-            VStack(alignment: .leading, spacing: 10) {
-                Text(NSLocalizedString("虚拟形象", comment: ""))
-                AgentAvatarSettingsPicker(selection: $app.agentAvatar)
-            }
             LabeledContent(NSLocalizedString("回复风格", comment: "")) {
                 SettingsChoice(selection: $app.settings.agentPromptStyle, options: [
                     (.friendly, NSLocalizedString("亲和", comment: "")),

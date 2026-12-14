@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import Theme
 
 /// Runs entirely offscreen, including the optional picker snapshots. No system input or live chat.
 @main @MainActor
@@ -8,6 +9,7 @@ enum AgentAvatarRegression {
         NSApplication.shared.setActivationPolicy(.prohibited)
         var selection = AgentAvatarSelection(rawValue: "moonstoneBear", custom: nil)
         precondition(selection.count == 4 && selection.index == 0)
+        checkCarousel(selection)
         selection.step(-1)
         precondition(selection.preset == .chubbyAstronaut)
         selection.step(1)
@@ -29,6 +31,7 @@ enum AgentAvatarRegression {
         let original = selection
         selection.selectCustom(try AgentAvatarImage(importing: png(128, 128)))
         precondition(selection.count == 5 && selection.index == 4 && original.custom == nil)
+        checkCarousel(selection)
         selection.step(1)
         precondition(selection.preset == .moonstoneBear && selection.custom != nil)
         selection.step(-1)
@@ -40,13 +43,29 @@ enum AgentAvatarRegression {
 
         if CommandLine.arguments.contains("--snapshots") {
             selection.step(-1)
-            try render(selection, scheme: .light, size: CGSize(width: 1280, height: 800), name: "light")
+            try render(selection, scheme: .light, name: "light")
             selection.step(-1)
-            try render(selection, scheme: .dark, size: CGSize(width: 1024, height: 640), name: "dark")
+            try render(selection, scheme: .dark, name: "dark")
             selection.selectCustom(try AgentAvatarImage(importing: png(256, 256)))
-            try render(selection, scheme: .light, size: CGSize(width: 800, height: 600), name: "custom")
+            try render(selection, scheme: .light, name: "custom")
         }
         print("Agent avatar regression passed")
+    }
+
+    private static func checkCarousel(_ initial: AgentAvatarSelection) {
+        var current = initial
+        for _ in 0..<current.count {
+            let slots = AvatarCarouselItem.visible(around: current)
+            precondition(slots.map(\.offset) == [-1, 0, 1])
+            precondition(Set(slots.map(\.id)).count == 3 && slots[1].avatar == current)
+            current.step(1)
+            let next = AvatarCarouselItem.visible(around: current)
+            precondition(next[0].id == slots[1].id && next[1].id == slots[2].id)
+            var previous = next[1].avatar
+            previous.step(-1)
+            precondition(previous == slots[1].avatar)
+        }
+        precondition(current == initial)
     }
 
     private static func reject(_ data: Data, _ expected: AgentAvatarImage.ImportError) throws {
@@ -77,11 +96,15 @@ enum AgentAvatarRegression {
         return NSBitmapImageRep(cgImage: context.makeImage()!).representation(using: .png, properties: [:])!
     }
 
-    private static func render(_ selection: AgentAvatarSelection, scheme: ColorScheme, size: CGSize, name: String) throws {
+    private static func render(_ selection: AgentAvatarSelection, scheme: ColorScheme, name: String) throws {
+        let size = CGSize(width: WindowMetrics.agentWidth, height: WindowMetrics.agentInitialSize.height)
+        let windowsBefore = NSApp.windows.filter(\.isVisible).count
         let window = NSWindow(contentRect: CGRect(origin: .zero, size: size), styleMask: .borderless,
                               backing: .buffered, defer: true)
         window.appearance = NSAppearance(named: scheme == .dark ? .darkAqua : .aqua)
-        let picker = AgentAvatarPicker(draft: selection, chooseFile: { _ in }, finish: { _ in })
+        let picker = SolidWindowPalette.windowBackground(scheme)
+            .modifier(AgentAvatarPickerPresentation(selection: .constant(selection), isPresented: .constant(true)))
+            .clipShape(RoundedRectangle(cornerRadius: AgentLayout.radius, style: .circular))
             .environment(\.colorScheme, scheme)
         let host = NSHostingView(rootView: picker)
         host.sizingOptions = []
@@ -91,7 +114,8 @@ enum AgentAvatarRegression {
         RunLoop.main.run(until: Date().addingTimeInterval(0.2))
         let bitmap = host.bitmapImageRepForCachingDisplay(in: host.bounds)!
         host.cacheDisplay(in: host.bounds, to: bitmap)
-        precondition(!window.isVisible)
+        precondition(!window.isVisible && NSApp.windows.filter(\.isVisible).count == windowsBefore)
+        precondition(host.bounds.size == size && window.frame.size == size)
         let destination = URL(fileURLWithPath: "build/agent-avatar-\(name).png")
         try bitmap.representation(using: .png, properties: [:])!.write(to: destination)
     }
