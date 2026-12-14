@@ -140,8 +140,7 @@ struct SystemActionSettingsRow: View {
                 get: { isEnabled },
                 set: { app.setSystemActionVisible(action.id, $0) }
             ))
-            .toggleStyle(.checkbox)
-            .labelsHidden()
+            .toggleStyle(SettingsCheckboxStyle())
             .disabled(!featureEnabled)
             .help(L10n.text("在启动器中显示此系统动作", table: .systemActions))
             .accessibilityIdentifier("system-action-enabled-" + action.id.rawValue)

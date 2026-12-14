@@ -35,7 +35,7 @@ struct SettingsView: View {
             }
         }
         .toggleStyle(.settingsSwitch)
-        .tint(SettingsPalette.switchTint(scheme))
+        .tint(SolidWindowPalette.actionFill(scheme))
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .overlay(alignment: .topTrailing) {
             if let chrome, chrome.onClose != nil {

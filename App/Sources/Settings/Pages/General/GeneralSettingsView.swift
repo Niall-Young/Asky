@@ -179,7 +179,7 @@ private struct LauncherWindowModeCard: View {
 
     private var borderColor: Color {
         if selected {
-            return SettingsPalette.brandTint(scheme).opacity(contrast == .increased ? 1 : 0.85)
+            return SolidWindowPalette.actionFill(scheme).opacity(contrast == .increased ? 1 : 0.85)
         }
         if hovered {
             return SettingsPalette.focusBorder(scheme, contrast: contrast)

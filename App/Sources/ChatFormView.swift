@@ -370,11 +370,11 @@ private struct ChatFormOptionRow: View {
         if !active {
             return (scheme == .dark ? Color.white : Color.black).opacity(0.32)
         }
-        return BrandTheme.shared.color.color(for: scheme)
+        return SolidWindowPalette.actionFill(scheme)
     }
 
     private var selectedBadgeForeground: Color {
-        active ? BrandTheme.shared.color.foreground(for: scheme) : ThemeColor.kTextInverted.color(for: scheme)
+        active ? SolidWindowPalette.actionForeground(scheme) : ThemeColor.kTextInverted.color(for: scheme)
     }
 
     var body: some View {
@@ -1460,7 +1460,6 @@ struct ChatFormTimeColumn: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        let brandColor = BrandTheme.shared.color
         VStack(spacing: 6) {
             Text(NSLocalizedString(unit.label, comment: ""))
                 .font(.system(size: Self.headerFontSize, weight: .medium))
@@ -1478,7 +1477,6 @@ struct ChatFormTimeColumn: View {
                 isDisabled: isDisabled,
                 scheme: scheme,
                 contrast: contrast,
-                brandColor: brandColor,
                 reduceMotion: reduceMotion,
                 onSelect: onSelect
             )
@@ -1499,7 +1497,6 @@ private struct ChatFormTimeScrollList: NSViewRepresentable {
     let isDisabled: (Int) -> Bool
     let scheme: ColorScheme
     let contrast: ColorSchemeContrast
-    let brandColor: BrandColor
     let reduceMotion: Bool
     let onSelect: (Int) -> Void
 
@@ -1518,7 +1515,6 @@ private struct ChatFormTimeScrollList: NSViewRepresentable {
             isDisabled: isDisabled,
             scheme: scheme,
             contrast: contrast,
-            brandColor: brandColor,
             reduceMotion: reduceMotion,
             onSelect: onSelect
         )
@@ -1534,7 +1530,6 @@ private struct ChatFormTimeScrollList: NSViewRepresentable {
             isDisabled: isDisabled,
             scheme: scheme,
             contrast: contrast,
-            brandColor: brandColor,
             reduceMotion: reduceMotion,
             onSelect: onSelect
         )
@@ -1642,7 +1637,6 @@ private struct ChatFormTimeScrollList: NSViewRepresentable {
         private var isTrackingPress = false
         private var scheme: ColorScheme = .light
         private var contrast: ColorSchemeContrast = .standard
-        private var brandColor: BrandColor = .purple
 
         override var isFlipped: Bool { true }
         override var mouseDownCanMoveWindow: Bool { false }
@@ -1681,13 +1675,12 @@ private struct ChatFormTimeScrollList: NSViewRepresentable {
             )
         }
 
-        func configure(selected: Bool, disabled: Bool, hovered: Bool, scheme: ColorScheme, contrast: ColorSchemeContrast, brandColor: BrandColor) {
+        func configure(selected: Bool, disabled: Bool, hovered: Bool, scheme: ColorScheme, contrast: ColorSchemeContrast) {
             self.isSelected = selected
             self.isDisabled = disabled
             self.isHovered = hovered
             self.scheme = scheme
             self.contrast = contrast
-            self.brandColor = brandColor
             setAccessibilitySelected(selected)
             setAccessibilityEnabled(!disabled)
             applyStyle()
@@ -1702,7 +1695,7 @@ private struct ChatFormTimeScrollList: NSViewRepresentable {
             let fg: Color = if isDisabled {
                 ThemeColor("textDisabled").color(for: scheme)
             } else if isSelected {
-                brandColor.foreground(for: scheme)
+                SolidWindowPalette.actionForeground(scheme)
             } else if isHovered {
                 ThemeColor.kText.color(for: scheme)
             } else {
@@ -1712,7 +1705,7 @@ private struct ChatFormTimeScrollList: NSViewRepresentable {
             label.textColor = NSColor(fg)
 
             let fill: Color = if isSelected {
-                brandColor.color(for: scheme)
+                SolidWindowPalette.actionFill(scheme)
             } else if !isDisabled && isHovered {
                 ThemeColor.kInteractionHover.color(for: scheme)
             } else {
@@ -1766,7 +1759,6 @@ private struct ChatFormTimeScrollList: NSViewRepresentable {
         private var hasPerformedInitialScroll = false
         private var scheme: ColorScheme = .light
         private var contrast: ColorSchemeContrast = .standard
-        private var brandColor: BrandColor = .purple
         private var reduceMotion: Bool = false
         private var isDisabled: (Int) -> Bool = { _ in false }
         private var onSelect: (Int) -> Void = { _ in }
@@ -1805,7 +1797,6 @@ private struct ChatFormTimeScrollList: NSViewRepresentable {
             isDisabled: @escaping (Int) -> Bool,
             scheme: ColorScheme,
             contrast: ColorSchemeContrast,
-            brandColor: BrandColor,
             reduceMotion: Bool,
             onSelect: @escaping (Int) -> Void
         ) {
@@ -1818,7 +1809,6 @@ private struct ChatFormTimeScrollList: NSViewRepresentable {
             self.isDisabled = isDisabled
             self.scheme = scheme
             self.contrast = contrast
-            self.brandColor = brandColor
             self.reduceMotion = reduceMotion
             self.onSelect = onSelect
 
@@ -1858,8 +1848,7 @@ private struct ChatFormTimeScrollList: NSViewRepresentable {
                     disabled: disabled,
                     hovered: hovered,
                     scheme: scheme,
-                    contrast: contrast,
-                    brandColor: brandColor
+                    contrast: contrast
                 )
             }
         }
@@ -1956,58 +1945,24 @@ private struct ChatFormSubmitButton: View {
     let title: String
     let action: () -> Void
     @Environment(\.isEnabled) private var enabled
-    @Environment(\.colorScheme) private var scheme
-    @Environment(\.colorSchemeContrast) private var contrast
-    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var hovered = false
-
     init(_ title: String, action: @escaping () -> Void) {
         self.title = title
         self.action = action
     }
 
-    private var useNativeGlass: Bool {
-        if #available(macOS 26, *) {
-            return !SurfaceCompatibility.useLegacyMaterial && !reduceTransparency && contrast != .increased
-        }
-        return false
-    }
-
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: ChatFormMetrics.submitCornerRadius, style: ChatFormMetrics.submitCornerStyle)
-        let isHovered = hovered && enabled
-        let tint = BrandTheme.shared.color.color(for: scheme)
-        let fillOpacity: Double = enabled ? (isHovered ? 0.90 : 1) : 0.45
-
         Button(action: action) {
             Text(title)
                 .font(.system(size: 14, weight: .medium))
-                .foregroundStyle(BrandTheme.shared.color.foreground(for: scheme).opacity(enabled ? 1 : 0.65))
                 .padding(.horizontal, 16)
                 .frame(minWidth: 96)
                 .frame(height: ChatFormMetrics.controlHeight)
-                .background {
-                    if #available(macOS 26, *), useNativeGlass {
-                        shape
-                            .fill(tint.opacity(fillOpacity))
-                            .glassEffect(.regular.tint(tint.opacity(enabled ? 0.85 : 0.40)), in: shape)
-                            .allowsHitTesting(false)
-                    } else {
-                        shape
-                            .fill(tint.opacity(fillOpacity))
-                            .allowsHitTesting(false)
-                    }
-                }
                 .background { ChatFormControlMarker(id: "chat-form-submit") }
-                .contentShape(shape)
         }
-        .buttonStyle(.pressless)
+        .buttonStyle(SolidActionButtonStyle(prominent: true, radius: ChatFormMetrics.submitCornerRadius))
         .fixedSize()
         .accessibilityLabel(title)
         .accessibilityIdentifier("chat-form-submit")
-        .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: isHovered)
-        .onHover { hovered = $0 }
         .actionArrowCursor(enabled: enabled)
     }
 }

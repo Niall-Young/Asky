@@ -103,8 +103,7 @@ struct SnippetsExtensionSettingsView: View {
                 get: { snippet.enabled },
                 set: { app.setSnippetEnabled(id: snippet.id, enabled: $0) }
             ))
-            .toggleStyle(.checkbox)
-            .labelsHidden()
+            .toggleStyle(SettingsCheckboxStyle())
             .accessibilityIdentifier("snippet-enabled-\(snippet.id)")
 
             VStack(alignment: .leading, spacing: SettingsMetrics.subtitleSpacing) {

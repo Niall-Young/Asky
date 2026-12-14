@@ -1288,17 +1288,16 @@ private struct PastedTextPreviewPopover: View {
                 Spacer(minLength: 12)
                 if let onExpandToDraft {
                     Button(NSLocalizedString("展开到输入框", comment: ""), action: onExpandToDraft)
-                        .buttonStyle(.bordered)
-                        .controlSize(.small)
+                        .buttonStyle(SolidActionButtonStyle(radius: 6, horizontalPadding: 8, minHeight: 24))
                 }
                 Button(copied ? NSLocalizedString("已复制", comment: "") : NSLocalizedString("复制", comment: "")) {
                     if MessageClipboard.copy(snippet.text) {
                         copied = true
                     }
                 }
-                .buttonStyle(.bordered)
-                .controlSize(.small)
+                .buttonStyle(SolidActionButtonStyle(radius: 6, horizontalPadding: 8, minHeight: 24))
             }
+            .font(.system(size: 12))
             ScrollView {
                 Text(snippet.text)
                     .font(.system(size: 13))

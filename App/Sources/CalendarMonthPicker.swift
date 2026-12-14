@@ -134,17 +134,16 @@ struct CalendarMonthPicker: View {
         disabled: Bool,
         hovered: Bool,
         monochrome: Bool,
-        scheme: ColorScheme,
-        brandColor: BrandColor
+        scheme: ColorScheme
     ) -> DayCellStyle {
         let foreground: Color = if disabled {
             monochrome ? ThemeColor("textDisabled").color(for: scheme) : Color.secondary.opacity(0.35)
         } else if selected {
-            monochrome ? brandColor.foreground(for: scheme) : .white
+            SolidWindowPalette.actionForeground(scheme)
         } else if isRangeEndpoint {
             monochrome ? ThemeColor.kText.color(for: scheme) : Color.primary
         } else if isToday {
-            monochrome ? ThemeColor.kText.color(for: scheme) : Color.accentColor
+            monochrome ? ThemeColor.kText.color(for: scheme) : SolidWindowPalette.actionFill(scheme)
         } else if currentMonth {
             monochrome ? ThemeColor.kText.color(for: scheme) : Color.primary
         } else {
@@ -154,7 +153,7 @@ struct CalendarMonthPicker: View {
         let circleFill: Color = if disabled {
             .clear
         } else if selected {
-            monochrome ? brandColor.color(for: scheme) : Color.accentColor
+            SolidWindowPalette.actionFill(scheme)
         } else if isRangeEndpoint {
             scheme == .dark ? Color.white.opacity(0.12) : Color.black.opacity(0.08)
         } else if hovered {
@@ -198,7 +197,6 @@ private struct CalendarDayCell: View {
     }
 
     var body: some View {
-        let brandColor = BrandTheme.shared.color
         let style = CalendarMonthPicker.dayCellStyle(
             selected: selected,
             isRangeEndpoint: isRangeEndpoint,
@@ -207,8 +205,7 @@ private struct CalendarDayCell: View {
             disabled: disabled,
             hovered: hovered,
             monochrome: monochrome,
-            scheme: scheme,
-            brandColor: brandColor
+            scheme: scheme
         )
         Button(action: action) {
             Text("\(dayNumber)")

@@ -1,0 +1,7 @@
+---
+description: Use when styling labeled buttons or applying the user-selected brand color.
+---
+
+Reserve the selected brand color for Settings switches, checkboxes and radio buttons, and the user's chat bubbles. Use neutral colors for other actions and selections, keeping destructive actions visually distinct.
+
+Match labeled buttons to the surface behind them. Use Liquid Glass buttons only on glass windows or glass dialogs. On solid surfaces such as Settings and AI chat, use solid rounded rectangles like the Settings buttons, with height suited to the layout. Avoid capsules there.

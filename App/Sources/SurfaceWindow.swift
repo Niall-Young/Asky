@@ -720,6 +720,60 @@ enum SolidWindowPalette {
         return scheme == .dark ? gray(0x35) : gray(0xDE)
     }
 
+    /// Keep the track dark enough for the white thumb and detents on both backgrounds.
+    static func reasoningTrackFill(_ scheme: ColorScheme) -> Color {
+        scheme == .dark ? gray(0x60) : actionFill(scheme)
+    }
+
+    struct DitherPalette {
+        let highlight: Color
+        let primary: Color
+        let deep: Color
+        let isDark: Bool
+
+        init(isDark: Bool) {
+            self.isDark = isDark
+            highlight = .gray
+            primary = isDark ? .gray : .black
+            deep = isDark ? .white : .gray
+        }
+
+        func color(at t: Double, opacity: Double) -> Color {
+            let level = 0.5 + (isDark ? 0.5 : -0.5) * min(max(t, 0), 1)
+            return Color(white: level).opacity(opacity)
+        }
+    }
+
+    struct StarlightPalette {
+        let baseStops: [Gradient.Stop]
+        let auroraA: Color
+        let auroraB: Color
+        let sheenTint: Color
+        let sparkTint: Color
+    }
+
+    static var starlightPalette: StarlightPalette {
+        StarlightPalette(
+            baseStops: [
+                .init(color: gray(0x18), location: 0.00),
+                .init(color: gray(0x27), location: 0.32),
+                .init(color: gray(0x39), location: 0.68),
+                .init(color: gray(0x50), location: 1.00),
+            ],
+            auroraA: gray(0x98), auroraB: gray(0xB0),
+            sheenTint: gray(0xEF), sparkTint: .white
+        )
+    }
+
+    /// Shared emphasis for actions and selections, with reversed contrast in Dark Mode.
+    static func actionFill(_ scheme: ColorScheme) -> Color {
+        scheme == .dark ? gray(0xE6) : gray(0x26)
+    }
+
+    static func actionForeground(_ scheme: ColorScheme) -> Color {
+        scheme == .dark ? gray(0x1A) : .white
+    }
+
     /// Solid surface fill for Settings push buttons: crisp white in light mode, elevated neutral gray in dark mode.
     static func settingsButtonBackground(_ scheme: ColorScheme, hovered: Bool = false) -> Color {
         if scheme == .dark {

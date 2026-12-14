@@ -297,8 +297,7 @@ struct WindowCommandSettingsRow: View {
                         else { app.preferences.disabledWindowCommands.insert(command.id.rawValue) }
                     }
                 ))
-                .toggleStyle(.checkbox)
-                .labelsHidden()
+                .toggleStyle(SettingsCheckboxStyle())
                 .disabled(!featureEnabled || !showsInLauncher)
                 .help(L10n.text("在启动器中显示此指令", table: .windowManagement))
                 .accessibilityIdentifier("window-command-visible-" + command.id.rawValue)

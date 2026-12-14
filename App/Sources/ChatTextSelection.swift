@@ -10,7 +10,7 @@ struct ChatBubbleContextActions {
 }
 
 private struct ChatSelectionColorKey: EnvironmentKey {
-    static let defaultValue = BrandColor.purple.tint
+    static let defaultValue = Color(nsColor: .secondaryLabelColor)
 }
 private struct ChatQuoteActionKey: EnvironmentKey {
     static var defaultValue: ((String) -> Void)? { nil }

@@ -1,7 +1,7 @@
 import AppKit
 import SwiftUI
 
-/// Theme-tinted halftone/dither glow centered behind the empty-chat hero greeting and composer.
+/// Neutral halftone/dither glow centered behind the empty-chat hero greeting and composer.
 /// On appearance, the dither lattice blooms outward first, the diffused aurora glow expands
 /// right behind it, and then the dither stars scatter and dissolve like fireworks into
 /// lingering glints — leaving only the softly breathing aurora glow.
@@ -17,10 +17,9 @@ struct EmptyComposerDitherBackdrop: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        let brand = BrandTheme.shared.color
-        let palette = brand.ditherPalette(for: colorScheme)
         let isDark = colorScheme == .dark
-        let contrastScale: Double = contrast == .increased ? 0.55 : 1.0
+        let palette = SolidWindowPalette.DitherPalette(isDark: isDark)
+        let contrastScale: Double = contrast == .increased ? 0.22 : 0.42
 
         GeometryReader { proxy in
             let size = proxy.size
@@ -90,7 +89,7 @@ struct EmptyComposerDitherBackdrop: View {
 
     private func ambientGlow(
         size: CGSize,
-        palette: BrandColor.DitherPalette,
+        palette: SolidWindowPalette.DitherPalette,
         isDark: Bool,
         contrastScale: Double,
         centerYRatio: Double,
@@ -140,12 +139,12 @@ struct EmptyComposerDitherBackdrop: View {
         let ribbonTilt = Angle.degrees(reduceMotion ? 0 : (20 * sin(time * 0.94)))
 
         return ZStack {
-            // Warm highlight aurora lobe (analogous magenta/bright crest orbiting in a Lissajous arc)
+            // Orbiting highlight
             RadialGradient(
                 stops: [
-                    .init(color: palette.highlight.color(opacity: highlightOpacity), location: 0.0),
-                    .init(color: palette.highlight.color(opacity: highlightOpacity * 0.52), location: 0.42),
-                    .init(color: palette.highlight.color(opacity: 0), location: 1.0),
+                    .init(color: palette.highlight.opacity(highlightOpacity), location: 0.0),
+                    .init(color: palette.highlight.opacity(highlightOpacity * 0.52), location: 0.42),
+                    .init(color: palette.highlight.opacity(0), location: 1.0),
                 ],
                 center: UnitPoint(x: warmX, y: warmY),
                 startRadius: 4,
@@ -154,12 +153,12 @@ struct EmptyComposerDitherBackdrop: View {
             .scaleEffect(x: 1.24, y: 0.84, anchor: UnitPoint(x: warmX, y: warmY))
             .rotationEffect(warmTilt, anchor: UnitPoint(x: warmX, y: warmY))
 
-            // Cool deep companion lobe (counter-orbiting resonant anchor for visible hue interplay)
+            // Counter-orbiting shadow
             RadialGradient(
                 stops: [
-                    .init(color: palette.deep.color(opacity: deepOpacity), location: 0.0),
-                    .init(color: palette.deep.color(opacity: deepOpacity * 0.50), location: 0.44),
-                    .init(color: palette.deep.color(opacity: 0), location: 1.0),
+                    .init(color: palette.deep.opacity(deepOpacity), location: 0.0),
+                    .init(color: palette.deep.opacity(deepOpacity * 0.50), location: 0.44),
+                    .init(color: palette.deep.opacity(0), location: 1.0),
                 ],
                 center: UnitPoint(x: coolX, y: coolY),
                 startRadius: 4,
@@ -168,12 +167,12 @@ struct EmptyComposerDitherBackdrop: View {
             .scaleEffect(x: 1.22, y: 0.86, anchor: UnitPoint(x: coolX, y: coolY))
             .rotationEffect(coolTilt, anchor: UnitPoint(x: coolX, y: coolY))
 
-            // Breathing central brand core anchored behind the composer
+            // Breathing central glow anchored behind the composer
             RadialGradient(
                 stops: [
-                    .init(color: palette.primary.color(opacity: primaryOpacity), location: 0.0),
-                    .init(color: palette.primary.color(opacity: primaryOpacity * 0.48), location: 0.46),
-                    .init(color: palette.primary.color(opacity: 0), location: 1.0),
+                    .init(color: palette.primary.opacity(primaryOpacity), location: 0.0),
+                    .init(color: palette.primary.opacity(primaryOpacity * 0.48), location: 0.46),
+                    .init(color: palette.primary.opacity(0), location: 1.0),
                 ],
                 center: UnitPoint(x: coreX, y: coreY),
                 startRadius: 6,
@@ -184,9 +183,9 @@ struct EmptyComposerDitherBackdrop: View {
             if ribbonOpacity > 0.004 {
                 RadialGradient(
                     stops: [
-                        .init(color: palette.highlight.color(opacity: ribbonOpacity), location: 0.0),
-                        .init(color: palette.primary.color(opacity: ribbonOpacity * 0.52), location: 0.42),
-                        .init(color: palette.highlight.color(opacity: 0), location: 1.0),
+                        .init(color: palette.highlight.opacity(ribbonOpacity), location: 0.0),
+                        .init(color: palette.primary.opacity(ribbonOpacity * 0.52), location: 0.42),
+                        .init(color: palette.highlight.opacity(0), location: 1.0),
                     ],
                     center: UnitPoint(x: ribbonX, y: ribbonY),
                     startRadius: 2,
@@ -201,7 +200,7 @@ struct EmptyComposerDitherBackdrop: View {
     }
 
     private func ditherMatrix(
-        palette: BrandColor.DitherPalette,
+        palette: SolidWindowPalette.DitherPalette,
         isDark: Bool,
         contrastScale: Double,
         centerYRatio: Double,
@@ -354,7 +353,7 @@ struct EmptyComposerDitherBackdrop: View {
                     if radius < 0.42 { continue }
 
                     let spatialGrad = 0.48 * nx + 0.38 * (ny - centerYRatio + 0.5)
-                    // Nudge spark color slightly toward the bright highlight hue during the ember flash.
+                    // Nudge spark color slightly toward the highlight during the ember flash.
                     let colorT = max(0.0, spatialGrad - revealCrest * 0.35 - sparkFlare * 0.32)
                     let luminousBoost = 1.0 + revealCrest * 0.30 + sparkFlare * 0.42
                     let alpha: Double

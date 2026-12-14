@@ -878,7 +878,7 @@ private struct AgentGreeting: View {
                                     let cursorX = min(width, max(0, maskRight - feather * 0.35))
 
                                     RoundedRectangle(cornerRadius: 1, style: .continuous)
-                                        .fill(BrandTheme.shared.color.color(for: colorScheme))
+                                        .fill(SolidWindowPalette.actionFill(colorScheme))
                                         .frame(width: 2, height: 22)
                                         .opacity(cursorAlpha)
                                         .position(x: cursorX + 4, y: proxy.size.height * 0.5)
@@ -2001,11 +2001,10 @@ struct ReplyRevealRippleFrame: Equatable {
     }
 }
 
-/// Brand-colored edge flash and concentric ripple ring played once after scrolling to a replied message.
+/// Neutral edge flash and concentric ripple ring played once after scrolling to a replied message.
 private struct ReplyRevealRippleOverlay: View {
     let messageID: String
     let cornerRadii: RectangleCornerRadii
-    let brandColor: BrandColor
 
     @Environment(\.transcriptViewport) private var viewport
     @Environment(\.colorScheme) private var scheme
@@ -2031,7 +2030,7 @@ private struct ReplyRevealRippleOverlay: View {
                         isDark: scheme == .dark,
                         reduceMotion: reduceMotion
                     )
-                    let tint = brandColor.color(for: scheme)
+                    let tint = SolidWindowPalette.actionFill(scheme)
                     ZStack {
                         if frame.rippleOpacity > 0.002 {
                             let expandedRadii = RectangleCornerRadii(
@@ -3935,7 +3934,6 @@ private struct AssistantInteractiveCardRow<Card: View>: View {
     let timestamp: Date?
     let currentReaction: String?
     let accentColor: Color
-    let brandColor: BrandColor
     let cornerRadii: RectangleCornerRadii
     let bubblePopover: ChatBubblePopoverController
     var showActions: Bool = true
@@ -3962,8 +3960,7 @@ private struct AssistantInteractiveCardRow<Card: View>: View {
                     if showActions {
                         ReplyRevealRippleOverlay(
                             messageID: targetID,
-                            cornerRadii: cornerRadii,
-                            brandColor: brandColor
+                            cornerRadii: cornerRadii
                         )
                     }
                 }
@@ -4153,15 +4150,14 @@ private struct ChatBubble: View {
                                     .overlay {
                                         ReplyRevealRippleOverlay(
                                             messageID: item.id,
-                                            cornerRadii: textGrouping.cornerRadii(for: .trailing),
-                                            brandColor: model.brandColor
+                                            cornerRadii: textGrouping.cornerRadii(for: .trailing)
                                         )
                                     }
                                     .overlay(alignment: .bottomLeading) {
                                         ChatReactionBadge(
                                             emoji: item.agentReaction,
                                             side: .leading,
-                                            accentColor: model.brandColor.tint,
+                                            accentColor: SolidWindowPalette.actionFill(scheme),
                                             accessibilityLabelFormat: NSLocalizedString("Asky 回应了 %@", comment: "")
                                         )
                                     }
@@ -4235,7 +4231,6 @@ private struct ChatBubble: View {
                             values: hasForm ? Binding(get: { model.formAnswers(item.id) },
                                                       set: { model.setFormAnswers($0, for: item.id) }) : .constant([:]),
                             active: hasForm && model.formIsActive(item.id), submit: { model.submitForm(item.id) })
-                            .environment(\.chatSelectionColor, model.brandColor.tint)
                             .environment(\.chatQuoteAction, { model.addQuote($0, sourceMessageID: item.id) })
                             .environment(\.chatCopyFeedbackAction, selectionCopyFeedbackAction)
                             .environment(\.chatBubbleContextActions, contextActions)
@@ -4252,8 +4247,7 @@ private struct ChatBubble: View {
                             .overlay {
                                 ReplyRevealRippleOverlay(
                                     messageID: item.id,
-                                    cornerRadii: textGrouping.cornerRadii(for: .leading),
-                                    brandColor: model.brandColor
+                                    cornerRadii: textGrouping.cornerRadii(for: .leading)
                                 )
                             }
                             .overlay(alignment: .bottomTrailing) {
@@ -4277,7 +4271,7 @@ private struct ChatBubble: View {
                             messageID: item.id,
                             timestamp: item.completedAt ?? item.createdAt,
                             currentReaction: item.userReaction,
-                            accentColor: model.brandColor.tint,
+                            accentColor: SolidWindowPalette.actionFill(scheme),
                             hoverState: hoverState,
                             bubblePopover: bubblePopover,
                             onSelectReaction: { model.toggleUserReaction($0, for: item.id) },
@@ -4319,8 +4313,7 @@ private struct ChatBubble: View {
                         targetID: linkTargetID,
                         timestamp: item.completedAt ?? item.createdAt,
                         currentReaction: linkCardReaction,
-                        accentColor: model.brandColor.tint,
-                        brandColor: model.brandColor,
+                        accentColor: SolidWindowPalette.actionFill(scheme),
                         cornerRadii: ChatLinkCard.cardCornerRadii(grouping: cardGrouping, side: .leading),
                         bubblePopover: bubblePopover,
                         showActions: connectsLinkCard,
@@ -4353,7 +4346,6 @@ private struct ChatBubble: View {
             HStack(alignment: .center, spacing: AgentLayout.sideActionSpacing) {
                 MaxWidthLayout(maxWidth: AgentLayout.assistantBubbleMaxWidth) {
                     ChatMarkdownView(text: item.text).equatable()
-                        .environment(\.chatSelectionColor, model.brandColor.tint)
                         .environment(\.chatQuoteAction, { model.addQuote($0, sourceMessageID: item.id) })
                         .environment(\.chatCopyFeedbackAction, selectionCopyFeedbackAction)
                         .environment(\.chatBubbleContextActions, contextActions)
@@ -4371,8 +4363,7 @@ private struct ChatBubble: View {
                         .overlay {
                             ReplyRevealRippleOverlay(
                                 messageID: item.id,
-                                cornerRadii: grouping.cornerRadii(for: .leading),
-                                brandColor: model.brandColor
+                                cornerRadii: grouping.cornerRadii(for: .leading)
                             )
                         }
                         .overlay(alignment: .bottomTrailing) {
@@ -4391,7 +4382,7 @@ private struct ChatBubble: View {
                     messageID: item.id,
                     timestamp: item.completedAt ?? item.createdAt,
                     currentReaction: item.userReaction,
-                    accentColor: model.brandColor.tint,
+                    accentColor: SolidWindowPalette.actionFill(scheme),
                     hoverState: hoverState,
                     bubblePopover: bubblePopover,
                     onSelectReaction: { model.toggleUserReaction($0, for: item.id) },
@@ -4441,8 +4432,7 @@ private struct ChatBubble: View {
                             targetID: resultTargetID,
                             timestamp: item.completedAt ?? item.createdAt,
                             currentReaction: resultReaction,
-                            accentColor: model.brandColor.tint,
-                            brandColor: model.brandColor,
+                            accentColor: SolidWindowPalette.actionFill(scheme),
                             cornerRadii: resultGrouping.cornerRadii(for: .leading, outerRadius: ToolResultCardView.cardCornerRadius),
                             bubblePopover: bubblePopover,
                             onSelectReaction: { model.toggleCardReaction($0, for: item.id, cardID: resultCardID) },
@@ -4503,8 +4493,7 @@ private struct ChatBubble: View {
                                     targetID: fileTargetID,
                                     timestamp: item.completedAt ?? item.createdAt,
                                     currentReaction: fileReaction,
-                                    accentColor: model.brandColor.tint,
-                                    brandColor: model.brandColor,
+                                    accentColor: SolidWindowPalette.actionFill(scheme),
                                     cornerRadii: fileGrouping.cornerRadii(
                                         for: .leading,
                                         outerRadius: ChatGeneratedFileCard.cardCornerRadius,
@@ -4567,7 +4556,7 @@ private struct ChatBubble: View {
         ChatReactionBadge(
             emoji: item.userReaction,
             side: .trailing,
-            accentColor: model.brandColor.tint,
+            accentColor: SolidWindowPalette.actionFill(scheme),
             accessibilityLabelFormat: NSLocalizedString("已贴表情 %@", comment: ""),
             helpText: NSLocalizedString("移除表情", comment: ""),
             accessibilityID: "user-reaction-badge-" + item.id,
@@ -4600,7 +4589,6 @@ private struct ChatBubble: View {
 
     private func bubble(text: String) -> some View {
         ChatMarkdownView(text: text).equatable()
-            .environment(\.chatSelectionColor, model.brandColor.tint)
             .environment(\.chatQuoteAction, { model.addQuote($0, sourceMessageID: item.id) })
             .environment(\.chatCopyFeedbackAction, selectionCopyFeedbackAction)
             .environment(\.chatMarkdownInBubble, true)
@@ -4874,7 +4862,6 @@ private struct Composer: View {
                 submit: submitDraft,
                 shortcuts: model.shortcutPreferences
             )
-            .environment(\.chatSelectionColor, model.brandColor.tint)
             .frame(height: activeEditorHeight)
             .padding(.leading, isExpandedLayout ? AgentLayout.multilineComposerHorizontalPadding : AgentLayout.composerToolbarInset + AgentLayout.composerButtonSize)
             .padding(.trailing, isExpandedLayout ? AgentLayout.multilineComposerHorizontalPadding : AgentLayout.composerToolbarInset + trailingControlsWidth)
@@ -4905,7 +4892,7 @@ private struct Composer: View {
                         Image(mingCute: showsStop ? "stop.fill" : "arrow.up", size: 14)
                             .frame(width: AgentLayout.composerButtonSize, height: AgentLayout.composerButtonSize)
                     }
-                    .buttonStyle(ComposerSubmitButtonStyle(brand: model.brandColor))
+                    .buttonStyle(ComposerSubmitButtonStyle())
                     .disabled(primaryAction == .send(enabled: false))
                     .accessibilityLabel(showsStop ? NSLocalizedString("停止生成", comment: "") : NSLocalizedString("发送消息", comment: ""))
                 }
@@ -5203,7 +5190,7 @@ struct ReasoningEffortMenu: View {
             endCapRadius: endCapRadius
         )
         let activeFillWidth = min(trackWidth, max(Self.trackHeight, thumbCenterX + endCapRadius))
-        let brandFill = model.brandColor.color(for: scheme)
+        let trackFill = SolidWindowPalette.reasoningTrackFill(scheme)
         let snapAnimation: Animation? = reduceMotion ? nil : .spring(response: 0.24, dampingFraction: 0.84)
 
         VStack(spacing: Self.titleTrackSpacing) {
@@ -5218,11 +5205,10 @@ struct ReasoningEffortMenu: View {
 
                 // Active colored fill flush with the track capsule.
                 Capsule()
-                    .fill(brandFill)
+                    .fill(trackFill)
                     .overlay {
                         if isMax && !isOff {
                             ReasoningMaxStarlightTrack(
-                                brandColor: model.brandColor,
                                 trackWidth: trackWidth,
                                 trackHeight: Self.trackHeight,
                                 thumbDiameter: Self.trackHeight,
@@ -5405,7 +5391,6 @@ struct ReasoningEffortMenu: View {
 }
 
 private struct ReasoningMaxStarlightTrack: View {
-    let brandColor: BrandColor
     let trackWidth: CGFloat
     let trackHeight: CGFloat
     let thumbDiameter: CGFloat
@@ -5506,9 +5491,9 @@ private struct ReasoningMaxStarlightTrack: View {
 
     private func drawStarlight(in context: inout GraphicsContext, size: CGSize, time: TimeInterval, animated: Bool) {
         let bounds = CGRect(origin: .zero, size: size)
-        let palette = brandColor.starlightPalette
+        let palette = SolidWindowPalette.starlightPalette
 
-        // 1. Deep jewel-toned base gradient with directional energy toward the thumb.
+        // 1. Graphite base gradient with directional energy toward the thumb.
         context.fill(
             Path(bounds),
             with: .linearGradient(
@@ -6150,15 +6135,14 @@ struct ReasoningEffortMenuPresentation: ViewModifier {
 }
 
 private struct ComposerSubmitButtonStyle: ButtonStyle {
-    var brand: BrandColor
     @Environment(\.isEnabled) private var isEnabled
     @Environment(\.colorScheme) private var scheme
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .foregroundStyle(brand.foreground(for: scheme).opacity(isEnabled ? 1 : 0.85))
+            .foregroundStyle(SolidWindowPalette.actionForeground(scheme).opacity(isEnabled ? 1 : 0.85))
             // Fade only the fill so the arrow keeps its contrast when disabled.
-            .background(brand.color(for: scheme).opacity(isEnabled ? 1 : 0.35), in: .circle)
+            .background(SolidWindowPalette.actionFill(scheme).opacity(isEnabled ? 1 : 0.35), in: .circle)
             .glassHoverFeedback(in: Circle())
     }
 }

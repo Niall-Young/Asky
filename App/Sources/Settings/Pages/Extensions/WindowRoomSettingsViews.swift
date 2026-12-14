@@ -348,8 +348,7 @@ struct WindowRoomCaptureDialog: View {
                         else { selectedIDs.remove(candidate.id) }
                     }
                 ))
-                .toggleStyle(.checkbox)
-                .labelsHidden()
+                .toggleStyle(SettingsCheckboxStyle())
 
                 appIconView(bundleID: candidate.bundleIdentifier, path: candidate.applicationPath)
 
@@ -510,11 +509,11 @@ struct WindowRoomEditorDialog: View {
                                         Image(mingCute: MingCute.resolvedSymbol(symbol, fallback: WindowRoom.defaultIconSymbol), size: 16)
                                             .resizable().scaledToFit()
                                             .frame(width: 16, height: 16)
-                                            .foregroundStyle(iconSymbol == symbol ? SettingsPalette.brandForeground(scheme) : ThemeColor.kIcon.color(for: scheme))
+                                            .foregroundStyle(iconSymbol == symbol ? SolidWindowPalette.actionForeground(scheme) : ThemeColor.kIcon.color(for: scheme))
                                             .frame(width: 30, height: 30)
                                             .background(
                                                 iconSymbol == symbol
-                                                    ? SettingsPalette.brandTint(scheme)
+                                                    ? SolidWindowPalette.actionFill(scheme)
                                                     : SolidWindowPalette.settingsButtonBackground(scheme),
                                                 in: RoundedRectangle(cornerRadius: 8, style: .continuous)
                                             )

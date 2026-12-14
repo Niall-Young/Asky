@@ -2014,6 +2014,73 @@ enum SettingsRegression {
         window.close()
     }
 
+    private static func assertSolidButtons(in window: NSWindow, scheme: ColorScheme) async throws {
+        let original = BrandTheme.shared.color
+        defer { BrandTheme.shared.color = original }
+        let form = """
+        ```asky-form
+        {"id":"days","type":"multi","label":"日期","options":["周一","周二"]}
+        ```
+        """
+        for brand in [BrandColor.purple, .yellow] {
+            BrandTheme.shared.color = brand
+            let content = VStack(spacing: 18) {
+                HStack(spacing: 12) {
+                    Toggle("", isOn: .constant(true)).toggleStyle(.settingsSwitch(showsLabel: false))
+                    Toggle("", isOn: .constant(true)).toggleStyle(SettingsCheckboxStyle())
+                        .background(ChatFormControlMarker(id: "settings-checkbox"))
+                    SettingsCheckbox(title: "MCP", isOn: .constant(true))
+                    SettingsButton("取消") {}
+                    SettingsButton("保存", isProminent: true) {}
+                        .background(ChatFormControlMarker(id: "settings-save"))
+                }
+                ChatReplyView(text: form, values: .constant(["days": ["周一"]]), active: true)
+            }
+            .padding(20)
+            .frame(width: 340)
+            .background(SolidWindowPalette.windowBackground(scheme))
+            .environment(\.colorScheme, scheme)
+            let host = NSHostingView(rootView: content)
+            window.setContentSize(host.fittingSize)
+            window.contentView = host
+            try await Task.sleep(for: .milliseconds(100))
+            host.layoutSubtreeIfNeeded()
+            precondition(!window.isVisible)
+            let bitmap = host.bitmapImageRepForCachingDisplay(in: host.bounds)!
+            host.cacheDisplay(in: host.bounds, to: bitmap)
+            try bitmap.representation(using: .png, properties: [:])!.write(
+                to: URL(filePath: "build/solid-buttons-\(scheme)-\(brand.rawValue).png"))
+            func marker(_ id: String, in view: NSView) -> NSView? {
+                if view.identifier?.rawValue == id { return view }
+                for child in view.subviews {
+                    if let match = marker(id, in: child) { return match }
+                }
+                return nil
+            }
+            let scale = CGFloat(bitmap.pixelsWide) / host.bounds.width
+            let check = marker("settings-checkbox", in: host)!
+            let checkRect = host.convert(check.bounds, from: check)
+            let checkY = host.isFlipped ? checkRect.midY : host.bounds.height - checkRect.midY
+            let checked = bitmap.colorAt(x: Int((checkRect.midX - 6) * scale), y: Int(checkY * scale))!
+            let tint = NSColor(brand.color(for: scheme)).usingColorSpace(bitmap.colorSpace)!
+            precondition(abs(checked.redComponent - tint.redComponent) < 0.03 &&
+                         abs(checked.blueComponent - tint.blueComponent) < 0.03)
+            let expected = NSColor(SolidWindowPalette.actionFill(scheme)).usingColorSpace(bitmap.colorSpace)!
+            for (id, height) in [("settings-save", CGFloat(32)), ("chat-form-submit", ChatFormMetrics.controlHeight)] {
+                guard let view = marker(id, in: host) else { fatalError("Missing \(id)") }
+                let rect = host.convert(view.bounds, from: view)
+                precondition(rect.height == height)
+                // This point is inside the short corner radius but outside a capsule.
+                let y = host.isFlipped ? rect.minY + 3 : host.bounds.height - rect.maxY + 3
+                let pixel = bitmap.colorAt(x: Int((rect.minX + 5) * scale), y: Int(y * scale))!
+                precondition(abs(pixel.redComponent - expected.redComponent) < 0.03 &&
+                             abs(pixel.greenComponent - expected.greenComponent) < 0.03 &&
+                             abs(pixel.blueComponent - expected.blueComponent) < 0.03,
+                             "Unexpected \(scheme) \(id) fill for \(brand): \(pixel)")
+            }
+        }
+    }
+
     /// Render the actual editor and confirmation without ordering a window on screen.
     private static func assertDialogSurfaces() async throws {
         let root = FileManager.default.temporaryDirectory.appending(path: "Asky-dialogs-\(UUID())")
@@ -2031,6 +2098,7 @@ enum SettingsRegression {
 
         for scheme in [ColorScheme.light, .dark] {
             window.appearance = NSAppearance(named: scheme == .dark ? .darkAqua : .aqua)
+            try await assertSolidButtons(in: window, scheme: scheme)
             let fill = NSColor(SolidWindowPalette.settingsDialogBackground(scheme)).usingColorSpace(.sRGB)!
             precondition(fill.alphaComponent == 1)
             if scheme == .dark {
@@ -2048,6 +2116,18 @@ enum SettingsRegression {
                 try await Task.sleep(for: .milliseconds(100))
                 host.layoutSubtreeIfNeeded()
                 precondition(!window.isVisible)
+                func actions(in view: NSView) -> [LegacyCompatibleButton] {
+                    if let button = view as? LegacyCompatibleButton, button.legacyRole != .closeCircle {
+                        return [button]
+                    }
+                    return view.subviews.flatMap { actions(in: $0) }
+                }
+                let buttons = actions(in: host)
+                precondition(buttons.count == 2 && buttons.allSatisfy { $0.bounds.height == 32 })
+                precondition(buttons.contains { $0.keyEquivalent == "\u{1b}" && $0.legacyRole == .neutral })
+                precondition(buttons.contains {
+                    $0.keyEquivalent == "\r" && $0.legacyRole == (name == "editor" ? .prominent : .destructive)
+                })
                 let bitmap = host.bitmapImageRepForCachingDisplay(in: host.bounds)!
                 host.cacheDisplay(in: host.bounds, to: bitmap)
                 try bitmap.representation(using: .png, properties: [:])!.write(
@@ -2064,7 +2144,7 @@ enum SettingsRegression {
                              "Unexpected \(scheme) \(name) background: \(pixel)")
             }
         }
-        print("Offscreen settings editor and confirmation backgrounds passed in light and dark")
+        print("Offscreen settings and chat buttons, editor and confirmation backgrounds passed in light and dark")
     }
 
     private static func assertClearHistoryDialog(_ model: AppModel) async throws {

@@ -192,6 +192,7 @@ private struct SettingsDialogActionButton: View {
         AppDialogActionButton(
             title,
             role: prominent ? .prominent : .neutral,
+            surface: .settings,
             keyEquivalent: keyEquivalent,
             sizing: .deterministic(
                 glassPadding: 36,
@@ -217,7 +218,7 @@ private struct SettingsDialogSurface: ViewModifier {
             .frame(width: width)
             .font(.system(size: 14))
             .foregroundStyle(ThemeColor.kText)
-            .tint(SettingsPalette.switchTint(scheme))
+            .tint(SolidWindowPalette.actionFill(scheme))
             .modifier(SettingsDialogBackground(cornerRadius: 24))
     }
 }

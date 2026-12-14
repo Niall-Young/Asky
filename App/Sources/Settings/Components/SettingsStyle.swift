@@ -6,7 +6,7 @@ enum SettingsPalette {
     static func separator(_ scheme: ColorScheme) -> Color {
         SolidWindowPalette.separator(scheme)
     }
-    /// Brand accent shared by switches, prominent buttons and selected controls.
+    /// Brand accent for Settings switches, checkboxes and radio buttons.
     @MainActor
     static func brandTint(_ scheme: ColorScheme) -> Color {
         BrandTheme.shared.color.color(for: scheme)
@@ -530,9 +530,10 @@ extension View {
 /// adapting its off-track and brand-tinted on-track cleanly across light and dark appearances.
 struct SettingsSwitchToggleStyle: ToggleStyle {
     var showsLabel: Bool = true
+    var usesBrandTint = true
 
     func makeBody(configuration: Configuration) -> some View {
-        SettingsSwitchRow(configuration: configuration, showsLabel: showsLabel)
+        SettingsSwitchRow(configuration: configuration, showsLabel: showsLabel, usesBrandTint: usesBrandTint)
     }
 }
 
@@ -549,6 +550,7 @@ extension ToggleStyle where Self == SettingsSwitchToggleStyle {
 private struct SettingsSwitchRow: View {
     let configuration: ToggleStyleConfiguration
     let showsLabel: Bool
+    let usesBrandTint: Bool
     @State private var hovered = false
     @Environment(\.isEnabled) private var enabled
 
@@ -568,7 +570,7 @@ private struct SettingsSwitchRow: View {
         Button {
             configuration.isOn.toggle()
         } label: {
-            SettingsSwitchTrack(isOn: configuration.isOn, hovered: hovered && enabled)
+            SettingsSwitchTrack(isOn: configuration.isOn, hovered: hovered && enabled, usesBrandTint: usesBrandTint)
         }
         .buttonStyle(.pressless)
         .opacity(enabled ? 1 : 0.45)
@@ -580,6 +582,7 @@ private struct SettingsSwitchRow: View {
 private struct SettingsSwitchTrack: View {
     let isOn: Bool
     let hovered: Bool
+    let usesBrandTint: Bool
     @Environment(\.colorScheme) private var scheme
     @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.controlSize) private var controlSize
@@ -601,7 +604,7 @@ private struct SettingsSwitchTrack: View {
         ZStack(alignment: .leading) {
             Capsule()
                 .fill(isOn
-                      ? SettingsPalette.switchTint(scheme)
+                      ? (usesBrandTint ? SettingsPalette.switchTint(scheme) : SolidWindowPalette.actionFill(scheme))
                       : SolidWindowPalette.switchOffTrack(scheme, hovered: hovered))
                 .overlay {
                     if contrast == .increased && !isOn {
@@ -614,7 +617,7 @@ private struct SettingsSwitchTrack: View {
                 .animation(toggleAnimation, value: isOn)
 
             Circle()
-                .fill(Color.white)
+                .fill(isOn && !usesBrandTint ? SolidWindowPalette.actionForeground(scheme) : Color.white)
                 .frame(width: knobSize, height: knobSize)
                 .padding(inset)
                 .offset(x: isOn ? knobTravel : 0)
@@ -671,12 +674,6 @@ struct SettingsButton: View {
     var isProminent: Bool
     var minimumWidth: CGFloat?
 
-    @State private var hovered = false
-    @Environment(\.isEnabled) private var enabled
-    @Environment(\.colorScheme) private var scheme
-    @Environment(\.colorSchemeContrast) private var contrast
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
     init(_ title: String, role: ButtonRole? = nil, systemImage: String? = nil, assetImage: String? = nil,
          isLoading: Bool = false, isComplete: Bool = false, loadingTitle: String? = nil,
          isProminent: Bool = false, minimumWidth: CGFloat? = nil, action: @escaping () -> Void) {
@@ -686,21 +683,9 @@ struct SettingsButton: View {
         self.minimumWidth = minimumWidth
     }
 
-    private var foregroundColor: Color {
-        if isProminent {
-            return SettingsPalette.brandForeground(scheme).opacity(enabled ? 1 : 0.65)
-        }
-        if role == .destructive {
-            return ThemeColor.kTextNegative.color(for: scheme).opacity(enabled ? 1 : 0.4)
-        }
-        return enabled ? ThemeColor.kText.color(for: scheme) : ThemeColor.kTextSubtlest.color(for: scheme)
-    }
-
     var body: some View {
         let activeLoadingTitle = (!isComplete && isLoading) ? loadingTitle : nil
         let hidesContent = isComplete || (isLoading && loadingTitle == nil)
-        let shape = RoundedRectangle(cornerRadius: 8, style: .continuous)
-        let isHovered = hovered && enabled
         let iconOnly = title.isEmpty && activeLoadingTitle == nil
 
         Button(role: role, action: action) {
@@ -726,37 +711,12 @@ struct SettingsButton: View {
                     )
                 }
             }
-            .foregroundStyle(foregroundColor)
             .padding(.horizontal, iconOnly ? 0 : 12)
             .frame(minWidth: iconOnly ? 32 : minimumWidth, minHeight: 32)
             .frame(height: 32)
-            .background {
-                if isProminent {
-                    shape
-                        .fill(SettingsPalette.brandTint(scheme).opacity(enabled ? (isHovered ? 0.90 : 1) : 0.45))
-                        .allowsHitTesting(false)
-                } else {
-                    shape
-                        .fill(SolidWindowPalette.settingsButtonBackground(scheme, hovered: isHovered))
-                        .allowsHitTesting(false)
-                }
-            }
-            .overlay {
-                if !isProminent {
-                    shape
-                        .strokeBorder(
-                            SolidWindowPalette.settingsButtonBorder(scheme, contrast: contrast, hovered: isHovered),
-                            lineWidth: 1
-                        )
-                        .allowsHitTesting(false)
-                }
-            }
-            .contentShape(shape)
         }
-        .buttonStyle(.pressless)
+        .buttonStyle(SolidActionButtonStyle(prominent: isProminent))
         .fixedSize()
-        .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: isHovered)
-        .onHover { hovered = $0 }
     }
 
     @ViewBuilder
@@ -857,7 +817,47 @@ extension SettingsFilePicker where Leading == EmptyView {
     }
 }
 
-struct SettingsCheckbox: NSViewRepresentable {
+/// Preserve native keyboard, focus and accessibility behavior. macOS otherwise
+/// substitutes its inactive gray for the selected tint in a non-key window.
+private struct SettingsCheckmark: View {
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.isEnabled) private var enabled
+
+    var body: some View {
+        Image(mingCute: "checkmark", size: 12)
+            .foregroundStyle(SettingsPalette.brandForeground(scheme))
+            .frame(width: 16, height: 16)
+            .background(SettingsPalette.brandTint(scheme), in: RoundedRectangle(cornerRadius: 5, style: .continuous))
+            .opacity(enabled ? 1 : 0.45)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+    }
+}
+
+struct SettingsCheckboxStyle: ToggleStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        Toggle(configuration)
+            .toggleStyle(.checkbox)
+            .labelsHidden()
+            .overlay {
+                if configuration.isOn { SettingsCheckmark() }
+            }
+    }
+}
+
+struct SettingsCheckbox: View {
+    let title: String
+    @Binding var isOn: Bool
+
+    var body: some View {
+        NativeSettingsCheckbox(title: title, isOn: $isOn)
+            .overlay(alignment: .leading) {
+                if isOn { SettingsCheckmark() }
+            }
+    }
+}
+
+private struct NativeSettingsCheckbox: NSViewRepresentable {
     let title: String
     @Binding var isOn: Bool
     @Environment(\.isEnabled) private var enabled

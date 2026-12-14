@@ -307,8 +307,7 @@ private struct BackupToggle: View {
         )
         HStack(spacing: 8) {
             Toggle(section.title, isOn: selected)
-                .toggleStyle(.checkbox)
-                .labelsHidden()
+                .toggleStyle(SettingsCheckboxStyle())
                 .fixedSize()
                 .accessibilityHint(Text(detail ?? ""))
                 .accessibilityIdentifier("backup-section-" + section.rawValue)

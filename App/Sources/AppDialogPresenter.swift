@@ -152,6 +152,7 @@ struct AppDialogCard: View {
         AppDialogActionButton(
             spec.title,
             role: spec.role,
+            surface: surface,
             keyEquivalent: spec.keyEquivalent,
             accessibilityID: spec.accessibilityID,
             sizing: .flexible(minWidth: 88, height: AppDialogLayout.cardButtonHeight),
@@ -168,6 +169,7 @@ struct AppDialogActionButton: View {
         case deterministic(glassPadding: CGFloat, legacyPadding: CGFloat, minWidth: CGFloat, glassHeight: CGFloat, legacyHeight: CGFloat)
     }
 
+    let surface: AppDialogCard.Surface
     let title: String
     let role: AppDialogButtonSpec.Role
     let keyEquivalent: String
@@ -181,11 +183,13 @@ struct AppDialogActionButton: View {
     init(
         _ title: String,
         role: AppDialogButtonSpec.Role,
+        surface: AppDialogCard.Surface,
         keyEquivalent: String = "",
         accessibilityID: String? = nil,
         sizing: Sizing = .flexible(),
         action: @escaping () -> Void
     ) {
+        self.surface = surface
         self.title = title
         self.role = role
         self.keyEquivalent = keyEquivalent
@@ -195,7 +199,7 @@ struct AppDialogActionButton: View {
     }
 
     var body: some View {
-        if #available(macOS 26, *), !SurfaceCompatibility.useLegacyMaterial,
+        if #available(macOS 26, *), surface != .settings, !SurfaceCompatibility.useLegacyMaterial,
            !reduceTransparency, contrast != .increased {
             AppDialogNativeGlassActionButton(
                 title: title,
@@ -206,7 +210,7 @@ struct AppDialogActionButton: View {
                 action: action
             )
         } else {
-            AppDialogLegacyActionButton(
+            AppDialogSolidActionButton(
                 title: title,
                 role: role,
                 keyEquivalent: keyEquivalent,
@@ -304,7 +308,7 @@ private struct AppDialogNativeGlassActionButton: NSViewRepresentable {
         case .destructive:
             button.bezelColor = NSColor(ThemeColor.kBackgroundNegative.color(for: scheme))
         case .prominent:
-            button.bezelColor = NSColor(BrandTheme.shared.color.color(for: scheme))
+            button.bezelColor = NSColor(SolidWindowPalette.actionFill(scheme))
         case .neutral:
             button.bezelColor = nil
         }
@@ -318,7 +322,7 @@ private struct AppDialogNativeGlassActionButton: NSViewRepresentable {
     }
 }
 
-private struct AppDialogLegacyActionButton: NSViewRepresentable {
+private struct AppDialogSolidActionButton: NSViewRepresentable {
     let title: String
     let role: AppDialogButtonSpec.Role
     let keyEquivalent: String
@@ -326,6 +330,7 @@ private struct AppDialogLegacyActionButton: NSViewRepresentable {
     let sizing: AppDialogActionButton.Sizing
     let action: () -> Void
 
+    @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.isEnabled) private var enabled
     @Environment(\.colorScheme) private var scheme
 
@@ -372,6 +377,7 @@ private struct AppDialogLegacyActionButton: NSViewRepresentable {
         if button.isBordered { button.isBordered = false }
         button.bezelColor = nil
         button.legacyScheme = scheme
+        button.legacyContrast = contrast
         switch role {
         case .destructive: button.legacyRole = .destructive
         case .prominent: button.legacyRole = .prominent

@@ -123,7 +123,6 @@ struct SettingsToolbarLayout: Layout {
 struct SettingsStatusBadge: View {
     enum Tone {
         case neutral
-        case brand
         case positive
         case warning
     }
@@ -153,7 +152,6 @@ struct SettingsStatusBadge: View {
     private var foreground: Color {
         switch tone {
         case .neutral: ThemeColor.kTextSubtle.color(for: scheme)
-        case .brand: SettingsPalette.brandTint(scheme)
         case .positive: ThemeColor.kTextPositive.color(for: scheme)
         case .warning: ThemeColor.kWarning.color(for: scheme)
         }
@@ -162,7 +160,6 @@ struct SettingsStatusBadge: View {
     private var background: Color {
         switch tone {
         case .neutral: SolidWindowPalette.settingsButtonBackground(scheme)
-        case .brand: SettingsPalette.brandTint(scheme).opacity(scheme == .dark ? 0.2 : 0.12)
         case .positive: ThemeColor.kBackgroundPositiveSubtle.color(for: scheme)
         case .warning: ThemeColor.kBackgroundWarningSubtle.color(for: scheme)
         }
@@ -328,7 +325,7 @@ private struct SettingsHighlightTargetModifier: ViewModifier {
             .background {
                 if isActiveTarget {
                     RoundedRectangle(cornerRadius: 8, style: .continuous)
-                        .fill(SettingsPalette.brandTint(scheme).opacity(scheme == .dark ? 0.16 : 0.10))
+                        .fill(SolidWindowPalette.actionFill(scheme).opacity(scheme == .dark ? 0.16 : 0.10))
                         .padding(.horizontal, -8)
                         .padding(.vertical, -4)
                         .allowsHitTesting(false)

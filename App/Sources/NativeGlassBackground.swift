@@ -271,50 +271,74 @@ struct LegacyBackdropBlur: NSViewRepresentable {
     }
 }
 
-private struct CompatibleGlassButtonStyle: ViewModifier {
-    var prominent: Bool
+/// Common push-button appearance. Callers keep their own label layout and height.
+struct SolidActionButtonStyle: ButtonStyle {
+    static let cornerRadius: CGFloat = 8
+    var prominent = false
+    var radius = Self.cornerRadius
+    var horizontalPadding: CGFloat = 0
+    var minHeight: CGFloat? = nil
     @Environment(\.colorScheme) private var scheme
-
-    @ViewBuilder
-    func body(content: Content) -> some View {
-        let tint = BrandTheme.shared.color.color(for: scheme)
-        if #available(macOS 26, *), !SurfaceCompatibility.useLegacyMaterial {
-            if prominent { content.buttonStyle(.glassProminent).tint(tint) }
-            else { content.buttonStyle(.glass) }
-        } else {
-            if prominent {
-                content.buttonStyle(LegacyProminentButtonStyle())
-            } else {
-                content.buttonStyle(.bordered)
-            }
-        }
-    }
-}
-
-/// High-contrast brand capsule button for macOS < 26 and legacy material fallbacks.
-/// Works reliably in Dark Mode (avoiding white-on-white borderedProminent) and non-key panels.
-private struct LegacyProminentButtonStyle: ButtonStyle {
-    @Environment(\.colorScheme) private var scheme
+    @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.isEnabled) private var enabled
     @State private var hovered = false
 
+    private func foreground(_ role: ButtonRole?) -> Color {
+        if prominent {
+            return SolidWindowPalette.actionForeground(scheme).opacity(enabled ? 1 : 0.65)
+        }
+        if role == .destructive {
+            return ThemeColor.kTextNegative.color(for: scheme).opacity(enabled ? 1 : 0.4)
+        }
+        return enabled ? ThemeColor.kText.color(for: scheme) : ThemeColor.kTextSubtlest.color(for: scheme)
+    }
+
     func makeBody(configuration: Configuration) -> some View {
-        let baseFill = BrandTheme.shared.color.color(for: scheme)
-        let fillOpacity: Double = !enabled ? 0.35 : hovered ? 0.90 : 1.0
-        let labelColor = BrandTheme.shared.color.foreground(for: scheme).opacity(enabled ? 0.98 : 0.65)
+        let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
+        let showHover = hovered && enabled
         configuration.label
-            .font(.system(size: 13, weight: .medium))
-            .foregroundStyle(labelColor)
-            .padding(.horizontal, 14)
-            .frame(minHeight: 28)
-            .background(Capsule().fill(baseFill.opacity(fillOpacity)))
-            .contentShape(Capsule())
+            .padding(.horizontal, horizontalPadding)
+            .frame(minHeight: minHeight)
+            .foregroundStyle(foreground(configuration.role))
+            .background {
+                if prominent {
+                    shape.fill(SolidWindowPalette.actionFill(scheme).opacity(enabled ? (showHover ? 0.90 : 1) : 0.45))
+                } else {
+                    shape.fill(SolidWindowPalette.settingsButtonBackground(scheme, hovered: showHover))
+                        .overlay {
+                            shape.strokeBorder(
+                                SolidWindowPalette.settingsButtonBorder(scheme, contrast: contrast, hovered: showHover),
+                                lineWidth: 1
+                            )
+                        }
+                }
+            }
+            .contentShape(shape)
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: showHover)
             .onHover { hovered = $0 }
     }
 }
 
-/// Shared NSButton subclass that renders natively via Liquid Glass on macOS 26+,
-/// and draws crisp full-height high-contrast capsules on macOS < 26 / legacy material
+private struct CompatibleGlassButtonStyle: ViewModifier {
+    var prominent: Bool
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        if #available(macOS 26, *), !SurfaceCompatibility.useLegacyMaterial,
+           !reduceTransparency, contrast != .increased {
+            if prominent { content.buttonStyle(.glassProminent).tint(SolidWindowPalette.actionFill(scheme)) }
+            else { content.buttonStyle(.glass) }
+        } else {
+            content.buttonStyle(SolidActionButtonStyle(prominent: prominent, horizontalPadding: 14, minHeight: 28))
+        }
+    }
+}
+
+/// Solid dialog buttons and fallback close controls retain their native interaction
 /// while preserving AppKit keyEquivalent, performClick, and accessibility behavior.
 @MainActor
 final class LegacyCompatibleButton: NSButton {
@@ -335,6 +359,9 @@ final class LegacyCompatibleButton: NSButton {
         didSet {
             if legacyScheme != oldValue { needsDisplay = true }
         }
+    }
+    var legacyContrast: ColorSchemeContrast = .standard {
+        didSet { if legacyContrast != oldValue { needsDisplay = true } }
     }
     var legacyIcon: NSImage? {
         didSet { needsDisplay = true }
@@ -384,7 +411,7 @@ final class LegacyCompatibleButton: NSButton {
         guard bounds.width > 0, bounds.height > 0 else { return }
 
         let isDark = legacyScheme == .dark
-        let radius = bounds.height / 2
+        let radius = legacyRole == .closeCircle ? bounds.height / 2 : SolidActionButtonStyle.cornerRadius
         let path = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: radius, yRadius: radius)
 
         let fillColor: NSColor
@@ -395,9 +422,9 @@ final class LegacyCompatibleButton: NSButton {
         case .none:
             return
         case .prominent:
-            let base = NSColor(BrandTheme.shared.color.color(for: legacyScheme))
-            let foreground = NSColor(BrandTheme.shared.color.foreground(for: legacyScheme))
-            let alpha: CGFloat = !isEnabled ? 0.35 : hovered ? 0.90 : 1.0
+            let base = NSColor(SolidWindowPalette.actionFill(legacyScheme))
+            let foreground = NSColor(SolidWindowPalette.actionForeground(legacyScheme))
+            let alpha: CGFloat = !isEnabled ? 0.45 : hovered ? 0.90 : 1.0
             fillColor = base.withAlphaComponent(alpha)
             borderColor = nil
             titleColor = foreground.withAlphaComponent(isEnabled ? 1 : 0.65)
@@ -408,10 +435,10 @@ final class LegacyCompatibleButton: NSButton {
             borderColor = nil
             titleColor = NSColor.white.withAlphaComponent(isEnabled ? 1 : 0.65)
         case .neutral:
-            let alpha: CGFloat = !isEnabled ? 0.04 : hovered ? (isDark ? 0.13 : 0.09) : (isDark ? 0.08 : 0.06)
-            fillColor = (isDark ? NSColor.white : NSColor.black).withAlphaComponent(alpha)
-            borderColor = NSColor(ThemeColor.kBorder.color(for: legacyScheme))
-            titleColor = NSColor(ThemeColor.kText.color(for: legacyScheme)).withAlphaComponent(isEnabled ? 1 : 0.4)
+            let showHover = hovered && isEnabled
+            fillColor = NSColor(SolidWindowPalette.settingsButtonBackground(legacyScheme, hovered: showHover))
+            borderColor = NSColor(SolidWindowPalette.settingsButtonBorder(legacyScheme, contrast: legacyContrast, hovered: showHover))
+            titleColor = NSColor((isEnabled ? ThemeColor.kText : ThemeColor.kTextSubtlest).color(for: legacyScheme))
         case .closeCircle:
             let alpha: CGFloat = hovered ? (isDark ? 0.13 : 0.09) : (isDark ? 0.08 : 0.05)
             fillColor = (isDark ? NSColor.white : NSColor.black).withAlphaComponent(alpha)

@@ -147,7 +147,7 @@ struct QuickActionsSettingsView: View {
             }
             SettingsChoice(selection: binding.replace, options: [(false, L10n.text("预览")), (true, L10n.text("替换", table: .quickActions))])
                 .disabled(item.preset == .summarize)
-            Toggle(item.title, isOn: binding.enabled).toggleStyle(.checkbox).labelsHidden()
+            Toggle(item.title, isOn: binding.enabled).toggleStyle(SettingsCheckboxStyle())
         }
     }
 }

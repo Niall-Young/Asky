@@ -221,7 +221,7 @@ struct SnippetFormView: View {
                 detailField("名称", prompt: "例如：邮件签名", text: $form.draft.name, index: 1)
                 detailField("关键词", prompt: "可选，例如 ;sig 或 //date", text: $form.draft.keyword, index: 2)
                 Toggle(L10n.text("启用此片段", table: .snippets), isOn: $form.draft.enabled)
-                    .toggleStyle(.settingsSwitch)
+                    .toggleStyle(SettingsSwitchToggleStyle(usesBrandTint: false))
             }
             .frame(width: 210)
         }

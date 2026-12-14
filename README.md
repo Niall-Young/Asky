@@ -40,7 +40,8 @@ Asky 是使用 SwiftUI 与 AppKit 构建的 macOS 原生效率入口。搜索与
 - **Swift 原生 AI 助手**：支持本机 AI 命令行工具、兼容 OpenAI 的模型服务、免 Key 联网检索与本地 Markdown 记忆。支持文件/图片/PDF（含扫描件 OCR）附件、网页链接预览卡、AI 生成文件卡片、原生交互表单，以及日历、提醒事项、备忘录、通讯录、地图与短信草稿等系统能力集成。
 - **虚拟形象** 浅色模式下头像背景为白色，深色模式下与聊天窗口的深灰色背景一致。Asky 生成回复时，头像右上角会亮起一盏小灯泡。点击 AI 聊天窗口顶部的头像，四个角色会在居中弹窗里依次击掌。下方带圆环的头像表示当前选择。点击角色或对应的圆形头像，Asky 会自动保存选择并关闭弹窗。开启「减少动态效果」后，角色会静止显示。
 - **快速操作** 在「设置 › 智能 › 快速操作」添加自定义提示词、别名和全局快捷键。选中文字后，从启动器或快捷键执行修正语法、改写、翻译、总结或自定义操作。预览文字出现后，按一次回车即可置入。如果还在生成，Asky 会等结果完整后再替换选区。也可设置为自动替换。总结始终只提供预览和复制。
-- **原生体验与隐私**：原生 SwiftUI / AppKit 交互，适配系统外观、减少动态效果与 macOS 26+ 液态玻璃，支持自定义品牌色、8 种界面语言与配置导入导出备份；不向作者服务器上传用户数据，API Key 存于系统钥匙串（详见[隐私政策](PRIVACY.md)）。
+- **外观** 在「设置 › 通用」选择品牌色，用于设置中的开关、复选框、单选按钮和聊天中自己发送的消息气泡。设置和 AI 对话的文字按钮采用中性色圆角矩形，玻璃窗口可使用液态玻璃按钮。
+- **原生体验与隐私** Asky 使用 SwiftUI 和 AppKit，适配系统外观、减少动态效果与 macOS 26+ 液态玻璃，支持 8 种界面语言和配置备份。用户数据不上传到作者服务器，API Key 存于系统钥匙串（详见[隐私政策](PRIVACY.md)）。
 
 ### 插件与生态
 
@@ -199,7 +200,8 @@ Asky is a native macOS launcher built with SwiftUI and AppKit. Search and clipbo
 - **Native Swift AI Assistant**: Connect locally installed AI command-line tools or OpenAI-compatible services. Includes keyless web research and local Markdown memory. Supports text, image, and PDF (with Vision OCR fallback) attachments, rich web link cards, AI-generated file cards, native forms, and system integrations for Calendar, Reminders, Notes, Contacts, Maps, and Messages drafts.
 - **Companion avatars** have a white background in light mode and match the dark gray chat window in dark mode. A light bulb appears at the top right of the avatar while Asky generates a reply. Click the avatar in the AI chat header to see the four characters exchange high fives in a centered dialog. A ring marks the current portrait. Click a character or its portrait to save your choice and close the dialog. With Reduce Motion enabled, the characters stay still.
 - **Quick Actions** let you fix grammar, rewrite, translate, summarize, or apply a custom prompt to selected text. Set up prompts, aliases, and global shortcuts in Settings › Intelligence › Quick Actions. Run actions from the launcher or a shortcut. Once text appears in the preview, press Return once to replace the selection. If the result is still streaming, Asky waits for the full text before inserting it. You can also enable automatic replacement. You can preview and copy summaries, but they never replace the selection.
-- **Native Experience & Privacy**: Built with SwiftUI and AppKit, supporting system appearance, Reduce Motion, macOS 26+ Liquid Glass, custom brand colors, 8 interface languages, and versioned JSON config backup. User data never goes to author servers, and API keys stay in Keychain (see [Privacy Policy](PRIVACY.md)).
+- **Appearance** Choose a brand color in Settings › General for switches, checkboxes, and radio buttons in Settings and for your own chat bubbles. Labeled buttons in Settings and AI chat use neutral rounded rectangles. Glass windows can use Liquid Glass buttons.
+- **Native Experience & Privacy** Asky uses SwiftUI and AppKit and supports system appearance, Reduce Motion, macOS 26+ Liquid Glass, 8 interface languages, and versioned JSON config backups. User data never goes to author servers, and API keys stay in Keychain (see [Privacy Policy](PRIVACY.md)).
 
 ### Plugins
 

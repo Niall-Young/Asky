@@ -61,8 +61,7 @@ struct ClipboardExtensionSettingsView: View {
                                         else { app.preferences.disabledClipboardCommands.insert(item.id) }
                                     }
                                 ))
-                                .toggleStyle(.checkbox)
-                                .labelsHidden()
+                                .toggleStyle(SettingsCheckboxStyle())
                                 .accessibilityIdentifier("clipboard-command-enabled-" + item.id)
                                 LauncherFunctionIcon(kind: .clipboardCommand(item.id))
                                     .accessibilityHidden(true)

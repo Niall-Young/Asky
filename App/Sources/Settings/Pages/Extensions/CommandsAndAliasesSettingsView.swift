@@ -190,8 +190,7 @@ struct CommandsAndAliasesSettingsView: View {
                                     else { app.preferences.disabledSearchCommands.insert(item.0) }
                                 }
                             ))
-                            .toggleStyle(.checkbox)
-                            .labelsHidden()
+                            .toggleStyle(SettingsCheckboxStyle())
                             .accessibilityIdentifier("search-command-enabled-" + item.0)
                             LauncherFunctionIcon(kind: .searchCommand(item.0))
                                 .accessibilityHidden(true)
@@ -238,8 +237,7 @@ struct CommandsAndAliasesSettingsView: View {
                                     else { app.preferences.disabledBuiltInCommands.insert(command.keyword) }
                                 }
                             ))
-                            .toggleStyle(.checkbox)
-                            .labelsHidden()
+                            .toggleStyle(SettingsCheckboxStyle())
                             .accessibilityIdentifier("command-enabled-" + command.keyword)
                             CommandIcon(keyword: command.keyword)
                                 .accessibilityHidden(true)

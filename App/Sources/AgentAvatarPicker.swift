@@ -111,7 +111,7 @@ struct AgentAvatarPicker: View {
 
     private func choice(_ preset: AgentAvatar) -> some View {
         let selected = selection.preset == preset
-        let accent = BrandTheme.shared.color.color(for: scheme)
+        let accent = SolidWindowPalette.actionFill(scheme)
         let highlight = hovered == preset || focused == preset
         return Button {
             select(preset)
