@@ -121,7 +121,6 @@ struct AgentAvatarPicker: View {
 
     private var backdrop: some View {
         let base = SolidWindowPalette.windowBackground(scheme)
-        let tint = draft.backdropColor(for: scheme)
         return ZStack {
             if !reduceTransparency {
                 Rectangle().fill(.regularMaterial)
@@ -130,10 +129,7 @@ struct AgentAvatarPicker: View {
                                      base.opacity(reduceTransparency ? 1 : 0.68),
                                      base.opacity(reduceTransparency ? 1 : 0.9)],
                            startPoint: .top, endPoint: .bottom)
-            RadialGradient(colors: [tint.opacity(scheme == .light ? 0.72 : 0.56), tint.opacity(0)],
-                           center: UnitPoint(x: 0.5, y: 0.23), startRadius: 92, endRadius: 480)
         }
-        .animation(reduceMotion ? nil : .easeInOut(duration: 0.28), value: draft.rawValue)
     }
 
     private func carousel(diameter: CGFloat, width: CGFloat) -> some View {
@@ -151,7 +147,6 @@ struct AgentAvatarPicker: View {
                 .focusable(false)
                 .shadow(color: .black.opacity(scheme == .dark ? 0.28 : 0.12), radius: 12, y: 6)
                 .scaleEffect(1 - 0.48 * distance)
-                .opacity(1 - 0.52 * distance)
                 .offset(x: stride * position)
                 .zIndex(1 - distance)
                 .transition(.opacity)

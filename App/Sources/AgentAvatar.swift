@@ -28,9 +28,8 @@ enum AgentAvatar: String, CaseIterable, Codable, Identifiable, Sendable {
         }
     }
 
-    func backdropColor(for scheme: ColorScheme) -> Color {
-        SolidWindowPalette.agentAvatarBackdrop(self, scheme: scheme)
-    }
+    // The cat's tail shifts the center of its canvas away from the face.
+    var portraitOffsetX: CGFloat { self == .warmCreamCat ? 0.035 : 0 }
 }
 
 /// A nil preset denotes the user's image. Switching back to a preset keeps that image available.
@@ -73,13 +72,9 @@ struct AgentAvatarSelection: Equatable, Sendable {
     var fittedArtwork: some View {
         artwork.resizable().interpolation(.high).scaledToFit()
     }
-
-    func backdropColor(for scheme: ColorScheme) -> Color {
-        preset?.backdropColor(for: scheme) ?? SolidWindowPalette.separator(scheme)
-    }
 }
 
-/// Keep the entire preset silhouette inside the circle, clear of the overlapping name tag.
+/// Frame the transparent presets from the chest up. Custom images keep their own composition.
 struct AgentAvatarPortrait: View {
     let avatar: AgentAvatarSelection
     let size: CGFloat
@@ -88,11 +83,17 @@ struct AgentAvatarPortrait: View {
 
     var body: some View {
         Circle()
-            .fill(avatar.backdropColor(for: colorScheme))
+            .fill(SolidWindowPalette.agentAvatarBackdrop(colorScheme))
             .frame(width: size, height: size)
             .overlay {
-                avatar.fittedArtwork
-                    .padding(size * (avatar.preset == nil ? 0.03 : 0.04))
+                if let preset = avatar.preset {
+                    let side = size * 1.18
+                    avatar.fittedArtwork
+                        .frame(width: side, height: side)
+                        .offset(x: size * preset.portraitOffsetX, y: size * 0.15)
+                } else {
+                    avatar.fittedArtwork.padding(size * 0.03)
+                }
             }
             .clipShape(Circle())
             .overlay {

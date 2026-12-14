@@ -733,18 +733,9 @@ enum SolidWindowPalette {
         scheme == .dark ? gray(0x2C) : gray(0xEB)
     }
 
-    /// Muted midtones separate the pale silhouettes from the chat and picker backgrounds.
-    static func agentAvatarBackdrop(_ avatar: AgentAvatar, scheme: ColorScheme) -> Color {
-        switch avatar {
-        case .moonstoneBear:
-            scheme == .dark ? srgb(0x654857) : srgb(0x956579)
-        case .warmCreamCat:
-            scheme == .dark ? srgb(0x355955) : srgb(0x4E807C)
-        case .mutedVioletSprite:
-            scheme == .dark ? srgb(0x51446A) : srgb(0x756298)
-        case .chubbyAstronaut:
-            scheme == .dark ? srgb(0x344762) : srgb(0x4F6B92)
-        }
+    /// One neutral background for every transparent portrait in the header and picker.
+    static func agentAvatarBackdrop(_ scheme: ColorScheme) -> Color {
+        scheme == .dark ? gray(0x48) : gray(0xB8)
     }
 
     /// Subtle hairline ring around the solid circular AI companion avatar.

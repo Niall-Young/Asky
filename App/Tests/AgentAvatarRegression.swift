@@ -18,6 +18,7 @@ enum AgentAvatarRegression {
             precondition(NSImage(named: preset.assetName) != nil)
             checkFit(AgentAvatarSelection(rawValue: preset.rawValue, custom: nil), width: 80, height: 80)
         }
+        checkPortraitFraming()
 
         let image = try AgentAvatarImage(importing: png(2048, 128))
         precondition(image.image.width == 512 && image.image.height == 32)
@@ -64,6 +65,23 @@ enum AgentAvatarRegression {
         precondition(result?.width == width && result?.height == height, "Distorted avatar: \(selection.rawValue)")
     }
 
+    private static func checkPortraitFraming() {
+        for scheme in [ColorScheme.light, .dark] {
+            var background: NSColor?
+            for preset in AgentAvatar.allCases {
+                let selection = AgentAvatarSelection(rawValue: preset.rawValue, custom: nil)
+                let portrait = AgentAvatarPortrait(avatar: selection, size: 100)
+                    .environment(\.colorScheme, scheme)
+                let bitmap = NSBitmapImageRep(cgImage: ImageRenderer(content: portrait).cgImage!)
+                // Leave headroom above the face and let the torso run through the lower crop.
+                let top = bitmap.colorAt(x: 50, y: 6)!
+                precondition(background == nil || top == background, "Avatar backgrounds must match")
+                background = top
+                precondition(bitmap.colorAt(x: 50, y: 94) != top, "Expected a bust crop for \(preset)")
+            }
+        }
+    }
+
     private static func renderPortraits() throws {
         let portraits = VStack(spacing: 0) {
             ForEach([ColorScheme.light, .dark], id: \.self) { scheme in
@@ -71,8 +89,8 @@ enum AgentAvatarRegression {
                     ForEach(AgentAvatar.allCases) { preset in
                         let selection = AgentAvatarSelection(rawValue: preset.rawValue, custom: nil)
                         VStack(spacing: 16) {
+                            AgentAvatarPortrait(avatar: selection, size: 144)
                             AgentAvatarPortrait(avatar: selection, size: AgentLayout.avatarDiameter)
-                            AgentAvatarPortrait(avatar: selection, size: 42)
                         }
                     }
                 }
@@ -82,7 +100,7 @@ enum AgentAvatarRegression {
             }
         }
         let renderer = ImageRenderer(content: portraits)
-        renderer.scale = 3
+        renderer.scale = 2
         let bitmap = NSBitmapImageRep(cgImage: renderer.cgImage!)
         try bitmap.representation(using: .png, properties: [:])!
             .write(to: URL(fileURLWithPath: "build/agent-avatar-portraits.png"))
