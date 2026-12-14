@@ -298,9 +298,13 @@ enum AgentLayout {
     static let radius: CGFloat = 36
     static let headerControlSize: CGFloat = 36
     static let headerControlInset: CGFloat = radius - headerControlSize / 2
+    static let avatarDiameter: CGFloat = 52
+    static let avatarTopInset: CGFloat = 12
+    static let avatarTagHeight: CGFloat = 22
+    static let avatarTagOverlap: CGFloat = 9
     static let message = TextStyle(size: 14, weight: 400, mode: .default)
-    static let headerHeight: CGFloat = 60
-    static let toastTopInset: CGFloat = headerControlSize + headerControlInset
+    static let headerHeight: CGFloat = 86
+    static let toastTopInset: CGFloat = headerHeight + 4
     static let contentHorizontalPadding: CGFloat = headerControlInset
     static let contentMaxWidth: CGFloat = 600
     static let defaultContentWidth: CGFloat = WindowMetrics.agentWidth - contentHorizontalPadding * 2
@@ -534,6 +538,7 @@ struct AgentView: View {
     @State private var composerCompact = ComposerCompactState()
     @State private var showingReasoningMenu = false
     @State private var reasoningOverlayMounted = false
+    @State private var showingAvatarPicker = false
     @State private var bubblePopover = ChatBubblePopoverController()
     @State private var formPickerOverlay = FormPickerOverlayController()
     @State private var pinned = false
@@ -634,10 +639,18 @@ struct AgentView: View {
             EdgeFadeBackdrop(
                 edge: .top,
                 totalHeight: AgentLayout.headerHeight + 12,
-                solidBand: 20
+                solidBand: 24
             )
         }
         .overlay(alignment: .top) { header }
+        .overlay(alignment: .top) {
+            AgentHeaderAvatar(
+                selection: $model.agentAvatar,
+                brandColor: model.brandColor,
+                showingPicker: $showingAvatarPicker
+            )
+            .padding(.top, AgentLayout.avatarTopInset)
+        }
         .overlay(alignment: .topLeading) {
             AgentHeaderMenu(items: headerMenuItems)
                 .padding(.leading, AgentLayout.headerControlInset)
@@ -657,12 +670,21 @@ struct AgentView: View {
             topInset: AgentLayout.headerHeight + 4,
             onWillOpen: {
                 if showingReasoningMenu { showingReasoningMenu = false }
+                if showingAvatarPicker { showingAvatarPicker = false }
                 if bubblePopover.target != nil { bubblePopover.dismiss() }
             }
         ))
         .environment(\.formPickerOverlay, formPickerOverlay)
+        .onChange(of: showingAvatarPicker) { _, shown in
+            if shown {
+                showingReasoningMenu = false
+                bubblePopover.dismiss()
+                formPickerOverlay.dismiss()
+            }
+        }
         .onChange(of: showingReasoningMenu) { _, shown in
             if shown {
+                showingAvatarPicker = false
                 bubblePopover.dismiss()
                 formPickerOverlay.dismiss()
                 composerCompact.expand()
@@ -684,6 +706,7 @@ struct AgentView: View {
         .onChange(of: bubblePopover.target) { _, target in
             if target != nil {
                 showingReasoningMenu = false
+                showingAvatarPicker = false
                 formPickerOverlay.dismiss()
             }
         }
@@ -720,6 +743,7 @@ struct AgentView: View {
         .onChange(of: model.pendingDeleteMessage != nil) { _, presented in
             if presented {
                 showingReasoningMenu = false
+                showingAvatarPicker = false
                 bubblePopover.dismiss()
             }
         }
@@ -730,6 +754,8 @@ struct AgentView: View {
             Button("") {
                 if model.pendingDeleteMessage != nil {
                     model.cancelPendingDeleteMessage()
+                } else if showingAvatarPicker {
+                    showingAvatarPicker = false
                 } else {
                     close()
                 }

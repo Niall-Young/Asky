@@ -15,6 +15,7 @@ struct SettingsPreferences: Codable, Equatable, Sendable {
     var defaultTimeZoneIdentifier = TimeZonePresentation.defaultIdentifier
     var useNumberGroupingSeparator = false
     var brandColor = BrandColor.purple.rawValue
+    var agentAvatar = AgentAvatar.moonstoneBear.rawValue
     var appearance = "system"
     var showMenuBarIcon = true
     var showDockIcon = false
@@ -178,6 +179,7 @@ struct SettingsPreferences: Codable, Equatable, Sendable {
         defaultTimeZoneIdentifier = savedTimeZone.map(TimeZonePresentation.normalizedIdentifier) ?? d.defaultTimeZoneIdentifier
         useNumberGroupingSeparator = try c.decodeIfPresent(Bool.self, forKey: .useNumberGroupingSeparator) ?? d.useNumberGroupingSeparator
         brandColor = try c.decodeIfPresent(String.self, forKey: .brandColor) ?? d.brandColor
+        agentAvatar = try c.decodeIfPresent(String.self, forKey: .agentAvatar) ?? d.agentAvatar
         appearance = try c.decodeIfPresent(String.self, forKey: .appearance) ?? d.appearance
         showMenuBarIcon = try c.decodeIfPresent(Bool.self, forKey: .showMenuBarIcon) ?? d.showMenuBarIcon
         showDockIcon = try c.decodeIfPresent(Bool.self, forKey: .showDockIcon) ?? d.showDockIcon

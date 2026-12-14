@@ -1135,3 +1135,11 @@
 "指令不可用或已停用" = "Comando no disponible o desactivado";
 "始终允许后，任何应用或网页都能使用此链接" = "Si lo permites siempre, cualquier app o sitio web podrá usar este enlace exacto.";
 "捕获当前窗口为场景" = "Guardar las ventanas actuales como escena";
+"月光小熊" = "Oso Lunar";
+"奶油小猫" = "Gato Crema";
+"雾紫精灵" = "Duende Niebla";
+"宇航员" = "Astronauta";
+"虚拟形象" = "Avatar";
+"虚拟形象：%@" = "Avatar: %@";
+"点击切换虚拟形象" = "Haz clic para cambiar de avatar";
+"切换虚拟形象" = "Cambiar avatar";

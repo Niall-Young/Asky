@@ -782,6 +782,15 @@ enum AgentReplyRegression {
                      "Transcript column horizontal padding must align with header control inset")
         precondition(AgentLayout.headerControlInset + AgentLayout.headerControlSize <= AgentLayout.headerHeight,
                      "Header controls must fit inside the header band")
+        let avatarBadgeBottom = AgentLayout.avatarTopInset + AgentLayout.avatarDiameter + AgentLayout.avatarTagHeight - AgentLayout.avatarTagOverlap
+        precondition(avatarBadgeBottom <= AgentLayout.headerHeight,
+                     "Header avatar badge (bottom=\(avatarBadgeBottom)) must fit inside the header band (\(AgentLayout.headerHeight))")
+        precondition(AgentLayout.toastTopInset >= avatarBadgeBottom,
+                     "Toast top inset (\(AgentLayout.toastTopInset)) must clear header avatar badge (\(avatarBadgeBottom))")
+        for avatar in AgentAvatar.allCases {
+            precondition(NSImage(named: avatar.assetName) != nil,
+                         "Bundled avatar asset missing: \(avatar.assetName)")
+        }
         precondition(AgentLayout.composerCornerRadius == AgentLayout.singleLineComposerHeight / 2,
                      "Single-line composer must be a true capsule")
         precondition(AgentLayout.compactComposerCornerRadius == AgentLayout.compactComposerHeight / 2,
@@ -6319,8 +6328,13 @@ enum AgentReplyRegression {
         if CommandLine.arguments.contains("--brand-preview") {
             let legacy = try JSONDecoder().decode(SettingsPreferences.self, from: Data(#"{"agentAvatarColor":"yellow","showDockIcon":true}"#.utf8))
             precondition(legacy.brandColor == BrandColor.purple.rawValue && legacy.showDockIcon, "Brand color must default to purple")
+            precondition(legacy.agentAvatar == AgentAvatar.moonstoneBear.rawValue, "Agent avatar must default to moonstoneBear")
             let model = AgentModel(app: app)
             precondition(model.brandColor == .purple && BrandTheme.shared.color == .purple)
+            precondition(model.agentAvatar == .moonstoneBear)
+            model.agentAvatar = .mutedVioletSprite
+            precondition(app.preferences.agentAvatar == AgentAvatar.mutedVioletSprite.rawValue)
+            model.agentAvatar = .moonstoneBear
             app.preferences.brandColor = "pink"
             precondition(model.brandColor == .pink && BrandTheme.shared.color == .pink)
             model.brandColor = .orange

@@ -121,6 +121,11 @@ final class AgentModel {
         set { app.brandColor = newValue }
     }
 
+    var agentAvatar: AgentAvatar {
+        get { app.agentAvatar }
+        set { app.agentAvatar = newValue }
+    }
+
     var modelCatalog: ModelProfileCatalog { app.modelProfileCatalog }
 
     var canSwitchModel: Bool { !isRunning && app.activeConversationIDs.isEmpty }

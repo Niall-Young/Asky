@@ -733,6 +733,28 @@ enum SolidWindowPalette {
         scheme == .dark ? gray(0x2C) : gray(0xEB)
     }
 
+    /// Solid low-saturation circular backdrop behind the transparent AI companion avatar.
+    static func agentAvatarBackdrop(_ avatar: AgentAvatar, scheme: ColorScheme) -> Color {
+        switch avatar {
+        case .moonstoneBear:
+            scheme == .dark ? srgb(0x31343C) : srgb(0xDFE2EA)
+        case .warmCreamCat:
+            scheme == .dark ? srgb(0x36332E) : srgb(0xE2DACD)
+        case .mutedVioletSprite:
+            scheme == .dark ? srgb(0x33303B) : srgb(0xE0DCEB)
+        case .chubbyAstronaut:
+            scheme == .dark ? srgb(0x2C333D) : srgb(0xDCE3EC)
+        }
+    }
+
+    /// Subtle hairline ring around the solid circular AI companion avatar.
+    static func agentAvatarBorder(_ scheme: ColorScheme, contrast: ColorSchemeContrast = .standard) -> Color {
+        if contrast == .increased {
+            return scheme == .dark ? Color.white.opacity(0.28) : Color.black.opacity(0.22)
+        }
+        return scheme == .dark ? Color.white.opacity(0.12) : Color.black.opacity(0.08)
+    }
+
     /// Neutral chat bubble surface (assistant replies, typing indicator, tool cards, notices, user base).
     static func chatBubble(_ scheme: ColorScheme) -> Color {
         scheme == .dark ? gray(0x24) : gray(0xF4)

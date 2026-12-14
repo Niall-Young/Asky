@@ -306,6 +306,11 @@ final class AppModel {
         set { preferences.brandColor = newValue.rawValue }
     }
 
+    var agentAvatar: AgentAvatar {
+        get { AgentAvatar(rawValue: preferences.agentAvatar) ?? .moonstoneBear }
+        set { preferences.agentAvatar = newValue.rawValue }
+    }
+
     func openSettings(_ page: SettingsPage, agentRoute: AgentSettingsDeepLink? = nil) {
         if let agentRoute, page == .data {
             settingsRouter.navigate(to: .agent(agentRoute))

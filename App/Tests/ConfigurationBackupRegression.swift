@@ -88,6 +88,7 @@ enum ConfigurationBackupRegression {
         srcPrefs.defaultTimeZoneIdentifier = "Asia/Tokyo"
         srcPrefs.useNumberGroupingSeparator = true
         srcPrefs.brandColor = BrandColor.blue.rawValue
+        srcPrefs.agentAvatar = AgentAvatar.chubbyAstronaut.rawValue
         srcPrefs.appearance = "dark"
         srcPrefs.showMenuBarIcon = false
         srcPrefs.showDockIcon = true
@@ -263,6 +264,7 @@ enum ConfigurationBackupRegression {
         try require(targetApp.settings.agentPromptStyle == .rigorous, "agentPromptStyle mismatch")
         try require(targetApp.settings.agentCustomInstructions == "Prefer concise bullet points.", "custom instructions mismatch")
         try require(targetApp.preferences.appearance == "dark", "appearance mismatch")
+        try require(targetApp.agentAvatar == .chubbyAstronaut, "agentAvatar mismatch")
         try require(targetApp.preferences.launcherWindowMode == .expanded, "launcherWindowMode mismatch")
         try require(targetApp.preferences.hotKeyCode == srcPrefs.hotKeyCode && targetApp.preferences.hotKeyLabel == "⇧⌘ K", "hotkey mismatch")
         try require(targetApp.preferences.aliases == srcPrefs.aliases, "aliases mismatch")
@@ -286,6 +288,7 @@ enum ConfigurationBackupRegression {
         try require(reopenedTarget.preferences.windowRooms == srcPrefs.windowRooms, "rooms must persist across restart")
         try require(reopenedTarget.snippets.count == 1 && reopenedTarget.snippets[0].id == "snip-1", "snippets must persist across restart")
         try require(reopenedTarget.modelProfileCatalog.activeID == "prof-openai", "model profiles must persist across restart")
+        try require(reopenedTarget.agentAvatar == .chubbyAstronaut, "agentAvatar must persist across restart")
 
         // 4. Legacy action settings are ignored and imported bookmarks never overwrite local access.
         var craftedDict = try JSONSerialization.jsonObject(with: exportedData) as! [String: Any]

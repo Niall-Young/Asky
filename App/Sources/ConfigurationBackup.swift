@@ -262,7 +262,7 @@ enum BackupSection: String, Codable, CaseIterable, Identifiable, Sendable {
         case .clipboard: ["clipboardCommandKeywords", "disabledClipboardCommands"]
         case .search: ["folderBackspaceBehavior"]
         case .calculator: ["defaultCurrencyCode", "defaultTimeZoneIdentifier", "useNumberGroupingSeparator"]
-        case .agent: ["quickActions"]
+        case .agent: ["quickActions", "agentAvatar"]
         case .models: ["provider"]
         default: []
         }
@@ -593,6 +593,9 @@ enum ConfigurationBackupCodec {
         }
         guard BrandColor(rawValue: preferences.brandColor) != nil else {
             throw ConfigurationBackupError.invalidValue("preferences.brandColor")
+        }
+        guard AgentAvatar(rawValue: preferences.agentAvatar) != nil else {
+            throw ConfigurationBackupError.invalidValue("preferences.agentAvatar")
         }
         try validateShortString(preferences.provider, field: "preferences.provider", allowEmpty: false)
         try validateShortString(preferences.hotKeyLabel, field: "preferences.hotKeyLabel", allowEmpty: false)
