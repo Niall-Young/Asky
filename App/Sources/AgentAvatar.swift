@@ -22,8 +22,8 @@ enum AgentAvatar: String, CaseIterable, Codable, Identifiable, Sendable {
     var title: String {
         switch self {
         case .moonstoneBear: NSLocalizedString("月光小熊", comment: "")
-        case .warmCreamCat: NSLocalizedString("小橘猫", comment: "")
-        case .mutedVioletSprite: NSLocalizedString("泡泡精灵", comment: "")
+        case .warmCreamCat: NSLocalizedString("小狐狸", comment: "")
+        case .mutedVioletSprite: NSLocalizedString("小精灵", comment: "")
         case .chubbyAstronaut: NSLocalizedString("宇航员", comment: "")
         }
     }
@@ -32,9 +32,9 @@ enum AgentAvatar: String, CaseIterable, Codable, Identifiable, Sendable {
     fileprivate var portraitFraming: (scale: CGFloat, offsetY: CGFloat) {
         switch self {
         case .moonstoneBear: (1.74, 0.47)
-        case .warmCreamCat: (1.62, 0.425)
-        case .mutedVioletSprite: (1.46, 0.335)
-        case .chubbyAstronaut: (1.77, 0.43)
+        case .warmCreamCat: (1.80, 0.44)
+        case .mutedVioletSprite: (1.31, 0.18)
+        case .chubbyAstronaut: (1.54, 0.285)
         }
     }
 }
