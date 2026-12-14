@@ -9,7 +9,11 @@ import Theme
 enum AgentAvatarRegression {
     static func main() async throws {
         NSApplication.shared.setActivationPolicy(.prohibited)
-        let selection = AgentAvatarSelection(rawValue: "moonstoneBear", custom: nil)
+        let selection = AgentAvatarSelection(rawValue: SettingsPreferences().agentAvatar, custom: nil)
+        precondition(selection.preset == .chubbyAstronaut)
+        precondition(AgentAvatarSelection(rawValue: "unknown", custom: nil) == selection)
+        let legacyPreferences = try JSONDecoder().decode(SettingsPreferences.self, from: Data("{}".utf8))
+        precondition(legacyPreferences.agentAvatar == selection.rawValue)
         try checkCrop()
         for preset in AgentAvatar.allCases {
             let artwork = NSImage(named: preset.assetName)!
@@ -300,7 +304,8 @@ enum AgentAvatarRegression {
         let library = model.avatarLibrary
         let first = legacy.custom!
         let second = try AgentAvatarImage(importing: png(256, 256))
-        let fallback = AgentAvatarSelection(rawValue: "moonstoneBear", custom: nil)
+        let fallback = model.agentAvatar
+        precondition(fallback.preset == .chubbyAstronaut && fallback.custom == nil)
         precondition(library === app.avatarLibrary)
         precondition(AgentAvatarPicker.Context.chat.removalTarget(for: legacy) == nil)
         precondition(AgentAvatarPicker.Context.settings.removalTarget(for: legacy) == first)
@@ -341,12 +346,12 @@ enum AgentAvatarRegression {
 
         // Neither the current nor the pending preset may bring the deleted portrait back.
         model.agentAvatar.select(.warmCreamCat)
-        draft.pending = .init(rawValue: "chubbyAstronaut", custom: second)
+        draft.pending = .init(rawValue: "moonstoneBear", custom: second)
         try draft.remove(second, selection: selection, library: library)
         precondition(model.agentAvatar.preset == .warmCreamCat && model.agentAvatar.custom == nil)
         try draft.confirm(selection: selection, library: library, close: {})
         let saved = AgentModel(app: try AppModel(root: root))
-        precondition(saved.agentAvatar.preset == .chubbyAstronaut && saved.agentAvatar.custom == nil)
+        precondition(saved.agentAvatar.preset == .moonstoneBear && saved.agentAvatar.custom == nil)
         precondition(saved.avatarLibrary.ids(including: saved.agentAvatar.custom).isEmpty)
         precondition(saved.avatarLibrary.image(id: second.id) == nil)
     }

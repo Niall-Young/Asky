@@ -176,7 +176,7 @@ final class AgentAvatarLibrary {
            preferences.customAgentAvatar?.id == image.id {
             preferences.customAgentAvatar = nil
             if preferences.agentAvatar == AgentAvatarSelection.customID {
-                preferences.agentAvatar = AgentAvatar.moonstoneBear.rawValue
+                preferences.agentAvatar = AgentAvatar.defaultPreset.rawValue
             }
             updates.append((SettingsPreferences.key, String(decoding: try encoder.encode(preferences), as: UTF8.self)))
         }

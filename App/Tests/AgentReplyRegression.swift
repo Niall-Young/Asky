@@ -6328,13 +6328,13 @@ enum AgentReplyRegression {
         if CommandLine.arguments.contains("--brand-preview") {
             let legacy = try JSONDecoder().decode(SettingsPreferences.self, from: Data(#"{"agentAvatarColor":"yellow","showDockIcon":true}"#.utf8))
             precondition(legacy.brandColor == BrandColor.purple.rawValue && legacy.showDockIcon, "Brand color must default to purple")
-            precondition(legacy.agentAvatar == AgentAvatar.moonstoneBear.rawValue, "Agent avatar must default to moonstoneBear")
+            precondition(legacy.agentAvatar == AgentAvatar.chubbyAstronaut.rawValue, "Agent avatar must default to the astronaut")
             let model = AgentModel(app: app)
             precondition(model.brandColor == .purple && BrandTheme.shared.color == .purple)
-            precondition(model.agentAvatar.preset == .moonstoneBear)
+            precondition(model.agentAvatar.preset == .chubbyAstronaut)
             model.agentAvatar.select(.mutedVioletSprite)
             precondition(app.preferences.agentAvatar == AgentAvatar.mutedVioletSprite.rawValue)
-            model.agentAvatar.select(.moonstoneBear)
+            model.agentAvatar.select(.defaultPreset)
             app.preferences.brandColor = "pink"
             precondition(model.brandColor == .pink && BrandTheme.shared.color == .pink)
             model.brandColor = .orange

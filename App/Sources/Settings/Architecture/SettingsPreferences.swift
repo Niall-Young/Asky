@@ -15,7 +15,7 @@ struct SettingsPreferences: Codable, Equatable, Sendable {
     var defaultTimeZoneIdentifier = TimeZonePresentation.defaultIdentifier
     var useNumberGroupingSeparator = false
     var brandColor = BrandColor.purple.rawValue
-    var agentAvatar = AgentAvatar.moonstoneBear.rawValue
+    var agentAvatar = AgentAvatar.defaultPreset.rawValue
     var customAgentAvatar: AgentAvatarImage?
     var appearance = "system"
     var showMenuBarIcon = true

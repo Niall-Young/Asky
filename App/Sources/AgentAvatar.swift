@@ -8,6 +8,8 @@ enum AgentAvatar: String, CaseIterable, Codable, Identifiable, Sendable {
     case mutedVioletSprite
     case chubbyAstronaut
 
+    static let defaultPreset: AgentAvatar = .chubbyAstronaut
+
     var id: String { rawValue }
 
     var assetName: String {
@@ -47,7 +49,7 @@ struct AgentAvatarSelection: Equatable, Sendable {
 
     init(rawValue: String, custom: AgentAvatarImage?) {
         self.custom = custom
-        preset = rawValue == Self.customID && custom != nil ? nil : AgentAvatar(rawValue: rawValue) ?? .moonstoneBear
+        preset = rawValue == Self.customID && custom != nil ? nil : AgentAvatar(rawValue: rawValue) ?? .defaultPreset
     }
 
     var rawValue: String { preset?.rawValue ?? Self.customID }
@@ -60,7 +62,7 @@ struct AgentAvatarSelection: Equatable, Sendable {
     private var artwork: Image {
         if let preset { return Image(preset.assetName) }
         if let custom { return Image(decorative: custom.image, scale: 1) }
-        return Image(AgentAvatar.moonstoneBear.assetName)
+        return Image(AgentAvatar.defaultPreset.assetName)
     }
 
     var fittedArtwork: some View {
