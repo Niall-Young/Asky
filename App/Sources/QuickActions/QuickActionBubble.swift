@@ -110,9 +110,9 @@ struct QuickActionBubble: View {
             if keyboard.actions.contains(.quickCopy) {
                 HStack(spacing: 8) {
                     Spacer(minLength: 0)
-                    button(.quickCopy, prominent: !keyboard.actions.contains(.quickInsert))
+                    button(.quickCopy)
                     if keyboard.actions.contains(.quickInsert) {
-                        button(.quickInsert, prominent: true)
+                        button(.quickInsert)
                     }
                 }
                 .padding(.top, 3)
@@ -147,7 +147,7 @@ struct QuickActionBubble: View {
         .help("\(label)  \(shortcut)")
     }
 
-    private func button(_ command: LocalShortcutAction, prominent: Bool = false) -> some View {
+    private func button(_ command: LocalShortcutAction) -> some View {
         let label = L10n.text(command.title)
         let shortcut = keyboard.preferences.shortcut(command).label
         return Button { runner.perform(command) } label: {
@@ -156,7 +156,6 @@ struct QuickActionBubble: View {
                 Text(verbatim: shortcut).font(.system(size: 11, weight: .medium)).opacity(0.8)
             }
             .padding(.horizontal, 12).frame(height: 32)
-            .background(ThemeColor.kText.opacity(prominent ? 0.15 : 0.065), in: Capsule())
             .nativeGlassBackground(in: Capsule(), clear: true)
             .contentShape(Capsule())
         }
