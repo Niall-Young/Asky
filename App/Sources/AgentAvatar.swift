@@ -22,9 +22,19 @@ enum AgentAvatar: String, CaseIterable, Codable, Identifiable, Sendable {
     var title: String {
         switch self {
         case .moonstoneBear: NSLocalizedString("月光小熊", comment: "")
-        case .warmCreamCat: NSLocalizedString("奶油小猫", comment: "")
-        case .mutedVioletSprite: NSLocalizedString("雾紫精灵", comment: "")
+        case .warmCreamCat: NSLocalizedString("小橘猫", comment: "")
+        case .mutedVioletSprite: NSLocalizedString("泡泡精灵", comment: "")
         case .chubbyAstronaut: NSLocalizedString("宇航员", comment: "")
+        }
+    }
+
+    /// Fractions of the circle diameter, tuned for each silhouette's ears, crest or helmet.
+    fileprivate var portraitFraming: (scale: CGFloat, offsetY: CGFloat) {
+        switch self {
+        case .moonstoneBear: (1.74, 0.47)
+        case .warmCreamCat: (1.62, 0.425)
+        case .mutedVioletSprite: (1.46, 0.335)
+        case .chubbyAstronaut: (1.77, 0.43)
         }
     }
 }
@@ -83,15 +93,11 @@ struct AgentAvatarPortrait: View {
             .fill(SolidWindowPalette.agentAvatarBackdrop(colorScheme))
             .frame(width: size, height: size)
             .overlay {
-                Circle().fill(BrandTheme.shared.color.color(for: colorScheme)
-                    .opacity(colorScheme == .dark ? 0.24 : 0.38))
-            }
-            .overlay {
-                if avatar.preset != nil {
-                    let side = size * 1.22
+                if let framing = avatar.preset?.portraitFraming {
+                    let side = size * framing.scale
                     avatar.fittedArtwork
                         .frame(width: side, height: side)
-                        .offset(y: size * 0.135)
+                        .offset(y: size * framing.offsetY)
                 } else {
                     avatar.fittedArtwork.padding(size * 0.03)
                 }

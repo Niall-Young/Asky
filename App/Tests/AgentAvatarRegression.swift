@@ -17,7 +17,10 @@ enum AgentAvatarRegression {
         precondition(selection.preset == .warmCreamCat)
         selection.step(-1)
         for preset in AgentAvatar.allCases {
-            precondition(NSImage(named: preset.assetName) != nil)
+            let artwork = NSImage(named: preset.assetName)!
+            let bitmap = NSBitmapImageRep(data: artwork.tiffRepresentation!)!
+            precondition(bitmap.pixelsWide == 512 && bitmap.pixelsHigh == 512)
+            _ = try AgentAvatarImage(importing: bitmap.representation(using: .png, properties: [:])!)
             checkFit(AgentAvatarSelection(rawValue: preset.rawValue, custom: nil), width: 80, height: 80)
         }
         checkPortraitFraming()
@@ -105,20 +108,29 @@ enum AgentAvatarRegression {
 
     private static func checkPortraitFraming() {
         for scheme in [ColorScheme.light, .dark] {
-            var background: NSColor?
+            // Render the reference through the same color pipeline as the portrait.
+            let level = scheme == .dark ? 28.0 / 255 : 1
+            let reference = Color(.sRGB, red: level, green: level, blue: level).frame(width: 2, height: 2)
+            let expected = NSBitmapImageRep(cgImage: ImageRenderer(content: reference).cgImage!).colorAt(x: 0, y: 0)!
             for preset in AgentAvatar.allCases {
                 let selection = AgentAvatarSelection(rawValue: preset.rawValue, custom: nil)
-                let portrait = AgentAvatarPortrait(avatar: selection, size: 100)
-                    .environment(\.colorScheme, scheme)
-                let bitmap = NSBitmapImageRep(cgImage: ImageRenderer(content: portrait).cgImage!)
-                // Leave headroom above the face and let the torso run through the lower crop.
-                let top = bitmap.colorAt(x: 50, y: 6)!
-                precondition(background == nil || top == background, "Avatar backgrounds must match")
-                background = top
-                for x in [8, 92] {
-                    precondition(bitmap.colorAt(x: x, y: 50) == top, "Expected side margin for \(preset) at x = \(x)")
+                for size in [40, AgentLayout.avatarDiameter, 100, 144] {
+                    let portrait = AgentAvatarPortrait(avatar: selection, size: size)
+                        .environment(\.colorScheme, scheme)
+                    let renderer = ImageRenderer(content: portrait)
+                    renderer.scale = size == 100 ? 1 : 2
+                    let bitmap = NSBitmapImageRep(cgImage: renderer.cgImage!)
+                    func pixel(_ x: Int, _ y: Int) -> NSColor {
+                        bitmap.colorAt(x: x * bitmap.pixelsWide / 100, y: y * bitmap.pixelsHigh / 100)!
+                    }
+                    // Sample the rendered circle so a brand tint over the palette also fails.
+                    let top = pixel(50, 6)
+                    precondition(top == expected, "Unexpected \(scheme) backdrop for \(preset) at \(size) pt: \(top)")
+                    for x in [8, 92] {
+                        precondition(pixel(x, 50) == top, "Expected side margin for \(preset) at \(size) pt, x = \(x)")
+                    }
+                    precondition(pixel(50, 94) != top, "Expected a bust crop for \(preset) at \(size) pt")
                 }
-                precondition(bitmap.colorAt(x: 50, y: 94) != top, "Expected a bust crop for \(preset)")
             }
         }
     }
