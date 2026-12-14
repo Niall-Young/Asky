@@ -2,9 +2,10 @@ import SwiftUI
 
 /// The preview circle and exported crop share a top-left origin in the oriented PNG's pixel space.
 struct AgentAvatarCrop {
+    static let minimumZoom: CGFloat = 0.25
     let width: CGFloat
     let height: CGFloat
-    var zoom: CGFloat = 1
+    private(set) var zoom: CGFloat = 1
     var center: CGPoint
 
     init(image: CGImage) {
@@ -14,16 +15,28 @@ struct AgentAvatarCrop {
     }
 
     var maximumZoom: CGFloat { min(8, min(width, height) / 32) }
+    var percentage: String { "\(Int((zoom * 100).rounded()))%" }
+
     var rect: CGRect {
         let side = (min(width, height) / zoom).rounded()
-        let x = min(max(0, (center.x - side / 2).rounded()), width - side)
-        let y = min(max(0, (center.y - side / 2).rounded()), height - side)
-        return CGRect(x: x, y: y, width: side, height: side)
+        // On each axis, keep the smaller of the image and crop inside the larger one.
+        func origin(_ midpoint: CGFloat, _ length: CGFloat) -> CGFloat {
+            let limit = length - side
+            return min(max(0, limit), max(min(0, limit), (midpoint - side / 2).rounded()))
+        }
+        return CGRect(x: origin(center.x, width), y: origin(center.y, height), width: side, height: side)
     }
 
     mutating func setZoom(_ factor: CGFloat) {
-        zoom = min(max(1, factor), maximumZoom)
+        zoom = min(max(Self.minimumZoom, factor), maximumZoom)
         center = CGPoint(x: rect.midX, y: rect.midY)
+    }
+
+    mutating func setPercentage(_ input: String) {
+        let text = input.trimmingCharacters(in: .whitespacesAndNewlines)
+        let digits = text.hasSuffix("%") ? text.dropLast() : text[...]
+        guard digits.allSatisfy(\.isNumber), let value = Int(digits) else { return }
+        setZoom(CGFloat(value) / 100)
     }
 
     func dragged(_ translation: CGSize, in viewport: CGFloat) -> Self {
@@ -41,6 +54,8 @@ struct AgentAvatarCropper: View {
     @State private var crop: AgentAvatarCrop
     @State private var dragStart: AgentAvatarCrop?
     @State private var initialZoom: CGFloat?
+    @State private var zoomInput: String?
+    @FocusState private var editingZoom: Bool
     @Environment(\.colorScheme) private var scheme
     static let diameter: CGFloat = 248
 
@@ -57,37 +72,73 @@ struct AgentAvatarCropper: View {
                 .padding(.trailing, 36)
                 .frame(maxWidth: .infinity, alignment: .leading)
             viewport
-            HStack(spacing: 10) {
-                Button { crop.setZoom(crop.zoom / 1.25) } label: {
-                    Image(mingCute: "minus.magnifyingglass", size: 17)
-                        .frame(width: 26, height: 26)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.pressless)
-                .accessibilityLabel(NSLocalizedString("缩小", comment: ""))
-                Slider(value: Binding(get: { crop.zoom }, set: { crop.setZoom($0) }),
-                       in: 1...crop.maximumZoom)
-                    .accessibilityLabel(NSLocalizedString("缩放图片", comment: ""))
-                Button { crop.setZoom(crop.zoom * 1.25) } label: {
-                    Image(mingCute: "plus.magnifyingglass", size: 17)
-                        .frame(width: 26, height: 26)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.pressless)
-                .accessibilityLabel(NSLocalizedString("放大", comment: ""))
-            }
-            .tint(SolidWindowPalette.actionFill(scheme))
-            Button { save(crop.rect) } label: {
+            zoomControls
+            Button {
+                finishEditingZoom()
+                save(crop.rect)
+            } label: {
                 Text(NSLocalizedString("完成", comment: "")).frame(maxWidth: .infinity)
             }
             .font(.system(size: 14, weight: .semibold))
             .buttonStyle(SolidActionButtonStyle(prominent: true, minHeight: AppDialogLayout.buttonHeight))
-            .keyboardShortcut(.defaultAction)
+            .keyboardShortcut(editingZoom ? nil : .defaultAction)
             .accessibilityIdentifier("agent-avatar-crop-save")
         }
         .padding(.horizontal, AppDialogLayout.horizontalPadding)
         .padding(.top, AppDialogLayout.topPadding)
         .padding(.bottom, AppDialogLayout.bottomPadding)
+    }
+
+    private var zoomControls: some View {
+        HStack(spacing: 2) {
+            zoomButton(increase: false)
+            TextField(NSLocalizedString("缩放图片", comment: ""), text: Binding(
+                get: { zoomInput ?? crop.percentage }, set: { zoomInput = $0 }
+            ))
+            .labelsHidden()
+            .textFieldStyle(.plain)
+            .font(.system(size: 12, weight: .medium, design: .rounded))
+            .monospacedDigit()
+            .multilineTextAlignment(.center)
+            .frame(width: 48, height: 26)
+            .background(ActionArrowCursor(cursor: .iBeam))
+            .focused($editingZoom)
+            .onSubmit(finishEditingZoom)
+            .onChange(of: editingZoom) { _, focused in
+                if !focused { finishEditingZoom() }
+            }
+            .accessibilityIdentifier("agent-avatar-crop-percentage")
+            zoomButton(increase: true)
+        }
+        .padding(3)
+        .background(SolidWindowPalette.cardBackground(scheme), in: RoundedRectangle(cornerRadius: 10))
+    }
+
+    private func finishEditingZoom() {
+        if let zoomInput { crop.setPercentage(zoomInput) }
+        zoomInput = nil
+        editingZoom = false
+    }
+
+    private func zoomButton(increase: Bool) -> some View {
+        let disabled = increase ? crop.zoom >= crop.maximumZoom : crop.zoom <= AgentAvatarCrop.minimumZoom
+        let title = increase ? NSLocalizedString("放大", comment: "") : NSLocalizedString("缩小", comment: "")
+        return Button {
+            finishEditingZoom()
+            crop.setZoom(increase ? crop.zoom * 1.25 : crop.zoom / 1.25)
+        } label: {
+            Image(systemName: increase ? "plus" : "minus")
+                .font(.system(size: 12, weight: .semibold))
+                .frame(width: 26, height: 26)
+                .contentShape(Rectangle())
+                .glassHoverFeedback(in: RoundedRectangle(cornerRadius: 7))
+        }
+        .buttonStyle(.pressless)
+        .focusable(false)
+        .disabled(disabled && zoomInput == nil)
+        .opacity(disabled && zoomInput == nil ? 0.4 : 1)
+        .accessibilityLabel(title)
+        .accessibilityIdentifier(increase ? "agent-avatar-crop-zoom-in" : "agent-avatar-crop-zoom-out")
     }
 
     private var viewport: some View {
@@ -119,6 +170,7 @@ struct AgentAvatarCropper: View {
             .background(ActionArrowCursor(cursor: dragStart == nil ? .openHand : .closedHand))
             .gesture(DragGesture(minimumDistance: 0)
                 .onChanged { value in
+                    if dragStart == nil { finishEditingZoom() }
                     let start = dragStart ?? crop
                     dragStart = start
                     crop = start.dragged(value.translation, in: Self.diameter)
@@ -126,6 +178,7 @@ struct AgentAvatarCropper: View {
                 .onEnded { _ in dragStart = nil })
             .simultaneousGesture(MagnifyGesture()
                 .onChanged { value in
+                    if initialZoom == nil { finishEditingZoom() }
                     let start = initialZoom ?? crop.zoom
                     initialZoom = start
                     crop.setZoom(start * value.magnification)

@@ -195,6 +195,25 @@ enum AgentAvatarRegression {
         }
         try png(512, 512).write(to: file)
         let source = try AgentAvatarImage.source(at: file)
+        var zoomedOut = AgentAvatarCrop(image: source)
+        zoomedOut.setPercentage("80%")
+        precondition(zoomedOut.percentage == "80%" && zoomedOut.rect == CGRect(x: -64, y: -64, width: 640, height: 640))
+        let padded = try AgentAvatarImage(cropping: source, to: zoomedOut.rect)
+        let decoded = try JSONDecoder().decode(AgentAvatarImage.self, from: JSONEncoder().encode(padded))
+        let bitmap = NSBitmapImageRep(cgImage: decoded.image)
+        precondition(bitmap.pixelsWide == 512 && bitmap.pixelsHigh == 512)
+        for point in [(32, 256), (480, 256), (256, 32), (256, 480)] {
+            precondition(bitmap.colorAt(x: point.0, y: point.1)!.alphaComponent == 0)
+        }
+        precondition(bitmap.colorAt(x: 64, y: 256)!.alphaComponent == 1)
+        for invalid in ["", "%", "-10", "75%%", "abc"] { zoomedOut.setPercentage(invalid) }
+        precondition(zoomedOut.percentage == "80%")
+        zoomedOut.setPercentage("1")
+        precondition(zoomedOut.zoom == AgentAvatarCrop.minimumZoom)
+        zoomedOut.setPercentage("999")
+        precondition(zoomedOut.zoom == zoomedOut.maximumZoom)
+        zoomedOut.setPercentage("100")
+        precondition(zoomedOut.rect == AgentAvatarCrop(image: source).rect)
         do {
             _ = try AgentAvatarImage(cropping: source, to: CGRect(x: 0, y: 0, width: 32, height: 32))
             preconditionFailure("An empty crop cannot be saved")
@@ -214,6 +233,15 @@ enum AgentAvatarRegression {
         canvas.fill(CGRect(x: 8, y: 8, width: 112, height: 112))
         let tall = canvas.makeImage()!
         let diameter = AgentAvatarCropper.diameter
+        var small = AgentAvatarCrop(image: tall)
+        small.setPercentage("25")
+        small = small.dragged(CGSize(width: diameter, height: diameter), in: diameter)
+        precondition(small.rect == CGRect(x: -384, y: -256, width: 512, height: 512))
+        let shifted = try AgentAvatarImage(cropping: tall, to: small.rect)
+        let pixels = NSBitmapImageRep(cgImage: shifted.image)
+        precondition(pixels.colorAt(x: 400, y: 192)!.alphaComponent == 0)
+        precondition(pixels.colorAt(x: 400, y: 320)!.usingColorSpace(.sRGB)!.redComponent > 0.9)
+        precondition(pixels.colorAt(x: 400, y: 400)!.usingColorSpace(.sRGB)!.blueComponent > 0.9)
         for down in [true, false] {
             let drag = CGSize(width: 0, height: down ? diameter / 2 : -diameter / 2)
             let region = AgentAvatarCrop(image: tall).dragged(drag, in: diameter)
@@ -333,6 +361,21 @@ enum AgentAvatarRegression {
         let center = NSPoint(x: window.frame.width / 2, y: window.frame.height / 2)
         precondition(ActionArrowCursor.CursorView.cursor(at: center, in: window) == .openHand)
         precondition(ActionArrowCursor.CursorView.cursor(at: CGPoint(x: center.x, y: center.y + 195), in: window) == .arrow)
+        func editableField(in view: NSView) -> NSTextField? {
+            if let field = view as? NSTextField, field.isEditable { return field }
+            return view.subviews.lazy.compactMap { editableField(in: $0) }.first
+        }
+        guard let field = editableField(in: cropHost) else { fatalError("Missing zoom input") }
+        precondition(field.stringValue == "100%" && !window.isVisible)
+        precondition(window.makeFirstResponder(field))
+        try await Task.sleep(for: .milliseconds(100))
+        let editor = field.currentEditor() as! NSTextView
+        editor.selectAll(nil)
+        editor.insertText("80", replacementRange: editor.selectedRange())
+        try await Task.sleep(for: .milliseconds(100))
+        window.makeFirstResponder(nil)
+        try await Task.sleep(for: .milliseconds(150))
+        precondition(field.stringValue == "80%" && !window.isVisible, "Zoom input did not commit: " + field.stringValue)
         if CommandLine.arguments.contains("--snapshots") {
             for (scheme, name) in [(NSAppearance.Name.aqua, "light"), (.darkAqua, "dark")] {
                 window.appearance = NSAppearance(named: scheme)

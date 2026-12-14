@@ -41,9 +41,10 @@ struct AgentAvatarImage: Codable, Equatable, Sendable {
     }
 
     init(cropping source: CGImage, to rect: CGRect) throws {
-        guard rect.width == rect.height, rect.width >= 32,
-              let crop = source.cropping(to: rect), crop.width == crop.height else { throw ImportError.dimensions }
-        let side = min(crop.width, Self.thumbnailSize)
+        guard rect.width == rect.height, rect.width.isFinite, rect.width >= 32 else { throw ImportError.dimensions }
+        let visible = rect.intersection(CGRect(x: 0, y: 0, width: source.width, height: source.height))
+        guard !visible.isEmpty, let crop = source.cropping(to: visible) else { throw ImportError.emptyCrop }
+        let side = Int(min(rect.width, CGFloat(Self.thumbnailSize)))
         guard let context = CGContext(data: nil, width: side, height: side, bitsPerComponent: 8,
                                       bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!,
                                       bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
@@ -52,7 +53,11 @@ struct AgentAvatarImage: Codable, Equatable, Sendable {
         let bounds = CGRect(x: 0, y: 0, width: side, height: side)
         context.addEllipse(in: bounds)
         context.clip()
-        context.draw(crop, in: bounds)
+        // Preserve transparent margins. The crop uses top-left coordinates, Quartz uses bottom-left.
+        let scale = bounds.width / rect.width
+        context.draw(crop, in: CGRect(x: (visible.minX - rect.minX) * scale,
+                                      y: (rect.maxY - visible.maxY) * scale,
+                                      width: visible.width * scale, height: visible.height * scale))
         guard let image = context.makeImage(), Self.hasSubject(image, requireBackground: false)
         else { throw ImportError.emptyCrop }
         try self.init(thumbnail: image)
