@@ -298,10 +298,10 @@ enum AgentLayout {
     static let radius: CGFloat = 36
     static let headerControlSize: CGFloat = 36
     static let headerControlInset: CGFloat = radius - headerControlSize / 2
-    static let avatarDiameter: CGFloat = 52
-    static let avatarTopInset: CGFloat = 12
-    static let avatarTagHeight: CGFloat = 22
-    static let avatarTagOverlap: CGFloat = 9
+    static let avatarDiameter: CGFloat = 56
+    static let avatarTopInset: CGFloat = 10
+    static let avatarTagHeight: CGFloat = 20
+    static let avatarTagOverlap: CGFloat = 3
     static let message = TextStyle(size: 14, weight: 400, mode: .default)
     static let headerHeight: CGFloat = 86
     static let toastTopInset: CGFloat = headerHeight + 4

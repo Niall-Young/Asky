@@ -64,10 +64,14 @@ struct AgentAvatarSelection: Equatable, Sendable {
         if preset == nil { preset = .moonstoneBear }
     }
 
-    var artwork: Image {
+    private var artwork: Image {
         if let preset { return Image(preset.assetName) }
         if let custom { return Image(decorative: custom.image, scale: 1) }
         return Image(AgentAvatar.moonstoneBear.assetName)
+    }
+
+    var fittedArtwork: some View {
+        artwork.resizable().interpolation(.high).scaledToFit()
     }
 
     func backdropColor(for scheme: ColorScheme) -> Color {
@@ -75,8 +79,7 @@ struct AgentAvatarSelection: Equatable, Sendable {
     }
 }
 
-/// Circular upper-body bust container for a transparent-background `AgentAvatar` artwork
-/// resting over a solid color circle fill.
+/// Keep the entire preset silhouette inside the circle, clear of the overlapping name tag.
 struct AgentAvatarPortrait: View {
     let avatar: AgentAvatarSelection
     let size: CGFloat
@@ -84,25 +87,20 @@ struct AgentAvatarPortrait: View {
     @Environment(\.colorSchemeContrast) private var contrast
 
     var body: some View {
-        let artworkSize = size * (avatar.preset == nil ? 0.94 : 1.18)
-        ZStack {
-            Circle()
-                .fill(avatar.backdropColor(for: colorScheme))
-            avatar.artwork
-                .resizable()
-                .interpolation(.high)
-                .scaledToFit()
-                .frame(width: artworkSize, height: artworkSize)
-                .offset(y: avatar.preset == nil ? 0 : size * 0.14)
-        }
-        .frame(width: size, height: size)
-        .clipShape(Circle())
-        .overlay {
-            Circle()
-                .strokeBorder(
-                    SolidWindowPalette.agentAvatarBorder(colorScheme, contrast: contrast),
-                    lineWidth: contrast == .increased ? 1 : 0.75
-                )
-        }
+        Circle()
+            .fill(avatar.backdropColor(for: colorScheme))
+            .frame(width: size, height: size)
+            .overlay {
+                avatar.fittedArtwork
+                    .padding(size * (avatar.preset == nil ? 0.03 : 0.04))
+            }
+            .clipShape(Circle())
+            .overlay {
+                Circle()
+                    .strokeBorder(
+                        SolidWindowPalette.agentAvatarBorder(colorScheme, contrast: contrast),
+                        lineWidth: contrast == .increased ? 1 : 0.75
+                    )
+            }
     }
 }

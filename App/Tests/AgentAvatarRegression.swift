@@ -14,7 +14,10 @@ enum AgentAvatarRegression {
         precondition(selection.preset == .chubbyAstronaut)
         selection.step(1)
         precondition(selection.preset == .moonstoneBear)
-        for preset in AgentAvatar.allCases { precondition(NSImage(named: preset.assetName) != nil) }
+        for preset in AgentAvatar.allCases {
+            precondition(NSImage(named: preset.assetName) != nil)
+            checkFit(AgentAvatarSelection(rawValue: preset.rawValue, custom: nil), width: 80, height: 80)
+        }
 
         let image = try AgentAvatarImage(importing: png(2048, 128))
         precondition(image.image.width == 512 && image.image.height == 32)
@@ -38,10 +41,12 @@ enum AgentAvatarRegression {
         precondition(selection.preset == nil)
         selection.selectCustom(image)
         precondition(selection.count == 5 && selection.custom == image)
+        checkFit(selection, width: 128, height: 8)
         selection.removeCustom()
         precondition(selection == original)
 
         if CommandLine.arguments.contains("--snapshots") {
+            try renderPortraits()
             selection.step(-1)
             try render(selection, scheme: .light, name: "light")
             selection.step(-1)
@@ -50,6 +55,37 @@ enum AgentAvatarRegression {
             try render(selection, scheme: .light, name: "custom")
         }
         print("Agent avatar regression passed")
+    }
+
+    private static func checkFit(_ selection: AgentAvatarSelection, width: Int, height: Int) {
+        let renderer = ImageRenderer(content: selection.fittedArtwork)
+        renderer.proposedSize = ProposedViewSize(width: 128, height: 80)
+        let result = renderer.cgImage
+        precondition(result?.width == width && result?.height == height, "Distorted avatar: \(selection.rawValue)")
+    }
+
+    private static func renderPortraits() throws {
+        let portraits = VStack(spacing: 0) {
+            ForEach([ColorScheme.light, .dark], id: \.self) { scheme in
+                HStack(spacing: 24) {
+                    ForEach(AgentAvatar.allCases) { preset in
+                        let selection = AgentAvatarSelection(rawValue: preset.rawValue, custom: nil)
+                        VStack(spacing: 16) {
+                            AgentAvatarPortrait(avatar: selection, size: AgentLayout.avatarDiameter)
+                            AgentAvatarPortrait(avatar: selection, size: 42)
+                        }
+                    }
+                }
+                .padding(24)
+                .background(SolidWindowPalette.windowBackground(scheme))
+                .environment(\.colorScheme, scheme)
+            }
+        }
+        let renderer = ImageRenderer(content: portraits)
+        renderer.scale = 3
+        let bitmap = NSBitmapImageRep(cgImage: renderer.cgImage!)
+        try bitmap.representation(using: .png, properties: [:])!
+            .write(to: URL(fileURLWithPath: "build/agent-avatar-portraits.png"))
     }
 
     private static func checkCarousel(_ initial: AgentAvatarSelection) {

@@ -130,8 +130,8 @@ struct AgentAvatarPicker: View {
                                      base.opacity(reduceTransparency ? 1 : 0.68),
                                      base.opacity(reduceTransparency ? 1 : 0.9)],
                            startPoint: .top, endPoint: .bottom)
-            RadialGradient(colors: [tint.opacity(0.56), tint.opacity(0)], center: UnitPoint(x: 0.5, y: 0.3),
-                           startRadius: 20, endRadius: 480)
+            RadialGradient(colors: [tint.opacity(scheme == .light ? 0.72 : 0.56), tint.opacity(0)],
+                           center: UnitPoint(x: 0.5, y: 0.23), startRadius: 92, endRadius: 480)
         }
         .animation(reduceMotion ? nil : .easeInOut(duration: 0.28), value: draft.rawValue)
     }
