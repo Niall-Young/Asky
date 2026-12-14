@@ -417,6 +417,10 @@ enum AgentAvatarRegression {
         try await Task.sleep(for: .milliseconds(100))
         let editor = field.currentEditor() as! NSTextView
         editor.selectAll(nil)
+        editor.deleteBackward(nil)
+        try await Task.sleep(for: .milliseconds(100))
+        precondition(editor.string.isEmpty && (field.placeholderString ?? "").isEmpty
+                     && (field.placeholderAttributedString?.string ?? "").isEmpty, "Cleared zoom input must stay blank")
         editor.insertText("80", replacementRange: editor.selectedRange())
         try await Task.sleep(for: .milliseconds(100))
         window.makeFirstResponder(nil)

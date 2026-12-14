@@ -92,7 +92,7 @@ struct AgentAvatarCropper: View {
     private var zoomControls: some View {
         HStack(spacing: 2) {
             zoomButton(increase: false)
-            TextField(NSLocalizedString("缩放图片", comment: ""), text: Binding(
+            TextField("", text: Binding(
                 get: { zoomInput ?? crop.percentage }, set: { zoomInput = $0 }
             ))
             .labelsHidden()
@@ -107,6 +107,7 @@ struct AgentAvatarCropper: View {
             .onChange(of: editingZoom) { _, focused in
                 if !focused { finishEditingZoom() }
             }
+            .accessibilityLabel(NSLocalizedString("缩放图片", comment: ""))
             .accessibilityIdentifier("agent-avatar-crop-percentage")
             zoomButton(increase: true)
         }
