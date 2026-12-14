@@ -264,35 +264,55 @@ enum AgentAvatarRegression {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
         let app = try AppModel(root: root)
-        for query in ["头像", "avatar"] {
+        for query in ["头像", "avatar", "添加伙伴", NSLocalizedString("添加伙伴", comment: "")] {
             precondition(SettingsSearchIndex.search(query, app: app).contains {
                 $0.destination == .tab(.agent, highlightID: "agent-avatar")
             })
         }
-        for preset in AgentAvatarPicker.lineup.prefix(2) {
+        func addUpload(_ index: Int) throws {
+            let preset = AgentAvatarPicker.lineup[index % 4]
             let bitmap = NSBitmapImageRep(data: NSImage(named: preset.assetName)!.tiffRepresentation!)!
-            let item = try AgentAvatarImage(cropping: bitmap.cgImage!, to: CGRect(x: 76, y: 0, width: 360, height: 360))
+            let side = 360 + (index / 4) * 40
+            let rect = CGRect(x: (512 - side) / 2, y: 0, width: side, height: side)
+            let item = try AgentAvatarImage(cropping: bitmap.cgImage!, to: rect)
             _ = try app.avatarLibrary.add(item, preserving: nil)
             app.agentAvatar = .init(rawValue: AgentAvatarSelection.customID, custom: item)
         }
-        let window = SettingsEditingWindow(contentRect: CGRect(x: 0, y: 0, width: 740, height: 640),
-                                           styleMask: .borderless, backing: .buffered, defer: true)
-        let row = AgentAvatarSettingsRow(app: app, showingPicker: true)
-        let host = NSHostingView(rootView: row)
-        host.sizingOptions = []
-        window.contentView = host
-        host.layoutSubtreeIfNeeded()
-        try await Task.sleep(for: .milliseconds(350))
-        let overlay = host.subviews.compactMap { $0 as? SettingsDialogOverlay }.first!
-        let card = overlay.card
-        precondition(!window.isVisible && card.frame.width == AgentAvatarPicker.width)
-        precondition(overlay.bounds.contains(card.frame))
-        if CommandLine.arguments.contains("--snapshots") {
-            let bitmap = card.bitmapImageRepForCachingDisplay(in: card.bounds)!
-            card.cacheDisplay(in: card.bounds, to: bitmap)
-            try bitmap.representation(using: .png, properties: [:])!
-                .write(to: URL(fileURLWithPath: "build/agent-avatar-settings.png"))
+
+        func renderPicker(_ context: AgentAvatarPicker.Context, name: String) async throws -> CGFloat {
+            let window = SettingsEditingWindow(contentRect: CGRect(x: 0, y: 0, width: 740, height: 640),
+                                               styleMask: .borderless, backing: .buffered, defer: true)
+            let row = AgentAvatarSettingsRow(app: app, picker: context)
+            let host = NSHostingView(rootView: row)
+            host.sizingOptions = []
+            window.contentView = host
+            host.layoutSubtreeIfNeeded()
+            try await Task.sleep(for: .milliseconds(350))
+            let overlay = host.subviews.compactMap { $0 as? SettingsDialogOverlay }.first!
+            let card = overlay.card
+            precondition(!window.isVisible && card.frame.width == AgentAvatarPicker.width)
+            precondition(overlay.bounds.contains(card.frame))
+            if CommandLine.arguments.contains("--snapshots") {
+                let bitmap = card.bitmapImageRepForCachingDisplay(in: card.bounds)!
+                card.cacheDisplay(in: card.bounds, to: bitmap)
+                try bitmap.representation(using: .png, properties: [:])!
+                    .write(to: URL(fileURLWithPath: "build/agent-avatar-\(name).png"))
+            }
+            return card.frame.height
         }
+
+        for index in 0..<2 { try addUpload(index) }
+        let quickHeight = try await renderPicker(.quickPick, name: "quick-pick")
+        let configurationHeight = try await renderPicker(.configure, name: "settings")
+        precondition(quickHeight < configurationHeight)
+        precondition(AgentAvatarPicker.Context.quickPick.confirmTitle == NSLocalizedString("确定", comment: ""))
+        precondition(AgentAvatarPicker.Context.configure.confirmTitle == NSLocalizedString("保存", comment: ""))
+
+        // The fourth row scrolls inside the grid without pushing the action button down.
+        for index in 2...8 { try addUpload(index) }
+        precondition(app.avatarLibrary.ids(including: nil).count == 9)
+        let overflowHeight = try await renderPicker(.quickPick, name: "quick-pick-overflow")
+        precondition(overflowHeight == quickHeight + AgentAvatarPicker.rowHeight + AgentAvatarPicker.rowSpacing)
     }
 
     private static func checkRemoval(_ legacy: AgentAvatarSelection) throws {
@@ -308,10 +328,11 @@ enum AgentAvatarRegression {
         precondition(fallback.preset == .chubbyAstronaut && fallback.custom == nil)
         precondition(library === app.avatarLibrary)
         precondition(AgentAvatarPicker.Context.chat.removalTarget(for: legacy) == nil)
-        precondition(AgentAvatarPicker.Context.settings.removalTarget(for: legacy) == first)
+        precondition(AgentAvatarPicker.Context.quickPick.removalTarget(for: legacy) == nil)
+        precondition(AgentAvatarPicker.Context.configure.removalTarget(for: legacy) == first)
         var preset = legacy
         preset.select(.warmCreamCat)
-        precondition(AgentAvatarPicker.Context.settings.removalTarget(for: preset) == nil)
+        precondition(AgentAvatarPicker.Context.configure.removalTarget(for: preset) == nil)
 
         // A backup can restore a portrait with no gallery record.
         model.agentAvatar = legacy
@@ -455,6 +476,7 @@ enum AgentAvatarRegression {
         precondition(closed && model.agentAvatar.custom == added && model.agentAvatar.preset == nil)
         precondition(!window.isVisible)
         precondition(AgentAvatarPicker.galleryHeight(count: 4) == AgentAvatarPicker.rowHeight)
+        precondition(AgentAvatarPicker.galleryHeight(count: 5) == 2 * AgentAvatarPicker.rowHeight + AgentAvatarPicker.rowSpacing)
         precondition(AgentAvatarPicker.galleryHeight(count: 12) == AgentAvatarPicker.galleryHeight(count: 40))
     }
 

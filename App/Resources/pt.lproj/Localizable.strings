@@ -1144,10 +1144,8 @@
 "Asky 的伙伴" = "Companheiros do Asky";
 "自定义伙伴" = "Companheiro personalizado";
 "自定义伙伴 %d" = "Companheiro personalizado %d";
-"删除这个自定义伙伴？" = "Excluir este companheiro personalizado?";
-"聊天头像将恢复为月光小熊" = "Seu avatar no chat voltará a ser o Urso Lunar.";
 "确认选择" = "Confirmar seleção";
-"添加用户" = "Adicionar usuário";
+"添加伙伴" = "Adicionar companheiro";
 "裁剪头像" = "Recortar avatar";
 "缩放图片" = "Ajustar zoom";
 "请将伙伴移入裁剪框" = "Mova seu companheiro para a área de recorte.";

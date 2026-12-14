@@ -88,10 +88,18 @@ struct AgentAvatarDraft {
 
 struct AgentAvatarPicker: View {
     enum Context {
-        case chat, settings
+        case chat, quickPick, configure
+
+        var confirmTitle: String {
+            switch self {
+            case .chat: NSLocalizedString("确认选择", comment: "")
+            case .quickPick: NSLocalizedString("确定", comment: "")
+            case .configure: NSLocalizedString("保存", comment: "")
+            }
+        }
 
         func removalTarget(for avatar: AgentAvatarSelection) -> AgentAvatarImage? {
-            self == .settings && avatar.preset == nil ? avatar.custom : nil
+            self == .configure && avatar.preset == nil ? avatar.custom : nil
         }
     }
 
@@ -109,7 +117,6 @@ struct AgentAvatarPicker: View {
     @State private var importing = false
     @State private var sourceURL: URL?
     @State private var errorMessage: String?
-    @State private var removal: AgentAvatarImage?
     @State private var hovered: String?
     @FocusState private var focused: String?
     @Environment(\.colorScheme) private var scheme
@@ -127,23 +134,33 @@ struct AgentAvatarPicker: View {
                 AgentAvatarCropper(image: source, save: add)
             } else {
                 VStack(spacing: 0) {
-                    groupPortrait
+                    if context == .quickPick {
+                        Text(NSLocalizedString("选择伙伴", comment: ""))
+                            .font(.system(size: 16, weight: .semibold))
+                            .frame(maxWidth: .infinity, minHeight: 60, alignment: .leading)
+                            .padding(.leading, AppDialogLayout.horizontalPadding)
+                            .padding(.trailing, 60)
+                    } else {
+                        groupPortrait
+                    }
                     gallery
                         .padding(.top, 6)
                         .padding(.bottom, 18)
                     VStack(spacing: AppDialogLayout.buttonStackSpacing) {
                         Button(action: confirm) {
-                            Text(NSLocalizedString("确认选择", comment: "")).frame(maxWidth: .infinity)
+                            Text(context.confirmTitle).frame(maxWidth: .infinity)
                         }
                         .buttonStyle(SolidActionButtonStyle(prominent: true, minHeight: AppDialogLayout.buttonHeight))
                         .keyboardShortcut(.defaultAction)
                         .accessibilityIdentifier("agent-avatar-confirm")
 
-                        Button { importing = true } label: {
-                            Text(NSLocalizedString("添加用户", comment: "")).frame(maxWidth: .infinity)
+                        if context != .quickPick {
+                            Button { importing = true } label: {
+                                Text(NSLocalizedString("添加伙伴", comment: "")).frame(maxWidth: .infinity)
+                            }
+                            .buttonStyle(SolidActionButtonStyle(minHeight: AppDialogLayout.buttonHeight))
+                            .accessibilityIdentifier("agent-avatar-add")
                         }
-                        .buttonStyle(SolidActionButtonStyle(minHeight: AppDialogLayout.buttonHeight))
-                        .accessibilityIdentifier("agent-avatar-add")
                     }
                     .font(.system(size: 14, weight: .semibold))
                     .disabled(sourceURL != nil)
@@ -193,19 +210,6 @@ struct AgentAvatarPicker: View {
         .alert(errorMessage ?? "", isPresented: Binding(
             get: { errorMessage != nil }, set: { if !$0 { errorMessage = nil } }
         )) { Button(NSLocalizedString("确定", comment: "")) { errorMessage = nil } }
-        .appDialog(NSLocalizedString("删除这个自定义伙伴？", comment: ""), isPresented: Binding(
-            get: { removal != nil }, set: { if !$0 { removal = nil } }
-        ), message: selection.preset == nil && selection.custom?.id == removal?.id
-            ? NSLocalizedString("聊天头像将恢复为月光小熊", comment: "") : "",
-            buttons: [NSLocalizedString("删除", comment: ""), NSLocalizedString("取消", comment: "")],
-            destructive: true) { response in
-            guard response == 0, let removal else { return }
-            do {
-                try draft.remove(removal, selection: $selection, library: library)
-            } catch {
-                errorMessage = error.localizedDescription
-            }
-        }
         .accessibilityElement(children: .contain)
         .accessibilityLabel(NSLocalizedString("Asky 的伙伴", comment: ""))
         .accessibilityIdentifier(context == .chat ? "agent-header-avatar-picker" : "settings-agent-avatar-picker")
@@ -277,7 +281,7 @@ struct AgentAvatarPicker: View {
             }
             .frame(height: Self.galleryHeight(count: ids.count))
             .scrollBounceBehavior(.basedOnSize)
-            .onChange(of: ids, initial: true) { _, _ in
+            .onAppear {
                 focused = selectedID
                 proxy.scrollTo(selectedID, anchor: .center)
             }
@@ -327,7 +331,7 @@ struct AgentAvatarPicker: View {
         .accessibilityIdentifier("agent-avatar-\(id)")
         .overlay(alignment: .topTrailing) {
             if let image = context.removalTarget(for: avatar) {
-                Button { removal = image } label: {
+                Button { remove(image) } label: {
                     Capsule().fill(.white)
                         .frame(width: 9, height: 2)
                         .frame(width: 17, height: 17)
@@ -348,8 +352,16 @@ struct AgentAvatarPicker: View {
         }
         .onKeyPress(.delete) {
             guard let image = context.removalTarget(for: avatar) else { return .ignored }
-            removal = image
+            remove(image)
             return .handled
+        }
+    }
+
+    private func remove(_ image: AgentAvatarImage) {
+        do {
+            try draft.remove(image, selection: $selection, library: library)
+        } catch {
+            errorMessage = error.localizedDescription
         }
     }
 

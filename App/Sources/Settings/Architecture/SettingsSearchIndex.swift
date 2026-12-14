@@ -183,7 +183,7 @@ enum SettingsSearchIndex {
                 title: loc("Asky 的伙伴"),
                 breadcrumb: agentCrumb,
                 iconAsset: SettingsTab.agent.iconAsset,
-                keywords: ["头像", "伙伴", "添加用户", "avatar", "companion"],
+                keywords: ["头像", "伙伴", "添加伙伴", loc("添加伙伴"), "avatar", "companion"],
                 destination: .tab(.agent, highlightID: "agent-avatar")
             ),
             SettingsSearchItem(

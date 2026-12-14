@@ -1067,22 +1067,31 @@ private struct MemoryTopicDocumentCard: View {
 
 struct AgentAvatarSettingsRow: View {
     @Bindable var app: AppModel
-    @State var showingPicker = false
+    @State var picker: AgentAvatarPicker.Context?
 
     var body: some View {
         LabeledContent(NSLocalizedString("Asky 的伙伴", comment: "")) {
             HStack(spacing: 12) {
-                AgentAvatarPortrait(avatar: app.agentAvatar, size: 32)
-                    .accessibilityLabel(app.agentAvatar.title)
-                SettingsButton(NSLocalizedString("配置", comment: "")) { showingPicker = true }
+                Button { picker = .quickPick } label: {
+                    AgentAvatarPortrait(avatar: app.agentAvatar, size: 32)
+                        .contentShape(Circle())
+                }
+                .buttonStyle(.pressless)
+                .accessibilityLabel(NSLocalizedString("选择伙伴", comment: ""))
+                .accessibilityValue(app.agentAvatar.title)
+                .accessibilityIdentifier("settings-agent-avatar-select")
+                .help(NSLocalizedString("选择伙伴", comment: ""))
+                SettingsButton(NSLocalizedString("配置", comment: "")) { picker = .configure }
                     .accessibilityIdentifier("settings-agent-avatar-configure")
             }
         }
         .settingsHighlightTarget("agent-avatar", router: app.settingsRouter)
-        .settingsDialog(isPresented: showingPicker) {
-            AgentAvatarPicker(selection: $app.agentAvatar, library: app.avatarLibrary, context: .settings,
-                              close: { showingPicker = false })
-                .actionArrowCursor()
+        .settingsDialog(isPresented: picker != nil) {
+            if let picker {
+                AgentAvatarPicker(selection: $app.agentAvatar, library: app.avatarLibrary, context: picker,
+                                  close: { self.picker = nil })
+                    .actionArrowCursor()
+            }
         }
     }
 }
