@@ -14,7 +14,6 @@ struct ModelSettingsView: View {
     @State private var pendingDelete: ModelProfile?
     @State private var localCatalogs: [LocalAIProvider: LocalAICatalog] = [:]
     @State private var checks: [String: UUID] = [:]
-    @State private var checkedActive = false
     @State private var activeCheckFailed = false
 
     private var catalog: ModelProfileCatalog {
@@ -54,14 +53,8 @@ struct ModelSettingsView: View {
                             editor = ModelProfileEditorTarget(profileID: nil)
                         }
                     }
-                    .task(id: checkedActive) {
-                        guard checkedActive else { return }
-                        do { try await Task.sleep(for: .milliseconds(1500)); checkedActive = false }
-                        catch { }
-                    }
                     .onChange(of: [catalog.activeID, catalog.activeProfile?.configuration.modelName]) { _, _ in
                         activeCheckFailed = false
-                        checkedActive = false
                     }
                     .settingsDialog(isPresented: editor != nil) {
                         if let target = editor {
@@ -123,13 +116,11 @@ struct ModelSettingsView: View {
                             SettingsButton(
                                 NSLocalizedString("重新检查", comment: ""),
                                 isLoading: checkingActive,
-                                isComplete: checkedActive,
                                 loadingTitle: NSLocalizedString("检查中…", comment: "")
                             ) {
                                 Task { await probeCapabilities(for: active, announceSuccess: true) }
                             }
-                            .disabled(checkingActive || checkedActive)
-                            .accessibilityLabel(NSLocalizedString(checkingActive ? "检查中…" : checkedActive ? "检查完成" : "重新检查", comment: ""))
+                            .accessibilityLabel(NSLocalizedString(checkingActive ? "检查中…" : "重新检查", comment: ""))
                         }
                     }
                 }
@@ -184,7 +175,6 @@ struct ModelSettingsView: View {
             return catalog.profiles.first { $0.matchesModel(of: profile) }
         }
         guard catalog.profiles.contains(where: { $0.matchesModel(of: profile) }) else { return }
-        if catalog.activeID == profile.id { checkedActive = false }
         checks[profile.id] = token
         defer { if checks[profile.id] == token { checks[profile.id] = nil } }
         do {
@@ -218,7 +208,6 @@ struct ModelSettingsView: View {
             }
             guard catalog.activeID == profile.id else { return }
             activeCheckFailed = !failures.isEmpty
-            checkedActive = failures.isEmpty
             if !failures.isEmpty {
                 app.settingsToast.showError(Self.summarizeCapabilityFailures(failures))
             } else if announceSuccess {

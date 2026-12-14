@@ -1101,8 +1101,6 @@ private struct AgentPersonalizationSection: View {
     @State private var draft = ""
     @State private var loadedDraft = false
     @State private var editorFocused = false
-    @State private var saved = false
-    @State private var copiedLegacy = false
     @Environment(\.colorScheme) private var scheme
 
     private var savedInstructions: String {
@@ -1158,14 +1156,12 @@ private struct AgentPersonalizationSection: View {
                     if hasUnsavedChanges {
                         SettingsButton(NSLocalizedString("取消", comment: "")) {
                             draft = savedInstructions
-                            saved = false
                         }
                     }
-                    SettingsButton(NSLocalizedString("保存", comment: ""), isComplete: saved) {
+                    SettingsButton(NSLocalizedString("保存", comment: "")) {
                         save()
                     }
-                    .disabled(!hasUnsavedChanges || saved)
-                    .accessibilityLabel(saved ? NSLocalizedString("已保存", comment: "") : NSLocalizedString("保存", comment: ""))
+                    .disabled(!hasUnsavedChanges)
                 }
             }
             .onAppear {
@@ -1179,14 +1175,6 @@ private struct AgentPersonalizationSection: View {
                     draft = savedInstructions
                     loadedDraft = true
                 }
-            }
-            .onChange(of: draft) { _, _ in
-                if saved && hasUnsavedChanges { saved = false }
-            }
-            .task(id: saved) {
-                guard saved else { return }
-                do { try await Task.sleep(for: .milliseconds(1500)); saved = false }
-                catch { }
             }
             if let legacyPrompt = app.settings.preservedLegacySystemPrompt {
                 VStack(alignment: .leading, spacing: 10) {
@@ -1213,22 +1201,14 @@ private struct AgentPersonalizationSection: View {
                         Spacer()
                         SettingsButton(NSLocalizedString("移除旧文本", comment: "")) {
                             app.settings.agentSystemPrompt = nil
-                            copiedLegacy = false
                             app.settingsToast.showSuccess(NSLocalizedString("已移除", comment: ""))
                         }
-                        SettingsButton(NSLocalizedString("复制旧文本", comment: ""), isComplete: copiedLegacy) {
+                        SettingsButton(NSLocalizedString("复制旧文本", comment: "")) {
                             if ClipboardAccess.copyText(legacyPrompt) {
-                                copiedLegacy = true
                                 app.settingsToast.showSuccess(NSLocalizedString("已复制", comment: ""))
                             }
                         }
-                        .accessibilityLabel(copiedLegacy ? NSLocalizedString("已复制", comment: "") : NSLocalizedString("复制旧文本", comment: ""))
                     }
-                }
-                .task(id: copiedLegacy) {
-                    guard copiedLegacy else { return }
-                    do { try await Task.sleep(for: .milliseconds(1500)); copiedLegacy = false }
-                    catch { }
                 }
             }
         }
@@ -1239,7 +1219,6 @@ private struct AgentPersonalizationSection: View {
         let normalized = normalizedDraft
         app.settings.agentCustomInstructions = normalized.isEmpty ? nil : normalized
         draft = normalized
-        saved = true
         app.settingsToast.showSuccess(NSLocalizedString("已保存", comment: ""))
     }
 
@@ -1247,7 +1226,6 @@ private struct AgentPersonalizationSection: View {
         draft = ""
         loadedDraft = true
         app.settings.agentCustomInstructions = nil
-        saved = false
         app.settingsToast.showSuccess(NSLocalizedString("已清空", comment: ""))
     }
 }

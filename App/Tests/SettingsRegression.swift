@@ -1961,15 +1961,22 @@ enum SettingsRegression {
                 return NSBitmapImageRep(cgImage: renderer.cgImage!)
             }
             func check(_ title: String, icon: String? = nil, loadingTitle: String? = nil) {
-                func button(_ busy: Bool, complete: Bool = false) -> some View {
-                    SettingsButton(title, systemImage: icon, isLoading: busy, isComplete: complete,
+                func button(_ busy: Bool) -> some View {
+                    SettingsButton(title, systemImage: icon, isLoading: busy,
                                    loadingTitle: loadingTitle) {}
                 }
-                let idle = render(button(false))
-                let busy = render(button(true))
-                let done = render(button(false, complete: true))
-                precondition(idle.pixelsHigh == 64 && busy.pixelsHigh == 64 && done.pixelsHigh == 64)
-                precondition(idle.pixelsWide == busy.pixelsWide && busy.pixelsWide == done.pixelsWide)
+                let renderer = ImageRenderer(content: button(false).environment(\.colorScheme, scheme))
+                renderer.scale = 2
+                let idle = NSBitmapImageRep(cgImage: renderer.cgImage!)
+                renderer.content = button(true).environment(\.colorScheme, scheme)
+                let busy = NSBitmapImageRep(cgImage: renderer.cgImage!)
+                renderer.content = button(false).environment(\.colorScheme, scheme)
+                let restored = NSBitmapImageRep(cgImage: renderer.cgImage!)
+                precondition(idle.pixelsHigh == 64 && busy.pixelsHigh == 64)
+                precondition(idle.pixelsWide == busy.pixelsWide)
+                precondition(restored.representation(using: .png, properties: [:])! ==
+                             idle.representation(using: .png, properties: [:])!,
+                             "Button must restore its original label immediately after loading: \(title)")
                 if title.isEmpty {
                     precondition(busy.pixelsWide == 64)
                     return

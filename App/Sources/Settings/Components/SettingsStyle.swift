@@ -723,16 +723,15 @@ struct SettingsButton: View {
     var assetImage: String?
     // nil means this button never loads and needs no extra space.
     var isLoading: Bool?
-    var isComplete: Bool
     var loadingTitle: String?
     var isProminent: Bool
     var minimumWidth: CGFloat?
 
     init(_ title: String, role: ButtonRole? = nil, systemImage: String? = nil, assetImage: String? = nil,
-         isLoading: Bool? = nil, isComplete: Bool = false, loadingTitle: String? = nil,
+         isLoading: Bool? = nil, loadingTitle: String? = nil,
          isProminent: Bool = false, minimumWidth: CGFloat? = nil, action: @escaping () -> Void) {
         self.title = title; self.role = role; self.systemImage = systemImage; self.assetImage = assetImage; self.action = action
-        self.isLoading = isLoading; self.isComplete = isComplete; self.loadingTitle = loadingTitle
+        self.isLoading = isLoading; self.loadingTitle = loadingTitle
         self.isProminent = isProminent
         self.minimumWidth = minimumWidth
     }
@@ -751,17 +750,12 @@ struct SettingsButton: View {
                     }
                     .hidden()
                 }
-                if loading || isComplete {
-                    label.hidden()
-                }
                 if loading {
+                    label.hidden()
                     HStack(spacing: 6) {
                         SettingsActivityIndicator(refresh: systemImage == "arrow.clockwise", size: iconOnly ? 13 : 14)
                         if !iconOnly { Text(loadingTitle ?? title) }
                     }
-                } else if isComplete {
-                    Image(mingCute: "checkmark", size: 14)
-                        .accessibilityHidden(true)
                 } else {
                     label
                 }
