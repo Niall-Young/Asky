@@ -42,7 +42,7 @@ Asky 是使用 SwiftUI 与 AppKit 构建的 macOS 原生效率入口。搜索与
   - **添加** 点击「添加用户」，导入透明背景的静态 PNG（不超过 5 MB，宽高各 128–2048 像素）。拖动、缩放图片，在圆形蒙版内预览，点击「完成」保存到本机。自定义伙伴排在四个内置头像下方，超过三行可滚动查看。
   - **删除** 选中自定义头像或将鼠标悬停在上面，点击右上角的减号并确认删除。删除正在使用的头像后，聊天头像会恢复为月光小熊。
 - **快速操作** 在「设置 › 智能 › 快速操作」添加自定义提示词、别名和全局快捷键。选中文字后，从启动器或快捷键执行修正语法、改写、翻译、总结或自定义操作。预览文字出现后，按一次回车即可置入。如果还在生成，Asky 会等结果完整后再替换选区。也可设置为自动替换。总结始终只提供预览和复制。
-- **外观** 在「设置 › 通用」选择品牌色，用于设置中的开关、复选框、单选按钮和聊天中自己发送的消息气泡。设置和 AI 对话的文字按钮采用中性色圆角矩形。玻璃窗口中的按钮和设置导航栏的关闭、返回按钮均支持液态玻璃。
+- **外观** 在「设置 › 通用」选择品牌色，用于设置中的开关、复选框、单选按钮和聊天中自己发送的消息气泡。设置和 AI 对话的文字按钮采用中性色圆角矩形。聊天头像下方的「Asky」名牌采用液态玻璃胶囊样式。玻璃窗口中的按钮和设置导航栏的关闭、返回按钮均支持液态玻璃。
 - **原生体验与隐私** Asky 使用 SwiftUI 和 AppKit，适配系统外观、减少动态效果与 macOS 26+ 液态玻璃，支持 8 种界面语言和配置备份。用户数据不上传到作者服务器，API Key 存于系统钥匙串（详见[隐私政策](PRIVACY.md)）。
 
 ### 插件与生态
@@ -206,7 +206,7 @@ Asky is a native macOS launcher built with SwiftUI and AppKit. Search and clipbo
   - **Add** Click **Add User** to import a transparent, static PNG (up to 5 MB, 128–2048 pixels per side). Drag and zoom to preview the circular crop, then click **Done** to save it on this Mac. Custom companions appear below the four built-in portraits. Scroll to see more than three rows.
   - **Delete** Select or hover over a custom avatar, click the minus sign at the top right, and confirm deletion. Deleting the active avatar switches the chat back to Moon Bear.
 - **Quick Actions** let you fix grammar, rewrite, translate, summarize, or apply a custom prompt to selected text. Set up prompts, aliases, and global shortcuts in Settings › Intelligence › Quick Actions. Run actions from the launcher or a shortcut. Once text appears in the preview, press Return once to replace the selection. If the result is still streaming, Asky waits for the full text before inserting it. You can also enable automatic replacement. You can preview and copy summaries, but they never replace the selection.
-- **Appearance** Choose a brand color in Settings › General for switches, checkboxes, and radio buttons in Settings and for your own chat bubbles. Labeled buttons in Settings and AI chat use neutral rounded rectangles. Buttons in glass windows and the Close and Back buttons in the Settings navigation bar support Liquid Glass.
+- **Appearance** Choose a brand color in Settings › General for switches, checkboxes, and radio buttons in Settings and for your own chat bubbles. Labeled buttons in Settings and AI chat use neutral rounded rectangles. The “Asky” nameplate below the chat avatar uses a Liquid Glass capsule. Buttons in glass windows and the Close and Back buttons in the Settings navigation bar support Liquid Glass.
 - **Native Experience & Privacy** Asky uses SwiftUI and AppKit and supports system appearance, Reduce Motion, macOS 26+ Liquid Glass, 8 interface languages, and versioned JSON config backups. User data never goes to author servers, and API keys stay in Keychain (see [Privacy Policy](PRIVACY.md)).
 
 ### Plugins

@@ -25,12 +25,9 @@ struct AgentAvatarBadge: View {
     let selection: AgentAvatarSelection
     var isGenerating = false
     @Environment(\.colorScheme) private var scheme
-    @State private var hovered = false
-    @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: SolidActionButtonStyle.cornerRadius, style: .continuous)
         VStack(spacing: -AgentLayout.avatarTagOverlap) {
             AgentAvatarPortrait(avatar: selection, size: AgentLayout.avatarDiameter)
                 .shadow(color: Color.black.opacity(scheme == .dark ? 0.28 : 0.08), radius: 8, y: 3)
@@ -56,14 +53,11 @@ struct AgentAvatarBadge: View {
                 .lineLimit(1)
                 .padding(.horizontal, 13)
                 .frame(height: AgentLayout.avatarTagHeight)
-                .background(SolidWindowPalette.settingsButtonBackground(scheme, hovered: hovered), in: shape)
-                .overlay {
-                    shape.strokeBorder(SolidWindowPalette.settingsButtonBorder(scheme, contrast: contrast, hovered: hovered), lineWidth: 1)
-                }
+                .nativeGlassBackground(in: Capsule(), interactive: true)
+                .glassHoverFeedback(in: Capsule())
                 .shadow(color: Color.black.opacity(scheme == .dark ? 0.30 : 0.10), radius: 6, y: 2)
                 .zIndex(1)
         }
         .fixedSize()
-        .onHover { hovered = $0 }
     }
 }
