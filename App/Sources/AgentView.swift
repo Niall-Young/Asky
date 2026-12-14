@@ -298,7 +298,7 @@ enum AgentLayout {
     static let radius: CGFloat = 36
     static let headerControlSize: CGFloat = 36
     static let headerControlInset: CGFloat = radius - headerControlSize / 2
-    static let avatarDiameter: CGFloat = 56
+    static let avatarDiameter: CGFloat = 40
     static let avatarTopInset: CGFloat = 10
     static let avatarTagHeight: CGFloat = 26
     static let avatarTagOverlap: CGFloat = 6
