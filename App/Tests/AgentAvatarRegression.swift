@@ -577,7 +577,8 @@ enum AgentAvatarRegression {
         let dialogWidth = AgentAvatarPicker.width
         let galleryHeight = AgentAvatarPicker.galleryHeight(count: 4 + library.ids(including: selection.custom).count)
         let actionsHeight = 2 * AppDialogLayout.buttonHeight + AppDialogLayout.buttonStackSpacing
-        let dialogHeight = 190 + 6 + galleryHeight + 18 + actionsHeight + AppDialogLayout.bottomPadding
+        let headerHeight = AgentAvatarPicker.headerHeight
+        let dialogHeight = headerHeight + 6 + galleryHeight + 18 + actionsHeight + AppDialogLayout.bottomPadding
         let top = (size.height - dialogHeight) / 2
         precondition(dialogWidth <= 400 && top > 0)
         for point in [NSPoint(x: size.width / 2, y: size.height / 2),
@@ -585,10 +586,12 @@ enum AgentAvatarRegression {
             precondition(ActionArrowCursor.CursorView.cursor(at: point, in: window) == .arrow)
         }
         for index in AgentAvatarPicker.lineup.indices {
-            let x = size.width / 2 + (CGFloat(index) - 1.5) * (dialogWidth - 40) / 4
-            for y in [top + 94, top + 196 + AgentAvatarPicker.rowHeight / 2] {
-                precondition(host.hitTest(NSPoint(x: x, y: y)) != nil)
-            }
+            let offset = (CGFloat(index) - 1.5) / 4
+            let portraitX = size.width / 2 + offset * AgentAvatarPicker.groupPortraitWidth
+            let galleryX = size.width / 2 + offset * (dialogWidth - 2 * AppDialogLayout.horizontalPadding)
+            precondition(host.hitTest(NSPoint(x: portraitX, y: top + headerHeight / 2)) != nil)
+            let firstRowY = top + headerHeight + 6 + AgentAvatarPicker.rowHeight / 2
+            precondition(host.hitTest(NSPoint(x: galleryX, y: firstRowY)) != nil)
         }
         let bitmap = host.bitmapImageRepForCachingDisplay(in: host.bounds)!
         host.cacheDisplay(in: host.bounds, to: bitmap)

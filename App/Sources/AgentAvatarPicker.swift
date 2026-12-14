@@ -105,6 +105,8 @@ struct AgentAvatarPicker: View {
 
     static let lineup: [AgentAvatar] = [.mutedVioletSprite, .chubbyAstronaut, .moonstoneBear, .warmCreamCat]
     static let width: CGFloat = 360
+    static let groupPortraitWidth: CGFloat = 264
+    static let headerHeight: CGFloat = 138
     static let portraitSize: CGFloat = 52
     static let rowHeight = portraitSize + 8
     static let rowSpacing: CGFloat = 12
@@ -171,7 +173,6 @@ struct AgentAvatarPicker: View {
         }
         .frame(width: Self.width)
         .overlay(alignment: .topTrailing) {
-            let closeScheme = draft.source == nil && context != .quickPick ? ColorScheme.dark : scheme
             Button {
                 if draft.source != nil {
                     draft.source = nil
@@ -186,8 +187,6 @@ struct AgentAvatarPicker: View {
                     .contentShape(Circle())
             }
             .buttonStyle(.pressless)
-            .foregroundStyle(ThemeColor.kText.color(for: closeScheme))
-            .environment(\.colorScheme, closeScheme)
             .keyboardShortcut(.cancelAction)
             .accessibilityIdentifier("agent-avatar-close")
             .accessibilityLabel(NSLocalizedString("关闭", comment: ""))
@@ -222,14 +221,13 @@ struct AgentAvatarPicker: View {
         Image(decorative: "AgentAvatarGroupPortrait")
             .resizable()
             .interpolation(.high)
-            .scaledToFill()
-            .frame(width: Self.width, height: 190)
-            .clipped()
+            .scaledToFit()
+            .frame(width: Self.groupPortraitWidth)
             .mask(LinearGradient(stops: [
-                .init(color: .black, location: 0.60),
-                .init(color: .black.opacity(0.88), location: 0.70),
-                .init(color: .black.opacity(0.12), location: 0.92),
-                .init(color: .clear, location: 1)
+                .init(color: .black, location: 0.63),
+                .init(color: .black.opacity(0.88), location: 0.72),
+                .init(color: .black.opacity(0.12), location: 0.90),
+                .init(color: .clear, location: 0.96)
             ], startPoint: .top, endPoint: .bottom))
             .accessibilityHidden(true)
             .overlay {
@@ -244,6 +242,7 @@ struct AgentAvatarPicker: View {
                     }
                 }
             }
+            .frame(width: Self.width, height: Self.headerHeight, alignment: .bottom)
     }
 
     static func galleryHeight(count: Int) -> CGFloat {
