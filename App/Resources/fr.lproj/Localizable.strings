@@ -1143,11 +1143,6 @@
 "点击切换虚拟形象" = "Cliquer pour changer d’avatar";
 "切换虚拟形象" = "Changer d’avatar";
 "自定义形象" = "Avatar personnalisé";
-"上一个形象" = "Avatar précédent";
-"下一个形象" = "Avatar suivant";
-"上传图片" = "Importer une image";
-"移除自定义形象" = "Supprimer l’avatar personnalisé";
-"透明背景 PNG，宽高各 128–2048 像素，最大 5 MB" = "PNG à fond transparent, 128 à 2048 pixels par côté, 5 Mo maximum";
 "请选择有效的静态 PNG 图片" = "Choisissez une image PNG statique valide";
 "图片大小不能超过 5 MB" = "L’image ne doit pas dépasser 5 Mo";
 "图片宽和高均须为 128–2048 像素" = "La largeur et la hauteur doivent être comprises entre 128 et 2048 pixels";

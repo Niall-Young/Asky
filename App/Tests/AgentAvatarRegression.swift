@@ -1,5 +1,6 @@
 import AppKit
 import Contracts
+import ImageIO
 import SwiftUI
 import Theme
 
@@ -8,14 +9,9 @@ import Theme
 enum AgentAvatarRegression {
     static func main() throws {
         NSApplication.shared.setActivationPolicy(.prohibited)
-        var selection = AgentAvatarSelection(rawValue: "moonstoneBear", custom: nil)
-        precondition(selection.count == 4 && selection.index == 0)
-        checkCarousel(selection)
-        selection.step(-1)
-        precondition(selection.preset == .moonstoneBear)
-        selection.step(1)
-        precondition(selection.preset == .warmCreamCat)
-        selection.step(-1)
+        let selection = AgentAvatarSelection(rawValue: "moonstoneBear", custom: nil)
+        checkAnimation(.light)
+        checkAnimation(.dark)
         for preset in AgentAvatar.allCases {
             let artwork = NSImage(named: preset.assetName)!
             let bitmap = NSBitmapImageRep(data: artwork.tiffRepresentation!)!
@@ -24,7 +20,6 @@ enum AgentAvatarRegression {
             checkFit(AgentAvatarSelection(rawValue: preset.rawValue, custom: nil), width: 80, height: 80)
         }
         checkPortraitFraming()
-        checkProgressiveBlur()
         try checkThinkingIndicator()
 
         let image = try AgentAvatarImage(importing: png(2048, 128))
@@ -39,32 +34,17 @@ enum AgentAvatarRegression {
         try reject(png(128, 128, fill: .hole), .background)
         try reject(png(128, 128, fill: .empty), .background)
 
-        let original = selection
-        selection.selectCustom(try AgentAvatarImage(importing: png(128, 128)))
-        precondition(selection.count == 5 && selection.index == 4 && original.custom == nil)
-        checkCarousel(selection)
-        selection.step(1)
-        precondition(selection.preset == nil && selection.custom != nil)
-        selection.step(-1)
-        precondition(selection.preset == .chubbyAstronaut && selection.custom != nil)
-        selection.selectCustom(image)
-        precondition(selection.count == 5 && selection.custom == image)
-        checkFit(selection, width: 128, height: 8)
-        selection.removeCustom()
-        precondition(selection == original)
+        let legacy = AgentAvatarSelection(rawValue: AgentAvatarSelection.customID, custom: restored)
+        checkFit(legacy, width: 128, height: 8)
 
         if CommandLine.arguments.contains("--snapshots") {
             try renderFullBody()
             try renderPortraits()
-            try render(selection, scheme: .light, name: "first")
-            selection.step(selection.count - 1)
-            try render(selection, scheme: .light, name: "upload", showingUpload: true)
             try render(selection, scheme: .light, name: "light")
-            selection.step(-1)
-            try render(selection, scheme: .dark, name: "dark")
-            selection.selectCustom(try AgentAvatarImage(importing: png(256, 256)))
-            try render(selection, scheme: .light, name: "custom")
+            try render(.init(rawValue: "chubbyAstronaut", custom: nil), scheme: .dark, name: "dark")
+            try render(legacy, scheme: .light, name: "custom")
         }
+        try checkPicker(legacy)
         print("Agent avatar regression passed")
     }
 
@@ -189,24 +169,56 @@ enum AgentAvatarRegression {
             .write(to: URL(fileURLWithPath: "build/agent-avatar-badges.png"))
     }
 
-    private static func checkCarousel(_ initial: AgentAvatarSelection) {
-        var current = initial
-        current.step(-current.index)
-        for index in 0..<current.count {
-            let slots = AvatarCarouselItem.visible(around: current, showingUpload: false)
-            precondition(slots.map(\.offset) == (index == 0 ? [0, 1] : [-1, 0, 1]))
-            precondition(Set(slots.map(\.id)).count == slots.count)
-            precondition(slots.first { $0.offset == 0 }?.avatar == current)
-            precondition((slots.last?.avatar == nil) == (index == current.count - 1))
-            for slot in slots {
-                if let avatar = slot.avatar { precondition(avatar.index == index + slot.offset) }
-            }
-            current.step(1)
+    private static func checkAnimation(_ scheme: ColorScheme) {
+        let data = NSDataAsset(name: AvatarFriendsAnimation.assetName(for: scheme))!.data
+        let source = CGImageSourceCreateWithData(data as CFData, nil)!
+        let count = CGImageSourceGetCount(source)
+        precondition(count > 1)
+        let properties = CGImageSourceCopyProperties(source, nil) as! [CFString: Any]
+        let gif = properties[kCGImagePropertyGIFDictionary] as! [CFString: Any]
+        precondition(gif[kCGImagePropertyGIFLoopCount] as? Int == 0)
+        for i in 0..<count {
+            let frame = CGImageSourceCopyPropertiesAtIndex(source, i, nil) as! [CFString: Any]
+            let info = frame[kCGImagePropertyGIFDictionary] as! [CFString: Any]
+            let delay = info[kCGImagePropertyGIFUnclampedDelayTime] as! Double
+            precondition(delay > 0 && delay <= 1.0 / 30)
         }
-        precondition(current.index == current.count - 1)
-        let upload = AvatarCarouselItem.visible(around: current, showingUpload: true)
-        precondition(upload.map(\.offset) == [-1, 0])
-        precondition(upload[0].avatar == current && upload[1].avatar == nil)
+        let first = CGImageSourceCreateImageAtIndex(source, 0, nil)!
+        precondition(first.width * 3 == first.height * 7)
+
+        let still = NSHostingView(rootView: AvatarFriendsAnimation(scheme: scheme, animate: false))
+        still.setFrameSize(NSSize(width: 472, height: 202))
+        still.layoutSubtreeIfNeeded()
+        let view = animationView(in: still)!
+        precondition(view.image != nil && !view.animates)
+    }
+
+    private static func animationView(in view: NSView) -> NSImageView? {
+        if let imageView = view as? NSImageView { return imageView }
+        for child in view.subviews {
+            if let match = animationView(in: child) { return match }
+        }
+        return nil
+    }
+
+    private static func checkPicker(_ legacy: AgentAvatarSelection) throws {
+        let lineup = AgentAvatarPicker.lineup
+        precondition(lineup == [.mutedVioletSprite, .chubbyAstronaut, .moonstoneBear, .warmCreamCat])
+        precondition(Set(lineup) == Set(AgentAvatar.allCases))
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let app = try AppModel(root: root)
+        app.agentAvatar = legacy
+        let model = AgentModel(app: app)
+        let selection = Binding(get: { model.agentAvatar }, set: { model.agentAvatar = $0 })
+        for preset in lineup + [lineup.last!] {
+            var closed = false
+            let picker = AgentAvatarPicker(selection: selection, close: { closed = true })
+            picker.select(preset)
+            precondition(closed && model.agentAvatar.preset == preset && model.agentAvatar.custom == legacy.custom)
+            let saved = app.store.codableSetting(SettingsPreferences.key, as: SettingsPreferences.self)!
+            precondition(saved.agentAvatar == preset.rawValue && saved.customAgentAvatar == legacy.custom)
+        }
     }
 
     private static func reject(_ data: Data, _ expected: AgentAvatarImage.ImportError) throws {
@@ -235,18 +247,6 @@ enum AgentAvatarRegression {
             context.clear(frame.insetBy(dx: 24, dy: 24))
         }
         return NSBitmapImageRep(cgImage: context.makeImage()!).representation(using: .png, properties: [:])!
-    }
-
-    private static func checkProgressiveBlur() {
-        // Measure the same vertical edge at three heights, independent of the picker tint.
-        let source = HStack(spacing: 0) { Color.black; Color.white }.frame(width: 200, height: 300)
-        let input = ImageRenderer(content: source).cgImage!
-        let bitmap = NSBitmapImageRep(cgImage: AvatarChatBlur.render(input)!)
-        func contrast(_ y: Int) -> CGFloat {
-            bitmap.colorAt(x: 103, y: y)!.brightnessComponent - bitmap.colorAt(x: 97, y: y)!.brightnessComponent
-        }
-        precondition(contrast(24) < contrast(150) && contrast(150) < contrast(276))
-        precondition(contrast(276) < 1, "Even the lightest blur should soften the composer")
     }
 
     // Synthetic conversation keeps the snapshots free of personal chat history.
@@ -284,29 +284,15 @@ enum AgentAvatarRegression {
         .background(SolidWindowPalette.windowBackground(scheme))
     }
 
-    private static func render(_ selection: AgentAvatarSelection, scheme: ColorScheme, name: String,
-                               showingUpload: Bool = false) throws {
+    private static func render(_ selection: AgentAvatarSelection, scheme: ColorScheme, name: String) throws {
         let size = CGSize(width: WindowMetrics.agentWidth, height: WindowMetrics.agentInitialSize.height)
         let windowsBefore = NSApp.windows.filter(\.isVisible).count
         let window = NSWindow(contentRect: CGRect(origin: .zero, size: size), styleMask: .borderless,
                               backing: .buffered, defer: true)
         window.appearance = NSAppearance(named: scheme == .dark ? .darkAqua : .aqua)
         let background = chatBackground(scheme).environment(\.colorScheme, scheme)
-        // The upload fixture starts on the last slide, bypassing the presentation modifier.
-        let uploadBackdrop: CGImage? = showingUpload
-            ? ImageRenderer(content: background.frame(width: size.width, height: size.height))
-                .cgImage.flatMap(AvatarChatBlur.render)
-            : nil
-        let picker = Group {
-            if showingUpload {
-                background.overlay {
-                    AgentAvatarPicker(selection: .constant(selection), chooseFile: { _ in }, close: {},
-                                      blurredChat: uploadBackdrop, showingUpload: true)
-                }
-            } else {
-                background.modifier(AgentAvatarPickerPresentation(selection: .constant(selection), isPresented: .constant(true)))
-            }
-        }
+        let picker = background
+            .modifier(AgentAvatarPickerPresentation(selection: .constant(selection), isPresented: .constant(true)))
             .clipShape(RoundedRectangle(cornerRadius: AgentLayout.radius, style: .circular))
             .environment(\.colorScheme, scheme)
         let host = NSHostingView(rootView: picker)
@@ -315,6 +301,15 @@ enum AgentAvatarRegression {
         host.frame = CGRect(origin: .zero, size: size)
         host.layoutSubtreeIfNeeded()
         RunLoop.main.run(until: Date().addingTimeInterval(0.65))
+        let image = animationView(in: host)!
+        let scene = image.convert(image.bounds, to: host)
+        precondition(abs(scene.width - AgentAvatarPicker.sceneWidth) <= 1)
+        precondition(abs(scene.height - AgentAvatarPicker.sceneHeight) <= 1)
+        precondition(abs(scene.midX - size.width / 2) <= 1)
+        for index in AgentAvatarPicker.lineup.indices {
+            let point = NSPoint(x: scene.minX + (CGFloat(index) + 0.5) * scene.width / 4, y: scene.midY)
+            precondition(host.hitTest(point) === host, "The native animation must not intercept avatar clicks")
+        }
         let bitmap = host.bitmapImageRepForCachingDisplay(in: host.bounds)!
         host.cacheDisplay(in: host.bounds, to: bitmap)
         precondition(!window.isVisible && NSApp.windows.filter(\.isVisible).count == windowsBefore)

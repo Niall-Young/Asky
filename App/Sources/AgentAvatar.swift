@@ -39,11 +39,11 @@ enum AgentAvatar: String, CaseIterable, Codable, Identifiable, Sendable {
     }
 }
 
-/// A nil preset denotes the user's image. Switching back to a preset keeps that image available.
+/// A nil preset denotes a legacy image. Preserve it for settings and backup round trips.
 struct AgentAvatarSelection: Equatable, Sendable {
     static let customID = "custom"
     private(set) var preset: AgentAvatar?
-    private(set) var custom: AgentAvatarImage?
+    let custom: AgentAvatarImage?
 
     init(rawValue: String, custom: AgentAvatarImage?) {
         self.custom = custom
@@ -52,22 +52,9 @@ struct AgentAvatarSelection: Equatable, Sendable {
 
     var rawValue: String { preset?.rawValue ?? Self.customID }
     var title: String { preset?.title ?? NSLocalizedString("自定义形象", comment: "") }
-    var count: Int { AgentAvatar.allCases.count + (custom == nil ? 0 : 1) }
-    var index: Int { AgentAvatar.allCases.firstIndex { $0 == preset } ?? AgentAvatar.allCases.count }
 
-    mutating func step(_ delta: Int) {
-        let next = min(count - 1, max(0, index + delta))
-        preset = next < AgentAvatar.allCases.count ? AgentAvatar.allCases[next] : nil
-    }
-
-    mutating func selectCustom(_ image: AgentAvatarImage) {
-        custom = image
-        preset = nil
-    }
-
-    mutating func removeCustom() {
-        custom = nil
-        if preset == nil { preset = .moonstoneBear }
+    mutating func select(_ preset: AgentAvatar) {
+        self.preset = preset
     }
 
     private var artwork: Image {

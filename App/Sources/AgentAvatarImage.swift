@@ -24,15 +24,6 @@ struct AgentAvatarImage: Codable, Equatable, Sendable {
 
     static func == (lhs: Self, rhs: Self) -> Bool { lhs.png == rhs.png }
 
-    static func load(from url: URL) throws -> Self {
-        let info = try url.resourceValues(forKeys: [.fileSizeKey, .isRegularFileKey])
-        guard info.isRegularFile == true else { throw ImportError.format }
-        guard (info.fileSize ?? 0) <= maxBytes else { throw ImportError.size }
-        let file = try FileHandle(forReadingFrom: url)
-        defer { try? file.close() }
-        return try Self(importing: file.read(upToCount: maxBytes + 1) ?? Data())
-    }
-
     init(importing data: Data) throws {
         image = try Self.decode(data, stored: false)
         let output = NSMutableData()

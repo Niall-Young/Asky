@@ -540,13 +540,13 @@ enum ConfigurationBackupRegression {
         let artwork = NSImage(named: AgentAvatar.warmCreamCat.assetName)!
         let png = NSBitmapImageRep(data: artwork.tiffRepresentation!)!.representation(using: .png, properties: [:])!
         let custom = try AgentAvatarImage(importing: png)
-        sourceApp.agentAvatar.selectCustom(custom)
+        sourceApp.agentAvatar = AgentAvatarSelection(rawValue: AgentAvatarSelection.customID, custom: custom)
         let avatarData = try ConfigurationBackupService.exportData(from: sourceApp, sections: [.agent])
         let avatarBackup = try ConfigurationBackupCodec.decodeAndValidate(avatarData)
         try ConfigurationBackupService.applyImport(avatarBackup, mode: .replace, into: partialApp)
         try require(partialApp.agentAvatar == sourceApp.agentAvatar && partialApp.agentAvatar.preset == nil,
                     "custom avatar must survive selective restore")
-        partialApp.agentAvatar.step(-1)
+        partialApp.agentAvatar.select(.chubbyAstronaut)
         let reopened = try AppModel(root: baseTemp.appendingPathComponent("partial", isDirectory: true))
         try require(reopened.agentAvatar.preset == .chubbyAstronaut && reopened.agentAvatar.custom == custom,
                     "changing presets must retain the custom image across restarts")
