@@ -13,10 +13,10 @@ struct AgentHeaderAvatar: View {
         }
         .buttonStyle(.pressless)
         .actionArrowCursor()
-        .accessibilityLabel(String(format: NSLocalizedString("虚拟形象：%@", comment: ""), selection.title))
+        .accessibilityLabel(String(format: NSLocalizedString("伙伴：%@", comment: ""), selection.title))
         .accessibilityValue(isGenerating ? NSLocalizedString("思考中…", comment: "") : "")
-        .accessibilityHint(NSLocalizedString("点击切换虚拟形象", comment: ""))
-        .help(NSLocalizedString("切换虚拟形象", comment: ""))
+        .accessibilityHint(NSLocalizedString("选择伙伴", comment: ""))
+        .help(NSLocalizedString("Asky 的伙伴", comment: ""))
         .accessibilityIdentifier("agent-header-avatar-trigger")
     }
 }

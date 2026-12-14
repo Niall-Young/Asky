@@ -1,5 +1,4 @@
 import AppKit
-import AVFoundation
 import SwiftUI
 import Theme
 
@@ -7,6 +6,7 @@ import Theme
 struct AgentAvatarPickerPresentation: ViewModifier {
     @Binding var selection: AgentAvatarSelection
     @Binding var isPresented: Bool
+    let library: AgentAvatarLibrary
     @State private var anchor = AppDialogWeakViewBox()
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -22,7 +22,7 @@ struct AgentAvatarPickerPresentation: ViewModifier {
                         Color.black.opacity(0.22)
                             .onTapGesture { isPresented = false }
                             .accessibilityHidden(true)
-                        AgentAvatarPicker(selection: $selection, close: { isPresented = false })
+                        AgentAvatarPicker(selection: $selection, library: library, close: { isPresented = false })
                     }
                     .clipShape(RoundedRectangle(cornerRadius: AgentLayout.radius, style: .circular))
                     .transition(.opacity)
@@ -38,186 +38,264 @@ struct AgentAvatarPickerPresentation: ViewModifier {
 }
 
 struct AgentAvatarPicker: View {
-    // Each quarter of the animation is a stable target, independent of the stored preset order.
     static let lineup: [AgentAvatar] = [.mutedVioletSprite, .chubbyAstronaut, .moonstoneBear, .warmCreamCat]
-    static let sceneWidth: CGFloat = 352
-    static let sceneHeight = sceneWidth / 3
-    static let portraitSize: CGFloat = 44
+    static let width: CGFloat = 360
+    static let portraitSize: CGFloat = 52
+    static let rowHeight = portraitSize + 8
+    static let rowSpacing: CGFloat = 12
 
     @Binding var selection: AgentAvatarSelection
+    let library: AgentAvatarLibrary
     let close: () -> Void
-    @State private var hovered: AgentAvatar?
-    @FocusState private var focused: AgentAvatar?
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var uploads: [String] = []
+    @State private var importing = false
+    @State private var sourceURL: URL?
+    @State private var source: CGImage?
+    @State private var errorMessage: String?
+    @State private var hovered: String?
+    @FocusState private var focused: String?
     @Environment(\.colorScheme) private var scheme
 
+    private var ids: [String] { Self.lineup.map(\.rawValue) + uploads }
+    private var selectedID: String { selection.preset?.rawValue ?? selection.custom?.id ?? "" }
+
     var body: some View {
-        VStack(spacing: 0) {
-            Text(NSLocalizedString("切换虚拟形象", comment: ""))
-                .font(.system(size: 16, weight: .semibold))
-                .frame(maxWidth: .infinity)
-                .frame(height: 32)
-                .overlay(alignment: .trailing) {
+        Group {
+            if let source {
+                AgentAvatarCropper(image: source, cancel: { self.source = nil }, save: add)
+            } else {
+                VStack(spacing: 0) {
+                    groupPortrait
+                    gallery
+                        .padding(.top, 6)
+                        .padding(.bottom, 18)
+                    Button { importing = true } label: {
+                        HStack(spacing: 6) {
+                            Image(mingCute: "plus", size: 16)
+                            Text(NSLocalizedString("添加伙伴", comment: ""))
+                        }
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundStyle(.white)
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 38)
+                        .background(BrandColor.blue.color(for: .light),
+                                    in: RoundedRectangle(cornerRadius: 11, style: .continuous))
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.pressless)
+                    .disabled(sourceURL != nil)
+                    .accessibilityIdentifier("agent-avatar-add")
+                    .padding(.horizontal, AppDialogLayout.horizontalPadding)
+                    .padding(.bottom, AppDialogLayout.bottomPadding)
+                }
+                .overlay(alignment: .topTrailing) {
                     Button(action: close) {
                         Image(mingCute: "xmark", size: 15)
                             .frame(width: 32, height: 32)
+                            .nativeGlassBackground(in: Circle(), clear: true, matchesActiveAppearance: true)
+                            .shadow(color: .black.opacity(0.12), radius: 5, y: 2)
+                            .contentShape(Circle())
                     }
-                    .buttonStyle(GlassCircleButtonStyle())
-                    .environment(\.matchesActiveGlassAppearance, true)
-                    .background {
-                        Circle()
-                            .fill(SolidWindowPalette.settingsDialogBackground(scheme))
-                            .shadow(color: .black.opacity(0.15), radius: 5, y: 2)
-                    }
-                    .overlay {
-                        Circle()
-                            .strokeBorder(SolidWindowPalette.windowBorder(scheme), lineWidth: 0.75)
-                            .allowsHitTesting(false)
-                    }
+                    .buttonStyle(.pressless)
                     .keyboardShortcut(.cancelAction)
                     .accessibilityLabel(NSLocalizedString("关闭", comment: ""))
-                }
-
-            HStack(spacing: 0) {
-                ForEach(Self.lineup) { preset in
-                    choice(preset)
+                    .padding(14)
                 }
             }
-            .background(alignment: .top) {
-                AvatarFriendsAnimation(animate: !reduceMotion)
-                    .frame(width: Self.sceneWidth, height: Self.sceneHeight)
-                    .allowsHitTesting(false)
-                    .accessibilityHidden(true)
-            }
-            .padding(.top, 12)
         }
-        .frame(width: Self.sceneWidth)
-        .padding(.horizontal, AppDialogLayout.horizontalPadding)
-        .padding(.top, 14)
-        .padding(.bottom, 18)
+        .frame(width: Self.width)
         .foregroundStyle(ThemeColor.kText.color(for: scheme))
+        .clipShape(RoundedRectangle(cornerRadius: AppDialogLayout.cornerRadius, style: .continuous))
         .modifier(SettingsDialogBackground(cornerRadius: AppDialogLayout.cornerRadius))
         .contentShape(RoundedRectangle(cornerRadius: AppDialogLayout.cornerRadius))
-        .onAppear { focused = selection.preset ?? Self.lineup.first }
-        .onMoveCommand { direction in
-            guard direction == .left || direction == .right,
-                  let focused, let index = Self.lineup.firstIndex(of: focused) else { return }
-            let next = index + (direction == .right ? 1 : -1)
-            if Self.lineup.indices.contains(next) { self.focused = Self.lineup[next] }
+        .onAppear { uploads = library.ids(including: selection.custom) }
+        .fileImporter(isPresented: $importing, allowedContentTypes: [.png]) { result in
+            do { sourceURL = try result.get() } catch { errorMessage = error.localizedDescription }
         }
+        .task(id: sourceURL) {
+            guard let sourceURL else { return }
+            let result = await Task.detached(priority: .userInitiated) {
+                try AgentAvatarImage.source(at: sourceURL)
+            }.result
+            guard !Task.isCancelled else { return }
+            self.sourceURL = nil
+            do { source = try result.get() } catch { errorMessage = error.localizedDescription }
+        }
+        .alert(errorMessage ?? "", isPresented: Binding(
+            get: { errorMessage != nil }, set: { if !$0 { errorMessage = nil } }
+        )) { Button(NSLocalizedString("确定", comment: "")) { errorMessage = nil } }
         .accessibilityElement(children: .contain)
+        .accessibilityLabel(NSLocalizedString("Asky 的伙伴", comment: ""))
         .accessibilityIdentifier("agent-header-avatar-picker")
     }
 
-    private func choice(_ preset: AgentAvatar) -> some View {
-        let selected = selection.preset == preset
-        let accent = SolidWindowPalette.actionFill(scheme)
-        let highlight = hovered == preset || focused == preset
-        return Button {
-            select(preset)
-        } label: {
-            VStack(spacing: 12) {
-                Color.clear.frame(height: Self.sceneHeight)
-                AgentAvatarPortrait(
-                    avatar: AgentAvatarSelection(rawValue: preset.rawValue, custom: nil),
-                    size: Self.portraitSize
-                )
+    private var groupPortrait: some View {
+        ZStack(alignment: .topLeading) {
+            LinearGradient(
+                colors: [.blue.opacity(0.21), scheme == .dark ? .purple.opacity(0.22) : .orange.opacity(0.1)],
+                startPoint: .topLeading, endPoint: .bottomTrailing
+            )
+            figure(.chubbyAstronaut, size: 182, x: 137, y: 109, angle: -7)
+            figure(.moonstoneBear, size: 160, x: 226, y: 111, angle: 8)
+            figure(.mutedVioletSprite, size: 172, x: 77, y: 147, angle: -24)
+            figure(.warmCreamCat, size: 160, x: 284, y: 145, angle: 24)
+        }
+        .frame(width: Self.width, height: 190)
+        .mask(LinearGradient(stops: [
+            .init(color: .black, location: 0.64), .init(color: .clear, location: 1)
+        ], startPoint: .top, endPoint: .bottom))
+        .accessibilityHidden(true)
+        .overlay {
+            HStack(spacing: 0) {
+                ForEach(Self.lineup) { preset in
+                    Button { select(preset) } label: {
+                        Color.clear.contentShape(Rectangle())
+                    }
+                    .buttonStyle(.pressless)
+                    .focusable(false)
+                    .accessibilityHidden(true)
+                }
+            }
+        }
+    }
+
+    private func figure(_ preset: AgentAvatar, size: CGFloat, x: CGFloat, y: CGFloat, angle: Double) -> some View {
+        Image(decorative: preset.assetName)
+            .resizable()
+            .interpolation(.high)
+            .frame(width: size, height: size)
+            .rotationEffect(.degrees(angle))
+            .position(x: x, y: y)
+    }
+
+    static func galleryHeight(count: Int) -> CGFloat {
+        let rows = min(3, (count + 3) / 4)
+        return CGFloat(rows) * rowHeight + CGFloat(max(0, rows - 1)) * rowSpacing
+    }
+
+    private var gallery: some View {
+        ScrollViewReader { proxy in
+            ScrollView {
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 0), count: 4),
+                          spacing: Self.rowSpacing) {
+                    ForEach(Self.lineup) { preset in
+                        choice(.init(rawValue: preset.rawValue, custom: nil), id: preset.rawValue, label: preset.title)
+                            .id(preset.rawValue)
+                    }
+                    ForEach(uploads, id: \.self) { id in
+                        UploadedPortrait(id: id, library: library, current: selection.custom) { image in
+                            let label = String(format: NSLocalizedString("自定义伙伴 %d", comment: ""),
+                                               (uploads.firstIndex(of: id) ?? 0) + 1)
+                            choice(.init(rawValue: AgentAvatarSelection.customID, custom: image), id: id, label: label)
+                        }
+                        .id(id)
+                    }
+                }
+                .padding(.horizontal, AppDialogLayout.horizontalPadding)
+            }
+            .frame(height: Self.galleryHeight(count: ids.count))
+            .scrollBounceBehavior(.basedOnSize)
+            .onChange(of: ids, initial: true) { _, _ in
+                focused = selectedID
+                proxy.scrollTo(selectedID, anchor: .center)
+            }
+            .onMoveCommand { direction in
+                guard let index = ids.firstIndex(of: focused ?? selectedID) else { return }
+                let step: Int
+                switch direction {
+                case .left: step = -1
+                case .right: step = 1
+                case .up: step = -4
+                case .down: step = 4
+                default: return
+                }
+                guard ids.indices.contains(index + step) else { return }
+                let next = ids[index + step]
+                proxy.scrollTo(next)
+                focused = next
+            }
+        }
+    }
+
+    private func choice(_ avatar: AgentAvatarSelection, id: String, label: String) -> some View {
+        let selected = id == selectedID
+        let highlight = hovered == id || focused == id
+        let activate = {
+            if let preset = avatar.preset {
+                select(preset)
+            } else if let image = avatar.custom {
+                do {
+                    try use(image)
+                    close()
+                } catch {
+                    errorMessage = error.localizedDescription
+                }
+            }
+        }
+        return Button(action: activate) {
+            AgentAvatarPortrait(avatar: avatar, size: Self.portraitSize)
                 .padding(4)
                 .overlay {
                     Circle().strokeBorder(
-                        selected ? accent : accent.opacity(highlight ? 0.45 : 0),
+                        SolidWindowPalette.actionFill(scheme).opacity(selected ? 1 : highlight ? 0.35 : 0),
                         lineWidth: selected ? 2 : 1.5
                     )
                 }
-            }
-            .frame(width: Self.sceneWidth / CGFloat(Self.lineup.count))
-            .contentShape(Rectangle())
+                .contentShape(Circle())
         }
         .buttonStyle(.pressless)
-        .focused($focused, equals: preset)
+        .focused($focused, equals: id)
         .focusEffectDisabled()
-        .onKeyPress(.return) { select(preset); return .handled }
-        .onHover { inside in
-            if inside { hovered = preset }
-            else if hovered == preset { hovered = nil }
-        }
-        .help(preset.title)
-        .accessibilityLabel(preset.title)
+        .onKeyPress(.return) { activate(); return .handled }
+        .onHover { inside in hovered = inside ? id : nil }
+        .help(label)
+        .accessibilityLabel(label)
         .accessibilityAddTraits(selected ? .isSelected : [])
-        .accessibilityIdentifier("agent-avatar-\(preset.rawValue)")
+        .accessibilityIdentifier("agent-avatar-\(id)")
     }
 
     func select(_ preset: AgentAvatar) {
-        if selection.preset != preset {
-            selection.select(preset)
-        }
+        if selection.preset != preset { selection.select(preset) }
         close()
     }
-}
 
-/// The silent movie has an alpha channel so it can play over either dialog background.
-struct AvatarFriendsAnimation: NSViewRepresentable {
-    let animate: Bool
-
-    func makeNSView(context: Context) -> AvatarFriendsView {
-        AvatarFriendsView(frame: .zero)
-    }
-
-    func sizeThatFits(_ proposal: ProposedViewSize, nsView: AvatarFriendsView, context: Context) -> CGSize? {
-        proposal.replacingUnspecifiedDimensions()
-    }
-
-    func updateNSView(_ view: AvatarFriendsView, context: Context) {
-        view.setPlaybackEnabled(animate)
-    }
-
-    static func dismantleNSView(_ view: AvatarFriendsView, coordinator: ()) {
-        view.setPlaybackEnabled(false)
-    }
-}
-
-final class AvatarFriendsView: NSImageView {
-    private let poster = NSImage(named: "AgentAvatarFriends")
-    private let video = AVPlayerLayer()
-    private var ready: NSKeyValueObservation?
-    private(set) var looper: AVPlayerLooper?
-
-    override init(frame: NSRect) {
-        super.init(frame: frame)
-        imageScaling = .scaleProportionallyUpOrDown
-        image = poster
-        wantsLayer = true
-        video.frame = bounds
-        video.autoresizingMask = [.layerWidthSizable, .layerHeightSizable]
-        layer?.addSublayer(video)
-    }
-
-    required init?(coder: NSCoder) { nil }
-
-    func setPlaybackEnabled(_ enabled: Bool) {
-        guard enabled != (looper != nil) else { return }
-        guard enabled else {
-            ready = nil
-            video.player?.pause()
-            looper?.disableLooping()
-            looper = nil
-            video.player = nil
-            image = poster
-            return
+    private func add(_ crop: CGRect) {
+        guard let source else { return }
+        do {
+            try use(AgentAvatarImage(cropping: source, to: crop))
+            self.source = nil
+        } catch {
+            errorMessage = error.localizedDescription
         }
+    }
 
-        guard let url = Bundle.main.url(forResource: "AgentAvatarFriends", withExtension: "mov") else { return }
-        let player = AVQueuePlayer()
-        player.isMuted = true
-        looper = AVPlayerLooper(player: player, templateItem: AVPlayerItem(url: url))
-        video.player = player
-        // Keep the first frame visible while the hardware decoder starts.
-        ready = video.observe(\.isReadyForDisplay, options: [.initial, .new]) { [weak self] _, _ in
-            Task { @MainActor [weak self] in
-                guard let self, looper != nil else { return }
-                image = video.isReadyForDisplay ? nil : poster
+    private func use(_ image: AgentAvatarImage) throws {
+        uploads = try library.add(image, preserving: selection.custom)
+        selection = AgentAvatarSelection(rawValue: AgentAvatarSelection.customID, custom: image)
+    }
+}
+
+private struct UploadedPortrait<Content: View>: View {
+    let id: String
+    let library: AgentAvatarLibrary
+    let current: AgentAvatarImage?
+    @ViewBuilder let content: (AgentAvatarImage) -> Content
+    @State private var loaded: AgentAvatarImage?
+
+    var body: some View {
+        Group {
+            if let image = current?.id == id ? current : loaded {
+                content(image)
+            } else {
+                Color.clear.frame(height: AgentAvatarPicker.rowHeight)
             }
         }
-        player.play()
+        .task(id: id) {
+            if loaded == nil {
+                loaded = current?.id == id ? current : await Task.detached { [library, id] in
+                    library.image(id: id)
+                }.value
+            }
+        }
     }
 }

@@ -747,7 +747,9 @@ struct AgentView: View {
                 bubblePopover.dismiss()
             }
         }
-        .modifier(AgentAvatarPickerPresentation(selection: $model.agentAvatar, isPresented: $showingAvatarPicker))
+        .modifier(AgentAvatarPickerPresentation(
+            selection: $model.agentAvatar, isPresented: $showingAvatarPicker, library: model.avatarLibrary
+        ))
         .foregroundStyle(ThemeColor.kText.color(for: colorScheme))
         .solidWindowBackground(in: shape)
         .ignoresSafeArea()

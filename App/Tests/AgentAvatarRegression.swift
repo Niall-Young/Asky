@@ -1,6 +1,6 @@
 import AppKit
-import AVFoundation
 import Contracts
+import LocalStore
 import SwiftUI
 import Theme
 
@@ -10,7 +10,7 @@ enum AgentAvatarRegression {
     static func main() async throws {
         NSApplication.shared.setActivationPolicy(.prohibited)
         let selection = AgentAvatarSelection(rawValue: "moonstoneBear", custom: nil)
-        try await checkAnimation()
+        try checkCrop()
         for preset in AgentAvatar.allCases {
             let artwork = NSImage(named: preset.assetName)!
             let bitmap = NSBitmapImageRep(data: artwork.tiffRepresentation!)!
@@ -42,6 +42,7 @@ enum AgentAvatarRegression {
             try await render(selection, scheme: .light, name: "light")
             try await render(.init(rawValue: "chubbyAstronaut", custom: nil), scheme: .dark, name: "dark")
             try await render(legacy, scheme: .light, name: "custom")
+            try await render(selection, scheme: .light, name: "gallery", uploads: 17)
         }
         try checkPicker(legacy)
         print("Agent avatar regression passed")
@@ -168,40 +169,52 @@ enum AgentAvatarRegression {
             .write(to: URL(fileURLWithPath: "build/agent-avatar-badges.png"))
     }
 
-    private static func checkAnimation() async throws {
-        let url = Bundle.main.url(forResource: "AgentAvatarFriends", withExtension: "mov")!
-        let movie = AVURLAsset(url: url)
-        let tracks = try await movie.loadTracks(withMediaCharacteristic: .containsAlphaChannel)
-        let sound = try await movie.loadTracks(withMediaType: .audio)
-        precondition(tracks.count == 1 && sound.isEmpty)
-        let (size, fps) = try await tracks[0].load(.naturalSize, .nominalFrameRate)
-        let duration = try await movie.load(.duration)
-        precondition(size.width == size.height * 3 && fps >= 30 && duration.seconds > 0)
-
-        let still = NSHostingView(rootView: AvatarFriendsAnimation(animate: false))
-        still.setFrameSize(NSSize(width: AgentAvatarPicker.sceneWidth, height: AgentAvatarPicker.sceneHeight))
-        still.layoutSubtreeIfNeeded()
-        let view = animationView(in: still)!
-        precondition(view.image != nil && view.looper == nil)
-        view.setPlaybackEnabled(true)
-        let loop = view.looper!
-        view.setPlaybackEnabled(true)
-        precondition(view.looper === loop)
-        for _ in 0..<100 {
-            if loop.status != .unknown { break }
-            try await Task.sleep(for: .milliseconds(30))
+    private static func checkCrop() throws {
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: file) }
+        for (width, height) in [(1024, 768), (768, 1024), (128, 2048)] {
+            try png(width, height).write(to: file)
+            let source = try AgentAvatarImage.source(at: file)
+            precondition(source.width == width && source.height == height)
+            var crop = AgentAvatarCrop(image: source)
+            precondition(crop.rect.midX == CGFloat(width) / 2 && crop.rect.midY == CGFloat(height) / 2)
+            let initial = try AgentAvatarImage(cropping: source, to: crop.rect)
+            precondition(initial.image.width == min(width, height, 512) && initial.image.width == initial.image.height)
+            crop.setZoom(2)
+            let closeup = try AgentAvatarImage(cropping: source, to: crop.rect)
+            let restored = try JSONDecoder().decode(AgentAvatarImage.self, from: JSONEncoder().encode(closeup))
+            precondition(restored == closeup && restored.id == closeup.id)
+            crop = crop.dragged(CGSize(width: 10000, height: 10000), in: 248)
+            precondition(crop.rect.origin == .zero)
+            crop = crop.dragged(CGSize(width: -10000, height: -10000), in: 248)
+            precondition(crop.rect.maxX == CGFloat(width) && crop.rect.maxY == CGFloat(height))
+            crop.setZoom(100)
+            precondition(crop.rect.width >= 32 && crop.rect.width == crop.rect.height)
         }
-        precondition(loop.status == .ready)
-        view.setPlaybackEnabled(false)
-        precondition(view.image != nil && view.looper == nil)
-    }
-
-    private static func animationView(in view: NSView) -> AvatarFriendsView? {
-        if let imageView = view as? AvatarFriendsView { return imageView }
-        for child in view.subviews {
-            if let match = animationView(in: child) { return match }
+        try png(512, 512).write(to: file)
+        let source = try AgentAvatarImage.source(at: file)
+        do {
+            _ = try AgentAvatarImage(cropping: source, to: CGRect(x: 0, y: 0, width: 32, height: 32))
+            preconditionFailure("An empty crop cannot be saved")
+        } catch AgentAvatarImage.ImportError.emptyCrop {}
+        // Top and bottom have distinct colors to catch a flipped crop after dragging.
+        let canvas = CGContext(data: nil, width: 128, height: 256, bitsPerComponent: 8, bytesPerRow: 0,
+                               space: CGColorSpaceCreateDeviceRGB(),
+                               bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+        canvas.setFillColor(CGColor(red: 1, green: 0, blue: 0, alpha: 1))
+        canvas.fill(CGRect(x: 8, y: 136, width: 112, height: 112))
+        canvas.setFillColor(CGColor(red: 0, green: 0, blue: 1, alpha: 1))
+        canvas.fill(CGRect(x: 8, y: 8, width: 112, height: 112))
+        let tall = canvas.makeImage()!
+        for down in [true, false] {
+            let drag = CGSize(width: 0, height: down ? 124 : -124)
+            let region = AgentAvatarCrop(image: tall).dragged(drag, in: 248)
+            let result = try AgentAvatarImage(cropping: tall, to: region.rect)
+            let bitmap = NSBitmapImageRep(cgImage: result.image)
+            let pixel = bitmap.colorAt(x: 64, y: 64)!.usingColorSpace(.sRGB)!
+            precondition(down ? pixel.redComponent > 0.9 : pixel.blueComponent > 0.9)
+            precondition(bitmap.colorAt(x: 2, y: 2)!.alphaComponent == 0)
         }
-        return nil
     }
 
     private static func checkPicker(_ legacy: AgentAvatarSelection) throws {
@@ -216,12 +229,33 @@ enum AgentAvatarRegression {
         let selection = Binding(get: { model.agentAvatar }, set: { model.agentAvatar = $0 })
         for preset in lineup + [lineup.last!] {
             var closed = false
-            let picker = AgentAvatarPicker(selection: selection, close: { closed = true })
+            let picker = AgentAvatarPicker(selection: selection, library: model.avatarLibrary, close: { closed = true })
             picker.select(preset)
             precondition(closed && model.agentAvatar.preset == preset && model.agentAvatar.custom == legacy.custom)
             let saved = app.store.codableSetting(SettingsPreferences.key, as: SettingsPreferences.self)!
             precondition(saved.agentAvatar == preset.rawValue && saved.customAgentAvatar == legacy.custom)
         }
+        let library = model.avatarLibrary
+        let first = legacy.custom!
+        precondition(library.ids(including: first) == [first.id])
+        var expected = [first.id]
+        for side in 180...192 {
+            let image = try AgentAvatarImage(importing: png(side, side))
+            let ids = try library.add(image, preserving: model.agentAvatar.custom)
+            expected.append(image.id)
+            precondition(ids == expected)
+            model.agentAvatar = .init(rawValue: AgentAvatarSelection.customID, custom: image)
+        }
+        let last = model.agentAvatar.custom!
+        let repeated = try library.add(last, preserving: last)
+        precondition(repeated == expected)
+        let reopened = try AppModel(root: root)
+        let saved = AgentModel(app: reopened)
+        precondition(saved.agentAvatar.custom == last && saved.agentAvatar.preset == nil)
+        precondition(saved.avatarLibrary.ids(including: last) == expected)
+        for id in expected { precondition(saved.avatarLibrary.image(id: id)?.id == id) }
+        precondition(AgentAvatarPicker.galleryHeight(count: 4) == AgentAvatarPicker.rowHeight)
+        precondition(AgentAvatarPicker.galleryHeight(count: 12) == AgentAvatarPicker.galleryHeight(count: 40))
     }
 
     private static func reject(_ data: Data, _ expected: AgentAvatarImage.ImportError) throws {
@@ -287,15 +321,28 @@ enum AgentAvatarRegression {
         .background(SolidWindowPalette.windowBackground(scheme))
     }
 
-    private static func render(_ selection: AgentAvatarSelection, scheme: ColorScheme, name: String) async throws {
+    private static func render(_ initial: AgentAvatarSelection, scheme: ColorScheme, name: String,
+                               uploads: Int = 0) async throws {
         let size = CGSize(width: WindowMetrics.agentWidth, height: WindowMetrics.agentInitialSize.height)
         let windowsBefore = NSApp.windows.filter(\.isVisible).count
         let window = NSWindow(contentRect: CGRect(origin: .zero, size: size), styleMask: .borderless,
                               backing: .buffered, defer: true)
         window.appearance = NSAppearance(named: scheme == .dark ? .darkAqua : .aqua)
         let background = chatBackground(scheme).environment(\.colorScheme, scheme)
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let library = AgentAvatarLibrary(store: try LocalStore(inMemoryWithRoot: root))
+        var selection = initial
+        for index in 0..<uploads {
+            let preset = AgentAvatarPicker.lineup[index % 4]
+            let bitmap = NSBitmapImageRep(data: NSImage(named: preset.assetName)!.tiffRepresentation!)!
+            let side = 300 + (index / 4) * 42
+            let rect = CGRect(x: (512 - side) / 2, y: 0, width: side, height: side)
+            let item = try AgentAvatarImage(cropping: bitmap.cgImage!, to: rect)
+            _ = try library.add(item, preserving: selection.custom)
+            selection = AgentAvatarSelection(rawValue: AgentAvatarSelection.customID, custom: item)
+        }
         let picker = background
-            .modifier(AgentAvatarPickerPresentation(selection: .constant(selection), isPresented: .constant(true)))
+            .modifier(AgentAvatarPickerPresentation(selection: .constant(selection), isPresented: .constant(true), library: library))
             .clipShape(RoundedRectangle(cornerRadius: AgentLayout.radius, style: .circular))
             .environment(\.colorScheme, scheme)
         let host = NSHostingView(rootView: picker)
@@ -304,22 +351,17 @@ enum AgentAvatarRegression {
         host.frame = CGRect(origin: .zero, size: size)
         host.layoutSubtreeIfNeeded()
         try await Task.sleep(for: .milliseconds(650))
-        let image = animationView(in: host)!
-        let scene = image.convert(image.bounds, to: host)
-        precondition(abs(scene.width - AgentAvatarPicker.sceneWidth) <= 1)
-        precondition(abs(scene.height - AgentAvatarPicker.sceneHeight) <= 1)
-        precondition(abs(scene.midX - size.width / 2) <= 1)
-        let dialogWidth = scene.width + 2 * AppDialogLayout.horizontalPadding
+        let dialogWidth = AgentAvatarPicker.width
+        let galleryHeight = AgentAvatarPicker.galleryHeight(count: 4 + library.ids(including: selection.custom).count)
+        let dialogHeight = 190 + 6 + galleryHeight + 18 + 38 + AppDialogLayout.bottomPadding
+        let top = (size.height - dialogHeight) / 2
         precondition(dialogWidth <= 400)
         for index in AgentAvatarPicker.lineup.indices {
-            let x = scene.minX + (CGFloat(index) + 0.5) * scene.width / 4
-            let portraitY = scene.maxY + 12 + AgentAvatarPicker.portraitSize / 2 + 4
-            for y in [scene.midY, portraitY] {
-                precondition(host.hitTest(NSPoint(x: x, y: y)) === host, "Both the figure and portrait must receive clicks")
+            let x = size.width / 2 + (CGFloat(index) - 1.5) * (dialogWidth - 40) / 4
+            for y in [top + 94, top + 196 + AgentAvatarPicker.rowHeight / 2] {
+                precondition(host.hitTest(NSPoint(x: x, y: y)) != nil)
             }
         }
-        // AVPlayerLayer draws outside AppKit's bitmap cache. Capture the matching still frame.
-        image.setPlaybackEnabled(false)
         let bitmap = host.bitmapImageRepForCachingDisplay(in: host.bounds)!
         host.cacheDisplay(in: host.bounds, to: bitmap)
         precondition(!window.isVisible && NSApp.windows.filter(\.isVisible).count == windowsBefore)

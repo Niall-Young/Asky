@@ -121,6 +121,8 @@ final class AgentModel {
         set { app.brandColor = newValue }
     }
 
+    var avatarLibrary: AgentAvatarLibrary { AgentAvatarLibrary(store: app.store) }
+
     var agentAvatar: AgentAvatarSelection {
         get { app.agentAvatar }
         set { app.agentAvatar = newValue }

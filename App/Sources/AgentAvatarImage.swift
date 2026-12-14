@@ -1,17 +1,20 @@
+import CryptoKit
 import Foundation
 import ImageIO
+import LocalStore
 import UniformTypeIdentifiers
 
 /// Store only a bounded, re-encoded thumbnail, never a file reference or the original metadata.
 struct AgentAvatarImage: Codable, Equatable, Sendable {
     enum ImportError: LocalizedError {
-        case format, size, dimensions, background
+        case format, size, dimensions, background, emptyCrop
 
         var errorDescription: String? {
             switch self {
             case .format: NSLocalizedString("请选择有效的静态 PNG 图片", comment: "")
             case .size: NSLocalizedString("图片大小不能超过 5 MB", comment: "")
             case .dimensions: NSLocalizedString("图片宽和高均须为 128–2048 像素", comment: "")
+            case .emptyCrop: NSLocalizedString("请将伙伴移入裁剪框", comment: "")
             case .background: NSLocalizedString("请选择背景透明且主体可见的 PNG 图片", comment: "")
             }
         }
@@ -21,22 +24,52 @@ struct AgentAvatarImage: Codable, Equatable, Sendable {
     static let thumbnailSize = 512
     let image: CGImage
     private let png: Data
+    let id: String
 
     static func == (lhs: Self, rhs: Self) -> Bool { lhs.png == rhs.png }
 
     init(importing data: Data) throws {
-        image = try Self.decode(data, stored: false)
+        try self.init(thumbnail: Self.decode(data, stored: false))
+    }
+
+    static func source(at url: URL) throws -> CGImage {
+        let scoped = url.startAccessingSecurityScopedResource()
+        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+        let file = try FileHandle(forReadingFrom: url)
+        defer { try? file.close() }
+        return try decode(file.read(upToCount: maxBytes + 1) ?? Data(), stored: false, limit: 2048)
+    }
+
+    init(cropping source: CGImage, to rect: CGRect) throws {
+        guard rect.width == rect.height, rect.width >= 32,
+              let crop = source.cropping(to: rect), crop.width == crop.height else { throw ImportError.dimensions }
+        let side = min(crop.width, Self.thumbnailSize)
+        guard let context = CGContext(data: nil, width: side, height: side, bitsPerComponent: 8,
+                                      bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+        else { throw ImportError.format }
+        context.interpolationQuality = .high
+        context.draw(crop, in: CGRect(x: 0, y: 0, width: side, height: side))
+        guard let image = context.makeImage(), Self.hasSubject(image, requireBackground: false)
+        else { throw ImportError.emptyCrop }
+        try self.init(thumbnail: image)
+    }
+
+    private init(thumbnail: CGImage) throws {
+        image = thumbnail
         let output = NSMutableData()
         guard let destination = CGImageDestinationCreateWithData(output, UTType.png.identifier as CFString, 1, nil)
         else { throw ImportError.format }
         CGImageDestinationAddImage(destination, image, nil)
         guard CGImageDestinationFinalize(destination) else { throw ImportError.format }
         png = output as Data
+        id = Self.identifier(png)
     }
 
     init(from decoder: Decoder) throws {
         png = try decoder.singleValueContainer().decode(Data.self)
         image = try Self.decode(png, stored: true)
+        id = Self.identifier(png)
     }
 
     func encode(to encoder: Encoder) throws {
@@ -44,7 +77,11 @@ struct AgentAvatarImage: Codable, Equatable, Sendable {
         try container.encode(png)
     }
 
-    private static func decode(_ data: Data, stored: Bool) throws -> CGImage {
+    private static func identifier(_ data: Data) -> String {
+        Data(SHA256.hash(data: data)).base64EncodedString()
+    }
+
+    private static func decode(_ data: Data, stored: Bool, limit: Int = thumbnailSize) throws -> CGImage {
         guard data.count <= maxBytes else { throw ImportError.size }
         guard let source = CGImageSourceCreateWithData(data as CFData, nil),
               CGImageSourceGetType(source) as String? == UTType.png.identifier,
@@ -59,17 +96,17 @@ struct AgentAvatarImage: Codable, Equatable, Sendable {
         let options: [CFString: Any] = [
             kCGImageSourceCreateThumbnailFromImageAlways: true,
             kCGImageSourceCreateThumbnailWithTransform: true,
-            kCGImageSourceThumbnailMaxPixelSize: min(thumbnailSize, max(width, height)),
+            kCGImageSourceThumbnailMaxPixelSize: min(limit, max(width, height)),
             kCGImageSourceShouldCacheImmediately: true
         ]
         guard let image = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary),
               CGImageSourceGetStatusAtIndex(source, 0) == .statusComplete else { throw ImportError.format }
-        guard hasTransparentBackground(image) else { throw ImportError.background }
+        guard hasSubject(image, requireBackground: !stored) else { throw ImportError.background }
         return image
     }
 
     /// An alpha channel alone also describes fully opaque PNGs and cutouts in an opaque rectangle.
-    private static func hasTransparentBackground(_ image: CGImage) -> Bool {
+    private static func hasSubject(_ image: CGImage, requireBackground: Bool) -> Bool {
         let w = image.width, h = image.height
         guard let context = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8,
                                       bytesPerRow: w * 4, space: CGColorSpaceCreateDeviceRGB(),
@@ -88,6 +125,40 @@ struct AgentAvatarImage: Codable, Equatable, Sendable {
                 }
             }
         }
-        return clear * 100 >= w * h && visible * 100 >= w * h && clearEdge * 10 >= 2 * (w + h) - 4
+        // A close-up can fill its whole square even when the original has a transparent background.
+        return visible * 100 >= w * h && (!requireBackground || (clear * 100 >= w * h && clearEdge * 10 >= 2 * (w + h) - 4))
+    }
+}
+
+/// Keep the gallery out of general preferences so changing an unrelated setting never
+/// re-encodes every PNG. Only the selected upload travels with the existing AI backup.
+struct AgentAvatarLibrary: Sendable {
+    let store: LocalStore
+    private static let indexKey = "agent.avatarLibrary"
+    private func key(_ id: String) -> String { Self.indexKey + "." + id }
+
+    func ids(including previous: AgentAvatarImage?) -> [String] {
+        var ids = store.codableSetting(Self.indexKey, as: [String].self) ?? []
+        if let previous, !ids.contains(previous.id) { ids.append(previous.id) }
+        return ids
+    }
+
+    func image(id: String) -> AgentAvatarImage? {
+        store.codableSetting(key(id), as: AgentAvatarImage.self)
+    }
+
+    func add(_ image: AgentAvatarImage, preserving previous: AgentAvatarImage?) throws -> [String] {
+        var ids = store.codableSetting(Self.indexKey, as: [String].self) ?? []
+        var updates: [(key: String, value: String?)] = []
+        let encoder = JSONEncoder()
+        for entry in [previous, image].compactMap({ $0 }) where !ids.contains(entry.id) {
+            updates.append((key(entry.id), String(decoding: try encoder.encode(entry), as: UTF8.self)))
+            ids.append(entry.id)
+        }
+        if !updates.isEmpty {
+            updates.append((Self.indexKey, String(decoding: try encoder.encode(ids), as: UTF8.self)))
+            try store.replaceSettings(updates)
+        }
+        return ids
     }
 }

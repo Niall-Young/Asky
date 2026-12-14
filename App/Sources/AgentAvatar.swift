@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// Built-in 3D companion presets displayed in the top-center of the AI chat window
-/// inside a solid circular container above a Liquid Glass tag.
+/// inside a solid circular container above the Asky tag.
 enum AgentAvatar: String, CaseIterable, Codable, Identifiable, Sendable {
     case moonstoneBear
     case warmCreamCat
@@ -39,7 +39,7 @@ enum AgentAvatar: String, CaseIterable, Codable, Identifiable, Sendable {
     }
 }
 
-/// A nil preset denotes a legacy image. Preserve it for settings and backup round trips.
+/// A nil preset displays the selected upload. Keep the last upload when switching to a preset.
 struct AgentAvatarSelection: Equatable, Sendable {
     static let customID = "custom"
     private(set) var preset: AgentAvatar?
@@ -51,7 +51,7 @@ struct AgentAvatarSelection: Equatable, Sendable {
     }
 
     var rawValue: String { preset?.rawValue ?? Self.customID }
-    var title: String { preset?.title ?? NSLocalizedString("自定义形象", comment: "") }
+    var title: String { preset?.title ?? NSLocalizedString("自定义伙伴", comment: "") }
 
     mutating func select(_ preset: AgentAvatar) {
         self.preset = preset

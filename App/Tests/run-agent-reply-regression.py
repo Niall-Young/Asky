@@ -59,7 +59,6 @@ executable.unlink(missing_ok=True)
 shutil.copy2(binary, executable)
 shutil.copy2(products / "Asky.app/Contents/Resources/Assets.car", bundle / "Resources/Assets.car")
 if test_source == "AgentAvatarRegression.swift":
-    shutil.copy2(products / "Asky.app/Contents/Resources/AgentAvatarFriends.mov", bundle / "Resources")
     for localization in (products / "Asky.app/Contents/Resources").glob("*.lproj"):
         shutil.copytree(localization, bundle / "Resources" / localization.name, dirs_exist_ok=True)
 with (bundle / "Info.plist").open("wb") as output:
