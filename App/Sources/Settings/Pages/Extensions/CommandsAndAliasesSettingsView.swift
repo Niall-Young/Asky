@@ -489,7 +489,7 @@ private struct AliasEditor: View {
                         }))
                 }
                 SettingsButton("", systemImage: "arrow.clockwise", isLoading: loadingShortcuts) {
-                    Task { await refreshShortcuts() }
+                    Task { await refreshShortcuts(userInitiated: true) }
                 }
                 .help(cmdLoc("刷新快捷指令")).accessibilityLabel(cmdLoc("刷新快捷指令"))
             }
@@ -521,10 +521,22 @@ private struct AliasEditor: View {
         }
     }
 
-    private func refreshShortcuts() async {
+    private func refreshShortcuts(userInitiated: Bool = false) async {
+        guard !loadingShortcuts else { return }
         loadingShortcuts = true
-        shortcuts = await ToolService.listLauncherShortcuts()
-        loadingShortcuts = false
+        defer { loadingShortcuts = false }
+        let feedback = userInitiated ? SettingsRefreshFeedback() : nil
+        do {
+            let updated = try await ToolService.refreshLauncherShortcuts()
+            await feedback?.waitIfNeeded()
+            guard !Task.isCancelled else { return }
+            shortcuts = updated
+            if userInitiated { app.settingsToast.showSuccess(loc("已刷新")) }
+        } catch {
+            await feedback?.waitIfNeeded()
+            guard !Task.isCancelled else { return }
+            app.settingsToast.showError(error.localizedDescription)
+        }
     }
 
     private func save() {

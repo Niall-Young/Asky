@@ -74,7 +74,9 @@ struct PermissionSettingsView: View {
                             } else {
                                 HStack(spacing: 8) {
                                     if let state = model.states[permission], permission.canRequest(from: state) {
-                                        SettingsButton(model.requesting == permission ? NSLocalizedString("正在请求…", comment: "") : NSLocalizedString("请求授权", comment: "")) {
+                                        SettingsButton(NSLocalizedString("请求授权", comment: ""),
+                                                       isLoading: model.requesting == permission,
+                                                       loadingTitle: NSLocalizedString("正在请求…", comment: "")) {
                                             Task {
                                                 if let error = await model.request(permission) {
                                                     app.settingsToast.showError(error)
@@ -95,8 +97,8 @@ struct PermissionSettingsView: View {
                                             tone: chromeTagTone(app.chromeBookmarkAccessState))
                             .accessibilityLabel(NSLocalizedString(app.chromeBookmarkAccessState?.rawValue ?? "正在检查…", comment: ""))
                         Spacer(minLength: 12)
-                        SettingsButton(NSLocalizedString(requestingChrome ? "正在请求…" :
-                            app.chromeBookmarkAccessState == .authorized ? "重新授权" : "去授权", comment: "")) {
+                        SettingsButton(NSLocalizedString(app.chromeBookmarkAccessState == .authorized ? "重新授权" : "去授权", comment: ""),
+                                       isLoading: requestingChrome, loadingTitle: NSLocalizedString("正在请求…", comment: "")) {
                             requestingChrome = true
                             Task {
                                 await app.authorizeChromeBookmarkFolder()
@@ -108,7 +110,8 @@ struct PermissionSettingsView: View {
 
                     HStack {
                         Spacer()
-                        SettingsButton(NSLocalizedString("刷新权限状态", comment: ""), isLoading: refreshing) {
+                        SettingsButton(NSLocalizedString("刷新权限状态", comment: ""), systemImage: "arrow.clockwise",
+                                       isLoading: refreshing) {
                             Task { await refresh(userInitiated: true) }
                         }
                         .disabled(refreshing || requestingChrome || model.requesting != nil)
@@ -160,17 +163,16 @@ struct PermissionSettingsView: View {
     }
 
     private func refresh(userInitiated: Bool = false) async {
-        guard !requestingChrome else { return }
-        if userInitiated {
-            guard !refreshing else { return }
-            refreshing = true
-        }
+        guard !requestingChrome, !refreshing, model.requesting == nil else { return }
+        let feedback = userInitiated ? SettingsRefreshFeedback() : nil
+        if userInitiated { refreshing = true }
         defer {
             if userInitiated { refreshing = false }
         }
         await model.refresh()
         await app.refreshChromeBookmarkAccess()
-        if userInitiated {
+        await feedback?.waitIfNeeded()
+        if userInitiated && !Task.isCancelled {
             app.settingsToast.showSuccess(NSLocalizedString("已刷新权限状态", comment: ""))
         }
     }

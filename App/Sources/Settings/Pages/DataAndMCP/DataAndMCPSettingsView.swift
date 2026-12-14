@@ -138,6 +138,7 @@ struct DataAndMCPSettingsView: View {
 
     private func connectNotes(enableSource: Bool = true, userInitiated: Bool = false) async {
         guard !loadingFolders else { return }
+        let feedback = userInitiated ? SettingsRefreshFeedback() : nil
         let wasConnected = isNotesConnected
         loadingFolders = true
         folderError = nil
@@ -147,6 +148,8 @@ struct DataAndMCPSettingsView: View {
         }
         let result = await app.tools.submit(ActionRequest(tool: "notes_list_folders", arguments: .object([:]),
                                                          origin: .launcher, intent: .explicitRequest))
+        await feedback?.waitIfNeeded()
+        guard !Task.isCancelled else { return }
         guard result.status == .completed, let output = result.output else {
             folderError = result.error?.message ?? NSLocalizedString("无法读取备忘录文件夹，请重试", comment: "")
             return
@@ -225,13 +228,12 @@ struct DataAndMCPSettingsView: View {
                     }
                 } header: {
                     SettingsListHeader(title: NSLocalizedString("授权的备忘录文件夹", comment: "")) {
-                        if loadingFolders { ProgressView().controlSize(.small) }
                         SettingsButton(NSLocalizedString(isNotesConnected ? "刷新" : "连接", comment: ""),
-                                       systemImage: isNotesConnected ? "arrow.clockwise" : "link") {
+                                       systemImage: isNotesConnected ? "arrow.clockwise" : "link",
+                                       isLoading: loadingFolders) {
                             Task { await connectNotes(userInitiated: true) }
                         }
                         .accessibilityLabel(NSLocalizedString(isNotesConnected ? "刷新文件夹" : "连接备忘录", comment: ""))
-                        .disabled(loadingFolders)
                     }
                 }
             }

@@ -13,7 +13,19 @@ public enum ShortcutsService {
     static let tool = URL(fileURLWithPath: "/usr/bin/shortcuts")
 
     public static func list() async -> [String] {
-        guard let r = try? await runTool(["list"]), r.status == 0 else { return [] }
+        (try? await fetchList()) ?? []
+    }
+
+    /// Interactive refresh must distinguish an empty library from a failed command.
+    public static func fetchList() async throws -> [String] {
+        try parseList(await runTool(["list"]))
+    }
+
+    static func parseList(_ r: ToolResult) throws -> [String] {
+        guard r.status == 0 else {
+            let message = r.stderr.isEmpty ? CoreLocalization.format("退出码 %@", String(describing: r.status)) : r.stderr
+            throw NSError(domain: "ShortcutsService", code: Int(r.status), userInfo: [NSLocalizedDescriptionKey: message])
+        }
         return r.stdout.split(separator: "\n").map { String($0) }.filter { !$0.isEmpty }
     }
 

@@ -101,7 +101,7 @@ struct AboutSettingsView: View {
                 .foregroundStyle(ThemeColor.kTextSubtlest)
         case .checking:
             HStack(spacing: 6) {
-                ProgressView().controlSize(.small)
+                SettingsActivityIndicator()
                 Text(NSLocalizedString("检查中…", comment: ""))
             }
             .font(.system(size: SettingsMetrics.rowSubtitleSize))
@@ -117,7 +117,7 @@ struct AboutSettingsView: View {
                 .fixedSize(horizontal: false, vertical: true)
         case .downloading(_, let step):
             HStack(spacing: 6) {
-                ProgressView().controlSize(.small)
+                SettingsActivityIndicator()
                 Text(step)
             }
             .font(.system(size: SettingsMetrics.rowSubtitleSize))
@@ -130,7 +130,7 @@ struct AboutSettingsView: View {
                 .fixedSize(horizontal: false, vertical: true)
         case .installing:
             HStack(spacing: 6) {
-                ProgressView().controlSize(.small)
+                SettingsActivityIndicator()
                 Text(NSLocalizedString("正在安装…", comment: ""))
             }
             .font(.system(size: SettingsMetrics.rowSubtitleSize))

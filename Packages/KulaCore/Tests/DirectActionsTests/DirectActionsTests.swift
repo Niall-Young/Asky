@@ -226,3 +226,13 @@ import Foundation
         #expect(exit == 3)
     }
 }
+
+@Suite struct ShortcutListTests {
+    @Test func distinguishesEmptyLibraryFromFailedRefresh() throws {
+        #expect(try ShortcutsService.parseList(.init(status: 0, stdout: "", stderr: "")) == [])
+        #expect(try ShortcutsService.parseList(.init(status: 0, stdout: "A\nB\n", stderr: "")) == ["A", "B"])
+        #expect(throws: NSError.self) {
+            try ShortcutsService.parseList(.init(status: 1, stdout: "partial", stderr: "unavailable"))
+        }
+    }
+}

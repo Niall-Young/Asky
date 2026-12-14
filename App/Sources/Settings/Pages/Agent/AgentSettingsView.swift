@@ -178,7 +178,8 @@ struct AgentSettingsView: View {
                             (.ninetyDays, NSLocalizedString("90 天", comment: "")),
                             (.forever, NSLocalizedString("永久", comment: ""))
                         ]).fixedSize()
-                        SettingsButton(NSLocalizedString("清空对话历史", comment: ""), role: .destructive) {
+                        SettingsButton(NSLocalizedString("清空对话历史", comment: ""), role: .destructive,
+                                       isLoading: app.isCleaningConversationHistory) {
                             Task {
                                 switch await app.clearConversationHistory() {
                                 case .cancelled:
@@ -190,10 +191,7 @@ struct AgentSettingsView: View {
                                 }
                             }
                         }
-                        .disabled(app.isCleaningConversationHistory || !app.activeConversationIDs.isEmpty)
-                        if app.isCleaningConversationHistory {
-                            ProgressView().controlSize(.small)
-                        }
+                        .disabled(!app.activeConversationIDs.isEmpty)
                     }
                 }
 

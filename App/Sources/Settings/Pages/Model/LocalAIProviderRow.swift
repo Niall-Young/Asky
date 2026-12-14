@@ -4,6 +4,8 @@ import SwiftUI
 import Theme
 
 struct LocalAIProviderRow: View {
+    private enum Action { case connect, refresh }
+
     let app: AppModel
     let provider: LocalAIProvider
     @Binding var result: LocalAICatalog?
@@ -11,7 +13,7 @@ struct LocalAIProviderRow: View {
     @State private var busy = false
     @State private var connectionError: String?
     @State private var refresh = 0
-    @State private var connectRequested = false
+    @State private var pendingAction: Action?
 
     private var saved: [ModelProfile] {
         app.modelProfileCatalog.profiles.filter { $0.configuration.localProvider == provider }
@@ -49,39 +51,55 @@ struct LocalAIProviderRow: View {
             } else if saved.isEmpty {
                 SettingsButton(NSLocalizedString("连接", comment: ""), isLoading: busy,
                                loadingTitle: NSLocalizedString("检查中…", comment: "")) {
-                    connectRequested = true
+                    pendingAction = .connect
                     refresh += 1
-                }.disabled(busy)
+                }
             }
             if !installed || !saved.isEmpty {
-                SettingsIconButton(systemImage: "arrow.clockwise") { refresh += 1 }
-                    .disabled(busy)
-                    .accessibilityLabel(NSLocalizedString("刷新", comment: ""))
+                SettingsIconButton(systemImage: "arrow.clockwise", isLoading: busy) {
+                    pendingAction = .refresh
+                    refresh += 1
+                }
+                .accessibilityLabel(NSLocalizedString(busy ? "检查中…" : "刷新", comment: ""))
             }
         }
         .task(id: refresh) {
-            installed = LocalAICatalog.installed(provider)
-            let connecting = connectRequested && saved.isEmpty
-            connectRequested = false
-            connectionError = nil
-            guard installed, !saved.isEmpty || connecting else {
-                result = nil
-                return
-            }
+            let action = pendingAction
+            pendingAction = nil
+            let feedback = action == nil ? nil : SettingsRefreshFeedback()
             busy = true
             defer { busy = false }
+            connectionError = nil
+            let available = LocalAICatalog.installed(provider)
+            if action == nil { installed = available }
+            let connecting = action == .connect && saved.isEmpty
             do {
-                let catalog = try await LocalAICatalog.connect(provider)
+                let catalog = available && (!saved.isEmpty || connecting)
+                    ? try await LocalAICatalog.connect(provider) : nil
+                await feedback?.waitIfNeeded()
                 try Task.checkCancellation()
+                installed = available
                 result = catalog
-                if connecting, saved.isEmpty, let first = catalog.models.first {
+                if connecting, saved.isEmpty, let first = catalog?.models.first {
                     app.upsertModelProfile(.local(provider, model: first))
                     app.settingsToast.showSuccess(NSLocalizedString("已保存", comment: ""))
+                } else if action != nil {
+                    if !available {
+                        app.settingsToast.show(NSLocalizedString("未安装", comment: ""))
+                    } else if let error {
+                        app.settingsToast.showError(error)
+                    } else {
+                        app.settingsToast.showSuccess(NSLocalizedString("已刷新", comment: ""))
+                    }
                 }
             } catch {
+                await feedback?.waitIfNeeded()
                 guard !Task.isCancelled else { return }
+                installed = available
                 result = nil
-                connectionError = (error as? LocalAIError ?? .unavailable).localizedDescription
+                let message = (error as? LocalAIError ?? .unavailable).localizedDescription
+                connectionError = message
+                if action != nil { app.settingsToast.showError(message) }
             }
         }
     }

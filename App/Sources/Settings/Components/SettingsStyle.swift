@@ -628,24 +628,77 @@ private struct SettingsSwitchTrack: View {
     }
 }
 
+/// Give very fast manual refreshes time to register without delaying the request itself.
+struct SettingsRefreshFeedback {
+    private let earliestFinish = ContinuousClock.now + .milliseconds(450)
+
+    func waitIfNeeded() async {
+        try? await Task.sleep(until: earliestFinish, clock: .continuous)
+    }
+}
+
+/// Only mounted while work is in progress. Refresh keeps its own glyph.
+struct SettingsActivityIndicator: View {
+    private let refreshImage: Image?
+    private let size: CGFloat
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var start = Date.now
+
+    init(refresh: Bool = false, size: CGFloat = 14) {
+        self.size = size
+        refreshImage = refresh ? Image(mingCute: "arrow.clockwise", size: size) : nil
+    }
+
+    var body: some View {
+        TimelineView(.animation(minimumInterval: 1.0 / 60, paused: reduceMotion)) { context in
+            frame(elapsed: context.date.timeIntervalSince(start), reduceMotion: reduceMotion)
+        }
+        .accessibilityHidden(true)
+    }
+
+    func frame(elapsed: TimeInterval, reduceMotion: Bool) -> some View {
+        Group {
+            if let refreshImage, !reduceMotion {
+                refreshImage.foregroundStyle(ThemeColor.kIcon)
+            } else {
+                Circle()
+                    .inset(by: 1)
+                    .trim(from: 0, to: 0.74)
+                    .stroke(style: StrokeStyle(lineWidth: 1.8, lineCap: .round))
+            }
+        }
+        .frame(width: size, height: size)
+        .rotationEffect(.degrees(reduceMotion ? 0 : 360 * elapsed / 0.8))
+    }
+}
+
 /// Borderless row action that mirrors `SettingsMoreMenu`'s glyph, hit target and hover fill.
 struct SettingsIconButton: View {
     let systemImage: String
+    var isLoading = false
     let action: () -> Void
     @State private var hovered = false
     @Environment(\.isEnabled) private var enabled
 
     var body: some View {
         Button(action: action) {
-            Image(nsImage: MingCute.image(systemImage, size: 15, canvas: 28))
-                .renderingMode(.template)
-                .foregroundStyle(ThemeColor.kIconSubtle)
+            Group {
+                if isLoading {
+                    SettingsActivityIndicator(refresh: systemImage == "arrow.clockwise", size: 15)
+                } else {
+                    Image(mingCute: systemImage, size: 15)
+                }
+            }
+            .frame(width: 28, height: 28)
+            .contentShape(Rectangle())
+            .foregroundStyle(ThemeColor.kIconSubtle)
         }
+        .disabled(isLoading)
         .buttonStyle(.pressless)
         .fixedSize()
         .frame(width: 28, height: 28)
         .contentShape(Capsule())
-        .settingsRowHoverFill(hovered && enabled)
+        .settingsRowHoverFill(hovered && enabled && !isLoading)
         .onHover { hovered = $0 }
     }
 }
@@ -668,14 +721,15 @@ struct SettingsButton: View {
     let role: ButtonRole?
     var systemImage: String?
     var assetImage: String?
-    var isLoading: Bool
+    // nil means this button never loads and needs no extra space.
+    var isLoading: Bool?
     var isComplete: Bool
     var loadingTitle: String?
     var isProminent: Bool
     var minimumWidth: CGFloat?
 
     init(_ title: String, role: ButtonRole? = nil, systemImage: String? = nil, assetImage: String? = nil,
-         isLoading: Bool = false, isComplete: Bool = false, loadingTitle: String? = nil,
+         isLoading: Bool? = nil, isComplete: Bool = false, loadingTitle: String? = nil,
          isProminent: Bool = false, minimumWidth: CGFloat? = nil, action: @escaping () -> Void) {
         self.title = title; self.role = role; self.systemImage = systemImage; self.assetImage = assetImage; self.action = action
         self.isLoading = isLoading; self.isComplete = isComplete; self.loadingTitle = loadingTitle
@@ -684,43 +738,46 @@ struct SettingsButton: View {
     }
 
     var body: some View {
-        let activeLoadingTitle = (!isComplete && isLoading) ? loadingTitle : nil
-        let hidesContent = isComplete || (isLoading && loadingTitle == nil)
-        let iconOnly = title.isEmpty && activeLoadingTitle == nil
+        let loading = isLoading == true
+        let iconOnly = title.isEmpty
 
         Button(role: role, action: action) {
             ZStack {
-                // Keep width stable while transitioning to spinner or checkmark.
-                if isLoading || isComplete {
-                    buttonLabel(title: title, systemImage: systemImage, assetImage: assetImage)
-                        .opacity(0)
-                        .accessibilityHidden(true)
+                // Measure both titles without running a hidden animation or moving adjacent controls.
+                if isLoading != nil && !iconOnly {
+                    HStack(spacing: 6) {
+                        Color.clear.frame(width: 14, height: 14)
+                        Text(loadingTitle ?? title)
+                    }
+                    .hidden()
                 }
-
-                if isComplete {
+                if loading || isComplete {
+                    label.hidden()
+                }
+                if loading {
+                    HStack(spacing: 6) {
+                        SettingsActivityIndicator(refresh: systemImage == "arrow.clockwise", size: iconOnly ? 13 : 14)
+                        if !iconOnly { Text(loadingTitle ?? title) }
+                    }
+                } else if isComplete {
                     Image(mingCute: "checkmark", size: 14)
                         .accessibilityHidden(true)
-                } else if isLoading, loadingTitle == nil {
-                    ProgressView()
-                        .controlSize(.small)
                 } else {
-                    buttonLabel(
-                        title: activeLoadingTitle ?? title,
-                        systemImage: hidesContent || activeLoadingTitle != nil ? nil : systemImage,
-                        assetImage: hidesContent || activeLoadingTitle != nil ? nil : assetImage
-                    )
+                    label
                 }
             }
+            .font(.system(size: 14))
+            .lineLimit(1)
             .padding(.horizontal, iconOnly ? 0 : 12)
-            .frame(minWidth: iconOnly ? 32 : minimumWidth, minHeight: 32)
+            .frame(minWidth: iconOnly ? 32 : minimumWidth)
             .frame(height: 32)
         }
         .buttonStyle(SolidActionButtonStyle(prominent: isProminent))
+        .disabled(loading)
         .fixedSize()
     }
 
-    @ViewBuilder
-    private func buttonLabel(title: String, systemImage: String?, assetImage: String?) -> some View {
+    private var label: some View {
         HStack(spacing: 6) {
             if let assetImage {
                 Image(assetImage)
@@ -731,11 +788,7 @@ struct SettingsButton: View {
             } else if let systemImage {
                 Image(mingCute: systemImage, size: title.isEmpty ? 13 : 14)
             }
-            if !title.isEmpty {
-                Text(title)
-                    .font(.system(size: 14))
-                    .lineLimit(1)
-            }
+            if !title.isEmpty { Text(title) }
         }
     }
 }

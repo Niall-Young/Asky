@@ -129,7 +129,7 @@ struct ModelSettingsView: View {
                                 Task { await probeCapabilities(for: active, announceSuccess: true) }
                             }
                             .disabled(checkingActive || checkedActive)
-                            .accessibilityLabel(checkedActive ? NSLocalizedString("检查完成", comment: "") : NSLocalizedString("重新检查", comment: ""))
+                            .accessibilityLabel(NSLocalizedString(checkingActive ? "检查中…" : checkedActive ? "检查完成" : "重新检查", comment: ""))
                         }
                     }
                 }
@@ -184,6 +184,7 @@ struct ModelSettingsView: View {
             return catalog.profiles.first { $0.matchesModel(of: profile) }
         }
         guard catalog.profiles.contains(where: { $0.matchesModel(of: profile) }) else { return }
+        if catalog.activeID == profile.id { checkedActive = false }
         checks[profile.id] = token
         defer { if checks[profile.id] == token { checks[profile.id] = nil } }
         do {
@@ -217,7 +218,7 @@ struct ModelSettingsView: View {
             }
             guard catalog.activeID == profile.id else { return }
             activeCheckFailed = !failures.isEmpty
-            checkedActive = true
+            checkedActive = failures.isEmpty
             if !failures.isEmpty {
                 app.settingsToast.showError(Self.summarizeCapabilityFailures(failures))
             } else if announceSuccess {

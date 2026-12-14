@@ -66,6 +66,10 @@ extension ToolService {
         await ShortcutsService.list()
     }
 
+    public static func refreshLauncherShortcuts() async throws -> [String] {
+        try await ShortcutsService.fetchList()
+    }
+
     public static func runLauncherShortcut(name: String) -> AsyncStream<ShortcutRunState> {
         ShortcutsService.run(name: name)
     }

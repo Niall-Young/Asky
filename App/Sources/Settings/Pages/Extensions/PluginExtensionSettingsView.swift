@@ -51,6 +51,9 @@ struct PluginExtensionSettingsView: View {
         case github, local
         var id: String { rawValue }
     }
+    private enum Operation: Equatable {
+        case install(String), update(String), other
+    }
     private enum PendingInstall: Equatable {
         case github(String)
         case local(String)
@@ -74,7 +77,8 @@ struct PluginExtensionSettingsView: View {
     @State private var repositoryError = ""
     @State private var pendingInstall: PendingInstall?
     @State private var confirmInstall = false
-    @State private var busy = false
+    @State private var operationInProgress: Operation?
+    private var busy: Bool { operationInProgress != nil }
     @State private var editing: InstalledPlugin?
     @State private var icons: [String: NSImage] = [:]
     @State private var availableUpdates: [String: PluginRelease] = [:]
@@ -276,7 +280,8 @@ struct PluginExtensionSettingsView: View {
             if let installed {
                 installedActions(installed, category: category, availableUpdate: update)
             } else {
-                SettingsButton(label("安装"), systemImage: "arrow.down.to.line") { requestInstall(source) }
+                SettingsButton(label("安装"), systemImage: "arrow.down.to.line",
+                               isLoading: operationInProgress == .install(source)) { requestInstall(source) }
                     .accessibilityLabel(label("安装"))
                     .disabled(busy)
             }
@@ -290,7 +295,7 @@ struct PluginExtensionSettingsView: View {
                                   availableUpdate: PluginRelease?) -> some View {
         HStack(spacing: 6) {
             if let release = availableUpdate {
-                SettingsButton(label("更新"), isProminent: true) {
+                SettingsButton(label("更新"), isLoading: operationInProgress == .update(plugin.id), isProminent: true) {
                     updatePlugin(plugin, targetRelease: release)
                 }
                 .accessibilityLabel(String(format: pluginLabel("更新到 v%@"), release.version))
@@ -537,7 +542,7 @@ struct PluginExtensionSettingsView: View {
         }
     }
     private func updatePlugin(_ plugin: InstalledPlugin, targetRelease: PluginRelease?) {
-        busy = true
+        operationInProgress = .update(plugin.id)
         app.settingsToast.showLoading(label("更新插件"))
         Task {
             do {
@@ -552,7 +557,7 @@ struct PluginExtensionSettingsView: View {
             } catch {
                 app.settingsToast.showError(error.localizedDescription)
             }
-            busy = false
+            operationInProgress = nil
             await reload()
         }
     }
@@ -561,7 +566,7 @@ struct PluginExtensionSettingsView: View {
                          clearUpdateID: String? = nil,
                          refreshUpdateID: String? = nil,
                          operation: @escaping () async throws -> Void) {
-        busy = true
+        operationInProgress = selectInstalledRepository.map(Operation.install) ?? .other
         app.settingsToast.showLoading(label(title))
         Task {
             var succeeded = false
@@ -572,7 +577,7 @@ struct PluginExtensionSettingsView: View {
             } catch {
                 app.settingsToast.showError(error.localizedDescription)
             }
-            busy = false
+            operationInProgress = nil
             await reload()
             if succeeded {
                 if let clearUpdateID {

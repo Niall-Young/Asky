@@ -28,7 +28,8 @@ enum SettingsRegression {
         let preview = CommandLine.arguments.contains("--preview")
         let keywordFocus = CommandLine.arguments.contains("--keyword-focus")
         let dialogSurfaces = CommandLine.arguments.contains("--dialog-surfaces")
-        application.setActivationPolicy(keywordFocus || dialogSurfaces ? .prohibited : (preview ? .regular : .accessory))
+        let buttonStates = CommandLine.arguments.contains("--button-states")
+        application.setActivationPolicy(keywordFocus || dialogSurfaces || buttonStates ? .prohibited : (preview ? .regular : .accessory))
         Task { @MainActor in
             do {
                 if dialogSurfaces {
@@ -49,14 +50,14 @@ enum SettingsRegression {
                     exit(0)
                 }
                 try await assertModelCheckFailures()
+                if buttonStates {
+                    try await assertSettingsButtonStates()
+                    print("Settings button state regression passed")
+                    exit(0)
+                }
                 try assertModelProfileCatalog()
                 if CommandLine.arguments.contains("--model-check-only") {
                     print("Model capability HTTP diagnostics & profile catalog regression passed")
-                    exit(0)
-                }
-                if CommandLine.arguments.contains("--button-states") {
-                    try await assertSettingsButtonStates()
-                    print("Settings button state regression passed")
                     exit(0)
                 }
                 if CommandLine.arguments.contains("--toast") {
@@ -1952,66 +1953,78 @@ enum SettingsRegression {
     }
 
     private static func assertSettingsButtonStates() async throws {
-        struct HarnessView: View {
-            var body: some View {
-                VStack(alignment: .trailing, spacing: 14) {
-                    HStack(spacing: 12) {
-                        SettingsButton("保存并检查") {}
-                        SettingsButton("保存并检查", isLoading: true, loadingTitle: "检查中…") {}
-                            .disabled(true)
-                        SettingsButton("保存并检查", isComplete: true) {}
-                            .disabled(true)
-                        SettingsButton("", systemImage: "arrow.clockwise", isLoading: true) {}
-                            .disabled(true)
-                    }
-                    HStack(spacing: 12) {
-                        SettingsButton("保存") {}
-                        SettingsButton("保存", isLoading: true, loadingTitle: "保存中…") {}
-                            .disabled(true)
+        // SwiftUI button labels are not native NSButtons. Render the real controls without a window.
+        for scheme in [ColorScheme.light, .dark] {
+            func render(_ view: some View) -> NSBitmapImageRep {
+                let renderer = ImageRenderer(content: view.environment(\.colorScheme, scheme))
+                renderer.scale = 2
+                return NSBitmapImageRep(cgImage: renderer.cgImage!)
+            }
+            func check(_ title: String, icon: String? = nil, loadingTitle: String? = nil) {
+                func button(_ busy: Bool, complete: Bool = false) -> some View {
+                    SettingsButton(title, systemImage: icon, isLoading: busy, isComplete: complete,
+                                   loadingTitle: loadingTitle) {}
+                }
+                let idle = render(button(false))
+                let busy = render(button(true))
+                let done = render(button(false, complete: true))
+                precondition(idle.pixelsHigh == 64 && busy.pixelsHigh == 64 && done.pixelsHigh == 64)
+                precondition(idle.pixelsWide == busy.pixelsWide && busy.pixelsWide == done.pixelsWide)
+                if title.isEmpty {
+                    precondition(busy.pixelsWide == 64)
+                    return
+                }
+                // Require ink in both the leading icon slot and the trailing text region.
+                let background = busy.colorAt(x: 8, y: 32)!.usingColorSpace(.deviceRGB)!.brightnessComponent
+                func hasInk(_ range: Range<Int>) -> Bool {
+                    range.contains { x in
+                        (14..<50).contains { y in
+                            let color = busy.colorAt(x: x, y: y)!.usingColorSpace(.deviceRGB)!
+                            return abs(color.brightnessComponent - background) > 0.12
+                        }
                     }
                 }
-                .padding(24)
+                precondition(hasInk(24..<52) && hasInk(64..<(busy.pixelsWide - 20)), "Missing progress or text for \(title)")
             }
-        }
-        func allButtons(in view: NSView) -> [NSButton] {
-            var result: [NSButton] = []
-            if let button = view as? NSButton { result.append(button) }
-            for child in view.subviews { result += allButtons(in: child) }
-            return result
-        }
-        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 520, height: 140),
-                              styleMask: [.titled, .closable], backing: .buffered, defer: false)
-        let host = NSHostingView(rootView: HarnessView())
-        window.contentView = host
-        window.center()
-        for (name, appearance) in [("light", NSAppearance.Name.aqua), ("dark", NSAppearance.Name.darkAqua)] {
-            window.appearance = NSAppearance(named: appearance)
-            window.makeKeyAndOrderFront(nil)
-            try await Task.sleep(for: .milliseconds(300))
-            host.layoutSubtreeIfNeeded()
-            let buttons = allButtons(in: host)
-            precondition(buttons.count == 6, "expected 6 settings buttons, found \(buttons.count)")
-            let normal = buttons[0], checking = buttons[1], complete = buttons[2], spinner = buttons[3]
-            let shortNormal = buttons[4], shortSaving = buttons[5]
-            precondition(normal.title == "保存并检查")
-            precondition(checking.title == "检查中…", "loading button must replace native title, got '\(checking.title)'")
-            precondition(checking.image == nil)
-            precondition(checking.bounds.width >= normal.bounds.width - 1.0,
-                         "loading button width \(checking.bounds.width) shrank below base \(normal.bounds.width)")
-            precondition(complete.title.isEmpty && complete.image == nil,
-                         "complete button must clear native title/image to avoid overlay overlap")
-            precondition(abs(complete.bounds.width - normal.bounds.width) <= 1.0,
-                         "complete button width \(complete.bounds.width) must match base \(normal.bounds.width)")
-            precondition(spinner.title.isEmpty && spinner.image == nil,
-                         "icon loading button must clear native image to avoid spinner overlap")
-            precondition(shortSaving.title == "保存中…")
-            precondition(shortSaving.bounds.width >= shortNormal.bounds.width - 0.5)
-            guard let bitmap = host.bitmapImageRepForCachingDisplay(in: host.bounds) else { fatalError("capture") }
-            host.cacheDisplay(in: host.bounds, to: bitmap)
-            try bitmap.representation(using: .png, properties: [:])!
+            check("重新检查", loadingTitle: "检查中…")
+            check("连接", loadingTitle: "检查中…")
+            check("检查更新")
+            check("刷新", icon: "arrow.clockwise")
+            check("", icon: "arrow.clockwise")
+            for busy in [false, true] {
+                let icon = render(SettingsIconButton(systemImage: "arrow.clockwise", isLoading: busy) {})
+                precondition(icon.pixelsWide == 56 && icon.pixelsHigh == 56)
+            }
+            // Compare two frames of the same view. Reduced motion must stay still.
+            for refresh in [false, true] {
+                let indicator = SettingsActivityIndicator(refresh: refresh)
+                func frame(_ time: TimeInterval, reduced: Bool) -> Data {
+                    render(indicator.frame(elapsed: time, reduceMotion: reduced))
+                        .representation(using: .png, properties: [:])!
+                }
+                precondition(frame(0, reduced: false) != frame(0.2, reduced: false))
+                precondition(frame(0, reduced: true) == frame(0.2, reduced: true))
+            }
+            let examples = VStack(spacing: 12) {
+                ForEach([false, true], id: \.self) { busy in
+                    HStack(spacing: 12) {
+                        SettingsButton("重新检查", isLoading: busy, loadingTitle: "检查中…") {}
+                        SettingsButton("检查更新", isLoading: busy) {}
+                        SettingsButton("刷新", systemImage: "arrow.clockwise", isLoading: busy) {}
+                        SettingsButton("", systemImage: "arrow.clockwise", isLoading: busy) {}
+                        SettingsIconButton(systemImage: "arrow.clockwise", isLoading: busy) {}
+                    }
+                }
+            }
+            .padding(24)
+            .background(scheme == .dark ? Color(white: 0.15) : Color(white: 0.95))
+            let name = scheme == .dark ? "dark" : "light"
+            try render(examples).representation(using: .png, properties: [:])!
                 .write(to: URL(filePath: "build/settings-button-states-\(name).png"))
         }
-        window.close()
+        let start = ContinuousClock.now
+        await SettingsRefreshFeedback().waitIfNeeded()
+        precondition(start.duration(to: .now) >= .milliseconds(400))
     }
 
     private static func assertSolidButtons(in window: NSWindow, scheme: ColorScheme) async throws {
