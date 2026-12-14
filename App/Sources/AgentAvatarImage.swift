@@ -49,7 +49,10 @@ struct AgentAvatarImage: Codable, Equatable, Sendable {
                                       bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
         else { throw ImportError.format }
         context.interpolationQuality = .high
-        context.draw(crop, in: CGRect(x: 0, y: 0, width: side, height: side))
+        let bounds = CGRect(x: 0, y: 0, width: side, height: side)
+        context.addEllipse(in: bounds)
+        context.clip()
+        context.draw(crop, in: bounds)
         guard let image = context.makeImage(), Self.hasSubject(image, requireBackground: false)
         else { throw ImportError.emptyCrop }
         try self.init(thumbnail: image)

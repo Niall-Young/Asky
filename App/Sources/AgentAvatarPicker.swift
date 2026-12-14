@@ -24,6 +24,7 @@ struct AgentAvatarPickerPresentation: ViewModifier {
                             .accessibilityHidden(true)
                         AgentAvatarPicker(selection: $selection, library: library, close: { isPresented = false })
                     }
+                    .actionArrowCursor()
                     .clipShape(RoundedRectangle(cornerRadius: AgentLayout.radius, style: .circular))
                     .transition(.opacity)
                 }
@@ -37,6 +38,32 @@ struct AgentAvatarPickerPresentation: ViewModifier {
     }
 }
 
+/// A completed crop belongs to the gallery immediately. Only confirmation changes the chat.
+struct AgentAvatarDraft {
+    var pending: AgentAvatarSelection?
+    var source: CGImage?
+    var uploads: [String] = []
+
+    mutating func add(_ crop: CGRect, to library: AgentAvatarLibrary, preserving previous: AgentAvatarImage?) throws {
+        guard let source else { return }
+        let image = try AgentAvatarImage(cropping: source, to: crop)
+        uploads = try library.add(image, preserving: previous)
+        pending = .init(rawValue: AgentAvatarSelection.customID, custom: image)
+        self.source = nil
+    }
+
+    func confirm(selection: Binding<AgentAvatarSelection>, library: AgentAvatarLibrary, close: () -> Void) throws {
+        if let pending, pending != selection.wrappedValue {
+            // A restored avatar may still exist only in preferences.
+            if pending.preset == nil, let image = pending.custom {
+                _ = try library.add(image, preserving: selection.wrappedValue.custom)
+            }
+            selection.wrappedValue = pending
+        }
+        close()
+    }
+}
+
 struct AgentAvatarPicker: View {
     static let lineup: [AgentAvatar] = [.mutedVioletSprite, .chubbyAstronaut, .moonstoneBear, .warmCreamCat]
     static let width: CGFloat = 360
@@ -47,44 +74,50 @@ struct AgentAvatarPicker: View {
     @Binding var selection: AgentAvatarSelection
     let library: AgentAvatarLibrary
     let close: () -> Void
-    @State private var uploads: [String] = []
+    @State var draft = AgentAvatarDraft()
     @State private var importing = false
     @State private var sourceURL: URL?
-    @State private var source: CGImage?
     @State private var errorMessage: String?
     @State private var hovered: String?
     @FocusState private var focused: String?
     @Environment(\.colorScheme) private var scheme
 
-    private var ids: [String] { Self.lineup.map(\.rawValue) + uploads }
-    private var selectedID: String { selection.preset?.rawValue ?? selection.custom?.id ?? "" }
+    private var ids: [String] { Self.lineup.map(\.rawValue) + draft.uploads }
+    private var selectedID: String {
+        let avatar = draft.pending ?? selection
+        return avatar.preset?.rawValue ?? avatar.custom?.id ?? ""
+    }
 
     var body: some View {
         Group {
-            if let source {
-                AgentAvatarCropper(image: source, cancel: { self.source = nil }, save: add)
+            if let source = draft.source {
+                AgentAvatarCropper(image: source, cancel: { draft.source = nil }, save: add)
             } else {
                 VStack(spacing: 0) {
                     groupPortrait
                     gallery
                         .padding(.top, 6)
                         .padding(.bottom, 18)
-                    Button { importing = true } label: {
-                        HStack(spacing: 6) {
-                            Image(mingCute: "plus", size: 16)
-                            Text(NSLocalizedString("添加伙伴", comment: ""))
+                    VStack(spacing: AppDialogLayout.buttonStackSpacing) {
+                        Button(action: confirm) {
+                            Text(NSLocalizedString("确认选择", comment: "")).frame(maxWidth: .infinity)
                         }
-                        .font(.system(size: 14, weight: .semibold))
-                        .foregroundStyle(.white)
-                        .frame(maxWidth: .infinity)
-                        .frame(height: 38)
-                        .background(BrandColor.blue.color(for: .light),
-                                    in: RoundedRectangle(cornerRadius: 11, style: .continuous))
-                        .contentShape(Rectangle())
+                        .buttonStyle(SolidActionButtonStyle(prominent: true, minHeight: AppDialogLayout.buttonHeight))
+                        .keyboardShortcut(.defaultAction)
+                        .accessibilityIdentifier("agent-avatar-confirm")
+
+                        Button { importing = true } label: {
+                            HStack(spacing: 6) {
+                                Image(mingCute: "plus", size: 16)
+                                Text(NSLocalizedString("添加用户", comment: ""))
+                            }
+                            .frame(maxWidth: .infinity)
+                        }
+                        .buttonStyle(SolidActionButtonStyle(minHeight: AppDialogLayout.buttonHeight))
+                        .accessibilityIdentifier("agent-avatar-add")
                     }
-                    .buttonStyle(.pressless)
+                    .font(.system(size: 14, weight: .semibold))
                     .disabled(sourceURL != nil)
-                    .accessibilityIdentifier("agent-avatar-add")
                     .padding(.horizontal, AppDialogLayout.horizontalPadding)
                     .padding(.bottom, AppDialogLayout.bottomPadding)
                 }
@@ -98,6 +131,7 @@ struct AgentAvatarPicker: View {
                     }
                     .buttonStyle(.pressless)
                     .keyboardShortcut(.cancelAction)
+                    .accessibilityIdentifier("agent-avatar-close")
                     .accessibilityLabel(NSLocalizedString("关闭", comment: ""))
                     .padding(14)
                 }
@@ -108,7 +142,7 @@ struct AgentAvatarPicker: View {
         .clipShape(RoundedRectangle(cornerRadius: AppDialogLayout.cornerRadius, style: .continuous))
         .modifier(SettingsDialogBackground(cornerRadius: AppDialogLayout.cornerRadius))
         .contentShape(RoundedRectangle(cornerRadius: AppDialogLayout.cornerRadius))
-        .onAppear { uploads = library.ids(including: selection.custom) }
+        .onAppear { draft.uploads = library.ids(including: selection.custom) }
         .fileImporter(isPresented: $importing, allowedContentTypes: [.png]) { result in
             do { sourceURL = try result.get() } catch { errorMessage = error.localizedDescription }
         }
@@ -119,7 +153,7 @@ struct AgentAvatarPicker: View {
             }.result
             guard !Task.isCancelled else { return }
             self.sourceURL = nil
-            do { source = try result.get() } catch { errorMessage = error.localizedDescription }
+            do { draft.source = try result.get() } catch { errorMessage = error.localizedDescription }
         }
         .alert(errorMessage ?? "", isPresented: Binding(
             get: { errorMessage != nil }, set: { if !$0 { errorMessage = nil } }
@@ -148,7 +182,7 @@ struct AgentAvatarPicker: View {
         .overlay {
             HStack(spacing: 0) {
                 ForEach(Self.lineup) { preset in
-                    Button { select(preset) } label: {
+                    Button { draft.pending = .init(rawValue: preset.rawValue, custom: selection.custom) } label: {
                         Color.clear.contentShape(Rectangle())
                     }
                     .buttonStyle(.pressless)
@@ -179,13 +213,13 @@ struct AgentAvatarPicker: View {
                 LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 0), count: 4),
                           spacing: Self.rowSpacing) {
                     ForEach(Self.lineup) { preset in
-                        choice(.init(rawValue: preset.rawValue, custom: nil), id: preset.rawValue, label: preset.title)
+                        choice(.init(rawValue: preset.rawValue, custom: selection.custom), id: preset.rawValue, label: preset.title)
                             .id(preset.rawValue)
                     }
-                    ForEach(uploads, id: \.self) { id in
+                    ForEach(draft.uploads, id: \.self) { id in
                         UploadedPortrait(id: id, library: library, current: selection.custom) { image in
                             let label = String(format: NSLocalizedString("自定义伙伴 %d", comment: ""),
-                                               (uploads.firstIndex(of: id) ?? 0) + 1)
+                                               (draft.uploads.firstIndex(of: id) ?? 0) + 1)
                             choice(.init(rawValue: AgentAvatarSelection.customID, custom: image), id: id, label: label)
                         }
                         .id(id)
@@ -198,6 +232,10 @@ struct AgentAvatarPicker: View {
             .onChange(of: ids, initial: true) { _, _ in
                 focused = selectedID
                 proxy.scrollTo(selectedID, anchor: .center)
+            }
+            .onChange(of: selectedID) { _, id in
+                focused = id
+                proxy.scrollTo(id)
             }
             .onMoveCommand { direction in
                 guard let index = ids.firstIndex(of: focused ?? selectedID) else { return }
@@ -220,19 +258,7 @@ struct AgentAvatarPicker: View {
     private func choice(_ avatar: AgentAvatarSelection, id: String, label: String) -> some View {
         let selected = id == selectedID
         let highlight = hovered == id || focused == id
-        let activate = {
-            if let preset = avatar.preset {
-                select(preset)
-            } else if let image = avatar.custom {
-                do {
-                    try use(image)
-                    close()
-                } catch {
-                    errorMessage = error.localizedDescription
-                }
-            }
-        }
-        return Button(action: activate) {
+        return Button { draft.pending = avatar } label: {
             AgentAvatarPortrait(avatar: avatar, size: Self.portraitSize)
                 .padding(4)
                 .overlay {
@@ -246,7 +272,7 @@ struct AgentAvatarPicker: View {
         .buttonStyle(.pressless)
         .focused($focused, equals: id)
         .focusEffectDisabled()
-        .onKeyPress(.return) { activate(); return .handled }
+        .onKeyPress(.return) { draft.pending = avatar; return .handled }
         .onHover { inside in hovered = inside ? id : nil }
         .help(label)
         .accessibilityLabel(label)
@@ -254,24 +280,20 @@ struct AgentAvatarPicker: View {
         .accessibilityIdentifier("agent-avatar-\(id)")
     }
 
-    func select(_ preset: AgentAvatar) {
-        if selection.preset != preset { selection.select(preset) }
-        close()
-    }
-
-    private func add(_ crop: CGRect) {
-        guard let source else { return }
+    private func confirm() {
         do {
-            try use(AgentAvatarImage(cropping: source, to: crop))
-            self.source = nil
+            try draft.confirm(selection: $selection, library: library, close: close)
         } catch {
             errorMessage = error.localizedDescription
         }
     }
 
-    private func use(_ image: AgentAvatarImage) throws {
-        uploads = try library.add(image, preserving: selection.custom)
-        selection = AgentAvatarSelection(rawValue: AgentAvatarSelection.customID, custom: image)
+    private func add(_ crop: CGRect) {
+        do {
+            try draft.add(crop, to: library, preserving: selection.custom)
+        } catch {
+            errorMessage = error.localizedDescription
+        }
     }
 }
 

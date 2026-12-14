@@ -1144,7 +1144,8 @@
 "Asky 的伙伴" = "Asky’s Companions";
 "自定义伙伴" = "Custom Companion";
 "自定义伙伴 %d" = "Custom Companion %d";
-"添加伙伴" = "Add Companion";
+"确认选择" = "Confirm Selection";
+"添加用户" = "Add User";
 "裁剪头像" = "Crop Avatar";
 "缩放图片" = "Zoom image";
 "请将伙伴移入裁剪框" = "Move your companion into the crop area.";

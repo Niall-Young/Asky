@@ -1144,7 +1144,8 @@
 "Asky 的伙伴" = "Les compagnons d’Asky";
 "自定义伙伴" = "Compagnon personnalisé";
 "自定义伙伴 %d" = "Compagnon personnalisé %d";
-"添加伙伴" = "Ajouter un compagnon";
+"确认选择" = "Confirmer la sélection";
+"添加用户" = "Ajouter un utilisateur";
 "裁剪头像" = "Recadrer l’avatar";
 "缩放图片" = "Zoom de l’image";
 "请将伙伴移入裁剪框" = "Placez votre compagnon dans le cadre.";

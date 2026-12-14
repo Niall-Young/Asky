@@ -86,7 +86,7 @@ struct AgentAvatarPortrait: View {
                         .frame(width: side, height: side)
                         .offset(y: size * framing.offsetY)
                 } else {
-                    avatar.fittedArtwork.padding(size * 0.03)
+                    avatar.fittedArtwork
                 }
             }
             .clipShape(Circle())

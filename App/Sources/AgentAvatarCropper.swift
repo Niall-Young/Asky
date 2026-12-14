@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// The preview and exported square share a top-left origin in the oriented PNG's pixel space.
+/// The preview circle and exported crop share a top-left origin in the oriented PNG's pixel space.
 struct AgentAvatarCrop {
     let width: CGFloat
     let height: CGFloat
@@ -42,7 +42,8 @@ struct AgentAvatarCropper: View {
     @State private var crop: AgentAvatarCrop
     @State private var dragStart: AgentAvatarCrop?
     @State private var initialZoom: CGFloat?
-    private let side: CGFloat = 248
+    @Environment(\.colorScheme) private var scheme
+    static let diameter: CGFloat = 248
 
     init(image: CGImage, cancel: @escaping () -> Void, save: @escaping (CGRect) -> Void) {
         self.image = image
@@ -54,11 +55,14 @@ struct AgentAvatarCropper: View {
     var body: some View {
         VStack(spacing: 16) {
             Text(NSLocalizedString("裁剪头像", comment: ""))
-                .font(.system(size: 16, weight: .semibold))
+                .font(.system(size: 15, weight: .semibold))
+                .frame(maxWidth: .infinity, alignment: .leading)
             viewport
             HStack(spacing: 10) {
                 Button { crop.setZoom(crop.zoom / 1.25) } label: {
                     Image(mingCute: "minus.magnifyingglass", size: 17)
+                        .frame(width: 26, height: 26)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.pressless)
                 .accessibilityLabel(NSLocalizedString("缩小", comment: ""))
@@ -67,65 +71,74 @@ struct AgentAvatarCropper: View {
                     .accessibilityLabel(NSLocalizedString("缩放图片", comment: ""))
                 Button { crop.setZoom(crop.zoom * 1.25) } label: {
                     Image(mingCute: "plus.magnifyingglass", size: 17)
+                        .frame(width: 26, height: 26)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.pressless)
                 .accessibilityLabel(NSLocalizedString("放大", comment: ""))
             }
-            .frame(width: side)
-            HStack(spacing: 10) {
+            .tint(SolidWindowPalette.actionFill(scheme))
+            HStack(spacing: AppDialogLayout.cardButtonRowSpacing) {
                 Button(action: cancel) {
                     Text(NSLocalizedString("取消", comment: "")).frame(maxWidth: .infinity)
                 }
-                .buttonStyle(SolidActionButtonStyle(radius: 11, minHeight: 38))
+                .buttonStyle(SolidActionButtonStyle(minHeight: AppDialogLayout.buttonHeight))
                 .keyboardShortcut(.cancelAction)
                 Button { save(crop.rect) } label: {
                     Text(NSLocalizedString("完成", comment: "")).frame(maxWidth: .infinity)
                 }
-                .buttonStyle(SolidActionButtonStyle(prominent: true, radius: 11, minHeight: 38))
+                .buttonStyle(SolidActionButtonStyle(prominent: true, minHeight: AppDialogLayout.buttonHeight))
                 .keyboardShortcut(.defaultAction)
                 .accessibilityIdentifier("agent-avatar-crop-save")
             }
             .font(.system(size: 14, weight: .semibold))
         }
-        .padding(AppDialogLayout.horizontalPadding)
+        .padding(.horizontal, AppDialogLayout.horizontalPadding)
+        .padding(.top, AppDialogLayout.topPadding)
+        .padding(.bottom, AppDialogLayout.bottomPadding)
     }
 
     private var viewport: some View {
         let rect = crop.rect
-        let scale = side / rect.width
-        return ZStack {
-            Canvas { context, size in
-                for row in 0..<Int(ceil(size.height / 10)) {
-                    for col in 0..<Int(ceil(size.width / 10)) where (row + col).isMultiple(of: 2) {
-                        context.fill(Path(CGRect(x: col * 10, y: row * 10, width: 10, height: 10)),
-                                     with: .color(.primary.opacity(0.07)))
-                    }
+        let scale = Self.diameter / rect.width
+        let shape = RoundedRectangle(cornerRadius: 14, style: .continuous)
+        return SolidWindowPalette.agentAvatarBackdrop(scheme)
+            .frame(height: Self.diameter + 32)
+            .overlay {
+                Image(decorative: image, scale: 1)
+                    .resizable()
+                    .interpolation(.high)
+                    .frame(width: crop.width * scale, height: crop.height * scale)
+                    .offset(x: (crop.width / 2 - rect.midX) * scale, y: (crop.height / 2 - rect.midY) * scale)
+            }
+            .overlay {
+                Canvas { context, size in
+                    let bounds = CGRect(origin: .zero, size: size)
+                    let circle = CGRect(x: bounds.midX - Self.diameter / 2, y: bounds.midY - Self.diameter / 2,
+                                        width: Self.diameter, height: Self.diameter)
+                    var mask = Path(bounds)
+                    mask.addEllipse(in: circle)
+                    context.fill(mask, with: .color(.black.opacity(0.52)), style: FillStyle(eoFill: true))
+                    context.stroke(Path(ellipseIn: circle), with: .color(.white.opacity(0.9)), lineWidth: 1.5)
                 }
             }
-            Image(decorative: image, scale: 1)
-                .resizable()
-                .interpolation(.high)
-                .frame(width: crop.width * scale, height: crop.height * scale)
-                .offset(x: (crop.width / 2 - rect.midX) * scale, y: (crop.height / 2 - rect.midY) * scale)
-        }
-        .frame(width: side, height: side)
-        .clipped()
-        .overlay { Rectangle().strokeBorder(.primary.opacity(0.35), lineWidth: 1) }
-        .contentShape(Rectangle())
-        .gesture(DragGesture(minimumDistance: 0)
-            .onChanged { value in
-                let start = dragStart ?? crop
-                dragStart = start
-                crop = start.dragged(value.translation, in: side)
-            }
-            .onEnded { _ in dragStart = nil })
-        .simultaneousGesture(MagnifyGesture()
-            .onChanged { value in
-                let start = initialZoom ?? crop.zoom
-                initialZoom = start
-                crop.setZoom(start * value.magnification)
-            }
-            .onEnded { _ in initialZoom = nil })
-        .accessibilityIdentifier("agent-avatar-crop-viewport")
+            .clipShape(shape)
+            .contentShape(shape)
+            .background(ActionArrowCursor(cursor: dragStart == nil ? .openHand : .closedHand))
+            .gesture(DragGesture(minimumDistance: 0)
+                .onChanged { value in
+                    let start = dragStart ?? crop
+                    dragStart = start
+                    crop = start.dragged(value.translation, in: Self.diameter)
+                }
+                .onEnded { _ in dragStart = nil })
+            .simultaneousGesture(MagnifyGesture()
+                .onChanged { value in
+                    let start = initialZoom ?? crop.zoom
+                    initialZoom = start
+                    crop.setZoom(start * value.magnification)
+                }
+                .onEnded { _ in initialZoom = nil })
+            .accessibilityIdentifier("agent-avatar-crop-viewport")
     }
 }

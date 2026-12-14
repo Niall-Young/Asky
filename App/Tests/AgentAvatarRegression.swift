@@ -44,7 +44,7 @@ enum AgentAvatarRegression {
             try await render(legacy, scheme: .light, name: "custom")
             try await render(selection, scheme: .light, name: "gallery", uploads: 17)
         }
-        try checkPicker(legacy)
+        try await checkPicker(legacy)
         print("Agent avatar regression passed")
     }
 
@@ -184,9 +184,9 @@ enum AgentAvatarRegression {
             let closeup = try AgentAvatarImage(cropping: source, to: crop.rect)
             let restored = try JSONDecoder().decode(AgentAvatarImage.self, from: JSONEncoder().encode(closeup))
             precondition(restored == closeup && restored.id == closeup.id)
-            crop = crop.dragged(CGSize(width: 10000, height: 10000), in: 248)
+            crop = crop.dragged(CGSize(width: 10000, height: 10000), in: AgentAvatarCropper.diameter)
             precondition(crop.rect.origin == .zero)
-            crop = crop.dragged(CGSize(width: -10000, height: -10000), in: 248)
+            crop = crop.dragged(CGSize(width: -10000, height: -10000), in: AgentAvatarCropper.diameter)
             precondition(crop.rect.maxX == CGFloat(width) && crop.rect.maxY == CGFloat(height))
             crop.setZoom(100)
             precondition(crop.rect.width >= 32 && crop.rect.width == crop.rect.height)
@@ -202,22 +202,30 @@ enum AgentAvatarRegression {
                                space: CGColorSpaceCreateDeviceRGB(),
                                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
         canvas.setFillColor(CGColor(red: 1, green: 0, blue: 0, alpha: 1))
+        canvas.fill(CGRect(x: 0, y: 240, width: 16, height: 16))
+        do {
+            _ = try AgentAvatarImage(cropping: canvas.makeImage()!, to: CGRect(x: 0, y: 0, width: 128, height: 128))
+            preconditionFailure("A subject entirely outside the circle cannot be saved")
+        } catch AgentAvatarImage.ImportError.emptyCrop {}
         canvas.fill(CGRect(x: 8, y: 136, width: 112, height: 112))
         canvas.setFillColor(CGColor(red: 0, green: 0, blue: 1, alpha: 1))
         canvas.fill(CGRect(x: 8, y: 8, width: 112, height: 112))
         let tall = canvas.makeImage()!
+        let diameter = AgentAvatarCropper.diameter
         for down in [true, false] {
-            let drag = CGSize(width: 0, height: down ? 124 : -124)
-            let region = AgentAvatarCrop(image: tall).dragged(drag, in: 248)
+            let drag = CGSize(width: 0, height: down ? diameter / 2 : -diameter / 2)
+            let region = AgentAvatarCrop(image: tall).dragged(drag, in: diameter)
             let result = try AgentAvatarImage(cropping: tall, to: region.rect)
             let bitmap = NSBitmapImageRep(cgImage: result.image)
             let pixel = bitmap.colorAt(x: 64, y: 64)!.usingColorSpace(.sRGB)!
             precondition(down ? pixel.redComponent > 0.9 : pixel.blueComponent > 0.9)
-            precondition(bitmap.colorAt(x: 2, y: 2)!.alphaComponent == 0)
+            // The source is opaque here, but the point falls outside the crop circle.
+            precondition(bitmap.colorAt(x: 10, y: 10)!.alphaComponent == 0)
+            precondition(bitmap.colorAt(x: 10, y: 64)!.alphaComponent == 1)
         }
     }
 
-    private static func checkPicker(_ legacy: AgentAvatarSelection) throws {
+    private static func checkPicker(_ legacy: AgentAvatarSelection) async throws {
         let lineup = AgentAvatarPicker.lineup
         precondition(lineup == [.mutedVioletSprite, .chubbyAstronaut, .moonstoneBear, .warmCreamCat])
         precondition(Set(lineup) == Set(AgentAvatar.allCases))
@@ -227,15 +235,18 @@ enum AgentAvatarRegression {
         app.agentAvatar = legacy
         let model = AgentModel(app: app)
         let selection = Binding(get: { model.agentAvatar }, set: { model.agentAvatar = $0 })
+        let library = model.avatarLibrary
         for preset in lineup + [lineup.last!] {
+            let before = model.agentAvatar
             var closed = false
-            let picker = AgentAvatarPicker(selection: selection, library: model.avatarLibrary, close: { closed = true })
-            picker.select(preset)
+            var draft = AgentAvatarDraft()
+            draft.pending = .init(rawValue: preset.rawValue, custom: before.custom)
+            precondition(model.agentAvatar == before)
+            try draft.confirm(selection: selection, library: library, close: { closed = true })
             precondition(closed && model.agentAvatar.preset == preset && model.agentAvatar.custom == legacy.custom)
             let saved = app.store.codableSetting(SettingsPreferences.key, as: SettingsPreferences.self)!
             precondition(saved.agentAvatar == preset.rawValue && saved.customAgentAvatar == legacy.custom)
         }
-        let library = model.avatarLibrary
         let first = legacy.custom!
         precondition(library.ids(including: first) == [first.id])
         var expected = [first.id]
@@ -254,6 +265,45 @@ enum AgentAvatarRegression {
         precondition(saved.agentAvatar.custom == last && saved.agentAvatar.preset == nil)
         precondition(saved.avatarLibrary.ids(including: last) == expected)
         for id in expected { precondition(saved.avatarLibrary.image(id: id)?.id == id) }
+        let bear = NSImage(named: AgentAvatar.moonstoneBear.assetName)!
+        let source = NSBitmapImageRep(data: bear.tiffRepresentation!)!.cgImage!
+            .cropping(to: CGRect(x: 76, y: 0, width: 360, height: 360))!
+        var draft = AgentAvatarDraft(source: source)
+        let size = CGSize(width: WindowMetrics.agentWidth, height: WindowMetrics.agentInitialSize.height)
+        let window = NSWindow(contentRect: CGRect(origin: .zero, size: size),
+                              styleMask: .borderless, backing: .buffered, defer: true)
+        let picker = AgentAvatarPicker(selection: selection, library: library, close: {}, draft: draft)
+        let cropHost = NSHostingView(rootView: picker.actionArrowCursor())
+        cropHost.sizingOptions = []
+        window.contentView = cropHost
+        cropHost.layoutSubtreeIfNeeded()
+        try await Task.sleep(for: .milliseconds(180))
+        let center = NSPoint(x: window.frame.width / 2, y: window.frame.height / 2)
+        precondition(ActionArrowCursor.CursorView.cursor(at: center, in: window) == .openHand)
+        precondition(ActionArrowCursor.CursorView.cursor(at: CGPoint(x: center.x, y: center.y + 195), in: window) == .arrow)
+        if CommandLine.arguments.contains("--snapshots") {
+            for (scheme, name) in [(NSAppearance.Name.aqua, "light"), (.darkAqua, "dark")] {
+                window.appearance = NSAppearance(named: scheme)
+                try await Task.sleep(for: .milliseconds(180))
+                let bitmap = cropHost.bitmapImageRepForCachingDisplay(in: cropHost.bounds)!
+                cropHost.cacheDisplay(in: cropHost.bounds, to: bitmap)
+                try bitmap.representation(using: .png, properties: [:])!
+                    .write(to: URL(fileURLWithPath: "build/agent-avatar-crop-\(name).png"))
+            }
+        }
+        try draft.add(AgentAvatarCrop(image: source).rect, to: library, preserving: last)
+        precondition(draft.source == nil && model.agentAvatar.custom == last)
+        let added = draft.pending!.custom!
+        precondition(draft.uploads.last == added.id && library.image(id: added.id) == added)
+        // Discarding the draft leaves the original selection intact. Re-select the saved upload.
+        draft = AgentAvatarDraft()
+        precondition(draft.pending == nil && model.agentAvatar.custom == last)
+        draft.pending = .init(rawValue: AgentAvatarSelection.customID, custom: library.image(id: added.id))
+        precondition(model.agentAvatar.custom == last)
+        var closed = false
+        try draft.confirm(selection: selection, library: library, close: { closed = true })
+        precondition(closed && model.agentAvatar.custom == added && model.agentAvatar.preset == nil)
+        precondition(!window.isVisible)
         precondition(AgentAvatarPicker.galleryHeight(count: 4) == AgentAvatarPicker.rowHeight)
         precondition(AgentAvatarPicker.galleryHeight(count: 12) == AgentAvatarPicker.galleryHeight(count: 40))
     }
@@ -353,9 +403,14 @@ enum AgentAvatarRegression {
         try await Task.sleep(for: .milliseconds(650))
         let dialogWidth = AgentAvatarPicker.width
         let galleryHeight = AgentAvatarPicker.galleryHeight(count: 4 + library.ids(including: selection.custom).count)
-        let dialogHeight = 190 + 6 + galleryHeight + 18 + 38 + AppDialogLayout.bottomPadding
+        let actionsHeight = 2 * AppDialogLayout.buttonHeight + AppDialogLayout.buttonStackSpacing
+        let dialogHeight = 190 + 6 + galleryHeight + 18 + actionsHeight + AppDialogLayout.bottomPadding
         let top = (size.height - dialogHeight) / 2
-        precondition(dialogWidth <= 400)
+        precondition(dialogWidth <= 400 && top > 0)
+        for point in [NSPoint(x: size.width / 2, y: size.height / 2),
+                      NSPoint(x: size.width / 2, y: top + 10), NSPoint(x: 32, y: 100)] {
+            precondition(ActionArrowCursor.CursorView.cursor(at: point, in: window) == .arrow)
+        }
         for index in AgentAvatarPicker.lineup.indices {
             let x = size.width / 2 + (CGFloat(index) - 1.5) * (dialogWidth - 40) / 4
             for y in [top + 94, top + 196 + AgentAvatarPicker.rowHeight / 2] {
