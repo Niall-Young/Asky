@@ -646,7 +646,6 @@ struct AgentView: View {
         .overlay(alignment: .top) {
             AgentHeaderAvatar(
                 selection: $model.agentAvatar,
-                brandColor: model.brandColor,
                 showingPicker: $showingAvatarPicker
             )
             .padding(.top, AgentLayout.avatarTopInset)

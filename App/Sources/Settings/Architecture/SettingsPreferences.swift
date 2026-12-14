@@ -16,6 +16,7 @@ struct SettingsPreferences: Codable, Equatable, Sendable {
     var useNumberGroupingSeparator = false
     var brandColor = BrandColor.purple.rawValue
     var agentAvatar = AgentAvatar.moonstoneBear.rawValue
+    var customAgentAvatar: AgentAvatarImage?
     var appearance = "system"
     var showMenuBarIcon = true
     var showDockIcon = false
@@ -180,6 +181,7 @@ struct SettingsPreferences: Codable, Equatable, Sendable {
         useNumberGroupingSeparator = try c.decodeIfPresent(Bool.self, forKey: .useNumberGroupingSeparator) ?? d.useNumberGroupingSeparator
         brandColor = try c.decodeIfPresent(String.self, forKey: .brandColor) ?? d.brandColor
         agentAvatar = try c.decodeIfPresent(String.self, forKey: .agentAvatar) ?? d.agentAvatar
+        customAgentAvatar = try c.decodeIfPresent(AgentAvatarImage.self, forKey: .customAgentAvatar)
         appearance = try c.decodeIfPresent(String.self, forKey: .appearance) ?? d.appearance
         showMenuBarIcon = try c.decodeIfPresent(Bool.self, forKey: .showMenuBarIcon) ?? d.showMenuBarIcon
         showDockIcon = try c.decodeIfPresent(Bool.self, forKey: .showDockIcon) ?? d.showDockIcon

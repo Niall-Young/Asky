@@ -33,25 +33,67 @@ enum AgentAvatar: String, CaseIterable, Codable, Identifiable, Sendable {
     }
 }
 
+/// A nil preset denotes the user's image. Switching back to a preset keeps that image available.
+struct AgentAvatarSelection: Equatable, Sendable {
+    static let customID = "custom"
+    private(set) var preset: AgentAvatar?
+    private(set) var custom: AgentAvatarImage?
+
+    init(rawValue: String, custom: AgentAvatarImage?) {
+        self.custom = custom
+        preset = rawValue == Self.customID && custom != nil ? nil : AgentAvatar(rawValue: rawValue) ?? .moonstoneBear
+    }
+
+    var rawValue: String { preset?.rawValue ?? Self.customID }
+    var title: String { preset?.title ?? NSLocalizedString("自定义形象", comment: "") }
+    var count: Int { AgentAvatar.allCases.count + (custom == nil ? 0 : 1) }
+    var index: Int { AgentAvatar.allCases.firstIndex { $0 == preset } ?? AgentAvatar.allCases.count }
+
+    mutating func step(_ delta: Int) {
+        let next = (index + delta + count) % count
+        preset = next < AgentAvatar.allCases.count ? AgentAvatar.allCases[next] : nil
+    }
+
+    mutating func selectCustom(_ image: AgentAvatarImage) {
+        custom = image
+        preset = nil
+    }
+
+    mutating func removeCustom() {
+        custom = nil
+        if preset == nil { preset = .moonstoneBear }
+    }
+
+    var artwork: Image {
+        if let preset { return Image(preset.assetName) }
+        if let custom { return Image(decorative: custom.image, scale: 1) }
+        return Image(AgentAvatar.moonstoneBear.assetName)
+    }
+
+    func backdropColor(for scheme: ColorScheme) -> Color {
+        preset?.backdropColor(for: scheme) ?? SolidWindowPalette.separator(scheme)
+    }
+}
+
 /// Circular upper-body bust container for a transparent-background `AgentAvatar` artwork
 /// resting over a solid color circle fill.
 struct AgentAvatarPortrait: View {
-    let avatar: AgentAvatar
+    let avatar: AgentAvatarSelection
     let size: CGFloat
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.colorSchemeContrast) private var contrast
 
     var body: some View {
-        let artworkSize = size * 1.18
+        let artworkSize = size * (avatar.preset == nil ? 0.94 : 1.18)
         ZStack {
             Circle()
                 .fill(avatar.backdropColor(for: colorScheme))
-            Image(avatar.assetName)
+            avatar.artwork
                 .resizable()
                 .interpolation(.high)
                 .scaledToFit()
                 .frame(width: artworkSize, height: artworkSize)
-                .offset(y: size * 0.14)
+                .offset(y: avatar.preset == nil ? 0 : size * 0.14)
         }
         .frame(width: size, height: size)
         .clipShape(Circle())

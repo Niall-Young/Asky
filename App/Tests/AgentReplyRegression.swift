@@ -6331,10 +6331,10 @@ enum AgentReplyRegression {
             precondition(legacy.agentAvatar == AgentAvatar.moonstoneBear.rawValue, "Agent avatar must default to moonstoneBear")
             let model = AgentModel(app: app)
             precondition(model.brandColor == .purple && BrandTheme.shared.color == .purple)
-            precondition(model.agentAvatar == .moonstoneBear)
-            model.agentAvatar = .mutedVioletSprite
+            precondition(model.agentAvatar.preset == .moonstoneBear)
+            model.agentAvatar.step(2)
             precondition(app.preferences.agentAvatar == AgentAvatar.mutedVioletSprite.rawValue)
-            model.agentAvatar = .moonstoneBear
+            model.agentAvatar.step(-2)
             app.preferences.brandColor = "pink"
             precondition(model.brandColor == .pink && BrandTheme.shared.color == .pink)
             model.brandColor = .orange

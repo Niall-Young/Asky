@@ -264,7 +264,7 @@ enum ConfigurationBackupRegression {
         try require(targetApp.settings.agentPromptStyle == .rigorous, "agentPromptStyle mismatch")
         try require(targetApp.settings.agentCustomInstructions == "Prefer concise bullet points.", "custom instructions mismatch")
         try require(targetApp.preferences.appearance == "dark", "appearance mismatch")
-        try require(targetApp.agentAvatar == .chubbyAstronaut, "agentAvatar mismatch")
+        try require(targetApp.agentAvatar.preset == .chubbyAstronaut, "agentAvatar mismatch")
         try require(targetApp.preferences.launcherWindowMode == .expanded, "launcherWindowMode mismatch")
         try require(targetApp.preferences.hotKeyCode == srcPrefs.hotKeyCode && targetApp.preferences.hotKeyLabel == "⇧⌘ K", "hotkey mismatch")
         try require(targetApp.preferences.aliases == srcPrefs.aliases, "aliases mismatch")
@@ -288,7 +288,7 @@ enum ConfigurationBackupRegression {
         try require(reopenedTarget.preferences.windowRooms == srcPrefs.windowRooms, "rooms must persist across restart")
         try require(reopenedTarget.snippets.count == 1 && reopenedTarget.snippets[0].id == "snip-1", "snippets must persist across restart")
         try require(reopenedTarget.modelProfileCatalog.activeID == "prof-openai", "model profiles must persist across restart")
-        try require(reopenedTarget.agentAvatar == .chubbyAstronaut, "agentAvatar must persist across restart")
+        try require(reopenedTarget.agentAvatar.preset == .chubbyAstronaut, "agentAvatar must persist across restart")
 
         // 4. Legacy action settings are ignored and imported bookmarks never overwrite local access.
         var craftedDict = try JSONSerialization.jsonObject(with: exportedData) as! [String: Any]
@@ -379,6 +379,12 @@ enum ConfigurationBackupRegression {
             }
         }
 
+        try assertRejects(Data(#"{"schemaVersion":1,"appSettings":{},"preferences":{"agentAvatar":"custom"}}"#.utf8), "missing avatar") {
+            $0 == .invalidValue("preferences.agentAvatar")
+        }
+        try assertRejects(Data(#"{"schemaVersion":1,"appSettings":{},"preferences":{"customAgentAvatar":"YmFk"}}"#.utf8), "invalid avatar PNG") {
+            $0 == .malformedJSON
+        }
         try assertRejects(Data(), "empty file") { $0 == .emptyFile }
         try assertRejects(Data(repeating: 0x20, count: AskyConfigurationBackup.maxImportFileBytes + 1), "oversized file") {
             if case .fileTooLarge = $0 { return true }; return false
@@ -530,6 +536,21 @@ enum ConfigurationBackupRegression {
         try ConfigurationBackupService.applyImport(preview.backup, mode: .replace, into: partialApp, selection: [.quicklinks])
         try require(partialApp.preferences.appearance == "light" && partialApp.preferences.quicklinks == srcPrefs.quicklinks,
                     "selective restore from a full v1 file must preserve other categories")
+        // The AI section carries the normalized image, including when a built-in preset is active.
+        let artwork = NSImage(named: AgentAvatar.warmCreamCat.assetName)!
+        let png = NSBitmapImageRep(data: artwork.tiffRepresentation!)!.representation(using: .png, properties: [:])!
+        let custom = try AgentAvatarImage(importing: png)
+        sourceApp.agentAvatar.selectCustom(custom)
+        let avatarData = try ConfigurationBackupService.exportData(from: sourceApp, sections: [.agent])
+        let avatarBackup = try ConfigurationBackupCodec.decodeAndValidate(avatarData)
+        try ConfigurationBackupService.applyImport(avatarBackup, mode: .replace, into: partialApp)
+        try require(partialApp.agentAvatar == sourceApp.agentAvatar && partialApp.agentAvatar.preset == nil,
+                    "custom avatar must survive selective restore")
+        partialApp.agentAvatar.step(1)
+        let reopened = try AppModel(root: baseTemp.appendingPathComponent("partial", isDirectory: true))
+        try require(reopened.agentAvatar.preset == .moonstoneBear && reopened.agentAvatar.custom == custom,
+                    "changing presets must retain the custom image across restarts")
+        await reopened.shutdown()
         await partialApp.shutdown()
 
         // 10. SettingsSearchIndex discovers the Configuration Backup section.

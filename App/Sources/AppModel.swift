@@ -306,9 +306,14 @@ final class AppModel {
         set { preferences.brandColor = newValue.rawValue }
     }
 
-    var agentAvatar: AgentAvatar {
-        get { AgentAvatar(rawValue: preferences.agentAvatar) ?? .moonstoneBear }
-        set { preferences.agentAvatar = newValue.rawValue }
+    var agentAvatar: AgentAvatarSelection {
+        get { AgentAvatarSelection(rawValue: preferences.agentAvatar, custom: preferences.customAgentAvatar) }
+        set {
+            var updated = preferences
+            updated.agentAvatar = newValue.rawValue
+            updated.customAgentAvatar = newValue.custom
+            preferences = updated
+        }
     }
 
     func openSettings(_ page: SettingsPage, agentRoute: AgentSettingsDeepLink? = nil) {

@@ -121,7 +121,7 @@ final class AgentModel {
         set { app.brandColor = newValue }
     }
 
-    var agentAvatar: AgentAvatar {
+    var agentAvatar: AgentAvatarSelection {
         get { app.agentAvatar }
         set { app.agentAvatar = newValue }
     }

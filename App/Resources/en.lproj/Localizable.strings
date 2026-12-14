@@ -1143,3 +1143,13 @@
 "虚拟形象：%@" = "Avatar: %@";
 "点击切换虚拟形象" = "Click to switch avatar";
 "切换虚拟形象" = "Switch Avatar";
+"自定义形象" = "Custom avatar";
+"上一个形象" = "Previous avatar";
+"下一个形象" = "Next avatar";
+"上传图片" = "Upload image";
+"移除自定义形象" = "Remove custom avatar";
+"透明背景 PNG，宽高各 128–2048 像素，最大 5 MB" = "Transparent PNG, 128–2048 pixels per side, up to 5 MB";
+"请选择有效的静态 PNG 图片" = "Choose a valid, non-animated PNG image";
+"图片大小不能超过 5 MB" = "The image must be 5 MB or smaller";
+"图片宽和高均须为 128–2048 像素" = "Width and height must each be 128–2048 pixels";
+"请选择背景透明且主体可见的 PNG 图片" = "Choose a PNG with a transparent background and a visible subject";
