@@ -164,7 +164,8 @@ struct AgentAvatarPicker: View {
                 }
                 .padding(.top, 52)
 
-                iconButton("xmark", label: NSLocalizedString("关闭", comment: ""), action: close)
+                iconButton("xmark", label: NSLocalizedString("关闭", comment: ""),
+                           size: AgentLayout.headerControlSize, action: close)
                     .keyboardShortcut(.cancelAction)
                     .padding(AgentLayout.headerControlInset)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
@@ -332,9 +333,9 @@ struct AgentAvatarPicker: View {
         chooseFile { url in importURL = url }
     }
 
-    private func iconButton(_ icon: String, label: String, action: @escaping () -> Void) -> some View {
+    private func iconButton(_ icon: String, label: String, size: CGFloat = 40, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Image(mingCute: icon, size: 20).frame(width: 40, height: 40)
+            Image(mingCute: icon, size: 20).frame(width: size, height: size)
         }
         .buttonStyle(GlassCircleButtonStyle())
         .accessibilityLabel(label)
@@ -365,7 +366,6 @@ private struct AvatarWindowPreview: View {
         ZStack(alignment: .top) {
             shape.fill(SolidWindowPalette.windowBackground(scheme))
                 .shadow(color: .black.opacity(scheme == .dark ? 0.32 : 0.12), radius: 24, y: 12)
-            EmptyComposerDitherBackdrop(composerHeight: AgentLayout.singleLineComposerOuterHeight)
             HStack(spacing: 0) {
                 Image(mingCute: "line.2.horizontal", size: 20)
                     .frame(width: AgentLayout.headerControlSize, height: AgentLayout.headerControlSize)
