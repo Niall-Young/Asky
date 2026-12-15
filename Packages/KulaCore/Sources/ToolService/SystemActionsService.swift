@@ -25,7 +25,7 @@ public struct SystemActionsEnvironment: Sendable {
     public var inputMuted: @Sendable () -> Bool?
     public var bluetoothAccess: @Sendable (_ requestIfNeeded: Bool) async -> Bool
     public var probeBluetooth: @Sendable () -> SystemActionState
-    public var setBluetoothConnected: @Sendable (Bool) throws -> String?
+    public var setBluetoothConnected: @Sendable (Bool) async throws -> String?
     public var probeDisplayFeature: @Sendable (SystemActionID) -> SystemActionState
     public var setDisplayFeature: @Sendable (SystemActionID, Bool) throws -> Void
     public var probeFocusState: @Sendable () -> SystemActionState
@@ -66,7 +66,7 @@ public struct SystemActionsEnvironment: Sendable {
                 return BluetoothPermission.state == .authorized
             },
             probeBluetooth: { BluetoothAudioControl.probe() },
-            setBluetoothConnected: { try BluetoothAudioControl.setConnected($0) },
+            setBluetoothConnected: { try await BluetoothAudioControl.setConnected($0) },
             probeDisplayFeature: { id in
                 switch id {
                 case .nightShift: DisplayFeatureBridge.state(.nightShift)
@@ -343,7 +343,7 @@ public final class SystemActionsController: Sendable {
         }
 
         return try await Task.detached(priority: .userInitiated) {
-            try Self.executeBackground(
+            try await Self.executeBackground(
                 id,
                 targetEnabled: targetEnabled,
                 displayTitle: displayTitle,
@@ -357,7 +357,7 @@ public final class SystemActionsController: Sendable {
         targetEnabled: Bool,
         displayTitle: String,
         env: SystemActionsEnvironment
-    ) throws -> SystemActionExecutionResult {
+    ) async throws -> SystemActionExecutionResult {
         func toggleFeedback(_ enabled: Bool, detail: String? = nil) -> SystemActionExecutionResult {
             let message = enabled
                 ? CoreLocalization.format("已开启 %@", displayTitle)
@@ -447,7 +447,7 @@ public final class SystemActionsController: Sendable {
             return toggleFeedback(targetEnabled)
 
         case .bluetoothHeadphones:
-            let name = try env.setBluetoothConnected(targetEnabled)
+            let name = try await env.setBluetoothConnected(targetEnabled)
             return toggleFeedback(targetEnabled, detail: name)
 
         case .focusMode:

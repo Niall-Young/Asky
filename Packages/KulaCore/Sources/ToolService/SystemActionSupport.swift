@@ -355,7 +355,7 @@ enum BluetoothAudioControl {
         )
     }
 
-    static func setConnected(_ enabled: Bool) throws -> String? {
+    static func setConnected(_ enabled: Bool) async throws -> String? {
         guard let device = preferred else {
             throw SystemActionError(.unavailable, CoreLocalization.text("没有已配对的蓝牙耳机"))
         }
@@ -363,10 +363,25 @@ enum BluetoothAudioControl {
         guard result == kIOReturnSuccess else {
             throw SystemActionError(.failed, CoreLocalization.format("无法连接蓝牙设备（%@）", String(result)))
         }
-        guard device.isConnected() == enabled else {
-            throw SystemActionError(.failed, CoreLocalization.text("蓝牙设备状态尚未改变，请重试"))
-        }
+        try await waitForConnectionState(enabled, isConnected: { device.isConnected() })
         return device.name
+    }
+
+    // IOBluetooth can report success before the same device reflects the new state.
+    static func waitForConnectionState(
+        _ enabled: Bool,
+        isConnected: () -> Bool,
+        now: () -> ContinuousClock.Instant = { .now },
+        sleep: (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
+    ) async throws {
+        let deadline = now() + .seconds(3)
+        while isConnected() != enabled {
+            let remaining = deadline - now()
+            guard remaining > .zero else {
+                throw SystemActionError(.timedOut, CoreLocalization.text("蓝牙设备状态尚未改变，请重试"))
+            }
+            try await sleep(min(.milliseconds(100), remaining))
+        }
     }
 }
 

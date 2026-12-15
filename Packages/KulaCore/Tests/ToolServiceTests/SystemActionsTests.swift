@@ -17,7 +17,7 @@ struct SystemActionsTests {
         inputMuted: @escaping @Sendable () -> Bool? = { false },
         bluetoothAccess: @escaping @Sendable (Bool) async -> Bool = { _ in true },
         probeBluetooth: @escaping @Sendable () -> SystemActionState = { SystemActionState(enabled: false, available: false, known: true) },
-        setBluetoothConnected: @escaping @Sendable (Bool) throws -> String? = { _ in
+        setBluetoothConnected: @escaping @Sendable (Bool) async throws -> String? = { _ in
             throw SystemActionError(.unavailable, "No paired Bluetooth headphones")
         },
         probeDisplayFeature: @escaping @Sendable (SystemActionID) -> SystemActionState = { _ in
@@ -446,6 +446,39 @@ struct SystemActionsTests {
         let result = try await controller.execute(.bluetoothHeadphones, currentState: SystemActionState(known: false))
         #expect(!result.state.enabled)
         #expect(result.state.detail == "Headphones")
+    }
+
+    @Test(arguments: [true, false], [Duration.zero, .milliseconds(400), .seconds(3)])
+    func bluetoothStopsPollingAsSoonAsStateMatches(enabled: Bool, delay: Duration) async throws {
+        let start = ContinuousClock.now
+        var elapsed = Duration.zero
+        try await BluetoothAudioControl.waitForConnectionState(
+            enabled,
+            isConnected: { elapsed >= delay ? enabled : !enabled },
+            now: { start + elapsed },
+            sleep: { interval in
+                #expect(interval == .milliseconds(100))
+                elapsed += interval
+            }
+        )
+        #expect(elapsed == delay)
+    }
+
+    @Test func bluetoothTimesOutWhenStateNeverChanges() async throws {
+        let start = ContinuousClock.now
+        var elapsed = Duration.zero
+        do {
+            try await BluetoothAudioControl.waitForConnectionState(
+                true,
+                isConnected: { false },
+                now: { start + elapsed },
+                sleep: { elapsed += $0 }
+            )
+            Issue.record("Reported success while the device was still disconnected")
+        } catch let error as SystemActionError {
+            #expect(error.code == .timedOut)
+            #expect(elapsed == .seconds(3))
+        }
     }
 
     @Test func bluetoothAudioDeviceFilterRecognizesHeadphonesAndAudioClass() {
