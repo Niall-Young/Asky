@@ -172,7 +172,7 @@ extension LauncherModel {
                     self.windowSnapshot = updated
                     if self.filter == .windows {
                         self.direct = self.windowSearchResults(from: updated.entries, query: self.inputText)
-                        self.status = self.direct.isEmpty ? L10n.text("没有匹配的窗口") : nil
+                        self.status = nil
                         self.publish()
                     }
                 }
@@ -202,7 +202,7 @@ extension LauncherModel {
                 guard !Task.isCancelled, self.filter == .windows else { return }
                 self.windowSnapshot = snapshot
                 self.direct = self.windowSearchResults(from: snapshot.entries, query: self.inputText)
-                self.status = self.direct.isEmpty ? L10n.text("没有匹配的窗口") : nil
+                self.status = nil
                 self.publish()
             } catch {
                 // Keep existing list on transient refresh failure.
@@ -231,7 +231,6 @@ extension LauncherModel {
             isSearching = false
             remainingSearchProviders = 0
             direct = windowSearchResults(from: cached.entries, query: text)
-            status = direct.isEmpty ? L10n.text("没有匹配的窗口") : nil
             publish()
             return
         }
@@ -250,7 +249,7 @@ extension LauncherModel {
                 self.windowSnapshot = snapshot
                 self.observeWindowTerminations()
                 self.direct = self.windowSearchResults(from: snapshot.entries, query: text)
-                self.status = self.direct.isEmpty ? L10n.text("没有匹配的窗口") : nil
+                self.status = nil
             } catch {
                 guard let self, !Task.isCancelled, revision == self.inputRevision, self.filter == .windows else { return }
                 self.status = L10n.text("请在系统设置中授予 Asky 辅助功能权限后重新搜索窗口")
@@ -443,7 +442,7 @@ extension LauncherModel {
                     self.windowSnapshot = updated
                     if self.filter == .windows {
                         self.direct = self.windowSearchResults(from: updated.entries, query: self.inputText)
-                        self.status = self.direct.isEmpty ? L10n.text("没有匹配的窗口") : nil
+                        self.status = nil
                         self.publish()
                     }
                     Task { @MainActor [weak self] in
@@ -462,7 +461,7 @@ extension LauncherModel {
                     self.windowSnapshot = updated
                     if self.filter == .windows {
                         self.direct = self.windowSearchResults(from: updated.entries, query: self.inputText)
-                        self.status = self.direct.isEmpty ? L10n.text("没有匹配的窗口") : nil
+                        self.status = nil
                         self.publish()
                     }
                 case .hideWindowApplication:

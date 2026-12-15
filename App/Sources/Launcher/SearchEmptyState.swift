@@ -1,0 +1,112 @@
+import SwiftUI
+import Theme
+
+extension LauncherModel {
+    /// Only a finished search can be empty. Errors and action feedback keep their own status.
+    var emptySearchTitle: String? {
+        guard results.isEmpty, !isSearching, !hasStaleResults, status == nil else { return nil }
+        if folderScope != nil { return L10n.text("文件夹中没有匹配项目") }
+        if pluginScope?.command.mode == .search { return L10n.text("没有匹配结果", table: .plugins) }
+        let hasQuery = !inputText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        switch filter {
+        case .calculatorHistory:
+            return hasQuery ? L10n.text("无匹配结果") : L10n.text("暂无计算记录", table: .launcher)
+        case .windows:
+            return L10n.text("没有匹配的窗口")
+        case .menuItems:
+            return L10n.text(menuSnapshot?.entries.isEmpty == true ? "该应用没有可用的菜单项" : "没有匹配的菜单项", table: .launcher)
+        case .all:
+            guard isTabScope || isBookmarkScope else { return nil }
+        case .snippets:
+            return nil // SnippetBrowser owns its split view and creation action.
+        case .files, .applications, .shortcuts, .quickLinks:
+            break
+        }
+        return hasQuery ? L10n.text("无匹配结果") : nil
+    }
+}
+
+struct SearchEmptyState: View {
+    let title: String
+    var detail: String? = nil
+
+    var body: some View {
+        ViewThatFits(in: .vertical) {
+            VStack(spacing: 16) {
+                SearchIllustration().accessibilityHidden(true)
+                message
+            }
+            message
+        }
+        .multilineTextAlignment(.center)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .allowsHitTesting(false)
+    }
+
+    private var message: some View {
+        VStack(spacing: 8) {
+            Text(title).font(.system(size: 14)).foregroundStyle(ThemeColor.kTextSubtle)
+            if let detail {
+                Text(detail).textStyle(.secondary).foregroundStyle(ThemeColor.kTextSubtlest)
+            }
+        }
+    }
+}
+
+/// A miniature launcher with the menu bar mark and the search field's own lens.
+private struct SearchIllustration: View {
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        let ink = ThemeColor.kBackgroundPrimary.color(for: scheme)
+        let glass = ThemeColor.kTextInverted.color(for: scheme)
+        ZStack {
+            Ellipse()
+                .fill(EllipticalGradient(colors: [.black.opacity(0.14), .clear], endRadiusFraction: 0.5))
+                .frame(width: 88, height: 10)
+                .offset(y: 35)
+
+            let shell = RoundedRectangle(cornerRadius: 23, style: .circular)
+            shell.fill(LinearGradient(colors: [glass.opacity(0.8), ink.opacity(0.16)],
+                                      startPoint: .topLeading, endPoint: .bottomTrailing))
+                .overlay(shell.strokeBorder(ink.opacity(0.17), lineWidth: 1))
+                .overlay(shell.inset(by: 1).strokeBorder(
+                    LinearGradient(colors: [.white.opacity(0.35), .clear], startPoint: .top, endPoint: .bottom)
+                ))
+                .frame(width: 88, height: 46)
+                .overlay {
+                    Image("StatusIcon").resizable()
+                        .foregroundStyle(ThemeColor.kIconSubtle)
+                        .frame(width: 32, height: 32)
+                        .offset(x: -9)
+                }
+                .rotationEffect(.degrees(-9))
+                .offset(x: -5, y: -3)
+
+            Group {
+                Capsule().frame(width: 10, height: 2.5)
+                    .rotationEffect(.degrees(36)).offset(x: -51, y: -24)
+                Capsule().frame(width: 8, height: 2.5)
+                    .rotationEffect(.degrees(67)).offset(x: -41, y: -32)
+            }
+            .foregroundStyle(ThemeColor.kIconDisabled)
+
+            Image(mingCute: "magnifyingglass", size: 52)
+                .foregroundStyle(ThemeColor.kIconSubtle)
+                .background {
+                    // The lens in the 24 pt MingCute glyph is centered at (10.5, 10.5).
+                    Circle().fill(glass.opacity(0.85))
+                        .overlay(Circle().fill(ink.opacity(0.06)))
+                        .overlay {
+                            Circle().inset(by: 5).trim(from: 0.55, to: 0.68)
+                                .stroke(.white.opacity(0.85), style: StrokeStyle(lineWidth: 2, lineCap: .round))
+                        }
+                        .frame(width: 32.5, height: 32.5)
+                        .offset(x: -3.25, y: -3.25)
+                }
+                .rotationEffect(.degrees(8))
+                .offset(x: 34, y: 13)
+        }
+        .frame(width: 120, height: 84)
+    }
+}

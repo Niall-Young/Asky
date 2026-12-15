@@ -678,6 +678,7 @@ final class ClipboardController {
         let activeScope = scope
         let activeSource = selectedSource
         let pickingSource = isPickingSource
+        if resetSelection { hasLoadedOnce = false }
         let cursor = append ? pageCursor : nil
         let limit = (append || resetSelection) ? Self.pageSize : max(Self.pageSize, items.count)
         // Periodically recheck external files even when the database did not change.
@@ -995,15 +996,14 @@ private struct ClipboardHistoryView: View {
                 if controller.isLoading && !controller.hasLoadedOnce {
                     Color.clear.frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else {
-                    VStack(spacing: 8) {
-                        Text(controller.isPickingSource
-                             ? NSLocalizedString("没有匹配的来源", tableName: "Clipboard", comment: "")
-                             : (controller.query.isEmpty && controller.scope == .all
+                    SearchEmptyState(
+                        title: controller.isPickingSource
+                            ? NSLocalizedString("没有匹配的来源", tableName: "Clipboard", comment: "")
+                            : (controller.query.isEmpty && controller.scope == .all
                                 ? NSLocalizedString("暂无剪贴板历史", comment: "")
-                                : NSLocalizedString("没有匹配的内容", comment: "")))
-                        Text(controller.emptyStateDescription)
-                            .textStyle(.secondary).foregroundStyle(ThemeColor.kTextSubtlest)
-                    }.frame(maxWidth: .infinity, maxHeight: .infinity)
+                                : NSLocalizedString("没有匹配的内容", comment: "")),
+                        detail: controller.emptyStateDescription
+                    )
                 }
             } else {
                 ClipboardListView(controller: controller)

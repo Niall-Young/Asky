@@ -99,7 +99,6 @@ extension LauncherModel {
                          title: "\(record.expression) = \(record.result)",
                          actions: [.copy(record.result)], score: 100)
         }
-        status = direct.isEmpty ? L10n.text("暂无计算记录", table: .launcher) : nil
         publish()
     }
 

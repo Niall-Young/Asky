@@ -135,7 +135,7 @@ private enum LauncherFolderRegression {
         try require(model.folderScope?.path == folder.path && panel.isVisible, "Escape must return one folder level")
         model.inputText = "absent-unique-name"
         try await Task.sleep(for: .milliseconds(750))
-        try require(model.results.isEmpty && !model.isSearching && model.status != nil, "empty search must finish with explicit state")
+        try require(model.results.isEmpty && !model.isSearching && model.emptySearchTitle != nil, "empty search must finish with explicit state")
         model.inputText = "Brief"
         panel.onEscape()
         try await Task.sleep(for: .milliseconds(750))

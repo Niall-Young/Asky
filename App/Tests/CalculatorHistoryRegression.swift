@@ -73,7 +73,7 @@ private enum CalculatorHistoryRegression {
         model.performLauncherAction(model.secondaryActions[1])
         try require(model.results.count == 1 && !model.isActionsMenuPresented, "delete must refresh and close menu")
         model.performLauncherAction(model.secondaryActions[1])
-        try require(model.results.isEmpty && model.status != nil, "last deletion must display empty state")
+        try require(model.results.isEmpty && model.emptySearchTitle != nil, "last deletion must display empty state")
         try require(model.backspaceOnEmptyInput() && !model.hasScope, "empty backspace must leave history")
         app.preferences.commandKeywords["calculatorHistory"] = "history"
         model.query = "history "

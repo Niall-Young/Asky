@@ -205,6 +205,9 @@ struct LauncherView: View {
             } else if model.filter == .snippets {
                 inputDivider
                 SnippetBrowser(model: model)
+            } else if let title = model.emptySearchTitle {
+                inputDivider
+                SearchEmptyState(title: title)
             } else if presentation.hasExpanded || !model.results.isEmpty {
                 inputDivider
                 LauncherResultListView(model: model, maxHeight: maxShellHeight

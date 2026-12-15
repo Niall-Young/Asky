@@ -344,7 +344,6 @@ extension LauncherModel {
                 self.direct = rows
                 self.isSearching = false
                 self.remainingSearchProviders = 0
-                self.status = rows.isEmpty ? L10n.text("文件夹中没有匹配项目") : nil
                 self.publish()
             } catch {
                 guard let self, !Task.isCancelled, revision == self.inputRevision else { return }

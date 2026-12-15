@@ -110,7 +110,7 @@ extension LauncherModel {
             if result.status == .completed, let output = result.output ?? result.readback {
                 do {
                     self.direct = try PluginLauncherOutput.results(output, commandID: entry.id)
-                    self.status = self.direct.isEmpty ? L10n.text(entry.command.mode == .action ? "已完成" : "没有匹配结果", table: .plugins) : nil
+                    self.status = self.direct.isEmpty && entry.command.mode == .action ? L10n.text("已完成", table: .plugins) : nil
                 } catch { self.status = error.localizedDescription }
             } else {
                 self.status = result.error?.message ?? L10n.text(result.status == .pendingVerification ? "操作结果尚未核实" : "操作未完成", table: .plugins)

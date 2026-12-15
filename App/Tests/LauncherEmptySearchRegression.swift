@@ -1,0 +1,96 @@
+import AppKit
+import SwiftUI
+import ToolService
+
+/// Renders the actual launcher without ordering a window or using the system clipboard.
+@main @MainActor
+private enum LauncherEmptySearchRegression {
+    static func main() {
+        let app = NSApplication.shared
+        app.setActivationPolicy(.prohibited)
+        Task { @MainActor in
+            do {
+                for name in [NSAppearance.Name.aqua, .darkAqua] {
+                    app.appearance = NSAppearance(named: name)
+                    try await check(name)
+                }
+                print("PASS: launcher empty search, recovery and offscreen rendering in both appearances")
+                exit(0)
+            } catch {
+                fputs("FAIL: \(error)\n", stderr)
+                exit(1)
+            }
+        }
+        app.run()
+    }
+
+    static func require(_ condition: Bool, line: Int = #line) throws {
+        if !condition {
+            throw NSError(domain: "LauncherEmptySearchRegression", code: line,
+                          userInfo: [NSLocalizedDescriptionKey: "Empty search assertion failed at line \(line)"])
+        }
+    }
+
+    static func check(_ appearance: NSAppearance.Name) async throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: "Asky-empty-\(UUID())")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let app = try AppModel(root: root)
+        let model = LauncherModel(app: app, searchProviders: [], chromeBookmarkAccessAllowed: false)
+        try require(model.emptySearchTitle == nil)
+        model.query = "calc "
+        try require(model.emptySearchTitle == L10n.text("暂无计算记录", table: .launcher))
+        ToolService.saveCalculatorHistory(expression: "2 + 3", result: "5", in: app.store)
+        model.inputText = "阿飞"
+        try require(model.emptySearchTitle == L10n.text("无匹配结果") && model.status == nil)
+
+        let presentation = LauncherPresentationState()
+        presentation.isPresented = true
+        presentation.hasExpanded = true
+        let panel = LauncherPanel()
+        panel.setContentSize(NSSize(width: LauncherLayout.toolbarWidth, height: LauncherLayout.expandedHeight))
+        let view = NSHostingView(rootView: LauncherView(model: model, presentation: presentation)
+            .background(Color(nsColor: .windowBackgroundColor),
+                        in: RoundedRectangle(cornerRadius: LauncherLayout.shellCornerRadius, style: .circular)))
+        panel.contentView = view
+        view.layoutSubtreeIfNeeded()
+        try await Task.sleep(for: .milliseconds(150))
+        guard let bitmap = view.bitmapImageRepForCachingDisplay(in: view.bounds) else {
+            throw CocoaError(.fileWriteUnknown)
+        }
+        view.cacheDisplay(in: view.bounds, to: bitmap)
+        guard let png = bitmap.representation(using: .png, properties: [:]) else {
+            throw CocoaError(.fileWriteUnknown)
+        }
+        try png.write(to: URL(filePath: "build/empty-search-\(appearance.rawValue).png"))
+        try require(!panel.isVisible && !NSApp.isActive && presentation.statusHeight == 0)
+
+        model.inputText = ""
+        try require(model.results.count == 1 && model.emptySearchTitle == nil)
+        model.setFilter(.files, query: "")
+        try require(model.emptySearchTitle == nil)
+        model.inputText = "absent"
+        try require(model.emptySearchTitle == L10n.text("无匹配结果"))
+        model.folderStack.append((root, model.inputText))
+        model.inputText = "absent-file"
+        try require(model.isSearching && model.emptySearchTitle == nil)
+        for _ in 0..<100 where model.isSearching {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        try require(model.emptySearchTitle == L10n.text("文件夹中没有匹配项目"))
+        model.status = "Access denied"
+        try require(model.emptySearchTitle == nil)
+        model.reset()
+        model.query = "unmatched-\(UUID())"
+        try require(model.results.first?.source == .askAI && model.emptySearchTitle == nil)
+
+        let clipboard = ClipboardController(app: app)
+        for query in ["empty-one", "empty-two"] {
+            clipboard.query = query
+            try require(clipboard.isLoading && !clipboard.hasLoadedOnce)
+            for _ in 0..<100 where clipboard.isLoading {
+                try await Task.sleep(for: .milliseconds(20))
+            }
+            try require(clipboard.hasLoadedOnce && clipboard.items.isEmpty && !clipboard.isVisible)
+        }
+    }
+}

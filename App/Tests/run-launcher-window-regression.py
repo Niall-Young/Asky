@@ -36,6 +36,9 @@ test_source = ("PluginLauncherRegression.swift" if "--plugins" in sys.argv else
                "LauncherFilterSearchRegression.swift" if "--filter-search" in sys.argv else
                "LauncherFileSearchRegression.swift" if "--file-search" in sys.argv else
                "LauncherFolderRegression.swift" if "--folders" in sys.argv else "LauncherWindowRegression.swift")
+if "--empty-search" in sys.argv:
+    test_source = "LauncherEmptySearchRegression.swift"
+    command += ["-j", "4"]
 if "--window-search" in sys.argv:
     test_source = "WindowSearchRegression.swift"
 if "--window-search-live" in sys.argv:

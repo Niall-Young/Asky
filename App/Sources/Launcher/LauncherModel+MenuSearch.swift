@@ -188,13 +188,6 @@ extension LauncherModel {
 
     private func applyMenuSnapshot(_ snapshot: ApplicationMenuSnapshot) {
         direct = ApplicationMenuSnapshot.results(from: snapshot.entries, query: inputText)
-        if direct.isEmpty {
-            status = snapshot.entries.isEmpty
-                ? L10n.text("该应用没有可用的菜单项", table: .launcher)
-                : L10n.text("没有匹配的菜单项", table: .launcher)
-        } else {
-            status = nil
-        }
         publish()
     }
 
