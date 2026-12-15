@@ -98,23 +98,18 @@ struct SnippetBrowser: View {
                     .padding(.horizontal, 24)
             }.frame(maxWidth: .infinity, maxHeight: .infinity)
             Rectangle().fill(ThemeColor.kBorder).frame(height: 1).padding(.horizontal, 24)
-            Grid(alignment: .leading, horizontalSpacing: 24, verticalSpacing: 12) {
-                GridRow {
-                    Text(L10n.text("名称"))
-                    Text(snippet.name).frame(maxWidth: .infinity, alignment: .trailing).gridColumnAlignment(.trailing)
-                }
-                if snippet.hasKeyword { GridRow { Text(L10n.text("关键词")); Text(snippet.normalizedKeyword) } }
-                if let shortcut = model.app.preferences.snippetHotKeys[snippet.id] {
-                    GridRow { Text(L10n.text("快捷键")); LauncherActionKeyCap(value: shortcut.label) }
-                }
-                GridRow { Text(L10n.text("字符数", table: .snippets)); Text(String(snippet.content.count)) }
-                GridRow {
-                    Text(L10n.text("修改时间", table: .snippets))
+            PreviewInformation(
+                .init(L10n.text("名称")) { Text(snippet.name) },
+                snippet.hasKeyword ? .init(L10n.text("关键词")) { Text(snippet.normalizedKeyword) } : nil,
+                model.app.preferences.snippetHotKeys[snippet.id].map { shortcut in
+                    .init(L10n.text("快捷键")) { LauncherActionKeyCap(value: shortcut.label) }
+                },
+                .init(L10n.text("字符数", table: .snippets)) { Text(String(snippet.content.count)) },
+                .init(L10n.text("修改时间", table: .snippets)) {
                     Text(snippet.updatedAt, format: .dateTime.year().month().day().hour().minute())
                 }
-            }
-            .font(.system(size: 14)).lineLimit(1).foregroundStyle(ThemeColor.kTextSubtlest)
-            .padding(.horizontal, 24)
+            )
+            .lineLimit(1)
         }
         .padding(.vertical, 24).frame(maxWidth: .infinity, maxHeight: .infinity)
     }

@@ -1519,7 +1519,7 @@ struct ClipboardListDetail: View {
                 }
             }.frame(maxWidth: .infinity, maxHeight: .infinity)
             Rectangle().fill(ThemeColor.kBorder).frame(height: 1).padding(.horizontal, 24)
-            ClipboardInformation(item: item).padding(.horizontal, 24)
+            ClipboardInformation(item: item)
         }
         // Inset the content, not the scroll viewport, so the native scroller stays at the pane edge.
         .padding(.vertical, 24).frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -1550,41 +1550,26 @@ private struct ClipboardInformation: View {
 
     var body: some View {
         let info = ClipboardAccess.information(for: item)
-        VStack(alignment: .leading, spacing: 12) {
-            Grid(alignment: .leading, horizontalSpacing: 24, verticalSpacing: 12) {
-                GridRow {
-                    Text(label("来源"))
-                    HStack(spacing: 6) {
-                        if let icon = ClipboardAccess.sourceIcon(bundleID: item.sourceBundleID, name: item.sourceApp) {
-                            Image(nsImage: icon).resizable().frame(width: 20, height: 20)
-                        }
-                        Text(item.sourceApp ?? NSLocalizedString("未知来源", comment: ""))
+        PreviewInformation(
+            .init(label("来源")) {
+                HStack(spacing: 6) {
+                    if let icon = ClipboardAccess.sourceIcon(bundleID: item.sourceBundleID, name: item.sourceApp) {
+                        Image(nsImage: icon).resizable().frame(width: 20, height: 20)
                     }
-                    .frame(maxWidth: .infinity, alignment: .trailing)
-                    .gridColumnAlignment(.trailing)
+                    Text(item.sourceApp ?? NSLocalizedString("未知来源", comment: ""))
                 }
-                GridRow {
-                    Text(label("类型"))
-                    Text(info.typeName ?? label(item.kind == .image ? "图片" : item.kind == .file ? "文件" : "文本"))
-                }
-                GridRow {
-                    Text(label("尺寸"))
-                    Text(info.pixelDimensions ?? "—")
-                }
-                GridRow {
-                    Text(label("大小"))
-                    Text(info.byteSize.map { ByteCountFormatter.string(fromByteCount: Int64($0), countStyle: .file) } ?? "—")
-                }
-                GridRow {
-                    Text(label("复制时间"))
-                    Text(item.createdAt, format: .dateTime.year().month().day().hour().minute())
-                }
+            },
+            .init(label("类型")) {
+                Text(info.typeName ?? label(item.kind == .image ? "图片" : item.kind == .file ? "文件" : "文本"))
+            },
+            .init(label("尺寸")) { Text(info.pixelDimensions ?? "—") },
+            .init(label("大小")) {
+                Text(info.byteSize.map { ByteCountFormatter.string(fromByteCount: Int64($0), countStyle: .file) } ?? "—")
+            },
+            .init(label("复制时间")) {
+                Text(item.createdAt, format: .dateTime.year().month().day().hour().minute())
             }
-            .multilineTextAlignment(.trailing)
-            .font(.system(size: 14))
-            .foregroundStyle(ThemeColor.kTextSubtlest)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
+        )
     }
 }
 
