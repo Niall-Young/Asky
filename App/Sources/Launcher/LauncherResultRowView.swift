@@ -5,9 +5,8 @@ import SwiftUI
 import Theme
 import ToolService
 
-/// Currency and timezone conversions use the same row geometry and selection as search results,
-/// with the converted value right-aligned in place of the type label.
-struct ConversionResultRow: View {
+/// Explicit multi-city comparisons retain a selectable row for each requested city.
+struct TimeZoneResultRow: View {
     let model: LauncherModel
     let result: SearchResult
     let selected: Bool
@@ -21,13 +20,7 @@ struct ConversionResultRow: View {
 
     private var content: Content {
         let id = result.target.identifier
-        if result.source == .currency {
-            for entry in model.currencyConversions {
-                guard case .converted(let value, _, _, _, let query) = entry, query.to == id else { continue }
-                return Content(title: CurrencyPresentation.name(for: id), detail: id,
-                               value: LauncherModel.currencyAmountText(value, groupingSeparator: model.useNumberGroupingSeparator))
-            }
-        } else if let endpoint = model.timeZoneConversions.first(where: { $0.target.identifier == id })?.target {
+        if let endpoint = model.timeZoneConversions.first(where: { $0.target.identifier == id })?.target {
             return Content(title: endpoint.name,
                            detail: endpoint.offsetText == endpoint.name ? nil : endpoint.offsetText,
                            badge: TimeZonePresentation.dayOffsetText(endpoint.dayOffset),
@@ -39,10 +32,6 @@ struct ConversionResultRow: View {
     var body: some View {
         let content = content
         HStack(spacing: 12) {
-            // Time zones read as plain text rows; only currencies carry a flag.
-            if result.source == .currency {
-                icon.frame(width: LauncherLayout.rowIconSize, height: LauncherLayout.rowIconSize)
-            }
             HStack(alignment: .firstTextBaseline, spacing: 6) {
                 Text(content.title)
                     .font(.system(size: 14))
@@ -79,14 +68,6 @@ struct ConversionResultRow: View {
         .background(selected ? AnyShapeStyle(ThemeColor.kBackgroundSelected) : AnyShapeStyle(.clear),
                     in: RoundedRectangle(cornerRadius: LauncherLayout.rowCornerRadius))
         .contentShape(RoundedRectangle(cornerRadius: LauncherLayout.rowCornerRadius))
-    }
-
-    @ViewBuilder private var icon: some View {
-        if let flag = CurrencyPresentation.flag(for: result.target.identifier) {
-            Text(flag).font(.system(size: 20)).accessibilityHidden(true)
-        } else {
-            LauncherFunctionIcon(kind: .conversion)
-        }
     }
 }
 

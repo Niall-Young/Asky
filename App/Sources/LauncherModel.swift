@@ -113,9 +113,7 @@ final class LauncherModel {
     var publishedRevision = 0
 
     var currencyConversion: CurrencyResult?
-    var currencyConversions: [CurrencyResult] = []
-    var currencyShowsAll = false
-    var timeZoneConversion: TimeZoneConversionResult?
+    var timeZoneConversion: TimeZoneConversionResult? { timeZoneConversions.first }
     var timeZoneConversions: [TimeZoneConversionResult] = []
 
     var selection = 0 {
@@ -335,9 +333,6 @@ final class LauncherModel {
         direct = []
         results = []
         currencyConversion = nil
-        currencyConversions = []
-        currencyShowsAll = false
-        timeZoneConversion = nil
         timeZoneConversions = []
         isShowingDefaultExpandedResults = false
         pendingApplicationLaunch = false
@@ -434,14 +429,7 @@ final class LauncherModel {
             let rawQuery = inputState.rawQuery
             inputState.replaceRawQuery(rawQuery, keywords: app.keywords, bookmarksEnabled: false)
         }
-        let previousCurrencyConversion = currencyConversion
-        let previousCurrencyConversions = currencyConversions
-        let previousCurrencyShowsAll = currencyShowsAll
-        let previousCurrencyDirect = direct.filter { $0.source == .currency }
         currencyConversion = nil
-        currencyConversions = []
-        currencyShowsAll = false
-        timeZoneConversion = nil
         timeZoneConversions = []
         status = nil
         selection = 0
@@ -499,7 +487,11 @@ final class LauncherModel {
         cachedRoute = route
         isSearching = router.includesSearch(route) && searchProviderCount > 0
         remainingSearchProviders = isSearching ? searchProviderCount : 0
-        direct = router.directResults(for: route)
+        if case .timeZone(let q) = route {
+            handleTimeZoneRoute(q)
+        } else {
+            direct = router.directResults(for: route)
+        }
 
         // Core routing keeps stable command names; presentation uses the app's bundle.
         if case .keyword(let command, let text) = route {
@@ -561,18 +553,7 @@ final class LauncherModel {
                 excludedSources.insert(.chromeTab)
             }
         }
-        if case .timeZone(let q) = route {
-            handleTimeZoneRoute(q)
-        }
-        if case .currency(let q) = route {
-            handleCurrencyRoute(
-                q,
-                previousConversion: previousCurrencyConversion,
-                previousConversions: previousCurrencyConversions,
-                previousShowsAll: previousCurrencyShowsAll,
-                previousDirect: previousCurrencyDirect
-            )
-        }
+        if case .currency(let q) = route { handleCurrencyRoute(q) }
         if router.includesSearch(route) {
             let pendingCount = searchProviderCount - excludedSources.intersection(searchSources).count
             if pendingCount <= 0 {
@@ -603,14 +584,10 @@ final class LauncherModel {
         publish()
     }
 
-    private func populateSearchRouteDirectResults(for text: String) {
-        if filter == .all, QuitAskyCommand.matches(text) { direct.append(QuitAskyCommand.result) }
-        if filter == .all || filter == .quickLinks {
-            direct += quicklinkSearchResults(for: text, includeAllWhenEmpty: false)
-        }
+    private func websiteResults(for text: String, allowExactMatch: Bool) -> [SearchResult] {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        direct += app.keywords.commands.compactMap { command in
-            let exact = command.keyword.caseInsensitiveCompare(trimmed) == .orderedSame
+        return app.keywords.commands.compactMap { command in
+            let exact = allowExactMatch && command.keyword.caseInsensitiveCompare(trimmed) == .orderedSame
             guard exact || command.urlTemplate.contains("{query}"),
                   let url = command.url(for: exact ? "" : text) else { return nil }
             let result = SearchResult(source: .keyword, target: TargetRef(kind: exact ? "keyword-match" : "url", identifier: url.absoluteString),
@@ -620,6 +597,15 @@ final class LauncherModel {
             }
             return result
         }
+    }
+
+    private func populateSearchRouteDirectResults(for text: String) {
+        if filter == .all, QuitAskyCommand.matches(text) { direct.append(QuitAskyCommand.result) }
+        if filter == .all || filter == .quickLinks {
+            direct += quicklinkSearchResults(for: text, includeAllWhenEmpty: false)
+        }
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        direct += websiteResults(for: text, allowExactMatch: true)
         direct += app.preferences.aliases.compactMap { item in
             guard item.alias.caseInsensitiveCompare(trimmed) == .orderedSame else { return nil }
             let actions: [ResultAction] = item.kind == "shortcut" ? [.runShortcut(name: item.target)] : [.open, .revealInFinder]
@@ -705,6 +691,10 @@ final class LauncherModel {
             merged = exactEntries + merged.filter { !["search-command", "plugin-command"].contains($0.target.kind) }
         }
         merged = merged.filter(QuitAskyCommand.isResult) + merged.filter { !QuitAskyCommand.isResult($0) }
+        // Keep the conversion first and Ask AI immediately below it, ahead of website searches.
+        if hasConversionCard {
+            merged += websiteResults(for: query.trimmingCharacters(in: .whitespacesAndNewlines), allowExactMatch: false)
+        }
         if isActionsMenuPresented, merged.indices.contains(selection), merged[selection] != actionMenuTarget {
             closeActionsMenu()
         }
@@ -719,8 +709,7 @@ final class LauncherModel {
             actionSelection = min(max(actionSelection + delta, 0), max(0, secondaryActions.count - 1))
             return
         }
-        // Card-only conversion results have no visible rows to move through.
-        guard !isCardOnlyConversion, !results.isEmpty else { return }
+        guard calculation == nil, !results.isEmpty else { return }
         selection = min(max(selection + delta, 0), results.count - 1)
     }
 

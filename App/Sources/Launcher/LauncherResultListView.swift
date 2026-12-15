@@ -36,6 +36,14 @@ struct LauncherResultListView: View {
     /// Flatten sections so even an unrealized row has a scroll target in the lazy stack.
     private var rows: [Row] {
         let visible = Array(model.results.enumerated())
+        if model.hasConversionCard, let first = visible.first {
+            var rows: [Row] = [.result(index: first.offset, value: first.element)]
+            if visible.count > 1 {
+                rows.append(.header(id: "conversion-commands", title: L10n.text("搜索指令")))
+                rows += visible.dropFirst().map { .result(index: $0.offset, value: $0.element) }
+            }
+            return rows
+        }
         if model.isMenuSearchBrowsing {
             var flattened: [Row] = []
             var previous: SearchResult?
@@ -98,8 +106,10 @@ struct LauncherResultListView: View {
                                 model.selection = i
                                 model.submit(.executeSelection)
                             } label: {
-                                if r.source == .currency || r.source == .timeZone {
-                                    ConversionResultRow(model: model, result: r, selected: i == model.selection)
+                                if i == 0, model.hasConversionCard {
+                                    ConversionPairView(model: model, selected: i == model.selection)
+                                } else if r.source == .timeZone {
+                                    TimeZoneResultRow(model: model, result: r, selected: i == model.selection)
                                 } else if r.target.kind == "application-menu-item" {
                                     MenuItemResultRow(
                                         applicationPath: model.menuSearchApplicationPath,
@@ -119,7 +129,7 @@ struct LauncherResultListView: View {
                                 }
                             }
                             .buttonStyle(.pressless)
-                            .accessibilityLabel(r.title)
+                            .accessibilityLabel(i == 0 && model.hasConversionCard ? model.conversionLabel : r.title)
                             .accessibilityAddTraits(i == model.selection ? .isSelected : [])
                             .onHover { inside in
                                 guard inside, !model.isActionsMenuPresented else { return }

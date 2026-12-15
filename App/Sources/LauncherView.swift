@@ -189,11 +189,6 @@ struct LauncherView: View {
             : L10n.text("搜索或输入你的任务", comment: "Launcher empty input placeholder")
     }
 
-    /// Space below the divider shared by a conversion pair and the floating action bar.
-    private var conversionAreaHeight: CGFloat {
-        max(0, maxShellHeight - inputHeight - LauncherLayout.dividerHeight - presentation.statusHeight)
-    }
-
     /// Unmounted while hidden, including scroll state, menus and terminal display.
     private func sessionContent(sessionID: UUID) -> some View {
         VStack(spacing: 0) {
@@ -207,44 +202,6 @@ struct LauncherView: View {
                     .padding(.bottom, LauncherLayout.actionBarHeight)
                     .frame(height: maxShellHeight - inputHeight - LauncherLayout.dividerHeight - presentation.statusHeight, alignment: .top)
                     .overlay(alignment: .bottom) { LauncherActionBar(model: model) }
-            } else if let conversion = model.unitConversion {
-                conversionPairSection {
-                    ConversionValueCard(title: conversion.fromName,
-                                        subtitle: conversion.fromAbbreviation,
-                                        amount: Calculator.format(conversion.input, groupingSeparator: model.useNumberGroupingSeparator))
-                } destination: {
-                    ConversionValueCard(title: conversion.toName,
-                                        subtitle: conversion.toAbbreviation,
-                                        amount: conversion.formattedValue(groupingSeparator: model.useNumberGroupingSeparator))
-                }
-            } else if let conversion = model.explicitCurrencyConversion {
-                conversionPairSection {
-                    ConversionValueCard(title: CurrencyPresentation.name(for: conversion.query.from),
-                                        subtitle: conversion.query.from,
-                                        flag: CurrencyPresentation.flag(for: conversion.query.from),
-                                        amount: Calculator.format(conversion.query.amount, groupingSeparator: model.useNumberGroupingSeparator))
-                } destination: {
-                    ConversionValueCard(title: CurrencyPresentation.name(for: conversion.query.to),
-                                        subtitle: conversion.query.to,
-                                        flag: CurrencyPresentation.flag(for: conversion.query.to),
-                                        amount: LauncherModel.currencyAmountText(conversion.value, groupingSeparator: model.useNumberGroupingSeparator))
-                }
-            } else if let conversion = model.explicitTimeZoneConversion {
-                conversionPairSection {
-                    ConversionValueCard(
-                        title: conversion.source.name,
-                        subtitle: conversion.source.offsetText == conversion.source.name ? nil : conversion.source.offsetText,
-                        badge: conversion.source.badgeText,
-                        amount: conversion.source.formattedTime
-                    )
-                } destination: {
-                    ConversionValueCard(
-                        title: conversion.target.name,
-                        subtitle: conversion.target.offsetText == conversion.target.name ? nil : conversion.target.offsetText,
-                        badge: conversion.target.badgeText,
-                        amount: conversion.target.formattedTime
-                    )
-                }
             } else if model.filter == .snippets {
                 inputDivider
                 SnippetBrowser(model: model)
@@ -316,18 +273,5 @@ struct LauncherView: View {
         Rectangle().fill(ThemeColor.kBorder)
             .frame(height: LauncherLayout.dividerHeight)
             .padding(.horizontal, 28)
-    }
-
-    @ViewBuilder
-    private func conversionPairSection<Source: View, Destination: View>(
-        @ViewBuilder source: () -> Source,
-        @ViewBuilder destination: () -> Destination
-    ) -> some View {
-        inputDivider
-        ConversionPairView(source: source, destination: destination)
-            .frame(height: LauncherLayout.currencyCardHeight)
-            .padding(.bottom, LauncherLayout.actionBarHeight)
-            .frame(height: conversionAreaHeight, alignment: .top)
-            .overlay(alignment: .bottom) { LauncherActionBar(model: model) }
     }
 }

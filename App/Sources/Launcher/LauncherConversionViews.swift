@@ -1,3 +1,4 @@
+import DirectActions
 import SwiftUI
 import Theme
 
@@ -36,76 +37,98 @@ struct CalculationView: View {
     }
 }
 
-/// Units, explicit currencies and explicit time zones share the same read-only two-card layout.
-struct ConversionPairView<Source: View, Destination: View>: View {
-    var bottomPadding: CGFloat = 20
-    @ViewBuilder var source: Source
-    @ViewBuilder var destination: Destination
+/// The pair occupies one selectable result. Keep the two values equidistant from the divider.
+struct ConversionPairView: View {
+    let model: LauncherModel
+    let selected: Bool
 
     var body: some View {
-        HStack(spacing: 12) {
-            source
-            Image(mingCute: "arrow.up", size: 16)
-                .rotationEffect(.degrees(90))
-                .foregroundStyle(ThemeColor.kIcon)
-                .accessibilityHidden(true)
-            destination
+        let grouping = model.useNumberGroupingSeparator
+        let shape = RoundedRectangle(cornerRadius: LauncherLayout.rowCornerRadius)
+        Group {
+            if let unit = model.unitConversion {
+                let input = Calculator.format(unit.input, groupingSeparator: grouping)
+                let output = unit.formattedValue(groupingSeparator: grouping)
+                pair(source: "\(input) \(unit.fromAbbreviation ?? unit.fromSymbol)", sourceLabel: unit.fromName,
+                     target: "\(output) \(unit.toAbbreviation ?? unit.toSymbol)", targetLabel: unit.toName)
+            } else if case .converted(let value, _, let date, _, let query) = model.currencyConversion {
+                let input = Calculator.format(query.amount, groupingSeparator: grouping)
+                let output = LauncherModel.currencyAmountText(value, groupingSeparator: grouping)
+                let name = CurrencyPresentation.name(for: query.from)
+                let source = name.count <= 3 && name.first?.isASCII == false ? "\(input)\(name)" : "\(input) \(query.from)"
+                pair(source: source, sourceLabel: name,
+                     target: currencyValue(output, code: query.to), targetLabel: CurrencyPresentation.name(for: query.to),
+                     detail: date)
+            } else if let zone = model.timeZoneConversion {
+                pair(source: zone.source.formattedTime, sourceLabel: zoneLabel(zone.source),
+                     target: zone.target.formattedTime, targetLabel: zoneLabel(zone.target),
+                     detail: zone.target.badgeText)
+            }
         }
-        .padding(.horizontal, LauncherLayout.inputLeadingPadding)
-        .padding(.top, 16)
-        .padding(.bottom, bottomPadding)
+        .frame(height: 124)
+        .background {
+            shape.fill(ThemeColor.kBackgroundNeutralHover).opacity(selected ? 1 : 0.5)
+        }
+        .contentShape(shape)
+        .padding(.bottom, 6)
     }
-}
 
-struct ConversionValueCard: View {
-    let title: String
-    var subtitle: String? = nil
-    var flag: String? = nil
-    var badge: String? = nil
-    let amount: String
+    private func currencyValue(_ amount: String, code: String) -> String {
+        let formatter = NumberFormatter()
+        formatter.numberStyle = .currency
+        formatter.currencyCode = code
+        guard let symbol = formatter.currencySymbol, symbol != code else { return "\(amount) \(code)" }
+        return amount.hasPrefix("-") ? "-\(symbol)\(amount.dropFirst())" : symbol + amount
+    }
 
-    var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(alignment: .top, spacing: 8) {
-                if let flag {
-                    Text(flag).font(.system(size: 22)).accessibilityHidden(true)
-                }
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(title).font(.system(size: 14, weight: .semibold))
-                        .foregroundStyle(ThemeColor.kText)
-                        .lineLimit(1)
-                    if let subtitle {
-                        Text(subtitle)
-                            .font(.system(size: 12))
-                            .foregroundStyle(ThemeColor.kTextSubtle)
-                            .lineLimit(1)
-                    }
-                }
-                if let badge {
-                    Spacer(minLength: 4)
-                    Text(badge)
-                        .font(.system(size: 11, weight: .medium))
+    private func zoneLabel(_ zone: TimeZoneEndpoint) -> String {
+        zone.name == zone.offsetText ? zone.name : "\(zone.name)  \(zone.offsetText)"
+    }
+
+    private func pair(source: String, sourceLabel: String, target: String, targetLabel: String,
+                      detail: String? = nil) -> some View {
+        HStack(spacing: 0) {
+            column(value: source, label: sourceLabel)
+            VStack(spacing: 6) {
+                Rectangle().fill(ThemeColor.kBorder).frame(width: 1)
+                Image(mingCute: "arrow.up", size: 16)
+                    .rotationEffect(.degrees(90))
+                    .foregroundStyle(ThemeColor.kText)
+                if let detail, !detail.isEmpty {
+                    Text(detail)
+                        .font(.system(size: 11))
                         .monospacedDigit()
                         .foregroundStyle(ThemeColor.kTextSubtle)
-                        .padding(.horizontal, 6)
-                        .padding(.vertical, 2)
-                        .background(ThemeColor.kBorder, in: Capsule())
                         .lineLimit(1)
+                        .minimumScaleFactor(0.8)
                 }
+                Rectangle().fill(ThemeColor.kBorder).frame(width: 1)
             }
-            .frame(height: 34, alignment: .topLeading)
-            Text(amount)
-                .font(.system(size: 28, weight: .medium))
+            .frame(width: 120)
+            column(value: target, label: targetLabel)
+        }
+    }
+
+    private func column(value: String, label: String) -> some View {
+        VStack(spacing: 0) {
+            Text(value)
+                .font(.system(size: 25, weight: .semibold))
                 .monospacedDigit()
-                .foregroundStyle(ThemeColor.kText)
                 .lineLimit(1)
                 .minimumScaleFactor(0.5)
-                .frame(maxWidth: .infinity, alignment: .trailing)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .help(value)
+            Text(label)
+                .font(.system(size: 11, weight: .medium))
+                .lineLimit(1)
+                .minimumScaleFactor(0.85)
+                .padding(.horizontal, 8)
+                .frame(height: 20)
+                .background(ThemeColor.kBorder, in: RoundedRectangle(cornerRadius: 6))
         }
-        .padding(16)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(ThemeColor.kBackgroundNeutral,
-                    in: RoundedRectangle(cornerRadius: LauncherLayout.cardCornerRadius))
-        .accessibilityElement(children: .combine)
+        .foregroundStyle(ThemeColor.kText)
+        .padding(.horizontal, 12)
+        .padding(.bottom, 12)
+        .frame(minWidth: 0, maxWidth: .infinity)
     }
 }

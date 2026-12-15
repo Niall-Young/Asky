@@ -1,14 +1,17 @@
 import AppKit
 import DirectActions
 import LocalStore
+import SwiftUI
 
 /// Exercises the actual launcher in both appearances using a deterministic dated rate cache.
 @main
 @MainActor
 enum LauncherCalculationRegression {
+    static let offscreen = CommandLine.arguments.contains("--offscreen")
+
     static func main() {
         let application = NSApplication.shared
-        application.setActivationPolicy(.accessory)
+        application.setActivationPolicy(offscreen ? .prohibited : .accessory)
         Task { @MainActor in
             do {
                 for appearance in [NSAppearance.Name.aqua, .darkAqua] {
@@ -18,7 +21,7 @@ enum LauncherCalculationRegression {
                 print("Launcher calculation/currency native regression passed")
                 exit(0)
             } catch {
-                print("FAILED: \(error)")
+                print("FAILED: \(error.localizedDescription)")
                 exit(1)
             }
         }
@@ -33,19 +36,43 @@ enum LauncherCalculationRegression {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("Asky-calculation-\(UUID())")
         defer { try? FileManager.default.removeItem(at: root) }
         let app = try AppModel(root: root)
-        let snapshot = ExchangeRates(date: "2026-10-08", perEUR: ["USD": 1.1, "CNY": 7.7, "JPY": 165,
-            "GBP": 0.85, "HKD": 8.6, "KRW": 1500, "SGD": 1.5, "AUD": 1.65, "CAD": 1.5], fetchedAt: Date())
+        // Keep the test cache complete so the service never schedules a network refresh.
+        var rates = Dictionary(uniqueKeysWithValues: CurrencyPresentation.allCodes.map { ($0, 1.0) })
+        rates["USD"] = 1
+        rates["CNY"] = 7
+        rates["JPY"] = 150
+        let snapshot = ExchangeRates(date: "2026-10-08", perEUR: rates, fetchedAt: Date())
         try JSONEncoder().encode(snapshot).write(to: root.appendingPathComponent("ecb-rates.json"))
         let model = LauncherModel(app: app, searchProviders: [])
-        let controller = LauncherController(model: model)
-        controller.show()
-        guard let panel = NSApp.windows.first(where: { $0 is LauncherPanel && $0.isVisible }) as? LauncherPanel else {
-            throw NSError(domain: "CalculatorRegression", code: 2)
+        let panel: LauncherPanel
+        let controller: LauncherController?
+        if offscreen {
+            controller = nil
+            let presentation = LauncherPresentationState()
+            presentation.isPresented = true
+            presentation.hasExpanded = true
+            panel = LauncherPanel()
+            panel.setContentSize(NSSize(width: LauncherLayout.toolbarWidth, height: LauncherLayout.expandedHeight))
+            // AppKit supplies the glass behind the live launcher. Use an opaque surface
+            // here so an offscreen PNG also shows translucent fills and selection.
+            let view = LauncherView(model: model, presentation: presentation)
+                .background(Color(nsColor: .windowBackgroundColor),
+                            in: RoundedRectangle(cornerRadius: LauncherLayout.shellCornerRadius, style: .circular))
+            panel.contentView = NSHostingView(rootView: view)
+            panel.contentView?.layoutSubtreeIfNeeded()
+        } else {
+            let launcher = LauncherController(model: model)
+            controller = launcher
+            launcher.show()
+            guard let visible = NSApp.windows.first(where: { $0 is LauncherPanel && $0.isVisible }) as? LauncherPanel else {
+                throw NSError(domain: "CalculatorRegression", code: 2)
+            }
+            panel = visible
+            panel.onBlur = {}
         }
-        panel.onBlur = {}
-        defer { controller.hide() }
+        defer { controller?.hide() }
         try await Task.sleep(for: .milliseconds(100))
-        guard let field = findField(panel.contentView!), field.currentEditor() is NSTextView else {
+        guard let field = findField(panel.contentView!), offscreen || field.currentEditor() is NSTextView else {
             throw NSError(domain: "CalculatorRegression", code: 3)
         }
         func setQuery(_ value: String) {
@@ -79,6 +106,20 @@ enum LauncherCalculationRegression {
             try require(!model.isSearching, "currency loading must finish")
             try require(model.status == nil, "cached currency must finish without a loading hint")
             try require(model.results.first?.source == .currency, "currency result must precede AI after loading: requested=\(value), actual=\(model.query), sources=\(model.results.map { $0.source })")
+        }
+        func checkCommands() throws {
+            try require(model.hasConversionCard && model.selection == 0, "conversion starts on the card")
+            let label = model.conversionLabel
+            try require(!label.isEmpty && label == model.selectedCalculationAnswer?.expression, "card describes both values")
+            model.move(1)
+            try require(model.selectedActionResult?.primaryAction == .askAI(prompt: model.query), "AI uses the full input")
+            try require(model.selectedCalculationAnswer == nil && model.conversionLabel == label, "commands have independent actions")
+            model.move(1)
+            let google = KeywordCommand.builtIn.first { $0.keyword == "go" }!
+            try require(model.selectedActionResult?.primaryAction == .openURL(google.url(for: model.query)!), "search uses the full input")
+            try require(model.results.dropFirst(2).allSatisfy { $0.source == .keyword }, "only website commands follow AI")
+            model.move(-2)
+            try require(model.selectedCalculationAnswer?.expression == label, "keyboard returns to conversion")
         }
         let currencyOnly = CommandLine.arguments.contains("--currency-only")
         if currencyOnly {
@@ -143,15 +184,14 @@ enum LauncherCalculationRegression {
             try require(model.primaryLauncherAction?.title == "复制结果", "unit Return copies the value")
             try require(model.secondaryActions.map(\.title) == ["将答案放入搜索栏", "拷贝计算"], "unit more actions")
             try require(model.selectedCalculationAnswer?.expression == model.unitConversion?.display, "unit copy calculation")
-            model.move(1)
-            try require(model.selection == 0, "single unit result keeps selection")
+            try checkCommands()
             try capture(panel, "unit-\(expected)-\(appearance)")
         }
         setQuery("1 kg unknown")
         try require(model.unitConversion == nil, "invalid unit clears card")
         try await waitForCurrency("1美元")
         let rows = model.results.filter { $0.source == .currency }
-        try require(rows.count == snapshot.perEUR.count - 1, "all other currencies remain below the card")
+        try require(rows.count == 1, "only default currency is shown")
         try require(rows.first?.target.identifier == "CNY", "CNY first")
         try require(rows.allSatisfy { if case .copy = $0.primaryAction { true } else { false } }, "currencies copy their value")
         guard case .converted(let converted, _, _, _, let pair) = model.currencyConversion else {
@@ -159,15 +199,14 @@ enum LauncherCalculationRegression {
         }
         try require(pair.from == "USD" && pair.to == "CNY" && pair.amount == 1 && converted == 7,
                     "card shows the input amount and yuan conversion")
-        try require(rows.allSatisfy { $0.subtitle.isEmpty && CurrencyPresentation.flag(for: $0.target.identifier) != nil }, "value-only rows and flags")
+        try checkCommands()
         try await Task.sleep(for: .milliseconds(200))
         try capture(panel, "currency-\(appearance)")
         try require(model.selectedCalculationAnswer == LauncherModel.CalculationAnswer(answer: "7.00 CNY", expression: "1 USD = 7.00 CNY"),
                     "currency answer actions: \(String(describing: model.selectedCalculationAnswer)) sel=\(model.selection)")
         try require(model.secondaryActions.map(\.title) == ["将答案放入搜索栏", "拷贝计算"], "currency more actions")
         model.move(1)
-        try require(model.selection == 1, "currency rows are keyboard selectable")
-        try require(model.selectedActionResult?.target.identifier == rows[1].target.identifier, "selection follows rows")
+        try require(model.selectedActionResult?.source == .askAI, "command selected below currency")
         try await Task.sleep(for: .milliseconds(100))
         try capture(panel, "currency-selected-\(appearance)")
         model.move(-1)
@@ -181,15 +220,12 @@ enum LauncherCalculationRegression {
         try require(model.results.first?.target.identifier == "USD", "CNY converts outward")
         try await waitForCurrency("100 USD CNY", expectSynchronous: true)
         try require(model.results.filter { $0.source == .currency }.count == 1, "explicit pairs show only requested currency")
-        try require(model.explicitCurrencyConversion?.query.from == "USD" && model.explicitCurrencyConversion?.query.to == "CNY",
-                    "explicit currency pair uses two-card view")
+        try checkCommands()
         try await waitForCurrency("1000 USD CNY", expectSynchronous: true)
-        try require(model.explicitCurrencyConversion?.query.amount == 1000,
-                    "editing warm currency amount must update synchronously without clearing the card")
-        try await waitForCurrency("100 USD CNY", expectSynchronous: true)
-        try require(model.isCardOnlyConversion, "explicit currency pair is card-only")
-        model.move(1)
-        try require(model.selection == 0, "explicit currency card keeps selection")
+        try require(model.selectedCalculationAnswer?.expression == "1000 USD = 7000.00 CNY", "warm amount updates immediately")
+        try await waitForCurrency("1美元 in 人民币", expectSynchronous: true)
+        try checkCommands()
+        try await Task.sleep(for: .milliseconds(100))
         try capture(panel, "currency-explicit-\(appearance)")
 
         // Configurable default currency
@@ -199,6 +235,8 @@ enum LauncherCalculationRegression {
             throw NSError(domain: "CalculatorRegression", code: 5)
         }
         try require(customPair.to == "JPY", "custom default currency should appear in top card")
+        try await waitForCurrency("1美元 in 人民币", expectSynchronous: true)
+        try require(model.results.first?.target.identifier == "CNY", "in overrides custom currency")
         app.preferences.defaultCurrencyCode = CurrencyPresentation.defaultCode
 
         // Number grouping separator: legacy decode default, live toggle, copy/fill, and persistence
@@ -232,11 +270,11 @@ enum LauncherCalculationRegression {
                     "grouped unit answer actions")
 
         try await waitForCurrency("10000 USD CNY")
-        guard let explicitGrouped = model.explicitCurrencyConversion else {
+        guard case .converted(let explicitGrouped, _, _, _, _) = model.currencyConversion else {
             throw NSError(domain: "CalculatorRegression", code: 6)
         }
-        let expectedGroupedCurrency = Calculator.format(explicitGrouped.value, fractionDigits: 2, groupingSeparator: true)
-        let expectedUngroupedCurrency = Calculator.format(explicitGrouped.value, fractionDigits: 2, groupingSeparator: false)
+        let expectedGroupedCurrency = Calculator.format(explicitGrouped, fractionDigits: 2, groupingSeparator: true)
+        let expectedUngroupedCurrency = Calculator.format(explicitGrouped, fractionDigits: 2, groupingSeparator: false)
         try require(expectedGroupedCurrency.contains(",") && !expectedUngroupedCurrency.contains(","),
                     "10000 USD CNY must produce a >=1000 amount for grouping test: \(expectedGroupedCurrency)")
         try require(model.results.first?.primaryAction == .copy(expectedGroupedCurrency), "grouped explicit currency copy")
@@ -246,22 +284,22 @@ enum LauncherCalculationRegression {
         ), "grouped explicit currency answer actions")
 
         try await waitForCurrency("10000美元")
-        guard case .converted(let multiCurrencyValue, _, _, _, _) = model.currencyConversion else {
+        guard case .converted(let defaultCurrencyValue, _, _, _, _) = model.currencyConversion else {
             throw NSError(domain: "CalculatorRegression", code: 7)
         }
-        let expectedMultiGrouped = Calculator.format(multiCurrencyValue, fractionDigits: 2, groupingSeparator: true)
-        let expectedMultiUngrouped = Calculator.format(multiCurrencyValue, fractionDigits: 2, groupingSeparator: false)
-        try require(model.results.first?.primaryAction == .copy(expectedMultiGrouped), "grouped multi-currency list copy")
-        try require(model.results.first?.title.contains(expectedMultiGrouped) == true, "grouped multi-currency list title")
+        let expectedDefaultGrouped = Calculator.format(defaultCurrencyValue, fractionDigits: 2, groupingSeparator: true)
+        let expectedDefaultUngrouped = Calculator.format(defaultCurrencyValue, fractionDigits: 2, groupingSeparator: false)
+        try require(model.results.first?.primaryAction == .copy(expectedDefaultGrouped), "grouped default currency copy")
+        try require(model.results.first?.title.contains(expectedDefaultGrouped) == true, "grouped default currency title")
 
         let persisted = try JSONDecoder().decode(SettingsPreferences.self, from: JSONEncoder().encode(app.preferences))
         try require(persisted.useNumberGroupingSeparator == true, "enabled grouping separator must persist")
 
         app.preferences.useNumberGroupingSeparator = false
         try await Task.sleep(for: .milliseconds(150))
-        try require(model.results.first?.primaryAction == .copy(expectedMultiUngrouped), "disabling grouping live-refreshes currency list copy")
-        try require(model.results.first?.title.contains(expectedMultiUngrouped) == true, "disabling grouping live-refreshes currency list title")
-        try require(model.results.first?.title.contains(",") == false, "disabled currency list must omit commas")
+        try require(model.results.first?.primaryAction == .copy(expectedDefaultUngrouped), "disabling grouping live-refreshes currency card copy")
+        try require(model.results.first?.title.contains(expectedDefaultUngrouped) == true, "disabling grouping live-refreshes currency card title")
+        try require(model.results.first?.title.contains(",") == false, "disabled currency card must omit commas")
 
         try await waitForCurrency("10000 USD CNY")
         try require(model.results.first?.primaryAction == .copy(expectedUngroupedCurrency), "disabled explicit currency copy")
@@ -277,7 +315,8 @@ enum LauncherCalculationRegression {
         try require(model.timeZoneConversion?.target.identifier == "Asia/Shanghai", "UTC 8 defaults to Beijing Time")
         try require(model.timeZoneConversion?.target.formattedTime == "16:00", "UTC 8 converts to 16:00 Beijing Time")
         let tzRows = model.results.filter { $0.source == .timeZone }
-        try require(tzRows.count == TimeZonePresentation.presets.count - 1, "other world timezones listed below card")
+        try require(tzRows.count == 1 && tzRows.first?.primaryAction == .copy("16:00"), "only preferred timezone is shown")
+        try checkCommands()
         try require(tzRows.allSatisfy { !$0.title.contains("·") }, "timezone rows must not use middot separators")
         try require(rows.allSatisfy { !$0.title.contains("·") }, "currency rows must not use middot separators")
         try capture(panel, "timezone-\(appearance)")
@@ -299,13 +338,19 @@ enum LauncherCalculationRegression {
         setQuery("UTC 8 to Tokyo")
         try await Task.sleep(for: .milliseconds(150))
         try require(model.results.filter { $0.source == .timeZone }.count == 1, "explicit timezone pair shows only requested zone")
-        try require(model.explicitTimeZoneConversion?.target.identifier == "Asia/Tokyo", "explicit timezone pair uses two-card view")
-        try require(model.isCardOnlyConversion, "explicit timezone pair is card-only")
-        model.move(1)
-        try require(model.selection == 0, "explicit timezone card keeps selection")
+        try require(model.timeZoneConversion?.target.identifier == "Asia/Tokyo", "explicit timezone pair")
+        try checkCommands()
         try capture(panel, "timezone-explicit-\(appearance)")
-
-        print("\(appearance): deferred currency AI fallback, loading Return, ghost, flags, CNY, reverse conversion, cancellation, explicit pair, timezone and custom defaults passed")
+        setQuery("UTC 8 in Tokyo")
+        try require(model.timeZoneConversion?.target.identifier == "Asia/Tokyo", "in overrides default timezone")
+        try checkCommands()
+        setQuery("东京, 纽约, 南非")
+        try require(!model.hasConversionCard && model.timeZoneConversions.count == 2, "explicit multi-city comparison")
+        app.preferences.disabledBuiltInCommands.insert("go")
+        setQuery("UTC 8")
+        try require(!model.results.contains { model.keyword(for: $0) == "go" }, "disabled commands are omitted")
+        if offscreen { try require(!panel.isVisible && !NSApp.isActive, "regression stayed offscreen") }
+        print("\(appearance): conversion cards, query commands, keyboard navigation, loading and defaults passed")
     }
 
     static func findField(_ view: NSView) -> CompletionTextField? {
@@ -314,10 +359,13 @@ enum LauncherCalculationRegression {
     }
 
     static func capture(_ panel: NSPanel, _ name: String) throws {
-        guard let view = panel.contentView, let bitmap = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { return }
-        view.cacheDisplay(in: view.bounds, to: bitmap)
-        if let data = bitmap.representation(using: .png, properties: [:]) {
-            try data.write(to: URL(filePath: "build/\(name).png"))
+        guard let view = panel.contentView, let bitmap = view.bitmapImageRepForCachingDisplay(in: view.bounds) else {
+            throw NSError(domain: "CalculatorRegression", code: 8)
         }
+        view.cacheDisplay(in: view.bounds, to: bitmap)
+        guard let data = bitmap.representation(using: .png, properties: [:]) else {
+            throw NSError(domain: "CalculatorRegression", code: 9)
+        }
+        try data.write(to: URL(filePath: "build/\(name).png"))
     }
 }

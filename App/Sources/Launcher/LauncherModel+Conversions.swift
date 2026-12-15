@@ -29,16 +29,8 @@ extension LauncherModel {
     func refreshNumberFormatting() {
         guard !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
         switch router.route(query) {
-        case .calculation, .conversion:
+        case .calculation, .conversion, .currency:
             update()
-        case .currency:
-            if !currencyConversions.isEmpty {
-                let grouping = useNumberGroupingSeparator
-                direct = currencyConversions.compactMap { Self.currencyRow($0, groupingSeparator: grouping) }
-                publish()
-            } else {
-                update()
-            }
         default:
             break
         }
@@ -54,20 +46,8 @@ extension LauncherModel {
         return value
     }
 
-    var explicitCurrencyConversion: (query: CurrencyQuery, value: Double)? {
-        guard !currencyShowsAll, currencyConversions.count == 1,
-              case .converted(let value, _, _, _, let query) = currencyConversion else { return nil }
-        return (query, value)
-    }
-
-    var explicitTimeZoneConversion: TimeZoneConversionResult? {
-        guard timeZoneConversions.count == 1, let conversion = timeZoneConversion,
-              !conversion.showsAllTimeZones else { return nil }
-        return conversion
-    }
-
-    var isCardOnlyConversion: Bool {
-        unitConversion != nil || explicitCurrencyConversion != nil || explicitTimeZoneConversion != nil
+    var hasConversionCard: Bool {
+        unitConversion != nil || currencyConversion != nil || timeZoneConversions.count == 1
     }
 
     var calculationCompletion: String? { calculation.map { "= " + $0.result } }
@@ -98,16 +78,15 @@ extension LauncherModel {
         )
     }
 
-    func applyCurrencyResults(_ rows: [CurrencyResult], showsAll: Bool) {
-        let converted = rows.filter {
-            if case .converted = $0 { return true }
-            return false
+    private func applyCurrencyResult(_ result: CurrencyResult?) {
+        guard let result, let row = Self.currencyRow(result, groupingSeparator: useNumberGroupingSeparator) else {
+            currencyConversion = nil
+            direct = []
+            if case .unavailable(let reason) = result { status = reason }
+            return
         }
-        currencyShowsAll = showsAll
-        currencyConversions = converted
-        currencyConversion = converted.first
-        let grouping = useNumberGroupingSeparator
-        direct = converted.compactMap { Self.currencyRow($0, groupingSeparator: grouping) }
+        currencyConversion = result
+        direct = [row]
     }
 
     func searchCalculatorHistory() {
@@ -124,67 +103,55 @@ extension LauncherModel {
         publish()
     }
 
-    func handleTimeZoneRoute(_ q: TimeZoneQuery) {
-        let conversions = TimeZoneConverter.conversions(q, preferredTarget: app.preferences.defaultTimeZoneIdentifier)
-        timeZoneConversions = conversions
-        timeZoneConversion = conversions.first
-        direct = conversions.map(Self.timeZoneRow)
+    // The router already resolved the user's preferred target (or an explicit "in" pair).
+    // Keep explicit multi-city comparisons, but never expand a default into every preset.
+    func handleTimeZoneRoute(_ query: TimeZoneQuery) {
+        var pair = query
+        pair.showsAllTimeZones = false
+        timeZoneConversions = TimeZoneConverter.conversions(pair)
+        direct = timeZoneConversions.map(Self.timeZoneRow)
     }
 
-    func handleCurrencyRoute(
-        _ q: CurrencyQuery,
-        previousConversion: CurrencyResult?,
-        previousConversions: [CurrencyResult],
-        previousShowsAll: Bool,
-        previousDirect: [SearchResult]
-    ) {
-        status = nil
+    func handleCurrencyRoute(_ query: CurrencyQuery) {
+        var pair = query
+        pair.showsAllCurrencies = false
         let exchange = app.exchange
-        let preferredCurrency = app.preferences.defaultCurrencyCode
-        if let cached = ToolService.cachedLauncherCurrencyResults(q, preferredTarget: preferredCurrency, service: exchange) {
-            applyCurrencyResults(cached.results, showsAll: q.showsAllCurrencies)
-            isSearching = false
-            if cached.needsRefresh {
-                let expectedQuery = query
-                currencyTask = Task { [weak self] in
-                    let rows = await ToolService.launcherCurrencyResults(q, preferredTarget: preferredCurrency, service: exchange)
-                    guard !Task.isCancelled, let self, self.query == expectedQuery else { return }
-                    self.applyCurrencyResults(rows, showsAll: q.showsAllCurrencies)
-                    self.publish()
-                }
-            }
+        let cached = ToolService.cachedLauncherCurrencyResults(pair, service: exchange)
+        if let cached {
+            applyCurrencyResult(cached.results.first)
+            guard cached.needsRefresh else { return }
         } else {
             isSearching = true
-            // Keep the previous currency cards/rows on screen while a refresh runs so editing
-            // an existing currency query never flashes empty.
-            if !previousConversions.isEmpty {
-                currencyShowsAll = previousShowsAll
-                currencyConversions = previousConversions
-                currencyConversion = previousConversion
-                direct = previousDirect
+        }
+        currencyTask = Task { [weak self, pair] in
+            let loadingHint = Task { @MainActor [weak self] in
+                guard cached == nil else { return }
+                do { try await Task.sleep(for: .milliseconds(200)) } catch { return }
+                self?.status = L10n.text("正在获取汇率…")
             }
-            currencyTask = Task { [weak self] in
-                let loadingHint = Task { @MainActor [weak self] in
-                    do { try await Task.sleep(for: .milliseconds(200)) } catch { return }
-                    self?.status = L10n.text("正在获取汇率…")
-                }
-                defer { loadingHint.cancel() }
-                let rows = await withTaskCancellationHandler {
-                    await ToolService.launcherCurrencyResults(q, preferredTarget: preferredCurrency, service: exchange)
-                } onCancel: {
-                    loadingHint.cancel()
-                }
-                guard !Task.isCancelled, let self else { return }
-                self.isSearching = false
-                self.status = nil
-                self.applyCurrencyResults(rows, showsAll: q.showsAllCurrencies)
-                self.publish()
+            defer { loadingHint.cancel() }
+            let rows = await withTaskCancellationHandler {
+                await ToolService.launcherCurrencyResults(pair, service: exchange)
+            } onCancel: {
+                loadingHint.cancel()
             }
+            guard !Task.isCancelled, let self else { return }
+            self.isSearching = false
+            self.status = nil
+            self.applyCurrencyResult(rows.first)
+            self.publish()
         }
     }
 
+    var conversionLabel: String {
+        results.first.flatMap { calculationAnswer(for: $0)?.expression } ?? ""
+    }
+
     var selectedCalculationAnswer: CalculationAnswer? {
-        guard let result = selectedActionResult else { return nil }
+        selectedActionResult.flatMap { calculationAnswer(for: $0) }
+    }
+
+    private func calculationAnswer(for result: SearchResult) -> CalculationAnswer? {
         switch result.source {
         case .calculator:
             guard result.target.kind == "calc", let calculation else { return nil }
@@ -197,13 +164,11 @@ extension LauncherModel {
                                      expression: conversion.display(groupingSeparator: grouping))
         case .currency:
             let grouping = useNumberGroupingSeparator
-            for entry in currencyConversions {
-                guard case .converted(let value, _, _, _, let query) = entry, query.to == result.target.identifier else { continue }
-                let amount = Self.currencyAmountText(value, groupingSeparator: grouping)
-                return CalculationAnswer(answer: "\(amount) \(query.to)",
-                                         expression: "\(Calculator.format(query.amount, groupingSeparator: grouping)) \(query.from) = \(amount) \(query.to)")
-            }
-            return nil
+            guard case .converted(let value, _, _, _, let query) = currencyConversion,
+                  query.to == result.target.identifier else { return nil }
+            let amount = Self.currencyAmountText(value, groupingSeparator: grouping)
+            return CalculationAnswer(answer: "\(amount) \(query.to)",
+                                     expression: "\(Calculator.format(query.amount, groupingSeparator: grouping)) \(query.from) = \(amount) \(query.to)")
         case .timeZone:
             guard let conversion = timeZoneConversions.first(where: { $0.target.identifier == result.target.identifier }) else { return nil }
             let source = conversion.source, target = conversion.target
