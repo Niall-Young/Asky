@@ -1941,27 +1941,33 @@ enum LauncherWindowRegression {
         let editor = field.currentEditor()
         let inputTop = panel.convertToScreen(field.convert(field.bounds, to: nil)).maxY
         let windowTop = panel.frame.maxY
-        var intermediateHeights: [CGFloat] = []
-        var maxDrift: CGFloat = 0
-        var maxWindowDrift: CGFloat = 0
-        model.inputText = "s"
-        for _ in 0..<65 {
-            try await Task.sleep(for: .milliseconds(8))
-            let height = panel.frame.height
-            if height > 53 && height < 432 { intermediateHeights.append(height) }
-            let top = panel.convertToScreen(field.convert(field.bounds, to: nil)).maxY
-            if abs(top - inputTop) > maxDrift {
-                print("motion drift: input=\(top - inputTop) window=\(panel.frame.maxY - windowTop) frame=\(panel.frame) field=\(field.frame) content=\(content.frame)")
+        // Measure from the first visible change so provider latency and refresh
+        // rate do not dictate how many intermediate frames we expect to see.
+        func checkTransition(from start: CGFloat, to target: CGFloat) async throws -> Duration {
+            var firstChange: ContinuousClock.Instant?
+            var elapsed: Duration?
+            for _ in 0..<65 {
+                try await Task.sleep(for: .milliseconds(8))
+                let now = ContinuousClock.now
+                let height = panel.frame.height
+                if firstChange == nil && height != start { firstChange = now }
+                if let firstChange, elapsed == nil, abs(height - target) <= 1 {
+                    elapsed = firstChange.duration(to: now)
+                }
+                let top = panel.convertToScreen(field.convert(field.bounds, to: nil)).maxY
+                try require(abs(top - inputTop) < 0.01 && abs(panel.frame.maxY - windowTop) < 0.01,
+                            "result motion must preserve the input and window anchor")
             }
-            maxDrift = max(maxDrift, abs(top - inputTop))
-            maxWindowDrift = max(maxWindowDrift, abs(panel.frame.maxY - windowTop))
+            guard let elapsed else {
+                throw NSError(domain: "LauncherWindowRegression", code: 3,
+                              userInfo: [NSLocalizedDescriptionKey: "Launcher never reached height \(target)"])
+            }
+            try require(elapsed <= .milliseconds(100) && abs(panel.frame.height - target) <= 1,
+                        "result motion must settle quickly: target=\(target), elapsed=\(elapsed)")
+            return elapsed
         }
-        if !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
-            try require(Set(intermediateHeights.map { Int($0) }).count >= 4,
-                        "result reveal must visit multiple intermediate window heights")
-        }
-        try require(abs(panel.frame.height - LauncherLayout.expandedHeight) <= 1 && maxDrift < 0.01 && maxWindowDrift < 0.01,
-                    "reveal must settle with stationary input/window: height=\(panel.frame.height), inputDrift=\(maxDrift), windowDrift=\(maxWindowDrift)")
+        model.inputText = "s"
+        let expansion = try await checkTransition(from: LauncherLayout.inputHeight, to: LauncherLayout.expandedHeight)
         model.selection = 0
         model.move(1)
         try require(model.selection == 1 && field.currentEditor() === editor,
@@ -1974,18 +1980,12 @@ enum LauncherWindowRegression {
         capture.waitUntilExit()
         try require(capture.terminationStatus == 0, "result motion screenshot must succeed")
         model.inputText = ""
-        for _ in 0..<65 {
-            try await Task.sleep(for: .milliseconds(8))
-            let top = panel.convertToScreen(field.convert(field.bounds, to: nil)).maxY
-            try require(abs(top - inputTop) < 0.01 && abs(panel.frame.maxY - windowTop) < 0.01,
-                        "clearing must preserve the input and window anchor")
-        }
-        try require(abs(panel.frame.height - LauncherLayout.inputHeight) <= 1 && field.currentEditor() === editor,
-                    "clear must collapse and preserve the editor: height=\(panel.frame.height) editor=\(field.currentEditor() === editor) key=\(panel.isKeyWindow)")
+        let collapse = try await checkTransition(from: LauncherLayout.expandedHeight, to: LauncherLayout.inputHeight)
+        try require(field.currentEditor() === editor, "clear must preserve the editor")
         model.inputText = "s"
         try await Task.sleep(for: .milliseconds(500))
         model.inputText = ""
-        try await Task.sleep(for: .milliseconds(60))
+        try await Task.sleep(for: .milliseconds(25))
         model.inputText = "sa"
         try await Task.sleep(for: .milliseconds(500))
         try require(abs(panel.frame.height - LauncherLayout.expandedHeight) <= 1,
@@ -1993,18 +1993,18 @@ enum LauncherWindowRegression {
         model.inputText = ""
         try await Task.sleep(for: .milliseconds(500))
         model.inputText = "sa"
-        try await Task.sleep(for: .milliseconds(60))
+        try await Task.sleep(for: .milliseconds(25))
         model.inputText = ""
         try await Task.sleep(for: .milliseconds(400))
         try require(abs(panel.frame.height - LauncherLayout.inputHeight) <= 1, "clear must collapse even during expansion")
         model.inputText = "s"
-        try await Task.sleep(for: .milliseconds(60))
+        try await Task.sleep(for: .milliseconds(25))
         controller.hide()
         controller.show()
         panel.onBlur = {}
         try await Task.sleep(for: .milliseconds(400))
         try require(abs(panel.frame.height - 52) <= 1, "reopen must not resume a stale reveal")
-        print("result motion: intermediateSamples=\(intermediateHeights.count), inputDrift=\(maxDrift), keyboard/clear/fixed-height/interruption/reopen passed")
+        print("result motion: expand=\(expansion), collapse=\(collapse), keyboard/clear/fixed-height/interruption/reopen passed")
     }
 
     private static func checkCommandTransition() async throws {

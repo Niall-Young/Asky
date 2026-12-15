@@ -211,8 +211,7 @@ struct LauncherView: View {
             } else if presentation.hasExpanded || !model.results.isEmpty {
                 inputDivider
                 LauncherResultListView(model: model, maxHeight: maxShellHeight
-                           - inputHeight - LauncherLayout.dividerHeight - presentation.statusHeight,
-                           initiallyRevealed: presentation.hasExpanded)
+                           - inputHeight - LauncherLayout.dividerHeight - presentation.statusHeight)
             }
             if let s = model.status {
                 Text(s).font(.system(size: 14)).foregroundStyle(ThemeColor.kTextSubtle)

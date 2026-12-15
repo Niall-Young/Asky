@@ -8,14 +8,6 @@ struct LauncherResultListView: View {
     let maxHeight: CGFloat
     @State private var pointerSelection: Int?
     @State private var lastSelectionPointerLocation = NSEvent.mouseLocation
-    @State private var isRevealed: Bool
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    init(model: LauncherModel, maxHeight: CGFloat, initiallyRevealed: Bool = false) {
-        self.model = model
-        self.maxHeight = maxHeight
-        _isRevealed = State(initialValue: initiallyRevealed)
-    }
 
     private var visibleResults: [SearchResult] {
         model.results
@@ -193,15 +185,6 @@ struct LauncherResultListView: View {
         .onChange(of: model.isActionsMenuPresented) { _, _ in
             // Revealing a row under the transforming surface is not pointer movement.
             lastSelectionPointerLocation = NSEvent.mouseLocation
-        }
-        // Only reveal the list on initial compact-to-expanded insertion.
-        // Switching back from calculation/conversion cards or typing must not fade from 0.
-        .opacity(isRevealed ? 1 : 0)
-        .onAppear {
-            guard !isRevealed else { return }
-            withAnimation(.easeOut(duration: reduceMotion ? 0.10 : 0.18)) {
-                isRevealed = true
-            }
         }
     }
 

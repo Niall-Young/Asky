@@ -465,7 +465,8 @@ final class LauncherController {
         // canvas and field editor. Later result batches keep this target.
         if panel.isVisible,
            !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
-            resultReveal.animate(to: Double(height), response: 0.18, damping: 1, in: panel)
+            // At critical damping this covers 95% of either direction in about 30 ms.
+            resultReveal.animate(to: Double(height), response: 0.04, damping: 1, in: panel)
         } else {
             resultReveal.set(Double(height))
         }
