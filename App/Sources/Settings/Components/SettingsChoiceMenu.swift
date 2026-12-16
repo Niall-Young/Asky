@@ -22,7 +22,8 @@ enum SettingsChoiceLayout {
     static let maxMenuHeight: CGFloat = 320
     static let searchBarHeight: CGFloat = 30
     static let searchHeaderBottomPadding: CGFloat = 4
-    static let searchDividerHeight: CGFloat = 0.5
+    static let dividerHeight: CGFloat = 0.5
+    static let dividerInset: CGFloat = 8
     static let edgeMargin: CGFloat = 12
     static let openAnimationDuration: TimeInterval = 0.28
     static let closeAnimationDuration: TimeInterval = 0.22
@@ -30,7 +31,7 @@ enum SettingsChoiceLayout {
     static let closeTeardownDelay: TimeInterval = closeAnimationDuration + 0.04
 
     static var searchHeaderTotalHeight: CGFloat {
-        menuPadding + searchBarHeight + searchHeaderBottomPadding + searchDividerHeight
+        menuPadding + searchBarHeight + searchHeaderBottomPadding + dividerHeight
     }
 
     static var openAnimation: Animation {
@@ -641,30 +642,86 @@ private struct SettingsChoiceOverlayView: View {
     }
 }
 
+struct SettingsChoiceSearchHeader: View {
+    @Binding var query: String
+    let placeholder: String
+    var accessibilityLabel: String? = nil
+    let canFocus: () -> Bool
+    @FocusState private var searchFocused: Bool
+
+    var body: some View {
+        VStack(spacing: 0) {
+            searchBar
+            SettingsChoiceMenuDivider()
+                .padding(.horizontal, SettingsChoiceLayout.dividerInset)
+        }
+    }
+
+    private var searchBar: some View {
+        HStack(spacing: 6) {
+            Image(mingCute: "magnifyingglass", size: 13)
+                .foregroundStyle(ThemeColor.kIconSubtle)
+                .accessibilityHidden(true)
+            TextField(placeholder, text: $query)
+                .textFieldStyle(.plain)
+                .font(.system(size: 13))
+                .foregroundStyle(ThemeColor.kText)
+                .focused($searchFocused)
+                .accessibilityLabel(accessibilityLabel ?? placeholder)
+                .accessibilityIdentifier("settings-choice-search")
+            if !query.isEmpty {
+                Button {
+                    query = ""
+                    searchFocused = true
+                } label: {
+                    Image(mingCute: "xmark.circle.fill", size: 13)
+                        .foregroundStyle(ThemeColor.kIconSubtle)
+                }
+                .buttonStyle(.pressless)
+                .accessibilityLabel(NSLocalizedString("清除搜索", comment: ""))
+                .accessibilityIdentifier("settings-choice-search-clear")
+            }
+        }
+        .padding(.horizontal, 9)
+        .frame(height: SettingsChoiceLayout.searchBarHeight)
+        .background(
+            RoundedRectangle(cornerRadius: SettingsChoiceLayout.rowCornerRadius)
+                .fill(ThemeColor.kBackgroundNeutral)
+        )
+        .padding(.horizontal, SettingsChoiceLayout.menuPadding)
+        .padding(.top, SettingsChoiceLayout.menuPadding)
+        .padding(.bottom, SettingsChoiceLayout.searchHeaderBottomPadding)
+        .onAppear {
+            DispatchQueue.main.async {
+                if canFocus() { searchFocused = true }
+            }
+        }
+    }
+}
+
+struct SettingsChoiceMenuDivider: View {
+    var body: some View {
+        Rectangle()
+            .fill(ThemeColor.kBorder)
+            .frame(height: SettingsChoiceLayout.dividerHeight)
+            .accessibilityHidden(true)
+    }
+}
+
 /// Menu body shared by standalone choices and the composer's existing glass surface.
 struct SettingsChoiceMenuContent: View {
     @Bindable var model: SettingsChoiceOverlayModel
-    @FocusState private var searchFocused: Bool
 
     var body: some View {
         let placement = model.placement
         if model.searchable {
             VStack(spacing: 0) {
-                searchHeader
-                Rectangle()
-                    .fill(ThemeColor.kBorder)
-                    .frame(height: SettingsChoiceLayout.searchDividerHeight)
-                    .accessibilityHidden(true)
+                SettingsChoiceSearchHeader(query: $model.searchQuery, placeholder: model.searchPlaceholder) {
+                    model.isExpanded && !model.isClosing
+                }
                 searchableListContent
             }
             .frame(width: placement.menuRect.width, height: placement.menuRect.height, alignment: .top)
-            .onAppear {
-                DispatchQueue.main.async {
-                    if model.isExpanded && !model.isClosing {
-                        searchFocused = true
-                    }
-                }
-            }
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("settings-choice-menu")
         } else if placement.isScrollable {
@@ -701,41 +758,6 @@ struct SettingsChoiceMenuContent: View {
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("settings-choice-menu")
         }
-    }
-
-    private var searchHeader: some View {
-        HStack(spacing: 6) {
-            Image(mingCute: "magnifyingglass", size: 13)
-                .foregroundStyle(ThemeColor.kIconSubtle)
-                .accessibilityHidden(true)
-            TextField(model.searchPlaceholder, text: $model.searchQuery)
-                .textFieldStyle(.plain)
-                .font(.system(size: 13))
-                .foregroundStyle(ThemeColor.kText)
-                .focused($searchFocused)
-                .accessibilityIdentifier("settings-choice-search")
-            if !model.searchQuery.isEmpty {
-                Button {
-                    model.searchQuery = ""
-                    searchFocused = true
-                } label: {
-                    Image(mingCute: "xmark.circle.fill", size: 13)
-                        .foregroundStyle(ThemeColor.kIconSubtle)
-                }
-                .buttonStyle(.pressless)
-                .accessibilityLabel(NSLocalizedString("清除搜索", comment: ""))
-                .accessibilityIdentifier("settings-choice-search-clear")
-            }
-        }
-        .padding(.horizontal, 9)
-        .frame(height: SettingsChoiceLayout.searchBarHeight)
-        .background(
-            RoundedRectangle(cornerRadius: SettingsChoiceLayout.rowCornerRadius)
-                .fill(ThemeColor.kBackgroundNeutral)
-        )
-        .padding(.horizontal, SettingsChoiceLayout.menuPadding)
-        .padding(.top, SettingsChoiceLayout.menuPadding)
-        .padding(.bottom, SettingsChoiceLayout.searchHeaderBottomPadding)
     }
 
     @ViewBuilder

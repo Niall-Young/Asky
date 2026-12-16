@@ -92,7 +92,7 @@ private enum LauncherEmptySearchRegression {
                 isARepeat: false, keyCode: code)!
         }
         func searchFields(in view: NSView) -> [NSTextField] {
-            if let field = view as? NSTextField, field.delegate is LauncherSearchField.Coordinator { return [field] }
+            if let field = view as? NSTextField, field.isEditable { return [field] }
             return view.subviews.flatMap { searchFields(in: $0) }
         }
         func snapshot(_ content: NSView, _ name: String, expanded: Bool) async throws {
@@ -102,9 +102,10 @@ private enum LauncherEmptySearchRegression {
             content.layoutSubtreeIfNeeded()
             try require(!panel.isVisible && !NSApp.isActive)
             if expanded {
-                guard let filter = searchFields(in: content).first(where: { $0.font?.pointSize == 14 }) else {
+                guard let filter = searchFields(in: content).first(where: { $0.placeholderString == L10n.text("搜索…") }) else {
                     throw CocoaError(.coderValueNotFound)
                 }
+                try require(filter.font?.pointSize == 13)
                 let rect = filter.convert(filter.bounds, to: nil)
                 // The Select expands in place, so its query field stays inside the launcher header.
                 try require(panel.frame.height - rect.midY < LauncherLayout.inputHeight)
@@ -122,6 +123,7 @@ private enum LauncherEmptySearchRegression {
         try require(model.handleActionKey(key(125)) && model.typeMenu.highlighted == .file)
         try await snapshot(view, "file-types", expanded: true)
         model.typeMenu.query = "PDF"
+        try await snapshot(view, "file-types-query", expanded: true)
         try require(model.typeMenu.matches == [.pdf] && model.inputText == "absent")
         try require(model.handleActionKey(key(36)) && model.fileType == .pdf && !model.typeMenu.isPresented)
         try require(model.inputText == "absent")

@@ -185,16 +185,17 @@ struct LauncherTypeMenuOverlay<Option: LauncherTypeOption>: View {
     @Bindable var menu: LauncherTypeMenu<Option>
     let selected: Option
     let apply: (Option) -> Void
-    @Environment(\.colorScheme) private var scheme
 
     var body: some View {
         GeometryReader { geometry in
             let rect = geometry[anchor]
             let rows = menu.matches
             let divided = rows.count > 1 && rows.first?.typeLabel == .all
-            let height = CGFloat(max(1, rows.count)) * 36 + (divided ? 17 : 0) + 16
-            let listHeight = min(height, max(36, geometry.size.height - rect.minY - 41 - SettingsChoiceLayout.edgeMargin))
-            let size = CGSize(width: max(188, rect.width), height: listHeight + 41)
+            let dividerHeight = divided ? SettingsChoiceLayout.dividerHeight + 16 : 0
+            let height = CGFloat(max(1, rows.count)) * 36 + dividerHeight + 2 * SettingsChoiceLayout.dividerInset
+            let headerHeight = SettingsChoiceLayout.searchHeaderTotalHeight
+            let listHeight = min(height, max(36, geometry.size.height - rect.minY - headerHeight - SettingsChoiceLayout.edgeMargin))
+            let size = CGSize(width: max(188, rect.width), height: listHeight + headerHeight)
             if menu.isPresented {
                 Color.clear.contentShape(Rectangle()).onTapGesture { menu.close() }
             }
@@ -213,16 +214,10 @@ struct LauncherTypeMenuOverlay<Option: LauncherTypeOption>: View {
 
     private func menuContent(rows: [Option], divided: Bool, listHeight: CGFloat) -> some View {
         VStack(spacing: 0) {
-            let prompt = L10n.text("搜索…")
-            LauncherSearchField(text: $menu.query, fontSize: 14,
-                textColor: NSColor(ThemeColor.kText.color(for: scheme)),
-                accessibilityLabel: L10n.text("筛选类型"), placeholder: prompt,
-                placeholderColor: NSColor(ThemeColor.kTextSubtlest.color(for: scheme)),
-                backspaceOnEmpty: { false }, move: menu.move,
-                submit: { _ in menu.choose(menu.highlighted, apply: apply) })
-                .padding(.horizontal, 16)
-                .frame(height: 40)
-            Divider()
+            SettingsChoiceSearchHeader(query: $menu.query, placeholder: L10n.text("搜索…"),
+                                       accessibilityLabel: L10n.text("筛选类型")) {
+                menu.isPresented
+            }
             ScrollViewReader { proxy in
                 ScrollView {
                     VStack(spacing: 0) {
@@ -234,11 +229,11 @@ struct LauncherTypeMenuOverlay<Option: LauncherTypeOption>: View {
                         ForEach(rows, id: \.self) { option in
                             row(option).id(option)
                             if divided && option.typeLabel == .all {
-                                Divider().padding(.vertical, 8)
+                                SettingsChoiceMenuDivider().padding(.vertical, 8)
                             }
                         }
                     }
-                    .padding(8)
+                    .padding(SettingsChoiceLayout.dividerInset)
                 }
                 .frame(height: listHeight)
                 .onChange(of: menu.highlighted, initial: true) { _, option in
