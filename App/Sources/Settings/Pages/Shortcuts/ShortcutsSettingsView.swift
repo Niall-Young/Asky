@@ -188,14 +188,20 @@ struct GlobalShortcutRow: View {
 struct PanelShortcutRow: View {
     @Bindable var app: AppModel
     let panel: PanelCommand
+    var showsCommand = false
+    @State private var resetRequest = 0
 
     var body: some View {
         let coordinator = app.shortcutCoordinator
         let status = coordinator.status(for: panel)
         VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: SettingsMetrics.rowSpacing) {
-                Text(panel.localizedTitle)
-                Spacer(minLength: 12)
+            HStack(spacing: showsCommand ? 10 : SettingsMetrics.rowSpacing) {
+                if showsCommand {
+                    LauncherSearchCommandFields(app: app, commandID: panel.id, resetRequest: resetRequest)
+                } else {
+                    Text(panel.localizedTitle)
+                    Spacer(minLength: 12)
+                }
                 HotKeyRecorder(
                     label: panel.hotKey(in: app.preferences)?.label ?? "",
                     allowsPlainKey: false,
@@ -208,10 +214,21 @@ struct PanelShortcutRow: View {
                     }
                 )
                 .frame(width: SettingsMetrics.hotkeyRecorderWidth, height: SettingsMetrics.controlHeight)
-                SettingsButton(L10n.text("清除"), minimumWidth: SettingsShortcutRow.actionWidth) {
-                    coordinator.clearPanelHotKey(panel)
+                if showsCommand {
+                    SettingsMoreMenu(items: [
+                        .action(L10n.text("恢复默认指令")) { resetRequest += 1 },
+                        .action(L10n.text("清除快捷键", table: .windowManagement), disabled: panel.hotKey(in: app.preferences) == nil) {
+                            coordinator.clearPanelHotKey(panel)
+                        }
+                    ])
+                    .accessibilityLabel(L10n.text("更多操作") + " " + L10n.text(panel.filter.title))
+                    .help(L10n.text("更多操作"))
+                } else {
+                    SettingsButton(L10n.text("清除"), minimumWidth: SettingsShortcutRow.actionWidth) {
+                        coordinator.clearPanelHotKey(panel)
+                    }
+                    .disabled(panel.hotKey(in: app.preferences) == nil)
                 }
-                .disabled(panel.hotKey(in: app.preferences) == nil)
             }
             if !status.isEmpty, status != NSLocalizedString("已注册", comment: "") {
                 Text(status)
@@ -228,6 +245,18 @@ struct LauncherSearchCommandRow: View {
     @Bindable var app: AppModel
     let commandID: String
     var titleKey: String? = nil
+
+    var body: some View {
+        LauncherSearchCommandFields(app: app, commandID: commandID, titleKey: titleKey)
+            .commandLinkMenu(app, .command, commandID)
+    }
+}
+
+private struct LauncherSearchCommandFields: View {
+    @Bindable var app: AppModel
+    let commandID: String
+    var titleKey: String? = nil
+    var resetRequest: Int? = nil
     @FocusState private var focusedCommand: String?
 
     private var displayTitle: String {
@@ -235,38 +264,53 @@ struct LauncherSearchCommandRow: View {
         return NSLocalizedString(raw, comment: "")
     }
 
+    private var commandLabel: some View {
+        HStack(spacing: 10) {
+            Toggle(displayTitle, isOn: Binding(
+                get: { !app.preferences.disabledSearchCommands.contains(commandID) },
+                set: { enabled in
+                    if enabled { app.preferences.disabledSearchCommands.remove(commandID) }
+                    else { app.preferences.disabledSearchCommands.insert(commandID) }
+                }
+            ))
+            .toggleStyle(SettingsCheckboxStyle())
+            .accessibilityIdentifier("search-command-enabled-" + commandID)
+            LauncherFunctionIcon(kind: .searchCommand(commandID))
+                .accessibilityHidden(true)
+            Text(displayTitle)
+        }
+    }
+
+    private var keywordField: some View {
+        SettingsKeywordField(
+            placeholder: NSLocalizedString("触发指令", comment: ""),
+            accessibilityLabel: NSLocalizedString("触发指令", comment: ""),
+            identifier: "command-keyword-" + commandID,
+            initialValue: app.commandKeyword(commandID),
+            width: SettingsMetrics.keywordInputWidth,
+            showsReset: resetRequest == nil,
+            resetRequest: resetRequest,
+            focus: $focusedCommand,
+            focusValue: commandID,
+            onCommit: { app.commandCoordinator.saveLauncherKeyword($0, for: commandID) },
+            onReset: { app.commandCoordinator.resetLauncherKeyword(for: commandID) }
+        )
+        .id(commandID)
+    }
+
     var body: some View {
         @Bindable var router = app.settingsRouter
-        LabeledContent {
-            SettingsKeywordField(
-                placeholder: NSLocalizedString("触发指令", comment: ""),
-                accessibilityLabel: NSLocalizedString("触发指令", comment: ""),
-                identifier: "command-keyword-" + commandID,
-                initialValue: app.commandKeyword(commandID),
-                width: SettingsMetrics.keywordInputWidth,
-                focus: $focusedCommand,
-                focusValue: commandID,
-                onCommit: { app.commandCoordinator.saveLauncherKeyword($0, for: commandID) },
-                onReset: { app.commandCoordinator.resetLauncherKeyword(for: commandID) }
-            )
-            .id(commandID)
-        } label: {
-            HStack(spacing: 10) {
-                Toggle(displayTitle, isOn: Binding(
-                    get: { !app.preferences.disabledSearchCommands.contains(commandID) },
-                    set: { enabled in
-                        if enabled { app.preferences.disabledSearchCommands.remove(commandID) }
-                        else { app.preferences.disabledSearchCommands.insert(commandID) }
-                    }
-                ))
-                .toggleStyle(SettingsCheckboxStyle())
-                .accessibilityIdentifier("search-command-enabled-" + commandID)
-                LauncherFunctionIcon(kind: .searchCommand(commandID))
-                    .accessibilityHidden(true)
-                Text(displayTitle)
+        Group {
+            if resetRequest != nil {
+                HStack(spacing: 10) {
+                    commandLabel
+                    Spacer(minLength: 0)
+                    keywordField
+                }
+            } else {
+                LabeledContent { keywordField } label: { commandLabel }
             }
         }
-        .commandLinkMenu(app, .command, commandID)
         .settingsHighlightTarget("command-\(commandID)", router: app.settingsRouter)
         .task(id: router.pendingCommandEditToken) {
             guard router.pendingCommandEditID == commandID else { return }

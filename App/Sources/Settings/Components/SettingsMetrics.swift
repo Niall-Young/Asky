@@ -213,6 +213,7 @@ struct SettingsKeywordField<FocusID: Hashable>: View {
     let initialValue: String
     let width: CGFloat
     var showsReset: Bool = true
+    var resetRequest: Int? = nil
     var focus: FocusState<FocusID?>.Binding
     let focusValue: FocusID
     let onCommit: (String) -> Result<String, CommandValidationError>
@@ -242,6 +243,7 @@ struct SettingsKeywordField<FocusID: Hashable>: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
+        .onChange(of: resetRequest) { _, _ in performReset() }
         .onAppear { draft = initialValue }
         .onChange(of: initialValue) { _, newValue in
             if !focused { draft = newValue }

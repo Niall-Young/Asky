@@ -120,7 +120,7 @@ brew install --cask niall-young/asky/asky
 | 图片缩放 | 底栏中央显示当前倍率。点击「−」缩小（`⌘-`）或「+」放大（`⌘+`）。在「更多」中选择「重置缩放」或按 `⌘0` 恢复到 100% |
 | 分类检索 / 文件夹浏览 | `app ` / `file ` / `ql ` / `sc ` · 选中文件夹按 `Tab` |
 | 网页搜索 / 终端命令 | `go 关键词`、`gh 关键词` / `> pwd` |
-| 计算 / 单位换算 / 汇率 / 历史 | `math 12+1`、`unit 2 km to m`、`fx 10 USD`、`calc`。在「设置 › 计算与换算」中可分别修改指令和绑定全局快捷键，快捷键默认留空。 |
+| 计算 / 单位换算 / 汇率 / 历史 | `math 12+1`、`unit 2 km to m`、`fx 10 USD`、`calc`。在「设置 › 计算与换算」中，每行可修改指令、绑定全局快捷键（默认留空）。点行尾的「更多操作」可恢复默认指令或清除快捷键。 |
 | 取色 / 切屏 | `co` / `prev`、`next` 后回车 |
 | 搜索栏 | 输入 `go` 或 `file` 后按空格，左侧图标显示当前搜索范围。在剪贴板历史或文本片段中，点左侧箭头返回启动器。剪贴板筛选图标显示在箭头和输入文字之间。 |
 | 启动器操作 | 只有一个附加操作时，直接点击右下角的按钮。有多个时，点击「更多」或按 `⌘K` |
@@ -293,7 +293,7 @@ In **Settings › Advanced › Backup**, choose from 12 categories to export a s
 | Image Zoom | The center of the preview bar shows the current zoom level. Click − (`⌘-`) to zoom out or + (`⌘+`) to zoom in. Choose More › Reset Zoom or press `⌘0` to return to 100%. |
 | Category Filters / Folder Browsing | `app ` / `file ` / `ql ` / `sc ` · `Tab` on a selected folder |
 | Web Search / Terminal Command | `go keyword`, `gh keyword` / `> pwd` |
-| Calculator / Units / Currency / History | Try `math 12+1`, `unit 2 km to m`, `fx 10 USD` or `calc`. In Settings › Calculations and Conversions, edit each keyword and assign an optional global shortcut. All four shortcuts are unset by default. |
+| Calculator / Units / Currency / History | Try `math 12+1`, `unit 2 km to m`, `fx 10 USD` or `calc`. In Settings › Calculations and Conversions, each row pairs a keyword with a global shortcut (unset by default). Use More Actions at the end of the row to restore the default keyword or clear the shortcut. |
 | Color Picker / Display | `co` / `prev`, `next`, then `Return` |
 | Search Bar | Type `go` or `file` and press Space to see the search scope on the left. In Clipboard History or Snippets, click the left arrow to return to the launcher. Clipboard filters appear between the arrow and your query. |
 | Launcher Actions | A single additional action appears as a button at the bottom right. For multiple actions, click More or press `⌘K`. |

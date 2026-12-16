@@ -462,6 +462,8 @@
 "搜索指令或名称" = "Rechercher des commandes ou noms";
 "清除搜索" = "Effacer la recherche";
 
+"指令与快捷键" = "Commandes et raccourcis";
+"恢复默认指令" = "Rétablir le mot-clé par défaut";
 "搜索指令" = "Commandes de recherche";
 "搜索链接" = "Rechercher des liens";
 "指令不能为空或包含空格。" = "Les commandes ne peuvent pas être vides ni contenir d’espaces.";

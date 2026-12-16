@@ -51,15 +51,9 @@ struct CalculatorSettingsView: View {
             SettingsPageHeader(title: SettingsTab.calculator.title)
         } content: {
             SettingsForm {
-                Section(NSLocalizedString("搜索指令", comment: "")) {
+                Section(L10n.text("指令与快捷键")) {
                     ForEach(PanelCommand.calculations) { panel in
-                        LauncherSearchCommandRow(app: app, commandID: panel.id)
-                    }
-                }
-
-                Section(NSLocalizedString("全局快捷键", comment: "")) {
-                    ForEach(PanelCommand.calculations) { panel in
-                        PanelShortcutRow(app: app, panel: panel)
+                        PanelShortcutRow(app: app, panel: panel, showsCommand: true)
                     }
                 }
 
