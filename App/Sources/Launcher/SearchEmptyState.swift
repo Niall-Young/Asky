@@ -10,7 +10,7 @@ extension LauncherModel {
         let hasQuery = !inputText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         switch filter {
         case .calculator, .conversion, .currency:
-            return nil
+            return hasQuery ? nil : L10n.text("暂无记录", table: .launcher)
         case .calculatorHistory:
             return hasQuery ? L10n.text("无匹配结果") : L10n.text("暂无计算与换算记录", table: .launcher)
         case .windows:
@@ -19,16 +19,23 @@ extension LauncherModel {
             return L10n.text(menuSnapshot?.entries.isEmpty == true ? "该应用没有可用的菜单项" : "没有匹配的菜单项", table: .launcher)
         case .all:
             guard isTabScope || isBookmarkScope else { return nil }
+            if !hasQuery { return L10n.text(isTabScope ? "暂无打开的标签页" : "暂无书签", table: .launcher) }
         case .snippets:
             return nil // SnippetBrowser owns its split view and creation action.
         case .windowManagement:
             return hasQuery ? L10n.text("无匹配结果") : L10n.text("暂无可用的分屏或场景指令")
         case .systemActions:
             return hasQuery ? L10n.text("未找到匹配的系统动作", table: .systemActions) : L10n.text("暂无启用的系统动作")
-        case .files, .applications, .shortcuts, .quickLinks:
-            break
+        case .files:
+            if !hasQuery && fileType == .all { return L10n.text("暂无最近项目", table: .launcher) }
+        case .applications:
+            if !hasQuery { return L10n.text("暂无可用应用", table: .launcher) }
+        case .shortcuts:
+            if !hasQuery { return L10n.text("暂无快捷指令", table: .commands) }
+        case .quickLinks:
+            if !hasQuery { return L10n.text("暂无快速链接", table: .launcher) }
         }
-        return hasQuery ? L10n.text("无匹配结果") : nil
+        return L10n.text("无匹配结果")
     }
 }
 

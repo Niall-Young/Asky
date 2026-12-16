@@ -10,6 +10,20 @@ struct ChromeBookmarksTests {
         Data(#"{"roots":{"bookmark_bar":{"type":"folder","children":[{"type":"folder","children":[{"type":"url","name":"Swift Guide","url":"https://example.com/swift"}]},{"type":"url","name":"Unsafe","url":"javascript:alert(1)"},{"type":"url","name":"","url":"https://other.example.com"}]}}}"#.utf8)
     }
 
+    @Test func browseOrdersByDateBeforeLimitingAndKeepsUndatedBookmarks() async {
+        let data = Data(#"""
+        {"roots":{"bookmark_bar":{"children":[
+            {"type":"url","name":"Missing","url":"https://example.org/no-date"},
+            {"type":"url","name":"Older","url":"https://example.org/old","date_added":"11644473600000000"},
+            {"type":"url","name":"Latest","url":"https://example.org/latest","date_added":"13300000000000000"}
+        ]}}}
+        """#.utf8)
+        let provider = ChromeBookmarksProvider(load: { ChromeBookmarkService.decode(data) })
+        #expect(ChromeBookmarkService.decode(data)[1].addedAt == Date(timeIntervalSince1970: 0))
+        #expect(await provider.search("", limit: 1).map(\.title) == ["Latest"])
+        #expect(await provider.search(" ", limit: 3).map(\.title) == ["Latest", "Older", "Missing"])
+    }
+
     @Test func nestedBookmarksAreMatchedByTitleAndURL() async throws {
         let data = fixture
         let provider = ChromeBookmarksProvider(load: { ChromeBookmarkService.decode(data) })

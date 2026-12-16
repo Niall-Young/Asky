@@ -587,6 +587,66 @@ public final class LocalFileIndex: @unchecked Sendable {
         return trimmed.count >= rootSearchMinimumASCIILength
     }
 
+    /// Browse without a name query. Only preview paths the index is allowed to read.
+    public func recentFiles(scopes: [URL], excluded: [String], allowProtectedFolders: Bool,
+                            limit: Int, timeout: Duration, type: LauncherFileType) async -> [SearchResult] {
+        guard limit > 0, !scopes.isEmpty, !Task.isCancelled else { return [] }
+        let policy = LocalFileCrawlPolicy(scopes: scopes, excluded: excluded, allowProtectedFolders: allowProtectedFolders)
+        guard !policy.roots.isEmpty else { return [] }
+        let paths = await LauncherFileMetadataSearch().run(
+            text: "", scopes: policy.roots.map { URL(filePath: $0, directoryHint: .isDirectory) },
+            timeout: timeout, limit: max(400, limit), type: type, matchMode: .recentlyUsed
+        )
+        var seen = Set<String>()
+        var recent: [SearchResult] = []
+        for path in paths {
+            guard !Task.isCancelled else { return [] }
+            guard policy.isPathAllowed(path), seen.insert(path).inserted,
+                  FileManager.default.fileExists(atPath: path) else { continue }
+            recent.append(Self.recentResult(path))
+            if recent.count == limit { break }
+        }
+        guard recent.isEmpty, !Task.isCancelled else { return recent }
+        return recentlyModified(policy: policy, limit: limit, type: type)
+    }
+
+    private static func recentResult(_ path: String) -> SearchResult {
+        SearchResult(source: .file, target: TargetRef(kind: "file", identifier: path),
+                     title: (path as NSString).lastPathComponent,
+                     subtitle: (State.parentPath(of: path) as NSString).abbreviatingWithTildeInPath,
+                     actions: [.open, .revealInFinder], score: 1)
+    }
+
+    /// Spotlight may be disabled, or have no use dates. Keep only the newest matching entries
+    /// from the live index and reconstruct their paths after ranking.
+    func recentlyModified(policy: LocalFileCrawlPolicy, limit: Int, type: LauncherFileType) -> [SearchResult] {
+        let captured = state.withLock { $0 }
+        guard limit > 0, let snapshot = captured.snapshot,
+              snapshot.configFingerprint == policy.configFingerprint else { return [] }
+        var hits: [(date: UInt32, index: Int?, path: String?)] = []
+        var extensions: [String: Bool] = [:]
+        func consider(_ date: UInt32, folder: Bool, index: Int?, path: String?, name: @autoclosure () -> String) {
+            if hits.count == limit, let last = hits.last, date <= last.date { return }
+            if type != .all && !Self.matchesFileType(type, name: name(), isFolder: folder, extensionCache: &extensions) { return }
+            let position = hits.firstIndex { $0.date < date } ?? hits.endIndex
+            hits.insert((date, index, path), at: position)
+            if hits.count > limit { hits.removeLast() }
+        }
+        for i in snapshot.rootCount..<snapshot.entryCount where !captured.isDead(i) {
+            if i.isMultiple(of: 1024), Task.isCancelled { return [] }
+            consider(snapshot.mtime[i], folder: snapshot.isTraverseableDirectory(at: i), index: i,
+                     path: nil, name: snapshot.nameString(at: i))
+        }
+        for (path, entry) in captured.overlayEntries {
+            consider(entry.mtime, folder: entry.isTraverseableDirectory, index: nil, path: path, name: entry.name)
+        }
+        return hits.compactMap { hit in
+            guard let path = hit.path ?? hit.index.map({ snapshot.fullPath(at: $0) }),
+                  policy.isPathAllowed(path), FileManager.default.fileExists(atPath: path) else { return nil }
+            return Self.recentResult(path)
+        }
+    }
+
     /// Pure in-memory / `mmap` lookup (~0.5–2ms). Returns `nil` only before the first snapshot is ready.
     public func searchCached(
         _ rawQuery: String,

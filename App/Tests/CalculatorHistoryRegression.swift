@@ -137,12 +137,29 @@ private enum CalculatorHistoryRegression {
         model.submit(.executeSelection)
         model.query = "calc "
         try require(model.results.map(\.title) == ["2 km = 2000 m", "10 USD = 70.00 CNY"], "deduplicate and preserve units")
+        try require(model.usesSplitResultLayout, "preserve the split history preview")
+        model.selection = 1
+        try require(model.selectedSplitResult.flatMap { model.calculatorHistoryRecord(for: $0) }?.launcherCategory == .currency,
+                    "currency snapshots must not be labeled as unit conversions")
         model.inputText = "CNY"
         try require(model.results.count == 1, "search by implicit target currency")
         model.submit(.executeSelection)
         try require(copied == "70.00" && ToolService.calculatorHistory(in: app.store).count == 2, "history copy must not save")
         model.performLauncherAction(model.secondaryActions[0])
         try require(model.filter == .all && model.answerCardLabel == "10 USD = 70.00 CNY", "replay currency query")
+        model.reset()
+        ToolService.saveCalculatorHistory(expression: "2+2", result: "4", in: app.store)
+        for (scope, title) in [("math", "2+2 = 4"), ("unit", "2 km = 2000 m"), ("fx", "10 USD = 70.00 CNY")] {
+            model.reset()
+            model.query = scope + " "
+            try require(!model.usesSplitResultLayout && model.results.map(\.title) == [title], "filtered history for \(scope)")
+            model.inputText = "partial"
+            try require(model.results.isEmpty, "no stale calculation")
+            model.inputText = ""
+            try require(model.results.first?.title == title, "clearing restores history")
+            model.submit(.executeSelection)
+            try require(ToolService.calculatorHistory(in: app.store).count == 3, "history copy must not save again")
+        }
         model.reset()
         app.preferences.commandKeywords["calculatorHistory"] = "history"
         model.query = "history "

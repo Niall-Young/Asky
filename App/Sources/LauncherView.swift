@@ -240,6 +240,10 @@ struct LauncherView: View {
                 SnippetBrowser(model: model)
             } else if let title = model.emptySearchTitle {
                 SearchEmptyState(title: title)
+            } else if model.isSearching, model.results.isEmpty, model.showsBackButton,
+                      model.inputText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                ProgressView().controlSize(.small)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else if presentation.hasExpanded || !model.results.isEmpty {
                 LauncherResultListView(model: model, maxHeight: maxShellHeight - inputHeight - presentation.statusHeight)
             }

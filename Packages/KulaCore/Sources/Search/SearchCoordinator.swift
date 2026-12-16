@@ -34,13 +34,14 @@ public final class SearchCoordinator: Sendable {
     public func query(
         _ text: String,
         excluding: Set<SearchSource> = [],
+        allowEmpty: Bool = false,
         onPreview: BatchHandler? = nil,
         onBatch: @escaping BatchHandler
     ) -> QueryID {
         let (id, old) = state.next()
         old.forEach { $0.cancel() }
-        let trimmed = text.trimmingCharacters(in: .whitespaces)
-        guard !trimmed.isEmpty else { return id }
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard allowEmpty || !trimmed.isEmpty else { return id }
         var tasks: [Task<Void, Never>] = []
         for p in providers where !excluding.contains(p.source) {
             let limit = perProviderLimit

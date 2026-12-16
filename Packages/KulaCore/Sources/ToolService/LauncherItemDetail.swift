@@ -214,15 +214,6 @@ private actor LauncherFileDetailWorker {
     }
 }
 
-private final class LauncherLargeIconCache: @unchecked Sendable {
-    static let shared = LauncherLargeIconCache()
-    let entries: NSCache<NSString, NSImage> = {
-        let cache = NSCache<NSString, NSImage>()
-        cache.countLimit = 32
-        return cache
-    }()
-}
-
 extension ToolService {
     public static func cachedLauncherFileDetail(at path: String) -> LauncherFileDetail? {
         LauncherFileDetailCache.shared.value(for: path)
@@ -232,41 +223,7 @@ extension ToolService {
         await LauncherFileDetailWorker.shared.load(path: path)
     }
 
-    public static func cachedLauncherLargeIcon(for request: LauncherArtworkRequest) -> NSImage? {
-        LauncherLargeIconCache.shared.entries.object(forKey: Self.largeIconKey(for: request))
-    }
-
-    public static func loadLauncherLargeIcon(for request: LauncherArtworkRequest) async -> NSImage? {
-        let key = Self.largeIconKey(for: request)
-        if let warm = LauncherLargeIconCache.shared.entries.object(forKey: key) { return warm }
-        return await Task.detached(priority: .userInitiated) {
-            let path: String? = switch request {
-            case .file(let filePath, _):
-                FileManager.default.fileExists(atPath: filePath) ? filePath : nil
-            case .application(let bundleID):
-                NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID)?.path
-            case .browser(let url):
-                NSWorkspace.shared.urlForApplication(toOpen: url)?.path
-            }
-            guard let path else { return nil }
-            let icon = autoreleasepool {
-                ToolService.rasterizedIcon(NSWorkspace.shared.icon(forFile: path), pixelSize: 256)
-            }
-            LauncherLargeIconCache.shared.entries.setObject(icon, forKey: key)
-            return icon
-        }.value
-    }
-
-    private static func largeIconKey(for request: LauncherArtworkRequest) -> NSString {
-        switch request {
-        case .file(let path, _): "large-file:\(path)" as NSString
-        case .application(let bundleID): "large-app:\(bundleID)" as NSString
-        case .browser(let url): "large-browser:\(url.scheme ?? "")" as NSString
-        }
-    }
-
     public static func purgeLauncherFileDetailCache() {
         LauncherFileDetailCache.shared.entries.removeAllObjects()
-        LauncherLargeIconCache.shared.entries.removeAllObjects()
     }
 }

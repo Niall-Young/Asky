@@ -218,6 +218,10 @@ final class LauncherModel {
                 Task { @MainActor [weak self] in
                     guard let self else { return }
                     let hasQuery = !self.query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                    // A stream of filesystem events must not restart a pending recents query or
+                    // pull selection back to the first row while the user browses it.
+                    if self.filter == .files, !hasQuery, self.folderScope == nil,
+                       self.isSearching || !self.results.isEmpty { return }
                     guard self.filter == .files || (self.filter == .all && self.app.preferences.showFilesInRootSearch && hasQuery) else {
                         return
                     }
@@ -302,12 +306,12 @@ final class LauncherModel {
             let general = searchProviders.filter { $0.source != .bookmark &&
                 ($0.source != .link || chromeBookmarkAccessAllowed) && filter.includes($0.source) }
             let tabs = searchProviders.filter { $0.source == .chromeTab && app.settings.enabledSources.contains(.chrome) }
-            tabCoordinator = tabs.isEmpty ? nil : SearchCoordinator(providers: tabs)
+            tabCoordinator = tabs.isEmpty ? nil : SearchCoordinator(providers: tabs, perProviderLimit: LauncherFilter.categoryLimit)
             let marks = searchProviders.filter { $0.source == .bookmark && chromeBookmarkAccessAllowed }
             searchProviderCount = general.count
             searchSources = Set(general.map(\.source))
             coordinator = SearchCoordinator(providers: general, perProviderLimit: filter.providerLimit)
-            bookmarkCoordinator = marks.isEmpty ? nil : SearchCoordinator(providers: marks)
+            bookmarkCoordinator = marks.isEmpty ? nil : SearchCoordinator(providers: marks, perProviderLimit: LauncherFilter.categoryLimit)
             return
         }
         let reader = SettingsReader(store: app.store)
@@ -320,7 +324,7 @@ final class LauncherModel {
         if filter == .files || configuredShowFilesInRootSearch {
             providers.append(filter == .files ? files.filtered(by: fileType) : files)
         }
-        tabCoordinator = useChrome ? SearchCoordinator(providers: [chrome]) : nil
+        tabCoordinator = useChrome ? SearchCoordinator(providers: [chrome], perProviderLimit: LauncherFilter.categoryLimit) : nil
         if useChrome { providers.append(chrome) }
         if useChrome && chromeBookmarkAccessAllowed {
             providers.append(links)
@@ -334,7 +338,7 @@ final class LauncherModel {
                     self.inputState.replaceRawQuery(self.query, keywords: self.app.keywords, bookmarksEnabled: false)
                     self.update()
                 }
-            })])
+            })], perProviderLimit: LauncherFilter.categoryLimit)
         } else {
             bookmarkCoordinator = nil
         }
@@ -464,14 +468,7 @@ final class LauncherModel {
     }
     var showsScopeIcon: Bool { hasScope && !showsBackButton }
     var usesSplitResultLayout: Bool {
-        guard !hasAnswerCard else { return false }
-        if folderScope != nil || isTabScope || isBookmarkScope { return true }
-        switch filter {
-        case .files, .applications, .calculatorHistory, .quickLinks, .shortcuts:
-            return true
-        default:
-            return false
-        }
+        folderScope != nil || filter == .files || filter == .calculatorHistory
     }
     var selectedSplitResult: SearchResult? {
         guard usesSplitResultLayout, results.indices.contains(selection) else { return nil }
@@ -554,7 +551,11 @@ final class LauncherModel {
         if filter == .snippets { searchSnippets(); return }
         if filter == .windowManagement { searchWindowManagement(); return }
         if filter == .systemActions { searchSystemActions(); return }
-        if filter == .calculatorHistory { searchCalculatorHistory(); return }
+        let emptyInput = inputText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        if filter == .calculatorHistory || (emptyInput && [.calculator, .conversion, .currency].contains(filter)) {
+            searchCalculatorHistory()
+            return
+        }
 
         if inputState.ai || inputState.links {
             batches = []
@@ -585,8 +586,11 @@ final class LauncherModel {
             return
         }
 
+        let browsing = emptyInput && [.applications, .files, .shortcuts].contains(filter)
         let route: Route
-        if let scopedCalculationRoute {
+        if browsing {
+            route = .search(query: "")
+        } else if let scopedCalculationRoute {
             route = scopedCalculationRoute
         } else if filter != .all {
             route = query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? .empty : .search(query: query)
@@ -639,20 +643,22 @@ final class LauncherModel {
         if filter == .quickLinks, query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             direct += quicklinkSearchResults(for: "", includeAllWhenEmpty: true)
         }
-        if case .search(let text) = route {
+        if case .search(let text) = route, !browsing {
             populateSearchRouteDirectResults(for: text)
         }
 
         batches = router.includesSearch(route) ? retainedBatches(for: query) : []
         var excludedSources: Set<SearchSource> = []
         if router.includesSearch(route), searchProviders == nil {
-            if filter.includes(.app), let warmApps = apps.searchCached(query, limit: filter.providerLimit) {
+            if filter.includes(.app), let warmApps = browsing
+                ? apps.cachedDefaultResults(limit: filter.providerLimit)
+                : apps.searchCached(query, limit: filter.providerLimit) {
                 batches.removeAll { $0.provider == .app }
                 batches.append(SearchBatch(queryID: QueryID(0), provider: .app, results: warmApps))
                 excludedSources.insert(.app)
             }
             if filter.includes(.shortcut), searchSources.contains(.shortcut),
-               let warmShortcuts = shortcuts.searchCached(query, limit: filter.providerLimit) {
+               let warmShortcuts = shortcuts.searchCached(browsing ? "" : query, limit: filter.providerLimit) {
                 batches.removeAll { $0.provider == .shortcut }
                 batches.append(SearchBatch(queryID: QueryID(0), provider: .shortcut, results: warmShortcuts))
                 excludedSources.insert(.shortcut)
@@ -663,7 +669,7 @@ final class LauncherModel {
                 batches.append(SearchBatch(queryID: QueryID(0), provider: .chromeTab, results: warmTabs))
                 excludedSources.insert(.chromeTab)
             }
-            if filter.includes(.file), searchSources.contains(.file) {
+            if !browsing, filter.includes(.file), searchSources.contains(.file) {
                 let activeType = filter == .files ? fileType : .all
                 let fileLimit = filter == .all ? 5 : filter.providerLimit
                 if let warmFiles = files.searchCached(
@@ -695,10 +701,10 @@ final class LauncherModel {
                 let revision = inputRevision
                 let debounce: Duration = searchProviders == nil ? .milliseconds(25) : .milliseconds(60)
                 searchTask = Task { [weak self] in
-                    do { try await Task.sleep(for: debounce) }
+                    do { if !browsing { try await Task.sleep(for: debounce) } }
                     catch { return }
                     guard let self, !Task.isCancelled, revision == self.inputRevision else { return }
-                    self.coordinator.query(text, excluding: excludedSources, onPreview: { [weak self] previewBatch in
+                    self.coordinator.query(text, excluding: excludedSources, allowEmpty: browsing, onPreview: { [weak self] previewBatch in
                         guard let self, revision == self.inputRevision else { return }
                         self.batches.removeAll { $0.provider == previewBatch.provider }
                         self.batches.append(previewBatch)
@@ -774,7 +780,8 @@ final class LauncherModel {
 
     func publish() {
         publishedRevision = inputRevision
-        var merged = direct + ResultMerger.merge(batches, limit: filter.displayLimit)
+        let limit = isTabScope || isBookmarkScope ? LauncherFilter.categoryLimit : filter.displayLimit
+        var merged = direct + ResultMerger.merge(batches, limit: limit)
         var preferAI = false
         if filter == .all, !hasScope, case .search(let text) = cachedRoute {
             let normalizedText = FuzzyMatch.normalize(text)

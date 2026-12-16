@@ -50,6 +50,9 @@ struct LauncherResultListView: View {
             }
             return flattened
         }
+        if model.hasScope {
+            return visible.map { .result(index: $0.offset, value: $0.element) }
+        }
         var order: [String] = []
         var groups: [String: [Row]] = [:]
         for (index, result) in visible {
@@ -57,7 +60,7 @@ struct LauncherResultListView: View {
             if groups[section] == nil { order.append(section) }
             groups[section, default: []].append(.result(index: index, value: result))
         }
-        let showsHeaders = !model.hasScope && Set(visible.filter { $0.element.source != .askAI }
+        let showsHeaders = Set(visible.filter { $0.element.source != .askAI }
             .map { Self.section(for: $0.element) }).count > 1
         return order.flatMap { section in
             (showsHeaders ? [Row.header(id: "section:\(section)", title: section)] : []) + (groups[section] ?? [])
@@ -80,11 +83,28 @@ struct LauncherResultListView: View {
         }
     }
 
+    private func sectionHeader(_ title: String) -> some View {
+        Text(title).font(.system(size: 12, weight: .medium))
+            .lineLimit(1)
+            .truncationMode(.middle)
+            .accessibilityAddTraits(.isHeader)
+            .foregroundStyle(ThemeColor.kTextSubtle)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, LauncherLayout.rowHorizontalPadding)
+            .padding(.top, 6)
+            .padding(.bottom, 4)
+            .frame(height: LauncherLayout.sectionHeaderHeight, alignment: .bottom)
+            .launcherSearchBlur()
+    }
+
     private var splitBody: some View {
-        HStack(spacing: 0) {
+        let showsRecent = model.filter == .files && model.folderScope == nil
+            && model.inputText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        return HStack(spacing: 0) {
             ScrollViewReader { proxy in
                 LauncherScrollView(footerHeight: footerHeight, fadeEnd: 0.35, origin: "launcher-results-origin") {
                     LazyVStack(spacing: LauncherLayout.rowSpacing) {
+                        if showsRecent { sectionHeader(L10n.text("最近项目", table: .launcher)) }
                         ForEach(Array(visibleResults.enumerated()), id: \.element.id) { i, r in
                             ResultRow(
                                 result: r,
@@ -128,7 +148,7 @@ struct LauncherResultListView: View {
                         }
                     }
                     .padding(.horizontal, LauncherLayout.listHorizontalPadding)
-                    .padding(.top, LauncherLayout.listTopPadding)
+                    .padding(.top, showsRecent ? 0 : LauncherLayout.listTopPadding)
                     .padding(.bottom, bottomPadding)
                 }
                 .scrollIndicators(.hidden)
@@ -165,6 +185,12 @@ struct LauncherResultListView: View {
         .frame(height: max(0, maxHeight))
     }
 
+    private var rowCategory: ResultRow.Category {
+        if model.isBookmarkScope || model.isTabScope { return .browser }
+        if [.applications, .shortcuts, .quickLinks].contains(model.filter) { return .command }
+        return .standard
+    }
+
     @ViewBuilder
     private var singleColumnBody: some View {
         let rows = self.rows
@@ -179,17 +205,7 @@ struct LauncherResultListView: View {
                     ForEach(rows) { row in
                         switch row {
                         case .header(_, let title):
-                            Text(title).font(.system(size: 12, weight: .medium))
-                                .lineLimit(1)
-                                .truncationMode(.middle)
-                                .accessibilityAddTraits(.isHeader)
-                                .foregroundStyle(ThemeColor.kTextSubtle)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                                .padding(.horizontal, LauncherLayout.rowHorizontalPadding)
-                                .padding(.top, 6)
-                                .padding(.bottom, 4)
-                                .frame(height: LauncherLayout.sectionHeaderHeight, alignment: .bottom)
-                                .launcherSearchBlur()
+                            sectionHeader(title)
                         case .result(let i, let r):
                             Button {
                                 model.selection = i
@@ -214,7 +230,9 @@ struct LauncherResultListView: View {
                                               terminalApplication: model.terminalApplication,
                                               applicationIconPath: model.windowApplicationPath(for: r),
                                               quicklink: model.quicklink(for: r),
-                                              windowRoomIconSymbol: model.windowRoomIconSymbol(for: r))
+                                              windowRoomIconSymbol: model.windowRoomIconSymbol(for: r),
+                                              category: rowCategory,
+                                              alias: rowCategory == .command ? model.configuredAlias(for: r) : nil)
                                 }
                             }
                             .buttonStyle(.pressless)

@@ -34,10 +34,12 @@ Asky 是使用 SwiftUI 与 AppKit 构建的 macOS 原生效率入口。搜索与
 
 ### 核心功能
 
-- **快速搜索与 Quicklinks**：统一检索应用、本地文件、Chrome 标签页与书签、应用窗口与前台菜单栏命令；支持中文拼音匹配、分类过滤、文件夹浏览、网页搜索、终端命令，以及带 `{query}` / `{clipboard}` / 时间占位符的自定义 Quicklinks。文件与文件夹浏览、应用、计算历史、快速链接、快捷指令及标签页/书签等二级页面均采用左栏列表、右栏实时预览与元数据的双栏布局。
+- **快速搜索与 Quicklinks**：统一检索应用、本地文件、Chrome 标签页与书签、应用窗口与前台菜单栏命令；支持中文拼音匹配、分类过滤、文件夹浏览、网页搜索、终端命令，以及带 `{query}` / `{clipboard}` / 时间占位符的自定义 Quicklinks。
+  - 打开文件搜索即可看到最近使用的项目。如果没有使用记录，则显示最近修改的项目。搜索文件和浏览文件夹时，右侧会预览所选项目并显示文件信息。
+  - 应用、书签、标签页、快速链接和快捷指令使用全宽列表。应用按最近启动优先排列，书签按添加时间倒序排列，标签页显示当前打开的网页。
 - **剪贴板历史与快速预览**：记录纯文本、图片与文件，支持本地图片 OCR 检索、按类型或来源应用筛选、颜色预览、自动粘贴与拖拽；选中图片、视频、PDF、DOCX、RTF、Markdown 或源码文件后按 `⌃Space` 即可快速预览。
 - **计算、换算与取色** 在同一输入框内完成数学计算、单位、汇率和时区换算，也可以从屏幕取色。
-  - 复制数学计算、单位换算或汇率换算的结果或完整算式后，Asky 会在本机保留最近 200 条记录。输入 `calc` 后按空格，可按算式、数值、单位或币种搜索。清空搜索词即可查看全部记录。
+  - 复制数学计算、单位换算或汇率换算的结果或完整算式后，Asky 会在本机保留最近 200 条记录。输入 `calc` 后按空格，可按算式、数值、单位或币种搜索。清空搜索词即可查看全部记录，右侧会显示选中记录的结果和详情。输入 `math`、`unit` 或 `fx` 后按空格，可分别查看对应的历史。
   - 在启动器主搜索栏输入 `12+1`，卡片左侧显示算式，右侧显示结果 `13`。计算和换算都默认选中结果卡片。按回车复制结果，按 ↓ 可选择下方的「询问 AI」或网页搜索指令。
   - 输入 `1美元` 或 `UTC 8`，只显示一个默认换算目标。用 `1美元 in 日元` 或 `UTC 8 in Tokyo` 指定其他目标。
 - **Swift 原生 AI 助手**：支持本机 AI 命令行工具、兼容 OpenAI 的模型服务、免 Key 联网检索与本地 Markdown 记忆。支持文件/图片/PDF（含扫描件 OCR）附件、网页链接预览卡、AI 生成文件卡片、原生交互表单，以及日历、提醒事项、备忘录、通讯录、地图与短信草稿等系统能力集成。
@@ -210,10 +212,12 @@ Asky is a native macOS launcher built with SwiftUI and AppKit. Search and clipbo
 
 ### Features
 
-- **Quick Search & Quicklinks**: Search apps, local files, Chrome tabs and bookmarks, open windows, and frontmost app menu commands — with Chinese Pinyin matching, category filters, folder browsing, web search, terminal commands, and custom Quicklinks supporting `{query}`, `{clipboard}`, and date/time placeholders. Secondary views for files, folders, apps, calculator history, Quicklinks, Shortcuts, and browser tabs or bookmarks use a split list-and-detail layout with live previews and metadata.
+- **Quick Search & Quicklinks**: Search apps, local files, Chrome tabs and bookmarks, open windows, and frontmost app menu commands — with Chinese Pinyin matching, category filters, folder browsing, web search, terminal commands, and custom Quicklinks supporting `{query}`, `{clipboard}`, and date/time placeholders.
+  - File Search opens with recently used items. If no usage history is available, it shows recently modified items. When you search files or browse a folder, the right pane shows a preview and details for the selection.
+  - Apps, bookmarks, tabs, Quicklinks, and Shortcuts use full-width lists. Recently launched apps and newly added bookmarks appear first in their respective lists. Tab search lists open pages.
 - **Clipboard History & Quick Preview**: Track plain text, images, and files with on-device OCR search, filters for content type and source app, color swatches, auto-paste, and drag-out. Press `⌃Space` to preview images, videos, PDFs, DOCX, RTF, Markdown, or syntax-highlighted source files.
 - **Calculations, Conversions & Color Picker** Use the same input bar for math, unit, currency and time-zone conversions, and screen color picking.
-  - Copy a result or full equation to save a calculation, unit conversion or currency conversion. Asky keeps the latest 200 entries on your Mac. Type `calc` and press Space to search by expression, value, unit or currency. Clear the search to see all entries.
+  - Copy a result or full equation to save a calculation, unit conversion or currency conversion. Asky keeps the latest 200 entries on your Mac. Type `calc` and press Space to search by expression, value, unit or currency. Clear the search to see all entries, with the selected result and details on the right. Type `math`, `unit`, or `fx` and press Space to see just that category’s history.
   - In the main launcher, type `12+1` to see the expression on the left and the result `13` on the right. For both calculations and conversions, the result card is selected by default. Press Return to copy the result or ↓ to select Ask AI or a web search command below the card.
   - Type `1 USD` or `UTC 8` to see one default target. Specify another with `1 USD in JPY` or `UTC 8 in Tokyo`.
 - **Native Swift AI Assistant**: Connect locally installed AI command-line tools or OpenAI-compatible services. Includes keyless web research and local Markdown memory. Supports text, image, and PDF (with Vision OCR fallback) attachments, rich web link cards, AI-generated file cards, native forms, and system integrations for Calendar, Reminders, Notes, Contacts, Maps, and Messages drafts.

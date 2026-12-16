@@ -1,6 +1,20 @@
+import Adapters
 import AppKit
+import Contracts
+import DirectActions
+import Search
 import SwiftUI
 import ToolService
+
+private struct CategoryFixture: SearchProvider {
+    let source: SearchSource
+    let rows: [SearchResult]
+
+    func search(_ query: String, limit: Int) async -> [SearchResult] {
+        try? await Task.sleep(for: .milliseconds(20))
+        return Array(rows.filter { query.isEmpty || $0.title.contains(query) }.prefix(limit))
+    }
+}
 
 /// Renders the actual launcher without ordering a window or using the system clipboard.
 @main @MainActor
@@ -84,8 +98,10 @@ private enum LauncherEmptySearchRegression {
 
         model.inputText = ""
         try require(model.results.count == 1 && model.emptySearchTitle == nil)
-        model.setFilter(.files, query: "")
-        try require(model.emptySearchTitle == nil)
+        for filter in [LauncherFilter.applications, .shortcuts, .quickLinks, .conversion, .currency, .files] {
+            model.setFilter(filter, query: "")
+            try require(model.results.isEmpty && model.emptySearchTitle != nil)
+        }
         func key(_ code: UInt16, _ modifiers: NSEvent.ModifierFlags = []) -> NSEvent {
             NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: modifiers, timestamp: 0,
                 windowNumber: panel.windowNumber, context: nil, characters: "", charactersIgnoringModifiers: "",
@@ -185,6 +201,68 @@ private enum LauncherEmptySearchRegression {
         try require(model.showsBackButton && !model.showsScopeIcon)
         try require(abs(textOrigin(rootField) - titleX) <= 1)
         try require(model.backspaceOnEmptyInput() && !model.showsBackButton)
+
+        // Real indexed files and local browser fixtures. No Chrome access or system shortcut execution.
+        let folder = root.appending(path: "Files")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        for name in ["Notes.md", "Report.txt", "Roadmap.md"] {
+            try Data("Asky\n\nSearch, clipboard, and AI in one native macOS launcher.".utf8).write(to: folder.appending(path: name))
+        }
+        let files = SpotlightProvider(timeout: .milliseconds(80), cacheDirectory: root.appending(path: "Index"),
+                                      hasFullDiskAccess: { true }, settings: { ([folder], []) })
+        files.refreshIndex()
+        for _ in 0..<100 where !files.localIndex.hasReadySnapshot { try await Task.sleep(for: .milliseconds(20)) }
+        try require(files.localIndex.hasReadySnapshot)
+        let bookmarks = ChromeBookmarksProvider(load: {
+            ChromeBookmarkService.decode(Data(#"{"roots":{"bookmark_bar":{"children":[{"type":"url","name":"SwiftUI","url":"https://developer.apple.com/documentation/swiftui"},{"type":"url","name":"GitHub Docs","url":"https://github.com/github/docs","date_added":"13300000000000000"}]}}}"#.utf8))
+        })
+        let tabs = (0..<45).map { index in
+            SearchResult(source: .chromeTab, target: TargetRef(kind: "chromeTab", identifier: "1:\(index)"),
+                         title: "Project \(index)", subtitle: "https://example.org/project/\(index)", actions: [.switchTo])
+        }
+        let shortcut = SearchResult(source: .shortcut, target: TargetRef(kind: "shortcut", identifier: "Focus"),
+                                    title: "Focus", actions: [.runShortcut(name: "Focus")])
+        let browser = LauncherModel(app: app, searchProviders: [
+            files, bookmarks, CategoryFixture(source: .chromeTab, rows: tabs),
+            CategoryFixture(source: .shortcut, rows: [shortcut]),
+            AppsProvider(roots: [], extraApps: [URL(filePath: "/System/Library/CoreServices/Finder.app")])
+        ], chromeBookmarkAccessAllowed: true)
+        let secondary = NSHostingView(rootView: LauncherView(model: browser, presentation: presentation)
+            .background(Color(nsColor: .windowBackgroundColor)))
+        panel.contentView = secondary
+        func settle() async throws {
+            for _ in 0..<150 where browser.isSearching { try await Task.sleep(for: .milliseconds(20)) }
+            try require(!browser.isSearching)
+        }
+        for (prefix, count) in [("file", 3), ("app", 1), ("sc", 1), ("bm", 2), ("st", 45)] {
+            browser.reset()
+            browser.inputText = prefix + " "
+            try await settle()
+            try require(browser.results.count == count && browser.emptySearchTitle == nil && browser.selection == 0)
+            try require(browser.usesSplitResultLayout == (prefix == "file"))
+            if prefix == "bm" { try require(browser.results.first?.title == "GitHub Docs") }
+            if prefix == "file" {
+                try require(browser.selectedSplitResult?.primaryAction == .open)
+                browser.move(1)
+                try require(browser.selectedSplitResult == browser.results[1])
+            }
+            try await snapshot(secondary, "browse-" + prefix, expanded: false)
+            browser.inputText = "not-a-match-xyz"
+            try await settle()
+            try require(browser.results.isEmpty && browser.emptySearchTitle == L10n.text("无匹配结果"))
+            browser.inputText = ""
+            try await settle()
+            try require(browser.results.count == count && browser.selection == 0)
+        }
+        browser.inputText = ""
+        browser.navigateBack()
+        try await Task.sleep(for: .milliseconds(100))
+        try require(!browser.hasScope && !browser.results.contains { $0.source == .chromeTab })
+        app.preferences.quicklinks = [Quicklink(name: "Docs", template: "https://example.org/docs", keyword: "docs")]
+        browser.inputText = "ql "
+        try require(!browser.usesSplitResultLayout && browser.results.first?.title == "Docs")
+        try await snapshot(secondary, "browse-ql", expanded: false)
+        browser.reset()
 
         let clipboard = ClipboardController(app: app)
         let history = NSHostingView(rootView: ClipboardHistoryView(controller: clipboard))

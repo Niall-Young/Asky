@@ -182,6 +182,7 @@ public final class AppsProvider: SearchProvider {
 
     public func search(_ query: String, limit: Int) async -> [SearchResult] {
         guard limit > 0 else { return [] }
+        if query.isEmpty { return await defaultResults(limit: limit) }
         let preparedIndex = loadPreparedIndex()
         return rankSearchResults(query, limit: limit, in: preparedIndex)
     }
@@ -476,6 +477,13 @@ public final class SpotlightProvider: SearchProvider {
 
     public func search(_ query: String, limit: Int,
                        onPreview: @escaping @Sendable ([SearchResult]) async -> Void) async -> [SearchResult] {
+        if query.isEmpty {
+            let (scopes, excluded) = settings()
+            return await localIndex.recentFiles(
+                scopes: scopes, excluded: excluded, allowProtectedFolders: hasFullDiskAccess(),
+                limit: limit, timeout: timeout, type: type
+            )
+        }
         let cached = localIndex.searchCached(query, limit: limit, type: type, requireRootThreshold: false)
         if let cached, (isAuthoritativeCache || cached.count >= limit) {
             return cached

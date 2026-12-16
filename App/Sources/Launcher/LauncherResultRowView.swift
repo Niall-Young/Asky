@@ -138,6 +138,9 @@ struct ResultRow: View {
     var applicationIconPath: String?
     var quicklink: Quicklink? = nil
     var windowRoomIconSymbol: String? = nil
+    enum Category { case standard, browser, command }
+    var category = Category.standard
+    var alias: String?
     var compact = false
     var hovered = false
     @State private var loaded: Loaded?
@@ -156,6 +159,7 @@ struct ResultRow: View {
     }
 
     private var artworkRequest: LauncherArtworkRequest? {
+        if category == .browser { return nil }
         if result.target.kind.hasPrefix("plugin-") || result.target.kind == "search-command" || result.target.kind == "window-command" || result.target.kind == "window-room" || result.target.kind == "window-room-capture" || ["snippet", "snippet-create"].contains(result.target.kind) || result.target.kind == "quick-action" || result.target.kind == "system-action" || result.target.kind == "application-menu-permission" || QuitAskyCommand.isResult(result) { return nil }
         if let quicklink {
             if let appPath = quicklink.normalizedApplicationPath {
@@ -201,7 +205,9 @@ struct ResultRow: View {
     var body: some View {
         HStack(spacing: LauncherLayout.iconSpacing) {
             icon.resultRowIcon(isLogo: (result.source != .file || result.target.kind == LauncherModel.fileSearchKind) && result.source != .currency)
-            if compact {
+            if category == .browser {
+                browserTitle
+            } else if compact {
                 Text(primaryTitle)
                     .font(.system(size: 14))
                     .lineLimit(1)
@@ -235,12 +241,16 @@ struct ResultRow: View {
                         LauncherActionKeyCap(value: shortcutBadge)
                             .fixedSize()
                     }
-                    CappedWidthLayout(maxWidth: 160) {
-                        Text(typeLabel)
-                            .font(.system(size: 12))
-                            .foregroundStyle(ThemeColor.kTextSubtlest)
-                            .lineLimit(1)
-                            .truncationMode(.tail)
+                    if category == .command {
+                        if let alias, !alias.isEmpty { LauncherKeyCapTag(text: alias) }
+                    } else {
+                        CappedWidthLayout(maxWidth: 160) {
+                            Text(typeLabel)
+                                .font(.system(size: 12))
+                                .foregroundStyle(ThemeColor.kTextSubtlest)
+                                .lineLimit(1)
+                                .truncationMode(.tail)
+                        }
                     }
                 }
                 .layoutPriority(2)
@@ -257,6 +267,50 @@ struct ResultRow: View {
             let value = await ToolService.loadLauncherPresentation(for: request)
             guard !Task.isCancelled, let value else { return }
             loaded = Loaded(request: request, presentation: value)
+        }
+    }
+
+    private var browserTitle: some View {
+        let address = result.subtitle
+        let host = URL(string: address)?.host
+        let detail = result.source == .chromeTab ? host ?? address : address
+        return HStack(alignment: .firstTextBaseline, spacing: 12) {
+            Text(result.title)
+                .font(.system(size: 14))
+                .foregroundStyle(ThemeColor.kText)
+                .lineLimit(1)
+                .truncationMode(.middle)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            if !detail.isEmpty, result.title != address, result.title != detail {
+                CappedWidthLayout(maxWidth: 300) {
+                    Text(detail)
+                        .font(.system(size: 12))
+                        .foregroundStyle(ThemeColor.kTextSubtle)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                }
+                .layoutPriority(1)
+            }
+        }
+        .help(address)
+    }
+
+    // Keep browsing local. Reuse bundled brands or an already cached site icon.
+    private static let siteKeywords = Dictionary(uniqueKeysWithValues: KeywordCommand.builtIn.compactMap { command -> (String, String)? in
+        guard let host = command.url(for: "")?.host else { return nil }
+        return (host.hasPrefix("www.") ? String(host.dropFirst(4)) : host, command.keyword)
+    })
+
+    @ViewBuilder private var browserIcon: some View {
+        let url = URL(string: result.subtitle)
+        let host = url?.host?.lowercased() ?? ""
+        if let key = Self.siteKeywords[host.hasPrefix("www.") ? String(host.dropFirst(4)) : host] {
+            CommandIcon(keyword: key)
+        } else if let url, let data = ChatLinkService.shared.cachedPreview(for: url)?.favicon,
+                  let image = NSImage(data: data) {
+            Image(nsImage: image).resizable().scaledToFit().frame(width: 20, height: 20)
+        } else {
+            LauncherFunctionIcon(kind: result.source == .bookmark ? .bookmark : .tabs)
         }
     }
 
@@ -319,7 +373,11 @@ struct ResultRow: View {
     }
 
     @ViewBuilder private var icon: some View {
-        if result.target.kind == "quick-action" {
+        if category == .browser {
+            browserIcon
+        } else if result.target.kind == "calculator-history" {
+            LauncherFunctionIcon(kind: .calculatorHistory)
+        } else if result.target.kind == "quick-action" {
             LauncherFunctionIcon(kind: .quickAction(QuickAction.Preset(rawValue: result.target.identifier)))
         } else if result.target.kind.hasPrefix("plugin-") {
             LauncherFunctionIcon(kind: .plugin)
@@ -374,7 +432,7 @@ struct ResultRow: View {
         case .link:
             LauncherFunctionIcon(kind: .link)
         case .calculator:
-            LauncherFunctionIcon(kind: result.target.kind == "calculator-history" ? .calculatorHistory : .calculator)
+            LauncherFunctionIcon(kind: .calculator)
         case .conversion:
             LauncherFunctionIcon(kind: .conversion)
         case .askAI:

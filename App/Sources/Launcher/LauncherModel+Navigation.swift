@@ -471,15 +471,15 @@ extension LauncherModel {
         let revision = inputRevision
         direct = []
         let hasText = !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-        if searchingTabs, hasText, searchProviders == nil, scopedCoordinator != nil,
-           let warmTabs = chrome.searchCached(text, limit: filter.providerLimit) {
+        if searchingTabs, searchProviders == nil, scopedCoordinator != nil,
+           let warmTabs = chrome.searchCached(hasText ? text : "", limit: LauncherFilter.categoryLimit) {
             batches = [SearchBatch(queryID: QueryID(0), provider: .chromeTab, results: warmTabs)]
             remainingSearchProviders = 0
             isSearching = false
             publish()
             return
         }
-        isSearching = hasText && scopedCoordinator != nil
+        isSearching = scopedCoordinator != nil
         remainingSearchProviders = isSearching ? 1 : 0
         // Bookmarks and cache-missed tabs resolve asynchronously. Publish the empty state
         // right away so the previous query's rows cannot be read as the new query's answer,
@@ -488,10 +488,10 @@ extension LauncherModel {
         publish()
         guard isSearching, let coordinator = scopedCoordinator else { return }
         searchTask = Task { [weak self] in
-            do { try await Task.sleep(for: .milliseconds(60)) }
+            do { if hasText { try await Task.sleep(for: .milliseconds(60)) } }
             catch { return }
             guard let self, !Task.isCancelled, revision == self.inputRevision else { return }
-            coordinator.query(text) { [weak self] batch in
+            coordinator.query(text, allowEmpty: true) { [weak self] batch in
                 // A batch that arrives after the query moved on belongs to a superseded
                 // search and must never replace the newer query's rows.
                 guard let self, revision == self.inputRevision,

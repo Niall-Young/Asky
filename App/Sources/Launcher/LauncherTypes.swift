@@ -24,7 +24,7 @@ final class ShortcutsProvider: SearchProvider, @unchecked Sendable {
     /// Pure in-memory search when shortcuts are already cached and within TTL; never spawns `shortcuts`.
     func searchCached(_ query: String, limit: Int) -> [SearchResult]? {
         let normalizedQuery = FuzzyMatch.normalize(query)
-        guard !normalizedQuery.isEmpty, limit > 0 else { return [] }
+        guard limit > 0 else { return [] }
         let cached = lock.withLock { () -> [(name: String, prepared: FuzzyMatch.PreparedCandidate)]? in
             guard let entries, let loadedAt, loadedAt.duration(to: .now) < Self.ttl else { return nil }
             return entries
@@ -35,7 +35,7 @@ final class ShortcutsProvider: SearchProvider, @unchecked Sendable {
 
     func search(_ query: String, limit: Int) async -> [SearchResult] {
         let normalizedQuery = FuzzyMatch.normalize(query)
-        guard !normalizedQuery.isEmpty, limit > 0 else { return [] }
+        guard limit > 0 else { return [] }
         var all = lock.withLock { () -> [(name: String, prepared: FuzzyMatch.PreparedCandidate)]? in
             guard let entries, let loadedAt, loadedAt.duration(to: .now) < Self.ttl else { return nil }
             return entries
@@ -56,7 +56,7 @@ final class ShortcutsProvider: SearchProvider, @unchecked Sendable {
                       query: String, normalizedQuery: String, limit: Int) -> [SearchResult] {
         let pinyinQuery = PinyinMatcher.normalizeQuery(query)
         return entries.compactMap { entry -> SearchResult? in
-            guard let s = FuzzyMatch.score(normalizedQuery: normalizedQuery, pinyinQuery: pinyinQuery, in: entry.prepared) else { return nil }
+            guard let s = normalizedQuery.isEmpty ? 1.0 : FuzzyMatch.score(normalizedQuery: normalizedQuery, pinyinQuery: pinyinQuery, in: entry.prepared) else { return nil }
             return SearchResult(source: .shortcut, target: TargetRef(kind: "shortcut", identifier: entry.name), title: entry.name,
                                 subtitle: L10n.text("快捷指令"), actions: [.runShortcut(name: entry.name)], score: s * 0.9)
         }.sorted { $0.score > $1.score }.prefix(limit).map { $0 }
@@ -86,8 +86,9 @@ enum LauncherFilter: String, CaseIterable, Identifiable {
     }
     var id: String { rawValue }
     /// All sources stay compact; choosing a category requests a larger searchable list.
-    var providerLimit: Int { self == .all ? 8 : 200 }
-    var displayLimit: Int { self == .all ? 40 : 200 }
+    static let categoryLimit = 200
+    var providerLimit: Int { self == .all ? 8 : Self.categoryLimit }
+    var displayLimit: Int { self == .all ? 40 : Self.categoryLimit }
     var title: String {
         switch self {
         case .windows: "窗口"

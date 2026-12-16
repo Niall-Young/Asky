@@ -4,6 +4,20 @@ import Foundation
 import Router
 import ToolService
 
+extension CalculatorHistoryRecord {
+    private static let currencyCodes = Set(CurrencyPresentation.allCodes)
+
+    // Use the saved equation, including its original currency pair, even if the
+    // preferred target has changed since the calculation was made.
+    var launcherCategory: LauncherFilter {
+        guard let equation else { return .calculator }
+        let parts = equation.split(separator: " ")
+        if parts.count == 5, parts[2] == "=", Self.currencyCodes.contains(String(parts[1])),
+           Self.currencyCodes.contains(String(parts[4])) { return .currency }
+        return .conversion
+    }
+}
+
 extension LauncherModel {
     /// Calculator, unit, currency and timezone results share the same answer actions.
     struct CalculationAnswer: Equatable {
@@ -122,8 +136,14 @@ extension LauncherModel {
         batches = []
         isSearching = false
         remainingSearchProviders = 0
-        direct = ToolService.calculatorHistory(in: app.store, query: inputText).map { record in
-            SearchResult(source: .calculator,
+        let source: SearchSource = switch filter {
+        case .conversion: .conversion
+        case .currency: .currency
+        default: .calculator
+        }
+        direct = ToolService.calculatorHistory(in: app.store, query: inputText).compactMap { record in
+            guard filter == .calculatorHistory || record.launcherCategory == filter else { return nil }
+            return SearchResult(source: source,
                          target: TargetRef(kind: "calculator-history", identifier: record.id),
                          title: record.equation ?? "\(record.expression) = \(record.result)",
                          actions: [.copy(record.result)], score: 100)

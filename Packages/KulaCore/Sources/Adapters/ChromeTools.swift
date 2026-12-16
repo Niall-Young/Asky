@@ -28,7 +28,7 @@ public final class ChromeTabsProvider: SearchProvider, @unchecked Sendable {
     /// Pure in-memory tab search when a snapshot is already warm; returns `nil` if not yet fetched.
     public func searchCached(_ query: String, limit: Int) -> [SearchResult]? {
         let q = query.trimmingCharacters(in: .whitespaces).lowercased()
-        guard !q.isEmpty, limit > 0 else { return [] }
+        guard limit > 0 else { return [] }
         guard bridge.isRunning else { return [] }
         let (tabs, loaded, stale) = cache.lock.withLock {
             (cache.tabs, cache.at != .distantPast, Date().timeIntervalSince(cache.at) > maxAge)
@@ -40,7 +40,7 @@ public final class ChromeTabsProvider: SearchProvider, @unchecked Sendable {
 
     public func search(_ query: String, limit: Int) async -> [SearchResult] {
         let q = query.trimmingCharacters(in: .whitespaces).lowercased()
-        guard !q.isEmpty, bridge.isRunning else { return [] }
+        guard limit > 0, bridge.isRunning else { return [] }
         let (snapshot, stale) = cache.lock.withLock { (cache.tabs, Date().timeIntervalSince(cache.at) > maxAge) }
         var tabs = snapshot
         if stale {
@@ -55,6 +55,12 @@ public final class ChromeTabsProvider: SearchProvider, @unchecked Sendable {
     }
 
     private func rankTabs(_ tabs: [ChromeBridge.Tab], query q: String, limit: Int) -> [SearchResult] {
+        if q.isEmpty {
+            return tabs.prefix(limit).map { tab in
+                SearchResult(source: .chromeTab, target: tab.ref, title: tab.title.isEmpty ? tab.url : tab.title,
+                             subtitle: tab.url, actions: [.switchTo, .copy(tab.url)], score: 1)
+            }
+        }
         let pinyinQuery = PinyinMatcher.normalizeQuery(q)
         return tabs.compactMap { t -> SearchResult? in
             let title = t.title.lowercased(), url = t.url.lowercased()

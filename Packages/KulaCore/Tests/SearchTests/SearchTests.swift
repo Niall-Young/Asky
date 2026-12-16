@@ -337,6 +337,7 @@ final class BatchSink {
 
         let cached = provider.cachedDefaultResults(limit: 3)
         #expect(cached?.map(\.title) == ["Gamma", "Beta", "Alpha"])
+        #expect(await provider.search("", limit: 2).map(\.title) == ["Gamma", "Beta"])
         let refreshed = await provider.defaultResults(limit: 3)
         #expect(refreshed.map(\.title) == ["Gamma", "Beta", "Alpha"])
     }

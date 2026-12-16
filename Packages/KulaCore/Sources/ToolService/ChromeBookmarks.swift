@@ -5,6 +5,7 @@ import os
 public struct ChromeBookmark: Sendable, Hashable {
     public let title: String
     public let url: URL
+    public let addedAt: Date?
 }
 
 /// Local Chrome bookmark files only. Never reads history or starts the browser.
@@ -153,7 +154,7 @@ public enum ChromeBookmarkService {
               let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let roots = object["roots"] as? [String: Any] else { return [] }
         var result: [ChromeBookmark] = []
-        var pending = Array(roots.values)
+        var pending = roots.keys.sorted().reversed().compactMap { roots[$0] }
         var visited = 0
         while let value = pending.popLast(), visited < 40_000, result.count < 20_000 {
             guard !Task.isCancelled else { return [] }
@@ -162,9 +163,16 @@ public enum ChromeBookmarkService {
             if node["type"] as? String == "url", let raw = node["url"] as? String,
                let url = LauncherWebURL.parse(raw) {
                 let name = node["name"] as? String ?? ""
-                result.append(ChromeBookmark(title: name.isEmpty ? url.absoluteString : name, url: url))
+                // Chrome stores microseconds since 1601, with zero indicating an unknown date.
+                let addedAt = (node["date_added"] as? String).flatMap(Int64.init).flatMap { micros -> Date? in
+                    guard micros > 0 else { return nil }
+                    return Date(timeIntervalSince1970: Double(micros) / 1_000_000 - 11_644_473_600)
+                }
+                result.append(ChromeBookmark(title: name.isEmpty ? url.absoluteString : name, url: url, addedAt: addedAt))
             }
-            if let children = node["children"] as? [Any] { pending.append(contentsOf: children.prefix(40_000 - visited)) }
+            if let children = node["children"] as? [Any] {
+                pending.append(contentsOf: children.prefix(40_000 - visited).reversed())
+            }
         }
         return result
     }

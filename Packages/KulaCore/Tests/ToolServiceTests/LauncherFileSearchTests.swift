@@ -60,6 +60,34 @@ import Testing
         #expect(await task.value.isEmpty)
     }
 
+    @Test func recentItemsRespectScopeExclusionsTypeAndLiveChanges() async throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let files = root.appending(path: "Files")
+        try FileManager.default.createDirectory(at: files.appending(path: "build"), withIntermediateDirectories: true)
+        for (offset, name) in ["old.pdf", "new.pdf", "note.txt", ".secret.pdf", "build/skip.pdf"].enumerated() {
+            let file = files.appending(path: name)
+            try Data().write(to: file)
+            let date = Date(timeIntervalSince1970: 1_700_000_000 + Double(offset))
+            try FileManager.default.setAttributes([.modificationDate: date], ofItemAtPath: file.path)
+        }
+        let index = LocalFileIndex(cacheDirectory: root.appending(path: "Cache"))
+        let policy = LocalFileCrawlPolicy(scopes: [files], excluded: ["build"], allowProtectedFolders: true)
+        index.configure(scopes: [files], excluded: ["build"], allowProtectedFolders: true)
+        for _ in 0..<100 where !index.hasReadySnapshot { try await Task.sleep(for: .milliseconds(25)) }
+        let all = index.recentlyModified(policy: policy, limit: 10, type: .all)
+        #expect(all.map(\.title) == ["note.txt", "new.pdf", "old.pdf"])
+        #expect(index.recentlyModified(policy: policy, limit: 1, type: .pdf).map(\.title) == ["new.pdf"])
+        #expect(index.recentlyModified(policy: policy, limit: 10, type: .folder).isEmpty)
+        #expect(index.searchCached("", limit: 5, requireRootThreshold: true) == [])
+        let restricted = LocalFileCrawlPolicy(scopes: [files], excluded: ["build", "note.txt"], allowProtectedFolders: true)
+        #expect(index.recentlyModified(policy: restricted, limit: 10, type: .all).isEmpty)
+        try FileManager.default.removeItem(at: files.appending(path: "new.pdf"))
+        try Data().write(to: files.appending(path: "latest.pdf"))
+        index.syncDirectories([files.path])
+        #expect(index.recentlyModified(policy: policy, limit: 3, type: .pdf).map(\.title) == ["latest.pdf", "old.pdf"])
+    }
+
     @Test func localFileIndexBuildsMmapSnapshotAndDiscoversLiveAdditionsRenamesAndDeletions() async throws {
         let workspace = FileManager.default.temporaryDirectory.appending(path: "asky-local-index-\(UUID().uuidString)")
         let scopeDir = workspace.appending(path: "Scope", directoryHint: .isDirectory)

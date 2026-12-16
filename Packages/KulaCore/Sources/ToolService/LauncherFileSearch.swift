@@ -167,6 +167,7 @@ final class LauncherFileMetadataSearch: @unchecked Sendable {
     enum MatchMode: Sendable {
         case prefix
         case contains
+        case recentlyUsed
     }
 
     private let finishBox = OSAllocatedUnfairLock<(@Sendable (Bool) -> Void)?>(initialState: nil)
@@ -222,7 +223,11 @@ final class LauncherFileMetadataSearch: @unchecked Sendable {
             state.query.operationQueue = queue
             state.query.searchScopes = scopes
             let name: NSPredicate
+            let dateKey = matchMode == .recentlyUsed ? NSMetadataItemLastUsedDateKey : NSMetadataItemFSContentChangeDateKey
             switch matchMode {
+            case .recentlyUsed:
+                name = NSPredicate(format: "%K >= %@", dateKey, Date(timeIntervalSinceNow: -90 * 86400) as NSDate)
+                state.query.sortDescriptors = [NSSortDescriptor(key: dateKey, ascending: false)]
             case .prefix:
                 name = NSPredicate(format: "%K BEGINSWITH[cd] %@", NSMetadataItemFSNameKey, text)
             case .contains:
@@ -251,7 +256,7 @@ final class LauncherFileMetadataSearch: @unchecked Sendable {
                             guard let item = state.query.result(at: i) as? NSMetadataItem,
                                   let path = item.value(forAttribute: NSMetadataItemPathKey) as? String,
                                   !Self.isHiddenOrLibraryPath(path) else { continue }
-                            let date = (item.value(forAttribute: NSMetadataItemFSContentChangeDateKey) as? Date)?.timeIntervalSinceReferenceDate ?? -.infinity
+                            let date = (item.value(forAttribute: dateKey) as? Date)?.timeIntervalSinceReferenceDate ?? -.infinity
                             candidates.append((path, date, i))
                         }
                         candidates.sort { lhs, rhs in

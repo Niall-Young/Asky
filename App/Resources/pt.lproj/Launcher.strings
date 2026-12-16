@@ -145,3 +145,11 @@
 "域名" = "Domínio";
 "别名" = "Alias";
 "在 %@ 中搜索" = "Buscar em %@";
+
+"最近项目" = "Itens recentes";
+"暂无最近项目" = "Nenhum item recente";
+"暂无打开的标签页" = "Nenhuma aba aberta";
+"暂无书签" = "Nenhum favorito";
+"暂无可用应用" = "Nenhum app disponível";
+"暂无快速链接" = "Nenhum link rápido";
+"暂无记录" = "Nenhum histórico";
