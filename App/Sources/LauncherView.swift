@@ -56,9 +56,8 @@ struct LauncherView: View {
     }
 
     private var activeShellHeight: CGFloat {
-        if model.snippetForm != nil { return maxShellHeight }
-        if presentation.isClipboard { return presentation.clipboardShellHeight }
-        return presentation.hasExpanded ? maxShellHeight : inputHeight
+        let expanded = model.snippetForm != nil || presentation.isClipboard || presentation.hasExpanded
+        return expanded ? maxShellHeight : inputHeight
     }
 
     var body: some View {

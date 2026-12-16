@@ -137,7 +137,13 @@ enum LauncherLayout {
     static let answerCardHeight: CGFloat = 124
     static let rowHeight: CGFloat = 38
     static let rowIconSize: CGFloat = 24
-    static let expandedHeight: CGFloat = 440
+    static let expandedHeight: CGFloat = 480
+
+    static func expandedHeight(forVisibleHeight height: CGFloat) -> CGFloat {
+        let available = floor(height * (1 - topInsetFraction) - bottomClearance)
+        return min(expandedHeight, max(inputHeight, available))
+    }
+
     static let sectionHeaderHeight: CGFloat = 30
     static let rowSpacing: CGFloat = 0
     static let listHorizontalPadding = GlassWindowLayout.edgeInset
@@ -160,7 +166,6 @@ final class LauncherPresentationState {
     var isPresented = false
     var sessionID = UUID()
     var maxShellHeight = LauncherLayout.expandedHeight
-    var clipboardShellHeight = ClipboardController.windowHeight
     var isClipboard = false
     var hasExpanded = false
     var statusHeight: CGFloat = 0

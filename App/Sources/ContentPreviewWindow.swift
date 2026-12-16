@@ -163,12 +163,7 @@ final class ContentPreviewWindow: NSWindowController, NSWindowDelegate {
         panel.title = label
         panel.level = owner.level
         if let screen = owner.screen {
-            let area = screen.visibleFrame.insetBy(dx: 16, dy: 16)
-            var frame = panel.frame
-            frame.size.width = min(frame.width, area.width)
-            frame.size.height = min(frame.height, area.height)
-            frame.origin = NSPoint(x: area.midX - frame.width / 2, y: area.midY - frame.height / 2)
-            panel.setFrame(frame.integral, display: false)
+            panel.setFrame(Self.quickPreviewFrame(in: screen.visibleFrame, width: panel.frame.width), display: false)
         }
         install(PreviewFileView(file: file, label: label, zoomState: zoomState, chromeState: chromeState), title: label, in: panel)
         owner.addChildWindow(panel, ordered: .above)
@@ -359,8 +354,16 @@ final class ContentPreviewWindow: NSWindowController, NSWindowDelegate {
         return window
     }
 
+    static func quickPreviewFrame(in visibleFrame: NSRect, width: CGFloat) -> NSRect {
+        let width = min(width, visibleFrame.width - 32)
+        let height = LauncherLayout.expandedHeight(forVisibleHeight: visibleFrame.height)
+        return NSRect(x: (visibleFrame.midX - width / 2).rounded(), y: (visibleFrame.midY - height / 2).rounded(),
+                      width: width, height: height)
+    }
+
     private func makePanel() -> PreviewPanel {
-        let panel = PreviewPanel(contentRect: Self.frame, styleMask: Self.style.union(.nonactivatingPanel),
+        let frame = NSRect(x: 0, y: 0, width: LauncherLayout.toolbarWidth, height: LauncherLayout.expandedHeight)
+        let panel = PreviewPanel(contentRect: frame, styleMask: Self.style.union(.nonactivatingPanel),
                                  backing: .buffered, defer: false)
         panel.hidesOnDeactivate = false
         panel.collectionBehavior = [.fullScreenAuxiliary]

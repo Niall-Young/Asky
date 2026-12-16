@@ -2633,13 +2633,20 @@ enum LauncherWindowRegression {
         let clipboard = ClipboardController(app: app, pasteTargetProvider: { .unavailable })
         let presentation = LauncherPresentationState()
         presentation.isPresented = true
-        presentation.maxShellHeight = LauncherLayout.expandedHeight
-        presentation.clipboardShellHeight = ClipboardController.windowHeight
+        try require(presentation.maxShellHeight == 480, "Launcher should expand to 480 pt")
+        let shortScreen = NSRect(x: 0, y: 0, width: 1024, height: 500)
+        let limitedHeight = LauncherLayout.expandedHeight(forVisibleHeight: shortScreen.height)
+        try require(limitedHeight == 411, "the expanded shell must leave space below the top anchor")
+        for screen in [NSRect(x: 0, y: 0, width: 1440, height: 901), shortScreen] {
+            let preview = ContentPreviewWindow.quickPreviewFrame(in: screen, width: LauncherLayout.toolbarWidth)
+            try require(preview.height == LauncherLayout.expandedHeight(forVisibleHeight: screen.height),
+                        "centering Quick Preview must preserve the expanded Launcher height")
+        }
 
         var hostVisible = true
         var leftToSearchCount = 0
         var hiddenCount = 0
-        let dummyHostWindow = NSPanel(contentRect: NSRect(x: 0, y: 0, width: LauncherLayout.toolbarWidth, height: ClipboardController.windowHeight),
+        let dummyHostWindow = NSPanel(contentRect: NSRect(x: 0, y: 0, width: LauncherLayout.toolbarWidth, height: LauncherLayout.expandedHeight),
                                       styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: true)
         clipboard.attachHost(window: dummyHostWindow, callbacks: .init(
             isVisible: { hostVisible },
@@ -2675,7 +2682,7 @@ enum LauncherWindowRegression {
             onHeightChange: { _, h in observedHeights.append(h) },
             onChromeChange: { _, c in observedChrome = c }
         ))
-        hostView.frame = NSRect(x: 0, y: 0, width: LauncherLayout.toolbarWidth, height: ClipboardController.windowHeight)
+        hostView.frame = NSRect(x: 0, y: 0, width: LauncherLayout.toolbarWidth, height: LauncherLayout.expandedHeight)
         hostView.layoutSubtreeIfNeeded()
 
         // Type in Search, then switch in-place to Clipboard via hotkey (openedDirectly = true).
@@ -2684,6 +2691,8 @@ enum LauncherWindowRegression {
         presentation.hasExpanded = true
         hostView.layoutSubtreeIfNeeded()
 
+        try require(observedHeights.last == LauncherLayout.expandedHeight, "Search must expand before switching")
+        observedHeights.removeAll()
         clipboard.startHostedSession(pasteTarget: .unavailable, query: nil, scope: .all, openedDirectly: true)
         presentation.isClipboard = true
         hostView.layoutSubtreeIfNeeded()
@@ -2692,8 +2701,18 @@ enum LauncherWindowRegression {
         }
         try require(clipboard.items.count == 2 && clipboard.isVisible,
                     "hosted clipboard session must load items inside the unified launcher shell")
-        try require(observedHeights.last == ClipboardController.windowHeight,
-                    "switching to clipboard must report clipboardShellHeight (560 pt)")
+        try require(observedHeights.allSatisfy { $0 == LauncherLayout.expandedHeight },
+                    "switching to Clipboard must not change the expanded height")
+
+        // Direct Clipboard entry also fills the shell when Search itself is compact.
+        presentation.hasExpanded = false
+        presentation.maxShellHeight = limitedHeight
+        hostView.layoutSubtreeIfNeeded()
+        try require(observedHeights.last == limitedHeight, "Clipboard must honor the same small-screen limit")
+        presentation.maxShellHeight = LauncherLayout.expandedHeight
+        hostView.layoutSubtreeIfNeeded()
+        try require(observedHeights.last == LauncherLayout.expandedHeight, "Clipboard must fill the expanded shell")
+        presentation.hasExpanded = true
 
         clipboard.status = "已复制"
         hostView.layoutSubtreeIfNeeded()

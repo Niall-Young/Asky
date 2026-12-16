@@ -128,9 +128,7 @@ final class LauncherController {
     private var resizeTask: Task<Void, Never>?
     private var hiding = false
     private var chrome = LauncherChrome()
-    private var availableShellHeight = LauncherLayout.expandedHeight
-    private var availableClipboardHeight = ClipboardController.windowHeight
-    private var canvasHeight: CGFloat { max(availableShellHeight, availableClipboardHeight) }
+    private var availableShellHeight: CGFloat { presentation.maxShellHeight }
     private var shellHeight = LauncherLayout.inputHeight
     private var targetShellHeight = LauncherLayout.inputHeight
     private var sessionPasteTarget: ClipboardPasteTarget = .unavailable
@@ -235,9 +233,6 @@ final class LauncherController {
             if editing {
                 self.snapHeight(to: self.availableShellHeight)
             } else {
-                if self.presentation.isClipboard {
-                    self.snapHeight(to: self.availableClipboardHeight)
-                }
                 DispatchQueue.main.async { [weak self] in
                     guard let self, self.panel.isKeyWindow, !self.panel.editingSnippet else { return }
                     self.focusActiveField(moveCaretToEnd: true)
@@ -436,7 +431,7 @@ final class LauncherController {
         presentation.isClipboard = true
         panel.showingClipboard = true
         panel.title = NSLocalizedString("剪贴板历史", comment: "")
-        snapHeight(to: availableClipboardHeight)
+        snapHeight(to: availableShellHeight)
         update(LauncherChrome(toast: clipboard.status))
         updateOutsideClickDismissal()
         focusActiveField(moveCaretToEnd: true)
@@ -479,12 +474,12 @@ final class LauncherController {
         resizeTask?.cancel()
         resizeTask = nil
         resultReveal.stop()
-        let clamped = min(canvasHeight, max(LauncherLayout.inputHeight, ceil(height)))
+        let clamped = min(availableShellHeight, max(LauncherLayout.inputHeight, ceil(height)))
         shellHeight = clamped
         targetShellHeight = clamped
         resultReveal.set(Double(clamped))
-        hosting?.frame = NSRect(x: 0, y: shellHeight - canvasHeight,
-                                width: LauncherLayout.toolbarWidth, height: canvasHeight)
+        hosting?.frame = NSRect(x: 0, y: shellHeight - availableShellHeight,
+                                width: LauncherLayout.toolbarWidth, height: availableShellHeight)
         layoutSurfaces()
     }
 
@@ -560,9 +555,7 @@ final class LauncherController {
 
         let screen = targetScreen ?? NSScreen.screens.first { $0.frame.contains(NSEvent.mouseLocation) } ?? NSScreen.main
         if let f = screen?.visibleFrame {
-            let maxOnScreen = max(LauncherLayout.inputHeight, floor(f.height * (1 - LauncherLayout.topInsetFraction) - LauncherLayout.bottomClearance))
-            availableShellHeight = min(LauncherLayout.expandedHeight, maxOnScreen)
-            availableClipboardHeight = min(ClipboardController.windowHeight, maxOnScreen)
+            presentation.maxShellHeight = LauncherLayout.expandedHeight(forVisibleHeight: f.height)
             // Anchor near the top of the pointer screen, leaving room for results below.
             // NSWindow rounds origins and sizes independently to whole points.
             // A fractional top anchor plus a fractional spring height can round
@@ -570,8 +563,7 @@ final class LauncherController {
             origin = NSPoint(x: (f.midX - LauncherLayout.toolbarWidth / 2).rounded(),
                              y: (f.maxY - f.height * LauncherLayout.topInsetFraction).rounded())
         } else {
-            availableShellHeight = LauncherLayout.expandedHeight
-            availableClipboardHeight = ClipboardController.windowHeight
+            presentation.maxShellHeight = LauncherLayout.expandedHeight
         }
 
         let startsInClipboard: Bool
@@ -613,15 +605,13 @@ final class LauncherController {
 
         // Every show is a fresh content session, but keeps the same glass and input.
         presentation.sessionID = UUID()
-        presentation.maxShellHeight = availableShellHeight
-        presentation.clipboardShellHeight = availableClipboardHeight
         presentation.isClipboard = startsInClipboard
         presentation.hasExpanded = startsExpanded
         presentation.statusHeight = 0
         presentation.isPresented = true
         panel.showingClipboard = startsInClipboard
         panel.title = startsInClipboard ? NSLocalizedString("剪贴板历史", comment: "") : ""
-        shellHeight = startsInClipboard ? availableClipboardHeight : (startsExpanded ? availableShellHeight : LauncherLayout.inputHeight)
+        shellHeight = (startsInClipboard || startsExpanded) ? availableShellHeight : LauncherLayout.inputHeight
         targetShellHeight = shellHeight
         resultReveal.set(Double(shellHeight))
         // Install first content at its final screen frame, not at the origin.
@@ -668,8 +658,8 @@ final class LauncherController {
             let size = NSSize(width: LauncherLayout.toolbarWidth, height: shellHeight)
             let container = NSView(frame: NSRect(origin: .zero, size: size))
             container.clipsToBounds = true
-            view.frame = NSRect(x: 0, y: size.height - canvasHeight,
-                                width: size.width, height: canvasHeight)
+            view.frame = NSRect(x: 0, y: size.height - availableShellHeight,
+                                width: size.width, height: availableShellHeight)
             view.autoresizingMask = [.width, .minYMargin]
             container.addSubview(view)
             panel.contentView = WindowSurface.glassContentView(container, cornerRadius: LauncherLayout.shellCornerRadius)
@@ -678,8 +668,8 @@ final class LauncherController {
         } else {
             WindowSurface.reconcile(panel)
             // Re-resolve the stable canvas when moving between differently sized screens.
-            hosting?.frame = NSRect(x: 0, y: shellHeight - canvasHeight,
-                                    width: LauncherLayout.toolbarWidth, height: canvasHeight)
+            hosting?.frame = NSRect(x: 0, y: shellHeight - availableShellHeight,
+                                    width: LauncherLayout.toolbarWidth, height: availableShellHeight)
         }
         // Cold SwiftUI/glass construction can leave the first backing-store
         // update pending. Finish layout, including AppKit's frame view, while
@@ -783,8 +773,7 @@ final class LauncherController {
     }
 
     private func resize(to contentHeight: CGFloat) {
-        let maxHeight = presentation.isClipboard ? availableClipboardHeight : availableShellHeight
-        let height = min(maxHeight, max(LauncherLayout.inputHeight, ceil(contentHeight)))
+        let height = min(availableShellHeight, max(LauncherLayout.inputHeight, ceil(contentHeight)))
         guard targetShellHeight != height else { return }
         targetShellHeight = height
         // AppKit's origin is at the bottom left; the input stays anchored while expanding down.

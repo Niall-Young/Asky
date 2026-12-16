@@ -428,7 +428,7 @@ enum ClipboardRegression {
                     let encoded = try JSONEncoder().encode(savedCards)
                     precondition(!String(decoding: encoded, as: UTF8.self).contains("clipboardLayout"))
                     precondition(legacy.appearance == "system")
-                    precondition(panel().frame.height == ClipboardController.windowHeight)
+                    precondition(panel().frame.height == LauncherLayout.expandedHeight)
                     // Layout callbacks run directly; isolate them from concurrent desktop input.
                     panel().makeFirstResponder(nil)
                     panel().resignKey()
@@ -439,7 +439,7 @@ enum ClipboardRegression {
                     let selectedID = controller.selectedItem!.id
                     controller.updateLayout()
                     try await Task.sleep(for: .milliseconds(400))
-                    precondition(controller.selectedItem?.id == selectedID && panel().frame.height == ClipboardController.windowHeight)
+                    precondition(controller.selectedItem?.id == selectedID && panel().frame.height == LauncherLayout.expandedHeight)
                     guard let glass = panel().contentView as? GlassSurfaceView else {
                         preconditionFailure("clipboard list must use the search shell's AppKit glass")
                     }
@@ -750,7 +750,7 @@ enum ClipboardRegression {
                     exit(0)
                 }
                 precondition(controller.items.count == 4)
-                precondition(panel().frame.height == ClipboardController.windowHeight && panel().hasShadow, "panel is exactly the shadowed glass shell")
+                precondition(panel().frame.height == LauncherLayout.expandedHeight && panel().hasShadow, "panel is exactly the shadowed glass shell")
                 precondition(controller.selection == 0, "first row is selected by default")
                 controller.moveSelection(1)
                 precondition(controller.selection == 1)
