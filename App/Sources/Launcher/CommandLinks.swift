@@ -28,6 +28,7 @@ extension LauncherModel {
         case "search-command": return .init(.command, id)
         case "snippet-create", "window-room-capture": return .init(.command, result.target.kind)
         case "tab-search": return .init(.command, "tabs", query: id)
+        case Self.fileSearchKind: return .init(.command, "files", query: id)
         case Self.bookmarkSearchKind: return .init(.command, "bookmark", query: id)
         case "plugin-command": return .init(.plugin, id)
         case "plugin-run", "plugin-result":

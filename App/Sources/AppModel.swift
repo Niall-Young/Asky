@@ -16,7 +16,12 @@ import Router
 struct AppSettings: Codable, Equatable, Sendable {
     var enabledSources: Set<DataSourceID> = [.calendar, .reminders, .notes, .contacts, .chrome, .shortcuts, .messages, .memory]
     var fileScopes: [String] = [FileManager.default.homeDirectoryForCurrentUser.path]
-    var excludedDirectories: [String] = ["Library", ".Trash", "node_modules", ".git"]
+    static let legacyDefaultExcludedDirectories = ["Library", ".Trash", "node_modules", ".git"]
+    static let defaultExcludedDirectories = [
+        "Library", ".Trash", "node_modules", ".git",
+        "build", "DerivedData", "dist", "target", "Pods"
+    ]
+    var excludedDirectories: [String] = Self.defaultExcludedDirectories
     var notesFolders: [NotesFolder] = []
     var chromeBookmarkFolderAccess: Data?
     var clipboardEnabled = true
@@ -347,6 +352,9 @@ final class AppModel {
             }
             if preferences.appearance != oldValue.appearance {
                 AppAppearance.apply(preferences.appearance)
+            }
+            if preferences.showFilesInRootSearch != oldValue.showFilesInRootSearch {
+                onSettingsChange?()
             }
         }
     }
@@ -704,7 +712,15 @@ final class AppModel {
         avatarLibrary = AgentAvatarLibrary(store: store)
         conversationHistory = ConversationHistoryService(store: store)
         let reader = SettingsReader(store: store)
-        settings = reader.load()
+        var loadedSettings = reader.load()
+        if store.setting("migration.excludedDirectories.v2") == nil {
+            if loadedSettings.excludedDirectories == AppSettings.legacyDefaultExcludedDirectories {
+                loadedSettings.excludedDirectories = AppSettings.defaultExcludedDirectories
+                store.setCodableSetting(AppSettings.key, loadedSettings)
+            }
+            store.setSetting("migration.excludedDirectories.v2", "1")
+        }
+        settings = loadedSettings
         let savedPreferences = store.codableSetting(SettingsPreferences.key, as: SettingsPreferences.self) ?? SettingsPreferences()
         preferences = savedPreferences
         SurfaceCompatibility.state.liquidGlassEnabled = savedPreferences.liquidGlass

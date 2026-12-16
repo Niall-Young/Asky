@@ -3,16 +3,56 @@ import Contracts
 import os
 
 extension ToolService {
-    /// Query only Spotlight metadata. Filter and rank the gathered snapshot before applying
-    /// the result limit, so recent cache files cannot crowd out an exact filename or folder.
-    public static func searchLauncherFiles(query: String, scopes: [URL], excluded: [String],
-                                           limit: Int = 8, timeout: Duration = .milliseconds(450)) async -> [SearchResult] {
+    /// Query only Spotlight metadata. Runs a fast filename-prefix query first (~15–20ms) so exact
+    /// and prefix matches render immediately without waiting on full-home substring scans.
+    public static func searchLauncherFiles(
+        query: String,
+        scopes: [URL],
+        excluded: [String],
+        limit: Int = 8,
+        timeout: Duration = .milliseconds(450),
+        onPreview: (@Sendable ([SearchResult]) async -> Void)? = nil
+    ) async -> [SearchResult] {
         let text = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard text.count >= 2, limit > 0, !scopes.isEmpty, !Task.isCancelled else { return [] }
-        let paths = await LauncherFileMetadataSearch().run(text: text, scopes: scopes, timeout: timeout)
+        let start = ContinuousClock.now
+        let prefixBudget = min(timeout, .milliseconds(150))
+        let prefixPaths = await LauncherFileMetadataSearch().run(
+            text: text,
+            scopes: scopes,
+            timeout: prefixBudget,
+            matchMode: .prefix
+        )
         guard !Task.isCancelled else { return [] }
+        let prefixResults = await Task.detached(priority: .userInitiated) {
+            LauncherFileRanking.results(paths: prefixPaths, query: text, excluded: excluded, limit: limit)
+        }.value
+        guard !Task.isCancelled else { return [] }
+        // Every prefix hit scores >= 0.9, outranking any non-prefix substring hit (<= 0.8).
+        if prefixResults.count >= limit {
+            return prefixResults
+        }
+        if !prefixResults.isEmpty {
+            await onPreview?(prefixResults)
+        }
+        let elapsed = start.duration(to: .now)
+        let remaining = timeout - elapsed
+        guard remaining > .milliseconds(15), !Task.isCancelled else {
+            return prefixResults
+        }
+        let containsPaths = await LauncherFileMetadataSearch().run(
+            text: text,
+            scopes: scopes,
+            timeout: remaining,
+            matchMode: .contains
+        )
+        guard !Task.isCancelled else { return [] }
+        if containsPaths.isEmpty {
+            return prefixResults
+        }
+        let combined = prefixPaths + containsPaths
         return await Task.detached(priority: .userInitiated) {
-            LauncherFileRanking.results(paths: paths, query: text, excluded: excluded, limit: limit)
+            LauncherFileRanking.results(paths: combined, query: text, excluded: excluded, limit: limit)
         }.value
     }
 }
@@ -89,23 +129,26 @@ struct LauncherFileExclusions {
     }
 }
 
-/// Runs NSMetadataQuery on a dedicated background OperationQueue so gathering and result extraction
-/// never stall @MainActor during typing.
+/// Runs each NSMetadataQuery on its own serial background OperationQueue so cancelled intermediate
+/// keystrokes never block newer queries and gathering never stalls @MainActor during typing.
 final class LauncherFileMetadataSearch: @unchecked Sendable {
-    private static let queryQueue: OperationQueue = {
-        let q = OperationQueue()
-        q.name = "com.asky.spotlight-search"
-        q.maxConcurrentOperationCount = 1
-        q.qualityOfService = .userInitiated
-        return q
-    }()
+    enum MatchMode: Sendable {
+        case prefix
+        case contains
+    }
 
     private let finishBox = OSAllocatedUnfairLock<(@Sendable (Bool) -> Void)?>(initialState: nil)
 
-    func run(text: String, scopes: [URL], timeout: Duration, limit: Int = 4000) async -> [String] {
+    func run(
+        text: String,
+        scopes: [URL],
+        timeout: Duration,
+        limit: Int = 4000,
+        matchMode: MatchMode = .contains
+    ) async -> [String] {
         guard !Task.isCancelled else { return [] }
         return await withTaskCancellationHandler {
-            await collect(text: text, scopes: scopes, timeout: timeout, limit: limit)
+            await collect(text: text, scopes: scopes, timeout: timeout, limit: limit, matchMode: matchMode)
         } onCancel: {
             self.finishBox.withLock { $0 }?(true)
         }
@@ -118,15 +161,38 @@ final class LauncherFileMetadataSearch: @unchecked Sendable {
         var deadline: Task<Void, Never>?
     }
 
-    private func collect(text: String, scopes: [URL], timeout: Duration, limit: Int) async -> [String] {
+    private static func isHiddenOrLibraryPath(_ path: String) -> Bool {
+        for segment in path.split(separator: "/") {
+            if segment.hasPrefix(".") || segment == "Library" {
+                return true
+            }
+        }
+        return false
+    }
+
+    private func collect(
+        text: String,
+        scopes: [URL],
+        timeout: Duration,
+        limit: Int,
+        matchMode: MatchMode
+    ) async -> [String] {
         guard !Task.isCancelled else { return [] }
         return await withCheckedContinuation { continuation in
-            let queue = Self.queryQueue
+            let queue = OperationQueue()
+            queue.name = "com.asky.spotlight-search"
+            queue.maxConcurrentOperationCount = 1
+            queue.qualityOfService = .userInitiated
+
             let state = QueryState()
             state.query.operationQueue = queue
             state.query.searchScopes = scopes
-            state.query.predicate = NSPredicate(format: "%K CONTAINS[cd] %@", NSMetadataItemFSNameKey, text)
-            state.query.sortDescriptors = [NSSortDescriptor(key: NSMetadataItemFSContentChangeDateKey, ascending: false)]
+            switch matchMode {
+            case .prefix:
+                state.query.predicate = NSPredicate(format: "%K BEGINSWITH[cd] %@", NSMetadataItemFSNameKey, text)
+            case .contains:
+                state.query.predicate = NSPredicate(format: "%K CONTAINS[cd] %@", NSMetadataItemFSNameKey, text)
+            }
 
             let finishOnQueue: @Sendable (Bool) -> Void = { cancelled in
                 queue.addOperation {
@@ -139,14 +205,23 @@ final class LauncherFileMetadataSearch: @unchecked Sendable {
                     state.query.disableUpdates()
                     var paths: [String] = []
                     if !cancelled {
-                        let count = min(limit, state.query.resultCount)
-                        paths.reserveCapacity(count)
-                        for i in 0..<count {
-                            if let item = state.query.result(at: i) as? NSMetadataItem,
-                               let path = item.value(forAttribute: NSMetadataItemPathKey) as? String {
-                                paths.append(path)
-                            }
+                        let total = state.query.resultCount
+                        let scanCap = min(total, max(limit * 3, 12_000))
+                        var candidates: [(path: String, timestamp: TimeInterval, order: Int)] = []
+                        candidates.reserveCapacity(min(limit, total))
+                        for i in 0..<scanCap {
+                            guard candidates.count < limit else { break }
+                            guard let item = state.query.result(at: i) as? NSMetadataItem,
+                                  let path = item.value(forAttribute: NSMetadataItemPathKey) as? String,
+                                  !Self.isHiddenOrLibraryPath(path) else { continue }
+                            let date = (item.value(forAttribute: NSMetadataItemFSContentChangeDateKey) as? Date)?.timeIntervalSinceReferenceDate ?? -.infinity
+                            candidates.append((path, date, i))
                         }
+                        candidates.sort { lhs, rhs in
+                            if lhs.timestamp != rhs.timestamp { return lhs.timestamp > rhs.timestamp }
+                            return lhs.order < rhs.order
+                        }
+                        paths = candidates.map(\.path)
                     }
                     state.query.stop()
                     if let obs = state.observer { NotificationCenter.default.removeObserver(obs) }

@@ -20,9 +20,11 @@ import Testing
 
     @Test func exclusionsRespectNamesAndPathBoundaries() {
         let paths = ["/Users/test/node_modules/orca.js", "/Users/test/.git/orca", "/Users/test/.hidden/orca",
+                     "/Users/test/orca/Asky/build/NSAppearanceNameDarkAqua-orca.png",
+                     "/Users/test/orca/DerivedData/orca-1/orca.png",
                      "/Users/test/private/orca", "/Users/test/private-copy/orca", "/Users/test/orca"]
         let rows = LauncherFileRanking.results(paths: paths, query: "orca",
-                                               excluded: ["node_modules", "/Users/test/private"], limit: 8)
+                                               excluded: ["node_modules", "build", "DerivedData", "/Users/test/private"], limit: 8)
         #expect(rows.map(\.target.identifier) == ["/Users/test/private-copy/orca", "/Users/test/orca"])
     }
 

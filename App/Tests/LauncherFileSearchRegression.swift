@@ -26,12 +26,49 @@ private enum LauncherFileSearchRegression {
                     application.deactivate()
                     model.query = expected.lastPathComponent
                     for _ in 0..<40 {
+                        if !model.isSearching,
+                           model.results.contains(where: { $0.target.kind == LauncherModel.fileSearchKind }) { break }
+                        try await Task.sleep(for: .milliseconds(50))
+                    }
+                    guard let entryIndex = model.results.firstIndex(where: { $0.target.kind == LauncherModel.fileSearchKind }) else {
+                        throw NSError(domain: "LiveFileSearch", code: 10,
+                                      userInfo: [NSLocalizedDescriptionKey: "Missing file-search entry in root search: \(model.results.map(\.title))"])
+                    }
+                    guard !model.results.contains(where: { $0.source == .file && $0.target.kind != LauncherModel.fileSearchKind }) else {
+                        throw NSError(domain: "LiveFileSearch", code: 11,
+                                      userInfo: [NSLocalizedDescriptionKey: "Root search must not inline files when showFilesInRootSearch is off"])
+                    }
+                    model.selection = entryIndex
+                    model.submit(.executeSelection)
+                    guard model.filter == .files, model.inputText == expected.lastPathComponent else {
+                        throw NSError(domain: "LiveFileSearch", code: 12,
+                                      userInfo: [NSLocalizedDescriptionKey: "Entering file search must preserve query: filter=\(model.filter) text=\(model.inputText)"])
+                    }
+                    for _ in 0..<40 {
+                        if model.results.contains(where: { $0.target.identifier == expected.path }) { break }
+                        try await Task.sleep(for: .milliseconds(50))
+                    }
+                    guard let scopedIndex = model.results.firstIndex(where: { $0.source == .file && $0.target.identifier == expected.path }) else {
+                        throw NSError(domain: "LiveFileSearch", code: 1,
+                                      userInfo: [NSLocalizedDescriptionKey: "Missing \(expected.path) in scoped file search: \(model.results.map(\.title))"])
+                    }
+                    model.selection = scopedIndex
+                    guard model.canEnterSelectedFolder else { throw NSError(domain: "LiveFileSearch", code: 2) }
+
+                    // Also verify inline root file search when opted in via preferences.
+                    app.preferences.showFilesInRootSearch = true
+                    model.setFilter(.all, query: expected.lastPathComponent)
+                    for _ in 0..<40 {
                         if model.results.contains(where: { $0.target.identifier == expected.path }) { break }
                         try await Task.sleep(for: .milliseconds(50))
                     }
                     guard let index = model.results.firstIndex(where: { $0.source == .file && $0.target.identifier == expected.path }) else {
-                        throw NSError(domain: "LiveFileSearch", code: 1,
-                                      userInfo: [NSLocalizedDescriptionKey: "Missing \(expected.path): \(model.results.map(\.title))"])
+                        throw NSError(domain: "LiveFileSearch", code: 13,
+                                      userInfo: [NSLocalizedDescriptionKey: "Missing \(expected.path) when showFilesInRootSearch is on: \(model.results.map(\.title))"])
+                    }
+                    guard !model.results.contains(where: { $0.target.kind == LauncherModel.fileSearchKind }) else {
+                        throw NSError(domain: "LiveFileSearch", code: 14,
+                                      userInfo: [NSLocalizedDescriptionKey: "file-search shortcut must hide when inline root file search is enabled"])
                     }
                     model.selection = index
                     guard model.canEnterSelectedFolder else { throw NSError(domain: "LiveFileSearch", code: 2) }

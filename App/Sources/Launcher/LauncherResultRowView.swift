@@ -172,7 +172,7 @@ struct ResultRow: View {
         }
         switch result.source {
         case .app: return .file(path: result.target.identifier)
-        case .file: return .file(path: result.target.identifier, includeType: true)
+        case .file: return result.target.kind == LauncherModel.fileSearchKind ? nil : .file(path: result.target.identifier, includeType: true)
         case .shortcut: return .application(bundleID: "com.apple.shortcuts")
         case .terminal: return .application(bundleID: terminalApplication.rawValue)
         case .bookmark, .keyword:
@@ -198,7 +198,7 @@ struct ResultRow: View {
 
     var body: some View {
         HStack(spacing: LauncherLayout.iconSpacing) {
-            icon.resultRowIcon(isLogo: result.source != .file && result.source != .currency)
+            icon.resultRowIcon(isLogo: (result.source != .file || result.target.kind == LauncherModel.fileSearchKind) && result.source != .currency)
             HStack(alignment: keyword == nil ? .firstTextBaseline : .center, spacing: 8) {
                 Text(isQuicklinkResult || isMenuPermissionResult || keyword == nil || ["snippet", "snippet-create"].contains(result.target.kind) ? result.title : result.title.components(separatedBy: "：").first ?? result.title)
                     .font(.system(size: 14)).lineLimit(1)
@@ -321,6 +321,8 @@ struct ResultRow: View {
             LauncherFunctionIcon(kind: .systemAction(action))
         } else if result.target.kind == "search-command" {
             LauncherFunctionIcon(kind: .searchCommand(result.target.identifier))
+        } else if result.target.kind == LauncherModel.fileSearchKind {
+            LauncherFunctionIcon(kind: .files)
         } else if result.target.kind == "application-menu-permission" {
             LauncherFunctionIcon(kind: .menuItems)
         } else if result.target.kind == "application-window", let applicationIconPath, !applicationIconPath.isEmpty {

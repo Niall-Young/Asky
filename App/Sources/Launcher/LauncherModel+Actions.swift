@@ -127,6 +127,9 @@ extension LauncherModel {
         if ["search-command", "keyword-match"].contains(result.target.kind) {
             return LauncherAction(title: result.title, icon: "magnifyingglass", shortcut: actionPreferences.shortcut(.execute).label, kind: .result(action))
         }
+        if result.target.kind == Self.fileSearchKind {
+            return LauncherAction(title: "搜索文件", icon: "folder", shortcut: actionPreferences.shortcut(.execute).label, kind: .result(action))
+        }
         if result.target.kind == "tab-search" {
             return LauncherAction(title: "搜索开启的标签页", icon: "globe", shortcut: actionPreferences.shortcut(.execute).label, kind: .result(action))
         }
@@ -145,7 +148,7 @@ extension LauncherModel {
     }
 
     var selectedPreviewFile: PreviewFile? {
-        guard let result = selectedActionResult, result.source == .file else { return nil }
+        guard let result = selectedActionResult, result.source == .file, result.target.kind != Self.fileSearchKind else { return nil }
         guard !canEnterSelectedFolder, let file = PreviewFile(url: URL(filePath: result.target.identifier)), file.isRegularFile else { return nil }
         return file
     }

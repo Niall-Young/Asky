@@ -13,6 +13,8 @@ struct SearchExtensionSettingsView: View {
             SettingsForm {
                 Section(NSLocalizedString("搜索指令", comment: "")) {
                     LauncherSearchCommandRow(app: app, commandID: "files")
+                    Toggle(NSLocalizedString("在主搜索中显示文件结果", comment: ""), isOn: $app.preferences.showFilesInRootSearch)
+                        .settingsHighlightTarget("search-root-files", router: app.settingsRouter)
                 }
 
                 Section(NSLocalizedString("搜索范围", comment: "")) {
@@ -143,6 +145,14 @@ struct SearchExtensionDescriptor: SettingsExtensionDescriptor {
     func searchItems(app: AppModel, hubBreadcrumb: String) -> [SettingsSearchItem] {
         let crumb = moduleBreadcrumb(hubBreadcrumb: hubBreadcrumb)
         return [
+            SettingsSearchItem(
+                id: "search-root-files",
+                title: L10n.text("在主搜索中显示文件结果"),
+                breadcrumb: crumb,
+                iconAsset: iconAsset,
+                keywords: ["主搜索", "文件文档", "文件结果", "root", "inline", "file"],
+                destination: .extensionModule(.search, highlightID: "search-root-files")
+            ),
             SettingsSearchItem(
                 id: "search-folders",
                 title: L10n.text("包含的文件夹"),

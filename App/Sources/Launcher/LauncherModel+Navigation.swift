@@ -167,7 +167,7 @@ extension LauncherModel {
     func enterSelectedFolder() -> Bool {
         guard !isActionsMenuPresented, results.indices.contains(selection) else { return false }
         let result = results[selection]
-        guard result.source == .file,
+        guard result.source == .file, result.target.kind != Self.fileSearchKind,
               let folder = ToolService.launcherFolder(at: result.target.identifier) else { return false }
         folderStack.append((folder, inputText))
         folderText = ""
@@ -176,7 +176,9 @@ extension LauncherModel {
     }
 
     var canEnterSelectedFolder: Bool {
-        guard results.indices.contains(selection), results[selection].source == .file else { return false }
+        guard results.indices.contains(selection),
+              results[selection].source == .file,
+              results[selection].target.kind != Self.fileSearchKind else { return false }
         return ToolService.launcherFolder(at: results[selection].target.identifier) != nil
     }
 

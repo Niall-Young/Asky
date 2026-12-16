@@ -42,6 +42,35 @@ final class BatchSink {
         #expect(sink.batches.isEmpty)
     }
 
+    @Test @MainActor func previewBatchesArriveBeforeFinalAndDropSuperseded() async throws {
+        struct ProgressiveStubProvider: SearchProvider {
+            let source: SearchSource = .file
+            func search(_ query: String, limit: Int) async -> [SearchResult] { [] }
+            func search(_ query: String, limit: Int,
+                        onPreview: @escaping @Sendable ([SearchResult]) async -> Void) async -> [SearchResult] {
+                await onPreview([SearchResult(source: .file, target: TargetRef(kind: "file", identifier: "/preview-\(query)"),
+                                              title: "preview-\(query)", actions: [.open], score: 0.9)])
+                try? await Task.sleep(for: .milliseconds(80))
+                if Task.isCancelled { return [] }
+                return [
+                    SearchResult(source: .file, target: TargetRef(kind: "file", identifier: "/preview-\(query)"),
+                                 title: "preview-\(query)", actions: [.open], score: 0.9),
+                    SearchResult(source: .file, target: TargetRef(kind: "file", identifier: "/final-\(query)"),
+                                 title: "final-\(query)", actions: [.open], score: 0.6),
+                ]
+            }
+        }
+        let coord = SearchCoordinator(providers: [ProgressiveStubProvider()])
+        let previews = BatchSink()
+        let finals = BatchSink()
+        _ = coord.query("or", onPreview: { previews.batches.append($0) }) { finals.batches.append($0) }
+        let current = coord.query("orca", onPreview: { previews.batches.append($0) }) { finals.batches.append($0) }
+        try await Task.sleep(for: .milliseconds(200))
+        #expect(previews.batches.allSatisfy { $0.queryID == current })
+        #expect(finals.batches.map(\.queryID) == [current])
+        #expect(finals.batches.first?.results.count == 2)
+    }
+
     @Test func fuzzyRanking() throws {
         let exact = try #require(FuzzyMatch.score("safari", in: "Safari"))
         let prefix = try #require(FuzzyMatch.score("saf", in: "Safari"))

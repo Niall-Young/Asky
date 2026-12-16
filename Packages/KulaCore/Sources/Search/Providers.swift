@@ -372,6 +372,14 @@ public final class SpotlightProvider: SearchProvider {
         return await ToolService.searchLauncherFiles(query: query, scopes: scopes,
                                                      excluded: excluded, limit: limit, timeout: timeout)
     }
+
+    public func search(_ query: String, limit: Int,
+                       onPreview: @escaping @Sendable ([SearchResult]) async -> Void) async -> [SearchResult] {
+        let (scopes, excluded) = settings()
+        return await ToolService.searchLauncherFiles(query: query, scopes: scopes,
+                                                     excluded: excluded, limit: limit,
+                                                     timeout: timeout, onPreview: onPreview)
+    }
 }
 
 /// Clipboard history search; read-only, bounded.

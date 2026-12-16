@@ -118,7 +118,7 @@ brew install --cask niall-young/asky/asky
 | 预览底栏 | 左侧「全屏」用 `⌃⌘F` 放大或还原窗口，右侧「更多」用 `⌘K` 打开。用上下键选择，回车执行，`Esc` 收起菜单。在「设置 › 快捷键 › 应用内快捷键 › 快速预览」修改快捷键 |
 | 预览中的更多操作 | `⌘S` 另存为，`⌘O` 用默认应用打开，`⇧⌘C` 复制全部文本，`⌥⌘U` 切换 HTML 源码和网页预览 |
 | 图片缩放 | 底栏中央显示当前倍率。点击「−」缩小（`⌘-`）或「+」放大（`⌘+`）。在「更多」中选择「重置缩放」或按 `⌘0` 恢复到 100% |
-| 分类检索 / 文件夹浏览 | `app ` / `file ` / `ql ` / `sc ` · 选中文件夹按 `Tab` |
+| 分类检索 / 文件夹浏览 | `app ` / `file ` / `ql ` / `sc `，或在主搜索中选择「搜索文件」进入文件面板（也可在「设置 › 文件搜索」开启「在主搜索中显示文件结果」）· 选中文件夹按 `Tab` |
 | 网页搜索 / 终端命令 | `go 关键词`、`gh 关键词` / `> pwd` |
 | 计算 / 单位换算 / 汇率 / 历史 | `math 12+1`、`unit 2 km to m`、`fx 10 USD`、`calc`。在「设置 › 计算与换算」中，每行可修改指令、绑定全局快捷键（默认留空）。点行尾的「更多操作」可恢复默认指令或清除快捷键。 |
 | 取色 / 切屏 | `co` / `prev`、`next` 后回车 |
@@ -292,7 +292,7 @@ In **Settings › Advanced › Backup**, choose from 12 categories to export a s
 | Preview Bar | Use `⌃⌘F` to expand or restore the window with Fullscreen on the left. Press `⌘K` for More on the right. Use Up/Down to choose an action, Return to run it and `Esc` to dismiss the menu. Customize shortcuts in Settings › Shortcuts › In-App Shortcuts › Quick Preview. |
 | More Preview Actions | `⌘S` saves a copy, `⌘O` opens the file in the default app, `⇧⌘C` copies all text and `⌥⌘U` toggles between HTML source and the rendered page. |
 | Image Zoom | The center of the preview bar shows the current zoom level. Click − (`⌘-`) to zoom out or + (`⌘+`) to zoom in. Choose More › Reset Zoom or press `⌘0` to return to 100%. |
-| Category Filters / Folder Browsing | `app ` / `file ` / `ql ` / `sc ` · `Tab` on a selected folder |
+| Category Filters / Folder Browsing | `app ` / `file ` / `ql ` / `sc `, or choose Search Files from root search (optional inline root file results in Settings › File Search) · `Tab` on a selected folder |
 | Web Search / Terminal Command | `go keyword`, `gh keyword` / `> pwd` |
 | Calculator / Units / Currency / History | Try `math 12+1`, `unit 2 km to m`, `fx 10 USD` or `calc`. In Settings › Calculations and Conversions, each row pairs a keyword with a global shortcut (unset by default). Use More Actions at the end of the row to restore the default keyword or clear the shortcut. |
 | Color Picker / Display | `co` / `prev`, `next`, then `Return` |

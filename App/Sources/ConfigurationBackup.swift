@@ -260,7 +260,7 @@ enum BackupSection: String, Codable, CaseIterable, Identifiable, Sendable {
         case .quicklinks: ["quicklinks"]
         case .snippets: ["snippetHotKeys", "snippetAutoExpandEnabled", "snippetsHotKey"]
         case .clipboard: ["clipboardCommandKeywords", "disabledClipboardCommands"]
-        case .search: ["folderBackspaceBehavior"]
+        case .search: ["folderBackspaceBehavior", "showFilesInRootSearch"]
         case .calculator: ["defaultCurrencyCode", "defaultTimeZoneIdentifier", "useNumberGroupingSeparator", "calculationHotKeys"]
         case .agent: ["quickActions", "agentAvatar", "customAgentAvatar"]
         case .models: ["provider"]

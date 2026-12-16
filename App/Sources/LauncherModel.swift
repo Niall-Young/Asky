@@ -22,6 +22,7 @@ final class LauncherModel {
     ]
 
     static let bookmarkSearchKind = "bookmark-search"
+    static let fileSearchKind = "file-search"
 
     let applicationOpener: @MainActor (URL) async throws -> Void
     let resultCopier: @MainActor (String) -> Bool
@@ -149,6 +150,7 @@ final class LauncherModel {
     let searchProviders: [any SearchProvider]?
     var searchProviderCount = 0
     var searchSources: Set<SearchSource> = []
+    private var configuredShowFilesInRootSearch = false
     var remainingSearchProviders = 0
     var batches: [SearchBatch] = []
     var direct: [SearchResult] = []
@@ -279,7 +281,11 @@ final class LauncherModel {
         let links = LinksProvider(knownSites: { [chrome] in
             useChrome ? ((try? ChromeBookmarkService.read(accessBookmark: reader.load().chromeBookmarkFolderAccess)) ?? []).map(\.url) + chrome.cachedURLs : []
         })
-        var providers: [any SearchProvider] = [apps, shortcuts, files]
+        configuredShowFilesInRootSearch = app.preferences.showFilesInRootSearch
+        var providers: [any SearchProvider] = [apps, shortcuts]
+        if filter == .files || configuredShowFilesInRootSearch {
+            providers.append(files)
+        }
         tabCoordinator = useChrome ? SearchCoordinator(providers: [chrome]) : nil
         if useChrome { providers.append(chrome) }
         if useChrome && chromeBookmarkAccessAllowed {
@@ -437,6 +443,9 @@ final class LauncherModel {
     }
 
     func update() {
+        if searchProviders == nil, configuredShowFilesInRootSearch != app.preferences.showFilesInRootSearch {
+            configureProviders()
+        }
         inputRevision += 1
         pluginTask?.cancel()
         systemActionProbeTask?.cancel()
@@ -599,11 +608,17 @@ final class LauncherModel {
                 remainingSearchProviders = pendingCount
                 let text = query
                 let revision = inputRevision
+                let debounce: Duration = searchProviders == nil ? .milliseconds(25) : .milliseconds(60)
                 searchTask = Task { [weak self] in
-                    do { try await Task.sleep(for: .milliseconds(60)) }
+                    do { try await Task.sleep(for: debounce) }
                     catch { return }
                     guard let self, !Task.isCancelled, revision == self.inputRevision else { return }
-                    self.coordinator.query(text, excluding: excludedSources) { [weak self] batch in
+                    self.coordinator.query(text, excluding: excludedSources, onPreview: { [weak self] previewBatch in
+                        guard let self, revision == self.inputRevision else { return }
+                        self.batches.removeAll { $0.provider == previewBatch.provider }
+                        self.batches.append(previewBatch)
+                        self.publish()
+                    }) { [weak self] batch in
                         guard let self, revision == self.inputRevision else { return }
                         self.batches.removeAll { $0.provider == batch.provider }
                         self.batches.append(batch)
@@ -656,6 +671,12 @@ final class LauncherModel {
             }
         }
         let hasExactSearchCommand = direct.contains { $0.target.kind == "search-command" }
+        if filter == .all, !hasExactSearchCommand, !trimmed.isEmpty,
+           searchProviders == nil, !searchSources.contains(.file),
+           app.isSearchCommandEnabled("files"), !app.settings.fileScopes.isEmpty {
+            direct.append(SearchResult(source: .file, target: TargetRef(kind: Self.fileSearchKind, identifier: trimmed),
+                                       title: L10n.text("搜索文件"), subtitle: trimmed, actions: [.open], score: 0))
+        }
         if filter == .all, !hasExactSearchCommand, tabCoordinator != nil, !trimmed.isEmpty {
             direct.append(SearchResult(source: .chromeTab, target: TargetRef(kind: "tab-search", identifier: trimmed),
                                        title: L10n.text("搜索开启的标签页"), subtitle: trimmed, actions: [.open], score: 0))
@@ -681,7 +702,7 @@ final class LauncherModel {
             // arrives, keep the shortcuts available below the default AI action.
             let hasLocalMatch = merged.contains {
                 if ["search-command", "plugin-command", "snippet-create", "snippet", "quick-action", "system-action"].contains($0.target.kind) || Self.isQuicklinkKind($0.target.kind) { return true }
-                return ($0.source != .keyword || ($0.target.kind == "keyword-match" || $0.target.kind == "launcher-alias" || QuitAskyCommand.isResult($0))) && $0.source != .askAI && $0.target.kind != "bookmark-search" && $0.target.kind != "tab-search"
+                return ($0.source != .keyword || ($0.target.kind == "keyword-match" || $0.target.kind == "launcher-alias" || QuitAskyCommand.isResult($0))) && $0.source != .askAI && $0.target.kind != "bookmark-search" && $0.target.kind != "tab-search" && $0.target.kind != Self.fileSearchKind
             }
             preferAI = !hasLocalMatch
             if preferAI && isSearching { merged = [] }
@@ -785,6 +806,12 @@ final class LauncherModel {
         }
         if r.target.kind == "search-command" {
             executeSearchCommand(r)
+            return
+        }
+        if r.target.kind == Self.fileSearchKind {
+            guard app.isSearchCommandEnabled("files") else { return }
+            let initial = r.target.identifier.caseInsensitiveCompare(app.commandKeyword("files")) == .orderedSame ? "" : r.target.identifier
+            setFilter(.files, query: initial)
             return
         }
         if r.target.kind == "tab-search" {

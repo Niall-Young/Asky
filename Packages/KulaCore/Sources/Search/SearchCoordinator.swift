@@ -6,6 +6,13 @@ import os
 public protocol SearchProvider: Sendable {
     var source: SearchSource { get }
     func search(_ query: String, limit: Int) async -> [SearchResult]
+    func search(_ query: String, limit: Int, onPreview: @escaping @Sendable ([SearchResult]) async -> Void) async -> [SearchResult]
+}
+
+public extension SearchProvider {
+    func search(_ query: String, limit: Int, onPreview: @escaping @Sendable ([SearchResult]) async -> Void) async -> [SearchResult] {
+        await search(query, limit: limit)
+    }
 }
 
 /// Fans a query out to providers, tags batches with a monotonically increasing QueryID and
@@ -24,7 +31,12 @@ public final class SearchCoordinator: Sendable {
 
     /// Starts a new query; returns its ID. Batches for older IDs are never delivered.
     @discardableResult
-    public func query(_ text: String, excluding: Set<SearchSource> = [], onBatch: @escaping BatchHandler) -> QueryID {
+    public func query(
+        _ text: String,
+        excluding: Set<SearchSource> = [],
+        onPreview: BatchHandler? = nil,
+        onBatch: @escaping BatchHandler
+    ) -> QueryID {
         let (id, old) = state.next()
         old.forEach { $0.cancel() }
         let trimmed = text.trimmingCharacters(in: .whitespaces)
@@ -33,7 +45,14 @@ public final class SearchCoordinator: Sendable {
         for p in providers where !excluding.contains(p.source) {
             let limit = perProviderLimit
             tasks.append(Task.detached(priority: .userInitiated) { [state] in
-                let results = await p.search(trimmed, limit: limit)
+                let results = await p.search(trimmed, limit: limit) { preview in
+                    guard let onPreview, !preview.isEmpty, !Task.isCancelled, state.isCurrent(id) else { return }
+                    let batch = SearchBatch(queryID: id, provider: p.source, results: Array(preview.prefix(limit)))
+                    await MainActor.run {
+                        guard state.isCurrent(id) else { return }
+                        onPreview(batch)
+                    }
+                }
                 guard !Task.isCancelled, state.isCurrent(id) else { return }
                 let batch = SearchBatch(queryID: id, provider: p.source, results: Array(results.prefix(limit)))
                 await MainActor.run {
