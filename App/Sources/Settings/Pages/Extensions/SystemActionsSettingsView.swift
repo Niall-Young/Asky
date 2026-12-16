@@ -145,7 +145,7 @@ struct SystemActionSettingsRow: View {
             .help(L10n.text("在启动器中显示此系统动作", table: .systemActions))
             .accessibilityIdentifier("system-action-enabled-" + action.id.rawValue)
 
-            LauncherFunctionIcon(kind: .systemAction(action.sfSymbol, action.group))
+            LauncherFunctionIcon(kind: .systemAction(action))
                 .accessibilityHidden(true)
 
             Text(L10n.text(action.titleKey, table: .systemActions))

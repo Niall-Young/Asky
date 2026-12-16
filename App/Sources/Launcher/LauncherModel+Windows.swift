@@ -137,9 +137,6 @@ extension LauncherModel {
            let roomID = UUID(uuidString: result.target.identifier) {
             return app.preferences.windowRoom(id: roomID)?.iconSymbol ?? WindowRoom.defaultIconSymbol
         }
-        if result.target.kind == "window-room-capture" {
-            return "plus.rectangle.on.rectangle"
-        }
         return nil
     }
 

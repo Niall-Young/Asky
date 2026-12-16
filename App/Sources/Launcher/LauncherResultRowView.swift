@@ -299,14 +299,18 @@ struct ResultRow: View {
             LauncherFunctionIcon(kind: .plugin)
         } else if result.target.kind == "window-command",
                   let cmd = WindowTilingCatalog.command(rawValue: result.target.identifier) {
-            LauncherFunctionIcon(kind: .windowTiling(cmd.sfSymbol))
-        } else if ["snippet", "snippet-create"].contains(result.target.kind) {
+            LauncherFunctionIcon(kind: .windowTiling(cmd))
+        } else if result.target.kind == "snippet-create" {
+            LauncherFunctionIcon(kind: .snippetCreate)
+        } else if result.target.kind == "snippet" {
             LauncherFunctionIcon(kind: .snippets)
-        } else if result.target.kind == "window-room" || result.target.kind == "window-room-capture" {
-            LauncherFunctionIcon(kind: .windowTiling(windowRoomIconSymbol ?? WindowRoom.defaultIconSymbol))
+        } else if result.target.kind == "window-room-capture" {
+            LauncherFunctionIcon(kind: .windowRoomCapture)
+        } else if result.target.kind == "window-room" {
+            LauncherFunctionIcon(kind: .windowRoom(windowRoomIconSymbol ?? WindowRoom.defaultIconSymbol))
         } else if result.target.kind == "system-action",
                   let action = SystemActionCatalog.action(rawValue: result.target.identifier) {
-            LauncherFunctionIcon(kind: .systemAction(action.sfSymbol, action.group))
+            LauncherFunctionIcon(kind: .systemAction(action))
         } else if result.target.kind == "search-command" {
             LauncherFunctionIcon(kind: .searchCommand(result.target.identifier))
         } else if result.target.kind == "application-menu-permission" {
@@ -335,14 +339,14 @@ struct ResultRow: View {
                 Text(flag).font(.system(size: LauncherLayout.rowIconSize))
                     .accessibilityLabel(CurrencyPresentation.name(for: result.target.identifier))
             } else {
-                LauncherFunctionIcon(kind: .conversion)
+                LauncherFunctionIcon(kind: .currency)
             }
         case .timeZone:
-            LauncherFunctionIcon(kind: .conversion)
+            LauncherFunctionIcon(kind: .timeZone)
         case .link:
             LauncherFunctionIcon(kind: .link)
         case .calculator:
-            LauncherFunctionIcon(kind: .calculator)
+            LauncherFunctionIcon(kind: result.target.kind == "calculator-history" ? .calculatorHistory : .calculator)
         case .conversion:
             LauncherFunctionIcon(kind: .conversion)
         case .askAI:
@@ -360,18 +364,6 @@ struct ResultRow: View {
                 systemIcon(fallback: .applications)
             } else if result.target.kind == "launcher-alias", case .runShortcut = result.primaryAction {
                 systemIcon(fallback: .shortcuts)
-            } else if result.target.kind == "window-command",
-                      let cmd = WindowTilingCatalog.command(rawValue: result.target.identifier) {
-                LauncherFunctionIcon(kind: .windowTiling(cmd.sfSymbol))
-            } else if ["snippet", "snippet-create"].contains(result.target.kind) {
-                LauncherFunctionIcon(kind: .snippets)
-            } else if result.target.kind == "window-room" || result.target.kind == "window-room-capture" {
-                LauncherFunctionIcon(kind: .windowTiling(windowRoomIconSymbol ?? WindowRoom.defaultIconSymbol))
-            } else if result.target.kind == "system-action",
-                      let action = SystemActionCatalog.action(rawValue: result.target.identifier) {
-                LauncherFunctionIcon(kind: .systemAction(action.sfSymbol, action.group))
-            } else if result.target.kind == "search-command" {
-                LauncherFunctionIcon(kind: .searchCommand(result.target.identifier))
             } else if result.target.kind == "bookmark-search" {
                 LauncherFunctionIcon(kind: .bookmark)
             } else if case .openURL = result.primaryAction {

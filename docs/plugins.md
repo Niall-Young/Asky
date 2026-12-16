@@ -402,11 +402,12 @@ python3 App/Tests/run-settings-regression.py --local-shortcuts --shortcut-confli
 
 ### 插件指令图标规范（宿主 UI）
 
-所有系统与插件指令（包括窗口分屏、多窗口场景、系统动作及后续新增功能插件指令）在设置页与启动器中必须遵守以下视觉规范，并由 `scripts/check-repo-rules.py`（规则 E5）自动校验：
+设置页和启动器共用 `LauncherFunctionIcon`。根据命令 ID 选择图标，避免名称翻译、快捷词或多个命令共用同一个符号时发生错配。
 
-- **统一使用 MingCute 图标**：经 `LauncherFunctionIcon` 渲染捆绑的 MingCute 线性矢量图标，**禁止**直接使用 `Image(systemName:)`（SF Symbols）。
-- **统一底板与边距**：沿用 `20×20 pt` 圆角色块（`LauncherIconTile.size = 20`，`cornerRadius = 5 pt`，不使用 `.continuous`）、`24×24 pt` 行图标容器（`LauncherLayout.rowIconSize = 24`）与 `ToolIconPalette` 调色板；内部白色 MingCute 图标以 `16×16 pt` 居中绘制（基于 `24×24` 画布与四周 `3 px` 安全边距，实际视觉约 `12×12 pt`）。
-- **新增图标流程**：在 `scripts/mingcute-icons.json` 登记 MingCute 键并执行 `scripts/import-mingcute-icons.py` 导入至 `App/Assets.xcassets` 与 `App/Sources/MingCute.swift`。若 MingCute 缺少特定 macOS 几何图形（如分屏比例图），可在 `App/Artwork/` 按 `24×24` viewBox、`x/y = 4..20` 外框、`stroke-width = 2` 规范补充自定义 SVG 并登记到 `customIcons`。
+- 从 Figma 的 Asky 命令图标板的 48×48 主组件导出透明 PNG，分别为 20×20 和 40×40 像素。放入 `App/Assets.xcassets/LauncherCommands/Launcher-<命令 ID>.imageset` 对应的 Mac 1x、2x 槽位。组件名中 ID 的点号在资源名里写成短横线。
+- 图标已包含圆角、底色和阴影，按原色在 24×24 pt 的行容器中居中显示 20×20 pt，避免叠加底板、裁切或着色。窗口分区与系统动作直接使用各自的 `id.rawValue`。
+- 自选窗口场景符号及缺少专属资源的命令沿用 5 pt 圆角底板与 16 pt MingCute 图形。新增回退符号需登记在 `scripts/mingcute-icons.json` 并通过 `scripts/import-mingcute-icons.py` 导入。规则 E5 检查回退符号和圆角，禁止直接使用 `Image(systemName:)`。
+- 构建 Debug 后运行 `python3 App/Tests/run-launcher-window-regression.py --command-artwork`，离屏检查命令映射、资源加载、图标边距和深浅色渲染。
 
 ---
 

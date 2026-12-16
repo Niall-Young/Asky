@@ -172,6 +172,8 @@ open build/DerivedData/Build/Products/Debug/Asky.app
 ./scripts/check.sh
 ```
 
+构建 Debug 版后，运行 `python3 App/Tests/run-launcher-window-regression.py --command-artwork` 可离屏检查命令图标在浅色和深色模式下的 1×、2× 显示效果。
+
 | 目录 | 职责 |
 | --- | --- |
 | `App/` | SwiftUI / AppKit 界面与交互 |
@@ -337,6 +339,8 @@ Run repository rule checks and unit tests (pass `--app` to also build the Debug 
 ```sh
 ./scripts/check.sh
 ```
+
+After a Debug build, run `python3 App/Tests/run-launcher-window-regression.py --command-artwork` to check command icons offscreen at 1× and 2× in light and dark modes.
 
 | Directory | Responsibility |
 | --- | --- |

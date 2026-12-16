@@ -1,7 +1,7 @@
 import SwiftUI
 import ToolService
 
-/// The only background colors allowed for built-in tool tiles.
+/// Shared palette for settings and fallback tool tiles.
 enum ToolIconPalette {
     static let red = Color(.sRGB, red: 226 / 255, green: 72 / 255, blue: 72 / 255, opacity: 1)
     static let orange = Color(.sRGB, red: 203 / 255, green: 147 / 255, blue: 66 / 255, opacity: 1)
@@ -14,19 +14,60 @@ enum ToolIconPalette {
     static let purple = Color(.sRGB, red: 122 / 255, green: 91 / 255, blue: 186 / 255, opacity: 1)
 }
 
-/// Built-in tools share a white MingCute glyph and a solid, circular-cornered tile.
+/// The artwork includes its own tile. User-selected room symbols and commands
+/// without artwork keep the original MingCute treatment.
 struct LauncherFunctionIcon: View {
-    enum Kind {
-        case quickAction(QuickAction.Preset?)
-        case plugin, colorPicker, windowPreviousDisplay, windowNextDisplay, windowTiling(String), systemAction(String, SystemActionGroup), clipboardImage, clipboardVideo, clipboardText, clipboardSource, snippets, bookmark, link, quickLinks, quit, conversion, tabs, windows, menuItems, ai, calculator, files, applications, shortcuts
+    struct Kind {
+        let assetName: String?
+        let symbol: String
+        let background: Color
+
+        private init(_ key: String?, _ symbol: String, _ background: Color) {
+            self.assetName = key.map { "Launcher-" + $0 }
+            self.symbol = symbol
+            self.background = background
+        }
+
+        static let applications = Kind("applications", "app.badge", ToolIconPalette.blue)
+        static let files = Kind("files", "folder", ToolIconPalette.orange)
+        static let windows = Kind("windows", "layout_4_line", ToolIconPalette.indigo)
+        static let menuItems = Kind("menuItems", "line.2.horizontal", ToolIconPalette.blue)
+        static let tabs = Kind("tabs", "layout_4_line", ToolIconPalette.purple)
+        static let bookmark = Kind("bookmark", "bookmark", ToolIconPalette.orange)
+        static let link = Kind("link", "link", ToolIconPalette.teal)
+        static let quickLinks = Kind("quickLinks", "cursor_3", ToolIconPalette.green)
+        static let shortcuts = Kind("shortcuts", "command", ToolIconPalette.pink)
+        static let ai = Kind("ai", "sparkles", ToolIconPalette.purple)
+        static let snippets = Kind("snippets", "text.document", ToolIconPalette.teal)
+        static let snippetCreate = Kind("snippet-create", "text.document", ToolIconPalette.teal)
+        static let plugin = Kind("plugin", "tool", ToolIconPalette.blue)
+        static let quit = Kind("quit-asky", "power", ToolIconPalette.red)
+        static let colorPicker = Kind("colorPicker", "eyedropper", ToolIconPalette.pink)
+        static let calculator = Kind("calculator", "equal.square", ToolIconPalette.cyan)
+        static let calculatorHistory = Kind("calculatorHistory", "equal.square", ToolIconPalette.cyan)
+        static let conversion = Kind("conversion", "arrow.left.arrow.right", ToolIconPalette.cyan)
+        static let currency = Kind("currency", "arrow.left.arrow.right", ToolIconPalette.cyan)
+        static let timeZone = Kind("timeZone", "arrow.left.arrow.right", ToolIconPalette.cyan)
+        static let clipboardText = Kind("clipboard-text", "text.document", ToolIconPalette.cyan)
+        static let windowRoomCapture = Kind("window-room-capture", WindowRoom.defaultIconSymbol, ToolIconPalette.indigo)
+
+        static func quickAction(_ preset: QuickAction.Preset?) -> Self {
+            let symbol = switch preset {
+            case .grammar: "checklist"
+            case .rewrite: "pencil"
+            case .translate: "globe"
+            case .summarize: "text.document"
+            case nil: "sparkles"
+            }
+            return Kind("quick-action-" + (preset?.rawValue ?? "custom"), symbol, ToolIconPalette.purple)
+        }
 
         static func clipboardCommand(_ id: String) -> Self {
             switch id {
-            case "text": .clipboardText
-            case "image": .clipboardImage
-            case "file": .files
-            case "video": .clipboardVideo
-            case "source": .clipboardSource
+            case "image": Kind("clipboard-image", "photo", ToolIconPalette.blue)
+            case "file": Kind("clipboard-file", "folder", ToolIconPalette.orange)
+            case "video": Kind("clipboard-video", "video", ToolIconPalette.purple)
+            case "source": Kind("clipboard-source", "app.badge", ToolIconPalette.green)
             default: .clipboardText
             }
         }
@@ -34,9 +75,9 @@ struct LauncherFunctionIcon: View {
         static func searchCommand(_ id: String) -> Self {
             switch id {
             case "colorPicker": .colorPicker
-            case "windowPreviousDisplay": .windowPreviousDisplay
-            case "windowNextDisplay": .windowNextDisplay
-            case "calculatorHistory": .calculator
+            case "windowPreviousDisplay": .windowTiling(WindowTilingCatalog.command(.previousDisplay))
+            case "windowNextDisplay": .windowTiling(WindowTilingCatalog.command(.nextDisplay))
+            case "calculatorHistory": .calculatorHistory
             case "windows": .windows
             case "menuItems": .menuItems
             case "tabs": .tabs
@@ -47,90 +88,50 @@ struct LauncherFunctionIcon: View {
             case "files": .files
             case "applications": .applications
             case "shortcuts": .shortcuts
-            default: .ai
+            case "ai": .ai
+            default: .plugin
             }
         }
 
-        var symbol: String {
-            switch self {
-            case .quickAction(.grammar): "checklist"
-            case .quickAction(.rewrite): "pencil"
-            case .quickAction(.translate): "globe"
-            case .quickAction(.summarize): "text.document"
-            case .quickAction(nil): "sparkles"
-            case .plugin: "tool"
-            case .colorPicker: "eyedropper"
-            case .windowPreviousDisplay: "arrow.left.to.line"
-            case .windowNextDisplay: "arrow.right.to.line"
-            case .windowTiling(let symbol):
-                symbol == "arrow.down.to.line"
-                    ? "arrow_to_down"
-                    : MingCute.resolvedSymbol(symbol, fallback: WindowRoom.defaultIconSymbol)
-            case .systemAction(let symbol, _):
-                MingCute.resolvedSymbol(symbol, fallback: "tool")
-            case .clipboardImage: "photo"
-            case .clipboardVideo: "video"
-            case .clipboardText: "text.document"
-            case .clipboardSource: "app.badge"
-            case .snippets: "text.document"
-            case .bookmark: "bookmark"
-            case .link: "link"
-            case .quit: "power"
-            case .conversion: "arrow.left.arrow.right"
-            case .tabs, .windows: "layout_4_line"
-            case .menuItems: "line.2.horizontal"
-            case .ai: "sparkles"
-            case .calculator: "equal.square"
-            case .files: "folder"
-            case .applications: "app.badge"
-            case .quickLinks: "cursor_3"
-            case .shortcuts: "command"
-            }
+        static func windowRoom(_ symbol: String = WindowRoom.defaultIconSymbol) -> Self {
+            let glyph = MingCute.resolvedSymbol(symbol, fallback: WindowRoom.defaultIconSymbol)
+            return Kind(glyph == WindowRoom.defaultIconSymbol ? "window-room" : nil, glyph, ToolIconPalette.indigo)
         }
 
-        var background: Color {
-            switch self {
-            case .plugin: ToolIconPalette.blue
-            case .colorPicker: ToolIconPalette.pink
-            case .windowPreviousDisplay, .windowNextDisplay, .windowTiling: ToolIconPalette.indigo
-            case .systemAction(_, let group):
-                switch group {
-                case .appearance: ToolIconPalette.purple
-                case .powerAndDisplay: ToolIconPalette.orange
-                case .audioAndDevices: ToolIconPalette.blue
-                case .sessionAndCleanup: ToolIconPalette.teal
-                }
-            case .clipboardImage: ToolIconPalette.blue
-            case .clipboardVideo: ToolIconPalette.purple
-            case .clipboardText: ToolIconPalette.cyan
-            case .clipboardSource: ToolIconPalette.green
-            case .snippets: ToolIconPalette.teal
-            case .bookmark: ToolIconPalette.orange
-            case .quit: ToolIconPalette.red
-            case .conversion, .calculator: ToolIconPalette.cyan
-            case .link: ToolIconPalette.teal
-            case .quickLinks: ToolIconPalette.green
-            case .applications: ToolIconPalette.blue
-            case .tabs: ToolIconPalette.purple
-            case .windows: ToolIconPalette.indigo
-            case .menuItems: ToolIconPalette.blue
-            case .shortcuts: ToolIconPalette.pink
-            case .files: ToolIconPalette.orange
-            case .ai, .quickAction: ToolIconPalette.purple
+        static func windowTiling(_ command: WindowTilingCommand) -> Self {
+            let glyph = command.sfSymbol == "arrow.down.to.line"
+                ? "arrow_to_down"
+                : MingCute.resolvedSymbol(command.sfSymbol, fallback: WindowRoom.defaultIconSymbol)
+            return Kind(command.id.rawValue, glyph, ToolIconPalette.indigo)
+        }
+
+        static func systemAction(_ action: SystemAction) -> Self {
+            let color = switch action.group {
+            case .appearance: ToolIconPalette.purple
+            case .powerAndDisplay: ToolIconPalette.orange
+            case .audioAndDevices: ToolIconPalette.blue
+            case .sessionAndCleanup: ToolIconPalette.teal
             }
+            return Kind(action.id.rawValue, MingCute.resolvedSymbol(action.sfSymbol, fallback: "tool"), color)
         }
     }
 
     let kind: Kind
 
     var body: some View {
-        ZStack {
-            LauncherIconClip(radius: LauncherIconTile.toolCornerRadius)
-                .fill(kind.background)
-            Image(mingCute: kind.symbol, size: 16)
-                .resizable().scaledToFit()
-                .frame(width: 16, height: 16)
-                .foregroundStyle(.white)
+        Group {
+            if let name = kind.assetName, let image = NSImage(named: name) {
+                Image(nsImage: image).renderingMode(.original).resizable().scaledToFit()
+            } else {
+                ZStack {
+                    LauncherIconClip(radius: LauncherIconTile.toolCornerRadius)
+                        .fill(kind.background)
+                    Image(mingCute: kind.symbol, size: 16)
+                        .resizable().scaledToFit()
+                        .frame(width: 16, height: 16)
+                        .foregroundStyle(.white)
+                }
+            }
         }
         .frame(width: LauncherIconTile.size, height: LauncherIconTile.size)
         .fixedSize()

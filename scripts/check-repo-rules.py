@@ -155,7 +155,7 @@ def check_glass_surface_invariants(root: Path) -> list[str]:
 
 
 def check_launcher_icon_invariants(root: Path) -> list[str]:
-    """Rule E5: Built-in and plugin command tiles use MingCute 16pt icons, 5pt circular corners, ToolIconPalette, and preserve Agent brand icon."""
+    """Rule E5: Check command tile geometry, MingCute fallback symbols and the Agent brand asset."""
     errors: list[str] = []
     tile_path = root / 'App/Sources/LauncherIconTile.swift'
     if tile_path.exists():
@@ -172,7 +172,7 @@ def check_launcher_icon_invariants(root: Path) -> list[str]:
         if not re.search(r'static\s+let\s+red\s*=\s*Color\(\.sRGB,\s*red:\s*226\s*/\s*255,\s*green:\s*72\s*/\s*255,\s*blue:\s*72\s*/\s*255,\s*opacity:\s*1\)', func_src):
             errors.append('App/Sources/LauncherFunctionIcon.swift: ToolIconPalette.red must stay #E24848')
         if re.search(r'\bImage\(\s*systemName\s*:', strip_swift_line_comments(func_src)):
-            errors.append('App/Sources/LauncherFunctionIcon.swift: must use MingCute icons, not Image(systemName:)')
+            errors.append('App/Sources/LauncherFunctionIcon.swift: must use bundled artwork or MingCute instead of Image(systemName:)')
     ext_dir = root / 'App/Sources/Settings/Pages/Extensions'
     if ext_dir.exists():
         for ext_file in sorted(ext_dir.rglob('*.swift')):
@@ -180,7 +180,7 @@ def check_launcher_icon_invariants(root: Path) -> list[str]:
             for match in re.finditer(r'\bImage\(\s*systemName\s*:', ext_src):
                 line = ext_src.count('\n', 0, match.start()) + 1
                 errors.append(
-                    f'{ext_file.relative_to(root)}:{line}: plugin settings must use MingCute icons, not Image(systemName:)'
+                    f'{ext_file.relative_to(root)}:{line}: plugin settings must use bundled artwork or MingCute instead of Image(systemName:)'
                 )
     mingcute_manifest = root / 'scripts/mingcute-icons.json'
     mingcute_swift = root / 'App/Sources/MingCute.swift'

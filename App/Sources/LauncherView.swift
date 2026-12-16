@@ -230,11 +230,24 @@ struct LauncherView: View {
     }
 
     private var searchIcon: some View {
-        Image(mingCute: "magnifyingglass", size: LauncherLayout.searchIconSize)
-            .foregroundStyle(ThemeColor.kIconSubtle.color(for: colorScheme))
-            .frame(width: LauncherLayout.inputAccessoryWidth, height: LauncherLayout.inputAccessoryHeight)
-            .allowsHitTesting(false)
-            .accessibilityHidden(true)
+        // Calculation and conversion cards bypass the standard result row.
+        Group {
+            if model.calculation != nil {
+                LauncherFunctionIcon(kind: .calculator)
+            } else if model.unitConversion != nil {
+                LauncherFunctionIcon(kind: .conversion)
+            } else if model.currencyConversion != nil {
+                LauncherFunctionIcon(kind: .currency)
+            } else if model.timeZoneConversion != nil {
+                LauncherFunctionIcon(kind: .timeZone)
+            } else {
+                Image(mingCute: "magnifyingglass", size: LauncherLayout.searchIconSize)
+                    .foregroundStyle(ThemeColor.kIconSubtle.color(for: colorScheme))
+            }
+        }
+        .frame(width: LauncherLayout.inputAccessoryWidth, height: LauncherLayout.inputAccessoryHeight)
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
     }
 
     @ViewBuilder private var commandIcon: some View {

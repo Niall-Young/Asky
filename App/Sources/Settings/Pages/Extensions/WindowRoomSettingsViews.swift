@@ -161,7 +161,7 @@ private struct WindowRoomSettingsRow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 10) {
-                LauncherFunctionIcon(kind: .windowTiling(room.iconSymbol))
+                LauncherFunctionIcon(kind: .windowRoom(room.iconSymbol))
                     .accessibilityHidden(true)
 
                 VStack(alignment: .leading, spacing: SettingsMetrics.subtitleSpacing) {

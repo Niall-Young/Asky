@@ -82,8 +82,7 @@ struct QuickActionBubble: View {
                 if running {
                     ChatTypingDots()
                 } else {
-                    Image(mingCute: LauncherFunctionIcon.Kind.quickAction(action.preset).symbol, size: 16)
-                        .foregroundStyle(ThemeColor.kIconSubtle)
+                    LauncherFunctionIcon(kind: .quickAction(action.preset))
                 }
                 Text(verbatim: action.title).fontWeight(.semibold).lineLimit(1)
                 Spacer(minLength: 6)

@@ -54,7 +54,7 @@ struct WindowManagementSettingsView: View {
                         value: L10n.format("%d 项", app.preferences.windowRooms.count),
                         action: { app.settingsRouter.extensionPath.append(.windowRooms) }
                     ) {
-                        LauncherFunctionIcon(kind: .windowTiling(WindowRoom.defaultIconSymbol))
+                        LauncherFunctionIcon(kind: .windowRoom())
                             .accessibilityHidden(true)
                     }
                     .accessibilityIdentifier("window-management-rooms-entry")
@@ -302,7 +302,7 @@ struct WindowCommandSettingsRow: View {
                 .help(L10n.text("在启动器中显示此指令", table: .windowManagement))
                 .accessibilityIdentifier("window-command-visible-" + command.id.rawValue)
 
-                LauncherFunctionIcon(kind: .windowTiling(command.sfSymbol))
+                LauncherFunctionIcon(kind: .windowTiling(command))
                     .accessibilityHidden(true)
 
                 Text(L10n.text(command.titleKey, table: .windowManagement))

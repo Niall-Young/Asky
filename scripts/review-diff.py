@@ -244,10 +244,11 @@ HOTSPOT_RULES: tuple[HotspotRule, ...] = (
     ),
     HotspotRule(
         id='H10-localization-and-icons',
-        title='8-language localization parity & MingCute plugin icon rules',
+        title='8-language localization parity & command icon rules',
         patterns=(
             r'^App/Resources/.*\.strings$',
             r'^Packages/KulaCore/Sources/Contracts/Resources/.*\.strings$',
+            r'^App/Assets\.xcassets/LauncherCommands/',
             r'^App/Sources/LauncherFunctionIcon\.swift$',
             r'^App/Sources/MingCute\.swift$',
             r'^scripts/mingcute-icons\.json$',
@@ -255,7 +256,7 @@ HOTSPOT_RULES: tuple[HotspotRule, ...] = (
         history='332a4b86, 36a16f16, 16e60ff9, 756f636c, 31cf57fd, 330bbea8',
         checklist=(
             'Keep all 8 languages in parity with matching format specifiers and zero trailing Chinese `。`.',
-            'Plugin icons must register in `scripts/mingcute-icons.json` and `App/Sources/MingCute.swift` via `scripts/import-mingcute-icons.py`.',
+            'Use LauncherFunctionIcon for bundled artwork and register fallback MingCute symbols via scripts/import-mingcute-icons.py.',
         ),
         tests=(
             'python3 scripts/check-repo-rules.py',
@@ -415,8 +416,12 @@ def collect_required_tests(matched_hotspots: list[tuple[HotspotRule, list[str]]]
     for rule, _ in matched_hotspots:
         for cmd in rule.tests:
             add(cmd)
-    if any(f.startswith('App/Sources/') for f in changed_files):
+    artwork_changed = any(f == 'App/Sources/LauncherFunctionIcon.swift' or
+                          f.startswith('App/Assets.xcassets/LauncherCommands/') for f in changed_files)
+    if artwork_changed or any(f.startswith('App/Sources/') for f in changed_files):
         add('xcodegen generate && xcodebuild -project Asky.xcodeproj -scheme Asky -configuration Debug -derivedDataPath build/DerivedData build')
+    if artwork_changed:
+        add('python3 App/Tests/run-launcher-window-regression.py --command-artwork')
     return commands
 
 

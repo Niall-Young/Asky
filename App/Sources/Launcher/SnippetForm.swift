@@ -120,7 +120,7 @@ struct SnippetFormView: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 12) {
-                LauncherFunctionIcon(kind: .snippets)
+                LauncherFunctionIcon(kind: !form.isPrompt && form.original == nil ? .snippetCreate : .snippets)
                 Text(title).font(.system(size: 16, weight: .medium)).lineLimit(1)
                 Spacer()
             }.padding(.horizontal, 20).frame(height: LauncherLayout.inputHeight)
