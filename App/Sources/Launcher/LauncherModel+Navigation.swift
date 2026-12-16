@@ -511,6 +511,7 @@ extension LauncherModel {
         let normalizedQuery = FuzzyMatch.normalize(text)
         guard !normalizedQuery.isEmpty else { return [] }
         let pinyinQuery = PinyinMatcher.normalizeQuery(text)
+        let webQuery = FuzzyMatch.WebQuery(text)
         // Reuse concrete targets that still match the new input. Query-dependent
         // actions (links, keyword URLs, AI prompts) are always rebuilt separately.
         return batches.compactMap { previous in
@@ -518,9 +519,11 @@ extension LauncherModel {
                   [.app, .file, .bookmark, .chromeTab, .shortcut].contains(previous.provider) else { return nil }
             var batch = previous
             batch.results = batch.results.filter { result in
-                FuzzyMatch.score(normalizedQuery: normalizedQuery, pinyinQuery: pinyinQuery, in: result.title) != nil ||
-                    ([.bookmark, .chromeTab].contains(result.source) &&
-                     FuzzyMatch.score(normalizedQuery: normalizedQuery, pinyinQuery: pinyinQuery, in: result.subtitle) != nil)
+                if [.bookmark, .chromeTab].contains(result.source) {
+                    guard let webQuery else { return false }
+                    return FuzzyMatch.webMatches(webQuery, title: result.title, url: result.subtitle)
+                }
+                return FuzzyMatch.score(normalizedQuery: normalizedQuery, pinyinQuery: pinyinQuery, in: result.title) != nil
             }
             return batch
         }

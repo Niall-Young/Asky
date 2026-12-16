@@ -209,6 +209,100 @@ public enum FuzzyMatch {
         return matched == q.count ? 0.4 * Double(q.count) / Double(max(candidate.count, 1)) + 0.2 : nil
     }
 
+    /// Pre-normalized query for web bookmark / tab matching without arbitrary character-subsequence jumps.
+    public struct WebQuery: Sendable {
+        struct Token: Sendable {
+            let normalized: String
+            let pinyin: [UInt8]?
+        }
+        let fullNormalized: String
+        let fullPinyin: [UInt8]?
+        let tokens: [Token]
+
+        public init?(_ raw: String) {
+            let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+            let full = FuzzyMatch.normalize(trimmed)
+            guard !full.isEmpty else { return nil }
+            self.fullNormalized = full
+            self.fullPinyin = PinyinMatcher.normalizeQuery(trimmed)
+            let parts = trimmed.split(whereSeparator: \.isWhitespace)
+            if parts.count > 1 {
+                self.tokens = parts.compactMap { part in
+                    let sub = String(part)
+                    let norm = FuzzyMatch.normalize(sub)
+                    guard !norm.isEmpty else { return nil }
+                    return Token(normalized: norm, pinyin: PinyinMatcher.normalizeQuery(sub))
+                }
+            } else {
+                self.tokens = []
+            }
+        }
+    }
+
+    /// Scores a web page / bookmark candidate by contiguous title substring, word prefix, URL substring, or Pinyin,
+    /// without scattered character-subsequence or English acronym false positives across long page titles.
+    public static func webScore(_ query: WebQuery, title: PreparedCandidate, normalizedURL: String) -> Double? {
+        if let fullScore = singleWebTokenScore(
+            normalized: query.fullNormalized,
+            pinyin: query.fullPinyin,
+            title: title,
+            normalizedURL: normalizedURL
+        ) {
+            return fullScore
+        }
+        guard !query.tokens.isEmpty else { return nil }
+        var sum = 0.0
+        for token in query.tokens {
+            guard let tokenScore = singleWebTokenScore(
+                normalized: token.normalized,
+                pinyin: token.pinyin,
+                title: title,
+                normalizedURL: normalizedURL
+            ) else {
+                return nil
+            }
+            sum += tokenScore
+        }
+        return (sum / Double(query.tokens.count)) * 0.85
+    }
+
+    public static func webMatches(_ query: WebQuery, title: String, url: String) -> Bool {
+        webScore(query, title: PreparedCandidate(title), normalizedURL: normalize(url)) != nil
+    }
+
+    private static func singleWebTokenScore(
+        normalized q: String,
+        pinyin: [UInt8]?,
+        title: PreparedCandidate,
+        normalizedURL: String
+    ) -> Double? {
+        let c = title.normalized
+        let direct: Double?
+        if c == q {
+            direct = 1.0
+        } else if c.hasPrefix(q) {
+            direct = 0.9
+        } else if title.words.contains(where: { $0.hasPrefix(q) }) {
+            direct = 0.8
+        } else if c.contains(q) {
+            direct = 0.7
+        } else {
+            direct = nil
+        }
+        if direct == 1.0 { return 1.0 }
+        let pinyinScore: Double?
+        if let pinyin, let candidatePinyin = title.pinyin {
+            pinyinScore = PinyinMatcher.score(queryBytes: pinyin, in: candidatePinyin)
+        } else {
+            pinyinScore = nil
+        }
+        let urlScore: Double? = normalizedURL.contains(q) ? 0.5 : nil
+        var best: Double? = direct
+        if let pinyinScore { best = max(best ?? 0, pinyinScore) }
+        if let urlScore { best = max(best ?? 0, urlScore) }
+        return best
+    }
+
     public static func normalize(_ s: String) -> String {
         s.folding(options: [.caseInsensitive, .diacriticInsensitive, .widthInsensitive], locale: nil)
     }

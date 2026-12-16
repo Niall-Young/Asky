@@ -87,4 +87,30 @@ struct ChromeBookmarksTests {
         #expect(throws: ChromeBookmarkService.ReadFailure.invalidFolder) { try ChromeBookmarkService.read(root: unrelated) }
     }
 
+    @Test func searchRejectsScatteredSubsequenceAndAcronymFalsePositives() async {
+        let data = Data(#"""
+        {"roots":{"bookmark_bar":{"children":[
+            {"type":"url","name":"UIBook — Find your next UI idea","url":"https://uibook.art/"},
+            {"type":"url","name":"Storybook","url":"https://vibe.monday.com/"},
+            {"type":"url","name":"Bencho - UI interactive blocks","url":"https://bencho.dev/"},
+            {"type":"url","name":"Collect UI - Daily inspiration collected from daily ui archive and beyond. Based on Dribbble shots, hand picked, updating daily.","url":"https://collectui.com/"},
+            {"type":"url","name":"An Introduction to CSS Grid","url":"https://css.example.com/grid"},
+            {"type":"url","name":"OpenAI Platform","url":"https://platform.openai.com/"},
+            {"type":"url","name":"DeepSeek 开放平台","url":"https://platform.deepseek.com/usage"}
+        ]}}}
+        """#.utf8)
+        let provider = ChromeBookmarksProvider(load: { ChromeBookmarkService.decode(data) })
+        let bookMatches = await provider.search("book", limit: 10).map(\.title)
+        #expect(Set(bookMatches) == ["UIBook — Find your next UI idea", "Storybook"])
+
+        let multiWord = await provider.search("uibook idea", limit: 10).map(\.title)
+        #expect(multiWord == ["UIBook — Find your next UI idea"])
+
+        let aiMatches = await provider.search("ai", limit: 10).map(\.title)
+        #expect(aiMatches.contains("OpenAI Platform"))
+        #expect(!aiMatches.contains("An Introduction to CSS Grid"))
+
+        let pinyinMatches = await provider.search("kfpt", limit: 10).map(\.title)
+        #expect(pinyinMatches == ["DeepSeek 开放平台"])
+    }
 }

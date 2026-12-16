@@ -279,7 +279,7 @@ struct ResultRow: View {
                 .font(.system(size: 14))
                 .foregroundStyle(ThemeColor.kText)
                 .lineLimit(1)
-                .truncationMode(.middle)
+                .truncationMode(.tail)
                 .frame(maxWidth: .infinity, alignment: .leading)
             if !detail.isEmpty, result.title != address, result.title != detail {
                 CappedWidthLayout(maxWidth: 300) {

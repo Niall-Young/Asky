@@ -6,9 +6,13 @@ import ToolService
 
 public struct ChromeBookmarksProvider: SearchProvider {
     public let source = SearchSource.bookmark
+    private struct PreparedBookmark: Sendable {
+        let title: FuzzyMatch.PreparedCandidate
+        let normalizedURL: String
+    }
     private struct PreparedCache: Sendable {
         var bookmarks: [ChromeBookmark] = []
-        var preparedTitles: [FuzzyMatch.PreparedCandidate] = []
+        var prepared: [PreparedBookmark] = []
     }
     private let preparedCache = OSAllocatedUnfairLock(initialState: PreparedCache())
     private let load: @Sendable () throws -> [ChromeBookmark]
@@ -41,29 +45,30 @@ public struct ChromeBookmarksProvider: SearchProvider {
                 ($0.addedAt ?? .distantPast) > ($1.addedAt ?? .distantPast)
             }.prefix(limit).map { result(for: $0, score: 1) }
         }
-        let preparedTitles: [FuzzyMatch.PreparedCandidate] = preparedCache.withLock { state in
+        guard let webQuery = FuzzyMatch.WebQuery(q) else { return [] }
+        let prepared: [PreparedBookmark] = preparedCache.withLock { state in
             if state.bookmarks == bookmarks {
-                return state.preparedTitles
+                return state.prepared
             }
-            let built = bookmarks.map { FuzzyMatch.PreparedCandidate($0.title) }
+            let built = bookmarks.map {
+                PreparedBookmark(
+                    title: FuzzyMatch.PreparedCandidate($0.title),
+                    normalizedURL: FuzzyMatch.normalize($0.url.absoluteString)
+                )
+            }
             state.bookmarks = bookmarks
-            state.preparedTitles = built
+            state.prepared = built
             return built
         }
-        let normalizedQuery = FuzzyMatch.normalize(q)
-        let pinyinQuery = PinyinMatcher.normalizeQuery(q)
         var matches: [SearchResult] = []
         for idx in bookmarks.indices {
             guard !Task.isCancelled else { return [] }
-            let bookmark = bookmarks[idx]
-            let titleScore: Double? = normalizedQuery.isEmpty
-                ? nil
-                : FuzzyMatch.score(normalizedQuery: normalizedQuery, pinyinQuery: pinyinQuery, in: preparedTitles[idx])
-            let urlString = bookmark.url.absoluteString
-            let urlScore = urlString.localizedCaseInsensitiveContains(q) ? 0.5 : 0.0
-            let score = max(titleScore ?? 0, urlScore)
-            guard score > 0 else { continue }
-            matches.append(result(for: bookmark, score: score))
+            guard let score = FuzzyMatch.webScore(
+                webQuery,
+                title: prepared[idx].title,
+                normalizedURL: prepared[idx].normalizedURL
+            ) else { continue }
+            matches.append(result(for: bookmarks[idx], score: score))
         }
         return matches.sorted { $0.score == $1.score ? $0.id < $1.id : $0.score > $1.score }.prefix(limit).map { $0 }
     }
