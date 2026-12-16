@@ -270,7 +270,7 @@ private enum LauncherEmptySearchRegression {
         history.layoutSubtreeIfNeeded()
         guard let clipboardField = searchFields(in: history).first else { throw CocoaError(.coderValueNotFound) }
         try require(abs(textOrigin(clipboardField) - titleX) <= 1)
-        for scope in [ClipboardAccess.SearchScope.file, .image, .source] {
+        for scope in ClipboardAccess.SearchScope.allCases.dropFirst() {
             clipboard.enterScope(scope)
             history.layoutSubtreeIfNeeded()
             try require(abs(textOrigin(clipboardField) - titleX) <= 1)
@@ -286,7 +286,8 @@ private enum LauncherEmptySearchRegression {
         try await snapshot(history, "clipboard-idle", expanded: false)
         clipboard.isActionsMenuPresented = true
         try require(clipboard.handleActionKey(key(35, .command)) && !clipboard.isActionsMenuPresented)
-        try require(clipboard.handleActionKey(key(126)) && clipboard.typeMenu.highlighted == .source)
+        try require(clipboard.typeMenu.matches == [.all, .text, .image, .file, .link, .email, .video])
+        try require(clipboard.handleActionKey(key(126)) && clipboard.typeMenu.highlighted == .video)
         try await snapshot(history, "clipboard-types", expanded: true)
         try require(clipboard.typeMenu.isPresented)
         clipboard.typeMenu.query = "zzzzzz"
@@ -298,11 +299,6 @@ private enum LauncherEmptySearchRegression {
         try require(clipboard.handleActionKey(key(36)) && clipboard.scope == .image)
         try require(clipboard.query == "src sample" && !clipboard.typeMenu.isPresented)
         try await snapshot(history, "clipboard-filtered", expanded: false)
-        clipboard.selectType(.source)
-        try require(clipboard.isPickingSource && clipboard.query.isEmpty)
-        clipboard.selectSource(.init(name: "Notes"))
-        try require(clipboard.query == "src sample" && clipboard.selectedSource?.name == "Notes")
-        clipboard.escape()
         clipboard.escape()
         try require(clipboard.query == "src sample" && clipboard.scope == .all)
         try require(app.preferences.localShortcutConflict(for: .copyPath, editing: .typeFilter) != nil)

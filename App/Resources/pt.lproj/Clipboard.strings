@@ -19,15 +19,8 @@
 "无法清空剪贴板历史" = "Não foi possível limpar o histórico da área de transferência";
 "在访达中显示" = "Mostrar no Finder";
 "无法在访达中显示：原始文件已不存在" = "Não foi possível mostrar no Finder: o arquivo original não existe mais";
-"搜索来源" = "Buscar por origem";
 "搜索名称与识别文字" = "Buscar por nome e texto reconhecido";
 "仅搜索剪贴板中的文本记录" = "Buscar texto no histórico da área de transferência";
 "仅搜索剪贴板中的图片与识别文字" = "Buscar imagens e texto reconhecido no histórico da área de transferência";
 "仅搜索剪贴板中的文件记录" = "Buscar arquivos no histórico da área de transferência";
 "仅搜索剪贴板中的视频记录" = "Buscar vídeos no histórico da área de transferência";
-"仅按来源应用搜索剪贴板记录" = "Buscar no histórico da área de transferência por aplicativo de origem";
-"进入筛选" = "Filtrar";
-"在 %@ 中搜索" = "Buscar em %@";
-"仅搜索来自 %@ 的剪贴板记录" = "Buscar apenas itens copiados de %@";
-"没有匹配的来源" = "Nenhuma origem correspondente";
-"%d 条记录" = "%d itens";

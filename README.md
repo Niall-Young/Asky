@@ -37,7 +37,7 @@ Asky 是使用 SwiftUI 与 AppKit 构建的 macOS 原生效率入口。搜索与
 - **快速搜索与 Quicklinks**：统一检索应用、本地文件、Chrome 标签页与书签、应用窗口与前台菜单栏命令；支持中文拼音匹配、分类过滤、文件夹浏览、网页搜索、终端命令，以及带 `{query}` / `{clipboard}` / 时间占位符的自定义 Quicklinks。
   - 打开文件搜索即可看到最近使用的项目。如果没有使用记录，则显示最近修改的项目。搜索文件和浏览文件夹时，右侧会预览所选项目并显示文件信息。
   - 应用、书签、标签页、快速链接和快捷指令使用全宽列表。应用按最近启动优先排列，书签按添加时间倒序排列，标签页显示当前打开的网页。
-- **剪贴板历史与快速预览**：记录纯文本、图片与文件，支持本地图片 OCR 检索、按类型或来源应用筛选、颜色预览、自动粘贴与拖拽；选中图片、视频、PDF、DOCX、RTF、Markdown 或源码文件后按 `⌃Space` 即可快速预览。
+- **剪贴板历史与快速预览**：记录纯文本、图片与文件，支持本地图片 OCR 检索、按内容类型筛选、颜色预览、自动粘贴与拖拽；选中图片、视频、PDF、DOCX、RTF、Markdown 或源码文件后按 `⌃Space` 即可快速预览。
 - **计算、换算与取色** 在同一输入框内完成数学计算、单位、汇率和时区换算，也可以从屏幕取色。
   - 复制数学计算、单位换算或汇率换算的结果或完整算式后，Asky 会将记录保存在本机。输入 `calc` 后按空格，可按算式、数值、单位或币种搜索。清空搜索词即可查看全部记录，右侧会显示选中记录的结果和详情。输入 `math`、`unit` 或 `fx` 后按空格，可分别查看对应的历史。
   - 在「设置 › 计算与换算」中可一键清空历史，或将保留时间设为 1 天、7 天、30 天、90 天。默认不限时间，始终最多保留 200 条。此设置独立于剪贴板和 AI 对话历史。
@@ -217,7 +217,7 @@ Asky is a native macOS launcher built with SwiftUI and AppKit. Search and clipbo
 - **Quick Search & Quicklinks**: Search apps, local files, Chrome tabs and bookmarks, open windows, and frontmost app menu commands — with Chinese Pinyin matching, category filters, folder browsing, web search, terminal commands, and custom Quicklinks supporting `{query}`, `{clipboard}`, and date/time placeholders.
   - File Search opens with recently used items. If no usage history is available, it shows recently modified items. When you search files or browse a folder, the right pane shows a preview and details for the selection.
   - Apps, bookmarks, tabs, Quicklinks, and Shortcuts use full-width lists. Recently launched apps and newly added bookmarks appear first in their respective lists. Tab search lists open pages.
-- **Clipboard History & Quick Preview**: Track plain text, images, and files with on-device OCR search, filters for content type and source app, color swatches, auto-paste, and drag-out. Press `⌃Space` to preview images, videos, PDFs, DOCX, RTF, Markdown, or syntax-highlighted source files.
+- **Clipboard History & Quick Preview**: Track plain text, images, and files with on-device OCR search, content type filters, color swatches, auto-paste, and drag-out. Press `⌃Space` to preview images, videos, PDFs, DOCX, RTF, Markdown, or syntax-highlighted source files.
 - **Calculations, Conversions & Color Picker** Use the same input bar for math, unit, currency and time-zone conversions, and screen color picking.
   - Copy a result or full equation to save a calculation, unit conversion or currency conversion. Asky stores these entries on your Mac. Type `calc` and press Space to search by expression, value, unit or currency. Clear the search to see all entries, with the selected result and details on the right. Type `math`, `unit`, or `fx` and press Space to see just that category’s history.
   - In **Settings › Calculations and Conversions**, clear the history or keep entries for 1, 7, 30, or 90 days. The default has no time limit. The 200-entry cap always applies. Clipboard and AI chat history have their own settings.

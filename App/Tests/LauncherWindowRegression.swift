@@ -1881,9 +1881,6 @@ enum LauncherWindowRegression {
         }
         presentation.isClipboard = true
         try await checkPage("clipboard", count: 2)
-        clipboard.scope = .source
-        clipboard.sourceSuggestions = (0..<24).map { .init(name: "Source \($0)") }
-        try await checkPage("sources", count: 1)
         presentation.isClipboard = false
         model.filter = .snippets
         model.snippetRows = (0..<24).map { Snippet(name: "Snippet \($0)", content: text) }

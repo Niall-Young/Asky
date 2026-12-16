@@ -7,7 +7,7 @@ import ToolService
 /// Presentation shared by clipboard scopes and file types. The selected values stay domain-specific.
 enum LauncherTypeLabel: String {
     case all = "全部类型", text = "仅文本", image = "仅图片", file = "仅文件", link = "仅链接"
-    case email = "仅邮箱地址", video = "仅视频", source = "来源应用", folder = "仅文件夹"
+    case email = "仅邮箱地址", video = "仅视频", folder = "仅文件夹"
     case audio = "仅音频", pdf = "仅 PDF"
 
     var title: String { L10n.text(rawValue, table: .launcher) }
@@ -29,7 +29,6 @@ enum LauncherTypeLabel: String {
         case .file: Image(mingCute: "doc")
         case .link: Image(mingCute: "link")
         case .video: Image(mingCute: "video")
-        case .source: Image(mingCute: "square.grid.2x2")
         case .folder: Image(mingCute: "folder")
         case .audio: Image(mingCute: "music.note")
         case .pdf: Image(mingCute: "doc.text")
@@ -59,7 +58,6 @@ extension ClipboardAccess.SearchScope: LauncherTypeOption {
         case .link: .link
         case .email: .email
         case .video: .video
-        case .source: .source
         }
     }
 }

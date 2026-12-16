@@ -65,10 +65,6 @@ enum ClipboardRegression {
                     try await verifyRevealInFinder()
                     exit(0)
                 }
-                if CommandLine.arguments.contains("--source-search") {
-                    try await verifySourceSearch()
-                    exit(0)
-                }
                 if CommandLine.arguments.contains("--read-gate") {
                     try await verifyClipboardReadGate()
                     exit(0)
@@ -245,12 +241,15 @@ enum ClipboardRegression {
                         try await waitForSearch(controller)
                         precondition(controller.items.contains { $0.id == literal.id }, "bare keywords show history results")
                     }
+                    controller.query = "\(picture.imageTitle) Safari"
+                    try await waitForSearch(controller)
+                    precondition(!controller.items.contains { $0.id == picture.id }, "source app metadata must not match")
                     for query in [String(picture.imageTitle.prefix(4)), String(picture.imageTitle.prefix(10)),
-                                  picture.imageTitle, "\(picture.imageTitle) Safari"] {
+                                  picture.imageTitle] {
                         controller.query = query
                         try await waitForSearch(controller)
                         precondition(controller.items.contains { $0.id == picture.id },
-                                     "image names must be searchable by year, partial/full timestamp and source")
+                                     "image names must be searchable by year and partial/full timestamp")
                     }
                     try await Task.sleep(for: .milliseconds(250))
                     try snapshot(panel(), "image-name-search-list")
@@ -1804,102 +1803,6 @@ enum ClipboardRegression {
                      "the newer history-restore change must be re-screened without reading its content")
         precondition(rows() == 2, "the newer history-restore change must not be recorded")
         print("Clipboard read gate: disabled, excluded, concealed and restored changes read no content and are never backfilled; changes arriving mid-screen or mid-read are discarded and re-screened")
-    }
-
-    private static func verifySourceSearch() async throws {
-        let root = FileManager.default.temporaryDirectory.appending(path: "Asky-clipboard-src-\(UUID())")
-        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: root) }
-
-        let app = try AppModel(root: root.appending(path: "data"))
-        let store = app.clipboardStore
-        let now = Date()
-        try store.insert(ClipboardItem(kind: .text, text: "Safari release checklist", byteSize: 24,
-                                       sourceApp: "Safari", sourceBundleID: "com.apple.Safari",
-                                       contentHash: "safari-1", createdAt: now.addingTimeInterval(5)))
-        try store.insert(ClipboardItem(kind: .text, text: "Safari keyboard tips", byteSize: 20,
-                                       sourceApp: "Safari", sourceBundleID: "com.apple.Safari",
-                                       contentHash: "safari-2", createdAt: now.addingTimeInterval(4)))
-        try store.insert(ClipboardItem(kind: .text, text: "## Integrate the <Gradient> txt example", byteSize: 39,
-                                       sourceApp: "Cursor", contentHash: "txt-match", createdAt: now))
-        try store.insert(ClipboardItem(kind: .text, text: "Another plain clipboard note", byteSize: 28,
-                                       sourceApp: "Notes", sourceBundleID: "com.apple.Notes",
-                                       contentHash: "plain-note", createdAt: now.addingTimeInterval(-10)))
-
-        let controller = ClipboardController(app: app)
-        controller.show()
-        controller.suppressAutoDismiss = true
-        try await waitForSearch(controller)
-
-        guard let window = NSApplication.shared.windows.first(where: { $0.title == "剪贴板历史" }),
-              let content = window.contentView else {
-            preconditionFailure("clipboard window not found")
-        }
-
-        func listScrollWidth() -> CGFloat {
-            func findScrolls(_ view: NSView) -> [NSScrollView] {
-                var list: [NSScrollView] = []
-                if let scroll = view as? NSScrollView { list.append(scroll) }
-                for sub in view.subviews { list.append(contentsOf: findScrolls(sub)) }
-                return list
-            }
-            return findScrolls(content).first?.bounds.width ?? 0
-        }
-
-        func snapshot(_ name: String) throws {
-            content.layoutSubtreeIfNeeded()
-            let bitmap = content.bitmapImageRepForCachingDisplay(in: content.bounds)!
-            content.cacheDisplay(in: content.bounds, to: bitmap)
-            try bitmap.representation(using: .png, properties: [:])!.write(
-                to: URL(filePath: "build/\(name).png"))
-        }
-
-        // 1. Choose the source filter -> shows source list in full-width view.
-        controller.selectType(.source)
-        try await waitForSearch(controller)
-        try await Task.sleep(for: .milliseconds(250))
-        content.layoutSubtreeIfNeeded()
-        precondition(controller.scope == .source && controller.isPickingSource)
-        precondition(controller.sourceSuggestions.map(\.name) == ["Safari", "Cursor", "Notes"])
-        precondition(controller.sourceSuggestions.first?.count == 2)
-        precondition(controller.selectedSourceSuggestion?.name == "Safari" && controller.selectedItem == nil)
-        precondition(listScrollWidth() > 400, "source picker must use full-width list, got \(listScrollWidth())")
-        try snapshot("clipboard-source-picker")
-
-        // 2. Filter source list by substring/pinyin, then pick Safari -> header switches to Safari logo, lists Safari items.
-        controller.query = "saf"
-        try await waitForSearch(controller)
-        precondition(controller.sourceSuggestions.map(\.name) == ["Safari"])
-        controller.submitSelection(copyOnly: false)
-        try await waitForSearch(controller)
-        try await Task.sleep(for: .milliseconds(250))
-        content.layoutSubtreeIfNeeded()
-        precondition(controller.selectedSource?.name == "Safari" && !controller.isPickingSource)
-        precondition(controller.query.isEmpty)
-        precondition(controller.items.map(\.contentHash) == ["safari-1", "safari-2"])
-        precondition(listScrollWidth() <= 275, "selected source items must show split view, got \(listScrollWidth())")
-        try snapshot("clipboard-source-selected")
-
-        // 3. Search inside the selected source matches item content, excluding other sources.
-        controller.query = "keyboard"
-        try await waitForSearch(controller)
-        precondition(controller.items.map(\.contentHash) == ["safari-2"])
-        controller.query = "Gradient"
-        try await waitForSearch(controller)
-        precondition(controller.items.isEmpty, "other sources must stay filtered out")
-
-        // 4. Backspace on empty / Escape steps back from selected source -> source picker -> all.
-        controller.query = ""
-        try await waitForSearch(controller)
-        precondition(controller.backspaceOnEmpty())
-        try await waitForSearch(controller)
-        precondition(controller.scope == .source && controller.isPickingSource)
-        controller.escape()
-        try await waitForSearch(controller)
-        precondition(controller.scope == .all && controller.selectedSource == nil)
-
-        controller.hide()
-        print("Clipboard two-step source search passed")
     }
 
     static func verifyDetailImageLoading() async throws {
