@@ -162,9 +162,8 @@ final class ContentPreviewWindow: NSWindowController, NSWindowDelegate {
         panel.shortcut = shortcut
         panel.title = label
         panel.level = owner.level
-        if let screen = owner.screen {
-            panel.setFrame(Self.quickPreviewFrame(in: screen.visibleFrame, width: panel.frame.width), display: false)
-        }
+        let frame = owner.screen.map { Self.quickPreviewFrame(over: owner.frame, in: $0.visibleFrame) } ?? owner.frame
+        panel.setFrame(frame, display: false)
         install(PreviewFileView(file: file, label: label, zoomState: zoomState, chromeState: chromeState), title: label, in: panel)
         owner.addChildWindow(panel, ordered: .above)
         panel.orderFrontRegardless()
@@ -354,11 +353,13 @@ final class ContentPreviewWindow: NSWindowController, NSWindowDelegate {
         return window
     }
 
-    static func quickPreviewFrame(in visibleFrame: NSRect, width: CGFloat) -> NSRect {
-        let width = min(width, visibleFrame.width - 32)
+    static func quickPreviewFrame(over owner: NSRect, in visibleFrame: NSRect) -> NSRect {
+        // The launcher can still be expanding. Its top edge is stable throughout the animation.
+        let width = min(owner.width, visibleFrame.width - 32)
         let height = LauncherLayout.expandedHeight(forVisibleHeight: visibleFrame.height)
-        return NSRect(x: (visibleFrame.midX - width / 2).rounded(), y: (visibleFrame.midY - height / 2).rounded(),
-                      width: width, height: height)
+        let x = min(max((owner.midX - width / 2).rounded(), visibleFrame.minX), visibleFrame.maxX - width)
+        let top = min(max(owner.maxY, visibleFrame.minY + height), visibleFrame.maxY)
+        return NSRect(x: x, y: top - height, width: width, height: height)
     }
 
     private func makePanel() -> PreviewPanel {

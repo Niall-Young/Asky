@@ -233,6 +233,10 @@ enum LauncherWindowRegression {
             try require(window?.title == label && window?.isKeyWindow == true && panel.isVisible,
                         "the shortcut opens \(label) above the originating panel. Key window: \(NSApp.keyWindow?.title ?? "none")")
             let preview = window!
+            if let screen = panel.screen, screen.visibleFrame.contains(panel.frame),
+               panel.frame.width <= screen.visibleFrame.width - 32 {
+                try require(preview.frame == panel.frame, "Quick Preview must cover the originating panel exactly")
+            }
             key(code, modifiers, in: preview, repeatKey: true)
             try require(preview.isVisible, "holding the shortcut keeps the preview open")
             let origin = panel is LauncherPanel ? "launcher" : "clipboard"
@@ -2648,11 +2652,22 @@ enum LauncherWindowRegression {
         let shortScreen = NSRect(x: 0, y: 0, width: 1024, height: 500)
         let limitedHeight = LauncherLayout.expandedHeight(forVisibleHeight: shortScreen.height)
         try require(limitedHeight == 411, "the expanded shell must leave space below the top anchor")
-        for screen in [NSRect(x: 0, y: 0, width: 1440, height: 901), shortScreen] {
-            let preview = ContentPreviewWindow.quickPreviewFrame(in: screen, width: LauncherLayout.toolbarWidth)
-            try require(preview.height == LauncherLayout.expandedHeight(forVisibleHeight: screen.height),
-                        "centering Quick Preview must preserve the expanded Launcher height")
+        let screen = NSRect(x: 0, y: 0, width: 1440, height: 901)
+        let expanded = NSRect(x: 345, y: 304, width: 750, height: 480)
+        let moved = expanded.offsetBy(dx: -80, dy: -50)
+        let short = NSRect(x: 137, y: 24, width: 750, height: limitedHeight)
+        for (owner, bounds) in [(expanded, screen), (moved, screen), (short, shortScreen)] {
+            try require(ContentPreviewWindow.quickPreviewFrame(over: owner, in: bounds) == owner,
+                        "Quick Preview must match the expanded panel's position and size")
         }
+        let opening = NSRect(x: 345, y: 584, width: 750, height: 200)
+        try require(ContentPreviewWindow.quickPreviewFrame(over: opening, in: screen) == expanded,
+                    "opening during expansion must keep the top edge and use the full height")
+        let narrow = NSRect(x: -640, y: 30, width: 640, height: 800)
+        let wideOwner = NSRect(x: -695, y: 246, width: 750, height: 480)
+        try require(ContentPreviewWindow.quickPreviewFrame(over: wideOwner, in: narrow) ==
+                    NSRect(x: -624, y: 246, width: 608, height: 480),
+                    "Quick Preview must still fit a narrow secondary screen")
 
         var hostVisible = true
         var leftToSearchCount = 0
