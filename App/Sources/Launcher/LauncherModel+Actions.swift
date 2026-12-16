@@ -324,7 +324,7 @@ extension LauncherModel {
         guard currencyConversion == nil, timeZoneConversion == nil, unitConversion == nil, results.indices.contains(selection),
               results[selection].actions.contains(.revealInFinder) else { return false }
         guard ToolService.copyPluginText(results[selection].target.identifier) else { return false }
-        showToast(L10n.text("已拷贝路径"))
+        showToast(L10n.text("已拷贝路径"), kind: .success)
         return true
     }
 
@@ -335,9 +335,9 @@ extension LauncherModel {
               result.actions.contains(.revealInFinder) else { return false }
         closeActionsMenu()
         if ClipboardAccess.copyFile(at: URL(fileURLWithPath: result.target.identifier)) {
-            showToast(L10n.text("已拷贝"))
+            showToast(L10n.text("已拷贝"), kind: .success)
         } else {
-            showToast(L10n.text("无法拷贝文件"))
+            showToast(L10n.text("无法拷贝文件"), kind: .error)
         }
         return true
     }
@@ -348,7 +348,7 @@ extension LauncherModel {
               result.actions.contains(.revealInFinder) else { return false }
         closeActionsMenu()
         if ClipboardAccess.copyFileName(at: URL(fileURLWithPath: result.target.identifier)) {
-            showToast(L10n.text("已复制文件名"))
+            showToast(L10n.text("已复制文件名"), kind: .success)
         }
         return true
     }
@@ -377,9 +377,9 @@ extension LauncherModel {
         return true
     }
 
-    func showToast(_ message: String) {
+    func showToast(_ message: String, kind: StatusToastKind) {
         toastTask?.cancel()
-        toast = message
+        toast = StatusToast(message: message, kind: kind)
         toastTask = Task { @MainActor [weak self] in
             try? await Task.sleep(for: .seconds(1.5))
             guard !Task.isCancelled else { return }

@@ -1017,7 +1017,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 let report = try await ToolService.restoreWindowRoom(room, options: options)
                 guard !Task.isCancelled else { return }
                 let message = WindowRoomHUD.summaryMessage(for: report)
-                WindowRoomHUD.shared.show(message, kind: report.hasWarnings ? .neutral : .success)
+                WindowRoomHUD.shared.show(message, kind: report.hasWarnings ? .warning : .success)
             } catch WindowSearchError.accessibility {
                 await self.presentWindowAccessibilityAlertIfNeeded()
             } catch is CancellationError {
@@ -1260,7 +1260,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         default:
             message = L10n.text("无法识别该 Asky 链接")
         }
-        WindowRoomHUD.shared.show(message, kind: .neutral)
+        WindowRoomHUD.shared.show(message, kind: .warning)
     }
 }
 

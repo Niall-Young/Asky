@@ -243,12 +243,12 @@ final class AgentModel {
     }
     private(set) var pendingDeleteMessage: ChatItem?
     static let toastDuration: Duration = .seconds(3)
-    private(set) var toast: String?
+    private(set) var toast: StatusToast?
     @ObservationIgnored private var toastTask: Task<Void, Never>?
 
-    func showToast(_ message: String, duration: Duration = toastDuration) {
+    func showToast(_ message: String, kind: StatusToastKind, duration: Duration = toastDuration) {
         toastTask?.cancel()
-        toast = message
+        toast = StatusToast(message: message, kind: kind)
         toastTask = Task { @MainActor [weak self] in
             try? await Task.sleep(for: duration)
             guard !Task.isCancelled else { return }
@@ -1403,7 +1403,7 @@ final class AgentModel {
             startFollowUpTurn(queuedFollowUps)
         } else {
             if !queuedFollowUps.isEmpty, finishedState != .cancelled {
-                showToast(NSLocalizedString("上一条回复中断，待发追问未自动发送", comment: ""))
+                showToast(NSLocalizedString("上一条回复中断，待发追问未自动发送", comment: ""), kind: .warning)
             }
             Task { await app.maintainConversationHistory() }
         }
@@ -1466,7 +1466,7 @@ final class AgentModel {
     func previewGeneratedFile(_ card: GeneratedFileCard) {
         let url = URL(filePath: card.path)
         guard FileManager.default.fileExists(atPath: url.path) else {
-            showToast(NSLocalizedString("文件已移除", comment: ""))
+            showToast(NSLocalizedString("文件已移除", comment: ""), kind: .warning)
             return
         }
         if let preview = PreviewFile(url: url), preview.isAvailable {
@@ -1479,17 +1479,17 @@ final class AgentModel {
     func saveGeneratedFile(_ card: GeneratedFileCard) {
         let url = URL(filePath: card.path)
         guard FileManager.default.fileExists(atPath: url.path) else {
-            showToast(NSLocalizedString("文件已移除", comment: ""))
+            showToast(NSLocalizedString("文件已移除", comment: ""), kind: .warning)
             return
         }
         let hostWindow = NSApp.keyWindow
         Task { @MainActor [weak self] in
             do {
                 if try await GeneratedFileService.saveCopy(of: url, suggestedName: card.fileName, for: hostWindow) != nil {
-                    self?.showToast(NSLocalizedString("已保存", comment: ""))
+                    self?.showToast(NSLocalizedString("已保存", comment: ""), kind: .success)
                 }
             } catch {
-                self?.showToast(NSLocalizedString("保存失败", comment: ""))
+                self?.showToast(NSLocalizedString("保存失败", comment: ""), kind: .error)
             }
         }
     }
@@ -1497,9 +1497,9 @@ final class AgentModel {
     func copyGeneratedFileContent(_ card: GeneratedFileCard) {
         let url = URL(filePath: card.path)
         if GeneratedFileService.copyTextContent(of: url) {
-            showToast(NSLocalizedString("已复制", comment: ""))
+            showToast(NSLocalizedString("已复制", comment: ""), kind: .success)
         } else {
-            showToast(NSLocalizedString("无法复制此文件内容", comment: ""))
+            showToast(NSLocalizedString("无法复制此文件内容", comment: ""), kind: .error)
         }
     }
 
@@ -1508,19 +1508,19 @@ final class AgentModel {
     func copyGeneratedFileForCardAction(_ card: GeneratedFileCard) {
         let url = URL(filePath: card.path)
         if GeneratedFileService.copyTextContent(of: url) {
-            showToast(NSLocalizedString("已复制", comment: ""))
+            showToast(NSLocalizedString("已复制", comment: ""), kind: .success)
             return
         }
         if FileManager.default.fileExists(atPath: url.path) {
             let pasteboard = NSPasteboard.general
             pasteboard.clearContents()
             if pasteboard.writeObjects([url as NSURL]) {
-                showToast(NSLocalizedString("已复制", comment: ""))
+                showToast(NSLocalizedString("已复制", comment: ""), kind: .success)
                 return
             }
         }
         if MessageClipboard.copy(card.replyDisplayText) {
-            showToast(NSLocalizedString("已复制", comment: ""))
+            showToast(NSLocalizedString("已复制", comment: ""), kind: .success)
         }
     }
 
@@ -1540,7 +1540,7 @@ final class AgentModel {
     func openGeneratedFileExternally(_ card: GeneratedFileCard) {
         let url = URL(filePath: card.path)
         guard FileManager.default.fileExists(atPath: url.path) else {
-            showToast(NSLocalizedString("文件已移除", comment: ""))
+            showToast(NSLocalizedString("文件已移除", comment: ""), kind: .warning)
             return
         }
         _ = GeneratedFileService.openWithDefaultApp(url)
@@ -1549,7 +1549,7 @@ final class AgentModel {
     func revealGeneratedFileInFinder(_ card: GeneratedFileCard) {
         let url = URL(filePath: card.path)
         guard FileManager.default.fileExists(atPath: url.path) else {
-            showToast(NSLocalizedString("文件已移除", comment: ""))
+            showToast(NSLocalizedString("文件已移除", comment: ""), kind: .warning)
             return
         }
         ToolService.revealInFinder(url)

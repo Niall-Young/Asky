@@ -89,7 +89,7 @@ struct SettingsEditableListSubpage: View {
             defer { choosing = false }
             guard let value = await choose() else { return }
             if items.contains(value) {
-                settingsToast?.show(NSLocalizedString("该项已存在", comment: ""))
+                settingsToast?.show(NSLocalizedString("该项已存在", comment: ""), kind: .warning)
                 return
             }
             items.append(value)

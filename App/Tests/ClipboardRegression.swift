@@ -13,7 +13,7 @@ enum ClipboardRegression {
 
     static func main() {
         let application = NSApplication.shared
-        application.setActivationPolicy(.accessory)
+        application.setActivationPolicy(CommandLine.arguments.contains("--toast-surfaces") ? .prohibited : .accessory)
         if let index = CommandLine.arguments.firstIndex(of: "--paste-receiver") {
             startPasteReceiver(at: URL(filePath: CommandLine.arguments[index + 1]))
             application.run()
@@ -493,7 +493,7 @@ enum ClipboardRegression {
                     rows[0].mouseUp(with: doubleUp)
                     precondition(NSPasteboard.general.string(forType: .string) == controller.items[0].text,
                                  "double click must copy the selected row")
-                    precondition(controller.status == NSLocalizedString("已复制", comment: "") && controller.isVisible)
+                    precondition(controller.status == StatusToast(message: NSLocalizedString("已复制", comment: ""), kind: .success) && controller.isVisible)
                     @MainActor func key(_ code: UInt16, _ modifiers: NSEvent.ModifierFlags = []) {
                         panel().sendEvent(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: modifiers,
                             timestamp: 0, windowNumber: panel().windowNumber, context: nil,
@@ -579,7 +579,7 @@ enum ClipboardRegression {
                     precondition(controller.status == nil && controller.isVisible && !controller.hasPasteTarget,
                                  "Return without a target must leave the list open without pasting")
                     key(36, .command)
-                    precondition(controller.status == NSLocalizedString("已复制", comment: "") && controller.isVisible,
+                    precondition(controller.status == StatusToast(message: NSLocalizedString("已复制", comment: ""), kind: .success) && controller.isVisible,
                                  "Cmd Return must only copy and keep the list open")
                     try await Task.sleep(for: .milliseconds(200))
                     let toast = panel().childWindows!.first { $0.isVisible && $0.frame.minY > panel().frame.maxY }
@@ -705,7 +705,7 @@ enum ClipboardRegression {
                         }
                     }
                     if panel().isVisible {
-                        fputs("Drag not accepted: source=\(start), destination=\(end), status=\(controller.status ?? "none")\n", stderr)
+                        fputs("Drag not accepted: source=\(start), destination=\(end), status=\(controller.status?.message ?? "none")\n", stderr)
                     }
                     precondition(!panel().isVisible, "accepted unpinned drag must close the source panel")
                     destination.orderOut(nil)
@@ -1482,25 +1482,33 @@ enum ClipboardRegression {
 
     private static func verifyToastSurfaces() async throws {
         let panel = SurfacePanel()
+        let samples: [(StatusToastKind, String, String?)] = [
+            (.neutral, "未安装", "info.circle.fill"),
+            (.success, "Copied", "checkmark.circle.fill"),
+            (.warning, "该项已存在", "exclamationmark.circle.fill"),
+            (.error, "无法复制：原始内容已不可用", "xmark.circle.fill"),
+            (.loading, "安装插件", nil)
+        ]
         for (name, appearance) in [("light", NSAppearance.Name.aqua), ("dark", .darkAqua)] {
             panel.appearance = NSAppearance(named: appearance)
-            for (kind, message) in [("copied", "已复制"), ("error", "无法复制：原始内容已不可用")] {
-                let view = ClipboardStatusToast(message: message)
-                let size = SurfacePanel.fittingSize(of: view, maxWidth: 672)
-                panel.setSurface(view, size: size, cornerRadius: ClipboardStatusToast.cornerRadius, glass: false)
-                panel.center()
-                panel.orderFrontRegardless()
-                try await Task.sleep(for: .milliseconds(200))
+            for (kind, message, symbol) in samples {
+                precondition(kind.symbol == symbol)
+                let size = panel.setToast(StatusToast(message: message, kind: kind), maxWidth: 672)
+                try await Task.sleep(for: .milliseconds(100))
                 let host = panel.contentView!
                 host.layoutSubtreeIfNeeded()
+                precondition(!panel.isVisible && !panel.canBecomeKey)
                 precondition(panel.frame.size == size, "hosting must preserve the measured surface size")
                 precondition(size.height <= 40, "short feedback must fit on one line")
+                if #available(macOS 26, *), WindowSurface.usesNativeGlass {
+                    precondition(host is GlassSurfaceView, "standalone toast must use panel glass")
+                } else {
+                    precondition(host is LegacySurfaceContainerView)
+                }
                 let bitmap = host.bitmapImageRepForCachingDisplay(in: host.bounds)!
                 host.cacheDisplay(in: host.bounds, to: bitmap)
                 precondition(bitmap.colorAt(x: 0, y: 0)!.alphaComponent < 0.1,
                              "toast corner must remain transparent rather than overflow as a rectangle")
-                precondition(bitmap.colorAt(x: bitmap.pixelsWide / 2, y: bitmap.pixelsHigh / 2)!.alphaComponent > 0.99,
-                             "toast must retain its opaque background")
                 try bitmap.representation(using: .png, properties: [:])!.write(
                     to: URL(filePath: "build/clipboard-toast-\(name)-\(kind).png"))
                 print("PASS: toast \(name) \(kind) \(size)")

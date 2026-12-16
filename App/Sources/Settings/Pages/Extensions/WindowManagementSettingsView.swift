@@ -191,7 +191,7 @@ struct WindowManagementSettingsView: View {
                 let title = L10n.text(WindowTilingCatalog.command(command).titleKey, table: .windowManagement)
                 message += "\n\(title) \(spec.label) · \(reason)"
             }
-            app.settingsToast.show(message, kind: plan.assignments.isEmpty ? .error : .neutral, duration: SettingsToastModel.errorDuration)
+            app.settingsToast.show(message, kind: plan.assignments.isEmpty ? .error : .warning, duration: SettingsToastModel.errorDuration)
         } else {
             app.settingsToast.showSuccess(
                 L10n.format("已套用「%@」快捷键预设", table: .windowManagement, preset.title)

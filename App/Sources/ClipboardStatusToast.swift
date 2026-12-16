@@ -6,8 +6,33 @@ import Theme
 enum StatusToastKind: Equatable {
     case neutral
     case success
+    case warning
     case error
     case loading
+
+    var symbol: String? {
+        switch self {
+        case .neutral: "info.circle.fill"
+        case .success: "checkmark.circle.fill"
+        case .warning: "exclamationmark.circle.fill"
+        case .error: "xmark.circle.fill"
+        case .loading: nil
+        }
+    }
+
+    var accent: ThemeColor {
+        switch self {
+        case .neutral, .loading: .kIcon
+        case .success: .kTextPositive
+        case .warning: .kWarning
+        case .error: .kTextNegative
+        }
+    }
+}
+
+struct StatusToast: Equatable {
+    let message: String
+    let kind: StatusToastKind
 }
 
 struct SettingsToastItem: Equatable {
@@ -82,57 +107,84 @@ final class SettingsToastModel {
     }
 }
 
-/// Compact feedback in its own opaque window above the launcher or clipboard,
-/// or as a floating top overlay in the AI chat and Settings windows.
+extension SurfacePanel {
+    /// Standalone toasts get their glass from the panel. Only overlays draw SwiftUI glass.
+    @discardableResult
+    func setToast(_ toast: StatusToast, maxWidth: CGFloat, lineLimit: Int? = nil) -> NSSize {
+        let view = ClipboardStatusToast(message: toast.message, kind: toast.kind, lineLimit: lineLimit, inPanel: true)
+        let size = Self.fittingSize(of: view, maxWidth: maxWidth)
+        setSurface(view, size: size, cornerRadius: ClipboardStatusToast.cornerRadius)
+        return size
+    }
+}
+
 struct ClipboardStatusToast: View {
     static let cornerRadius: CGFloat = 12
     let message: String
-    var kind: StatusToastKind = .neutral
+    let kind: StatusToastKind
     var lineLimit: Int? = nil
+    var inPanel = false
     @Environment(\.colorScheme) private var scheme
 
+    private var shape: RoundedRectangle {
+        RoundedRectangle(cornerRadius: Self.cornerRadius, style: .continuous)
+    }
+
     var body: some View {
-        HStack(spacing: 8) {
-            leadingIndicator
-            Text(message)
-                .textStyle(.resultPrimary)
-                .lineLimit(lineLimit)
-                .multilineTextAlignment(kind == .error ? .leading : .center)
-                .fixedSize(horizontal: false, vertical: true)
-        }
-        .foregroundStyle(ThemeColor.kText)
-        .padding(.horizontal, 16)
-        .padding(.vertical, 9)
-        .background(ThemeColor.kBackground.color(for: scheme, opaque: true),
-                    in: RoundedRectangle(cornerRadius: Self.cornerRadius, style: .continuous))
-        .overlay {
-            RoundedRectangle(cornerRadius: Self.cornerRadius, style: .continuous)
-                .strokeBorder(ThemeColor.kBorder, lineWidth: 1)
+        if inPanel {
+            content.windowSurfaceBackground(in: shape)
+        } else {
+            content.nativeGlassBackground(in: shape)
         }
     }
 
-    @ViewBuilder
-    private var leadingIndicator: some View {
-        switch kind {
-        case .neutral:
-            if message == NSLocalizedString("已复制", comment: "") {
-                Image(mingCute: "checkmark", size: 12)
-                    .accessibilityHidden(true)
+    private var content: some View {
+        let accent = kind.accent.color(for: scheme)
+        let edge = ThemeColor.kIcon.color(for: scheme)
+        return HStack(spacing: 9) {
+            Text(message)
+                .textStyle(.resultPrimary)
+                .foregroundStyle(ThemeColor.kText)
+                .lineLimit(lineLimit)
+                .multilineTextAlignment(kind == .error ? .leading : .center)
+                .fixedSize(horizontal: false, vertical: true)
+            Group {
+                if let symbol = kind.symbol {
+                    Image(systemName: symbol)
+                        .symbolRenderingMode(.monochrome)
+                        .font(.system(size: 15, weight: .medium))
+                        .foregroundStyle(accent)
+                } else {
+                    ProgressView().controlSize(.small)
+                }
             }
-        case .success:
-            Image(mingCute: "checkmark", size: 12)
-                .foregroundStyle(ThemeColor.kTextPositive)
-                .accessibilityHidden(true)
-        case .error:
-            Image(mingCute: "warning", size: 14)
-                .foregroundStyle(ThemeColor.kTextNegative)
-                .accessibilityHidden(true)
-        case .loading:
-            ProgressView()
-                .controlSize(.small)
-                .frame(width: 14, height: 14)
-                .accessibilityHidden(true)
+            .frame(width: 16, height: 16)
+            .background {
+                RadialGradient(colors: [accent.opacity(scheme == .dark ? 0.24 : 0.14), accent.opacity(0)],
+                               center: .center, startRadius: 2, endRadius: 23)
+                    .frame(width: 46, height: 46)
+            }
+            .accessibilityHidden(true)
         }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 10)
+        .background {
+            edge.opacity(scheme == .dark ? 0.065 : 0.02)
+            // Keep the glow near the top lip, even for a multiline message.
+            LinearGradient(stops: [
+                .init(color: accent.opacity(scheme == .dark ? 0.29 : 0.19), location: 0),
+                .init(color: accent.opacity(scheme == .dark ? 0.11 : 0.07), location: 0.32),
+                .init(color: accent.opacity(0), location: 1)
+            ], startPoint: .top, endPoint: .bottom)
+            .frame(maxHeight: 36)
+            .frame(maxHeight: .infinity, alignment: .top)
+            shape.strokeBorder(
+                LinearGradient(colors: [accent.opacity(0.36), edge.opacity(0.08), edge.opacity(0.18)],
+                               startPoint: .top, endPoint: .bottom),
+                lineWidth: 0.75
+            )
+        }
+        .clipShape(shape)
     }
 }
 

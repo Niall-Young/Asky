@@ -175,7 +175,7 @@ enum LauncherLayout {
 
 /// Transient surfaces outside the single launcher shell.
 struct LauncherChrome: Equatable {
-    var toast: String?
+    var toast: StatusToast?
 }
 
 /// Only the shell/header survive hiding. A new session mounts fresh result content.

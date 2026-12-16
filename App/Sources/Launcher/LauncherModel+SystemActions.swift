@@ -223,8 +223,8 @@ extension LauncherModel {
                     self.systemActionStates[action.id] = execution.state
                     self.refreshSystemActionResultSubtitles()
                     self.publish()
-                    if !fromLink { self.showToast(execution.feedbackMessage) }
-                    else { WindowRoomHUD.shared.show(execution.feedbackMessage, kind: .neutral) }
+                    if !fromLink { self.showToast(execution.feedbackMessage, kind: .success) }
+                    else { WindowRoomHUD.shared.show(execution.feedbackMessage, kind: .success) }
                 }
             } catch {
                 if let sysError = error as? SystemActionError, sysError.code == .unavailable, let self {
@@ -239,8 +239,8 @@ extension LauncherModel {
                     alert.addButton(withTitle: L10n.text("好"))
                     _ = await AppDialog.present(alert)
                 } else {
-                    if !fromLink { self?.showToast(error.localizedDescription) }
-                    else { WindowRoomHUD.shared.show(error.localizedDescription, kind: .neutral) }
+                    if !fromLink { self?.showToast(error.localizedDescription, kind: .error) }
+                    else { WindowRoomHUD.shared.show(error.localizedDescription, kind: .error) }
                 }
             }
         }

@@ -404,7 +404,7 @@ extension LauncherModel {
                 do {
                     let report = try await ToolService.restoreWindowRoom(room, options: options)
                     let message = WindowRoomHUD.summaryMessage(for: report)
-                    WindowRoomHUD.shared.show(message, kind: report.hasWarnings ? .neutral : .success)
+                    WindowRoomHUD.shared.show(message, kind: report.hasWarnings ? .warning : .success)
                 } catch WindowSearchError.accessibility {
                     let alert = AppDialog.make()
                     alert.messageText = L10n.text("窗口操作需要辅助功能权限，请在系统设置中允许 Asky")

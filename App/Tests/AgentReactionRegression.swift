@@ -771,7 +771,7 @@ extension AgentReplyRegression {
             precondition(capture.terminationStatus == 0)
         }
 
-        let expectedToast = NSLocalizedString("已复制", comment: "")
+        let expectedToast = StatusToast(message: NSLocalizedString("已复制", comment: ""), kind: .success)
         for (name, appearance) in [("light", NSAppearance.Name.aqua), ("dark", .darkAqua)] {
             model.clearToast()
             NSPasteboard.general.clearContents()
@@ -827,10 +827,10 @@ extension AgentReplyRegression {
 
         // Verify 3-second lifetime and timer reset on repeated copy.
         model.clearToast()
-        model.showToast(expectedToast)
+        model.showToast(expectedToast.message, kind: expectedToast.kind)
         try await Task.sleep(for: .milliseconds(1500))
         precondition(model.toast == expectedToast, "Toast must remain visible 1.5s after showing")
-        model.showToast(expectedToast)
+        model.showToast(expectedToast.message, kind: expectedToast.kind)
         try await Task.sleep(for: .milliseconds(2000))
         precondition(model.toast == expectedToast, "Repeated copy must restart the 3s toast lifetime")
         try await Task.sleep(for: .milliseconds(1300))
@@ -874,7 +874,7 @@ extension AgentReplyRegression {
         NSApp.activate(ignoringOtherApps: true)
         try await Task.sleep(for: .milliseconds(400))
 
-        let expectedToast = NSLocalizedString("已复制", comment: "")
+        let expectedToast = StatusToast(message: NSLocalizedString("已复制", comment: ""), kind: .success)
         let surface = window.contentView!
         let selectableViews = descendants(surface).compactMap { $0 as? ChatSelectableTextView }
         let replySelectable = selectableViews.first { $0.string.contains("划词复制成功后") }!

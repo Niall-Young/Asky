@@ -61,9 +61,7 @@ final class WindowRoomHUD {
             return
         }
 
-        let view = ClipboardStatusToast(message: trimmed, kind: kind, lineLimit: 2)
-        let size = SurfacePanel.fittingSize(of: view, maxWidth: 460)
-        panel.setSurface(view, size: size, cornerRadius: ClipboardStatusToast.cornerRadius, glass: false)
+        let size = panel.setToast(StatusToast(message: trimmed, kind: kind), maxWidth: 460, lineLimit: 2)
 
         let screen = NSScreen.screens.first(where: { $0.frame.contains(NSEvent.mouseLocation) })
             ?? NSScreen.main

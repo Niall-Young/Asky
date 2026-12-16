@@ -75,7 +75,7 @@ struct QuicklinksLauncherDomain: LauncherDomainHandler {
                 if ToolService.copyPluginText(resolution.displayTarget) {
                     model.showToast(resolution.kind == .localPath
                         ? L10n.text("已拷贝路径")
-                        : L10n.text("已复制链接"))
+                        : L10n.text("已复制链接"), kind: .success)
                 }
             case .failure(let error):
                 model.status = CommandCoordinator.quicklinkErrorMessage(error)

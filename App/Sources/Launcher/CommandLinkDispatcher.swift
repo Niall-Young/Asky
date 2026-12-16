@@ -59,7 +59,7 @@ struct CommandLinkDispatcher {
             let command = try await authorizedCommand(link, grants: app.commandLinkGrants, request: Self.askConsent)
             command?.run()
         } catch {
-            WindowRoomHUD.shared.show(L10n.text("指令不可用或已停用"), kind: .neutral)
+            WindowRoomHUD.shared.show(L10n.text("指令不可用或已停用"), kind: .warning)
         }
     }
 

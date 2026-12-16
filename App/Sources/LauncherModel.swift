@@ -135,7 +135,7 @@ final class LauncherModel {
     var terminal: TerminalSession?
     var status: String?
     /// Transient feedback shown above the shell, like the clipboard panel's toast.
-    var toast: String?
+    var toast: StatusToast?
     var toastTask: Task<Void, Never>?
 
     var actionPreferences: SettingsPreferences { app.preferences }

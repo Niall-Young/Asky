@@ -99,7 +99,7 @@ final class SnippetForm {
         if direct { model.app.settingsToast.showSuccess(message) }
         else {
             model.refreshSnippets(select: snippet.id)
-            model.showToast(message)
+            model.showToast(message, kind: .success)
         }
     }
 }

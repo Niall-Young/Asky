@@ -719,7 +719,7 @@ struct AgentView: View {
         .overlay(alignment: .top) {
             ZStack(alignment: .top) {
                 if let toast = model.toast {
-                    ClipboardStatusToast(message: toast)
+                    ClipboardStatusToast(message: toast.message, kind: toast.kind)
                         .background(AgentToastFrameProbe().allowsHitTesting(false))
                         .shadow(color: .black.opacity(colorScheme == .dark ? 0.36 : 0.12), radius: 12, x: 0, y: 4)
                         .accessibilityElement(children: .combine)
@@ -4189,7 +4189,7 @@ private struct ChatBubble: View {
                             topSpacing: AgentLayout.linkedBubbleSpacing,
                             messageID: item.id,
                             onVisibilityChange: { linkCardVisible = $0 },
-                            onCopy: { model.showToast(NSLocalizedString("已复制", comment: "")) },
+                            onCopy: { model.showToast(NSLocalizedString("已复制", comment: ""), kind: .success) },
                             onReply: { model.addQuote(ChatLinkCard.replyQuoteText(for: link), sourceMessageID: item.id, kind: .reply) }
                         )
                     }
@@ -4293,7 +4293,7 @@ private struct ChatBubble: View {
                     let linkTargetID = AgentModel.cardTargetID(messageID: item.id, cardID: "link")
                     let linkCopyAction: () -> Void = {
                         if MessageClipboard.copy(link.absoluteString) {
-                            model.showToast(NSLocalizedString("已复制", comment: ""))
+                            model.showToast(NSLocalizedString("已复制", comment: ""), kind: .success)
                         }
                     }
                     let linkReplyAction: () -> Void = {
@@ -4334,7 +4334,7 @@ private struct ChatBubble: View {
                             allowsCopy: true,
                             messageID: item.id,
                             onVisibilityChange: { linkCardVisible = $0 },
-                            onCopy: { model.showToast(NSLocalizedString("已复制", comment: "")) },
+                            onCopy: { model.showToast(NSLocalizedString("已复制", comment: ""), kind: .success) },
                             onReply: linkReplyAction,
                             onShare: linkShareAction
                         )
@@ -4412,7 +4412,7 @@ private struct ChatBubble: View {
                         let summary = card.summaryText
                         let copyAction: () -> Void = {
                             if MessageClipboard.copy(summary) {
-                                model.showToast(NSLocalizedString("已复制", comment: ""))
+                                model.showToast(NSLocalizedString("已复制", comment: ""), kind: .success)
                             }
                         }
                         let replyAction: () -> Void = {
@@ -4567,14 +4567,14 @@ private struct ChatBubble: View {
     }
 
     private var selectionCopyFeedbackAction: () -> Void {
-        { model.showToast(NSLocalizedString("已复制", comment: "")) }
+        { model.showToast(NSLocalizedString("已复制", comment: ""), kind: .success) }
     }
 
     private var assistantContextActions: ChatBubbleContextActions {
         ChatBubbleContextActions(
             copy: {
                 if MessageClipboard.copy(item.text) {
-                    model.showToast(NSLocalizedString("已复制", comment: ""))
+                    model.showToast(NSLocalizedString("已复制", comment: ""), kind: .success)
                 }
             },
             reply: { model.addQuote(item.text, sourceMessageID: item.id, kind: .reply) },

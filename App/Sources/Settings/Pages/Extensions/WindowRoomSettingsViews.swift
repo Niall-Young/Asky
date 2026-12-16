@@ -111,7 +111,7 @@ struct WindowRoomsSubpage: View {
             let report = try await ToolService.restoreWindowRoom(room, options: app.preferences.windowTilingOptions)
             let message = WindowRoomHUD.summaryMessage(for: report)
             if report.hasWarnings {
-                app.settingsToast.show(message, kind: .neutral)
+                app.settingsToast.show(message, kind: .warning)
             } else {
                 app.settingsToast.showSuccess(message)
             }

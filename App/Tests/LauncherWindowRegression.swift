@@ -2879,9 +2879,10 @@ enum LauncherWindowRegression {
         try require(observedHeights.last == LauncherLayout.expandedHeight, "Clipboard must fill the expanded shell")
         presentation.hasExpanded = true
 
-        clipboard.status = "已复制"
+        let copied = StatusToast(message: "已复制", kind: .success)
+        clipboard.status = copied
         hostView.layoutSubtreeIfNeeded()
-        try require(observedChrome.toast == "已复制",
+        try require(observedChrome.toast == copied,
                     "hosted clipboard status must route through LauncherChrome toast")
 
         // Filter clipboard, switch back to Search, then switch back to Clipboard: both states must survive.

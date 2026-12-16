@@ -787,11 +787,9 @@ final class LauncherController {
         layoutSurfaces()
     }
 
-    private func setToast(_ message: String?) {
-        guard let message else { toastPanel.remove(); return }
-        let view = ClipboardStatusToast(message: message)
-        toastPanel.setSurface(view, size: SurfacePanel.fittingSize(of: view, maxWidth: LauncherLayout.toolbarWidth - 48),
-                              cornerRadius: ClipboardStatusToast.cornerRadius, glass: false)
+    private func setToast(_ toast: StatusToast?) {
+        guard let toast else { toastPanel.remove(); return }
+        toastPanel.setToast(toast, maxWidth: LauncherLayout.toolbarWidth - 48)
         layoutSurfaces()
         panel.addChildWindow(toastPanel, ordered: .above)
     }

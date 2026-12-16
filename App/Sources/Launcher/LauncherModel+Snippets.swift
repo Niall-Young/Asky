@@ -160,7 +160,7 @@ extension LauncherModel {
             Task { @MainActor in
                 if await app.confirmSnippetDeletion(snippet, in: window), window?.isVisible == true {
                     refreshSnippets(select: nil)
-                    showToast(L10n.text("已删除文本片段", table: .snippets))
+                    showToast(L10n.text("已删除文本片段", table: .snippets), kind: .success)
                 }
             }
         case .create: break
@@ -211,7 +211,9 @@ extension LauncherModel {
             }
         } else {
             _ = ClipboardAccess.copyText(rendered.text)
-            showToast(L10n.text(prepared == .accessibilityRequired ? "需要辅助功能权限，已复制片段" : "已复制片段", table: .launcher))
+            let requiresPermission = prepared == .accessibilityRequired
+            showToast(L10n.text(requiresPermission ? "需要辅助功能权限，已复制片段" : "已复制片段", table: .launcher),
+                      kind: requiresPermission ? .warning : .success)
         }
     }
 }

@@ -333,7 +333,7 @@ final class ClipboardController {
     var selection = 0 { didSet { if selection != oldValue { isActionsMenuPresented = false } } }
     var suppressAutoDismiss = false { didSet { updateOutsideClickDismissal() } }
     private var keepsOpenForTesting: Bool { suppressAutoDismiss }
-    var status: String? {
+    var status: StatusToast? {
         didSet {
             toastDismissTask?.cancel()
             toastDismissTask = nil
@@ -611,7 +611,7 @@ final class ClipboardController {
         })
     }
 
-    /// The status toast is its own opaque surface centered 12 pt above the shell.
+    /// The status toast is its own glass surface centered 12 pt above the shell.
     private func updateToast() {
         if let hostCallbacks, hostCallbacks.isVisible() && hostCallbacks.isClipboardActive() {
             // Hosted LauncherView drives its own child toast panel while visible.
@@ -619,9 +619,7 @@ final class ClipboardController {
             return
         }
         guard let status else { toastPanel.remove(); return }
-        let view = ClipboardStatusToast(message: status)
-        let size = SurfacePanel.fittingSize(of: view, maxWidth: max(120, shellFrame.width - 48))
-        toastPanel.setSurface(view, size: size, cornerRadius: ClipboardStatusToast.cornerRadius, glass: false)
+        let size = toastPanel.setToast(status, maxWidth: max(120, shellFrame.width - 48))
         toastPanel.setFrameOrigin(NSPoint(x: shellFrame.midX - size.width / 2, y: shellFrame.maxY + 12))
         if !isHostedInLauncher && panel.isVisible {
             if toastPanel.parent == nil { panel.addChildWindow(toastPanel, ordered: .above) }
@@ -670,7 +668,7 @@ final class ClipboardController {
         guard let urls = selectedRevealableFiles else {
             if showUnavailableStatus {
                 refresh()
-                status = NSLocalizedString("无法在访达中显示：原始文件已不存在", tableName: "Clipboard", comment: "")
+                status = StatusToast(message: NSLocalizedString("无法在访达中显示：原始文件已不存在", tableName: "Clipboard", comment: ""), kind: .error)
             }
             return false
         }
@@ -881,7 +879,7 @@ final class ClipboardController {
         guard let item = selectedItem else { return }
         guard ClipboardAccess.copy(item) else {
             refresh()
-            status = NSLocalizedString("无法复制：原始内容已不可用", comment: "")
+            status = StatusToast(message: NSLocalizedString("无法复制：原始内容已不可用", comment: ""), kind: .error)
             return
         }
         guard let pasteTarget else { showPasteFallback(.unavailable); return }
@@ -924,25 +922,27 @@ final class ClipboardController {
         switch result {
         case .posted: break
         case .noInputFocus:
-            status = NSLocalizedString("已复制；未找到输入位置，请手动粘贴", comment: "")
+            status = StatusToast(message: NSLocalizedString("已复制；未找到输入位置，请手动粘贴", comment: ""), kind: .warning)
         case .accessibilityRequired:
-            status = NSLocalizedString("已复制；自动粘贴需要辅助功能权限", comment: "")
+            status = StatusToast(message: NSLocalizedString("已复制；自动粘贴需要辅助功能权限", comment: ""), kind: .warning)
         case .unavailable:
-            status = NSLocalizedString("未能自动粘贴，请使用剪贴板手动粘贴", comment: "")
+            status = StatusToast(message: NSLocalizedString("未能自动粘贴，请使用剪贴板手动粘贴", comment: ""), kind: .warning)
         }
     }
 
     func copy(_ item: ClipboardItem) {
         let copied = ClipboardAccess.copy(item)
         if !copied { refresh() }
-        status = copied ? NSLocalizedString("已复制", comment: "") : NSLocalizedString("无法复制：原始内容已不可用", comment: "")
+        status = copied
+            ? StatusToast(message: NSLocalizedString("已复制", comment: ""), kind: .success)
+            : StatusToast(message: NSLocalizedString("无法复制：原始内容已不可用", comment: ""), kind: .error)
     }
 
     /// AppKit drag with eagerly written pasteboard data; SwiftUI `.onDrag` promises are ignored by Chromium/Electron targets.
     func beginDrag(_ item: ClipboardItem, from view: NSView, event: NSEvent) {
         guard !dragSource.active, event.type == .leftMouseDragged else { return }
         guard let pasteboardItems = ClipboardAccess.dragItems(for: item) else {
-            status = NSLocalizedString("无法拖拽：原始内容已不可用", comment: "")
+            status = StatusToast(message: NSLocalizedString("无法拖拽：原始内容已不可用", comment: ""), kind: .error)
             return
         }
         #if DEBUG
@@ -989,7 +989,7 @@ final class ClipboardController {
                 }
                 guard let target = dropTarget else { self.updateOutsideClickDismissal(); return }
                 guard ClipboardAccess.copy(item) else {
-                    self.status = NSLocalizedString("无法拖拽：原始内容已不可用", comment: "")
+                    self.status = StatusToast(message: NSLocalizedString("无法拖拽：原始内容已不可用", comment: ""), kind: .error)
                     self.updateOutsideClickDismissal()
                     return
                 }
@@ -1039,7 +1039,7 @@ final class ClipboardController {
             hasMore = false
             refresh()
         } catch {
-            status = NSLocalizedString("无法清空剪贴板历史", tableName: "Clipboard", comment: "")
+            status = StatusToast(message: NSLocalizedString("无法清空剪贴板历史", tableName: "Clipboard", comment: ""), kind: .error)
         }
     }
 
@@ -1056,7 +1056,7 @@ final class ClipboardController {
             }
             isActionsMenuPresented = false
             refresh()
-        } catch { status = NSLocalizedString("无法删除这条记录", comment: "") }
+        } catch { status = StatusToast(message: NSLocalizedString("无法删除这条记录", comment: ""), kind: .error) }
     }
 }
 
