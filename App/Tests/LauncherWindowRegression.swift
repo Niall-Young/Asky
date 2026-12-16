@@ -1295,8 +1295,8 @@ enum LauncherWindowRegression {
         try await Task.sleep(for: .milliseconds(80))
         try require(!NSApp.windows.contains { $0 is SurfacePanel && $0.isVisible },
                     "inline controls must not create separate visible surface windows")
-        try require(abs(panel.frame.width - 750) <= 1 && abs(panel.frame.height - 64) <= 1,
-                    "empty launcher must be a single 750 × 64 pt shell")
+        try require(abs(panel.frame.width - 750) <= 1 && abs(panel.frame.height - 56) <= 1,
+                    "empty launcher must be a single 750 × 56 pt shell")
         try require(panel.hasShadow, "shell must retain its native shadow")
         let capture = Process()
         capture.executableURL = URL(filePath: "/usr/sbin/screencapture")

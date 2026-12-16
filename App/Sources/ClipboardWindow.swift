@@ -117,6 +117,7 @@ enum ClipboardHistoryAction {
 @MainActor @Observable
 final class ClipboardController {
     static let windowHeight: CGFloat = 560
+    private static let topInsetFraction: CGFloat = 0.16
     private let app: AppModel
     private let panel: ClipboardPanel
     private let dragSource = ClipboardDragSource()
@@ -458,7 +459,7 @@ final class ClipboardController {
             let width = min(WindowMetrics.launcherWidth, frame.width - 32)
             let height = Self.windowHeight
             let x = (frame.midX - width / 2).rounded()
-            let top = (frame.maxY - frame.height * LauncherLayout.topInsetFraction).rounded()
+            let top = (frame.maxY - frame.height * Self.topInsetFraction).rounded()
             panel.setFrame(NSRect(x: x, y: top - height, width: width, height: height), display: false)
         }
         updateLayout()

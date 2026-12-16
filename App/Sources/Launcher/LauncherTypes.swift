@@ -121,9 +121,9 @@ enum GlassWindowLayout {
 
 enum LauncherLayout {
     // Keep empty and populated fields aligned to the populated search layout.
-    static let topInsetFraction: CGFloat = 0.16
+    static let topInsetFraction: CGFloat = 0.13
     static let bottomClearance: CGFloat = 24
-    static let inputHeight: CGFloat = 64
+    static let inputHeight: CGFloat = 56
     static let inputFontSize: CGFloat = 18
     static let secondaryHeaderHeight: CGFloat = 52
     static let toolbarWidth = WindowMetrics.launcherWidth
@@ -139,7 +139,7 @@ enum LauncherLayout {
     static let answerCardHeight: CGFloat = 124
     static let rowHeight: CGFloat = 38
     static let rowIconSize: CGFloat = 24
-    static let expandedHeight: CGFloat = 480
+    static let expandedHeight: CGFloat = 440
     static let sectionHeaderHeight: CGFloat = 30
     static let rowSpacing: CGFloat = 0
     static let listHorizontalPadding = GlassWindowLayout.edgeInset
