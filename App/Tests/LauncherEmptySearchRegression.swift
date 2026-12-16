@@ -58,6 +58,15 @@ private enum LauncherEmptySearchRegression {
         view.layoutSubtreeIfNeeded()
         try await Task.sleep(for: .milliseconds(150))
         guard let field = searchField else { throw CocoaError(.coderValueNotFound) }
+        // A scoped query starts in the same column as result titles.
+        let iconX = LauncherLayout.listHorizontalPadding + LauncherLayout.rowHorizontalPadding
+        try require(iconX == 16 && LauncherLayout.listHorizontalPadding == 8)
+        let titleX = iconX + LauncherLayout.rowIconSize + LauncherLayout.iconSpacing
+        func textOrigin(_ field: NSTextField) -> CGFloat {
+            // AppKit extends the field frame beyond its alignment rectangle.
+            field.convert(field.bounds, to: nil).minX + field.alignmentRectInsets.left
+        }
+        try require(abs(textOrigin(field) - titleX) <= 1)
         try require(field.font?.pointSize == 18)
         let placeholderFont = field.placeholderAttributedString?.attribute(.font, at: 0, effectiveRange: nil) as? NSFont
         try require(placeholderFont == field.font)
@@ -91,6 +100,10 @@ private enum LauncherEmptySearchRegression {
         model.reset()
         model.query = "unmatched-\(UUID())"
         try require(model.results.first?.source == .askAI && model.emptySearchTitle == nil)
+
+        view.layoutSubtreeIfNeeded()
+        guard let rootField = searchField else { throw CocoaError(.coderValueNotFound) }
+        try require(abs(textOrigin(rootField) - iconX) <= 1)
 
         let clipboard = ClipboardController(app: app)
         for query in ["empty-one", "empty-two"] {

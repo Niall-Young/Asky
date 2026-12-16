@@ -34,7 +34,7 @@ struct PreviewInformation: View {
                         // Extend into the gaps without moving the text or resizing the preview.
                         RoundedRectangle(cornerRadius: 6, style: .continuous)
                             .fill(ThemeColor.kBackgroundNeutral.opacity(0.65))
-                            .padding(.horizontal, -8)
+                            .padding(.horizontal, -LauncherLayout.rowHorizontalPadding)
                             .padding(.vertical, -6)
                     }
                 }
@@ -42,6 +42,6 @@ struct PreviewInformation: View {
         }
         .font(.system(size: 14))
         .foregroundStyle(ThemeColor.kTextSubtlest)
-        .padding(.horizontal, 24)
+        .padding(.horizontal, GlassWindowLayout.contentInset)
     }
 }

@@ -111,7 +111,7 @@ struct LauncherView: View {
 
     private var searchContent: some View {
         VStack(spacing: 0) {
-            HStack(spacing: LauncherLayout.inputSpacing) {
+            HStack(spacing: LauncherLayout.iconSpacing) {
                 if let folder = model.folderScope {
                     HStack(spacing: 6) {
                         LauncherSystemArtwork(request: .file(path: folder.path), fallback: .files)
@@ -152,8 +152,7 @@ struct LauncherView: View {
                 .frame(maxWidth: .infinity)
                 searchIcon
             }
-            .padding(.leading, LauncherLayout.inputLeadingPadding)
-            .padding(.trailing, LauncherLayout.inputTrailingPadding)
+            .padding(.horizontal, GlassWindowLayout.contentInset)
             .frame(height: inputHeight)
 
             if presentation.isPresented {
@@ -210,8 +209,7 @@ struct LauncherView: View {
                 Text(s).font(.system(size: 14)).foregroundStyle(ThemeColor.kTextSubtle)
                     .lineLimit(2)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.leading, LauncherLayout.inputLeadingPadding)
-                    .padding(.trailing, LauncherLayout.inputTrailingPadding)
+                    .padding(.horizontal, GlassWindowLayout.contentInset)
                     .padding(.top, 8)
                     .padding(.bottom, 16)
                     .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { height in
@@ -280,6 +278,6 @@ struct LauncherView: View {
     private var inputDivider: some View {
         Rectangle().fill(ThemeColor.kBorder)
             .frame(height: LauncherLayout.dividerHeight)
-            .padding(.horizontal, 28)
+            .padding(.horizontal, GlassWindowLayout.contentInset)
     }
 }

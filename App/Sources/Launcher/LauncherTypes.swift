@@ -113,6 +113,12 @@ struct TerminalSession: Identifiable {
     var spilled: URL?
 }
 
+/// Selection backgrounds and floating controls sit closer to the edge than text and icons.
+enum GlassWindowLayout {
+    static let edgeInset: CGFloat = 8
+    static let contentInset: CGFloat = 16
+}
+
 enum LauncherLayout {
     // Keep empty and populated fields aligned to the populated search layout.
     static let topInsetFraction: CGFloat = 0.16
@@ -120,9 +126,7 @@ enum LauncherLayout {
     static let inputHeight: CGFloat = 64
     static let secondaryHeaderHeight: CGFloat = 52
     static let toolbarWidth = WindowMetrics.launcherWidth
-    static let inputLeadingPadding: CGFloat = 28
-    static let inputTrailingPadding: CGFloat = 22
-    static let inputSpacing: CGFloat = 12
+    static let iconSpacing: CGFloat = 10
     static let folderScopeMaxWidth: CGFloat = 180
     static let folderScopeHeight: CGFloat = 24
     static let inputAccessoryWidth: CGFloat = 19
@@ -137,12 +141,12 @@ enum LauncherLayout {
     static let expandedHeight: CGFloat = 480
     static let sectionHeaderHeight: CGFloat = 30
     static let rowSpacing: CGFloat = 0
-    static let listHorizontalPadding: CGFloat = 13
+    static let listHorizontalPadding = GlassWindowLayout.edgeInset
     static let actionBarHeight: CGFloat = 56
     static let actionsMenuWidth: CGFloat = 280
-    static let listTopPadding: CGFloat = 12
-    static let listBottomPadding: CGFloat = 12
-    static let rowHorizontalPadding: CGFloat = 16
+    static let listTopPadding = GlassWindowLayout.edgeInset
+    static let listBottomPadding = GlassWindowLayout.edgeInset
+    static let rowHorizontalPadding = GlassWindowLayout.contentInset - listHorizontalPadding
     static let rowCornerRadius: CGFloat = 10
 }
 

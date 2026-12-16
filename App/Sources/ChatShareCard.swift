@@ -1824,7 +1824,7 @@ private final class ChatShareWindow: NSWindow {
 private struct ChatSharePreviewSheet: View {
     static let modalWidth: CGFloat = WindowMetrics.glassWindowWidth
     static let modalHeight: CGFloat = 516
-    private static let cardHorizontalInset: CGFloat = 24
+    private static let cardHorizontalInset = GlassWindowLayout.contentInset
     private static let maxCardHeight: CGFloat = 310
     private static let bottomFadeHeight: CGFloat = 78
 
@@ -1950,8 +1950,8 @@ private struct ChatSharePreviewSheet: View {
                     .buttonStyle(GlassCircleButtonStyle())
                     .accessibilityLabel(NSLocalizedString("关闭", comment: ""))
                 }
-                .padding(.horizontal, 20)
-                .padding(.top, 18)
+                .padding(.horizontal, GlassWindowLayout.contentInset)
+                .padding(.top, GlassWindowLayout.contentInset)
                 .padding(.bottom, 10)
                 .opacity(revealed ? 1 : 0)
                 .offset(y: revealed ? 0 : 6)
@@ -2065,7 +2065,7 @@ private struct ChatSharePreviewSheet: View {
                     .shareActionEntrance(revealed: revealed, index: 3, reduceMotion: reduceMotion)
                 }
                 .padding(.top, 14)
-                .padding(.bottom, 22)
+                .padding(.bottom, GlassWindowLayout.contentInset)
             }
         }
         .frame(width: Self.modalWidth, height: Self.modalHeight)

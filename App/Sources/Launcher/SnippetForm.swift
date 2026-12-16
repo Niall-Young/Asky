@@ -123,7 +123,7 @@ struct SnippetFormView: View {
                 LauncherFunctionIcon(kind: !form.isPrompt && form.original == nil ? .snippetCreate : .snippets)
                 Text(title).font(.system(size: 16, weight: .medium)).lineLimit(1)
                 Spacer()
-            }.padding(.horizontal, 20).frame(height: LauncherLayout.secondaryHeaderHeight)
+            }.padding(.horizontal, GlassWindowLayout.contentInset).frame(height: LauncherLayout.secondaryHeaderHeight)
             Rectangle().fill(ThemeColor.kBorder).frame(height: 1)
             if form.isPrompt { arguments } else { editor }
             HStack {
@@ -139,7 +139,7 @@ struct SnippetFormView: View {
                 }
             }
             .buttonStyle(LauncherActionButtonStyle())
-            .padding(.horizontal, 14).padding(.bottom, 12)
+            .padding([.horizontal, .bottom], GlassWindowLayout.edgeInset)
         }
         .onAppear {
             cachedLibrary = model.app.snippets
@@ -172,7 +172,7 @@ struct SnippetFormView: View {
                             }
                         }.id(index)
                     }
-                }.padding(24)
+                }.padding(GlassWindowLayout.contentInset)
             }
             .onChange(of: form.focusIndex) { _, index in proxy.scrollTo(index, anchor: .center) }
         }
@@ -225,7 +225,7 @@ struct SnippetFormView: View {
             }
             .frame(width: 210)
         }
-        .font(.system(size: 13)).padding(20)
+        .font(.system(size: 13)).padding(GlassWindowLayout.contentInset)
     }
 
     private func detailField(_ label: String, prompt: String, text: Binding<String>, index: Int) -> some View {

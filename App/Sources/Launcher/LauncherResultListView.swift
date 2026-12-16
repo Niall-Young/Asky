@@ -89,7 +89,7 @@ struct LauncherResultListView: View {
                                 .accessibilityAddTraits(.isHeader)
                                 .foregroundStyle(ThemeColor.kTextSubtle)
                                 .frame(maxWidth: .infinity, alignment: .leading)
-                                .padding(.horizontal, 16)
+                                .padding(.horizontal, LauncherLayout.rowHorizontalPadding)
                                 .padding(.top, 6)
                                 .padding(.bottom, 4)
                                 .frame(height: LauncherLayout.sectionHeaderHeight, alignment: .bottom)

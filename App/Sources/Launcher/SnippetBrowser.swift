@@ -92,9 +92,9 @@ struct SnippetBrowser: View {
             ScrollView {
                 Text(snippet.content).textStyle(.resultPrimary).textSelection(.enabled)
                     .frame(maxWidth: .infinity, alignment: .topLeading)
-                    .padding(.horizontal, 24)
+                    .padding(.horizontal, GlassWindowLayout.contentInset)
             }.frame(maxWidth: .infinity, maxHeight: .infinity)
-            Rectangle().fill(ThemeColor.kBorder).frame(height: 1).padding(.horizontal, 24)
+            Rectangle().fill(ThemeColor.kBorder).frame(height: 1).padding(.horizontal, GlassWindowLayout.contentInset)
             PreviewInformation(
                 .init(L10n.text("名称")) { Text(snippet.name) },
                 snippet.hasKeyword ? .init(L10n.text("关键词")) { Text(snippet.normalizedKeyword) } : nil,
@@ -108,6 +108,6 @@ struct SnippetBrowser: View {
             )
             .lineLimit(1)
         }
-        .padding(.vertical, 24).frame(maxWidth: .infinity, maxHeight: .infinity)
+        .padding(.vertical, GlassWindowLayout.contentInset).frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }

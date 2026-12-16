@@ -687,8 +687,8 @@ private struct PreviewWindowChrome<Content: View>: View {
                 .accessibilityLabel(NSLocalizedString("关闭", comment: ""))
                 .accessibilityIdentifier("content-preview-close")
             }
-            .padding(.horizontal, 20)
-            .padding(.top, 18)
+            .padding(.horizontal, GlassWindowLayout.contentInset)
+            .padding(.top, GlassWindowLayout.contentInset)
             .padding(.bottom, 10)
 
             content
@@ -762,8 +762,7 @@ struct PreviewActionBar: View {
                     .frame(maxWidth: .infinity, alignment: .trailing)
             }
         }
-        .padding(.horizontal, 14)
-        .padding(.bottom, 12)
+        .padding([.horizontal, .bottom], GlassWindowLayout.edgeInset)
         .frame(maxWidth: WindowMetrics.launcherWidth, minHeight: LauncherLayout.actionBarHeight,
                maxHeight: LauncherLayout.actionBarHeight, alignment: .bottom)
         .accessibilityIdentifier("content-preview-action-bar")
@@ -909,9 +908,9 @@ private struct PreviewFileView: View {
                     .id(url)
                     .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .padding(.horizontal, 20)
+                    .padding(.horizontal, GlassWindowLayout.contentInset)
                     .padding(.top, 4)
-                    .padding(.bottom, 20)
+                    .padding(.bottom, GlassWindowLayout.contentInset)
             } else {
                 switch result {
                 case .success(.image(let image)):
@@ -921,17 +920,17 @@ private struct PreviewFileView: View {
                         .id(url)
                         .clipShape(RoundedRectangle(cornerRadius: 12))
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        .padding(.horizontal, 20)
+                        .padding(.horizontal, GlassWindowLayout.contentInset)
                         .padding(.top, 4)
-                        .padding(.bottom, 20)
+                        .padding(.bottom, GlassWindowLayout.contentInset)
                 case .success(.pdf(let url)):
                     NativePDFPreview(url: url)
                         .id(url)
                         .clipShape(RoundedRectangle(cornerRadius: 12))
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        .padding(.horizontal, 20)
+                        .padding(.horizontal, GlassWindowLayout.contentInset)
                         .padding(.top, 4)
-                        .padding(.bottom, 20)
+                        .padding(.bottom, GlassWindowLayout.contentInset)
                 case .success(.richDocument(let url)):
                     PreviewRichDocument(url: url)
                         .id(url)
@@ -1158,7 +1157,8 @@ private struct PreviewPlainText: NSViewRepresentable {
         view.isRichText = false
         view.font = Self.font
         view.textColor = .labelColor
-        view.textContainerInset = NSSize(width: 19, height: 12)
+        view.textContainer?.lineFragmentPadding = 0
+        view.textContainerInset = NSSize(width: GlassWindowLayout.contentInset, height: 12)
         view.isHorizontallyResizable = true
         view.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
         view.textContainer?.widthTracksTextView = false
@@ -1225,7 +1225,7 @@ private struct PreviewMarkdown: View {
             ChatMarkdownView(text: text, fileDirectory: directory)
                 .environment(\.chatMarkdownSurface, .glass)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, 24)
+                .padding(.horizontal, GlassWindowLayout.contentInset)
                 .padding(.vertical, 12)
         }
         .environment(\.openURL, OpenURLAction { url in
@@ -1282,7 +1282,8 @@ private struct PreviewWrappedText: NSViewRepresentable {
         view.isRichText = false
         view.font = Self.font
         view.textColor = .labelColor
-        view.textContainerInset = NSSize(width: 24, height: 14)
+        view.textContainer?.lineFragmentPadding = 0
+        view.textContainerInset = NSSize(width: GlassWindowLayout.contentInset, height: 14)
         view.isHorizontallyResizable = false
         view.isVerticallyResizable = true
         view.autoresizingMask = [.width]
@@ -1517,7 +1518,8 @@ private struct PreviewRichDocument: NSViewRepresentable {
         view.isEditable = false
         view.isSelectable = true
         view.isRichText = true
-        view.textContainerInset = NSSize(width: 24, height: 14)
+        view.textContainer?.lineFragmentPadding = 0
+        view.textContainerInset = NSSize(width: GlassWindowLayout.contentInset, height: 14)
         view.isHorizontallyResizable = false
         view.isVerticallyResizable = true
         view.autoresizingMask = [.width]

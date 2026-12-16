@@ -80,7 +80,7 @@ struct MenuItemResultRow: View {
     let selected: Bool
 
     var body: some View {
-        HStack(spacing: 12) {
+        HStack(spacing: LauncherLayout.iconSpacing) {
             Group {
                 if let applicationPath {
                     LauncherSystemArtwork(request: .file(path: applicationPath), fallback: .menuItems)
@@ -189,7 +189,7 @@ struct ResultRow: View {
     }
 
     var body: some View {
-        HStack(spacing: 12) {
+        HStack(spacing: LauncherLayout.iconSpacing) {
             icon.frame(width: LauncherLayout.rowIconSize, height: LauncherLayout.rowIconSize)
             HStack(alignment: keyword == nil ? .firstTextBaseline : .center, spacing: 8) {
                 Text(isQuicklinkResult || isMenuPermissionResult || keyword == nil || ["snippet", "snippet-create"].contains(result.target.kind) ? result.title : result.title.components(separatedBy: "：").first ?? result.title)
@@ -422,12 +422,12 @@ struct SnippetPreviewCard: View {
             }
             .scrollIndicators(.hidden)
         }
-        .padding(.horizontal, 12)
+        .padding(.horizontal, LauncherLayout.rowHorizontalPadding)
         .padding(.vertical, 8)
         .frame(maxWidth: .infinity, alignment: .leading)
         .frame(height: 84)
         .background(ThemeColor.kBackgroundNeutral, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-        .padding(.horizontal, LauncherLayout.listHorizontalPadding + 4)
+        .padding(.horizontal, LauncherLayout.listHorizontalPadding)
         .padding(.bottom, 6)
     }
 }

@@ -390,7 +390,9 @@ final class ClipboardController {
         }
         panel.onMouseDown = { [weak self] event in
             guard let self else { return }
-            let moreButton = NSRect(x: self.panel.frame.width - 130, y: 0, width: 116, height: LauncherLayout.actionBarHeight)
+            let buttonWidth: CGFloat = 116
+            let moreButton = NSRect(x: self.panel.frame.width - GlassWindowLayout.edgeInset - buttonWidth,
+                                    y: 0, width: buttonWidth, height: LauncherLayout.actionBarHeight)
             if !moreButton.contains(event.locationInWindow),
                !(self.isActionsMenuPresented && self.actionsMenuFrame.contains(event.locationInWindow)) {
                 self.isActionsMenuPresented = false
@@ -954,7 +956,7 @@ private struct ClipboardHistoryView: View {
     @Environment(\.colorScheme) private var scheme
     var body: some View {
         VStack(spacing: 0) {
-            HStack(spacing: LauncherLayout.inputSpacing) {
+            HStack(spacing: LauncherLayout.iconSpacing) {
                 if let source = controller.selectedSource {
                     Group {
                         if let icon = ClipboardAccess.sourceIcon(bundleID: source.bundleID, name: source.name) {
@@ -983,15 +985,14 @@ private struct ClipboardHistoryView: View {
                     .frame(maxWidth: .infinity)
                     .frame(height: 26)
             }
-            .padding(.leading, LauncherLayout.inputLeadingPadding)
-            .padding(.trailing, LauncherLayout.inputTrailingPadding)
+            .padding(.horizontal, GlassWindowLayout.contentInset)
             .frame(height: LauncherLayout.secondaryHeaderHeight)
             // The header gaps drag the panel, like the agent window's title bar.
             .contentShape(Rectangle())
             .compatibleWindowDrag()
             Rectangle().fill(ThemeColor.kBorder)
                 .frame(height: LauncherLayout.dividerHeight)
-                .padding(.horizontal, 28)
+                .padding(.horizontal, GlassWindowLayout.contentInset)
             if controller.items.isEmpty && controller.commandSuggestions.isEmpty && controller.sourceSuggestions.isEmpty {
                 if controller.isLoading && !controller.hasLoadedOnce {
                     Color.clear.frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -1080,8 +1081,7 @@ private struct ClipboardActionBar: View {
             }
         }
         .disabled(controller.selectedItem == nil && controller.selectedCommand == nil && controller.selectedSourceSuggestion == nil)
-        .padding(.horizontal, 14)
-        .padding(.bottom, 12)
+        .padding([.horizontal, .bottom], GlassWindowLayout.edgeInset)
         .frame(height: LauncherLayout.actionBarHeight, alignment: .bottom)
     }
 
@@ -1258,7 +1258,7 @@ private struct ClipboardListView: View {
             .font(.system(size: 12, weight: .medium))
             .foregroundStyle(ThemeColor.kTextSubtle)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, 16)
+            .padding(.horizontal, LauncherLayout.rowHorizontalPadding)
             .padding(.top, 6)
             .padding(.bottom, 4)
             .frame(height: LauncherLayout.sectionHeaderHeight)
@@ -1274,7 +1274,7 @@ private struct ClipboardCommandRow: View {
 
     var body: some View {
         Button { controller.enterScope(command.scope) } label: {
-            HStack(spacing: 12) {
+            HStack(spacing: LauncherLayout.iconSpacing) {
                 LauncherFunctionIcon(kind: command.scope.iconKind)
                     .frame(width: LauncherLayout.rowIconSize, height: LauncherLayout.rowIconSize)
                 Text(command.title)
@@ -1309,7 +1309,7 @@ private struct ClipboardSourceRow: View {
 
     var body: some View {
         Button { controller.selectSource(source) } label: {
-            HStack(spacing: 12) {
+            HStack(spacing: LauncherLayout.iconSpacing) {
                 Group {
                     if let icon = ClipboardAccess.sourceIcon(bundleID: source.bundleID, name: source.name) {
                         Image(nsImage: icon).resizable().interpolation(.high)
@@ -1371,7 +1371,7 @@ private struct ClipboardHistoryRow: View {
     }
 
     var body: some View {
-        HStack(spacing: 12) {
+        HStack(spacing: LauncherLayout.iconSpacing) {
             Group {
                 if item.kind == .image {
                     if let image = displayImage {
@@ -1481,7 +1481,7 @@ struct ClipboardListDetail: View {
                         Image(decorative: image, scale: 1).resizable().scaledToFit()
                             .frame(maxWidth: .infinity, maxHeight: .infinity)
                             .clipShape(RoundedRectangle(cornerRadius: 16))
-                            .padding(.horizontal, 24)
+                            .padding(.horizontal, GlassWindowLayout.contentInset)
                     case .loading:
                         Color.clear.frame(maxWidth: .infinity, maxHeight: .infinity)
                     case .unavailable:
@@ -1489,15 +1489,15 @@ struct ClipboardListDetail: View {
                             Text(item.text ?? NSLocalizedString("原始图片已不可用", comment: ""))
                                 .textStyle(.resultPrimary).textSelection(.enabled)
                                 .frame(maxWidth: .infinity, alignment: .topLeading)
-                                .padding(.horizontal, 24)
+                                .padding(.horizontal, GlassWindowLayout.contentInset)
                         }
                     }
                 } else if let url = ClipboardAccess.videoPreviewURL(for: item) {
                     NativeVideoPreview(url: url).id(url)
                         .clipShape(RoundedRectangle(cornerRadius: 16))
-                        .padding(.horizontal, 24)
+                        .padding(.horizontal, GlassWindowLayout.contentInset)
                 } else if let value = ClipboardColor(item: item) {
-                    ClipboardColorPreview(value: value).padding(.horizontal, 24)
+                    ClipboardColorPreview(value: value).padding(.horizontal, GlassWindowLayout.contentInset)
                 } else if item.kind == .file, let icon = ClipboardAccess.fileIcon(for: item) {
                     VStack(spacing: 16) {
                         Image(nsImage: icon).resizable().scaledToFit()
@@ -1508,21 +1508,21 @@ struct ClipboardListDetail: View {
                             .truncationMode(.middle)
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .padding(.horizontal, 24)
+                    .padding(.horizontal, GlassWindowLayout.contentInset)
                 } else {
                     ScrollView {
                         Text(item.text ?? item.filePaths.joined(separator: "\n"))
                             .textStyle(.resultPrimary).textSelection(.enabled)
                             .frame(maxWidth: .infinity, alignment: .topLeading)
-                            .padding(.horizontal, 24)
+                            .padding(.horizontal, GlassWindowLayout.contentInset)
                     }
                 }
             }.frame(maxWidth: .infinity, maxHeight: .infinity)
-            Rectangle().fill(ThemeColor.kBorder).frame(height: 1).padding(.horizontal, 24)
+            Rectangle().fill(ThemeColor.kBorder).frame(height: 1).padding(.horizontal, GlassWindowLayout.contentInset)
             ClipboardInformation(item: item)
         }
         // Inset the content, not the scroll viewport, so the native scroller stays at the pane edge.
-        .padding(.vertical, 24).frame(maxWidth: .infinity, maxHeight: .infinity)
+        .padding(.vertical, GlassWindowLayout.contentInset).frame(maxWidth: .infinity, maxHeight: .infinity)
         .task(id: imageLoadKey) {
             guard item.kind == .image else { return }
             let key = imageLoadKey

@@ -70,8 +70,7 @@ struct LauncherActionBar: View {
                     .anchorPreference(key: LauncherMoreAnchorKey.self, value: .bounds) { $0 }
             }
         }
-        .padding(.horizontal, 14)
-        .padding(.bottom, 12)
+        .padding([.horizontal, .bottom], GlassWindowLayout.edgeInset)
         .frame(height: LauncherLayout.actionBarHeight, alignment: .bottom)
     }
 
