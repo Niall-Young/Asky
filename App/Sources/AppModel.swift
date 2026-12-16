@@ -295,6 +295,7 @@ final class AppModel {
     @ObservationIgnored var onPanelHotKeysSync: (() -> Void)?
     @ObservationIgnored var onWindowCommandHotKeyChange: ((WindowTilingCommandID, UInt32, UInt32) -> Bool)?
     @ObservationIgnored var onWindowCommandHotKeysSync: (() -> Void)?
+    @ObservationIgnored var onEditQuickAction: ((QuickAction?) -> Void)?
     @ObservationIgnored var onEditSnippet: ((Snippet?) -> Void)?
     @ObservationIgnored let quickActionRunner = QuickActionRunner()
     @ObservationIgnored var onQuickActionsChange: (() -> Void)?

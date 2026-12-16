@@ -6,7 +6,6 @@ import Translation
 
 struct QuickActionsSettingsView: View {
     @Bindable var app: AppModel
-    @State private var editor: QuickAction?
     @State private var pendingDelete: QuickAction?
     @State private var languages = ["zh-Hans", "zh-Hant", "en", "ja", "ko", "fr", "de", "es", "it", "pt", "ru", "ar"]
 
@@ -34,12 +33,7 @@ struct QuickActionsSettingsView: View {
                     }
                     HStack {
                         SettingsButton(L10n.text("添加快速操作", table: .quickActions), systemImage: "plus") {
-                            editor = QuickAction()
-                        }
-                    }
-                    .settingsDialog(isPresented: editor != nil) {
-                        if let editor {
-                            QuickActionEditor(app: app, draft: editor, close: { self.editor = nil }).id(editor.id)
+                            app.onEditQuickAction?(nil)
                         }
                     }
                     .appDialog(L10n.text("删除快速操作？", table: .quickActions), isPresented: Binding(
@@ -128,9 +122,7 @@ struct QuickActionsSettingsView: View {
                     .help(L10n.text("删除")).accessibilityLabel(L10n.text("删除"))
             }
             SettingsButton("", systemImage: "pencil") {
-                var draft = item
-                draft.prompt = item.instructions
-                editor = draft
+                app.onEditQuickAction?(item)
             }
             .help(L10n.text("编辑")).accessibilityLabel(L10n.text("编辑"))
             HotKeyRecorder(label: item.shortcut?.label ?? "", allowsPlainKey: false,
@@ -152,7 +144,7 @@ struct QuickActionsSettingsView: View {
     }
 }
 
-private struct QuickActionModelPicker: View {
+struct QuickActionModelPicker: View {
     let app: AppModel
     @Binding var selection: String
     let defaultTitle: String
@@ -170,84 +162,5 @@ private struct QuickActionModelPicker: View {
             values.append((selection, L10n.text("尚未配置模型")))
         }
         return values + profiles.map { ($0.id, $0.configuration.modelName + " · " + $0.providerDisplayName) }
-    }
-}
-
-private struct QuickActionEditor: View {
-    let app: AppModel
-    @State var draft: QuickAction
-    let close: () -> Void
-    @State private var error: String?
-    @Environment(\.colorScheme) private var scheme
-    @FocusState private var focused: Bool
-
-    private var isNew: Bool { !app.preferences.quickActions.actions.contains { $0.id == draft.id } }
-
-    var body: some View {
-        SettingsDialogScaffold(
-            title: isNew ? L10n.text("添加快速操作", table: .quickActions) : draft.title,
-            width: SettingsMetrics.dialogWidthStandard, primaryTitle: L10n.text("保存"),
-            primaryDisabled: !draft.isValid || (draft.preset != .translate && draft.prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty),
-            primaryAction: save, cancelTitle: L10n.text("取消"), close: close
-        ) {
-            VStack(alignment: .leading, spacing: 12) {
-                SettingsDialogCard {
-                    if draft.preset == nil {
-                        SettingsDialogCardRow { SettingsTextField(L10n.text("名称"), text: $draft.name) }
-                        SettingsDialogCardDivider()
-                    }
-                    SettingsDialogCardRow { SettingsTextField(L10n.text("别名"), text: $draft.alias, prompt: Text(L10n.text("添加别名"))) }
-                    if draft.preset != .translate || !app.preferences.quickActions.useAppleTranslation {
-                        SettingsDialogCardDivider()
-                        SettingsDialogCardRow {
-                            QuickActionModelPicker(app: app, selection: $draft.profileID, defaultTitle: L10n.text("默认模型", table: .quickActions))
-                        }
-                    }
-                    if draft.preset != .summarize {
-                        SettingsDialogCardDivider()
-                        SettingsDialogCardRow {
-                            LabeledContent(L10n.text("快速操作", table: .quickActions)) {
-                                SettingsChoice(selection: $draft.replace, options: [(false, L10n.text("预览")), (true, L10n.text("替换", table: .quickActions))])
-                            }
-                        }
-                    }
-                }
-                if draft.preset != .translate {
-                    HStack {
-                        Text(L10n.text("自定义提示词"))
-                        Spacer()
-                        if let preset = draft.preset {
-                            SettingsButton(L10n.text("恢复默认")) { draft.prompt = preset.prompt }
-                        }
-                    }
-                    TextEditor(text: $draft.prompt)
-                        .font(.body).scrollContentBackground(.hidden).padding(8).frame(height: 118)
-                        .focused($focused).settingsInputChrome(scheme: scheme, focused: focused, cornerRadius: 10)
-                        .accessibilityLabel(L10n.text("自定义提示词"))
-                }
-                if let error { Text(error).foregroundStyle(ThemeColor.kTextNegative) }
-            }
-        }
-    }
-
-    private func save() {
-        draft.name = draft.name.trimmingCharacters(in: .whitespacesAndNewlines)
-        draft.alias = draft.alias.trimmingCharacters(in: .whitespacesAndNewlines)
-        draft.prompt = draft.prompt.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard draft.name.count <= 512, draft.alias.count <= 512, draft.prompt.count <= 65_536 else {
-            error = L10n.text("输入内容过长", table: .quickActions)
-            return
-        }
-        if !draft.alias.isEmpty, let problem = app.commandCoordinator.quickActionAliasProblem(draft.alias, excluding: draft.id) {
-            error = problem
-            return
-        }
-        if draft.prompt == draft.preset?.prompt { draft.prompt = "" }
-        if let index = app.preferences.quickActions.actions.firstIndex(where: { $0.id == draft.id }) {
-            app.preferences.quickActions.actions[index] = draft
-        } else {
-            app.preferences.quickActions.actions.append(draft)
-        }
-        close()
     }
 }

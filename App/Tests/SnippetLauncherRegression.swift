@@ -248,11 +248,11 @@ private enum SnippetLauncherRegression {
         model.selection = index
         model.submit(.executeSelection)
         precondition(model.snippetForm?.draft.content == "此段")
-        model.closeSnippetForm()
+        model.closeForm()
         let dynamic = Snippet(name: "选区", content: "{selection}:{argument:姓名}")
         model.runSnippet(dynamic, copy: true)
         precondition(model.snippetForm?.arguments.first?.name == "姓名")
-        model.closeSnippetForm()
+        model.closeForm()
         let saved = LauncherActionShortcut(code: 7, modifiers: 768, label: "⇧⌘ X")
         app.preferences.snippetHotKeys["test"] = saved
         precondition(ShortcutCoordinator.conflictingTitle(in: app.preferences, for: .snippet("other"),

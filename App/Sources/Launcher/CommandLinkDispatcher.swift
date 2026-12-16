@@ -67,13 +67,13 @@ struct CommandLinkDispatcher {
 
     func authorizedCommand(_ link: AskyCommandLink, grants: CommandLinkGrants,
                            request: @MainActor (String, URL, String?) async -> NSApplication.ModalResponse) async throws -> Command? {
-        guard model.snippetForm == nil, !model.isConfirmingPluginCommand,
+        guard model.activeForm == nil, !model.isConfirmingPluginCommand,
               let url = link.url, let command = await resolve(link) else { throw Failure.unavailable }
         let key = command.key(for: url)
         guard link.requiresConsent, grants.labels[key] == nil else { return command }
         let response = await request(command.title, url, link.query)
         guard response == .alertSecondButtonReturn || response == .alertThirdButtonReturn else { return nil }
-        guard model.snippetForm == nil, !model.isConfirmingPluginCommand,
+        guard model.activeForm == nil, !model.isConfirmingPluginCommand,
               let current = await resolve(link), current.key(for: url) == key else { throw Failure.unavailable }
         if response == .alertThirdButtonReturn {
             let label = String(current.title.prefix { !$0.isNewline })

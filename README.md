@@ -113,6 +113,7 @@ brew install --cask niall-young/asky/asky
 | 文本片段（需启用插件） | 输入 `sn` 后按空格（或使用已录制的全局快捷键直达），`⌘N` 新建，`⌘E` 编辑，`⌘↵` 保存，`⌘K` 查看更多操作 |
 | AI 对话 | `⌃⇧A` |
 | 快速操作 | 跨应用需要辅助功能权限。选中文字后按操作全局快捷键，或在启动器中搜索操作名称与别名（微信等在打开启动器时会清除选区的应用请直接用全局快捷键）。Asky 仅在执行时读取选区，预览气泡会保留原应用输入框焦点；若应用无法直接提供或写回选区，会暂存剪贴板并借助复制/粘贴完成读取与核对置入，随后恢复剪贴板。macOS 26 及以上可用已安装的 Apple 翻译语言包在本机翻译，其余 AI 操作将选区和提示词发送给指定模型 |
+| 编辑快速操作 | 在「设置 › 智能 › 快速操作」中添加或编辑操作，启动器会打开编辑器。按 `⌘↵` 保存，按 `Esc` 取消 |
 | 快速操作预览 | `Return` 置入，`⌘C` 复制，`⌘R` 重试，`⌘D` 切换语法修正和改写的改动对比。这四项可在「设置 › 快捷键 › 应用内快捷键」修改。用 `Tab` 或左右键选择按钮，空格或回车执行，上下键滚动，`Esc` 取消或关闭 |
 | 搜索窗口 | `⌃⇧W` 或输入 `sw`，可搜到已打开的 Asky AI 和设置窗口，包括已最小化的窗口。按 `⇧←` `⇧→` 跨屏移动 |
 | 搜索应用菜单 | 输入 `menu` 后按空格，按菜单路径分组浏览。继续输入关键词，路径会显示在命令名旁，右侧保留快捷键 |
@@ -184,7 +185,7 @@ xcodebuild -project Asky.xcodeproj -scheme Asky -configuration Debug \
 ./scripts/check.sh
 ```
 
-构建 Debug 版后，运行 `python3 App/Tests/run-launcher-window-regression.py --command-artwork` 可离屏检查命令图标在浅色和深色模式下的 1×、2× 显示效果。
+构建 Debug 版后，运行 `python3 App/Tests/run-launcher-window-regression.py --command-artwork` 可离屏检查命令图标在浅色和深色模式下的 1×、2× 显示效果。将 `--command-artwork` 换成 `--forms` 可离屏检查文本片段和快速操作编辑器。
 
 | 目录 | 职责 |
 | --- | --- |
@@ -293,6 +294,7 @@ In **Settings › Advanced › Backup**, choose from 12 categories to export a s
 | Snippets (plugin enabled) | Type `sn` then Space (or press its configured global shortcut). Use `⌘N` to create, `⌘E` to edit, `⌘↵` to save and `⌘K` for more actions |
 | AI Conversation | `⌃⇧A` |
 | Quick Actions | Cross-app use requires Accessibility access. Select text and press the action’s global shortcut, or search by action name or alias in the launcher (use a global shortcut directly in apps like WeChat that clear selection when the launcher opens). Asky reads text only when the action runs, and the preview bubble keeps the original editor focused. When direct Accessibility read or writeback is unavailable, Asky snapshots the clipboard, reads or verifies and pastes the replacement via Copy/Paste, and restores the clipboard. On macOS 26 or later, installed Apple Translate languages support on-device translation; AI actions send the selection and prompt to the chosen model. |
+| Edit a Quick Action | Add or edit an action in Settings › Intelligence › Quick Actions to open the launcher editor. Press `⌘↵` to save or `Esc` to cancel. |
 | Quick Action Preview | `Return` inserts, `⌘C` copies, `⌘R` retries and `⌘D` toggles changes for Fix Grammar and Rewrite. Customize these four shortcuts in Settings › Shortcuts › In-App Shortcuts. Use `Tab` or Left/Right to select a button, Space or Return to activate it, Up/Down to scroll and `Esc` to cancel or close. |
 | Search Windows | Press `⌃⇧W` or type `sw` to find windows, including open Asky AI and Settings windows even when minimized. Use `⇧←` or `⇧→` to move windows across displays. |
 | Search App Menus | Type `menu` and press Space to browse commands grouped by menu path. Start typing to search. Each result shows its path beside the command and its shortcut on the right. |
@@ -364,7 +366,7 @@ Run repository rule checks and unit tests (pass `--app` to also build the Debug 
 ./scripts/check.sh
 ```
 
-After a Debug build, run `python3 App/Tests/run-launcher-window-regression.py --command-artwork` to check command icons offscreen at 1× and 2× in light and dark modes.
+After a Debug build, run `python3 App/Tests/run-launcher-window-regression.py --command-artwork` to check command icons offscreen at 1× and 2× in light and dark modes. Replace `--command-artwork` with `--forms` to check the Snippet and Quick Action editors offscreen.
 
 | Directory | Responsibility |
 | --- | --- |

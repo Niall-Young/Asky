@@ -9,7 +9,7 @@ import ToolService
 
 /// Floating, non-activating launcher panel that still takes key focus for the input field.
 final class LauncherPanel: NSPanel {
-    var editingSnippet = false
+    var editingForm = false
     var showingClipboard = false
     var onEscape: () -> Void = {}
     var onBlur: () -> Void = {}
@@ -44,7 +44,7 @@ final class LauncherPanel: NSPanel {
     }
 
     override func sendEvent(_ event: NSEvent) {
-        if editingSnippet {
+        if editingForm {
             if !onActionKey(event) { super.sendEvent(event) }
             return
         }
@@ -99,7 +99,7 @@ final class LauncherPanel: NSPanel {
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { false }
     override func cancelOperation(_ sender: Any?) {
-        let escapeAction: LocalShortcutAction = showingClipboard && !editingSnippet ? .clipboardEscape : .launcherEscape
+        let escapeAction: LocalShortcutAction = showingClipboard && !editingForm ? .clipboardEscape : .launcherEscape
         if let event = NSApp.currentEvent, !actionPreferences().shortcut(escapeAction).matches(event) { return }
         onEscape()
     }
@@ -165,7 +165,7 @@ final class LauncherController {
         ))
         panel.onEscape = { [weak self] in
             guard let self else { return }
-            if self.model.snippetForm != nil { self.model.closeSnippetForm() }
+            if self.model.activeForm != nil { self.model.closeForm() }
             else if self.presentation.isClipboard { self.clipboard.escape() }
             else if self.model.typeMenu.isPresented { self.model.typeMenu.close() }
             else if self.model.isActionsMenuPresented { self.model.closeActionsMenu() }
@@ -200,7 +200,7 @@ final class LauncherController {
         }
         panel.onActionKey = { [weak self] event in
             guard let self else { return false }
-            if let form = self.model.snippetForm {
+            if let form = self.model.activeForm {
                 return form.handle(event, model: self.model)
             }
             if self.presentation.isClipboard {
@@ -218,7 +218,7 @@ final class LauncherController {
             if key {
                 ContentPreviewWindow.quick.captureShortcut(in: self.panel) { [weak self] event in
                     guard let self else { return false }
-                    if self.presentation.isClipboard && self.model.snippetForm == nil {
+                    if self.presentation.isClipboard && self.model.activeForm == nil {
                         return self.clipboard.previewFile(for: event) != nil
                     }
                     return self.previewAction(for: event) != nil
@@ -237,14 +237,14 @@ final class LauncherController {
         panel.actionPreferences = { [weak model] in model?.actionPreferences ?? SettingsPreferences() }
         panel.onCopyPath = { [weak model] in model?.copySelectedPath() ?? false }
         panel.onRevealInFinder = { [weak model] in model?.revealSelectionInFinder() ?? false }
-        model.onSnippetFormChange = { [weak self] editing in
+        model.onFormChange = { [weak self] editing in
             guard let self else { return }
-            self.panel.editingSnippet = editing
+            self.panel.editingForm = editing
             if editing {
                 self.snapHeight(to: self.availableShellHeight)
             } else {
                 DispatchQueue.main.async { [weak self] in
-                    guard let self, self.panel.isKeyWindow, !self.panel.editingSnippet else { return }
+                    guard let self, self.panel.isKeyWindow, !self.panel.editingForm else { return }
                     self.focusActiveField(moveCaretToEnd: true)
                 }
             }
@@ -279,7 +279,7 @@ final class LauncherController {
     var isClipboardActive: Bool { presentation.isPresented && presentation.isClipboard }
 
     private var shouldExpandSearch: Bool {
-        if model.snippetForm != nil || model.launcherWindowMode == .expanded || model.isWindowSearch || model.isMenuSearch {
+        if model.activeForm != nil || model.launcherWindowMode == .expanded || model.isWindowSearch || model.isMenuSearch {
             return true
         }
         let isEmptyRoot = !model.hasScope && model.query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && model.terminal == nil
@@ -449,8 +449,8 @@ final class LauncherController {
         ContentPreviewWindow.quick.dismiss(from: panel)
         model.closeActionsMenu()
         model.typeMenu.close()
-        if model.snippetForm != nil {
-            model.closeSnippetForm()
+        if model.activeForm != nil {
+            model.closeForm()
         }
         if !clipboardInitializedInSession {
             clipboard.startHostedSession(
@@ -523,7 +523,7 @@ final class LauncherController {
     }
 
     private func focusActiveField(moveCaretToEnd: Bool = false) {
-        guard !panel.editingSnippet else { return }
+        guard !panel.editingForm else { return }
         panel.contentView?.superview?.layoutSubtreeIfNeeded()
         panel.contentView?.layoutSubtreeIfNeeded()
         let field = presentation.isClipboard ? clipboardSearchField : searchField
@@ -612,7 +612,7 @@ final class LauncherController {
         case .search(let initialQuery):
             startsInClipboard = false
             model.rebuildProviders()
-            startsExpanded = model.snippetForm != nil || model.launcherWindowMode == .expanded
+            startsExpanded = model.activeForm != nil || model.launcherWindowMode == .expanded
             model.prepareForPresentation()
             searchInitializedInSession = true
             clipboardInitializedInSession = false
@@ -684,7 +684,7 @@ final class LauncherController {
                 onSearchFieldCreated: { [weak self] field in
                     self?.searchField = field
                     if let self, self.presentation.isPresented, !self.presentation.isClipboard,
-                       self.panel.isVisible, self.panel.isKeyWindow, !self.panel.editingSnippet,
+                       self.panel.isVisible, self.panel.isKeyWindow, !self.panel.editingForm,
                        field.window === self.panel {
                         self.panel.makeFirstResponder(field)
                     }
@@ -692,7 +692,7 @@ final class LauncherController {
                 onClipboardSearchFieldCreated: { [weak self] field in
                     self?.clipboardSearchField = field
                     if let self, self.presentation.isPresented, self.presentation.isClipboard,
-                       self.panel.isVisible, self.panel.isKeyWindow, !self.panel.editingSnippet,
+                       self.panel.isVisible, self.panel.isKeyWindow, !self.panel.editingForm,
                        field.window === self.panel {
                         self.panel.makeFirstResponder(field)
                     }
@@ -727,7 +727,7 @@ final class LauncherController {
         }
         // The launcher owns focus timing; no creation-time async request can outlive a show.
         let activeField = startsInClipboard ? clipboardSearchField : searchField
-        if let activeField, activeField.window === panel {
+        if !panel.editingForm, let activeField, activeField.window === panel {
             panel.makeFirstResponder(activeField)
             LauncherPresentationTrace.record("editor-focused", panel: panel)
             panel.contentView?.layoutSubtreeIfNeeded()

@@ -34,15 +34,8 @@ final class SnippetForm {
         for field in arguments { values[field.name] = field.options.first ?? "" }
     }
 
-    func handle(_ event: NSEvent, model: LauncherModel) -> Bool {
-        guard event.type == .keyDown, (event.window?.firstResponder as? NSTextView)?.hasMarkedText() != true else { return false }
-        let modifiers = event.modifierFlags.intersection([.command, .control, .option, .shift])
-        switch Int(event.keyCode) {
-        case kVK_Escape:
-            model.closeSnippetForm()
-        case kVK_Return, kVK_ANSI_KeypadEnter:
-            guard modifiers == .command || (modifiers.isEmpty && isPrompt) else { return false }
-            if !event.isARepeat { submit(model) }
+    func navigate(key: Int, modifiers: NSEvent.ModifierFlags) -> Bool {
+        switch key {
         case kVK_Tab:
             if modifiers == .option, !isPrompt { insert("\t"); return true }
             guard modifiers.isEmpty || modifiers == .shift else { return false }
@@ -53,7 +46,7 @@ final class SnippetForm {
             let field = arguments[focusIndex]
             guard !field.options.isEmpty else { return false }
             let index = field.options.firstIndex(of: values[field.name] ?? "") ?? 0
-            let delta = Int(event.keyCode) == kVK_UpArrow ? -1 : 1
+            let delta = key == kVK_UpArrow ? -1 : 1
             values[field.name] = field.options[min(field.options.count - 1, max(0, index + delta))]
         default: return false
         }
@@ -75,7 +68,7 @@ final class SnippetForm {
                 error = L10n.text("请填写参数", table: .snippets)
                 return
             }
-            model.closeSnippetForm()
+            model.closeForm()
             completion(values)
             return
         }
@@ -94,7 +87,7 @@ final class SnippetForm {
             return
         }
         model.app.upsertSnippet(snippet)
-        model.closeSnippetForm()
+        model.closeForm()
         let message = L10n.text(original == nil ? "已创建文本片段" : "已保存文本片段", table: .snippets)
         if direct { WindowRoomHUD.shared.show(message, kind: .success) }
         else {
@@ -107,6 +100,7 @@ final class SnippetForm {
 struct SnippetFormView: View {
     let model: LauncherModel
     @Bindable var form: SnippetForm
+    @Environment(\.colorScheme) private var scheme
     @FocusState private var field: Int?
     @State private var cachedLibrary: [Snippet] = []
     @State private var hasLoadedLibrary = false
@@ -118,29 +112,12 @@ struct SnippetFormView: View {
     }
 
     var body: some View {
-        VStack(spacing: 0) {
-            HStack(spacing: 12) {
-                LauncherFunctionIcon(kind: !form.isPrompt && form.original == nil ? .snippetCreate : .snippets)
-                Text(title).font(.system(size: 16, weight: .medium)).lineLimit(1)
-                Spacer()
-            }.padding(.horizontal, GlassWindowLayout.contentInset).frame(height: LauncherLayout.secondaryHeaderHeight)
-            .contentShape(Rectangle())
-            .zIndex(1)
+        LauncherFormLayout(
+            icon: !form.isPrompt && form.original == nil ? .snippetCreate : .snippets,
+            title: title, isPrompt: form.isPrompt, error: form.error,
+            cancel: model.closeForm, submit: { form.submit(model) }
+        ) {
             if form.isPrompt { arguments } else { editor }
-            HStack {
-                Button { model.closeSnippetForm() } label: {
-                    LauncherActionLabel(title: "取消", shortcut: "Esc", tableName: "Localizable")
-                }
-                Spacer()
-                if let error = form.error {
-                    Text(error).font(.system(size: 12)).foregroundStyle(ThemeColor.kTextNegative).lineLimit(2)
-                }
-                Button { form.submit(model) } label: {
-                    LauncherActionLabel(title: form.isPrompt ? "确定" : "保存", shortcut: form.isPrompt ? "↵" : "⌘ ↵", tableName: "Localizable")
-                }
-            }
-            .buttonStyle(LauncherActionButtonStyle())
-            .padding([.horizontal, .bottom], GlassWindowLayout.edgeInset)
         }
         .onAppear {
             cachedLibrary = model.app.snippets
@@ -165,7 +142,8 @@ struct SnippetFormView: View {
                                 .launcherSearchBlur(headerHeight: LauncherLayout.secondaryHeaderHeight)
                             if arg.options.isEmpty {
                                 TextField("", text: Binding(get: { form.values[arg.name] ?? "" }, set: { form.values[arg.name] = $0 }))
-                                    .textFieldStyle(.roundedBorder).focused($field, equals: index)
+                                    .textFieldStyle(.plain).focused($field, equals: index)
+                                    .settingsInputSurface(scheme: scheme, focused: field == index)
                                     .accessibilityLabel(arg.name)
                                     .launcherSearchBlur(headerHeight: LauncherLayout.secondaryHeaderHeight)
                             } else {
@@ -202,50 +180,30 @@ struct SnippetFormView: View {
     }
 
     private var editor: some View {
-        HStack(alignment: .top, spacing: 20) {
-            VStack(alignment: .leading, spacing: 10) {
-                HStack {
-                    Text(L10n.text("片段内容", table: .snippets))
-                    Spacer()
-                    placeholderMenu
-                }
-                SnippetBodyEditor(form: form)
-                    .padding(8)
-                    .background(ThemeColor.kBackgroundNeutral, in: RoundedRectangle(cornerRadius: 10))
-                if form.original != nil, !form.draft.content.isEmpty {
-                    Text(L10n.text("展开预览", table: .snippets)).foregroundStyle(ThemeColor.kTextSubtle)
-                    ScrollView {
-                        Text(preview).font(.system(size: 13)).foregroundStyle(ThemeColor.kTextSubtle)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                    }.frame(height: 62)
-                }
-            }.frame(maxWidth: .infinity, maxHeight: .infinity)
-            Rectangle().fill(ThemeColor.kBorder).frame(width: 1)
-            VStack(alignment: .leading, spacing: 24) {
-                detailField("名称", prompt: "例如：邮件签名", text: $form.draft.name, index: 1)
-                detailField("关键词", prompt: "可选，例如 ;sig 或 //date", text: $form.draft.keyword, index: 2)
-                Toggle(L10n.text("启用此片段", table: .snippets), isOn: $form.draft.enabled)
-                    .toggleStyle(SettingsSwitchToggleStyle(usesBrandTint: false))
+        LauncherEditorColumns {
+            HStack {
+                Text(L10n.text("片段内容", table: .snippets))
+                Spacer()
+                placeholderMenu
             }
-            .frame(width: 210)
+            SnippetBodyEditor(form: form)
+                .padding(8)
+                .settingsInputChrome(scheme: scheme, focused: form.focusIndex == 0)
+            if form.original != nil, !form.draft.content.isEmpty {
+                Text(L10n.text("展开预览", table: .snippets)).foregroundStyle(ThemeColor.kTextSubtle)
+                ScrollView {
+                    Text(preview).font(.system(size: 13)).foregroundStyle(ThemeColor.kTextSubtle)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }.frame(height: 62)
+            }
+        } details: {
+            LauncherEditorField(title: L10n.text("名称"), prompt: L10n.text("例如：邮件签名", table: .snippets),
+                                text: $form.draft.name, focus: $field, index: 1)
+            LauncherEditorField(title: L10n.text("关键词"), prompt: L10n.text("可选，例如 ;sig 或 //date", table: .snippets),
+                                text: $form.draft.keyword, focus: $field, index: 2)
+            Toggle(L10n.text("启用此片段", table: .snippets), isOn: $form.draft.enabled)
+                .toggleStyle(.checkbox)
         }
-        .font(.system(size: 13)).padding(GlassWindowLayout.contentInset)
-    }
-
-    private func detailField(_ label: String, prompt: String, text: Binding<String>, index: Int) -> some View {
-        let title = L10n.text(label)
-        return VStack(alignment: .leading, spacing: 8) {
-            Text(title)
-            TextField(L10n.text(prompt, table: .snippets), text: text)
-                .textFieldStyle(.plain)
-                .font(.system(size: 14))
-                .focused($field, equals: index)
-                .accessibilityLabel(title)
-                .frame(height: 32)
-            Rectangle().fill(ThemeColor.kBorder).frame(height: 1)
-        }
-        .contentShape(Rectangle())
-        .onTapGesture { field = index }
     }
 
     private var preview: String {

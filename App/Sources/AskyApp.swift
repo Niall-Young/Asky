@@ -259,9 +259,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             }
         }
         model.onEditSnippet = { [weak self] snippet in
-            guard let self, self.model.systemPlugins.active(.snippets) else { return }
-            self.launcher.show()
+            guard let self, self.launcherModel.activeForm == nil, self.model.systemPlugins.active(.snippets) else { return }
             self.launcherModel.editSnippet(snippet, direct: true)
+            self.launcher.show()
+        }
+        model.onEditQuickAction = { [weak self] action in
+            guard let self, self.launcherModel.activeForm == nil else { return }
+            self.launcherModel.activeForm = .quickAction(QuickActionForm(action))
+            self.launcher.show()
         }
         model.onQuickActionsChange = { [weak self] in
             guard let self else { return }
@@ -492,7 +497,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             }
             do {
                 quickActionHotKeys[id] = try HotKey(keyCode: key.code, modifiers: key.modifiers) { [weak self] in
-                    guard let self, !self.hotKeysPausedForRecording, self.launcherModel.snippetForm == nil else { return }
+                    guard let self, !self.hotKeysPausedForRecording, self.launcherModel.activeForm == nil else { return }
                     self.model.quickActionRunner.dismiss()
                     let target = self.launcher.isVisible ? self.launcherModel.snippetPasteTarget : ClipboardPasteTarget.capture()
                     self.launcherModel.runQuickAction(id: id, target: target)
@@ -522,7 +527,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             }
             do {
                 snippetHotKeys[id] = try HotKey(keyCode: shortcut.code, modifiers: shortcut.modifiers) { [weak self] in
-                    guard let self, !self.hotKeysPausedForRecording, self.launcherModel.snippetForm == nil,
+                    guard let self, !self.hotKeysPausedForRecording, self.launcherModel.activeForm == nil,
                           self.model.systemPlugins.active(.snippets),
                           let item = self.model.snippets.first(where: { $0.id == id && $0.enabled }) else { return }
                     if !self.launcher.isVisible {
@@ -766,7 +771,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     private func openPanel(_ panel: PanelCommand) {
-        guard model.isCommandAvailable(panel.id), launcherModel.snippetForm == nil else { return }
+        guard model.isCommandAvailable(panel.id), launcherModel.activeForm == nil else { return }
         launcher.togglePluginFilter(panel.filter)
     }
 

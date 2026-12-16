@@ -4,7 +4,7 @@ import Contracts
 
 struct QuickActionBubble: View {
     private static let previewWidth: CGFloat = 380
-    static let radius: CGFloat = 20
+    static let radius = LauncherLayout.shellCornerRadius
     let runner: QuickActionRunner
     let action: QuickAction
     let result: String
@@ -117,7 +117,7 @@ struct QuickActionBubble: View {
                 .padding(.top, 3)
             }
         }
-        .padding(.horizontal, 18)
+        .padding(.horizontal, GlassWindowLayout.contentInset)
         .padding(.top, 12).padding(.bottom, 14)
         .frame(width: Self.previewWidth)
         .fixedSize(horizontal: false, vertical: true)
@@ -150,16 +150,9 @@ struct QuickActionBubble: View {
         let label = L10n.text(command.title)
         let shortcut = keyboard.preferences.shortcut(command).label
         return Button { runner.perform(command) } label: {
-            HStack(spacing: 7) {
-                Text(label).fontWeight(.medium)
-                Text(verbatim: shortcut).font(.system(size: 11, weight: .medium)).opacity(0.8)
-            }
-            .padding(.horizontal, 12).frame(height: 32)
-            .nativeGlassBackground(in: Capsule(), clear: true)
-            .contentShape(Capsule())
+            LauncherActionLabel(title: command.title, shortcut: shortcut, tableName: "Localizable")
         }
-        .buttonStyle(.pressless)
-        .glassHoverFeedback(in: Capsule())
+        .buttonStyle(LauncherActionButtonStyle())
         .overlay { focusRing(command) }
         .accessibilityLabel(label).accessibilityValue(shortcut)
     }

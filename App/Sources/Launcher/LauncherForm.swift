@@ -1,0 +1,127 @@
+import AppKit
+import Carbon.HIToolbox
+import SwiftUI
+import Theme
+
+@MainActor
+enum LauncherForm {
+    case snippet(SnippetForm)
+    case quickAction(QuickActionForm)
+
+    func handle(_ event: NSEvent, model: LauncherModel) -> Bool {
+        guard event.type == .keyDown, (event.window?.firstResponder as? NSTextView)?.hasMarkedText() != true else { return false }
+        let modifiers = event.modifierFlags.intersection([.command, .control, .option, .shift])
+        switch Int(event.keyCode) {
+        case kVK_Escape:
+            model.closeForm()
+        case kVK_Return, kVK_ANSI_KeypadEnter:
+            guard modifiers == .command || (modifiers.isEmpty && model.snippetForm?.isPrompt == true) else { return false }
+            if !event.isARepeat {
+                switch self {
+                case .snippet(let form): form.submit(model)
+                case .quickAction(let form): form.submit(model)
+                }
+            }
+        default:
+            guard case .snippet(let form) = self else { return false }
+            return form.navigate(key: Int(event.keyCode), modifiers: modifiers)
+        }
+        return true
+    }
+}
+
+extension LauncherModel {
+    func closeForm() {
+        guard let activeForm else { return }
+        self.activeForm = nil
+        if case .snippet(let snippet) = activeForm, !snippet.direct { return }
+        onHide()
+    }
+}
+
+struct LauncherFormLayout<Content: View>: View {
+    let icon: LauncherFunctionIcon.Kind
+    let title: String
+    var isPrompt = false
+    var canSubmit = true
+    let error: String?
+    let cancel: () -> Void
+    let submit: () -> Void
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: LauncherLayout.iconSpacing) {
+                LauncherFunctionIcon(kind: icon)
+                Text(title).font(.system(size: 16, weight: .medium)).lineLimit(1)
+                Spacer()
+            }
+            .padding(.horizontal, GlassWindowLayout.contentInset)
+            .frame(height: LauncherLayout.secondaryHeaderHeight)
+            .contentShape(Rectangle())
+            .zIndex(1)
+
+            content
+
+            HStack {
+                Button(action: cancel) {
+                    LauncherActionLabel(title: "取消", shortcut: "Esc", tableName: "Localizable")
+                }
+                Spacer()
+                if let error {
+                    Text(error).font(.system(size: 12)).foregroundStyle(ThemeColor.kTextNegative).lineLimit(2)
+                }
+                Button(action: submit) {
+                    LauncherActionLabel(title: isPrompt ? "确定" : "保存", shortcut: isPrompt ? "↵" : "⌘ ↵", tableName: "Localizable")
+                }
+                .disabled(!canSubmit)
+                .opacity(canSubmit ? 1 : 0.5)
+            }
+            .buttonStyle(LauncherActionButtonStyle())
+            .padding([.horizontal, .bottom], GlassWindowLayout.edgeInset)
+            .frame(height: LauncherLayout.actionBarHeight, alignment: .bottom)
+        }
+    }
+}
+
+struct LauncherEditorColumns<Editor: View, Details: View>: View {
+    @ViewBuilder let editor: Editor
+    @ViewBuilder let details: Details
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 20) {
+            VStack(alignment: .leading, spacing: 8) { editor }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            Rectangle().fill(ThemeColor.kBorder).frame(width: 1)
+            VStack(alignment: .leading, spacing: 18) { details }
+                .frame(width: 224, alignment: .leading)
+        }
+        .font(.system(size: 13))
+        .padding(.horizontal, GlassWindowLayout.contentInset)
+        .padding(.vertical, 8)
+    }
+}
+
+struct LauncherEditorField<Field: Hashable>: View {
+    let title: String
+    let prompt: String
+    @Binding var text: String
+    let focus: FocusState<Field?>.Binding
+    let index: Field
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(title).frame(minHeight: 18)
+            TextField(title, text: $text, prompt: Text(prompt).foregroundStyle(ThemeColor.kTextSubtlest))
+                .labelsHidden()
+                .textFieldStyle(.plain)
+                .font(.system(size: 14))
+                .focused(focus, equals: index)
+                .settingsInputSurface(scheme: scheme, focused: focus.wrappedValue == index)
+                .accessibilityLabel(title)
+        }
+        .contentShape(Rectangle())
+        .onTapGesture { focus.wrappedValue = index }
+    }
+}

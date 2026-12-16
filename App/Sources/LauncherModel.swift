@@ -68,9 +68,16 @@ final class LauncherModel {
     }
     weak var behindLauncherOwnWindow: NSWindow?
     var behindLauncherExternalPID: pid_t?
-    var onSnippetFormChange: (Bool) -> Void = { _ in }
+    var onFormChange: (Bool) -> Void = { _ in }
+    var activeForm: LauncherForm? {
+        didSet { onFormChange(activeForm != nil) }
+    }
     var snippetForm: SnippetForm? {
-        didSet { onSnippetFormChange(snippetForm != nil) }
+        get {
+            guard case .snippet(let form) = activeForm else { return nil }
+            return form
+        }
+        set { activeForm = newValue.map(LauncherForm.snippet) }
     }
     var snippetRows: [Snippet] = []
     var snippetPasteTarget: ClipboardPasteTarget = .unavailable
@@ -392,7 +399,7 @@ final class LauncherModel {
         timeZoneConversions = []
         isShowingDefaultExpandedResults = false
         pendingApplicationLaunch = false
-        snippetForm = nil
+        activeForm = nil
         snippetRows = []
         snippetPasteTarget = .unavailable
         isClipboardScope = false

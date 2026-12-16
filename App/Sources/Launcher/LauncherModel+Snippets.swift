@@ -172,12 +172,6 @@ extension LauncherModel {
         snippetForm = SnippetForm(draft: snippet ?? Snippet(name: "", content: text), original: snippet, direct: direct)
     }
 
-    func closeSnippetForm() {
-        let direct = snippetForm?.direct == true
-        snippetForm = nil
-        if direct { onHide() }
-    }
-
     func runSnippet(_ snippet: Snippet, copy: Bool = false, direct: Bool = false) {
         let library = app.snippets
         let target = snippetPasteTarget

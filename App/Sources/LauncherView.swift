@@ -41,7 +41,7 @@ struct LauncherView: View {
     }
 
     private var inputHeight: CGFloat { LauncherLayout.inputHeight }
-    private var staysExpanded: Bool { model.snippetForm != nil || model.launcherWindowMode == .expanded || model.isWindowSearch || model.isMenuSearch }
+    private var staysExpanded: Bool { model.activeForm != nil || model.launcherWindowMode == .expanded || model.isWindowSearch || model.isMenuSearch }
     private var isEmptyRoot: Bool {
         !model.hasScope && model.query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             && model.terminal == nil
@@ -56,7 +56,7 @@ struct LauncherView: View {
     }
 
     private var activeShellHeight: CGFloat {
-        let expanded = model.snippetForm != nil || presentation.isClipboard || presentation.hasExpanded
+        let expanded = model.activeForm != nil || presentation.isClipboard || presentation.hasExpanded
         return expanded ? maxShellHeight : inputHeight
     }
 
@@ -101,18 +101,20 @@ struct LauncherView: View {
                 guard presentation.isPresented else { return }
                 if expanded {
                     presentation.hasExpanded = true
-                    if model.snippetForm == nil { model.refreshForWindowModeChange() }
+                    if model.activeForm == nil { model.refreshForWindowModeChange() }
                 } else if isEmptyRoot {
                     presentation.hasExpanded = false
-                    if model.snippetForm == nil { model.refreshForWindowModeChange() }
+                    if model.activeForm == nil { model.refreshForWindowModeChange() }
                 }
             }
     }
 
     private var searchShell: some View {
         Group {
-            if let form = model.snippetForm {
+            if case .snippet(let form) = model.activeForm {
                 SnippetFormView(model: model, form: form).id(ObjectIdentifier(form))
+            } else if case .quickAction(let form) = model.activeForm {
+                QuickActionEditor(model: model, form: form).id(ObjectIdentifier(form))
             } else if presentation.isClipboard, let clipboard {
                 ClipboardShellContentView(
                     controller: clipboard,
