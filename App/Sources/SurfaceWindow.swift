@@ -640,14 +640,14 @@ enum SolidWindowPalette {
         }
     }
 
-    /// Settings sidebar surface: unified white with the Settings canvas in light mode, subtle elevation in dark mode.
+    /// Solid sidebar fallback for reduced transparency and increased contrast.
     static func sidebarBackground(_ scheme: ColorScheme) -> Color {
         scheme == .dark ? gray(0x1C) : gray(0xFF)
     }
 
-    /// Selected sidebar row fill on the solid sidebar surface.
+    /// Keep the selection distinct as the sidebar material changes brightness.
     static func sidebarSelected(_ scheme: ColorScheme) -> Color {
-        scheme == .dark ? gray(0x29) : gray(0xF2)
+        scheme == .dark ? Color.white.opacity(0.12) : Color.black.opacity(0.08)
     }
 
     /// Secondary grouped section cards (cells) in Settings: whisper-light neutral gray on white in light mode, elevated neutral gray in dark mode.

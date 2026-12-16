@@ -4,6 +4,8 @@ import ToolService
 
 /// Grouped navigation and global search (⌘F).
 struct SettingsSidebar: View {
+    nonisolated private static let maxFadeHeight: CGFloat = 64
+
     @Bindable var app: AppModel
     let subpageChrome: SettingsSubpageChrome
     let updateChrome: () -> Void
@@ -11,8 +13,11 @@ struct SettingsSidebar: View {
     @State private var plugins: [InstalledPlugin] = []
     @State private var hoveredTab: SettingsTab?
     @State private var hoveredSearchID: String?
+    @State private var bottomFadeHeight: CGFloat = 0
     @FocusState private var searchFocused: Bool
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.colorSchemeContrast) private var contrast
 
     private var router: SettingsRouter { app.settingsRouter }
 
@@ -61,28 +66,51 @@ struct SettingsSidebar: View {
                 let compact = bounds.size.height < 566
                 ScrollViewReader { proxy in
                     ScrollView {
-                        if isSearching {
-                            searchResultsList
-                                .padding(.horizontal, 10)
-                                .padding(.bottom, 14)
-                        } else {
-                            VStack(alignment: .leading, spacing: 0) {
+                        VStack(alignment: .leading, spacing: 0) {
+                            if isSearching {
+                                searchResultsList
+                            } else {
                                 ForEach(Array(SettingsSidebarGroup.allCases.enumerated()), id: \.element) { index, group in
-                                    sidebarGroup(group, isFirst: index == 0, compact: compact)
+                                    sidebarGroup(group, isFirst: index == 0, compact: compact, proxy: proxy)
                                 }
                             }
-                            .padding(.horizontal, 10)
-                            .padding(.bottom, 14)
+                        }
+                        .padding(.horizontal, 10)
+                        .padding(.bottom, 14)
+                        .onGeometryChange(for: CGFloat.self) { content in
+                            guard let viewport = content.bounds(of: .scrollView) else { return 0 }
+                            return min(Self.maxFadeHeight, max(0, content.size.height - viewport.maxY))
+                        } action: { height in
+                            bottomFadeHeight = height
+                        }
+                    }
+                    .mask {
+                        VStack(spacing: 0) {
+                            Color.black
+                            LinearGradient(
+                                stops: [
+                                    .init(color: .black, location: 0),
+                                    .init(color: .black.opacity(0.8), location: 0.35),
+                                    .init(color: .black.opacity(0.2), location: 0.75),
+                                    .init(color: .clear, location: 1)
+                                ],
+                                startPoint: .top, endPoint: .bottom
+                            )
+                            .frame(height: bottomFadeHeight)
                         }
                     }
                     .id(isSearching)
-                    .onChange(of: isSearching ? nil : router.selectedTab, initial: true) { _, tab in
-                        if let tab { proxy.scrollTo(tab) }
-                    }
                 }
             }
         }
-        .background(SolidWindowPalette.sidebarBackground(scheme).ignoresSafeArea())
+        .background {
+            if reduceTransparency || contrast == .increased {
+                SolidWindowPalette.sidebarBackground(scheme)
+            } else {
+                LegacyBackdropBlur(scheme: scheme, material: .sidebar)
+                    .allowsHitTesting(false)
+            }
+        }
         .task(id: isSearching) {
             guard isSearching else { plugins = []; return }
             let installed = await app.tools.plugins.installed()
@@ -102,7 +130,8 @@ struct SettingsSidebar: View {
         .onChange(of: app.preferences.appearance) { _, _ in updateChrome() }
     }
 
-    private func sidebarGroup(_ group: SettingsSidebarGroup, isFirst: Bool, compact: Bool) -> some View {
+    private func sidebarGroup(_ group: SettingsSidebarGroup, isFirst: Bool, compact: Bool,
+                              proxy: ScrollViewProxy) -> some View {
         VStack(alignment: .leading, spacing: compact ? 0 : 2) {
             Text(group.title)
                 .font(.system(size: 12.5, weight: .medium))
@@ -147,10 +176,27 @@ struct SettingsSidebar: View {
                         hoveredTab = nil
                     }
                 }
-                .id(tab)
                 .accessibilityLabel(tab.title)
                 .accessibilityIdentifier("settings-sidebar-\(tab.rawValue)")
                 .accessibilityAddTraits(isSelected ? .isSelected : [])
+                .id(tab)
+                .background {
+                    if isSelected {
+                        GeometryReader { row in
+                            Color.clear.onAppear {
+                                // Keep the newly selected row above the fade, leaving visible rows in place.
+                                if let viewport = row.bounds(of: .scrollView),
+                                   viewport.maxY < row.size.height + Self.maxFadeHeight {
+                                    let travel = max(1, viewport.height - row.size.height)
+                                    let anchor = UnitPoint(x: 0.5, y: max(0, 1 - Self.maxFadeHeight / travel))
+                                    proxy.scrollTo(tab, anchor: anchor)
+                                } else {
+                                    proxy.scrollTo(tab)
+                                }
+                            }
+                        }
+                    }
+                }
             }
         }
     }

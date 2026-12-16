@@ -256,10 +256,11 @@ extension View {
 /// AppKit blurs the live content behind the window; its public API owns the radius.
 struct LegacyBackdropBlur: NSViewRepresentable {
     let scheme: ColorScheme
+    var material: NSVisualEffectView.Material = .underWindowBackground
 
     func makeNSView(context: Context) -> NSVisualEffectView {
         let view = NSVisualEffectView()
-        view.material = .underWindowBackground
+        view.material = material
         view.blendingMode = .behindWindow
         view.state = .active
         return view
@@ -267,6 +268,7 @@ struct LegacyBackdropBlur: NSViewRepresentable {
 
     func updateNSView(_ view: NSVisualEffectView, context: Context) {
         _ = scheme
+        if view.material != material { view.material = material }
         view.needsDisplay = true
     }
 }
