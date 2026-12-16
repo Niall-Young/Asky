@@ -48,7 +48,7 @@ struct LauncherFunctionIcon: View {
         static let conversion = Kind("conversion", "arrow.left.arrow.right", ToolIconPalette.cyan)
         static let currency = Kind("currency", "arrow.left.arrow.right", ToolIconPalette.cyan)
         static let timeZone = Kind("timeZone", "arrow.left.arrow.right", ToolIconPalette.cyan)
-        static let clipboardText = Kind("clipboard-text", "text.document", ToolIconPalette.cyan)
+        static let clipboard = Kind("clipboard", "doc.on.clipboard", ToolIconPalette.cyan)
         static let windowRoomCapture = Kind("window-room-capture", WindowRoom.defaultIconSymbol, ToolIconPalette.indigo)
 
         static func quickAction(_ preset: QuickAction.Preset?) -> Self {
@@ -64,17 +64,18 @@ struct LauncherFunctionIcon: View {
 
         static func clipboardCommand(_ id: String) -> Self {
             switch id {
+            case "text": Kind("clipboard-text", "text.document", ToolIconPalette.cyan)
             case "image": Kind("clipboard-image", "photo", ToolIconPalette.blue)
             case "file": Kind("clipboard-file", "folder", ToolIconPalette.orange)
             case "video": Kind("clipboard-video", "video", ToolIconPalette.purple)
             case "source": Kind("clipboard-source", "app.badge", ToolIconPalette.green)
-            default: .clipboardText
+            default: .clipboard
             }
         }
 
         static func searchCommand(_ id: String) -> Self {
             switch id {
-            case "clipboard": .clipboardText
+            case "clipboard": .clipboard
             case "colorPicker": .colorPicker
             case "windowPreviousDisplay": .windowTiling(WindowTilingCatalog.command(.previousDisplay))
             case "windowNextDisplay": .windowTiling(WindowTilingCatalog.command(.nextDisplay))

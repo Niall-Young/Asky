@@ -26,10 +26,13 @@ enum LauncherCommandArtworkRegression {
             precondition(MingCute.hasSymbol(kind.symbol), "Missing fallback for \(name)")
             names.insert(name)
         }
-        // Display-move and clipboard search commands reuse artwork across their entry points.
-        precondition(names.count == kinds.count - 3)
+        // Only the two display-move commands reuse window tiling artwork.
+        precondition(names.count == kinds.count - 2)
         precondition(Kind.searchCommand("windowPreviousDisplay").assetName == "Launcher-previous-display")
         precondition(Kind.searchCommand("windowNextDisplay").assetName == "Launcher-next-display")
+        precondition(Kind.searchCommand("clipboard").assetName == "Launcher-clipboard")
+        precondition(ClipboardAccess.SearchScope.all.iconKind.assetName == "Launcher-clipboard")
+        precondition(ClipboardAccess.SearchScope.text.iconKind.assetName == "Launcher-clipboard-text")
         precondition(Kind.clipboardCommand("file").assetName == "Launcher-clipboard-file")
         precondition(Kind.searchCommand("calculatorHistory").assetName == "Launcher-calculatorHistory")
         let custom = Kind.windowRoom("square.grid.2x2")

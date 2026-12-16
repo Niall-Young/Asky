@@ -371,8 +371,8 @@ struct ResultRow: View {
             } else {
                 LauncherFunctionIcon(kind: result.source == .bookmark ? .bookmark : .link)
             }
-        default:
-            LauncherFunctionIcon(kind: .clipboardText)
+        case .clipboard:
+            LauncherFunctionIcon(kind: .clipboard)
         }
     }
 
