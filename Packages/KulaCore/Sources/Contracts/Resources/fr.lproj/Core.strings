@@ -527,6 +527,7 @@
 "已关闭 %d 个应用" = "%d apps quittées";
 "没有其他可关闭的应用" = "Aucune autre app à quitter";
 "目录已为空" = "Le dossier est déjà vide";
+"废纸篓已为空" = "La Corbeille est déjà vide";
 "已将 %d 项移入废纸篓" = "%d éléments placés dans la Corbeille";
 "排除的应用" = "Applications exclues";
 "未找到本机 AI，请检查安装后重新连接" = "IA locale introuvable. Vérifiez l’installation et reconnectez-vous.";

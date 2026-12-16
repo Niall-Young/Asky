@@ -527,6 +527,7 @@
 "已关闭 %d 个应用" = "Se cerraron %d apps";
 "没有其他可关闭的应用" = "No hay otras apps para cerrar";
 "目录已为空" = "La carpeta ya está vacía";
+"废纸篓已为空" = "La Papelera ya está vacía";
 "已将 %d 项移入废纸篓" = "Se movieron %d elementos a la Papelera";
 "排除的应用" = "Apps excluidas";
 "未找到本机 AI，请检查安装后重新连接" = "No se encontró la IA local. Comprueba la instalación y vuelve a conectarte.";

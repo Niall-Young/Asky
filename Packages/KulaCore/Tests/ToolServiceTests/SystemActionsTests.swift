@@ -1,3 +1,4 @@
+import Contracts
 import CoreBluetooth
 import Foundation
 import IOKit.pwr_mgt
@@ -329,6 +330,27 @@ struct SystemActionsTests {
         // Empty DerivedData returns gracefully without throwing
         let emptyResult = try await controller.execute(.cleanXcodeCache)
         #expect(!emptyResult.feedbackMessage.isEmpty)
+    }
+
+    @Test func emptyTrashReportsAlreadyEmptyInsteadOfFailingWithFinderCancelError() async throws {
+        let spec = SystemCommandBuilder.emptyTrash()
+        #expect(spec.arguments.joined(separator: "\n").contains("(count of items in trash) is 0"))
+
+        let trashOutcome = OSAllocatedUnfairLock(initialState: "empty")
+        let env = Self.makeMockEnvironment(
+            runCommand: { executed in
+                #expect(executed == spec)
+                return trashOutcome.withLock { $0 }
+            }
+        )
+        let controller = SystemActionsController(environment: env)
+
+        let emptyResult = try await controller.execute(.emptyTrash, localizedTitle: "清空废纸篓")
+        #expect(emptyResult.feedbackMessage == CoreLocalization.text("废纸篓已为空"))
+
+        trashOutcome.withLock { $0 = "emptied" }
+        let emptiedResult = try await controller.execute(.emptyTrash, localizedTitle: "清空废纸篓")
+        #expect(emptiedResult.feedbackMessage == CoreLocalization.format("已执行 %@", "清空废纸篓"))
     }
 
     @Test func muteMicrophoneSavesAndRestoresInputVolumeAndShutdownReleasesAwake() async throws {

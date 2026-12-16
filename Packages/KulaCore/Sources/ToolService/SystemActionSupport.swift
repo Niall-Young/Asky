@@ -110,7 +110,24 @@ public enum SystemCommandBuilder {
 
     public static func emptyTrash() -> SystemCommandSpec {
         appleScript(
-            "with timeout of 3600 seconds\ntell application \"Finder\" to empty trash\nend timeout",
+            """
+            with timeout of 3600 seconds
+            tell application "Finder"
+                if (count of items in trash) is 0 then
+                    return "empty"
+                end if
+                try
+                    empty trash
+                on error errMsg number errNum
+                    if errNum is -128 and (count of items in trash) is 0 then
+                        return "empty"
+                    end if
+                    error errMsg number errNum
+                end try
+                return "emptied"
+            end tell
+            end timeout
+            """,
             timeout: 3610
         )
     }

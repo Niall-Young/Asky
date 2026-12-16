@@ -517,10 +517,13 @@ public final class SystemActionsController: Sendable {
             )
 
         case .emptyTrash:
-            _ = try env.runCommand(SystemCommandBuilder.emptyTrash())
+            let outcome = try env.runCommand(SystemCommandBuilder.emptyTrash())
+            let message = outcome == "empty"
+                ? CoreLocalization.text("废纸篓已为空")
+                : CoreLocalization.format("已执行 %@", displayTitle)
             return SystemActionExecutionResult(
                 state: SystemActionState(),
-                feedbackMessage: CoreLocalization.format("已执行 %@", displayTitle)
+                feedbackMessage: message
             )
 
         case .clearDownloads:
