@@ -651,6 +651,7 @@ final class LauncherModel {
     func publish() {
         publishedRevision = inputRevision
         var merged = direct + ResultMerger.merge(batches, limit: filter.displayLimit)
+        var preferAI = false
         if filter == .all, !hasScope, case .search(let text) = cachedRoute {
             let normalizedText = FuzzyMatch.normalize(text)
             let pinyinText = PinyinMatcher.normalizeQuery(text)
@@ -658,16 +659,16 @@ final class LauncherModel {
                 guard FuzzyMatch.score(normalizedQuery: normalizedText, pinyinQuery: pinyinText, in: prepared.candidate) != nil else { return nil }
                 return pluginEntry(prepared.entry, kind: "plugin-command")
             }
-            // Generic search shortcuts are not local matches. Plain text with no
-            // concrete target falls back to AI regardless of its wording.
+            // Wait for a concrete match before showing generic shortcuts. If none
+            // arrives, keep the shortcuts available below the default AI action.
             let hasLocalMatch = merged.contains {
                 if ["search-command", "plugin-command", "snippet-create", "snippet", "quick-action", "system-action"].contains($0.target.kind) || Self.isQuicklinkKind($0.target.kind) { return true }
                 return ($0.source != .keyword || ($0.target.kind == "keyword-match" || $0.target.kind == "launcher-alias" || QuitAskyCommand.isResult($0))) && $0.source != .askAI && $0.target.kind != "bookmark-search" && $0.target.kind != "tab-search"
             }
-            if !hasLocalMatch { merged = [] }
+            preferAI = !hasLocalMatch
+            if preferAI && isSearching { merged = [] }
         }
         // An empty result is not a confirmed no-match while search or currency work is pending.
-        // Defer the AI-only fallback so the list never briefly opens with just AI.
         if filter == .all, !hasScope, !merged.contains(where: { $0.source == .askAI }),
            (!isSearching || !merged.isEmpty),
            var ask = router.askAIResult(for: query) {
@@ -677,6 +678,7 @@ final class LauncherModel {
         merged = merged.filter { filter.includes($0.source) && isPermitted($0) }
         let order: [SearchSource] = [.app, .link, .bookmark, .file, .chromeTab, .shortcut, .keyword, .calculator, .conversion, .currency, .timeZone, .terminal, .askAI]
         let isPriorityEntry: (SearchResult) -> Bool = { result in
+            if result.source == .askAI { return preferAI }
             switch result.target.kind {
             case "keyword-match", "quicklink-keyword-match", "launcher-alias": return true
             case "snippet", "quick-action": return self.filter == .all && result.score >= 1000

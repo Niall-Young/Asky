@@ -41,7 +41,8 @@ enum LauncherWindowRegression {
         }
         let secondaryActionsOnly = CommandLine.arguments.contains("--secondary-actions")
         let unifiedClipboardOnly = CommandLine.arguments.contains("--unified-clipboard")
-        application.setActivationPolicy((secondaryActionsOnly || unifiedClipboardOnly) ? .prohibited : .accessory)
+        let offscreenRouting = CommandLine.arguments.contains("--ai-routing") && CommandLine.arguments.contains("--offscreen")
+        application.setActivationPolicy((secondaryActionsOnly || unifiedClipboardOnly || offscreenRouting) ? .prohibited : .accessory)
         Task { @MainActor in
             do {
                 let appearances: [NSAppearance.Name] = CommandLine.arguments.contains("--dark-only")
@@ -93,7 +94,7 @@ enum LauncherWindowRegression {
                     } else if CommandLine.arguments.contains("--alias-routing") || CommandLine.arguments.contains("--command-entry") {
                         try await checkAliasRouting()
                     } else if CommandLine.arguments.contains("--ai-routing") {
-                        try await checkAIRouting()
+                        try await checkAIRouting(offscreen: offscreenRouting)
                     } else {
                         try checkShortcutKeyCaps()
                         try await checkWindow()
@@ -1661,7 +1662,7 @@ enum LauncherWindowRegression {
         print("Exact alias, case folding, late batches, shortcut priority and spaced command passed")
     }
 
-    private static func checkAIRouting() async throws {
+    private static func checkAIRouting(offscreen: Bool) async throws {
         let root = FileManager.default.temporaryDirectory.appending(path: "Asky-routing-\(UUID())")
         defer { try? FileManager.default.removeItem(at: root) }
         let app = try AppModel(root: root)
@@ -1669,28 +1670,43 @@ enum LauncherWindowRegression {
             WindowSearchProvider(source: .app, delay: .milliseconds(300), count: 8,
                                  matchingQueries: ["Safari", "kimi"]),
             WindowSearchProvider(source: .file, delay: .milliseconds(10), count: 0),
+            WindowSearchProvider(source: .chromeTab, delay: .milliseconds(10), count: 0),
             WindowSearchProvider(source: .bookmark, delay: .milliseconds(10), count: 4),
         ])
         var submitted: [String] = []
         model.onAskAI = { submitted.append($0) }
-        let controller = LauncherController(model: model)
-        controller.show()
+        let controller = offscreen ? nil : LauncherController(model: model)
+        controller?.show()
         if let panel = NSApp.windows.first(where: { $0 is LauncherPanel && $0.isVisible }) as? LauncherPanel {
             panel.onBlur = {}
             // Keep the routing test independent of typing in the user's app.
             panel.orderOut(nil)
         }
-        defer { controller.hide() }
+        defer { controller?.hide() }
         let prompt = "帮我梳理一下日程"
+        func waitForSearch() async throws {
+            for _ in 0..<120 {
+                if !model.isSearching { return }
+                try require(model.results.isEmpty, "fast empty sources must not publish fallback actions ahead of app search")
+                try await Task.sleep(for: .milliseconds(10))
+            }
+            try require(!model.isSearching, "timed out waiting for the app search")
+        }
+        func checkFallback(for text: String) throws {
+            try require(!model.isSearching && model.selection == 0 && model.results.first?.primaryAction == .askAI(prompt: text),
+                        "AI must be selected first after all providers report no matches")
+            let commands = model.results.dropFirst()
+            try require(commands.prefix(2).map(\.target.kind) == ["bookmark-search", "tab-search"]
+                        && commands.prefix(2).allSatisfy { $0.target.identifier == text },
+                        "browser searches must follow AI with the current query")
+            let urls = app.keywords.commands.filter { $0.urlTemplate.contains("{query}") }.compactMap { $0.url(for: text) }
+            try require(!urls.isEmpty && commands.dropFirst(2).map(\.primaryAction) == urls.map { .openURL($0) },
+                        "enabled website searches must retain the current query and command order")
+        }
         model.query = "Safari"
         try require(model.isSearching && model.results.isEmpty,
-                    "debounce must not publish a premature AI-only fallback")
-        for _ in 0..<30 {
-            try await Task.sleep(for: .milliseconds(10))
-            try require(model.results.isEmpty,
-                        "empty fast sources must not show AI while app search is pending")
-        }
-        try await Task.sleep(for: .milliseconds(200))
+                    "debounce must not publish premature fallback actions")
+        try await waitForSearch()
         try require(model.results.first?.source == .app && model.results.last?.source == .askAI,
                     "local matches and AI action must appear together")
         model.query = "Saf"
@@ -1701,12 +1717,8 @@ enum LauncherWindowRegression {
                     "an unrelated replacement must wait for its own results")
         model.submit(.executeSelection)
         try require(submitted.isEmpty, "Return during pending search must not submit premature AI")
-        for _ in 0..<60 {
-            if !model.isSearching { break }
-            try await Task.sleep(for: .milliseconds(50))
-        }
-        try require(model.results.count == 1 && model.results.first?.source == .askAI && !model.isSearching,
-                    "AI-only fallback must appear after all sources confirm no match: searching=\(model.isSearching), sources=\(model.results.map(\.source))")
+        try await waitForSearch()
+        try checkFallback(for: "empty")
         model.query = "Safari"
         try await Task.sleep(for: .milliseconds(150))
         model.query = prompt
@@ -1723,19 +1735,18 @@ enum LauncherWindowRegression {
         }
         model.submit(.executeSelection)
         try require(submitted == [prompt], "ordinary Return must hand the prompt to AI once")
-        for text in ["你是谁啊", "你好", "随便聊聊", "我今天有点累", "明天有什么安排"] {
+        for text in ["你看了三分啦", "你是谁啊", "你好", "随便聊聊", "我今天有点累", "明天有什么安排"] {
             model.query = text
             try require(model.isSearching && model.results.isEmpty,
                         "plain text must wait for local search before defaulting to AI")
-            try await Task.sleep(for: .milliseconds(450))
-            try require(model.results.count == 1 && model.results.first?.source == .askAI && model.selection == 0,
-                        "empty local batches must leave only AI, not generic bookmark or Google actions")
+            try await waitForSearch()
+            try checkFallback(for: text)
             try require(submitted.last != text, "typing plain text must not send")
             model.submit(.executeSelection)
             try require(submitted.last == text, "Return must submit unmatched plain text: expected \(text), got \(submitted.last ?? "nil")")
         }
         model.query = "kimi"
-        try await Task.sleep(for: .milliseconds(450))
+        try await waitForSearch()
         try require(model.results.first?.source == .app, "bare names must keep local search first")
         try require(model.results.filter { $0.source == .askAI }.count == 1, "local search retains one AI action")
         model.query = "go " + prompt

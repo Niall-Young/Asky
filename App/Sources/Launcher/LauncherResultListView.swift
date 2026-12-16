@@ -28,7 +28,7 @@ struct LauncherResultListView: View {
     /// Flatten sections so even an unrealized row has a scroll target in the lazy stack.
     private var rows: [Row] {
         let visible = Array(model.results.enumerated())
-        if model.hasAnswerCard, let first = visible.first {
+        if let first = visible.first, model.hasAnswerCard || first.element.source == .askAI {
             var rows: [Row] = [.result(index: first.offset, value: first.element)]
             if visible.count > 1 {
                 rows.append(.header(id: "answer-commands", title: L10n.text("搜索指令")))

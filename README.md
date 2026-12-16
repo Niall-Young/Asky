@@ -103,7 +103,7 @@ brew install --cask niall-young/asky/asky
 
 | 功能 | 触发方式 / 快捷键 |
 | --- | --- |
-| 快速搜索 | `⌥Space`（可自定义），`Return` 打开结果 |
+| 快速搜索 | `⌥Space`（可自定义）呼出，`Return` 执行选中项。普通搜索没有本地匹配时，默认选中「询问 AI」，按 `↓` 可选择下方的搜索指令 |
 | 剪贴板历史 | `⌃⇧C` 或输入 `cb` 后按空格（与快速搜索、窗口搜索、应用菜单搜索共用同一启动器面板原地切换）；`Return` 粘贴，`⌥Return` 粘贴并保持开启，`⌘Return` 仅复制 |
 | 文本片段（需启用插件） | 输入 `sn` 后按空格，`⌘N` 新建，`⌘E` 编辑，`⌘↵` 保存，`⌘K` 查看更多操作 |
 | AI 对话 | `⌃⇧A` |
@@ -273,7 +273,7 @@ In **Settings › Advanced › Backup**, choose from 12 categories to export a s
 
 | Feature | Trigger / Shortcut |
 | --- | --- |
-| Quick Search | `⌥Space` (customizable); `Return` to open |
+| Quick Search | Press `⌥Space` (customizable) to open and `Return` to run the selected action. When a general search finds no local matches, Asky selects Ask AI first. Press `↓` to choose a search command below it. |
 | Clipboard History | `⌃⇧C` or type `cb` then Space (switches in-place within the same launcher panel as Quick Search, Window Search, and Menu Search); `Return` paste, `⌥Return` paste & stay open, `⌘Return` copy |
 | Snippets (plugin enabled) | Type `sn` then Space. Use `⌘N` to create, `⌘E` to edit, `⌘↵` to save and `⌘K` for more actions |
 | AI Conversation | `⌃⇧A` |
