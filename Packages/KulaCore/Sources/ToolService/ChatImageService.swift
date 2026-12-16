@@ -370,16 +370,33 @@ public actor ChatImageService {
         try thumbnailWithDimensions(data).data
     }
 
+    private static let maxSourceSidePixels = 16_384
+    private static let maxSourceTotalPixels = 64_000_000
+
     private static func thumbnailWithDimensions(_ data: Data) throws -> CachedImage {
-        guard let source = CGImageSourceCreateWithData(data as CFData, nil),
-              let image = CGImageSourceCreateThumbnailAtIndex(source, 0, [
+        guard let source = CGImageSourceCreateWithData(data as CFData, nil) else {
+            throw CocoaError(.fileReadCorruptFile)
+        }
+        let headerDimensions = sourceDimensions(from: source)
+        if let dims = headerDimensions {
+            guard dims.width <= maxSourceSidePixels,
+                  dims.height <= maxSourceSidePixels,
+                  Int64(dims.width) * Int64(dims.height) <= Int64(maxSourceTotalPixels) else {
+                throw CocoaError(.fileReadTooLarge)
+            }
+        }
+        guard let image = CGImageSourceCreateThumbnailAtIndex(source, 0, [
                 kCGImageSourceCreateThumbnailFromImageAlways: true,
                 kCGImageSourceCreateThumbnailWithTransform: true,
                 kCGImageSourceThumbnailMaxPixelSize: 1600,
                 kCGImageSourceShouldCacheImmediately: true
               ] as CFDictionary) else { throw CocoaError(.fileReadCorruptFile) }
         let displayDimensions = ImageDimensions(width: image.width, height: image.height)
-        let dimensions = sourceDimensions(from: source) ?? displayDimensions
+        guard displayDimensions.width <= maxSourceSidePixels,
+              displayDimensions.height <= maxSourceSidePixels else {
+            throw CocoaError(.fileReadTooLarge)
+        }
+        let dimensions = headerDimensions ?? displayDimensions
         let output = NSMutableData()
         guard let destination = CGImageDestinationCreateWithData(output, UTType.png.identifier as CFString, 1, nil) else {
             throw CocoaError(.fileReadCorruptFile)

@@ -319,8 +319,11 @@ public enum ClipboardAccess {
 
     private static func imageFileData(from urls: [URL]) -> Data? {
         guard urls.count == 1, let url = urls.first,
-              let values = try? url.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey, .contentTypeKey]),
+              let values = try? url.resourceValues(forKeys: [
+                  .isRegularFileKey, .fileSizeKey, .contentTypeKey, .ubiquitousItemDownloadingStatusKey
+              ]),
               values.isRegularFile == true, values.contentType?.conforms(to: .image) == true,
+              values.ubiquitousItemDownloadingStatus != .notDownloaded,
               let size = values.fileSize, size > 0, size <= 20 * 1024 * 1024,
               let data = try? Data(contentsOf: url, options: .mappedIfSafe),
               isImageData(data) else { return nil }

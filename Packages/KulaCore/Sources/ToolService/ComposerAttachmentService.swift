@@ -30,21 +30,39 @@ public enum ComposerAttachmentService {
         }
     }
 
+    private static let maxImportImageSidePixels = 16_384
+    private static let maxImportImageTotalPixels = 64_000_000
+
     public static func importImage(_ data: Data, into directory: URL) throws -> Preview {
-        guard let source = CGImageSourceCreateWithData(data as CFData, nil),
-              let image = CGImageSourceCreateImageAtIndex(source, 0, nil) else {
+        guard let source = CGImageSourceCreateWithData(data as CFData, nil) else {
+            throw CocoaError(.fileReadCorruptFile)
+        }
+        if let props = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+           let w = (props[kCGImagePropertyPixelWidth] as? NSNumber)?.intValue,
+           let h = (props[kCGImagePropertyPixelHeight] as? NSNumber)?.intValue {
+            guard w > 0, h > 0, w <= maxImportImageSidePixels, h <= maxImportImageSidePixels,
+                  Int64(w) * Int64(h) <= Int64(maxImportImageTotalPixels) else {
+                throw CocoaError(.fileReadTooLarge)
+            }
+        }
+        guard let image = CGImageSourceCreateImageAtIndex(source, 0, nil) else {
             throw CocoaError(.fileReadCorruptFile)
         }
         let folder = directory.appendingPathComponent(UUID().uuidString, isDirectory: true)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        let url = folder.appendingPathComponent(CoreLocalization.text("粘贴图片.png"))
-        guard let output = CGImageDestinationCreateWithURL(url as CFURL, UTType.png.identifier as CFString, 1, nil) else {
-            throw CocoaError(.fileWriteUnknown)
+        do {
+            let url = folder.appendingPathComponent(CoreLocalization.text("粘贴图片.png"))
+            guard let output = CGImageDestinationCreateWithURL(url as CFURL, UTType.png.identifier as CFString, 1, nil) else {
+                throw CocoaError(.fileWriteUnknown)
+            }
+            CGImageDestinationAddImage(output, image, nil)
+            guard CGImageDestinationFinalize(output) else { throw CocoaError(.fileWriteUnknown) }
+            let size = try url.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0
+            return preview(AttachmentRef(kind: .image, path: url.path, mimeType: "image/png", byteSize: size, temporary: false))
+        } catch {
+            try? FileManager.default.removeItem(at: folder)
+            throw error
         }
-        CGImageDestinationAddImage(output, image, nil)
-        guard CGImageDestinationFinalize(output) else { throw CocoaError(.fileWriteUnknown) }
-        let size = try url.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0
-        return preview(AttachmentRef(kind: .image, path: url.path, mimeType: "image/png", byteSize: size, temporary: false))
     }
 
     public static let defaultThumbnailTargetPixelSize = CGSize(width: 252, height: 228)

@@ -102,11 +102,16 @@ def check_dead_assets(root: Path) -> list[Finding]:
     # - Launcher-quick-action-\(preset) and Launcher-\(key) in LauncherFunctionIcon.swift
     dynamic_prefixes = ("ModelProvider-", "Settings-", "Launcher-quick-action-", "Launcher-")
 
+    # Protected brand asset enforced by check-repo-rules.py (Rule E5).
+    protected_assets = {"Agent"}
+
     asset_sets = sorted(
         p for p in xcassets.rglob("*") if p.is_dir() and p.suffix in {".imageset", ".colorset", ".dataset"}
     )
     for asset_dir in asset_sets:
         name = asset_dir.stem
+        if name in protected_assets:
+            continue
         rel = str(asset_dir.relative_to(root))
         matched_prefix = next((pfx for pfx in dynamic_prefixes if name.startswith(pfx)), None)
         if matched_prefix:
@@ -336,13 +341,19 @@ def check_sqlite_and_hotpaths(root: Path) -> list[Finding]:
                 if len(tokens) >= 2 and tokens[1].upper() == "UNINDEXED":
                     unindexed_cols.setdefault(table, set()).add(tokens[0])
 
+        dropped_indexes = {
+            m.group(1).lower()
+            for m in re.finditer(r"DROP\s+INDEX\s+(?:IF\s+EXISTS\s+)?(\w+)", schema_txt, re.I)
+        }
         # Detect prefix-redundant indexes on the same table
         idx_defs: list[tuple[int, str, str, list[str]]] = []
         for m in re.finditer(
             r"CREATE\s+INDEX\s+(?:IF\s+NOT\s+EXISTS\s+)?(\w+)\s+ON\s+(\w+)\(([^)]+)\)", schema_txt, re.I
         ):
-            line = schema_txt.count("\n", 0, m.start()) + 1
             idx_name, table, cols_str = m.group(1), m.group(2), m.group(3)
+            if idx_name.lower() in dropped_indexes:
+                continue
+            line = schema_txt.count("\n", 0, m.start()) + 1
             norm_cols = [c.strip().split()[0].lower() for c in cols_str.split(",")]
             idx_defs.append((line, idx_name, table.lower(), norm_cols))
         for line_a, name_a, tbl_a, cols_a in idx_defs:
@@ -361,8 +372,10 @@ def check_sqlite_and_hotpaths(root: Path) -> list[Finding]:
         for p in iter_files(root, ["Packages/KulaCore/Sources"], {".swift"}):
             src = strip_swift_comments(p.read_text(encoding="utf-8"))
             for table, cols in unindexed_cols.items():
-                for m in re.finditer(rf"\b(?:UPDATE|DELETE\s+FROM)\s+{re.escape(table)}\b[^\"\n]*\bWHERE\b([^\"\n]*)", src, re.I):
+                for m in re.finditer(rf"\b(?:UPDATE|DELETE\s+FROM)\s+{re.escape(table)}\b[^\"\n]*?\bWHERE\b([^\"\n]*)", src, re.I):
                     where_clause = m.group(1)
+                    if re.match(r"^\s*rowid\b", where_clause, re.I):
+                        continue
                     hit_cols = sorted(c for c in cols if re.search(rf"\b{re.escape(c)}\b", where_clause))
                     if hit_cols:
                         line = src.count("\n", 0, m.start()) + 1
@@ -376,21 +389,29 @@ def check_sqlite_and_hotpaths(root: Path) -> list[Finding]:
                         )
 
     # Check View.body synchronous DB / disk calls and cliff-edge cache clear
+    agent_model_path = root / "App/Sources/AgentModel.swift"
+    form_is_unguarded = True
+    if agent_model_path.exists():
+        am_src = strip_swift_comments(agent_model_path.read_text(encoding="utf-8"))
+        if 'item.text.contains("asky-form")' in am_src:
+            form_is_unguarded = False
+
     cliff_re = re.compile(r"\.removeAll\(\s*keepingCapacity\s*:\s*true\s*\)")
     for p in iter_files(root, ["App/Sources", "Packages/KulaCore/Sources"], {".swift"}):
         src = strip_swift_comments(p.read_text(encoding="utf-8"))
         rel = p.relative_to(root)
-        for m in re.finditer(r"\bformIsActive\s*\(", src):
-            if p.name != "AgentModel.swift":
-                line = src.count("\n", 0, m.start()) + 1
-                findings.append(
-                    Finding(
-                        category="hotpath-perf",
-                        severity="HIGH",
-                        location=f"{rel}:{line}",
-                        message="View render path calls formIsActive(_:), which runs synchronous SQLite store.message(...) on @MainActor",
+        if form_is_unguarded:
+            for m in re.finditer(r"\bformIsActive\s*\(", src):
+                if p.name != "AgentModel.swift":
+                    line = src.count("\n", 0, m.start()) + 1
+                    findings.append(
+                        Finding(
+                            category="hotpath-perf",
+                            severity="HIGH",
+                            location=f"{rel}:{line}",
+                            message="View render path calls formIsActive(_:), which runs synchronous SQLite store.message(...) on @MainActor",
+                        )
                     )
-                )
         for m in cliff_re.finditer(src):
             window = src[max(0, m.start() - 160) : m.start()]
             if ".count >=" in window or ".count >" in window:

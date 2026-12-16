@@ -138,8 +138,19 @@ public struct SystemProxyResolver: PublicFetchProxyResolving {
 
     private static func execute(pacURL: URL, target: URL) -> [[String: Any]]? {
         let box = PACResultBox()
-        var context = CFStreamClientContext(version: 0, info: Unmanaged.passUnretained(box).toOpaque(),
-                                            retain: nil, release: nil, copyDescription: nil)
+        var context = CFStreamClientContext(
+            version: 0,
+            info: Unmanaged.passUnretained(box).toOpaque(),
+            retain: { ptr in
+                guard let ptr else { return nil }
+                return UnsafeMutableRawPointer(Unmanaged<PACResultBox>.fromOpaque(ptr).retain().toOpaque())
+            },
+            release: { ptr in
+                guard let ptr else { return }
+                Unmanaged<PACResultBox>.fromOpaque(ptr).release()
+            },
+            copyDescription: nil
+        )
         let callback: CFProxyAutoConfigurationResultCallback = { client, proxyList, _ in
             Unmanaged<PACResultBox>.fromOpaque(client).takeUnretainedValue().store(proxyList as? [[String: Any]])
         }

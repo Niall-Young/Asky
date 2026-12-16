@@ -61,10 +61,6 @@ public struct Keychain: Sendable {
          kSecAttrAccount as String: account]
     }
 
-    public func get(account: String) -> String? {
-        try? read(account: account)
-    }
-
     /// Metadata checks must never decrypt a secret or present authentication UI.
     public func contains(account: String) -> Bool {
         [ownedService, service].contains { itemService in

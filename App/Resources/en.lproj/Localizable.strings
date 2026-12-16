@@ -127,7 +127,6 @@
 "标签已变化或已关闭，请重新搜索。" = "The tab changed or closed. Search again.";
 "检查中…" = "Checking…";
 "检查完成" = "Check complete";
-"保存并检查" = "Save and Check";
 "重新检查" = "Check Again";
 "保存中…" = "Saving…";
 "模型能力" = "Model Capabilities";
@@ -169,7 +168,6 @@
 "关闭" = "Close";
 "置顶窗口" = "Pin window on top";
 "自动化" = "Automation";
-"触发快捷键" = "Keyboard Shortcuts";
 "计算与换算" = "Calculations and Conversions";
 "记录剪贴板历史" = "Record clipboard history";
 "记忆" = "Memory";
@@ -239,7 +237,6 @@
 "先移除旧的 Asky，再拖入列表并开启。" = "Remove the old Asky entry, then drag this card into the list and turn it on.";
 "拖入权限列表并开启。" = "Drag this card into the list and turn on Asky.";
 "在列表中开启 Asky。" = "Turn on Asky in the list.";
-"关于 Asky" = "About Asky";
 "当前版本 %@" = "Current version %@";
 "开源项目" = "Open Source";
 "在 GitHub 查看项目" = "View Project on GitHub";
@@ -355,7 +352,6 @@
 "最近 %d 天" = "Last %d days";
 "Settings" = "Settings";
 "Tools" = "Tools";
-"Others" = "Others";
 
 "短信读取" = "Message reading";
 
@@ -595,7 +591,6 @@
 
 "无法读取文件夹，请检查访问权限或文件夹是否已移动。" = "Unable to read the folder. Check access permissions or whether it has moved.";
 
-"搜索与导航" = "Search & Navigation";
 
 "文件夹导航" = "Folder Navigation";
 
@@ -764,7 +759,6 @@
 /* Chat selection */
 "添加到对话" = "Add to Chat";
 "移除引用" = "Remove quote";
-"引用的文本 %d" = "Quoted text %d";
 
 "Asky 回应了 %@" = "Asky reacted with %@";
 
@@ -923,7 +917,6 @@
 "极高" = "Extra High";
 "最高" = "Max";
 "按需授权" = "Authorized on demand";
-"搜索名称或别名" = "Search name or alias";
 "已配置供应商" = "Configured Providers";
 "尚未配置供应商" = "No providers configured";
 "添加 API 供应商" = "Add API Provider";
@@ -934,9 +927,7 @@
 "请等待当前 AI 任务结束后删除当前模型" = "Wait for the current AI task to finish before deleting the active model.";
 "你说，我在听" = "Go ahead, I’m listening";
 "文件已移除" = "File removed";
-"%d 页" = "%d pages";
 "另存为" = "Save As";
-"另存为 %@" = "Save %@ As";
 "用默认应用打开" = "Open with Default App";
 "复制内容" = "Copy Content";
 "保存失败" = "Failed to save";
@@ -965,8 +956,6 @@
 "窗口管理" = "Window Management";
 "窗口分屏" = "Window Tiling";
 "需要辅助功能权限" = "Accessibility permission required";
-"在启动器中显示分屏指令" = "Show tiling commands in launcher";
-"开启后可在快速搜索中按名称或拼音触发分屏操作" = "Search and run window tiling actions directly from the launcher";
 "选项" = "Options";
 "未设置" = "Not set";
 "组合键已被其他应用占用" = "Shortcut is already used by another app";
@@ -975,36 +964,25 @@
 "常规" = "General";
 "智能" = "Intelligence";
 "系统" = "System";
-"功能与扩展" = "Extensions";
 "快捷键" = "Shortcuts";
-"数据与连接" = "Data & Connections";
 "关于" = "About";
 "指令与别名" = "Commands & Aliases";
-"文件搜索范围、文件夹导航、时区与货币换算" = "File scopes, folder navigation, time zone and currency defaults";
 "剪贴板历史保留、隐私排除与搜索指令" = "History retention, privacy exclusions and search commands";
 "搜索指令、内置网站指令、应用与快捷指令别名" = "Search commands, built-in web commands, app and shortcut aliases";
 "终端触发指令、执行终端与默认工作目录" = "Terminal trigger keyword, preferred app and working directory";
 "AI 插件与功能插件的安装、更新与配置" = "Install, update and configure AI and utility plugins";
 "搜索设置…" = "Search settings…";
 "未找到匹配的设置" = "No matching settings";
-"搜索功能、指令、别名或插件" = "Search extensions, commands, aliases or plugins";
 "全部" = "All";
-"内置功能" = "Built-in";
-"插件管理" = "Manage Plugins";
-"已安装 %d 个" = "%d installed";
 "已启用" = "Enabled";
 "已停用" = "Disabled";
-"已设 %d 项快捷键" = "%d shortcuts";
 "已设 %d 项" = "%d set";
-"%d 项指令 · %d 个别名" = "%d commands · %d aliases";
 "未找到匹配的功能或指令" = "No matching extensions or commands";
-"功能模块" = "Extensions";
 "剪贴板指令" = "Clipboard Commands";
 "分屏指令与快捷键" = "Tiling Commands & Shortcuts";
 
 "文本片段" = "Snippets";
 "搜索文本片段" = "Search Snippets";
-"%d 个片段" = "%d snippets";
 "没有匹配的文本片段" = "No matching snippets";
 "关键词" = "Keyword";
 "关键词不能包含空格" = "Keyword cannot contain spaces";
@@ -1044,14 +1022,10 @@
 "配置文件版本（v%d）高于当前 Asky 支持的最高版本（v%d），请先更新 Asky" = "Configuration version (v%d) is newer than supported by this Asky version (v%d). Please update Asky first";
 "配置文件内容校验未通过：%@" = "Configuration validation failed: %@";
 "写入配置失败，已自动回滚至导入前状态：%@" = "Failed to save configuration; rolled back to previous state: %@";
-"外观与通用" = "Appearance & General";
-"主题：%@ · 窗口模式：%@" = "Theme: %@ · Window Mode: %@";
 "启动器 %@ · 附加自定义快捷键 %d 项" = "Launcher %@ · %d custom shortcuts";
 "自定义关键词 %d 项 · 别名 %d 项" = "%d custom keywords · %d aliases";
 "%d 项快速链接" = "%d Quicklinks";
 "%d 项文本片段" = "%d Snippets";
-"窗口管理与场景布局" = "Window Management & Rooms";
-"%@ · %d 个场景布局" = "%@ · %d Rooms";
 "已开启" = "Enabled";
 "已关闭" = "Disabled";
 "配置备份" = "Configuration Backup";
@@ -1067,7 +1041,6 @@
 "确认导入配置" = "Confirm Configuration Import";
 "确认导入" = "Import";
 "恢复方式" = "Restore Mode";
-"覆盖当前配置" = "Replace Current Settings";
 "合并保留本机现有项" = "Merge with Local Items";
 "管理飞书文档、日程、任务与消息" = "Manage Feishu docs, calendar, tasks, and messages";
 "管理项目并指派 Agent 任务" = "Manage projects and dispatch Agent tasks";
@@ -1153,3 +1126,61 @@
 "图片大小不能超过 5 MB" = "The image must be 5 MB or smaller";
 "图片宽和高均须为 128–2048 像素" = "Width and height must each be 128–2048 pixels";
 "请选择背景透明且主体可见的 PNG 图片" = "Choose a PNG with a transparent background and a visible subject";
+"组合键已被占用，请选择其他快捷键" = "Shortcut is already in use. Choose another one";
+"快捷键注册失败：%@" = "Failed to register shortcut: %@";
+"无法恢复场景「%@」" = "Unable to restore scene “%@”";
+"执行权限" = "Execution Permissions";
+"访问权限" = "Access Permissions";
+"上一条回复中断，待发追问未自动发送" = "Previous reply was interrupted; queued follow-up was not sent automatically";
+"场景「%@」暂无窗口条目" = "Scene “%@” has no window items";
+"已归位 %d 个窗口" = "Arranged %d windows";
+"启动 %d 个应用" = "Launched %d apps";
+"%d 个回退主屏" = "%d fell back to main display";
+"%d 个仅移动位置" = "%d moved without resizing";
+"跳过 %d 个全屏" = "Skipped %d full-screen";
+"跳过 %d 个未运行" = "Skipped %d not running";
+"%d 个未就绪" = "%d not ready";
+"隐藏 %d 个其他应用" = "Hid %d other apps";
+"没有可调整的窗口" = "No adjustable windows found";
+"已恢复「%@」：%@" = "Restored “%@”: %@";
+"微博" = "Weibo";
+"小红书" = "Xiaohongshu";
+"复制链接" = "Copy Link";
+"已保存场景「%@」" = "Saved scene “%@”";
+"删除场景「%@」？" = "Delete scene “%@”?";
+"已删除场景「%@」" = "Deleted scene “%@”";
+"%d 个窗口" = "%d Windows";
+"删除场景" = "Delete Scene";
+"从当前窗口新建场景" = "New Scene from Current Windows";
+"保存场景" = "Save Scene";
+"场景名称" = "Scene Name";
+"例如：Coding、写作" = "e.g. Coding, Writing";
+"恢复时自动启动未运行的应用" = "Automatically launch unopened apps on restore";
+"隐藏场景外的其他应用窗口" = "Hide windows of apps outside this scene";
+"选择要纳入场景的窗口（已选 %d / %d）" = "Select windows to include (%d / %d selected)";
+"刷新窗口列表" = "Refresh Window List";
+"全屏" = "Full Screen";
+"场景 %d" = "Scene %d";
+"无法读取当前桌面窗口，请稍后重试" = "Unable to read current desktop windows. Please try again later";
+"新建窗口场景" = "New Window Scene";
+"编辑窗口场景" = "Edit Window Scene";
+"图标" = "Icon";
+"窗口条目（%d）" = "Window Items (%d)";
+"追加当前窗口" = "Add Current Windows";
+"添加应用" = "Add App";
+"移除条目" = "Remove Item";
+"相对比例" = "Relative Ratio";
+"主显示器" = "Main Display";
+"显示器 %d" = "Display %d";
+"%@（已断开）" = "%@ (Disconnected)";
+"选择要添加到场景的应用" = "Select an App to Add to Scene";
+"未检测到可捕获的可见应用窗口" = "No visible app windows detected to capture";
+"需要辅助功能权限才能捕获当前桌面窗口" = "Accessibility permission is required to capture current desktop windows";
+"无法读取当前桌面窗口" = "Unable to read current desktop windows";
+"请填写场景名称" = "Please enter a scene name";
+"请至少添加一个窗口条目" = "Please add at least one window item";
+"在启动器中显示分屏与场景指令" = "Show window tiling and scene commands in Launcher";
+"恢复场景" = "Restore Scene";
+"新建场景" = "New Scene";
+"将当前桌面多个应用窗口保存为新场景" = "Save current desktop app windows as a new scene";
+"窗口场景" = "Window Scene";

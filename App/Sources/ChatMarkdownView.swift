@@ -1658,7 +1658,7 @@ private final class ChatSourceTextViewPool {
                         idx = end + 1
                     }
                 }
-                let sources = ChatSourceTextView.sources(in: content)
+                let sources = ChatSourceTextView.sources(runs: runs, skippedRuns: layout.skippedRuns)
                 while !sources.isEmpty, let lastVisible = runs.indices.last(where: { !skippedCitations[$0] }),
                       runs[lastVisible].link == nil, runs[lastVisible].imageURL == nil {
                     let trimmed = Self.trimTrailingSpacesAndTabs(runTexts[lastVisible])

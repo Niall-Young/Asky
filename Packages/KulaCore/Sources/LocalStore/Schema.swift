@@ -96,6 +96,22 @@ public enum Schema {
         CREATE INDEX IF NOT EXISTS attachments_conversation ON attachments(conversation_id);
         CREATE INDEX IF NOT EXISTS attachments_path ON attachments(path);
         """,
+        // v11: drop redundant prefix index, add scoped indexes, and align FTS5 rowids with base tables.
+        """
+        DROP INDEX IF EXISTS clipboard_created;
+        CREATE INDEX IF NOT EXISTS clipboard_kind_created_id ON clipboard(kind, created_at DESC, id DESC);
+        CREATE INDEX IF NOT EXISTS clipboard_file_path ON clipboard(file_path);
+        CREATE INDEX IF NOT EXISTS executions_status_updated ON executions(status, updated_at DESC);
+        CREATE INDEX IF NOT EXISTS reminder_plans_status_fire ON reminder_plans(status, fire_date);
+        DELETE FROM messages_fts;
+        INSERT INTO messages_fts(rowid, id, conversation_id, text)
+            SELECT rowid, id, conversation_id, text FROM messages;
+        DELETE FROM clipboard_fts;
+        INSERT INTO clipboard_fts(rowid, id, text)
+            SELECT rowid, id, SUBSTR(TRIM(COALESCE(text, '') || CASE WHEN text IS NOT NULL AND ocr_text IS NOT NULL THEN char(10) ELSE '' END || COALESCE(ocr_text, '')), 1, 65536)
+            FROM clipboard
+            WHERE (text IS NOT NULL AND text != '') OR (ocr_text IS NOT NULL AND ocr_text != '');
+        """,
     ]
 
     public static func migrate(_ db: Database) throws {
@@ -176,12 +192,15 @@ public final class LocalStore: Sendable {
     }
 
     public func setSetting(_ key: String, _ value: String?) {
+        let succeeded: Bool
         if let value {
-            _ = try? db.run("INSERT INTO settings(key, value) VALUES(?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value", [key, value])
+            succeeded = (try? db.run("INSERT INTO settings(key, value) VALUES(?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value", [key, value])) != nil
         } else {
-            _ = try? db.run("DELETE FROM settings WHERE key = ?", [key])
+            succeeded = (try? db.run("DELETE FROM settings WHERE key = ?", [key])) != nil
         }
-        settingsRev.withLock { $0 &+= 1 }
+        if succeeded {
+            settingsRev.withLock { $0 &+= 1 }
+        }
     }
 
     public func codableSetting<T: Decodable>(_ key: String, as: T.Type) -> T? {

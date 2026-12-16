@@ -13,9 +13,17 @@ extension ToolService {
             process.standardOutput = FileHandle.nullDevice
             process.standardError = errors
             do { try process.run() } catch { return nil }
-            let timeout = DispatchWorkItem { if process.isRunning { process.terminate() } }
+            let timeout = DispatchWorkItem {
+                guard process.isRunning else { return }
+                let pid = process.processIdentifier
+                process.terminate()
+                DispatchQueue.global().asyncAfter(deadline: .now() + 2) {
+                    if process.isRunning { kill(pid, SIGKILL) }
+                }
+            }
             DispatchQueue.global().asyncAfter(deadline: .now() + 10, execute: timeout)
-            let detail = String(decoding: errors.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+            let raw = (try? errors.fileHandleForReading.readToEnd()) ?? Data()
+            let detail = String(decoding: raw, as: UTF8.self)
             process.waitUntilExit()
             timeout.cancel()
             if process.terminationStatus == 0 { return true }

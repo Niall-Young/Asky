@@ -85,10 +85,4 @@ final class WindowRoomHUD {
             self?.dismissTask = nil
         }
     }
-
-    func hide() {
-        dismissTask?.cancel()
-        dismissTask = nil
-        panel.remove()
-    }
 }

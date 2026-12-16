@@ -50,10 +50,16 @@ package final class LocalAIProcess {
         finishInput()
         try? output?.close()
         output = nil
-        if let process, process.isRunning {
-            process.terminate()
-            for _ in 0..<10 where process.isRunning { usleep(10_000) }
-            if process.isRunning { kill(process.processIdentifier, SIGKILL) }
+        if let process {
+            if process.isRunning {
+                let pid = process.processIdentifier
+                process.terminate()
+                for _ in 0..<15 where process.isRunning { usleep(10_000) }
+                if process.isRunning {
+                    kill(pid, SIGKILL)
+                }
+                process.waitUntilExit()
+            }
         }
         process = nil
         buffer.removeAll()
@@ -117,12 +123,20 @@ package final class LocalAIProcess {
         let n = poll(&descriptor, 1, timeout)
         if n == 0 || (n < 0 && errno == EINTR) { return }
         guard n > 0 else { throw LocalAIError.disconnected }
-        let data = output.availableData
-        if data.isEmpty {
+        var chunk = [UInt8](repeating: 0, count: 16_384)
+        let bytesRead = chunk.withUnsafeMutableBytes { ptr in
+            Darwin.read(output.fileDescriptor, ptr.baseAddress!, ptr.count)
+        }
+        if bytesRead < 0 {
+            if errno == EINTR || errno == EAGAIN { return }
+            throw LocalAIError.disconnected
+        }
+        if bytesRead == 0 {
             try? self.output?.close()
             self.output = nil
             return
         }
+        let data = Data(chunk[0..<bytesRead])
         received += data.count
         guard received <= 32 * 1024 * 1024 else { throw LocalAIError.tooLarge }
         if self.timeout > 30 { deadline = ProcessInfo.processInfo.systemUptime + self.timeout }

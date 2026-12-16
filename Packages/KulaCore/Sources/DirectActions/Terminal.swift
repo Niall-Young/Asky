@@ -74,12 +74,17 @@ public final class TerminalRunner: Sendable {
             for (pipe, isErr) in [(out, false), (err, true)] {
                 group.enter()
                 pipe.fileHandleForReading.readabilityHandler = { h in
-                    let data = h.availableData
-                    if data.isEmpty {
+                    var buf = [UInt8](repeating: 0, count: 16_384)
+                    let n = buf.withUnsafeMutableBytes { ptr in
+                        Darwin.read(h.fileDescriptor, ptr.baseAddress!, ptr.count)
+                    }
+                    if n <= 0 {
+                        if n < 0 && (errno == EINTR || errno == EAGAIN) { return }
                         h.readabilityHandler = nil
                         group.leave()
                         return
                     }
+                    let data = Data(buf[0..<n])
                     if spill.append(data) {
                         let s = String(decoding: data, as: UTF8.self)
                         continuation.yield(isErr ? .stderr(s) : .stdout(s))

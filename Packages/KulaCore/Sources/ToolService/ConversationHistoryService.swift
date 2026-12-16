@@ -67,7 +67,7 @@ public actor ConversationHistoryService {
                 try queue(store.root.appending(path: "runtime/native-sessions/\(id).json").path, kind: "derived-runtime")
                 if let ref = try store.db.query("SELECT runtime_session_ref FROM conversations WHERE id = ?", [id]).first?.string("runtime_session_ref") { try queue(ref, kind: "derived-runtime") }
                 try store.db.run("DELETE FROM attachments WHERE conversation_id = ? AND path IN (SELECT path FROM conversation_file_cleanup WHERE kind = 'attachment')", [id])
-                try store.db.run("DELETE FROM messages_fts WHERE id IN (SELECT id FROM messages WHERE conversation_id = ? AND seq < ?)", [id, keep])
+                try store.db.run("DELETE FROM messages_fts WHERE rowid IN (SELECT rowid FROM messages WHERE conversation_id = ? AND seq < ?)", [id, keep])
                 try store.db.run("DELETE FROM executions WHERE origin = ? AND task_id IN (SELECT json_extract(presentation_json, '$.responseID') FROM messages WHERE conversation_id = ? AND seq < ?)", ["agent:\(id)", id, keep])
                 try store.db.run("DELETE FROM messages WHERE conversation_id = ? AND seq < ?", [id, keep])
                 try store.db.run("DELETE FROM activity WHERE source_id = ?", ["conversation:\(id)"])
@@ -105,7 +105,7 @@ public actor ConversationHistoryService {
             }
             try store.db.run("DELETE FROM attachments WHERE conversation_id = ? AND path IN (SELECT path FROM conversation_file_cleanup WHERE kind = 'attachment')", [id])
             try store.db.run("DELETE FROM executions WHERE origin = ? AND task_id IN (SELECT json_extract(presentation_json, '$.responseID') FROM messages WHERE conversation_id = ? AND seq >= ? AND seq < ?)", ["agent:\(id)", id, start, end])
-            try store.db.run("DELETE FROM messages_fts WHERE id IN (SELECT id FROM messages WHERE conversation_id = ? AND seq >= ? AND seq < ?)", [id, start, end])
+            try store.db.run("DELETE FROM messages_fts WHERE rowid IN (SELECT rowid FROM messages WHERE conversation_id = ? AND seq >= ? AND seq < ?)", [id, start, end])
             try store.db.run("DELETE FROM messages WHERE conversation_id = ? AND seq >= ? AND seq < ?", [id, start, end])
             try store.db.run("DELETE FROM activity WHERE source_id = ?", ["conversation:\(id)"])
             try refreshTitle(id)
@@ -127,7 +127,7 @@ public actor ConversationHistoryService {
             for row in try store.db.query("SELECT DISTINCT json_extract(j.value, '$.path') AS path FROM messages m, json_each(m.attachments_json) j WHERE m.conversation_id = ? AND m.id = ?", [id, message.id]) {
                 if let path = row.string("path") { try queue(path, kind: "attachment") }
             }
-            try store.db.run("DELETE FROM messages_fts WHERE id = ? AND conversation_id = ?", [message.id, id])
+            try store.db.run("DELETE FROM messages_fts WHERE rowid IN (SELECT rowid FROM messages WHERE id = ? AND conversation_id = ?)", [message.id, id])
             try store.db.run("DELETE FROM messages WHERE id = ? AND conversation_id = ?", [message.id, id])
             try store.db.run("""
                 DELETE FROM attachments WHERE conversation_id = ?
@@ -186,7 +186,7 @@ public actor ConversationHistoryService {
                 ConversationStore.historyRolloverPendingFromKey,
                 ConversationStore.historyRolloverSummarizedAnchorKey
             ])
-            try store.db.run("DELETE FROM messages_fts WHERE conversation_id = ?", [id])
+            try store.db.run("DELETE FROM messages_fts WHERE rowid IN (SELECT rowid FROM messages WHERE conversation_id = ?)", [id])
             try store.db.run("DELETE FROM conversations WHERE id = ?", [id])
         }
     }

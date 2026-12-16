@@ -69,8 +69,9 @@ function validate(value, schema, path = "arguments") {
   if (schema.type === "object") {
     for (const key of schema.required ?? []) if (!(key in value)) throw new ArgumentError(`${path}.${key}: required`);
     for (const [key, val] of Object.entries(value)) {
-      if (schema.additionalProperties === false && !schema.properties?.[key]) throw new ArgumentError(`${path}.${key}: unexpected property`);
-      validate(val, schema.properties?.[key], `${path}.${key}`);
+      const hasProp = Boolean(schema.properties && Object.hasOwn(schema.properties, key));
+      if (schema.additionalProperties === false && !hasProp) throw new ArgumentError(`${path}.${key}: unexpected property`);
+      if (hasProp) validate(val, schema.properties[key], `${path}.${key}`);
     }
   }
   if (schema.type === "array" && schema.items) value.forEach((v, i) => validate(v, schema.items, `${path}[${i}]`));

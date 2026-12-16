@@ -68,6 +68,13 @@ final class ChatSourceTextView: ChatSelectableTextView, NSTextViewDelegate {
         }
     }
 
+    private static let numberedCitationRegex = try! NSRegularExpression(
+        pattern: #"^(?:来源|引用|参考|出处|source|citation|ref|reference)\s*[:：#-]?\s*\d+$"#
+    )
+    private static let labeledCitationRegex = try! NSRegularExpression(
+        pattern: #"^(?:来源|图片来源|图源|引用|参考|出处|source|photo source|image source|citation|ref|reference)\s*[:：]\s*.+$"#
+    )
+
     static func isCitation(_ label: String) -> Bool {
         let trimmed = label.trimmingCharacters(in: CharacterSet(charactersIn: "[]【】()（） "))
         guard !trimmed.isEmpty else { return false }
@@ -77,16 +84,11 @@ final class ChatSourceTextView: ChatSelectableTextView, NSTextViewDelegate {
             "source", "photo source", "image source", "citation", "ref", "reference", "credit"].contains(lower) {
             return true
         }
-        if lower.range(
-            of: #"^(?:来源|引用|参考|出处|source|citation|ref|reference)\s*[:：#-]?\s*\d+$"#,
-            options: .regularExpression
-        ) != nil {
+        let nsRange = NSRange(lower.startIndex..<lower.endIndex, in: lower)
+        if numberedCitationRegex.firstMatch(in: lower, range: nsRange) != nil {
             return true
         }
-        return lower.range(
-            of: #"^(?:来源|图片来源|图源|引用|参考|出处|source|photo source|image source|citation|ref|reference)\s*[:：]\s*.+$"#,
-            options: .regularExpression
-        ) != nil
+        return labeledCitationRegex.firstMatch(in: lower, range: nsRange) != nil
     }
 
     static func isTrailingCitationCandidate(label: String, url: URL) -> Bool {
@@ -242,8 +244,12 @@ final class ChatSourceTextView: ChatSelectableTextView, NSTextViewDelegate {
     static func sources(in content: AttributedString) -> [URL] {
         let runs = Array(content.runs)
         let flags = citationRunFlags(in: content)
+        return sources(runs: runs, skippedRuns: flags)
+    }
+
+    static func sources(runs: [AttributedString.Runs.Run], skippedRuns: [Bool]) -> [URL] {
         var result: [URL] = []
-        for (index, run) in runs.enumerated() where flags[index] {
+        for (index, run) in runs.enumerated() where index < skippedRuns.count && skippedRuns[index] {
             guard let url = run.link, !result.contains(url) else { continue }
             result.append(url)
         }

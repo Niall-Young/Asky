@@ -111,6 +111,8 @@ public enum WebPageImageService {
               ["https", "http"].contains(url.scheme?.lowercased() ?? ""),
               url.user == nil, url.password == nil, let host = url.host?.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: ".")), host.contains("."),
               !host.contains(":"), !host.allSatisfy({ $0.isNumber || $0 == "." }),
+              ResolvedAddress(literal: host) == nil,
+              let tld = host.split(separator: ".").last, tld.first?.isNumber != true,
               !["localhost", "local", "internal", "test", "invalid"].contains(where: { host == $0 || host.hasSuffix("." + $0) }) else { return nil }
         return url
     }

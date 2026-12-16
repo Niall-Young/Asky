@@ -22,6 +22,14 @@ enum ChatLinkCardCandidate {
         "png", "jpg", "jpeg", "gif", "webp", "heic", "heif", "bmp", "svg", "ico", "avif", "tif", "tiff"
     ]
 
+    private struct FirstLinkCacheKey: Hashable {
+        let text: String
+        let skippingCitations: Bool
+    }
+    @MainActor private static var firstLinkCache: [FirstLinkCacheKey: URL?] = [:]
+    @MainActor private static var firstLinkCacheOrder: [FirstLinkCacheKey] = []
+    private static let firstLinkCacheLimit = 256
+
     /// The first link worth a card, in reading order. Code, inline code and Markdown images never qualify.
     ///
     /// Replies skip every URL the transcript already collapses into a source badge, so the exclusion
@@ -29,6 +37,10 @@ enum ChatLinkCardCandidate {
     @MainActor
     static func firstLink(in text: String, skippingCitations: Bool) -> URL? {
         guard !text.isEmpty, text.range(of: "http", options: .caseInsensitive) != nil else { return nil }
+        let cacheKey = FirstLinkCacheKey(text: text, skippingCitations: skippingCitations)
+        if let cached = firstLinkCache[cacheKey] {
+            return cached
+        }
         var working = blanking(fencedCodeRegex, in: text)
         let badgeURLs: Set<URL> = skippingCitations ? badgeURLs(in: working) : []
         working = blanking(inlineCodeRegex, in: working)
@@ -51,11 +63,19 @@ enum ChatLinkCardCandidate {
             candidates.append((match.range.location, url, false))
         }
 
+        var resolved: URL?
         for candidate in candidates.sorted(by: { $0.location < $1.location }) {
             if skippingCitations, candidate.isCitation || badgeURLs.contains(candidate.url) { continue }
-            return candidate.url
+            resolved = candidate.url
+            break
         }
-        return nil
+        if firstLinkCacheOrder.count >= firstLinkCacheLimit, let oldest = firstLinkCacheOrder.first {
+            firstLinkCacheOrder.removeFirst()
+            firstLinkCache.removeValue(forKey: oldest)
+        }
+        firstLinkCacheOrder.append(cacheKey)
+        firstLinkCache[cacheKey] = resolved
+        return resolved
     }
 
     @MainActor

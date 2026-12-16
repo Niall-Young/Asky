@@ -147,7 +147,6 @@ public struct TextStyle: Sendable, Hashable {
     public var size: Double
     public var weight: Int
     public var mode: LineHeightMode
-    public var sourceName: String { "\(Int(size))/\(weight)/\(mode.rawValue)" }
     public var lineHeight: Double { TextStyle.lineHeights[Int(size)].map { mode == .default ? $0.0 : $0.1 } ?? size * 1.4 }
 
     static let lineHeights: [Int: (Double, Double)] = [
@@ -160,17 +159,10 @@ public struct TextStyle: Sendable, Hashable {
         self.mode = mode
     }
 
-    /// All 24 Styles from the Figma file.
-    public static let all: [TextStyle] = [12, 14, 16, 18, 20, 24].flatMap { s in
-        [400, 500].flatMap { w in [LineHeightMode.default, .paragraph].map { TextStyle(size: Double(s), weight: w, mode: $0) } }
-    }
-
     // Role mapping (design-system.md, prototype defaults).
-    public static let input = TextStyle(size: 16, weight: 400, mode: .default)
     public static let resultPrimary = TextStyle(size: 14, weight: 400, mode: .default)
     public static let secondary = TextStyle(size: 12, weight: 400, mode: .default)
     public static let button = TextStyle(size: 14, weight: 500, mode: .default)
-    public static let body = TextStyle(size: 16, weight: 400, mode: .paragraph)
 }
 
 public enum WindowMetrics {

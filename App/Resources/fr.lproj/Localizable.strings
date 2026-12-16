@@ -127,7 +127,6 @@
 "标签已变化或已关闭，请重新搜索。" = "L’onglet a changé ou a été fermé. Effectuez une nouvelle recherche.";
 "检查中…" = "Vérification…";
 "检查完成" = "Vérification terminée";
-"保存并检查" = "Enregistrer et vérifier";
 "重新检查" = "Vérifier à nouveau";
 "保存中…" = "Enregistrement…";
 "模型能力" = "Capacités du modèle";
@@ -169,7 +168,6 @@
 "关闭" = "Fermer";
 "置顶窗口" = "Épingler la fenêtre au premier plan";
 "自动化" = "Automatisation";
-"触发快捷键" = "Raccourcis clavier";
 "计算与换算" = "Calculs et conversions";
 "记录剪贴板历史" = "Enregistrer l’historique du presse-papiers";
 "记忆" = "Mémoire";
@@ -239,7 +237,6 @@
 "先移除旧的 Asky，再拖入列表并开启。" = "Supprimez l’ancienne entrée, glissez la carte dans la liste et activez Asky.";
 "拖入权限列表并开启。" = "Glissez la carte dans la liste et activez Asky.";
 "在列表中开启 Asky。" = "Activez Asky dans la liste.";
-"关于 Asky" = "À propos d’Asky";
 "当前版本 %@" = "Version actuelle %@";
 "开源项目" = "Open Source";
 "在 GitHub 查看项目" = "Voir le projet sur GitHub";
@@ -355,7 +352,6 @@
 "最近 %d 天" = "%d derniers jours";
 "Settings" = "Réglages";
 "Tools" = "Outils";
-"Others" = "Autres";
 
 "短信读取" = "Lecture des messages";
 
@@ -595,7 +591,6 @@
 
 "无法读取文件夹，请检查访问权限或文件夹是否已移动。" = "Impossible de lire le dossier. Vérifiez les autorisations d’accès ou s’il a été déplacé.";
 
-"搜索与导航" = "Recherche et navigation";
 
 "文件夹导航" = "Navigation dans les dossiers";
 
@@ -764,7 +759,6 @@
 /* Chat selection */
 "添加到对话" = "Ajouter à la discussion";
 "移除引用" = "Supprimer la citation";
-"引用的文本 %d" = "Texte cité %d";
 
 "Asky 回应了 %@" = "Asky a réagi avec %@";
 
@@ -923,7 +917,6 @@
 "极高" = "Très élevé";
 "最高" = "Maximum";
 "按需授权" = "Autorisation à la demande";
-"搜索名称或别名" = "Rechercher un nom ou un alias";
 "已配置供应商" = "Fournisseurs configurés";
 "尚未配置供应商" = "Aucun fournisseur configuré";
 "添加 API 供应商" = "Ajouter un fournisseur d’API";
@@ -934,9 +927,7 @@
 "请等待当前 AI 任务结束后删除当前模型" = "Attendez la fin de la tâche IA en cours avant de supprimer le modèle actif.";
 "你说，我在听" = "Allez-y, je vous écoute";
 "文件已移除" = "Fichier supprimé";
-"%d 页" = "%d pages";
 "另存为" = "Enregistrer sous";
-"另存为 %@" = "Enregistrer %@ sous";
 "用默认应用打开" = "Ouvrir avec l’app par défaut";
 "复制内容" = "Copier le contenu";
 "保存失败" = "Échec de l’enregistrement";
@@ -965,8 +956,6 @@
 "窗口管理" = "Gestion des fenêtres";
 "窗口分屏" = "Fractionnement de fenêtre";
 "需要辅助功能权限" = "Autorisation d'Accessibilité requise";
-"在启动器中显示分屏指令" = "Afficher les commandes de fractionnement dans le lanceur";
-"开启后可在快速搜索中按名称或拼音触发分屏操作" = "Recherchez et exécutez des actions de fractionnement depuis le lanceur";
 "选项" = "Options";
 "未设置" = "Non défini";
 "组合键已被其他应用占用" = "Ce raccourci est déjà utilisé par une autre app";
@@ -975,36 +964,25 @@
 "常规" = "Général";
 "智能" = "Intelligence";
 "系统" = "Système";
-"功能与扩展" = "Extensions";
 "快捷键" = "Raccourcis";
-"数据与连接" = "Données et connexions";
 "关于" = "À propos";
 "指令与别名" = "Commandes et alias";
-"文件搜索范围、文件夹导航、时区与货币换算" = "Portée des fichiers, navigation, fuseau horaire et devise";
 "剪贴板历史保留、隐私排除与搜索指令" = "Conservation de l'historique, exclusions et commandes de recherche";
 "搜索指令、内置网站指令、应用与快捷指令别名" = "Commandes de recherche, sites intégrés et alias d'apps";
 "终端触发指令、执行终端与默认工作目录" = "Mot-clé du terminal, application et répertoire de travail";
 "AI 插件与功能插件的安装、更新与配置" = "Installer, mettre à jour et configurer les extensions IA et outils";
 "搜索设置…" = "Rechercher…";
 "未找到匹配的设置" = "Aucun réglage correspondant";
-"搜索功能、指令、别名或插件" = "Rechercher extensions, commandes, alias ou plugins";
 "全部" = "Tout";
-"内置功能" = "Intégré";
-"插件管理" = "Gérer les plugins";
-"已安装 %d 个" = "%d installés";
 "已启用" = "Activé";
 "已停用" = "Désactivé";
-"已设 %d 项快捷键" = "%d raccourcis";
 "已设 %d 项" = "%d définis";
-"%d 项指令 · %d 个别名" = "%d commandes · %d alias";
 "未找到匹配的功能或指令" = "Aucune extension ou commande correspondante";
-"功能模块" = "Modules";
 "剪贴板指令" = "Commandes du presse-papiers";
 "分屏指令与快捷键" = "Commandes de disposition et raccourcis";
 
 "文本片段" = "Extraits";
 "搜索文本片段" = "Rechercher des extraits";
-"%d 个片段" = "%d extraits";
 "没有匹配的文本片段" = "Aucun extrait correspondant";
 "关键词" = "Mot-clé";
 "关键词不能包含空格" = "Le mot-clé ne peut pas contenir d'espaces";
@@ -1044,14 +1022,10 @@
 "配置文件版本（v%d）高于当前 Asky 支持的最高版本（v%d），请先更新 Asky" = "La version de configuration (v%d) est supérieure à la version maximale prise en charge par Asky (v%d). Veuillez d'abord mettre à jour Asky";
 "配置文件内容校验未通过：%@" = "La validation de la configuration a échoué : %@";
 "写入配置失败，已自动回滚至导入前状态：%@" = "Échec de l'enregistrement de la configuration ; retour à l'état précédent : %@";
-"外观与通用" = "Apparence et général";
-"主题：%@ · 窗口模式：%@" = "Thème : %@ · Mode de fenêtre : %@";
 "启动器 %@ · 附加自定义快捷键 %d 项" = "Lanceur %@ · %d raccourcis personnalisés";
 "自定义关键词 %d 项 · 别名 %d 项" = "%d mots-clés personnalisés · %d alias";
 "%d 项快速链接" = "%d liens rapides";
 "%d 项文本片段" = "%d extraits de texte";
-"窗口管理与场景布局" = "Gestion des fenêtres et espaces";
-"%@ · %d 个场景布局" = "%@ · %d espaces";
 "已开启" = "Activé";
 "已关闭" = "Désactivé";
 "配置备份" = "Sauvegarde des réglages";
@@ -1067,7 +1041,6 @@
 "确认导入配置" = "Confirmer l'importation de la configuration";
 "确认导入" = "Importer";
 "恢复方式" = "Mode de restauration";
-"覆盖当前配置" = "Remplacer la configuration actuelle";
 "合并保留本机现有项" = "Fusionner en conservant les éléments locaux";
 "管理飞书文档、日程、任务与消息" = "Gérer les documents, agendas, tâches et messages Feishu";
 "管理项目并指派 Agent 任务" = "Gérer des projets et confier des tâches aux Agents";
@@ -1153,3 +1126,61 @@
 "图片大小不能超过 5 MB" = "L’image ne doit pas dépasser 5 Mo";
 "图片宽和高均须为 128–2048 像素" = "La largeur et la hauteur doivent être comprises entre 128 et 2048 pixels";
 "请选择背景透明且主体可见的 PNG 图片" = "Choisissez un PNG avec un fond transparent et un sujet visible";
+"组合键已被占用，请选择其他快捷键" = "Ce raccourci est déjà utilisé. Choisissez-en un autre";
+"快捷键注册失败：%@" = "Échec de l’enregistrement du raccourci : %@";
+"无法恢复场景「%@」" = "Impossible de restaurer la scène « %@ »";
+"执行权限" = "Autorisations d’exécution";
+"访问权限" = "Autorisations d’accès";
+"上一条回复中断，待发追问未自动发送" = "La réponse précédente a été interrompue ; la relance en attente n’a pas été envoyée";
+"场景「%@」暂无窗口条目" = "La scène « %@ » ne contient aucune fenêtre";
+"已归位 %d 个窗口" = "%d fenêtres disposées";
+"启动 %d 个应用" = "%d apps lancées";
+"%d 个回退主屏" = "%d sur l’écran principal";
+"%d 个仅移动位置" = "%d déplacées uniquement";
+"跳过 %d 个全屏" = "%d plein écran ignorées";
+"跳过 %d 个未运行" = "%d non lancées ignorées";
+"%d 个未就绪" = "%d non prêtes";
+"隐藏 %d 个其他应用" = "%d autres apps masquées";
+"没有可调整的窗口" = "Aucune fenêtre ajustable";
+"已恢复「%@」：%@" = "« %@ » restaurée : %@";
+"微博" = "Weibo";
+"小红书" = "Xiaohongshu";
+"复制链接" = "Copier le lien";
+"已保存场景「%@」" = "Scène « %@ » enregistrée";
+"删除场景「%@」？" = "Supprimer la scène « %@ » ?";
+"已删除场景「%@」" = "Scène « %@ » supprimée";
+"%d 个窗口" = "%d fenêtres";
+"删除场景" = "Supprimer la scène";
+"从当前窗口新建场景" = "Nouvelle scène à partir des fenêtres actuelles";
+"保存场景" = "Enregistrer la scène";
+"场景名称" = "Nom de la scène";
+"例如：Coding、写作" = "ex. Coding, Rédaction";
+"恢复时自动启动未运行的应用" = "Lancer automatiquement les apps fermées à la restauration";
+"隐藏场景外的其他应用窗口" = "Masquer les fenêtres des apps hors de la scène";
+"选择要纳入场景的窗口（已选 %d / %d）" = "Sélectionner les fenêtres à inclure (%d / %d sélectionnées)";
+"刷新窗口列表" = "Actualiser la liste des fenêtres";
+"全屏" = "Plein écran";
+"场景 %d" = "Scène %d";
+"无法读取当前桌面窗口，请稍后重试" = "Impossible de lire les fenêtres actuelles. Réessayez plus tard";
+"新建窗口场景" = "Nouvelle scène de fenêtres";
+"编辑窗口场景" = "Modifier la scène de fenêtres";
+"图标" = "Icône";
+"窗口条目（%d）" = "Fenêtres (%d)";
+"追加当前窗口" = "Ajouter les fenêtres actuelles";
+"添加应用" = "Ajouter une app";
+"移除条目" = "Retirer l’élément";
+"相对比例" = "Proportion relative";
+"主显示器" = "Écran principal";
+"显示器 %d" = "Écran %d";
+"%@（已断开）" = "%@ (Déconnecté)";
+"选择要添加到场景的应用" = "Sélectionner une app à ajouter à la scène";
+"未检测到可捕获的可见应用窗口" = "Aucune fenêtre visible détectée à capturer";
+"需要辅助功能权限才能捕获当前桌面窗口" = "L’autorisation Accessibilité est requise pour capturer les fenêtres actuelles";
+"无法读取当前桌面窗口" = "Impossible de lire les fenêtres actuelles";
+"请填写场景名称" = "Veuillez saisir un nom de scène";
+"请至少添加一个窗口条目" = "Veuillez ajouter au moins une fenêtre";
+"在启动器中显示分屏与场景指令" = "Afficher les commandes de placement et de scènes dans le lanceur";
+"恢复场景" = "Restaurer la scène";
+"新建场景" = "Nouvelle scène";
+"将当前桌面多个应用窗口保存为新场景" = "Enregistrer les fenêtres actuelles du bureau comme nouvelle scène";
+"窗口场景" = "Scène de fenêtres";

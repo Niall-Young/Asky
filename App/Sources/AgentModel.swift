@@ -184,7 +184,7 @@ final class AgentModel {
     private(set) var conversationID: String?
     private(set) var items: [ChatItem] = []
     @ObservationIgnored private var pendingReply: String?
-    private(set) var streaming = ""
+    @ObservationIgnored private(set) var streaming = ""
     @ObservationIgnored private var streamBuffer = ""
     @ObservationIgnored private var streamFlushTask: Task<Void, Never>?
 
@@ -883,7 +883,9 @@ final class AgentModel {
     func formIsActive(_ messageID: String) -> Bool {
         guard !isRunning,
               let item = items.first(where: { $0.id == messageID && $0.kind == .assistant }),
-              item.submittedFormValues == nil, let cid = item.conversationID,
+              item.submittedFormValues == nil,
+              item.text.contains("asky-form"),
+              let cid = item.conversationID,
               let stored = store.message(messageID, conversationID: cid) else { return false }
         return stored.presentation?.submittedFormValues == nil
     }
@@ -1400,6 +1402,9 @@ final class AgentModel {
         if (finishedState == .completed || finishedState == .awaitingInput), !queuedFollowUps.isEmpty {
             startFollowUpTurn(queuedFollowUps)
         } else {
+            if !queuedFollowUps.isEmpty, finishedState != .cancelled {
+                showToast(NSLocalizedString("上一条回复中断，待发追问未自动发送", comment: ""))
+            }
             Task { await app.maintainConversationHistory() }
         }
     }

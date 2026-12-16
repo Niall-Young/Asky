@@ -124,14 +124,17 @@ public final class Database: @unchecked Sendable {
         lock.lock(); defer { lock.unlock() }
         let stmt = try prepare(sql, args)
         defer { sqlite3_finalize(stmt) }
+        let columnCount = Int(sqlite3_column_count(stmt))
+        let columnNames = (0..<columnCount).map { String(cString: sqlite3_column_name(stmt, Int32($0))) }
         var rows: [Row] = []
         while true {
             let rc = sqlite3_step(stmt)
             if rc == SQLITE_DONE { break }
             guard rc == SQLITE_ROW else { throw error(rc) }
-            var values: [String: SQLValue] = [:]
-            for i in 0..<sqlite3_column_count(stmt) {
-                let name = String(cString: sqlite3_column_name(stmt, i))
+            var values: [String: SQLValue] = Dictionary(minimumCapacity: columnCount)
+            for idx in 0..<columnCount {
+                let i = Int32(idx)
+                let name = columnNames[idx]
                 switch sqlite3_column_type(stmt, i) {
                 case SQLITE_INTEGER: values[name] = .int(sqlite3_column_int64(stmt, i))
                 case SQLITE_FLOAT: values[name] = .double(sqlite3_column_double(stmt, i))

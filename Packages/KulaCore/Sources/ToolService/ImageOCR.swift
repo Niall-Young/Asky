@@ -15,6 +15,17 @@ public enum OCRHelperClient {
         return FileManager.default.isExecutableFile(atPath: url.path) ? url : nil
     }
 
+    private static func terminateWithEscalation(_ process: Process) {
+        guard process.isRunning else { return }
+        let pid = process.processIdentifier
+        process.terminate()
+        DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 2) {
+            if process.isRunning {
+                kill(pid, SIGKILL)
+            }
+        }
+    }
+
     /// Recognizes every image with one helper launch. Returns nil when the helper cannot be launched.
     /// Images missing from the result failed (or the helper crashed or timed out before reaching them).
     public nonisolated static func recognize(paths: [String], executable: URL) async -> [String: String]? {
@@ -29,18 +40,18 @@ public enum OCRHelperClient {
 
         // A no-op once the helper has exited; otherwise stops a hung recognition batch.
         DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + timeoutSeconds(for: paths.count)) {
-            if process.isRunning { process.terminate() }
+            terminateWithEscalation(process)
         }
         let results = await withTaskCancellationHandler {
             await withCheckedContinuation { (continuation: CheckedContinuation<[OCRHelperProtocol.Result], Never>) in
                 DispatchQueue.global(qos: .utility).async {
-                    let data = output.fileHandleForReading.readDataToEndOfFile()
+                    let data = (try? output.fileHandleForReading.readToEnd()) ?? Data()
                     process.waitUntilExit()
                     continuation.resume(returning: OCRHelperProtocol.decode(data))
                 }
             }
         } onCancel: {
-            if process.isRunning { process.terminate() }
+            terminateWithEscalation(process)
         }
 
         var texts: [String: String] = [:]
@@ -62,7 +73,7 @@ public enum OCRHelperClient {
         process.standardOutput = FileHandle.nullDevice
         process.standardError = FileHandle.nullDevice
         do { try process.run() } catch { return false }
-        let deadline = DispatchWorkItem { if process.isRunning { process.terminate() } }
+        let deadline = DispatchWorkItem { terminateWithEscalation(process) }
         DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 10, execute: deadline)
         process.waitUntilExit()
         deadline.cancel()

@@ -454,7 +454,7 @@ public struct ConversationStore: Sendable {
             let seq = try db.scalarInt("SELECT COALESCE(MAX(seq), 0) + 1 FROM messages WHERE conversation_id = ?", [conversationID])
             try db.run("INSERT INTO messages(id, conversation_id, seq, role, text, created_at, attachments_json, presentation_json) VALUES(?,?,?,?,?,?,?,?)",
                        [id, conversationID, seq, role, text, now, attachmentJSON, presentation.map(JSONText.encode)])
-            try db.run("INSERT INTO messages_fts(id, conversation_id, text) VALUES(?,?,?)", [id, conversationID, text])
+            try db.run("INSERT INTO messages_fts(rowid, id, conversation_id, text) SELECT rowid, id, conversation_id, text FROM messages WHERE id = ?", [id])
             try db.run("UPDATE conversations SET updated_at = ? WHERE id = ?", [now, conversationID])
             return StoredMessage(id: id, conversationID: conversationID, seq: seq, role: role, text: text, createdAt: now, attachments: attachments, presentation: presentation)
         }
@@ -502,7 +502,7 @@ public struct ConversationStore: Sendable {
                 try db.run("UPDATE messages SET text = ?, presentation_json = ? WHERE id = ? AND conversation_id = ?",
                            [text, JSONText.encode(presentation), id, conversationID])
             }
-            try db.run("UPDATE messages_fts SET text = ? WHERE id = ? AND conversation_id = ?", [text, id, conversationID])
+            try db.run("UPDATE messages_fts SET text = ? WHERE rowid = (SELECT rowid FROM messages WHERE id = ? AND conversation_id = ?)", [text, id, conversationID])
         }
     }
 
@@ -549,7 +549,7 @@ public struct ConversationStore: Sendable {
         conditions.append(contentsOf: clauses)
         args.append(contentsOf: filterArgs)
         args.append(limit)
-        let source = indexed ? "messages_fts f JOIN messages m ON m.id = f.id" : "messages m"
+        let source = indexed ? "messages_fts f JOIN messages m ON m.rowid = f.rowid" : "messages m"
         let rows = (try? db.query("""
             SELECT m.* FROM \(source) WHERE \(conditions.joined(separator: " AND "))
             ORDER BY m.created_at DESC LIMIT ?
@@ -705,17 +705,20 @@ public struct ConversationStore: Sendable {
 
     public func delete(_ id: String) throws {
         try db.transaction {
-            try db.run("DELETE FROM messages_fts WHERE conversation_id = ?", [id])
+            try db.run("DELETE FROM messages_fts WHERE rowid IN (SELECT rowid FROM messages WHERE conversation_id = ?)", [id])
             try db.run("DELETE FROM conversations WHERE id = ?", [id])
         }
     }
 
     static func decode(_ r: Row) -> StoredMessage {
-        StoredMessage(id: r.string("id") ?? "", conversationID: r.string("conversation_id") ?? "", seq: r.int("seq") ?? 0,
-                      role: r.string("role") ?? "", text: r.string("text") ?? "", createdAt: r.date("created_at") ?? .distantPast,
-                      attachments: (try? JSONDecoder().decode([AttachmentRef].self,
-                          from: Data((r.string("attachments_json") ?? "[]").utf8))) ?? [],
-                      presentation: JSONText.decode(r.string("presentation_json"), as: MessagePresentation.self))
+        let rawAttachments = r.string("attachments_json") ?? "[]"
+        let attachments: [AttachmentRef] = (rawAttachments == "[]" || rawAttachments.isEmpty)
+            ? []
+            : ((try? JSONDecoder().decode([AttachmentRef].self, from: Data(rawAttachments.utf8))) ?? [])
+        return StoredMessage(id: r.string("id") ?? "", conversationID: r.string("conversation_id") ?? "", seq: r.int("seq") ?? 0,
+                             role: r.string("role") ?? "", text: r.string("text") ?? "", createdAt: r.date("created_at") ?? .distantPast,
+                             attachments: attachments,
+                             presentation: JSONText.decode(r.string("presentation_json"), as: MessagePresentation.self))
     }
 }
 
@@ -839,7 +842,7 @@ public struct ClipboardStore: Sendable {
                 """, [item.id, item.kind.rawValue, item.text, item.ocrText, item.filePath, item.thumbPath, item.byteSize, item.sourceApp,
                       item.sourceBundleID, item.pinned, item.contentHash, item.createdAt, JSONText.encode(item.filePaths)])
             if let indexed = Self.indexedText(text: item.text, ocrText: item.ocrText) {
-                try db.run("INSERT INTO clipboard_fts(id, text) VALUES(?,?)", [item.id, indexed])
+                try db.run("INSERT INTO clipboard_fts(rowid, id, text) SELECT rowid, id, ? FROM clipboard WHERE id = ?", [indexed, item.id])
             }
             return .inserted
         }
@@ -895,15 +898,19 @@ public struct ClipboardStore: Sendable {
     }
 
     private func rebuildFTS(id: String, text: String?, ocrText: String?) throws {
-        try db.run("DELETE FROM clipboard_fts WHERE id = ?", [id])
+        try db.run("DELETE FROM clipboard_fts WHERE rowid IN (SELECT rowid FROM clipboard WHERE id = ?)", [id])
         if let indexed = Self.indexedText(text: text, ocrText: ocrText) {
-            try db.run("INSERT INTO clipboard_fts(id, text) VALUES(?,?)", [id, indexed])
+            try db.run("INSERT INTO clipboard_fts(rowid, id, text) SELECT rowid, id, ? FROM clipboard WHERE id = ?", [indexed, id])
         }
     }
 
+    private static let maxFTSIndexedCharacters = 65_536
+
     private static func indexedText(text: String?, ocrText: String?) -> String? {
         let parts = [text, ocrText].compactMap { $0 }.filter { !$0.isEmpty }
-        return parts.isEmpty ? nil : parts.joined(separator: "\n")
+        guard !parts.isEmpty else { return nil }
+        let joined = parts.joined(separator: "\n")
+        return joined.count > maxFTSIndexedCharacters ? String(joined.prefix(maxFTSIndexedCharacters)) : joined
     }
 
     public func item(id: String) -> ClipboardItem? {
@@ -956,7 +963,7 @@ public struct ClipboardStore: Sendable {
             rows = (try? db.query("""
                 SELECT * FROM (
                     SELECT c.* FROM clipboard c
-                    INNER JOIN clipboard_fts f ON f.id = c.id
+                    INNER JOIN clipboard_fts f ON f.rowid = c.rowid
                     WHERE clipboard_fts MATCH ?
                     UNION
                     SELECT c.* FROM clipboard c
@@ -997,12 +1004,22 @@ public struct ClipboardStore: Sendable {
                     "SELECT file_path, thumb_path FROM clipboard WHERE kind = 'image' AND id IN (\(placeholders))",
                     bindings
                 )
+                var candidatePaths: [String] = []
                 for r in rows {
-                    if let file = r.string("file_path") { paths.append(file) }
-                    if let thumb = r.string("thumb_path") { paths.append(thumb) }
+                    if let file = r.string("file_path") { candidatePaths.append(file) }
+                    if let thumb = r.string("thumb_path") { candidatePaths.append(thumb) }
                 }
-                try db.run("DELETE FROM clipboard_fts WHERE id IN (\(placeholders))", bindings)
+                try db.run("DELETE FROM clipboard_fts WHERE rowid IN (SELECT rowid FROM clipboard WHERE id IN (\(placeholders)))", bindings)
                 try db.run("DELETE FROM clipboard WHERE id IN (\(placeholders))", bindings)
+                for path in candidatePaths {
+                    let stillReferenced = try db.scalarInt(
+                        "SELECT COUNT(*) FROM clipboard WHERE file_path = ? OR thumb_path = ? LIMIT 1",
+                        [path, path]
+                    ) > 0
+                    if !stillReferenced {
+                        paths.append(path)
+                    }
+                }
                 start = end
             }
             return paths
@@ -1029,26 +1046,35 @@ public struct ClipboardStore: Sendable {
                                    [now.addingTimeInterval(-retentionInterval)]).compactMap { $0.string("id") }
         var paths = try delete(ids: expired)
         var total = try db.scalarInt("SELECT COALESCE(SUM(byte_size), 0) FROM clipboard")
-        guard total > budget else { return paths }
-        let rows = try db.query("SELECT id, byte_size FROM clipboard ORDER BY created_at ASC LIMIT 1000")
-        var victims: [String] = []
-        for r in rows where total > budget {
-            victims.append(r.string("id") ?? "")
-            total -= r.int("byte_size") ?? 0
+        while total > budget {
+            let rows = try db.query("SELECT id, byte_size FROM clipboard ORDER BY created_at ASC LIMIT 1000")
+            guard !rows.isEmpty else { break }
+            var victims: [String] = []
+            for r in rows where total > budget {
+                if let id = r.string("id"), !id.isEmpty {
+                    victims.append(id)
+                }
+                total -= r.int("byte_size") ?? 0
+            }
+            guard !victims.isEmpty else { break }
+            paths += try delete(ids: victims)
         }
-        paths += try delete(ids: victims)
         return paths
     }
 
     public func totalBytes() -> Int { (try? db.scalarInt("SELECT COALESCE(SUM(byte_size), 0) FROM clipboard")) ?? 0 }
 
     static func decode(_ r: Row) -> ClipboardItem {
-        ClipboardItem(id: r.string("id") ?? "", kind: ClipboardKind(rawValue: r.string("kind") ?? "") ?? .text,
-                      text: r.string("text"), ocrText: r.string("ocr_text"), filePath: r.string("file_path"), thumbPath: r.string("thumb_path"),
-                      filePaths: JSONText.decode(r.string("file_paths_json"), as: [String].self) ?? [],
-                      byteSize: r.int("byte_size") ?? 0, sourceApp: r.string("source_app"),
-                      sourceBundleID: r.string("source_bundle_id"), pinned: r.bool("pinned"),
-                      contentHash: r.string("content_hash") ?? "", createdAt: r.date("created_at") ?? .distantPast)
+        let rawPaths = r.string("file_paths_json")
+        let filePaths: [String] = (rawPaths == nil || rawPaths == "[]" || rawPaths?.isEmpty == true)
+            ? []
+            : (JSONText.decode(rawPaths, as: [String].self) ?? [])
+        return ClipboardItem(id: r.string("id") ?? "", kind: ClipboardKind(rawValue: r.string("kind") ?? "") ?? .text,
+                             text: r.string("text"), ocrText: r.string("ocr_text"), filePath: r.string("file_path"), thumbPath: r.string("thumb_path"),
+                             filePaths: filePaths,
+                             byteSize: r.int("byte_size") ?? 0, sourceApp: r.string("source_app"),
+                             sourceBundleID: r.string("source_bundle_id"), pinned: r.bool("pinned"),
+                             contentHash: r.string("content_hash") ?? "", createdAt: r.date("created_at") ?? .distantPast)
     }
 }
 

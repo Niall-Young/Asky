@@ -919,6 +919,7 @@ private final class ComposerTextView: NSTextView {
     override func pasteAsPlainText(_ sender: Any?) {
         onUserInteract()
         guard let string = NSPasteboard.general.string(forType: .string), !string.isEmpty else { return }
+        if pasteLongText(string) { return }
         insertPlainString(string)
     }
 

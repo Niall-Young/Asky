@@ -138,11 +138,8 @@ enum SettingsExtensionID: String, CaseIterable, Identifiable, Hashable {
         SettingsExtensionRegistry.descriptor(for: self)
     }
 
-    @MainActor var titleKey: String { descriptor.titleKey }
     @MainActor var title: String { descriptor.title }
     @MainActor var subtitle: String { descriptor.subtitle }
-    @MainActor var iconAsset: String { descriptor.iconAsset }
-    @MainActor var isBuiltIn: Bool { descriptor.isBuiltIn }
 }
 
 /// Feature routes. The router removes the sidebar root before presenting a stack.

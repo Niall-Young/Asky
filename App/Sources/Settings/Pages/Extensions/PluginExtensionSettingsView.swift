@@ -85,8 +85,6 @@ struct PluginExtensionSettingsView: View {
     @State private var checkingUpdates = false
     @State private var updateCheckTask: Task<Void, Never>?
     @State private var updateCheckNonce: UInt64 = 0
-    @Environment(\.colorScheme) private var scheme
-    @Environment(\.colorSchemeContrast) private var contrast
     private var manager: PluginManager { app.tools.plugins }
     private func label(_ key: String) -> String { NSLocalizedString(key, comment: "") }
     private func pluginLabel(_ key: String) -> String { NSLocalizedString(key, tableName: "Plugins", comment: "") }

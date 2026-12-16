@@ -1075,12 +1075,23 @@ enum ConfigurationBackupService {
         mergeExisting: Bool
     ) -> ModelProfileCatalog {
         let existingByID = Dictionary(uniqueKeysWithValues: existingCatalog.profiles.map { ($0.id, $0) })
+        var remappedActiveID = backupCatalog.activeID
         let importedProfiles: [ModelProfile] = backupCatalog.profiles.compactMap { item in
             guard let url = URL(string: item.baseURL), url.scheme != "asky-local",
                   existingByID[item.id]?.configuration.localProvider == nil else { return nil }
-            // Preserve local credentialRef for matching profile IDs so existing Keychain entries remain bound.
-            let credentialRef = existingByID[item.id]?.configuration.credentialRef
-                ?? ModelSettings.keyAccount(forProfileID: item.id)
+            let existing = existingByID[item.id]
+            let isLoopbackHost = ["localhost", "127.0.0.1", "::1"].contains(url.host?.lowercased() ?? "")
+            let downgradesHTTPS = existing?.configuration.baseURL.scheme?.lowercased() == "https"
+                && url.scheme?.lowercased() == "http"
+                && !isLoopbackHost
+            // Never re-bind an existing HTTPS Keychain credential to a downgraded plaintext remote HTTP endpoint.
+            let resolvedID = downgradesHTTPS ? UUID().uuidString : item.id
+            if downgradesHTTPS, remappedActiveID == item.id {
+                remappedActiveID = resolvedID
+            }
+            let credentialRef = downgradesHTTPS
+                ? ModelSettings.keyAccount(forProfileID: resolvedID)
+                : (existing?.configuration.credentialRef ?? ModelSettings.keyAccount(forProfileID: resolvedID))
             let config = ModelConfiguration(
                 baseURL: url,
                 modelName: item.modelName,
@@ -1088,7 +1099,7 @@ enum ConfigurationBackupService {
                 capabilities: item.capabilities,
                 reasoningEffort: item.reasoningEffort
             )
-            return ModelProfile(id: item.id, provider: item.provider, configuration: config)
+            return ModelProfile(id: resolvedID, provider: item.provider, configuration: config)
         }
 
         let finalProfiles: [ModelProfile]
@@ -1098,7 +1109,7 @@ enum ConfigurationBackupService {
             if let existingActive = existingCatalog.activeID,
                finalProfiles.contains(where: { $0.id == existingActive }) {
                 finalActiveID = existingActive
-            } else if let backupActive = backupCatalog.activeID,
+            } else if let backupActive = remappedActiveID,
                       finalProfiles.contains(where: { $0.id == backupActive }) {
                 finalActiveID = backupActive
             } else {
@@ -1106,7 +1117,7 @@ enum ConfigurationBackupService {
             }
         } else {
             finalProfiles = importedProfiles + existingCatalog.profiles.filter { $0.configuration.localProvider != nil }
-            if let backupActive = backupCatalog.activeID,
+            if let backupActive = remappedActiveID,
                finalProfiles.contains(where: { $0.id == backupActive }) {
                 finalActiveID = backupActive
             } else {

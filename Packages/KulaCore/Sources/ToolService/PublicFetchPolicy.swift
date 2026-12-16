@@ -46,8 +46,9 @@ public struct ResolvedAddress: Sendable, Equatable, Hashable {
         self.bytes = bytes
     }
 
-    /// Parse a textual literal without touching DNS.
+    /// Parse a textual literal without touching DNS (including BSD hex/octal IPv4 forms accepted by getaddrinfo).
     public init?(literal: String) {
+        guard !literal.isEmpty else { return nil }
         var v4 = in_addr()
         if inet_pton(AF_INET, literal, &v4) == 1 {
             let bytes = withUnsafeBytes(of: &v4.s_addr) { Array($0) }
@@ -58,6 +59,13 @@ public struct ResolvedAddress: Sendable, Equatable, Hashable {
         if inet_pton(AF_INET6, literal, &v6) == 1 {
             let bytes = withUnsafeBytes(of: &v6) { Array($0) }
             self.init(family: .ipv6, bytes: bytes)
+            return
+        }
+        if !literal.contains(":"),
+           literal.allSatisfy({ $0.isASCII && ($0.isHexDigit || $0 == "." || $0 == "x" || $0 == "X") }),
+           inet_aton(literal, &v4) == 1 {
+            let bytes = withUnsafeBytes(of: &v4.s_addr) { Array($0) }
+            self.init(family: .ipv4, bytes: bytes)
             return
         }
         return nil
@@ -255,7 +263,10 @@ public struct PublicFetchPolicy: Sendable {
 
         let addresses: [ResolvedAddress]
         if let literal = ResolvedAddress(literal: host) {
-            // An IP literal never reaches DNS, so classify it directly.
+            // An IP literal never reaches DNS (nor a fake-IP resolver), so always classify it directly.
+            if let rejection = literal.classification.rejection {
+                return .denied(.nonPublicAddress(literal, rejection))
+            }
             addresses = [literal]
         } else {
             addresses = resolver.addresses(for: host)

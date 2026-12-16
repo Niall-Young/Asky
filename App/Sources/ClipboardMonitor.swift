@@ -9,6 +9,7 @@ import ToolService
 @MainActor
 final class ClipboardMonitor {
     static let maxImageBytes = 20 * 1024 * 1024
+    static let maxTextBytes = 4 * 1024 * 1024
 
     private let app: AppModel
     private var timer: Timer?
@@ -81,6 +82,7 @@ final class ClipboardMonitor {
             guard ClipboardAccess.isAvailable(item) else { return }
             try? store.insert(item)
         } else if snapshot.image == nil, let text = snapshot.text, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            guard text.utf8.count <= Self.maxTextBytes else { return }
             let data = Data(text.utf8)
             try? store.insert(ClipboardItem(kind: .text, text: text, byteSize: data.count, sourceApp: sourceApp,
                                             sourceBundleID: sourceBundleID, contentHash: Self.hash(data)))

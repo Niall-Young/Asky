@@ -17,7 +17,6 @@
 "请输入片段名称" = "Please enter a snippet name";
 "请输入片段内容" = "Please enter snippet content";
 "暂无文本片段" = "No snippets yet";
-"支持 {clipboard}、{date}、{time}、{cursor}" = "Supports {clipboard}, {date}, {time}, {cursor}";
 "字符数" = "Characters";
 "修改时间" = "Modified";
 "请填写参数" = "Fill in all arguments";

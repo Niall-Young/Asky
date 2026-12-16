@@ -23,7 +23,7 @@ public enum ConfirmationRule: String, Sendable, Codable {
 }
 
 public enum WriteKind: String, Sendable, Codable {
-    case create, modify, delete, batch, handoff
+    case create, modify, delete, handoff
 }
 
 public struct ToolDefinition: Sendable, Hashable, Codable {
