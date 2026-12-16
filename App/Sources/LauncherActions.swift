@@ -107,7 +107,7 @@ struct LauncherActionLabel: View {
 struct LauncherActionButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .nativeGlassBackground(in: Capsule(), clear: true, glassOpacity: 0.85)
+            .nativeGlassBackground(in: Capsule())
             .contentShape(.interaction, Capsule())
             .glassHoverFeedback(in: Capsule())
     }
