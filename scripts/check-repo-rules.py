@@ -901,13 +901,19 @@ def check_window_and_dialog_invariants(root: Path) -> list[str]:
     settings_window = app_sources / 'Settings/Chrome/SettingsWindow.swift'
     if settings_window.exists():
         src = strip_swift_line_comments(settings_window.read_text(encoding='utf-8'))
-        for match, body, start in _find_type_body(src, re.compile(r'\bstatic\s+func\s+make\s*\([^)]*\)\s*->\s*NSWindow\s*\{')):
-            if re.search(r'window\.isOpaque\s*=\s*false', body) or not re.search(r'window\.isOpaque\s*=\s*true', body):
-                line = src.count('\n', 0, start) + 1
-                errors.append(
-                    f'App/Sources/Settings/Chrome/SettingsWindow.swift:{line}: [E18] SettingsWindow must keep window.isOpaque = true '
-                    'to prevent partial dirty-rect brightening artifacts'
-                )
+        if (not re.search(r'window\.isOpaque\s*=\s*false\b', src)
+                or not re.search(r'window\.backgroundColor\s*=\s*\.clear\b', src)
+                or 'LauncherLayout.shellCornerRadius' in src):
+            errors.append(
+                'App/Sources/Settings/Chrome/SettingsWindow.swift: [E18] Settings needs a clear window '
+                'for the sidebar backdrop and native window corners'
+            )
+        detail_views = _find_type_body(src, re.compile(r'\bclass\s+SettingsDetailBackgroundView\s*:[^{]*\{'))
+        if not any('layer?.isOpaque = true' in body and 'layer?.backgroundColor' in body for _, body, _ in detail_views):
+            errors.append(
+                'App/Sources/Settings/Chrome/SettingsWindow.swift: [E18] Keep an opaque detail backing '
+                'to prevent partial dirty-rect brightening artifacts'
+            )
 
     surface_window = app_sources / 'SurfaceWindow.swift'
     if surface_window.exists():

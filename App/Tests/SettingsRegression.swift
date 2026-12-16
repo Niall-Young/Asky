@@ -29,7 +29,9 @@ enum SettingsRegression {
         let keywordFocus = CommandLine.arguments.contains("--keyword-focus")
         let dialogSurfaces = CommandLine.arguments.contains("--dialog-surfaces")
         let buttonStates = CommandLine.arguments.contains("--button-states")
-        application.setActivationPolicy(keywordFocus || dialogSurfaces || buttonStates ? .prohibited : (preview ? .regular : .accessory))
+        let offscreen = keywordFocus || dialogSurfaces || buttonStates
+            || CommandLine.arguments.contains("--architecture") || CommandLine.arguments.contains("--toast")
+        application.setActivationPolicy(offscreen ? .prohibited : (preview ? .regular : .accessory))
         Task { @MainActor in
             do {
                 if dialogSurfaces {
@@ -2812,6 +2814,9 @@ enum SettingsRegression {
                     precondition(!window.isVisible && !window.isKeyWindow)
                     precondition(window.title.hasPrefix(tab.title),
                                  "Window title '\(window.title)' must match active tab '\(tab.title)'")
+                    if tab == .general {
+                        assertSettingsSurfaces(window)
+                    }
                     if tab == .commands || tab == .extensions {
                         let key = tab == .commands ? "搜索指令或名称" : "搜索插件或命令"
                         let prompt = NSLocalizedString(key, comment: "")
@@ -2862,6 +2867,32 @@ enum SettingsRegression {
 
     }
 
+    private static func assertSettingsSurfaces(_ window: NSWindow) {
+        guard let root = window.contentView,
+              let split = window.contentViewController?.children.first as? NSSplitViewController,
+              let detail = split.splitViewItems.last?.viewController.view else {
+            preconditionFailure("Missing Settings panes")
+        }
+        root.layoutSubtreeIfNeeded()
+        root.displayIfNeeded()
+        precondition(!window.isOpaque && window.backgroundColor.alphaComponent == 0)
+        precondition(!root.isOpaque && (root.layer?.backgroundColor?.alpha ?? 0) == 0)
+        precondition(root.layer?.cornerRadius == 0, "Only the system window should round Settings corners")
+        precondition(detail.isOpaque && detail.layer?.isOpaque == true && detail.layer?.backgroundColor?.alpha == 1,
+                     "Animating Settings controls need an opaque detail backing")
+        let workspace = NSWorkspace.shared
+        guard !workspace.accessibilityDisplayShouldReduceTransparency,
+              !workspace.accessibilityDisplayShouldIncreaseContrast else { return }
+        func descendants(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(descendants) }
+        let effects = descendants(root).compactMap { $0 as? NSVisualEffectView }
+        guard let sidebar = effects.first(where: { $0.material == .sidebar && $0.blendingMode == .behindWindow }) else {
+            preconditionFailure("Missing Settings sidebar backdrop")
+        }
+        let frame = sidebar.convert(sidebar.bounds, to: root)
+        precondition(frame == NSRect(x: 0, y: 0, width: SettingsMetrics.sidebarWidth, height: root.bounds.height))
+        precondition(!frame.intersects(detail.convert(detail.bounds, to: root)))
+    }
+
     private static func assertSettingsToasts() async throws {
         // 1. Unit assertions for SettingsToastModel lifecycle
         let toast = SettingsToastModel()
@@ -2893,14 +2924,11 @@ enum SettingsRegression {
         app.settingsTab = SettingsPage.plugins.rawValue
         let window = SettingsWindow.make(app: app)
         window.isReleasedWhenClosed = false
-        window.center()
-        window.makeKeyAndOrderFront(nil)
         defer { window.close() }
-
-        precondition(window.isOpaque, "Settings window must be opaque to prevent partial dirty-rect compositing glitches")
+        try await Task.sleep(for: .milliseconds(150))
+        precondition(!window.isVisible && !window.isKeyWindow)
+        assertSettingsSurfaces(window)
         if let rootContent = window.contentView {
-            precondition(rootContent.isOpaque && rootContent.layer?.isOpaque == true && rootContent.layer?.backgroundColor?.alpha == 1,
-                         "Settings root backing view must paint an opaque solid layer")
             precondition(rootContent.subviews.count == 1,
                          "Idle Settings window must not stack extra full-window backdrop or toast overlays (subviews: \(rootContent.subviews.count))")
         }

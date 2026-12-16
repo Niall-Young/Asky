@@ -470,7 +470,18 @@ class RepoRulesTests(unittest.TestCase):
             root = Path(tmp)
             sw = root / 'App/Sources/Settings/Chrome/SettingsWindow.swift'
             sw.parent.mkdir(parents=True)
-            sw.write_text('enum SettingsWindow { static func make(app: AppModel) -> NSWindow { window.isOpaque = false } }\n', encoding='utf-8')
+            valid = (
+                'window.isOpaque = false\nwindow.backgroundColor = .clear\n'
+                'class SettingsDetailBackgroundView: NSView {\n'
+                '    layer?.isOpaque = true\n    layer?.backgroundColor = color\n}\n'
+            )
+            sw.write_text(valid, encoding='utf-8')
+            self.assertEqual(rules.check_window_and_dialog_invariants(root), [])
+            for broken in (valid.replace('.clear', '.white'), valid.replace('isOpaque = true', 'isOpaque = false'),
+                           valid + 'view.layer?.cornerRadius = LauncherLayout.shellCornerRadius'):
+                sw.write_text(broken, encoding='utf-8')
+                self.assertEqual(len(rules.check_window_and_dialog_invariants(root)), 1)
+            sw.write_text(valid.replace('window.isOpaque = false', 'window.isOpaque = true'), encoding='utf-8')
             dm = root / 'App/Sources/AppDialogModifier.swift'
             dm.write_text('isPresented = false\nonResponse(0)\n', encoding='utf-8')
             sb = root / 'App/Sources/Settings/Chrome/SettingsSidebar.swift'

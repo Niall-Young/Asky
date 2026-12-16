@@ -1,6 +1,5 @@
 import AppKit
 import SwiftUI
-import Theme
 
 /// The app and regression harness share the same AppKit window and sidebar chrome.
 @MainActor
@@ -17,8 +16,9 @@ enum SettingsWindow {
             app?.settingsRouter.focusGlobalSearch()
         }
         window.animationBehavior = .none
-        window.isOpaque = true
-        window.backgroundColor = SolidWindowPalette.settingsWindowBackgroundDynamicNSColor
+        // Leave the sidebar open to the backdrop and let the titled window clip both panes.
+        window.isOpaque = false
+        window.backgroundColor = .clear
         window.contentViewController = controller
         window.contentMinSize = minimumSize
         window.titleVisibility = .hidden
@@ -103,7 +103,6 @@ final class SettingsWindowController {
 
     func refreshAppearanceIfLoaded() {
         guard let controller = window?.contentViewController as? SettingsContainerController else { return }
-        controller.updateSurfaceChrome()
         controller.panes.updateChrome()
     }
 
@@ -143,16 +142,13 @@ final class SettingsWindowController {
     }
 }
 
-/// Owns the opaque AppKit backing view outside NSSplitView so the window stays
-/// opaque (avoiding WindowServer partial dirty-rect compositing glitches over
-/// continuously animating controls) and mounts the toast overlay only while active.
+/// Hosts both panes and mounts the toast overlay only while active.
 @MainActor
 private final class SettingsContainerController: NSViewController {
     private static let toastDetachDelay: Duration = .milliseconds(350)
 
     private let app: AppModel
     let panes: SettingsSplitViewController
-    private var rootSurfaceView: SettingsWindowRootView?
     private var toastOverlay: SettingsToastHostingView<SettingsToastOverlay>?
     private var toastDetachTask: Task<Void, Never>?
 
@@ -164,10 +160,8 @@ private final class SettingsContainerController: NSViewController {
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
     override func loadView() {
-        let surface = SettingsWindowRootView()
-        rootSurfaceView = surface
-        view = surface
-        updateSurfaceChrome()
+        view = NSView()
+        view.wantsLayer = true
         addChild(panes)
         panes.view.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(panes.view)
@@ -178,17 +172,6 @@ private final class SettingsContainerController: NSViewController {
             panes.view.trailingAnchor.constraint(equalTo: view.trailingAnchor),
         ])
         observeToastState()
-    }
-
-    func updateSurfaceChrome() {
-        if #available(macOS 26, *), !SurfaceCompatibility.useLegacyMaterial {
-            view.layer?.cornerRadius = LauncherLayout.shellCornerRadius
-            view.layer?.masksToBounds = true
-        } else {
-            view.layer?.cornerRadius = 0
-            view.layer?.masksToBounds = false
-        }
-        rootSurfaceView?.updateBackgroundColor()
     }
 
     private func observeToastState() {
@@ -233,7 +216,8 @@ private final class SettingsContainerController: NSViewController {
     }
 }
 
-private final class SettingsWindowRootView: NSView {
+/// Keep a solid backing behind animating controls without painting under the sidebar.
+private final class SettingsDetailBackgroundView: NSView {
     override var isOpaque: Bool { true }
     override var wantsUpdateLayer: Bool { true }
 
@@ -247,20 +231,14 @@ private final class SettingsWindowRootView: NSView {
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
         needsDisplay = true
-        updateBackgroundColor()
     }
 
     override func viewDidChangeEffectiveAppearance() {
         super.viewDidChangeEffectiveAppearance()
         needsDisplay = true
-        updateBackgroundColor()
     }
 
     override func updateLayer() {
-        updateBackgroundColor()
-    }
-
-    func updateBackgroundColor() {
         let isDark = effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
         layer?.isOpaque = true
         layer?.backgroundColor = SolidWindowPalette.settingsWindowBackgroundNSColor(isDark: isDark).cgColor
@@ -357,7 +335,7 @@ private final class SettingsDetailViewController: NSViewController {
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
     override func loadView() {
-        view = NSView()
+        view = SettingsDetailBackgroundView()
         addChild(hosting)
         let content = hosting.view
         content.translatesAutoresizingMaskIntoConstraints = false

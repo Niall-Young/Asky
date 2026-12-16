@@ -140,9 +140,11 @@ HOTSPOT_RULES: tuple[HotspotRule, ...] = (
         history='9b2b7ffc, fb2bb7fe, d82740e2, ddd7a929, 2e82a87e, 9f223602',
         checklist=(
             'Closing a front window must not auto-promote a background Settings/AI window (`WindowPresentation.allowsAutomaticKeyPromotion`).',
-            '`SettingsWindow` must stay `isOpaque = true` with on-demand toast overlay mounting to prevent dirty-rect brightening.',
+            'Keep native Settings corners, a clear sidebar backing, an opaque detail pane and on-demand toast overlays.',
         ),
         tests=(
+            'python3 App/Tests/run-settings-regression.py --architecture',
+            'python3 App/Tests/run-settings-regression.py --toast',
             'python3 App/Tests/run-settings-regression.py',
         ),
     ),

@@ -108,9 +108,11 @@ enum AboutSettingsRegression {
                 try await Task.sleep(for: .milliseconds(350))
 
                 let content = window.contentView!
-                precondition(window.isOpaque, "Settings window must be opaque to prevent partial dirty-rect compositing glitches")
-                precondition(content.isOpaque && content.layer?.isOpaque == true && content.layer?.backgroundColor?.alpha == 1,
-                             "Settings root backing view must paint an opaque solid layer")
+                let split = window.contentViewController?.children.first as? NSSplitViewController
+                let detail = split?.splitViewItems.last?.viewController.view
+                precondition(!window.isOpaque && !content.isOpaque && window.backgroundColor.alphaComponent == 0)
+                precondition(detail?.isOpaque == true && detail?.layer?.isOpaque == true && detail?.layer?.backgroundColor?.alpha == 1,
+                             "The update progress indicator needs an opaque detail backing")
                 precondition(content.subviews.count == 1,
                              "Idle Settings window must not stack extra full-window backdrop or toast overlays (subviews: \(content.subviews.count))")
                 let downloadingButtons = allPushButtons(in: content)
