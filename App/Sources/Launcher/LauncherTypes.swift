@@ -130,8 +130,6 @@ enum LauncherLayout {
     static let iconSpacing: CGFloat = 10
     static let folderScopeMaxWidth: CGFloat = 180
     static let folderScopeHeight: CGFloat = 24
-    static let inputAccessoryWidth: CGFloat = 19
-    static let inputAccessoryHeight: CGFloat = 24
     static let searchIconSize: CGFloat = 17
     static let shellCornerRadius: CGFloat = 26
     static let dividerHeight: CGFloat = 1

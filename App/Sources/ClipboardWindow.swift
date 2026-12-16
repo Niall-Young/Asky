@@ -342,6 +342,8 @@ final class ClipboardController {
         return true
     }
 
+    var onReturnToLauncher: () -> Void = {}
+
     func escape() {
         if isActionsMenuPresented { isActionsMenuPresented = false }
         else if scope != .all { exitScope() }
@@ -951,13 +953,14 @@ final class ClipboardController {
     }
 }
 
-private struct ClipboardHistoryView: View {
+struct ClipboardHistoryView: View {
     static let cornerRadius = LauncherLayout.secondaryHeaderHeight / 2
     @Bindable var controller: ClipboardController
     @Environment(\.colorScheme) private var scheme
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: LauncherLayout.iconSpacing) {
+                LauncherBackButton(action: controller.onReturnToLauncher)
                 if let source = controller.selectedSource {
                     Group {
                         if let icon = ClipboardAccess.sourceIcon(bundleID: source.bundleID, name: source.name) {

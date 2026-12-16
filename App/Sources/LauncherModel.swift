@@ -401,7 +401,8 @@ final class LauncherModel {
     var isAIScope: Bool { inputState.ai }
     var isWindowSearch: Bool { filter == .windows }
     var hasScope: Bool { quicklinkScope != nil || pluginScope != nil || filter != .all || folderScope != nil || inputState.hasScope }
-    var showsScopeIcon: Bool { hasScope && !isWindowSearch }
+    var showsBackButton: Bool { filter == .snippets || isWindowSearch || isMenuSearch }
+    var showsScopeIcon: Bool { hasScope && !showsBackButton }
 
     var inputText: String {
         get { quicklinkScope != nil ? quicklinkText : pluginScope != nil ? pluginText : folderScope != nil ? folderText : filter == .all ? inputState.text : filterText }

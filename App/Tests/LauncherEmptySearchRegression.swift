@@ -47,7 +47,7 @@ private enum LauncherEmptySearchRegression {
         presentation.isPresented = true
         presentation.hasExpanded = true
         let panel = LauncherPanel()
-        try require(panel.frame.height == 64)
+        try require(panel.frame.height == LauncherLayout.inputHeight)
         panel.setContentSize(NSSize(width: LauncherLayout.toolbarWidth, height: LauncherLayout.expandedHeight))
         var searchField: NSTextField?
         let view = NSHostingView(rootView: LauncherView(model: model, presentation: presentation,
@@ -70,7 +70,7 @@ private enum LauncherEmptySearchRegression {
         try require(field.font?.pointSize == 18)
         let placeholderFont = field.placeholderAttributedString?.attribute(.font, at: 0, effectiveRange: nil) as? NSFont
         try require(placeholderFont == field.font)
-        try require(abs(panel.frame.height - field.convert(field.bounds, to: nil).midY - 32) <= 1)
+        try require(abs(panel.frame.height - field.convert(field.bounds, to: nil).midY - LauncherLayout.inputHeight / 2) <= 1)
         try require(field.bounds.height >= field.intrinsicContentSize.height)
         guard let bitmap = view.bitmapImageRepForCachingDisplay(in: view.bounds) else {
             throw CocoaError(.fileWriteUnknown)
@@ -103,9 +103,48 @@ private enum LauncherEmptySearchRegression {
 
         view.layoutSubtreeIfNeeded()
         guard let rootField = searchField else { throw CocoaError(.coderValueNotFound) }
-        try require(abs(textOrigin(rootField) - iconX) <= 1)
+        try require(abs(textOrigin(rootField) - titleX) <= 1)
+        try require(!model.showsBackButton && !model.showsScopeIcon)
+
+        model.inputText = ""
+        view.layoutSubtreeIfNeeded()
+        try require(abs(textOrigin(rootField) - titleX) <= 1)
+        for (prefix, placeholder) in [("go ", "Google 搜索"), ("file ", "搜索文件")] {
+            model.inputText = prefix
+            view.layoutSubtreeIfNeeded()
+            try require(!model.showsBackButton && model.showsScopeIcon)
+            try require(rootField.placeholderAttributedString?.string == L10n.text(placeholder))
+            try require(abs(textOrigin(rootField) - titleX) <= 1)
+            try require(model.backspaceOnEmptyInput())
+        }
+
+        // Exercise the browser header without installing the optional snippets plugin.
+        model.filter = .snippets
+        presentation.hasExpanded = true
+        view.layoutSubtreeIfNeeded()
+        try require(model.showsBackButton && !model.showsScopeIcon)
+        try require(abs(textOrigin(rootField) - titleX) <= 1)
+        try require(model.backspaceOnEmptyInput() && !model.showsBackButton)
 
         let clipboard = ClipboardController(app: app)
+        let history = NSHostingView(rootView: ClipboardHistoryView(controller: clipboard))
+        panel.contentView = history
+        history.layoutSubtreeIfNeeded()
+        func findField(in view: NSView) -> NSTextField? {
+            if let field = view as? NSTextField, field.delegate is LauncherSearchField.Coordinator { return field }
+            return view.subviews.lazy.compactMap { findField(in: $0) }.first
+        }
+        guard let clipboardField = findField(in: history) else { throw CocoaError(.coderValueNotFound) }
+        try require(abs(textOrigin(clipboardField) - titleX) <= 1)
+        for scope in [ClipboardAccess.SearchScope.file, .image, .source] {
+            clipboard.enterScope(scope)
+            history.layoutSubtreeIfNeeded()
+            try require(abs(textOrigin(clipboardField) - titleX - LauncherLayout.rowIconSize - LauncherLayout.iconSpacing) <= 1)
+            try require(clipboard.backspaceOnEmpty())
+            history.layoutSubtreeIfNeeded()
+            try require(abs(textOrigin(clipboardField) - titleX) <= 1)
+        }
+        try require(!panel.isVisible && !NSApp.isActive)
         for query in ["empty-one", "empty-two"] {
             clipboard.query = query
             try require(clipboard.isLoading && !clipboard.hasLoadedOnce)

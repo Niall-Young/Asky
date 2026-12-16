@@ -119,6 +119,7 @@ brew install --cask niall-young/asky/asky
 | 分类检索 / 文件夹浏览 | `app ` / `file ` / `ql ` / `sc ` · 选中文件夹按 `Tab` |
 | 网页搜索 / 终端命令 | `go 关键词`、`gh 关键词` / `> pwd` |
 | 取色 / 计算历史 / 切屏 | `co` / `calc` / `prev`、`next` 后回车 |
+| 搜索栏 | 输入 `go` 或 `file` 后按空格，左侧图标显示当前搜索范围。在剪贴板历史或文本片段中，点左侧箭头返回启动器。剪贴板筛选图标显示在箭头和输入文字之间。 |
 | 启动器操作 | 只有一个附加操作时，直接点击右下角的按钮。有多个时，点击「更多」或按 `⌘K` |
 | 设置 | `⌘,`（窗口获焦时） |
 
@@ -288,6 +289,7 @@ In **Settings › Advanced › Backup**, choose from 12 categories to export a s
 | Category Filters / Folder Browsing | `app ` / `file ` / `ql ` / `sc ` · `Tab` on a selected folder |
 | Web Search / Terminal Command | `go keyword`, `gh keyword` / `> pwd` |
 | Color Picker / Calc History / Display | `co` / `calc` / `prev`, `next`, then `Return` |
+| Search Bar | Type `go` or `file` and press Space to see the search scope on the left. In Clipboard History or Snippets, click the left arrow to return to the launcher. Clipboard filters appear between the arrow and your query. |
 | Launcher Actions | A single additional action appears as a button at the bottom right. For multiple actions, click More or press `⌘K`. |
 | Settings | `⌘,` (when focused) |
 

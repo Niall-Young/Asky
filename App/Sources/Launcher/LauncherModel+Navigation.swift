@@ -23,6 +23,7 @@ extension LauncherModel {
         folderStack = []
         folderText = ""
         lastSearchedFolder = nil
+        if isWindowSearch && value != .windows { stopObservingWindowTerminations() }
         windowSnapshot = nil
         if value != .menuItems {
             cancelMenuSearchTask()

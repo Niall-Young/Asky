@@ -188,6 +188,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         _ = registerWindowSearchHotKey(code: model.preferences.windowSearchHotKeyCode, modifiers: model.preferences.windowSearchHotKeyModifiers)
 
         clipboardWindow = ClipboardController(app: model)
+        clipboardWindow.onReturnToLauncher = { [weak self] in self?.openLauncher() }
         model.onClipboardHotKeyChange = { [weak self] code, modifiers in self?.registerClipboardHotKey(code: code, modifiers: modifiers) ?? false }
         _ = registerClipboardHotKey(code: model.preferences.clipboardHotKeyCode, modifiers: model.preferences.clipboardHotKeyModifiers)
         model.onAgentHotKeyChange = { [weak self] code, modifiers in self?.registerAgentHotKey(code: code, modifiers: modifiers) ?? false }

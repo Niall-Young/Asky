@@ -6,6 +6,22 @@ import SwiftUI
 import Theme
 import ToolService
 
+struct LauncherBackButton: View {
+    let action: () -> Void
+    @Environment(\.colorScheme) private var colorScheme
+
+    var body: some View {
+        Button(action: action) {
+            Image(mingCute: "chevron.left", size: LauncherLayout.searchIconSize)
+                .foregroundStyle(ThemeColor.kIconSubtle.color(for: colorScheme))
+                .frame(width: LauncherLayout.rowIconSize, height: LauncherLayout.rowIconSize)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.pressless)
+        .accessibilityLabel(L10n.text("返回"))
+    }
+}
+
 /// Root Launcher shell view. Panel/window lifecycle lives in `LauncherPanelController.swift`;
 /// conversion cards, result list, and row views live in `App/Sources/Launcher/`.
 struct LauncherView: View {
@@ -125,10 +141,14 @@ struct LauncherView: View {
                     .fixedSize(horizontal: true, vertical: false)
                     .help(folder.path)
                     .accessibilityLabel(folder.path)
+                } else if model.showsBackButton {
+                    LauncherBackButton { model.setFilter(.all, query: "") }
                 } else if model.showsScopeIcon {
                     commandIcon
-                        .frame(width: 24, height: 24)
+                        .frame(width: LauncherLayout.rowIconSize, height: LauncherLayout.rowIconSize)
                         .accessibilityLabel(scopeAccessibilityLabel)
+                } else {
+                    searchIcon
                 }
                 LauncherSearchField(
                     text: Binding(get: { model.inputText }, set: { model.inputText = $0 }),
@@ -150,7 +170,6 @@ struct LauncherView: View {
                 )
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity)
-                searchIcon
             }
             .padding(.horizontal, GlassWindowLayout.contentInset)
             .frame(height: inputHeight)
@@ -183,9 +202,13 @@ struct LauncherView: View {
         if model.isMenuSearch {
             return L10n.text("搜索菜单命令", table: .launcher, comment: "Menu search empty input placeholder")
         }
-        return model.isWindowSearch
-            ? L10n.text("搜索窗口", comment: "Window search empty input placeholder")
-            : L10n.text("搜索或输入你的任务", comment: "Launcher empty input placeholder")
+        if model.isWindowSearch { return L10n.text("搜索窗口") }
+        if model.folderScope != nil { return L10n.text("搜索文件") }
+        if let category = LauncherFilter.commands.first(where: { $0.0 == model.filter.rawValue }) {
+            return L10n.text(category.1)
+        }
+        if model.hasScope { return scopeAccessibilityLabel }
+        return L10n.text("搜索或输入你的任务", comment: "Launcher empty input placeholder")
     }
 
     /// Unmounted while hidden, including scroll state, menus and terminal display.
@@ -236,7 +259,7 @@ struct LauncherView: View {
                     .foregroundStyle(ThemeColor.kIconSubtle.color(for: colorScheme))
             }
         }
-        .frame(width: LauncherLayout.inputAccessoryWidth, height: LauncherLayout.inputAccessoryHeight)
+        .frame(width: LauncherLayout.rowIconSize, height: LauncherLayout.rowIconSize)
         .allowsHitTesting(false)
         .accessibilityHidden(true)
     }
