@@ -47,13 +47,22 @@ private enum LauncherEmptySearchRegression {
         presentation.isPresented = true
         presentation.hasExpanded = true
         let panel = LauncherPanel()
+        try require(panel.frame.height == 64)
         panel.setContentSize(NSSize(width: LauncherLayout.toolbarWidth, height: LauncherLayout.expandedHeight))
-        let view = NSHostingView(rootView: LauncherView(model: model, presentation: presentation)
+        var searchField: NSTextField?
+        let view = NSHostingView(rootView: LauncherView(model: model, presentation: presentation,
+                                                       onSearchFieldCreated: { searchField = $0 })
             .background(Color(nsColor: .windowBackgroundColor),
                         in: RoundedRectangle(cornerRadius: LauncherLayout.shellCornerRadius, style: .circular)))
         panel.contentView = view
         view.layoutSubtreeIfNeeded()
         try await Task.sleep(for: .milliseconds(150))
+        guard let field = searchField else { throw CocoaError(.coderValueNotFound) }
+        try require(field.font?.pointSize == 20)
+        let placeholderFont = field.placeholderAttributedString?.attribute(.font, at: 0, effectiveRange: nil) as? NSFont
+        try require(placeholderFont == field.font)
+        try require(abs(panel.frame.height - field.convert(field.bounds, to: nil).midY - 32) <= 1)
+        try require(field.bounds.height >= field.intrinsicContentSize.height)
         guard let bitmap = view.bitmapImageRepForCachingDisplay(in: view.bounds) else {
             throw CocoaError(.fileWriteUnknown)
         }

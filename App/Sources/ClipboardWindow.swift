@@ -949,7 +949,7 @@ final class ClipboardController {
 }
 
 private struct ClipboardHistoryView: View {
-    static let cornerRadius = LauncherLayout.shellCornerRadius
+    static let cornerRadius = LauncherLayout.secondaryHeaderHeight / 2
     @Bindable var controller: ClipboardController
     @Environment(\.colorScheme) private var scheme
     var body: some View {
@@ -985,7 +985,7 @@ private struct ClipboardHistoryView: View {
             }
             .padding(.leading, LauncherLayout.inputLeadingPadding)
             .padding(.trailing, LauncherLayout.inputTrailingPadding)
-            .frame(height: LauncherLayout.inputHeight)
+            .frame(height: LauncherLayout.secondaryHeaderHeight)
             // The header gaps drag the panel, like the agent window's title bar.
             .contentShape(Rectangle())
             .compatibleWindowDrag()
@@ -1016,7 +1016,7 @@ private struct ClipboardHistoryView: View {
             GeometryReader { geometry in
                 if let anchor, controller.selectedItem != nil {
                     let rect = geometry[anchor]
-                    let availableHeight = max(32, rect.maxY - LauncherLayout.inputHeight - 12)
+                    let availableHeight = max(32, rect.maxY - LauncherLayout.secondaryHeaderHeight - 12)
                     let height = min(availableHeight, LauncherMorphingActions.menuHeight(actionCount: controller.actionKinds.count))
                     let hitRect = CGRect(x: rect.maxX - LauncherLayout.actionsMenuWidth,
                                          y: geometry.size.height - rect.maxY,

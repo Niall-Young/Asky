@@ -979,7 +979,8 @@ enum LauncherWindowRegression {
         guard let view = panel.contentView, let bitmap = view.bitmapImageRepForCachingDisplay(in: view.bounds) else {
             throw NSError(domain: "CompactResults", code: 2)
         }
-        try require(panel.contentView?.layer?.cornerRadius == 26, "expanded shell must retain the 26 pt radius")
+        try require(panel.contentView?.layer?.cornerRadius == LauncherLayout.shellCornerRadius,
+                    "expanded shell must retain the compact shell radius")
         try require(panel.contentView?.layer?.cornerCurve == .circular, "expanded shell must retain circular corners")
         view.cacheDisplay(in: view.bounds, to: bitmap)
         try bitmap.representation(using: .png, properties: [:])?.write(to:
@@ -987,7 +988,8 @@ enum LauncherWindowRegression {
         model.inputText = ""
         try await Task.sleep(for: .milliseconds(1000))
         try require(abs(panel.frame.height - LauncherLayout.inputHeight) <= 1, "cleared root shell must collapse")
-        try require(panel.contentView?.layer?.cornerRadius == 26, "empty shell must use a 26 pt radius")
+        try require(panel.contentView?.layer?.cornerRadius == LauncherLayout.inputHeight / 2,
+                    "empty shell radius must be half the search bar height")
         try require(panel.contentView?.layer?.cornerCurve == .circular, "empty shell ends must be circular")
         let capture = Process()
         capture.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
@@ -1295,8 +1297,8 @@ enum LauncherWindowRegression {
         try await Task.sleep(for: .milliseconds(80))
         try require(!NSApp.windows.contains { $0 is SurfacePanel && $0.isVisible },
                     "inline controls must not create separate visible surface windows")
-        try require(abs(panel.frame.width - 750) <= 1 && abs(panel.frame.height - 52) <= 1,
-                    "empty launcher must be a single 750 × 52 pt shell")
+        try require(abs(panel.frame.width - 750) <= 1 && abs(panel.frame.height - 64) <= 1,
+                    "empty launcher must be a single 750 × 64 pt shell")
         try require(panel.hasShadow, "shell must retain its native shadow")
         let capture = Process()
         capture.executableURL = URL(filePath: "/usr/sbin/screencapture")
@@ -1357,7 +1359,7 @@ enum LauncherWindowRegression {
             try await Task.sleep(for: .milliseconds(650))
             try require(!NSApp.windows.contains { $0 is SurfacePanel && $0.isVisible },
                         "reopen cycle \(cycle) must not create accessory windows")
-            try require(panel.frame.size == NSSize(width: 750, height: 52) && panel.hasShadow,
+            try require(panel.frame.size == NSSize(width: 750, height: LauncherLayout.inputHeight) && panel.hasShadow,
                         "reopening must preserve the single shell geometry and shadow")
             controller.hide()
         }
@@ -2003,7 +2005,7 @@ enum LauncherWindowRegression {
         controller.show()
         panel.onBlur = {}
         try await Task.sleep(for: .milliseconds(400))
-        try require(abs(panel.frame.height - 52) <= 1, "reopen must not resume a stale reveal")
+        try require(abs(panel.frame.height - LauncherLayout.inputHeight) <= 1, "reopen must not resume a stale reveal")
         print("result motion: expand=\(expansion), collapse=\(collapse), keyboard/clear/fixed-height/interruption/reopen passed")
     }
 
@@ -2195,7 +2197,7 @@ enum LauncherWindowRegression {
             throw NSError(domain: "LauncherWindowRegression", code: 2)
         }
         panel.onBlur = {}
-        try require(panel.frame.height == LauncherLayout.inputHeight, "compact mode must open at 52 pt")
+        try require(panel.frame.height == LauncherLayout.inputHeight, "compact mode must open at search bar height")
         try require(model.results.isEmpty, "compact mode must not show default results on empty root")
         try require(panel.hasShadow, "launcher shell must preserve Spotlight system shadow")
 
@@ -2488,7 +2490,6 @@ enum LauncherWindowRegression {
             let expectedTop = (visibleFrame.maxY - visibleFrame.height * LauncherLayout.topInsetFraction).rounded()
             try require(abs(baseline.maxY - expectedTop) <= 1, "launcher must open at the unified screen anchor")
             let availableHeight = floor(visibleFrame.height * (1 - LauncherLayout.topInsetFraction) - LauncherLayout.bottomClearance)
-            // 52 pt field + 1 pt divider + 427 pt list; the window is exactly the shell.
             let expectedHeight = min(LauncherLayout.expandedHeight, availableHeight)
             try require(abs(baseline.height - expectedHeight) <= 1,
                         "long results must use the expanded height budget within screen bounds")

@@ -123,7 +123,7 @@ struct SnippetFormView: View {
                 LauncherFunctionIcon(kind: !form.isPrompt && form.original == nil ? .snippetCreate : .snippets)
                 Text(title).font(.system(size: 16, weight: .medium)).lineLimit(1)
                 Spacer()
-            }.padding(.horizontal, 20).frame(height: LauncherLayout.inputHeight)
+            }.padding(.horizontal, 20).frame(height: LauncherLayout.secondaryHeaderHeight)
             Rectangle().fill(ThemeColor.kBorder).frame(height: 1)
             if form.isPrompt { arguments } else { editor }
             HStack {

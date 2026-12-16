@@ -132,7 +132,7 @@ struct LauncherView: View {
                 }
                 LauncherSearchField(
                     text: Binding(get: { model.inputText }, set: { model.inputText = $0 }),
-                    fontSize: 16,
+                    fontSize: 20,
                     textColor: NSColor(ThemeColor.kText.color(for: colorScheme)),
                     placeholder: searchFieldPlaceholder,
                     placeholderColor: NSColor(ThemeColor.kTextSubtlest.color(for: colorScheme)),
@@ -148,8 +148,8 @@ struct LauncherView: View {
                     shortcuts: model.actionPreferences, shortcutScope: "launcher",
                     automaticallyFocus: false, onCreate: onSearchFieldCreated
                 )
+                .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity)
-                .frame(height: 26)
                 searchIcon
             }
             .padding(.leading, LauncherLayout.inputLeadingPadding)
