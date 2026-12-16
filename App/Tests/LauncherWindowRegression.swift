@@ -979,8 +979,7 @@ enum LauncherWindowRegression {
         guard let view = panel.contentView, let bitmap = view.bitmapImageRepForCachingDisplay(in: view.bounds) else {
             throw NSError(domain: "CompactResults", code: 2)
         }
-        try require(panel.contentView?.layer?.cornerRadius == LauncherLayout.shellCornerRadius,
-                    "expanded shell must retain the compact shell radius")
+        try require(panel.contentView?.layer?.cornerRadius == 26, "expanded shell must retain the 26 pt radius")
         try require(panel.contentView?.layer?.cornerCurve == .circular, "expanded shell must retain circular corners")
         view.cacheDisplay(in: view.bounds, to: bitmap)
         try bitmap.representation(using: .png, properties: [:])?.write(to:
@@ -988,16 +987,15 @@ enum LauncherWindowRegression {
         model.inputText = ""
         try await Task.sleep(for: .milliseconds(1000))
         try require(abs(panel.frame.height - LauncherLayout.inputHeight) <= 1, "cleared root shell must collapse")
-        try require(panel.contentView?.layer?.cornerRadius == LauncherLayout.inputHeight / 2,
-                    "empty shell radius must be half the search bar height")
-        try require(panel.contentView?.layer?.cornerCurve == .circular, "empty shell ends must be circular")
+        try require(panel.contentView?.layer?.cornerRadius == 26, "empty shell must use a 26 pt radius")
+        try require(panel.contentView?.layer?.cornerCurve == .circular, "empty shell must retain circular corners")
         let capture = Process()
         capture.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
         capture.arguments = ["-x", "-l", String(panel.windowNumber),
                              "build/launcher-compact-empty-\(NSApp.appearance!.name.rawValue).png"]
         try capture.run()
         capture.waitUntilExit()
-        try require(capture.terminationStatus == 0, "empty capsule screenshot must succeed")
+        try require(capture.terminationStatus == 0, "empty shell screenshot must succeed")
         print("compact results: PDF/folder types and mixed native rows rendered")
     }
 

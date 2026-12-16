@@ -128,7 +128,7 @@ enum LauncherLayout {
     static let inputAccessoryWidth: CGFloat = 19
     static let inputAccessoryHeight: CGFloat = 24
     static let searchIconSize: CGFloat = 17
-    static let shellCornerRadius = inputHeight / 2
+    static let shellCornerRadius: CGFloat = 26
     static let dividerHeight: CGFloat = 1
     // Compact, single-line results based on the supplied Tinycast reference.
     static let currencyCardHeight: CGFloat = 146
