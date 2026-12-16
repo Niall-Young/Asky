@@ -6,7 +6,7 @@ import ToolService
 import Theme
 
 enum PluginSettingsCategory: String, CaseIterable, Identifiable {
-    case ai, function
+    case function, ai
     var id: String { rawValue }
     var title: String {
         NSLocalizedString(self == .ai ? "AI 插件" : "功能插件", tableName: "Plugins", comment: "")

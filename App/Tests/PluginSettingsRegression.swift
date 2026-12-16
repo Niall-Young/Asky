@@ -6,6 +6,9 @@ import ToolService
 
 @main @MainActor
 private enum PluginSettingsRegression {
+    private static let functionIndex = 0
+    private static let aiIndex = 1
+
     static func require(_ value: Bool, _ message: String) throws {
         if !value { throw NSError(domain: "PluginSettings", code: 1, userInfo: [NSLocalizedDescriptionKey: message]) }
     }
@@ -122,12 +125,13 @@ private enum PluginSettingsRegression {
             }
             try await snapshot("hub")
             app.settingsRouter.navigate(to: .extensionModule(.plugins))
+            app.settingsRouter.pluginCategory = .ai
             try await snapshot("ai")
             guard let tabs = descendants(window.contentView!).compactMap({ $0 as? SettingsSolidSegmentedControlView })
                 .first(where: { $0.accessibilityIdentifier() == "plugin-tabs" }) else {
                 throw NSError(domain: "PluginSettings", code: 3, userInfo: [NSLocalizedDescriptionKey: "Missing plugin tabs"])
             }
-            tabs.selectSegment(1)
+            tabs.selectSegment(functionIndex)
             try await snapshot("function")
         }
         try await captureCatalog("new")
@@ -201,6 +205,7 @@ private enum PluginSettingsRegression {
             throw NSError(domain: "PluginSettings", code: 3, userInfo: [NSLocalizedDescriptionKey: "Missing plugin tabs"])
         }
         try require(tabs.segmentCount == 2, "plugin page must expose exactly two category tabs")
+        try require(tabs.selectedIndex == aiIndex, "AI plugins must remain selected by default on the right")
         func select(_ index: Int) {
             tabs.selectSegment(index)
         }
@@ -217,12 +222,12 @@ private enum PluginSettingsRegression {
         }
         for appearance in ["light", "dark"] {
             app.preferences.appearance = appearance
-            select(0)
+            select(aiIndex)
             try await until { switches(window).count == 2 }
             try require(switches(window).filter { $0.state == .on }.count == 1 && switches(window).filter { $0.state == .off }.count == 1, "AI tab must show enabled Agent plugin and disabled hybrid only")
             try await Task.sleep(for: .milliseconds(250))
             try capture("ai-" + appearance)
-            select(1)
+            select(functionIndex)
             try await until { switches(window).count == 2 }
             try require(switches(window).filter { $0.state == .on }.count == 1 && switches(window).filter { $0.state == .off }.count == 1, "functional tab must show enabled text tools and disabled hybrid only")
             try await Task.sleep(for: .milliseconds(250))
@@ -235,7 +240,7 @@ private enum PluginSettingsRegression {
             try await Task.sleep(for: .milliseconds(30))
         }
         try require(await app.tools.plugins.installed().first(where: { $0.id == "hybrid" })?.enabled == true, "switch must persist enablement")
-        select(0)
+        select(aiIndex)
         try await until { switches(window).count == 2 && switches(window).allSatisfy { $0.state == .on } }
         window.makeFirstResponder(search)
         guard let editor = search.currentEditor() else { fatalError("missing search editor") }
@@ -258,7 +263,7 @@ private enum PluginSettingsRegression {
         editor.insertText("")
         try await Task.sleep(for: .milliseconds(150))
         try await until { switches(window).count == 2 }
-        try require(tabs.selectedIndex == 0 && switches(window).count == 2,
+        try require(tabs.selectedIndex == aiIndex && switches(window).count == 2,
                     "clearing search must restore the selected tab")
         let buttons = controls(window)
         try require(buttons.filter { $0.title == NSLocalizedString("安装", comment: "") }.count == 2,
@@ -474,7 +479,7 @@ private enum PluginSettingsRegression {
             .first(where: { $0.accessibilityIdentifier() == "plugin-tabs" }) else {
             throw NSError(domain: "PluginSettings", code: 3, userInfo: [NSLocalizedDescriptionKey: "Missing plugin tabs"])
         }
-        emptyTabs.selectSegment(1)
+        emptyTabs.selectSegment(functionIndex)
         try await until { switches(emptyWindow).isEmpty }
         try require(controls(emptyWindow).filter {
             $0.title == NSLocalizedString("安装", comment: "")
