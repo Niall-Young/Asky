@@ -64,14 +64,17 @@ final class ShortcutsProvider: SearchProvider, @unchecked Sendable {
 }
 
 enum LauncherFilter: String, CaseIterable, Identifiable {
-    case all, applications, files, quickLinks, shortcuts, calculatorHistory, windows, windowManagement, snippets, systemActions, menuItems
+    case all, applications, files, quickLinks, shortcuts, calculator, conversion, currency, calculatorHistory, windows, windowManagement, snippets, systemActions, menuItems
     static let commands: [(String, String, String)] = [
         ("windows", "搜索窗口", "sw"),
         ("windowManagement", "窗口分屏与场景", "wm"),
         ("menuItems", "搜索应用菜单", "menu"),
         ("snippets", "搜索文本片段", "sn"),
         ("systemActions", "系统动作", "sa"),
-        ("calculatorHistory", "计算历史", "calc"),
+        ("calculator", "计算", "math"),
+        ("conversion", "单位换算", "unit"),
+        ("currency", "汇率", "fx"),
+        ("calculatorHistory", "计算与换算历史", "calc"),
         ("files", "搜索文件", "file"),
         ("applications", "搜索应用", "app"),
         ("quickLinks", "搜索指令", "ql"),
@@ -92,7 +95,10 @@ enum LauncherFilter: String, CaseIterable, Identifiable {
         case .menuItems: "应用菜单"
         case .snippets: "文本片段"
         case .systemActions: "系统动作"
-        case .calculatorHistory: "计算历史"
+        case .calculator: "计算"
+        case .conversion: "单位换算"
+        case .currency: "汇率"
+        case .calculatorHistory: "计算与换算历史"
         case .all: "全部"
         case .applications: "应用"
         case .files: "文件"
@@ -107,7 +113,9 @@ enum LauncherFilter: String, CaseIterable, Identifiable {
         case .menuItems: source == .keyword
         case .snippets: source == .keyword
         case .systemActions: source == .keyword
-        case .calculatorHistory: source == .calculator
+        case .calculator, .calculatorHistory: source == .calculator
+        case .conversion: source == .conversion
+        case .currency: source == .currency
         case .all: true
         case .applications: source == .app
         case .files: source == .file

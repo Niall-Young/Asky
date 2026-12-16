@@ -261,7 +261,7 @@ enum BackupSection: String, Codable, CaseIterable, Identifiable, Sendable {
         case .snippets: ["snippetHotKeys", "snippetAutoExpandEnabled", "snippetsHotKey"]
         case .clipboard: ["clipboardCommandKeywords", "disabledClipboardCommands"]
         case .search: ["folderBackspaceBehavior"]
-        case .calculator: ["defaultCurrencyCode", "defaultTimeZoneIdentifier", "useNumberGroupingSeparator"]
+        case .calculator: ["defaultCurrencyCode", "defaultTimeZoneIdentifier", "useNumberGroupingSeparator", "calculationHotKeys"]
         case .agent: ["quickActions", "agentAvatar", "customAgentAvatar"]
         case .models: ["provider"]
         default: []
@@ -605,6 +605,10 @@ enum ConfigurationBackupCodec {
         try validateShortString(preferences.agentHotKeyLabel, field: "preferences.agentHotKeyLabel", allowEmpty: false)
         try validateShortString(preferences.revealInFinderHotKey.label, field: "preferences.revealInFinderHotKey.label", allowEmpty: false)
         try validateShortString(preferences.copyPathHotKey.label, field: "preferences.copyPathHotKey.label", allowEmpty: false)
+        for (id, shortcut) in preferences.calculationHotKeys {
+            try validateShortString(id, field: "preferences.calculationHotKeys.key", allowEmpty: false)
+            try validateShortString(shortcut.label, field: "preferences.calculationHotKeys.label", allowEmpty: false)
+        }
         if let menuSearchHotKey = preferences.menuSearchHotKey {
             try validateShortString(menuSearchHotKey.label, field: "preferences.menuSearchHotKey.label", allowEmpty: false)
         }
@@ -1044,6 +1048,7 @@ enum ConfigurationBackupService {
             targetSettings.notesFolders = mergeUnique(currentSettings.notesFolders, with: targetSettings.notesFolders)
             targetSettings.clipboardExcludedApps = mergeUnique(currentSettings.clipboardExcludedApps, with: targetSettings.clipboardExcludedApps)
 
+            targetPreferences.calculationHotKeys = currentPreferences.calculationHotKeys.merging(targetPreferences.calculationHotKeys) { _, new in new }
             targetPreferences.localShortcuts = currentPreferences.localShortcuts.merging(targetPreferences.localShortcuts) { _, new in new }
             targetPreferences.aliases = mergeByKey(currentPreferences.aliases, with: targetPreferences.aliases, key: \.id)
             targetPreferences.quickActions.actions = mergeByKey(

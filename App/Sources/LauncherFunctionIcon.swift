@@ -81,6 +81,9 @@ struct LauncherFunctionIcon: View {
             case "colorPicker": .colorPicker
             case "windowPreviousDisplay": .windowTiling(WindowTilingCatalog.command(.previousDisplay))
             case "windowNextDisplay": .windowTiling(WindowTilingCatalog.command(.nextDisplay))
+            case "calculator": .calculator
+            case "conversion": .conversion
+            case "currency": .currency
             case "calculatorHistory": .calculatorHistory
             case "windows": .windows
             case "menuItems": .menuItems

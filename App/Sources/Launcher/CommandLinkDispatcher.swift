@@ -213,7 +213,7 @@ struct CommandLinkDispatcher {
                 return Command(title) {
                     if filter == .windows {
                         launcher.showWindowSearch(query: text)
-                    } else if [.snippets, .windowManagement, .systemActions].contains(filter) {
+                    } else if PanelCommand.allCases.contains(where: { $0.filter == filter }) {
                         launcher.showPluginFilter(filter, query: text)
                     } else {
                         launcher.showSearch(query: "")

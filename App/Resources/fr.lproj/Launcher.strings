@@ -44,9 +44,10 @@
 "编辑快捷指令" = "Modifier le raccourci";
 "停用" = "Désactiver";
 
+"计算与换算历史" = "Historique des calculs et conversions";
 "计算历史" = "Historique des calculs";
 
-"暂无计算记录" = "Aucun historique de calcul";
+"暂无计算与换算记录" = "Aucun calcul ni conversion";
 
 "基于此继续计算" = "Continuer le calcul";
 

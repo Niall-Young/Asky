@@ -75,7 +75,7 @@ enum GlobalHotKeySlot: String, CaseIterable, Identifiable, Hashable, Sendable {
 enum ShortcutBindingID: Hashable, Sendable {
     case global(GlobalHotKeySlot)
     case menuSearch
-    case pluginPanel(SystemPlugin)
+    case panel(PanelCommand)
     case windowCommand(WindowTilingCommandID)
     case windowRoom(UUID)
     case quickAction(String)
@@ -83,40 +83,60 @@ enum ShortcutBindingID: Hashable, Sendable {
     case local(LocalShortcutAction)
 }
 
-extension SystemPlugin {
-    var panelCommandID: String {
+/// Built-in tools and optional plugins share registration, recording and conflict checks.
+enum PanelCommand: Hashable, Identifiable, CaseIterable, Sendable {
+    case calculator, conversion, currency, calculatorHistory
+    case plugin(SystemPlugin)
+
+    static let calculations: [Self] = [.calculator, .conversion, .currency, .calculatorHistory]
+    static let allCases = calculations + SystemPlugin.allCases.map(Self.plugin)
+
+    var filter: LauncherFilter {
         switch self {
-        case .snippets: "snippets"
-        case .windows: "windowManagement"
-        case .systemActions: "systemActions"
+        case .calculator: .calculator
+        case .conversion: .conversion
+        case .currency: .currency
+        case .calculatorHistory: .calculatorHistory
+        case .plugin(.snippets): .snippets
+        case .plugin(.windows): .windowManagement
+        case .plugin(.systemActions): .systemActions
         }
     }
 
-    var panelHotKeyTitleKey: String {
+    var id: String { filter.rawValue }
+
+    var highlightID: String {
+        if case .plugin(let plugin) = self { return "hotkey-plugin-\(plugin.rawValue)" }
+        return "hotkey-\(id)"
+    }
+
+    var localizedTitle: String {
         switch self {
-        case .snippets: "打开文本片段"
-        case .windows: "打开窗口分屏与场景"
-        case .systemActions: "打开系统动作"
+        case .plugin(.snippets): L10n.text("打开文本片段")
+        case .plugin(.windows): L10n.text("打开窗口分屏与场景")
+        case .plugin(.systemActions): L10n.text("打开系统动作")
+        case .calculator: L10n.text("打开计算")
+        case .conversion: L10n.text("打开单位换算")
+        case .currency: L10n.text("打开汇率")
+        case .calculatorHistory: L10n.text("打开计算与换算历史")
         }
     }
 
-    var panelLocalizedHotKeyTitle: String {
-        NSLocalizedString(panelHotKeyTitleKey, comment: "")
-    }
-
-    func panelHotKey(in preferences: SettingsPreferences) -> LauncherActionShortcut? {
+    func hotKey(in preferences: SettingsPreferences) -> LauncherActionShortcut? {
         switch self {
-        case .snippets: preferences.snippetsHotKey
-        case .windows: preferences.windowManagementHotKey
-        case .systemActions: preferences.systemActionsHotKey
+        case .plugin(.snippets): preferences.snippetsHotKey
+        case .plugin(.windows): preferences.windowManagementHotKey
+        case .plugin(.systemActions): preferences.systemActionsHotKey
+        default: preferences.calculationHotKeys[id]
         }
     }
 
-    func writePanelHotKey(_ shortcut: LauncherActionShortcut?, into preferences: inout SettingsPreferences) {
+    func writeHotKey(_ shortcut: LauncherActionShortcut?, into preferences: inout SettingsPreferences) {
         switch self {
-        case .snippets: preferences.snippetsHotKey = shortcut
-        case .windows: preferences.windowManagementHotKey = shortcut
-        case .systemActions: preferences.systemActionsHotKey = shortcut
+        case .plugin(.snippets): preferences.snippetsHotKey = shortcut
+        case .plugin(.windows): preferences.windowManagementHotKey = shortcut
+        case .plugin(.systemActions): preferences.systemActionsHotKey = shortcut
+        default: preferences.calculationHotKeys[id] = shortcut
         }
     }
 }
@@ -159,10 +179,10 @@ struct ShortcutCoordinator {
            menuSearchHotKey.hasSameKeys(as: candidate) {
             return NSLocalizedString("搜索应用菜单", comment: "")
         }
-        for plugin in SystemPlugin.allCases {
-            if target == .pluginPanel(plugin) { continue }
-            if let bound = plugin.panelHotKey(in: preferences), bound.hasSameKeys(as: candidate) {
-                return plugin.panelLocalizedHotKeyTitle
+        for panel in PanelCommand.allCases {
+            if target == .panel(panel) { continue }
+            if let bound = panel.hotKey(in: preferences), bound.hasSameKeys(as: candidate) {
+                return panel.localizedTitle
             }
         }
 
@@ -214,7 +234,7 @@ struct ShortcutCoordinator {
         var result = app.preferences
         result.windowManagementEnabled = app.systemPlugins.active(.windows)
         for plugin in SystemPlugin.allCases where !app.systemPlugins.active(plugin) {
-            plugin.writePanelHotKey(nil, into: &result)
+            PanelCommand.plugin(plugin).writeHotKey(nil, into: &result)
         }
         return result
     }
@@ -278,26 +298,26 @@ struct ShortcutCoordinator {
         app.menuSearchHotKeyStatus = ""
     }
 
-    func status(for plugin: SystemPlugin) -> String {
-        app.pluginPanelHotKeyStatuses[plugin] ?? ""
+    func status(for panel: PanelCommand) -> String {
+        app.panelHotKeyStatuses[panel] ?? ""
     }
 
     @discardableResult
-    func applyPluginPanelHotKey(_ plugin: SystemPlugin, code: UInt32, modifiers: UInt32, label: String) -> HotKeyApplyResult {
-        if let conflict = conflictMessage(for: .pluginPanel(plugin), code: code, modifiers: modifiers) {
+    func applyPanelHotKey(_ panel: PanelCommand, code: UInt32, modifiers: UInt32, label: String) -> HotKeyApplyResult {
+        if let conflict = conflictMessage(for: .panel(panel), code: code, modifiers: modifiers) {
             return .rejected(conflict)
         }
-        guard app.onPluginPanelHotKeyChange?(plugin, code, modifiers) == true else {
+        guard app.onPanelHotKeyChange?(panel, code, modifiers) == true else {
             return .rejected(NSLocalizedString("组合键已被占用，请换一个", comment: ""))
         }
-        plugin.writePanelHotKey(LauncherActionShortcut(code: code, modifiers: modifiers, label: label), into: &app.preferences)
+        panel.writeHotKey(LauncherActionShortcut(code: code, modifiers: modifiers, label: label), into: &app.preferences)
         return .accepted
     }
 
-    func clearPluginPanelHotKey(_ plugin: SystemPlugin) {
-        plugin.writePanelHotKey(nil, into: &app.preferences)
-        app.onPluginPanelHotKeyClear?(plugin)
-        app.pluginPanelHotKeyStatuses.removeValue(forKey: plugin)
+    func clearPanelHotKey(_ panel: PanelCommand) {
+        panel.writeHotKey(nil, into: &app.preferences)
+        app.onPanelHotKeyClear?(panel)
+        app.panelHotKeyStatuses.removeValue(forKey: panel)
     }
 
     @discardableResult
@@ -364,7 +384,8 @@ struct ShortcutCoordinator {
         }
         updated.windowManagementEnabled = app.preferences.windowManagementEnabled
         for plugin in SystemPlugin.allCases {
-            plugin.writePanelHotKey(plugin.panelHotKey(in: app.preferences), into: &updated)
+            let panel = PanelCommand.plugin(plugin)
+            panel.writeHotKey(panel.hotKey(in: app.preferences), into: &updated)
         }
         app.preferences = updated
         app.onLocalShortcutChange?()

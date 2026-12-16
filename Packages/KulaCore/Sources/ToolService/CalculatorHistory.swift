@@ -5,6 +5,8 @@ public struct CalculatorHistoryRecord: Codable, Sendable, Identifiable {
     public let id: String
     public let expression: String
     public let result: String
+    /// Conversion snapshot with both units or currencies. Legacy arithmetic records have no snapshot.
+    public let equation: String?
 }
 
 extension ToolService {
@@ -16,15 +18,16 @@ extension ToolService {
         let text = query.trimmingCharacters(in: .whitespacesAndNewlines)
         return Array(records.prefix(200)).filter {
             text.isEmpty || $0.expression.localizedStandardContains(text) || $0.result.localizedStandardContains(text)
+                || $0.equation?.localizedStandardContains(text) == true
         }
     }
 
-    public static func saveCalculatorHistory(expression: String, result: String, in store: LocalStore) {
+    public static func saveCalculatorHistory(expression: String, result: String, equation: String? = nil, in store: LocalStore) {
         let expression = expression.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !expression.isEmpty, !result.isEmpty else { return }
         var records = calculatorHistory(in: store)
-        records.removeAll { $0.expression == expression && $0.result == result }
-        records.insert(CalculatorHistoryRecord(id: UUID().uuidString, expression: expression, result: result), at: 0)
+        records.removeAll { $0.expression == expression && $0.result == result && $0.equation == equation }
+        records.insert(CalculatorHistoryRecord(id: UUID().uuidString, expression: expression, result: result, equation: equation), at: 0)
         store.setCodableSetting(calculatorHistoryKey, Array(records.prefix(200)))
     }
 

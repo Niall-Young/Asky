@@ -58,7 +58,7 @@ struct SystemActionsSettingsView: View {
                     )
                     .accessibilityIdentifier("system-actions-enabled")
 
-                    PluginPanelShortcutRow(app: app, plugin: .systemActions)
+                    PanelShortcutRow(app: app, panel: .plugin(.systemActions))
                         .disabled(!enabled)
                         .opacity(enabled ? 1 : 0.5)
 

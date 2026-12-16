@@ -612,9 +612,13 @@
 
 "已复制文件名" = "Filename copied";
 
+"计算与换算历史" = "Calculation and Conversion History";
+"计算" = "Calculator";
+"单位换算" = "Unit Conversion";
+"汇率" = "Currency Conversion";
 "计算历史" = "Calculation History";
 
-"暂无计算记录" = "No calculation history";
+"暂无计算与换算记录" = "No calculations or conversions yet";
 
 "基于此继续计算" = "Continue Calculating";
 
@@ -1185,6 +1189,10 @@
 "将当前桌面多个应用窗口保存为新场景" = "Save current desktop app windows as a new scene";
 "窗口场景" = "Window Scene";
 "窗口分屏与场景" = "Window Tiling & Scenes";
+"打开计算" = "Open Calculator";
+"打开单位换算" = "Open Unit Conversion";
+"打开汇率" = "Open Currency Conversion";
+"打开计算与换算历史" = "Open Calculation and Conversion History";
 "打开文本片段" = "Open Snippets";
 "打开窗口分屏与场景" = "Open Window Tiling & Scenes";
 "打开系统动作" = "Open System Actions";

@@ -147,15 +147,24 @@ enum SettingsSearchIndex {
             keywords: [app.preferences.menuSearchHotKey?.label ?? "", "菜单", "应用菜单", "菜单栏", "menu", "menu search", "hotkey", "shortcut"].filter { !$0.isEmpty },
             destination: .tab(.shortcuts, highlightID: "hotkey-global-menuSearch")
         ))
-        for plugin in SystemPlugin.allCases where app.systemPlugins.installed(plugin) {
-            let tab = plugin.module.sidebarTab
+        for panel in PanelCommand.allCases {
+            let tab: SettingsTab
+            let destination: SettingsDestination
+            if case .plugin(let plugin) = panel {
+                guard app.systemPlugins.installed(plugin) else { continue }
+                tab = plugin.module.sidebarTab
+                destination = .extensionModule(plugin.module, highlightID: panel.highlightID)
+            } else {
+                tab = .calculator
+                destination = .tab(tab, highlightID: panel.highlightID)
+            }
             items.append(SettingsSearchItem(
-                id: "hotkey-plugin-\(plugin.rawValue)",
-                title: plugin.panelLocalizedHotKeyTitle,
+                id: panel.highlightID,
+                title: panel.localizedTitle,
                 breadcrumb: "\(SettingsSidebarGroup.features.title) › \(tab.title)",
                 iconAsset: tab.iconAsset,
-                keywords: [plugin.panelHotKey(in: app.preferences)?.label ?? "", plugin.panelHotKeyTitleKey, tab.title, "快捷键", "hotkey", "shortcut"].filter { !$0.isEmpty },
-                destination: .extensionModule(plugin.module, highlightID: "hotkey-plugin-\(plugin.rawValue)")
+                keywords: [panel.hotKey(in: app.preferences)?.label ?? "", panel.filter.title, tab.title, "快捷键", "hotkey", "shortcut"].filter { !$0.isEmpty },
+                destination: destination
             ))
         }
         for action in LocalShortcutAction.allCases where action.isConfigurable {

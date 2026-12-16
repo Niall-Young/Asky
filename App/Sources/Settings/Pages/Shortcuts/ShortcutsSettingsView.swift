@@ -110,9 +110,13 @@ struct ShortcutsSettingsView: View {
             .commandLinkMenu(app, .command, "menuItems")
             .settingsHighlightTarget("hotkey-global-menuSearch", router: app.settingsRouter)
 
+            ForEach(PanelCommand.calculations) { panel in
+                PanelShortcutRow(app: app, panel: panel)
+            }
+
             ForEach(SystemPlugin.allCases.filter { app.systemPlugins.installed($0) }, id: \.rawValue) { plugin in
                 let active = app.systemPlugins.active(plugin)
-                PluginPanelShortcutRow(app: app, plugin: plugin)
+                PanelShortcutRow(app: app, panel: .plugin(plugin))
                     .disabled(!active)
                     .opacity(active ? 1 : 0.5)
             }
@@ -181,33 +185,33 @@ struct GlobalShortcutRow: View {
     }
 }
 
-struct PluginPanelShortcutRow: View {
+struct PanelShortcutRow: View {
     @Bindable var app: AppModel
-    let plugin: SystemPlugin
+    let panel: PanelCommand
 
     var body: some View {
         let coordinator = app.shortcutCoordinator
-        let status = coordinator.status(for: plugin)
+        let status = coordinator.status(for: panel)
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: SettingsMetrics.rowSpacing) {
-                Text(plugin.panelLocalizedHotKeyTitle)
+                Text(panel.localizedTitle)
                 Spacer(minLength: 12)
                 HotKeyRecorder(
-                    label: plugin.panelHotKey(in: app.preferences)?.label ?? "",
+                    label: panel.hotKey(in: app.preferences)?.label ?? "",
                     allowsPlainKey: false,
                     allowsDoubleTapModifier: true,
                     placeholder: NSLocalizedString("未设置", comment: ""),
-                    onClear: { coordinator.clearPluginPanelHotKey(plugin) },
+                    onClear: { coordinator.clearPanelHotKey(panel) },
                     onRecordingChange: { app.onHotKeyRecordingChange?($0) },
                     apply: { code, modifiers, label in
-                        coordinator.applyPluginPanelHotKey(plugin, code: code, modifiers: modifiers, label: label)
+                        coordinator.applyPanelHotKey(panel, code: code, modifiers: modifiers, label: label)
                     }
                 )
                 .frame(width: SettingsMetrics.hotkeyRecorderWidth, height: SettingsMetrics.controlHeight)
                 SettingsButton(L10n.text("清除"), minimumWidth: SettingsShortcutRow.actionWidth) {
-                    coordinator.clearPluginPanelHotKey(plugin)
+                    coordinator.clearPanelHotKey(panel)
                 }
-                .disabled(plugin.panelHotKey(in: app.preferences) == nil)
+                .disabled(panel.hotKey(in: app.preferences) == nil)
             }
             if !status.isEmpty, status != NSLocalizedString("已注册", comment: "") {
                 Text(status)
@@ -215,8 +219,8 @@ struct PluginPanelShortcutRow: View {
                     .foregroundStyle(ThemeColor.kTextSubtlest)
             }
         }
-        .commandLinkMenu(app, .command, plugin.panelCommandID)
-        .settingsHighlightTarget("hotkey-plugin-\(plugin.rawValue)", router: app.settingsRouter)
+        .commandLinkMenu(app, .command, panel.id)
+        .settingsHighlightTarget(panel.highlightID, router: app.settingsRouter)
     }
 }
 

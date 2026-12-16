@@ -52,7 +52,15 @@ struct CalculatorSettingsView: View {
         } content: {
             SettingsForm {
                 Section(NSLocalizedString("搜索指令", comment: "")) {
-                    LauncherSearchCommandRow(app: app, commandID: "calculatorHistory")
+                    ForEach(PanelCommand.calculations) { panel in
+                        LauncherSearchCommandRow(app: app, commandID: panel.id)
+                    }
+                }
+
+                Section(NSLocalizedString("全局快捷键", comment: "")) {
+                    ForEach(PanelCommand.calculations) { panel in
+                        PanelShortcutRow(app: app, panel: panel)
+                    }
                 }
 
                 Section(NSLocalizedString("换算默认值", comment: "")) {

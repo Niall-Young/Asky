@@ -862,7 +862,7 @@ struct CommandsAndAliasesExtensionDescriptor: SettingsExtensionDescriptor {
             return ("\(featureCrumb) › \(SettingsTab.clipboard.title)", SettingsTab.clipboard.iconAsset)
         case "files":
             return ("\(featureCrumb) › \(SettingsTab.search.title)", SettingsTab.search.iconAsset)
-        case "calculatorHistory":
+        case "calculator", "conversion", "currency", "calculatorHistory":
             return ("\(featureCrumb) › \(SettingsTab.calculator.title)", SettingsTab.calculator.iconAsset)
         case "snippets":
             return ("\(featureCrumb) › \(SettingsTab.snippets.title)", SettingsTab.snippets.iconAsset)
@@ -897,7 +897,7 @@ struct CommandsAndAliasesExtensionDescriptor: SettingsExtensionDescriptor {
                 title: L10n.text(item.1),
                 breadcrumb: presentation.breadcrumb,
                 iconAsset: presentation.iconAsset,
-                keywords: [item.0, item.1, item.2, keyword],
+                keywords: [item.0, item.1, item.2, keyword] + (item.0 == "calculatorHistory" ? LauncherModel.legacyHistoryTitles : []),
                 destination: app.searchCommandDestination(item.0)
             ))
         }

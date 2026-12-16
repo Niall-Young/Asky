@@ -206,8 +206,8 @@ final class AppModel {
             return .extensionModule(.clipboard, highlightID: "clipboard-launcher-command")
         case "files":
             return .extensionModule(.search, highlightID: "command-files")
-        case "calculatorHistory":
-            return .tab(.calculator, highlightID: "command-calculatorHistory")
+        case "calculator", "conversion", "currency", "calculatorHistory":
+            return .tab(.calculator, highlightID: "command-\(id)")
         case "snippets":
             return .extensionModule(.snippets, highlightID: "command-snippets")
         case "windowManagement":
@@ -233,7 +233,7 @@ final class AppModel {
 
     func isStandaloneSearchCommand(_ id: String) -> Bool {
         switch id {
-        case "clipboard", "files", "calculatorHistory", "snippets", "windowManagement", "systemActions",
+        case "clipboard", "files", "calculator", "conversion", "currency", "calculatorHistory", "snippets", "windowManagement", "systemActions",
              "applications", "quickLinks", "shortcuts":
             return false
         case "windows":
@@ -268,7 +268,7 @@ final class AppModel {
     var clipboardHotKeyStatus = ""
     var agentHotKeyStatus = ""
     var menuSearchHotKeyStatus = ""
-    var pluginPanelHotKeyStatuses: [SystemPlugin: String] = [:]
+    var panelHotKeyStatuses: [PanelCommand: String] = [:]
     var windowCommandHotKeyErrors: [WindowTilingCommandID: String] = [:]
     var windowRoomHotKeyErrors: [UUID: String] = [:]
     var pendingWindowRoomCapture = false
@@ -279,9 +279,9 @@ final class AppModel {
     @ObservationIgnored var onMenuSearchHotKeyChange: ((UInt32, UInt32) -> Bool)?
     @ObservationIgnored var onMenuSearchHotKeyClear: (() -> Void)?
     @ObservationIgnored var onMenuSearchHotKeySync: (() -> Void)?
-    @ObservationIgnored var onPluginPanelHotKeyChange: ((SystemPlugin, UInt32, UInt32) -> Bool)?
-    @ObservationIgnored var onPluginPanelHotKeyClear: ((SystemPlugin) -> Void)?
-    @ObservationIgnored var onPluginPanelHotKeysSync: (() -> Void)?
+    @ObservationIgnored var onPanelHotKeyChange: ((PanelCommand, UInt32, UInt32) -> Bool)?
+    @ObservationIgnored var onPanelHotKeyClear: ((PanelCommand) -> Void)?
+    @ObservationIgnored var onPanelHotKeysSync: (() -> Void)?
     @ObservationIgnored var onWindowCommandHotKeyChange: ((WindowTilingCommandID, UInt32, UInt32) -> Bool)?
     @ObservationIgnored var onWindowCommandHotKeysSync: (() -> Void)?
     @ObservationIgnored var onEditSnippet: ((Snippet?) -> Void)?
@@ -336,10 +336,11 @@ final class AppModel {
                 || preferences.disabledSearchCommands.contains("menuItems") != oldValue.disabledSearchCommands.contains("menuItems") {
                 onMenuSearchHotKeySync?()
             }
-            if preferences.snippetsHotKey != oldValue.snippetsHotKey
+            if preferences.calculationHotKeys != oldValue.calculationHotKeys
+                || preferences.snippetsHotKey != oldValue.snippetsHotKey
                 || preferences.windowManagementHotKey != oldValue.windowManagementHotKey
                 || preferences.systemActionsHotKey != oldValue.systemActionsHotKey {
-                onPluginPanelHotKeysSync?()
+                onPanelHotKeysSync?()
             }
             if !isApplyingImportedConfiguration {
                 store.setCodableSetting(SettingsPreferences.key, preferences)

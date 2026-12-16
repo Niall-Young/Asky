@@ -1,5 +1,7 @@
 import AppKit
 import Contracts
+import DirectActions
+import SwiftUI
 import ToolService
 
 @main @MainActor
@@ -9,7 +11,7 @@ private enum CalculatorHistoryRegression {
     }
 
     static func main() {
-        NSApplication.shared.setActivationPolicy(.accessory)
+        NSApplication.shared.setActivationPolicy(.prohibited)
         Task { @MainActor in
             do {
                 for appearance in [NSAppearance.Name.aqua, .darkAqua] {
@@ -30,13 +32,19 @@ private enum CalculatorHistoryRegression {
         let root = FileManager.default.temporaryDirectory.appending(path: "Asky-calculator-\(UUID())")
         defer { try? FileManager.default.removeItem(at: root) }
         let app = try AppModel(root: root)
-        let model = LauncherModel(app: app, searchProviders: [])
+        var copied: String?
+        let model = LauncherModel(app: app, searchProviders: [], resultCopier: { text in
+            copied = text
+            return true
+        })
         model.query = "128 * 0.85"
         try require(ToolService.calculatorHistory(in: app.store).isEmpty, "typing must not save intermediate expressions")
         model.submit(.executeSelection)
         try require(ToolService.calculatorHistory(in: app.store).first?.result == "108.8", "confirming copy must save the calculation")
         model.query = "2 + 3"
         model.submit(.executeSelection)
+        model.query = "计算历史"
+        try require(model.results.first?.target.identifier == "calculatorHistory", "legacy history name")
         model.query = "calc"
         try require(model.results.first?.target.identifier == "calculatorHistory", "calc must expose entry")
         model.submit(.executeSelection)
@@ -44,7 +52,7 @@ private enum CalculatorHistoryRegression {
         try require(model.results.first?.title == "2 + 3 = 5", "history must show expression and result newest first")
         try require(model.secondaryActions.count == 2 && model.secondaryActions.last?.isNegative == true, "delete must use negative action styling")
         model.submit(.executeSelection)
-        try require(NSPasteboard.general.string(forType: .string) == "5", "primary action must copy result")
+        try require(copied == "5", "primary action must copy result")
         try require(ToolService.calculatorHistory(in: app.store).count == 2, "copying history must not add records")
         model.performLauncherAction(model.secondaryActions[0])
         try require(model.filter == .all && model.inputText == "2 + 3", "continue must return the original expression to root input")
@@ -54,27 +62,88 @@ private enum CalculatorHistoryRegression {
         model.inputText = "108.8"
         try require(model.results.count == 1, "history must be searchable")
         model.inputText = ""
-        let controller = LauncherController(model: model)
-        controller.show()
-        defer { controller.hide() }
-        guard let panel = NSApp.windows.first(where: { $0 is LauncherPanel && $0.isVisible }) as? LauncherPanel else {
-            throw NSError(domain: "CalculatorHistory", code: 2)
-        }
-        panel.onBlur = {}
-        try await Task.sleep(for: .milliseconds(300))
+        let presentation = LauncherPresentationState()
+        presentation.isPresented = true
+        presentation.hasExpanded = true
+        let panel = LauncherPanel()
+        panel.setContentSize(NSSize(width: LauncherLayout.toolbarWidth, height: LauncherLayout.expandedHeight))
+        let view = NSHostingView(rootView: LauncherView(model: model, presentation: presentation)
+            .background(Color(nsColor: .windowBackgroundColor)))
+        panel.contentView = view
+        view.layoutSubtreeIfNeeded()
         _ = model.toggleActionsMenu()
-        try await Task.sleep(for: .milliseconds(300))
-        let capture = Process()
-        capture.executableURL = URL(filePath: "/usr/sbin/screencapture")
-        capture.arguments = ["-x", "-l", String(panel.windowNumber), "build/calculator-history-\(appearance.rawValue).png"]
-        try capture.run()
-        capture.waitUntilExit()
-        try require(capture.terminationStatus == 0, "native screenshot must succeed")
+        try await Task.sleep(for: .milliseconds(150))
+        guard let bitmap = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { throw CocoaError(.fileWriteUnknown) }
+        view.cacheDisplay(in: view.bounds, to: bitmap)
+        try bitmap.representation(using: .png, properties: [:])?.write(to: URL(filePath: "build/calculator-history-\(appearance.rawValue).png"))
+        try require(!panel.isVisible && !NSApp.isActive, "regression must stay offscreen")
         model.performLauncherAction(model.secondaryActions[1])
         try require(model.results.count == 1 && !model.isActionsMenuPresented, "delete must refresh and close menu")
         model.performLauncherAction(model.secondaryActions[1])
         try require(model.results.isEmpty && model.emptySearchTitle != nil, "last deletion must display empty state")
         try require(model.backspaceOnEmptyInput() && !model.hasScope, "empty backspace must leave history")
+        let old = Data(#"{"commandKeywords":{"calculatorHistory":"math","files":"fx","tabs":"currency"}}"#.utf8)
+        let migrated = try JSONDecoder().decode(SettingsPreferences.self, from: old)
+        try require(migrated.commandKeywords["calculatorHistory"] == "math" && migrated.commandKeywords["calculator"] == "calculator"
+                    && migrated.commandKeywords["currency"] == "currency2", "preserve existing trigger ownership")
+        var rates = Dictionary(uniqueKeysWithValues: CurrencyPresentation.allCodes.map { ($0, 1.0) })
+        rates["CNY"] = 7
+        let snapshot = ExchangeRates(date: "2026-10-08", perEUR: rates, fetchedAt: Date())
+        try JSONEncoder().encode(snapshot).write(to: root.appending(path: "ecb-rates.json"))
+        _ = await app.exchange.cachedRates()
+        app.preferences.defaultCurrencyCode = "CNY"
+        for (panel, trigger) in zip(PanelCommand.calculations, ["math", "unit", "fx", "calc"]) {
+            model.reset()
+            model.query = trigger.uppercased()
+            try require(model.results.first?.target.identifier == panel.id, "missing entry for \(trigger)")
+            model.submit(.executeSelection)
+            try require(model.filter == panel.filter && model.inputText.isEmpty, "Return must enter \(trigger)")
+            try require(model.backspaceOnEmptyInput(), "Backspace must exit \(trigger)")
+            let custom = "custom" + trigger
+            _ = try app.commandCoordinator.saveLauncherKeyword(custom, for: panel.id).get()
+            model.query = custom + " test"
+            try require(model.filter == panel.filter && model.results.isEmpty, "scoped input must not run general search")
+            model.reset()
+            app.preferences.disabledSearchCommands.insert(panel.id)
+            model.query = custom + " "
+            try require(!model.hasScope, "disabled command must not enter a panel")
+            app.preferences.disabledSearchCommands.remove(panel.id)
+            _ = try app.commandCoordinator.resetLauncherKeyword(for: panel.id).get()
+            model.enterPluginFilter(panel.filter, directly: true)
+            try require(model.filter == panel.filter && model.isDirectFilterSession, "direct hotkey session")
+        }
+        model.reset()
+        model.query = "math 3*4"
+        try require(model.hasAnswerCard && model.results.count == 1 && model.calculation?.result == "12", "math scope")
+        model.inputText = "2 km to m"
+        try require(model.results.isEmpty && !model.hasAnswerCard, "math scope must reject conversions")
+        model.reset()
+        model.query = "unit 2 km to m"
+        try require(model.answerCardLabel == "2 km = 2000 m" && model.results.count == 1, "unit scope")
+        let failedCopy = LauncherModel(app: app, searchProviders: [], resultCopier: { _ in false })
+        failedCopy.query = "unit 2 km to m"
+        failedCopy.submit(.executeSelection)
+        try require(ToolService.calculatorHistory(in: app.store).isEmpty, "a failed copy must not save")
+        model.submit(.executeSelection)
+        try require(copied == "2000", "primary copy keeps the plain numeric value")
+        model.reset()
+        model.query = "fx 10 USD"
+        try require(model.answerCardLabel == "10 USD = 70.00 CNY" && model.results.count == 1, "currency scope")
+        try require(ToolService.calculatorHistory(in: app.store).count == 1, "preview must not save")
+        model.performLauncherAction(model.secondaryActions[1])
+        try require(copied == "10 USD = 70.00 CNY", "copy full conversion")
+        model.reset()
+        model.query = "2 km to m"
+        model.submit(.executeSelection)
+        model.query = "calc "
+        try require(model.results.map(\.title) == ["2 km = 2000 m", "10 USD = 70.00 CNY"], "deduplicate and preserve units")
+        model.inputText = "CNY"
+        try require(model.results.count == 1, "search by implicit target currency")
+        model.submit(.executeSelection)
+        try require(copied == "70.00" && ToolService.calculatorHistory(in: app.store).count == 2, "history copy must not save")
+        model.performLauncherAction(model.secondaryActions[0])
+        try require(model.filter == .all && model.answerCardLabel == "10 USD = 70.00 CNY", "replay currency query")
+        model.reset()
         app.preferences.commandKeywords["calculatorHistory"] = "history"
         model.query = "history "
         try require(model.filter == .calculatorHistory, "custom trigger must work")

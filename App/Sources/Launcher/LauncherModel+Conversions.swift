@@ -1,6 +1,7 @@
 import Contracts
 import DirectActions
 import Foundation
+import Router
 import ToolService
 
 extension LauncherModel {
@@ -36,18 +37,34 @@ extension LauncherModel {
         }
     }
 
+    /// In a dedicated panel, partial input must never fall through to general search or other tools.
+    var scopedCalculationRoute: Route? {
+        switch filter {
+        case .calculator, .conversion, .currency:
+            let route = router.route(query)
+            switch (filter, route) {
+            case (.calculator, .calculation), (.conversion, .conversion), (.currency, .currency):
+                return route
+            default:
+                return .empty
+            }
+        default:
+            return nil
+        }
+    }
+
     var calculation: (expression: String, result: String)? {
-        guard filter == .all, !hasScope, case .calculation(_, let value) = cachedRoute else { return nil }
+        guard case .calculation(_, let value) = cachedRoute else { return nil }
         return (query, Calculator.format(value, groupingSeparator: useNumberGroupingSeparator))
     }
 
     var unitConversion: ConversionResult? {
-        guard filter == .all, !hasScope, case .conversion(let value) = cachedRoute else { return nil }
+        guard case .conversion(let value) = cachedRoute else { return nil }
         return value
     }
 
     var hasAnswerCard: Bool {
-        if filter == .all, !hasScope, case .calculation = cachedRoute { return true }
+        if case .calculation = cachedRoute { return true }
         return unitConversion != nil || currencyConversion != nil || timeZoneConversions.count == 1
     }
 
@@ -90,6 +107,17 @@ extension LauncherModel {
         direct = [row]
     }
 
+    func copyLauncherResult(_ text: String, for result: SearchResult) {
+        guard resultCopier(text) else { return }
+        if [.calculator, .currency, .conversion].contains(result.source),
+           let answer = calculationAnswer(for: result), case .copy(let value) = result.primaryAction {
+            // Retain the original input for replay and the conversion result for display.
+            ToolService.saveCalculatorHistory(expression: query, result: value,
+                equation: result.source == .calculator ? nil : answer.expression, in: app.store)
+        }
+        onHide()
+    }
+
     func searchCalculatorHistory() {
         batches = []
         isSearching = false
@@ -97,7 +125,7 @@ extension LauncherModel {
         direct = ToolService.calculatorHistory(in: app.store, query: inputText).map { record in
             SearchResult(source: .calculator,
                          target: TargetRef(kind: "calculator-history", identifier: record.id),
-                         title: "\(record.expression) = \(record.result)",
+                         title: record.equation ?? "\(record.expression) = \(record.result)",
                          actions: [.copy(record.result)], score: 100)
         }
         publish()

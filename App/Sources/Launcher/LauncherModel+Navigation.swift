@@ -13,6 +13,8 @@ extension LauncherModel {
         return (command.0, command.1, localized, PinyinCandidate(command.1), localized == command.1 ? nil : PinyinCandidate(localized))
     }
 
+    static let legacyHistoryTitles = ["计算历史", L10n.text("计算历史")]
+
     static let defaultExpandedAppLimit = 8
 
     func setFilter(_ value: LauncherFilter, query: String? = nil) {
@@ -234,7 +236,8 @@ extension LauncherModel {
             var categoryName = false
             if isCategory && !trimmed.isEmpty {
                 if command.rawTitle.caseInsensitiveCompare(trimmed) == .orderedSame
-                    || command.localizedTitle.caseInsensitiveCompare(trimmed) == .orderedSame {
+                    || command.localizedTitle.caseInsensitiveCompare(trimmed) == .orderedSame
+                    || (command.id == "calculatorHistory" && Self.legacyHistoryTitles.contains { $0.caseInsensitiveCompare(trimmed) == .orderedSame }) {
                     exactTitle = true
                     categoryName = true
                 } else if command.rawTitle.localizedStandardContains(trimmed)

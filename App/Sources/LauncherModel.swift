@@ -24,6 +24,7 @@ final class LauncherModel {
     static let bookmarkSearchKind = "bookmark-search"
 
     let applicationOpener: @MainActor (URL) async throws -> Void
+    let resultCopier: @MainActor (String) -> Bool
     let urlOpener: @MainActor (URL) -> Bool
     let quicklinkTargetOpener: @MainActor (URL, URL) async throws -> Void
     let clipboardTextProvider: @MainActor () -> String
@@ -174,12 +175,14 @@ final class LauncherModel {
 
     init(app: AppModel, searchProviders: [any SearchProvider]? = nil, chromeBookmarkAccessAllowed: Bool? = nil,
          applicationOpener: @escaping @MainActor (URL) async throws -> Void = { try await ToolService.openLauncherApplication($0) },
+         resultCopier: @escaping @MainActor (String) -> Bool = { ToolService.copyCalculatorResult($0) },
          urlOpener: @escaping @MainActor (URL) -> Bool = { ToolService.openLauncherURL($0) },
          quicklinkTargetOpener: @escaping @MainActor (URL, URL) async throws -> Void = { try await ToolService.openLauncherTarget($0, withApplicationAt: $1) },
          clipboardTextProvider: @escaping @MainActor () -> String = { ClipboardAccess.currentText() }) {
         self.app = app
         self.applicationOpener = applicationOpener
         self.urlOpener = urlOpener
+        self.resultCopier = resultCopier
         self.quicklinkTargetOpener = quicklinkTargetOpener
         self.clipboardTextProvider = clipboardTextProvider
         self.searchProviders = searchProviders
@@ -411,7 +414,7 @@ final class LauncherModel {
     var isWindowSearch: Bool { filter == .windows }
     var isDirectFilterSession: Bool {
         (isMenuSearch && menuSearchOpenedDirectly)
-            || (filterOpenedDirectly && [.snippets, .windowManagement, .systemActions].contains(filter))
+            || filterOpenedDirectly
     }
     var hasScope: Bool { isClipboardScope || quicklinkScope != nil || pluginScope != nil || filter != .all || folderScope != nil || inputState.hasScope }
     var showsBackButton: Bool {
@@ -506,11 +509,16 @@ final class LauncherModel {
             return
         }
 
-        let route: Route = filter != .all
-            ? (query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? .empty : .search(query: query))
-            : isTerminalScope && inputText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-            ? Route.empty
-            : commandInput.map { Route.keyword($0.command, query: $0.text) } ?? router.route(query)
+        let route: Route
+        if let scopedCalculationRoute {
+            route = scopedCalculationRoute
+        } else if filter != .all {
+            route = query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? .empty : .search(query: query)
+        } else if isTerminalScope && inputText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            route = .empty
+        } else {
+            route = commandInput.map { .keyword($0.command, query: $0.text) } ?? router.route(query)
+        }
         cachedRoute = route
         isSearching = router.includesSearch(route) && searchProviderCount > 0
         remainingSearchProviders = isSearching ? searchProviderCount : 0
@@ -721,7 +729,7 @@ final class LauncherModel {
         }
         merged = merged.filter(QuitAskyCommand.isResult) + merged.filter { !QuitAskyCommand.isResult($0) }
         // Keep the answer first and Ask AI immediately below it, ahead of website searches.
-        if hasAnswerCard {
+        if filter == .all, hasAnswerCard {
             merged += websiteResults(for: query.trimmingCharacters(in: .whitespacesAndNewlines), allowExactMatch: false)
         }
         if isActionsMenuPresented, merged.indices.contains(selection), merged[selection] != actionMenuTarget {
@@ -831,11 +839,7 @@ final class LauncherModel {
                 }
             } else { switchChromeTab(r) }
         case .copy(let s):
-            if r.source == .calculator, r.target.kind != "calculator-history", let calculation {
-                ToolService.saveCalculatorHistory(expression: calculation.expression, result: calculation.result, in: app.store)
-            }
-            _ = ToolService.copyCalculatorResult(s)
-            onHide()
+            copyLauncherResult(s, for: r)
         case .openURL(let url):
             if urlOpener(url) { onHide() }
             else { status = L10n.text("无法打开链接，请检查网址或默认浏览器。") }

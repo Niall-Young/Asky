@@ -46,7 +46,7 @@ struct SnippetsExtensionSettingsView: View {
             } content: {
                 Section {
                     Toggle(L10n.text("启用文本片段"), isOn: app.pluginBinding(.snippets))
-                    PluginPanelShortcutRow(app: app, plugin: .snippets)
+                    PanelShortcutRow(app: app, panel: .plugin(.snippets))
                         .disabled(!enabled)
                         .opacity(enabled ? 1 : 0.5)
                 }

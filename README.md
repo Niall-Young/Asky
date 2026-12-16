@@ -36,8 +36,9 @@ Asky 是使用 SwiftUI 与 AppKit 构建的 macOS 原生效率入口。搜索与
 
 - **快速搜索与 Quicklinks**：统一检索应用、本地文件、Chrome 标签页与书签、应用窗口与前台菜单栏命令；支持中文拼音匹配、分类过滤、文件夹浏览、网页搜索、终端命令，以及带 `{query}` / `{clipboard}` / 时间占位符的自定义 Quicklinks。
 - **剪贴板历史与快速预览**：记录纯文本、图片与文件，支持本地图片 OCR 检索、快捷类型筛选（`txt` / `img` / `file` / `vid` / `src`）、颜色预览、自动粘贴与拖拽；选中图片、视频、PDF、DOCX、RTF、Markdown 或源码文件后按 `⌃Space` 即可快速预览。
-- **计算、换算与取色**：在同一输入框内完成数学计算、单位/汇率/时区换算、计算历史回看与屏幕取色。在计算历史中搜索时，若没有匹配结果，Asky 会显示插画和提示。清空搜索词即可查看全部记录。
-  - 输入 `12+1`，卡片左侧显示算式，右侧显示结果 `13`。计算和换算都默认选中结果卡片。按回车复制结果，按 ↓ 可选择下方的「询问 AI」或网页搜索指令。
+- **计算、换算与取色** 在同一输入框内完成数学计算、单位、汇率和时区换算，也可以从屏幕取色。
+  - 复制数学计算、单位换算或汇率换算的结果或完整算式后，Asky 会在本机保留最近 200 条记录。输入 `calc` 后按空格，可按算式、数值、单位或币种搜索。清空搜索词即可查看全部记录。
+  - 在启动器主搜索栏输入 `12+1`，卡片左侧显示算式，右侧显示结果 `13`。计算和换算都默认选中结果卡片。按回车复制结果，按 ↓ 可选择下方的「询问 AI」或网页搜索指令。
   - 输入 `1美元` 或 `UTC 8`，只显示一个默认换算目标。用 `1美元 in 日元` 或 `UTC 8 in Tokyo` 指定其他目标。
 - **Swift 原生 AI 助手**：支持本机 AI 命令行工具、兼容 OpenAI 的模型服务、免 Key 联网检索与本地 Markdown 记忆。支持文件/图片/PDF（含扫描件 OCR）附件、网页链接预览卡、AI 生成文件卡片、原生交互表单，以及日历、提醒事项、备忘录、通讯录、地图与短信草稿等系统能力集成。
 - **Asky 的伙伴** 点击 AI 聊天窗口顶部的头像，选中伙伴后点击「确认选择」即可切换。头像在浅色模式下用白底，深色模式下与聊天窗口同色。生成回复时，头像右上角会亮起小灯泡。
@@ -119,12 +120,13 @@ brew install --cask niall-young/asky/asky
 | 图片缩放 | 底栏中央显示当前倍率。点击「−」缩小（`⌘-`）或「+」放大（`⌘+`）。在「更多」中选择「重置缩放」或按 `⌘0` 恢复到 100% |
 | 分类检索 / 文件夹浏览 | `app ` / `file ` / `ql ` / `sc ` · 选中文件夹按 `Tab` |
 | 网页搜索 / 终端命令 | `go 关键词`、`gh 关键词` / `> pwd` |
-| 取色 / 计算历史 / 切屏 | `co` / `calc` / `prev`、`next` 后回车 |
+| 计算 / 单位换算 / 汇率 / 历史 | `math 12+1`、`unit 2 km to m`、`fx 10 USD`、`calc`。在「设置 › 计算与换算」中可分别修改指令和绑定全局快捷键，快捷键默认留空。 |
+| 取色 / 切屏 | `co` / `prev`、`next` 后回车 |
 | 搜索栏 | 输入 `go` 或 `file` 后按空格，左侧图标显示当前搜索范围。在剪贴板历史或文本片段中，点左侧箭头返回启动器。剪贴板筛选图标显示在箭头和输入文字之间。 |
 | 启动器操作 | 只有一个附加操作时，直接点击右下角的按钮。有多个时，点击「更多」或按 `⌘K` |
 | 设置 | `⌘,`（窗口获焦时） |
 
-> 有专属设置页的功能模块（剪贴板 `cb`、文本片段 `sn`、窗口管理 `wm` / `sw`、系统动作 `sa`、文件搜索 `file`、计算历史 `calc`、应用 `app`、快速链接 `ql`、快捷指令 `sc`）均在各自设置页就近修改触发指令与全局快捷键；其余通用搜索指令和网页指令分别在「设置 › 启动器」下的「搜索指令」和「内置指令」中修改，「终端」中修改终端前缀。在「文本片段」列表中可直接修改每个片段的展开关键词和快捷键。
+> 有专属设置页的功能模块（剪贴板 `cb`、文本片段 `sn`、窗口管理 `wm` / `sw`、系统动作 `sa`、文件搜索 `file`、应用 `app`、快速链接 `ql`、快捷指令 `sc`）均在各自设置页就近修改触发指令与全局快捷键；其余通用搜索指令和网页指令分别在「设置 › 启动器」下的「搜索指令」和「内置指令」中修改，「终端」中修改终端前缀。在「文本片段」列表中可直接修改每个片段的展开关键词和快捷键。
 
 更多示例见[使用指南](https://asky.work/docs)。配置模型后，也可以按 `⌃⇧A` 直接问 Asky「怎么把浏览器和笔记窗口一起保存为场景？」
 
@@ -207,8 +209,9 @@ Asky is a native macOS launcher built with SwiftUI and AppKit. Search and clipbo
 
 - **Quick Search & Quicklinks**: Search apps, local files, Chrome tabs and bookmarks, open windows, and frontmost app menu commands — with Chinese Pinyin matching, category filters, folder browsing, web search, terminal commands, and custom Quicklinks supporting `{query}`, `{clipboard}`, and date/time placeholders.
 - **Clipboard History & Quick Preview**: Track plain text, images, and files with on-device OCR search, type filters (`txt` / `img` / `file` / `vid` / `src`), color swatches, auto-paste, and drag-out. Press `⌃Space` to preview images, videos, PDFs, DOCX, RTF, Markdown, or syntax-highlighted source files.
-- **Calculations, Conversions & Color Picker**: Unit, currency, and time-zone conversions, calculation history, and a screen color picker in one input bar. If a search in calculation history finds no matches, Asky shows an illustration and a short message. Clear the search to see all entries.
-  - Type `12+1` to see the expression on the left and the result `13` on the right. For both calculations and conversions, the result card is selected by default. Press Return to copy the result or ↓ to select Ask AI or a web search command below the card.
+- **Calculations, Conversions & Color Picker** Use the same input bar for math, unit, currency and time-zone conversions, and screen color picking.
+  - Copy a result or full equation to save a calculation, unit conversion or currency conversion. Asky keeps the latest 200 entries on your Mac. Type `calc` and press Space to search by expression, value, unit or currency. Clear the search to see all entries.
+  - In the main launcher, type `12+1` to see the expression on the left and the result `13` on the right. For both calculations and conversions, the result card is selected by default. Press Return to copy the result or ↓ to select Ask AI or a web search command below the card.
   - Type `1 USD` or `UTC 8` to see one default target. Specify another with `1 USD in JPY` or `UTC 8 in Tokyo`.
 - **Native Swift AI Assistant**: Connect locally installed AI command-line tools or OpenAI-compatible services. Includes keyless web research and local Markdown memory. Supports text, image, and PDF (with Vision OCR fallback) attachments, rich web link cards, AI-generated file cards, native forms, and system integrations for Calendar, Reminders, Notes, Contacts, Maps, and Messages drafts.
 - **Asky’s Companions** Click the avatar in the AI chat header, choose a companion, then click **Confirm Selection**. The avatar has a white background in light mode and matches the chat window in dark mode. A light bulb appears at its top right while Asky generates a reply.
@@ -290,12 +293,13 @@ In **Settings › Advanced › Backup**, choose from 12 categories to export a s
 | Image Zoom | The center of the preview bar shows the current zoom level. Click − (`⌘-`) to zoom out or + (`⌘+`) to zoom in. Choose More › Reset Zoom or press `⌘0` to return to 100%. |
 | Category Filters / Folder Browsing | `app ` / `file ` / `ql ` / `sc ` · `Tab` on a selected folder |
 | Web Search / Terminal Command | `go keyword`, `gh keyword` / `> pwd` |
-| Color Picker / Calc History / Display | `co` / `calc` / `prev`, `next`, then `Return` |
+| Calculator / Units / Currency / History | Try `math 12+1`, `unit 2 km to m`, `fx 10 USD` or `calc`. In Settings › Calculations and Conversions, edit each keyword and assign an optional global shortcut. All four shortcuts are unset by default. |
+| Color Picker / Display | `co` / `prev`, `next`, then `Return` |
 | Search Bar | Type `go` or `file` and press Space to see the search scope on the left. In Clipboard History or Snippets, click the left arrow to return to the launcher. Clipboard filters appear between the arrow and your query. |
 | Launcher Actions | A single additional action appears as a button at the bottom right. For multiple actions, click More or press `⌘K`. |
 | Settings | `⌘,` (when focused) |
 
-> Feature modules with their own settings page (Clipboard `cb`, Snippets `sn`, Window Management `wm` / `sw`, System Actions `sa`, File Search `file`, Calculation History `calc`, Apps `app`, Quicklinks `ql`, and Shortcuts `sc`) configure their trigger keywords and global shortcuts directly on each module’s page. Edit remaining standalone search commands in Settings › Launcher › Search Commands, web commands in Built-in Commands, and the terminal prefix in Terminal. In Snippets, edit each snippet’s expansion keyword and keyboard shortcut directly in the list.
+> Feature modules with their own settings page (Clipboard `cb`, Snippets `sn`, Window Management `wm` / `sw`, System Actions `sa`, File Search `file`, Apps `app`, Quicklinks `ql`, and Shortcuts `sc`) configure their trigger keywords and global shortcuts directly on each module’s page. Edit remaining standalone search commands in Settings › Launcher › Search Commands, web commands in Built-in Commands, and the terminal prefix in Terminal. In Snippets, edit each snippet’s expansion keyword and keyboard shortcut directly in the list.
 
 See the [user guide (Chinese)](https://asky.work/docs) for examples. After configuring a model, press `⌃⇧A` and ask Asky “How do I save my browser and notes windows together as a window layout?”
 

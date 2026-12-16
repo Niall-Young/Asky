@@ -44,9 +44,10 @@
 "编辑快捷指令" = "Editar atalho";
 "停用" = "Desativar";
 
+"计算与换算历史" = "Histórico de cálculos e conversões";
 "计算历史" = "Histórico de Cálculos";
 
-"暂无计算记录" = "Sem histórico de cálculos";
+"暂无计算与换算记录" = "Nenhum cálculo ou conversão ainda";
 
 "基于此继续计算" = "Continuar Calculando";
 

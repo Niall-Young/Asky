@@ -9,8 +9,10 @@ extension LauncherModel {
         if pluginScope?.command.mode == .search { return L10n.text("没有匹配结果", table: .plugins) }
         let hasQuery = !inputText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         switch filter {
+        case .calculator, .conversion, .currency:
+            return nil
         case .calculatorHistory:
-            return hasQuery ? L10n.text("无匹配结果") : L10n.text("暂无计算记录", table: .launcher)
+            return hasQuery ? L10n.text("无匹配结果") : L10n.text("暂无计算与换算记录", table: .launcher)
         case .windows:
             return L10n.text("没有匹配的窗口")
         case .menuItems:

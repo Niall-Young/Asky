@@ -38,7 +38,7 @@ private enum LauncherEmptySearchRegression {
         let model = LauncherModel(app: app, searchProviders: [], chromeBookmarkAccessAllowed: false)
         try require(model.emptySearchTitle == nil)
         model.query = "calc "
-        try require(model.emptySearchTitle == L10n.text("暂无计算记录", table: .launcher))
+        try require(model.emptySearchTitle == L10n.text("暂无计算与换算记录", table: .launcher))
         ToolService.saveCalculatorHistory(expression: "2 + 3", result: "5", in: app.store)
         model.inputText = "阿飞"
         try require(model.emptySearchTitle == L10n.text("无匹配结果") && model.status == nil)

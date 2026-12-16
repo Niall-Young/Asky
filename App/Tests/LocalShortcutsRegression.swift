@@ -114,7 +114,7 @@ enum LocalShortcutsRegression {
             precondition(state.action(for: shiftedEvent) == action)
             for modifiers in [key.modifiers, shifted] {
                 for target in [ShortcutBindingID.global(.launcher), .windowCommand(.leftHalf), .windowRoom(UUID()),
-                               .quickAction("new"), .snippet("new"), .menuSearch, .local(.previewOpen)] {
+                               .quickAction("new"), .snippet("new"), .menuSearch, .panel(.calculator), .local(.previewOpen)] {
                     precondition(coordinator.conflictMessage(for: target, code: key.code, modifiers: modifiers) == message)
                 }
                 precondition(coordinator.applyWindowCommand(.leftHalf, code: key.code, modifiers: modifiers, label: "key") == .rejected(message))
@@ -176,24 +176,65 @@ enum LocalShortcutsRegression {
         // Verify optional plugin panel hotkeys default to nil and enforce conflict checks when active.
         let defaults = SettingsPreferences()
         precondition(defaults.snippetsHotKey == nil && defaults.windowManagementHotKey == nil && defaults.systemActionsHotKey == nil)
-        app.onPluginPanelHotKeyChange = { _, _, _ in true }
-        app.onPluginPanelHotKeyClear = { _ in }
+        app.onPanelHotKeyChange = { _, _, _ in true }
+        app.onPanelHotKeyClear = { _ in }
         let launcherKey = app.preferences.launcherHotKey
-        if case .accepted = coordinator.applyPluginPanelHotKey(.snippets, code: launcherKey.code, modifiers: launcherKey.modifiers, label: launcherKey.label) {
+        if case .accepted = coordinator.applyPanelHotKey(.plugin(.snippets), code: launcherKey.code, modifiers: launcherKey.modifiers, label: launcherKey.label) {
             preconditionFailure("Plugin panel hotkey must reject conflict with global launcher hotkey")
         }
-        precondition(coordinator.applyPluginPanelHotKey(.snippets, code: 1, modifiers: 4608, label: "⌃⇧ S") == .accepted)
+        precondition(coordinator.applyPanelHotKey(.plugin(.snippets), code: 1, modifiers: 4608, label: "⌃⇧ S") == .accepted)
         precondition(app.preferences.snippetsHotKey?.label == "⌃⇧ S")
         var checkPrefs = app.preferences
         precondition(!checkPrefs.setShortcut(.launcherMore, app.preferences.snippetsHotKey!))
-        coordinator.clearPluginPanelHotKey(.snippets)
+        coordinator.clearPanelHotKey(.plugin(.snippets))
         precondition(app.preferences.snippetsHotKey == nil)
+    }
+
+    static func checkCalculationBindings() throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let app = try AppModel(root: root)
+        let coordinator = app.shortcutCoordinator
+        let legacy = try JSONDecoder().decode(SettingsPreferences.self, from: Data("{}".utf8))
+        precondition(legacy.calculationHotKeys.isEmpty)
+        var registered: [PanelCommand] = []
+        app.onPanelHotKeyChange = { panel, _, _ in registered.append(panel); return true }
+        let modifiers = UInt32(controlKey | optionKey | shiftKey)
+        let keys = [kVK_ANSI_1, kVK_ANSI_2, kVK_ANSI_3, kVK_ANSI_4]
+        for (index, panel) in PanelCommand.calculations.enumerated() {
+            let code = UInt32(keys[index])
+            let label = "⌃⌥⇧ \(index + 1)"
+            precondition(panel.hotKey(in: app.preferences) == nil)
+            precondition(coordinator.applyPanelHotKey(panel, code: code, modifiers: modifiers, label: label) == .accepted)
+            precondition(panel.hotKey(in: app.preferences)?.label == label)
+            precondition(coordinator.conflictMessage(for: .panel(panel), code: code, modifiers: modifiers) == nil)
+            for other in [ShortcutBindingID.global(.agent), .local(.launcherMore), .panel(.plugin(.snippets)),
+                          .panel(panel == .calculator ? .currency : .calculator), .menuSearch, .windowRoom(UUID())] {
+                precondition(coordinator.conflictMessage(for: other, code: code, modifiers: modifiers) != nil)
+            }
+            precondition(!app.isStandaloneSearchCommand(panel.id))
+            let item = SettingsSearchIndex.search(label, app: app).first { $0.id == panel.highlightID }
+            precondition(item?.destination == .tab(.calculator, highlightID: panel.highlightID))
+            precondition(app.searchCommandDestination(panel.id) == .tab(.calculator, highlightID: "command-\(panel.id)"))
+        }
+        precondition(registered == PanelCommand.calculations)
+        let restored = try AppModel(root: root)
+        precondition(restored.preferences.calculationHotKeys == app.preferences.calculationHotKeys)
+        app.onPanelHotKeyChange = { _, _, _ in false }
+        let old = app.preferences.calculationHotKeys
+        if case .accepted = coordinator.applyPanelHotKey(.currency, code: 33, modifiers: modifiers, label: "test") {
+            preconditionFailure("Registration failure must preserve the previous binding")
+        }
+        precondition(app.preferences.calculationHotKeys == old)
+        for panel in PanelCommand.calculations { coordinator.clearPanelHotKey(panel) }
+        precondition(app.preferences.calculationHotKeys.isEmpty)
     }
 
     static func main() throws {
         if CommandLine.arguments.contains("--shortcut-conflicts") {
             NSApplication.shared.setActivationPolicy(.prohibited)
             try checkPluginShortcutConflicts()
+            try checkCalculationBindings()
             print("Plugin shortcut conflicts, zoom aliases, reset, preset preservation and revalidation passed")
             return
         }

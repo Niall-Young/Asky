@@ -14,6 +14,7 @@ struct SettingsPreferences: Codable, Equatable, Sendable {
     var defaultCurrencyCode = CurrencyPresentation.defaultCode
     var defaultTimeZoneIdentifier = TimeZonePresentation.defaultIdentifier
     var useNumberGroupingSeparator = false
+    var calculationHotKeys: [String: LauncherActionShortcut] = [:]
     var brandColor = BrandColor.purple.rawValue
     var agentAvatar = AgentAvatar.defaultPreset.rawValue
     var customAgentAvatar: AgentAvatarImage?
@@ -182,6 +183,7 @@ struct SettingsPreferences: Codable, Equatable, Sendable {
         defaultCurrencyCode = savedCurrency.map(CurrencyPresentation.normalizedCode) ?? d.defaultCurrencyCode
         let savedTimeZone = try c.decodeIfPresent(String.self, forKey: .defaultTimeZoneIdentifier)
         defaultTimeZoneIdentifier = savedTimeZone.map(TimeZonePresentation.normalizedIdentifier) ?? d.defaultTimeZoneIdentifier
+        calculationHotKeys = try c.decodeIfPresent([String: LauncherActionShortcut].self, forKey: .calculationHotKeys) ?? [:]
         useNumberGroupingSeparator = try c.decodeIfPresent(Bool.self, forKey: .useNumberGroupingSeparator) ?? d.useNumberGroupingSeparator
         brandColor = try c.decodeIfPresent(String.self, forKey: .brandColor) ?? d.brandColor
         agentAvatar = try c.decodeIfPresent(String.self, forKey: .agentAvatar) ?? d.agentAvatar
@@ -241,6 +243,26 @@ struct SettingsPreferences: Codable, Equatable, Sendable {
         snippetsHotKey = try c.decodeIfPresent(LauncherActionShortcut.self, forKey: .snippetsHotKey) ?? d.snippetsHotKey
         windowManagementHotKey = try c.decodeIfPresent(LauncherActionShortcut.self, forKey: .windowManagementHotKey) ?? d.windowManagementHotKey
         systemActionsHotKey = try c.decodeIfPresent(LauncherActionShortcut.self, forKey: .systemActionsHotKey) ?? d.systemActionsHotKey
+        // Older installations could already use the new triggers for custom commands or aliases.
+        if !c.contains(.calculationHotKeys) {
+            var taken = Set(commandKeywords.values.map { $0.lowercased() })
+            taken.formUnion(aliases.map { $0.alias.lowercased() })
+            taken.formUnion(quicklinks.compactMap(\.normalizedKeyword))
+            taken.formUnion(quickActions.actions.map { $0.alias.lowercased() })
+            taken.formUnion(windowCommandAliases.values.map { $0.lowercased() })
+            taken.formUnion(systemActionAliases.values.map { $0.lowercased() })
+            for (id, _, trigger) in LauncherFilter.commands
+                where ["calculator", "conversion", "currency"].contains(id) && commandKeywords[id] == nil && taken.contains(trigger) {
+                var alternative = id
+                var suffix = 2
+                while taken.contains(alternative) {
+                    alternative = id + String(suffix)
+                    suffix += 1
+                }
+                commandKeywords[id] = alternative
+                taken.insert(alternative)
+            }
+        }
         // Move saved legacy defaults without overwriting custom bindings or creating conflicts.
         if let saved = localShortcuts[LocalShortcutAction.askAI.rawValue],
            saved.code == 36, [UInt32(256), UInt32(4096)].contains(saved.modifiers) {

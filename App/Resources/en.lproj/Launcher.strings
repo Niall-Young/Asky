@@ -44,9 +44,10 @@
 "编辑快捷指令" = "Edit shortcut";
 "停用" = "Disable";
 
+"计算与换算历史" = "Calculation and Conversion History";
 "计算历史" = "Calculation History";
 
-"暂无计算记录" = "No calculation history";
+"暂无计算与换算记录" = "No calculations or conversions yet";
 
 "基于此继续计算" = "Continue Calculating";
 

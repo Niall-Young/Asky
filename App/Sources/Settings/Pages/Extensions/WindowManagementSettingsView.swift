@@ -29,7 +29,7 @@ struct WindowManagementSettingsView: View {
                     )
                     .accessibilityIdentifier("window-management-enabled")
 
-                    PluginPanelShortcutRow(app: app, plugin: .windows)
+                    PanelShortcutRow(app: app, panel: .plugin(.windows))
                         .disabled(!enabled)
                         .opacity(enabled ? 1 : 0.5)
 

@@ -301,11 +301,8 @@ extension LauncherModel {
         case .fillAnswer(let answer):
             setFilter(.all, query: answer)
         case .copyCalculation(let expression):
-            if result?.source == .calculator, result?.target.kind == "calc", let calculation {
-                ToolService.saveCalculatorHistory(expression: calculation.expression, result: calculation.result, in: app.store)
-            }
-            _ = ToolService.copyCalculatorResult(expression)
-            onHide()
+            guard let result else { return }
+            copyLauncherResult(expression, for: result)
         case .result(let value):
             if let result { execute(result, action: value) }
         case .tileWindow, .moveWindowDisplay, .minimizeWindow, .hideWindowApplication, .quitWindowApplication, .closeWindow,

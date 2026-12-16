@@ -612,9 +612,13 @@
 
 "已复制文件名" = "Nom du fichier copié";
 
+"计算与换算历史" = "Historique des calculs et conversions";
+"计算" = "Calculatrice";
+"单位换算" = "Conversion d’unités";
+"汇率" = "Conversion de devises";
 "计算历史" = "Historique des calculs";
 
-"暂无计算记录" = "Aucun historique de calcul";
+"暂无计算与换算记录" = "Aucun calcul ni conversion";
 
 "基于此继续计算" = "Continuer le calcul";
 
@@ -1185,6 +1189,10 @@
 "将当前桌面多个应用窗口保存为新场景" = "Enregistrer les fenêtres actuelles du bureau comme nouvelle scène";
 "窗口场景" = "Scène de fenêtres";
 "窗口分屏与场景" = "Disposition des fenêtres et scènes";
+"打开计算" = "Ouvrir la calculatrice";
+"打开单位换算" = "Ouvrir le convertisseur d’unités";
+"打开汇率" = "Ouvrir le convertisseur de devises";
+"打开计算与换算历史" = "Ouvrir l’historique des calculs et conversions";
 "打开文本片段" = "Ouvrir les extraits de texte";
 "打开窗口分屏与场景" = "Ouvrir la disposition des fenêtres et scènes";
 "打开系统动作" = "Ouvrir les actions système";

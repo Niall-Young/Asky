@@ -12,8 +12,7 @@ enum LauncherCommandArtworkRegression {
         var kinds = AppModel.searchCommands.map { Kind.searchCommand($0.0) }
         kinds += AppModel.clipboardSearchCommands.map { Kind.clipboardCommand($0.id) }
         kinds += QuickAction.Preset.allCases.map { Kind.quickAction($0) }
-        kinds += [.quickAction(nil), .snippetCreate, .plugin, .quit, .calculator, .conversion,
-                  .currency, .timeZone, .windowRoom(), .windowRoomCapture]
+        kinds += [.quickAction(nil), .snippetCreate, .plugin, .quit, .timeZone, .windowRoom(), .windowRoomCapture]
         kinds += SystemActionCatalog.all.map(Kind.systemAction)
         kinds += WindowTilingCatalog.all.map(Kind.windowTiling)
 
@@ -34,7 +33,9 @@ enum LauncherCommandArtworkRegression {
         precondition(ClipboardAccess.SearchScope.all.iconKind.assetName == "Launcher-clipboard")
         precondition(ClipboardAccess.SearchScope.text.iconKind.assetName == "Launcher-clipboard-text")
         precondition(Kind.clipboardCommand("file").assetName == "Launcher-clipboard-file")
-        precondition(Kind.searchCommand("calculatorHistory").assetName == "Launcher-calculatorHistory")
+        for panel in PanelCommand.calculations {
+            precondition(Kind.searchCommand(panel.id).assetName == "Launcher-\(panel.id)")
+        }
         let custom = Kind.windowRoom("square.grid.2x2")
         precondition(custom.assetName == nil && custom.symbol == "square.grid.2x2")
         kinds.append(custom)

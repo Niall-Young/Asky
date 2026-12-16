@@ -31,7 +31,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var snippetHotKeys: [String: HotKey] = [:]
     private var snippetExpander: SnippetExpansionService?
     private var menuSearchHotKey: HotKey?
-    private var pluginPanelHotKeys: [SystemPlugin: HotKey] = [:]
+    private var panelHotKeys: [PanelCommand: HotKey] = [:]
     private var reminders: ProactiveReminders!
     private var hotKey: HotKey?
     private var windowSearchHotKey: HotKey?
@@ -200,14 +200,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         model.onMenuSearchHotKeySync = { [weak self] in self?.syncMenuSearchHotKey() }
         syncMenuSearchHotKey()
-        model.onPluginPanelHotKeyChange = { [weak self] plugin, code, modifiers in
-            self?.registerPluginPanelHotKey(plugin, code: code, modifiers: modifiers) ?? false
+        model.onPanelHotKeyChange = { [weak self] panel, code, modifiers in
+            self?.registerPanelHotKey(panel, code: code, modifiers: modifiers) ?? false
         }
-        model.onPluginPanelHotKeyClear = { [weak self] plugin in
-            self?.pluginPanelHotKeys.removeValue(forKey: plugin)?.unregister()
+        model.onPanelHotKeyClear = { [weak self] panel in
+            self?.panelHotKeys.removeValue(forKey: panel)?.unregister()
         }
-        model.onPluginPanelHotKeysSync = { [weak self] in self?.syncPluginPanelHotKeys() }
-        syncPluginPanelHotKeys()
+        model.onPanelHotKeysSync = { [weak self] in self?.syncPanelHotKeys() }
+        syncPanelHotKeys()
         model.onWindowCommandHotKeyChange = { [weak self] command, code, modifiers in
             self?.registerWindowCommandHotKey(command, code: code, modifiers: modifiers) ?? false
         }
@@ -228,7 +228,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         model.onLocalShortcutChange = { [weak self] in
             guard let self, !self.hotKeysPausedForRecording else { return }
             if self.menuSearchHotKey == nil, self.model.preferences.menuSearchHotKey != nil { self.syncMenuSearchHotKey() }
-            self.syncPluginPanelHotKeys()
+            self.syncPanelHotKeys()
             if !self.model.windowCommandHotKeyErrors.isEmpty { self.syncWindowCommandHotKeys() }
             if !self.model.windowRoomHotKeyErrors.isEmpty { self.syncWindowRoomHotKeys() }
             if !self.model.quickActionHotKeyErrors.isEmpty { self.syncQuickActionHotKeys() }
@@ -249,7 +249,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             }
             launcherModel.systemActionProbeTask?.cancel()
             launcherModel.systemActionStates = [:]
-            syncPluginPanelHotKeys()
+            syncPanelHotKeys()
             if (launcherModel.filter == .snippets && !model.systemPlugins.active(.snippets))
                 || (launcherModel.filter == .windowManagement && !model.systemPlugins.active(.windows))
                 || (launcherModel.filter == .systemActions && !model.systemPlugins.active(.systemActions)) {
@@ -406,7 +406,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             launcher?.hide()
             clipboardHotKey?.unregister()
             menuSearchHotKey?.unregister()
-            unregisterPluginPanelHotKeys()
+            unregisterPanelHotKeys()
             reminders?.stop()
             newAgentHotKey?.unregister()
             windowSearchHotKey?.unregister()
@@ -435,7 +435,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             newAgentHotKey = nil
             menuSearchHotKey?.unregister()
             menuSearchHotKey = nil
-            unregisterPluginPanelHotKeys()
+            unregisterPanelHotKeys()
             unregisterAllWindowCommandHotKeys()
             unregisterAllWindowRoomHotKeys()
         } else {
@@ -445,7 +445,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             _ = registerClipboardHotKey(code: p.clipboardHotKeyCode, modifiers: p.clipboardHotKeyModifiers)
             _ = registerAgentHotKey(code: p.agentHotKeyCode, modifiers: p.agentHotKeyModifiers)
             syncMenuSearchHotKey()
-            syncPluginPanelHotKeys()
+            syncPanelHotKeys()
             syncWindowCommandHotKeys()
             snippetExpander?.setPaused(false)
             syncSnippetExpander()
@@ -570,7 +570,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         newAgentHotKey = nil
         menuSearchHotKey?.unregister()
         menuSearchHotKey = nil
-        unregisterPluginPanelHotKeys()
+        unregisterPanelHotKeys()
         unregisterAllWindowCommandHotKeys()
         unregisterAllWindowRoomHotKeys()
         if !hotKeysPausedForRecording {
@@ -580,7 +580,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             _ = registerClipboardHotKey(code: p.clipboardHotKeyCode, modifiers: p.clipboardHotKeyModifiers)
             _ = registerAgentHotKey(code: p.agentHotKeyCode, modifiers: p.agentHotKeyModifiers)
             syncMenuSearchHotKey()
-            syncPluginPanelHotKeys()
+            syncPanelHotKeys()
             syncWindowCommandHotKeys()
             syncWindowRoomHotKeys()
         }
@@ -743,53 +743,45 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
 
-    private func unregisterPluginPanelHotKeys() {
-        for (_, hk) in pluginPanelHotKeys {
+    private func unregisterPanelHotKeys() {
+        for (_, hk) in panelHotKeys {
             hk.unregister()
         }
-        pluginPanelHotKeys.removeAll()
+        panelHotKeys.removeAll()
     }
 
-    private func pluginPanelFilter(for plugin: SystemPlugin) -> LauncherFilter {
-        switch plugin {
-        case .snippets: .snippets
-        case .windows: .windowManagement
-        case .systemActions: .systemActions
-        }
+    private func openPanel(_ panel: PanelCommand) {
+        guard model.isCommandAvailable(panel.id), launcherModel.snippetForm == nil else { return }
+        launcher.togglePluginFilter(panel.filter)
     }
 
-    private func openPluginPanel(_ plugin: SystemPlugin) {
-        guard model.systemPlugins.active(plugin), launcherModel.snippetForm == nil else { return }
-        launcher.togglePluginFilter(pluginPanelFilter(for: plugin))
-    }
-
-    private func syncPluginPanelHotKeys() {
-        unregisterPluginPanelHotKeys()
-        for plugin in SystemPlugin.allCases {
+    private func syncPanelHotKeys() {
+        unregisterPanelHotKeys()
+        for panel in PanelCommand.allCases {
             guard !hotKeysPausedForRecording,
-                  model.systemPlugins.active(plugin),
-                  let shortcut = plugin.panelHotKey(in: model.preferences) else {
-                model.pluginPanelHotKeyStatuses.removeValue(forKey: plugin)
+                  model.isCommandAvailable(panel.id),
+                  let shortcut = panel.hotKey(in: model.preferences) else {
+                model.panelHotKeyStatuses.removeValue(forKey: panel)
                 continue
             }
             if let conflict = model.shortcutCoordinator.localConflictMessage(code: shortcut.code, modifiers: shortcut.modifiers)
                 ?? model.shortcutCoordinator.conflictMessage(
-                    for: .pluginPanel(plugin),
+                    for: .panel(panel),
                     code: shortcut.code,
                     modifiers: shortcut.modifiers
                 ) {
-                model.pluginPanelHotKeyStatuses[plugin] = conflict
+                model.panelHotKeyStatuses[panel] = conflict
                 continue
             }
             do {
-                pluginPanelHotKeys[plugin] = try HotKey(keyCode: shortcut.code, modifiers: shortcut.modifiers) { [weak self] in
-                    self?.openPluginPanel(plugin)
+                panelHotKeys[panel] = try HotKey(keyCode: shortcut.code, modifiers: shortcut.modifiers) { [weak self] in
+                    self?.openPanel(panel)
                 }
-                model.pluginPanelHotKeyStatuses[plugin] = NSLocalizedString("已注册", comment: "")
+                model.panelHotKeyStatuses[panel] = NSLocalizedString("已注册", comment: "")
             } catch HotKey.Failure.alreadyInUse {
-                model.pluginPanelHotKeyStatuses[plugin] = NSLocalizedString("组合键已被占用，请选择其他快捷键", comment: "")
+                model.panelHotKeyStatuses[panel] = NSLocalizedString("组合键已被占用，请选择其他快捷键", comment: "")
             } catch {
-                model.pluginPanelHotKeyStatuses[plugin] = String(
+                model.panelHotKeyStatuses[panel] = String(
                     format: NSLocalizedString("快捷键注册失败：%@", comment: ""),
                     String(describing: error)
                 )
@@ -797,31 +789,31 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
 
-    private func registerPluginPanelHotKey(_ plugin: SystemPlugin, code: UInt32, modifiers: UInt32) -> Bool {
-        if !model.systemPlugins.active(plugin) || hotKeysPausedForRecording {
+    private func registerPanelHotKey(_ panel: PanelCommand, code: UInt32, modifiers: UInt32) -> Bool {
+        if !model.isCommandAvailable(panel.id) || hotKeysPausedForRecording {
             do {
                 let probe = try HotKey(keyCode: code, modifiers: modifiers, action: {})
                 probe.unregister()
-                model.pluginPanelHotKeyStatuses.removeValue(forKey: plugin)
+                model.panelHotKeyStatuses.removeValue(forKey: panel)
                 return true
             } catch {
                 return false
             }
         }
-        pluginPanelHotKeys.removeValue(forKey: plugin)?.unregister()
+        panelHotKeys.removeValue(forKey: panel)?.unregister()
         do {
-            pluginPanelHotKeys[plugin] = try HotKey(keyCode: code, modifiers: modifiers) { [weak self] in
-                self?.openPluginPanel(plugin)
+            panelHotKeys[panel] = try HotKey(keyCode: code, modifiers: modifiers) { [weak self] in
+                self?.openPanel(panel)
             }
-            model.pluginPanelHotKeyStatuses[plugin] = NSLocalizedString("已注册", comment: "")
+            model.panelHotKeyStatuses[panel] = NSLocalizedString("已注册", comment: "")
             return true
         } catch {
-            if let existing = plugin.panelHotKey(in: model.preferences) {
-                pluginPanelHotKeys[plugin] = try? HotKey(keyCode: existing.code, modifiers: existing.modifiers) { [weak self] in
-                    self?.openPluginPanel(plugin)
+            if let existing = panel.hotKey(in: model.preferences) {
+                panelHotKeys[panel] = try? HotKey(keyCode: existing.code, modifiers: existing.modifiers) { [weak self] in
+                    self?.openPanel(panel)
                 }
             }
-            model.pluginPanelHotKeyStatuses[plugin] = NSLocalizedString("组合键已被占用，请选择其他快捷键", comment: "")
+            model.panelHotKeyStatuses[panel] = NSLocalizedString("组合键已被占用，请选择其他快捷键", comment: "")
             return false
         }
     }
