@@ -432,6 +432,37 @@ final class LauncherModel {
         isClipboardScope || [.snippets, .windowManagement, .systemActions].contains(filter) || isWindowSearch || isMenuSearch
     }
     var showsScopeIcon: Bool { hasScope && !showsBackButton }
+    var usesSplitResultLayout: Bool {
+        guard !hasAnswerCard else { return false }
+        if folderScope != nil || isTabScope || isBookmarkScope { return true }
+        switch filter {
+        case .files, .applications, .calculatorHistory, .quickLinks, .shortcuts:
+            return true
+        default:
+            return false
+        }
+    }
+    var selectedSplitResult: SearchResult? {
+        guard usesSplitResultLayout, results.indices.contains(selection) else { return nil }
+        return results[selection]
+    }
+
+    func calculatorHistoryRecord(for result: SearchResult) -> CalculatorHistoryRecord? {
+        guard result.target.kind == "calculator-history" else { return nil }
+        return ToolService.calculatorHistoryRecord(id: result.target.identifier, in: app.store)
+    }
+
+    func configuredAlias(for result: SearchResult) -> String? {
+        if result.target.kind == "launcher-alias" { return result.title }
+        switch result.source {
+        case .app:
+            return app.preferences.aliases.first { $0.kind == "app" && $0.target == result.target.identifier }?.alias
+        case .shortcut:
+            return app.preferences.aliases.first { $0.kind == "shortcut" && $0.target == result.target.identifier }?.alias
+        default:
+            return nil
+        }
+    }
 
     var inputText: String {
         get { isClipboardScope ? clipboardScopeText : quicklinkScope != nil ? quicklinkText : pluginScope != nil ? pluginText : folderScope != nil ? folderText : filter == .all ? inputState.text : filterText }

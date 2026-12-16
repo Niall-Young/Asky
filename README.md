@@ -34,7 +34,7 @@ Asky 是使用 SwiftUI 与 AppKit 构建的 macOS 原生效率入口。搜索与
 
 ### 核心功能
 
-- **快速搜索与 Quicklinks**：统一检索应用、本地文件、Chrome 标签页与书签、应用窗口与前台菜单栏命令；支持中文拼音匹配、分类过滤、文件夹浏览、网页搜索、终端命令，以及带 `{query}` / `{clipboard}` / 时间占位符的自定义 Quicklinks。
+- **快速搜索与 Quicklinks**：统一检索应用、本地文件、Chrome 标签页与书签、应用窗口与前台菜单栏命令；支持中文拼音匹配、分类过滤、文件夹浏览、网页搜索、终端命令，以及带 `{query}` / `{clipboard}` / 时间占位符的自定义 Quicklinks。文件与文件夹浏览、应用、计算历史、快速链接、快捷指令及标签页/书签等二级页面均采用左栏列表、右栏实时预览与元数据的双栏布局。
 - **剪贴板历史与快速预览**：记录纯文本、图片与文件，支持本地图片 OCR 检索、按类型或来源应用筛选、颜色预览、自动粘贴与拖拽；选中图片、视频、PDF、DOCX、RTF、Markdown 或源码文件后按 `⌃Space` 即可快速预览。
 - **计算、换算与取色** 在同一输入框内完成数学计算、单位、汇率和时区换算，也可以从屏幕取色。
   - 复制数学计算、单位换算或汇率换算的结果或完整算式后，Asky 会在本机保留最近 200 条记录。输入 `calc` 后按空格，可按算式、数值、单位或币种搜索。清空搜索词即可查看全部记录。
@@ -210,7 +210,7 @@ Asky is a native macOS launcher built with SwiftUI and AppKit. Search and clipbo
 
 ### Features
 
-- **Quick Search & Quicklinks**: Search apps, local files, Chrome tabs and bookmarks, open windows, and frontmost app menu commands — with Chinese Pinyin matching, category filters, folder browsing, web search, terminal commands, and custom Quicklinks supporting `{query}`, `{clipboard}`, and date/time placeholders.
+- **Quick Search & Quicklinks**: Search apps, local files, Chrome tabs and bookmarks, open windows, and frontmost app menu commands — with Chinese Pinyin matching, category filters, folder browsing, web search, terminal commands, and custom Quicklinks supporting `{query}`, `{clipboard}`, and date/time placeholders. Secondary views for files, folders, apps, calculator history, Quicklinks, Shortcuts, and browser tabs or bookmarks use a split list-and-detail layout with live previews and metadata.
 - **Clipboard History & Quick Preview**: Track plain text, images, and files with on-device OCR search, filters for content type and source app, color swatches, auto-paste, and drag-out. Press `⌃Space` to preview images, videos, PDFs, DOCX, RTF, Markdown, or syntax-highlighted source files.
 - **Calculations, Conversions & Color Picker** Use the same input bar for math, unit, currency and time-zone conversions, and screen color picking.
   - Copy a result or full equation to save a calculation, unit conversion or currency conversion. Asky keeps the latest 200 entries on your Mac. Type `calc` and press Space to search by expression, value, unit or currency. Clear the search to see all entries.

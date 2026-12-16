@@ -138,6 +138,8 @@ struct ResultRow: View {
     var applicationIconPath: String?
     var quicklink: Quicklink? = nil
     var windowRoomIconSymbol: String? = nil
+    var compact = false
+    var hovered = false
     @State private var loaded: Loaded?
 
     private var isQuicklinkResult: Bool {
@@ -199,45 +201,55 @@ struct ResultRow: View {
     var body: some View {
         HStack(spacing: LauncherLayout.iconSpacing) {
             icon.resultRowIcon(isLogo: (result.source != .file || result.target.kind == LauncherModel.fileSearchKind) && result.source != .currency)
-            HStack(alignment: keyword == nil ? .firstTextBaseline : .center, spacing: 8) {
-                Text(isQuicklinkResult || isMenuPermissionResult || keyword == nil || ["snippet", "snippet-create"].contains(result.target.kind) ? result.title : result.title.components(separatedBy: "：").first ?? result.title)
-                    .font(.system(size: 14)).lineLimit(1)
+            if compact {
+                Text(primaryTitle)
+                    .font(.system(size: 14))
+                    .lineLimit(1)
                     .truncationMode((result.source == .file || result.target.kind == "window-room") ? .middle : .tail)
                     .foregroundStyle(ThemeColor.kText)
-                    .layoutPriority(1)
-                if let keyword, result.target.kind != "quicklink-expanded" {
-                    LauncherKeyCapTag(text: keyword)
-                        .fixedSize()
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            } else {
+                HStack(alignment: keyword == nil ? .firstTextBaseline : .center, spacing: 8) {
+                    Text(primaryTitle)
+                        .font(.system(size: 14)).lineLimit(1)
+                        .truncationMode((result.source == .file || result.target.kind == "window-room") ? .middle : .tail)
+                        .foregroundStyle(ThemeColor.kText)
+                        .layoutPriority(1)
+                    if let keyword, result.target.kind != "quicklink-expanded" {
+                        LauncherKeyCapTag(text: keyword)
+                            .fixedSize()
+                    }
+                    if (isQuicklinkResult || isMenuPermissionResult), !result.subtitle.isEmpty {
+                        Text(result.subtitle)
+                            .font(.system(size: 12))
+                            .foregroundStyle(ThemeColor.kTextSubtle)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                            .help(result.subtitle)
+                    }
                 }
-                if (isQuicklinkResult || isMenuPermissionResult), !result.subtitle.isEmpty {
-                    Text(result.subtitle)
-                        .font(.system(size: 12))
-                        .foregroundStyle(ThemeColor.kTextSubtle)
-                        .lineLimit(1)
-                        .truncationMode(.middle)
-                        .help(result.subtitle)
+                .layoutPriority(1)
+                Spacer(minLength: 12)
+                HStack(spacing: 8) {
+                    if let shortcutBadge, !shortcutBadge.isEmpty {
+                        LauncherActionKeyCap(value: shortcutBadge)
+                            .fixedSize()
+                    }
+                    CappedWidthLayout(maxWidth: 160) {
+                        Text(typeLabel)
+                            .font(.system(size: 12))
+                            .foregroundStyle(ThemeColor.kTextSubtlest)
+                            .lineLimit(1)
+                            .truncationMode(.tail)
+                    }
                 }
+                .layoutPriority(2)
             }
-            .layoutPriority(1)
-            Spacer(minLength: 12)
-            HStack(spacing: 8) {
-                if let shortcutBadge, !shortcutBadge.isEmpty {
-                    LauncherActionKeyCap(value: shortcutBadge)
-                        .fixedSize()
-                }
-                CappedWidthLayout(maxWidth: 160) {
-                    Text(typeLabel)
-                        .font(.system(size: 12))
-                        .foregroundStyle(ThemeColor.kTextSubtlest)
-                        .lineLimit(1)
-                        .truncationMode(.tail)
-                }
-            }
-            .layoutPriority(2)
         }
         .padding(.horizontal, LauncherLayout.rowHorizontalPadding)
         .frame(height: LauncherLayout.rowHeight)
-        .background(selected ? AnyShapeStyle(ThemeColor.kBackgroundSelected) : AnyShapeStyle(.clear),
+        .background(hovered ? AnyShapeStyle(ThemeColor.kInteractionHover) :
+                        selected ? AnyShapeStyle(ThemeColor.kBackgroundSelected) : AnyShapeStyle(.clear),
                     in: RoundedRectangle(cornerRadius: LauncherLayout.rowCornerRadius))
         .contentShape(RoundedRectangle(cornerRadius: LauncherLayout.rowCornerRadius))
         .task(id: artworkRequest) {
@@ -246,6 +258,12 @@ struct ResultRow: View {
             guard !Task.isCancelled, let value else { return }
             loaded = Loaded(request: request, presentation: value)
         }
+    }
+
+    private var primaryTitle: String {
+        isQuicklinkResult || isMenuPermissionResult || keyword == nil || ["snippet", "snippet-create"].contains(result.target.kind)
+            ? result.title
+            : result.title.components(separatedBy: "：").first ?? result.title
     }
 
     private var typeLabel: String {

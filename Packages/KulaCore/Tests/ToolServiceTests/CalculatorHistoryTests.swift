@@ -33,6 +33,9 @@ struct CalculatorHistoryTests {
         let records = ToolService.calculatorHistory(in: reopened)
         #expect(records.map(\.equation) == ["10 CNY = 1.00 USD", "10 CNY = 1.00 EUR", nil])
         #expect(records.last?.id == "old")
+        #expect(records.last?.createdAt == nil)
+        #expect(records.first?.createdAt != nil)
+        #expect(ToolService.calculatorHistoryRecord(id: records[0].id, in: reopened)?.equation == "10 CNY = 1.00 USD")
         #expect(ToolService.calculatorHistory(in: reopened, query: "usd").count == 1)
     }
 

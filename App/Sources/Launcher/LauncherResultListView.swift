@@ -8,6 +8,7 @@ struct LauncherResultListView: View {
     let maxHeight: CGFloat
     @State private var pointerSelection: Int?
     @State private var lastSelectionPointerLocation = NSEvent.mouseLocation
+    @State private var hoveredSplitID: String?
 
     private var visibleResults: [SearchResult] {
         model.results
@@ -72,6 +73,100 @@ struct LauncherResultListView: View {
     private var bottomPadding: CGFloat { LauncherLayout.listBottomPadding + footerHeight }
 
     var body: some View {
+        if model.usesSplitResultLayout, !visibleResults.isEmpty {
+            splitBody
+        } else {
+            singleColumnBody
+        }
+    }
+
+    private var splitBody: some View {
+        HStack(spacing: 0) {
+            ScrollViewReader { proxy in
+                LauncherScrollView(footerHeight: footerHeight, fadeEnd: 0.35, origin: "launcher-results-origin") {
+                    LazyVStack(spacing: LauncherLayout.rowSpacing) {
+                        ForEach(Array(visibleResults.enumerated()), id: \.element.id) { i, r in
+                            ResultRow(
+                                result: r,
+                                selected: i == model.selection,
+                                keyword: model.keyword(for: r),
+                                shortcutBadge: model.windowCommandShortcutLabel(for: r),
+                                terminalApplication: model.terminalApplication,
+                                applicationIconPath: model.windowApplicationPath(for: r),
+                                quicklink: model.quicklink(for: r),
+                                windowRoomIconSymbol: model.windowRoomIconSymbol(for: r),
+                                compact: true,
+                                hovered: hoveredSplitID == r.id
+                            )
+                            .launcherSearchBlur()
+                            .contentShape(Rectangle())
+                            .onHover { inside in
+                                guard !model.isActionsMenuPresented, !model.typeMenu.isPresented else {
+                                    hoveredSplitID = nil
+                                    return
+                                }
+                                if inside { hoveredSplitID = r.id }
+                                else if hoveredSplitID == r.id { hoveredSplitID = nil }
+                            }
+                            .onTapGesture {
+                                model.selection = i
+                            }
+                            .simultaneousGesture(
+                                TapGesture(count: 2).onEnded {
+                                    model.selection = i
+                                    model.submit(.executeSelection)
+                                }
+                            )
+                            .accessibilityElement(children: .combine)
+                            .accessibilityLabel(r.title)
+                            .accessibilityAddTraits(i == model.selection ? [.isSelected, .isButton] : [.isButton])
+                            .accessibilityAction {
+                                model.selection = i
+                                model.submit(.executeSelection)
+                            }
+                            .id(r.id)
+                        }
+                    }
+                    .padding(.horizontal, LauncherLayout.listHorizontalPadding)
+                    .padding(.top, LauncherLayout.listTopPadding)
+                    .padding(.bottom, bottomPadding)
+                }
+                .scrollIndicators(.hidden)
+                .onChange(of: model.query) { _, _ in
+                    proxy.scrollTo("launcher-results-origin", anchor: .top)
+                }
+                .onChange(of: model.inputText) { _, _ in
+                    proxy.scrollTo("launcher-results-origin", anchor: .top)
+                }
+                .onChange(of: model.selection) { _, s in
+                    guard model.results.indices.contains(s) else { return }
+                    if s == 0 { proxy.scrollTo("launcher-results-origin", anchor: .top) }
+                    else { proxy.scrollTo(model.results[s].id, anchor: .center) }
+                }
+            }
+            .frame(width: 272)
+            .frame(maxWidth: 272)
+
+            Rectangle().fill(ThemeColor.kBorder).frame(width: 1)
+                .padding(.top, 12)
+                .padding(.bottom, footerHeight + 12)
+
+            if let selected = model.selectedSplitResult {
+                LauncherResultDetailView(model: model, result: selected)
+                    .id(selected.id)
+                    .padding(.bottom, footerHeight)
+            }
+        }
+        .overlay(alignment: .bottom) {
+            if model.primaryLauncherAction != nil {
+                LauncherActionBar(model: model)
+            }
+        }
+        .frame(height: max(0, maxHeight))
+    }
+
+    @ViewBuilder
+    private var singleColumnBody: some View {
         let rows = self.rows
         let topPadding: CGFloat = switch rows.first {
         case .header: 0

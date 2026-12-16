@@ -46,6 +46,7 @@ extension ToolService {
     @MainActor public static func purgeIconCaches() {
         launcherIcons.removeAllObjects()
         purgeLauncherPresentationCache()
+        purgeLauncherFileDetailCache()
     }
 
     @MainActor public static func openLauncherURL(_ url: URL) -> Bool {

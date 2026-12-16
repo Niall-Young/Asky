@@ -200,7 +200,19 @@ private enum LauncherFolderRegression {
         try FileManager.default.removeItem(at: folder)
         try require(!model.enterSelectedFolder(), "deleted folder cannot be entered")
         model.reset()
-        try require(model.folderScope == nil && model.inputText.isEmpty, "panel reset clears folder state")
+        try require(model.folderScope == nil && model.inputText.isEmpty && !model.usesSplitResultLayout, "panel reset clears folder state")
+        for splitFilter in [LauncherFilter.files, .applications, .calculatorHistory, .quickLinks, .shortcuts] {
+            model.setFilter(splitFilter, query: "")
+            try require(model.usesSplitResultLayout, "\(splitFilter) must use split result layout")
+        }
+        for listFilter in [LauncherFilter.all, .windows, .windowManagement, .menuItems, .systemActions] {
+            model.setFilter(listFilter, query: "")
+            try require(!model.usesSplitResultLayout, "\(listFilter) must keep single-column layout")
+        }
+        model.setFilter(.all, query: "")
+        model.folderStack = [(root, "")]
+        try require(model.usesSplitResultLayout, "folder browsing must use split result layout")
+        model.reset()
         print("\(appearance.rawValue): Tab, literal names, nesting, Escape, Backspace, stale results, packages, exclusions passed")
     }
 }
