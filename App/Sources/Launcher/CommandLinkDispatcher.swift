@@ -181,11 +181,14 @@ struct CommandLinkDispatcher {
     private func resolveBuiltIn(_ id: String, text: String) -> Command? {
         switch id {
         case "snippet-create":
-            guard app.systemPlugins.active(.snippets) else { return nil }
-            return Command(L10n.text("新建片段", table: .snippets)) {
+            guard app.isSearchCommandEnabled(id) else { return nil }
+            return Command(L10n.text(SnippetCommand.create.entry.1)) {
                 showLauncher()
                 model.editSnippet(nil, text: text, direct: true)
             }
+        case "snippet-manage":
+            guard app.isSearchCommandEnabled(id), text.isEmpty else { return nil }
+            return Command(L10n.text(SnippetCommand.manage.entry.1)) { model.manageSnippets() }
         case "window-room-capture":
             guard app.systemPlugins.active(.windows), text.isEmpty else { return nil }
             return Command(L10n.text("捕获当前窗口为场景")) { model.executeWindowRoomCapture() }

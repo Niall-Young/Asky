@@ -990,6 +990,8 @@
 "分屏指令与快捷键" = "Commandes de disposition et raccourcis";
 
 "文本片段" = "Extraits";
+"新建文本片段" = "Créer un extrait";
+"管理文本片段" = "Gérer les extraits";
 "搜索文本片段" = "Rechercher des extraits";
 "没有匹配的文本片段" = "Aucun extrait correspondant";
 "关键词" = "Mot-clé";

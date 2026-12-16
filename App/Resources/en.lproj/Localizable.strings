@@ -990,6 +990,8 @@
 "分屏指令与快捷键" = "Tiling Commands & Shortcuts";
 
 "文本片段" = "Snippets";
+"新建文本片段" = "Create Snippet";
+"管理文本片段" = "Manage Snippets";
 "搜索文本片段" = "Search Snippets";
 "没有匹配的文本片段" = "No matching snippets";
 "关键词" = "Keyword";

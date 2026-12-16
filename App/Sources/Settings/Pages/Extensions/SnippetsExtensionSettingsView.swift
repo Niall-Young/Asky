@@ -46,13 +46,12 @@ struct SnippetsExtensionSettingsView: View {
             } content: {
                 Section {
                     Toggle(L10n.text("启用文本片段"), isOn: app.pluginBinding(.snippets))
-                    PanelShortcutRow(app: app, panel: .plugin(.snippets))
-                        .disabled(!enabled)
-                        .opacity(enabled ? 1 : 0.5)
                 }
                 if query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                    Section(NSLocalizedString("搜索指令", comment: "")) {
-                        LauncherSearchCommandRow(app: app, commandID: "snippets")
+                    Section(L10n.text("指令")) {
+                        ForEach(PanelCommand.snippetCommands) { panel in
+                            PanelShortcutRow(app: app, panel: panel, showsCommand: true)
+                        }
                     }
                     .disabled(!enabled)
                     .opacity(enabled ? 1 : 0.5)

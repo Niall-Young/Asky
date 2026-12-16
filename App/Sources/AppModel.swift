@@ -219,8 +219,8 @@ final class AppModel {
             return .extensionModule(.search, highlightID: "command-files")
         case "calculator", "conversion", "currency", "calculatorHistory":
             return .tab(.calculator, highlightID: "command-\(id)")
-        case "snippets":
-            return .extensionModule(.snippets, highlightID: "command-snippets")
+        case "snippets", "snippet-create", "snippet-manage":
+            return .extensionModule(.snippets, highlightID: "command-\(id)")
         case "windowManagement":
             return .extensionModule(.windows, highlightID: "command-windowManagement")
         case "windows":
@@ -244,7 +244,7 @@ final class AppModel {
 
     func isStandaloneSearchCommand(_ id: String) -> Bool {
         switch id {
-        case "clipboard", "files", "calculator", "conversion", "currency", "calculatorHistory", "snippets", "windowManagement", "systemActions",
+        case "clipboard", "files", "calculator", "conversion", "currency", "calculatorHistory", "snippets", "snippet-create", "snippet-manage", "windowManagement", "systemActions",
              "applications", "quickLinks", "shortcuts":
             return false
         case "windows":
@@ -351,6 +351,8 @@ final class AppModel {
             }
             if preferences.calculationHotKeys != oldValue.calculationHotKeys
                 || preferences.snippetsHotKey != oldValue.snippetsHotKey
+                || preferences.snippetCreateHotKey != oldValue.snippetCreateHotKey
+                || preferences.snippetManageHotKey != oldValue.snippetManageHotKey
                 || preferences.windowManagementHotKey != oldValue.windowManagementHotKey
                 || preferences.systemActionsHotKey != oldValue.systemActionsHotKey {
                 onPanelHotKeysSync?()
@@ -679,7 +681,7 @@ final class AppModel {
         ("bookmark", "搜索书签", "bm"),
         ("link", "搜索链接", "link"),
         ("ai", "询问 AI", "ai"),
-    ] + LauncherFilter.commands
+    ] + LauncherFilter.commands + [SnippetCommand.create.entry, SnippetCommand.manage.entry]
 
     func commandKeyword(_ id: String) -> String {
         preferences.commandKeywords[id]
@@ -693,7 +695,7 @@ final class AppModel {
 
     func isCommandAvailable(_ id: String) -> Bool {
         switch id {
-        case "snippets": systemPlugins.active(.snippets)
+        case "snippets", "snippet-create", "snippet-manage": systemPlugins.active(.snippets)
         case "windowManagement": systemPlugins.active(.windows)
         case "systemActions": systemPlugins.active(.systemActions)
         default: true

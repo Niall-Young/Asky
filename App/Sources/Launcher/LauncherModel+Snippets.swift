@@ -4,6 +4,32 @@ import Contracts
 import LocalStore
 import ToolService
 
+enum SnippetCommand: String, CaseIterable {
+    case search = "snippets"
+    case create = "snippet-create"
+    case manage = "snippet-manage"
+
+    var entry: (String, String, String) {
+        switch self {
+        case .search: (rawValue, "搜索文本片段", "sn")
+        case .create: (rawValue, "新建文本片段", "snc")
+        case .manage: (rawValue, "管理文本片段", "snm")
+        }
+    }
+
+    func matchesAlias(_ query: String) -> Bool {
+        guard query.count >= 2 else { return false }
+        let lowercased = query.lowercased()
+        if lowercased.count >= 3 && "snippets".hasPrefix(lowercased) { return true }
+        let aliases: [String] = switch self {
+        case .search: ["搜索片段", "Search Snippets"]
+        case .create: ["新建片段", "创建片段", "创建文本片段", "Create Snippet", "New Snippet", L10n.text("新建片段", table: .snippets)]
+        case .manage: ["管理片段", "Manage Snippets"]
+        }
+        return aliases.contains { $0.lowercased().hasPrefix(lowercased) }
+    }
+}
+
 enum SnippetOperation: CaseIterable {
     case copy, edit, create, delete
 
@@ -31,22 +57,12 @@ enum SnippetOperation: CaseIterable {
 struct SnippetsLauncherDomain: LauncherDomainHandler {
     func rootSearchResults(for trimmedQuery: String, pinyinQuery: [UInt8]?, in model: LauncherModel) -> [SearchResult] {
         guard model.app.systemPlugins.active(.snippets), let rules = model.app.systemPlugins.snippets, !trimmedQuery.isEmpty else { return [] }
-        var results = SnippetSearch.search(trimmedQuery, in: model.app.snippets).prefix(rules.resultLimit).map(LauncherModel.snippetSearchResult)
-        let title = L10n.text("新建片段", table: .snippets)
-        if [title, "新建文本片段", "创建片段", "Create Snippet", "New Snippet"].contains(where: { $0.lowercased().hasPrefix(trimmedQuery.lowercased()) && trimmedQuery.count >= 2 }) {
-            results.append(SearchResult(source: .keyword, target: TargetRef(kind: "snippet-create", identifier: "snippet-create"),
-                                        title: title, subtitle: "", actions: [.open], score: 800))
-        }
-        return results
+        return SnippetSearch.search(trimmedQuery, in: model.app.snippets)
+            .prefix(rules.resultLimit).map(LauncherModel.snippetSearchResult)
     }
 
     func execute(_ result: SearchResult, action: ResultAction, in model: LauncherModel) -> Bool {
-        guard model.app.systemPlugins.active(.snippets) else { return false }
-        if result.target.kind == "snippet-create" {
-            model.editSnippet(nil, text: model.snippetPasteTarget.selectedText())
-            return true
-        }
-        guard result.target.kind == "snippet" else { return false }
+        guard model.app.systemPlugins.active(.snippets), result.target.kind == "snippet" else { return false }
         if let snippet = model.app.snippets.first(where: { $0.id == result.target.identifier && $0.enabled }) {
             model.runSnippet(snippet)
         }
@@ -56,16 +72,12 @@ struct SnippetsLauncherDomain: LauncherDomainHandler {
     func primaryAction(for result: SearchResult, action: ResultAction, in model: LauncherModel) -> LauncherAction? {
         guard model.app.systemPlugins.active(.snippets) else { return nil }
         let shortcut = model.actionPreferences.shortcut(.execute).label
-        if result.target.kind == "snippet-create" {
-            return LauncherAction(title: "新建片段", icon: "plus", shortcut: shortcut, kind: .result(action), table: .snippets)
-        }
         guard result.target.kind == "snippet" else { return nil }
         return LauncherAction(title: model.snippetPasteTarget.canPaste ? "粘贴片段" : "复制片段",
                               icon: "doc.on.clipboard", shortcut: shortcut, kind: .result(action))
     }
 
     func secondaryActions(for result: SearchResult, in model: LauncherModel) -> [LauncherAction]? {
-        if result.target.kind == "snippet-create" { return [] }
         guard model.selectedSnippet != nil else { return nil }
         return SnippetOperation.allCases.map(\.action)
     }
@@ -114,6 +126,11 @@ extension AppModel {
 
 extension LauncherModel {
     func capturePasteTarget(_ target: ClipboardPasteTarget) { snippetPasteTarget = target }
+
+    func manageSnippets() {
+        onHide()
+        app.openSettings(.extensionModule(.snippets))
+    }
 
     func searchSnippets() {
         batches = []

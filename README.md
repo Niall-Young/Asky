@@ -110,7 +110,7 @@ brew install --cask niall-young/asky/asky
 | --- | --- |
 | 快速搜索 | `⌥Space`（可自定义）呼出，`Return` 执行选中项。普通搜索没有本地匹配时，默认选中「询问 AI」，按 `↓` 可选择下方的搜索指令 |
 | 剪贴板历史 | `⌃⇧C` 或输入 `cb` 后按空格（与快速搜索、窗口搜索、应用菜单搜索共用同一启动器面板原地切换）；`Return` 粘贴，`⌥Return` 粘贴并保持开启，`⌘Return` 仅复制 |
-| 文本片段（需启用插件） | 输入 `sn` 后按空格（或使用已录制的全局快捷键直达），`⌘N` 新建，`⌘E` 编辑，`⌘↵` 保存，`⌘K` 查看更多操作 |
+| 文本片段（需启用插件） | 输入「片段」查看三个指令。`sn` 后按空格搜索，`snc` 回车新建，`snm` 回车管理。片段列表中用 `⌘N` 新建、`⌘E` 编辑、`⌘↵` 保存、`⌘K` 查看更多操作 |
 | AI 对话 | `⌃⇧A` |
 | 快速操作 | 跨应用需要辅助功能权限。选中文字后按操作全局快捷键，或在启动器中搜索操作名称与别名（微信等在打开启动器时会清除选区的应用请直接用全局快捷键）。Asky 仅在执行时读取选区，预览气泡会保留原应用输入框焦点；若应用无法直接提供或写回选区，会暂存剪贴板并借助复制/粘贴完成读取与核对置入，随后恢复剪贴板。macOS 26 及以上可用已安装的 Apple 翻译语言包在本机翻译，其余 AI 操作将选区和提示词发送给指定模型 |
 | 编辑快速操作 | 在「设置 › 智能 › 快速操作」中添加或编辑操作，启动器会打开编辑器。按 `⌘↵` 保存，按 `Esc` 取消 |
@@ -133,7 +133,7 @@ brew install --cask niall-young/asky/asky
 | 启动器操作 | 只有一个附加操作时，直接点击右下角的按钮。有多个时，点击「更多」或按 `⌘K` |
 | 设置 | `⌘,`（窗口获焦时） |
 
-> 有专属设置页的功能模块（剪贴板 `cb`、文本片段 `sn`、窗口管理 `wm` / `sw`、系统动作 `sa`、文件搜索 `file`、应用 `app`、快速链接 `ql`、快捷指令 `sc`）均在各自设置页就近修改触发指令与全局快捷键；其余通用搜索指令和网页指令分别在「设置 › 启动器」下的「搜索指令」和「内置指令」中修改，「终端」中修改终端前缀。在「文本片段」列表中可直接修改每个片段的展开关键词和快捷键。
+> 有专属设置页的功能模块（剪贴板 `cb`、文本片段 `sn` / `snc` / `snm`、窗口管理 `wm` / `sw`、系统动作 `sa`、文件搜索 `file`、应用 `app`、快速链接 `ql`、快捷指令 `sc`）均在各自设置页就近修改触发指令与全局快捷键；其余通用搜索指令和网页指令分别在「设置 › 启动器」下的「搜索指令」和「内置指令」中修改，「终端」中修改终端前缀。在「文本片段」列表中可直接修改每个片段的展开关键词和快捷键。
 
 更多示例见[使用指南](https://asky.work/docs)。配置模型后，也可以按 `⌃⇧A` 直接问 Asky「怎么把浏览器和笔记窗口一起保存为场景？」
 
@@ -185,7 +185,7 @@ xcodebuild -project Asky.xcodeproj -scheme Asky -configuration Debug \
 ./scripts/check.sh
 ```
 
-构建 Debug 版后，运行 `python3 App/Tests/run-launcher-window-regression.py --command-artwork` 可离屏检查命令图标在浅色和深色模式下的 1×、2× 显示效果。将 `--command-artwork` 换成 `--forms` 可离屏检查文本片段和快速操作编辑器。
+构建 Debug 版后，运行 `python3 App/Tests/run-launcher-window-regression.py --command-artwork` 可离屏检查命令图标在浅色和深色模式下的 1×、2× 显示效果。将 `--command-artwork` 换成 `--forms` 可离屏检查文本片段和快速操作编辑器，换成 `--snippets --commands-only` 可离屏检查文本片段指令。
 
 | 目录 | 职责 |
 | --- | --- |
@@ -291,7 +291,7 @@ In **Settings › Advanced › Backup**, choose from 12 categories to export a s
 | --- | --- |
 | Quick Search | Press `⌥Space` (customizable) to open and `Return` to run the selected action. When a general search finds no local matches, Asky selects Ask AI first. Press `↓` to choose a search command below it. |
 | Clipboard History | `⌃⇧C` or type `cb` then Space (switches in-place within the same launcher panel as Quick Search, Window Search, and Menu Search); `Return` paste, `⌥Return` paste & stay open, `⌘Return` copy |
-| Snippets (plugin enabled) | Type `sn` then Space (or press its configured global shortcut). Use `⌘N` to create, `⌘E` to edit, `⌘↵` to save and `⌘K` for more actions |
+| Snippets (plugin enabled) | Type `snippet` to see all three commands. Use `sn` then Space to search, `snc` then Return to create, or `snm` then Return to manage snippets. In the list, use `⌘N` to create, `⌘E` to edit, `⌘↵` to save and `⌘K` for more actions |
 | AI Conversation | `⌃⇧A` |
 | Quick Actions | Cross-app use requires Accessibility access. Select text and press the action’s global shortcut, or search by action name or alias in the launcher (use a global shortcut directly in apps like WeChat that clear selection when the launcher opens). Asky reads text only when the action runs, and the preview bubble keeps the original editor focused. When direct Accessibility read or writeback is unavailable, Asky snapshots the clipboard, reads or verifies and pastes the replacement via Copy/Paste, and restores the clipboard. On macOS 26 or later, installed Apple Translate languages support on-device translation; AI actions send the selection and prompt to the chosen model. |
 | Edit a Quick Action | Add or edit an action in Settings › Intelligence › Quick Actions to open the launcher editor. Press `⌘↵` to save or `Esc` to cancel. |
@@ -314,7 +314,7 @@ In **Settings › Advanced › Backup**, choose from 12 categories to export a s
 | Launcher Actions | A single additional action appears as a button at the bottom right. For multiple actions, click More or press `⌘K`. |
 | Settings | `⌘,` (when focused) |
 
-> Feature modules with their own settings page (Clipboard `cb`, Snippets `sn`, Window Management `wm` / `sw`, System Actions `sa`, File Search `file`, Apps `app`, Quicklinks `ql`, and Shortcuts `sc`) configure their trigger keywords and global shortcuts directly on each module’s page. Edit remaining standalone search commands in Settings › Launcher › Search Commands, web commands in Built-in Commands, and the terminal prefix in Terminal. In Snippets, edit each snippet’s expansion keyword and keyboard shortcut directly in the list.
+> Feature modules with their own settings page (Clipboard `cb`, Snippets `sn` / `snc` / `snm`, Window Management `wm` / `sw`, System Actions `sa`, File Search `file`, Apps `app`, Quicklinks `ql`, and Shortcuts `sc`) configure their trigger keywords and global shortcuts directly on each module’s page. Edit remaining standalone search commands in Settings › Launcher › Search Commands, web commands in Built-in Commands, and the terminal prefix in Terminal. In Snippets, edit each snippet’s expansion keyword and keyboard shortcut directly in the list.
 
 See the [user guide (Chinese)](https://asky.work/docs) for examples. After configuring a model, press `⌃⇧A` and ask Asky “How do I save my browser and notes windows together as a window layout?”
 
@@ -366,7 +366,7 @@ Run repository rule checks and unit tests (pass `--app` to also build the Debug 
 ./scripts/check.sh
 ```
 
-After a Debug build, run `python3 App/Tests/run-launcher-window-regression.py --command-artwork` to check command icons offscreen at 1× and 2× in light and dark modes. Replace `--command-artwork` with `--forms` to check the Snippet and Quick Action editors offscreen.
+After a Debug build, run `python3 App/Tests/run-launcher-window-regression.py --command-artwork` to check command icons offscreen at 1× and 2× in light and dark modes. Replace `--command-artwork` with `--forms` to check the Snippet and Quick Action editors or `--snippets --commands-only` to test snippet commands offscreen.
 
 | Directory | Responsibility |
 | --- | --- |

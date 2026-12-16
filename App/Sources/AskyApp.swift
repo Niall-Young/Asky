@@ -772,7 +772,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     private func openPanel(_ panel: PanelCommand) {
         guard model.isCommandAvailable(panel.id), launcherModel.activeForm == nil else { return }
-        launcher.togglePluginFilter(panel.filter)
+        switch panel {
+        case .snippetCreate:
+            let target = launcher.isVisible ? launcherModel.snippetPasteTarget : ClipboardPasteTarget.capture()
+            launcherModel.editSnippet(nil, text: target.selectedText(), direct: true)
+            launcher.showSearch(query: "")
+        case .snippetManage:
+            launcherModel.manageSnippets()
+        default:
+            launcher.togglePluginFilter(panel.filter)
+        }
     }
 
     private func syncPanelHotKeys() {

@@ -301,7 +301,8 @@ struct LauncherResultListView: View {
         if result.target.kind == "window-command" {
             return L10n.text("窗口分屏")
         }
-        if result.target.kind == "snippet" {
+        if result.target.kind == "snippet" ||
+            (result.target.kind == "search-command" && SnippetCommand(rawValue: result.target.identifier) != nil) {
             return L10n.text("文本片段")
         }
         if result.target.kind == "system-action" {

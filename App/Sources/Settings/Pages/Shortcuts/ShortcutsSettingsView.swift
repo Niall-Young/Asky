@@ -221,7 +221,7 @@ struct PanelShortcutRow: View {
                             coordinator.clearPanelHotKey(panel)
                         }
                     ])
-                    .accessibilityLabel(L10n.text("更多操作") + " " + L10n.text(panel.filter.title))
+                    .accessibilityLabel(L10n.text("更多操作") + " " + panel.localizedTitle)
                     .help(L10n.text("更多操作"))
                 } else {
                     SettingsButton(L10n.text("清除"), minimumWidth: SettingsShortcutRow.actionWidth) {

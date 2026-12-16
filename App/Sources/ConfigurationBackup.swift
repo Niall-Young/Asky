@@ -263,7 +263,7 @@ enum BackupSection: String, Codable, CaseIterable, Identifiable, Sendable {
              "windowWrapsDisplays", "windowKeepsProportions", "windowCommandHotKeys", "disabledWindowCommands",
              "windowCommandAliases", "windowRooms", "windowManagementHotKey"]
         case .quicklinks: ["quicklinks"]
-        case .snippets: ["snippetHotKeys", "snippetAutoExpandEnabled", "snippetsHotKey"]
+        case .snippets: ["snippetHotKeys", "snippetAutoExpandEnabled", "snippetsHotKey", "snippetCreateHotKey", "snippetManageHotKey"]
         case .clipboard: []
         case .search: ["folderBackspaceBehavior", "showFilesInRootSearch"]
         case .calculator: ["defaultCurrencyCode", "defaultTimeZoneIdentifier", "useNumberGroupingSeparator", "calculationHotKeys"]
@@ -619,6 +619,12 @@ enum ConfigurationBackupCodec {
         }
         if let menuSearchHotKey = preferences.menuSearchHotKey {
             try validateShortString(menuSearchHotKey.label, field: "preferences.menuSearchHotKey.label", allowEmpty: false)
+        }
+        if let shortcut = preferences.snippetCreateHotKey {
+            try validateShortString(shortcut.label, field: "preferences.snippetCreateHotKey.label", allowEmpty: false)
+        }
+        if let shortcut = preferences.snippetManageHotKey {
+            try validateShortString(shortcut.label, field: "preferences.snippetManageHotKey.label", allowEmpty: false)
         }
         if let snippetsHotKey = preferences.snippetsHotKey {
             try validateShortString(snippetsHotKey.label, field: "preferences.snippetsHotKey.label", allowEmpty: false)

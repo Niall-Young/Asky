@@ -69,7 +69,7 @@ enum LauncherFilter: String, CaseIterable, Identifiable {
         ("windows", "搜索窗口", "sw"),
         ("windowManagement", "窗口分屏与场景", "wm"),
         ("menuItems", "搜索应用菜单", "menu"),
-        ("snippets", "搜索文本片段", "sn"),
+        SnippetCommand.search.entry,
         ("systemActions", "系统动作", "sa"),
         ("calculator", "计算", "math"),
         ("conversion", "单位换算", "unit"),

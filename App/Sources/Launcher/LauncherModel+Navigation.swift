@@ -237,6 +237,9 @@ extension LauncherModel {
         if result.target.kind == "application-menu-item" || result.target.kind == "application-menu-permission" {
             return nil
         }
+        if result.target.kind == "search-command", SnippetCommand(rawValue: result.target.identifier) != nil {
+            return app.commandKeyword(result.target.identifier)
+        }
         if result.target.kind == "snippet" {
             let keyword = app.snippets.first(where: { $0.id == result.target.identifier })?.normalizedKeyword ?? ""
             return keyword.isEmpty ? nil : keyword
@@ -282,7 +285,8 @@ extension LauncherModel {
                 continue
             }
             let exact = app.commandKeyword(command.id).caseInsensitiveCompare(trimmed) == .orderedSame
-            let isCategory = LauncherFilter(commandID: command.id) != nil
+            let snippetCommand = SnippetCommand(rawValue: command.id)
+            let isCategory = snippetCommand != nil || LauncherFilter(commandID: command.id) != nil
                 || ["clipboard", "colorPicker", "windowPreviousDisplay", "windowNextDisplay"].contains(command.id)
             var exactTitle = false
             var categoryName = false
@@ -293,7 +297,8 @@ extension LauncherModel {
                     exactTitle = true
                     categoryName = true
                 } else if command.rawTitle.localizedStandardContains(trimmed)
-                    || command.localizedTitle.localizedStandardContains(trimmed) {
+                    || command.localizedTitle.localizedStandardContains(trimmed)
+                    || snippetCommand?.matchesAlias(trimmed) == true {
                     categoryName = true
                 } else if let pinyinQuery {
                     if let rawPinyin = command.rawPinyin,
@@ -320,6 +325,14 @@ extension LauncherModel {
     func executeSearchCommand(_ r: SearchResult) {
         guard AppModel.searchCommands.contains(where: { $0.0 == r.target.identifier }),
               app.isSearchCommandEnabled(r.target.identifier) else { return }
+        if r.target.identifier == SnippetCommand.create.rawValue {
+            editSnippet(nil, text: snippetPasteTarget.selectedText())
+            return
+        }
+        if r.target.identifier == SnippetCommand.manage.rawValue {
+            manageSnippets()
+            return
+        }
         if r.target.identifier == "clipboard" {
             enterClipboardScope(query: "")
             return

@@ -72,6 +72,8 @@ struct SettingsPreferences: Codable, Equatable, Sendable {
     var menuSearchHotKey: LauncherActionShortcut? = nil
     /// Optional global hotkeys for opening the three system plugin panels directly (default to unset).
     var snippetsHotKey: LauncherActionShortcut? = nil
+    var snippetCreateHotKey: LauncherActionShortcut?
+    var snippetManageHotKey: LauncherActionShortcut?
     var windowManagementHotKey: LauncherActionShortcut? = nil
     var systemActionsHotKey: LauncherActionShortcut? = nil
     static let key = "app.preferences.v1"
@@ -237,19 +239,24 @@ struct SettingsPreferences: Codable, Equatable, Sendable {
         disabledSystemActions = try c.decodeIfPresent(Set<String>.self, forKey: .disabledSystemActions) ?? []
         systemActionAliases = try c.decodeIfPresent([String: String].self, forKey: .systemActionAliases) ?? [:]
         menuSearchHotKey = try c.decodeIfPresent(LauncherActionShortcut.self, forKey: .menuSearchHotKey) ?? d.menuSearchHotKey
+        snippetCreateHotKey = try c.decodeIfPresent(LauncherActionShortcut.self, forKey: .snippetCreateHotKey)
+        snippetManageHotKey = try c.decodeIfPresent(LauncherActionShortcut.self, forKey: .snippetManageHotKey)
         snippetsHotKey = try c.decodeIfPresent(LauncherActionShortcut.self, forKey: .snippetsHotKey) ?? d.snippetsHotKey
         windowManagementHotKey = try c.decodeIfPresent(LauncherActionShortcut.self, forKey: .windowManagementHotKey) ?? d.windowManagementHotKey
         systemActionsHotKey = try c.decodeIfPresent(LauncherActionShortcut.self, forKey: .systemActionsHotKey) ?? d.systemActionsHotKey
         // Older installations could already use the new triggers for custom commands or aliases.
+        var defaultsToCheck = [SnippetCommand.create.entry, SnippetCommand.manage.entry]
         if !c.contains(.calculationHotKeys) {
+            defaultsToCheck += LauncherFilter.commands.filter { ["calculator", "conversion", "currency"].contains($0.0) }
+        }
+        if defaultsToCheck.contains(where: { commandKeywords[$0.0] == nil }) {
             var taken = Set(commandKeywords.values.map { $0.lowercased() })
             taken.formUnion(aliases.map { $0.alias.lowercased() })
             taken.formUnion(quicklinks.compactMap(\.normalizedKeyword))
             taken.formUnion(quickActions.actions.map { $0.alias.lowercased() })
             taken.formUnion(windowCommandAliases.values.map { $0.lowercased() })
             taken.formUnion(systemActionAliases.values.map { $0.lowercased() })
-            for (id, _, trigger) in LauncherFilter.commands
-                where ["calculator", "conversion", "currency"].contains(id) && commandKeywords[id] == nil && taken.contains(trigger) {
+            for (id, _, trigger) in defaultsToCheck where commandKeywords[id] == nil && taken.contains(trigger) {
                 var alternative = id
                 var suffix = 2
                 while taken.contains(alternative) {

@@ -990,6 +990,8 @@
 "分屏指令与快捷键" = "Comandos de divisão e atalhos";
 
 "文本片段" = "Snippets";
+"新建文本片段" = "Criar snippet";
+"管理文本片段" = "Gerenciar snippets";
 "搜索文本片段" = "Pesquisar snippets";
 "没有匹配的文本片段" = "Nenhum snippet correspondente";
 "关键词" = "Palavra-chave";

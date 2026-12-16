@@ -87,9 +87,19 @@ enum ShortcutBindingID: Hashable, Sendable {
 enum PanelCommand: Hashable, Identifiable, CaseIterable, Sendable {
     case calculator, conversion, currency, calculatorHistory
     case plugin(SystemPlugin)
+    case snippetCreate, snippetManage
 
     static let calculations: [Self] = [.calculator, .conversion, .currency, .calculatorHistory]
-    static let allCases = calculations + SystemPlugin.allCases.map(Self.plugin)
+    static let snippetCommands: [Self] = [.plugin(.snippets), .snippetCreate, .snippetManage]
+    static let allCases = calculations + SystemPlugin.allCases.map(Self.plugin) + [.snippetCreate, .snippetManage]
+
+    var systemPlugin: SystemPlugin? {
+        switch self {
+        case .plugin(let plugin): plugin
+        case .snippetCreate, .snippetManage: .snippets
+        default: nil
+        }
+    }
 
     var filter: LauncherFilter {
         switch self {
@@ -97,13 +107,19 @@ enum PanelCommand: Hashable, Identifiable, CaseIterable, Sendable {
         case .conversion: .conversion
         case .currency: .currency
         case .calculatorHistory: .calculatorHistory
-        case .plugin(.snippets): .snippets
+        case .plugin(.snippets), .snippetCreate, .snippetManage: .snippets
         case .plugin(.windows): .windowManagement
         case .plugin(.systemActions): .systemActions
         }
     }
 
-    var id: String { filter.rawValue }
+    var id: String {
+        switch self {
+        case .snippetCreate: SnippetCommand.create.rawValue
+        case .snippetManage: SnippetCommand.manage.rawValue
+        default: filter.rawValue
+        }
+    }
 
     var highlightID: String {
         if case .plugin(let plugin) = self { return "hotkey-plugin-\(plugin.rawValue)" }
@@ -113,6 +129,8 @@ enum PanelCommand: Hashable, Identifiable, CaseIterable, Sendable {
     var localizedTitle: String {
         switch self {
         case .plugin(.snippets): L10n.text("打开文本片段")
+        case .snippetCreate: L10n.text(SnippetCommand.create.entry.1)
+        case .snippetManage: L10n.text(SnippetCommand.manage.entry.1)
         case .plugin(.windows): L10n.text("打开窗口分屏与场景")
         case .plugin(.systemActions): L10n.text("打开系统动作")
         case .calculator: L10n.text("打开计算")
@@ -125,6 +143,8 @@ enum PanelCommand: Hashable, Identifiable, CaseIterable, Sendable {
     func hotKey(in preferences: SettingsPreferences) -> LauncherActionShortcut? {
         switch self {
         case .plugin(.snippets): preferences.snippetsHotKey
+        case .snippetManage: preferences.snippetManageHotKey
+        case .snippetCreate: preferences.snippetCreateHotKey
         case .plugin(.windows): preferences.windowManagementHotKey
         case .plugin(.systemActions): preferences.systemActionsHotKey
         default: preferences.calculationHotKeys[id]
@@ -134,6 +154,8 @@ enum PanelCommand: Hashable, Identifiable, CaseIterable, Sendable {
     func writeHotKey(_ shortcut: LauncherActionShortcut?, into preferences: inout SettingsPreferences) {
         switch self {
         case .plugin(.snippets): preferences.snippetsHotKey = shortcut
+        case .snippetManage: preferences.snippetManageHotKey = shortcut
+        case .snippetCreate: preferences.snippetCreateHotKey = shortcut
         case .plugin(.windows): preferences.windowManagementHotKey = shortcut
         case .plugin(.systemActions): preferences.systemActionsHotKey = shortcut
         default: preferences.calculationHotKeys[id] = shortcut
@@ -233,8 +255,9 @@ struct ShortcutCoordinator {
     private var activePreferences: SettingsPreferences {
         var result = app.preferences
         result.windowManagementEnabled = app.systemPlugins.active(.windows)
-        for plugin in SystemPlugin.allCases where !app.systemPlugins.active(plugin) {
-            PanelCommand.plugin(plugin).writeHotKey(nil, into: &result)
+        for panel in PanelCommand.allCases {
+            guard let plugin = panel.systemPlugin, !app.systemPlugins.active(plugin) else { continue }
+            panel.writeHotKey(nil, into: &result)
         }
         return result
     }
@@ -383,8 +406,7 @@ struct ShortcutCoordinator {
             return .rejected(NSLocalizedString("组合键已被占用，请换一个", comment: ""))
         }
         updated.windowManagementEnabled = app.preferences.windowManagementEnabled
-        for plugin in SystemPlugin.allCases {
-            let panel = PanelCommand.plugin(plugin)
+        for panel in PanelCommand.allCases where panel.systemPlugin != nil {
             panel.writeHotKey(panel.hotKey(in: app.preferences), into: &updated)
         }
         app.preferences = updated

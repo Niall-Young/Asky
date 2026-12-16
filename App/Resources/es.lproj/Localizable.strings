@@ -990,6 +990,8 @@
 "分屏指令与快捷键" = "Comandos de mosaico y atajos";
 
 "文本片段" = "Fragmentos";
+"新建文本片段" = "Crear fragmento";
+"管理文本片段" = "Gestionar fragmentos";
 "搜索文本片段" = "Buscar fragmentos";
 "没有匹配的文本片段" = "No hay fragmentos coincidentes";
 "关键词" = "Palabra clave";

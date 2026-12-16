@@ -864,7 +864,7 @@ struct CommandsAndAliasesExtensionDescriptor: SettingsExtensionDescriptor {
             return ("\(featureCrumb) › \(SettingsTab.search.title)", SettingsTab.search.iconAsset)
         case "calculator", "conversion", "currency", "calculatorHistory":
             return ("\(featureCrumb) › \(SettingsTab.calculator.title)", SettingsTab.calculator.iconAsset)
-        case "snippets":
+        case "snippets", "snippet-create", "snippet-manage":
             return ("\(featureCrumb) › \(SettingsTab.snippets.title)", SettingsTab.snippets.iconAsset)
         case "windowManagement":
             return ("\(featureCrumb) › \(SettingsTab.windows.title)", SettingsTab.windows.iconAsset)
@@ -892,12 +892,18 @@ struct CommandsAndAliasesExtensionDescriptor: SettingsExtensionDescriptor {
         for item in app.availableSearchCommands {
             let keyword = app.commandKeyword(item.0)
             let presentation = searchCommandPresentation(item.0, app: app)
+            var keywords = [item.0, item.1, item.2, keyword]
+            if item.0 == "calculatorHistory" { keywords += LauncherModel.legacyHistoryTitles }
+            if let panel = PanelCommand.snippetCommands.first(where: { $0.id == item.0 }) {
+                keywords += [panel.localizedTitle, "快捷键", "hotkey", "shortcut"]
+                if let shortcut = panel.hotKey(in: app.preferences) { keywords.append(shortcut.label) }
+            }
             items.append(SettingsSearchItem(
                 id: "cmd-search-\(item.0)",
                 title: L10n.text(item.1),
                 breadcrumb: presentation.breadcrumb,
                 iconAsset: presentation.iconAsset,
-                keywords: [item.0, item.1, item.2, keyword] + (item.0 == "calculatorHistory" ? LauncherModel.legacyHistoryTitles : []),
+                keywords: keywords,
                 destination: app.searchCommandDestination(item.0)
             ))
         }

@@ -11,7 +11,7 @@ enum LauncherCommandArtworkRegression {
         NSApplication.shared.setActivationPolicy(.prohibited)
         var kinds = AppModel.searchCommands.map { Kind.searchCommand($0.0) }
         kinds += QuickAction.Preset.allCases.map { Kind.quickAction($0) }
-        kinds += [.quickAction(nil), .snippetCreate, .plugin, .quit, .timeZone, .windowRoom(), .windowRoomCapture]
+        kinds += [.quickAction(nil), .plugin, .quit, .timeZone, .windowRoom(), .windowRoomCapture]
         kinds += SystemActionCatalog.all.map(Kind.systemAction)
         kinds += WindowTilingCatalog.all.map(Kind.windowTiling)
 
@@ -20,7 +20,8 @@ enum LauncherCommandArtworkRegression {
             guard let name = kind.assetName, let image = NSImage(named: name) else {
                 fatalError("Missing launcher artwork for \(kind.assetName ?? kind.symbol)")
             }
-            precondition(!image.isTemplate && image.size == NSSize(width: 20, height: 20), name)
+            let size: CGFloat = name == "PluginSnippets" ? 512 : 20
+            precondition(!image.isTemplate && image.size == NSSize(width: size, height: size), name)
             precondition(MingCute.hasSymbol(kind.symbol), "Missing fallback for \(name)")
             names.insert(name)
         }
@@ -29,6 +30,9 @@ enum LauncherCommandArtworkRegression {
         precondition(Kind.searchCommand("windowPreviousDisplay").assetName == "Launcher-previous-display")
         precondition(Kind.searchCommand("windowNextDisplay").assetName == "Launcher-next-display")
         precondition(Kind.searchCommand("clipboard").assetName == "Launcher-clipboard")
+        precondition(Kind.searchCommand("snippets").assetName == "Launcher-snippets")
+        precondition(Kind.searchCommand("snippet-create").assetName == "Launcher-snippet-create")
+        precondition(Kind.searchCommand("snippet-manage").assetName == "PluginSnippets")
         for panel in PanelCommand.calculations {
             precondition(Kind.searchCommand(panel.id).assetName == "Launcher-\(panel.id)")
         }

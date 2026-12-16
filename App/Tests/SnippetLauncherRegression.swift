@@ -6,8 +6,10 @@ import ToolService
 
 @main @MainActor
 private enum SnippetLauncherRegression {
+    static let commandsOnly = CommandLine.arguments.contains("--commands-only")
+
     static func main() {
-        NSApplication.shared.setActivationPolicy(.accessory)
+        NSApplication.shared.setActivationPolicy(commandsOnly ? .prohibited : .accessory)
         Task { @MainActor in
             do {
                 try await check()
@@ -32,6 +34,81 @@ private enum SnippetLauncherRegression {
         func dismiss(_ alert: NSAlert) {}
     }
 
+    // No visible windows, real shortcut registration, selection capture or pasteboard writes.
+    private static func checkCommands(_ app: AppModel, _ model: LauncherModel) async throws {
+        let ids = ["snippets", "snippet-create", "snippet-manage"]
+        precondition(PanelCommand.snippetCommands.map(\.id) == ids)
+        func commands(_ query: String) -> [SearchResult] {
+            model.matchSearchCommands(for: query, pinyinQuery: nil).filter { ids.contains($0.target.identifier) }
+        }
+        for query in ["片段", "snippet", "Snippet"] {
+            precondition(commands(query).map { $0.target.identifier } == ids)
+        }
+        precondition(commands("新建片段").first?.target.identifier == "snippet-create")
+        let defaults = model.defaultBuiltInSearchCommands().filter { ids.contains($0.target.identifier) }
+        precondition(defaults.map { $0.target.identifier } == ids)
+        for (id, keyword) in zip(ids, ["sn", "snc", "snm"]) {
+            let row = commands(keyword).first!
+            precondition(row.target.identifier == id && model.keyword(for: row) == keyword)
+            precondition(model.commandLink(for: row)?.id == id)
+            app.editCommand(id)
+            precondition(app.settingsRouter.selectedTab == .snippets && app.settingsRouter.highlightTargetID == "command-\(id)")
+        }
+
+        model.execute(defaults[0], action: .open)
+        precondition(model.filter == .snippets)
+        model.setFilter(.all, query: "新建片段")
+        try await Task.sleep(for: .milliseconds(300))
+        precondition(model.results.filter { $0.target.identifier == "snippet-create" }.count == 1)
+        model.submit(.executeSelection)
+        precondition(model.snippetForm?.draft.content == "")
+        model.closeForm()
+        var opened = false
+        app.onOpenSettings = { opened = true }
+        app.settingsRouter.selectTab(.general)
+        model.execute(defaults[2], action: .open)
+        precondition(opened && app.settingsRouter.selectedTab == .snippets)
+
+        let dispatcher = CommandLinkDispatcher(app: app, model: model, launcher: LauncherController(model: model),
+                                               performWindowCommand: { _ in preconditionFailure() })
+        for id in ids {
+            let command = await dispatcher.resolve(.init(.command, id))
+            precondition(command != nil)
+            app.preferences.disabledSearchCommands.insert(id)
+            precondition(!commands("snippet").contains { $0.target.identifier == id })
+            let disabled = await dispatcher.resolve(.init(.command, id))
+            precondition(disabled == nil)
+            app.preferences.disabledSearchCommands.remove(id)
+        }
+        let coordinator = app.commandCoordinator
+        _ = try coordinator.saveLauncherKeyword("scnew", for: "snippet-create").get()
+        precondition(commands("scnew").first?.target.identifier == "snippet-create" && commands("snc").isEmpty)
+        precondition(coordinator.launcherKeywordProblem("scnew", excludingCommandID: "snippet-manage") != nil)
+        _ = try coordinator.resetLauncherKeyword(for: "snippet-create").get()
+        app.onPanelHotKeyChange = { _, _, _ in true }
+        let modifiers = UInt32(controlKey | optionKey | shiftKey)
+        for (index, panel) in PanelCommand.snippetCommands.enumerated() {
+            precondition(app.shortcutCoordinator.applyPanelHotKey(panel, code: UInt32(index), modifiers: modifiers, label: "Key \(index)") == .accepted)
+        }
+        var legacy = SettingsPreferences()
+        legacy.commandKeywords["files"] = "snc"
+        let migrated = try JSONDecoder().decode(SettingsPreferences.self, from: JSONEncoder().encode(legacy))
+        precondition(migrated.commandKeywords["files"] == "snc" && migrated.commandKeywords["snippet-create"] == "snippet-create")
+        let saved = try JSONDecoder().decode(SettingsPreferences.self, from: JSONEncoder().encode(app.preferences))
+        precondition(PanelCommand.snippetCommands.map { $0.hotKey(in: saved)?.code } == [0, 1, 2])
+        precondition(app.shortcutCoordinator.conflictMessage(for: .panel(.snippetManage), code: 1, modifiers: modifiers) != nil)
+        await app.tools.plugins.setEnabled(SystemPlugin.snippets.id, false)
+        for _ in 0..<40 where app.systemPlugins.active(.snippets) { try await Task.sleep(for: .milliseconds(25)) }
+        precondition(commands("snippet").isEmpty && ids.allSatisfy { !app.isCommandAvailable($0) })
+        precondition(app.shortcutCoordinator.conflictMessage(for: .panel(.snippetManage), code: 1, modifiers: modifiers) == nil)
+        model.execute(defaults[1], action: .open)
+        precondition(model.snippetForm == nil)
+        await app.tools.plugins.setEnabled(SystemPlugin.snippets.id, true)
+        for _ in 0..<40 where !app.systemPlugins.active(.snippets) { try await Task.sleep(for: .milliseconds(25)) }
+        precondition(commands("snippet").map { $0.target.identifier } == ids)
+        precondition(app.preferences.snippetCreateHotKey?.code == 1)
+    }
+
     static func check() async throws {
         let monitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .leftMouseDown, .rightMouseDown]) { _ in nil }
         defer { if let monitor { NSEvent.removeMonitor(monitor) } }
@@ -51,6 +128,10 @@ private enum SnippetLauncherRegression {
         store.setCodableSetting("plugins.installed", [plugin])
         let app = try AppModel(root: root)
         let model = LauncherModel(app: app, searchProviders: [])
+        if commandsOnly {
+            try await checkCommands(app, model)
+            return
+        }
         let now = Date()
         for (index, kind) in [ClipboardKind.text, .image, .text].enumerated() {
             _ = try app.clipboardStore.insert(ClipboardItem(kind: kind, text: "fixture-\(index)", byteSize: 9,
@@ -241,7 +322,7 @@ private enum SnippetLauncherRegression {
         precondition(model.results.count == 4)
         model.setFilter(.all, query: "新建片段")
         try await Task.sleep(for: .milliseconds(300))
-        guard let index = model.results.firstIndex(where: { $0.target.kind == "snippet-create" }) else {
+        guard let index = model.results.firstIndex(where: { $0.target.kind == "search-command" && $0.target.identifier == "snippet-create" }) else {
             preconditionFailure("Missing Create Snippet command")
         }
         model.capturePasteTarget(target)
