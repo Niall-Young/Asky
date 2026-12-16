@@ -186,6 +186,8 @@ struct LauncherView: View {
             }
             .padding(.horizontal, GlassWindowLayout.contentInset)
             .frame(height: inputHeight)
+            .contentShape(Rectangle())
+            .zIndex(1)
 
             if presentation.isPresented {
                 sessionContent(sessionID: presentation.sessionID)
@@ -230,18 +232,16 @@ struct LauncherView: View {
     private func sessionContent(sessionID: UUID) -> some View {
         VStack(spacing: 0) {
             if let t = model.terminal {
-                inputDivider
                 TerminalOutputView(session: t, stop: model.stopTerminal)
             } else if model.filter == .snippets {
-                inputDivider
                 SnippetBrowser(model: model)
             } else if let title = model.emptySearchTitle {
-                inputDivider
                 SearchEmptyState(title: title)
             } else if presentation.hasExpanded || !model.results.isEmpty {
-                inputDivider
-                LauncherResultListView(model: model, maxHeight: maxShellHeight
-                           - inputHeight - LauncherLayout.dividerHeight - presentation.statusHeight)
+                // Let results scroll behind the field, keeping its entire band out of row hit testing.
+                LauncherResultListView(model: model, maxHeight: maxShellHeight - presentation.statusHeight)
+                    .padding(.top, -inputHeight)
+                    .contentShape(Rectangle())
             }
             if let s = model.status {
                 Text(s).font(.system(size: 14)).foregroundStyle(ThemeColor.kTextSubtle)
@@ -311,11 +311,5 @@ struct LauncherView: View {
         } else {
             LauncherFunctionIcon(kind: .link)
         }
-    }
-
-    private var inputDivider: some View {
-        Rectangle().fill(ThemeColor.kBorder)
-            .frame(height: LauncherLayout.dividerHeight)
-            .padding(.horizontal, GlassWindowLayout.contentInset)
     }
 }

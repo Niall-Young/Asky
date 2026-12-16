@@ -41,8 +41,9 @@ enum LauncherWindowRegression {
         }
         let secondaryActionsOnly = CommandLine.arguments.contains("--secondary-actions")
         let unifiedClipboardOnly = CommandLine.arguments.contains("--unified-clipboard")
+        let searchEdgeOnly = CommandLine.arguments.contains("--search-edge")
         let offscreenRouting = CommandLine.arguments.contains("--ai-routing") && CommandLine.arguments.contains("--offscreen")
-        application.setActivationPolicy((secondaryActionsOnly || unifiedClipboardOnly || offscreenRouting) ? .prohibited : .accessory)
+        application.setActivationPolicy((secondaryActionsOnly || unifiedClipboardOnly || searchEdgeOnly || offscreenRouting) ? .prohibited : .accessory)
         Task { @MainActor in
             do {
                 let appearances: [NSAppearance.Name] = CommandLine.arguments.contains("--dark-only")
@@ -51,6 +52,8 @@ enum LauncherWindowRegression {
                     application.appearance = NSAppearance(named: appearance)
                     if secondaryActionsOnly {
                         try checkSecondaryActions()
+                    } else if searchEdgeOnly {
+                        try await checkSearchEdge(appearance)
                     } else if unifiedClipboardOnly {
                         try await checkUnifiedClipboard()
                     } else if CommandLine.arguments.contains("--app-opening") {
@@ -1769,13 +1772,72 @@ enum LauncherWindowRegression {
         return view.subviews.lazy.compactMap { scrollView(in: $0) }.first
     }
 
+    private static func checkSearchEdge(_ appearance: NSAppearance.Name) async throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: "Asky-edge-\(UUID())")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let app = try AppModel(root: root)
+        let model = LauncherModel(app: app, searchProviders: [], chromeBookmarkAccessAllowed: false)
+        model.query = "orca"
+        model.results = (0..<24).map { index in
+            let title = "orca-\(index)-project.png"
+            return SearchResult(source: .file, target: TargetRef(kind: "file", identifier: root.appending(path: title).path),
+                                title: title, actions: [.open], score: 1)
+        }
+        let presentation = LauncherPresentationState()
+        presentation.isPresented = true
+        presentation.hasExpanded = true
+        let panel = LauncherPanel()
+        panel.setContentSize(NSSize(width: LauncherLayout.toolbarWidth, height: LauncherLayout.expandedHeight))
+        let view = NSHostingView(rootView: LauncherView(model: model, presentation: presentation)
+            .background(Color(nsColor: .windowBackgroundColor)))
+        panel.contentView = view
+        view.layoutSubtreeIfNeeded()
+        try await Task.sleep(for: .milliseconds(150))
+        guard let scroll = scrollView(in: view), let field = searchField(in: view) else {
+            throw CocoaError(.coderValueNotFound)
+        }
+        let fieldRect = field.convert(field.bounds, to: nil)
+        let listRect = scroll.convert(scroll.bounds, to: nil)
+        try require(listRect.contains(fieldRect), "results must scroll behind the search field")
+        try require(abs(listRect.maxY - fieldRect.midY - LauncherLayout.inputHeight / 2) <= 1,
+                    "expanding the results must preserve input position")
+
+        func capture(_ state: String) async throws {
+            try await Task.sleep(for: .milliseconds(120))
+            view.layoutSubtreeIfNeeded()
+            try require(!panel.isVisible && !NSApp.isActive, "search edge regression must stay offscreen")
+            guard let bitmap = view.bitmapImageRepForCachingDisplay(in: view.bounds) else {
+                throw CocoaError(.fileWriteUnknown)
+            }
+            view.cacheDisplay(in: view.bounds, to: bitmap)
+            try bitmap.representation(using: .png, properties: [:])?.write(to:
+                URL(filePath: "build/launcher-edge-\(appearance.rawValue)-\(state).png"))
+        }
+        try await capture("top")
+        scroll.contentView.scroll(to: NSPoint(x: 0, y: LauncherLayout.rowHeight * 1.5))
+        scroll.reflectScrolledClipView(scroll.contentView)
+        try await capture("scrolled")
+        try require(scroll.contentView.bounds.minY > 0 && field.convert(field.bounds, to: nil) == fieldRect,
+                    "only the results should move")
+        guard let parent = view.superview else { throw CocoaError(.coderValueNotFound) }
+        let point = parent.convert(NSPoint(x: fieldRect.midX, y: fieldRect.midY), from: nil)
+        try require(view.hitTest(point) === field, "results behind the field must not intercept input")
+        model.selection = model.results.count - 1
+        try await Task.sleep(for: .milliseconds(150))
+        guard let document = scroll.documentView else { throw CocoaError(.coderValueNotFound) }
+        try require(abs(document.bounds.maxY - scroll.contentView.bounds.maxY) <= 1, "last row must clear the footer")
+        model.selection = 0
+        try await Task.sleep(for: .milliseconds(150))
+        try require(abs(scroll.contentView.bounds.minY) <= 1, "first selection must restore the top inset")
+    }
+
     private static func checkScrolling(panel: LauncherPanel, content: NSView,
                                        model: LauncherModel, editor: NSTextView) async throws {
         guard let scroll = scrollView(in: content) else {
             throw NSError(domain: "LauncherWindowRegression", code: 3)
         }
         let listRect = scroll.convert(scroll.bounds, to: nil)
-        let inputPoint = NSPoint(x: listRect.midX, y: listRect.maxY + 32)
+        let inputPoint = NSPoint(x: listRect.midX, y: content.convert(content.bounds, to: nil).maxY - LauncherLayout.inputHeight / 2)
         let rowPoint = NSPoint(x: listRect.midX, y: listRect.midY)
         let selection = model.selection
         let text = editor.string

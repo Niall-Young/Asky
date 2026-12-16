@@ -79,8 +79,8 @@ final class LauncherPanel: NSPanel {
         guard event.type == .scrollWheel, let contentView,
               let scroll = Self.scrollView(in: contentView) else { return false }
         var interactionRect = scroll.convert(scroll.bounds, to: nil)
-        // The input and divider share the result list's scroll interaction.
-        interactionRect.size.height += LauncherLayout.inputHeight + LauncherLayout.dividerHeight
+        // The main list extends behind the field. Other views still start below it.
+        interactionRect.size.height = contentView.convert(contentView.bounds, to: nil).maxY - interactionRect.minY
         guard interactionRect.contains(point) else { return false }
         scroll.scrollWheel(with: event)
         return true
