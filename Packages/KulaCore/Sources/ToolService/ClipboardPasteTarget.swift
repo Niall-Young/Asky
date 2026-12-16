@@ -20,11 +20,18 @@ public struct ClipboardPasteTarget {
     private var isLocal: Bool = false
     public let focusState: FocusState
 
+    init(application: NSRunningApplication?, focusState: FocusState) {
+        self.application = application
+        self.focusState = focusState
+    }
+
     public static var unavailable: Self { Self(application: nil, focusState: .nonInput) }
     /// Missing accessibility information is not proof that the app has no input focus.
+    /// Keep paste enabled when Accessibility is not yet trusted so `prepare()` can copy,
+    /// request permission, and surface the fallback toast instead of silently degrading Return.
     public var canPaste: Bool {
         if isLocal { return localInputIsAvailable }
-        return focusState != .nonInput && application?.isTerminated == false && AXIsProcessTrusted()
+        return focusState != .nonInput && application?.isTerminated == false
     }
 
     private var localInputIsAvailable: Bool {
@@ -561,16 +568,43 @@ public struct ClipboardPasteTarget {
         return .unavailable
     }
 
+    private static let nonInputRoles: Set<String> = [
+        kAXButtonRole,
+        kAXRadioButtonRole,
+        kAXCheckBoxRole,
+        kAXPopUpButtonRole,
+        kAXMenuButtonRole,
+        kAXSliderRole,
+        kAXIncrementorRole,
+        kAXColorWellRole,
+        kAXDisclosureTriangleRole,
+        kAXTabGroupRole,
+        kAXToolbarRole,
+        kAXMenuBarRole,
+        kAXMenuBarItemRole,
+        kAXMenuRole,
+        kAXMenuItemRole,
+        kAXStaticTextRole,
+        kAXImageRole,
+        kAXProgressIndicatorRole,
+        kAXBusyIndicatorRole,
+        kAXValueIndicatorRole,
+        kAXRelevanceIndicatorRole,
+        kAXLevelIndicatorRole,
+    ]
+
     /// WeChat exposes text-bearing elements as AXButton with a readable selection range,
-    /// but marks selected text/value as non-settable. This cannot prove editable focus;
-    /// preserve an unknown state so custom editors can still receive an explicit paste.
+    /// but marks selected text/value as non-settable. Container, web, canvas, terminal, and
+    /// Finder views also accept Cmd-V without exposing a text selection range; only explicit
+    /// non-input controls without a selection range can prove there is no paste target.
     static func classify(role: String?, enabled: Bool?, selectedTextSettable: Bool,
                          hasSelectionRange: Bool, hasEditableAncestor: Bool = false) -> FocusState {
         if enabled == false { return .nonInput }
         if selectedTextSettable || hasEditableAncestor { return .input }
         guard let role else { return .unknown }
         if [kAXTextFieldRole, kAXTextAreaRole, kAXComboBoxRole, "AXSearchField"].contains(role) { return .input }
-        return hasSelectionRange ? .unknown : .nonInput
+        if hasSelectionRange { return .unknown }
+        return nonInputRoles.contains(role) ? .nonInput : .unknown
     }
 
     private static func focusedInput(in application: NSRunningApplication) -> FocusState {

@@ -340,6 +340,24 @@ struct ClipboardPasteTargetTests {
             selectedTextSettable: false, hasSelectionRange: false, hasEditableAncestor: true) == .input)
     }
 
+    @Test func webCanvasTerminalAndFinderContainersRemainPasteableWithoutSelectionRange() {
+        for role in ["AXWebArea", "AXGroup", kAXWindowRole, "AXOutline", "AXList", "AXBrowser", "AXCanvas", "AXLayoutArea"] {
+            #expect(ClipboardPasteTarget.classify(role: role, enabled: true,
+                selectedTextSettable: false, hasSelectionRange: false) == .unknown)
+        }
+    }
+
+    @Test @MainActor func pasteTargetStaysActionableSoPrepareCanPromptAccessibility() throws {
+        let liveApp = try #require(NSWorkspace.shared.runningApplications.first { !$0.isTerminated && $0.processIdentifier > 0 })
+        let unknownTarget = ClipboardPasteTarget(application: liveApp, focusState: .unknown)
+        let inputTarget = ClipboardPasteTarget(application: liveApp, focusState: .input)
+        let nonInputTarget = ClipboardPasteTarget(application: liveApp, focusState: .nonInput)
+        #expect(unknownTarget.canPaste)
+        #expect(inputTarget.canPaste)
+        #expect(!nonInputTarget.canPaste)
+        #expect(!ClipboardPasteTarget.unavailable.canPaste)
+    }
+
     @Test func deepWebAreaSelectionReachesBeyondEightLevels() {
         // Real-world DOM trees (e.g. X.com composer/search) nest focused AXGroup nodes ~40 levels below AXWebArea.
         let chain = (0..<42).map { AXUIElementCreateApplication(pid_t(10_000 + $0)) }
