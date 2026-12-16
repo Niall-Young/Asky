@@ -26,7 +26,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var launcherModel: LauncherModel!
     private var agentWindow: AgentWindowController!
     private var clipboard: ClipboardMonitor!
-    private var clipboardWindow: ClipboardController!
     private var clipboardHotKey: HotKey?
     private var quickActionHotKeys: [String: HotKey] = [:]
     private var snippetHotKeys: [String: HotKey] = [:]
@@ -187,8 +186,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         model.onWindowSearchHotKeyChange = { [weak self] code, modifiers in self?.registerWindowSearchHotKey(code: code, modifiers: modifiers) ?? false }
         _ = registerWindowSearchHotKey(code: model.preferences.windowSearchHotKeyCode, modifiers: model.preferences.windowSearchHotKeyModifiers)
 
-        clipboardWindow = ClipboardController(app: model)
-        clipboardWindow.onReturnToLauncher = { [weak self] in self?.openLauncher() }
         model.onClipboardHotKeyChange = { [weak self] code, modifiers in self?.registerClipboardHotKey(code: code, modifiers: modifiers) ?? false }
         _ = registerClipboardHotKey(code: model.preferences.clipboardHotKeyCode, modifiers: model.preferences.clipboardHotKeyModifiers)
         model.onAgentHotKeyChange = { [weak self] code, modifiers in self?.registerAgentHotKey(code: code, modifiers: modifiers) ?? false }
@@ -272,9 +269,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         #if DEBUG
         if CommandLine.arguments.contains("--test-clipboard") {
-            clipboardWindow.suppressAutoDismiss = true
-            clipboardWindow.show()
-            clipboardWindow.query = ProcessInfo.processInfo.environment["ASKY_CLIPBOARD_TEST_QUERY"] ?? ""
+            launcher.clipboard.suppressAutoDismiss = true
+            launcher.showClipboard(query: ProcessInfo.processInfo.environment["ASKY_CLIPBOARD_TEST_QUERY"] ?? "")
         }
         #endif
         Task {
@@ -350,7 +346,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     /// Silent relaunch only when nothing is open, running or waiting for the user.
     private var isQuietForUpdate: Bool {
-        !launcher.isVisible && !clipboardWindow.isVisible
+        !launcher.isVisible
             && !agentWindow.isVisible && !agentWindow.model.isRunning
             && !model.quickActionRunner.isActive
             && settingsWindow?.isVisible != true
@@ -394,7 +390,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             model.quickActionRunner.dismiss()
             unregisterSnippetHotKeys()
             snippetExpander?.stop()
-            clipboardWindow?.hide()
+            launcher?.hide()
             clipboardHotKey?.unregister()
             menuSearchHotKey?.unregister()
             reminders?.stop()
@@ -522,7 +518,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if snippetExpander == nil {
             let expander = SnippetExpansionService()
             expander.shouldSkipFrontmostContext = { [weak self] in
-                self?.launcher.isVisible == true || self?.clipboardWindow.isVisible == true ||
+                self?.launcher.isVisible == true ||
                     (NSApp.isActive && self?.settingsWindow?.isVisible == true)
             }
             expander.makeContext = { [weak self] snippet, library in
@@ -628,7 +624,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             inUseMessage: NSLocalizedString("组合键已被占用或无法注册，请选择其他快捷键。", comment: ""),
             restoreAlways: true
         ) { [weak self] in
-            self?.clipboardWindow.hide()
             self?.launcher.toggle()
         }
     }
@@ -642,7 +637,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             inUseMessage: NSLocalizedString("组合键已被占用，请选择其他快捷键，或从菜单栏打开搜索窗口。", comment: ""),
             failedFormat: NSLocalizedString("快捷键注册失败：%@。请选择其他快捷键，或从菜单栏打开搜索窗口。", comment: "")
         ) { [weak self] in
-            self?.clipboardWindow.hide()
             self?.launcher.toggleWindowSearch()
         }
     }
@@ -656,8 +650,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             inUseMessage: NSLocalizedString("组合键已被占用，请选择其他快捷键，或从菜单栏打开剪贴板。", comment: ""),
             failedFormat: NSLocalizedString("快捷键注册失败：%@。请选择其他快捷键，或从菜单栏打开剪贴板。", comment: "")
         ) { [weak self] in
-            self?.launcher.hide()
-            self?.clipboardWindow.toggle()
+            self?.launcher.toggleClipboard()
         }
     }
 
@@ -1051,28 +1044,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     @objc private func openLauncher() {
-        clipboardWindow.hide()
-        if launcher.isVisible && (launcherModel.filter == .windows || (launcherModel.isMenuSearch && launcherModel.menuSearchOpenedDirectly)) { launcher.hide() }
-        launcher.show()
+        launcher.showSearch()
     }
-    @objc private func openWindowSearch() { clipboardWindow.hide(); launcher.showWindowSearch() }
-    @objc private func openMenuSearch() { clipboardWindow.hide(); launcher.toggleMenuSearch() }
-    @objc private func openClipboard() { launcher.hide(); clipboardWindow.show() }
+    @objc private func openWindowSearch() { launcher.showWindowSearch() }
+    @objc private func openMenuSearch() { launcher.toggleMenuSearch() }
+    @objc private func openClipboard() { launcher.showClipboard() }
     @objc private func openAgent() {
         launcher.hide()
-        clipboardWindow.hide()
         agentWindow.show()
     }
 
     private func openNewAgentConversation() {
         launcher.hide()
-        clipboardWindow.hide()
         agentWindow.showNewConversation()
     }
 
     @objc private func openSettings() {
         launcher.hide()
-        clipboardWindow.hide()
         settingsWindow.show(presentation: windowPresentation)
     }
 
@@ -1108,30 +1096,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             Task { @MainActor in
                 defer { handlingCommandLink = false }
                 let dispatcher = CommandLinkDispatcher(app: model, model: launcherModel, launcher: launcher,
-                                                       clipboard: clipboardWindow, performWindowCommand: handleWindowCommandHotKey)
+                                                       performWindowCommand: handleWindowCommandHotKey)
                 await dispatcher.open(link)
             }
 
         case .search(let query):
-            clipboardWindow.hide()
             launcher.showSearch(query: query)
 
         case .clipboard(let query):
-            launcher.hide()
-            clipboardWindow.show(query: query)
+            launcher.showClipboard(query: query)
 
         case .windows(let query):
-            clipboardWindow.hide()
             launcher.showWindowSearch(query: query)
 
         case .chat(let prompt, let startNewConversation):
             launcher.hide()
-            clipboardWindow.hide()
             agentWindow.showPrefilling(prompt: prompt, startNewConversation: startNewConversation)
 
         case .settings(let tab):
             launcher.hide()
-            clipboardWindow.hide()
             if let tab {
                 model.openSettings(.tab(tab.settingsTab))
             } else {
@@ -1139,9 +1122,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             }
 
         case .colorPicker:
-            let hadFloatingPanel = launcher.isVisible || clipboardWindow.isVisible
+            let hadFloatingPanel = launcher.isVisible
             launcher.hide()
-            clipboardWindow.hide()
             Task { @MainActor in
                 if hadFloatingPanel {
                     try? await Task.sleep(for: .milliseconds(250))

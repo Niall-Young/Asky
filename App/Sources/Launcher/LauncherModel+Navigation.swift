@@ -17,6 +17,8 @@ extension LauncherModel {
 
     func setFilter(_ value: LauncherFilter, query: String? = nil) {
         let text = query ?? inputText
+        isClipboardScope = false
+        clipboardScopeText = ""
         quicklinkScope = nil
         quicklinkText = ""
         pluginScope = nil
@@ -40,20 +42,41 @@ extension LauncherModel {
         update()
     }
 
+    func enterClipboardScope(query: String) {
+        isClipboardScope = true
+        clipboardScopeText = query
+        inputState.replaceRawQuery("", keywords: app.keywords, bookmarksEnabled: canSearchBookmarks)
+        update()
+        onEnterClipboard(query)
+    }
+
     /// Category prefixes are parsed only at the root, never inside another mode or folder.
     func enterCategoryCommand(_ value: String) -> Bool {
-        guard quicklinkScope == nil, pluginScope == nil, filter == .all, folderScope == nil, !inputState.hasScope,
+        guard !isClipboardScope, quicklinkScope == nil, pluginScope == nil, filter == .all, folderScope == nil, !inputState.hasScope,
               let separator = value.firstIndex(where: \.isWhitespace) else { return false }
         let token = String(value[..<separator])
+        let remainder = String(value[value.index(after: separator)...])
+        if app.isSearchCommandEnabled("clipboard"),
+           app.commandKeyword("clipboard").caseInsensitiveCompare(token) == .orderedSame {
+            enterClipboardScope(query: remainder)
+            return true
+        }
         guard let command = LauncherFilter.commands.first(where: {
             app.isSearchCommandEnabled($0.0) && app.commandKeyword($0.0).caseInsensitiveCompare(token) == .orderedSame
         }), let category = LauncherFilter(commandID: command.0) else { return false }
-        setFilter(category, query: String(value[value.index(after: separator)...]))
+        setFilter(category, query: remainder)
         return true
     }
 
     func leaveCommand() {
         guard hasScope else { return }
+        if isClipboardScope {
+            isClipboardScope = false
+            clipboardScopeText = ""
+            onLeaveClipboard()
+            update()
+            return
+        }
         if quicklinkScope != nil {
             let text = quicklinkText
             quicklinkScope = nil
@@ -84,6 +107,11 @@ extension LauncherModel {
     }
 
     func backspaceOnEmptyInput() -> Bool {
+        if isClipboardScope {
+            guard clipboardScopeText.isEmpty else { return false }
+            leaveCommand()
+            return true
+        }
         if quicklinkScope != nil {
             guard quicklinkText.isEmpty else { return false }
             leaveCommand()
@@ -187,7 +215,7 @@ extension LauncherModel {
             }
             let exact = app.commandKeyword(command.id).caseInsensitiveCompare(trimmed) == .orderedSame
             let isCategory = LauncherFilter(commandID: command.id) != nil
-                || ["colorPicker", "windowPreviousDisplay", "windowNextDisplay"].contains(command.id)
+                || ["clipboard", "colorPicker", "windowPreviousDisplay", "windowNextDisplay"].contains(command.id)
             var categoryName = false
             if isCategory && !trimmed.isEmpty {
                 if command.rawTitle.localizedStandardContains(trimmed)
@@ -216,6 +244,10 @@ extension LauncherModel {
     func executeSearchCommand(_ r: SearchResult) {
         guard AppModel.searchCommands.contains(where: { $0.0 == r.target.identifier }),
               app.isSearchCommandEnabled(r.target.identifier) else { return }
+        if r.target.identifier == "clipboard" {
+            enterClipboardScope(query: "")
+            return
+        }
         if r.target.identifier == "colorPicker" {
             onHide()
             Task { @MainActor in

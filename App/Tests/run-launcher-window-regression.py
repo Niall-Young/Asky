@@ -49,6 +49,8 @@ if "--window-search-live" in sys.argv:
 if "--snippets" in sys.argv:
     test_source = "SnippetLauncherRegression.swift"
     command += ["-j", "4"]
+if "--unified-clipboard" in sys.argv:
+    command += ["-j", "4"]
 if "--quick-actions" in sys.argv:
     test_source = "QuickActionsRegression.swift"
 if "--menu-search" in sys.argv:

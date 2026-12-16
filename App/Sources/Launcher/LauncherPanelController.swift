@@ -10,11 +10,13 @@ import ToolService
 /// Floating, non-activating launcher panel that still takes key focus for the input field.
 final class LauncherPanel: NSPanel {
     var editingSnippet = false
+    var showingClipboard = false
     var onEscape: () -> Void = {}
     var onBlur: () -> Void = {}
     var onKeyChange: (Bool) -> Void = { _ in }
     var onOpenSettings: () -> Void = {}
     var onActionKey: (NSEvent) -> Bool = { _ in false }
+    var onClipboardMouseDown: (NSEvent) -> Void = { _ in }
     var actionMenuContainsPoint: (NSPoint) -> Bool = { _ in false }
     var onCopyPath: () -> Bool = { false }
     var onRevealInFinder: () -> Bool = { false }
@@ -43,6 +45,15 @@ final class LauncherPanel: NSPanel {
     override func sendEvent(_ event: NSEvent) {
         if editingSnippet {
             if !onActionKey(event) { super.sendEvent(event) }
+            return
+        }
+        if showingClipboard {
+            if event.type == .leftMouseDown { onClipboardMouseDown(event) }
+            if onActionKey(event) { return }
+            if actionPreferences().shortcut(.settings).matches(event) { onOpenSettings(); return }
+            if actionPreferences().shortcut(.clipboardEscape).matches(event),
+               (firstResponder as? NSTextView)?.hasMarkedText() != true { onEscape(); return }
+            super.sendEvent(event)
             return
         }
         if onActionKey(event) { return }
@@ -83,7 +94,8 @@ final class LauncherPanel: NSPanel {
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { false }
     override func cancelOperation(_ sender: Any?) {
-        if let event = NSApp.currentEvent, !actionPreferences().shortcut(.launcherEscape).matches(event) { return }
+        let escapeAction: LocalShortcutAction = showingClipboard && !editingSnippet ? .clipboardEscape : .launcherEscape
+        if let event = NSApp.currentEvent, !actionPreferences().shortcut(escapeAction).matches(event) { return }
         onEscape()
     }
     override func becomeKey() {
@@ -108,23 +120,50 @@ final class LauncherController {
     var suppressAutoDismiss = false
     #endif
     private let model: LauncherModel
+    let clipboard: ClipboardController
     private var hosting: NSHostingView<AnyView>?
     private let presentation = LauncherPresentationState()
     private weak var searchField: NSTextField?
+    private weak var clipboardSearchField: NSTextField?
     private var resizeTask: Task<Void, Never>?
     private var hiding = false
     private var chrome = LauncherChrome()
     private var availableShellHeight = LauncherLayout.expandedHeight
+    private var availableClipboardHeight = ClipboardController.windowHeight
+    private var canvasHeight: CGFloat { max(availableShellHeight, availableClipboardHeight) }
     private var shellHeight = LauncherLayout.inputHeight
     private var targetShellHeight = LauncherLayout.inputHeight
+    private var sessionPasteTarget: ClipboardPasteTarget = .unavailable
+    private var searchInitializedInSession = false
+    private var clipboardInitializedInSession = false
     /// The full-width toolbar's top-left corner; every surface is placed from it.
     private var origin = NSPoint.zero
 
-    init(model: LauncherModel) {
+    private enum InitialMode {
+        case search(query: String?)
+        case windowSearch(query: String?)
+        case menuSearch
+        case clipboard(query: String?, scope: ClipboardAccess.SearchScope, openedDirectly: Bool)
+    }
+
+    init(model: LauncherModel, clipboard: ClipboardController? = nil) {
         self.model = model
+        self.clipboard = clipboard ?? ClipboardController(app: model.app)
+        self.clipboard.attachHost(window: panel, callbacks: .init(
+            isVisible: { [weak self] in self?.isVisible ?? false },
+            isClipboardActive: { [weak self] in self?.isClipboardActive ?? false },
+            show: { [weak self] query in self?.showClipboard(query: query) },
+            toggle: { [weak self] in self?.toggleClipboard() },
+            hide: { [weak self] in self?.hide() },
+            leaveToSearch: { [weak self] in self?.leaveClipboardToSearch() },
+            setKeepingOpenHidden: { [weak self] hidden in self?.setKeepingOpenForPasteHidden(hidden) },
+            updateDismissal: { [weak self] in self?.updateOutsideClickDismissal() },
+            handleBlur: { [weak self] in self?.panel.onBlur() }
+        ))
         panel.onEscape = { [weak self] in
             guard let self else { return }
             if self.model.snippetForm != nil { self.model.closeSnippetForm() }
+            else if self.presentation.isClipboard { self.clipboard.escape() }
             else if self.model.isActionsMenuPresented { self.model.closeActionsMenu() }
             else if self.model.isWindowSearch || (self.model.isMenuSearch && self.model.menuSearchOpenedDirectly) { self.hide() }
             else if self.model.hasScope { self.model.leaveCommand() }
@@ -135,8 +174,17 @@ final class LauncherController {
             #if DEBUG
             if self.suppressAutoDismiss { return }
             #endif
+            if self.clipboard.suppressAutoDismiss { return }
             guard !ContentPreviewWindow.quick.isShowing(from: self.panel) else { return }
             guard !LauncherPresentationTrace.isEnabled else { return }
+            if self.presentation.isClipboard {
+                guard !self.clipboard.isDragging,
+                      !self.clipboard.isKeepingOpenForPaste,
+                      !self.clipboard.isConfirmingClearAllDialog,
+                      !AppDialogPresenter.shared.isPresenting(in: self.panel) else { return }
+                self.hide()
+                return
+            }
             self.model.closeActionsMenu()
             guard !self.model.isConfirmingQuit,
                   !self.model.isConfirmingPluginCommand,
@@ -148,21 +196,35 @@ final class LauncherController {
             if let form = self.model.snippetForm {
                 return form.handle(event, model: self.model)
             }
+            if self.presentation.isClipboard {
+                return self.clipboard.handleActionKey(event)
+            }
             return self.handlePreviewKey(event) || self.model.handleActionKey(event)
+        }
+        panel.onClipboardMouseDown = { [weak self] event in
+            guard let self else { return }
+            self.clipboard.handleMouseDown(at: event.locationInWindow, panelWidth: self.panel.frame.width)
         }
         panel.onKeyChange = { [weak self] key in
             guard let self else { return }
             if key {
                 ContentPreviewWindow.quick.captureShortcut(in: self.panel) { [weak self] event in
-                    self?.previewAction(for: event) != nil
+                    guard let self else { return false }
+                    if self.presentation.isClipboard && self.model.snippetForm == nil {
+                        return self.clipboard.previewFile(for: event) != nil
+                    }
+                    return self.previewAction(for: event) != nil
                 }
             } else {
                 ContentPreviewWindow.quick.releaseShortcut(in: self.panel)
             }
         }
-        panel.actionMenuContainsPoint = { [weak model] point in
-            guard let model, model.isActionsMenuPresented else { return false }
-            return model.actionsMenuFrame.contains(point)
+        panel.actionMenuContainsPoint = { [weak self] point in
+            guard let self else { return false }
+            if self.presentation.isClipboard {
+                return self.clipboard.isActionsMenuPresented && self.clipboard.actionsMenuFrame.contains(point)
+            }
+            return self.model.isActionsMenuPresented && self.model.actionsMenuFrame.contains(point)
         }
         panel.actionPreferences = { [weak model] in model?.actionPreferences ?? SettingsPreferences() }
         panel.onCopyPath = { [weak model] in model?.copySelectedPath() ?? false }
@@ -170,13 +232,24 @@ final class LauncherController {
         model.onSnippetFormChange = { [weak self] editing in
             guard let self else { return }
             self.panel.editingSnippet = editing
-            if !editing {
+            if editing {
+                self.snapHeight(to: self.availableShellHeight)
+            } else {
+                if self.presentation.isClipboard {
+                    self.snapHeight(to: self.availableClipboardHeight)
+                }
                 DispatchQueue.main.async { [weak self] in
-                    guard let self, self.panel.isKeyWindow, !self.panel.editingSnippet,
-                          let field = self.searchField, field.window === self.panel else { return }
-                    self.panel.makeFirstResponder(field)
+                    guard let self, self.panel.isKeyWindow, !self.panel.editingSnippet else { return }
+                    self.focusActiveField(moveCaretToEnd: true)
                 }
             }
+        }
+        model.onEnterClipboard = { [weak self] query in
+            self?.enterClipboardFromSearch(query: query)
+        }
+        model.onLeaveClipboard = { [weak self] in
+            guard let self, self.isVisible, self.presentation.isClipboard else { return }
+            self.switchToSearch(preserveExistingSearchState: true, query: nil)
         }
         model.onWillHide = { [weak self] in self?.prepareForHide() }
         model.onHide = { [weak self] in self?.hide() }
@@ -198,13 +271,26 @@ final class LauncherController {
         set { panel.onOpenSettings = newValue }
     }
 
-    var isVisible: Bool { panel.isVisible }
+    var isVisible: Bool { panel.isVisible || clipboard.isKeepingOpenForPaste }
+    var isClipboardActive: Bool { presentation.isPresented && presentation.isClipboard }
+
+    private var shouldExpandSearch: Bool {
+        if model.snippetForm != nil || model.launcherWindowMode == .expanded || model.isWindowSearch || model.isMenuSearch {
+            return true
+        }
+        let isEmptyRoot = !model.hasScope && model.query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && model.terminal == nil
+        if isEmptyRoot { return false }
+        return !model.results.isEmpty || model.hasScope || model.status != nil || model.terminal != nil
+            || model.calculation != nil || model.unitConversion != nil || model.currencyConversion != nil
+            || model.timeZoneConversion != nil
+    }
 
     func toggle() {
         if isVisible {
-            if model.isWindowSearch || (model.isMenuSearch && model.menuSearchOpenedDirectly) {
-                hide()
-                show()
+            if presentation.isClipboard {
+                switchToSearch(preserveExistingSearchState: true, query: nil)
+            } else if model.isWindowSearch || (model.isMenuSearch && model.menuSearchOpenedDirectly) {
+                switchToSearch(preserveExistingSearchState: false, query: nil)
             } else {
                 hide()
             }
@@ -213,8 +299,20 @@ final class LauncherController {
         }
     }
 
+    func toggleClipboard() {
+        if isVisible {
+            if presentation.isClipboard {
+                hide()
+            } else {
+                switchToClipboard(query: nil, scope: nil, openedDirectly: true)
+            }
+        } else {
+            showClipboard()
+        }
+    }
+
     func toggleWindowSearch() {
-        if isVisible && model.isWindowSearch {
+        if isVisible && !presentation.isClipboard && model.isWindowSearch {
             hide()
         } else {
             showWindowSearch()
@@ -222,45 +320,47 @@ final class LauncherController {
     }
 
     func showSearch(query: String? = nil, on targetScreen: NSScreen? = nil) {
-        if panel.isVisible {
-            if model.isWindowSearch || (model.isMenuSearch && model.menuSearchOpenedDirectly) {
-                hide()
-                show(on: targetScreen, windowSearch: false, initialQuery: query)
-                return
-            }
-            if let query {
-                model.setFilter(.all, query: query)
-            } else if model.hasScope {
-                model.setFilter(.all, query: "")
-            }
-            if let searchField, searchField.window === panel {
-                panel.makeFirstResponder(searchField)
-            }
-            panel.makeKeyAndOrderFront(nil)
+        if isVisible {
+            switchToSearch(preserveExistingSearchState: query == nil && !(model.isWindowSearch || (model.isMenuSearch && model.menuSearchOpenedDirectly)),
+                           query: query)
             return
         }
-        show(on: targetScreen, windowSearch: false, initialQuery: query)
+        present(mode: .search(query: query), on: targetScreen)
+    }
+
+    func showClipboard(query: String? = nil,
+                       scope: ClipboardAccess.SearchScope = .all,
+                       openedDirectly: Bool = true,
+                       on targetScreen: NSScreen? = nil) {
+        if isVisible {
+            switchToClipboard(query: query, scope: scope == .all && query == nil ? nil : scope, openedDirectly: openedDirectly)
+            return
+        }
+        present(mode: .clipboard(query: query, scope: scope, openedDirectly: openedDirectly), on: targetScreen)
     }
 
     func showWindowSearch(on targetScreen: NSScreen? = nil, query: String? = nil) {
-        if panel.isVisible {
+        if isVisible {
+            if presentation.isClipboard {
+                leaveClipboardState()
+            }
+            searchInitializedInSession = true
             if !model.isWindowSearch {
                 model.enterWindowSearch(query: query ?? "")
-                presentation.hasExpanded = true
             } else if let query {
                 model.setFilter(.windows, query: query)
             }
-            if let searchField, searchField.window === panel {
-                panel.makeFirstResponder(searchField)
-            }
+            presentation.hasExpanded = true
+            snapHeight(to: availableShellHeight)
+            focusActiveField(moveCaretToEnd: true)
             panel.makeKeyAndOrderFront(nil)
             return
         }
-        show(on: targetScreen, windowSearch: true, initialQuery: query)
+        present(mode: .windowSearch(query: query), on: targetScreen)
     }
 
     func toggleMenuSearch() {
-        if isVisible && model.isMenuSearch {
+        if isVisible && !presentation.isClipboard && model.isMenuSearch {
             hide()
         } else {
             showMenuSearch()
@@ -268,18 +368,149 @@ final class LauncherController {
     }
 
     func showMenuSearch(on targetScreen: NSScreen? = nil) {
-        if panel.isVisible {
+        if isVisible {
+            if presentation.isClipboard {
+                leaveClipboardState()
+            }
+            searchInitializedInSession = true
             if !model.isMenuSearch {
                 model.enterMenuSearch(directly: true)
-                presentation.hasExpanded = true
             }
-            if let searchField, searchField.window === panel {
-                panel.makeFirstResponder(searchField)
-            }
+            presentation.hasExpanded = true
+            snapHeight(to: availableShellHeight)
+            focusActiveField(moveCaretToEnd: true)
             panel.makeKeyAndOrderFront(nil)
             return
         }
-        show(on: targetScreen, menuSearch: true)
+        present(mode: .menuSearch, on: targetScreen)
+    }
+
+    private func enterClipboardFromSearch(query: String) {
+        guard isVisible else { return }
+        switchToClipboard(query: query, scope: .all, openedDirectly: false)
+    }
+
+    private func leaveClipboardToSearch() {
+        guard isVisible, presentation.isClipboard else { return }
+        if model.isClipboardScope {
+            model.leaveCommand()
+        } else {
+            switchToSearch(preserveExistingSearchState: true, query: nil)
+        }
+    }
+
+    private func leaveClipboardState() {
+        if model.isClipboardScope {
+            model.isClipboardScope = false
+            model.clipboardScopeText = ""
+            model.update()
+        }
+        ContentPreviewWindow.quick.dismiss(from: panel)
+        clipboard.suspendHostedSession()
+        presentation.isClipboard = false
+        panel.showingClipboard = false
+        panel.title = ""
+    }
+
+    private func switchToClipboard(query: String?, scope: ClipboardAccess.SearchScope?, openedDirectly: Bool) {
+        ContentPreviewWindow.quick.dismiss(from: panel)
+        model.closeActionsMenu()
+        if model.snippetForm != nil {
+            model.closeSnippetForm()
+        }
+        if !clipboardInitializedInSession {
+            clipboard.startHostedSession(
+                pasteTarget: sessionPasteTarget,
+                query: query,
+                scope: scope ?? .all,
+                openedDirectly: openedDirectly
+            )
+            clipboardInitializedInSession = true
+        } else {
+            clipboard.resumeHostedSession(
+                query: query,
+                scope: scope,
+                openedDirectly: openedDirectly
+            )
+        }
+        presentation.isClipboard = true
+        panel.showingClipboard = true
+        panel.title = NSLocalizedString("剪贴板历史", comment: "")
+        snapHeight(to: availableClipboardHeight)
+        update(LauncherChrome(toast: clipboard.status))
+        updateOutsideClickDismissal()
+        focusActiveField(moveCaretToEnd: true)
+        panel.makeKeyAndOrderFront(nil)
+    }
+
+    private func switchToSearch(preserveExistingSearchState: Bool, query: String?) {
+        let wasClipboard = presentation.isClipboard
+        if wasClipboard {
+            leaveClipboardState()
+        } else {
+            ContentPreviewWindow.quick.dismiss(from: panel)
+            model.closeActionsMenu()
+        }
+        if !searchInitializedInSession {
+            model.rebuildProviders()
+            model.prepareForPresentation()
+            searchInitializedInSession = true
+            if let query, !query.isEmpty {
+                model.setFilter(.all, query: query)
+            }
+        } else if !preserveExistingSearchState {
+            model.rebuildProviders()
+            model.setFilter(.all, query: query ?? "")
+        } else if let query {
+            model.setFilter(.all, query: query)
+        } else if !wasClipboard && model.hasScope {
+            model.setFilter(.all, query: "")
+        }
+        let expanded = shouldExpandSearch
+        presentation.hasExpanded = expanded
+        snapHeight(to: expanded ? availableShellHeight : LauncherLayout.inputHeight)
+        update(LauncherChrome(toast: model.toast))
+        updateOutsideClickDismissal()
+        focusActiveField(moveCaretToEnd: true)
+        panel.makeKeyAndOrderFront(nil)
+    }
+
+    private func snapHeight(to height: CGFloat) {
+        resizeTask?.cancel()
+        resizeTask = nil
+        resultReveal.stop()
+        let clamped = min(canvasHeight, max(LauncherLayout.inputHeight, ceil(height)))
+        shellHeight = clamped
+        targetShellHeight = clamped
+        resultReveal.set(Double(clamped))
+        hosting?.frame = NSRect(x: 0, y: shellHeight - canvasHeight,
+                                width: LauncherLayout.toolbarWidth, height: canvasHeight)
+        layoutSurfaces()
+    }
+
+    private func focusActiveField(moveCaretToEnd: Bool = false) {
+        guard !panel.editingSnippet else { return }
+        panel.contentView?.superview?.layoutSubtreeIfNeeded()
+        panel.contentView?.layoutSubtreeIfNeeded()
+        let field = presentation.isClipboard ? clipboardSearchField : searchField
+        guard let field, field.window === panel else { return }
+        panel.makeFirstResponder(field)
+        if moveCaretToEnd, let editor = field.currentEditor() as? NSTextView, !editor.hasMarkedText() {
+            let end = (editor.string as NSString).length
+            editor.setSelectedRange(NSRange(location: end, length: 0))
+            (field as? CompletionTextField)?.updateCompletion()
+        }
+    }
+
+    private func setKeepingOpenForPasteHidden(_ hidden: Bool) {
+        if hidden {
+            outsideClickDismissal.hide()
+            panel.orderOut(nil)
+        } else {
+            panel.makeKeyAndOrderFront(nil)
+            focusActiveField(moveCaretToEnd: true)
+            updateOutsideClickDismissal()
+        }
     }
 
     private func previewAction(for event: NSEvent) -> LauncherAction? {
@@ -295,6 +526,18 @@ final class LauncherController {
     }
 
     func show(on targetScreen: NSScreen? = nil, windowSearch: Bool = false, menuSearch: Bool = false, initialQuery: String? = nil) {
+        let mode: InitialMode
+        if windowSearch {
+            mode = .windowSearch(query: initialQuery)
+        } else if menuSearch {
+            mode = .menuSearch
+        } else {
+            mode = .search(query: initialQuery)
+        }
+        present(mode: mode, on: targetScreen)
+    }
+
+    private func present(mode: InitialMode, on targetScreen: NSScreen? = nil) {
         LauncherPresentationTrace.record("show-request", panel: panel)
         let isFirstOpen = hosting == nil
         WindowDiagnostics.shared.record("launcher-show-start", window: panel, includeEvent: true, extra: [
@@ -310,36 +553,84 @@ final class LauncherController {
             guard !(window is LauncherPanel), window.isVisible, window.canBecomeMain, window.isMovable else { return nil }
             return window
         }
-        model.capturePasteTarget(ClipboardPasteTarget.capture())
+        let capturedPasteTarget = ClipboardPasteTarget.capture()
+        sessionPasteTarget = capturedPasteTarget
+        model.capturePasteTarget(capturedPasteTarget)
         model.recordBehindLauncherTarget(ownWindow: behindOwnWindow, externalPID: ToolService.frontmostExternalApplicationPID())
-        if !windowSearch && !menuSearch { model.rebuildProviders() }
+
         let screen = targetScreen ?? NSScreen.screens.first { $0.frame.contains(NSEvent.mouseLocation) } ?? NSScreen.main
         if let f = screen?.visibleFrame {
-            availableShellHeight = min(LauncherLayout.expandedHeight, floor(f.height * (1 - LauncherLayout.topInsetFraction) - LauncherLayout.bottomClearance))
+            let maxOnScreen = max(LauncherLayout.inputHeight, floor(f.height * (1 - LauncherLayout.topInsetFraction) - LauncherLayout.bottomClearance))
+            availableShellHeight = min(LauncherLayout.expandedHeight, maxOnScreen)
+            availableClipboardHeight = min(ClipboardController.windowHeight, maxOnScreen)
             // Anchor near the top of the pointer screen, leaving room for results below.
             // NSWindow rounds origins and sizes independently to whole points.
             // A fractional top anchor plus a fractional spring height can round
             // their sum to alternating top edges (a visible one-point jump).
             origin = NSPoint(x: (f.midX - LauncherLayout.toolbarWidth / 2).rounded(),
                              y: (f.maxY - f.height * LauncherLayout.topInsetFraction).rounded())
+        } else {
+            availableShellHeight = LauncherLayout.expandedHeight
+            availableClipboardHeight = ClipboardController.windowHeight
         }
+
+        let startsInClipboard: Bool
+        let startsExpanded: Bool
+        var pendingSearchInitialQuery: String?
+        switch mode {
+        case .search(let initialQuery):
+            startsInClipboard = false
+            model.rebuildProviders()
+            startsExpanded = model.snippetForm != nil || model.launcherWindowMode == .expanded
+            model.prepareForPresentation()
+            searchInitializedInSession = true
+            clipboardInitializedInSession = false
+            pendingSearchInitialQuery = initialQuery
+        case .windowSearch(let initialQuery):
+            startsInClipboard = false
+            startsExpanded = true
+            model.enterWindowSearch(query: initialQuery ?? "")
+            searchInitializedInSession = true
+            clipboardInitializedInSession = false
+        case .menuSearch:
+            startsInClipboard = false
+            startsExpanded = true
+            model.enterMenuSearch(directly: true)
+            searchInitializedInSession = true
+            clipboardInitializedInSession = false
+        case .clipboard(let initialQuery, let scope, let openedDirectly):
+            startsInClipboard = true
+            startsExpanded = false
+            searchInitializedInSession = false
+            clipboardInitializedInSession = true
+            clipboard.startHostedSession(
+                pasteTarget: capturedPasteTarget,
+                query: initialQuery,
+                scope: scope,
+                openedDirectly: openedDirectly
+            )
+        }
+
         // Every show is a fresh content session, but keeps the same glass and input.
-        let startsExpanded = model.snippetForm != nil || windowSearch || menuSearch || model.launcherWindowMode == .expanded
-        if windowSearch { model.enterWindowSearch(query: initialQuery ?? "") }
-        else if menuSearch { model.enterMenuSearch(directly: true) }
-        else { model.prepareForPresentation() }
         presentation.sessionID = UUID()
         presentation.maxShellHeight = availableShellHeight
+        presentation.clipboardShellHeight = availableClipboardHeight
+        presentation.isClipboard = startsInClipboard
         presentation.hasExpanded = startsExpanded
         presentation.statusHeight = 0
         presentation.isPresented = true
-        shellHeight = startsExpanded ? availableShellHeight : LauncherLayout.inputHeight
+        panel.showingClipboard = startsInClipboard
+        panel.title = startsInClipboard ? NSLocalizedString("剪贴板历史", comment: "") : ""
+        shellHeight = startsInClipboard ? availableClipboardHeight : (startsExpanded ? availableShellHeight : LauncherLayout.inputHeight)
         targetShellHeight = shellHeight
         resultReveal.set(Double(shellHeight))
         // Install first content at its final screen frame, not at the origin.
         layoutSurfaces()
         if hosting == nil {
-            let view = NSHostingView(rootView: AnyView(LauncherView(model: model, presentation: presentation,
+            let view = NSHostingView(rootView: AnyView(LauncherView(
+                model: model,
+                presentation: presentation,
+                clipboard: clipboard,
                 onHeightChange: { [weak self] sessionID, height in
                     guard let self, self.presentation.isPresented,
                           self.presentation.sessionID == sessionID else { return }
@@ -349,20 +640,36 @@ final class LauncherController {
                               self.presentation.sessionID == sessionID else { return }
                         self.resize(to: height)
                     }
-                }, onChromeChange: { [weak self] sessionID, chrome in
+                },
+                onChromeChange: { [weak self] sessionID, chrome in
                     guard let self, self.presentation.isPresented,
                           self.presentation.sessionID == sessionID else { return }
                     self.update(chrome)
-                }, onSearchFieldCreated: { [weak self] field in
+                },
+                onSearchFieldCreated: { [weak self] field in
                     self?.searchField = field
-                })
-                .frame(maxHeight: .infinity, alignment: .top)))
+                    if let self, self.presentation.isPresented, !self.presentation.isClipboard,
+                       self.panel.isVisible, self.panel.isKeyWindow, !self.panel.editingSnippet,
+                       field.window === self.panel {
+                        self.panel.makeFirstResponder(field)
+                    }
+                },
+                onClipboardSearchFieldCreated: { [weak self] field in
+                    self?.clipboardSearchField = field
+                    if let self, self.presentation.isPresented, self.presentation.isClipboard,
+                       self.panel.isVisible, self.panel.isKeyWindow, !self.panel.editingSnippet,
+                       field.window === self.panel {
+                        self.panel.makeFirstResponder(field)
+                    }
+                }
+            )
+            .frame(maxHeight: .infinity, alignment: .top)))
             view.sizingOptions = []
             let size = NSSize(width: LauncherLayout.toolbarWidth, height: shellHeight)
             let container = NSView(frame: NSRect(origin: .zero, size: size))
             container.clipsToBounds = true
-            view.frame = NSRect(x: 0, y: size.height - availableShellHeight,
-                                width: size.width, height: availableShellHeight)
+            view.frame = NSRect(x: 0, y: size.height - canvasHeight,
+                                width: size.width, height: canvasHeight)
             view.autoresizingMask = [.width, .minYMargin]
             container.addSubview(view)
             panel.contentView = WindowSurface.glassContentView(container, cornerRadius: LauncherLayout.shellCornerRadius)
@@ -371,8 +678,8 @@ final class LauncherController {
         } else {
             WindowSurface.reconcile(panel)
             // Re-resolve the stable canvas when moving between differently sized screens.
-            hosting?.frame = NSRect(x: 0, y: shellHeight - availableShellHeight,
-                                    width: LauncherLayout.toolbarWidth, height: availableShellHeight)
+            hosting?.frame = NSRect(x: 0, y: shellHeight - canvasHeight,
+                                    width: LauncherLayout.toolbarWidth, height: canvasHeight)
         }
         // Cold SwiftUI/glass construction can leave the first backing-store
         // update pending. Finish layout, including AppKit's frame view, while
@@ -384,8 +691,9 @@ final class LauncherController {
                 radius: LauncherLayout.shellCornerRadius, circular: true)
         }
         // The launcher owns focus timing; no creation-time async request can outlive a show.
-        if let searchField, searchField.window === panel {
-            panel.makeFirstResponder(searchField)
+        let activeField = startsInClipboard ? clipboardSearchField : searchField
+        if let activeField, activeField.window === panel {
+            panel.makeFirstResponder(activeField)
             LauncherPresentationTrace.record("editor-focused", panel: panel)
             panel.contentView?.layoutSubtreeIfNeeded()
         }
@@ -393,7 +701,7 @@ final class LauncherController {
         LauncherPresentationTrace.record("layout-ready", panel: panel)
         panel.makeKeyAndOrderFront(nil)
         LauncherPresentationTrace.record("ordered-front", panel: panel)
-        if !windowSearch && !menuSearch, let initialQuery, !initialQuery.isEmpty {
+        if let initialQuery = pendingSearchInitialQuery, !initialQuery.isEmpty {
             model.setFilter(.all, query: initialQuery)
         }
         if isFirstOpen {
@@ -406,15 +714,33 @@ final class LauncherController {
         #if DEBUG
         if suppressAutoDismiss { outsideClickDismissal.hide(); return }
         #endif
-        guard panel.isVisible else { outsideClickDismissal.hide(); return }
+        if clipboard.suppressAutoDismiss && !(presentation.isClipboard && clipboard.isActionsMenuPresented) {
+            outsideClickDismissal.hide()
+            return
+        }
+        guard panel.isVisible,
+              !clipboard.isDragging,
+              !clipboard.isKeepingOpenForPaste,
+              !clipboard.isConfirmingClearAllDialog else {
+            outsideClickDismissal.hide()
+            return
+        }
         outsideClickDismissal.show(contains: { [weak self] point in
             guard let self else { return false }
             if self.model.isConfirmingQuit || self.model.isConfirmingPluginCommand
+                || self.clipboard.isConfirmingClearAllDialog
                 || AppDialogPresenter.shared.isPresenting(in: self.panel) { return true }
             if ContentPreviewWindow.quick.contains(point, from: self.panel) { return true }
             let surfaces = [self.panel]
             return surfaces.contains { $0.isVisible && !$0.ignoresMouseEvents && $0.alphaValue > 0 && $0.frame.contains(point) }
-        }, dismiss: { [weak self] in self?.hide() })
+        }, dismiss: { [weak self] in
+            guard let self else { return }
+            if self.clipboard.suppressAutoDismiss && self.presentation.isClipboard {
+                self.clipboard.isActionsMenuPresented = false
+            } else {
+                self.hide()
+            }
+        })
     }
 
     private func update(_ next: LauncherChrome) {
@@ -457,7 +783,8 @@ final class LauncherController {
     }
 
     private func resize(to contentHeight: CGFloat) {
-        let height = min(availableShellHeight, max(LauncherLayout.inputHeight, ceil(contentHeight)))
+        let maxHeight = presentation.isClipboard ? availableClipboardHeight : availableShellHeight
+        let height = min(maxHeight, max(LauncherLayout.inputHeight, ceil(contentHeight)))
         guard targetShellHeight != height else { return }
         targetShellHeight = height
         // AppKit's origin is at the bottom left; the input stays anchored while expanding down.
@@ -481,13 +808,19 @@ final class LauncherController {
 
     /// Keep the light shell/header; explicitly unmount result content and cancel its work.
     func hide() {
-        guard panel.isVisible, !hiding else { return }
+        guard (panel.isVisible || clipboard.isKeepingOpenForPaste), !hiding else { return }
         LauncherPresentationTrace.record("hide-request", panel: panel)
         hiding = true
         defer { hiding = false }
         // Invalidate before orderOut or model reset can invoke any old callbacks.
         presentation.isPresented = false
+        presentation.isClipboard = false
         presentation.sessionID = UUID()
+        panel.showingClipboard = false
+        panel.title = ""
+        sessionPasteTarget = .unavailable
+        searchInitializedInSession = false
+        clipboardInitializedInSession = false
         ContentPreviewWindow.quick.dismiss(from: panel)
         outsideClickDismissal.hide()
         resultReveal.stop()
@@ -500,6 +833,7 @@ final class LauncherController {
         CATransaction.flush()
         chrome = LauncherChrome()
         panel.makeFirstResponder(nil)
+        clipboard.endHostedSession()
         model.reset()
         presentation.hasExpanded = false
         presentation.statusHeight = 0

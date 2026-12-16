@@ -579,6 +579,7 @@ final class AppModel {
     }
 
     static let searchCommands = [
+        ("clipboard", "剪贴板历史", "cb"),
         ("colorPicker", "屏幕取色", "co"),
         ("windowPreviousDisplay", "切换到上一块屏幕", "prev"),
         ("windowNextDisplay", "切换到下一块屏幕", "next"),

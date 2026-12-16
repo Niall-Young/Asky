@@ -116,10 +116,24 @@ enum ClipboardHistoryAction {
 
 @MainActor @Observable
 final class ClipboardController {
+    struct HostCallbacks {
+        var isVisible: @MainActor () -> Bool
+        var isClipboardActive: @MainActor () -> Bool
+        var show: @MainActor (String?) -> Void
+        var toggle: @MainActor () -> Void
+        var hide: @MainActor () -> Void
+        var leaveToSearch: @MainActor () -> Void
+        var setKeepingOpenHidden: @MainActor (Bool) -> Void
+        var updateDismissal: @MainActor () -> Void
+        var handleBlur: @MainActor () -> Void
+    }
+
     static let windowHeight: CGFloat = 560
     private static let topInsetFraction: CGFloat = 0.16
     private let app: AppModel
     private let panel: ClipboardPanel
+    private weak var hostPanelOverride: NSPanel?
+    private var hostCallbacks: HostCallbacks?
     private let dragSource = ClipboardDragSource()
     private enum SearchOutcome: Sendable {
         case unchanged
@@ -155,6 +169,7 @@ final class ClipboardController {
     private var pasteTarget: ClipboardPasteTarget?
     private var pasteTask: Task<Void, Never>?
     private var keepingOpenForPaste = false
+    var openedDirectly = true
     private let pasteTargetProvider: @MainActor () -> ClipboardPasteTarget
     private let revealInFinder: @MainActor ([URL]) -> Void
     private(set) var hasPasteTarget = false
@@ -166,6 +181,25 @@ final class ClipboardController {
         return actions
     }
     var isDragging: Bool { dragSource.active }
+    var isKeepingOpenForPaste: Bool { keepingOpenForPaste }
+    var isConfirmingClearAllDialog: Bool { isConfirmingClearAll }
+    var isHostedInLauncher: Bool { hostCallbacks != nil }
+    private var hostPanel: NSPanel { hostPanelOverride ?? panel }
+
+    func attachHost(window: NSPanel, callbacks: HostCallbacks) {
+        hostPanelOverride = window
+        hostCallbacks = callbacks
+    }
+
+    func handleMouseDown(at locationInWindow: NSPoint, panelWidth: CGFloat) {
+        let buttonWidth: CGFloat = 116
+        let moreButton = NSRect(x: panelWidth - GlassWindowLayout.edgeInset - buttonWidth,
+                                y: 0, width: buttonWidth, height: LauncherLayout.actionBarHeight)
+        if !moreButton.contains(locationInWindow),
+           !(isActionsMenuPresented && actionsMenuFrame.contains(locationInWindow)) {
+            isActionsMenuPresented = false
+        }
+    }
 
     func updateLayout() {
         isActionsMenuPresented = false
@@ -337,16 +371,26 @@ final class ClipboardController {
     }
 
     func backspaceOnEmpty() -> Bool {
-        guard scope != .all else { return false }
-        exitScope()
-        return true
+        if scope != .all {
+            exitScope()
+            return true
+        }
+        if !openedDirectly, let hostCallbacks {
+            hostCallbacks.leaveToSearch()
+            return true
+        }
+        return false
     }
 
-    var onReturnToLauncher: () -> Void = {}
+    func returnToLauncher() {
+        if let hostCallbacks { hostCallbacks.leaveToSearch() }
+        else { hide() }
+    }
 
     func escape() {
         if isActionsMenuPresented { isActionsMenuPresented = false }
         else if scope != .all { exitScope() }
+        else if !openedDirectly, let hostCallbacks { hostCallbacks.leaveToSearch() }
         else { hide() }
     }
     var items: [ClipboardItem] = []
@@ -393,14 +437,7 @@ final class ClipboardController {
         }
         panel.onMouseDown = { [weak self] event in
             guard let self else { return }
-            let buttonWidth: CGFloat = 116
-            let moreButton = NSRect(x: self.panel.frame.width - GlassWindowLayout.edgeInset - buttonWidth,
-                                    y: 0, width: buttonWidth, height: LauncherLayout.actionBarHeight)
-            if !moreButton.contains(event.locationInWindow),
-               !(self.isActionsMenuPresented && self.actionsMenuFrame.contains(event.locationInWindow)) {
-                self.isActionsMenuPresented = false
-            }
-
+            self.handleMouseDown(at: event.locationInWindow, panelWidth: self.panel.frame.width)
         }
         panel.handleKey = { [weak self] in self?.handleActionKey($0) ?? false }
         panel.onOpenSettings = { [weak app] in app?.openSettings() }
@@ -425,20 +462,130 @@ final class ClipboardController {
     }
 
     /// The panel frame is exactly the glass shell, so the system shadow follows it.
-    private var shellFrame: NSRect { panel.frame }
+    private var shellFrame: NSRect { hostPanel.frame }
 
-    var isVisible: Bool { panel.isVisible }
-    func toggle() { panel.isVisible ? hide() : show() }
+    var isVisible: Bool {
+        if let hostCallbacks { return hostCallbacks.isVisible() && hostCallbacks.isClipboardActive() }
+        return panel.isVisible
+    }
+
+    func toggle() {
+        if let hostCallbacks {
+            hostCallbacks.toggle()
+            return
+        }
+        panel.isVisible ? hide() : show()
+    }
 
     private func handleBlur() {
+        if let hostCallbacks {
+            hostCallbacks.handleBlur()
+            return
+        }
         guard !ContentPreviewWindow.quick.isShowing(from: panel),
               !keepsOpenForTesting, !dragSource.active, !keepingOpenForPaste, !isConfirmingClearAll else { return }
         hide()
     }
 
-    func show(query initialQuery: String? = nil) {
+    func startHostedSession(pasteTarget: ClipboardPasteTarget,
+                            query initialQuery: String? = nil,
+                            scope initialScope: ClipboardAccess.SearchScope = .all,
+                            openedDirectly: Bool) {
         pasteTask?.cancel()
         keepingOpenForPaste = false
+        self.pasteTarget = pasteTarget
+        hasPasteTarget = pasteTarget.canPaste
+        self.openedDirectly = openedDirectly
+        isActionsMenuPresented = false
+        scope = initialScope
+        selectedSource = nil
+        sourceSuggestions = []
+        updatingQueryInternally = true
+        query = initialQuery ?? ""
+        updatingQueryInternally = false
+        items = []
+        selection = 0
+        pageCursor = nil
+        hasMore = false
+        hasLoadedOnce = false
+        searchRevision = nil
+        status = nil
+        toastPanel.remove()
+        refresh()
+        startRefreshTimer()
+    }
+
+    func resumeHostedSession(query overrideQuery: String? = nil,
+                             scope overrideScope: ClipboardAccess.SearchScope? = nil,
+                             openedDirectly: Bool) {
+        self.openedDirectly = openedDirectly
+        isActionsMenuPresented = false
+        toastPanel.remove()
+        if let overrideScope {
+            enterScope(overrideScope, initialQuery: overrideQuery ?? "")
+        } else if let overrideQuery {
+            if scope != .all {
+                enterScope(.all, initialQuery: overrideQuery)
+            } else {
+                query = overrideQuery
+            }
+        } else {
+            refresh(onlyIfChanged: true)
+        }
+        startRefreshTimer()
+    }
+
+    func suspendHostedSession() {
+        isActionsMenuPresented = false
+        status = nil
+        toastPanel.remove()
+        refreshTimer?.invalidate()
+        refreshTimer = nil
+    }
+
+    func endHostedSession() {
+        if keepingOpenForPaste { pasteTask?.cancel() }
+        keepingOpenForPaste = false
+        openedDirectly = true
+        isActionsMenuPresented = false
+        status = nil
+        toastPanel.remove()
+        refreshTimer?.invalidate()
+        refreshTimer = nil
+        searchTask?.cancel()
+        searchWorker?.cancel()
+        searchGeneration += 1
+        isLoading = false
+        hasLoadedOnce = false
+        scope = .all
+        selectedSource = nil
+        sourceSuggestions = []
+        updatingQueryInternally = true
+        query = ""
+        updatingQueryInternally = false
+        items = []
+        selection = 0
+        pageCursor = nil
+        hasMore = false
+        searchRevision = nil
+        ClipboardAccess.purgePreviewCaches()
+    }
+
+    private func startRefreshTimer() {
+        refreshTimer?.invalidate()
+        refreshTimer = Timer.scheduledTimer(withTimeInterval: 0.75, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.refresh(onlyIfChanged: true) }
+        }
+    }
+
+    func show(query initialQuery: String? = nil) {
+        if let hostCallbacks {
+            hostCallbacks.show(initialQuery)
+            return
+        }
+        pasteTask?.cancel()
+        keepingOpenForPaste = false
+        openedDirectly = true
         pasteTarget = pasteTargetProvider()
         hasPasteTarget = pasteTarget?.canPaste == true
         scope = .all
@@ -476,13 +623,14 @@ final class ClipboardController {
         panel.orderFrontRegardless()
         panel.makeKey()
         updateOutsideClickDismissal()
-        refreshTimer?.invalidate()
-        refreshTimer = Timer.scheduledTimer(withTimeInterval: 0.75, repeats: true) { [weak self] _ in
-            MainActor.assumeIsolated { self?.refresh(onlyIfChanged: true) }
-        }
+        startRefreshTimer()
     }
 
     func hide() {
+        if let hostCallbacks {
+            hostCallbacks.hide()
+            return
+        }
         guard !hiding else { return }
         hiding = true
         if keepingOpenForPaste { pasteTask?.cancel() }
@@ -507,6 +655,10 @@ final class ClipboardController {
     }
 
     private func updateOutsideClickDismissal() {
+        if let hostCallbacks {
+            hostCallbacks.updateDismissal()
+            return
+        }
         guard !isConfirmingClearAll, panel.isVisible, (!keepsOpenForTesting || isActionsMenuPresented), !dragSource.active else { outsideClickDismissal.hide(); return }
         outsideClickDismissal.show(contains: { [weak self] point in
             guard let self else { return false }
@@ -519,12 +671,17 @@ final class ClipboardController {
 
     /// The status toast is its own opaque surface centered 12 pt above the shell.
     private func updateToast() {
+        if let hostCallbacks, hostCallbacks.isVisible() && hostCallbacks.isClipboardActive() {
+            // Hosted LauncherView drives its own child toast panel while visible.
+            toastPanel.remove()
+            return
+        }
         guard let status else { toastPanel.remove(); return }
         let view = ClipboardStatusToast(message: status)
-        let size = SurfacePanel.fittingSize(of: view, maxWidth: shellFrame.width - 48)
+        let size = SurfacePanel.fittingSize(of: view, maxWidth: max(120, shellFrame.width - 48))
         toastPanel.setSurface(view, size: size, cornerRadius: ClipboardStatusToast.cornerRadius, glass: false)
         toastPanel.setFrameOrigin(NSPoint(x: shellFrame.midX - size.width / 2, y: shellFrame.maxY + 12))
-        if panel.isVisible {
+        if !isHostedInLauncher && panel.isVisible {
             if toastPanel.parent == nil { panel.addChildWindow(toastPanel, ordered: .above) }
         } else {
             if let parent = toastPanel.parent { parent.removeChildWindow(toastPanel) }
@@ -581,18 +738,18 @@ final class ClipboardController {
         return true
     }
 
-    private func previewFile(for event: NSEvent) -> PreviewFile? {
+    func previewFile(for event: NSEvent) -> PreviewFile? {
         guard app.preferences.shortcut(.clipboardPreview).matches(event),
-              (panel.firstResponder as? NSTextView)?.hasMarkedText() != true else { return nil }
+              (hostPanel.firstResponder as? NSTextView)?.hasMarkedText() != true else { return nil }
         return selectedPreviewFile
     }
 
     private func showPreview(_ file: PreviewFile, for item: ClipboardItem) {
-        if case .video = file, let root = panel.contentView {
+        if case .video = file, let root = hostPanel.contentView {
             Self.pauseEmbeddedPlayers(in: root)
         }
         let label = Self.previewLabel(for: item, file: file)
-        ContentPreviewWindow.quick.show(file: file, label: label, from: panel,
+        ContentPreviewWindow.quick.show(file: file, label: label, from: hostPanel,
             shortcut: app.preferences.shortcut(.clipboardPreview), onBlur: { [weak self] in self?.handleBlur() })
     }
 
@@ -614,7 +771,7 @@ final class ClipboardController {
 
     func handleActionKey(_ event: NSEvent) -> Bool {
         guard event.type == .keyDown,
-              (panel.firstResponder as? NSTextView)?.hasMarkedText() != true else { return false }
+              (hostPanel.firstResponder as? NSTextView)?.hasMarkedText() != true else { return false }
         func matches(_ action: LocalShortcutAction) -> Bool { app.preferences.shortcut(action).matches(event) }
         if let item = selectedItem, let file = previewFile(for: event) {
             if !event.isARepeat {
@@ -791,10 +948,14 @@ final class ClipboardController {
         pasteTask?.cancel()
         if keepingOpen {
             keepingOpenForPaste = true
-            outsideClickDismissal.hide()
-            // A nonactivating panel must release its stolen keyboard focus for Cmd V.
-            // Retain its content, frame, query and selection while the target receives it.
-            panel.orderOut(nil)
+            if let hostCallbacks {
+                hostCallbacks.setKeepingOpenHidden(true)
+            } else {
+                outsideClickDismissal.hide()
+                // A nonactivating panel must release its stolen keyboard focus for Cmd V.
+                // Retain its content, frame, query and selection while the target receives it.
+                panel.orderOut(nil)
+            }
         } else {
             hide()
         }
@@ -804,9 +965,13 @@ final class ClipboardController {
             if keepingOpen { try? await Task.sleep(for: .milliseconds(150)) }
             guard !Task.isCancelled, let self else { return }
             if keepingOpen {
-                self.panel.orderFrontRegardless()
                 self.keepingOpenForPaste = false
-                self.updateOutsideClickDismissal()
+                if let hostCallbacks = self.hostCallbacks {
+                    hostCallbacks.setKeepingOpenHidden(false)
+                } else {
+                    self.panel.orderFrontRegardless()
+                    self.updateOutsideClickDismissal()
+                }
             }
             self.showPasteFallback(result)
         }
@@ -850,7 +1015,7 @@ final class ClipboardController {
         }
         dragSource.beginTracking(verifyNativeTextDrop: item.kind == .text)
         // Pause dismissal while dragging to another application.
-        outsideClickDismissal.hide()
+        updateOutsideClickDismissal()
         dragSource.onEnd = { [weak self] operation, point, wasReleased in
             #if DEBUG
             if CommandLine.arguments.contains("--test-clipboard") {
@@ -921,7 +1086,7 @@ final class ClipboardController {
             isConfirmingClearAll = false
             updateOutsideClickDismissal()
         }
-        guard await AppDialog.present(Self.makeClearAllAlert(), for: panel) == .alertFirstButtonReturn else { return }
+        guard await AppDialog.present(Self.makeClearAllAlert(), for: hostPanel) == .alertFirstButtonReturn else { return }
         do {
             let paths = try app.clipboardStore.clearAll()
             ClipboardMonitor.removeFiles(paths)
@@ -953,47 +1118,15 @@ final class ClipboardController {
     }
 }
 
-struct ClipboardHistoryView: View {
-    static let cornerRadius = LauncherLayout.secondaryHeaderHeight / 2
+struct ClipboardShellContentView: View {
     @Bindable var controller: ClipboardController
+    var automaticallyFocus = true
+    var onSearchFieldCreated: ((NSTextField) -> Void)? = nil
     @Environment(\.colorScheme) private var scheme
+
     var body: some View {
         VStack(spacing: 0) {
-            HStack(spacing: LauncherLayout.iconSpacing) {
-                LauncherBackButton(action: controller.onReturnToLauncher)
-                if let source = controller.selectedSource {
-                    Group {
-                        if let icon = ClipboardAccess.sourceIcon(bundleID: source.bundleID, name: source.name) {
-                            Image(nsImage: icon).resizable().interpolation(.high)
-                        } else {
-                            LauncherFunctionIcon(kind: controller.scope.iconKind)
-                        }
-                    }
-                    .frame(width: 24, height: 24)
-                    .accessibilityLabel(source.name)
-                    .accessibilityIdentifier("clipboard-source-icon")
-                } else if controller.scope != .all {
-                    LauncherFunctionIcon(kind: controller.scope.iconKind)
-                        .frame(width: 24, height: 24)
-                        .accessibilityLabel(controller.scope.localizedTitle)
-                        .accessibilityIdentifier("clipboard-scope-icon")
-                }
-                LauncherSearchField(text: $controller.query, fontSize: 16,
-                                    textColor: NSColor(ThemeColor.kText.color(for: scheme)),
-                                    accessibilityLabel: NSLocalizedString("搜索剪贴板历史", comment: ""),
-                                    placeholder: controller.searchPlaceholder,
-                                    placeholderColor: NSColor(ThemeColor.kTextSubtlest.color(for: scheme)),
-                                    backspaceOnEmpty: controller.backspaceOnEmpty, move: controller.moveSelection,
-                                    submit: { controller.submitSelection(copyOnly: $0) },
-                                    shortcuts: controller.shortcutPreferences, shortcutScope: "clipboard")
-                    .frame(maxWidth: .infinity)
-                    .frame(height: 26)
-            }
-            .padding(.horizontal, GlassWindowLayout.contentInset)
-            .frame(height: LauncherLayout.secondaryHeaderHeight)
-            // The header gaps drag the panel, like the agent window's title bar.
-            .contentShape(Rectangle())
-            .compatibleWindowDrag()
+            header
             Rectangle().fill(ThemeColor.kBorder)
                 .frame(height: LauncherLayout.dividerHeight)
                 .padding(.horizontal, GlassWindowLayout.contentInset)
@@ -1016,12 +1149,11 @@ struct ClipboardHistoryView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .foregroundStyle(ThemeColor.kText)
-        .windowSurfaceBackground(in: RoundedRectangle(cornerRadius: Self.cornerRadius, style: .circular))
         .overlayPreferenceValue(LauncherMoreAnchorKey.self) { anchor in
             GeometryReader { geometry in
                 if let anchor, controller.selectedItem != nil {
                     let rect = geometry[anchor]
-                    let availableHeight = max(32, rect.maxY - LauncherLayout.secondaryHeaderHeight - 12)
+                    let availableHeight = max(32, rect.maxY - LauncherLayout.inputHeight - 12)
                     let height = min(availableHeight, LauncherMorphingActions.menuHeight(actionCount: controller.actionKinds.count))
                     let hitRect = CGRect(x: rect.maxX - LauncherLayout.actionsMenuWidth,
                                          y: geometry.size.height - rect.maxY,
@@ -1035,12 +1167,66 @@ struct ClipboardHistoryView: View {
                 }
             }
         }
-        .clipShape(RoundedRectangle(cornerRadius: Self.cornerRadius, style: .circular))
         .onExitCommand {
             controller.escape()
         }
     }
 
+    @ViewBuilder
+    private var header: some View {
+        let content = HStack(spacing: LauncherLayout.iconSpacing) {
+            LauncherBackButton(action: controller.returnToLauncher)
+            if let source = controller.selectedSource {
+                Group {
+                    if let icon = ClipboardAccess.sourceIcon(bundleID: source.bundleID, name: source.name) {
+                        Image(nsImage: icon).resizable().interpolation(.high)
+                    } else {
+                        LauncherFunctionIcon(kind: controller.scope.iconKind)
+                    }
+                }
+                .frame(width: 24, height: 24)
+                .accessibilityLabel(source.name)
+                .accessibilityIdentifier("clipboard-source-icon")
+            } else if controller.scope != .all {
+                LauncherFunctionIcon(kind: controller.scope.iconKind)
+                    .frame(width: 24, height: 24)
+                    .accessibilityLabel(controller.scope.localizedTitle)
+                    .accessibilityIdentifier("clipboard-scope-icon")
+            }
+            LauncherSearchField(text: $controller.query, fontSize: LauncherLayout.inputFontSize,
+                                textColor: NSColor(ThemeColor.kText.color(for: scheme)),
+                                accessibilityLabel: NSLocalizedString("搜索剪贴板历史", comment: ""),
+                                placeholder: controller.searchPlaceholder,
+                                placeholderColor: NSColor(ThemeColor.kTextSubtlest.color(for: scheme)),
+                                backspaceOnEmpty: controller.backspaceOnEmpty, move: controller.moveSelection,
+                                submit: { controller.submitSelection(copyOnly: $0) },
+                                shortcuts: controller.shortcutPreferences, shortcutScope: "clipboard",
+                                automaticallyFocus: automaticallyFocus, onCreate: onSearchFieldCreated)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity)
+        }
+        .padding(.horizontal, GlassWindowLayout.contentInset)
+        .frame(height: LauncherLayout.inputHeight)
+        .contentShape(Rectangle())
+
+        if controller.isHostedInLauncher {
+            content
+        } else {
+            // Standalone clipboard panels drag by the header gaps.
+            content.compatibleWindowDrag()
+        }
+    }
+}
+
+struct ClipboardHistoryView: View {
+    static let cornerRadius = LauncherLayout.shellCornerRadius
+    @Bindable var controller: ClipboardController
+
+    var body: some View {
+        ClipboardShellContentView(controller: controller)
+            .windowSurfaceBackground(in: RoundedRectangle(cornerRadius: Self.cornerRadius, style: .circular))
+            .clipShape(RoundedRectangle(cornerRadius: Self.cornerRadius, style: .circular))
+    }
 }
 
 private struct ClipboardActionBar: View {

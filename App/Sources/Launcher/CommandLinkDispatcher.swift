@@ -28,7 +28,6 @@ struct CommandLinkDispatcher {
     let app: AppModel
     let model: LauncherModel
     let launcher: LauncherController
-    let clipboard: ClipboardController
     let performWindowCommand: (WindowTilingCommandID) -> Void
 
     /// Resolve a second time after the dialog. Changing a target while it is open
@@ -97,7 +96,6 @@ struct CommandLinkDispatcher {
     }
 
     private func showLauncher() {
-        clipboard.hide()
         launcher.showSearch(query: "")
     }
 
@@ -113,15 +111,12 @@ struct CommandLinkDispatcher {
                   let entry = AppModel.clipboardSearchCommands.first(where: { $0.id == id }),
                   let scope = ClipboardAccess.SearchScope(rawValue: id) else { return nil }
             return Command(L10n.text(entry.title, table: .clipboard)) {
-                launcher.hide()
-                clipboard.show()
-                clipboard.enterScope(scope, initialQuery: text)
+                launcher.showClipboard(query: text, scope: scope, openedDirectly: true)
             }
         case .windowCommand:
             guard app.systemPlugins.active(.windows), let item = WindowTilingCatalog.command(rawValue: id),
                   preferences.isWindowCommandVisibleInLauncher(item.id) else { return nil }
             return Command(L10n.text(item.titleKey, table: .windowManagement)) {
-                clipboard.hide()
                 performWindowCommand(item.id)
             }
         case .windowRoom:
@@ -135,7 +130,6 @@ struct CommandLinkDispatcher {
                   app.systemPlugins.actions?.actions[id] != nil, preferences.isSystemActionEnabled(item.id) else { return nil }
             let title = L10n.text(item.titleKey, table: .systemActions)
             return Command(title) {
-                clipboard.hide()
                 if !launcher.isVisible {
                     model.recordBehindLauncherTarget(ownWindow: nil, externalPID: ToolService.frontmostExternalApplicationPID())
                 }
@@ -210,9 +204,13 @@ struct CommandLinkDispatcher {
                   id != "bookmark" || (app.settings.enabledSources.contains(.chrome) && app.chromeBookmarkAccessState == .authorized),
                   id != "tabs" || app.settings.enabledSources.contains(.chrome) else { return nil }
             let title = L10n.text(entry.1)
+            if id == "clipboard" {
+                return Command(title) {
+                    launcher.showClipboard(query: text.isEmpty ? nil : text, scope: .all, openedDirectly: true)
+                }
+            }
             if let filter = LauncherFilter(commandID: id) {
                 return Command(title) {
-                    clipboard.hide()
                     if filter == .windows { launcher.showWindowSearch(query: text) }
                     else {
                         launcher.showSearch(query: "")
@@ -223,7 +221,6 @@ struct CommandLinkDispatcher {
             if ["colorPicker", "windowPreviousDisplay", "windowNextDisplay"].contains(id) {
                 guard text.isEmpty else { return nil }
                 return Command(title) {
-                    clipboard.hide()
                     if !launcher.isVisible {
                         model.recordBehindLauncherTarget(ownWindow: nil, externalPID: ToolService.frontmostExternalApplicationPID())
                     }

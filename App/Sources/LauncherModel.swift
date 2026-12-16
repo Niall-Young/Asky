@@ -68,6 +68,8 @@ final class LauncherModel {
     }
     var snippetRows: [Snippet] = []
     var snippetPasteTarget: ClipboardPasteTarget = .unavailable
+    var isClipboardScope = false
+    var clipboardScopeText = ""
     var windowActionFullScreen: Bool? = false
     var windowActionCanMoveDisplay = ToolService.launcherHasMultipleDisplays
 
@@ -92,10 +94,11 @@ final class LauncherModel {
     }
 
     var query: String {
-        get { quicklinkScope != nil ? quicklinkText : pluginScope != nil ? pluginText : folderScope != nil ? folderText : filter == .all ? inputState.rawQuery : filterText }
+        get { isClipboardScope ? clipboardScopeText : quicklinkScope != nil ? quicklinkText : pluginScope != nil ? pluginText : folderScope != nil ? folderText : filter == .all ? inputState.rawQuery : filterText }
         set {
-            if enterQuicklinkCommand(newValue) || enterPluginCommand(newValue) || enterCategoryCommand(newValue) { return }
-            if quicklinkScope != nil { quicklinkText = newValue }
+            if !isClipboardScope, enterQuicklinkCommand(newValue) || enterPluginCommand(newValue) || enterCategoryCommand(newValue) { return }
+            if isClipboardScope { clipboardScopeText = newValue }
+            else if quicklinkScope != nil { quicklinkText = newValue }
             else if pluginScope != nil { pluginText = newValue }
             else if folderScope != nil { folderText = newValue }
             else if filter == .all { inputState.replaceRawQuery(newValue, keywords: app.keywords, bookmarksEnabled: canSearchBookmarks) }
@@ -165,6 +168,8 @@ final class LauncherModel {
     var onHide: () -> Void = {}
     var onPreviewFile: (PreviewFile) -> Void = { _ in }
     var onAskAI: (String) -> Void = { _ in }
+    var onEnterClipboard: (String) -> Void = { _ in }
+    var onLeaveClipboard: () -> Void = {}
 
     init(app: AppModel, searchProviders: [any SearchProvider]? = nil, chromeBookmarkAccessAllowed: Bool? = nil,
          applicationOpener: @escaping @MainActor (URL) async throws -> Void = { try await ToolService.openLauncherApplication($0) },
@@ -339,6 +344,8 @@ final class LauncherModel {
         snippetForm = nil
         snippetRows = []
         snippetPasteTarget = .unavailable
+        isClipboardScope = false
+        clipboardScopeText = ""
         isSearching = false
         remainingSearchProviders = 0
         status = nil
@@ -400,15 +407,16 @@ final class LauncherModel {
     var isLinkScope: Bool { inputState.links }
     var isAIScope: Bool { inputState.ai }
     var isWindowSearch: Bool { filter == .windows }
-    var hasScope: Bool { quicklinkScope != nil || pluginScope != nil || filter != .all || folderScope != nil || inputState.hasScope }
-    var showsBackButton: Bool { filter == .snippets || isWindowSearch || isMenuSearch }
+    var hasScope: Bool { isClipboardScope || quicklinkScope != nil || pluginScope != nil || filter != .all || folderScope != nil || inputState.hasScope }
+    var showsBackButton: Bool { isClipboardScope || filter == .snippets || isWindowSearch || isMenuSearch }
     var showsScopeIcon: Bool { hasScope && !showsBackButton }
 
     var inputText: String {
-        get { quicklinkScope != nil ? quicklinkText : pluginScope != nil ? pluginText : folderScope != nil ? folderText : filter == .all ? inputState.text : filterText }
+        get { isClipboardScope ? clipboardScopeText : quicklinkScope != nil ? quicklinkText : pluginScope != nil ? pluginText : folderScope != nil ? folderText : filter == .all ? inputState.text : filterText }
         set {
-            if enterQuicklinkCommand(newValue) || enterPluginCommand(newValue) || enterCategoryCommand(newValue) { return }
-            if quicklinkScope != nil { quicklinkText = newValue }
+            if !isClipboardScope, enterQuicklinkCommand(newValue) || enterPluginCommand(newValue) || enterCategoryCommand(newValue) { return }
+            if isClipboardScope { clipboardScopeText = newValue }
+            else if quicklinkScope != nil { quicklinkText = newValue }
             else if pluginScope != nil { pluginText = newValue }
             else if folderScope != nil { folderText = newValue }
             else if filter == .all { inputState.edit(newValue, keywords: app.keywords, bookmarksEnabled: canSearchBookmarks) }
@@ -443,6 +451,14 @@ final class LauncherModel {
         tabCoordinator?.cancel()
         currencyTask?.cancel()
 
+        if isClipboardScope {
+            batches = []
+            direct = []
+            isSearching = false
+            remainingSearchProviders = 0
+            publish()
+            return
+        }
         if let scope = quicklinkScope { updateQuicklinkScope(scope); return }
         if let scope = pluginScope { updatePluginScope(scope); return }
         if let folder = folderScope { searchFolder(folder); return }

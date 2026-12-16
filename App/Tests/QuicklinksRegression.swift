@@ -156,7 +156,6 @@ enum QuicklinksRegression {
 
         // Resolve commands without presenting windows, running actions or writing to the system clipboard.
         let dispatch = CommandLinkDispatcher(app: reopened, model: model, launcher: LauncherController(model: model),
-                                             clipboard: ClipboardController(app: reopened),
                                              performWindowCommand: { _ in preconditionFailure("unexpected execution") })
         for (id, _, _) in AppModel.searchCommands where !["bookmark", "tabs", "snippets"].contains(id) {
             try require(await dispatch.resolve(.init(.command, id)) != nil, "missing search command " + id)

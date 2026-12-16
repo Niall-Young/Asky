@@ -160,6 +160,8 @@ final class LauncherPresentationState {
     var isPresented = false
     var sessionID = UUID()
     var maxShellHeight = LauncherLayout.expandedHeight
+    var clipboardShellHeight = ClipboardController.windowHeight
+    var isClipboard = false
     var hasExpanded = false
     var statusHeight: CGFloat = 0
 }

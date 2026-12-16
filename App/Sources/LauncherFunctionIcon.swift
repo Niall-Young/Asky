@@ -74,6 +74,7 @@ struct LauncherFunctionIcon: View {
 
         static func searchCommand(_ id: String) -> Self {
             switch id {
+            case "clipboard": .clipboardText
             case "colorPicker": .colorPicker
             case "windowPreviousDisplay": .windowTiling(WindowTilingCatalog.command(.previousDisplay))
             case "windowNextDisplay": .windowTiling(WindowTilingCatalog.command(.nextDisplay))

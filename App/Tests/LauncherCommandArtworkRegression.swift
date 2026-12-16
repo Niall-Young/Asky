@@ -26,8 +26,8 @@ enum LauncherCommandArtworkRegression {
             precondition(MingCute.hasSymbol(kind.symbol), "Missing fallback for \(name)")
             names.insert(name)
         }
-        // The two display commands are also registered as search commands.
-        precondition(names.count == kinds.count - 2)
+        // Display-move and clipboard search commands reuse artwork across their entry points.
+        precondition(names.count == kinds.count - 3)
         precondition(Kind.searchCommand("windowPreviousDisplay").assetName == "Launcher-previous-display")
         precondition(Kind.searchCommand("windowNextDisplay").assetName == "Launcher-next-display")
         precondition(Kind.clipboardCommand("file").assetName == "Launcher-clipboard-file")

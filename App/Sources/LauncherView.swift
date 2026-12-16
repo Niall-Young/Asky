@@ -27,9 +27,11 @@ struct LauncherBackButton: View {
 struct LauncherView: View {
     @Bindable var model: LauncherModel
     @Bindable var presentation: LauncherPresentationState
+    var clipboard: ClipboardController? = nil
     var onHeightChange: (UUID, CGFloat) -> Void = { _, _ in }
     var onChromeChange: (UUID, LauncherChrome) -> Void = { _, _ in }
     var onSearchFieldCreated: (NSTextField) -> Void = { _ in }
+    var onClipboardSearchFieldCreated: (NSTextField) -> Void = { _ in }
     private var maxShellHeight: CGFloat { presentation.maxShellHeight }
     @Environment(\.colorScheme) private var colorScheme
 
@@ -50,7 +52,13 @@ struct LauncherView: View {
             || model.timeZoneConversion != nil
     }
     private var chrome: LauncherChrome {
-        LauncherChrome(toast: model.toast)
+        LauncherChrome(toast: presentation.isClipboard ? clipboard?.status : model.toast)
+    }
+
+    private var activeShellHeight: CGFloat {
+        if model.snippetForm != nil { return maxShellHeight }
+        if presentation.isClipboard { return presentation.clipboardShellHeight }
+        return presentation.hasExpanded ? maxShellHeight : inputHeight
     }
 
     var body: some View {
@@ -58,7 +66,7 @@ struct LauncherView: View {
         return searchShell
             .overlayPreferenceValue(LauncherMoreAnchorKey.self) { anchor in
                 GeometryReader { geometry in
-                    if presentation.isPresented, let anchor {
+                    if presentation.isPresented, !presentation.isClipboard, let anchor {
                         let rect = geometry[anchor]
                         let availableHeight = max(32, rect.maxY - 12)
                         let height = min(availableHeight, LauncherMorphingActions.menuHeight(actionCount: model.secondaryActions.count))
@@ -106,12 +114,18 @@ struct LauncherView: View {
         Group {
             if let form = model.snippetForm {
                 SnippetFormView(model: model, form: form).id(ObjectIdentifier(form))
+            } else if presentation.isClipboard, let clipboard {
+                ClipboardShellContentView(
+                    controller: clipboard,
+                    automaticallyFocus: false,
+                    onSearchFieldCreated: onClipboardSearchFieldCreated
+                )
             } else {
                 searchContent
             }
         }
         .frame(maxWidth: .infinity)
-        .frame(height: presentation.hasExpanded || model.snippetForm != nil ? maxShellHeight : inputHeight, alignment: .top)
+        .frame(height: activeShellHeight, alignment: .top)
         .foregroundStyle(ThemeColor.kText.color(for: colorScheme))
         .contentShape(shellShape)
         .clipShape(shellShape)

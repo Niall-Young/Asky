@@ -1,4 +1,5 @@
 import AppKit
+import SwiftUI
 import AVKit
 import Carbon.HIToolbox
 import Contracts
@@ -39,7 +40,8 @@ enum LauncherWindowRegression {
             return
         }
         let secondaryActionsOnly = CommandLine.arguments.contains("--secondary-actions")
-        application.setActivationPolicy(secondaryActionsOnly ? .prohibited : .accessory)
+        let unifiedClipboardOnly = CommandLine.arguments.contains("--unified-clipboard")
+        application.setActivationPolicy((secondaryActionsOnly || unifiedClipboardOnly) ? .prohibited : .accessory)
         Task { @MainActor in
             do {
                 let appearances: [NSAppearance.Name] = CommandLine.arguments.contains("--dark-only")
@@ -48,6 +50,8 @@ enum LauncherWindowRegression {
                     application.appearance = NSAppearance(named: appearance)
                     if secondaryActionsOnly {
                         try checkSecondaryActions()
+                    } else if unifiedClipboardOnly {
+                        try await checkUnifiedClipboard()
                     } else if CommandLine.arguments.contains("--app-opening") {
                         try await checkAppOpening()
                     } else if CommandLine.arguments.contains("--shell-lifecycle") {
@@ -2569,5 +2573,181 @@ enum LauncherWindowRegression {
             Notification(name: NSControl.textDidChangeNotification, object: field))
         try await Task.sleep(for: .milliseconds(200))
         try require(model.commandInput?.text == "safari", "keyword query must remain editable")
+    }
+
+    private static func checkUnifiedClipboard() async throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: "Asky-unified-clipboard-\(UUID())")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let app = try AppModel(root: root)
+        let store = ClipboardStore(app.store)
+        try store.insert(ClipboardItem(kind: .text, text: "WeChat reply", byteSize: 12, contentHash: "wechat", createdAt: Date()))
+        try store.insert(ClipboardItem(kind: .text, text: "Design token #FF8800", byteSize: 20, contentHash: "design", createdAt: Date().addingTimeInterval(1)))
+
+        let model = LauncherModel(app: app, searchProviders: [
+            CompactProvider(source: .app, results: [
+                SearchResult(source: .app, target: TargetRef(kind: "app", identifier: "/Applications/Safari.app"),
+                             title: "设计规范", actions: [.open], score: 1)
+            ])
+        ])
+        var enteredClipboardQueries: [String] = []
+        model.onEnterClipboard = { query in enteredClipboardQueries.append(query) }
+
+        // 1. Search command discovery ("cb", localized title, pinyin) and "cb <query>" prefix transition.
+        model.inputText = "cb"
+        try require(model.results.first?.target.kind == "search-command"
+                    && model.results.first?.target.identifier == "clipboard",
+                    "typing cb must match the built-in Clipboard History search command")
+        model.submit(.executeSelection)
+        try require(enteredClipboardQueries == [""] && model.isClipboardScope && model.hasScope && model.inputText.isEmpty,
+                    "executing Clipboard History command must enter clipboard scope cleanly with empty query")
+        try require(model.backspaceOnEmptyInput() && !model.isClipboardScope && !model.hasScope,
+                    "empty backspace in clipboard scope must return to root search")
+
+        model.inputText = "cb token"
+        try require(enteredClipboardQueries == ["", "token"] && model.isClipboardScope && model.inputText == "token",
+                    "typing cb prefix with space must hand off trailing query to Clipboard")
+        model.leaveCommand()
+        try require(!model.isClipboardScope && !model.hasScope, "leaveCommand must exit clipboard scope")
+
+        // Customizing and disabling the Clipboard History launcher keyword in Settings.
+        guard case .success(let savedKeyword) = app.commandCoordinator.saveLauncherKeyword("clip", for: "clipboard") else {
+            throw NSError(domain: "LauncherWindowRegression", code: 2,
+                          userInfo: [NSLocalizedDescriptionKey: "saving custom clipboard keyword must succeed"])
+        }
+        try require(savedKeyword == "clip" && app.commandKeyword("clipboard") == "clip",
+                    "custom clipboard launcher keyword must persist")
+        model.inputText = "clip hello"
+        try require(enteredClipboardQueries == ["", "token", "hello"] && model.isClipboardScope && model.inputText == "hello",
+                    "custom clipboard keyword prefix must enter Clipboard")
+        model.leaveCommand()
+        app.preferences.disabledSearchCommands.insert("clipboard")
+        model.inputText = "clip blocked"
+        try require(enteredClipboardQueries.count == 3 && model.inputText == "clip blocked",
+                    "disabling Clipboard search command in Settings must stop prefix trigger")
+        app.preferences.disabledSearchCommands.remove("clipboard")
+        _ = app.commandCoordinator.resetLauncherKeyword(for: "clipboard")
+        try require(app.commandKeyword("clipboard") == "cb", "resetting clipboard launcher keyword must restore cb")
+        model.inputText = ""
+
+        // 2. Offscreen unified shell state machine: Search <-> Clipboard in-place switching without opening windows.
+        let clipboard = ClipboardController(app: app, pasteTargetProvider: { .unavailable })
+        let presentation = LauncherPresentationState()
+        presentation.isPresented = true
+        presentation.maxShellHeight = LauncherLayout.expandedHeight
+        presentation.clipboardShellHeight = ClipboardController.windowHeight
+
+        var hostVisible = true
+        var leftToSearchCount = 0
+        var hiddenCount = 0
+        let dummyHostWindow = NSPanel(contentRect: NSRect(x: 0, y: 0, width: LauncherLayout.toolbarWidth, height: ClipboardController.windowHeight),
+                                      styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: true)
+        clipboard.attachHost(window: dummyHostWindow, callbacks: .init(
+            isVisible: { hostVisible },
+            isClipboardActive: { presentation.isClipboard },
+            show: { _ in presentation.isClipboard = true },
+            toggle: {
+                if presentation.isClipboard {
+                    hostVisible = false
+                    hiddenCount += 1
+                } else {
+                    presentation.isClipboard = true
+                }
+            },
+            hide: {
+                hostVisible = false
+                hiddenCount += 1
+            },
+            leaveToSearch: {
+                presentation.isClipboard = false
+                leftToSearchCount += 1
+            },
+            setKeepingOpenHidden: { _ in },
+            updateDismissal: {},
+            handleBlur: {}
+        ))
+
+        var observedHeights: [CGFloat] = []
+        var observedChrome = LauncherChrome()
+        let hostView = NSHostingView(rootView: LauncherView(
+            model: model,
+            presentation: presentation,
+            clipboard: clipboard,
+            onHeightChange: { _, h in observedHeights.append(h) },
+            onChromeChange: { _, c in observedChrome = c }
+        ))
+        hostView.frame = NSRect(x: 0, y: 0, width: LauncherLayout.toolbarWidth, height: ClipboardController.windowHeight)
+        hostView.layoutSubtreeIfNeeded()
+
+        // Type in Search, then switch in-place to Clipboard via hotkey (openedDirectly = true).
+        model.inputText = "设计"
+        try await Task.sleep(for: .milliseconds(100))
+        presentation.hasExpanded = true
+        hostView.layoutSubtreeIfNeeded()
+
+        clipboard.startHostedSession(pasteTarget: .unavailable, query: nil, scope: .all, openedDirectly: true)
+        presentation.isClipboard = true
+        hostView.layoutSubtreeIfNeeded()
+        for _ in 0..<80 where clipboard.isLoading || !clipboard.hasLoadedOnce {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        try require(clipboard.items.count == 2 && clipboard.isVisible,
+                    "hosted clipboard session must load items inside the unified launcher shell")
+        try require(observedHeights.last == ClipboardController.windowHeight,
+                    "switching to clipboard must report clipboardShellHeight (560 pt)")
+
+        clipboard.status = "已复制"
+        hostView.layoutSubtreeIfNeeded()
+        try require(observedChrome.toast == "已复制",
+                    "hosted clipboard status must route through LauncherChrome toast")
+
+        // Filter clipboard, switch back to Search, then switch back to Clipboard: both states must survive.
+        clipboard.query = "Design"
+        for _ in 0..<80 where clipboard.isLoading {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        try require(clipboard.items.count == 1 && clipboard.items.first?.contentHash == "design",
+                    "clipboard query must filter records")
+
+        clipboard.suspendHostedSession()
+        presentation.isClipboard = false
+        hostView.layoutSubtreeIfNeeded()
+        try require(model.inputText == "设计" && !clipboard.isVisible,
+                    "returning to Search in-place must preserve the Search query")
+
+        clipboard.resumeHostedSession(openedDirectly: true)
+        presentation.isClipboard = true
+        hostView.layoutSubtreeIfNeeded()
+        try require(clipboard.query == "Design" && clipboard.items.count == 1,
+                    "switching back to Clipboard in-place must preserve query and items")
+
+        // Direct hotkey Clipboard: empty backspace at root stays put; Escape dismisses the session.
+        clipboard.query = ""
+        for _ in 0..<80 where clipboard.isLoading {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        try require(!clipboard.backspaceOnEmpty(), "direct hotkey clipboard must not pop to Search on empty backspace")
+        clipboard.escape()
+        try require(hiddenCount == 1 && !hostVisible, "Escape at root of direct hotkey clipboard must dismiss the panel")
+
+        // Search-entered Clipboard (openedDirectly = false): sub-scope pops first, then root pops back to Search.
+        hostVisible = true
+        clipboard.resumeHostedSession(query: "", scope: .all, openedDirectly: false)
+        presentation.isClipboard = true
+        clipboard.enterScope(.image)
+        try require(clipboard.scope == .image, "must enter image sub-scope")
+        clipboard.escape()
+        try require(clipboard.scope == .all && presentation.isClipboard && leftToSearchCount == 0,
+                    "Escape inside clipboard sub-scope must return to Clipboard root first")
+        try require(clipboard.backspaceOnEmpty() && !presentation.isClipboard && leftToSearchCount == 1,
+                    "empty backspace at root of search-entered Clipboard must return to Search")
+
+        presentation.isClipboard = true
+        clipboard.escape()
+        try require(!presentation.isClipboard && leftToSearchCount == 2 && hiddenCount == 1,
+                    "Escape at root of search-entered Clipboard must return to Search instead of hiding")
+
+        clipboard.endHostedSession()
+        try require(clipboard.items.isEmpty && clipboard.query.isEmpty && clipboard.scope == .all,
+                    "ending hosted session must clear clipboard items and query")
     }
 }
