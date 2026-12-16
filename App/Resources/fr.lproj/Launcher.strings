@@ -9,6 +9,8 @@
 "剪贴板" = "Presse-papiers";
 "命令" = "Commande";
 "计算" = "Calcul";
+"算式" = "Expression";
+"结果" = "Résultat";
 "单位换算" = "Conversion";
 "汇率" = "Devise";
 "时区" = "Fuseau horaire";

@@ -131,7 +131,7 @@ enum LauncherLayout {
     static let shellCornerRadius: CGFloat = 26
     static let dividerHeight: CGFloat = 1
     // Compact, single-line results based on the supplied Tinycast reference.
-    static let currencyCardHeight: CGFloat = 146
+    static let answerCardHeight: CGFloat = 124
     static let rowHeight: CGFloat = 38
     static let rowIconSize: CGFloat = 24
     static let expandedHeight: CGFloat = 480
@@ -144,7 +144,6 @@ enum LauncherLayout {
     static let listBottomPadding: CGFloat = 12
     static let rowHorizontalPadding: CGFloat = 16
     static let rowCornerRadius: CGFloat = 10
-    static let cardCornerRadius = CGFloat(Radius.values["radius16"] ?? 16)
 }
 
 /// Transient surfaces outside the single launcher shell.

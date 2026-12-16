@@ -9,6 +9,8 @@
 "剪贴板" = "Clipboard";
 "命令" = "Command";
 "计算" = "Calculation";
+"算式" = "Expression";
+"结果" = "Result";
 "单位换算" = "Conversion";
 "汇率" = "Currency";
 "时区" = "Time Zone";

@@ -2,51 +2,21 @@ import DirectActions
 import SwiftUI
 import Theme
 
-/// The input field owns editing and Return still copies the computed result.
-struct CalculationView: View {
-    let expression: String
-    let result: String
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text(expression)
-                .font(.system(size: 20, weight: .medium))
-                .foregroundStyle(ThemeColor.kTextSubtle)
-                .lineLimit(2)
-                .truncationMode(.middle)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .help(expression)
-            Text(result)
-                .font(.system(size: 28, weight: .medium))
-                .monospacedDigit()
-                .foregroundStyle(ThemeColor.kText)
-                .lineLimit(1)
-                .minimumScaleFactor(0.5)
-                .frame(maxWidth: .infinity, alignment: .trailing)
-                .help(result)
-        }
-        .padding(16)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(ThemeColor.kBackgroundNeutral,
-                    in: RoundedRectangle(cornerRadius: LauncherLayout.cardCornerRadius))
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(expression) = \(result)")
-        .padding(.horizontal, LauncherLayout.inputLeadingPadding)
-        .padding(.top, 16)
-        .padding(.bottom, 20)
-    }
-}
-
 /// The pair occupies one selectable result. Keep the two values equidistant from the divider.
-struct ConversionPairView: View {
+struct AnswerPairView: View {
     let model: LauncherModel
     let selected: Bool
+    @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
         let grouping = model.useNumberGroupingSeparator
         let shape = RoundedRectangle(cornerRadius: LauncherLayout.rowCornerRadius)
         Group {
-            if let unit = model.unitConversion {
+            if let calculation = model.calculation {
+                pair(source: calculation.expression, sourceLabel: L10n.text("算式", table: .launcher),
+                     target: calculation.result, targetLabel: L10n.text("结果", table: .launcher),
+                     isCalculation: true)
+            } else if let unit = model.unitConversion {
                 let input = Calculator.format(unit.input, groupingSeparator: grouping)
                 let output = unit.formattedValue(groupingSeparator: grouping)
                 pair(source: "\(input) \(unit.fromAbbreviation ?? unit.fromSymbol)", sourceLabel: unit.fromName,
@@ -65,7 +35,7 @@ struct ConversionPairView: View {
                      detail: zone.target.badgeText)
             }
         }
-        .frame(height: 124)
+        .frame(height: LauncherLayout.answerCardHeight)
         .background {
             shape.fill(ThemeColor.kBackgroundNeutralHover).opacity(selected ? 1 : 0.5)
         }
@@ -86,9 +56,9 @@ struct ConversionPairView: View {
     }
 
     private func pair(source: String, sourceLabel: String, target: String, targetLabel: String,
-                      detail: String? = nil) -> some View {
+                      detail: String? = nil, isCalculation: Bool = false) -> some View {
         HStack(spacing: 0) {
-            column(value: source, label: sourceLabel)
+            column(value: source, label: sourceLabel, isExpression: isCalculation)
             VStack(spacing: 6) {
                 Rectangle().fill(ThemeColor.kBorder).frame(width: 1)
                 Image(mingCute: "arrow.up", size: 16)
@@ -104,18 +74,37 @@ struct ConversionPairView: View {
                 }
                 Rectangle().fill(ThemeColor.kBorder).frame(width: 1)
             }
-            .frame(width: 120)
+            .frame(width: isCalculation ? 32 : 120)
             column(value: target, label: targetLabel)
         }
     }
 
-    private func column(value: String, label: String) -> some View {
+    /// Only the preview uses mathematical glyphs. Editing, history and copying keep the input.
+    static func formattedExpression(_ expression: String, in scheme: ColorScheme) -> AttributedString {
+        let display = expression.folding(options: .widthInsensitive, locale: nil)
+            .replacingOccurrences(of: "*", with: "×")
+            .replacingOccurrences(of: "/", with: "÷")
+            .replacingOccurrences(of: "-", with: "−")
+            .replacingOccurrences(of: "–", with: "−")
+            .replacingOccurrences(of: "—", with: "−")
+        var text = AttributedString(display)
+        let subtle = ThemeColor.kTextSubtlest.color(for: scheme)
+        for range in display.ranges(of: #/[^0-9.,eE\s]+/#) {
+            if let indices = Range(range, in: text) {
+                text[indices].foregroundColor = subtle
+            }
+        }
+        return text
+    }
+
+    private func column(value: String, label: String, isExpression: Bool = false) -> some View {
         VStack(spacing: 0) {
-            Text(value)
+            (isExpression ? Text(Self.formattedExpression(value, in: colorScheme)) : Text(value))
                 .font(.system(size: 25, weight: .semibold))
                 .monospacedDigit()
                 .lineLimit(1)
-                .minimumScaleFactor(0.5)
+                .truncationMode(.middle)
+                .minimumScaleFactor(isExpression ? 0.7 : 0.5)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .help(value)
             Text(label)

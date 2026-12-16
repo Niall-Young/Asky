@@ -43,7 +43,8 @@ enum LauncherCalculationRegression {
         rates["JPY"] = 150
         let snapshot = ExchangeRates(date: "2026-10-08", perEUR: rates, fetchedAt: Date())
         try JSONEncoder().encode(snapshot).write(to: root.appendingPathComponent("ecb-rates.json"))
-        let model = LauncherModel(app: app, searchProviders: [])
+        var openedURL: URL?
+        let model = LauncherModel(app: app, searchProviders: [], urlOpener: { openedURL = $0; return true })
         let panel: LauncherPanel
         let controller: LauncherController?
         if offscreen {
@@ -108,18 +109,18 @@ enum LauncherCalculationRegression {
             try require(model.results.first?.source == .currency, "currency result must precede AI after loading: requested=\(value), actual=\(model.query), sources=\(model.results.map { $0.source })")
         }
         func checkCommands() throws {
-            try require(model.hasConversionCard && model.selection == 0, "conversion starts on the card")
-            let label = model.conversionLabel
+            try require(model.hasAnswerCard && model.selection == 0, "answer card is initially selected")
+            let label = model.answerCardLabel
             try require(!label.isEmpty && label == model.selectedCalculationAnswer?.expression, "card describes both values")
             model.move(1)
             try require(model.selectedActionResult?.primaryAction == .askAI(prompt: model.query), "AI uses the full input")
-            try require(model.selectedCalculationAnswer == nil && model.conversionLabel == label, "commands have independent actions")
+            try require(model.selectedCalculationAnswer == nil && model.answerCardLabel == label, "commands have independent actions")
             model.move(1)
             let google = KeywordCommand.builtIn.first { $0.keyword == "go" }!
             try require(model.selectedActionResult?.primaryAction == .openURL(google.url(for: model.query)!), "search uses the full input")
             try require(model.results.dropFirst(2).allSatisfy { $0.source == .keyword }, "only website commands follow AI")
             model.move(-2)
-            try require(model.selectedCalculationAnswer?.expression == label, "keyboard returns to conversion")
+            try require(model.selectedCalculationAnswer?.expression == label, "keyboard returns to the answer card")
         }
         let currencyOnly = CommandLine.arguments.contains("--currency-only")
         if currencyOnly {
@@ -132,6 +133,7 @@ enum LauncherCalculationRegression {
         try require(model.results.first?.primaryAction == .copy("2"), "Return copies the computed value")
         try require(model.selectedCalculationAnswer == LauncherModel.CalculationAnswer(answer: "2", expression: "1+1 = 2"), "calculator answer actions")
         try require(model.secondaryActions.map(\.title) == ["将答案放入搜索栏", "拷贝计算"], "calculator more actions")
+        try checkCommands()
         field.updateCompletion()
         try require(field.stringValue == "1+1", "ghost must not enter query")
         try require(field.subviews.contains { ($0 as? NSTextField)?.stringValue == "= 2" && !$0.isHidden }, "ghost must be visible")
@@ -164,9 +166,31 @@ enum LauncherCalculationRegression {
         setQuery("【 (12-12) +1】*12")
         try await Task.sleep(for: .milliseconds(250))
         try capture(panel, "calculator-square-brackets-\(appearance)")
+        let formula = "12+1-(12/2)*12+22222222222"
+        setQuery(formula)
+        try await Task.sleep(for: .milliseconds(150))
+        let preview = AnswerPairView.formattedExpression(formula, in: appearance == NSAppearance.Name.aqua.rawValue ? .light : .dark)
+        try require(String(preview.characters) == "12+1−(12÷2)×12+22222222222", "preview uses mathematical operators")
+        try require(model.answerCardLabel == "\(formula) = 22222222163", "copy and accessibility preserve the original expression")
+        try checkCommands()
+        try capture(panel, "calculator-expression-\(appearance)")
+        model.move(1)
+        try await Task.sleep(for: .milliseconds(100))
+        try capture(panel, "calculator-command-\(appearance)")
+        if offscreen {
+            var prompt: String?
+            model.onAskAI = { prompt = $0 }
+            model.submit(.executeSelection)
+            try require(prompt == formula, "Return on Ask AI passes the original formula")
+            model.move(1)
+            model.submit(.executeSelection)
+            let google = KeywordCommand.builtIn.first { $0.keyword == "go" }!
+            try require(openedURL == google.url(for: formula), "Return on search passes the original formula")
+        }
         let longExpression = Array(repeating: "123456789", count: 24).joined(separator: "+")
         setQuery(longExpression)
         try await Task.sleep(for: .milliseconds(250))
+        try checkCommands()
         try require(model.calculation?.expression == longExpression, "long expression remains complete")
         try require(model.calculation?.result == "2962962936", "long expression result")
         try capture(panel, "calculator-long-\(appearance)")
@@ -175,7 +199,7 @@ enum LauncherCalculationRegression {
         try capture(panel, "calculator-large-\(appearance)")
         setQuery("1+")
         try require(model.calculationCompletion == nil, "incomplete expression clears ghost")
-        try require(model.calculation == nil, "incomplete expression clears card")
+        try require(model.calculation == nil && !model.hasAnswerCard, "incomplete expression clears card")
         }
         for (query, expected) in [("1 kg 斤", 2.0), ("1km in cm", 100000.0), ("32 F C", 0.0), ("1 l ml", 1000.0)] {
             setQuery(query)
@@ -345,8 +369,11 @@ enum LauncherCalculationRegression {
         try require(model.timeZoneConversion?.target.identifier == "Asia/Tokyo", "in overrides default timezone")
         try checkCommands()
         setQuery("东京, 纽约, 南非")
-        try require(!model.hasConversionCard && model.timeZoneConversions.count == 2, "explicit multi-city comparison")
+        try require(!model.hasAnswerCard && model.timeZoneConversions.count == 2, "explicit multi-city comparison")
         app.preferences.disabledBuiltInCommands.insert("go")
+        setQuery("12+1")
+        try require(model.results.first?.primaryAction == .copy("13"), "command preferences keep the calculator first")
+        try require(!model.results.contains { model.keyword(for: $0) == "go" }, "calculator omits disabled commands")
         setQuery("UTC 8")
         try require(!model.results.contains { model.keyword(for: $0) == "go" }, "disabled commands are omitted")
         if offscreen { try require(!panel.isVisible && !NSApp.isActive, "regression stayed offscreen") }

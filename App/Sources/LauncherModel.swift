@@ -691,8 +691,8 @@ final class LauncherModel {
             merged = exactEntries + merged.filter { !["search-command", "plugin-command"].contains($0.target.kind) }
         }
         merged = merged.filter(QuitAskyCommand.isResult) + merged.filter { !QuitAskyCommand.isResult($0) }
-        // Keep the conversion first and Ask AI immediately below it, ahead of website searches.
-        if hasConversionCard {
+        // Keep the answer first and Ask AI immediately below it, ahead of website searches.
+        if hasAnswerCard {
             merged += websiteResults(for: query.trimmingCharacters(in: .whitespacesAndNewlines), allowExactMatch: false)
         }
         if isActionsMenuPresented, merged.indices.contains(selection), merged[selection] != actionMenuTarget {
@@ -709,7 +709,7 @@ final class LauncherModel {
             actionSelection = min(max(actionSelection + delta, 0), max(0, secondaryActions.count - 1))
             return
         }
-        guard calculation == nil, !results.isEmpty else { return }
+        guard !results.isEmpty else { return }
         selection = min(max(selection + delta, 0), results.count - 1)
     }
 

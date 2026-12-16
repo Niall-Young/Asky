@@ -28,10 +28,10 @@ struct LauncherResultListView: View {
     /// Flatten sections so even an unrealized row has a scroll target in the lazy stack.
     private var rows: [Row] {
         let visible = Array(model.results.enumerated())
-        if model.hasConversionCard, let first = visible.first {
+        if model.hasAnswerCard, let first = visible.first {
             var rows: [Row] = [.result(index: first.offset, value: first.element)]
             if visible.count > 1 {
-                rows.append(.header(id: "conversion-commands", title: L10n.text("搜索指令")))
+                rows.append(.header(id: "answer-commands", title: L10n.text("搜索指令")))
                 rows += visible.dropFirst().map { .result(index: $0.offset, value: $0.element) }
             }
             return rows
@@ -98,8 +98,8 @@ struct LauncherResultListView: View {
                                 model.selection = i
                                 model.submit(.executeSelection)
                             } label: {
-                                if i == 0, model.hasConversionCard {
-                                    ConversionPairView(model: model, selected: i == model.selection)
+                                if i == 0, model.hasAnswerCard {
+                                    AnswerPairView(model: model, selected: i == model.selection)
                                 } else if r.source == .timeZone {
                                     TimeZoneResultRow(model: model, result: r, selected: i == model.selection)
                                 } else if r.target.kind == "application-menu-item" {
@@ -121,7 +121,7 @@ struct LauncherResultListView: View {
                                 }
                             }
                             .buttonStyle(.pressless)
-                            .accessibilityLabel(i == 0 && model.hasConversionCard ? model.conversionLabel : r.title)
+                            .accessibilityLabel(i == 0 && model.hasAnswerCard ? model.answerCardLabel : r.title)
                             .accessibilityAddTraits(i == model.selection ? .isSelected : [])
                             .onHover { inside in
                                 guard inside, !model.isActionsMenuPresented else { return }
@@ -147,8 +147,8 @@ struct LauncherResultListView: View {
             .mask(alignment: .bottom) {
                 GeometryReader { geometry in
                     let fade = footerHeight / max(1, geometry.size.height)
-                    // Finish fading menu commands before their labels overlap the execute button.
-                    let fadeEnd = model.isMenuSearch ? 0.8 : 0.35
+                    // Fade command rows before their labels overlap the action bar.
+                    let fadeEnd = model.isMenuSearch || model.hasAnswerCard ? 0.8 : 0.35
                     LinearGradient(stops: [
                         .init(color: .black, location: 0),
                         .init(color: .black, location: max(0, 1 - fade - 0.06)),

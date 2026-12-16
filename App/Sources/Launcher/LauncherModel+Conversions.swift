@@ -46,8 +46,9 @@ extension LauncherModel {
         return value
     }
 
-    var hasConversionCard: Bool {
-        unitConversion != nil || currencyConversion != nil || timeZoneConversions.count == 1
+    var hasAnswerCard: Bool {
+        if filter == .all, !hasScope, case .calculation = cachedRoute { return true }
+        return unitConversion != nil || currencyConversion != nil || timeZoneConversions.count == 1
     }
 
     var calculationCompletion: String? { calculation.map { "= " + $0.result } }
@@ -142,7 +143,7 @@ extension LauncherModel {
         }
     }
 
-    var conversionLabel: String {
+    var answerCardLabel: String {
         results.first.flatMap { calculationAnswer(for: $0)?.expression } ?? ""
     }
 

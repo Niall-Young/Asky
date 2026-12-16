@@ -195,13 +195,6 @@ struct LauncherView: View {
             if let t = model.terminal {
                 inputDivider
                 TerminalOutputView(session: t, stop: model.stopTerminal)
-            } else if let calculation = model.calculation {
-                inputDivider
-                CalculationView(expression: calculation.expression, result: calculation.result)
-                    .frame(height: LauncherLayout.currencyCardHeight)
-                    .padding(.bottom, LauncherLayout.actionBarHeight)
-                    .frame(height: maxShellHeight - inputHeight - LauncherLayout.dividerHeight - presentation.statusHeight, alignment: .top)
-                    .overlay(alignment: .bottom) { LauncherActionBar(model: model) }
             } else if model.filter == .snippets {
                 inputDivider
                 SnippetBrowser(model: model)
