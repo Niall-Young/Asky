@@ -381,4 +381,43 @@ final class BatchSink {
         #expect(sink.batches.map(\.provider) == [.file])
     }
 
+    @Test func appsProviderDiscoversNewlyInstalledAndRemovedAppsImmediately() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("apps-watch-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: root) }
+        try FileManager.default.createDirectory(at: root.appendingPathComponent("Alpha.app"), withIntermediateDirectories: true)
+
+        let provider = AppsProvider(roots: [root], extraApps: [])
+        provider.prewarm()
+        for _ in 0..<40 where provider.searchCached("Alpha", limit: 5) == nil {
+            try await Task.sleep(for: .milliseconds(25))
+        }
+        #expect(provider.searchCached("Alpha", limit: 5)?.map(\.title) == ["Alpha"])
+        #expect(provider.searchCached("ZetaStudio", limit: 5)?.isEmpty == true)
+
+        // Ensure directory mtime advances by >=1s or touches filesystem and FSEvents fires.
+        try await Task.sleep(for: .milliseconds(50))
+        let newAppContents = root.appendingPathComponent("ZetaStudio.app/Contents")
+        try FileManager.default.createDirectory(at: newAppContents, withIntermediateDirectories: true)
+        let plist: [String: Any] = ["CFBundleDisplayName": "Zeta Studio", "CFBundleName": "ZetaStudio"]
+        let plistData = try PropertyListSerialization.data(fromPropertyList: plist, format: .xml, options: 0)
+        try plistData.write(to: newAppContents.appendingPathComponent("Info.plist"))
+
+        // Even before FSEvents latency elapses, `await provider.search` finds the newly installed app immediately,
+        // and the live FSEvents watcher warms `searchCached` automatically.
+        let immediate = await provider.search("Zeta", limit: 5)
+        #expect(immediate.map(\.title) == ["Zeta Studio"])
+
+        for _ in 0..<40 where provider.searchCached("Zeta", limit: 5)?.first?.title != "Zeta Studio" {
+            try await Task.sleep(for: .milliseconds(40))
+        }
+        #expect(provider.searchCached("Zeta", limit: 5)?.map(\.title) == ["Zeta Studio"])
+
+        // Removing an app drops it from live cached search as well.
+        try FileManager.default.removeItem(at: root.appendingPathComponent("Alpha.app"))
+        for _ in 0..<40 where provider.searchCached("Alpha", limit: 5)?.isEmpty != true {
+            try await Task.sleep(for: .milliseconds(40))
+        }
+        #expect(provider.searchCached("Alpha", limit: 5)?.isEmpty == true)
+    }
+
 }

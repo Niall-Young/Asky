@@ -1202,3 +1202,7 @@
 "暂无启用的系统动作" = "No enabled system actions";
 "在主搜索中显示文件结果" = "Show File Results in Root Search";
 "筛选类型" = "Filter by Type";
+"本地索引" = "Local Index";
+"重建索引" = "Rebuild Index";
+"已触发索引重建" = "Index Rebuild Started";
+"授权完全磁盘访问以索引桌面、文稿与下载" = "Grant Full Disk Access to index Desktop, Documents, and Downloads";

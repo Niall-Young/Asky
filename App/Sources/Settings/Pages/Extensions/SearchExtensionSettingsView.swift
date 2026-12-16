@@ -1,3 +1,4 @@
+import Contracts
 import DirectActions
 import SwiftUI
 import Theme
@@ -5,6 +6,9 @@ import ToolService
 
 struct SearchExtensionSettingsView: View {
     @Bindable var app: AppModel
+    @State private var fullDiskAccessState: PermissionState?
+    @State private var didTriggerRebuild = false
+    @Environment(\.colorScheme) private var scheme
 
     var body: some View {
         SettingsPageScaffold {
@@ -15,6 +19,27 @@ struct SearchExtensionSettingsView: View {
                     LauncherSearchCommandRow(app: app, commandID: "files")
                     Toggle(NSLocalizedString("在主搜索中显示文件结果", comment: ""), isOn: $app.preferences.showFilesInRootSearch)
                         .settingsHighlightTarget("search-root-files", router: app.settingsRouter)
+                }
+
+                Section(NSLocalizedString("本地索引", comment: "")) {
+                    if let state = fullDiskAccessState, state != .authorized {
+                        HStack(spacing: SettingsMetrics.rowSpacing) {
+                            Text(L10n.text("授权完全磁盘访问以索引桌面、文稿与下载"))
+                            Spacer(minLength: 12)
+                            SettingsButton(L10n.text("去授权")) {
+                                PermissionAuthorizationWindow.shared.show(.fullDiskAccess, colorScheme: scheme)
+                            }
+                        }
+                    }
+                    HStack(spacing: SettingsMetrics.rowSpacing) {
+                        Text(L10n.text(didTriggerRebuild ? "已触发索引重建" : "重建索引"))
+                        Spacer(minLength: 12)
+                        SettingsButton(L10n.text("重建索引")) {
+                            app.onRebuildFileIndex?()
+                            didTriggerRebuild = true
+                        }
+                    }
+                    .settingsHighlightTarget("search-rebuild-index", router: app.settingsRouter)
                 }
 
                 Section(NSLocalizedString("搜索范围", comment: "")) {
@@ -41,6 +66,12 @@ struct SearchExtensionSettingsView: View {
                     }
                 }
             }
+        }
+        .task {
+            fullDiskAccessState = await SystemPermissions.state(.fullDiskAccess)
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            Task { fullDiskAccessState = await SystemPermissions.state(.fullDiskAccess) }
         }
     }
 }
@@ -152,6 +183,14 @@ struct SearchExtensionDescriptor: SettingsExtensionDescriptor {
                 iconAsset: iconAsset,
                 keywords: ["主搜索", "文件文档", "文件结果", "root", "inline", "file"],
                 destination: .extensionModule(.search, highlightID: "search-root-files")
+            ),
+            SettingsSearchItem(
+                id: "search-rebuild-index",
+                title: L10n.text("重建索引"),
+                breadcrumb: crumb,
+                iconAsset: iconAsset,
+                keywords: ["索引", "重建", "刷新", "index", "rebuild"],
+                destination: .extensionModule(.search, highlightID: "search-rebuild-index")
             ),
             SettingsSearchItem(
                 id: "search-folders",

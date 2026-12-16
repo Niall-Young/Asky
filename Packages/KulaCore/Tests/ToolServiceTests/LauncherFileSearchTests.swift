@@ -59,4 +59,94 @@ import Testing
         task.cancel()
         #expect(await task.value.isEmpty)
     }
+
+    @Test func localFileIndexBuildsMmapSnapshotAndDiscoversLiveAdditionsRenamesAndDeletions() async throws {
+        let workspace = FileManager.default.temporaryDirectory.appending(path: "asky-local-index-\(UUID().uuidString)")
+        let scopeDir = workspace.appending(path: "Scope", directoryHint: .isDirectory)
+        let cacheDir = workspace.appending(path: "Cache", directoryHint: .isDirectory)
+        defer { try? FileManager.default.removeItem(at: workspace) }
+
+        try FileManager.default.createDirectory(at: scopeDir.appending(path: "orca"), withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: scopeDir.appending(path: "build"), withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: scopeDir.appending(path: "SampleTool.app/Contents"), withIntermediateDirectories: true)
+        try Data("png".utf8).write(to: scopeDir.appending(path: "build/NSAppearanceNameDarkAqua-orca.png"))
+        try Data("plist".utf8).write(to: scopeDir.appending(path: "SampleTool.app/Contents/Info.plist"))
+        try Data("readme".utf8).write(to: scopeDir.appending(path: "orca/README.md"))
+
+        let index = LocalFileIndex(cacheDirectory: cacheDir)
+        index.configure(
+            scopes: [scopeDir],
+            excluded: ["node_modules", "build", "DerivedData"],
+            allowProtectedFolders: true
+        )
+
+        for _ in 0..<60 where !index.hasReadySnapshot {
+            try await Task.sleep(for: .milliseconds(25))
+        }
+        #expect(index.hasReadySnapshot)
+        #expect(index.includesProtectedFolders)
+
+        // Excluded build directory and internal .app bundle files must never appear.
+        let orcaHits = try #require(index.searchCached("orca", limit: 8, requireRootThreshold: true))
+        #expect(orcaHits.map(\.title) == ["orca"])
+        #expect(index.searchCached("or", limit: 8, requireRootThreshold: true) == [])
+        #expect(index.searchCached("SampleTool", limit: 8)?.map(\.title) == ["SampleTool.app"])
+        #expect(index.searchCached("Info.plist", limit: 8)?.isEmpty == true)
+
+        // Reloading a fresh LocalFileIndex against the same cacheDirectory maps file-index-v1.bin in <1ms.
+        let reloaded = LocalFileIndex(cacheDirectory: cacheDir)
+        reloaded.configure(
+            scopes: [scopeDir],
+            excluded: ["node_modules", "build", "DerivedData"],
+            allowProtectedFolders: true
+        )
+        #expect(reloaded.hasReadySnapshot)
+        #expect(reloaded.searchCached("orca", limit: 5)?.map(\.title) == ["orca"])
+
+        // 1. Live file creation + PDF/type filter + Chinese Pinyin via real macOS FSEvents.
+        let pdfURL = scopeDir.appending(path: "BrandNewInvoice2026.pdf")
+        let cnURL = scopeDir.appending(path: "项目架构说明.md")
+        let nestedDir = scopeDir.appending(path: "FreshRepo/src", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: nestedDir, withIntermediateDirectories: true)
+        try Data("pdf".utf8).write(to: pdfURL)
+        try Data("cn".utf8).write(to: cnURL)
+        try Data("swift".utf8).write(to: nestedDir.appending(path: "InstantFeature.swift"))
+
+        for _ in 0..<60 {
+            if index.searchCached("BrandNewInvoice", limit: 5, type: .pdf)?.first?.title == "BrandNewInvoice2026.pdf",
+               index.searchCached("InstantFeature", limit: 5)?.first?.title == "InstantFeature.swift",
+               index.searchCached("架构", limit: 5, requireRootThreshold: true)?.first?.title == "项目架构说明.md" {
+                break
+            }
+            try await Task.sleep(for: .milliseconds(40))
+        }
+        #expect(index.searchCached("BrandNewInvoice", limit: 5, type: .pdf)?.map(\.title) == ["BrandNewInvoice2026.pdf"])
+        #expect(index.searchCached("BrandNewInvoice", limit: 5, type: .folder)?.isEmpty == true)
+        #expect(index.searchCached("InstantFeature", limit: 5)?.map(\.title) == ["InstantFeature.swift"])
+        #expect(index.searchCached("架构", limit: 5, requireRootThreshold: true)?.map(\.title) == ["项目架构说明.md"])
+        #expect(index.searchCached("xiangmujiagou", limit: 5)?.map(\.title) == ["项目架构说明.md"])
+
+        // 2. Live rename: old name disappears, new name appears immediately.
+        let renamedURL = scopeDir.appending(path: "FinalApprovedInvoice2026.pdf")
+        try FileManager.default.moveItem(at: pdfURL, to: renamedURL)
+        for _ in 0..<60 {
+            if index.searchCached("FinalApprovedInvoice", limit: 5)?.first?.title == "FinalApprovedInvoice2026.pdf",
+               index.searchCached("BrandNewInvoice", limit: 5)?.isEmpty == true {
+                break
+            }
+            try await Task.sleep(for: .milliseconds(40))
+        }
+        #expect(index.searchCached("BrandNewInvoice", limit: 5)?.isEmpty == true)
+        #expect(index.searchCached("FinalApprovedInvoice", limit: 5)?.map(\.title) == ["FinalApprovedInvoice2026.pdf"])
+
+        // 3. Live folder deletion: entire subtree vanishes immediately.
+        try FileManager.default.removeItem(at: scopeDir.appending(path: "FreshRepo"))
+        for _ in 0..<60 {
+            if index.searchCached("InstantFeature", limit: 5)?.isEmpty == true {
+                break
+            }
+            try await Task.sleep(for: .milliseconds(40))
+        }
+        #expect(index.searchCached("InstantFeature", limit: 5)?.isEmpty == true)
+    }
 }

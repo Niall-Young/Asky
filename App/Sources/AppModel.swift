@@ -304,6 +304,7 @@ final class AppModel {
     @ObservationIgnored var onHotKeyRecordingChange: ((Bool) -> Void)?
     @ObservationIgnored var onMenuBarIconVisibilityChange: ((Bool) -> Void)?
     @ObservationIgnored var onDockIconVisibilityChange: ((Bool) -> Void)?
+    @ObservationIgnored var onRebuildFileIndex: (() -> Void)?
     @ObservationIgnored var onConfigurationImported: (() -> Void)?
     @ObservationIgnored private var isApplyingImportedConfiguration = false
     var preferences: SettingsPreferences {

@@ -273,7 +273,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         model.onSnippetsConfigChange = { [weak self] in self?.syncSnippetExpander() }
         syncSnippetExpander()
         reminders = ProactiveReminders(app: model)
-        model.onSettingsChange = { [weak self] in self?.reminders.schedule() }
+        model.onSettingsChange = { [weak self] in
+            self?.reminders.schedule()
+            if let files = self?.launcherModel.files {
+                Task.detached(priority: .utility) { files.refreshIndex() }
+            }
+        }
+        model.onRebuildFileIndex = { [weak self] in
+            guard let files = self?.launcherModel.files else { return }
+            Task.detached(priority: .userInitiated) { files.rebuildIndex() }
+        }
+        NotificationCenter.default.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let files = self?.launcherModel.files else { return }
+                Task.detached(priority: .utility) { files.refreshIndex() }
+            }
+        }
         model.onConfigurationImported = { [weak self] in self?.resyncAfterConfigurationImport() }
         model.updater.isQuiet = { [weak self] in self?.isQuietForUpdate ?? false }
         ToolService.removeStaleAppUpdates()

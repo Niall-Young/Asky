@@ -195,11 +195,36 @@ final class LauncherModel {
         apps = AppsProvider(cacheURL: searchProviders == nil
             ? app.store.root.appendingPathComponent("Caches/app-index.json") : nil)
         let reader = SettingsReader(store: app.store)
-        files = SpotlightProvider(settings: {
-            let s = reader.load()
-            return (s.fileScopes.map { URL(filePath: $0) }, s.excludedDirectories)
-        })
+        files = SpotlightProvider(
+            cacheDirectory: searchProviders == nil
+                ? app.store.root.appendingPathComponent("Caches/FileIndex", isDirectory: true)
+                : nil,
+            settings: {
+                let s = reader.load()
+                return (s.fileScopes.map { URL(filePath: $0) }, s.excludedDirectories)
+            }
+        )
         coordinator = SearchCoordinator(providers: [])
+        if searchProviders == nil {
+            apps.onIndexChanged = { [weak self] in
+                Task { @MainActor [weak self] in
+                    guard let self else { return }
+                    let hasQuery = !self.query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                    guard hasQuery || self.isShowingDefaultExpandedResults || self.filter == .applications else { return }
+                    self.update()
+                }
+            }
+            files.onIndexChanged = { [weak self] in
+                Task { @MainActor [weak self] in
+                    guard let self else { return }
+                    let hasQuery = !self.query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                    guard self.filter == .files || (self.filter == .all && self.app.preferences.showFilesInRootSearch && hasQuery) else {
+                        return
+                    }
+                    self.update()
+                }
+            }
+        }
         rebuildProviders()
         if searchProviders == nil { prewarm() }
     }
@@ -240,7 +265,13 @@ final class LauncherModel {
             }
             if self.pluginRunID == nil, !self.enterPluginCommand(self.query) { self.update() }
         }
-        if searchProviders == nil { apps.prewarm() }
+        if searchProviders == nil {
+            apps.prewarm()
+            let files = files
+            Task.detached(priority: .userInitiated) {
+                files.refreshIndex()
+            }
+        }
         chromeAccessTask?.cancel()
         chromeBookmarkAccessAllowed = chromeAccessOverride ?? (searchProviders != nil ? true : (app.chromeBookmarkAccessState == .authorized))
         configureProviders()
@@ -631,6 +662,24 @@ final class LauncherModel {
                 batches.removeAll { $0.provider == .chromeTab }
                 batches.append(SearchBatch(queryID: QueryID(0), provider: .chromeTab, results: warmTabs))
                 excludedSources.insert(.chromeTab)
+            }
+            if filter.includes(.file), searchSources.contains(.file) {
+                let activeType = filter == .files ? fileType : .all
+                let fileLimit = filter == .all ? 5 : filter.providerLimit
+                if let warmFiles = files.searchCached(
+                    query,
+                    limit: fileLimit,
+                    type: activeType,
+                    requireRootThreshold: filter == .all
+                ) {
+                    batches.removeAll { $0.provider == .file }
+                    batches.append(SearchBatch(queryID: QueryID(0), provider: .file, results: warmFiles))
+                    if files.isAuthoritativeCache
+                        || warmFiles.count >= fileLimit
+                        || (filter == .all && !LocalFileIndex.satisfiesRootSearchThreshold(query)) {
+                        excludedSources.insert(.file)
+                    }
+                }
             }
         }
         if case .currency(let q) = route { handleCurrencyRoute(q) }

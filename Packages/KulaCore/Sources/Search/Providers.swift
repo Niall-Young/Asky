@@ -45,6 +45,15 @@ public final class AppsProvider: SearchProvider {
     /// Serializes rebuilds so a background prewarm and a first search never parse twice.
     private let buildLock = NSLock()
     private let usage = OSAllocatedUnfairLock<[String: Date]>(initialState: [:])
+    private let watcherLock = NSLock()
+    private nonisolated(unsafe) var appWatcher: LocalDirectoryWatcher?
+    private let watcherQueue = DispatchQueue(label: "com.asky.apps-provider.watcher", qos: .utility)
+    private let onChangedBox = OSAllocatedUnfairLock<(@Sendable () -> Void)?>(initialState: nil)
+
+    public var onIndexChanged: (@Sendable () -> Void)? {
+        get { onChangedBox.withLock { $0 } }
+        set { onChangedBox.withLock { $0 = newValue } }
+    }
 
     public init(roots: [URL] = AppsProvider.defaultRoots,
                 extraApps: [URL] = AppsProvider.defaultExtraApps,
@@ -69,11 +78,31 @@ public final class AppsProvider: SearchProvider {
 
     public func invalidate() { index.withLock { $0 = nil } }
 
-    /// Builds the index off the main thread so the first launcher query does not wait for it.
-    /// Same priority as searches: a first query waits on this build through `buildLock`,
-    /// which cannot boost a lower-priority holder.
+    /// Builds the index off the main thread so the first launcher query does not wait for it,
+    /// and keeps an `FSEvents` watcher active so newly installed or deleted apps appear immediately.
     public func prewarm() {
+        ensureWatching()
         Task.detached(priority: .userInitiated) { [self] in _ = loadPreparedIndex() }
+    }
+
+    private func ensureWatching() {
+        watcherLock.lock()
+        defer { watcherLock.unlock() }
+        guard appWatcher == nil else { return }
+        let watchPaths = roots.map(\.path).filter { FileManager.default.fileExists(atPath: $0) }
+        guard !watchPaths.isEmpty else { return }
+        appWatcher = LocalDirectoryWatcher(
+            paths: watchPaths,
+            latency: 0.2,
+            queue: watcherQueue
+        ) { [weak self] _ in
+            guard let self else { return }
+            let previousApps = self.index.withLock { $0?.index.apps }
+            let updated = self.loadPreparedIndex()
+            if updated.index.apps != previousApps {
+                self.onIndexChanged?()
+            }
+        }
     }
 
     /// Paths of indexed applications, building the index if needed. Blocks; call off the main thread.
@@ -141,10 +170,13 @@ public final class AppsProvider: SearchProvider {
         }
     }
 
-    /// Pure in-memory search when the index is already warm; returns `nil` if not yet loaded.
-    /// Never touches the filesystem or blocks on `buildLock`.
+    /// Pure in-memory search when the index is already warm and root folder timestamps are current;
+    /// returns `nil` if not yet loaded or if an application folder just mutated on disk.
     public func searchCached(_ query: String, limit: Int) -> [SearchResult]? {
         guard limit > 0, let preparedIndex = index.withLock({ $0 }) else { return nil }
+        for root in roots where Self.modificationDate(root.path) != preparedIndex.index.stamps[root.path] {
+            return nil
+        }
         return rankSearchResults(query, limit: limit, in: preparedIndex)
     }
 
@@ -347,44 +379,142 @@ public final class AppsProvider: SearchProvider {
 
 }
 
-/// File-name search through Spotlight (NSMetadataQuery), restricted to configured scopes and
-/// excluding configured directories. Never builds its own full-disk index.
+/// Local file-name search powered by a memory-mapped (`mmap`) filename snapshot + live `FSEvents` delta
+/// overlay for sub-millisecond synchronous lookup, with Spotlight supplementing unindexed folders when
+/// Full Disk Access has not been granted yet.
 public final class SpotlightProvider: SearchProvider {
     public let source = SearchSource.file
     private let settings: @Sendable () -> (scopes: [URL], excluded: [String])
+    private let hasFullDiskAccess: @Sendable () -> Bool
     public let timeout: Duration
     private let type: LauncherFileType
+    public let localIndex: LocalFileIndex
 
-    public init(timeout: Duration = .milliseconds(450), type: LauncherFileType = .all,
-                settings: @escaping @Sendable () -> (scopes: [URL], excluded: [String]) = {
-                    ([FileManager.default.homeDirectoryForCurrentUser], [])
-                }) {
+    public init(
+        timeout: Duration = .milliseconds(450),
+        type: LauncherFileType = .all,
+        cacheDirectory: URL? = nil,
+        localIndex: LocalFileIndex? = nil,
+        hasFullDiskAccess: @escaping @Sendable () -> Bool = { MessagesHistoryReader().isReadable },
+        settings: @escaping @Sendable () -> (scopes: [URL], excluded: [String]) = {
+            ([FileManager.default.homeDirectoryForCurrentUser], [])
+        }
+    ) {
         self.settings = settings
         self.timeout = timeout
         self.type = type
+        self.hasFullDiskAccess = hasFullDiskAccess
+        self.localIndex = localIndex ?? LocalFileIndex(cacheDirectory: cacheDirectory)
     }
 
     public func filtered(by type: LauncherFileType) -> SpotlightProvider {
-        SpotlightProvider(timeout: timeout, type: type, settings: settings)
+        SpotlightProvider(
+            timeout: timeout,
+            type: type,
+            localIndex: localIndex,
+            hasFullDiskAccess: hasFullDiskAccess,
+            settings: settings
+        )
     }
 
-    /// Runs one throwaway query so the first real search does not pay Spotlight's per-process setup.
+    public var onIndexChanged: (@Sendable () -> Void)? {
+        get { localIndex.onChanged }
+        set { localIndex.onChanged = newValue }
+    }
+
+    /// True once the `mmap` index covers all configured scopes (including Desktop/Documents/Downloads).
+    public var isAuthoritativeCache: Bool {
+        localIndex.hasReadySnapshot && localIndex.includesProtectedFolders
+    }
+
+    /// Refreshes index scopes/exclusions and upgrades coverage if Full Disk Access was newly granted.
+    public func refreshIndex() {
+        let (scopes, excluded) = settings()
+        localIndex.configure(scopes: scopes, excluded: excluded, allowProtectedFolders: hasFullDiskAccess())
+    }
+
+    public func rebuildIndex() {
+        refreshIndex()
+        localIndex.rebuild()
+    }
+
+    /// Sub-millisecond synchronous lookup from the memory-mapped local snapshot + live `FSEvents` overlay.
+    public func searchCached(
+        _ query: String,
+        limit: Int,
+        type overrideType: LauncherFileType? = nil,
+        requireRootThreshold: Bool = false
+    ) -> [SearchResult]? {
+        localIndex.searchCached(
+            query,
+            limit: limit,
+            type: overrideType ?? type,
+            requireRootThreshold: requireRootThreshold
+        )
+    }
+
+    /// Loads or builds the local `mmap` index and warms Spotlight in the background.
     public func prewarm() {
-        Task.detached(priority: .utility) { [self] in _ = await search("asky-prewarm", limit: 1) }
+        Task.detached(priority: .userInitiated) { [self] in
+            refreshIndex()
+        }
+        Task.detached(priority: .utility) { [self] in
+            _ = await ToolService.searchLauncherFiles(
+                query: "asky-prewarm",
+                scopes: settings().scopes,
+                excluded: settings().excluded,
+                limit: 1,
+                timeout: timeout,
+                type: type
+            )
+        }
     }
 
     public func search(_ query: String, limit: Int) async -> [SearchResult] {
-        let (scopes, excluded) = settings()
-        return await ToolService.searchLauncherFiles(query: query, scopes: scopes,
-                                                     excluded: excluded, limit: limit, timeout: timeout, type: type)
+        await search(query, limit: limit) { _ in }
     }
 
     public func search(_ query: String, limit: Int,
                        onPreview: @escaping @Sendable ([SearchResult]) async -> Void) async -> [SearchResult] {
+        let cached = localIndex.searchCached(query, limit: limit, type: type, requireRootThreshold: false)
+        if let cached, (isAuthoritativeCache || cached.count >= limit) {
+            return cached
+        }
+        if let cached, !cached.isEmpty {
+            await onPreview(cached)
+        }
         let (scopes, excluded) = settings()
-        return await ToolService.searchLauncherFiles(query: query, scopes: scopes,
-                                                     excluded: excluded, limit: limit,
-                                                     timeout: timeout, type: type, onPreview: onPreview)
+        let spotlightHits = await ToolService.searchLauncherFiles(
+            query: query,
+            scopes: scopes,
+            excluded: excluded,
+            limit: limit,
+            timeout: timeout,
+            type: type,
+            onPreview: { preview in
+                if let cached, !cached.isEmpty {
+                    await onPreview(Self.mergeResults(primary: cached, secondary: preview, limit: limit))
+                } else {
+                    await onPreview(preview)
+                }
+            }
+        )
+        guard let cached, !cached.isEmpty else { return spotlightHits }
+        return Self.mergeResults(primary: cached, secondary: spotlightHits, limit: limit)
+    }
+
+    private static func mergeResults(primary: [SearchResult], secondary: [SearchResult], limit: Int) -> [SearchResult] {
+        var seen = Set<String>()
+        var combined: [SearchResult] = []
+        combined.reserveCapacity(min(limit, primary.count + secondary.count))
+        for item in primary + secondary where seen.insert(item.target.identifier).inserted {
+            combined.append(item)
+        }
+        combined.sort { lhs, rhs in
+            if lhs.score != rhs.score { return lhs.score > rhs.score }
+            return false
+        }
+        return Array(combined.prefix(limit))
     }
 }
 

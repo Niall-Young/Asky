@@ -1202,3 +1202,7 @@
 "暂无启用的系统动作" = "No hay acciones del sistema activadas";
 "在主搜索中显示文件结果" = "Mostrar resultados de archivos en la búsqueda principal";
 "筛选类型" = "Filtrar por tipo";
+"本地索引" = "Índice local";
+"重建索引" = "Reconstruir índice";
+"已触发索引重建" = "Reconstrucción del índice iniciada";
+"授权完全磁盘访问以索引桌面、文稿与下载" = "Concede acceso total al disco para indexar Escritorio, Documentos y Descargas";

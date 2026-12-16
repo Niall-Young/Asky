@@ -24,47 +24,26 @@ private enum LauncherFileSearchRegression {
                         panel.resignKey()
                     }
                     application.deactivate()
-                    model.query = expected.lastPathComponent
-                    for _ in 0..<40 {
-                        if !model.isSearching,
-                           model.results.contains(where: { $0.target.kind == LauncherModel.fileSearchKind }) { break }
+                    // Default: showFilesInRootSearch is ON and backed by LocalFileIndex.
+                    // Wait for the initial mmap index + app index warm-up on this temporary store.
+                    for _ in 0..<80 {
+                        if model.files.localIndex.hasReadySnapshot,
+                           model.apps.searchCached("orca", limit: 1) != nil {
+                            break
+                        }
                         try await Task.sleep(for: .milliseconds(50))
                     }
-                    guard let entryIndex = model.results.firstIndex(where: { $0.target.kind == LauncherModel.fileSearchKind }) else {
-                        throw NSError(domain: "LiveFileSearch", code: 10,
-                                      userInfo: [NSLocalizedDescriptionKey: "Missing file-search entry in root search: \(model.results.map(\.title))"])
+                    guard model.files.localIndex.hasReadySnapshot else {
+                        throw NSError(domain: "LiveFileSearch", code: 9,
+                                      userInfo: [NSLocalizedDescriptionKey: "LocalFileIndex did not finish initial snapshot"])
                     }
-                    guard !model.results.contains(where: { $0.source == .file && $0.target.kind != LauncherModel.fileSearchKind }) else {
-                        throw NSError(domain: "LiveFileSearch", code: 11,
-                                      userInfo: [NSLocalizedDescriptionKey: "Root search must not inline files when showFilesInRootSearch is off"])
-                    }
-                    model.selection = entryIndex
-                    model.submit(.executeSelection)
-                    guard model.filter == .files, model.inputText == expected.lastPathComponent else {
-                        throw NSError(domain: "LiveFileSearch", code: 12,
-                                      userInfo: [NSLocalizedDescriptionKey: "Entering file search must preserve query: filter=\(model.filter) text=\(model.inputText)"])
-                    }
-                    for _ in 0..<40 {
-                        if model.results.contains(where: { $0.target.identifier == expected.path }) { break }
-                        try await Task.sleep(for: .milliseconds(50))
-                    }
-                    guard let scopedIndex = model.results.firstIndex(where: { $0.source == .file && $0.target.identifier == expected.path }) else {
-                        throw NSError(domain: "LiveFileSearch", code: 1,
-                                      userInfo: [NSLocalizedDescriptionKey: "Missing \(expected.path) in scoped file search: \(model.results.map(\.title))"])
-                    }
-                    model.selection = scopedIndex
-                    guard model.canEnterSelectedFolder else { throw NSError(domain: "LiveFileSearch", code: 2) }
 
-                    // Also verify inline root file search when opted in via preferences.
-                    app.preferences.showFilesInRootSearch = true
-                    model.setFilter(.all, query: expected.lastPathComponent)
-                    for _ in 0..<40 {
-                        if model.results.contains(where: { $0.target.identifier == expected.path }) { break }
-                        try await Task.sleep(for: .milliseconds(50))
-                    }
+                    // Once warm, typing a 3+ char query MUST surface the folder synchronously on the very same tick (0ms delay).
+                    model.query = ""
+                    model.query = expected.lastPathComponent
                     guard let index = model.results.firstIndex(where: { $0.source == .file && $0.target.identifier == expected.path }) else {
                         throw NSError(domain: "LiveFileSearch", code: 13,
-                                      userInfo: [NSLocalizedDescriptionKey: "Missing \(expected.path) when showFilesInRootSearch is on: \(model.results.map(\.title))"])
+                                      userInfo: [NSLocalizedDescriptionKey: "Expected synchronous 0ms inline file hit for \(expected.path), got: \(model.results.map(\.title))"])
                     }
                     guard !model.results.contains(where: { $0.target.kind == LauncherModel.fileSearchKind }) else {
                         throw NSError(domain: "LiveFileSearch", code: 14,
@@ -82,6 +61,25 @@ private enum LauncherFileSearchRegression {
                         guard capture.terminationStatus == 0 else { throw NSError(domain: "LiveFileSearch", code: 3) }
                     }
                     print("\(appearance.rawValue): \(model.results.filter { $0.source == .file }.map(\.target.identifier))")
+
+                    // Also verify turning showFilesInRootSearch OFF switches to the secondary file-search entry row.
+                    app.preferences.showFilesInRootSearch = false
+                    model.setFilter(.all, query: expected.lastPathComponent)
+                    guard let entryIndex = model.results.firstIndex(where: { $0.target.kind == LauncherModel.fileSearchKind }) else {
+                        throw NSError(domain: "LiveFileSearch", code: 10,
+                                      userInfo: [NSLocalizedDescriptionKey: "Missing file-search entry when showFilesInRootSearch is off: \(model.results.map(\.title))"])
+                    }
+                    guard !model.results.contains(where: { $0.source == .file && $0.target.kind != LauncherModel.fileSearchKind }) else {
+                        throw NSError(domain: "LiveFileSearch", code: 11,
+                                      userInfo: [NSLocalizedDescriptionKey: "Root search must not inline files when showFilesInRootSearch is off"])
+                    }
+                    model.selection = entryIndex
+                    model.submit(.executeSelection)
+                    guard model.filter == .files, model.inputText == expected.lastPathComponent,
+                          model.results.contains(where: { $0.source == .file && $0.target.identifier == expected.path }) else {
+                        throw NSError(domain: "LiveFileSearch", code: 12,
+                                      userInfo: [NSLocalizedDescriptionKey: "Scoped file search must resolve \(expected.path) synchronously from warm index"])
+                    }
                     controller.hide()
                 }
                 print("Live file search regression passed")

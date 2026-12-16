@@ -10,7 +10,7 @@ enum LauncherWindowMode: String, Codable, CaseIterable, Sendable { case compact,
 
 struct SettingsPreferences: Codable, Equatable, Sendable {
     var folderBackspaceBehavior: FolderBackspaceBehavior = .parent
-    var showFilesInRootSearch = false
+    var showFilesInRootSearch = true
     var launcherWindowMode: LauncherWindowMode = .compact
     var defaultCurrencyCode = CurrencyPresentation.defaultCode
     var defaultTimeZoneIdentifier = TimeZonePresentation.defaultIdentifier
