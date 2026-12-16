@@ -206,6 +206,63 @@ func req(_ tool: String, _ args: JSONValue = ["title": "x"], origin: CallerOrigi
         }
         #expect(a.peak == 1)
     }
+
+    @Test func independentSourcesAndPluginsWriteConcurrentlyWhileSameChannelSerializes() async throws {
+        let svc = try makeService(Presenter(.approved))
+        let pluginAlphaA = ChannelProbe(name: "plugin_alpha__create", source: .plugins, hold: .milliseconds(120))
+        let pluginAlphaB = ChannelProbe(name: "plugin_alpha__update", source: .plugins, hold: .milliseconds(40), sharedCounter: pluginAlphaA.channelState)
+        let pluginBeta = ChannelProbe(name: "plugin_beta__create", source: .plugins, hold: .milliseconds(120))
+        let memoryWrite = ChannelProbe(name: "memory_save", source: .memory, hold: .milliseconds(120))
+        await svc.register(pluginAlphaA)
+        await svc.register(pluginAlphaB)
+        await svc.register(pluginBeta)
+        await svc.register(memoryWrite)
+
+        let globalActive = OSAllocatedUnfairLock(initialState: (cur: 0, peak: 0))
+        for probe in [pluginAlphaA, pluginBeta, memoryWrite] {
+            probe.onEnter = { globalActive.withLock { $0.cur += 1; $0.peak = max($0.peak, $0.cur) } }
+            probe.onLeave = { globalActive.withLock { $0.cur -= 1 } }
+        }
+
+        await withTaskGroup(of: Void.self) { g in
+            g.addTask { _ = await svc.submit(req("plugin_alpha__create", ["k": "1"])) }
+            g.addTask { _ = await svc.submit(req("plugin_alpha__update", ["k": "2"])) }
+            g.addTask { _ = await svc.submit(req("plugin_beta__create", ["k": "3"])) }
+            g.addTask { _ = await svc.submit(req("memory_save", ["k": "4"])) }
+        }
+
+        // Same plugin (`alpha`) never overlaps with itself, while `beta` and `memory` run concurrently instead of waiting in one global queue.
+        #expect(pluginAlphaA.channelPeak == 1)
+        #expect(globalActive.withLock { $0.peak } >= 2)
+    }
+}
+
+final class ChannelProbe: ToolAdapter, @unchecked Sendable {
+    let definition: ToolDefinition
+    let hold: Duration
+    let channelState: OSAllocatedUnfairLock<(cur: Int, peak: Int)>
+    var onEnter: (@Sendable () -> Void)?
+    var onLeave: (@Sendable () -> Void)?
+
+    init(name: String, source: DataSourceID, hold: Duration,
+         sharedCounter: OSAllocatedUnfairLock<(cur: Int, peak: Int)> = .init(initialState: (0, 0))) {
+        definition = ToolDefinition(name: name, summary: name, source: source, effect: .write,
+                                    writeKind: .create, confirmation: .createDirectOtherwiseConfirm,
+                                    externallyExposable: false)
+        self.hold = hold
+        self.channelState = sharedCounter
+    }
+
+    var channelPeak: Int { channelState.withLock { $0.peak } }
+
+    func execute(_ a: JSONValue) async throws -> AdapterOutput {
+        channelState.withLock { $0.cur += 1; $0.peak = max($0.peak, $0.cur) }
+        onEnter?()
+        try await Task.sleep(for: hold)
+        onLeave?()
+        channelState.withLock { $0.cur -= 1 }
+        return AdapterOutput(output: ["ok": true])
+    }
 }
 
 final class ConcurrencyProbe: ToolAdapter, @unchecked Sendable {

@@ -3,6 +3,13 @@ import Contracts
 import LocalStore
 
 public actor PluginManager {
+    /// Total UTF-8 byte threshold below which enabled plugin guides are inlined verbatim into the system prompt.
+    /// Above this budget, Asky injects a compact directory and loads individual guides on demand via `plugin_guidance_read`.
+    public static let inlineGuidanceBudgetBytes = 12 * 1024
+    public static let maxGuidanceBytes = 64 * 1024
+    public static let maxStateBytes = 256 * 1024
+    public static let guidanceReadToolName = "plugin_guidance_read"
+
     public static let officialRepositories = [
         "https://github.com/Niall-Young/asky-plugin-orca",
         "https://github.com/Niall-Young/asky-plugin-lark",
@@ -462,10 +469,115 @@ public actor PluginManager {
         }
         records[index].configuration = values; save()
     }
+    private struct GuidanceEntry {
+        let plugin: InstalledPlugin
+        let content: String
+        let byteCount: Int
+    }
+
+    private func activeGuidanceEntries() -> [GuidanceEntry] {
+        records.filter { $0.enabled && !$0.needsConfiguration }.compactMap { p in
+            guard let path = p.manifest.instructions,
+                  let file = try? PluginManifest.resource(path, at: root.appending(path: p.id)),
+                  let data = try? Data(contentsOf: file), data.count <= Self.maxGuidanceBytes else { return nil }
+            let text = String(decoding: data, as: UTF8.self)
+            guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
+            return GuidanceEntry(plugin: p, content: text, byteCount: data.count)
+        }
+    }
+
+    private static func usesOnDemandGuidance(_ entries: [GuidanceEntry], budgetBytes: Int) -> Bool {
+        guard !entries.isEmpty else { return false }
+        return entries.reduce(0) { $0 + $1.byteCount } > budgetBytes
+    }
+
+    static func guidanceSummary(for plugin: InstalledPlugin, content: String) -> String {
+        let lines = content.components(separatedBy: .newlines)
+        var inFrontmatter = false
+        var checkedFirstNonEmpty = false
+        var inCodeFence = false
+        let normalizedTitles: Set<String> = [
+            plugin.id.lowercased(),
+            plugin.manifest.name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        ]
+        for raw in lines {
+            let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !checkedFirstNonEmpty {
+                if trimmed.isEmpty { continue }
+                checkedFirstNonEmpty = true
+                if trimmed == "---" {
+                    inFrontmatter = true
+                    continue
+                }
+            } else if inFrontmatter {
+                if trimmed == "---" || trimmed == "..." {
+                    inFrontmatter = false
+                }
+                continue
+            }
+            if trimmed.hasPrefix("```") {
+                inCodeFence.toggle()
+                continue
+            }
+            if inCodeFence || trimmed.isEmpty { continue }
+            var candidate = trimmed
+            while candidate.hasPrefix("#") || candidate.hasPrefix(">") || candidate.hasPrefix("-") || candidate.hasPrefix("*") {
+                candidate.removeFirst()
+                candidate = candidate.trimmingCharacters(in: .whitespaces)
+            }
+            if candidate.isEmpty || candidate.hasPrefix("|") || normalizedTitles.contains(candidate.lowercased()) {
+                continue
+            }
+            let collapsed = candidate.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+            if !collapsed.isEmpty {
+                return collapsed.count > 120 ? String(collapsed.prefix(117)) + "..." : collapsed
+            }
+        }
+        let fallback = plugin.manifest.tools
+            .filter { $0.agentVisible != false }
+            .prefix(2)
+            .map { $0.description.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+            .joined(separator: "；")
+        if fallback.isEmpty { return plugin.manifest.name }
+        return fallback.count > 120 ? String(fallback.prefix(117)) + "..." : fallback
+    }
+
+    private func guidanceReadDefinition(pluginIDs: [String]) -> ToolDefinition {
+        var pluginProperty: [String: JSONValue] = [
+            "type": "string",
+            "description": .string(CoreLocalization.text("要读取操作指南的插件 ID"))
+        ]
+        if !pluginIDs.isEmpty {
+            pluginProperty["enum"] = .array(pluginIDs.map(JSONValue.string))
+        }
+        let schema: JSONValue = [
+            "type": "object",
+            "properties": .object(["plugin": .object(pluginProperty)]),
+            "required": ["plugin"],
+            "additionalProperties": false
+        ]
+        return ToolDefinition(
+            name: Self.guidanceReadToolName,
+            summary: CoreLocalization.text("按插件 ID 读取已启用插件的完整操作指南"),
+            inputSchema: schema,
+            source: .plugins,
+            effect: .read,
+            confirmation: .never,
+            externallyExposable: false,
+            agentExposable: true
+        )
+    }
+
     public func definitions() -> [ToolDefinition] {
-        records.filter { $0.enabled && !$0.needsConfiguration }.flatMap { p in
+        var defs = records.filter { $0.enabled && !$0.needsConfiguration }.flatMap { p in
             p.manifest.tools.filter { $0.agentVisible != false }.map { definition($0, plugin: p.id) }
         }
+        let entries = activeGuidanceEntries()
+        if Self.usesOnDemandGuidance(entries, budgetBytes: runtime.inlineGuidanceBudgetBytes) {
+            defs.append(guidanceReadDefinition(pluginIDs: entries.map(\.plugin.id)))
+        }
+        return defs
     }
     public func launcherCommands() -> [PluginLauncherCommand] {
         records.filter { $0.enabled && !$0.needsConfiguration }.flatMap { plugin in
@@ -480,6 +592,15 @@ public actor PluginManager {
                        confirmation: t.confirmation, externallyExposable: false)
     }
     public func adapter(named name: String, origin: CallerOrigin = .launcher) -> (any ToolAdapter)? {
+        if name == Self.guidanceReadToolName {
+            guard case .agent = origin else { return nil }
+            let entries = activeGuidanceEntries()
+            guard !entries.isEmpty else { return nil }
+            return PluginGuidanceAdapter(
+                definition: guidanceReadDefinition(pluginIDs: entries.map(\.plugin.id)),
+                manager: self
+            )
+        }
         for p in records where p.enabled && !p.needsConfiguration {
             if let t = p.manifest.tools.first(where: { "plugin_\(p.id)__\($0.name)" == name }) {
                 if case .agent = origin, t.agentVisible == false { return nil }
@@ -490,12 +611,46 @@ public actor PluginManager {
         return nil
     }
     public func guidance() -> [String] {
-        records.filter { $0.enabled && !$0.needsConfiguration }.compactMap { p in
-            guard let path = p.manifest.instructions,
-                  let file = try? PluginManifest.resource(path, at: root.appending(path: p.id)),
-                  let data = try? Data(contentsOf: file), data.count <= 64 * 1024 else { return nil }
-            return "插件 \(p.id)：\n" + String(decoding: data, as: UTF8.self)
+        let entries = activeGuidanceEntries()
+        guard !entries.isEmpty else { return [] }
+        if !Self.usesOnDemandGuidance(entries, budgetBytes: runtime.inlineGuidanceBudgetBytes) {
+            return entries.map { "插件 \($0.plugin.id)：\n" + $0.content }
         }
+        var lines = [
+            "已启用插件操作指南目录（为节省上下文未在此展开全文；首次调用下列插件的工具前，请先调用 \(Self.guidanceReadToolName) 传入对应 plugin ID 读取完整操作指南，同一会话内已读取过的无需重复调用）："
+        ]
+        for entry in entries {
+            let summary = Self.guidanceSummary(for: entry.plugin, content: entry.content)
+            let visibleTools = entry.plugin.manifest.tools
+                .filter { $0.agentVisible != false }
+                .map { "plugin_\(entry.plugin.id)__\($0.name)" }
+            let toolClause: String
+            if visibleTools.isEmpty {
+                toolClause = ""
+            } else if visibleTools.count <= 6 {
+                toolClause = "（工具：\(visibleTools.joined(separator: ", "))）"
+            } else {
+                toolClause = "（工具：\(visibleTools.prefix(6).joined(separator: ", ")) 等 \(visibleTools.count) 个）"
+            }
+            lines.append("- \(entry.plugin.id)（\(entry.plugin.manifest.name)）：\(summary)\(toolClause)")
+        }
+        return [lines.joined(separator: "\n")]
+    }
+    func readGuidance(pluginID rawID: String) throws -> JSONValue {
+        let trimmed = rawID.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else {
+            throw ToolError(.invalidArguments, CoreLocalization.format("插件未启用或未提供操作指南：%@", rawID))
+        }
+        let entries = activeGuidanceEntries()
+        let stripped = trimmed.hasPrefix("plugin_") ? String(trimmed.dropFirst(7)) : trimmed
+        guard let match = entries.first(where: { $0.plugin.id == trimmed || $0.plugin.id == stripped }) else {
+            throw ToolError(.targetNotFound, CoreLocalization.format("插件未启用或未提供操作指南：%@", trimmed))
+        }
+        return [
+            "plugin": .string(match.plugin.id),
+            "name": .string(match.plugin.manifest.name),
+            "guidance": .string(match.content)
+        ]
     }
     func acquire(_ id: String, requestID: String) async throws {
         while (active[id] ?? 0) > 0 {
@@ -530,8 +685,23 @@ public actor PluginManager {
             }
             executable = node; workerArguments = [runner]
         }
+        let maxStateBytes = runtime.maxStateBytes
         return try await PluginWorker.run(executable: executable, arguments: workerArguments, directory: directory, payload: payload,
-                                         saveState: { [store] value in store.setCodableSetting(stateKey, value) })
+                                         saveState: { [store] value in
+                                             let encoded = try JSONEncoder().encode(value)
+                                             guard encoded.count <= maxStateBytes else {
+                                                 throw ToolError(.invalidArguments, CoreLocalization.format("插件状态数据超过大小上限（%d KB）", max(1, maxStateBytes / 1024)))
+                                             }
+                                             store.setSetting(stateKey, String(decoding: encoded, as: UTF8.self))
+                                         })
+    }
+}
+private struct PluginGuidanceAdapter: ToolAdapter {
+    let definition: ToolDefinition
+    let manager: PluginManager
+    func execute(_ arguments: JSONValue) async throws -> AdapterOutput {
+        let raw = arguments["plugin"]?.stringValue ?? ""
+        return AdapterOutput(output: try await manager.readGuidance(pluginID: raw))
     }
 }
 private struct PluginAdapter: ToolAdapter {

@@ -198,7 +198,7 @@ public final class LocalStore: Sendable {
         } else {
             succeeded = (try? db.run("DELETE FROM settings WHERE key = ?", [key])) != nil
         }
-        if succeeded {
+        if succeeded, !key.hasPrefix("plugins.state.") {
             settingsRev.withLock { $0 &+= 1 }
         }
     }
@@ -230,7 +230,9 @@ public final class LocalStore: Sendable {
             }
             try beforeCommit?()
         }
-        settingsRev.withLock { $0 &+= 1 }
+        if updates.contains(where: { !$0.key.hasPrefix("plugins.state.") }) {
+            settingsRev.withLock { $0 &+= 1 }
+        }
     }
 }
 

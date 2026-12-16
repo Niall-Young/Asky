@@ -97,7 +97,7 @@ public actor ToolService {
     private let presenter: ConfirmationPresenter
     private let authorize: @Sendable (DataSourceID, CallerOrigin) async throws -> Void
     private let timeout: Duration
-    private let writeLock = AsyncLock()
+    private var writeLocks: [String: AsyncLock] = [:]
     private var inFlight: [String: Task<ExecutionResult, Never>] = [:]
     private var inFlightSessions: [String: String] = [:]
     public var activeAgentSessionIDs: Set<String> { Set(inFlightSessions.values) }
@@ -250,10 +250,31 @@ public actor ToolService {
         }
     }
 
+    static func writeLockKey(for definition: ToolDefinition) -> String {
+        if definition.source == .plugins,
+           definition.name.hasPrefix("plugin_"),
+           let separator = definition.name.range(of: "__") {
+            let pluginID = definition.name[definition.name.index(definition.name.startIndex, offsetBy: 7)..<separator.lowerBound]
+            if !pluginID.isEmpty {
+                return "plugin:\(pluginID)"
+            }
+        }
+        return "source:\(definition.source.rawValue)"
+    }
+
+    private func writeLock(for definition: ToolDefinition) -> AsyncLock {
+        let key = Self.writeLockKey(for: definition)
+        if let existing = writeLocks[key] { return existing }
+        let created = AsyncLock()
+        writeLocks[key] = created
+        return created
+    }
+
     private func runWrite(_ adapter: any ToolAdapter, _ request: ActionRequest) async -> ExecutionResult {
-        await writeLock.lock()
+        let lock = writeLock(for: adapter.definition)
+        await lock.lock()
         let result = await runWriteLocked(adapter, request)
-        await writeLock.unlock()
+        await lock.unlock()
         return result
     }
 
@@ -301,6 +322,10 @@ public actor ToolService {
         }
         guard p.enabledSources.contains(def.source) else {
             return ToolError(.sourceDisabled, CoreLocalization.format("数据源未启用：%@", String(describing: def.source.rawValue)))
+        }
+        if def.name == PluginManager.guidanceReadToolName {
+            if case .agent = origin { return nil }
+            return ToolError(.notExposed, CoreLocalization.text("该工具不向外部 MCP 开放"))
         }
         switch origin {
         case .launcher:

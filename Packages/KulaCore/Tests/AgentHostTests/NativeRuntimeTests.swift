@@ -1268,6 +1268,15 @@ server.serve_forever()
             isInitialRound: true,
             alreadyEmitted: false
         ))
+        let guidanceTool = ToolDefinition(name: "plugin_guidance_read", summary: "read guide", source: .plugins, effect: .read, confirmation: .never, externallyExposable: false)
+        #expect(!NativeRuntime.shouldEmitPreToolNarration(
+            narration: "我先看一下插件说明。",
+            calls: [call("plugin_guidance_read", ["plugin": "alpha"])],
+            catalogue: [guidanceTool],
+            isMidRunFollowUp: false,
+            isInitialRound: true,
+            alreadyEmitted: false
+        ))
     }
 
     @Test func preservesInitialMidRunFollowUpNarrationEvenForLocalRead() async throws {

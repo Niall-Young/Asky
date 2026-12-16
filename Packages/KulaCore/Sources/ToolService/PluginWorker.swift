@@ -3,7 +3,7 @@ import Contracts
 
 enum PluginWorker {
     static func run(executable: String, arguments: [String], directory: URL, payload: JSONValue,
-                    saveState: @escaping @Sendable (JSONValue) -> Void) async throws -> JSONValue {
+                    saveState: @escaping @Sendable (JSONValue) throws -> Void) async throws -> JSONValue {
         let control = PluginProcessControl()
         return try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { continuation in
@@ -29,7 +29,7 @@ enum PluginWorker {
         directory: URL,
         payload: JSONValue,
         control: PluginProcessControl,
-        saveState: @escaping @Sendable (JSONValue) -> Void
+        saveState: @escaping @Sendable (JSONValue) throws -> Void
     ) throws -> JSONValue {
         let p = Process(), input = Pipe(), output = Pipe()
         p.executableURL = URL(filePath: executable); p.arguments = arguments
@@ -75,7 +75,7 @@ enum PluginWorker {
                     switch frame["method"]?.stringValue {
                     case "state":
                         guard let state = frame["value"] else { throw ToolError(.invalidArguments, CoreLocalization.text("缺少状态")) }
-                        saveState(state); value = true
+                        try saveState(state); value = true
                     case "exec":
                         guard let executable = frame["executable"]?.stringValue,
                               let args = frame["arguments"]?.arrayValue,

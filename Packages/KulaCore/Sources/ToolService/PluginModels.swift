@@ -4,8 +4,15 @@ import Contracts
 public struct PluginRuntimeConfiguration: Sendable {
     public var nodePath: String?
     public var runnerPath: String?
-    public init(nodePath: String? = nil, runnerPath: String? = nil) {
-        self.nodePath = nodePath; self.runnerPath = runnerPath
+    public var inlineGuidanceBudgetBytes: Int
+    public var maxStateBytes: Int
+    public init(nodePath: String? = nil, runnerPath: String? = nil,
+                inlineGuidanceBudgetBytes: Int = PluginManager.inlineGuidanceBudgetBytes,
+                maxStateBytes: Int = PluginManager.maxStateBytes) {
+        self.nodePath = nodePath
+        self.runnerPath = runnerPath
+        self.inlineGuidanceBudgetBytes = max(0, inlineGuidanceBudgetBytes)
+        self.maxStateBytes = max(1024, maxStateBytes)
     }
     /// API v1 compatibility uses the user's Node installation, never a bundled runtime.
     public static func legacyCompatibility(bundleResources: URL?) -> Self {

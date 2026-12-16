@@ -185,7 +185,7 @@ API v2 与 API v1 共用同一套清单结构。完整示例：
 | `version` | 是 | 非空语义化版本号 |
 | `apiVersion` | 是 | `2`（原生可执行）、`1`（旧版 JS）或 `3`（仅限官方系统插件） |
 | `entry` | 是 | 插件目录内的普通文件相对路径；API v2 必须具有可执行权限位 |
-| `instructions` | 否 | 注入给 AI Agent 的指导文档相对路径（如 `SKILL.md`），上限 **64 KiB** |
+| `instructions` | 否 | 注入给 AI Agent 的指导文档相对路径（如 `SKILL.md`），上限 **64 KiB**；已启用插件指导总体积较小时直接内联，超出内联预算时自动切换为精简目录并在调用前按需加载全文 |
 | `icon` | 否 | 插件目录内的相对图片路径（推荐透明背景方形 PNG），上限 **2 MiB**；缺失或不可读时回退到官方对应应用图标或内置默认图标 |
 | `configuration` | 否 | 设置页渲染的表单配置项数组，`key` 不可重复 |
 | `tools` | 是 | 工具定义数组（v1/v2 至少 1 项），`name` 不可重复 |
@@ -314,7 +314,7 @@ API v2 与 API v1 共用同一套清单结构。完整示例：
 
 1. **持久化状态（`state`）**
    - 请求：`{"type":"rpc","id":1,"method":"state","value":{"checkpoint":"attempting"}}`
-   - 响应：`{"id":1,"value":true}`
+   - 响应：`{"id":1,"value":true}`（单插件状态 JSON 上限 **256 KiB**，超限返回错误帧）
 2. **执行本机 CLI（`exec`）**
    - 请求：`{"type":"rpc","id":2,"method":"exec","executable":"orca","arguments":["status","--json"],"cwd":"/path","timeoutSeconds":20}`
    - 响应：`{"id":2,"value":{"stdout":"...","stderr":"...","exitCode":0}}`

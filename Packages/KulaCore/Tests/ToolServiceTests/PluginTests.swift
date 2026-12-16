@@ -461,4 +461,165 @@ private func waitUntilGone(_ pid: pid_t, attempts: Int = 60) async -> Bool {
         #expect(FileManager.default.fileExists(atPath: sourceDir.appending(path: "asky-plugin.json").path))
     }
 
+    @Test func adaptiveGuidanceSwitchesBetweenInlineAndOnDemandDirectory() async throws {
+        let temp = FileManager.default.temporaryDirectory.appending(path: "asky-adaptive-guidance-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: temp) }
+        let storeRoot = temp.appending(path: "store")
+        let alphaDir = temp.appending(path: "alpha")
+        let betaDir = temp.appending(path: "beta")
+
+        func writePlugin(at dir: URL, id: String, name: String, tool: String, skill: String) throws {
+            try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            let manifest = """
+            {"id":"\(id)","name":"\(name)","version":"1.0.0","apiVersion":2,"entry":"run.sh","instructions":"SKILL.md",
+            "tools":[{"name":"\(tool)","description":"Execute \(name) work","effect":"read","confirmation":"never","timeoutSeconds":10,
+            "inputSchema":{"type":"object","properties":{},"additionalProperties":false}}]}
+            """
+            try manifest.write(to: dir.appending(path: "asky-plugin.json"), atomically: true, encoding: .utf8)
+            try skill.write(to: dir.appending(path: "SKILL.md"), atomically: true, encoding: .utf8)
+            let script = dir.appending(path: "run.sh")
+            try "#!/bin/sh\nread -r _line\nprintf '%s\\n' '{\"type\":\"result\",\"value\":{\"ok\":true}}'\n"
+                .write(to: script, atomically: true, encoding: .utf8)
+            try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: script.path)
+        }
+
+        let alphaSkill = "# Alpha\n\n通过 Alpha CLI 查询文档与待办事项。\n\n详细步骤 A1 / A2 / A3。"
+        let betaSkill = "---\ntitle: Beta\n---\n# Beta\n\n在独立工作区派发任务并跟踪状态。\n\n" + String(repeating: "详细规范章节内容。", count: 30)
+        try writePlugin(at: alphaDir, id: "alpha", name: "Alpha", tool: "query", skill: alphaSkill)
+        try writePlugin(at: betaDir, id: "beta", name: "Beta", tool: "dispatch", skill: betaSkill)
+
+        let store = try LocalStore(root: storeRoot)
+        let service = ToolService(
+            store: store,
+            policy: { PolicySnapshot(enabledSources: [.plugins]) },
+            presenter: { _ in .rejected },
+            pluginRuntime: .init(inlineGuidanceBudgetBytes: 256)
+        )
+        try await service.plugins.install(localDirectory: alphaDir.path)
+        try await service.plugins.install(localDirectory: betaDir.path)
+
+        // Single small plugin stays below the 256-byte inline budget: full SKILL.md is inlined, no extra lookup tool.
+        await service.plugins.setEnabled("alpha", true)
+        let inlineGuidance = await service.plugins.guidance()
+        #expect(inlineGuidance == ["插件 alpha：\n" + alphaSkill])
+        let inlineDefs = await service.definitions(for: .agent(sessionID: "s"))
+        #expect(inlineDefs.map(\.name) == ["plugin_alpha__query"])
+
+        // Enabling the second larger plugin exceeds the budget: switches to directory + on-demand reader tool.
+        await service.plugins.setEnabled("beta", true)
+        let directoryGuidance = await service.plugins.guidance()
+        #expect(directoryGuidance.count == 1)
+        let directoryText = try #require(directoryGuidance.first)
+        #expect(directoryText.contains(PluginManager.guidanceReadToolName))
+        #expect(directoryText.contains("- alpha（Alpha）：通过 Alpha CLI 查询文档与待办事项。"))
+        #expect(directoryText.contains("- beta（Beta）：在独立工作区派发任务并跟踪状态。"))
+        #expect(!directoryText.contains("详细步骤 A1 / A2 / A3。"))
+
+        let agentDefs = await service.definitions(for: .agent(sessionID: "s"))
+        #expect(agentDefs.map(\.name).contains(PluginManager.guidanceReadToolName))
+        #expect(await service.definitions(for: .launcher).map(\.name).contains(PluginManager.guidanceReadToolName) == false)
+        #expect(await service.definitions(for: .mcp(instanceID: "m")).isEmpty)
+
+        // Agent can read full SKILL.md on demand (both exact ID and `plugin_` prefixed ID), while Launcher/MCP cannot.
+        let readAlpha = await service.submit(ActionRequest(
+            tool: PluginManager.guidanceReadToolName,
+            arguments: ["plugin": "alpha"],
+            origin: .agent(sessionID: "s"),
+            intent: .aiSuggested
+        ))
+        #expect(readAlpha.status == .completed)
+        #expect(readAlpha.output?["plugin"] == "alpha")
+        #expect(readAlpha.output?["guidance"] == .string(alphaSkill))
+
+        let readPrefixed = await service.submit(ActionRequest(
+            tool: PluginManager.guidanceReadToolName,
+            arguments: ["plugin": "plugin_beta"],
+            origin: .agent(sessionID: "s"),
+            intent: .aiSuggested
+        ))
+        #expect(readPrefixed.status == .completed)
+        #expect(readPrefixed.output?["guidance"] == .string(betaSkill))
+
+        let missing = await service.submit(ActionRequest(
+            tool: PluginManager.guidanceReadToolName,
+            arguments: ["plugin": "unknown"],
+            origin: .agent(sessionID: "s"),
+            intent: .aiSuggested
+        ))
+        #expect(missing.status == .failed && missing.error?.code == .targetNotFound)
+
+        let launcherBlocked = await service.submit(ActionRequest(
+            tool: PluginManager.guidanceReadToolName,
+            arguments: ["plugin": "alpha"],
+            origin: .launcher,
+            intent: .explicitRequest
+        ))
+        #expect(launcherBlocked.status == .failed && launcherBlocked.error?.code == .unknownTool)
+    }
+
+    @Test func pluginStateEnforcesSizeCapWithoutBumpingSettingsRevision() async throws {
+        let temp = FileManager.default.temporaryDirectory.appending(path: "asky-state-cap-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: temp) }
+        let storeRoot = temp.appending(path: "store")
+        let pluginDir = temp.appending(path: "stateful")
+        try FileManager.default.createDirectory(at: pluginDir, withIntermediateDirectories: true)
+
+        let manifest = """
+        {"id":"stateful","name":"Stateful","version":"1.0.0","apiVersion":2,"entry":"run.sh",
+        "tools":[{"name":"save","description":"Save","effect":"read","confirmation":"never","timeoutSeconds":10,
+        "inputSchema":{"type":"object","required":["blob"],"properties":{"blob":{"type":"string"}},"additionalProperties":false}}]}
+        """
+        try manifest.write(to: pluginDir.appending(path: "asky-plugin.json"), atomically: true, encoding: .utf8)
+        let script = pluginDir.appending(path: "run.sh")
+        // Extract `blob` from arguments via python3 or pure shell? Python3 is standard in test suite (`scripts/check.sh`).
+        let workerScript = """
+        #!/usr/bin/env python3
+        import json, sys
+        req = json.loads(sys.stdin.readline())
+        blob = req["arguments"]["blob"]
+        sys.stdout.write(json.dumps({"type": "rpc", "id": 1, "method": "state", "value": {"blob": blob}}) + "\\n")
+        sys.stdout.flush()
+        resp = json.loads(sys.stdin.readline())
+        if "error" in resp and resp["error"]:
+            sys.stdout.write(json.dumps({"type": "result", "error": resp["error"], "errorCode": "invalidArguments"}) + "\\n")
+        else:
+            sys.stdout.write(json.dumps({"type": "result", "value": {"saved": True}}) + "\\n")
+        sys.stdout.flush()
+        """
+        try workerScript.write(to: script, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: script.path)
+
+        let store = try LocalStore(root: storeRoot)
+        let service = ToolService(
+            store: store,
+            policy: { PolicySnapshot(enabledSources: [.plugins]) },
+            presenter: { _ in .rejected },
+            pluginRuntime: .init(maxStateBytes: 1024)
+        )
+        try await service.plugins.install(localDirectory: pluginDir.path)
+        await service.plugins.setEnabled("stateful", true)
+
+        let revBefore = store.settingsRevision
+        let ok = await service.submit(ActionRequest(
+            tool: "plugin_stateful__save",
+            arguments: ["blob": "small-checkpoint"],
+            origin: .agent(sessionID: "s"),
+            intent: .explicitRequest
+        ))
+        #expect(ok.status == .completed)
+        #expect(store.settingsRevision == revBefore)
+        #expect(store.codableSetting("plugins.state.stateful", as: JSONValue.self)?["blob"] == "small-checkpoint")
+
+        let oversized = await service.submit(ActionRequest(
+            tool: "plugin_stateful__save",
+            arguments: ["blob": .string(String(repeating: "x", count: 2048))],
+            origin: .agent(sessionID: "s"),
+            intent: .explicitRequest
+        ))
+        #expect(oversized.status == .failed && oversized.error?.code == .invalidArguments)
+        // Previous valid checkpoint remains intact and settingsRevision stays untouched.
+        #expect(store.codableSetting("plugins.state.stateful", as: JSONValue.self)?["blob"] == "small-checkpoint")
+        #expect(store.settingsRevision == revBefore)
+    }
+
 }

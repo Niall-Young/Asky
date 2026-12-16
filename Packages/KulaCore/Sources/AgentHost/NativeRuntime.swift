@@ -54,7 +54,7 @@ public final class NativeRuntime: RuntimeProcess, Sendable {
             return false
         }
         let executableCalls = calls.filter {
-            ($0["function"]?["name"]?.stringValue ?? "") != "ask_user"
+            !["ask_user", PluginManager.guidanceReadToolName].contains($0["function"]?["name"]?.stringValue ?? "")
         }
         guard !executableCalls.isEmpty else { return false }
         if isMidRunFollowUp {
