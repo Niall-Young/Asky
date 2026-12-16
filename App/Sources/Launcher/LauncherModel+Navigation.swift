@@ -41,6 +41,7 @@ extension LauncherModel {
         quicklinkScope = nil
         quicklinkText = ""
         pluginScope = nil
+        pluginText = ""
         folderStack = []
         folderText = ""
         lastSearchedFolder = nil
@@ -140,6 +141,30 @@ extension LauncherModel {
         }
         inputState.leaveCommand()
         update()
+    }
+
+    func navigateBack() {
+        guard showsBackButton else { return }
+        typeMenu.close()
+        closeActionsMenu()
+        if isClipboardScope || pluginScope != nil {
+            leaveCommand()
+        } else if let previous = folderStack.popLast() {
+            if folderStack.isEmpty && filter == .all { fileType = .all }
+            folderText = folderStack.isEmpty ? "" : previous.previousText
+            update()
+        } else if filter != .all {
+            setFilter(.all)
+        } else {
+            inputState.leaveCommand()
+            update()
+        }
+        if let mainField = typeMenu.mainField, let window = mainField.window {
+            window.makeFirstResponder(mainField)
+            if let editor = mainField.currentEditor() as? NSTextView {
+                editor.setSelectedRange(NSRange(location: (editor.string as NSString).length, length: 0))
+            }
+        }
     }
 
     func backspaceOnEmptyInput() -> Bool {

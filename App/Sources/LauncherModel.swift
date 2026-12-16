@@ -460,7 +460,7 @@ final class LauncherModel {
     }
     var hasScope: Bool { isClipboardScope || quicklinkScope != nil || pluginScope != nil || filter != .all || folderScope != nil || inputState.hasScope }
     var showsBackButton: Bool {
-        isClipboardScope || [.snippets, .windowManagement, .systemActions].contains(filter) || isWindowSearch || isMenuSearch
+        isClipboardScope || filter != .all || folderScope != nil || isTabScope || isBookmarkScope || pluginScope != nil
     }
     var showsScopeIcon: Bool { hasScope && !showsBackButton }
     var usesSplitResultLayout: Bool {

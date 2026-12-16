@@ -122,9 +122,9 @@ brew install --cask niall-young/asky/asky
 | 网页搜索 / 终端命令 | `go 关键词`、`gh 关键词` / `> pwd` |
 | 计算 / 单位换算 / 汇率 / 历史 | `math 12+1`、`unit 2 km to m`、`fx 10 USD`、`calc`。在「设置 › 计算与换算」中，每行可修改指令、绑定全局快捷键（默认留空）。点行尾的「更多操作」可恢复默认指令或清除快捷键。 |
 | 取色 / 切屏 | `co` / `prev`、`next` 后回车 |
-| 搜索栏 | 输入 `go` 或 `file` 后按空格，左侧图标显示当前搜索范围。 |
+| 搜索栏 | 输入 `go `、`> ` 或 `ai ` 等内联指令后，左侧图标显示当前指令范围；进入文件夹浏览时，输入框占位符显示当前文件夹名称。 |
 | 筛选类型 | 在剪贴板、文件搜索或文件夹中，点搜索栏右侧的「全部类型」或按 `⌘P` 打开菜单。输入类型名称或用 `↑` `↓` 选择，按 `Return` 确认，按 `Esc` 取消。切换类型会保留搜索词。 |
-| 返回启动器 | 在剪贴板历史、窗口搜索等二级页面，点左侧箭头或按 `Esc` 返回。按 `Esc` 会先收起「更多」菜单或逐级退出筛选，在启动器首页按 `Esc` 隐藏面板。 |
+| 返回启动器 | 在文件、应用、剪贴板历史、窗口搜索、标签页/书签及文件夹浏览等二级页面，点左侧箭头或按 `Esc` 逐级返回。按 `Esc` 会先收起「更多」菜单或类型筛选，在启动器首页按 `Esc` 隐藏面板。 |
 | 启动器操作 | 只有一个附加操作时，直接点击右下角的按钮。有多个时，点击「更多」或按 `⌘K` |
 | 设置 | `⌘,`（窗口获焦时） |
 
@@ -298,9 +298,9 @@ In **Settings › Advanced › Backup**, choose from 12 categories to export a s
 | Web Search / Terminal Command | `go keyword`, `gh keyword` / `> pwd` |
 | Calculator / Units / Currency / History | Try `math 12+1`, `unit 2 km to m`, `fx 10 USD` or `calc`. In Settings › Calculations and Conversions, each row pairs a keyword with a global shortcut (unset by default). Use More Actions at the end of the row to restore the default keyword or clear the shortcut. |
 | Color Picker / Display | `co` / `prev`, `next`, then `Return` |
-| Search Bar | Type `go` or `file` and press Space to see the search scope on the left. |
+| Search Bar | Type inline commands such as `go `, `> `, or `ai ` to show the active command icon on the left; while browsing a folder, the search placeholder shows the current folder name. |
 | Filter by Type | In Clipboard History, File Search, or a folder, click **All Types** on the right of the search bar or press `⌘P`. Type a filter name or use `↑` `↓`, then press `Return` to apply or `Esc` to cancel. Switching filters keeps your search text. |
-| Return to Launcher | In Clipboard History, Window Search, and similar views, click the left arrow or press `Esc` to go back. `Esc` closes the More menu or clears filters one level at a time first. In Quick Search, `Esc` hides the panel. |
+| Return to Launcher | In secondary pages—including Files, Applications, Clipboard History, Window Search, Tabs/Bookmarks, and folder browsing—click the left arrow or press `Esc` to step back. `Esc` closes the More or type menu and clears active filters first; in Quick Search, `Esc` hides the panel. |
 | Launcher Actions | A single additional action appears as a button at the bottom right. For multiple actions, click More or press `⌘K`. |
 | Settings | `⌘,` (when focused) |
 

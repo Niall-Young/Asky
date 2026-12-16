@@ -9,6 +9,7 @@ struct LauncherSearchField: NSViewRepresentable {
     var accessibilityLabel = NSLocalizedString("搜索应用、文件、标签页或命令", comment: "")
     var placeholder: String
     var placeholderColor: NSColor? = nil
+    var placeholderLineBreakMode: NSLineBreakMode = .byTruncatingTail
     var completion: String? = nil
     var backspaceOnEmpty: () -> Bool
     var move: (Int) -> Void
@@ -79,7 +80,12 @@ struct LauncherSearchField: NSViewRepresentable {
             }
             var placeholderChanged = false
             if let color = parent.placeholderColor {
-                let value = NSAttributedString(string: parent.placeholder, attributes: [.foregroundColor: color, .font: font])
+                let style = NSMutableParagraphStyle()
+                style.lineBreakMode = parent.placeholderLineBreakMode
+                let value = NSAttributedString(
+                    string: parent.placeholder,
+                    attributes: [.foregroundColor: color, .font: font, .paragraphStyle: style]
+                )
                 if field.placeholderAttributedString != value {
                     field.placeholderAttributedString = value
                     placeholderChanged = true

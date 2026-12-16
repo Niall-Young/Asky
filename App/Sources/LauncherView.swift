@@ -141,21 +141,8 @@ struct LauncherView: View {
     private var searchContent: some View {
         VStack(spacing: 0) {
             HStack(spacing: LauncherLayout.iconSpacing) {
-                if let folder = model.folderScope {
-                    HStack(spacing: 6) {
-                        LauncherSystemArtwork(request: .file(path: folder.path), fallback: .files)
-                            .frame(width: 24, height: 24)
-                        Text(folder.lastPathComponent)
-                            .font(.system(size: LauncherLayout.inputFontSize, weight: .medium))
-                            .fileNameLineLimit(1)
-                    }
-                    .frame(maxWidth: LauncherLayout.folderScopeMaxWidth, alignment: .leading)
-                    .frame(height: LauncherLayout.folderScopeHeight)
-                    .fixedSize(horizontal: true, vertical: false)
-                    .help(folder.path)
-                    .accessibilityLabel(folder.path)
-                } else if model.showsBackButton {
-                    LauncherBackButton { model.setFilter(.all, query: "") }
+                if model.showsBackButton {
+                    LauncherBackButton(action: model.navigateBack)
                 } else if model.showsScopeIcon {
                     commandIcon
                         .frame(width: LauncherLayout.rowIconSize, height: LauncherLayout.rowIconSize)
@@ -169,6 +156,7 @@ struct LauncherView: View {
                     textColor: NSColor(ThemeColor.kText.color(for: colorScheme)),
                     placeholder: searchFieldPlaceholder,
                     placeholderColor: NSColor(ThemeColor.kTextSubtlest.color(for: colorScheme)),
+                    placeholderLineBreakMode: model.folderScope != nil ? .byTruncatingMiddle : .byTruncatingTail,
                     completion: model.calculationCompletion,
                     backspaceOnEmpty: model.backspaceOnEmptyInput,
                     move: model.move,
@@ -233,7 +221,9 @@ struct LauncherView: View {
             return L10n.text("搜索菜单命令", table: .launcher, comment: "Menu search empty input placeholder")
         }
         if model.isWindowSearch { return L10n.text("搜索窗口") }
-        if model.folderScope != nil { return L10n.text("搜索文件") }
+        if let folder = model.folderScope {
+            return L10n.format("在 %@ 中搜索", table: .launcher, comment: "Folder scope placeholder", folder.lastPathComponent)
+        }
         if let category = LauncherFilter.commands.first(where: { $0.0 == model.filter.rawValue }) {
             return L10n.text(category.1)
         }

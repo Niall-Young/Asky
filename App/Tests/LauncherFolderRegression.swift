@@ -93,6 +93,7 @@ private enum LauncherFolderRegression {
         try await Task.sleep(for: .milliseconds(400))
         try require(model.folderScope?.path == folder.path && model.inputText.isEmpty && editor.string.isEmpty,
                     "Tab scope=\(String(describing: model.folderScope)) expected=\(folder) query=\(model.inputText) editor=\(editor.string)")
+        try require(model.showsBackButton && !model.showsScopeIcon, "folder scope must show back button instead of folder badge")
         try require(model.results.contains { $0.title == "Brief.md" } && model.results.allSatisfy { $0.source == .file },
                     "empty folder search must show only contained files")
         try require(panel.firstResponder === editor, "Tab must preserve field editor focus")
@@ -100,9 +101,14 @@ private enum LauncherFolderRegression {
             if let field = view as? CompletionTextField { return field }
             return view.subviews.lazy.compactMap { inputField(in: $0) }.first
         }
-        if longName, let content = panel.contentView, let field = inputField(in: content) {
-            try require(field.frame.width >= 300 && field.frame.height <= 26,
-                        "long folder label must leave a single-line input at least 300pt wide: \(field.frame)")
+        if let content = panel.contentView, let field = inputField(in: content) {
+            let expectedPlaceholder = L10n.format("在 %@ 中搜索", table: .launcher, folder.lastPathComponent)
+            try require(field.placeholderAttributedString?.string == expectedPlaceholder,
+                        "folder scope placeholder must show folder name: \(String(describing: field.placeholderAttributedString?.string))")
+            if longName {
+                try require(field.frame.width >= 500 && field.frame.height <= 26,
+                            "folder placeholder without badge must keep full single-line input width: \(field.frame)")
+            }
         }
         let capture = Process()
         capture.executableURL = URL(filePath: "/usr/sbin/screencapture")
@@ -130,9 +136,9 @@ private enum LauncherFolderRegression {
             windowNumber: panel.windowNumber, context: nil, characters: "\t", charactersIgnoringModifiers: "\t", isARepeat: false, keyCode: 48)!)
         try await Task.sleep(for: .milliseconds(250))
         try require(model.folderScope?.path == nested.path && model.results.map(\.title) == ["Logo.svg"], "nested Tab must browse selected subfolder")
-        panel.onEscape()
+        model.navigateBack()
         try await Task.sleep(for: .milliseconds(200))
-        try require(model.folderScope?.path == folder.path && panel.isVisible, "Escape must return one folder level")
+        try require(model.folderScope?.path == folder.path && panel.isVisible, "Back button must return one folder level")
         model.inputText = "absent-unique-name"
         try await Task.sleep(for: .milliseconds(750))
         try require(model.results.isEmpty && !model.isSearching && model.emptySearchTitle != nil, "empty search must finish with explicit state")

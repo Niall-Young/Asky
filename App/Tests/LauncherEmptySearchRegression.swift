@@ -153,7 +153,7 @@ private enum LauncherEmptySearchRegression {
         model.inputText = ""
         view.layoutSubtreeIfNeeded()
         try require(abs(textOrigin(rootField) - titleX) <= 1)
-        for (prefix, placeholder) in [("go ", "Google 搜索"), ("file ", "搜索文件")] {
+        for (prefix, placeholder) in [("go ", "Google 搜索"), ("> ", "终端命令"), ("ai ", "询问 AI")] {
             model.inputText = prefix
             view.layoutSubtreeIfNeeded()
             try require(!model.showsBackButton && model.showsScopeIcon)
@@ -161,6 +161,22 @@ private enum LauncherEmptySearchRegression {
             try require(abs(textOrigin(rootField) - titleX) <= 1)
             try require(model.backspaceOnEmptyInput())
         }
+        for (prefix, placeholder) in [("file ", "搜索文件"), ("app ", "搜索应用"), ("ql ", "搜索指令"), ("sc ", "搜索快捷指令"), ("calc ", "计算与换算历史"), ("st ", "搜索开启的标签页")] {
+            model.inputText = prefix
+            view.layoutSubtreeIfNeeded()
+            try require(model.showsBackButton && !model.showsScopeIcon)
+            try require(rootField.placeholderAttributedString?.string == L10n.text(placeholder))
+            try require(abs(textOrigin(rootField) - titleX) <= 1)
+            model.navigateBack()
+            try require(!model.showsBackButton && !model.showsScopeIcon)
+        }
+        model.folderStack.append((root, ""))
+        view.layoutSubtreeIfNeeded()
+        try require(model.showsBackButton && !model.showsScopeIcon)
+        try require(rootField.placeholderAttributedString?.string == L10n.format("在 %@ 中搜索", table: .launcher, root.lastPathComponent))
+        try require(abs(textOrigin(rootField) - titleX) <= 1)
+        model.navigateBack()
+        try require(model.folderScope == nil && !model.showsBackButton)
 
         // Exercise the browser header without installing the optional snippets plugin.
         model.filter = .snippets
