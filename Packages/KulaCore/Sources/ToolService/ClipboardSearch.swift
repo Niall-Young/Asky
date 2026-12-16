@@ -9,6 +9,8 @@ extension ClipboardAccess {
         case text
         case image
         case file
+        case link
+        case email
         case video
         case source
     }
@@ -152,6 +154,18 @@ extension ClipboardAccess {
             guard item.kind == .image else { return false }
         case .file:
             guard item.kind == .file, !isVideo(item) else { return false }
+        case .link, .email:
+            guard item.kind == .text, let text = item.text else { return false }
+            let value = text.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !value.contains(where: \.isWhitespace) else { return false }
+            if scope == .email {
+                guard value.contains("@"),
+                      value.wholeMatch(of: /[\w.%+-]+@[\w-]+(?:\.[\w-]+)+/) != nil else { return false }
+            } else {
+                let address = value.lowercased().hasPrefix("www.") ? "https://" + value : value
+                guard let url = URL(string: address), ["http", "https"].contains(url.scheme?.lowercased()),
+                      url.host?.isEmpty == false else { return false }
+            }
         case .video:
             guard isVideo(item) else { return false }
         case .source:
@@ -164,7 +178,7 @@ extension ClipboardAccess {
         case .source where source == nil:
             guard let sourceApp = item.sourceApp, !sourceApp.isEmpty else { return false }
             fields = [sourceApp]
-        case .all, .text, .image, .file, .video, .source:
+        case .all, .text, .image, .file, .link, .email, .video, .source:
             fields = contentFields(for: item)
         }
         let haystack = fields.joined(separator: " ")

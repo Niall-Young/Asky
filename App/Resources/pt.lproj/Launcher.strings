@@ -118,3 +118,29 @@
 "没有匹配的菜单项" = "Nenhum item de menu correspondente";
 "执行应用菜单需要辅助功能权限，请在系统设置中允许 Asky" = "A permissão de Acessibilidade é necessária para executar itens de menu. Permita o Asky nos Ajustes do Sistema";
 "窗口分屏与场景" = "Divisão de janelas e cenas";
+"全部类型" = "Todos os tipos";
+"仅文本" = "Só texto";
+"仅图片" = "Só imagens";
+"仅文件" = "Só arquivos";
+"仅链接" = "Só links";
+"仅邮箱地址" = "Só e-mails";
+"仅视频" = "Só vídeos";
+"来源应用" = "App de origem";
+"仅文件夹" = "Só pastas";
+"仅音频" = "Só áudio";
+"仅 PDF" = "Só PDFs";
+"没有匹配的类型" = "Nenhum tipo encontrado";
+
+/* Split Detail Metadata */
+"位置" = "Localização";
+"大小" = "Tamanho";
+"尺寸" = "Dimensões";
+"创建时间" = "Criado";
+"修改时间" = "Modificado";
+"版本" = "Versão";
+"表达式" = "Expressão";
+"记录时间" = "Registado";
+"打开方式" = "Abrir com";
+"目标" = "Destino";
+"域名" = "Domínio";
+"别名" = "Alias";

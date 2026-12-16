@@ -205,7 +205,7 @@ struct SettingsDialogCardDivider: View {
 // MARK: - Unified Inline Keyword / Alias Editor
 
 /// Shared monospaced trigger-keyword editor used uniformly across Search Commands, Built-in Commands,
-/// Clipboard Commands, and Window Command Aliases.
+/// and Window Command Aliases.
 struct SettingsKeywordField<FocusID: Hashable>: View {
     let placeholder: String
     let accessibilityLabel: String

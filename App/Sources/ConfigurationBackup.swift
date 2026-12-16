@@ -259,7 +259,7 @@ enum BackupSection: String, Codable, CaseIterable, Identifiable, Sendable {
              "windowCommandAliases", "windowRooms", "windowManagementHotKey"]
         case .quicklinks: ["quicklinks"]
         case .snippets: ["snippetHotKeys", "snippetAutoExpandEnabled", "snippetsHotKey"]
-        case .clipboard: ["clipboardCommandKeywords", "disabledClipboardCommands"]
+        case .clipboard: []
         case .search: ["folderBackspaceBehavior", "showFilesInRootSearch"]
         case .calculator: ["defaultCurrencyCode", "defaultTimeZoneIdentifier", "useNumberGroupingSeparator", "calculationHotKeys"]
         case .agent: ["quickActions", "agentAvatar", "customAgentAvatar"]
@@ -668,13 +668,11 @@ enum ConfigurationBackupCodec {
         }
 
         try validateStringMap(preferences.commandKeywords, field: "preferences.commandKeywords")
-        try validateStringMap(preferences.clipboardCommandKeywords, field: "preferences.clipboardCommandKeywords")
         try validateStringMap(preferences.windowCommandAliases, field: "preferences.windowCommandAliases")
         try validateStringMap(preferences.systemActionAliases, field: "preferences.systemActionAliases")
 
         try validateStringSet(preferences.disabledBuiltInCommands, field: "preferences.disabledBuiltInCommands")
         try validateStringSet(preferences.disabledSearchCommands, field: "preferences.disabledSearchCommands")
-        try validateStringSet(preferences.disabledClipboardCommands, field: "preferences.disabledClipboardCommands")
         try validateStringSet(preferences.disabledWindowCommands, field: "preferences.disabledWindowCommands")
         try validateStringSet(preferences.disabledSystemActions, field: "preferences.disabledSystemActions")
 
@@ -1056,7 +1054,6 @@ enum ConfigurationBackupService {
             )
             targetPreferences.quicklinks = mergeByKey(currentPreferences.quicklinks, with: targetPreferences.quicklinks, key: \.id)
             targetPreferences.commandKeywords = currentPreferences.commandKeywords.merging(targetPreferences.commandKeywords) { _, new in new }
-            targetPreferences.clipboardCommandKeywords = currentPreferences.clipboardCommandKeywords.merging(targetPreferences.clipboardCommandKeywords) { _, new in new }
             targetPreferences.windowCommandHotKeys = currentPreferences.windowCommandHotKeys.merging(targetPreferences.windowCommandHotKeys) { _, new in new }
             targetPreferences.windowCommandAliases = currentPreferences.windowCommandAliases.merging(targetPreferences.windowCommandAliases) { _, new in new }
             targetPreferences.windowRooms = mergeByKey(currentPreferences.windowRooms, with: targetPreferences.windowRooms, key: \.id)

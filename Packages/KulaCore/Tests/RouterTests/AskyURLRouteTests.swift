@@ -195,11 +195,11 @@ import Testing
         let link = AskyCommandLink(kind, id)
         let url = try #require(link.url)
         #expect(AskyURLRoute.parse(url.absoluteString) == .success(.command(link)))
-        #expect(link.requiresConsent == (kind != .command && kind != .clipboardCommand))
+        #expect(link.requiresConsent == (kind != .command))
     }
 
     @Test func parametersAndConsent() throws {
-        for kind in [AskyCommandLink.Kind.command, .quicklink, .plugin, .clipboardCommand] {
+        for kind in [AskyCommandLink.Kind.command, .quicklink, .plugin] {
             let id = kind == .plugin ? "my_plugin/search" : kind == .quicklink ? UUID().uuidString : "files"
             let link = AskyCommandLink(kind, id, query: "Swift & 中文 + #1?x=2%")
             let url = try #require(link.url)

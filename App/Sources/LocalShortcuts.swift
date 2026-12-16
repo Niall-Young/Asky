@@ -9,7 +9,7 @@ enum LocalShortcutAction: String, CaseIterable, Identifiable {
     case quickInsert, quickCopy, quickRetry, quickCompare, quickEscape
     case previewSource, previewCopy, previewSave, previewOpen, previewExpand, previewMore
     case previewZoomIn, previewZoomOut, previewZoomReset
-    case copyCommandLink
+    case copyCommandLink, typeFilter
     static let previewActions: [Self] = [
         .previewExpand, .previewMore, .previewSave, .previewOpen, .previewCopy, .previewSource,
         .previewZoomIn, .previewZoomOut, .previewZoomReset
@@ -32,6 +32,7 @@ enum LocalShortcutAction: String, CaseIterable, Identifiable {
         case .copyFile: "复制文件"
         case .copyName: "复制文件名"
         case .copyCommandLink: "复制深层链接"
+        case .typeFilter: "筛选类型"
         case .fileInfo: "展示文件信息"
         case .launcherPreview, .clipboardPreview: "快速预览"
         case .execute: "执行选中结果"
@@ -74,7 +75,7 @@ enum LocalShortcutAction: String, CaseIterable, Identifiable {
     var scope: String {
         switch self {
         case .windowPreviousDisplay, .windowNextDisplay: "launcher"
-        case .reveal: "launcher"
+        case .reveal, .typeFilter: "launcher"
         case .copyPath: "launcher"
         case .copyFile: "launcher"
         case .copyName: "launcher"
@@ -112,6 +113,7 @@ enum LocalShortcutAction: String, CaseIterable, Identifiable {
         switch self {
         case .windowPreviousDisplay: .init(code: 123, modifiers: 512, label: "⇧ ←")
         case .windowNextDisplay: .init(code: 124, modifiers: 512, label: "⇧ →")
+        case .typeFilter: .init(code: 35, modifiers: 256, label: "⌘ P")
         case .reveal: .revealInFinder
         case .copyPath: .init(code: 8, modifiers: 2304, label: "⌥⌘ C")
         case .copyFile, .quickCopy: .init(code: 8, modifiers: 256, label: "⌘ C")
@@ -161,7 +163,7 @@ enum LocalShortcutAction: String, CaseIterable, Identifiable {
 
     var scopes: Set<String> {
         switch self {
-        case .reveal: ["launcher", "clipboard"]
+        case .reveal, .typeFilter: ["launcher", "clipboard"]
         default: [scope]
         }
     }

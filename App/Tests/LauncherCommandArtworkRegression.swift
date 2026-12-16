@@ -10,7 +10,6 @@ enum LauncherCommandArtworkRegression {
     static func main() throws {
         NSApplication.shared.setActivationPolicy(.prohibited)
         var kinds = AppModel.searchCommands.map { Kind.searchCommand($0.0) }
-        kinds += AppModel.clipboardSearchCommands.map { Kind.clipboardCommand($0.id) }
         kinds += QuickAction.Preset.allCases.map { Kind.quickAction($0) }
         kinds += [.quickAction(nil), .snippetCreate, .plugin, .quit, .timeZone, .windowRoom(), .windowRoomCapture]
         kinds += SystemActionCatalog.all.map(Kind.systemAction)
@@ -30,9 +29,6 @@ enum LauncherCommandArtworkRegression {
         precondition(Kind.searchCommand("windowPreviousDisplay").assetName == "Launcher-previous-display")
         precondition(Kind.searchCommand("windowNextDisplay").assetName == "Launcher-next-display")
         precondition(Kind.searchCommand("clipboard").assetName == "Launcher-clipboard")
-        precondition(ClipboardAccess.SearchScope.all.iconKind.assetName == "Launcher-clipboard")
-        precondition(ClipboardAccess.SearchScope.text.iconKind.assetName == "Launcher-clipboard-text")
-        precondition(Kind.clipboardCommand("file").assetName == "Launcher-clipboard-file")
         for panel in PanelCommand.calculations {
             precondition(Kind.searchCommand(panel.id).assetName == "Launcher-\(panel.id)")
         }

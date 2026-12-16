@@ -3,6 +3,20 @@ import Testing
 @testable import ToolService
 
 @Suite struct LauncherFileSearchTests {
+    @Test func folderTypeFilteringPrecedesLimitAndDoesNotGuessFromFolderNames() async throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        try FileManager.default.createDirectory(at: root.appending(path: "a.png"), withIntermediateDirectories: true)
+        for file in ["b.txt", "c.pdf", "d.png", "e.mov", "f.mp3"] {
+            try Data().write(to: root.appending(path: file))
+        }
+        for (type, name) in [(LauncherFileType.folder, "a.png"), (.file, "b.txt"), (.pdf, "c.pdf"),
+                             (.image, "d.png"), (.video, "e.mov"), (.audio, "f.mp3")] {
+            let rows = try await ToolService.searchLauncherFolder(root, query: "", excluded: [], limit: 1, type: type)
+            #expect(rows.map(\.title) == [name])
+        }
+    }
+
     @Test func excludedRecentCachesCannotStarveExactFolder() {
         let caches = (0..<100).map { "/Users/test/Library/Application Support/orca/orca-cache-\($0).json" }
         let paths = caches + ["/Users/test/work/2026-orca-cli.md", "/Users/test/orca"]

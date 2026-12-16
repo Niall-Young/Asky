@@ -30,6 +30,9 @@ final class LauncherModel {
     let quicklinkTargetOpener: @MainActor (URL, URL) async throws -> Void
     let clipboardTextProvider: @MainActor () -> String
 
+    let typeMenu = LauncherTypeMenu<LauncherFileType>()
+    var fileType: LauncherFileType = .all
+    var showsFileTypeFilter: Bool { filter == .files || folderScope != nil }
     var filter = LauncherFilter.all
     var filterText = ""
     var quicklinkScope: Quicklink?
@@ -284,7 +287,7 @@ final class LauncherModel {
         configuredShowFilesInRootSearch = app.preferences.showFilesInRootSearch
         var providers: [any SearchProvider] = [apps, shortcuts]
         if filter == .files || configuredShowFilesInRootSearch {
-            providers.append(files)
+            providers.append(filter == .files ? files.filtered(by: fileType) : files)
         }
         tabCoordinator = useChrome ? SearchCoordinator(providers: [chrome]) : nil
         if useChrome { providers.append(chrome) }
@@ -312,6 +315,8 @@ final class LauncherModel {
 
     /// Panel hidden: cancel work and drop result payloads (resource scope = panel).
     func reset() {
+        typeMenu.close()
+        fileType = .all
         inputRevision += 1
         quicklinkScope = nil
         quicklinkText = ""

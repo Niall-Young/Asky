@@ -35,7 +35,7 @@ Asky 是使用 SwiftUI 与 AppKit 构建的 macOS 原生效率入口。搜索与
 ### 核心功能
 
 - **快速搜索与 Quicklinks**：统一检索应用、本地文件、Chrome 标签页与书签、应用窗口与前台菜单栏命令；支持中文拼音匹配、分类过滤、文件夹浏览、网页搜索、终端命令，以及带 `{query}` / `{clipboard}` / 时间占位符的自定义 Quicklinks。
-- **剪贴板历史与快速预览**：记录纯文本、图片与文件，支持本地图片 OCR 检索、快捷类型筛选（`txt` / `img` / `file` / `vid` / `src`）、颜色预览、自动粘贴与拖拽；选中图片、视频、PDF、DOCX、RTF、Markdown 或源码文件后按 `⌃Space` 即可快速预览。
+- **剪贴板历史与快速预览**：记录纯文本、图片与文件，支持本地图片 OCR 检索、按类型或来源应用筛选、颜色预览、自动粘贴与拖拽；选中图片、视频、PDF、DOCX、RTF、Markdown 或源码文件后按 `⌃Space` 即可快速预览。
 - **计算、换算与取色** 在同一输入框内完成数学计算、单位、汇率和时区换算，也可以从屏幕取色。
   - 复制数学计算、单位换算或汇率换算的结果或完整算式后，Asky 会在本机保留最近 200 条记录。输入 `calc` 后按空格，可按算式、数值、单位或币种搜索。清空搜索词即可查看全部记录。
   - 在启动器主搜索栏输入 `12+1`，卡片左侧显示算式，右侧显示结果 `13`。计算和换算都默认选中结果卡片。按回车复制结果，按 ↓ 可选择下方的「询问 AI」或网页搜索指令。
@@ -122,7 +122,8 @@ brew install --cask niall-young/asky/asky
 | 网页搜索 / 终端命令 | `go 关键词`、`gh 关键词` / `> pwd` |
 | 计算 / 单位换算 / 汇率 / 历史 | `math 12+1`、`unit 2 km to m`、`fx 10 USD`、`calc`。在「设置 › 计算与换算」中，每行可修改指令、绑定全局快捷键（默认留空）。点行尾的「更多操作」可恢复默认指令或清除快捷键。 |
 | 取色 / 切屏 | `co` / `prev`、`next` 后回车 |
-| 搜索栏 | 输入 `go` 或 `file` 后按空格，左侧图标显示当前搜索范围。剪贴板筛选图标显示在箭头和输入文字之间。 |
+| 搜索栏 | 输入 `go` 或 `file` 后按空格，左侧图标显示当前搜索范围。 |
+| 筛选类型 | 在剪贴板、文件搜索或文件夹中，点搜索栏右侧的「全部类型」或按 `⌘P` 打开菜单。输入类型名称或用 `↑` `↓` 选择，按 `Return` 确认，按 `Esc` 取消。切换类型会保留搜索词。 |
 | 返回启动器 | 在剪贴板历史、窗口搜索等二级页面，点左侧箭头或按 `Esc` 返回。按 `Esc` 会先收起「更多」菜单或逐级退出筛选，在启动器首页按 `Esc` 隐藏面板。 |
 | 启动器操作 | 只有一个附加操作时，直接点击右下角的按钮。有多个时，点击「更多」或按 `⌘K` |
 | 设置 | `⌘,`（窗口获焦时） |
@@ -145,7 +146,6 @@ brew install --cask niall-young/asky/asky
 | `asky://settings/<tab>` | 跳转到[设置页](Packages/KulaCore/Sources/Router/AskyURLRoute.swift)，例如 `apps`、`quicklinks`、`calculator`、`quickActions`、`sources`、`mcp` 或 `backup`。旧链接 `dataAndMCP` 仍可打开数据来源。 |
 | `asky://color-picker` | 启动屏幕取色 |
 | `asky://command/files?q=PDF` / `asky://command/go?q=Swift` | 进入文件搜索或内置网站指令，预填搜索词 |
-| `asky://clipboard-command/image?q=logo` | 在剪贴板图片中搜索 |
 | `asky://window-command/left-half` / `asky://window-room/<UUID>` | 将窗口移到左半屏或恢复窗口场景 |
 | `asky://system-action/lock-screen` | 执行已启用的系统动作 |
 | `asky://quicklink/<UUID>?q=Asky` / `asky://quick-action/<ID>` | 打开快速链接或对选中文本运行快速操作 |
@@ -211,7 +211,7 @@ Asky is a native macOS launcher built with SwiftUI and AppKit. Search and clipbo
 ### Features
 
 - **Quick Search & Quicklinks**: Search apps, local files, Chrome tabs and bookmarks, open windows, and frontmost app menu commands — with Chinese Pinyin matching, category filters, folder browsing, web search, terminal commands, and custom Quicklinks supporting `{query}`, `{clipboard}`, and date/time placeholders.
-- **Clipboard History & Quick Preview**: Track plain text, images, and files with on-device OCR search, type filters (`txt` / `img` / `file` / `vid` / `src`), color swatches, auto-paste, and drag-out. Press `⌃Space` to preview images, videos, PDFs, DOCX, RTF, Markdown, or syntax-highlighted source files.
+- **Clipboard History & Quick Preview**: Track plain text, images, and files with on-device OCR search, filters for content type and source app, color swatches, auto-paste, and drag-out. Press `⌃Space` to preview images, videos, PDFs, DOCX, RTF, Markdown, or syntax-highlighted source files.
 - **Calculations, Conversions & Color Picker** Use the same input bar for math, unit, currency and time-zone conversions, and screen color picking.
   - Copy a result or full equation to save a calculation, unit conversion or currency conversion. Asky keeps the latest 200 entries on your Mac. Type `calc` and press Space to search by expression, value, unit or currency. Clear the search to see all entries.
   - In the main launcher, type `12+1` to see the expression on the left and the result `13` on the right. For both calculations and conversions, the result card is selected by default. Press Return to copy the result or ↓ to select Ask AI or a web search command below the card.
@@ -298,7 +298,8 @@ In **Settings › Advanced › Backup**, choose from 12 categories to export a s
 | Web Search / Terminal Command | `go keyword`, `gh keyword` / `> pwd` |
 | Calculator / Units / Currency / History | Try `math 12+1`, `unit 2 km to m`, `fx 10 USD` or `calc`. In Settings › Calculations and Conversions, each row pairs a keyword with a global shortcut (unset by default). Use More Actions at the end of the row to restore the default keyword or clear the shortcut. |
 | Color Picker / Display | `co` / `prev`, `next`, then `Return` |
-| Search Bar | Type `go` or `file` and press Space to see the search scope on the left. Clipboard filters appear between the arrow and your query. |
+| Search Bar | Type `go` or `file` and press Space to see the search scope on the left. |
+| Filter by Type | In Clipboard History, File Search, or a folder, click **All Types** on the right of the search bar or press `⌘P`. Type a filter name or use `↑` `↓`, then press `Return` to apply or `Esc` to cancel. Switching filters keeps your search text. |
 | Return to Launcher | In Clipboard History, Window Search, and similar views, click the left arrow or press `Esc` to go back. `Esc` closes the More menu or clears filters one level at a time first. In Quick Search, `Esc` hides the panel. |
 | Launcher Actions | A single additional action appears as a button at the bottom right. For multiple actions, click More or press `⌘K`. |
 | Settings | `⌘,` (when focused) |
@@ -321,7 +322,6 @@ Invoke Asky from `open`, Apple Shortcuts, or external links:
 | `asky://settings/<tab>` | Open a [settings page](Packages/KulaCore/Sources/Router/AskyURLRoute.swift), e.g. `apps`, `quicklinks`, `calculator`, `quickActions`, `sources`, `mcp` or `backup`. `dataAndMCP` still opens Data Sources. |
 | `asky://color-picker` | Launch the screen color picker |
 | `asky://command/files?q=PDF` / `asky://command/go?q=Swift` | Prefill file search or a built-in website command |
-| `asky://clipboard-command/image?q=logo` | Search clipboard images |
 | `asky://window-command/left-half` / `asky://window-room/<UUID>` | Tile a window or restore a window room |
 | `asky://system-action/lock-screen` | Run an enabled system action |
 | `asky://quicklink/<UUID>?q=Asky` / `asky://quick-action/<ID>` | Open a quicklink or run a quick action on selected text |

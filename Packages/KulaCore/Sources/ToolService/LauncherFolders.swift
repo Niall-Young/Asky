@@ -13,20 +13,20 @@ extension ToolService {
     /// Empty input browses immediate children. Spotlight adds indexed descendants for a name search.
     /// Directory reads run off the UI thread; no private index or document-content scan is created.
     public static func searchLauncherFolder(_ folder: URL, query: String, excluded: [String],
-                                            limit: Int = 40) async throws -> [SearchResult] {
+                                            limit: Int = 40, type: LauncherFileType = .all) async throws -> [SearchResult] {
         let text = query.trimmingCharacters(in: .whitespacesAndNewlines)
         let children = try await Task.detached(priority: .userInitiated) {
-            try FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil,
+            try FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: type == .all ? nil : [.contentTypeKey],
                                                         options: [.skipsHiddenFiles])
         }.value
         try Task.checkCancellation()
         var urls = children.filter {
-            text.isEmpty
+            type.matches($0) && (text.isEmpty
                 || $0.lastPathComponent.localizedStandardContains(text)
-                || PinyinMatcher.matches(text, in: $0.lastPathComponent)
+                || PinyinMatcher.matches(text, in: $0.lastPathComponent))
         }
         if !text.isEmpty {
-            let paths = await LauncherFileMetadataSearch().run(text: text, scopes: [folder], timeout: .milliseconds(450), limit: limit * 4)
+            let paths = await LauncherFileMetadataSearch().run(text: text, scopes: [folder], timeout: .milliseconds(450), limit: limit * 4, type: type)
             urls += paths.map { URL(fileURLWithPath: $0) }
         }
         try Task.checkCancellation()

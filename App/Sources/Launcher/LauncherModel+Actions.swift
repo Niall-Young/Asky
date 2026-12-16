@@ -20,6 +20,11 @@ extension LauncherModel {
         guard event.type == .keyDown,
               (NSApp.keyWindow?.firstResponder as? NSTextView)?.hasMarkedText() != true else { return false }
         func matches(_ action: LocalShortcutAction) -> Bool { actionPreferences.shortcut(action).matches(event) }
+        if showsFileTypeFilter && matches(.typeFilter) {
+            if !event.isARepeat { toggleTypeMenu() }
+            return true
+        }
+        if typeMenu.isPresented { return typeMenu.handleKey(event, apply: selectFileType) }
         if matches(.launcherEscape) {
             guard isActionsMenuPresented else { return false }
             closeActionsMenu(); return true

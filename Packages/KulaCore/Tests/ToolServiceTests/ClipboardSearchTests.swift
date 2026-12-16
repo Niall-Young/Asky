@@ -5,6 +5,20 @@ import TextRecognition
 @testable import ToolService
 
 @Suite @MainActor struct ClipboardSearchTests {
+    @Test func linksAndEmailsMatchWholeItemsBeforePaging() throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = ClipboardStore(try LocalStore(inMemoryWithRoot: root))
+        for value in ["https://example.org/report", " hello+news@example.org ", "See https://example.org",
+                      "email me@example.org", "@example.org", "https://user@example.org"] {
+            try store.insert(ClipboardItem(kind: .text, text: value, byteSize: 1, contentHash: value))
+        }
+        #expect(ClipboardAccess.search(in: store, query: "report", scope: .link, limit: 1).first?.text == "https://example.org/report")
+        #expect(ClipboardAccess.search(in: store, query: "", scope: .link).count == 2)
+        #expect(ClipboardAccess.search(in: store, query: "", scope: .email).compactMap(\.text) == [" hello+news@example.org "])
+        #expect(ClipboardAccess.search(in: store, query: "", scope: .text).count == 6)
+    }
+
     @Test(arguments: ClipboardRetention.allCases)
     func expiredRowsAreHiddenBeforeCleanup(retention: ClipboardRetention) throws {
         let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)

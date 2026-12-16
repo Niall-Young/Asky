@@ -86,7 +86,34 @@ private enum LauncherEmptySearchRegression {
         try require(model.results.count == 1 && model.emptySearchTitle == nil)
         model.setFilter(.files, query: "")
         try require(model.emptySearchTitle == nil)
+        func key(_ code: UInt16, _ modifiers: NSEvent.ModifierFlags = []) -> NSEvent {
+            NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: modifiers, timestamp: 0,
+                windowNumber: panel.windowNumber, context: nil, characters: "", charactersIgnoringModifiers: "",
+                isARepeat: false, keyCode: code)!
+        }
+        func snapshot(_ content: NSView, _ name: String) async throws {
+            content.layoutSubtreeIfNeeded()
+            try await Task.sleep(for: .milliseconds(100))
+            content.layoutSubtreeIfNeeded()
+            try require(!panel.isVisible && !NSApp.isActive)
+            guard let image = content.bitmapImageRepForCachingDisplay(in: content.bounds) else {
+                throw CocoaError(.fileWriteUnknown)
+            }
+            content.cacheDisplay(in: content.bounds, to: image)
+            try image.representation(using: .png, properties: [:])?.write(
+                to: URL(filePath: "build/\(name)-\(appearance.rawValue).png"))
+        }
         model.inputText = "absent"
+        try require(model.handleActionKey(key(35, .command)) && model.typeMenu.isPresented)
+        try require(model.handleActionKey(key(125)) && model.typeMenu.highlighted == .file)
+        try await snapshot(view, "file-types")
+        model.typeMenu.query = "PDF"
+        try require(model.typeMenu.matches == [.pdf] && model.inputText == "absent")
+        try require(model.handleActionKey(key(36)) && model.fileType == .pdf && !model.typeMenu.isPresented)
+        try require(model.inputText == "absent")
+        try await snapshot(view, "file-filtered")
+        model.leaveCommand()
+        try require(model.filter == .files && model.fileType == .all && model.inputText == "absent")
         try require(model.emptySearchTitle == L10n.text("无匹配结果"))
         model.folderStack.append((root, model.inputText))
         model.inputText = "absent-file"
@@ -98,6 +125,7 @@ private enum LauncherEmptySearchRegression {
         model.status = "Access denied"
         try require(model.emptySearchTitle == nil)
         model.reset()
+        try require(!model.handleActionKey(key(35, .command)) && !model.typeMenu.isPresented)
         model.query = "unmatched-\(UUID())"
         try require(model.results.first?.source == .askAI && model.emptySearchTitle == nil)
 
@@ -139,12 +167,39 @@ private enum LauncherEmptySearchRegression {
         for scope in [ClipboardAccess.SearchScope.file, .image, .source] {
             clipboard.enterScope(scope)
             history.layoutSubtreeIfNeeded()
-            try require(abs(textOrigin(clipboardField) - titleX - LauncherLayout.rowIconSize - LauncherLayout.iconSpacing) <= 1)
+            try require(abs(textOrigin(clipboardField) - titleX) <= 1)
             try require(clipboard.backspaceOnEmpty())
             history.layoutSubtreeIfNeeded()
             try require(abs(textOrigin(clipboardField) - titleX) <= 1)
         }
         try require(!panel.isVisible && !NSApp.isActive)
+        for word in ["txt", "img", "file", "vid", "src"] {
+            clipboard.query = word + " sample"
+            try require(clipboard.scope == .all && clipboard.query == word + " sample")
+        }
+        clipboard.isActionsMenuPresented = true
+        try require(clipboard.handleActionKey(key(35, .command)) && !clipboard.isActionsMenuPresented)
+        try require(clipboard.handleActionKey(key(126)) && clipboard.typeMenu.highlighted == .source)
+        try await snapshot(history, "clipboard-types")
+        try require(findField(in: history) != nil && clipboard.typeMenu.isPresented)
+        clipboard.typeMenu.query = "zzzzzz"
+        try require(clipboard.handleActionKey(key(36)) && clipboard.typeMenu.isPresented)
+        try require(clipboard.handleActionKey(key(53)) && !clipboard.typeMenu.isPresented)
+        try require(clipboard.scope == .all && clipboard.query == "src sample")
+        try require(clipboard.handleActionKey(key(35, .command)))
+        clipboard.typeMenu.query = LauncherTypeLabel.image.title
+        try require(clipboard.handleActionKey(key(36)) && clipboard.scope == .image)
+        try require(clipboard.query == "src sample" && !clipboard.typeMenu.isPresented)
+        try await snapshot(history, "clipboard-filtered")
+        clipboard.selectType(.source)
+        try require(clipboard.isPickingSource && clipboard.query.isEmpty)
+        clipboard.selectSource(.init(name: "Notes"))
+        try require(clipboard.query == "src sample" && clipboard.selectedSource?.name == "Notes")
+        clipboard.escape()
+        clipboard.escape()
+        try require(clipboard.query == "src sample" && clipboard.scope == .all)
+        try require(app.preferences.localShortcutConflict(for: .copyPath, editing: .typeFilter) != nil)
+        try require(app.preferences.localShortcutConflict(for: app.preferences.shortcut(.delete), editing: .typeFilter) != nil)
         for query in ["empty-one", "empty-two"] {
             clipboard.query = query
             try require(clipboard.isLoading && !clipboard.hasLoadedOnce)

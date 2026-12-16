@@ -984,7 +984,6 @@
 "已停用" = "Désactivé";
 "已设 %d 项" = "%d définis";
 "未找到匹配的功能或指令" = "Aucune extension ou commande correspondante";
-"剪贴板指令" = "Commandes du presse-papiers";
 "分屏指令与快捷键" = "Commandes de disposition et raccourcis";
 
 "文本片段" = "Extraits";
@@ -1202,3 +1201,4 @@
 "暂无可用的分屏或场景指令" = "Aucune disposition ou scène disponible";
 "暂无启用的系统动作" = "Aucune action système activée";
 "在主搜索中显示文件结果" = "Afficher les fichiers dans la recherche principale";
+"筛选类型" = "Filtrer par type";

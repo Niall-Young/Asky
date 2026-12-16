@@ -8,7 +8,6 @@ public struct AskyCommandLink: Equatable, Sendable {
         case windowRoom = "window-room"
         case systemAction = "system-action"
         case quickAction = "quick-action"
-        case clipboardCommand = "clipboard-command"
         case shortcut
     }
 
@@ -40,7 +39,6 @@ public struct AskyCommandLink: Equatable, Sendable {
         if query != nil { return true }
         switch kind {
         case .command: return ["windowPreviousDisplay", "windowNextDisplay", "window-room-capture"].contains(id)
-        case .clipboardCommand: return false
         default: return true
         }
     }

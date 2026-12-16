@@ -106,13 +106,6 @@ struct CommandLinkDispatcher {
         switch link.kind {
         case .command:
             return resolveBuiltIn(id, text: text)
-        case .clipboardCommand:
-            guard app.isClipboardCommandEnabled(id),
-                  let entry = AppModel.clipboardSearchCommands.first(where: { $0.id == id }),
-                  let scope = ClipboardAccess.SearchScope(rawValue: id) else { return nil }
-            return Command(L10n.text(entry.title, table: .clipboard)) {
-                launcher.showClipboard(query: text, scope: scope, openedDirectly: true)
-            }
         case .windowCommand:
             guard app.systemPlugins.active(.windows), let item = WindowTilingCatalog.command(rawValue: id),
                   preferences.isWindowCommandVisibleInLauncher(item.id) else { return nil }

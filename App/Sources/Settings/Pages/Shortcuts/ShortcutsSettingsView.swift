@@ -41,7 +41,7 @@ struct ShortcutsSettingsView: View {
                     globalSection
                 } else {
                     Section(NSLocalizedString("通用", comment: "")) {
-                        localRows([.settings])
+                        localRows([.settings, .typeFilter])
                     }
 
                     Section(NSLocalizedString("文件与应用", comment: "")) {

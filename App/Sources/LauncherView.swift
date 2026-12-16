@@ -179,10 +179,17 @@ struct LauncherView: View {
                     revealInFinderShortcut: model.actionPreferences.revealInFinderHotKey,
                     enterFolder: model.enterSelectedFolder,
                     shortcuts: model.actionPreferences, shortcutScope: "launcher",
-                    automaticallyFocus: false, onCreate: onSearchFieldCreated
+                    automaticallyFocus: false, onCreate: { field in
+                        model.typeMenu.mainField = field
+                        onSearchFieldCreated(field)
+                    }
                 )
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity)
+                if model.showsFileTypeFilter {
+                    LauncherTypeButton(type: model.fileType.typeLabel, isPresented: model.typeMenu.isPresented,
+                        shortcut: model.actionPreferences.shortcut(.typeFilter).label, toggle: model.toggleTypeMenu)
+                }
             }
             .padding(.horizontal, GlassWindowLayout.contentInset)
             .frame(height: inputHeight)
@@ -193,6 +200,9 @@ struct LauncherView: View {
                 sessionContent(sessionID: presentation.sessionID)
                     .id(presentation.sessionID)
             }
+        }
+        .overlay {
+            LauncherTypeMenuOverlay(menu: model.typeMenu, selected: model.fileType, apply: model.selectFileType)
         }
     }
 

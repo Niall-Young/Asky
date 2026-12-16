@@ -8,45 +8,24 @@ import AVKit
 import UniformTypeIdentifiers
 
 extension ClipboardAccess.SearchScope {
-    var iconKind: LauncherFunctionIcon.Kind {
-        .clipboardCommand(rawValue)
-    }
-
-    var localizedTitle: String {
-        switch self {
-        case .all: NSLocalizedString("剪贴板历史", comment: "")
-        case .text: NSLocalizedString("搜索文本", tableName: "Clipboard", comment: "")
-        case .image: NSLocalizedString("搜索图片", tableName: "Clipboard", comment: "")
-        case .file: NSLocalizedString("搜索文件", tableName: "Clipboard", comment: "")
-        case .video: NSLocalizedString("搜索视频", tableName: "Clipboard", comment: "")
-        case .source: NSLocalizedString("搜索来源", tableName: "Clipboard", comment: "")
-        }
-    }
-
     var localizedPlaceholder: String {
         switch self {
-        case .all: NSLocalizedString("搜索剪贴板内容", comment: "")
-        case .text, .image, .file, .video, .source: localizedTitle
+        case .source: NSLocalizedString("搜索来源", tableName: "Clipboard", comment: "")
+        default: NSLocalizedString("搜索剪贴板内容", comment: "")
         }
     }
 
-    var localizedDescription: String {
+    var localizedDescription: String? {
         switch self {
         case .all: NSLocalizedString("搜索名称与识别文字", tableName: "Clipboard", comment: "")
         case .text: NSLocalizedString("仅搜索剪贴板中的文本记录", tableName: "Clipboard", comment: "")
         case .image: NSLocalizedString("仅搜索剪贴板中的图片与识别文字", tableName: "Clipboard", comment: "")
         case .file: NSLocalizedString("仅搜索剪贴板中的文件记录", tableName: "Clipboard", comment: "")
+        case .link, .email: nil
         case .video: NSLocalizedString("仅搜索剪贴板中的视频记录", tableName: "Clipboard", comment: "")
         case .source: NSLocalizedString("仅按来源应用搜索剪贴板记录", tableName: "Clipboard", comment: "")
         }
     }
-}
-
-struct ClipboardCommandSuggestion: Identifiable, Equatable {
-    let scope: ClipboardAccess.SearchScope
-    let keyword: String
-    let title: String
-    var id: String { scope.rawValue }
 }
 
 private struct ClipboardColorPreview: View {
@@ -218,37 +197,7 @@ final class ClipboardController {
 
     func select(_ item: ClipboardItem) {
         guard let index = items.firstIndex(where: { $0.id == item.id }) else { return }
-        selection = commandSuggestions.count + index
-    }
-
-    var commandSuggestions: [ClipboardCommandSuggestion] {
-        guard scope == .all else { return [] }
-        let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !term.isEmpty, !term.contains(where: \.isWhitespace) else { return [] }
-        let matched: [(rank: Int, order: Int, suggestion: ClipboardCommandSuggestion)] =
-            AppModel.clipboardSearchCommands.enumerated().compactMap { index, entry in
-                guard app.isClipboardCommandEnabled(entry.id),
-                      let targetScope = ClipboardAccess.SearchScope(rawValue: entry.id) else { return nil }
-                let keyword = app.clipboardCommandKeyword(entry.id)
-                let localized = NSLocalizedString(entry.title, tableName: "Clipboard", comment: "")
-                let rank: Int
-                if keyword.caseInsensitiveCompare(term) == .orderedSame {
-                    rank = 0
-                } else if keyword.lowercased().hasPrefix(term.lowercased()) {
-                    rank = 1
-                } else if entry.title.localizedCaseInsensitiveContains(term)
-                    || localized.localizedCaseInsensitiveContains(term)
-                    || PinyinMatcher.matches(term, in: entry.title)
-                    || PinyinMatcher.matches(term, in: localized) {
-                    rank = 2
-                } else {
-                    return nil
-                }
-                return (rank, index, ClipboardCommandSuggestion(scope: targetScope, keyword: keyword, title: localized))
-            }
-        return matched.sorted { lhs, rhs in
-            lhs.rank != rhs.rank ? lhs.rank < rhs.rank : lhs.order < rhs.order
-        }.map(\.suggestion)
+        selection = index
     }
 
     var isPickingSource: Bool { scope == .source && selectedSource == nil }
@@ -260,7 +209,7 @@ final class ClipboardController {
         return scope.localizedPlaceholder
     }
 
-    var emptyStateDescription: String {
+    var emptyStateDescription: String? {
         if let source = selectedSource {
             return String(format: NSLocalizedString("仅搜索来自 %@ 的剪贴板记录", tableName: "Clipboard", comment: ""), source.name)
         }
@@ -271,7 +220,7 @@ final class ClipboardController {
     }
 
     var totalRowCount: Int {
-        isPickingSource ? sourceSuggestions.count : commandSuggestions.count + items.count
+        isPickingSource ? sourceSuggestions.count : items.count
     }
 
     var selectedSourceSuggestion: ClipboardAccess.SearchSource? {
@@ -279,16 +228,25 @@ final class ClipboardController {
         return sourceSuggestions.indices.contains(selection) ? sourceSuggestions[selection] : nil
     }
 
-    var selectedCommand: ClipboardCommandSuggestion? {
-        guard !isPickingSource else { return nil }
-        let suggestions = commandSuggestions
-        return suggestions.indices.contains(selection) ? suggestions[selection] : nil
-    }
-
     var selectedItem: ClipboardItem? {
         guard !isPickingSource else { return nil }
-        let itemIndex = selection - commandSuggestions.count
-        return items.indices.contains(itemIndex) ? items[itemIndex] : nil
+        return items.indices.contains(selection) ? items[selection] : nil
+    }
+
+    let typeMenu = LauncherTypeMenu<ClipboardAccess.SearchScope>()
+    private var pendingSourceQuery = ""
+
+    func toggleTypeMenu() {
+        if typeMenu.isPresented { typeMenu.close(); return }
+        isActionsMenuPresented = false
+        typeMenu.open(ClipboardAccess.SearchScope.allCases, selected: scope)
+    }
+
+    func selectType(_ type: ClipboardAccess.SearchScope) {
+        guard type != scope || selectedSource != nil else { return }
+        let content = isPickingSource ? pendingSourceQuery : query
+        enterScope(type, initialQuery: type == .source ? "" : content)
+        if type == .source { pendingSourceQuery = content }
     }
 
     var scope: ClipboardAccess.SearchScope = .all
@@ -300,10 +258,6 @@ final class ClipboardController {
     var query = "" {
         didSet {
             guard !updatingQueryInternally, query != oldValue else { return }
-            if scope == .all, let trigger = matchedScopePrefix(in: query) {
-                enterScope(trigger.scope, initialQuery: trigger.remainder)
-                return
-            }
             isActionsMenuPresented = false
             pageCursor = nil
             hasMore = false
@@ -313,26 +267,14 @@ final class ClipboardController {
         }
     }
 
-    private func matchedScopePrefix(in text: String) -> (scope: ClipboardAccess.SearchScope, remainder: String)? {
-        guard let space = text.firstIndex(where: \.isWhitespace) else { return nil }
-        let token = String(text[..<space])
-        guard !token.isEmpty else { return nil }
-        for entry in AppModel.clipboardSearchCommands where app.isClipboardCommandEnabled(entry.id) {
-            guard app.clipboardCommandKeyword(entry.id).caseInsensitiveCompare(token) == .orderedSame,
-                  let targetScope = ClipboardAccess.SearchScope(rawValue: entry.id) else { continue }
-            let afterSpace = text.index(after: space)
-            let remainder = String(text[afterSpace...])
-            return (targetScope, remainder)
-        }
-        return nil
-    }
-
     func enterScope(_ newScope: ClipboardAccess.SearchScope, initialQuery: String = "") {
         isActionsMenuPresented = false
+        typeMenu.close()
+        pendingSourceQuery = ""
         scope = newScope
         selectedSource = nil
         sourceSuggestions = []
-        if newScope == .source { items = [] }
+        items = []
         updatingQueryInternally = true
         query = initialQuery
         updatingQueryInternally = false
@@ -350,7 +292,8 @@ final class ClipboardController {
         sourceSuggestions = []
         items = []
         updatingQueryInternally = true
-        query = ""
+        query = pendingSourceQuery
+        pendingSourceQuery = ""
         updatingQueryInternally = false
         pageCursor = nil
         hasMore = false
@@ -360,12 +303,7 @@ final class ClipboardController {
     }
 
     func exitScope() {
-        if selectedSource != nil {
-            enterScope(.source, initialQuery: "")
-            return
-        }
-        guard scope != .all else { return }
-        enterScope(.all, initialQuery: "")
+        selectType(selectedSource == nil ? .all : .source)
     }
 
     func backspaceOnEmpty() -> Bool {
@@ -386,7 +324,8 @@ final class ClipboardController {
     }
 
     func escape() {
-        if isActionsMenuPresented { isActionsMenuPresented = false }
+        if typeMenu.isPresented { typeMenu.close() }
+        else if isActionsMenuPresented { isActionsMenuPresented = false }
         else if scope != .all { exitScope() }
         else { returnToLauncher() }
     }
@@ -494,6 +433,7 @@ final class ClipboardController {
         hasPasteTarget = pasteTarget.canPaste
         self.openedDirectly = openedDirectly
         isActionsMenuPresented = false
+        pendingSourceQuery = ""
         scope = initialScope
         selectedSource = nil
         sourceSuggestions = []
@@ -516,6 +456,7 @@ final class ClipboardController {
                              scope overrideScope: ClipboardAccess.SearchScope? = nil,
                              openedDirectly: Bool) {
         self.openedDirectly = openedDirectly
+        typeMenu.close()
         isActionsMenuPresented = false
         toastPanel.remove()
         if let overrideScope {
@@ -533,6 +474,7 @@ final class ClipboardController {
     }
 
     func suspendHostedSession() {
+        typeMenu.close()
         isActionsMenuPresented = false
         status = nil
         toastPanel.remove()
@@ -541,6 +483,7 @@ final class ClipboardController {
     }
 
     func endHostedSession() {
+        typeMenu.close()
         if keepingOpenForPaste { pasteTask?.cancel() }
         keepingOpenForPaste = false
         openedDirectly = true
@@ -554,6 +497,7 @@ final class ClipboardController {
         searchGeneration += 1
         isLoading = false
         hasLoadedOnce = false
+        pendingSourceQuery = ""
         scope = .all
         selectedSource = nil
         sourceSuggestions = []
@@ -630,6 +574,7 @@ final class ClipboardController {
         }
         guard !hiding else { return }
         hiding = true
+        typeMenu.close()
         if keepingOpenForPaste { pasteTask?.cancel() }
         keepingOpenForPaste = false
         defer { hiding = false }
@@ -736,6 +681,7 @@ final class ClipboardController {
     }
 
     func previewFile(for event: NSEvent) -> PreviewFile? {
+        guard !typeMenu.isPresented else { return nil }
         guard app.preferences.shortcut(.clipboardPreview).matches(event),
               (hostPanel.firstResponder as? NSTextView)?.hasMarkedText() != true else { return nil }
         return selectedPreviewFile
@@ -770,6 +716,11 @@ final class ClipboardController {
         guard event.type == .keyDown,
               (hostPanel.firstResponder as? NSTextView)?.hasMarkedText() != true else { return false }
         func matches(_ action: LocalShortcutAction) -> Bool { app.preferences.shortcut(action).matches(event) }
+        if matches(.typeFilter) {
+            if !event.isARepeat { toggleTypeMenu() }
+            return true
+        }
+        if typeMenu.isPresented { return typeMenu.handleKey(event, apply: selectType) }
         if let item = selectedItem, let file = previewFile(for: event) {
             if !event.isARepeat {
                 isActionsMenuPresented = false
@@ -888,15 +839,14 @@ final class ClipboardController {
                 if !append { self.searchRevision = revision; self.lastFullRefresh = Date() }
                 let selectedID = resetSelection ? nil : self.selectedItem?.id
                 let next = append ? self.items + page.items : page.items
-                let suggestionCount = self.commandSuggestions.count
                 self.sourceSuggestions = []
                 if next != self.items {
                     self.isActionsMenuPresented = false
                     self.items = next
                     if let selectedID, let index = next.firstIndex(where: { $0.id == selectedID }) {
-                        self.selection = suggestionCount + index
+                        self.selection = index
                     } else {
-                        self.selection = resetSelection ? 0 : min(self.selection, max(0, suggestionCount + next.count - 1))
+                        self.selection = resetSelection ? 0 : min(self.selection, max(0, next.count - 1))
                     }
                 } else if resetSelection {
                     self.selection = 0
@@ -921,10 +871,6 @@ final class ClipboardController {
     func submitSelection(copyOnly: Bool) {
         if let source = selectedSourceSuggestion {
             selectSource(source)
-            return
-        }
-        if let command = selectedCommand {
-            enterScope(command.scope)
             return
         }
         if copyOnly { copySelection() } else if hasPasteTarget { pasteSelection() }
@@ -1103,9 +1049,8 @@ final class ClipboardController {
             ClipboardMonitor.removeFiles(paths)
             let selectedID = selectedItem?.id
             items.removeAll { $0.id == item.id }
-            let suggestionCount = commandSuggestions.count
             if let selectedID, let index = items.firstIndex(where: { $0.id == selectedID }) {
-                selection = suggestionCount + index
+                selection = index
             } else {
                 selection = min(selection, max(0, totalRowCount - 1))
             }
@@ -1124,7 +1069,7 @@ struct ClipboardShellContentView: View {
     var body: some View {
         VStack(spacing: 0) {
             header.zIndex(1)
-            if controller.items.isEmpty && controller.commandSuggestions.isEmpty && controller.sourceSuggestions.isEmpty {
+            if controller.items.isEmpty && controller.sourceSuggestions.isEmpty {
                 if controller.isLoading && !controller.hasLoadedOnce {
                     Color.clear.frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else {
@@ -1161,6 +1106,9 @@ struct ClipboardShellContentView: View {
                 }
             }
         }
+        .overlay {
+            LauncherTypeMenuOverlay(menu: controller.typeMenu, selected: controller.scope, apply: controller.selectType)
+        }
         .onExitCommand {
             controller.escape()
         }
@@ -1175,17 +1123,12 @@ struct ClipboardShellContentView: View {
                     if let icon = ClipboardAccess.sourceIcon(bundleID: source.bundleID, name: source.name) {
                         Image(nsImage: icon).resizable().interpolation(.high)
                     } else {
-                        LauncherFunctionIcon(kind: controller.scope.iconKind)
+                        Image(mingCute: "square.grid.2x2")
                     }
                 }
                 .frame(width: 24, height: 24)
                 .accessibilityLabel(source.name)
                 .accessibilityIdentifier("clipboard-source-icon")
-            } else if controller.scope != .all {
-                LauncherFunctionIcon(kind: controller.scope.iconKind)
-                    .frame(width: 24, height: 24)
-                    .accessibilityLabel(controller.scope.localizedTitle)
-                    .accessibilityIdentifier("clipboard-scope-icon")
             }
             LauncherSearchField(text: $controller.query, fontSize: LauncherLayout.inputFontSize,
                                 textColor: NSColor(ThemeColor.kText.color(for: scheme)),
@@ -1195,9 +1138,14 @@ struct ClipboardShellContentView: View {
                                 backspaceOnEmpty: controller.backspaceOnEmpty, move: controller.moveSelection,
                                 submit: { controller.submitSelection(copyOnly: $0) },
                                 shortcuts: controller.shortcutPreferences, shortcutScope: "clipboard",
-                                automaticallyFocus: automaticallyFocus, onCreate: onSearchFieldCreated)
+                                automaticallyFocus: automaticallyFocus, onCreate: { field in
+                                    controller.typeMenu.mainField = field
+                                    onSearchFieldCreated?(field)
+                                })
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity)
+            LauncherTypeButton(type: controller.scope.typeLabel, isPresented: controller.typeMenu.isPresented,
+                shortcut: controller.shortcutPreferences.shortcut(.typeFilter).label, toggle: controller.toggleTypeMenu)
         }
         .padding(.horizontal, GlassWindowLayout.contentInset)
         .frame(height: LauncherLayout.inputHeight)
@@ -1233,11 +1181,6 @@ private struct ClipboardActionBar: View {
                     label("进入筛选", shortcut: controller.shortcutPreferences.shortcut(.paste).label)
                 }
                 .buttonStyle(LauncherActionButtonStyle())
-            } else if let command = controller.selectedCommand {
-                Button { controller.enterScope(command.scope) } label: {
-                    label("进入筛选", shortcut: controller.shortcutPreferences.shortcut(.paste).label)
-                }
-                .buttonStyle(LauncherActionButtonStyle())
             } else {
                 Button { controller.hasPasteTarget ? controller.pasteSelection() : controller.copySelection() } label: {
                     if controller.hasPasteTarget {
@@ -1264,7 +1207,7 @@ private struct ClipboardActionBar: View {
                     .anchorPreference(key: LauncherMoreAnchorKey.self, value: .bounds) { $0 }
             }
         }
-        .disabled(controller.selectedItem == nil && controller.selectedCommand == nil && controller.selectedSourceSuggestion == nil)
+        .disabled(controller.selectedItem == nil && controller.selectedSourceSuggestion == nil)
         .padding([.horizontal, .bottom], GlassWindowLayout.edgeInset)
         .frame(height: LauncherLayout.actionBarHeight, alignment: .bottom)
     }
@@ -1343,18 +1286,8 @@ private struct ClipboardActionsMenu: View {
 private struct ClipboardListView: View {
     let controller: ClipboardController
 
-    private var showsSectionHeaders: Bool {
-        !controller.commandSuggestions.isEmpty && !controller.items.isEmpty
-    }
-
-    private var showsDetailPane: Bool {
-        controller.selectedItem != nil
-    }
-
     var body: some View {
-        let showsHeaders = showsSectionHeaders
-        let showsDetail = showsDetailPane
-        let topPadding: CGFloat = showsHeaders ? 0 : LauncherLayout.listTopPadding
+        let showsDetail = controller.selectedItem != nil
         HStack(spacing: 0) {
             ScrollViewReader { proxy in
                 LauncherScrollView(footerHeight: LauncherLayout.actionBarHeight, origin: "clipboard-list-origin") {
@@ -1366,47 +1299,28 @@ private struct ClipboardListView: View {
                                     .id("src-\(source.id)")
                             }
                         } else {
-                            if !controller.commandSuggestions.isEmpty {
-                                if showsHeaders {
-                                    sectionHeader(NSLocalizedString("搜索指令", comment: ""))
-                                        .accessibilityIdentifier("clipboard-section-commands")
-                                }
-                                ForEach(controller.commandSuggestions) { command in
-                                    ClipboardCommandRow(command: command, controller: controller)
-                                        .launcherSearchBlur()
-                                        .id("cmd-\(command.id)")
-                                }
-                            }
-                            if !controller.items.isEmpty {
-                                if showsHeaders {
-                                    sectionHeader(NSLocalizedString("剪贴板历史", comment: ""))
-                                        .accessibilityIdentifier("clipboard-section-items")
-                                }
-                                ForEach(controller.items) { item in
-                                    ClipboardHistoryRow(item: item, controller: controller)
-                                        .id(item.id)
-                                        .onAppear {
-                                            if item.id == controller.items.last?.id { controller.loadMore() }
-                                        }
-                                }
+                            ForEach(controller.items) { item in
+                                ClipboardHistoryRow(item: item, controller: controller)
+                                    .id(item.id)
+                                    .onAppear {
+                                        if item.id == controller.items.last?.id { controller.loadMore() }
+                                    }
                             }
                         }
                     }
                     .padding(.horizontal, LauncherLayout.listHorizontalPadding)
-                    .padding(.top, topPadding)
+                    .padding(.top, LauncherLayout.listTopPadding)
                     .padding(.bottom, LauncherLayout.listBottomPadding + LauncherLayout.actionBarHeight)
                 }
                 .scrollIndicators(.hidden)
                 .onChange(of: controller.selection) { _, selection in
                     if selection == 0 { proxy.scrollTo("clipboard-list-origin", anchor: .top) }
                     else if let source = controller.selectedSourceSuggestion { proxy.scrollTo("src-\(source.id)", anchor: .center) }
-                    else if let command = controller.selectedCommand { proxy.scrollTo("cmd-\(command.id)", anchor: .center) }
                     else if let item = controller.selectedItem { proxy.scrollTo(item.id, anchor: .center) }
                 }
                 .onAppear {
                     if controller.selection == 0 { proxy.scrollTo("clipboard-list-origin", anchor: .top) }
                     else if let source = controller.selectedSourceSuggestion { proxy.scrollTo("src-\(source.id)", anchor: .center) }
-                    else if let command = controller.selectedCommand { proxy.scrollTo("cmd-\(command.id)", anchor: .center) }
                     else if let item = controller.selectedItem { proxy.scrollTo(item.id, anchor: .center) }
                 }
             }
@@ -1424,54 +1338,6 @@ private struct ClipboardListView: View {
             ClipboardActionBar(controller: controller)
         }
     }
-
-    private func sectionHeader(_ title: String) -> some View {
-        Text(title)
-            .font(.system(size: 12, weight: .medium))
-            .foregroundStyle(ThemeColor.kTextSubtle)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, LauncherLayout.rowHorizontalPadding)
-            .padding(.top, 6)
-            .padding(.bottom, 4)
-            .frame(height: LauncherLayout.sectionHeaderHeight)
-            .launcherSearchBlur()
-            .accessibilityAddTraits(.isHeader)
-    }
-}
-
-private struct ClipboardCommandRow: View {
-    let command: ClipboardCommandSuggestion
-    let controller: ClipboardController
-    @State private var hovering = false
-    private var selected: Bool { controller.selectedCommand == command }
-
-    var body: some View {
-        Button { controller.enterScope(command.scope) } label: {
-            HStack(spacing: LauncherLayout.iconSpacing) {
-                LauncherFunctionIcon(kind: command.scope.iconKind)
-                    .frame(width: LauncherLayout.rowIconSize, height: LauncherLayout.rowIconSize)
-                Text(command.title)
-                    .font(.system(size: 14))
-                    .foregroundStyle(ThemeColor.kText)
-                    .lineLimit(1)
-                    .truncationMode(.tail)
-                    .layoutPriority(1)
-                LauncherKeyCapTag(text: command.keyword)
-                Spacer(minLength: 12)
-            }
-            .padding(.horizontal, LauncherLayout.rowHorizontalPadding)
-            .frame(height: LauncherLayout.rowHeight)
-            .background(hovering ? AnyShapeStyle(ThemeColor.kInteractionHover) :
-                            selected ? AnyShapeStyle(ThemeColor.kBackgroundSelected) : AnyShapeStyle(.clear),
-                        in: RoundedRectangle(cornerRadius: LauncherLayout.rowCornerRadius))
-            .contentShape(RoundedRectangle(cornerRadius: LauncherLayout.rowCornerRadius))
-        }
-        .buttonStyle(.pressless)
-        .focusable(false)
-        .onHover { hovering = $0 }
-        .accessibilityIdentifier("clipboard-command-\(command.id)")
-        .accessibilityAddTraits(selected ? [.isSelected, .isButton] : [.isButton])
-    }
 }
 
 private struct ClipboardSourceRow: View {
@@ -1487,7 +1353,7 @@ private struct ClipboardSourceRow: View {
                     if let icon = ClipboardAccess.sourceIcon(bundleID: source.bundleID, name: source.name) {
                         Image(nsImage: icon).resizable().interpolation(.high)
                     } else {
-                        LauncherFunctionIcon(kind: .clipboardCommand("source"))
+                        Image(mingCute: "square.grid.2x2")
                     }
                 }
                 .frame(width: LauncherLayout.rowIconSize, height: LauncherLayout.rowIconSize)

@@ -2780,10 +2780,6 @@ enum SettingsRegression {
         precondition(cmdCoord.launcherKeywordProblem("", excludingCommandID: "ai") != nil)
         precondition(cmdCoord.launcherKeywordProblem("a b", excludingCommandID: "ai") != nil)
         precondition(cmdCoord.launcherKeywordProblem(model.settings.terminalCommandKeyword, excludingCommandID: "ai") != nil)
-        precondition(cmdCoord.clipboardKeywordProblem("img", excludingCommandID: "text") != nil,
-                     "Clipboard namespace must reject duplicate clipboard command")
-        precondition(cmdCoord.clipboardKeywordProblem("ai", excludingCommandID: "text") == nil,
-                     "Clipboard namespace must stay isolated from launcher commands")
 
         // Exercise the restore chooser offscreen, including its empty-selection state.
         let preview = try ConfigurationBackupService.previewImport(

@@ -76,39 +76,6 @@ struct ClipboardExtensionSettingsView: View {
                         focusedCommand = "launcher-clipboard"
                         app.settingsRouter.pendingCommandEditID = nil
                     }
-
-                    ForEach(AppModel.clipboardSearchCommands, id: \.id) { item in
-                        LabeledContent {
-                            SettingsKeywordField(
-                                placeholder: NSLocalizedString("触发指令", comment: ""),
-                                accessibilityLabel: NSLocalizedString("触发指令", comment: ""),
-                                identifier: "clipboard-command-keyword-" + item.id,
-                                initialValue: app.clipboardCommandKeyword(item.id),
-                                width: SettingsMetrics.keywordInputWidth,
-                                focus: $focusedCommand,
-                                focusValue: item.id,
-                                onCommit: { app.commandCoordinator.saveClipboardKeyword($0, for: item.id) },
-                                onReset: { app.commandCoordinator.resetClipboardKeyword(for: item.id) }
-                            )
-                        } label: {
-                            HStack(spacing: 10) {
-                                Toggle(NSLocalizedString(item.title, tableName: "Clipboard", comment: ""), isOn: Binding(
-                                    get: { app.isClipboardCommandEnabled(item.id) },
-                                    set: { enabled in
-                                        if enabled { app.preferences.disabledClipboardCommands.remove(item.id) }
-                                        else { app.preferences.disabledClipboardCommands.insert(item.id) }
-                                    }
-                                ))
-                                .toggleStyle(SettingsCheckboxStyle())
-                                .accessibilityIdentifier("clipboard-command-enabled-" + item.id)
-                                LauncherFunctionIcon(kind: .clipboardCommand(item.id))
-                                    .accessibilityHidden(true)
-                                Text(NSLocalizedString(item.title, tableName: "Clipboard", comment: ""))
-                            }
-                        }
-                        .commandLinkMenu(app, .clipboardCommand, item.id)
-                        .settingsHighlightTarget("clipboard-command-" + item.id, router: app.settingsRouter)
-                    }
                 }
 
                 Section(NSLocalizedString("隐私保护", comment: "")) {
@@ -132,16 +99,6 @@ struct ClipboardExtensionDescriptor: SettingsExtensionDescriptor {
 
     func searchItems(app: AppModel, hubBreadcrumb: String) -> [SettingsSearchItem] {
         let crumb = moduleBreadcrumb(hubBreadcrumb: hubBreadcrumb)
-        let commands = AppModel.clipboardSearchCommands.map { item in
-            SettingsSearchItem(
-                id: "clipboard-command-" + item.id,
-                title: L10n.text(item.title, table: .clipboard),
-                breadcrumb: crumb,
-                iconAsset: iconAsset,
-                keywords: [item.id, app.clipboardCommandKeyword(item.id), item.defaultKeyword],
-                destination: .extensionModule(.clipboard, highlightID: "clipboard-command-" + item.id)
-            )
-        }
         return [
             SettingsSearchItem(
                 id: "clipboard-launcher-command",
@@ -151,7 +108,6 @@ struct ClipboardExtensionDescriptor: SettingsExtensionDescriptor {
                 keywords: ["clipboard", "cb", app.commandKeyword("clipboard"), "剪贴板历史", "触发指令"],
                 destination: .extensionModule(.clipboard, highlightID: "clipboard-launcher-command")
             ),
-        ] + commands + [
             SettingsSearchItem(
                 id: "clipboard-retention",
                 title: L10n.text("历史保留时间"),

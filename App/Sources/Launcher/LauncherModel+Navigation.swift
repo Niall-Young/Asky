@@ -17,7 +17,24 @@ extension LauncherModel {
 
     static let defaultExpandedAppLimit = 8
 
+    func toggleTypeMenu() {
+        guard showsFileTypeFilter else { return }
+        if typeMenu.isPresented { typeMenu.close(); return }
+        closeActionsMenu()
+        typeMenu.open(LauncherFileType.allCases, selected: fileType)
+    }
+
+    func selectFileType(_ type: LauncherFileType) {
+        guard showsFileTypeFilter, type != fileType else { return }
+        fileType = type
+        batches = []
+        if filter == .files { configureProviders() }
+        update()
+    }
+
     func setFilter(_ value: LauncherFilter, query: String? = nil) {
+        typeMenu.close()
+        fileType = .all
         let text = query ?? inputText
         isClipboardScope = false
         clipboardScopeText = ""
@@ -108,6 +125,10 @@ extension LauncherModel {
             update()
             return
         }
+        if showsFileTypeFilter && fileType != .all {
+            selectFileType(.all)
+            return
+        }
         if let previous = folderStack.popLast() {
             folderText = folderStack.isEmpty ? "" : previous.previousText
             update()
@@ -135,6 +156,10 @@ extension LauncherModel {
         if pluginScope != nil {
             guard pluginText.isEmpty else { return false }
             leaveCommand()
+            return true
+        }
+        if showsFileTypeFilter && fileType != .all && inputText.isEmpty {
+            selectFileType(.all)
             return true
         }
         if folderScope != nil {
@@ -384,6 +409,7 @@ extension LauncherModel {
 
     func searchFolder(_ folder: URL) {
         let text = folderText
+        let type = fileType
         let excluded = app.settings.excludedDirectories
         let revision = inputRevision
         lastSearchedFolder = folder
@@ -397,7 +423,7 @@ extension LauncherModel {
         searchTask = Task { [weak self] in
             do {
                 if !text.isEmpty { try await Task.sleep(for: .milliseconds(60)) }
-                let rows = try await ToolService.searchLauncherFolder(folder, query: text, excluded: excluded)
+                let rows = try await ToolService.searchLauncherFolder(folder, query: text, excluded: excluded, type: type)
                 guard let self, !Task.isCancelled, revision == self.inputRevision,
                       self.folderScope == folder, self.folderText == text else { return }
                 self.direct = rows

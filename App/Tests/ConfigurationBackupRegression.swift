@@ -114,8 +114,6 @@ enum ConfigurationBackupRegression {
         srcPrefs.commandKeywords = ["go": "gg", "ai": "ask"]
         srcPrefs.disabledBuiltInCommands = ["bd", "wb"]
         srcPrefs.disabledSearchCommands = ["tabs"]
-        srcPrefs.clipboardCommandKeywords = ["text": "tx"]
-        srcPrefs.disabledClipboardCommands = ["video"]
         srcPrefs.windowManagementEnabled = true
         srcPrefs.windowManagementShowInLauncher = false
         srcPrefs.windowGap = 8

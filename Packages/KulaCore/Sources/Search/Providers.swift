@@ -353,13 +353,19 @@ public final class SpotlightProvider: SearchProvider {
     public let source = SearchSource.file
     private let settings: @Sendable () -> (scopes: [URL], excluded: [String])
     public let timeout: Duration
+    private let type: LauncherFileType
 
-    public init(timeout: Duration = .milliseconds(450),
+    public init(timeout: Duration = .milliseconds(450), type: LauncherFileType = .all,
                 settings: @escaping @Sendable () -> (scopes: [URL], excluded: [String]) = {
                     ([FileManager.default.homeDirectoryForCurrentUser], [])
                 }) {
         self.settings = settings
         self.timeout = timeout
+        self.type = type
+    }
+
+    public func filtered(by type: LauncherFileType) -> SpotlightProvider {
+        SpotlightProvider(timeout: timeout, type: type, settings: settings)
     }
 
     /// Runs one throwaway query so the first real search does not pay Spotlight's per-process setup.
@@ -370,7 +376,7 @@ public final class SpotlightProvider: SearchProvider {
     public func search(_ query: String, limit: Int) async -> [SearchResult] {
         let (scopes, excluded) = settings()
         return await ToolService.searchLauncherFiles(query: query, scopes: scopes,
-                                                     excluded: excluded, limit: limit, timeout: timeout)
+                                                     excluded: excluded, limit: limit, timeout: timeout, type: type)
     }
 
     public func search(_ query: String, limit: Int,
@@ -378,7 +384,7 @@ public final class SpotlightProvider: SearchProvider {
         let (scopes, excluded) = settings()
         return await ToolService.searchLauncherFiles(query: query, scopes: scopes,
                                                      excluded: excluded, limit: limit,
-                                                     timeout: timeout, onPreview: onPreview)
+                                                     timeout: timeout, type: type, onPreview: onPreview)
     }
 }
 

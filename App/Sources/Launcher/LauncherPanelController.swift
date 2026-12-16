@@ -17,6 +17,7 @@ final class LauncherPanel: NSPanel {
     var onOpenSettings: () -> Void = {}
     var onActionKey: (NSEvent) -> Bool = { _ in false }
     var onClipboardMouseDown: (NSEvent) -> Void = { _ in }
+    var typeMenuPresented: () -> Bool = { false }
     var actionMenuContainsPoint: (NSPoint) -> Bool = { _ in false }
     var onCopyPath: () -> Bool = { false }
     var onRevealInFinder: () -> Bool = { false }
@@ -45,6 +46,10 @@ final class LauncherPanel: NSPanel {
     override func sendEvent(_ event: NSEvent) {
         if editingSnippet {
             if !onActionKey(event) { super.sendEvent(event) }
+            return
+        }
+        if typeMenuPresented() {
+            if event.type != .keyDown || !onActionKey(event) { super.sendEvent(event) }
             return
         }
         if showingClipboard {
@@ -163,6 +168,7 @@ final class LauncherController {
             guard let self else { return }
             if self.model.snippetForm != nil { self.model.closeSnippetForm() }
             else if self.presentation.isClipboard { self.clipboard.escape() }
+            else if self.model.typeMenu.isPresented { self.model.typeMenu.close() }
             else if self.model.isActionsMenuPresented { self.model.closeActionsMenu() }
             else if self.model.hasScope { self.model.leaveCommand() }
             else { self.hide() }
@@ -189,6 +195,10 @@ final class LauncherController {
                   !AppDialogPresenter.shared.isPresenting(in: self.panel) else { return }
             self.hide()
         }
+        panel.typeMenuPresented = { [weak self] in
+            guard let self else { return false }
+            return self.presentation.isClipboard ? self.clipboard.typeMenu.isPresented : self.model.typeMenu.isPresented
+        }
         panel.onActionKey = { [weak self] event in
             guard let self else { return false }
             if let form = self.model.snippetForm {
@@ -197,6 +207,7 @@ final class LauncherController {
             if self.presentation.isClipboard {
                 return self.clipboard.handleActionKey(event)
             }
+            if self.model.typeMenu.isPresented { return self.model.handleActionKey(event) }
             return self.handlePreviewKey(event) || self.model.handleActionKey(event)
         }
         panel.onClipboardMouseDown = { [weak self] event in
@@ -439,6 +450,7 @@ final class LauncherController {
     private func switchToClipboard(query: String?, scope: ClipboardAccess.SearchScope?, openedDirectly: Bool) {
         ContentPreviewWindow.quick.dismiss(from: panel)
         model.closeActionsMenu()
+        model.typeMenu.close()
         if model.snippetForm != nil {
             model.closeSnippetForm()
         }
@@ -538,7 +550,7 @@ final class LauncherController {
     }
 
     private func previewAction(for event: NSEvent) -> LauncherAction? {
-        guard model.actionPreferences.shortcut(.launcherPreview).matches(event),
+        guard !model.typeMenu.isPresented, model.actionPreferences.shortcut(.launcherPreview).matches(event),
               (panel.firstResponder as? NSTextView)?.hasMarkedText() != true else { return nil }
         return model.previewLauncherAction
     }

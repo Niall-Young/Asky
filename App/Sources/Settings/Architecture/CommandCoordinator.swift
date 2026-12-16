@@ -3,7 +3,7 @@ import Foundation
 import Router
 
 /// Unified trigger-keyword and alias validation across Launcher commands, built-in website commands,
-/// terminal trigger keyword, app/shortcut aliases, and isolated Clipboard search commands.
+/// the terminal trigger keyword, and app/shortcut aliases.
 @MainActor
 struct CommandCoordinator {
     let app: AppModel
@@ -110,24 +110,8 @@ struct CommandCoordinator {
         }
     }
 
-    func clipboardKeywordProblem(_ value: String, excludingCommandID id: String) -> String? {
-        guard !value.isEmpty, !value.contains(where: \.isWhitespace) else {
-            return NSLocalizedString("指令不能为空或包含空格", tableName: "Clipboard", comment: "")
-        }
-        if AppModel.clipboardSearchCommands.contains(where: {
-            $0.id != id && app.clipboardCommandKeyword($0.id).caseInsensitiveCompare(value) == .orderedSame
-        }) {
-            return NSLocalizedString("该指令与已有剪贴板指令重名", tableName: "Clipboard", comment: "")
-        }
-        return nil
-    }
-
     func defaultLauncherKeyword(for id: String) -> String {
         AppModel.searchCommands.first { $0.0 == id }?.2 ?? id
-    }
-
-    func defaultClipboardKeyword(for id: String) -> String {
-        AppModel.clipboardSearchCommands.first { $0.id == id }?.defaultKeyword ?? id
     }
 
     @discardableResult
@@ -167,31 +151,6 @@ struct CommandCoordinator {
         snippet.keyword = value
         app.upsertSnippet(snippet)
         return .success(value)
-    }
-
-    @discardableResult
-    func saveClipboardKeyword(_ raw: String, for id: String) -> Result<String, CommandValidationError> {
-        let value = raw.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        if let problem = clipboardKeywordProblem(value, excludingCommandID: id) {
-            return .failure(.invalid(problem))
-        }
-        if value == defaultClipboardKeyword(for: id) {
-            app.preferences.clipboardCommandKeywords.removeValue(forKey: id)
-        } else {
-            app.preferences.clipboardCommandKeywords[id] = value
-        }
-        return .success(value)
-    }
-
-    @discardableResult
-    func resetClipboardKeyword(for id: String) -> Result<(value: String, changed: Bool), CommandValidationError> {
-        let defaultValue = defaultClipboardKeyword(for: id)
-        if let problem = clipboardKeywordProblem(defaultValue, excludingCommandID: id) {
-            return .failure(.invalid(problem))
-        }
-        let changed = app.preferences.clipboardCommandKeywords[id] != nil
-        app.preferences.clipboardCommandKeywords.removeValue(forKey: id)
-        return .success((defaultValue, changed))
     }
 }
 

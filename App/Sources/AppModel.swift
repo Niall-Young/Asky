@@ -654,24 +654,6 @@ final class AppModel {
         ("ai", "询问 AI", "ai"),
     ] + LauncherFilter.commands
 
-    /// Clipboard search commands live in their own namespace, isolated from launcher search commands.
-    static let clipboardSearchCommands: [(id: String, title: String, defaultKeyword: String)] = [
-        ("text", "搜索文本", "txt"),
-        ("image", "搜索图片", "img"),
-        ("file", "搜索文件", "file"),
-        ("video", "搜索视频", "vid"),
-        ("source", "搜索来源", "src"),
-    ]
-
-    func clipboardCommandKeyword(_ id: String) -> String {
-        preferences.clipboardCommandKeywords[id]
-            ?? Self.clipboardSearchCommands.first(where: { $0.id == id })?.defaultKeyword ?? id
-    }
-
-    func isClipboardCommandEnabled(_ id: String) -> Bool {
-        !preferences.disabledClipboardCommands.contains(id)
-    }
-
     func commandKeyword(_ id: String) -> String {
         preferences.commandKeywords[id]
             ?? Self.searchCommands.first(where: { $0.0 == id })?.2 ?? id

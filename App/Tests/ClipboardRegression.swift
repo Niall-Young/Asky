@@ -65,10 +65,6 @@ enum ClipboardRegression {
                     try await verifyRevealInFinder()
                     exit(0)
                 }
-                if CommandLine.arguments.contains("--command-grouping") {
-                    try await verifyCommandGrouping()
-                    exit(0)
-                }
                 if CommandLine.arguments.contains("--source-search") {
                     try await verifySourceSearch()
                     exit(0)
@@ -237,7 +233,7 @@ enum ClipboardRegression {
                 }
                 if CommandLine.arguments.contains("--search-only") {
                     controller.updateLayout()
-                    for word in ["img", "text", "video", "file"] {
+                    for word in ["img", "txt", "vid", "file", "src"] {
                         let literal = ClipboardItem(kind: .text, text: "\(word) literal sample", byteSize: 20,
                                                     contentHash: "literal-\(word)-list")
                         try store.insert(literal)
@@ -1735,134 +1731,6 @@ enum ClipboardRegression {
         print("Clipboard read gate: disabled, excluded, concealed and restored changes read no content and are never backfilled; changes arriving mid-screen or mid-read are discarded and re-screened")
     }
 
-    private static func verifyCommandGrouping() async throws {
-        let root = FileManager.default.temporaryDirectory.appending(path: "Asky-clipboard-cmd-group-\(UUID())")
-        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: root) }
-
-        let app = try AppModel(root: root.appending(path: "data"))
-        let store = app.clipboardStore
-        let now = Date()
-        try store.insert(ClipboardItem(kind: .text, text: "## Integrate the <Gradient> txt example", byteSize: 39,
-                                       sourceApp: "Cursor", contentHash: "txt-match", createdAt: now))
-        try store.insert(ClipboardItem(kind: .text, text: "Another plain clipboard note", byteSize: 28,
-                                       sourceApp: "Notes", contentHash: "plain-note", createdAt: now.addingTimeInterval(-10)))
-
-        let controller = ClipboardController(app: app)
-        controller.show()
-        controller.suppressAutoDismiss = true
-        try await waitForSearch(controller)
-
-        guard let window = NSApplication.shared.windows.first(where: { $0.title == "剪贴板历史" }),
-              let content = window.contentView else {
-            preconditionFailure("clipboard window not found")
-        }
-
-        func listScrollWidth() -> CGFloat {
-            func findScrolls(_ view: NSView) -> [NSScrollView] {
-                var list: [NSScrollView] = []
-                if let scroll = view as? NSScrollView { list.append(scroll) }
-                for sub in view.subviews { list.append(contentsOf: findScrolls(sub)) }
-                return list
-            }
-            return findScrolls(content).first?.bounds.width ?? 0
-        }
-
-        @discardableResult
-        func snapshot(_ name: String) throws -> NSBitmapImageRep {
-            content.layoutSubtreeIfNeeded()
-            let bitmap = content.bitmapImageRepForCachingDisplay(in: content.bounds)!
-            content.cacheDisplay(in: content.bounds, to: bitmap)
-            try bitmap.representation(using: .png, properties: [:])!.write(
-                to: URL(filePath: "build/\(name).png"))
-            return bitmap
-        }
-
-        func recognizedText(in bitmap: NSBitmapImageRep) throws -> String {
-            guard let cgImage = bitmap.cgImage else {
-                preconditionFailure("snapshot bitmap missing CGImage")
-            }
-            let request = VNRecognizeTextRequest()
-            request.recognitionLevel = .accurate
-            request.recognitionLanguages = ["zh-Hans", "en-US"]
-            let handler = VNImageRequestHandler(cgImage: cgImage, options: [:])
-            try handler.perform([request])
-            return (request.results ?? [])
-                .compactMap { $0.topCandidates(1).first?.string }
-                .joined(separator: "\n")
-        }
-
-        func assertCommandRowOmitsDescription(for command: ClipboardCommandSuggestion, in bitmap: NSBitmapImageRep) throws {
-            let text = try recognizedText(in: bitmap)
-            precondition(text.contains(command.title) && text.contains(command.keyword),
-                         "command row \(command.id) must keep title and keyword, OCR got:\n\(text)")
-            precondition(!text.contains(command.scope.localizedDescription),
-                         "command row \(command.id) must not render localizedDescription, OCR got:\n\(text)")
-        }
-
-        // 1. Only clipboard items: split view active, actions menu available.
-        try await Task.sleep(for: .milliseconds(250))
-        content.layoutSubtreeIfNeeded()
-        precondition(controller.commandSuggestions.isEmpty && controller.selectedItem != nil)
-        precondition(listScrollWidth() <= 275, "expected split list width, got \(listScrollWidth())")
-        controller.toggleActionsMenu()
-        precondition(controller.isActionsMenuPresented, "actions menu must open when an item is selected")
-        controller.isActionsMenuPresented = false
-
-        // 2. Query "txt": both command and history item; command selected -> no actions menu, full-width list.
-        controller.query = "txt"
-        try await waitForSearch(controller)
-        try await Task.sleep(for: .milliseconds(250))
-        content.layoutSubtreeIfNeeded()
-        precondition(controller.selectedCommand?.scope == .text && controller.selectedItem == nil && !controller.items.isEmpty)
-        controller.toggleActionsMenu()
-        precondition(!controller.isActionsMenuPresented, "actions menu must stay closed when a command is selected")
-        precondition(listScrollWidth() > 400, "command selection must use full-width list without right pane, got \(listScrollWidth())")
-        let txtFullWidth = try snapshot("clipboard-command-both-selected-cmd")
-        try assertCommandRowOmitsDescription(for: controller.selectedCommand!, in: txtFullWidth)
-
-        // 3. Move selection down to the history item: split view and actions menu return.
-        controller.moveSelection(1)
-        try await Task.sleep(for: .milliseconds(250))
-        content.layoutSubtreeIfNeeded()
-        precondition(controller.selectedCommand == nil && controller.selectedItem?.contentHash == "txt-match")
-        precondition(listScrollWidth() <= 275, "history item selection must show split view, got \(listScrollWidth())")
-        controller.toggleActionsMenu()
-        precondition(controller.isActionsMenuPresented, "actions menu must open when history item is selected")
-        controller.isActionsMenuPresented = false
-        let txtSplit = try snapshot("clipboard-command-both-selected-item")
-        try assertCommandRowOmitsDescription(for: controller.commandSuggestions.first!, in: txtSplit)
-
-        // 4. Query "img": only command group -> no actions menu, full-width list, no right-side description.
-        controller.query = "img"
-        try await waitForSearch(controller)
-        try await Task.sleep(for: .milliseconds(250))
-        content.layoutSubtreeIfNeeded()
-        precondition(controller.selectedCommand?.scope == .image && controller.items.isEmpty)
-        controller.toggleActionsMenu()
-        precondition(!controller.isActionsMenuPresented, "actions menu must stay closed when only command exists")
-        precondition(listScrollWidth() > 400, "command-only view must use full-width list, got \(listScrollWidth())")
-        let imgOnly = try snapshot("clipboard-command-only-cmd")
-        try assertCommandRowOmitsDescription(for: controller.selectedCommand!, in: imgOnly)
-
-        // 5. Query "src": source command row omits right-side description; entering empty scope still uses localizedDescription.
-        controller.query = "src"
-        try await waitForSearch(controller)
-        try await Task.sleep(for: .milliseconds(250))
-        content.layoutSubtreeIfNeeded()
-        precondition(controller.selectedCommand?.scope == .source)
-        let srcOnly = try snapshot("clipboard-command-only-src")
-        try assertCommandRowOmitsDescription(for: controller.selectedCommand!, in: srcOnly)
-        controller.enterScope(.image)
-        try await waitForSearch(controller)
-        precondition(controller.scope == .image && controller.items.isEmpty)
-        precondition(controller.emptyStateDescription == ClipboardAccess.SearchScope.image.localizedDescription,
-                     "empty-state scope description must remain intact")
-
-        controller.hide()
-        print("Clipboard command grouping: headers, hidden more button and full-width command layout passed")
-    }
-
     private static func verifySourceSearch() async throws {
         let root = FileManager.default.temporaryDirectory.appending(path: "Asky-clipboard-src-\(UUID())")
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
@@ -1911,8 +1779,8 @@ enum ClipboardRegression {
                 to: URL(filePath: "build/\(name).png"))
         }
 
-        // 1. Enter source scope via "src " -> shows source list in full-width view.
-        controller.query = "src "
+        // 1. Choose the source filter -> shows source list in full-width view.
+        controller.selectType(.source)
         try await waitForSearch(controller)
         try await Task.sleep(for: .milliseconds(250))
         content.layoutSubtreeIfNeeded()

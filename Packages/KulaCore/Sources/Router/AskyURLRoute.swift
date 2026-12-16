@@ -165,7 +165,7 @@ public enum AskyURLRoute: Sendable, Equatable {
             default: break
             }
             guard queryItems.isEmpty || (
-                [.command, .clipboardCommand, .quicklink, .plugin].contains(kind)
+                [.command, .quicklink, .plugin].contains(kind)
                     && queryItems.count == 1 && queryItems[0].name.lowercased() == "q"
             ) else { return .failure(.invalidParameter(name: "q")) }
             return validateTextParameter(named: "q", in: queryItems, maxLength: maxSearchQueryLength,

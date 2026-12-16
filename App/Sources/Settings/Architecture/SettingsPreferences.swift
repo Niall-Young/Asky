@@ -50,9 +50,6 @@ struct SettingsPreferences: Codable, Equatable, Sendable {
     var disabledBuiltInCommands = Self.defaultDisabledBuiltInCommands
     /// Search commands (screen picker, tabs, categories…) stay enabled by default.
     var disabledSearchCommands: Set<String> = []
-    /// Clipboard search commands are isolated from launcher search commands.
-    var clipboardCommandKeywords: [String: String] = [:]
-    var disabledClipboardCommands: Set<String> = []
     // Retain the three legacy master flags for backup compatibility. Only the installed
     // plugin state authorizes the corresponding feature at runtime.
     var windowManagementEnabled = false
@@ -223,8 +220,6 @@ struct SettingsPreferences: Codable, Equatable, Sendable {
         disabledSearchCommands = try c.decodeIfPresent(Set<String>.self, forKey: .disabledSearchCommands) ?? d.disabledSearchCommands
         commandKeywords.removeValue(forKey: "quickActions")
         disabledSearchCommands.remove("quickActions")
-        clipboardCommandKeywords = try c.decodeIfPresent([String: String].self, forKey: .clipboardCommandKeywords) ?? [:]
-        disabledClipboardCommands = try c.decodeIfPresent(Set<String>.self, forKey: .disabledClipboardCommands) ?? d.disabledClipboardCommands
         windowManagementEnabled = try c.decodeIfPresent(Bool.self, forKey: .windowManagementEnabled) ?? d.windowManagementEnabled
         windowManagementShowInLauncher = try c.decodeIfPresent(Bool.self, forKey: .windowManagementShowInLauncher) ?? d.windowManagementShowInLauncher
         let savedGap = try c.decodeIfPresent(Int.self, forKey: .windowGap) ?? d.windowGap

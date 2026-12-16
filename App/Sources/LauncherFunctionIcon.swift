@@ -64,17 +64,6 @@ struct LauncherFunctionIcon: View {
             return Kind("quick-action-" + (preset?.rawValue ?? "custom"), symbol, ToolIconPalette.purple)
         }
 
-        static func clipboardCommand(_ id: String) -> Self {
-            switch id {
-            case "text": Kind("clipboard-text", "text.document", ToolIconPalette.cyan)
-            case "image": Kind("clipboard-image", "photo", ToolIconPalette.blue)
-            case "file": Kind("clipboard-file", "folder", ToolIconPalette.orange)
-            case "video": Kind("clipboard-video", "video", ToolIconPalette.purple)
-            case "source": Kind("clipboard-source", "app.badge", ToolIconPalette.green)
-            default: .clipboard
-            }
-        }
-
         static func searchCommand(_ id: String) -> Self {
             switch id {
             case "clipboard": .clipboard

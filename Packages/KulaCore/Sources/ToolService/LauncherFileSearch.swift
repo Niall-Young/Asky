@@ -1,6 +1,37 @@
 import Foundation
 import Contracts
 import os
+import UniformTypeIdentifiers
+
+/// Use the same content type hierarchy for indexed results and direct folder browsing.
+public enum LauncherFileType: CaseIterable, Sendable {
+    case all, file, folder, image, video, audio, pdf
+
+    private var contentType: UTType? {
+        switch self {
+        case .all: nil
+        case .file, .folder: .folder
+        case .image: .image
+        case .video: .movie
+        case .audio: .audio
+        case .pdf: .pdf
+        }
+    }
+
+    func matches(_ url: URL) -> Bool {
+        guard let contentType else { return true }
+        guard let type = try? url.resourceValues(forKeys: [.contentTypeKey]).contentType else { return false }
+        return type.conforms(to: contentType) != (self == .file)
+    }
+
+    func predicate(matching name: NSPredicate) -> NSPredicate {
+        guard let contentType else { return name }
+        let type = NSPredicate(format: "%K == %@", NSMetadataItemContentTypeTreeKey, contentType.identifier)
+        return NSCompoundPredicate(andPredicateWithSubpredicates: [
+            name, self == .file ? NSCompoundPredicate(notPredicateWithSubpredicate: type) : type
+        ])
+    }
+}
 
 extension ToolService {
     /// Query only Spotlight metadata. Runs a fast filename-prefix query first (~15–20ms) so exact
@@ -11,6 +42,7 @@ extension ToolService {
         excluded: [String],
         limit: Int = 8,
         timeout: Duration = .milliseconds(450),
+        type: LauncherFileType = .all,
         onPreview: (@Sendable ([SearchResult]) async -> Void)? = nil
     ) async -> [SearchResult] {
         let text = query.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -21,7 +53,7 @@ extension ToolService {
             text: text,
             scopes: scopes,
             timeout: prefixBudget,
-            matchMode: .prefix
+            type: type, matchMode: .prefix
         )
         guard !Task.isCancelled else { return [] }
         let prefixResults = await Task.detached(priority: .userInitiated) {
@@ -44,7 +76,7 @@ extension ToolService {
             text: text,
             scopes: scopes,
             timeout: remaining,
-            matchMode: .contains
+            type: type, matchMode: .contains
         )
         guard !Task.isCancelled else { return [] }
         if containsPaths.isEmpty {
@@ -144,11 +176,12 @@ final class LauncherFileMetadataSearch: @unchecked Sendable {
         scopes: [URL],
         timeout: Duration,
         limit: Int = 4000,
+        type: LauncherFileType = .all,
         matchMode: MatchMode = .contains
     ) async -> [String] {
         guard !Task.isCancelled else { return [] }
         return await withTaskCancellationHandler {
-            await collect(text: text, scopes: scopes, timeout: timeout, limit: limit, matchMode: matchMode)
+            await collect(text: text, scopes: scopes, timeout: timeout, limit: limit, type: type, matchMode: matchMode)
         } onCancel: {
             self.finishBox.withLock { $0 }?(true)
         }
@@ -175,6 +208,7 @@ final class LauncherFileMetadataSearch: @unchecked Sendable {
         scopes: [URL],
         timeout: Duration,
         limit: Int,
+        type: LauncherFileType,
         matchMode: MatchMode
     ) async -> [String] {
         guard !Task.isCancelled else { return [] }
@@ -187,12 +221,15 @@ final class LauncherFileMetadataSearch: @unchecked Sendable {
             let state = QueryState()
             state.query.operationQueue = queue
             state.query.searchScopes = scopes
+            let name: NSPredicate
             switch matchMode {
             case .prefix:
-                state.query.predicate = NSPredicate(format: "%K BEGINSWITH[cd] %@", NSMetadataItemFSNameKey, text)
+                name = NSPredicate(format: "%K BEGINSWITH[cd] %@", NSMetadataItemFSNameKey, text)
             case .contains:
-                state.query.predicate = NSPredicate(format: "%K CONTAINS[cd] %@", NSMetadataItemFSNameKey, text)
+                name = NSPredicate(format: "%K CONTAINS[cd] %@", NSMetadataItemFSNameKey, text)
             }
+
+            state.query.predicate = type.predicate(matching: name)
 
             let finishOnQueue: @Sendable (Bool) -> Void = { cancelled in
                 queue.addOperation {

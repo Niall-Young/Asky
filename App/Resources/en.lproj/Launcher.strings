@@ -118,3 +118,29 @@
 "没有匹配的菜单项" = "No matching menu items";
 "执行应用菜单需要辅助功能权限，请在系统设置中允许 Asky" = "Accessibility permission is required to run app menu items. Allow Asky in System Settings";
 "窗口分屏与场景" = "Window Tiling & Scenes";
+"全部类型" = "All Types";
+"仅文本" = "Text Only";
+"仅图片" = "Images Only";
+"仅文件" = "Files Only";
+"仅链接" = "Links Only";
+"仅邮箱地址" = "Emails Only";
+"仅视频" = "Videos Only";
+"来源应用" = "Source App";
+"仅文件夹" = "Folders Only";
+"仅音频" = "Audio Only";
+"仅 PDF" = "PDFs Only";
+"没有匹配的类型" = "No matching types";
+
+/* Split Detail Metadata */
+"位置" = "Where";
+"大小" = "Size";
+"尺寸" = "Dimensions";
+"创建时间" = "Created";
+"修改时间" = "Modified";
+"版本" = "Version";
+"表达式" = "Expression";
+"记录时间" = "Recorded";
+"打开方式" = "Open With";
+"目标" = "Target";
+"域名" = "Domain";
+"别名" = "Alias";
