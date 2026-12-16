@@ -1106,8 +1106,11 @@ struct ClipboardShellContentView: View {
                 }
             }
         }
-        .overlay {
-            LauncherTypeMenuOverlay(menu: controller.typeMenu, selected: controller.scope, apply: controller.selectType)
+        .overlayPreferenceValue(LauncherTypeAnchorKey.self) { anchor in
+            if let anchor {
+                LauncherTypeMenuOverlay(anchor: anchor, menu: controller.typeMenu, selected: controller.scope,
+                                        apply: controller.selectType)
+            }
         }
         .onExitCommand {
             controller.escape()

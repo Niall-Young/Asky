@@ -140,12 +140,19 @@ final class LauncherTypeMenu<Option: LauncherTypeOption> {
     }
 }
 
+struct LauncherTypeAnchorKey: PreferenceKey {
+    static var defaultValue: Anchor<CGRect>? { nil }
+    static func reduce(value: inout Anchor<CGRect>?, nextValue: () -> Anchor<CGRect>?) {
+        value = nextValue() ?? value
+    }
+}
+
 struct LauncherTypeButton: View {
     let type: LauncherTypeLabel
     let isPresented: Bool
     let shortcut: String
     let toggle: () -> Void
-    @State private var hovered = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         Button(action: toggle) {
@@ -157,13 +164,16 @@ struct LauncherTypeButton: View {
             .foregroundStyle(ThemeColor.kTextSubtle)
             .padding(.horizontal, 12)
             .frame(height: 32)
-            .background(.primary.opacity(hovered || isPresented ? 0.09 : 0.05),
-                        in: RoundedRectangle(cornerRadius: 12))
             .contentShape(Rectangle())
         }
         .fixedSize()
         .buttonStyle(.pressless)
-        .onHover { hovered = $0 }
+        .glassHoverFeedback(in: RoundedRectangle(cornerRadius: 12), illumination: !isPresented)
+        .anchorPreference(key: LauncherTypeAnchorKey.self, value: .bounds) { $0 }
+        .opacity(isPresented ? 0 : 1)
+        .animation(reduceMotion ? nil : (isPresented ? SettingsChoiceLayout.openAnimation : SettingsChoiceLayout.closeAnimation),
+                   value: isPresented)
+        .allowsHitTesting(!isPresented)
         .accessibilityIdentifier("launcher-type-filter")
         .accessibilityLabel(type.title)
         .help(L10n.text("筛选类型") + "  " + shortcut)
@@ -171,58 +181,69 @@ struct LauncherTypeButton: View {
 }
 
 struct LauncherTypeMenuOverlay<Option: LauncherTypeOption>: View {
+    let anchor: Anchor<CGRect>
     @Bindable var menu: LauncherTypeMenu<Option>
     let selected: Option
     let apply: (Option) -> Void
     @Environment(\.colorScheme) private var scheme
 
     var body: some View {
-        if menu.isPresented {
-            GeometryReader { geometry in
+        GeometryReader { geometry in
+            let rect = geometry[anchor]
+            let rows = menu.matches
+            let divided = rows.count > 1 && rows.first?.typeLabel == .all
+            let height = CGFloat(max(1, rows.count)) * 36 + (divided ? 17 : 0) + 16
+            let listHeight = min(height, max(36, geometry.size.height - rect.minY - 41 - SettingsChoiceLayout.edgeMargin))
+            let size = CGSize(width: max(188, rect.width), height: listHeight + 41)
+            if menu.isPresented {
                 Color.clear.contentShape(Rectangle()).onTapGesture { menu.close() }
-                let rows = menu.matches
-                let divided = rows.count > 1 && rows.first?.typeLabel == .all
-                let height = CGFloat(max(1, rows.count)) * 36 + (divided ? 17 : 0) + 16
-                VStack(spacing: 0) {
-                    let prompt = L10n.text("搜索…")
-                    LauncherSearchField(text: $menu.query, fontSize: 14,
-                        textColor: NSColor(ThemeColor.kText.color(for: scheme)),
-                        accessibilityLabel: L10n.text("筛选类型"), placeholder: prompt,
-                        placeholderColor: NSColor(ThemeColor.kTextSubtlest.color(for: scheme)),
-                        backspaceOnEmpty: { false }, move: menu.move,
-                        submit: { _ in menu.choose(menu.highlighted, apply: apply) })
-                        .padding(.horizontal, 16)
-                        .frame(height: 40)
-                    Divider()
-                    ScrollViewReader { proxy in
-                        ScrollView {
-                            VStack(spacing: 0) {
-                                if rows.isEmpty {
-                                    Text(L10n.text("没有匹配的类型", table: .launcher))
-                                        .foregroundStyle(ThemeColor.kTextSubtle)
-                                        .frame(height: 36)
-                                }
-                                ForEach(rows, id: \.self) { option in
-                                    row(option).id(option)
-                                    if divided && option.typeLabel == .all {
-                                        Divider().padding(.vertical, 8)
-                                    }
-                                }
-                            }
-                            .padding(8)
+            }
+            // Keep the surface mounted at the button bounds so keyboard and mouse share the same morph.
+            SettingsChoiceSurface(isExpanded: menu.isPresented, triggerSize: rect.size, menuSize: size,
+                                  alignment: .topTrailing, showsCollapsedSurface: false) {
+                EmptyView()
+            } menu: {
+                menuContent(rows: rows, divided: divided, listHeight: listHeight)
+                    .frame(width: size.width, height: size.height, alignment: .top)
+            }
+            .position(x: rect.maxX - size.width / 2, y: rect.minY + size.height / 2)
+            .allowsHitTesting(menu.isPresented)
+        }
+    }
+
+    private func menuContent(rows: [Option], divided: Bool, listHeight: CGFloat) -> some View {
+        VStack(spacing: 0) {
+            let prompt = L10n.text("搜索…")
+            LauncherSearchField(text: $menu.query, fontSize: 14,
+                textColor: NSColor(ThemeColor.kText.color(for: scheme)),
+                accessibilityLabel: L10n.text("筛选类型"), placeholder: prompt,
+                placeholderColor: NSColor(ThemeColor.kTextSubtlest.color(for: scheme)),
+                backspaceOnEmpty: { false }, move: menu.move,
+                submit: { _ in menu.choose(menu.highlighted, apply: apply) })
+                .padding(.horizontal, 16)
+                .frame(height: 40)
+            Divider()
+            ScrollViewReader { proxy in
+                ScrollView {
+                    VStack(spacing: 0) {
+                        if rows.isEmpty {
+                            Text(L10n.text("没有匹配的类型", table: .launcher))
+                                .foregroundStyle(ThemeColor.kTextSubtle)
+                                .frame(height: 36)
                         }
-                        .frame(height: min(height, max(36, geometry.size.height - 104)))
-                        .onChange(of: menu.highlighted, initial: true) { _, option in
-                            if let option { proxy.scrollTo(option) }
+                        ForEach(rows, id: \.self) { option in
+                            row(option).id(option)
+                            if divided && option.typeLabel == .all {
+                                Divider().padding(.vertical, 8)
+                            }
                         }
                     }
+                    .padding(8)
                 }
-                .frame(width: 188)
-                .nativeGlassBackground(in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-                .legacyFloatingShadow()
-                .padding(.trailing, GlassWindowLayout.contentInset)
-                .padding(.top, LauncherLayout.inputHeight - 6)
-                .frame(maxWidth: .infinity, alignment: .topTrailing)
+                .frame(height: listHeight)
+                .onChange(of: menu.highlighted, initial: true) { _, option in
+                    if let option { proxy.scrollTo(option) }
+                }
             }
         }
     }

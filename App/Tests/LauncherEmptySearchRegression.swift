@@ -91,11 +91,24 @@ private enum LauncherEmptySearchRegression {
                 windowNumber: panel.windowNumber, context: nil, characters: "", charactersIgnoringModifiers: "",
                 isARepeat: false, keyCode: code)!
         }
-        func snapshot(_ content: NSView, _ name: String) async throws {
+        func searchFields(in view: NSView) -> [NSTextField] {
+            if let field = view as? NSTextField, field.delegate is LauncherSearchField.Coordinator { return [field] }
+            return view.subviews.flatMap { searchFields(in: $0) }
+        }
+        func snapshot(_ content: NSView, _ name: String, expanded: Bool) async throws {
             content.layoutSubtreeIfNeeded()
-            try await Task.sleep(for: .milliseconds(100))
+            let duration = expanded ? SettingsChoiceLayout.openAnimationDuration : SettingsChoiceLayout.closeAnimationDuration
+            try await Task.sleep(for: .seconds(duration + 0.1))
             content.layoutSubtreeIfNeeded()
             try require(!panel.isVisible && !NSApp.isActive)
+            if expanded {
+                guard let filter = searchFields(in: content).first(where: { $0.font?.pointSize == 14 }) else {
+                    throw CocoaError(.coderValueNotFound)
+                }
+                let rect = filter.convert(filter.bounds, to: nil)
+                // The Select expands in place, so its query field stays inside the launcher header.
+                try require(panel.frame.height - rect.midY < LauncherLayout.inputHeight)
+            }
             guard let image = content.bitmapImageRepForCachingDisplay(in: content.bounds) else {
                 throw CocoaError(.fileWriteUnknown)
             }
@@ -104,14 +117,15 @@ private enum LauncherEmptySearchRegression {
                 to: URL(filePath: "build/\(name)-\(appearance.rawValue).png"))
         }
         model.inputText = "absent"
+        try await snapshot(view, "file-idle", expanded: false)
         try require(model.handleActionKey(key(35, .command)) && model.typeMenu.isPresented)
         try require(model.handleActionKey(key(125)) && model.typeMenu.highlighted == .file)
-        try await snapshot(view, "file-types")
+        try await snapshot(view, "file-types", expanded: true)
         model.typeMenu.query = "PDF"
         try require(model.typeMenu.matches == [.pdf] && model.inputText == "absent")
         try require(model.handleActionKey(key(36)) && model.fileType == .pdf && !model.typeMenu.isPresented)
         try require(model.inputText == "absent")
-        try await snapshot(view, "file-filtered")
+        try await snapshot(view, "file-filtered", expanded: false)
         model.leaveCommand()
         try require(model.filter == .files && model.fileType == .all && model.inputText == "absent")
         try require(model.emptySearchTitle == L10n.text("无匹配结果"))
@@ -158,11 +172,7 @@ private enum LauncherEmptySearchRegression {
         let history = NSHostingView(rootView: ClipboardHistoryView(controller: clipboard))
         panel.contentView = history
         history.layoutSubtreeIfNeeded()
-        func findField(in view: NSView) -> NSTextField? {
-            if let field = view as? NSTextField, field.delegate is LauncherSearchField.Coordinator { return field }
-            return view.subviews.lazy.compactMap { findField(in: $0) }.first
-        }
-        guard let clipboardField = findField(in: history) else { throw CocoaError(.coderValueNotFound) }
+        guard let clipboardField = searchFields(in: history).first else { throw CocoaError(.coderValueNotFound) }
         try require(abs(textOrigin(clipboardField) - titleX) <= 1)
         for scope in [ClipboardAccess.SearchScope.file, .image, .source] {
             clipboard.enterScope(scope)
@@ -177,11 +187,12 @@ private enum LauncherEmptySearchRegression {
             clipboard.query = word + " sample"
             try require(clipboard.scope == .all && clipboard.query == word + " sample")
         }
+        try await snapshot(history, "clipboard-idle", expanded: false)
         clipboard.isActionsMenuPresented = true
         try require(clipboard.handleActionKey(key(35, .command)) && !clipboard.isActionsMenuPresented)
         try require(clipboard.handleActionKey(key(126)) && clipboard.typeMenu.highlighted == .source)
-        try await snapshot(history, "clipboard-types")
-        try require(findField(in: history) != nil && clipboard.typeMenu.isPresented)
+        try await snapshot(history, "clipboard-types", expanded: true)
+        try require(clipboard.typeMenu.isPresented)
         clipboard.typeMenu.query = "zzzzzz"
         try require(clipboard.handleActionKey(key(36)) && clipboard.typeMenu.isPresented)
         try require(clipboard.handleActionKey(key(53)) && !clipboard.typeMenu.isPresented)
@@ -190,7 +201,7 @@ private enum LauncherEmptySearchRegression {
         clipboard.typeMenu.query = LauncherTypeLabel.image.title
         try require(clipboard.handleActionKey(key(36)) && clipboard.scope == .image)
         try require(clipboard.query == "src sample" && !clipboard.typeMenu.isPresented)
-        try await snapshot(history, "clipboard-filtered")
+        try await snapshot(history, "clipboard-filtered", expanded: false)
         clipboard.selectType(.source)
         try require(clipboard.isPickingSource && clipboard.query.isEmpty)
         clipboard.selectSource(.init(name: "Notes"))

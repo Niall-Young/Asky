@@ -201,8 +201,11 @@ struct LauncherView: View {
                     .id(presentation.sessionID)
             }
         }
-        .overlay {
-            LauncherTypeMenuOverlay(menu: model.typeMenu, selected: model.fileType, apply: model.selectFileType)
+        .overlayPreferenceValue(LauncherTypeAnchorKey.self) { anchor in
+            if let anchor {
+                LauncherTypeMenuOverlay(anchor: anchor, menu: model.typeMenu, selected: model.fileType,
+                                        apply: model.selectFileType)
+            }
         }
     }
 
