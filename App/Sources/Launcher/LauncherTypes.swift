@@ -64,10 +64,18 @@ final class ShortcutsProvider: SearchProvider, @unchecked Sendable {
 }
 
 enum LauncherFilter: String, CaseIterable, Identifiable {
-    case all, applications, files, quickLinks, shortcuts, calculatorHistory, windows, snippets, menuItems
+    case all, applications, files, quickLinks, shortcuts, calculatorHistory, windows, windowManagement, snippets, systemActions, menuItems
     static let commands: [(String, String, String)] = [
-        ("windows", "搜索窗口", "sw"), ("menuItems", "搜索应用菜单", "menu"), ("snippets", "搜索文本片段", "sn"), ("calculatorHistory", "计算历史", "calc"), ("files", "搜索文件", "file"), ("applications", "搜索应用", "app"),
-        ("quickLinks", "搜索指令", "ql"), ("shortcuts", "搜索快捷指令", "sc")
+        ("windows", "搜索窗口", "sw"),
+        ("windowManagement", "窗口分屏与场景", "wm"),
+        ("menuItems", "搜索应用菜单", "menu"),
+        ("snippets", "搜索文本片段", "sn"),
+        ("systemActions", "系统动作", "sa"),
+        ("calculatorHistory", "计算历史", "calc"),
+        ("files", "搜索文件", "file"),
+        ("applications", "搜索应用", "app"),
+        ("quickLinks", "搜索指令", "ql"),
+        ("shortcuts", "搜索快捷指令", "sc")
     ]
     init?(commandID: String) {
         guard commandID != "all", let value = Self(rawValue: commandID) else { return nil }
@@ -80,8 +88,10 @@ enum LauncherFilter: String, CaseIterable, Identifiable {
     var title: String {
         switch self {
         case .windows: "窗口"
+        case .windowManagement: "窗口分屏与场景"
         case .menuItems: "应用菜单"
         case .snippets: "文本片段"
+        case .systemActions: "系统动作"
         case .calculatorHistory: "计算历史"
         case .all: "全部"
         case .applications: "应用"
@@ -93,8 +103,10 @@ enum LauncherFilter: String, CaseIterable, Identifiable {
     func includes(_ source: SearchSource) -> Bool {
         switch self {
         case .windows: source == .app
+        case .windowManagement: source == .keyword
         case .menuItems: source == .keyword
         case .snippets: source == .keyword
+        case .systemActions: source == .keyword
         case .calculatorHistory: source == .calculator
         case .all: true
         case .applications: source == .app

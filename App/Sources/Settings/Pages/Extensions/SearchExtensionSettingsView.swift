@@ -11,6 +11,10 @@ struct SearchExtensionSettingsView: View {
             SettingsPageHeader(title: SettingsExtensionID.search.title)
         } content: {
             SettingsForm {
+                Section(NSLocalizedString("搜索指令", comment: "")) {
+                    LauncherSearchCommandRow(app: app, commandID: "files")
+                }
+
                 Section(NSLocalizedString("搜索范围", comment: "")) {
                     SettingsNavigationRow(
                         NSLocalizedString("包含的文件夹", comment: ""),
@@ -47,6 +51,10 @@ struct CalculatorSettingsView: View {
             SettingsPageHeader(title: SettingsTab.calculator.title)
         } content: {
             SettingsForm {
+                Section(NSLocalizedString("搜索指令", comment: "")) {
+                    LauncherSearchCommandRow(app: app, commandID: "calculatorHistory")
+                }
+
                 Section(NSLocalizedString("换算默认值", comment: "")) {
                     LabeledContent(NSLocalizedString("默认目标时区", comment: "")) {
                         SettingsChoice(selection: $app.preferences.defaultTimeZoneIdentifier,

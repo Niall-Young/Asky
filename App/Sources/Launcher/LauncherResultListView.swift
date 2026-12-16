@@ -204,6 +204,9 @@ struct LauncherResultListView: View {
         if result.target.kind == "snippet" {
             return L10n.text("文本片段")
         }
+        if result.target.kind == "system-action" {
+            return L10n.text("系统动作", table: .launcher, comment: "Result type")
+        }
         if result.target.kind == "window-room" || result.target.kind == "window-room-capture" {
             return L10n.text("窗口场景")
         }

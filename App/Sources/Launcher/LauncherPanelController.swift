@@ -141,6 +141,7 @@ final class LauncherController {
         case search(query: String?)
         case windowSearch(query: String?)
         case menuSearch
+        case pluginFilter(LauncherFilter, query: String?)
         case clipboard(query: String?, scope: ClipboardAccess.SearchScope, openedDirectly: Bool)
     }
 
@@ -163,7 +164,7 @@ final class LauncherController {
             if self.model.snippetForm != nil { self.model.closeSnippetForm() }
             else if self.presentation.isClipboard { self.clipboard.escape() }
             else if self.model.isActionsMenuPresented { self.model.closeActionsMenu() }
-            else if self.model.isWindowSearch || (self.model.isMenuSearch && self.model.menuSearchOpenedDirectly) { self.hide() }
+            else if self.model.isWindowSearch || self.model.isDirectFilterSession { self.hide() }
             else if self.model.hasScope { self.model.leaveCommand() }
             else { self.hide() }
         }
@@ -284,7 +285,7 @@ final class LauncherController {
         if isVisible {
             if presentation.isClipboard {
                 switchToSearch(preserveExistingSearchState: true, query: nil)
-            } else if model.isWindowSearch || (model.isMenuSearch && model.menuSearchOpenedDirectly) {
+            } else if model.isWindowSearch || model.isDirectFilterSession {
                 switchToSearch(preserveExistingSearchState: false, query: nil)
             } else {
                 hide()
@@ -316,7 +317,7 @@ final class LauncherController {
 
     func showSearch(query: String? = nil, on targetScreen: NSScreen? = nil) {
         if isVisible {
-            switchToSearch(preserveExistingSearchState: query == nil && !(model.isWindowSearch || (model.isMenuSearch && model.menuSearchOpenedDirectly)),
+            switchToSearch(preserveExistingSearchState: query == nil && !(model.isWindowSearch || model.isDirectFilterSession),
                            query: query)
             return
         }
@@ -378,6 +379,35 @@ final class LauncherController {
             return
         }
         present(mode: .menuSearch, on: targetScreen)
+    }
+
+    func togglePluginFilter(_ filter: LauncherFilter) {
+        if isVisible && !presentation.isClipboard && model.filter == filter {
+            hide()
+        } else {
+            showPluginFilter(filter)
+        }
+    }
+
+    func showPluginFilter(_ filter: LauncherFilter, query: String? = nil, on targetScreen: NSScreen? = nil) {
+        if isVisible {
+            if presentation.isClipboard {
+                leaveClipboardState()
+            }
+            searchInitializedInSession = true
+            if model.filter != filter {
+                model.enterPluginFilter(filter, directly: true, query: query ?? "")
+            } else if let query {
+                model.setFilter(filter, query: query)
+                model.filterOpenedDirectly = true
+            }
+            presentation.hasExpanded = true
+            snapHeight(to: availableShellHeight)
+            focusActiveField(moveCaretToEnd: true)
+            panel.makeKeyAndOrderFront(nil)
+            return
+        }
+        present(mode: .pluginFilter(filter, query: query), on: targetScreen)
     }
 
     private func enterClipboardFromSearch(query: String) {
@@ -588,6 +618,12 @@ final class LauncherController {
             startsInClipboard = false
             startsExpanded = true
             model.enterMenuSearch(directly: true)
+            searchInitializedInSession = true
+            clipboardInitializedInSession = false
+        case .pluginFilter(let filter, let initialQuery):
+            startsInClipboard = false
+            startsExpanded = true
+            model.enterPluginFilter(filter, directly: true, query: initialQuery ?? "")
             searchInitializedInSession = true
             clipboardInitializedInSession = false
         case .clipboard(let initialQuery, let scope, let openedDirectly):

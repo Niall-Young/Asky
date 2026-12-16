@@ -40,6 +40,8 @@ struct LauncherFunctionIcon: View {
         static let ai = Kind("ai", "sparkles", ToolIconPalette.purple)
         static let snippets = Kind("snippets", "text.document", ToolIconPalette.teal)
         static let snippetCreate = Kind("snippet-create", "text.document", ToolIconPalette.teal)
+        static let windowManagement = Kind("windowManagement", "layout_4_line", ToolIconPalette.indigo)
+        static let systemActions = Kind("systemActions", "tool", ToolIconPalette.orange)
         static let plugin = Kind("plugin", "tool", ToolIconPalette.blue)
         static let quit = Kind("quit-asky", "power", ToolIconPalette.red)
         static let colorPicker = Kind("colorPicker", "eyedropper", ToolIconPalette.pink)
@@ -87,6 +89,8 @@ struct LauncherFunctionIcon: View {
             case "link": .link
             case "quickLinks": .quickLinks
             case "snippets": .snippets
+            case "windowManagement": .windowManagement
+            case "systemActions": .systemActions
             case "files": .files
             case "applications": .applications
             case "shortcuts": .shortcuts

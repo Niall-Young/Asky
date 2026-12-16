@@ -211,8 +211,11 @@ struct CommandLinkDispatcher {
             }
             if let filter = LauncherFilter(commandID: id) {
                 return Command(title) {
-                    if filter == .windows { launcher.showWindowSearch(query: text) }
-                    else {
+                    if filter == .windows {
+                        launcher.showWindowSearch(query: text)
+                    } else if [.snippets, .windowManagement, .systemActions].contains(filter) {
+                        launcher.showPluginFilter(filter, query: text)
+                    } else {
                         launcher.showSearch(query: "")
                         model.setFilter(filter, query: text)
                     }

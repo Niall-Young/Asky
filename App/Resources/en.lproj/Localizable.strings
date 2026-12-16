@@ -1184,3 +1184,10 @@
 "新建场景" = "New Scene";
 "将当前桌面多个应用窗口保存为新场景" = "Save current desktop app windows as a new scene";
 "窗口场景" = "Window Scene";
+"窗口分屏与场景" = "Window Tiling & Scenes";
+"打开文本片段" = "Open Snippets";
+"打开窗口分屏与场景" = "Open Window Tiling & Scenes";
+"打开系统动作" = "Open System Actions";
+"搜索分屏指令或窗口场景" = "Search window tiling or scenes";
+"暂无可用的分屏或场景指令" = "No window tiling or scene commands available";
+"暂无启用的系统动作" = "No enabled system actions";

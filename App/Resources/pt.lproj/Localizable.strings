@@ -1184,3 +1184,10 @@
 "新建场景" = "Nova cena";
 "将当前桌面多个应用窗口保存为新场景" = "Salvar as janelas atuais da área de trabalho como uma nova cena";
 "窗口场景" = "Cena de janelas";
+"窗口分屏与场景" = "Divisão de janelas e cenas";
+"打开文本片段" = "Abrir fragmentos de texto";
+"打开窗口分屏与场景" = "Abrir divisão de janelas e cenas";
+"打开系统动作" = "Abrir ações do sistema";
+"搜索分屏指令或窗口场景" = "Pesquisar comandos de divisão ou cenas";
+"暂无可用的分屏或场景指令" = "Nenhum comando de divisão ou cena disponível";
+"暂无启用的系统动作" = "Nenhuma ação do sistema ativada";

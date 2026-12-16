@@ -158,15 +158,36 @@ enum LocalShortcutsRegression {
         app.preferences.snippetHotKeys["test"] = shortcut(.rightHalf)
         app.preferences.windowRooms = [WindowRoom(name: "Test", hotKey: bindings[.topHalf])]
         app.preferences.menuSearchHotKey = shortcut(.bottomHalf)
+        app.preferences.snippetsHotKey = shortcut(.topLeftQuarter)
+        app.preferences.windowManagementHotKey = shortcut(.topRightQuarter)
+        app.preferences.systemActionsHotKey = shortcut(.bottomLeftQuarter)
         GlobalHotKeySlot.agent.write(shortcut(.maximize), into: &app.preferences)
         precondition(app.preferences.setShortcut(.previewZoomIn, shortcut(.makeLarger)))
         precondition(!coordinator.applyWindowPreset(.rectangle, confirming: stale))
         precondition(app.preferences.windowCommandHotKeys.isEmpty)
         let plan = ShortcutCoordinator.windowPresetPlan(.rectangle, in: app.preferences)
-        precondition(plan.skipped == [.leftHalf, .rightHalf, .topHalf, .bottomHalf, .maximize, .makeLarger])
+        precondition(plan.skipped == [.leftHalf, .rightHalf, .topHalf, .bottomHalf,
+                                      .topLeftQuarter, .topRightQuarter, .bottomLeftQuarter,
+                                      .maximize, .makeLarger])
         precondition(coordinator.applyWindowPreset(.rectangle, confirming: plan))
         precondition(app.preferences.windowCommandHotKeys.count == bindings.count - plan.skipped.count)
         precondition(plan.skipped.allSatisfy { app.preferences.windowHotKey(for: $0) == nil })
+
+        // Verify optional plugin panel hotkeys default to nil and enforce conflict checks when active.
+        let defaults = SettingsPreferences()
+        precondition(defaults.snippetsHotKey == nil && defaults.windowManagementHotKey == nil && defaults.systemActionsHotKey == nil)
+        app.onPluginPanelHotKeyChange = { _, _, _ in true }
+        app.onPluginPanelHotKeyClear = { _ in }
+        let launcherKey = app.preferences.launcherHotKey
+        if case .accepted = coordinator.applyPluginPanelHotKey(.snippets, code: launcherKey.code, modifiers: launcherKey.modifiers, label: launcherKey.label) {
+            preconditionFailure("Plugin panel hotkey must reject conflict with global launcher hotkey")
+        }
+        precondition(coordinator.applyPluginPanelHotKey(.snippets, code: 1, modifiers: 4608, label: "⌃⇧ S") == .accepted)
+        precondition(app.preferences.snippetsHotKey?.label == "⌃⇧ S")
+        var checkPrefs = app.preferences
+        precondition(!checkPrefs.setShortcut(.launcherMore, app.preferences.snippetsHotKey!))
+        coordinator.clearPluginPanelHotKey(.snippets)
+        precondition(app.preferences.snippetsHotKey == nil)
     }
 
     static func main() throws {

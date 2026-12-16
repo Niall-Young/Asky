@@ -32,6 +32,7 @@ extension LauncherModel {
             menuSnapshot = nil
             menuSearchOpenedDirectly = false
         }
+        if value != filter { filterOpenedDirectly = false }
         if value != .snippets { snippetRows = [] }
         filter = value
         filterText = text
@@ -40,6 +41,18 @@ extension LauncherModel {
         rebuildProviders()
         batches = []
         update()
+    }
+
+    func enterPluginFilter(_ category: LauncherFilter, directly: Bool = false, query: String = "") {
+        let ownWindow = behindLauncherOwnWindow
+        let externalPID = behindLauncherExternalPID
+        let pasteTarget = snippetPasteTarget
+        reset()
+        behindLauncherOwnWindow = ownWindow
+        behindLauncherExternalPID = externalPID
+        snippetPasteTarget = pasteTarget
+        setFilter(category, query: query)
+        filterOpenedDirectly = directly
     }
 
     func enterClipboardScope(query: String) {
@@ -205,6 +218,7 @@ extension LauncherModel {
     func matchSearchCommands(for trimmed: String, pinyinQuery: [UInt8]?) -> [SearchResult] {
         let windowMgmtInLauncher = app.systemPlugins.active(.windows) && app.preferences.windowManagementShowInLauncher
         var exactMatches: [SearchResult] = []
+        var exactTitleMatches: [SearchResult] = []
         var nameMatches: [SearchResult] = []
         for command in Self.preparedSearchCommands where app.isSearchCommandEnabled(command.id) {
             // When Window Management is visible in Launcher, its upgraded display-move commands supersede the legacy pair.
@@ -216,9 +230,14 @@ extension LauncherModel {
             let exact = app.commandKeyword(command.id).caseInsensitiveCompare(trimmed) == .orderedSame
             let isCategory = LauncherFilter(commandID: command.id) != nil
                 || ["clipboard", "colorPicker", "windowPreviousDisplay", "windowNextDisplay"].contains(command.id)
+            var exactTitle = false
             var categoryName = false
             if isCategory && !trimmed.isEmpty {
-                if command.rawTitle.localizedStandardContains(trimmed)
+                if command.rawTitle.caseInsensitiveCompare(trimmed) == .orderedSame
+                    || command.localizedTitle.caseInsensitiveCompare(trimmed) == .orderedSame {
+                    exactTitle = true
+                    categoryName = true
+                } else if command.rawTitle.localizedStandardContains(trimmed)
                     || command.localizedTitle.localizedStandardContains(trimmed) {
                     categoryName = true
                 } else if let pinyinQuery {
@@ -236,9 +255,11 @@ extension LauncherModel {
                   command.id != "tabs" || tabCoordinator != nil else { continue }
             let result = SearchResult(source: .keyword, target: TargetRef(kind: "search-command", identifier: command.id),
                                       title: command.localizedTitle, actions: [.open], score: 100)
-            if exact { exactMatches.append(result) } else { nameMatches.append(result) }
+            if exact { exactMatches.append(result) }
+            else if exactTitle { exactTitleMatches.append(result) }
+            else { nameMatches.append(result) }
         }
-        return exactMatches + nameMatches
+        return exactMatches + exactTitleMatches + nameMatches
     }
 
     func executeSearchCommand(_ r: SearchResult) {

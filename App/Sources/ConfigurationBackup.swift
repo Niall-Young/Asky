@@ -252,13 +252,13 @@ enum BackupSection: String, Codable, CaseIterable, Identifiable, Sendable {
              "copyPathHotKey", "localShortcuts", "menuSearchHotKey"]
         case .commands:
             ["aliases", "commandKeywords", "disabledBuiltInCommands", "disabledSearchCommands",
-             "systemActionsEnabled", "disabledSystemActions", "systemActionAliases"]
+             "systemActionsEnabled", "disabledSystemActions", "systemActionAliases", "systemActionsHotKey"]
         case .windows:
             ["windowManagementEnabled", "windowManagementShowInLauncher", "windowGap", "windowCycleMode",
              "windowWrapsDisplays", "windowKeepsProportions", "windowCommandHotKeys", "disabledWindowCommands",
-             "windowCommandAliases", "windowRooms"]
+             "windowCommandAliases", "windowRooms", "windowManagementHotKey"]
         case .quicklinks: ["quicklinks"]
-        case .snippets: ["snippetHotKeys", "snippetAutoExpandEnabled"]
+        case .snippets: ["snippetHotKeys", "snippetAutoExpandEnabled", "snippetsHotKey"]
         case .clipboard: ["clipboardCommandKeywords", "disabledClipboardCommands"]
         case .search: ["folderBackspaceBehavior"]
         case .calculator: ["defaultCurrencyCode", "defaultTimeZoneIdentifier", "useNumberGroupingSeparator"]
@@ -607,6 +607,15 @@ enum ConfigurationBackupCodec {
         try validateShortString(preferences.copyPathHotKey.label, field: "preferences.copyPathHotKey.label", allowEmpty: false)
         if let menuSearchHotKey = preferences.menuSearchHotKey {
             try validateShortString(menuSearchHotKey.label, field: "preferences.menuSearchHotKey.label", allowEmpty: false)
+        }
+        if let snippetsHotKey = preferences.snippetsHotKey {
+            try validateShortString(snippetsHotKey.label, field: "preferences.snippetsHotKey.label", allowEmpty: false)
+        }
+        if let windowManagementHotKey = preferences.windowManagementHotKey {
+            try validateShortString(windowManagementHotKey.label, field: "preferences.windowManagementHotKey.label", allowEmpty: false)
+        }
+        if let systemActionsHotKey = preferences.systemActionsHotKey {
+            try validateShortString(systemActionsHotKey.label, field: "preferences.systemActionsHotKey.label", allowEmpty: false)
         }
 
         try validateCollectionCount(preferences.localShortcuts.count, field: "preferences.localShortcuts")

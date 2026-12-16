@@ -258,8 +258,62 @@ extension LauncherModel {
         }
     }
 
-    func matchWindowCommandsAndRooms(for trimmed: String, pinyinQuery: [UInt8]?) -> [SearchResult] {
-        let windowMgmtInLauncher = app.systemPlugins.active(.windows) && app.preferences.windowManagementShowInLauncher
+    func searchWindowManagement() {
+        batches = []
+        isSearching = false
+        remainingSearchProviders = 0
+        guard app.systemPlugins.active(.windows) else {
+            setFilter(.all, query: "")
+            return
+        }
+        let trimmed = inputText.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed.isEmpty {
+            var rows: [SearchResult] = []
+            for room in app.preferences.windowRooms {
+                let countLabel = L10n.format("%d 个窗口", room.items.count)
+                let appSummary = room.uniqueApplicationNames.prefix(3).joined(separator: "、")
+                let subtitle = appSummary.isEmpty ? countLabel : "\(countLabel) · \(appSummary)"
+                rows.append(SearchResult(
+                    source: .keyword,
+                    target: TargetRef(kind: "window-room", identifier: room.id.uuidString),
+                    title: room.name,
+                    subtitle: subtitle,
+                    actions: [.open],
+                    score: 95
+                ))
+            }
+            rows.append(SearchResult(
+                source: .keyword,
+                target: TargetRef(kind: "window-room-capture", identifier: "capture"),
+                title: L10n.text("捕获当前窗口为场景"),
+                subtitle: L10n.text("将当前桌面多个应用窗口保存为新场景"),
+                actions: [.open],
+                score: 90
+            ))
+            for item in Self.preparedWindowCommands where app.preferences.isWindowCommandVisibleInLauncher(item.command.id) {
+                rows.append(SearchResult(
+                    source: .keyword,
+                    target: TargetRef(kind: "window-command", identifier: item.command.id.rawValue),
+                    title: item.localizedTitle,
+                    subtitle: item.command.englishTitle,
+                    actions: [.open],
+                    score: 85
+                ))
+            }
+            direct = rows
+        } else {
+            direct = matchWindowCommandsAndRooms(
+                for: trimmed,
+                pinyinQuery: PinyinMatcher.normalizeQuery(trimmed),
+                inDedicatedScope: true
+            )
+        }
+        publish()
+    }
+
+    func matchWindowCommandsAndRooms(for trimmed: String, pinyinQuery: [UInt8]?, inDedicatedScope: Bool = false) -> [SearchResult] {
+        let windowMgmtInLauncher = app.systemPlugins.active(.windows)
+            && (inDedicatedScope || app.preferences.windowManagementShowInLauncher)
         guard windowMgmtInLauncher, let rules = app.systemPlugins.windows, !trimmed.isEmpty else { return [] }
         let lowered = trimmed.lowercased()
         let isSplitDiscovery = rules.discovery.contains(lowered)

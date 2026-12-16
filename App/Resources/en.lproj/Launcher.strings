@@ -116,3 +116,4 @@
 "该应用没有可用的菜单项" = "This application has no available menu items";
 "没有匹配的菜单项" = "No matching menu items";
 "执行应用菜单需要辅助功能权限，请在系统设置中允许 Asky" = "Accessibility permission is required to run app menu items. Allow Asky in System Settings";
+"窗口分屏与场景" = "Window Tiling & Scenes";

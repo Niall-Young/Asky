@@ -110,6 +110,13 @@ struct ShortcutsSettingsView: View {
             .commandLinkMenu(app, .command, "menuItems")
             .settingsHighlightTarget("hotkey-global-menuSearch", router: app.settingsRouter)
 
+            ForEach(SystemPlugin.allCases.filter { app.systemPlugins.installed($0) }, id: \.rawValue) { plugin in
+                let active = app.systemPlugins.active(plugin)
+                PluginPanelShortcutRow(app: app, plugin: plugin)
+                    .disabled(!active)
+                    .opacity(active ? 1 : 0.5)
+            }
+
             if app.systemPlugins.installed(.windows) {
                 SettingsNavigationRow(
                     NSLocalizedString("分屏指令与快捷键", comment: ""),
@@ -170,6 +177,99 @@ struct GlobalShortcutRow: View {
         case .windowSearch: "windows"
         case .clipboard: "clipboard"
         case .agent: "chat"
+        }
+    }
+}
+
+struct PluginPanelShortcutRow: View {
+    @Bindable var app: AppModel
+    let plugin: SystemPlugin
+
+    var body: some View {
+        let coordinator = app.shortcutCoordinator
+        let status = coordinator.status(for: plugin)
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: SettingsMetrics.rowSpacing) {
+                Text(plugin.panelLocalizedHotKeyTitle)
+                Spacer(minLength: 12)
+                HotKeyRecorder(
+                    label: plugin.panelHotKey(in: app.preferences)?.label ?? "",
+                    allowsPlainKey: false,
+                    allowsDoubleTapModifier: true,
+                    placeholder: NSLocalizedString("未设置", comment: ""),
+                    onClear: { coordinator.clearPluginPanelHotKey(plugin) },
+                    onRecordingChange: { app.onHotKeyRecordingChange?($0) },
+                    apply: { code, modifiers, label in
+                        coordinator.applyPluginPanelHotKey(plugin, code: code, modifiers: modifiers, label: label)
+                    }
+                )
+                .frame(width: SettingsMetrics.hotkeyRecorderWidth, height: SettingsMetrics.controlHeight)
+                SettingsButton(L10n.text("清除"), minimumWidth: SettingsShortcutRow.actionWidth) {
+                    coordinator.clearPluginPanelHotKey(plugin)
+                }
+                .disabled(plugin.panelHotKey(in: app.preferences) == nil)
+            }
+            if !status.isEmpty, status != NSLocalizedString("已注册", comment: "") {
+                Text(status)
+                    .font(.system(size: SettingsMetrics.errorTextSize))
+                    .foregroundStyle(ThemeColor.kTextSubtlest)
+            }
+        }
+        .commandLinkMenu(app, .command, plugin.panelCommandID)
+        .settingsHighlightTarget("hotkey-plugin-\(plugin.rawValue)", router: app.settingsRouter)
+    }
+}
+
+struct LauncherSearchCommandRow: View {
+    @Bindable var app: AppModel
+    let commandID: String
+    var titleKey: String? = nil
+    @FocusState private var focusedCommand: String?
+
+    private var displayTitle: String {
+        let raw = titleKey ?? AppModel.searchCommands.first(where: { $0.0 == commandID })?.1 ?? commandID
+        return NSLocalizedString(raw, comment: "")
+    }
+
+    var body: some View {
+        @Bindable var router = app.settingsRouter
+        LabeledContent {
+            SettingsKeywordField(
+                placeholder: NSLocalizedString("触发指令", comment: ""),
+                accessibilityLabel: NSLocalizedString("触发指令", comment: ""),
+                identifier: "command-keyword-" + commandID,
+                initialValue: app.commandKeyword(commandID),
+                width: SettingsMetrics.keywordInputWidth,
+                focus: $focusedCommand,
+                focusValue: commandID,
+                onCommit: { app.commandCoordinator.saveLauncherKeyword($0, for: commandID) },
+                onReset: { app.commandCoordinator.resetLauncherKeyword(for: commandID) }
+            )
+            .id(commandID)
+        } label: {
+            HStack(spacing: 10) {
+                Toggle(displayTitle, isOn: Binding(
+                    get: { !app.preferences.disabledSearchCommands.contains(commandID) },
+                    set: { enabled in
+                        if enabled { app.preferences.disabledSearchCommands.remove(commandID) }
+                        else { app.preferences.disabledSearchCommands.insert(commandID) }
+                    }
+                ))
+                .toggleStyle(SettingsCheckboxStyle())
+                .accessibilityIdentifier("search-command-enabled-" + commandID)
+                LauncherFunctionIcon(kind: .searchCommand(commandID))
+                    .accessibilityHidden(true)
+                Text(displayTitle)
+            }
+        }
+        .commandLinkMenu(app, .command, commandID)
+        .settingsHighlightTarget("command-\(commandID)", router: app.settingsRouter)
+        .task(id: router.pendingCommandEditToken) {
+            guard router.pendingCommandEditID == commandID else { return }
+            await Task.yield()
+            guard !Task.isCancelled else { return }
+            focusedCommand = commandID
+            router.pendingCommandEditID = nil
         }
     }
 }

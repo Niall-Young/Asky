@@ -53,6 +53,7 @@ final class LauncherModel {
     var menuSnapshotTask: Task<Void, Never>?
     var menuSnapshotTargetPID: pid_t?
     var menuSearchOpenedDirectly = false
+    var filterOpenedDirectly = false
     @ObservationIgnored var menuAccessibilityChecker: @MainActor () -> Bool = { ToolService.isAccessibilityTrusted }
     @ObservationIgnored var menuSnapshotLoader: @Sendable (pid_t) async throws -> ApplicationMenuSnapshot = { pid in
         try await ToolService.applicationMenuSnapshot(for: pid)
@@ -318,6 +319,7 @@ final class LauncherModel {
         cancelMenuSearchTask()
         menuSnapshot = nil
         menuSearchOpenedDirectly = false
+        filterOpenedDirectly = false
         behindLauncherOwnWindow = nil
         behindLauncherExternalPID = nil
         folderStack = []
@@ -407,8 +409,14 @@ final class LauncherModel {
     var isLinkScope: Bool { inputState.links }
     var isAIScope: Bool { inputState.ai }
     var isWindowSearch: Bool { filter == .windows }
+    var isDirectFilterSession: Bool {
+        (isMenuSearch && menuSearchOpenedDirectly)
+            || (filterOpenedDirectly && [.snippets, .windowManagement, .systemActions].contains(filter))
+    }
     var hasScope: Bool { isClipboardScope || quicklinkScope != nil || pluginScope != nil || filter != .all || folderScope != nil || inputState.hasScope }
-    var showsBackButton: Bool { isClipboardScope || filter == .snippets || isWindowSearch || isMenuSearch }
+    var showsBackButton: Bool {
+        isClipboardScope || [.snippets, .windowManagement, .systemActions].contains(filter) || isWindowSearch || isMenuSearch
+    }
     var showsScopeIcon: Bool { hasScope && !showsBackButton }
 
     var inputText: String {
@@ -465,6 +473,8 @@ final class LauncherModel {
         if filter == .windows { searchWindows(); return }
         if filter == .menuItems { searchMenuItems(); return }
         if filter == .snippets { searchSnippets(); return }
+        if filter == .windowManagement { searchWindowManagement(); return }
+        if filter == .systemActions { searchSystemActions(); return }
         if filter == .calculatorHistory { searchCalculatorHistory(); return }
 
         if inputState.ai || inputState.links {

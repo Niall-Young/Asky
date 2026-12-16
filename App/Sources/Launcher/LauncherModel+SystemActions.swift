@@ -69,6 +69,53 @@ struct SystemActionsLauncherDomain: LauncherDomainHandler {
 }
 
 extension LauncherModel {
+    func searchSystemActions() {
+        batches = []
+        isSearching = false
+        remainingSearchProviders = 0
+        guard app.systemPlugins.active(.systemActions) else {
+            setFilter(.all, query: "")
+            return
+        }
+        let trimmed = inputText.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed.isEmpty {
+            let visibleActions = app.systemPlugins.systemActions.filter {
+                app.preferences.isSystemActionEnabled($0.id)
+            }
+            probeSystemActionStatesIfNeeded(for: visibleActions)
+            direct = visibleActions.map { action in
+                SearchResult(
+                    source: .keyword,
+                    target: TargetRef(kind: "system-action", identifier: action.id.rawValue),
+                    title: L10n.text(action.titleKey, table: .systemActions),
+                    subtitle: systemActionRowStatus(for: action),
+                    actions: [.open],
+                    score: 100
+                )
+            }
+        } else {
+            direct = matchSystemActions(for: trimmed)
+        }
+        publish()
+    }
+
+    private func probeSystemActionStatesIfNeeded(for actions: [SystemAction]) {
+        let missingToggleIDs = actions
+            .filter { $0.isToggle && systemActionStates[$0.id] == nil }
+            .map(\.id)
+        guard !missingToggleIDs.isEmpty else { return }
+        let revision = inputRevision
+        systemActionProbeTask = Task { @MainActor [weak self] in
+            let probed = await ToolService.probeSystemActionStates(for: missingToggleIDs)
+            guard !Task.isCancelled, let self, revision == self.inputRevision else { return }
+            for (id, state) in probed {
+                self.systemActionStates[id] = state
+            }
+            self.refreshSystemActionResultSubtitles()
+            self.publish()
+        }
+    }
+
     func matchSystemActions(for trimmed: String) -> [SearchResult] {
         guard let matcher = app.systemActionMatcher, !trimmed.isEmpty else { return [] }
         let matches = matcher.match(
@@ -77,22 +124,7 @@ extension LauncherModel {
             customAliases: app.preferences.systemActionAliasMap
         )
         guard !matches.isEmpty else { return [] }
-        let missingToggleIDs = matches
-            .map(\.action)
-            .filter { $0.isToggle && systemActionStates[$0.id] == nil }
-            .map(\.id)
-        if !missingToggleIDs.isEmpty {
-            let revision = inputRevision
-            systemActionProbeTask = Task { @MainActor [weak self] in
-                let probed = await ToolService.probeSystemActionStates(for: missingToggleIDs)
-                guard !Task.isCancelled, let self, revision == self.inputRevision else { return }
-                for (id, state) in probed {
-                    self.systemActionStates[id] = state
-                }
-                self.refreshSystemActionResultSubtitles()
-                self.publish()
-            }
-        }
+        probeSystemActionStatesIfNeeded(for: matches.map(\.action))
         return matches.map { match in
             SearchResult(
                 source: .keyword,

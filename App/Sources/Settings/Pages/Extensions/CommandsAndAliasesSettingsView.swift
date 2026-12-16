@@ -35,9 +35,16 @@ struct CommandsAndAliasesSettingsView: View {
         !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
+    private func belongsToLauncherCommandTabs(_ id: String) -> Bool {
+        app.isStandaloneSearchCommand(id) || ["applications", "quickLinks", "shortcuts"].contains(id)
+    }
+
     private var filteredSearchCommands: [(String, String, String)] {
         let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        return app.availableSearchCommands.filter {
+        let pool = app.availableSearchCommands.filter {
+            isSearching ? belongsToLauncherCommandTabs($0.0) : app.isStandaloneSearchCommand($0.0)
+        }
+        return pool.filter {
             let localized = loc($0.1)
             return term.isEmpty
                 || app.commandKeyword($0.0).localizedStandardContains(term)
@@ -115,11 +122,20 @@ struct CommandsAndAliasesSettingsView: View {
                     if isSearching || selectedTab == .builtIn {
                         builtInCommandsSection
                     }
+                    if !isSearching && selectedTab == .quicklinks {
+                        tabOwnedSearchCommandSection("quickLinks")
+                    }
                     if isSearching || selectedTab == .quicklinks {
                         quicklinksSection
                     }
+                    if !isSearching && selectedTab == .app {
+                        tabOwnedSearchCommandSection("applications")
+                    }
                     if isSearching || selectedTab == .app {
                         aliasSection(for: .app)
+                    }
+                    if !isSearching && selectedTab == .shortcut {
+                        tabOwnedSearchCommandSection("shortcuts")
                     }
                     if isSearching || selectedTab == .shortcut {
                         aliasSection(for: .shortcut)
@@ -160,6 +176,50 @@ struct CommandsAndAliasesSettingsView: View {
     }
 
     @ViewBuilder
+    private func tabOwnedSearchCommandSection(_ commandID: String) -> some View {
+        if let item = app.availableSearchCommands.first(where: { $0.0 == commandID }) {
+            Section(loc("搜索指令")) {
+                searchCommandRow(item)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func searchCommandRow(_ item: (String, String, String)) -> some View {
+        LabeledContent {
+            SettingsKeywordField(
+                placeholder: loc("触发指令"),
+                accessibilityLabel: loc("触发指令"),
+                identifier: "command-keyword-" + item.0,
+                initialValue: app.commandKeyword(item.0),
+                width: SettingsMetrics.keywordInputWidth,
+                focus: $focusedCommand,
+                focusValue: item.0,
+                onCommit: { app.commandCoordinator.saveLauncherKeyword($0, for: item.0) },
+                onReset: { app.commandCoordinator.resetLauncherKeyword(for: item.0) }
+            )
+            .id(item.0)
+        } label: {
+            HStack(spacing: 10) {
+                Toggle(loc(item.1), isOn: Binding(
+                    get: { app.isSearchCommandEnabled(item.0) },
+                    set: { enabled in
+                        if enabled { app.preferences.disabledSearchCommands.remove(item.0) }
+                        else { app.preferences.disabledSearchCommands.insert(item.0) }
+                    }
+                ))
+                .toggleStyle(SettingsCheckboxStyle())
+                .accessibilityIdentifier("search-command-enabled-" + item.0)
+                LauncherFunctionIcon(kind: .searchCommand(item.0))
+                    .accessibilityHidden(true)
+                Text(loc(item.1))
+            }
+        }
+        .commandLinkMenu(app, .command, item.0)
+        .settingsHighlightTarget("command-\(item.0)", router: app.settingsRouter)
+    }
+
+    @ViewBuilder
     private var searchCommandsSection: some View {
         if !isSearching || !filteredSearchCommands.isEmpty {
             Section {
@@ -168,37 +228,7 @@ struct CommandsAndAliasesSettingsView: View {
                         .foregroundStyle(ThemeColor.kTextSubtle)
                 }
                 ForEach(filteredSearchCommands, id: \.0) { item in
-                    LabeledContent {
-                        SettingsKeywordField(
-                            placeholder: loc("触发指令"),
-                            accessibilityLabel: loc("触发指令"),
-                            identifier: "command-keyword-" + item.0,
-                            initialValue: app.commandKeyword(item.0),
-                            width: SettingsMetrics.keywordInputWidth,
-                            focus: $focusedCommand,
-                            focusValue: item.0,
-                            onCommit: { app.commandCoordinator.saveLauncherKeyword($0, for: item.0) },
-                            onReset: { app.commandCoordinator.resetLauncherKeyword(for: item.0) }
-                        )
-                        .id(item.0)
-                    } label: {
-                        HStack(spacing: 10) {
-                            Toggle(loc(item.1), isOn: Binding(
-                                get: { app.isSearchCommandEnabled(item.0) },
-                                set: { enabled in
-                                    if enabled { app.preferences.disabledSearchCommands.remove(item.0) }
-                                    else { app.preferences.disabledSearchCommands.insert(item.0) }
-                                }
-                            ))
-                            .toggleStyle(SettingsCheckboxStyle())
-                            .accessibilityIdentifier("search-command-enabled-" + item.0)
-                            LauncherFunctionIcon(kind: .searchCommand(item.0))
-                                .accessibilityHidden(true)
-                            Text(loc(item.1))
-                        }
-                    }
-                    .commandLinkMenu(app, .command, item.0)
-                    .settingsHighlightTarget("command-\(item.0)", router: app.settingsRouter)
+                    searchCommandRow(item)
                 }
             } header: {
                 if isSearching { Text(loc("搜索指令")) }
@@ -824,18 +854,51 @@ struct CommandsAndAliasesExtensionDescriptor: SettingsExtensionDescriptor {
             : SettingsPage.keywords.rawValue
     }
 
+    private func searchCommandPresentation(_ id: String, app: AppModel) -> (breadcrumb: String, iconAsset: String) {
+        let launcherCrumb = SettingsSidebarGroup.launcher.title
+        let featureCrumb = SettingsSidebarGroup.features.title
+        switch id {
+        case "clipboard":
+            return ("\(featureCrumb) › \(SettingsTab.clipboard.title)", SettingsTab.clipboard.iconAsset)
+        case "files":
+            return ("\(featureCrumb) › \(SettingsTab.search.title)", SettingsTab.search.iconAsset)
+        case "calculatorHistory":
+            return ("\(featureCrumb) › \(SettingsTab.calculator.title)", SettingsTab.calculator.iconAsset)
+        case "snippets":
+            return ("\(featureCrumb) › \(SettingsTab.snippets.title)", SettingsTab.snippets.iconAsset)
+        case "windowManagement":
+            return ("\(featureCrumb) › \(SettingsTab.windows.title)", SettingsTab.windows.iconAsset)
+        case "windows":
+            if app.systemPlugins.installed(.windows) {
+                return ("\(featureCrumb) › \(SettingsTab.windows.title)", SettingsTab.windows.iconAsset)
+            }
+            return ("\(launcherCrumb) › \(CommandsAndAliasesTab.search.title)", iconAsset)
+        case "systemActions":
+            return ("\(featureCrumb) › \(SettingsTab.systemActions.title)", SettingsTab.systemActions.iconAsset)
+        case "applications":
+            return ("\(launcherCrumb) › \(CommandsAndAliasesTab.app.title)", SettingsTab.apps.iconAsset)
+        case "quickLinks":
+            return ("\(launcherCrumb) › \(CommandsAndAliasesTab.quicklinks.title)", SettingsTab.quicklinks.iconAsset)
+        case "shortcuts":
+            return ("\(launcherCrumb) › \(CommandsAndAliasesTab.shortcut.title)", SettingsTab.shortcutAliases.iconAsset)
+        default:
+            return ("\(launcherCrumb) › \(CommandsAndAliasesTab.search.title)", iconAsset)
+        }
+    }
+
     func searchItems(app: AppModel, hubBreadcrumb: String) -> [SettingsSearchItem] {
         let crumb = SettingsSidebarGroup.launcher.title
         var items: [SettingsSearchItem] = []
         for item in app.availableSearchCommands {
             let keyword = app.commandKeyword(item.0)
+            let presentation = searchCommandPresentation(item.0, app: app)
             items.append(SettingsSearchItem(
                 id: "cmd-search-\(item.0)",
                 title: L10n.text(item.1),
-                breadcrumb: "\(crumb) › \(CommandsAndAliasesTab.search.title)",
-                iconAsset: iconAsset,
+                breadcrumb: presentation.breadcrumb,
+                iconAsset: presentation.iconAsset,
                 keywords: [item.0, item.1, item.2, keyword],
-                destination: .commands(tab: .search, editCommandID: item.0)
+                destination: app.searchCommandDestination(item.0)
             ))
         }
         for cmd in KeywordCommand.builtIn {

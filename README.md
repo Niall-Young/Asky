@@ -105,13 +105,14 @@ brew install --cask niall-young/asky/asky
 | --- | --- |
 | 快速搜索 | `⌥Space`（可自定义）呼出，`Return` 执行选中项。普通搜索没有本地匹配时，默认选中「询问 AI」，按 `↓` 可选择下方的搜索指令 |
 | 剪贴板历史 | `⌃⇧C` 或输入 `cb` 后按空格（与快速搜索、窗口搜索、应用菜单搜索共用同一启动器面板原地切换）；`Return` 粘贴，`⌥Return` 粘贴并保持开启，`⌘Return` 仅复制 |
-| 文本片段（需启用插件） | 输入 `sn` 后按空格，`⌘N` 新建，`⌘E` 编辑，`⌘↵` 保存，`⌘K` 查看更多操作 |
+| 文本片段（需启用插件） | 输入 `sn` 后按空格（或使用已录制的全局快捷键直达），`⌘N` 新建，`⌘E` 编辑，`⌘↵` 保存，`⌘K` 查看更多操作 |
 | AI 对话 | `⌃⇧A` |
 | 快速操作 | 跨应用需要辅助功能权限。选中文字后按操作全局快捷键，或在启动器中搜索操作名称与别名（微信等在打开启动器时会清除选区的应用请直接用全局快捷键）。Asky 仅在执行时读取选区，预览气泡会保留原应用输入框焦点；若应用无法直接提供或写回选区，会暂存剪贴板并借助复制/粘贴完成读取与核对置入，随后恢复剪贴板。macOS 26 及以上可用已安装的 Apple 翻译语言包在本机翻译，其余 AI 操作将选区和提示词发送给指定模型 |
 | 快速操作预览 | `Return` 置入，`⌘C` 复制，`⌘R` 重试，`⌘D` 切换语法修正和改写的改动对比。这四项可在「设置 › 快捷键 › 应用内快捷键」修改。用 `Tab` 或左右键选择按钮，空格或回车执行，上下键滚动，`Esc` 取消或关闭 |
 | 搜索窗口 | `⌃⇧W` 或输入 `sw`，可搜到已打开的 Asky AI 和设置窗口，包括已最小化的窗口。按 `⇧←` `⇧→` 跨屏移动 |
 | 搜索应用菜单 | 输入 `menu` 后按空格，按菜单路径分组浏览。继续输入关键词，路径会显示在命令名旁，右侧保留快捷键 |
-| 多窗口场景（需启用窗口管理插件） | 在「设置 › 窗口管理 › 多窗口场景」查看和搜索场景，点击「从当前窗口创建」或「手动创建」新建场景 |
+| 窗口分屏与场景（需启用窗口管理插件） | 输入 `wm` 后按空格（或使用全局快捷键直达）集中浏览分屏与多窗口场景；在「设置 › 窗口管理 › 多窗口场景」点击「从当前窗口创建」或「手动创建」新建场景 |
+| 系统动作（需启用插件） | 输入 `sa` 后按空格（或使用全局快捷键直达）浏览所有已启用系统动作与实时开关状态 |
 | 快速预览 | 选中支持的文件或剪贴板项按 `⌃Space`，再按或按 `Esc` 关闭 |
 | 预览底栏 | 左侧「全屏」用 `⌃⌘F` 放大或还原窗口，右侧「更多」用 `⌘K` 打开。用上下键选择，回车执行，`Esc` 收起菜单。在「设置 › 快捷键 › 应用内快捷键 › 快速预览」修改快捷键 |
 | 预览中的更多操作 | `⌘S` 另存为，`⌘O` 用默认应用打开，`⇧⌘C` 复制全部文本，`⌥⌘U` 切换 HTML 源码和网页预览 |
@@ -123,7 +124,7 @@ brew install --cask niall-young/asky/asky
 | 启动器操作 | 只有一个附加操作时，直接点击右下角的按钮。有多个时，点击「更多」或按 `⌘K` |
 | 设置 | `⌘,`（窗口获焦时） |
 
-> 在「设置 › 启动器」下的「搜索指令」和「内置指令」中分别修改搜索和网页指令。「剪贴板」中也可修改剪贴板触发指令（默认 `cb`）与筛选词，「终端」中修改终端前缀。在「文本片段」列表中可直接修改每个片段的展开关键词和快捷键。
+> 有专属设置页的功能模块（剪贴板 `cb`、文本片段 `sn`、窗口管理 `wm` / `sw`、系统动作 `sa`、文件搜索 `file`、计算历史 `calc`、应用 `app`、快速链接 `ql`、快捷指令 `sc`）均在各自设置页就近修改触发指令与全局快捷键；其余通用搜索指令和网页指令分别在「设置 › 启动器」下的「搜索指令」和「内置指令」中修改，「终端」中修改终端前缀。在「文本片段」列表中可直接修改每个片段的展开关键词和快捷键。
 
 更多示例见[使用指南](https://asky.work/docs)。配置模型后，也可以按 `⌃⇧A` 直接问 Asky「怎么把浏览器和笔记窗口一起保存为场景？」
 
@@ -275,13 +276,14 @@ In **Settings › Advanced › Backup**, choose from 12 categories to export a s
 | --- | --- |
 | Quick Search | Press `⌥Space` (customizable) to open and `Return` to run the selected action. When a general search finds no local matches, Asky selects Ask AI first. Press `↓` to choose a search command below it. |
 | Clipboard History | `⌃⇧C` or type `cb` then Space (switches in-place within the same launcher panel as Quick Search, Window Search, and Menu Search); `Return` paste, `⌥Return` paste & stay open, `⌘Return` copy |
-| Snippets (plugin enabled) | Type `sn` then Space. Use `⌘N` to create, `⌘E` to edit, `⌘↵` to save and `⌘K` for more actions |
+| Snippets (plugin enabled) | Type `sn` then Space (or press its configured global shortcut). Use `⌘N` to create, `⌘E` to edit, `⌘↵` to save and `⌘K` for more actions |
 | AI Conversation | `⌃⇧A` |
 | Quick Actions | Cross-app use requires Accessibility access. Select text and press the action’s global shortcut, or search by action name or alias in the launcher (use a global shortcut directly in apps like WeChat that clear selection when the launcher opens). Asky reads text only when the action runs, and the preview bubble keeps the original editor focused. When direct Accessibility read or writeback is unavailable, Asky snapshots the clipboard, reads or verifies and pastes the replacement via Copy/Paste, and restores the clipboard. On macOS 26 or later, installed Apple Translate languages support on-device translation; AI actions send the selection and prompt to the chosen model. |
 | Quick Action Preview | `Return` inserts, `⌘C` copies, `⌘R` retries and `⌘D` toggles changes for Fix Grammar and Rewrite. Customize these four shortcuts in Settings › Shortcuts › In-App Shortcuts. Use `Tab` or Left/Right to select a button, Space or Return to activate it, Up/Down to scroll and `Esc` to cancel or close. |
 | Search Windows | Press `⌃⇧W` or type `sw` to find windows, including open Asky AI and Settings windows even when minimized. Use `⇧←` or `⇧→` to move windows across displays. |
 | Search App Menus | Type `menu` and press Space to browse commands grouped by menu path. Start typing to search. Each result shows its path beside the command and its shortcut on the right. |
-| Window Rooms (Window Management enabled) | Open Settings › Window Management › Window Rooms to browse or search rooms. Choose From Open Windows or Create Manually to add one. |
+| Window Tiling & Scenes (Window Management enabled) | Type `wm` then Space (or press its global shortcut) to browse tiling actions and Window Rooms; open Settings › Window Management › Window Rooms and choose From Open Windows or Create Manually to add one. |
+| System Actions (plugin enabled) | Type `sa` then Space (or press its global shortcut) to browse enabled system actions and live toggle states. |
 | Quick Preview | Press `⌃Space` on a supported file or clipboard item. Press it again or use `Esc` to close. |
 | Preview Bar | Use `⌃⌘F` to expand or restore the window with Fullscreen on the left. Press `⌘K` for More on the right. Use Up/Down to choose an action, Return to run it and `Esc` to dismiss the menu. Customize shortcuts in Settings › Shortcuts › In-App Shortcuts › Quick Preview. |
 | More Preview Actions | `⌘S` saves a copy, `⌘O` opens the file in the default app, `⇧⌘C` copies all text and `⌥⌘U` toggles between HTML source and the rendered page. |
@@ -293,7 +295,7 @@ In **Settings › Advanced › Backup**, choose from 12 categories to export a s
 | Launcher Actions | A single additional action appears as a button at the bottom right. For multiple actions, click More or press `⌘K`. |
 | Settings | `⌘,` (when focused) |
 
-> Under Settings › Launcher, edit search keywords in Search Commands and web commands in Built-in Commands. Edit the clipboard trigger (`cb` by default) and clipboard filters in Clipboard, and the terminal prefix in Terminal. In Snippets, edit each snippet’s expansion keyword and keyboard shortcut directly in the list.
+> Feature modules with their own settings page (Clipboard `cb`, Snippets `sn`, Window Management `wm` / `sw`, System Actions `sa`, File Search `file`, Calculation History `calc`, Apps `app`, Quicklinks `ql`, and Shortcuts `sc`) configure their trigger keywords and global shortcuts directly on each module’s page. Edit remaining standalone search commands in Settings › Launcher › Search Commands, web commands in Built-in Commands, and the terminal prefix in Terminal. In Snippets, edit each snippet’s expansion keyword and keyboard shortcut directly in the list.
 
 See the [user guide (Chinese)](https://asky.work/docs) for examples. After configuring a model, press `⌃⇧A` and ask Asky “How do I save my browser and notes windows together as a window layout?”
 

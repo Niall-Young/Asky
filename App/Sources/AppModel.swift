@@ -200,9 +200,55 @@ final class AppModel {
     var shortcutCoordinator: ShortcutCoordinator { ShortcutCoordinator(app: self) }
     var commandCoordinator: CommandCoordinator { CommandCoordinator(app: self) }
 
+    func searchCommandDestination(_ id: String) -> SettingsDestination {
+        switch id {
+        case "clipboard":
+            return .extensionModule(.clipboard, highlightID: "clipboard-launcher-command")
+        case "files":
+            return .extensionModule(.search, highlightID: "command-files")
+        case "calculatorHistory":
+            return .tab(.calculator, highlightID: "command-calculatorHistory")
+        case "snippets":
+            return .extensionModule(.snippets, highlightID: "command-snippets")
+        case "windowManagement":
+            return .extensionModule(.windows, highlightID: "command-windowManagement")
+        case "windows":
+            if systemPlugins.installed(.windows) {
+                return .extensionModule(.windows, highlightID: "command-windows")
+            }
+            return .commands(tab: .search, editCommandID: id)
+        case "systemActions":
+            return .extensionModule(.systemActions, highlightID: "command-systemActions")
+        case "applications":
+            return .commands(tab: .app, editCommandID: id)
+        case "quickLinks":
+            return .commands(tab: .quicklinks, editCommandID: id)
+        case "shortcuts":
+            return .commands(tab: .shortcut, editCommandID: id)
+        default:
+            let tab: CommandsAndAliasesTab = Self.searchCommands.contains { $0.0 == id } ? .search : .builtIn
+            return .commands(tab: tab, editCommandID: id)
+        }
+    }
+
+    func isStandaloneSearchCommand(_ id: String) -> Bool {
+        switch id {
+        case "clipboard", "files", "calculatorHistory", "snippets", "windowManagement", "systemActions",
+             "applications", "quickLinks", "shortcuts":
+            return false
+        case "windows":
+            return !systemPlugins.installed(.windows)
+        default:
+            return true
+        }
+    }
+
     func editCommand(_ id: String) {
-        let tab: CommandsAndAliasesTab = Self.searchCommands.contains { $0.0 == id } ? .search : .builtIn
-        settingsRouter.navigate(to: .commands(tab: tab, editCommandID: id))
+        settingsRouter.navigate(to: searchCommandDestination(id))
+        if settingsRouter.pendingCommandEditID == nil {
+            settingsRouter.pendingCommandEditID = id
+            settingsRouter.pendingCommandEditToken = UUID()
+        }
         openSettings()
     }
 
@@ -222,6 +268,7 @@ final class AppModel {
     var clipboardHotKeyStatus = ""
     var agentHotKeyStatus = ""
     var menuSearchHotKeyStatus = ""
+    var pluginPanelHotKeyStatuses: [SystemPlugin: String] = [:]
     var windowCommandHotKeyErrors: [WindowTilingCommandID: String] = [:]
     var windowRoomHotKeyErrors: [UUID: String] = [:]
     var pendingWindowRoomCapture = false
@@ -232,6 +279,9 @@ final class AppModel {
     @ObservationIgnored var onMenuSearchHotKeyChange: ((UInt32, UInt32) -> Bool)?
     @ObservationIgnored var onMenuSearchHotKeyClear: (() -> Void)?
     @ObservationIgnored var onMenuSearchHotKeySync: (() -> Void)?
+    @ObservationIgnored var onPluginPanelHotKeyChange: ((SystemPlugin, UInt32, UInt32) -> Bool)?
+    @ObservationIgnored var onPluginPanelHotKeyClear: ((SystemPlugin) -> Void)?
+    @ObservationIgnored var onPluginPanelHotKeysSync: (() -> Void)?
     @ObservationIgnored var onWindowCommandHotKeyChange: ((WindowTilingCommandID, UInt32, UInt32) -> Bool)?
     @ObservationIgnored var onWindowCommandHotKeysSync: (() -> Void)?
     @ObservationIgnored var onEditSnippet: ((Snippet?) -> Void)?
@@ -285,6 +335,11 @@ final class AppModel {
             if preferences.menuSearchHotKey != oldValue.menuSearchHotKey
                 || preferences.disabledSearchCommands.contains("menuItems") != oldValue.disabledSearchCommands.contains("menuItems") {
                 onMenuSearchHotKeySync?()
+            }
+            if preferences.snippetsHotKey != oldValue.snippetsHotKey
+                || preferences.windowManagementHotKey != oldValue.windowManagementHotKey
+                || preferences.systemActionsHotKey != oldValue.systemActionsHotKey {
+                onPluginPanelHotKeysSync?()
             }
             if !isApplyingImportedConfiguration {
                 store.setCodableSetting(SettingsPreferences.key, preferences)
@@ -620,6 +675,8 @@ final class AppModel {
     func isCommandAvailable(_ id: String) -> Bool {
         switch id {
         case "snippets": systemPlugins.active(.snippets)
+        case "windowManagement": systemPlugins.active(.windows)
+        case "systemActions": systemPlugins.active(.systemActions)
         default: true
         }
     }

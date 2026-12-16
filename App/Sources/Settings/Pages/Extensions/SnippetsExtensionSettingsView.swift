@@ -14,6 +14,10 @@ struct SnippetsExtensionSettingsView: View {
     @FocusState private var focusedKeyword: String?
     @Environment(\.colorScheme) private var scheme
 
+    private var enabled: Bool {
+        app.systemPlugins.active(.snippets)
+    }
+
     private var autoExpandEnabled: Bool {
         app.preferences.snippetAutoExpandEnabled
     }
@@ -42,6 +46,16 @@ struct SnippetsExtensionSettingsView: View {
             } content: {
                 Section {
                     Toggle(L10n.text("启用文本片段"), isOn: app.pluginBinding(.snippets))
+                    PluginPanelShortcutRow(app: app, plugin: .snippets)
+                        .disabled(!enabled)
+                        .opacity(enabled ? 1 : 0.5)
+                }
+                if query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    Section(NSLocalizedString("搜索指令", comment: "")) {
+                        LauncherSearchCommandRow(app: app, commandID: "snippets")
+                    }
+                    .disabled(!enabled)
+                    .opacity(enabled ? 1 : 0.5)
                 }
                 Section(L10n.text("全局自动展开", table: .snippets)) {
                     Toggle(

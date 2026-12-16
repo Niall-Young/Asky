@@ -69,6 +69,13 @@ struct ClipboardExtensionSettingsView: View {
                     }
                     .commandLinkMenu(app, .command, "clipboard")
                     .settingsHighlightTarget("clipboard-launcher-command", router: app.settingsRouter)
+                    .task(id: app.settingsRouter.pendingCommandEditToken) {
+                        guard app.settingsRouter.pendingCommandEditID == "clipboard" else { return }
+                        await Task.yield()
+                        guard !Task.isCancelled else { return }
+                        focusedCommand = "launcher-clipboard"
+                        app.settingsRouter.pendingCommandEditID = nil
+                    }
 
                     ForEach(AppModel.clipboardSearchCommands, id: \.id) { item in
                         LabeledContent {

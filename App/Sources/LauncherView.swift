@@ -209,6 +209,8 @@ struct LauncherView: View {
 
     private var searchFieldPlaceholder: String {
         if model.filter == .snippets { return L10n.text("搜索片段名称、关键词或内容", table: .snippets) }
+        if model.filter == .systemActions { return L10n.text("搜索系统动作或关键词", table: .systemActions) }
+        if model.filter == .windowManagement { return L10n.text("搜索分屏指令或窗口场景") }
         if let quicklink = model.quicklinkScope {
             return L10n.format("输入 %@ 的参数", comment: "Quicklink scope placeholder", quicklink.name)
         }

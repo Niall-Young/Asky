@@ -123,7 +123,7 @@ struct CommandCoordinator {
     }
 
     func defaultLauncherKeyword(for id: String) -> String {
-        app.availableSearchCommands.first { $0.0 == id }?.2 ?? id
+        AppModel.searchCommands.first { $0.0 == id }?.2 ?? id
     }
 
     func defaultClipboardKeyword(for id: String) -> String {

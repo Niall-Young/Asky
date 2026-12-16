@@ -19,6 +19,10 @@ extension LauncherModel {
             guard isTabScope || isBookmarkScope else { return nil }
         case .snippets:
             return nil // SnippetBrowser owns its split view and creation action.
+        case .windowManagement:
+            return hasQuery ? L10n.text("无匹配结果") : L10n.text("暂无可用的分屏或场景指令")
+        case .systemActions:
+            return hasQuery ? L10n.text("未找到匹配的系统动作", table: .systemActions) : L10n.text("暂无启用的系统动作")
         case .files, .applications, .shortcuts, .quickLinks:
             break
         }

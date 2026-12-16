@@ -29,6 +29,10 @@ struct WindowManagementSettingsView: View {
                     )
                     .accessibilityIdentifier("window-management-enabled")
 
+                    PluginPanelShortcutRow(app: app, plugin: .windows)
+                        .disabled(!enabled)
+                        .opacity(enabled ? 1 : 0.5)
+
                     GlobalShortcutRow(app: app, slot: .windowSearch)
                     if let state = accessibilityState, state != .authorized {
                         HStack(spacing: SettingsMetrics.rowSpacing) {
@@ -46,6 +50,13 @@ struct WindowManagementSettingsView: View {
                     )
                     .disabled(!enabled)
                     .opacity(enabled ? 1 : 0.5)
+                }
+
+                Section(NSLocalizedString("搜索指令", comment: "")) {
+                    LauncherSearchCommandRow(app: app, commandID: "windowManagement")
+                        .disabled(!enabled)
+                        .opacity(enabled ? 1 : 0.5)
+                    LauncherSearchCommandRow(app: app, commandID: "windows")
                 }
 
                 Section {

@@ -71,6 +71,10 @@ struct SettingsPreferences: Codable, Equatable, Sendable {
     var systemActionAliases: [String: String] = [:]
     /// Optional global hotkey for foreground Application Menu Search (defaults to unset).
     var menuSearchHotKey: LauncherActionShortcut? = nil
+    /// Optional global hotkeys for opening the three system plugin panels directly (default to unset).
+    var snippetsHotKey: LauncherActionShortcut? = nil
+    var windowManagementHotKey: LauncherActionShortcut? = nil
+    var systemActionsHotKey: LauncherActionShortcut? = nil
     static let key = "app.preferences.v1"
     static let defaultWindowSearchHotKey = (code: UInt32(kVK_ANSI_W), modifiers: UInt32(controlKey | shiftKey), label: "⌃⇧ W")
     static let defaultClipboardHotKey = (code: UInt32(kVK_ANSI_C), modifiers: UInt32(controlKey | shiftKey), label: "⌃⇧ C")
@@ -234,6 +238,9 @@ struct SettingsPreferences: Codable, Equatable, Sendable {
         disabledSystemActions = try c.decodeIfPresent(Set<String>.self, forKey: .disabledSystemActions) ?? []
         systemActionAliases = try c.decodeIfPresent([String: String].self, forKey: .systemActionAliases) ?? [:]
         menuSearchHotKey = try c.decodeIfPresent(LauncherActionShortcut.self, forKey: .menuSearchHotKey) ?? d.menuSearchHotKey
+        snippetsHotKey = try c.decodeIfPresent(LauncherActionShortcut.self, forKey: .snippetsHotKey) ?? d.snippetsHotKey
+        windowManagementHotKey = try c.decodeIfPresent(LauncherActionShortcut.self, forKey: .windowManagementHotKey) ?? d.windowManagementHotKey
+        systemActionsHotKey = try c.decodeIfPresent(LauncherActionShortcut.self, forKey: .systemActionsHotKey) ?? d.systemActionsHotKey
         // Move saved legacy defaults without overwriting custom bindings or creating conflicts.
         if let saved = localShortcuts[LocalShortcutAction.askAI.rawValue],
            saved.code == 36, [UInt32(256), UInt32(4096)].contains(saved.modifiers) {
