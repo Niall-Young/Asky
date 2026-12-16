@@ -1822,7 +1822,7 @@ private final class ChatShareWindow: NSWindow {
 }
 
 private struct ChatSharePreviewSheet: View {
-    static let modalWidth: CGFloat = WindowMetrics.glassWindowWidth
+    static let modalWidth: CGFloat = WindowMetrics.agentWidth
     static let modalHeight: CGFloat = 516
     private static let cardHorizontalInset = GlassWindowLayout.contentInset
     private static let maxCardHeight: CGFloat = 310
