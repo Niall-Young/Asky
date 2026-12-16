@@ -71,6 +71,14 @@ struct TimeZoneResultRow: View {
     }
 }
 
+private extension View {
+    /// Enlarge 20 pt logos without moving the title or resizing the shared search field icons.
+    func resultRowIcon(isLogo: Bool = true) -> some View {
+        frame(width: LauncherLayout.rowIconSize, height: LauncherLayout.rowIconSize)
+            .scaleEffect(isLogo ? 22 / LauncherIconTile.size : 1)
+    }
+}
+
 struct MenuItemResultRow: View {
     let applicationPath: String?
     let title: String
@@ -88,7 +96,7 @@ struct MenuItemResultRow: View {
                     LauncherFunctionIcon(kind: .menuItems)
                 }
             }
-            .frame(width: LauncherLayout.rowIconSize, height: LauncherLayout.rowIconSize)
+            .resultRowIcon()
             .accessibilityHidden(true)
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Text(title)
@@ -190,7 +198,7 @@ struct ResultRow: View {
 
     var body: some View {
         HStack(spacing: LauncherLayout.iconSpacing) {
-            icon.frame(width: LauncherLayout.rowIconSize, height: LauncherLayout.rowIconSize)
+            icon.resultRowIcon(isLogo: result.source != .file && result.source != .currency)
             HStack(alignment: keyword == nil ? .firstTextBaseline : .center, spacing: 8) {
                 Text(isQuicklinkResult || isMenuPermissionResult || keyword == nil || ["snippet", "snippet-create"].contains(result.target.kind) ? result.title : result.title.components(separatedBy: "：").first ?? result.title)
                     .font(.system(size: 14)).lineLimit(1)
