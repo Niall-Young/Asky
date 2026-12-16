@@ -123,7 +123,7 @@ enum LauncherLayout {
     // Keep empty and populated fields aligned to the populated search layout.
     static let topInsetFraction: CGFloat = 0.13
     static let bottomClearance: CGFloat = 24
-    static let inputHeight: CGFloat = 56
+    static let inputHeight: CGFloat = 60
     static let inputFontSize: CGFloat = 18
     static let secondaryHeaderHeight: CGFloat = 52
     static let toolbarWidth = WindowMetrics.launcherWidth
@@ -131,7 +131,7 @@ enum LauncherLayout {
     static let folderScopeMaxWidth: CGFloat = 180
     static let folderScopeHeight: CGFloat = 24
     static let searchIconSize: CGFloat = 17
-    static let shellCornerRadius: CGFloat = 26
+    static let shellCornerRadius: CGFloat = 24
     static let dividerHeight: CGFloat = 1
     // Compact, single-line results based on the supplied Tinycast reference.
     static let answerCardHeight: CGFloat = 124

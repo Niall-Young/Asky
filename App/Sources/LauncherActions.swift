@@ -121,7 +121,7 @@ enum LauncherShortcutToken: Equatable, Sendable {
 struct LauncherActionKeyCap: View {
     static let tagHeight: CGFloat = 20
     static let tagMinWidth: CGFloat = 20
-    static let tagCornerRadius: CGFloat = 8
+    static let tagCornerRadius: CGFloat = 6
     static let tagSpacing: CGFloat = 4
     static let iconSize: CGFloat = 11
 

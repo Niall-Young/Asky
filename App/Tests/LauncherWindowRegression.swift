@@ -654,7 +654,7 @@ enum LauncherWindowRegression {
                         "shortcut MingCute icon '\(symbol)' must match keycap icon size")
         }
         try require(LauncherActionKeyCap.tagHeight == 20 && LauncherActionKeyCap.tagMinWidth == 20 &&
-                    LauncherActionKeyCap.tagCornerRadius == 8 && LauncherActionKeyCap.tagSpacing == 4,
+                    LauncherActionKeyCap.tagCornerRadius == 6 && LauncherActionKeyCap.tagSpacing == 4,
                     "keycap geometry constants must match design system")
     }
 
@@ -979,7 +979,7 @@ enum LauncherWindowRegression {
         guard let view = panel.contentView, let bitmap = view.bitmapImageRepForCachingDisplay(in: view.bounds) else {
             throw NSError(domain: "CompactResults", code: 2)
         }
-        try require(panel.contentView?.layer?.cornerRadius == 26, "expanded shell must retain the 26 pt radius")
+        try require(panel.contentView?.layer?.cornerRadius == 24, "expanded shell must retain the 24 pt radius")
         try require(panel.contentView?.layer?.cornerCurve == .circular, "expanded shell must retain circular corners")
         view.cacheDisplay(in: view.bounds, to: bitmap)
         try bitmap.representation(using: .png, properties: [:])?.write(to:
@@ -987,7 +987,7 @@ enum LauncherWindowRegression {
         model.inputText = ""
         try await Task.sleep(for: .milliseconds(1000))
         try require(abs(panel.frame.height - LauncherLayout.inputHeight) <= 1, "cleared root shell must collapse")
-        try require(panel.contentView?.layer?.cornerRadius == 26, "empty shell must use a 26 pt radius")
+        try require(panel.contentView?.layer?.cornerRadius == 24, "empty shell must use a 24 pt radius")
         try require(panel.contentView?.layer?.cornerCurve == .circular, "empty shell must retain circular corners")
         let capture = Process()
         capture.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
@@ -1295,8 +1295,8 @@ enum LauncherWindowRegression {
         try await Task.sleep(for: .milliseconds(80))
         try require(!NSApp.windows.contains { $0 is SurfacePanel && $0.isVisible },
                     "inline controls must not create separate visible surface windows")
-        try require(abs(panel.frame.width - 750) <= 1 && abs(panel.frame.height - 56) <= 1,
-                    "empty launcher must be a single 750 × 56 pt shell")
+        try require(abs(panel.frame.width - 750) <= 1 && abs(panel.frame.height - 60) <= 1,
+                    "empty launcher must be a single 750 × 60 pt shell")
         try require(panel.hasShadow, "shell must retain its native shadow")
         let capture = Process()
         capture.executableURL = URL(filePath: "/usr/sbin/screencapture")
