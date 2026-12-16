@@ -117,7 +117,7 @@ struct LauncherView: View {
                         LauncherSystemArtwork(request: .file(path: folder.path), fallback: .files)
                             .frame(width: 24, height: 24)
                         Text(folder.lastPathComponent)
-                            .font(.system(size: 14, weight: .medium))
+                            .font(.system(size: LauncherLayout.inputFontSize, weight: .medium))
                             .fileNameLineLimit(1)
                     }
                     .frame(maxWidth: LauncherLayout.folderScopeMaxWidth, alignment: .leading)
@@ -132,7 +132,7 @@ struct LauncherView: View {
                 }
                 LauncherSearchField(
                     text: Binding(get: { model.inputText }, set: { model.inputText = $0 }),
-                    fontSize: 18,
+                    fontSize: LauncherLayout.inputFontSize,
                     textColor: NSColor(ThemeColor.kText.color(for: colorScheme)),
                     placeholder: searchFieldPlaceholder,
                     placeholderColor: NSColor(ThemeColor.kTextSubtlest.color(for: colorScheme)),
