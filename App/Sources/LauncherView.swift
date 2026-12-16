@@ -132,7 +132,7 @@ struct LauncherView: View {
                 }
                 LauncherSearchField(
                     text: Binding(get: { model.inputText }, set: { model.inputText = $0 }),
-                    fontSize: 20,
+                    fontSize: 18,
                     textColor: NSColor(ThemeColor.kText.color(for: colorScheme)),
                     placeholder: searchFieldPlaceholder,
                     placeholderColor: NSColor(ThemeColor.kTextSubtlest.color(for: colorScheme)),

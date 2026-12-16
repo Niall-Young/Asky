@@ -58,7 +58,7 @@ private enum LauncherEmptySearchRegression {
         view.layoutSubtreeIfNeeded()
         try await Task.sleep(for: .milliseconds(150))
         guard let field = searchField else { throw CocoaError(.coderValueNotFound) }
-        try require(field.font?.pointSize == 20)
+        try require(field.font?.pointSize == 18)
         let placeholderFont = field.placeholderAttributedString?.attribute(.font, at: 0, effectiveRange: nil) as? NSFont
         try require(placeholderFont == field.font)
         try require(abs(panel.frame.height - field.convert(field.bounds, to: nil).midY - 32) <= 1)
