@@ -638,6 +638,9 @@
 
 "窗口已关闭或无法切换，请重新搜索" = "La ventana se cerró o no pudo enfocarse. Vuelve a buscar.";
 
+"不限时间" = "Sin límite de tiempo";
+"已清空计算与换算历史" = "Se ha borrado el historial de cálculos y conversiones";
+"无法清空计算与换算历史" = "No se pudo borrar el historial de cálculos y conversiones";
 "历史保留时间" = "Conservar historial durante";
 
 "8 小时" = "8 horas";

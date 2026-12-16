@@ -65,6 +65,7 @@ enum ConfigurationBackupRegression {
         srcSettings.clipboardEnabled = false
         srcSettings.conversationRetention = .sevenDays
         srcSettings.clipboardRetention = .oneDay
+        srcSettings.calculatorHistoryRetention = .ninetyDays
         srcSettings.clipboardExcludedApps = ["com.1password.1password", "com.example.secret"]
         srcSettings.terminalApplicationID = "com.googlecode.iterm2"
         srcSettings.terminalWorkingDirectory = "/Users/example/Workspace"
@@ -283,6 +284,7 @@ enum ConfigurationBackupRegression {
         // Verify persistence across AppModel restart.
         let reopenedTarget = try AppModel(root: targetRoot)
         try require(reopenedTarget.settings.chromeBookmarkFolderAccess == localBookmarkSentinel, "bookmark must persist across restart")
+        try require(reopenedTarget.settings.calculatorHistoryRetention == .ninetyDays, "calculator retention must persist across restart")
         try require(reopenedTarget.preferences.calculationHotKeys == srcPrefs.calculationHotKeys, "currency shortcut must persist across restart")
         try require(reopenedTarget.preferences.quicklinks == srcPrefs.quicklinks, "quicklinks must persist across restart")
         try require(reopenedTarget.preferences.windowRooms == srcPrefs.windowRooms, "rooms must persist across restart")
@@ -502,6 +504,9 @@ enum ConfigurationBackupRegression {
             }
             let before = try ConfigurationBackupService.exportData(from: partialApp, exportedAt: fixedDate)
             try ConfigurationBackupService.applyImport(partial.backup, mode: .replace, into: partialApp)
+            if section == .calculator {
+                try require(partialApp.settings.calculatorHistoryRetention == .ninetyDays, "calculator section must restore retention")
+            }
             let old = try ConfigurationBackupCodec.decodeAndValidate(before)
             let after = ConfigurationBackupService.makeBackup(from: partialApp, exportedAt: fixedDate)
             for other in BackupSection.allCases where other != section {

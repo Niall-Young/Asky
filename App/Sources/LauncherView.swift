@@ -133,6 +133,11 @@ struct LauncherView: View {
         .onChange(of: model.status) { _, status in
             if status == nil { presentation.statusHeight = 0 }
         }
+        .onChange(of: model.app.calculatorHistoryRevision) { _, _ in
+            if model.filter == .calculatorHistory || model.results.contains(where: { $0.target.kind == "calculator-history" }) {
+                model.update()
+            }
+        }
         .onChange(of: model.defaultCurrencyCode) { _, _ in model.refreshConversionDefaults() }
         .onChange(of: model.defaultTimeZoneIdentifier) { _, _ in model.refreshConversionDefaults() }
         .onChange(of: model.useNumberGroupingSeparator) { _, _ in model.refreshNumberFormatting() }

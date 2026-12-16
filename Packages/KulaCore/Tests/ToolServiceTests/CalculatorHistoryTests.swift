@@ -39,6 +39,39 @@ struct CalculatorHistoryTests {
         #expect(ToolService.calculatorHistory(in: reopened, query: "usd").count == 1)
     }
 
+    @Test func timedRetentionFiltersBetweenCleanupsAndPersistsExpiry() throws {
+        let store = try LocalStore(inMemoryWithRoot: URL(filePath: "/tmp/calculator-retention-tests"))
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        let cutoff = now.addingTimeInterval(-7 * 86400)
+        store.setCodableSetting("launcher.calculatorHistory", [
+            CalculatorHistoryRecord(id: "new", expression: "1 km", result: "1000", equation: "1 km = 1000 m",
+                                    createdAt: cutoff.addingTimeInterval(1)),
+            CalculatorHistoryRecord(id: "boundary", expression: "1+1", result: "2", createdAt: cutoff),
+            CalculatorHistoryRecord(id: "legacy", expression: "2+2", result: "4")
+        ])
+        #expect(try !ToolService.cleanupCalculatorHistory(in: store, retention: .unlimited, now: now))
+        #expect(ToolService.calculatorHistory(in: store).count == 3)
+        let matches = ToolService.calculatorHistory(in: store, query: "1", retention: .sevenDays, now: now)
+        #expect(matches.map(\.id) == ["new"])
+        #expect(try ToolService.cleanupCalculatorHistory(in: store, retention: .sevenDays, now: now))
+        #expect(ToolService.calculatorHistory(in: store).map(\.id) == ["new", "legacy"])
+        #expect(ToolService.calculatorHistoryRecord(id: "legacy", in: store)?.createdAt == nil)
+        #expect(try !ToolService.cleanupCalculatorHistory(in: store, retention: .sevenDays, now: now))
+        #expect(try ToolService.cleanupCalculatorHistory(in: store, retention: .sevenDays, now: now.addingTimeInterval(7 * 86400)))
+        #expect(ToolService.calculatorHistory(in: store).isEmpty)
+    }
+
+    @Test func clearingHistoryOnlyDeletesCalculatorRecords() throws {
+        let store = try LocalStore(inMemoryWithRoot: URL(filePath: "/tmp/calculator-clear-tests"))
+        store.setSetting("unrelated", "keep")
+        ToolService.saveCalculatorHistory(expression: "1+1", result: "2", in: store)
+        ToolService.saveCalculatorHistory(expression: "1 USD", result: "7", equation: "1 USD = 7 CNY", in: store)
+        try ToolService.clearCalculatorHistory(in: store)
+        try ToolService.clearCalculatorHistory(in: store)
+        #expect(store.setting("launcher.calculatorHistory") == nil)
+        #expect(store.setting("unrelated") == "keep")
+    }
+
     @Test func retainsOnlyNewest200() throws {
         let store = try LocalStore(inMemoryWithRoot: URL(filePath: "/tmp/calculator-history-tests"))
         for index in 0..<205 {

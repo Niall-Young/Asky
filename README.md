@@ -39,7 +39,8 @@ Asky 是使用 SwiftUI 与 AppKit 构建的 macOS 原生效率入口。搜索与
   - 应用、书签、标签页、快速链接和快捷指令使用全宽列表。应用按最近启动优先排列，书签按添加时间倒序排列，标签页显示当前打开的网页。
 - **剪贴板历史与快速预览**：记录纯文本、图片与文件，支持本地图片 OCR 检索、按类型或来源应用筛选、颜色预览、自动粘贴与拖拽；选中图片、视频、PDF、DOCX、RTF、Markdown 或源码文件后按 `⌃Space` 即可快速预览。
 - **计算、换算与取色** 在同一输入框内完成数学计算、单位、汇率和时区换算，也可以从屏幕取色。
-  - 复制数学计算、单位换算或汇率换算的结果或完整算式后，Asky 会在本机保留最近 200 条记录。输入 `calc` 后按空格，可按算式、数值、单位或币种搜索。清空搜索词即可查看全部记录，右侧会显示选中记录的结果和详情。输入 `math`、`unit` 或 `fx` 后按空格，可分别查看对应的历史。
+  - 复制数学计算、单位换算或汇率换算的结果或完整算式后，Asky 会将记录保存在本机。输入 `calc` 后按空格，可按算式、数值、单位或币种搜索。清空搜索词即可查看全部记录，右侧会显示选中记录的结果和详情。输入 `math`、`unit` 或 `fx` 后按空格，可分别查看对应的历史。
+  - 在「设置 › 计算与换算」中可一键清空历史，或将保留时间设为 1 天、7 天、30 天、90 天。默认不限时间，始终最多保留 200 条。此设置独立于剪贴板和 AI 对话历史。
   - 在启动器主搜索栏输入 `12+1`，卡片左侧显示算式，右侧显示结果 `13`。计算和换算都默认选中结果卡片。按回车复制结果，按 ↓ 可选择下方的「询问 AI」或网页搜索指令。
   - 输入 `1美元` 或 `UTC 8`，只显示一个默认换算目标。用 `1美元 in 日元` 或 `UTC 8 in Tokyo` 指定其他目标。
 - **Swift 原生 AI 助手**：支持本机 AI 命令行工具、兼容 OpenAI 的模型服务、免 Key 联网检索与本地 Markdown 记忆。支持文件/图片/PDF（含扫描件 OCR）附件、网页链接预览卡、AI 生成文件卡片、原生交互表单，以及日历、提醒事项、备忘录、通讯录、地图与短信草稿等系统能力集成。
@@ -99,7 +100,7 @@ brew install --cask niall-young/asky/asky
 
 本机 AI 沿用命令行工具的账号和计费方式，请先在对应工具中完成登录或配置。Codex 与 Claude Code 可调用 Asky 工具，Cursor 与 OpenCode 目前仅接入文本。模型请求可能发往远程服务，详见[隐私说明](PRIVACY.md)。
 
-在「设置 › 高级 › 备份」中，可从 12 类内容中勾选需要的项目，导出为一个 JSON 文件。导入时可以预览内容，再选择合并或覆盖哪些项目。旧版完整备份也支持按项恢复。剪贴板历史、对话与记忆、已安装的插件、本机 AI 连接、授权和钥匙串密钥留在本机。
+在「设置 › 高级 › 备份」中，可从 12 类内容中勾选需要的项目，导出为一个 JSON 文件。导入时可以预览内容，再选择合并或覆盖哪些项目。旧版完整备份也支持按项恢复。剪贴板历史、计算与换算历史、对话与记忆、已安装的插件、本机 AI 连接、授权和钥匙串密钥留在本机。
 
 ### 常用快捷键
 
@@ -218,7 +219,8 @@ Asky is a native macOS launcher built with SwiftUI and AppKit. Search and clipbo
   - Apps, bookmarks, tabs, Quicklinks, and Shortcuts use full-width lists. Recently launched apps and newly added bookmarks appear first in their respective lists. Tab search lists open pages.
 - **Clipboard History & Quick Preview**: Track plain text, images, and files with on-device OCR search, filters for content type and source app, color swatches, auto-paste, and drag-out. Press `⌃Space` to preview images, videos, PDFs, DOCX, RTF, Markdown, or syntax-highlighted source files.
 - **Calculations, Conversions & Color Picker** Use the same input bar for math, unit, currency and time-zone conversions, and screen color picking.
-  - Copy a result or full equation to save a calculation, unit conversion or currency conversion. Asky keeps the latest 200 entries on your Mac. Type `calc` and press Space to search by expression, value, unit or currency. Clear the search to see all entries, with the selected result and details on the right. Type `math`, `unit`, or `fx` and press Space to see just that category’s history.
+  - Copy a result or full equation to save a calculation, unit conversion or currency conversion. Asky stores these entries on your Mac. Type `calc` and press Space to search by expression, value, unit or currency. Clear the search to see all entries, with the selected result and details on the right. Type `math`, `unit`, or `fx` and press Space to see just that category’s history.
+  - In **Settings › Calculations and Conversions**, clear the history or keep entries for 1, 7, 30, or 90 days. The default has no time limit. The 200-entry cap always applies. Clipboard and AI chat history have their own settings.
   - In the main launcher, type `12+1` to see the expression on the left and the result `13` on the right. For both calculations and conversions, the result card is selected by default. Press Return to copy the result or ↓ to select Ask AI or a web search command below the card.
   - Type `1 USD` or `UTC 8` to see one default target. Specify another with `1 USD in JPY` or `UTC 8 in Tokyo`.
 - **Native Swift AI Assistant**: Connect locally installed AI command-line tools or OpenAI-compatible services. Includes keyless web research and local Markdown memory. Supports text, image, and PDF (with Vision OCR fallback) attachments, rich web link cards, AI-generated file cards, native forms, and system integrations for Calendar, Reminders, Notes, Contacts, Maps, and Messages drafts.
@@ -278,7 +280,7 @@ Icons identify the provider or agent next to each short model name. You can also
 
 Sign in to or configure the command-line tool first. Local AI uses that tool’s account and billing settings. Codex and Claude Code can call Asky tools. Cursor and OpenCode currently support text only. Requests may reach remote services. See the [privacy policy](PRIVACY.md).
 
-In **Settings › Advanced › Backup**, choose from 12 categories to export a single JSON file. Preview a backup and select which categories to merge or replace, even when restoring an older full backup. Clipboard history, chats and memories, installed plugins, Local AI connections, permissions, and Keychain secrets stay on the Mac.
+In **Settings › Advanced › Backup**, choose from 12 categories to export a single JSON file. Preview a backup and select which categories to merge or replace, even when restoring an older full backup. Clipboard history, calculation and conversion history, chats and memories, installed plugins, Local AI connections, permissions, and Keychain secrets stay on the Mac.
 
 ### Shortcuts
 

@@ -638,6 +638,9 @@
 
 "窗口已关闭或无法切换，请重新搜索" = "A janela foi fechada ou não pôde receber foco. Pesquise novamente.";
 
+"不限时间" = "Sem limite de tempo";
+"已清空计算与换算历史" = "Histórico de cálculos e conversões limpo";
+"无法清空计算与换算历史" = "Não foi possível limpar o histórico de cálculos e conversões";
 "历史保留时间" = "Manter Histórico Por";
 
 "8 小时" = "8 horas";

@@ -127,7 +127,8 @@ extension LauncherModel {
            let answer = calculationAnswer(for: result), case .copy(let value) = result.primaryAction {
             // Retain the original input for replay and the conversion result for display.
             ToolService.saveCalculatorHistory(expression: query, result: value,
-                equation: result.source == .calculator ? nil : answer.expression, in: app.store)
+                equation: result.source == .calculator ? nil : answer.expression, in: app.store,
+                retention: app.settings.calculatorHistoryRetention)
         }
         onHide()
     }
@@ -141,7 +142,9 @@ extension LauncherModel {
         case .currency: .currency
         default: .calculator
         }
-        direct = ToolService.calculatorHistory(in: app.store, query: inputText).compactMap { record in
+        let history = ToolService.calculatorHistory(in: app.store, query: inputText,
+                                                    retention: app.settings.calculatorHistoryRetention)
+        direct = history.compactMap { record in
             guard filter == .calculatorHistory || record.launcherCategory == filter else { return nil }
             return SearchResult(source: source,
                          target: TargetRef(kind: "calculator-history", identifier: record.id),

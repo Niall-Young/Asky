@@ -16,6 +16,7 @@ struct BackupAppSettings: Codable, Equatable, Sendable {
     var notesFolders: [NotesFolder]
     var clipboardEnabled: Bool
     var conversationRetentionDays: Int?
+    var calculatorHistoryRetentionDays: Int?
     var clipboardRetentionHours: Int?
     var clipboardExcludedApps: [String]
     var terminalApplicationID: String?
@@ -40,6 +41,7 @@ struct BackupAppSettings: Codable, Equatable, Sendable {
         notesFolders = settings.notesFolders
         clipboardEnabled = settings.clipboardEnabled
         conversationRetentionDays = settings.conversationRetentionDays
+        calculatorHistoryRetentionDays = settings.calculatorHistoryRetentionDays
         clipboardRetentionHours = settings.clipboardRetentionHours
         clipboardExcludedApps = settings.clipboardExcludedApps
         terminalApplicationID = settings.terminalApplicationID
@@ -67,6 +69,7 @@ struct BackupAppSettings: Codable, Equatable, Sendable {
         notesFolders = try c.decodeIfPresent([NotesFolder].self, forKey: .notesFolders) ?? d.notesFolders
         clipboardEnabled = try c.decodeIfPresent(Bool.self, forKey: .clipboardEnabled) ?? d.clipboardEnabled
         conversationRetentionDays = try c.decodeIfPresent(Int.self, forKey: .conversationRetentionDays)
+        calculatorHistoryRetentionDays = try c.decodeIfPresent(Int.self, forKey: .calculatorHistoryRetentionDays)
         clipboardRetentionHours = try c.decodeIfPresent(Int.self, forKey: .clipboardRetentionHours)
         clipboardExcludedApps = try c.decodeIfPresent([String].self, forKey: .clipboardExcludedApps) ?? d.clipboardExcludedApps
         terminalApplicationID = try c.decodeIfPresent(String.self, forKey: .terminalApplicationID)
@@ -94,6 +97,7 @@ struct BackupAppSettings: Codable, Equatable, Sendable {
         result.chromeBookmarkFolderAccess = localBookmarkAccess
         result.clipboardEnabled = clipboardEnabled
         result.conversationRetentionDays = conversationRetentionDays
+        result.calculatorHistoryRetentionDays = calculatorHistoryRetentionDays
         result.clipboardRetentionHours = clipboardRetentionHours
         result.clipboardExcludedApps = clipboardExcludedApps
         result.terminalApplicationID = terminalApplicationID
@@ -232,6 +236,7 @@ enum BackupSection: String, Codable, CaseIterable, Identifiable, Sendable {
 
     var settingsKeys: Set<String> {
         switch self {
+        case .calculator: ["calculatorHistoryRetentionDays"]
         case .clipboard: ["clipboardEnabled", "clipboardRetentionHours", "clipboardExcludedApps"]
         case .search: ["fileScopes", "excludedDirectories"]
         case .terminal: ["terminalApplicationID", "terminalWorkingDirectory", "terminalKeyword"]
@@ -565,6 +570,9 @@ enum ConfigurationBackupCodec {
 
         if let days = settings.conversationRetentionDays, ConversationRetention(rawValue: days) == nil {
             throw ConfigurationBackupError.invalidValue("appSettings.conversationRetentionDays")
+        }
+        if let days = settings.calculatorHistoryRetentionDays, CalculatorHistoryRetention(rawValue: days) == nil {
+            throw ConfigurationBackupError.invalidValue("appSettings.calculatorHistoryRetentionDays")
         }
         if let hours = settings.clipboardRetentionHours, ClipboardRetention(rawValue: hours) == nil {
             throw ConfigurationBackupError.invalidValue("appSettings.clipboardRetentionHours")

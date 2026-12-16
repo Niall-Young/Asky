@@ -31,6 +31,11 @@ struct AppSettings: Codable, Equatable, Sendable {
         get { conversationRetentionDays.flatMap(ConversationRetention.init(rawValue:)) ?? .thirtyDays }
         set { conversationRetentionDays = newValue.rawValue }
     }
+    var calculatorHistoryRetentionDays: Int?
+    var calculatorHistoryRetention: CalculatorHistoryRetention {
+        get { calculatorHistoryRetentionDays.flatMap(CalculatorHistoryRetention.init(rawValue:)) ?? .unlimited }
+        set { calculatorHistoryRetentionDays = newValue.rawValue }
+    }
     var clipboardRetentionHours: Int?
     var clipboardRetention: ClipboardRetention {
         get { clipboardRetentionHours.flatMap(ClipboardRetention.init(rawValue:)) ?? .threeDays }
@@ -427,6 +432,9 @@ final class AppModel {
             if !isApplyingImportedConfiguration {
                 store.setCodableSetting(AppSettings.key, settings)
             }
+            if settings.calculatorHistoryRetention != oldValue.calculatorHistoryRetention {
+                maintainCalculatorHistory(previous: oldValue.calculatorHistoryRetention)
+            }
             if settings.clipboardRetention != oldValue.clipboardRetention {
                 ClipboardMonitor.cleanup(clipboardStore)
             }
@@ -478,6 +486,23 @@ final class AppModel {
     private(set) var conversationCleanupError: String?
     var isCleaningConversationHistory: Bool { historyOperations > 0 }
     let conversationHistory: ConversationHistoryService
+
+    private(set) var calculatorHistoryRevision = 0
+
+    private func maintainCalculatorHistory(previous: CalculatorHistoryRetention = .unlimited) {
+        // Extending the window must not bring back entries that expired since the last sweep.
+        let current = settings.calculatorHistoryRetention
+        let retention = previous != .unlimited && (current == .unlimited || previous.rawValue < current.rawValue)
+            ? previous : current
+        if (try? ToolService.cleanupCalculatorHistory(in: store, retention: retention)) == true {
+            calculatorHistoryRevision &+= 1
+        }
+    }
+
+    func clearCalculatorHistory() throws {
+        try ToolService.clearCalculatorHistory(in: store)
+        calculatorHistoryRevision &+= 1
+    }
 
     func maintainConversationHistory(now: Date = Date()) async {
         historyOperations += 1
@@ -764,6 +789,7 @@ final class AppModel {
         agent = makeAgentHost()
         refreshMCPServer()
         ClipboardMonitor.cleanup(clipboardStore)
+        maintainCalculatorHistory()
         _ = try? ActivityStore(store).purgeExpired()
         await maintainConversationHistory()
         historyCleanupTask?.cancel()
@@ -771,6 +797,7 @@ final class AppModel {
             while !Task.isCancelled {
                 do { try await Task.sleep(for: .seconds(86400)) } catch { return }
                 guard let self else { return }
+                self.maintainCalculatorHistory()
                 await self.maintainConversationHistory()
             }
         }

@@ -113,6 +113,26 @@ struct CalculatorSettingsView: View {
                 Section(NSLocalizedString("计算与换算", comment: "")) {
                     Toggle(NSLocalizedString("数字千分位分隔", comment: ""), isOn: $app.preferences.useNumberGroupingSeparator)
                         .settingsHighlightTarget("search-number-format", router: app.settingsRouter)
+                    LabeledContent(NSLocalizedString("历史保留时间", comment: "")) {
+                        HStack(spacing: 12) {
+                            SettingsChoice(selection: $app.settings.calculatorHistoryRetention, options: [
+                                (CalculatorHistoryRetention.oneDay, NSLocalizedString("1 天", comment: "")),
+                                (CalculatorHistoryRetention.sevenDays, NSLocalizedString("7 天", comment: "")),
+                                (CalculatorHistoryRetention.thirtyDays, NSLocalizedString("30 天", comment: "")),
+                                (CalculatorHistoryRetention.ninetyDays, NSLocalizedString("90 天", comment: "")),
+                                (CalculatorHistoryRetention.unlimited, NSLocalizedString("不限时间", comment: ""))
+                            ]).fixedSize()
+                            SettingsButton(NSLocalizedString("清空历史", comment: ""), role: .destructive) {
+                                do {
+                                    try app.clearCalculatorHistory()
+                                    app.settingsToast.showSuccess(NSLocalizedString("已清空计算与换算历史", comment: ""))
+                                } catch {
+                                    app.settingsToast.showError(NSLocalizedString("无法清空计算与换算历史", comment: ""))
+                                }
+                            }
+                        }
+                    }
+                    .settingsHighlightTarget("calculator-history-retention", router: app.settingsRouter)
                 }
             }
         }
@@ -223,6 +243,14 @@ struct SearchExtensionDescriptor: SettingsExtensionDescriptor {
                 iconAsset: SettingsTab.calculator.iconAsset,
                 keywords: ["货币", "汇率", "换算", "currency", "calculator"],
                 destination: .tab(.calculator, highlightID: "search-currency")
+            ),
+            SettingsSearchItem(
+                id: "calculator-history-retention",
+                title: L10n.text("历史保留时间"),
+                breadcrumb: SettingsTab.calculator.title,
+                iconAsset: SettingsTab.calculator.iconAsset,
+                keywords: ["计算历史", "换算历史", "清空历史", "calculator", "conversion", "retention", "clear history"],
+                destination: .tab(.calculator, highlightID: "calculator-history-retention")
             ),
             SettingsSearchItem(
                 id: "search-number-format",

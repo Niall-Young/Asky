@@ -164,7 +164,48 @@ private enum CalculatorHistoryRegression {
         app.preferences.commandKeywords["calculatorHistory"] = "history"
         model.query = "history "
         try require(model.filter == .calculatorHistory, "custom trigger must work")
+        try await checkRetention(app, model, appearance)
         model.reset()
         try require(!model.hasScope && model.results.isEmpty, "hide/reset must clear history scope")
+    }
+
+    static func checkRetention(_ app: AppModel, _ model: LauncherModel, _ appearance: NSAppearance.Name) async throws {
+        try require(app.settings.calculatorHistoryRetention == .unlimited, "default must retain the newest 200 regardless of age")
+        let oldRecord = CalculatorHistoryRecord(id: "old", expression: "4+5", result: "9", createdAt: Date().addingTimeInterval(-2 * 86400))
+        let recent = ToolService.calculatorHistory(in: app.store)
+        app.store.setCodableSetting("launcher.calculatorHistory", recent + [oldRecord])
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 670, height: 740),
+                              styleMask: [.borderless], backing: .buffered, defer: false)
+        let settings = NSHostingView(rootView: CalculatorSettingsView(app: app))
+        window.contentView = settings
+        settings.layoutSubtreeIfNeeded()
+        try await Task.sleep(for: .milliseconds(150))
+        let titles = ["1 天", "7 天", "30 天", "90 天", "不限时间"].map { L10n.text($0) }
+        func findRetention(in view: NSView) -> SettingsChoiceAnchorView? {
+            if let choice = view as? SettingsChoiceAnchorView, choice.itemTitles == titles { return choice }
+            for subview in view.subviews {
+                if let choice = findRetention(in: subview) { return choice }
+            }
+            return nil
+        }
+        guard let choice = findRetention(in: settings), choice.selectedIndex == 4 else {
+            throw NSError(domain: "CalculatorHistory", code: 2, userInfo: [NSLocalizedDescriptionKey: "Missing retention choice"])
+        }
+        if let bitmap = settings.bitmapImageRepForCachingDisplay(in: settings.bounds) {
+            settings.cacheDisplay(in: settings.bounds, to: bitmap)
+            try bitmap.representation(using: .png, properties: [:])?.write(to: URL(filePath: "build/calculator-settings-\(appearance.rawValue).png"))
+        }
+        choice.selectItem(at: 0)
+        try require(!window.isVisible && !NSApp.isActive, "settings regression must stay offscreen")
+        try require(ToolService.calculatorHistory(in: app.store).map(\.id) == recent.map(\.id), "shortening retention must clean immediately")
+        try require(app.settings.clipboardRetention == .threeDays && app.settings.conversationRetention == .thirtyDays,
+                    "calculator retention must not change clipboard or chat retention")
+        app.store.setCodableSetting("launcher.calculatorHistory", recent + [oldRecord])
+        app.settings.calculatorHistoryRetention = .sevenDays
+        try require(ToolService.calculatorHistoryRecord(id: "old", in: app.store) == nil, "extending retention must not restore expired records")
+        try app.clearCalculatorHistory()
+        try await Task.sleep(for: .milliseconds(150))
+        try require(model.results.isEmpty && ToolService.calculatorHistory(in: app.store).isEmpty, "clear must refresh the open panel")
+        try require(app.settings.calculatorHistoryRetention == .sevenDays, "clear must keep the selected retention")
     }
 }
