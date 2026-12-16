@@ -388,8 +388,7 @@ final class ClipboardController {
     func escape() {
         if isActionsMenuPresented { isActionsMenuPresented = false }
         else if scope != .all { exitScope() }
-        else if !openedDirectly, let hostCallbacks { hostCallbacks.leaveToSearch() }
-        else { hide() }
+        else { returnToLauncher() }
     }
     var items: [ClipboardItem] = []
     var selection = 0 { didSet { if selection != oldValue { isActionsMenuPresented = false } } }

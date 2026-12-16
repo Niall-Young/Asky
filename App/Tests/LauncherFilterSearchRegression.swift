@@ -285,15 +285,17 @@ private enum LauncherFilterSearchRegression {
         try require(controller.isVisible && model.filter == .all,
                     "Escape from command-entered System Actions panel must return to root search")
 
-        // Direct hotkey toggle opens expanded into the plugin panel and Escape closes the launcher.
+        // Direct hotkeys follow the same Escape navigation as command entry.
         for pluginFilter in [LauncherFilter.snippets, .windowManagement, .systemActions] {
             controller.showPluginFilter(pluginFilter)
             try require(controller.isVisible && model.filter == pluginFilter && model.isDirectFilterSession,
                         "showPluginFilter must mark direct session for \(pluginFilter)")
             panel.onEscape()
-            try require(!controller.isVisible,
-                        "Escape from direct hotkey session must hide launcher for \(pluginFilter)")
+            try require(controller.isVisible && !model.hasScope && !model.isDirectFilterSession,
+                        "Escape from direct hotkey session must return to root search for \(pluginFilter)")
         }
+        panel.onEscape()
+        try require(!controller.isVisible, "Escape at root must still hide the launcher")
         controller.show()
         panel.onBlur = {}
         panel.ignoresMouseEvents = true

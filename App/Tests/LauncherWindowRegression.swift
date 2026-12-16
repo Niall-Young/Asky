@@ -2765,17 +2765,7 @@ enum LauncherWindowRegression {
         try require(clipboard.query == "Design" && clipboard.items.count == 1,
                     "switching back to Clipboard in-place must preserve query and items")
 
-        // Direct hotkey Clipboard: empty backspace at root stays put; Escape dismisses the session.
-        clipboard.query = ""
-        for _ in 0..<80 where clipboard.isLoading {
-            try await Task.sleep(for: .milliseconds(20))
-        }
-        try require(!clipboard.backspaceOnEmpty(), "direct hotkey clipboard must not pop to Search on empty backspace")
-        clipboard.escape()
-        try require(hiddenCount == 1 && !hostVisible, "Escape at root of direct hotkey clipboard must dismiss the panel")
-
         // Search-entered Clipboard (openedDirectly = false): sub-scope pops first, then root pops back to Search.
-        hostVisible = true
         clipboard.resumeHostedSession(query: "", scope: .all, openedDirectly: false)
         presentation.isClipboard = true
         clipboard.enterScope(.image)
@@ -2788,11 +2778,44 @@ enum LauncherWindowRegression {
 
         presentation.isClipboard = true
         clipboard.escape()
-        try require(!presentation.isClipboard && leftToSearchCount == 2 && hiddenCount == 1,
+        try require(!presentation.isClipboard && leftToSearchCount == 2 && hiddenCount == 0,
                     "Escape at root of search-entered Clipboard must return to Search instead of hiding")
+
+        // Direct hotkey Clipboard: Backspace stays put, Escape steps out one level at a time.
+        clipboard.resumeHostedSession(query: "", scope: .all, openedDirectly: true)
+        presentation.isClipboard = true
+        try require(!clipboard.backspaceOnEmpty(), "direct hotkey clipboard must not pop to Search on empty backspace")
+        let escape = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
+                                      windowNumber: 0, context: nil, characters: "\u{1b}",
+                                      charactersIgnoringModifiers: "\u{1b}", isARepeat: false, keyCode: 53)!
+        clipboard.query = "Design"
+        clipboard.isActionsMenuPresented = true
+        try require(clipboard.handleActionKey(escape) && !clipboard.isActionsMenuPresented && presentation.isClipboard,
+                    "Escape must dismiss only the clipboard actions menu")
+        try require(clipboard.handleActionKey(escape) && !presentation.isClipboard && hostVisible
+                    && leftToSearchCount == 3 && hiddenCount == 0 && model.inputText == "设计",
+                    "Escape from direct Clipboard must restore Search without hiding or replacing its query")
 
         clipboard.endHostedSession()
         try require(clipboard.items.isEmpty && clipboard.query.isEmpty && clipboard.scope == .all,
                     "ending hosted session must clear clipboard items and query")
+
+        // Route Escape through an unshown launcher panel, without activating the test application.
+        let existingWindows = Set(NSApp.windows)
+        let controller = LauncherController(model: model)
+        guard let panel = NSApp.windows.first(where: { $0 is LauncherPanel && !existingWindows.contains($0) }) as? LauncherPanel else {
+            throw NSError(domain: "LauncherWindowRegression", code: 3,
+                          userInfo: [NSLocalizedDescriptionKey: "Missing offscreen launcher panel"])
+        }
+        model.menuAccessibilityChecker = { false }
+        model.enterMenuSearch(directly: true)
+        try require(model.isDirectFilterSession, "Menu Search must start in a direct session")
+        panel.sendEvent(escape)
+        try require(!model.hasScope && !model.isDirectFilterSession, "Escape must leave direct Menu Search")
+        model.enterWindowSearch()
+        try require(model.isWindowSearch, "Window Search must start in its own scope")
+        panel.sendEvent(escape)
+        try require(!model.hasScope, "Escape must leave Window Search")
+        try require(!controller.isVisible, "Offscreen navigation must not present the panel")
     }
 }

@@ -164,7 +164,6 @@ final class LauncherController {
             if self.model.snippetForm != nil { self.model.closeSnippetForm() }
             else if self.presentation.isClipboard { self.clipboard.escape() }
             else if self.model.isActionsMenuPresented { self.model.closeActionsMenu() }
-            else if self.model.isWindowSearch || self.model.isDirectFilterSession { self.hide() }
             else if self.model.hasScope { self.model.leaveCommand() }
             else { self.hide() }
         }
