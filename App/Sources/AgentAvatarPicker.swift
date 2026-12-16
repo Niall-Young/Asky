@@ -185,6 +185,7 @@ struct AgentAvatarPicker: View {
                     .nativeGlassBackground(in: Circle(), clear: true, matchesActiveAppearance: true)
                     .shadow(color: .black.opacity(0.12), radius: 5, y: 2)
                     .contentShape(Circle())
+                    .glassHoverFeedback(in: Circle())
             }
             .buttonStyle(.pressless)
             .keyboardShortcut(.cancelAction)
