@@ -486,14 +486,26 @@ enum ClipboardRegression {
                     precondition(controller.selectedItem?.id == controller.items[0].id)
                     precondition(NSPasteboard.general.changeCount == beforeClick && controller.status == nil,
                                  "single click must only select the row")
+                    let expectedCopyText = controller.items[0].text
                     let doubleUp = NSEvent.mouseEvent(with: .leftMouseUp, location: .zero, modifierFlags: [],
                         timestamp: 0, windowNumber: panel().windowNumber, context: nil, eventNumber: 0,
                         clickCount: 2, pressure: 0)!
                     rows[0].mouseDown(with: down)
                     rows[0].mouseUp(with: doubleUp)
-                    precondition(NSPasteboard.general.string(forType: .string) == controller.items[0].text,
+                    precondition(NSPasteboard.general.string(forType: .string) == expectedCopyText,
                                  "double click must copy the selected row")
-                    precondition(controller.status == StatusToast(message: NSLocalizedString("已复制", comment: ""), kind: .success) && controller.isVisible)
+                    precondition(!controller.isVisible,
+                                 "double click copy must immediately dismiss the clipboard window")
+                    precondition(WindowRoomHUD.shared.current == StatusToast(message: NSLocalizedString("已复制", comment: ""), kind: .success)
+                                 && WindowRoomHUD.shared.isVisible
+                                 && WindowRoomHUD.shared.toastWindow.parent == nil,
+                                 "double click copy must present the standalone screen-bottom green HUD toast")
+                    WindowRoomHUD.shared.dismiss()
+                    controller.show()
+                    try await waitForSearch(controller)
+                    panel().makeFirstResponder(nil)
+                    panel().resignKey()
+                    panel().ignoresMouseEvents = true
                     @MainActor func key(_ code: UInt16, _ modifiers: NSEvent.ModifierFlags = []) {
                         panel().sendEvent(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: modifiers,
                             timestamp: 0, windowNumber: panel().windowNumber, context: nil,
@@ -504,7 +516,8 @@ enum ClipboardRegression {
                     key(35, [.option, .command])
                     precondition(controller.selectedItem?.id == targetID && controller.selectedItem?.pinned == false,
                                  "removed pin shortcut must not change the record")
-                    precondition(controller.actionKinds == [.copy, .delete, .clearAll], "More always offers Copy, Delete and Clear All")
+                    precondition(controller.actionKinds == [.preview, .copy, .delete, .clearAll],
+                                 "More offers Preview, Copy, Delete and Clear All")
                     key(40, .command)
                     try await Task.sleep(for: .milliseconds(200))
                     precondition(controller.isActionsMenuPresented)
@@ -546,9 +559,9 @@ enum ClipboardRegression {
                         print("Clipboard More morph recording: \(path)")
                     }
                     // Appearance snapshots may let pointer hover choose a menu row.
-                    controller.actionSelection = 0
+                    controller.actionSelection = 1
                     key(125)
-                    precondition(controller.actionSelection == 1, "menu must select Delete after moving down")
+                    precondition(controller.actionSelection == 2, "menu must select Delete after moving down")
                     key(53)
                     precondition(!controller.isActionsMenuPresented && controller.isVisible, "Escape only closes the menu")
                     key(40, .command)
@@ -559,6 +572,7 @@ enum ClipboardRegression {
                     try await waitForSearch(controller)
                     precondition(!controller.isActionsMenuPresented)
                     key(40, .command)
+                    key(125)
                     key(125)
                     key(36)
                     precondition(controller.items.isEmpty && !controller.isActionsMenuPresented)
@@ -579,26 +593,40 @@ enum ClipboardRegression {
                     precondition(controller.status == nil && controller.isVisible && !controller.hasPasteTarget,
                                  "Return without a target must leave the list open without pasting")
                     key(36, .command)
-                    precondition(controller.status == StatusToast(message: NSLocalizedString("已复制", comment: ""), kind: .success) && controller.isVisible,
-                                 "Cmd Return must only copy and keep the list open")
+                    let expectedCopiedToast = StatusToast(message: NSLocalizedString("已复制", comment: ""), kind: .success)
+                    precondition(!controller.isVisible,
+                                 "Cmd Return must immediately dismiss the clipboard panel after copying")
+                    precondition(controller.status == expectedCopiedToast
+                                 && WindowRoomHUD.shared.current == expectedCopiedToast,
+                                 "Cmd Return must present the green copied HUD toast")
                     try await Task.sleep(for: .milliseconds(200))
-                    let toast = panel().childWindows!.first { $0.isVisible && $0.frame.minY > panel().frame.maxY }
-                    precondition(toast != nil, "copy toast must be visible above the list")
-                    try snapshot(toast!, "layout-list-copy-toast")
-                    try snapshot(panel(), "layout-list-copy")
-                    try await Task.sleep(for: .milliseconds(1000))
-                    controller.copySelection()
-                    try await waitForSearch(controller)
-                    try await Task.sleep(for: .milliseconds(1000))
-                    precondition(controller.status != nil && toast!.isVisible,
-                                 "repeated copies must restart the toast lifetime")
+                    let toast = WindowRoomHUD.shared.toastWindow
+                    precondition(toast.isVisible && toast.parent == nil,
+                                 "copy toast must stay visible as a standalone screen-bottom HUD after panel dismissal")
+                    if let screen = toast.screen ?? NSScreen.main {
+                        precondition(abs(toast.frame.minY - (screen.visibleFrame.minY + 48)) <= 2,
+                                     "copy toast must sit 48 pt above the screen bottom visibleFrame")
+                    }
+                    try snapshot(toast, "layout-list-copy-toast")
                     try await Task.sleep(for: .milliseconds(1200))
-                    precondition(controller.status == nil && !toast!.isVisible && controller.isVisible,
-                                 "toast must disappear automatically without closing the list")
-                    precondition(controller.items.count == 1)
-                    controller.copySelection()
+                    controller.show(query: "Another")
                     try await waitForSearch(controller)
-                    precondition(NSPasteboard.general.string(forType: .string) == "Another clipboard card")
+                    panel().makeFirstResponder(nil)
+                    panel().resignKey()
+                    panel().ignoresMouseEvents = true
+                    try snapshot(panel(), "layout-list-copy")
+                    controller.copySelection()
+                    precondition(!controller.isVisible && NSPasteboard.general.string(forType: .string) == "Another clipboard card",
+                                 "copySelection must copy and close immediately")
+                    try await Task.sleep(for: .milliseconds(1400))
+                    precondition(WindowRoomHUD.shared.current == expectedCopiedToast && toast.isVisible,
+                                 "repeated copies must restart the standalone HUD toast lifetime")
+                    try await Task.sleep(for: .milliseconds(1300))
+                    precondition(controller.status == nil && WindowRoomHUD.shared.current == nil && !toast.isVisible,
+                                 "standalone HUD toast must disappear automatically after its duration")
+                    controller.show(query: "Another")
+                    try await waitForSearch(controller)
+                    precondition(controller.items.count == 1)
                     try snapshot(panel(), "layout-list")
                     print("Clipboard list selection, filtering, copy and More passed")
                     if CommandLine.arguments.contains("--layout-preview") {
@@ -1625,7 +1653,11 @@ enum ClipboardRegression {
         controller.select(localImageItem)
         precondition(controller.canRevealSelectedInFinder)
         precondition(controller.handleActionKey(keyEvent(3, .command)))
-        precondition(revealed.last == [localImage])
+        precondition(revealed.last == [localImage] && !controller.isVisible)
+        controller.show()
+        controller.suppressAutoDismiss = true
+        try await waitForSearch(controller)
+        controller.select(controller.items.first { $0.contentHash == "local-img" }!)
         try FileManager.default.removeItem(at: localImage)
         precondition(!controller.canRevealSelectedInFinder)
         precondition(!controller.handleActionKey(keyEvent(3, .command)))
@@ -1646,7 +1678,11 @@ enum ClipboardRegression {
         precondition(app.preferences.setShortcut(.reveal, .init(code: 3, modifiers: 768, label: "⌘⇧ F")))
         precondition(!controller.handleActionKey(keyEvent(3, .command)), "old Cmd+F must stop firing after customization")
         precondition(controller.handleActionKey(keyEvent(3, [.command, .shift])))
-        precondition(revealed.count == 4)
+        precondition(revealed.count == 4 && !controller.isVisible)
+        controller.show()
+        controller.suppressAutoDismiss = true
+        try await waitForSearch(controller)
+        controller.select(controller.items.first { $0.contentHash == "file-doc" }!)
 
         // 5. Deleting the local file after selection disables reveal and shows unavailable status on button click.
         try FileManager.default.removeItem(at: doc)

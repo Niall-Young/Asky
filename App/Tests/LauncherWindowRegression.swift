@@ -2884,6 +2884,9 @@ enum LauncherWindowRegression {
         hostView.layoutSubtreeIfNeeded()
         try require(observedChrome.toast == copied,
                     "hosted clipboard status must route through LauncherChrome toast")
+        try require(WindowRoomHUD.shared.current == copied && WindowRoomHUD.shared.toastWindow.parent == nil,
+                    "clipboard status must present via standalone screen-bottom HUD")
+        WindowRoomHUD.shared.dismiss()
 
         // Filter clipboard, switch back to Search, then switch back to Clipboard: both states must survive.
         clipboard.query = "Design"
@@ -2939,6 +2942,41 @@ enum LauncherWindowRegression {
         clipboard.endHostedSession()
         try require(clipboard.items.isEmpty && clipboard.query.isEmpty && clipboard.scope == .all,
                     "ending hosted session must clear clipboard items and query")
+
+        // Copy actions must dismiss immediately and keep the screen-bottom green HUD alive,
+        // while direct open / Finder actions must dismiss silently without any HUD toast.
+        var hideCallCount = 0
+        let actionModel = LauncherModel(
+            app: app,
+            searchProviders: [],
+            resultCopier: { _ in true },
+            urlOpener: { _ in true }
+        )
+        actionModel.onHide = { hideCallCount += 1 }
+        WindowRoomHUD.shared.dismiss()
+        let calcResult = SearchResult(
+            source: .calculator,
+            target: TargetRef(kind: "calculator", identifier: "42"),
+            title: "42",
+            actions: [.copy("42")],
+            score: 100
+        )
+        actionModel.copyLauncherResult("42", for: calcResult)
+        try require(hideCallCount == 1 && WindowRoomHUD.shared.current?.kind == .success,
+                    "copying a calculation must dismiss immediately and show a green HUD toast")
+
+        WindowRoomHUD.shared.dismiss()
+        let urlResult = SearchResult(
+            source: .link,
+            target: TargetRef(kind: "url", identifier: "https://example.com"),
+            title: "Example",
+            actions: [.openURL(URL(string: "https://example.com")!)],
+            score: 100
+        )
+        actionModel.execute(urlResult, action: .openURL(URL(string: "https://example.com")!))
+        try require(hideCallCount == 2 && WindowRoomHUD.shared.current == nil,
+                    "opening a URL must dismiss silently without showing a HUD toast")
+        WindowRoomHUD.shared.dismiss()
 
         // Route Escape through an unshown launcher panel, without activating the test application.
         let existingWindows = Set(NSApp.windows)

@@ -73,6 +73,7 @@ struct QuicklinksLauncherDomain: LauncherDomainHandler {
             switch item.resolve(with: QuicklinkContext(query: query, clipboard: model.clipboardTextProvider())) {
             case .success(let resolution):
                 if ToolService.copyPluginText(resolution.displayTarget) {
+                    model.onHide()
                     model.showToast(resolution.kind == .localPath
                         ? L10n.text("已拷贝路径")
                         : L10n.text("已复制链接"), kind: .success)

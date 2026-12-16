@@ -169,7 +169,6 @@ struct CommandLinkDispatcher {
         case .shortcut:
             guard app.settings.enabledSources.contains(.shortcuts), await ToolService.listLauncherShortcuts().contains(id) else { return nil }
             return Command(L10n.text("快捷指令") + " · " + id) {
-                showLauncher()
                 model.runShortcut(id)
             }
         }

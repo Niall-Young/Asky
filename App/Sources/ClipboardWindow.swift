@@ -130,7 +130,6 @@ final class ClipboardController {
     private(set) var hasLoadedOnce = false
     private static let pageSize = 40
     private let outsideClickDismissal = OutsideClickDismissal()
-    private let toastPanel = SurfacePanel()
     private var toastDismissTask: Task<Void, Never>?
     var actionsMenuFrame: CGRect = .zero
     var actionSelection = 0
@@ -181,7 +180,6 @@ final class ClipboardController {
     func updateLayout() {
         isActionsMenuPresented = false
         resizePanel()
-        updateToast()
     }
 
     private func resizePanel() {
@@ -337,10 +335,13 @@ final class ClipboardController {
         didSet {
             toastDismissTask?.cancel()
             toastDismissTask = nil
-            if status != oldValue { updateToast() }
-            guard status != nil else { return }
+            guard let status else { return }
+            let duration = status.kind == .error || status.kind == .warning
+                ? WindowRoomHUD.alertDuration
+                : WindowRoomHUD.defaultDuration
+            WindowRoomHUD.shared.show(status.message, kind: status.kind, duration: duration)
             toastDismissTask = Task { @MainActor [weak self] in
-                try? await Task.sleep(for: .seconds(2))
+                try? await Task.sleep(for: duration)
                 guard !Task.isCancelled else { return }
                 self?.status = nil
             }
@@ -364,7 +365,6 @@ final class ClipboardController {
             window.isReleasedWhenClosed = false
             window.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
         }
-        toastPanel.ignoresMouseEvents = true
         panel.level = .normal
         panel.title = NSLocalizedString("剪贴板历史", comment: "")
         panel.dismiss = { [weak self] in
@@ -447,7 +447,6 @@ final class ClipboardController {
         hasLoadedOnce = false
         searchRevision = nil
         status = nil
-        toastPanel.remove()
         refresh()
         startRefreshTimer()
     }
@@ -458,7 +457,6 @@ final class ClipboardController {
         self.openedDirectly = openedDirectly
         typeMenu.close()
         isActionsMenuPresented = false
-        toastPanel.remove()
         if let overrideScope {
             enterScope(overrideScope, initialQuery: overrideQuery ?? "")
         } else if let overrideQuery {
@@ -477,7 +475,6 @@ final class ClipboardController {
         typeMenu.close()
         isActionsMenuPresented = false
         status = nil
-        toastPanel.remove()
         refreshTimer?.invalidate()
         refreshTimer = nil
     }
@@ -489,7 +486,6 @@ final class ClipboardController {
         openedDirectly = true
         isActionsMenuPresented = false
         status = nil
-        toastPanel.remove()
         refreshTimer?.invalidate()
         refreshTimer = nil
         searchTask?.cancel()
@@ -582,7 +578,6 @@ final class ClipboardController {
         ContentPreviewWindow.quick.dismiss(from: panel)
         outsideClickDismissal.hide()
         status = nil
-        toastPanel.remove()
         refreshTimer?.invalidate()
         refreshTimer = nil
         searchTask?.cancel()
@@ -609,24 +604,6 @@ final class ClipboardController {
             guard let self else { return }
             if self.keepsOpenForTesting { self.isActionsMenuPresented = false } else { self.hide() }
         })
-    }
-
-    /// The status toast is its own glass surface centered 12 pt above the shell.
-    private func updateToast() {
-        if let hostCallbacks, hostCallbacks.isVisible() && hostCallbacks.isClipboardActive() {
-            // Hosted LauncherView drives its own child toast panel while visible.
-            toastPanel.remove()
-            return
-        }
-        guard let status else { toastPanel.remove(); return }
-        let size = toastPanel.setToast(status, maxWidth: max(120, shellFrame.width - 48))
-        toastPanel.setFrameOrigin(NSPoint(x: shellFrame.midX - size.width / 2, y: shellFrame.maxY + 12))
-        if !isHostedInLauncher && panel.isVisible {
-            if toastPanel.parent == nil { panel.addChildWindow(toastPanel, ordered: .above) }
-        } else {
-            if let parent = toastPanel.parent { parent.removeChildWindow(toastPanel) }
-            toastPanel.orderFrontRegardless()
-        }
     }
 
     func toggleActionsMenu() {
@@ -932,10 +909,13 @@ final class ClipboardController {
 
     func copy(_ item: ClipboardItem) {
         let copied = ClipboardAccess.copy(item)
-        if !copied { refresh() }
-        status = copied
-            ? StatusToast(message: NSLocalizedString("已复制", comment: ""), kind: .success)
-            : StatusToast(message: NSLocalizedString("无法复制：原始内容已不可用", comment: ""), kind: .error)
+        if copied {
+            hide()
+            status = StatusToast(message: NSLocalizedString("已复制", comment: ""), kind: .success)
+        } else {
+            refresh()
+            status = StatusToast(message: NSLocalizedString("无法复制：原始内容已不可用", comment: ""), kind: .error)
+        }
     }
 
     /// AppKit drag with eagerly written pasteboard data; SwiftUI `.onDrag` promises are ignored by Chromium/Electron targets.

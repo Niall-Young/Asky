@@ -1017,7 +1017,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 let report = try await ToolService.restoreWindowRoom(room, options: options)
                 guard !Task.isCancelled else { return }
                 let message = WindowRoomHUD.summaryMessage(for: report)
-                WindowRoomHUD.shared.show(message, kind: report.hasWarnings ? .warning : .success)
+                WindowRoomHUD.shared.show(
+                    message,
+                    kind: report.hasWarnings ? .warning : .success,
+                    duration: WindowRoomHUD.summaryDuration
+                )
             } catch WindowSearchError.accessibility {
                 await self.presentWindowAccessibilityAlertIfNeeded()
             } catch is CancellationError {
@@ -1237,12 +1241,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                     try? await Task.sleep(for: .milliseconds(250))
                 }
                 ToolService.pickScreenColor { copied in
-                    guard copied == false else { return }
-                    Task { @MainActor in
-                        let alert = AppDialog.make()
-                        alert.messageText = L10n.text("无法复制所选颜色，请重试。")
-                        alert.addButton(withTitle: L10n.text("好"))
-                        _ = await AppDialog.present(alert)
+                    switch copied {
+                    case true:
+                        WindowRoomHUD.shared.show(L10n.text("已复制"), kind: .success)
+                    case false:
+                        WindowRoomHUD.shared.show(L10n.text("无法复制所选颜色，请重试。"), kind: .error)
+                    case nil:
+                        break
                     }
                 }
             }

@@ -20,8 +20,12 @@ struct PluginsLauncherDomain: LauncherDomainHandler {
                 guard let model, await model.app.tools.plugins.launcherCommands().contains(scope), model.pluginScope == scope else { return }
                 switch action {
                 case .copy(let text):
-                    if ToolService.copyPluginText(text) { model.onHide() }
-                    else { model.status = L10n.text("复制失败", table: .plugins) }
+                    if ToolService.copyPluginText(text) {
+                        model.onHide()
+                        model.showToast(L10n.text("已复制"), kind: .success)
+                    } else {
+                        model.showToast(L10n.text("复制失败", table: .plugins), kind: .error)
+                    }
                 case .openURL(let url):
                     if ToolService.openLauncherURL(url) { model.onHide() }
                     else { model.status = L10n.text("无法打开链接", table: .plugins) }

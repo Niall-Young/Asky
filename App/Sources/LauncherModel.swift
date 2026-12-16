@@ -930,10 +930,12 @@ final class LauncherModel {
         switch action {
         case .open:
             if r.source == .clipboard {
-                if let item = app.clipboardStore.item(id: r.target.identifier) {
-                    _ = ClipboardAccess.copy(item)
+                if let item = app.clipboardStore.item(id: r.target.identifier), ClipboardAccess.copy(item) {
+                    onHide()
+                    showToast(NSLocalizedString("已复制", comment: ""), kind: .success)
+                } else {
+                    showToast(NSLocalizedString("无法复制：原始内容已不可用", comment: ""), kind: .error)
                 }
-                onHide()
                 return
             }
             let url = URL(filePath: r.target.identifier)

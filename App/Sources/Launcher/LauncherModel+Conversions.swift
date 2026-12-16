@@ -131,6 +131,7 @@ extension LauncherModel {
                 retention: app.settings.calculatorHistoryRetention)
         }
         onHide()
+        showToast(L10n.text("已复制"), kind: .success)
     }
 
     func searchCalculatorHistory() {

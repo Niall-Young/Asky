@@ -42,6 +42,7 @@ extension LauncherModel {
 
     func copyCommandLink(_ url: URL) {
         let copied = ToolService.copyPluginText(url.absoluteString)
+        if copied { onHide() }
         showToast(copied ? L10n.text("已复制链接") : L10n.text("复制失败", table: .plugins),
                   kind: copied ? .success : .error)
     }

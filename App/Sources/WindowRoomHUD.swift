@@ -2,13 +2,21 @@ import AppKit
 import SwiftUI
 import ToolService
 
-/// Formats concise user-visible Room restore summaries and presents a non-activating floating HUD toast.
+/// Presents a non-activating floating HUD toast at the bottom center of the active screen,
+/// completely decoupled from launcher and clipboard window lifecycles.
 @MainActor
 final class WindowRoomHUD {
     static let shared = WindowRoomHUD()
+    static let defaultDuration: Duration = .seconds(2.4)
+    static let alertDuration: Duration = .seconds(3.6)
+    static let summaryDuration: Duration = .seconds(3.2)
 
     private let panel = SurfacePanel()
     private var dismissTask: Task<Void, Never>?
+    private(set) var current: StatusToast?
+
+    var toastWindow: NSPanel { panel }
+    var isVisible: Bool { panel.isVisible }
 
     private init() {
         panel.ignoresMouseEvents = true
@@ -51,17 +59,25 @@ final class WindowRoomHUD {
         return String(format: NSLocalizedString("已恢复「%@」：%@", comment: ""), report.roomName, detail)
     }
 
-    func show(_ message: String, kind: StatusToastKind = .success, duration: Duration = .seconds(3.2)) {
+    func show(
+        _ message: String,
+        kind: StatusToastKind = .success,
+        duration: Duration? = nil,
+        maxWidth: CGFloat = 460,
+        lineLimit: Int? = 2
+    ) {
         dismissTask?.cancel()
         dismissTask = nil
 
         let trimmed = message.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else {
-            panel.remove()
+            dismiss()
             return
         }
 
-        let size = panel.setToast(StatusToast(message: trimmed, kind: kind), maxWidth: 460, lineLimit: 2)
+        let toast = StatusToast(message: trimmed, kind: kind)
+        current = toast
+        let size = panel.setToast(toast, maxWidth: maxWidth, lineLimit: lineLimit)
 
         let screen = NSScreen.screens.first(where: { $0.frame.contains(NSEvent.mouseLocation) })
             ?? NSScreen.main
@@ -69,18 +85,29 @@ final class WindowRoomHUD {
         if let screen {
             let visible = screen.visibleFrame
             let origin = NSPoint(
-                x: visible.midX - size.width / 2,
-                y: visible.minY + 48
+                x: (visible.midX - size.width / 2).rounded(),
+                y: (visible.minY + 48).rounded()
             )
             panel.setFrameOrigin(origin)
         }
-        panel.orderFrontRegardless()
+        if NSApp?.activationPolicy() != .prohibited {
+            panel.orderFrontRegardless()
+        }
 
+        let resolvedDuration = duration ?? (kind == .error || kind == .warning ? Self.alertDuration : Self.defaultDuration)
         dismissTask = Task { @MainActor [weak self] in
-            try? await Task.sleep(for: duration)
+            try? await Task.sleep(for: resolvedDuration)
             guard !Task.isCancelled else { return }
             self?.panel.remove()
+            self?.current = nil
             self?.dismissTask = nil
         }
+    }
+
+    func dismiss() {
+        dismissTask?.cancel()
+        dismissTask = nil
+        current = nil
+        panel.remove()
     }
 }

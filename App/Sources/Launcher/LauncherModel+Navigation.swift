@@ -330,12 +330,13 @@ extension LauncherModel {
                 // Let the launcher finish disappearing before sampling the screen.
                 try? await Task.sleep(for: .milliseconds(250))
                 ToolService.pickScreenColor { copied in
-                    guard copied == false else { return }
-                    Task { @MainActor in
-                        let alert = AppDialog.make()
-                        alert.messageText = L10n.text("无法复制所选颜色，请重试。")
-                        alert.addButton(withTitle: L10n.text("好"))
-                        _ = await AppDialog.present(alert)
+                    switch copied {
+                    case true:
+                        WindowRoomHUD.shared.show(L10n.text("已复制"), kind: .success)
+                    case false:
+                        WindowRoomHUD.shared.show(L10n.text("无法复制所选颜色，请重试。"), kind: .error)
+                    case nil:
+                        break
                     }
                 }
             }
@@ -587,18 +588,19 @@ extension LauncherModel {
     }
 
     func runShortcut(_ name: String) {
-        status = L10n.format("正在运行快捷指令：%@…", name)
-        Task {
+        onHide()
+        Task { @MainActor in
             for await state in ToolService.runLauncherShortcut(name: name) {
                 switch state {
                 case .started:
-                    status = L10n.format("正在运行快捷指令：%@…", name)
+                    break
                 case .completed(let output):
-                    status = output.isEmpty
+                    let message = output.isEmpty
                         ? L10n.format("快捷指令 %@ 已完成", name)
                         : L10n.format("快捷指令 %@：%@", name, output)
+                    WindowRoomHUD.shared.show(message, kind: .success)
                 case .failed(let message):
-                    status = L10n.format("快捷指令 %@ 失败：%@", name, message)
+                    WindowRoomHUD.shared.show(L10n.format("快捷指令 %@ 失败：%@", name, message), kind: .error)
                 }
             }
         }

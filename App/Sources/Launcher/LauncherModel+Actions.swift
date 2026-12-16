@@ -324,6 +324,7 @@ extension LauncherModel {
         guard currencyConversion == nil, timeZoneConversion == nil, unitConversion == nil, results.indices.contains(selection),
               results[selection].actions.contains(.revealInFinder) else { return false }
         guard ToolService.copyPluginText(results[selection].target.identifier) else { return false }
+        onHide()
         showToast(L10n.text("已拷贝路径"), kind: .success)
         return true
     }
@@ -335,6 +336,7 @@ extension LauncherModel {
               result.actions.contains(.revealInFinder) else { return false }
         closeActionsMenu()
         if ClipboardAccess.copyFile(at: URL(fileURLWithPath: result.target.identifier)) {
+            onHide()
             showToast(L10n.text("已拷贝"), kind: .success)
         } else {
             showToast(L10n.text("无法拷贝文件"), kind: .error)
@@ -348,7 +350,10 @@ extension LauncherModel {
               result.actions.contains(.revealInFinder) else { return false }
         closeActionsMenu()
         if ClipboardAccess.copyFileName(at: URL(fileURLWithPath: result.target.identifier)) {
+            onHide()
             showToast(L10n.text("已复制文件名"), kind: .success)
+        } else {
+            showToast(L10n.text("复制失败", table: .plugins), kind: .error)
         }
         return true
     }
@@ -357,13 +362,14 @@ extension LauncherModel {
     func showSelectedFileInfo() -> Bool {
         guard let result = selectedActionResult, [.file, .app].contains(result.source),
               result.actions.contains(.revealInFinder) else { return false }
+        let url = URL(fileURLWithPath: result.target.identifier)
         closeActionsMenu()
-        Task { @MainActor [weak self] in
+        onHide()
+        Task { @MainActor in
             do {
-                try await ToolService.showLauncherFileInfo(at: URL(fileURLWithPath: result.target.identifier))
-                self?.onHide()
+                try await ToolService.showLauncherFileInfo(at: url)
             } catch {
-                self?.status = error.localizedDescription
+                WindowRoomHUD.shared.show(error.localizedDescription, kind: .error)
             }
         }
         return true
@@ -379,9 +385,14 @@ extension LauncherModel {
 
     func showToast(_ message: String, kind: StatusToastKind) {
         toastTask?.cancel()
-        toast = StatusToast(message: message, kind: kind)
+        let item = StatusToast(message: message, kind: kind)
+        toast = item
+        let duration = kind == .error || kind == .warning
+            ? WindowRoomHUD.alertDuration
+            : WindowRoomHUD.defaultDuration
+        WindowRoomHUD.shared.show(message, kind: kind, duration: duration)
         toastTask = Task { @MainActor [weak self] in
-            try? await Task.sleep(for: .seconds(1.5))
+            try? await Task.sleep(for: duration)
             guard !Task.isCancelled else { return }
             self?.toast = nil
         }

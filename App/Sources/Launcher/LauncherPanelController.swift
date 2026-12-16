@@ -118,7 +118,6 @@ final class LauncherPanel: NSPanel {
 @MainActor
 final class LauncherController {
     private let panel = LauncherPanel()
-    private let toastPanel = SurfacePanel()
     private let resultReveal = SurfaceSpring()
     private let outsideClickDismissal = OutsideClickDismissal()
     #if DEBUG
@@ -269,7 +268,6 @@ final class LauncherController {
             self.shellHeight = CGFloat(height)
             self.layoutSurfaces()
         }
-        toastPanel.ignoresMouseEvents = true
     }
 
     var onOpenSettings: () -> Void {
@@ -781,17 +779,8 @@ final class LauncherController {
     }
 
     private func update(_ next: LauncherChrome) {
-        let previous = chrome
         chrome = next
-        if next.toast != previous.toast { setToast(next.toast) }
         layoutSurfaces()
-    }
-
-    private func setToast(_ toast: StatusToast?) {
-        guard let toast else { toastPanel.remove(); return }
-        toastPanel.setToast(toast, maxWidth: LauncherLayout.toolbarWidth - 48)
-        layoutSurfaces()
-        panel.addChildWindow(toastPanel, ordered: .above)
     }
 
     /// Places every surface from the toolbar origin. Child windows follow the
@@ -810,10 +799,6 @@ final class LauncherController {
             panel.contentView?.superview?.layoutSubtreeIfNeeded()
             hosting?.layoutSubtreeIfNeeded()
             CATransaction.commit()
-        }
-        if toastPanel.isVisible {
-            let size = toastPanel.frame.size
-            toastPanel.setFrameOrigin(NSPoint(x: frame.midX - size.width / 2, y: frame.maxY + 12))
         }
     }
 
@@ -860,7 +845,6 @@ final class LauncherController {
         resultReveal.stop()
         resizeTask?.cancel()
         resizeTask = nil
-        for surface in [toastPanel] { surface.remove() }
         panel.orderOut(nil)
         // Commit orderOut to the window server before off-screen SwiftUI teardown
         // and frame reset so dismissing mid-expansion never freezes a partial frame.

@@ -190,6 +190,7 @@ extension LauncherModel {
         let currentState = fromLink ? nil : systemActionStates[action.id]
         let frontPID = behindLauncherExternalPID
         let localizedTitle = L10n.text(action.titleKey, table: .systemActions)
+        let app = self.app
         Task { @MainActor [weak self] in
             if action.needsConfirmation {
                 let alert = AppDialog.make()
@@ -202,15 +203,17 @@ extension LauncherModel {
                 alert.addButton(withTitle: L10n.text("取消")).keyEquivalent = "\u{1b}"
                 guard await AppDialog.present(alert) == .alertFirstButtonReturn else { return }
             }
-            if action.hidesLauncherBeforeExecution {
+            if !fromLink {
                 self?.onHide()
+            }
+            if action.hidesLauncherBeforeExecution {
                 try? await Task.sleep(for: .milliseconds(80))
             }
             if action.id == .bluetoothHeadphones {
                 guard await BluetoothActionAuthorization.ensureAccess() else { return }
             }
             do {
-                guard let app = self?.app, app.systemPlugins.active(.systemActions),
+                guard app.systemPlugins.active(.systemActions),
                       app.systemPlugins.actions?.actions[action.id.rawValue] != nil,
                       app.preferences.isSystemActionEnabled(action.id) else { return }
                 let execution = try await ToolService.executeSystemAction(
@@ -219,30 +222,34 @@ extension LauncherModel {
                     frontApplicationPID: frontPID,
                     localizedTitle: localizedTitle
                 )
-                if !action.hidesLauncherBeforeExecution, let self {
-                    self.systemActionStates[action.id] = execution.state
-                    self.refreshSystemActionResultSubtitles()
-                    self.publish()
-                    if !fromLink { self.showToast(execution.feedbackMessage, kind: .success) }
-                    else { WindowRoomHUD.shared.show(execution.feedbackMessage, kind: .success) }
+                self?.systemActionStates[action.id] = execution.state
+                if !Self.suppressesCompletionHUD(for: action.id, state: execution.state) {
+                    WindowRoomHUD.shared.show(execution.feedbackMessage, kind: .success)
                 }
             } catch {
-                if let sysError = error as? SystemActionError, sysError.code == .unavailable, let self {
-                    self.systemActionStates[action.id] = SystemActionState(enabled: false, available: false, known: true)
-                    self.refreshSystemActionResultSubtitles()
-                    self.publish()
+                if let sysError = error as? SystemActionError, sysError.code == .unavailable {
+                    self?.systemActionStates[action.id] = SystemActionState(enabled: false, available: false, known: true)
                 }
-                if action.hidesLauncherBeforeExecution {
-                    let alert = AppDialog.make()
-                    alert.messageText = localizedTitle
-                    alert.informativeText = error.localizedDescription
-                    alert.addButton(withTitle: L10n.text("好"))
-                    _ = await AppDialog.present(alert)
-                } else {
-                    if !fromLink { self?.showToast(error.localizedDescription, kind: .error) }
-                    else { WindowRoomHUD.shared.show(error.localizedDescription, kind: .error) }
+                if !Self.isUserCanceledSystemAction(error) {
+                    WindowRoomHUD.shared.show(error.localizedDescription, kind: .error)
                 }
             }
         }
+    }
+
+    private static func suppressesCompletionHUD(for id: SystemActionID, state: SystemActionState) -> Bool {
+        switch id {
+        case .lockScreen, .displaySleep, .screenSaver:
+            return true
+        case .cleanScreen:
+            return state.enabled
+        default:
+            return false
+        }
+    }
+
+    private static func isUserCanceledSystemAction(_ error: Error) -> Bool {
+        if error is CancellationError { return true }
+        return error.localizedDescription.contains("(-128)")
     }
 }

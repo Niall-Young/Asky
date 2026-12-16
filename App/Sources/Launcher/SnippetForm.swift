@@ -96,7 +96,7 @@ final class SnippetForm {
         model.app.upsertSnippet(snippet)
         model.closeSnippetForm()
         let message = L10n.text(original == nil ? "已创建文本片段" : "已保存文本片段", table: .snippets)
-        if direct { model.app.settingsToast.showSuccess(message) }
+        if direct { WindowRoomHUD.shared.show(message, kind: .success) }
         else {
             model.refreshSnippets(select: snippet.id)
             model.showToast(message, kind: .success)
