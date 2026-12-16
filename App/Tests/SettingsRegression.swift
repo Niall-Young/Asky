@@ -2880,12 +2880,23 @@ enum SettingsRegression {
         precondition(root.layer?.cornerRadius == 0, "Only the system window should round Settings corners")
         precondition(detail.isOpaque && detail.layer?.isOpaque == true && detail.layer?.backgroundColor?.alpha == 1,
                      "Animating Settings controls need an opaque detail backing")
+        precondition(split.splitView.dividerColor.alphaComponent == 1,
+                     "Settings split divider must be opaque so the clear window never leaks desktop pixels or shadow")
+        if let bitmap = root.bitmapImageRepForCachingDisplay(in: root.bounds) {
+            root.cacheDisplay(in: root.bounds, to: bitmap)
+            let scale = max(1, bitmap.pixelsWide / max(1, Int(root.bounds.width)))
+            let dividerX = Int(SettingsMetrics.sidebarWidth) * scale
+            let midY = bitmap.pixelsHigh / 2
+            let dividerPixel = bitmap.colorAt(x: dividerX, y: midY)
+            precondition(dividerPixel?.alphaComponent == 1,
+                         "Rendered Settings divider pixel must stay opaque (got \(String(describing: dividerPixel)))")
+        }
         let workspace = NSWorkspace.shared
         guard !workspace.accessibilityDisplayShouldReduceTransparency,
               !workspace.accessibilityDisplayShouldIncreaseContrast else { return }
         func descendants(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(descendants) }
         let effects = descendants(root).compactMap { $0 as? NSVisualEffectView }
-        guard let sidebar = effects.first(where: { $0.material == .sidebar && $0.blendingMode == .behindWindow }) else {
+        guard let sidebar = effects.first(where: { $0.material == .popover && $0.blendingMode == .behindWindow }) else {
             preconditionFailure("Missing Settings sidebar backdrop")
         }
         let frame = sidebar.convert(sidebar.bounds, to: root)

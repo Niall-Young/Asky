@@ -914,6 +914,13 @@ def check_window_and_dialog_invariants(root: Path) -> list[str]:
                 'App/Sources/Settings/Chrome/SettingsWindow.swift: [E18] Keep an opaque detail backing '
                 'to prevent partial dirty-rect brightening artifacts'
             )
+        split_views = _find_type_body(src, re.compile(r'\bclass\s+SettingsSplitView\s*:\s*NSSplitView\s*\{'))
+        if (not any('override var dividerColor' in body for _, body, _ in split_views)
+                or 'SettingsSplitView()' not in src):
+            errors.append(
+                'App/Sources/Settings/Chrome/SettingsWindow.swift: [E18] SettingsSplitView must override dividerColor '
+                'with an opaque color so the 1pt split seam never leaks desktop pixels or window shadow'
+            )
 
     surface_window = app_sources / 'SurfaceWindow.swift'
     if surface_window.exists():

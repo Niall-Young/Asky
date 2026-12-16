@@ -249,6 +249,21 @@ private final class SettingsToastHostingView<Content: View>: NSHostingView<Conte
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
 }
 
+/// Paints an opaque 1pt hairline divider so the clear Settings window never exposes a translucent gap between panes.
+private final class SettingsSplitView: NSSplitView {
+    override var dividerColor: NSColor {
+        SolidWindowPalette.settingsSplitDividerDynamicNSColor
+    }
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        needsDisplay = true
+        for subview in subviews {
+            subview.needsDisplay = true
+        }
+    }
+}
+
 @MainActor
 private final class SettingsSplitViewController: NSSplitViewController {
     private let app: AppModel
@@ -258,6 +273,10 @@ private final class SettingsSplitViewController: NSSplitViewController {
     init(app: AppModel) {
         self.app = app
         super.init(nibName: nil, bundle: nil)
+        let customSplitView = SettingsSplitView()
+        customSplitView.isVertical = true
+        customSplitView.dividerStyle = .thin
+        splitView = customSplitView
     }
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 

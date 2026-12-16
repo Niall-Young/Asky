@@ -631,14 +631,43 @@ enum SolidWindowPalette {
         return NSColor(srgbRed: value, green: value, blue: value, alpha: 1)
     }
 
+    /// Opaque divider hairline for the clear Settings window so desktop pixels and window shadow never bleed through the 1pt split seam.
+    static func settingsSplitDividerNSColor(isDark: Bool, increasedContrast: Bool) -> NSColor {
+        let byte: Int = if increasedContrast {
+            isDark ? 0x4E : 0xBC
+        } else {
+            isDark ? 0x2C : 0xEB
+        }
+        let value = CGFloat(byte) / 255
+        return NSColor(srgbRed: value, green: value, blue: value, alpha: 1)
+    }
+
+    static var settingsSplitDividerDynamicNSColor: NSColor {
+        NSColor(name: nil) { appearance in
+            let isDark = appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+            let increasedContrast = NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast
+            return settingsSplitDividerNSColor(isDark: isDark, increasedContrast: increasedContrast)
+        }
+    }
+
     /// Solid sidebar fallback for reduced transparency and increased contrast.
     static func sidebarBackground(_ scheme: ColorScheme) -> Color {
         scheme == .dark ? gray(0x1C) : gray(0xFF)
     }
 
-    /// Keep the selection distinct as the sidebar material changes brightness.
+    /// Luminous wash over the behind-window sidebar blur so light mode stays airy off-white instead of heavy gray.
+    static func sidebarFrostedWash(_ scheme: ColorScheme) -> Color {
+        scheme == .dark ? gray(0x1C).opacity(0.64) : Color.white.opacity(0.64)
+    }
+
+    /// Keep the selection distinct yet gentle on the light frosted sidebar surface.
     static func sidebarSelected(_ scheme: ColorScheme) -> Color {
-        scheme == .dark ? Color.white.opacity(0.12) : Color.black.opacity(0.08)
+        scheme == .dark ? Color.white.opacity(0.11) : Color.black.opacity(0.06)
+    }
+
+    /// Subtle row hover fill subordinate to `sidebarSelected`.
+    static func sidebarHover(_ scheme: ColorScheme) -> Color {
+        scheme == .dark ? Color.white.opacity(0.06) : Color.black.opacity(0.035)
     }
 
     /// Secondary grouped section cards (cells) in Settings: whisper-light neutral gray on white in light mode, elevated neutral gray in dark mode.

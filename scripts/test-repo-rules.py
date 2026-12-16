@@ -474,10 +474,14 @@ class RepoRulesTests(unittest.TestCase):
                 'window.isOpaque = false\nwindow.backgroundColor = .clear\n'
                 'class SettingsDetailBackgroundView: NSView {\n'
                 '    layer?.isOpaque = true\n    layer?.backgroundColor = color\n}\n'
+                'class SettingsSplitView: NSSplitView {\n'
+                '    override var dividerColor: NSColor { color }\n}\n'
+                'let s = SettingsSplitView()\n'
             )
             sw.write_text(valid, encoding='utf-8')
             self.assertEqual(rules.check_window_and_dialog_invariants(root), [])
             for broken in (valid.replace('.clear', '.white'), valid.replace('isOpaque = true', 'isOpaque = false'),
+                           valid.replace('override var dividerColor', 'var otherColor'),
                            valid + 'view.layer?.cornerRadius = LauncherLayout.shellCornerRadius'):
                 sw.write_text(broken, encoding='utf-8')
                 self.assertEqual(len(rules.check_window_and_dialog_invariants(root)), 1)

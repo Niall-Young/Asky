@@ -107,8 +107,11 @@ struct SettingsSidebar: View {
             if reduceTransparency || contrast == .increased {
                 SolidWindowPalette.sidebarBackground(scheme)
             } else {
-                LegacyBackdropBlur(scheme: scheme, material: .sidebar)
-                    .allowsHitTesting(false)
+                ZStack {
+                    LegacyBackdropBlur(scheme: scheme, material: .popover)
+                    SolidWindowPalette.sidebarFrostedWash(scheme)
+                }
+                .allowsHitTesting(false)
             }
         }
         .task(id: isSearching) {
@@ -163,7 +166,7 @@ struct SettingsSidebar: View {
                     .background(
                         isSelected
                             ? SolidWindowPalette.sidebarSelected(scheme)
-                            : (isHovered ? ThemeColor.kInteractionHover.color(for: scheme) : Color.clear),
+                            : (isHovered ? SolidWindowPalette.sidebarHover(scheme) : Color.clear),
                         in: RoundedRectangle(cornerRadius: 8, style: .continuous)
                     )
                     .contentShape(Rectangle())
@@ -254,7 +257,7 @@ struct SettingsSidebar: View {
                         .padding(.horizontal, 10)
                         .padding(.vertical, 6)
                         .background(
-                            isHovered ? ThemeColor.kInteractionHover.color(for: scheme) : Color.clear,
+                            isHovered ? SolidWindowPalette.sidebarHover(scheme) : Color.clear,
                             in: RoundedRectangle(cornerRadius: 8, style: .continuous)
                         )
                         .contentShape(Rectangle())
