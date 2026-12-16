@@ -1481,16 +1481,25 @@ enum ClipboardRegression {
     }
 
     private static func verifyToastSurfaces() async throws {
+        for language in ["zh-Hans", "zh-Hant"] {
+            let locale = Locale(identifier: language)
+            precondition(ClipboardStatusToast.displayMessage("第一句。第二句。\n", locale: locale) == "第一句。第二句")
+            precondition(ClipboardStatusToast.displayMessage("正在加载…", locale: locale) == "正在加载…")
+        }
+        precondition(ClipboardStatusToast.displayMessage("エラー。", locale: Locale(identifier: "ja")) == "エラー。")
+
         let panel = SurfacePanel()
         let samples: [(StatusToastKind, String, String?)] = [
             (.neutral, "未安装", "info.circle.fill"),
             (.success, "Copied", "checkmark.circle.fill"),
             (.warning, "该项已存在", "exclamationmark.circle.fill"),
             (.error, "无法复制：原始内容已不可用", "xmark.circle.fill"),
+            (.error, "无法打开链接，\n请检查默认浏览器或邮件应用", "xmark.circle.fill"),
             (.loading, "安装插件", nil)
         ]
         for (name, appearance) in [("light", NSAppearance.Name.aqua), ("dark", .darkAqua)] {
             panel.appearance = NSAppearance(named: appearance)
+            var singleLineIconY: CGFloat?
             for (kind, message, symbol) in samples {
                 precondition(kind.symbol == symbol)
                 let size = panel.setToast(StatusToast(message: message, kind: kind), maxWidth: 672)
@@ -1499,7 +1508,8 @@ enum ClipboardRegression {
                 host.layoutSubtreeIfNeeded()
                 precondition(!panel.isVisible && !panel.canBecomeKey)
                 precondition(panel.frame.size == size, "hosting must preserve the measured surface size")
-                precondition(size.height <= 40, "short feedback must fit on one line")
+                let multiline = message.contains("\n")
+                precondition(multiline ? size.height > 40 : size.height <= 40)
                 if #available(macOS 26, *), WindowSurface.usesNativeGlass {
                     precondition(host is GlassSurfaceView, "standalone toast must use panel glass")
                 } else {
@@ -1509,9 +1519,28 @@ enum ClipboardRegression {
                 host.cacheDisplay(in: host.bounds, to: bitmap)
                 precondition(bitmap.colorAt(x: 0, y: 0)!.alphaComponent < 0.1,
                              "toast corner must remain transparent rather than overflow as a rectangle")
+                if kind == .error {
+                    // Measure the filled red circle independently of the faint glow behind it.
+                    let scale = CGFloat(bitmap.pixelsWide) / size.width
+                    let x = bitmap.pixelsWide - Int(24 * scale)
+                    let redRows = (0..<bitmap.pixelsHigh).filter { y in
+                        guard let c = bitmap.colorAt(x: x, y: y)?.usingColorSpace(.sRGB) else { return false }
+                        return c.alphaComponent > 0.8 && c.redComponent - c.greenComponent > 0.25
+                    }
+                    guard let top = redRows.first, let bottom = redRows.last else {
+                        preconditionFailure("missing red error icon")
+                    }
+                    let center = CGFloat(top + bottom) / (2 * scale)
+                    if multiline {
+                        precondition(abs(center - singleLineIconY!) <= 1, "icon must stay centered on the first line")
+                    } else {
+                        singleLineIconY = center
+                    }
+                }
+                let variant = multiline ? "multiline" : String(describing: kind)
                 try bitmap.representation(using: .png, properties: [:])!.write(
-                    to: URL(filePath: "build/clipboard-toast-\(name)-\(kind).png"))
-                print("PASS: toast \(name) \(kind) \(size)")
+                    to: URL(filePath: "build/clipboard-toast-\(name)-\(variant).png"))
+                print("PASS: toast \(name) \(variant) \(size)")
                 panel.remove()
             }
         }

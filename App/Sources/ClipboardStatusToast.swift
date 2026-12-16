@@ -125,6 +125,15 @@ struct ClipboardStatusToast: View {
     var lineLimit: Int? = nil
     var inPanel = false
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.locale) private var locale
+
+    // Dynamic errors and untranslated fallback keys can bypass E2's resource check.
+    static func displayMessage(_ message: String, locale: Locale) -> String {
+        guard locale.language.languageCode?.identifier == "zh" else { return message }
+        var text = message.trimmingCharacters(in: .whitespacesAndNewlines)
+        while text.hasSuffix("。") { text.removeLast() }
+        return text
+    }
 
     private var shape: RoundedRectangle {
         RoundedRectangle(cornerRadius: Self.cornerRadius, style: .continuous)
@@ -142,12 +151,16 @@ struct ClipboardStatusToast: View {
         let accent = kind.accent.color(for: scheme)
         let edge = ThemeColor.kIcon.color(for: scheme)
         return HStack(spacing: 9) {
-            Text(message)
+            Text(Self.displayMessage(message, locale: locale))
                 .textStyle(.resultPrimary)
                 .foregroundStyle(ThemeColor.kText)
                 .lineLimit(lineLimit)
                 .multilineTextAlignment(kind == .error ? .leading : .center)
                 .fixedSize(horizontal: false, vertical: true)
+                .alignmentGuide(VerticalAlignment.center) { text in
+                    // Subtract the extra lines without changing single-line alignment.
+                    text[VerticalAlignment.center] - (text[.lastTextBaseline] - text[.firstTextBaseline]) / 2
+                }
             Group {
                 if let symbol = kind.symbol {
                     Image(systemName: symbol)
