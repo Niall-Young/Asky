@@ -1537,7 +1537,9 @@ enum ClipboardRegression {
                 precondition(!panel.isVisible && !panel.canBecomeKey)
                 precondition(panel.frame.size == size, "hosting must preserve the measured surface size")
                 let multiline = message.contains("\n")
-                precondition(multiline ? size.height > 40 : size.height <= 40)
+                precondition(multiline ? size.height > 48 : size.height == 48)
+                precondition(host.layer?.cornerRadius == size.height / 2 && host.layer?.cornerCurve == .circular,
+                             "the toast panel must match the capsule at every height")
                 if #available(macOS 26, *), WindowSurface.usesNativeGlass {
                     precondition(host is GlassSurfaceView, "standalone toast must use panel glass")
                 } else {
@@ -1550,7 +1552,7 @@ enum ClipboardRegression {
                 if kind == .error {
                     // Measure the filled red circle independently of the faint glow behind it.
                     let scale = CGFloat(bitmap.pixelsWide) / size.width
-                    let x = bitmap.pixelsWide - Int(24 * scale)
+                    let x = Int(31 * scale) // 22 pt leading inset + half the 18 pt icon
                     let redRows = (0..<bitmap.pixelsHigh).filter { y in
                         guard let c = bitmap.colorAt(x: x, y: y)?.usingColorSpace(.sRGB) else { return false }
                         return c.alphaComponent > 0.8 && c.redComponent - c.greenComponent > 0.25

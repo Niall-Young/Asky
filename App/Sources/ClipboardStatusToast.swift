@@ -113,13 +113,16 @@ extension SurfacePanel {
     func setToast(_ toast: StatusToast, maxWidth: CGFloat, lineLimit: Int? = nil) -> NSSize {
         let view = ClipboardStatusToast(message: toast.message, kind: toast.kind, lineLimit: lineLimit, inPanel: true)
         let size = Self.fittingSize(of: view, maxWidth: maxWidth)
-        setSurface(view, size: size, cornerRadius: ClipboardStatusToast.cornerRadius)
+        let radius = min(size.width, size.height) / 2
+        setSurface(view, size: size, cornerRadius: radius)
+        if let contentView {
+            WindowSurface.updateCorners(of: contentView, radius: radius, circular: true)
+        }
         return size
     }
 }
 
 struct ClipboardStatusToast: View {
-    static let cornerRadius: CGFloat = 12
     let message: String
     let kind: StatusToastKind
     var lineLimit: Int? = nil
@@ -135,9 +138,7 @@ struct ClipboardStatusToast: View {
         return text
     }
 
-    private var shape: RoundedRectangle {
-        RoundedRectangle(cornerRadius: Self.cornerRadius, style: .continuous)
-    }
+    private let shape = Capsule(style: .circular)
 
     var body: some View {
         if inPanel {
@@ -150,37 +151,37 @@ struct ClipboardStatusToast: View {
     private var content: some View {
         let accent = kind.accent.color(for: scheme)
         let edge = ThemeColor.kIcon.color(for: scheme)
-        return HStack(spacing: 9) {
-            Text(Self.displayMessage(message, locale: locale))
-                .textStyle(.resultPrimary)
-                .foregroundStyle(ThemeColor.kText)
-                .lineLimit(lineLimit)
-                .multilineTextAlignment(kind == .error ? .leading : .center)
-                .fixedSize(horizontal: false, vertical: true)
-                .alignmentGuide(VerticalAlignment.center) { text in
-                    // Subtract the extra lines without changing single-line alignment.
-                    text[VerticalAlignment.center] - (text[.lastTextBaseline] - text[.firstTextBaseline]) / 2
-                }
+        return HStack(spacing: 10) {
             Group {
                 if let symbol = kind.symbol {
                     Image(systemName: symbol)
                         .symbolRenderingMode(.monochrome)
-                        .font(.system(size: 15, weight: .medium))
+                        .font(.system(size: 17, weight: .medium))
                         .foregroundStyle(accent)
                 } else {
                     ProgressView().controlSize(.small)
                 }
             }
-            .frame(width: 16, height: 16)
+            .frame(width: 18, height: 18)
             .background {
                 RadialGradient(colors: [accent.opacity(scheme == .dark ? 0.24 : 0.14), accent.opacity(0)],
-                               center: .center, startRadius: 2, endRadius: 23)
-                    .frame(width: 46, height: 46)
+                               center: .center, startRadius: 2, endRadius: 27)
+                    .frame(width: 54, height: 54)
             }
             .accessibilityHidden(true)
+            Text(Self.displayMessage(message, locale: locale))
+                .textStyle(.resultPrimary)
+                .foregroundStyle(ThemeColor.kText)
+                .lineLimit(lineLimit)
+                .multilineTextAlignment(.leading)
+                .fixedSize(horizontal: false, vertical: true)
+                .alignmentGuide(VerticalAlignment.center) { text in
+                    // Subtract the extra lines without changing single-line alignment.
+                    text[VerticalAlignment.center] - (text[.lastTextBaseline] - text[.firstTextBaseline]) / 2
+                }
         }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 10)
+        .padding(.horizontal, 22)
+        .padding(.vertical, 15)
         .background {
             edge.opacity(scheme == .dark ? 0.065 : 0.02)
             // Keep the glow near the top lip, even for a multiline message.
@@ -189,7 +190,7 @@ struct ClipboardStatusToast: View {
                 .init(color: accent.opacity(scheme == .dark ? 0.11 : 0.07), location: 0.32),
                 .init(color: accent.opacity(0), location: 1)
             ], startPoint: .top, endPoint: .bottom)
-            .frame(maxHeight: 36)
+            .frame(maxHeight: 44)
             .frame(maxHeight: .infinity, alignment: .top)
             shape.strokeBorder(
                 LinearGradient(colors: [accent.opacity(0.36), edge.opacity(0.08), edge.opacity(0.18)],
