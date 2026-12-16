@@ -21,4 +21,5 @@ fi
 
 if [[ "${1:-}" == "--app" ]]; then
   (cd "$ROOT" && xcodegen generate && xcodebuild -project Asky.xcodeproj -scheme Asky -configuration Debug -derivedDataPath build/DerivedData -skipPackageUpdates build)
+  "$ROOT/scripts/open-debug.sh" --verify
 fi

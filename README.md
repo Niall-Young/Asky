@@ -169,10 +169,12 @@ xcodegen generate
 DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer \
 xcodebuild -project Asky.xcodeproj -scheme Asky -configuration Debug \
   -derivedDataPath build/DerivedData build
-open build/DerivedData/Build/Products/Debug/Asky.app
+./scripts/open-debug.sh
 ```
 
-运行仓库检查与单元测试（加 `--app` 同时构建 Debug 应用；若网络拉取依赖失败，可在 `xcodebuild` 后加 `-skipPackageUpdates`）：
+启动脚本会核对项目的 Developer ID 签名。只检查签名可运行 `./scripts/open-debug.sh --verify`。未签名或临时签名的测试构建请使用独立的 DerivedData 目录，避免覆盖日常使用的 Debug 应用。
+
+运行仓库检查与单元测试（加 `--app` 同时构建 Debug 应用并验证签名；若网络拉取依赖失败，可在 `xcodebuild` 后加 `-skipPackageUpdates`）：
 
 ```sh
 ./scripts/check.sh
@@ -343,10 +345,12 @@ xcodegen generate
 DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer \
 xcodebuild -project Asky.xcodeproj -scheme Asky -configuration Debug \
   -derivedDataPath build/DerivedData build
-open build/DerivedData/Build/Products/Debug/Asky.app
+./scripts/open-debug.sh
 ```
 
-Run repository rule checks and unit tests (pass `--app` to also build the Debug app; add `-skipPackageUpdates` to `xcodebuild` if package resolution fails on your network):
+The launch script checks the project's Developer ID signature. Run `./scripts/open-debug.sh --verify` to check without launching. Use a separate DerivedData directory for unsigned or ad-hoc test builds to avoid replacing your regular Debug app.
+
+Run repository rule checks and unit tests (pass `--app` to also build the Debug app and verify its signature; add `-skipPackageUpdates` to `xcodebuild` if package resolution fails on your network):
 
 ```sh
 ./scripts/check.sh

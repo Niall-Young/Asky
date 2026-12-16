@@ -1,4 +1,5 @@
 import AppKit
+import Security
 import os
 import Contracts
 import LocalStore
@@ -842,6 +843,18 @@ final class AppModel {
 
     typealias BackgroundCompletion = @Sendable (String, String, Int) async throws -> String
 
+    // File-based login Keychain ACLs can still prompt despite a noninteractive LAContext.
+    // Check the running process, since a rebuild can replace the bundle on disk.
+    private nonisolated static func canReadBackgroundCredential() -> Bool {
+        let rule = #"identifier "app.kulahere.KulaHere" and anchor apple generic and certificate leaf[subject.OU] = "V8GVW783CK" and certificate leaf[field.1.2.840.113635.100.6.1.13] exists"#
+        var code: SecCode?
+        var requirement: SecRequirement?
+        guard SecCodeCopySelf([], &code) == errSecSuccess, let code,
+              SecRequirementCreateWithString(rule as CFString, [], &requirement) == errSecSuccess,
+              let requirement else { return false }
+        return SecCodeCheckValidity(code, [], requirement) == errSecSuccess
+    }
+
     func backgroundCompletion(for cfg: ModelConfiguration) async -> BackgroundCompletion? {
         if cfg.localProvider != nil {
             guard let config = try? await launchConfiguration(for: cfg) else { return nil }
@@ -850,8 +863,9 @@ final class AppModel {
             }
         }
         let keychain = keychain
-        guard let key = await Task.detached(operation: {
-            try? keychain.read(account: cfg.credentialRef, allowInteraction: false)
+        guard let key = await Task.detached(operation: { () -> String? in
+            guard Self.canReadBackgroundCredential() else { return nil }
+            return try? keychain.read(account: cfg.credentialRef, allowInteraction: false)
         }).value, !key.isEmpty else { return nil }
         let client = ChatCompletionClient(baseURL: cfg.baseURL, model: cfg.modelName, apiKey: key)
         return { system, user, limit in try await client.complete(system: system, user: user, maxTokens: limit) }
