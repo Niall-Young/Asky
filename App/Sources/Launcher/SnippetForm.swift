@@ -124,7 +124,8 @@ struct SnippetFormView: View {
                 Text(title).font(.system(size: 16, weight: .medium)).lineLimit(1)
                 Spacer()
             }.padding(.horizontal, GlassWindowLayout.contentInset).frame(height: LauncherLayout.secondaryHeaderHeight)
-            Rectangle().fill(ThemeColor.kBorder).frame(height: 1)
+            .contentShape(Rectangle())
+            .zIndex(1)
             if form.isPrompt { arguments } else { editor }
             HStack {
                 Button { model.closeSnippetForm() } label: {
@@ -156,18 +157,21 @@ struct SnippetFormView: View {
 
     private var arguments: some View {
         ScrollViewReader { proxy in
-            ScrollView {
+            LauncherScrollView(headerHeight: LauncherLayout.secondaryHeaderHeight) {
                 VStack(alignment: .leading, spacing: 16) {
                     ForEach(Array(form.arguments.enumerated()), id: \.element.name) { index, arg in
                         VStack(alignment: .leading, spacing: 6) {
                             Text(arg.name).font(.system(size: 13, weight: .medium))
+                                .launcherSearchBlur(headerHeight: LauncherLayout.secondaryHeaderHeight)
                             if arg.options.isEmpty {
                                 TextField("", text: Binding(get: { form.values[arg.name] ?? "" }, set: { form.values[arg.name] = $0 }))
                                     .textFieldStyle(.roundedBorder).focused($field, equals: index)
                                     .accessibilityLabel(arg.name)
+                                    .launcherSearchBlur(headerHeight: LauncherLayout.secondaryHeaderHeight)
                             } else {
                                 ForEach(Array(arg.options.enumerated()), id: \.offset) { _, option in
                                     choice(option, for: arg, at: index)
+                                        .launcherSearchBlur(headerHeight: LauncherLayout.secondaryHeaderHeight)
                                 }
                             }
                         }.id(index)

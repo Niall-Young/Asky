@@ -1123,10 +1123,7 @@ struct ClipboardShellContentView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            header
-            Rectangle().fill(ThemeColor.kBorder)
-                .frame(height: LauncherLayout.dividerHeight)
-                .padding(.horizontal, GlassWindowLayout.contentInset)
+            header.zIndex(1)
             if controller.items.isEmpty && controller.commandSuggestions.isEmpty && controller.sourceSuggestions.isEmpty {
                 if controller.isLoading && !controller.hasLoadedOnce {
                     Color.clear.frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -1360,11 +1357,12 @@ private struct ClipboardListView: View {
         let topPadding: CGFloat = showsHeaders ? 0 : LauncherLayout.listTopPadding
         HStack(spacing: 0) {
             ScrollViewReader { proxy in
-                ScrollView(.vertical) {
+                LauncherScrollView(footerHeight: LauncherLayout.actionBarHeight, origin: "clipboard-list-origin") {
                     LazyVStack(spacing: LauncherLayout.rowSpacing) {
                         if controller.isPickingSource {
                             ForEach(controller.sourceSuggestions) { source in
                                 ClipboardSourceRow(source: source, controller: controller)
+                                    .launcherSearchBlur()
                                     .id("src-\(source.id)")
                             }
                         } else {
@@ -1375,6 +1373,7 @@ private struct ClipboardListView: View {
                                 }
                                 ForEach(controller.commandSuggestions) { command in
                                     ClipboardCommandRow(command: command, controller: controller)
+                                        .launcherSearchBlur()
                                         .id("cmd-\(command.id)")
                                 }
                             }
@@ -1384,7 +1383,8 @@ private struct ClipboardListView: View {
                                         .accessibilityIdentifier("clipboard-section-items")
                                 }
                                 ForEach(controller.items) { item in
-                                    ClipboardHistoryRow(item: item, controller: controller).id(item.id)
+                                    ClipboardHistoryRow(item: item, controller: controller)
+                                        .id(item.id)
                                         .onAppear {
                                             if item.id == controller.items.last?.id { controller.loadMore() }
                                         }
@@ -1395,9 +1395,6 @@ private struct ClipboardListView: View {
                     .padding(.horizontal, LauncherLayout.listHorizontalPadding)
                     .padding(.top, topPadding)
                     .padding(.bottom, LauncherLayout.listBottomPadding + LauncherLayout.actionBarHeight)
-                    .overlay(alignment: .top) {
-                        Color.clear.frame(height: 0).id("clipboard-list-origin")
-                    }
                 }
                 .scrollIndicators(.hidden)
                 .onChange(of: controller.selection) { _, selection in
@@ -1423,18 +1420,6 @@ private struct ClipboardListView: View {
                     .padding(.bottom, LauncherLayout.actionBarHeight)
             }
         }
-        // Match search: content continues beneath floating actions and fades away.
-        .mask {
-            GeometryReader { geometry in
-                let fade = LauncherLayout.actionBarHeight / max(1, geometry.size.height)
-                LinearGradient(stops: [
-                    .init(color: .black, location: 0),
-                    .init(color: .black, location: max(0, 1 - fade - 0.06)),
-                    .init(color: .clear, location: max(0, 1 - fade * 0.35)),
-                    .init(color: .clear, location: 1)
-                ], startPoint: .top, endPoint: .bottom)
-            }
-        }
         .overlay(alignment: .bottom) {
             ClipboardActionBar(controller: controller)
         }
@@ -1449,6 +1434,7 @@ private struct ClipboardListView: View {
             .padding(.top, 6)
             .padding(.bottom, 4)
             .frame(height: LauncherLayout.sectionHeaderHeight)
+            .launcherSearchBlur()
             .accessibilityAddTraits(.isHeader)
     }
 }
@@ -1594,6 +1580,7 @@ private struct ClipboardHistoryRow: View {
                         selected ? AnyShapeStyle(ThemeColor.kBackgroundSelected) : AnyShapeStyle(.clear),
                     in: RoundedRectangle(cornerRadius: LauncherLayout.rowCornerRadius))
         .contentShape(RoundedRectangle(cornerRadius: LauncherLayout.rowCornerRadius))
+        .launcherSearchBlur()
         .overlay(ClipboardCardMouseSurface(
             copy: { controller.copy(item) },
             select: { controller.select(item) }, requiresDoubleClick: true,
@@ -1672,7 +1659,7 @@ struct ClipboardListDetail: View {
                     case .loading:
                         Color.clear.frame(maxWidth: .infinity, maxHeight: .infinity)
                     case .unavailable:
-                        ScrollView {
+                        LauncherScrollView(topInset: GlassWindowLayout.contentInset, continuousText: true) {
                             Text(item.text ?? NSLocalizedString("原始图片已不可用", comment: ""))
                                 .textStyle(.resultPrimary).textSelection(.enabled)
                                 .frame(maxWidth: .infinity, alignment: .topLeading)
@@ -1697,7 +1684,7 @@ struct ClipboardListDetail: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .padding(.horizontal, GlassWindowLayout.contentInset)
                 } else {
-                    ScrollView {
+                    LauncherScrollView(topInset: GlassWindowLayout.contentInset, continuousText: true) {
                         Text(item.text ?? item.filePaths.joined(separator: "\n"))
                             .textStyle(.resultPrimary).textSelection(.enabled)
                             .frame(maxWidth: .infinity, alignment: .topLeading)

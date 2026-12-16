@@ -19,32 +19,20 @@ struct SnippetBrowser: View {
                 }
             }
         }
-        .mask {
-            GeometryReader { geometry in
-                let fade = LauncherLayout.actionBarHeight / max(1, geometry.size.height)
-                LinearGradient(stops: [
-                    .init(color: .black, location: 0),
-                    .init(color: .black, location: max(0, 1 - fade - 0.06)),
-                    .init(color: .clear, location: max(0, 1 - fade * 0.35)),
-                    .init(color: .clear, location: 1)
-                ], startPoint: .top, endPoint: .bottom)
-            }
-        }
         .overlay(alignment: .bottom) { LauncherActionBar(model: model) }
     }
 
     private var list: some View {
         ScrollViewReader { proxy in
-            ScrollView {
+            LauncherScrollView(footerHeight: LauncherLayout.actionBarHeight, origin: "snippet-origin") {
                 LazyVStack(spacing: LauncherLayout.rowSpacing) {
                     ForEach(Array(model.snippetRows.enumerated()), id: \.element.id) { index, snippet in
-                        row(snippet, at: index).id(snippet.id)
+                        row(snippet, at: index).launcherSearchBlur().id(snippet.id)
                     }
                 }
                 .padding(.horizontal, LauncherLayout.listHorizontalPadding)
                 .padding(.top, LauncherLayout.listTopPadding)
                 .padding(.bottom, LauncherLayout.listBottomPadding + LauncherLayout.actionBarHeight)
-                .overlay(alignment: .top) { Color.clear.frame(height: 0).id("snippet-origin") }
             }
             .scrollIndicators(.hidden)
             .onChange(of: model.selection, initial: true) { _, index in
@@ -89,7 +77,7 @@ struct SnippetBrowser: View {
 
     private func detail(_ snippet: Snippet) -> some View {
         VStack(spacing: 20) {
-            ScrollView {
+            LauncherScrollView(topInset: GlassWindowLayout.contentInset, continuousText: true) {
                 Text(snippet.content).textStyle(.resultPrimary).textSelection(.enabled)
                     .frame(maxWidth: .infinity, alignment: .topLeading)
                     .padding(.horizontal, GlassWindowLayout.contentInset)

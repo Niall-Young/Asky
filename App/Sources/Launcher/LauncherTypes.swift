@@ -152,7 +152,6 @@ enum LauncherLayout {
     static let folderScopeHeight: CGFloat = 24
     static let searchIconSize: CGFloat = 22
     static let shellCornerRadius: CGFloat = 24
-    static let dividerHeight: CGFloat = 1
     // Compact, single-line results based on the supplied Tinycast reference.
     static let answerCardHeight: CGFloat = 124
     static let rowHeight: CGFloat = 38

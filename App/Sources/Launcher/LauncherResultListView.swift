@@ -78,7 +78,8 @@ struct LauncherResultListView: View {
         default: LauncherLayout.listTopPadding
         }
         ScrollViewReader { proxy in
-            ScrollView {
+            LauncherScrollView(footerHeight: footerHeight, fadeEnd: model.isMenuSearch || model.hasAnswerCard ? 0.8 : 0.35,
+                               origin: "launcher-results-origin") {
                 LazyVStack(spacing: 0) {
                     ForEach(rows) { row in
                         switch row {
@@ -139,36 +140,10 @@ struct LauncherResultListView: View {
                         }
                     }
                 }
-                .padding(.top, LauncherLayout.inputHeight + topPadding)
+                .padding(.top, topPadding)
                 .padding(.horizontal, LauncherLayout.listHorizontalPadding)
-                .overlay(alignment: .top) {
-                    Color.clear.frame(height: 0).id("launcher-results-origin")
-                }
             }
             .scrollIndicators(.hidden)
-            .mask {
-                VStack(spacing: 0) {
-                    LinearGradient(stops: [
-                        .init(color: .clear, location: 0.20),
-                        .init(color: .black.opacity(0.10), location: 0.47),
-                        .init(color: .black.opacity(0.55), location: 0.73),
-                        .init(color: .black.opacity(0.91), location: 0.91),
-                        .init(color: .black, location: 1)
-                    ], startPoint: .top, endPoint: .bottom)
-                    .frame(height: LauncherLayout.inputHeight + LauncherLayout.listTopPadding)
-                    GeometryReader { geometry in
-                        let fade = footerHeight / max(1, geometry.size.height)
-                        // Fade command rows before their labels overlap the action bar.
-                        let fadeEnd = model.isMenuSearch || model.hasAnswerCard ? 0.8 : 0.35
-                        LinearGradient(stops: [
-                            .init(color: .black, location: 0),
-                            .init(color: .black, location: max(0, 1 - fade - 0.06)),
-                            .init(color: .clear, location: max(0, 1 - fade * fadeEnd)),
-                            .init(color: .clear, location: 1)
-                        ], startPoint: .top, endPoint: .bottom)
-                    }
-                }
-            }
             .overlay(alignment: .bottom) {
                 VStack(spacing: 0) {
                     if let preview = model.selectedSnippetPreview {
@@ -250,17 +225,6 @@ struct LauncherResultListView: View {
         case .calculator, .conversion, .currency, .timeZone: L10n.text("计算与换算")
         case .terminal: L10n.text("终端命令")
         case .clipboard: L10n.text("剪贴板")
-        }
-    }
-}
-
-private extension View {
-    /// Resolve the blur during scrolling without publishing offsets or rebuilding the list.
-    func launcherSearchBlur() -> some View {
-        visualEffect { content, geometry in
-            let center = geometry.frame(in: .scrollView).midY
-            let depth = min(1, max(0, 1 - center / LauncherLayout.inputHeight))
-            return content.blur(radius: 5 * depth)
         }
     }
 }

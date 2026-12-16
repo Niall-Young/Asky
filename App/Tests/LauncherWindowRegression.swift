@@ -1775,6 +1775,19 @@ enum LauncherWindowRegression {
     private static func checkSearchEdge(_ appearance: NSAppearance.Name) async throws {
         let root = FileManager.default.temporaryDirectory.appending(path: "Asky-edge-\(UUID())")
         defer { try? FileManager.default.removeItem(at: root) }
+        // Install the snippets fixture only in this test's temporary store.
+        let store = try LocalStore(root: root)
+        let system = SystemPlugin.snippets
+        let directory = root.appending(path: "plugins").appending(path: system.id)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let rules: JSONValue = ["resultLimit": 10, "formats": ["date": "yyyy-MM-dd", "time": "HH:mm", "datetime": "yyyy-MM-dd HH:mm"]]
+        try rules.canonicalData().write(to: directory.appending(path: "rules.json"))
+        let record: JSONValue = [
+            "manifest": ["id": .string(system.id), "name": "Snippets", "version": "1", "apiVersion": 3, "entry": "rules.json", "tools": []],
+            "repository": .string(system.repository), "commit": "fixture", "enabled": true, "configuration": [:]
+        ]
+        let plugin = try JSONDecoder().decode(InstalledPlugin.self, from: record.canonicalData())
+        store.setCodableSetting("plugins.installed", [plugin])
         let app = try AppModel(root: root)
         let model = LauncherModel(app: app, searchProviders: [], chromeBookmarkAccessAllowed: false)
         model.query = "orca"
@@ -1788,7 +1801,8 @@ enum LauncherWindowRegression {
         presentation.hasExpanded = true
         let panel = LauncherPanel()
         panel.setContentSize(NSSize(width: LauncherLayout.toolbarWidth, height: LauncherLayout.expandedHeight))
-        let view = NSHostingView(rootView: LauncherView(model: model, presentation: presentation)
+        let clipboard = ClipboardController(app: app, pasteTargetProvider: { .unavailable })
+        let view = NSHostingView(rootView: LauncherView(model: model, presentation: presentation, clipboard: clipboard)
             .background(Color(nsColor: .windowBackgroundColor)))
         panel.contentView = view
         view.layoutSubtreeIfNeeded()
@@ -1829,6 +1843,69 @@ enum LauncherWindowRegression {
         model.selection = 0
         try await Task.sleep(for: .milliseconds(150))
         try require(abs(scroll.contentView.bounds.minY) <= 1, "first selection must restore the top inset")
+
+        func panes(_ parent: NSView) -> [NSScrollView] {
+            if let scroll = parent as? NSScrollView { return [scroll] }
+            return parent.subviews.flatMap { panes($0) }
+        }
+        func checkPage(_ name: String, count: Int, search: Bool = true) async throws {
+            try await capture(name + "-top")
+            let lists = panes(view)
+            try require(lists.count == count, "\(name) expected \(count) scrolling panes, got \(lists.count)")
+            for (index, list) in lists.enumerated() {
+                let rect = list.convert(list.bounds, to: nil)
+                try require(abs(rect.maxY - panel.contentLayoutRect.maxY) < 1, "\(name) must extend behind its header: \(rect)")
+                let offset = LauncherLayout.rowHeight + CGFloat(index) * 18
+                list.contentView.scroll(to: NSPoint(x: 0, y: offset))
+                list.reflectScrolledClipView(list.contentView)
+            }
+            try await capture(name + "-scrolled")
+            for (index, list) in lists.enumerated() {
+                let expected = LauncherLayout.rowHeight + CGFloat(index) * 18
+                try require(abs(list.contentView.bounds.minY - expected) < 1, "\(name) panes should scroll independently")
+            }
+            if search {
+                guard let input = searchField(in: view) else { throw CocoaError(.coderValueNotFound) }
+                let rect = input.convert(input.bounds, to: nil)
+                for x in [rect.minX + 40, rect.midX] {
+                    let hit = parent.convert(NSPoint(x: x, y: rect.midY), from: nil)
+                    try require(view.hitTest(hit) === input, "\(name) must keep the field above every pane")
+                }
+            }
+        }
+        model.filter = .files
+        try await checkPage("files", count: 1)
+        let text = String(repeating: "A long line of selectable content.\n", count: 40)
+        clipboard.items = (0..<24).map {
+            ClipboardItem(kind: .text, text: "Entry \($0)\n" + text, byteSize: text.utf8.count, contentHash: "edge-\($0)")
+        }
+        presentation.isClipboard = true
+        try await checkPage("clipboard", count: 2)
+        clipboard.scope = .source
+        clipboard.sourceSuggestions = (0..<24).map { .init(name: "Source \($0)") }
+        try await checkPage("sources", count: 1)
+        presentation.isClipboard = false
+        model.filter = .snippets
+        model.snippetRows = (0..<24).map { Snippet(name: "Snippet \($0)", content: text) }
+        model.results = model.snippetRows.map {
+            SearchResult(source: .keyword, target: TargetRef(kind: "snippet", identifier: $0.id),
+                         title: $0.name, actions: [.open], score: 1)
+        }
+        try await checkPage("snippets", count: 2)
+        let template = (0..<18).map { "{argument:Field \($0)}" }.joined()
+        model.snippetForm = SnippetForm(name: "Arguments", arguments: SnippetRenderer.render(template: template).missingArguments,
+                                       direct: false) { _ in }
+        try await checkPage("arguments", count: 1, search: false)
+
+        model.snippetForm = nil
+        model.filter = .all
+        model.terminal = TerminalSession(command: "example", output: text, exitCode: 0)
+        try await capture("terminal-top")
+        guard let output = scrollView(in: view) else { throw CocoaError(.coderValueNotFound) }
+        output.contentView.scroll(to: NSPoint(x: 0, y: LauncherLayout.rowHeight))
+        output.reflectScrolledClipView(output.contentView)
+        try await capture("terminal-scrolled")
+        try require(output.contentView.bounds.minY > 0, "terminal output must scroll under its command")
     }
 
     private static func checkScrolling(panel: LauncherPanel, content: NSView,

@@ -458,7 +458,10 @@ struct TerminalOutputView: View {
                     Button(L10n.text("停止"), action: stop)
                 }
             }
-            ScrollView {
+            .frame(height: 26)
+            .contentShape(Rectangle())
+            .zIndex(1)
+            LauncherScrollView(headerHeight: 32, continuousText: true) {
                 Text(session.output.isEmpty ? " " : session.output)
                     .font(.system(size: 12, design: .monospaced))
                     .textSelection(.enabled)

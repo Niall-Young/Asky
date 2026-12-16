@@ -1,0 +1,71 @@
+import SwiftUI
+
+/// Each pane scrolls independently behind its fixed header. Only the first row of
+/// travel changes the mask, so the resting first result stays at full contrast.
+struct LauncherScrollView<Content: View>: View {
+    var headerHeight = LauncherLayout.inputHeight
+    var topInset: CGFloat = 0
+    var footerHeight: CGFloat = 0
+    var fadeEnd: CGFloat = 0.35
+    var origin: String?
+    var continuousText = false
+    @ViewBuilder let content: Content
+    @State private var travel: CGFloat = 0
+
+    var body: some View {
+        let overlap = headerHeight + topInset
+        ScrollView {
+            content
+                .padding(.top, overlap)
+                .overlay(alignment: .top) {
+                    if let origin { Color.clear.frame(height: 0).id(origin) }
+                }
+                .onGeometryChange(for: CGFloat.self) { geometry in
+                    min(LauncherLayout.rowHeight, max(0, -geometry.frame(in: .scrollView).minY))
+                } action: { travel = $0 }
+        }
+        .overlay(alignment: .top) {
+            // Keep selectable text in one native view. Blur only the area behind the
+            // header instead of blurring the entire paragraph as it scrolls.
+            if continuousText {
+                Rectangle().fill(.ultraThinMaterial)
+                    .frame(height: headerHeight)
+                    .mask(LinearGradient(colors: [.black, .black, .clear], startPoint: .top, endPoint: .bottom))
+                    .opacity(min(1, travel / 12))
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+            }
+        }
+        .mask {
+            GeometryReader { geometry in
+                let height = max(1, geometry.size.height)
+                let bottomInset = footerHeight > 0 ? footerHeight + max(0, height - overlap) * 0.06 : 0
+                let bottom = max(0, height - bottomInset)
+                let fade = min(bottom, headerHeight + travel) / height
+                LinearGradient(stops: [
+                    .init(color: .clear, location: fade * 0.20),
+                    .init(color: .black.opacity(0.07), location: fade * 0.36),
+                    .init(color: .black.opacity(0.20), location: fade * 0.52),
+                    .init(color: .black.opacity(0.65), location: fade * 0.75),
+                    .init(color: .black, location: fade),
+                    .init(color: .black, location: bottom / height),
+                    .init(color: footerHeight > 0 ? .clear : .black,
+                          location: max(0, 1 - footerHeight * fadeEnd / height))
+                ], startPoint: .top, endPoint: .bottom)
+            }
+        }
+        // Keep the covered band outside the scroll view's interactive bounds.
+        .padding(.top, -overlap)
+        .contentShape(Rectangle())
+    }
+}
+
+extension View {
+    func launcherSearchBlur(headerHeight: CGFloat = LauncherLayout.inputHeight) -> some View {
+        visualEffect { content, geometry in
+            let center = geometry.frame(in: .scrollView).midY
+            let depth = min(1, max(0, 1 - center / headerHeight))
+            return content.blur(radius: 5 * depth)
+        }
+    }
+}

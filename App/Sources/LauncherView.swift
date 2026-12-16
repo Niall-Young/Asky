@@ -238,10 +238,7 @@ struct LauncherView: View {
             } else if let title = model.emptySearchTitle {
                 SearchEmptyState(title: title)
             } else if presentation.hasExpanded || !model.results.isEmpty {
-                // Let results scroll behind the field, keeping its entire band out of row hit testing.
-                LauncherResultListView(model: model, maxHeight: maxShellHeight - presentation.statusHeight)
-                    .padding(.top, -inputHeight)
-                    .contentShape(Rectangle())
+                LauncherResultListView(model: model, maxHeight: maxShellHeight - inputHeight - presentation.statusHeight)
             }
             if let s = model.status {
                 Text(s).font(.system(size: 14)).foregroundStyle(ThemeColor.kTextSubtle)
