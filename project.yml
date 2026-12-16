@@ -84,6 +84,17 @@ targets:
         Debug:
           # Keep the existing single-executable Debug layout.
           ENABLE_DEBUG_DYLIB: NO
+    preBuildScripts:
+      - name: Protect workspace Debug signing
+        basedOnDependencyAnalysis: false
+        script: |
+          if [ "$CONFIGURATION" = Debug ] && [ "$TARGET_BUILD_DIR" -ef "$SRCROOT/build/DerivedData/Build/Products/Debug" ]; then
+            case "$CODE_SIGNING_ALLOWED:$EXPANDED_CODE_SIGN_IDENTITY_NAME" in
+              "YES:Developer ID Application: "*" (V8GVW783CK)") ;;
+              *) echo "error: Asky Debug requires the project Developer ID. Use a separate -derivedDataPath for unsigned test builds." >&2
+                 exit 1 ;;
+            esac
+          fi
     postBuildScripts:
       - name: Preserve legacy MCP command path
         script: |
