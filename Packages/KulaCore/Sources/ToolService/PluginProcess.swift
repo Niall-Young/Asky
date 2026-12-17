@@ -248,11 +248,12 @@ enum PluginProcess {
     }
     /// Blocking work runs off the UI/actor. Both pipes drain concurrently to avoid deadlocks.
     static func commandSync(_ executable: String, _ arguments: [String], cwd: URL?, seconds: Double,
+                            environment custom: [String: String]? = nil,
                             control: PluginProcessControl) throws -> PluginCommandResult {
         try control.check()
         let p = Process(), out = Pipe(), err = Pipe()
         p.executableURL = URL(filePath: try self.executable(executable)); p.arguments = arguments
-        p.environment = environment(); p.currentDirectoryURL = cwd
+        p.environment = custom ?? environment(); p.currentDirectoryURL = cwd
         p.standardOutput = out; p.standardError = err; p.standardInput = FileHandle.nullDevice
         try control.launch(p)
         // Always armed, even after the direct child exited: a surviving descendant can still hold
@@ -274,7 +275,8 @@ enum PluginProcess {
         return PluginCommandResult(stdout: String(decoding: output, as: UTF8.self),
                                        stderr: String(decoding: diagnostic, as: UTF8.self), exitCode: p.terminationStatus)
     }
-    static func command(_ executable: String, _ arguments: [String], cwd: URL? = nil, seconds: Double = 60) async throws -> PluginCommandResult {
+    static func command(_ executable: String, _ arguments: [String], cwd: URL? = nil, seconds: Double = 60,
+                        environment: [String: String]? = nil) async throws -> PluginCommandResult {
         let control = PluginProcessControl()
         return try await withTaskCancellationHandler {
             // Pipe drains and waitUntilExit block. Keep the cooperative executor available
@@ -282,7 +284,7 @@ enum PluginProcess {
             try await withCheckedThrowingContinuation { continuation in
                 DispatchQueue.global(qos: .utility).async {
                     continuation.resume(with: Result {
-                        try commandSync(executable, arguments, cwd: cwd, seconds: seconds, control: control)
+                        try commandSync(executable, arguments, cwd: cwd, seconds: seconds, environment: environment, control: control)
                     })
                 }
             }

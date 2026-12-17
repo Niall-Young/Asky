@@ -301,7 +301,6 @@
 "卸载插件" = "Uninstalling plugin";
 "操作完成" = "Operation completed";
 
-"飞书" = "Lark";
 "关于作者" = "About the Author";
 "作者" = "Author";
 "联系与反馈" = "Contact and Feedback";
@@ -1054,8 +1053,6 @@
 "确认导入" = "Import";
 "恢复方式" = "Restore Mode";
 "合并保留本机现有项" = "Merge with Local Items";
-"管理飞书文档、日程、任务与消息" = "Manage Feishu docs, calendar, tasks, and messages";
-"管理项目并指派 Agent 任务" = "Manage projects and dispatch Agent tasks";
 "快捷展开常用文本" = "Quickly expand frequent text";
 "窗口分屏与多窗口场景" = "Window tiling and multi-window rooms";
 "常用 macOS 系统开关与动作" = "Common macOS toggles and actions";
@@ -1246,3 +1243,21 @@
 "在启动器中显示此设置入口" = "Show this Settings entry in the launcher";
 "系统设置" = "System Settings";
 "搜索设置页面或别名" = "Search Settings pages or aliases";
+"AI 能力" = "AI Capabilities";
+"每次确认" = "Ask every time";
+"明确要求时直接运行" = "Run when explicitly asked";
+"始终直接运行" = "Always run";
+"还没有授权命令行工具" = "No command-line tools authorized yet";
+"命令名称" = "Command name";
+"本机已安装" = "Installed on this Mac";
+"命令行工具" = "Command-Line Tools";
+"AI 按参数数组直接运行这些程序，不经过 shell。只有确定不会修改数据的工具才适合始终直接运行" = "AI runs these programs directly with an argument list, without a shell. Only choose Always run for tools that never change data";
+"命令名称只能包含字母、数字和 . _ + -" = "Command names may only contain letters, digits and . _ + -";
+"这个命令已经添加" = "This command is already added";
+"没有在本机找到 %@" = "%@ was not found on this Mac";
+"没有技能目录" = "No skill folders";
+"技能目录" = "Skill Folders";
+"添加技能目录" = "Add skill folder";
+"没有发现技能" = "No skills found";
+"已发现的技能" = "Discovered Skills";
+"对话里只放技能名称和用途，AI 需要时才读取完整内容" = "Chats only include each skill’s name and purpose. AI reads the full skill when it needs it";

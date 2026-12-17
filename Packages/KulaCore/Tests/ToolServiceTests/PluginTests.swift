@@ -69,8 +69,9 @@ private func waitUntilGone(_ pid: pid_t, attempts: Int = 60) async -> Bool {
 }
 @Suite struct PluginTests {
     @Test func repositoryAndManifestValidation() throws {
-        #expect(try PluginManager.repositoryURL("https://github.com/niall-young/asky-plugin-orca.git/") == PluginManager.officialRepositories[0])
-        #expect(try PluginManager.repositoryURL("https://github.com/niall-young/asky-plugin-lark.git") == "https://github.com/Niall-Young/asky-plugin-lark")
+        #expect(try PluginManager.repositoryURL("https://github.com/niall-young/asky-plugin-snippets.git/") == SystemPlugin.snippets.repository)
+        #expect(try PluginManager.repositoryURL("https://github.com/example/asky-plugin-demo.git") == "https://github.com/example/asky-plugin-demo")
+        #expect(!PluginManager.officialRepositories.contains { $0.hasSuffix("asky-plugin-orca") || $0.hasSuffix("asky-plugin-lark") })
         for url in ["file:///tmp/repo", "https://user:token@github.com/a/b", "https://github.com/a/b/tree/main", "https://github.com/a/b?token=x"] {
             #expect(throws: Error.self) { try PluginManager.repositoryURL(url) }
         }
@@ -333,40 +334,6 @@ private func waitUntilGone(_ pid: pid_t, attempts: Int = 60) async -> Bool {
         try await update.value
         #expect(await manager.installed().first?.commit == "commit-2")
         #expect(await manager.installed().first?.enabled == false)
-    }
-    @Test(.enabled(if: ProcessInfo.processInfo.environment["ASKY_ORCA_LIVE_TEST"] == "1"))
-    func liveOrcaCLISkillAndProjectDiscovery() async throws {
-        let root = FileManager.default.temporaryDirectory.appending(path: "asky-orca-discovery-" + UUID().uuidString)
-        defer { try? FileManager.default.removeItem(at: root) }
-        var repository = URL(filePath: #filePath)
-        for _ in 0..<5 { repository.deleteLastPathComponent() }
-        let service = ToolService(store: try LocalStore(root: root),
-            policy: { PolicySnapshot(enabledSources: [.plugins]) }, presenter: { _ in .rejected },
-            pluginRuntime: .init(nodePath: try PluginProcess.executable("node"), runnerPath: repository.appending(path: "PluginSupport/plugin-runner.mjs").path))
-        // Validate optional unpublished source through ToolService and its worker,
-        // without changing the user's installed plugin or sending Agent prompts.
-        if let source = ProcessInfo.processInfo.environment["ASKY_ORCA_PLUGIN_SOURCE"] {
-            await service.plugins.setInstallationCommand { _, args, _, _ in
-                if args.first == "clone" {
-                    try FileManager.default.copyItem(at: URL(filePath: source), to: URL(filePath: args.last!))
-                }
-                return PluginCommandResult(stdout: "local-validation", stderr: "", exitCode: 0)
-            }
-        }
-        try await service.plugins.install(repository: PluginManager.officialRepositories[0])
-        await service.plugins.setEnabled("orca", true)
-        let guide = await service.submit(ActionRequest(tool: "plugin_orca__cli_query",
-            arguments: ["arguments": ["skills", "get", "orca-cli"]],
-            origin: .agent(sessionID: "live-discovery"), intent: .explicitRequest))
-        #expect(guide.status == .completed)
-        #expect(guide.output?["stdout"]?.stringValue?.contains("repo list") == true)
-        let inventory = await service.submit(ActionRequest(tool: "plugin_orca__cli_query",
-            arguments: ["arguments": ["repo", "list"]],
-            origin: .agent(sessionID: "live-discovery"), intent: .explicitRequest))
-        #expect(inventory.status == .completed)
-        let repos = try #require(inventory.output?["result"]?["repos"]?.arrayValue)
-        #expect(repos.allSatisfy { $0["id"]?.stringValue != nil && $0["path"]?.stringValue != nil })
-        print("Live Orca discovery: \(repos.count) projects; AGUI found: \(repos.contains { $0["displayName"]?.stringValue == "AGUI project" })")
     }
     @Test func localDirectoryValidation() throws {
         let root = FileManager.default.temporaryDirectory.appending(path: "asky-local-validate-\(UUID().uuidString)")

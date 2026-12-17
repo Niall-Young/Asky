@@ -877,6 +877,7 @@ final class AppModel {
         let exchangeService = ExchangeRateService(cacheURL: store.root.appending(path: "ecb-rates.json"))
         exchange = exchangeService
         let builtinConfig = Self.makeBuiltinToolsConfig(
+        tools.capabilities.seedDefaultsIfNeeded()
             store: store,
             reader: reader,
             exchange: exchangeService,
@@ -1022,7 +1023,7 @@ final class AppModel {
             return try await self.launchConfiguration(for: cfg)
         }, toolsProvider: {
             await tools.definitions(for: .agent(sessionID: ""))
-        }, guidanceProvider: { await tools.plugins.guidance() }, promptConfigProvider: { [memory] in
+        }, guidanceProvider: { await tools.plugins.guidance() + (await tools.capabilities.guidance()) }, promptConfigProvider: { [memory] in
             var cfg = SettingsReader(store: store).load().agentPromptConfiguration
             cfg.soulContent = memory.soulContext()
             return cfg

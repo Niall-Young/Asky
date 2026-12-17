@@ -10,10 +10,7 @@ public actor PluginManager {
     public static let maxStateBytes = 256 * 1024
     public static let guidanceReadToolName = "plugin_guidance_read"
 
-    public static let officialRepositories = [
-        "https://github.com/Niall-Young/asky-plugin-orca",
-        "https://github.com/Niall-Young/asky-plugin-lark",
-    ] + SystemPlugin.allCases.map(\.repository)
+    public static let officialRepositories = SystemPlugin.allCases.map(\.repository)
     public nonisolated let initialSystemPlugins: SystemPluginState
     public nonisolated let systemPluginChanges: AsyncStream<SystemPluginState>
     private let changes: AsyncStream<SystemPluginState>.Continuation

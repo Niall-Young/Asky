@@ -25,6 +25,8 @@ struct SettingsView: View {
                 ModelSettingsView(app: app)
             case .agent:
                 AgentSettingsView(app: app)
+            case .aiCapabilities:
+                AICapabilitiesSettingsView(app: app)
             case .dataAndMCP, .mcp:
                 DataAndMCPSettingsView(app: app)
                     .id(app.settingsRouter.selectedTab)

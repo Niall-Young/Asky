@@ -39,8 +39,8 @@ Asky 主应用内置轻量级插件宿主，不随包捆绑具体插件实现；
 | **文本片段** | 功能插件 | v3 | 在启动器中搜索、创建和编辑动态模板，支持关键词展开和单条片段快捷键 | [Niall-Young/asky-plugin-snippets](https://github.com/Niall-Young/asky-plugin-snippets) |
 | **窗口管理** | 功能插件 | v3 | 37 项窗口分屏操作、默认别名与检索词、窗口菜单顺序及多窗口场景（Rooms） | [Niall-Young/asky-plugin-window-management](https://github.com/Niall-Young/asky-plugin-window-management) |
 | **系统动作** | 功能插件 | v3 | macOS 常用系统动作清单、检索词与默认别名 | [Niall-Young/asky-plugin-system-actions](https://github.com/Niall-Young/asky-plugin-system-actions) |
-| **飞书 / Lark** | AI 插件 | v2 | 复用本机已登录的 `lark-cli`，查询与管理飞书文档、日程、任务与消息 | [Niall-Young/asky-plugin-lark](https://github.com/Niall-Young/asky-plugin-lark) |
-| **Orca** | AI 插件 | v2 | 复用本机 `orca` CLI，按名称发现项目并在独立 worktree 中向 Agent 派发任务 | [Niall-Young/asky-plugin-orca](https://github.com/Niall-Young/asky-plugin-orca) |
+
+> 原先的「飞书 / Lark」和「Orca」官方 AI 插件已移除。只是为了让 AI 调用某个本机 CLI，不需要再写插件：在 **设置 › AI 能力** 授权对应命令（如 `lark-cli`、`orca`），再配合本机已有的技能（`SKILL.md`）即可。插件适合需要启动器命令、专属界面或原生交互的场景。
 
 ### 插件快捷键冲突
 
@@ -86,14 +86,12 @@ Asky 主应用内置轻量级插件宿主，不随包捆绑具体插件实现；
 | `{snippet:邮件签名}` | 按名称或关键词嵌套其他片段 |
 | `{selection \| trim \| uppercase}` | 按顺序处理文本，也支持 `lowercase`、`percent-encode`、`json-stringify` |
 
-### 官方 AI 插件说明
+### AI 能力（技能与命令行工具）
 
-- **Orca** 与 **飞书 / Lark** 均已提供 API v2 原生入口，不再依赖 Node / npm；但对应的本机 CLI（`orca`、`lark-cli`）仍需由用户自行安装与登录授权。
-- **飞书 / Lark** 为 Asky 官方集成（非飞书官方出品），支持配置 CLI 路径与 `user` / `bot` 身份（默认 `user`）。所有写入操作均强制 `always` 确认，遇到 CLI `exit 10` 时需用户再次明确同意，不会自动附加 `--yes`。
-- **Orca** 支持通过实时文档发现 CLI 能力，交接默认基于项目默认分支创建独立 worktree，不复制未提交修改，也不会自动合并或发布。
-- 两者均遵循**先保存 `requestID` 检查点、未知结果不重放**的原则；通用写入口无法自动校验任意外部资源时，`readback` 返回 `null` 并保留 `pendingVerification`，由 Agent 通过查询工具核实真实状态。
-
----
+- 技能目录默认包括 `~/.agents/skills`、`~/.codex/skills` 和 `~/.claude/skills`。Asky 只读取每个 `SKILL.md` 的 `name` 和 `description` 放进对话目录，AI 需要时调用 `skill_read` 读取全文或技能目录内的附带文件（路径限制在该技能目录内）。
+- 每个授权的命令会生成一个 `cli_<命令名>` 工具，参数按 argv 数组传入，不经过 shell，不支持管道、重定向和通配符。默认工作目录为用户主目录，默认超时 120 秒，最长 600 秒，输出超过 32 KB 会截断。
+- 确认方式：「每次确认」对应 `always`；「明确要求时直接运行」对应 `explicitDirectOtherwiseConfirm`；「始终直接运行」按只读工具处理，只适合确定不会修改数据的命令。
+- 这些工具只向 Asky 自己的 AI 开放，启动器和外部 MCP 实例都无法调用。
 
 ## 3. 快速开始（API v2 原生插件）
 

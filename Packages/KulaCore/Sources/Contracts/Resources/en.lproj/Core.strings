@@ -608,3 +608,14 @@
 "当前没有可清除的通知" = "No active notifications to dismiss";
 "当前没有已挂载的磁盘映像" = "No mounted disk images found";
 "已推出 %d 个磁盘映像" = "Ejected %d disk images";
+"该工具不向 AI 以外的调用方开放" = "This tool is only available to Asky's AI";
+"技能未启用或不存在：%@" = "Skill is disabled or missing: %@";
+"技能文件不存在或路径无效：%@" = "Skill file is missing or the path is invalid: %@";
+"读取已安装技能的完整说明或其附带文件" = "Read the full instructions of an installed skill or one of its files";
+"运行本机命令行工具 %@。参数按 argv 数组传入，不经过 shell，不支持管道、重定向或通配符；不确定用法时先运行 --help 或读取对应技能" = "Run the local command-line tool %@. Pass arguments as an argv array; no shell, pipes, redirection or globbing. If unsure, run --help or read the related skill first";
+"命令参数必须是字符串数组" = "Command arguments must be an array of strings";
+"命令参数过长" = "Command arguments are too long";
+"工作目录不存在：%@" = "Working directory does not exist: %@";
+"工作目录：%@" = "Working directory: %@";
+"运行 %@" = "Run %@";
+"命令退出码 %d：%@" = "Command exited with code %d: %@";

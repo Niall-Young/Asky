@@ -301,7 +301,6 @@
 "卸载插件" = "Désinstallation de l’extension";
 "操作完成" = "Opération terminée";
 
-"飞书" = "Lark";
 "关于作者" = "À propos de l’auteur";
 "作者" = "Auteur";
 "联系与反馈" = "Contact et retours";
@@ -1054,8 +1053,6 @@
 "确认导入" = "Importer";
 "恢复方式" = "Mode de restauration";
 "合并保留本机现有项" = "Fusionner en conservant les éléments locaux";
-"管理飞书文档、日程、任务与消息" = "Gérer les documents, agendas, tâches et messages Feishu";
-"管理项目并指派 Agent 任务" = "Gérer des projets et confier des tâches aux Agents";
 "快捷展开常用文本" = "Développer rapidement vos textes fréquents";
 "窗口分屏与多窗口场景" = "Mosaïque de fenêtres et espaces";
 "常用 macOS 系统开关与动作" = "Actions et réglages courants de macOS";
@@ -1246,3 +1243,21 @@
 "在启动器中显示此设置入口" = "Afficher cette entrée des Réglages dans le lanceur";
 "系统设置" = "Réglages Système";
 "搜索设置页面或别名" = "Rechercher des pages des Réglages ou des alias";
+"AI 能力" = "Capacités IA";
+"每次确认" = "Toujours demander";
+"明确要求时直接运行" = "Exécuter si demandé explicitement";
+"始终直接运行" = "Toujours exécuter";
+"还没有授权命令行工具" = "Aucun outil en ligne de commande autorisé";
+"命令名称" = "Nom de la commande";
+"本机已安装" = "Installé sur ce Mac";
+"命令行工具" = "Outils en ligne de commande";
+"AI 按参数数组直接运行这些程序，不经过 shell。只有确定不会修改数据的工具才适合始终直接运行" = "L’IA exécute ces programmes directement avec une liste d’arguments, sans shell. Choisissez Toujours exécuter uniquement pour les outils qui ne modifient jamais de données";
+"命令名称只能包含字母、数字和 . _ + -" = "Le nom ne peut contenir que des lettres, des chiffres et . _ + -";
+"这个命令已经添加" = "Cette commande est déjà ajoutée";
+"没有在本机找到 %@" = "%@ est introuvable sur ce Mac";
+"没有技能目录" = "Aucun dossier de skills";
+"技能目录" = "Dossiers de skills";
+"添加技能目录" = "Ajouter un dossier de skills";
+"没有发现技能" = "Aucun skill trouvé";
+"已发现的技能" = "Skills détectés";
+"对话里只放技能名称和用途，AI 需要时才读取完整内容" = "Les conversations n’incluent que le nom et l’usage de chaque skill. L’IA lit le contenu complet si nécessaire";

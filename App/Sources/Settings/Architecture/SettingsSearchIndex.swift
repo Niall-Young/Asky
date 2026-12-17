@@ -195,6 +195,12 @@ enum SettingsSearchIndex {
             keywords: ["AI", "quick actions", "提示词"] + app.preferences.quickActions.actions.map(\.title),
             destination: .tab(.quickActions)
         ))
+        items.append(SettingsSearchItem(
+            id: "ai-capabilities", title: SettingsTab.aiCapabilities.title,
+            breadcrumb: SettingsSidebarGroup.intelligence.title, iconAsset: SettingsTab.aiCapabilities.iconAsset,
+            keywords: ["AI", "skill", "skills", "cli", "技能", "命令行", "lark-cli", "orca", "飞书"],
+            destination: .tab(.aiCapabilities)
+        ))
         let modelCrumb = SettingsTab.model.title
         items.append(SettingsSearchItem(
             id: "model-config",

@@ -137,14 +137,10 @@ struct PluginExtensionSettingsView: View {
         }
     }
     private func officialName(_ source: String) -> String {
-        if let plugin = SystemPlugin.official(source) { return plugin.module.title }
-        if source.hasSuffix("asky-plugin-lark") { return label("飞书") }
-        return "Orca"
+        SystemPlugin.official(source)?.module.title ?? source
     }
     private func officialDescription(_ source: String) -> String {
-        if let plugin = SystemPlugin.official(source) { return plugin.module.subtitle }
-        if source.hasSuffix("asky-plugin-lark") { return label("管理飞书文档、日程、任务与消息") }
-        return label("管理项目并指派 Agent 任务")
+        SystemPlugin.official(source)?.module.subtitle ?? ""
     }
     private func hasGitHubPlugins(in category: PluginSettingsCategory) -> Bool {
         plugins.contains { !$0.isLocal && category.includes($0.manifest) }
@@ -497,14 +493,9 @@ struct PluginExtensionSettingsView: View {
     private func reload() async {
         let installed = await manager.installed()
         var artwork: [String: NSImage] = [:]
-        for source in PluginManager.officialRepositories {
-            artwork[source] = ToolService.pluginApplicationIcon(repository: source)
-        }
         for plugin in installed {
             if let data = await manager.iconData(for: plugin.id), let image = NSImage(data: data), image.isValid {
                 artwork[plugin.repository] = image
-            } else {
-                artwork[plugin.repository] = ToolService.pluginApplicationIcon(repository: plugin.repository)
             }
         }
         icons = artwork

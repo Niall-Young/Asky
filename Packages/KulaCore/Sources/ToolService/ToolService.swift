@@ -91,6 +91,7 @@ public actor ToolService {
     public static let defaultTimeout: Duration = .seconds(20)
 
     public nonisolated let plugins: PluginManager
+    public nonisolated let capabilities: AICapabilityManager
     private var adapters: [String: any ToolAdapter] = [:]
     private let executions: ExecutionStore
     private let policy: @Sendable () -> PolicySnapshot
@@ -108,6 +109,7 @@ public actor ToolService {
                 authorize: @escaping @Sendable (DataSourceID, CallerOrigin) async throws -> Void = { _, _ in }) {
         executions = ExecutionStore(store)
         plugins = PluginManager(store: store, runtime: pluginRuntime)
+        capabilities = AICapabilityManager(store: store)
         self.policy = policy
         self.presenter = presenter
         self.timeout = timeout
@@ -121,7 +123,7 @@ public actor ToolService {
     /// Tools visible to a caller under the current policy.
     public func definitions(for origin: CallerOrigin) async -> [ToolDefinition] {
         let p = policy()
-        return (adapters.values.map(\.definition) + (await plugins.definitions()))
+        return (adapters.values.map(\.definition) + (await plugins.definitions()) + (await capabilities.definitions()))
             .filter { exposureError($0, origin: origin, policy: p) == nil }
             .sorted { $0.name < $1.name }
     }
@@ -146,6 +148,9 @@ public actor ToolService {
     private func process(_ request: ActionRequest) async -> ExecutionResult {
         var candidate = adapters[request.tool]
         if candidate == nil { candidate = await plugins.adapter(named: request.tool, origin: request.origin) }
+        if candidate == nil, AICapabilityManager.owns(request.tool) {
+            candidate = await capabilities.adapter(named: request.tool, origin: request.origin)
+        }
         guard let adapter = candidate else {
             return .failure(request.requestID, .unknownTool, CoreLocalization.format("未知工具：%@", String(describing: request.tool)))
         }
@@ -157,7 +162,9 @@ public actor ToolService {
             return .failure(request.requestID, err.code, err.message, status: .rejected)
         }
         do {
-            if !Self.builtInAgentTools.contains(def.name) { try await authorize(def.source, request.origin) }
+            if !Self.builtInAgentTools.contains(def.name) && !AICapabilityManager.owns(def.name) {
+                try await authorize(def.source, request.origin)
+            }
         } catch { return failure(request, error) }
         if let err = exposureError(def, origin: request.origin, policy: policy()) {
             return .failure(request.requestID, err.code, err.message, status: .rejected)
@@ -319,6 +326,11 @@ public actor ToolService {
                 ? CoreLocalization.text("生成文件仅向应用内 Agent 开放")
                 : CoreLocalization.text("聊天历史仅向应用内 Agent 开放")
             return ToolError(.notExposed, message)
+        }
+        // Skills and authorized CLIs are gated by their own settings and stay inside Asky's AI.
+        if AICapabilityManager.owns(def.name) {
+            if case .agent = origin { return nil }
+            return ToolError(.notExposed, CoreLocalization.text("该工具不向 AI 以外的调用方开放"))
         }
         guard p.enabledSources.contains(def.source) else {
             return ToolError(.sourceDisabled, CoreLocalization.format("数据源未启用：%@", String(describing: def.source.rawValue)))

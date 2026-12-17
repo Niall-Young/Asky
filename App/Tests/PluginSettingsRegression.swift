@@ -427,8 +427,8 @@ private enum PluginSettingsRegression {
         }?.performClick(nil)
         try await until { window.contentView?.subviews.contains(where: { $0 is SettingsDialogOverlay }) == false }
         window.close()
-        let official = try fixture("official_orca", name: "Orca", functional: false, agentVisible: true,
-                                   repository: PluginManager.officialRepositories[0])
+        let official = try fixture("third_party_ai", name: "Third Party", functional: false, agentVisible: true,
+                                   repository: "https://github.com/example/asky-plugin-demo")
         let snippets = SystemPlugin.snippets
         var installed = try fixture(snippets.id, name: "Snippets", functional: false, agentVisible: false,
                                     repository: snippets.repository)
@@ -447,8 +447,8 @@ private enum PluginSettingsRegression {
         mergedWindow.makeKeyAndOrderFront(nil)
         try await until { switches(mergedWindow).count == 2 }
         let mergedButtons = controls(mergedWindow)
-        try require(mergedButtons.filter { $0.title == NSLocalizedString("安装", comment: "") }.count == 1,
-                    "installed official plugin must replace its catalog install button")
+        try require(mergedButtons.filter { $0.title == NSLocalizedString("安装", comment: "") }.isEmpty,
+                    "the AI tab has no official catalog entries; AI capabilities come from skills and CLIs")
         try capture("official-installed", in: mergedWindow)
         merged.settingsRouter.pluginCategory = .function
         try await until { switches(mergedWindow).map(\.id) == ["plugin-enabled-function-" + snippets.id] }

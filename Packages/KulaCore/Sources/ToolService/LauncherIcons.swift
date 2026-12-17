@@ -3,17 +3,6 @@ import Contracts
 import UniformTypeIdentifiers
 
 extension ToolService {
-    @MainActor public static func pluginApplicationIcon(repository: String) -> NSImage? {
-        let bundleID: String
-        switch repository.lowercased() {
-        case "https://github.com/niall-young/asky-plugin-orca": bundleID = "com.stablyai.orca"
-        case "https://github.com/niall-young/asky-plugin-lark": bundleID = "com.bytedance.macos.feishu"
-        default: return nil
-        }
-        guard let application = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID) else { return nil }
-        return launcherIcon(filePath: application.path)
-    }
-
     private static let launcherIconPixels = 96
 
     @MainActor private static let launcherIcons: NSCache<NSString, NSImage> = {

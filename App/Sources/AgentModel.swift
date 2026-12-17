@@ -465,8 +465,6 @@ final class AgentModel {
             for plugin in list where plugin.enabled && plugin.manifest.apiVersion != 3 {
                 if let data = await self.app.tools.plugins.iconData(for: plugin.id), let image = NSImage(data: data) {
                     icons[plugin.id] = image
-                } else {
-                    icons[plugin.id] = ToolService.pluginApplicationIcon(repository: plugin.repository)
                 }
             }
             self.capabilityPluginIcons = icons

@@ -301,7 +301,6 @@
 "卸载插件" = "Desinstalando plugin";
 "操作完成" = "Operación completada";
 
-"飞书" = "Lark";
 "关于作者" = "Acerca del autor";
 "作者" = "Autor";
 "联系与反馈" = "Contacto y comentarios";
@@ -1054,8 +1053,6 @@
 "确认导入" = "Importar";
 "恢复方式" = "Modo de restauración";
 "合并保留本机现有项" = "Combinar manteniendo elementos locales";
-"管理飞书文档、日程、任务与消息" = "Gestionar documentos, calendario, tareas y mensajes de Feishu";
-"管理项目并指派 Agent 任务" = "Gestionar proyectos y asignar tareas a Agents";
 "快捷展开常用文本" = "Expandir texto frecuente al instante";
 "窗口分屏与多窗口场景" = "División de ventanas y espacios";
 "常用 macOS 系统开关与动作" = "Ajustes y acciones frecuentes de macOS";
@@ -1246,3 +1243,21 @@
 "在启动器中显示此设置入口" = "Mostrar esta entrada de Ajustes en el lanzador";
 "系统设置" = "Ajustes del Sistema";
 "搜索设置页面或别名" = "Buscar páginas de Ajustes o alias";
+"AI 能力" = "Capacidades de IA";
+"每次确认" = "Preguntar siempre";
+"明确要求时直接运行" = "Ejecutar si se pide explícitamente";
+"始终直接运行" = "Ejecutar siempre";
+"还没有授权命令行工具" = "Aún no hay herramientas de línea de comandos autorizadas";
+"命令名称" = "Nombre del comando";
+"本机已安装" = "Instalado en este Mac";
+"命令行工具" = "Herramientas de línea de comandos";
+"AI 按参数数组直接运行这些程序，不经过 shell。只有确定不会修改数据的工具才适合始终直接运行" = "La IA ejecuta estos programas directamente con una lista de argumentos, sin shell. Elige Ejecutar siempre solo para herramientas que nunca cambian datos";
+"命令名称只能包含字母、数字和 . _ + -" = "El nombre solo puede contener letras, dígitos y . _ + -";
+"这个命令已经添加" = "Este comando ya está añadido";
+"没有在本机找到 %@" = "No se encontró %@ en este Mac";
+"没有技能目录" = "No hay carpetas de skills";
+"技能目录" = "Carpetas de skills";
+"添加技能目录" = "Añadir carpeta de skills";
+"没有发现技能" = "No se encontraron skills";
+"已发现的技能" = "Skills encontrados";
+"对话里只放技能名称和用途，AI 需要时才读取完整内容" = "Los chats solo incluyen el nombre y el propósito de cada skill. La IA lee el contenido completo cuando lo necesita";

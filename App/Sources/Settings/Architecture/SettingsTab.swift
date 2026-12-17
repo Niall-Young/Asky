@@ -25,7 +25,7 @@ enum SettingsSidebarGroup: String, CaseIterable, Identifiable {
         case .core: [.general, .shortcuts, .permissions]
         case .launcher: [.apps, .builtIn, .commands, .systemActions, .systemSettings, .settingsPages, .quicklinks, .shortcutAliases]
         case .features: [.clipboard, .snippets, .search, .windows, .calculator, .terminal]
-        case .intelligence: [.model, .quickActions, .agent, .dataAndMCP, .mcp]
+        case .intelligence: [.model, .quickActions, .agent, .aiCapabilities, .dataAndMCP, .mcp]
         case .system: [.extensions, .backup, .about]
         }
     }
@@ -40,6 +40,7 @@ enum SettingsTab: String, CaseIterable, Identifiable, Hashable {
     case settingsPages
     case shortcuts = "hotkey"
     case model, quickActions
+    case aiCapabilities
     case agent = "data"
     case dataAndMCP = "sources"
     case permissions
@@ -71,6 +72,7 @@ enum SettingsTab: String, CaseIterable, Identifiable, Hashable {
         case .model: NSLocalizedString("模型配置", comment: "")
         case .quickActions: L10n.text("快速操作", table: .quickActions)
         case .agent: NSLocalizedString("智能体", comment: "")
+        case .aiCapabilities: NSLocalizedString("AI 能力", comment: "")
         case .dataAndMCP: DataAndMCPSection.sources.title
         case .permissions: NSLocalizedString("系统权限", comment: "")
         case .about: NSLocalizedString("关于", comment: "")
@@ -95,6 +97,7 @@ enum SettingsTab: String, CaseIterable, Identifiable, Hashable {
         case .model: "Settings-model"
         case .quickActions: "MingCute-sparkles"
         case .agent: "Settings-data"
+        case .aiCapabilities: "MingCute-brain"
         case .dataAndMCP: "Settings-sources"
         case .permissions: "Settings-permissions"
         case .about: "Settings-about"

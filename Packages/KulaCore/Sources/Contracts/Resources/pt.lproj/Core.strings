@@ -608,3 +608,14 @@
 "当前没有可清除的通知" = "Nenhuma notificação ativa para limpar";
 "当前没有已挂载的磁盘映像" = "Nenhuma imagem de disco montada";
 "已推出 %d 个磁盘映像" = "%d imagens de disco ejetadas";
+"该工具不向 AI 以外的调用方开放" = "Esta ferramenta está disponível apenas para a IA do Asky";
+"技能未启用或不存在：%@" = "Skill desativado ou inexistente: %@";
+"技能文件不存在或路径无效：%@" = "Arquivo do skill ausente ou caminho inválido: %@";
+"读取已安装技能的完整说明或其附带文件" = "Ler as instruções completas de um skill instalado ou um de seus arquivos";
+"运行本机命令行工具 %@。参数按 argv 数组传入，不经过 shell，不支持管道、重定向或通配符；不确定用法时先运行 --help 或读取对应技能" = "Executa a ferramenta local %@. Passe os argumentos como um array argv; sem shell, pipes, redirecionamento ou curingas. Em caso de dúvida, execute --help ou leia o skill relacionado";
+"命令参数必须是字符串数组" = "Os argumentos devem ser um array de strings";
+"命令参数过长" = "Os argumentos são longos demais";
+"工作目录不存在：%@" = "O diretório de trabalho não existe: %@";
+"工作目录：%@" = "Diretório de trabalho: %@";
+"运行 %@" = "Executar %@";
+"命令退出码 %d：%@" = "O comando terminou com o código %d: %@";

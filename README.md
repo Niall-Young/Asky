@@ -64,9 +64,16 @@ Asky 主应用内置轻量插件宿主，可在 **设置 › 插件** 按需安�
 | --- | --- | --- | --- |
 | **文本片段** | 功能插件 | 在启动器里双栏浏览和编辑模板，搜索并插入占位符或已有片段。支持关键词展开、选中文字、剪贴板历史和动态参数 | [asky-plugin-snippets](https://github.com/Niall-Young/asky-plugin-snippets) |
 | **窗口管理** | 功能插件 | 37 项窗口分屏操作、快捷键预设与多窗口场景（Rooms）一键归位 | [asky-plugin-window-management](https://github.com/Niall-Young/asky-plugin-window-management) |
-| **系统动作** | 功能插件 | 锁屏、休眠、蓝牙耳机、外观切换等 macOS 快捷系统动作 | [asky-plugin-system-actions](https://github.com/Niall-Young/asky-plugin-system-actions) |
-| **飞书 / Lark** | AI 插件 | 复用本机 `lark-cli`，通过 AI 管理飞书文档、日程、任务与消息 | [asky-plugin-lark](https://github.com/Niall-Young/asky-plugin-lark) |
-| **Orca** | AI 插件 | 复用本机 `orca` CLI，通过 AI 管理项目仓库并向外部 Agent 派发任务 | [asky-plugin-orca](https://github.com/Niall-Young/asky-plugin-orca) |
+| **系统动作** | 功能插件 | 50 项 macOS 快捷系统动作（电源会话、应用与桌面管理、媒体与音量控制、蓝牙与外设开关、系统清理）及正在播放小组件、每项独立快捷键与二级参数配置 | [asky-plugin-system-actions](https://github.com/Niall-Young/asky-plugin-system-actions) |
+
+#### AI 能力：技能与命令行工具
+
+插件只负责扩展 Asky 自身的启动器命令和界面。想让 AI 使用本机已有的能力，不需要再写插件，在 **设置 › AI 能力** 里配置即可：
+
+- **技能（Skill）**：默认扫描 `~/.agents/skills`、`~/.codex/skills` 和 `~/.claude/skills`，也可以添加其他目录。对话里只放技能名称和用途，AI 需要时才用 `skill_read` 读取完整的 `SKILL.md`
+- **命令行工具（CLI）**：授权 `lark-cli`、`orca`、`gh` 等已安装并登录的命令。AI 按参数数组直接运行，不经过 shell。每个命令可以选择每次确认、明确要求时直接运行或始终直接运行
+
+这两类能力只对 Asky 自己的 AI 开放，启动器和外部 MCP 客户端都调用不到。
 
 #### 开发自定义插件
 
@@ -120,7 +127,7 @@ brew install --cask niall-young/asky/asky
 | 搜索窗口 | `⌃⇧W` 或输入 `sw`，可搜到已打开的 Asky AI 和设置窗口，包括已最小化的窗口。按 `⇧←` `⇧→` 跨屏移动 |
 | 搜索应用菜单 | 输入 `menu` 后按空格，按菜单路径分组浏览。继续输入关键词，路径会显示在命令名旁，右侧保留快捷键 |
 | 窗口分屏与场景（需启用窗口管理插件） | 输入 `wm` 后按空格（或使用全局快捷键直达）集中浏览分屏与多窗口场景；在「设置 › 窗口管理 › 多窗口场景」点击「从当前窗口创建」或「手动创建」新建场景 |
-| 系统动作（需启用插件） | 输入 `sa` 后按空格（或使用全局快捷键直达）浏览所有已启用系统动作与实时开关状态 |
+| 系统动作（需启用插件） | 输入 `sa` 后按空格（或使用全局快捷键直达）浏览所有已启用系统动作、实时开关状态与顶部正在播放小组件；支持内联指定音量（如 `设置音量 50`），并在设置中配置每条动作的独立全局快捷键、确认开关、音量步长、推出范围与应用排除名单 |
 | 系统设置 | 在启动器直接搜索 macOS 系统设置项，或输入 `ss` 后按空格集中浏览；在「设置 › 启动器 › 系统设置」可为单个面板配置关键词、全局快捷键与显隐 |
 | 快速预览 | 选中支持的文件或剪贴板项按 `⌃Space`，再按或按 `Esc` 关闭 |
 | 预览底栏 | 左侧「全屏」用 `⌃⌘F` 放大或还原窗口，右侧「更多」用 `⌘K` 打开。用上下键选择，回车执行，`Esc` 收起菜单。在「设置 › 快捷键 › 应用内快捷键 › 快速预览」修改快捷键 |
@@ -260,9 +267,16 @@ Asky ships with a lightweight plugin host so you can install, update, or roll ba
 | --- | --- | --- | --- |
 | **Snippets** | Function | Browse and edit templates in the launcher. Search for placeholders or existing snippets to insert. Supports keyword expansion, selected text, clipboard history and prompted fields | [asky-plugin-snippets](https://github.com/Niall-Young/asky-plugin-snippets) |
 | **Window Management** | Function | 37 window tiling actions, shortcut presets, and multi-window Rooms layouts | [asky-plugin-window-management](https://github.com/Niall-Young/asky-plugin-window-management) |
-| **System Actions** | Function | Quick macOS actions including lock, sleep, Bluetooth headphones, appearance toggle, and more | [asky-plugin-system-actions](https://github.com/Niall-Young/asky-plugin-system-actions) |
-| **Feishu / Lark** | AI | Uses your local `lark-cli` to manage Lark docs, calendars, tasks, and messages via AI | [asky-plugin-lark](https://github.com/Niall-Young/asky-plugin-lark) |
-| **Orca** | AI | Uses your local `orca` CLI to manage repos and dispatch agent tasks via AI | [asky-plugin-orca](https://github.com/Niall-Young/asky-plugin-orca) |
+| **System Actions** | Function | 50 macOS system actions (power & session, app & desktop management, media & volume controls, Bluetooth & device toggles, cleanup) with a Now Playing widget, per-action hotkeys, and per-action settings | [asky-plugin-system-actions](https://github.com/Niall-Young/asky-plugin-system-actions) |
+
+#### AI Capabilities: Skills and Command-Line Tools
+
+Plugins extend Asky itself with launcher commands and UI. To let the AI use what is already on your Mac, configure **Settings › AI Capabilities** instead of writing a plugin:
+
+- **Skills**: Asky scans `~/.agents/skills`, `~/.codex/skills` and `~/.claude/skills` by default, and you can add other folders. Chats only include each skill's name and purpose; the AI reads the full `SKILL.md` with `skill_read` when it needs it.
+- **Command-line tools**: Authorize installed, signed-in commands such as `lark-cli`, `orca` or `gh`. The AI runs them directly with an argument list, without a shell. Each command can ask every time, run when explicitly asked, or always run.
+
+Both are only available to Asky's own AI, never to the launcher or external MCP clients.
 
 #### Building Custom Plugins
 
@@ -316,7 +330,7 @@ In **Settings › Advanced › Backup**, choose from 12 categories to export a s
 | Search Windows | Press `⌃⇧W` or type `sw` to find windows, including open Asky AI and Settings windows even when minimized. Use `⇧←` or `⇧→` to move windows across displays. |
 | Search App Menus | Type `menu` and press Space to browse commands grouped by menu path. Start typing to search. Each result shows its path beside the command and its shortcut on the right. |
 | Window Tiling & Scenes (Window Management enabled) | Type `wm` then Space (or press its global shortcut) to browse tiling actions and Window Rooms; open Settings › Window Management › Window Rooms and choose From Open Windows or Create Manually to add one. |
-| System Actions (plugin enabled) | Type `sa` then Space (or press its global shortcut) to browse enabled system actions and live toggle states. |
+| System Actions (plugin enabled) | Type `sa` then Space (or press its global shortcut) to browse enabled system actions, live toggle states, and the Now Playing widget; supports inline volume arguments (such as `Set Volume 50`) plus per-action global hotkeys, confirmation overrides, volume step, eject scope, and excluded apps in Settings. |
 | System Settings | Search macOS System Settings panes directly in the launcher, or type `ss` then Space to browse them; assign per-pane keywords, global hotkeys, and visibility in Settings › Launcher › System Settings. |
 | Quick Preview | Press `⌃Space` on a supported file or clipboard item. Press it again or use `Esc` to close. |
 | Preview Bar | Use `⌃⌘F` to expand or restore the window with Fullscreen on the left. Press `⌘K` for More on the right. Use Up/Down to choose an action, Return to run it and `Esc` to dismiss the menu. Customize shortcuts in Settings › Shortcuts › In-App Shortcuts › Quick Preview. |
