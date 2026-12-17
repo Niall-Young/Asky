@@ -1,6 +1,7 @@
 import DirectActions
 import Foundation
 import Router
+import ToolService
 
 /// Unified trigger-keyword and alias validation across Launcher commands, built-in website commands,
 /// the terminal trigger keyword, and app/shortcut aliases.
@@ -16,10 +17,29 @@ struct CommandCoordinator {
 
     func quickActionAliasProblem(_ value: String, excluding id: String) -> String? {
         if app.preferences.windowCommandAliases.values.contains(where: { $0.caseInsensitiveCompare(value) == .orderedSame })
-            || app.preferences.systemActionAliases.values.contains(where: { $0.caseInsensitiveCompare(value) == .orderedSame }) {
+            || app.preferences.systemActionAliases.values.contains(where: { $0.caseInsensitiveCompare(value) == .orderedSame })
+            || app.preferences.systemSettingAliases.values.contains(where: { $0.caseInsensitiveCompare(value) == .orderedSame })
+            || app.preferences.settingsPageAliases.values.contains(where: { $0.caseInsensitiveCompare(value) == .orderedSame }) {
             return NSLocalizedString("这个别名或关键词已存在。", comment: "")
         }
         return launcherKeywordProblem(value, excludingCommandID: "", excludingQuickActionID: id)
+    }
+
+    func systemSettingAliasProblem(_ value: String, excluding id: SystemSettingID) -> String? {
+        guard !value.isEmpty else { return nil }
+        if value.contains(where: \.isWhitespace) {
+            return NSLocalizedString("指令不能为空或包含空格。", comment: "")
+        }
+        let clashesWithSetting = app.preferences.systemSettingAliases.contains {
+            $0.key != id.rawValue && $0.value.caseInsensitiveCompare(value) == .orderedSame
+        }
+        if clashesWithSetting
+            || app.preferences.windowCommandAliases.values.contains(where: { $0.caseInsensitiveCompare(value) == .orderedSame })
+            || app.preferences.systemActionAliases.values.contains(where: { $0.caseInsensitiveCompare(value) == .orderedSame })
+            || app.preferences.settingsPageAliases.values.contains(where: { $0.caseInsensitiveCompare(value) == .orderedSame }) {
+            return NSLocalizedString("这个别名或关键词已存在。", comment: "")
+        }
+        return launcherKeywordProblem(value, excludingCommandID: "")
     }
 
     func saveWindowRoomKeyword(_ raw: String, for roomID: UUID) -> Result<String, CommandValidationError> {

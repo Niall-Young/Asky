@@ -140,7 +140,9 @@ final class SettingsRouter {
             return SettingsPage.general.rawValue
         case .commands, .quicklinks, .apps, .builtIn, .shortcutAliases:
             return SettingsExtensionID.commands.descriptor.legacyTabID(router: self)
-        case .search, .clipboard, .terminal, .windows, .snippets, .systemActions, .calculator, .backup, .mcp, .quickActions:
+        case .search, .clipboard, .terminal, .windows, .snippets, .systemActions, .systemSettings, .calculator, .backup, .mcp, .quickActions:
+            return selectedTab.rawValue
+        case .settingsPages:
             return selectedTab.rawValue
         case .extensions:
             return SettingsExtensionRegistry.legacyTabID(for: extensionPath.first, router: self)

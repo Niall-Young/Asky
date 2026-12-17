@@ -14,11 +14,13 @@ struct SettingsView: View {
             case .general:
                 GeneralSettingsView(app: app)
             case .search, .calculator, .clipboard, .terminal, .extensions, .shortcuts,
-                 .windows, .snippets, .systemActions, .commands, .apps, .builtIn, .quicklinks, .shortcutAliases:
+                 .windows, .snippets, .systemActions, .systemSettings, .commands, .apps, .builtIn, .quicklinks, .shortcutAliases:
                 SettingsFeatureStack(app: app, tab: app.settingsRouter.selectedTab)
                     .id(app.settingsRouter.selectedTab)
             case .quickActions:
                 QuickActionsSettingsView(app: app)
+            case .settingsPages:
+                SettingsPageCommandsView(app: app)
             case .model:
                 ModelSettingsView(app: app)
             case .agent:

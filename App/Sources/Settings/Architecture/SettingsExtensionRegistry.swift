@@ -81,6 +81,7 @@ enum SettingsExtensionRegistry {
         SnippetsExtensionDescriptor(),
         WindowManagementExtensionDescriptor(),
         SystemActionsExtensionDescriptor(),
+        SystemSettingsExtensionDescriptor(),
         CommandsAndAliasesExtensionDescriptor(),
         TerminalExtensionDescriptor(),
         PluginExtensionDescriptor(),

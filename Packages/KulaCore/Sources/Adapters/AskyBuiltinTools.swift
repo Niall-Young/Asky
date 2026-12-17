@@ -915,7 +915,7 @@ public struct SystemActionsRunTool: ToolAdapter {
         return ToolDefinition(
             name: "system_actions_toggle",
             summary: CoreLocalization.text("执行无需破坏性确认的 macOS 系统动作或开关（如切换深色模式、防休眠、夜览、静音麦克风等）"),
-            inputSchema: Args.schema(["id": Args.stringProp], required: ["id"]),
+            inputSchema: Args.schema(["id": Args.stringProp, "volume": Args.intProp], required: ["id"]),
             source: .systemActions,
             effect: .write,
             writeKind: .modify,
@@ -957,12 +957,14 @@ public struct SystemActionsRunTool: ToolAdapter {
         let title = CoreLocalization.text(action.titleKey)
         let frontPID = await MainActor.run { ToolService.frontmostExternalApplicationPID() }
         let currentState = await ToolService.probeSystemActionStates(for: [action.id])[action.id]
+        let volumePercent = a["volume"]?.numberValue.flatMap { $0.isFinite ? Int($0.rounded()) : nil }
         do {
             let result = try await ToolService.executeSystemAction(
                 action.id,
                 currentState: currentState,
                 frontApplicationPID: frontPID,
-                localizedTitle: title
+                localizedTitle: title,
+                options: SystemActionExecutionOptions(volumePercent: volumePercent)
             )
             var out: [String: JSONValue] = [
                 "id": .string(action.id.rawValue),

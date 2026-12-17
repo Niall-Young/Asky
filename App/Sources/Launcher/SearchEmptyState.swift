@@ -26,6 +26,8 @@ extension LauncherModel {
             return hasQuery ? L10n.text("无匹配结果") : L10n.text("暂无可用的分屏或场景指令")
         case .systemActions:
             return hasQuery ? L10n.text("未找到匹配的系统动作", table: .systemActions) : L10n.text("暂无启用的系统动作")
+        case .systemSettings:
+            return hasQuery ? L10n.text("未找到匹配的系统设置项", table: .systemSettings) : L10n.text("暂无启用的系统设置项", table: .systemSettings)
         case .files:
             if !hasQuery && fileType == .all { return L10n.text("暂无最近项目", table: .launcher) }
         case .applications:

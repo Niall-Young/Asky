@@ -3,16 +3,29 @@ import Contracts
 import Foundation
 import Intents
 
-/// Running application descriptor used by `quitOtherApps` filtering so protection rules are unit-testable.
+/// Running application descriptor used by app-management system actions so filtering rules are unit-testable.
 public struct RunningAppCandidate: Equatable, Sendable {
     public let pid: pid_t
     public let bundleIdentifier: String?
     public let isRegular: Bool
+    public let localizedName: String?
+    public let bundleURL: URL?
+    public let isHidden: Bool
 
-    public init(pid: pid_t, bundleIdentifier: String?, isRegular: Bool) {
+    public init(
+        pid: pid_t,
+        bundleIdentifier: String?,
+        isRegular: Bool,
+        localizedName: String? = nil,
+        bundleURL: URL? = nil,
+        isHidden: Bool = false
+    ) {
         self.pid = pid
         self.bundleIdentifier = bundleIdentifier
         self.isRegular = isRegular
+        self.localizedName = localizedName
+        self.bundleURL = bundleURL
+        self.isHidden = isHidden
     }
 }
 
@@ -23,13 +36,19 @@ public struct SystemActionsEnvironment: Sendable {
     public var globalStringPreference: @Sendable (String) -> String?
     public var isLowPowerModeEnabled: @Sendable () -> Bool
     public var inputMuted: @Sendable () -> Bool?
+    public var outputMuted: @Sendable () -> Bool?
+    public var outputVolume: @Sendable () -> Int?
     public var bluetoothAccess: @Sendable (_ requestIfNeeded: Bool) async -> Bool
     public var probeBluetooth: @Sendable () -> SystemActionState
     public var setBluetoothConnected: @Sendable (Bool) async throws -> String?
+    public var probeBluetoothPower: @Sendable () -> SystemActionState
+    public var setBluetoothPower: @Sendable (Bool) throws -> Void
     public var probeDisplayFeature: @Sendable (SystemActionID) -> SystemActionState
     public var setDisplayFeature: @Sendable (SystemActionID, Bool) throws -> Void
     public var probeFocusState: @Sendable () -> SystemActionState
     public var setControlCenter: @Sendable (String, String, Bool, Bool) throws -> Void
+    public var showDesktop: @MainActor @Sendable () -> Bool
+    public var sendMediaKey: @MainActor @Sendable (MediaTransportCommand) -> Bool
     public var isAppInstalled: @Sendable (String) -> Bool
     public var isAppRunning: @Sendable (String) -> Bool
     public var listRemovableVolumes: @Sendable () -> [RemovableVolume]
@@ -38,6 +57,11 @@ public struct SystemActionsEnvironment: Sendable {
     public var trashItem: @Sendable (URL) throws -> Void
     public var runningApplications: @Sendable () -> [RunningAppCandidate]
     public var terminateApplication: @Sendable (pid_t) -> Bool
+    public var hideApplication: @Sendable (pid_t) -> Bool
+    public var unhideApplication: @Sendable (pid_t) -> Bool
+    public var isApplicationTerminated: @Sendable (pid_t) -> Bool
+    public var relaunchApplication: @Sendable (URL) async throws -> Void
+    public var sleepDuration: @Sendable (Duration) async throws -> Void
     public var currentPID: @Sendable () -> pid_t
     public var currentBundleIdentifier: @Sendable () -> String?
     public var readPreviousInputVolume: @Sendable () -> Int
@@ -51,6 +75,92 @@ public struct SystemActionsEnvironment: Sendable {
 
     private static let previousInputVolumeKey = "asky.systemActions.previousInputVolume"
 
+    public init(
+        runCommand: @escaping @Sendable (SystemCommandSpec) throws -> String,
+        boolPreference: @escaping @Sendable (String, String, Bool) -> Bool,
+        globalStringPreference: @escaping @Sendable (String) -> String?,
+        isLowPowerModeEnabled: @escaping @Sendable () -> Bool,
+        inputMuted: @escaping @Sendable () -> Bool?,
+        outputMuted: @escaping @Sendable () -> Bool? = { nil },
+        outputVolume: @escaping @Sendable () -> Int? = { nil },
+        bluetoothAccess: @escaping @Sendable (_ requestIfNeeded: Bool) async -> Bool,
+        probeBluetooth: @escaping @Sendable () -> SystemActionState,
+        setBluetoothConnected: @escaping @Sendable (Bool) async throws -> String?,
+        probeBluetoothPower: @escaping @Sendable () -> SystemActionState = { SystemActionState(enabled: false, available: true, known: true) },
+        setBluetoothPower: @escaping @Sendable (Bool) throws -> Void = { _ in },
+        probeDisplayFeature: @escaping @Sendable (SystemActionID) -> SystemActionState,
+        setDisplayFeature: @escaping @Sendable (SystemActionID, Bool) throws -> Void,
+        probeFocusState: @escaping @Sendable () -> SystemActionState,
+        setControlCenter: @escaping @Sendable (String, String, Bool, Bool) throws -> Void,
+        showDesktop: @escaping @MainActor @Sendable () -> Bool = { true },
+        sendMediaKey: @escaping @MainActor @Sendable (MediaTransportCommand) -> Bool = { _ in false },
+        isAppInstalled: @escaping @Sendable (String) -> Bool,
+        isAppRunning: @escaping @Sendable (String) -> Bool,
+        listRemovableVolumes: @escaping @Sendable () -> [RemovableVolume],
+        downloadsDirectory: @escaping @Sendable () -> URL?,
+        xcodeDerivedDataDirectory: @escaping @Sendable () -> URL,
+        trashItem: @escaping @Sendable (URL) throws -> Void,
+        runningApplications: @escaping @Sendable () -> [RunningAppCandidate],
+        terminateApplication: @escaping @Sendable (pid_t) -> Bool,
+        hideApplication: @escaping @Sendable (pid_t) -> Bool = { _ in true },
+        unhideApplication: @escaping @Sendable (pid_t) -> Bool = { _ in true },
+        isApplicationTerminated: @escaping @Sendable (pid_t) -> Bool = { _ in true },
+        relaunchApplication: @escaping @Sendable (URL) async throws -> Void = { _ in },
+        sleepDuration: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) },
+        currentPID: @escaping @Sendable () -> pid_t,
+        currentBundleIdentifier: @escaping @Sendable () -> String?,
+        readPreviousInputVolume: @escaping @Sendable () -> Int,
+        savePreviousInputVolume: @escaping @Sendable (Int?) -> Void,
+        keepAwake: KeepAwakeAssertionController,
+        isCleanScreenActive: @escaping @MainActor @Sendable () -> Bool,
+        setCleanScreen: @escaping @MainActor @Sendable (Bool) -> Void,
+        isCleanKeyboardActive: @escaping @MainActor @Sendable () -> Bool,
+        setCleanKeyboard: @escaping @MainActor @Sendable (Bool) throws -> Void,
+        stopAllCleaning: @escaping @MainActor @Sendable () -> Void
+    ) {
+        self.runCommand = runCommand
+        self.boolPreference = boolPreference
+        self.globalStringPreference = globalStringPreference
+        self.isLowPowerModeEnabled = isLowPowerModeEnabled
+        self.inputMuted = inputMuted
+        self.outputMuted = outputMuted
+        self.outputVolume = outputVolume
+        self.bluetoothAccess = bluetoothAccess
+        self.probeBluetooth = probeBluetooth
+        self.setBluetoothConnected = setBluetoothConnected
+        self.probeBluetoothPower = probeBluetoothPower
+        self.setBluetoothPower = setBluetoothPower
+        self.probeDisplayFeature = probeDisplayFeature
+        self.setDisplayFeature = setDisplayFeature
+        self.probeFocusState = probeFocusState
+        self.setControlCenter = setControlCenter
+        self.showDesktop = showDesktop
+        self.sendMediaKey = sendMediaKey
+        self.isAppInstalled = isAppInstalled
+        self.isAppRunning = isAppRunning
+        self.listRemovableVolumes = listRemovableVolumes
+        self.downloadsDirectory = downloadsDirectory
+        self.xcodeDerivedDataDirectory = xcodeDerivedDataDirectory
+        self.trashItem = trashItem
+        self.runningApplications = runningApplications
+        self.terminateApplication = terminateApplication
+        self.hideApplication = hideApplication
+        self.unhideApplication = unhideApplication
+        self.isApplicationTerminated = isApplicationTerminated
+        self.relaunchApplication = relaunchApplication
+        self.sleepDuration = sleepDuration
+        self.currentPID = currentPID
+        self.currentBundleIdentifier = currentBundleIdentifier
+        self.readPreviousInputVolume = readPreviousInputVolume
+        self.savePreviousInputVolume = savePreviousInputVolume
+        self.keepAwake = keepAwake
+        self.isCleanScreenActive = isCleanScreenActive
+        self.setCleanScreen = setCleanScreen
+        self.isCleanKeyboardActive = isCleanKeyboardActive
+        self.setCleanKeyboard = setCleanKeyboard
+        self.stopAllCleaning = stopAllCleaning
+    }
+
     static func live(
         keepAwake: KeepAwakeAssertionController = KeepAwakeAssertionController(),
         cleaning: SystemCleaningController
@@ -61,12 +171,16 @@ public struct SystemActionsEnvironment: Sendable {
             globalStringPreference: { SystemActionCommandRunner.globalStringPreference($0) },
             isLowPowerModeEnabled: { ProcessInfo.processInfo.isLowPowerModeEnabled },
             inputMuted: { SystemAudioProbe.inputMuted() },
+            outputMuted: { SystemAudioProbe.outputMuted() },
+            outputVolume: { SystemAudioProbe.outputVolume() },
             bluetoothAccess: { requestIfNeeded in
                 if requestIfNeeded { return await BluetoothPermission.request() }
                 return BluetoothPermission.state == .authorized
             },
             probeBluetooth: { BluetoothAudioControl.probe() },
             setBluetoothConnected: { try await BluetoothAudioControl.setConnected($0) },
+            probeBluetoothPower: { BluetoothPowerControl.probe() },
+            setBluetoothPower: { try BluetoothPowerControl.setPowered($0) },
             probeDisplayFeature: { id in
                 switch id {
                 case .nightShift: DisplayFeatureBridge.state(.nightShift)
@@ -91,6 +205,8 @@ public struct SystemActionsEnvironment: Sendable {
             setControlCenter: { menu, checkbox, enabled, focus in
                 try ControlCenterAutomation.set(menu: menu, checkbox: checkbox, enabled: enabled, focus: focus)
             },
+            showDesktop: { DesktopRevealBridge.toggleShowDesktop() },
+            sendMediaKey: { SystemMediaKeyPoster.post($0) },
             isAppInstalled: { bundleID in
                 NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID) != nil
             },
@@ -110,13 +226,32 @@ public struct SystemActionsEnvironment: Sendable {
                     RunningAppCandidate(
                         pid: $0.processIdentifier,
                         bundleIdentifier: $0.bundleIdentifier,
-                        isRegular: $0.activationPolicy == .regular
+                        isRegular: $0.activationPolicy == .regular,
+                        localizedName: $0.localizedName,
+                        bundleURL: $0.bundleURL,
+                        isHidden: $0.isHidden
                     )
                 }
             },
             terminateApplication: { pid in
                 NSRunningApplication(processIdentifier: pid)?.terminate() ?? false
             },
+            hideApplication: { pid in
+                NSRunningApplication(processIdentifier: pid)?.hide() ?? false
+            },
+            unhideApplication: { pid in
+                NSRunningApplication(processIdentifier: pid)?.unhide() ?? false
+            },
+            isApplicationTerminated: { pid in
+                guard let app = NSRunningApplication(processIdentifier: pid) else { return true }
+                return app.isTerminated
+            },
+            relaunchApplication: { url in
+                let config = NSWorkspace.OpenConfiguration()
+                config.activates = true
+                _ = try await NSWorkspace.shared.openApplication(at: url, configuration: config)
+            },
+            sleepDuration: { try await Task.sleep(for: $0) },
             currentPID: { ProcessInfo.processInfo.processIdentifier },
             currentBundleIdentifier: { Bundle.main.bundleIdentifier },
             readPreviousInputVolume: {
@@ -151,17 +286,51 @@ public final class SystemActionsController: Sendable {
         from candidates: [RunningAppCandidate],
         frontPID: pid_t?,
         selfPID: pid_t,
-        selfBundleID: String?
+        selfBundleID: String?,
+        includeFrontmost: Bool = false,
+        excludedBundleIDs: Set<String> = []
     ) -> [RunningAppCandidate] {
-        candidates.filter { app in
+        let loweredExcluded = Set(excludedBundleIDs.map { $0.lowercased() })
+        return candidates.filter { app in
             guard app.isRegular else { return false }
             if app.pid == selfPID { return false }
-            if let frontPID, app.pid == frontPID { return false }
+            if !includeFrontmost, let frontPID, app.pid == frontPID { return false }
             if app.bundleIdentifier == "com.apple.finder" { return false }
             if let selfBundleID, !selfBundleID.isEmpty, app.bundleIdentifier == selfBundleID { return false }
-            if app.bundleIdentifier == "app.kulahere.KulaHere" { return false }
+            if app.bundleIdentifier == "app.kulahere.KulaHere" || app.bundleIdentifier == "app.asky.Asky" { return false }
+            if let bid = app.bundleIdentifier?.lowercased(), loweredExcluded.contains(bid) { return false }
             return true
         }
+    }
+
+    /// Probes active media players (Apple Music / Spotify) on demand without launching closed apps.
+    public func probeNowPlaying() async -> NowPlayingSnapshot? {
+        let env = self.env
+        return await Task.detached(priority: .userInitiated) { () -> NowPlayingSnapshot? in
+            let players: [(bundleID: String, appName: String)] = [
+                ("com.apple.Music", "Music"),
+                ("com.spotify.client", "Spotify"),
+            ]
+            var pausedFallback: NowPlayingSnapshot?
+            for player in players {
+                guard env.isAppRunning(player.bundleID),
+                      let output = try? env.runCommand(SystemCommandBuilder.mediaPlayerNowPlaying(appName: player.appName)),
+                      let snapshot = SystemCommandBuilder.parseNowPlayingOutput(
+                          output,
+                          appName: player.appName,
+                          bundleIdentifier: player.bundleID
+                      ) else {
+                    continue
+                }
+                if snapshot.isPlaying {
+                    return snapshot
+                }
+                if pausedFallback == nil {
+                    pausedFallback = snapshot
+                }
+            }
+            return pausedFallback
+        }.value
     }
 
     /// Reads current live state strictly on demand for the requested action IDs.
@@ -240,6 +409,17 @@ public final class SystemActionsController: Sendable {
         case .muteMicrophone:
             let muted = env.inputMuted()
             return SystemActionState(enabled: muted ?? false, available: true, known: muted != nil)
+        case .toggleMute:
+            if let muted = env.outputMuted() {
+                return SystemActionState(enabled: muted, available: true, known: true)
+            }
+            if let raw = try? env.runCommand(SystemCommandBuilder.readOutputVolumeSettings()),
+               let parsed = SystemCommandBuilder.parseOutputVolumeSettings(raw) {
+                return SystemActionState(enabled: parsed.muted || parsed.volume == 0, available: true, known: true)
+            }
+            return SystemActionState(enabled: false, available: true, known: false)
+        case .toggleBluetooth:
+            return env.probeBluetoothPower()
         case .bluetoothHeadphones:
             return env.probeBluetooth()
         case .musicPlayback:
@@ -274,7 +454,8 @@ public final class SystemActionsController: Sendable {
         _ id: SystemActionID,
         currentState: SystemActionState? = nil,
         frontApplicationPID: pid_t? = nil,
-        localizedTitle: String? = nil
+        localizedTitle: String? = nil,
+        options: SystemActionExecutionOptions = .init()
     ) async throws -> SystemActionExecutionResult {
         let env = self.env
         let action = SystemActionCatalog.action(for: id)
@@ -299,8 +480,18 @@ public final class SystemActionsController: Sendable {
             targetEnabled = true
         }
 
-        // Main-actor UI / event-tap controls.
+        // Main-actor UI / app-session / event-tap controls.
         switch id {
+        case .showDesktop:
+            let ok = await MainActor.run { env.showDesktop() }
+            guard ok else {
+                throw SystemActionError(.unavailable, CoreLocalization.text("无法执行此系统动作"))
+            }
+            return SystemActionExecutionResult(
+                state: SystemActionState(),
+                feedbackMessage: CoreLocalization.format("已执行 %@", displayTitle)
+            )
+
         case .cleanScreen:
             await MainActor.run { env.setCleanScreen(targetEnabled) }
             let state = SystemActionState(enabled: targetEnabled, available: true, known: true)
@@ -317,13 +508,90 @@ public final class SystemActionsController: Sendable {
                 : CoreLocalization.format("已关闭 %@", displayTitle)
             return SystemActionExecutionResult(state: state, feedbackMessage: msg)
 
-        case .quitOtherApps:
+        case .hideOtherApps:
+            let candidates = await MainActor.run { env.runningApplications() }
+            let selfPID = env.currentPID()
+            let selfBundle = env.currentBundleIdentifier()
+            let toHide = candidates.filter { app in
+                guard app.isRegular, !app.isHidden else { return false }
+                if app.pid == selfPID { return false }
+                if let frontApplicationPID, app.pid == frontApplicationPID { return false }
+                if let selfBundle, !selfBundle.isEmpty, app.bundleIdentifier == selfBundle { return false }
+                if app.bundleIdentifier == "app.kulahere.KulaHere" || app.bundleIdentifier == "app.asky.Asky" { return false }
+                return true
+            }
+            var hiddenCount = 0
+            await MainActor.run {
+                for app in toHide where env.hideApplication(app.pid) {
+                    hiddenCount += 1
+                }
+            }
+            let message = hiddenCount == 0
+                ? CoreLocalization.text("没有其他可隐藏的应用")
+                : CoreLocalization.format("已隐藏 %d 个应用", hiddenCount)
+            return SystemActionExecutionResult(state: SystemActionState(), feedbackMessage: message)
+
+        case .unhideAllApps:
+            let candidates = await MainActor.run { env.runningApplications() }
+            let toUnhide = candidates.filter { $0.isRegular && $0.isHidden }
+            var restoredCount = 0
+            await MainActor.run {
+                for app in toUnhide where env.unhideApplication(app.pid) {
+                    restoredCount += 1
+                }
+            }
+            let message = restoredCount == 0
+                ? CoreLocalization.text("当前没有已隐藏的应用")
+                : CoreLocalization.format("已恢复 %d 个隐藏应用", restoredCount)
+            return SystemActionExecutionResult(state: SystemActionState(), feedbackMessage: message)
+
+        case .restartFrontmostApp:
+            let candidates = await MainActor.run { env.runningApplications() }
+            let selfPID = env.currentPID()
+            let selfBundle = env.currentBundleIdentifier()
+            guard let frontPID = frontApplicationPID,
+                  let target = candidates.first(where: { $0.pid == frontPID }),
+                  target.isRegular,
+                  target.pid != selfPID,
+                  target.bundleIdentifier != "com.apple.finder",
+                  target.bundleIdentifier != selfBundle,
+                  target.bundleIdentifier != "app.kulahere.KulaHere",
+                  target.bundleIdentifier != "app.asky.Asky",
+                  let bundleURL = target.bundleURL else {
+                throw SystemActionError(.unavailable, CoreLocalization.text("当前没有可重启的前台应用"))
+            }
+            let appName = target.localizedName ?? bundleURL.deletingPathExtension().lastPathComponent
+            let requested = await MainActor.run { env.terminateApplication(target.pid) }
+            guard requested else {
+                throw SystemActionError(.failed, CoreLocalization.text("应用未完成退出，已取消重启"))
+            }
+            var terminated = false
+            for _ in 0..<50 {
+                if env.isApplicationTerminated(target.pid) {
+                    terminated = true
+                    break
+                }
+                try await env.sleepDuration(.milliseconds(100))
+            }
+            guard terminated else {
+                throw SystemActionError(.timedOut, CoreLocalization.text("应用未完成退出，已取消重启"))
+            }
+            try await env.relaunchApplication(bundleURL)
+            return SystemActionExecutionResult(
+                state: SystemActionState(),
+                feedbackMessage: CoreLocalization.format("已重启 %@", appName)
+            )
+
+        case .quitOtherApps, .quitAllApps:
+            let includeFrontmost = (id == .quitAllApps)
             let candidates = await MainActor.run { env.runningApplications() }
             let toQuit = Self.appsToTerminate(
                 from: candidates,
                 frontPID: frontApplicationPID,
                 selfPID: env.currentPID(),
-                selfBundleID: env.currentBundleIdentifier()
+                selfBundleID: env.currentBundleIdentifier(),
+                includeFrontmost: includeFrontmost,
+                excludedBundleIDs: options.excludedBundleIdentifiers
             )
             var terminatedCount = 0
             await MainActor.run {
@@ -338,6 +606,37 @@ public final class SystemActionsController: Sendable {
                 : CoreLocalization.format("已关闭 %d 个应用", terminatedCount)
             return SystemActionExecutionResult(state: SystemActionState(), feedbackMessage: message)
 
+        case .playPause, .nextTrack, .previousTrack:
+            let mediaCommand: MediaTransportCommand = switch id {
+            case .playPause: .playPause
+            case .nextTrack: .nextTrack
+            default: .previousTrack
+            }
+            let posted = await MainActor.run { env.sendMediaKey(mediaCommand) }
+            if posted {
+                return SystemActionExecutionResult(
+                    state: SystemActionState(),
+                    feedbackMessage: CoreLocalization.format("已执行 %@", displayTitle)
+                )
+            }
+            return try await Task.detached(priority: .userInitiated) {
+                let fallbackPlayers: [(bundleID: String, appName: String)] = [
+                    ("com.apple.Music", "Music"),
+                    ("com.spotify.client", "Spotify"),
+                ]
+                for player in fallbackPlayers where env.isAppRunning(player.bundleID) {
+                    _ = try env.runCommand(SystemCommandBuilder.mediaPlayerTransport(
+                        appName: player.appName,
+                        command: mediaCommand
+                    ))
+                    return SystemActionExecutionResult(
+                        state: SystemActionState(),
+                        feedbackMessage: CoreLocalization.format("已执行 %@", displayTitle)
+                    )
+                }
+                throw SystemActionError(.permissionDenied, CoreLocalization.text("需要辅助功能权限"))
+            }.value
+
         default:
             break
         }
@@ -347,15 +646,27 @@ public final class SystemActionsController: Sendable {
                 id,
                 targetEnabled: targetEnabled,
                 displayTitle: displayTitle,
+                options: options,
                 env: env
             )
         }.value
+    }
+
+    private static func readCurrentOutputVolume(env: SystemActionsEnvironment) -> (volume: Int, muted: Bool) {
+        if let raw = try? env.runCommand(SystemCommandBuilder.readOutputVolumeSettings()),
+           let parsed = SystemCommandBuilder.parseOutputVolumeSettings(raw) {
+            return parsed
+        }
+        let vol = env.outputVolume() ?? 50
+        let muted = env.outputMuted() ?? (vol == 0)
+        return (vol, muted)
     }
 
     private static func executeBackground(
         _ id: SystemActionID,
         targetEnabled: Bool,
         displayTitle: String,
+        options: SystemActionExecutionOptions,
         env: SystemActionsEnvironment
     ) async throws -> SystemActionExecutionResult {
         func toggleFeedback(_ enabled: Bool, detail: String? = nil) -> SystemActionExecutionResult {
@@ -431,6 +742,49 @@ public final class SystemActionsController: Sendable {
             try env.setDisplayFeature(id, targetEnabled)
             return toggleFeedback(targetEnabled)
 
+        case .toggleMute:
+            _ = try env.runCommand(SystemCommandBuilder.setOutputMuted(targetEnabled))
+            return toggleFeedback(targetEnabled)
+
+        case .volumeUp:
+            let current = readCurrentOutputVolume(env: env)
+            let base = current.muted ? 0 : current.volume
+            let next = min(base + options.volumeStep, 100)
+            _ = try env.runCommand(SystemCommandBuilder.setOutputVolume(next))
+            return SystemActionExecutionResult(
+                state: SystemActionState(),
+                feedbackMessage: CoreLocalization.format("音量已设为 %d%%", next)
+            )
+
+        case .volumeDown:
+            let current = readCurrentOutputVolume(env: env)
+            let base = current.muted ? 0 : current.volume
+            let next = max(base - options.volumeStep, 0)
+            _ = try env.runCommand(SystemCommandBuilder.setOutputVolume(next))
+            return SystemActionExecutionResult(
+                state: SystemActionState(),
+                feedbackMessage: CoreLocalization.format("音量已设为 %d%%", next)
+            )
+
+        case .setVolume, .setVolume0, .setVolume25, .setVolume50, .setVolume75, .setVolume100:
+            let rawTarget: Int? = switch id {
+            case .setVolume: options.volumePercent
+            case .setVolume0: 0
+            case .setVolume25: 25
+            case .setVolume50: 50
+            case .setVolume75: 75
+            case .setVolume100: 100
+            default: nil
+            }
+            guard let rawTarget, (0...100).contains(rawTarget) else {
+                throw SystemActionError(.unavailable, CoreLocalization.text("请输入 0～100 的音量数值"))
+            }
+            _ = try env.runCommand(SystemCommandBuilder.setOutputVolume(rawTarget))
+            return SystemActionExecutionResult(
+                state: SystemActionState(),
+                feedbackMessage: CoreLocalization.format("音量已设为 %d%%", rawTarget)
+            )
+
         case .muteMicrophone:
             if targetEnabled {
                 if let raw = try? env.runCommand(SystemCommandBuilder.readInputVolume()),
@@ -444,6 +798,10 @@ public final class SystemActionsController: Sendable {
                 _ = try env.runCommand(SystemCommandBuilder.setInputVolume(restore))
                 env.savePreviousInputVolume(nil)
             }
+            return toggleFeedback(targetEnabled)
+
+        case .toggleBluetooth:
+            try env.setBluetoothPower(targetEnabled)
             return toggleFeedback(targetEnabled)
 
         case .bluetoothHeadphones:
@@ -516,6 +874,51 @@ public final class SystemActionsController: Sendable {
                 feedbackMessage: CoreLocalization.format("已执行 %@", displayTitle)
             )
 
+        case .sleep:
+            _ = try env.runCommand(SystemCommandBuilder.systemSleep())
+            return SystemActionExecutionResult(
+                state: SystemActionState(),
+                feedbackMessage: CoreLocalization.format("已执行 %@", displayTitle)
+            )
+
+        case .restart:
+            _ = try env.runCommand(SystemCommandBuilder.systemRestart())
+            return SystemActionExecutionResult(
+                state: SystemActionState(),
+                feedbackMessage: CoreLocalization.format("已执行 %@", displayTitle)
+            )
+
+        case .shutDown:
+            _ = try env.runCommand(SystemCommandBuilder.systemShutDown())
+            return SystemActionExecutionResult(
+                state: SystemActionState(),
+                feedbackMessage: CoreLocalization.format("已执行 %@", displayTitle)
+            )
+
+        case .logOut:
+            _ = try env.runCommand(SystemCommandBuilder.systemLogOut())
+            return SystemActionExecutionResult(
+                state: SystemActionState(),
+                feedbackMessage: CoreLocalization.format("已执行 %@", displayTitle)
+            )
+
+        case .openTrash:
+            _ = try env.runCommand(SystemCommandBuilder.openTrash())
+            return SystemActionExecutionResult(
+                state: SystemActionState(),
+                feedbackMessage: CoreLocalization.format("已执行 %@", displayTitle)
+            )
+
+        case .dismissNotifications:
+            let outcome = try env.runCommand(SystemCommandBuilder.dismissNotifications())
+            let message = outcome == "none"
+                ? CoreLocalization.text("当前没有可清除的通知")
+                : CoreLocalization.format("已执行 %@", displayTitle)
+            return SystemActionExecutionResult(
+                state: SystemActionState(),
+                feedbackMessage: message
+            )
+
         case .emptyTrash:
             let outcome = try env.runCommand(SystemCommandBuilder.emptyTrash())
             let message = outcome == "empty"
@@ -545,19 +948,29 @@ public final class SystemActionsController: Sendable {
             return SystemActionExecutionResult(state: SystemActionState(), feedbackMessage: message)
 
         case .ejectDisks:
-            let volumes = env.listRemovableVolumes()
+            let allVolumes = env.listRemovableVolumes()
+            let volumes = options.ejectScope == .diskImagesOnly
+                ? allVolumes.filter(\.isDiskImage)
+                : allVolumes
             guard !volumes.isEmpty else {
-                throw SystemActionError(.unavailable, CoreLocalization.text("当前没有可推出的外置磁盘"))
+                let message = options.ejectScope == .diskImagesOnly
+                    ? CoreLocalization.text("当前没有已挂载的磁盘映像")
+                    : CoreLocalization.text("当前没有可推出的外置磁盘")
+                throw SystemActionError(.unavailable, message)
             }
             for volume in volumes {
                 _ = try env.runCommand(SystemCommandBuilder.ejectDisk(path: volume.url.path))
             }
+            let feedback = options.ejectScope == .diskImagesOnly
+                ? CoreLocalization.format("已推出 %d 个磁盘映像", volumes.count)
+                : CoreLocalization.format("已推出 %d 个外置磁盘", volumes.count)
             return SystemActionExecutionResult(
                 state: SystemActionState(),
-                feedbackMessage: CoreLocalization.format("已推出 %d 个外置磁盘", volumes.count)
+                feedbackMessage: feedback
             )
 
-        case .cleanScreen, .cleanKeyboard, .quitOtherApps:
+        case .showDesktop, .cleanScreen, .cleanKeyboard, .hideOtherApps, .unhideAllApps,
+             .restartFrontmostApp, .quitOtherApps, .quitAllApps, .playPause, .nextTrack, .previousTrack:
             throw SystemActionError(.failed, CoreLocalization.text("无法执行此系统动作"))
         }
     }
@@ -593,17 +1006,29 @@ extension ToolService {
     }
 
     @MainActor
+    public static func probeNowPlaying() async -> NowPlayingSnapshot? {
+        await SystemActionsSharedRuntime.controller.probeNowPlaying()
+    }
+
+    @MainActor
+    public static func currentSystemOutputVolume() -> Int {
+        SystemAudioProbe.outputVolume() ?? 50
+    }
+
+    @MainActor
     public static func executeSystemAction(
         _ id: SystemActionID,
         currentState: SystemActionState? = nil,
         frontApplicationPID: pid_t? = nil,
-        localizedTitle: String? = nil
+        localizedTitle: String? = nil,
+        options: SystemActionExecutionOptions = .init()
     ) async throws -> SystemActionExecutionResult {
         try await SystemActionsSharedRuntime.controller.execute(
             id,
             currentState: currentState,
             frontApplicationPID: frontApplicationPID,
-            localizedTitle: localizedTitle
+            localizedTitle: localizedTitle,
+            options: options
         )
     }
 

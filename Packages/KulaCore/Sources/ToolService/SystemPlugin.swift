@@ -129,11 +129,15 @@ public struct SystemPluginState: Equatable, Sendable {
     }
     public var systemActions: [SystemAction] {
         guard let rules = actions else { return [] }
+        let includesPostV1Catalog = SystemActionCatalog.v1BaselineIDs.isSubset(of: Set(rules.actions.keys))
         return SystemActionCatalog.all.compactMap { action in
-            guard let aliases = rules.actions[action.id.rawValue] else { return nil }
-            var item = action
-            item.defaultSearchAliases = aliases
-            return item
+            if let aliases = rules.actions[action.id.rawValue] {
+                var item = action
+                item.defaultSearchAliases = aliases
+                return item
+            }
+            guard includesPostV1Catalog else { return nil }
+            return action
         }
     }
 }

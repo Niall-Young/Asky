@@ -2,6 +2,7 @@ import AppKit
 import Contracts
 import SwiftUI
 import Theme
+import ToolService
 
 struct LauncherResultListView: View {
     @Bindable var model: LauncherModel
@@ -196,6 +197,12 @@ struct LauncherResultListView: View {
             LauncherScrollView(footerHeight: footerHeight, fadeEnd: model.isMenuSearch || model.hasAnswerCard ? 0.8 : 0.35,
                                origin: "launcher-results-origin") {
                 LazyVStack(spacing: 0) {
+                    if let nowPlaying = model.visibleNowPlaying {
+                        NowPlayingLauncherCard(model: model, snapshot: nowPlaying)
+                            .padding(.top, topPadding == 0 ? LauncherLayout.listTopPadding : 0)
+                            .padding(.bottom, 6)
+                            .launcherSearchBlur()
+                    }
                     ForEach(rows) { row in
                         switch row {
                         case .header(_, let title):
@@ -336,6 +343,12 @@ struct LauncherResultSections {
         if result.target.kind == "system-action" {
             return L10n.text("系统动作", table: .launcher, comment: "Result type")
         }
+        if result.target.kind == SystemSettingsLauncherDomain.resultKind {
+            return L10n.text("系统设置", table: .systemSettings)
+        }
+        if result.target.kind == SettingsPageCommands.resultKind {
+            return SettingsPageCommands.groupTitle
+        }
         if result.target.kind == "window-room" || result.target.kind == "window-room-capture" {
             return L10n.text("窗口场景")
         }
@@ -370,5 +383,122 @@ struct LauncherResultSections {
         case .terminal: L10n.text("终端命令")
         case .clipboard: L10n.text("剪贴板")
         }
+    }
+}
+
+private struct NowPlayingLauncherCard: View {
+    @Bindable var model: LauncherModel
+    let snapshot: NowPlayingSnapshot
+    @State private var hoveredButton: String?
+
+    private var appIcon: NSImage? {
+        guard let bundleID = snapshot.bundleIdentifier,
+              let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID) else {
+            return nil
+        }
+        return NSWorkspace.shared.icon(forFile: url.path)
+    }
+
+    private var subtitle: String {
+        let stateLabel = snapshot.isPlaying
+            ? L10n.text("正在播放", table: .systemActions)
+            : L10n.text("已暂停", table: .systemActions)
+        if let artist = snapshot.artist, !artist.isEmpty {
+            return "\(artist) · \(snapshot.appName) · \(stateLabel)"
+        }
+        return "\(snapshot.appName) · \(stateLabel)"
+    }
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Button {
+                model.activateNowPlayingApp()
+            } label: {
+                HStack(spacing: 10) {
+                    if let appIcon {
+                        Image(nsImage: appIcon)
+                            .resizable()
+                            .scaledToFit()
+                            .frame(width: 28, height: 28)
+                    } else {
+                        LauncherFunctionIcon(kind: .nowPlaying)
+                    }
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(snapshot.title)
+                            .font(.system(size: 13.5, weight: .medium))
+                            .foregroundStyle(ThemeColor.kText)
+                            .lineLimit(1)
+                        Text(subtitle)
+                            .font(.system(size: 11.5))
+                            .foregroundStyle(ThemeColor.kTextSubtle)
+                            .lineLimit(1)
+                    }
+                    Spacer(minLength: 8)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.pressless)
+
+            HStack(spacing: 4) {
+                transportButton(
+                    id: "prev",
+                    symbol: "arrow.left.to.line",
+                    help: L10n.text("上一首", table: .systemActions)
+                ) {
+                    model.performNowPlayingTransport(.previousTrack)
+                }
+                transportButton(
+                    id: "toggle",
+                    symbol: snapshot.isPlaying ? "stop.fill" : "music.note",
+                    help: L10n.text("播放与暂停", table: .systemActions)
+                ) {
+                    model.performNowPlayingTransport(.playPause)
+                }
+                transportButton(
+                    id: "next",
+                    symbol: "arrow.right.to.line",
+                    help: L10n.text("下一首", table: .systemActions)
+                ) {
+                    model.performNowPlayingTransport(.nextTrack)
+                }
+            }
+        }
+        .padding(.horizontal, LauncherLayout.rowHorizontalPadding)
+        .padding(.vertical, 8)
+        .background(
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .fill(ThemeColor.kBackgroundNeutral)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .strokeBorder(ThemeColor.kBorder.opacity(0.6), lineWidth: 0.5)
+        )
+        .accessibilityIdentifier("launcher-now-playing-card")
+    }
+
+    private func transportButton(
+        id: String,
+        symbol: String,
+        help: String,
+        action: @escaping () -> Void
+    ) -> some View {
+        Button(action: action) {
+            Image(mingCute: symbol, size: 14)
+                .resizable()
+                .scaledToFit()
+                .frame(width: 14, height: 14)
+                .foregroundStyle(ThemeColor.kText)
+                .frame(width: 28, height: 28)
+                .background(
+                    hoveredButton == id ? AnyShapeStyle(ThemeColor.kInteractionHover) : AnyShapeStyle(.clear),
+                    in: RoundedRectangle(cornerRadius: 6, style: .continuous)
+                )
+        }
+        .buttonStyle(.pressless)
+        .onHover { inside in
+            if inside { hoveredButton = id }
+            else if hoveredButton == id { hoveredButton = nil }
+        }
+        .help(help)
     }
 }

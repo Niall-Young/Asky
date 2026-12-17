@@ -40,6 +40,7 @@ TABLE_CASE_MAP = {
     'clipboard': 'Clipboard',
     'plugins': 'Plugins',
     'systemActions': 'SystemActions',
+    'systemSettings': 'SystemSettings',
     'windowManagement': 'WindowManagement',
     'snippets': 'Snippets',
     'quickActions': 'QuickActions',

@@ -75,6 +75,20 @@ struct SettingsPreferences: Codable, Equatable, Sendable {
     var systemActionsEnabled = true
     var disabledSystemActions: Set<String> = []
     var systemActionAliases: [String: String] = [:]
+    var systemActionConfirmationOverrides: [String: Bool] = [:]
+    var systemActionVolumeStep: Int = 10
+    var systemActionExcludedApps: Set<String> = []
+    var systemActionEjectScope: SystemActionEjectScope = .allRemovable
+    var systemActionsNowPlayingEnabled = true
+    var systemSettingsEnabled = true
+    var disabledSystemSettings: Set<String> = []
+    var systemSettingAliases: [String: String] = [:]
+    var systemSettingHotKeys: [String: LauncherActionShortcut] = [:]
+    var systemSettingsHotKey: LauncherActionShortcut? = nil
+    /// Launcher aliases, global hotkeys and launcher visibility for opening individual Settings pages, keyed by `SettingsTab.rawValue`.
+    var settingsPageAliases: [String: String] = [:]
+    var settingsPageHotKeys: [String: LauncherActionShortcut] = [:]
+    var disabledSettingsPageCommands: Set<String> = []
     /// Optional global hotkey for foreground Application Menu Search (defaults to unset).
     var menuSearchHotKey: LauncherActionShortcut? = nil
     /// Optional global hotkeys for opening the three system plugin panels directly (default to unset).
@@ -164,6 +178,20 @@ struct SettingsPreferences: Codable, Equatable, Sendable {
         systemActionAliases[action.rawValue] ?? ""
     }
 
+    func systemActionRequiresConfirmation(_ action: SystemAction) -> Bool {
+        guard action.supportsConfirmationToggle else { return action.needsConfirmation }
+        return systemActionConfirmationOverrides[action.id.rawValue] ?? action.needsConfirmation
+    }
+
+    func systemActionExecutionOptions(volumePercent: Int? = nil) -> SystemActionExecutionOptions {
+        SystemActionExecutionOptions(
+            volumePercent: volumePercent,
+            volumeStep: systemActionVolumeStep,
+            excludedBundleIdentifiers: systemActionExcludedApps,
+            ejectScope: systemActionEjectScope
+        )
+    }
+
     var disabledSystemActionIDs: Set<SystemActionID> {
         Set(disabledSystemActions.compactMap(SystemActionID.init(rawValue:)))
     }
@@ -172,6 +200,32 @@ struct SettingsPreferences: Codable, Equatable, Sendable {
         var result: [SystemActionID: String] = [:]
         for (raw, value) in systemActionAliases {
             guard let id = SystemActionID(rawValue: raw) else { continue }
+            let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !trimmed.isEmpty { result[id] = trimmed }
+        }
+        return result
+    }
+
+    func isSystemSettingEnabled(_ id: SystemSettingID) -> Bool {
+        !disabledSystemSettings.contains(id.rawValue)
+    }
+
+    func systemSettingAlias(_ id: SystemSettingID) -> String {
+        systemSettingAliases[id.rawValue] ?? ""
+    }
+
+    func systemSettingHotKey(_ id: SystemSettingID) -> LauncherActionShortcut? {
+        systemSettingHotKeys[id.rawValue]
+    }
+
+    var disabledSystemSettingIDs: Set<SystemSettingID> {
+        Set(disabledSystemSettings.compactMap(SystemSettingID.init(rawValue:)))
+    }
+
+    var systemSettingAliasMap: [SystemSettingID: String] {
+        var result: [SystemSettingID: String] = [:]
+        for (raw, value) in systemSettingAliases {
+            guard let id = SystemSettingID(rawValue: raw) else { continue }
             let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
             if !trimmed.isEmpty { result[id] = trimmed }
         }
@@ -251,6 +305,20 @@ struct SettingsPreferences: Codable, Equatable, Sendable {
         systemActionsEnabled = try c.decodeIfPresent(Bool.self, forKey: .systemActionsEnabled) ?? d.systemActionsEnabled
         disabledSystemActions = try c.decodeIfPresent(Set<String>.self, forKey: .disabledSystemActions) ?? []
         systemActionAliases = try c.decodeIfPresent([String: String].self, forKey: .systemActionAliases) ?? [:]
+        systemActionConfirmationOverrides = try c.decodeIfPresent([String: Bool].self, forKey: .systemActionConfirmationOverrides) ?? [:]
+        let savedStep = try c.decodeIfPresent(Int.self, forKey: .systemActionVolumeStep) ?? d.systemActionVolumeStep
+        systemActionVolumeStep = min(max(savedStep, 1), 50)
+        systemActionExcludedApps = try c.decodeIfPresent(Set<String>.self, forKey: .systemActionExcludedApps) ?? []
+        systemActionEjectScope = try c.decodeIfPresent(SystemActionEjectScope.self, forKey: .systemActionEjectScope) ?? d.systemActionEjectScope
+        systemActionsNowPlayingEnabled = try c.decodeIfPresent(Bool.self, forKey: .systemActionsNowPlayingEnabled) ?? d.systemActionsNowPlayingEnabled
+        systemSettingsEnabled = try c.decodeIfPresent(Bool.self, forKey: .systemSettingsEnabled) ?? d.systemSettingsEnabled
+        disabledSystemSettings = try c.decodeIfPresent(Set<String>.self, forKey: .disabledSystemSettings) ?? []
+        systemSettingAliases = try c.decodeIfPresent([String: String].self, forKey: .systemSettingAliases) ?? [:]
+        systemSettingHotKeys = try c.decodeIfPresent([String: LauncherActionShortcut].self, forKey: .systemSettingHotKeys) ?? [:]
+        systemSettingsHotKey = try c.decodeIfPresent(LauncherActionShortcut.self, forKey: .systemSettingsHotKey) ?? d.systemSettingsHotKey
+        settingsPageAliases = try c.decodeIfPresent([String: String].self, forKey: .settingsPageAliases) ?? [:]
+        settingsPageHotKeys = try c.decodeIfPresent([String: LauncherActionShortcut].self, forKey: .settingsPageHotKeys) ?? [:]
+        disabledSettingsPageCommands = try c.decodeIfPresent(Set<String>.self, forKey: .disabledSettingsPageCommands) ?? []
         menuSearchHotKey = try c.decodeIfPresent(LauncherActionShortcut.self, forKey: .menuSearchHotKey) ?? d.menuSearchHotKey
         snippetCreateHotKey = try c.decodeIfPresent(LauncherActionShortcut.self, forKey: .snippetCreateHotKey)
         snippetManageHotKey = try c.decodeIfPresent(LauncherActionShortcut.self, forKey: .snippetManageHotKey)
@@ -262,6 +330,9 @@ struct SettingsPreferences: Codable, Equatable, Sendable {
         if !c.contains(.calculationHotKeys) {
             defaultsToCheck += LauncherFilter.commands.filter { ["calculator", "conversion", "currency"].contains($0.0) }
         }
+        if !c.contains(.systemSettingsEnabled) {
+            defaultsToCheck += LauncherFilter.commands.filter { $0.0 == "systemSettings" }
+        }
         if defaultsToCheck.contains(where: { commandKeywords[$0.0] == nil }) {
             var taken = Set(commandKeywords.values.map { $0.lowercased() })
             taken.formUnion(aliases.map { $0.alias.lowercased() })
@@ -269,6 +340,8 @@ struct SettingsPreferences: Codable, Equatable, Sendable {
             taken.formUnion(quickActions.actions.map { $0.alias.lowercased() })
             taken.formUnion(windowCommandAliases.values.map { $0.lowercased() })
             taken.formUnion(systemActionAliases.values.map { $0.lowercased() })
+            taken.formUnion(systemSettingAliases.values.map { $0.lowercased() })
+            taken.formUnion(settingsPageAliases.values.map { $0.lowercased() })
             for (id, _, trigger) in defaultsToCheck where commandKeywords[id] == nil && taken.contains(trigger) {
                 var alternative = id
                 var suffix = 2

@@ -205,6 +205,16 @@ final class AppModel {
         }
     }
 
+    private(set) var systemSettingMatcher: SystemSettingMatcher? = SystemSettingMatcher {
+        L10n.text($0, table: .systemSettings)
+    }
+
+    private func rebuildSystemSettingMatcher() {
+        systemSettingMatcher = preferences.systemSettingsEnabled
+            ? SystemSettingMatcher { L10n.text($0, table: .systemSettings) }
+            : nil
+    }
+
     let native: NativeTools
     let memory: MemoryFolder
     let gateway: MCPGateway
@@ -251,6 +261,8 @@ final class AppModel {
             return .commands(tab: .search, editCommandID: id)
         case "systemActions":
             return .extensionModule(.systemActions, highlightID: "command-systemActions")
+        case "systemSettings":
+            return .extensionModule(.systemSettings, highlightID: "command-systemSettings")
         case "applications":
             return .commands(tab: .app, editCommandID: id)
         case "quickLinks":
@@ -265,7 +277,7 @@ final class AppModel {
 
     func isStandaloneSearchCommand(_ id: String) -> Bool {
         switch id {
-        case "newChat", "clipboard", "files", "calculator", "conversion", "currency", "calculatorHistory", "snippets", "snippet-create", "snippet-manage", "windowManagement", "systemActions",
+        case "newChat", "clipboard", "files", "calculator", "conversion", "currency", "calculatorHistory", "snippets", "snippet-create", "snippet-manage", "windowManagement", "systemActions", "systemSettings",
              "applications", "quickLinks", "shortcuts":
             return false
         case "windows":
@@ -338,6 +350,11 @@ final class AppModel {
     var snippetHotKeyErrors: [String: String] = [:]
     var applicationHotKeyErrors: [String: String] = [:]
     @ObservationIgnored var onApplicationHotKeysSync: (() -> Void)?
+    var settingsPageHotKeyErrors: [String: String] = [:]
+    @ObservationIgnored var onSettingsPageHotKeysSync: (() -> Void)?
+    var systemSettingHotKeyErrors: [SystemSettingID: String] = [:]
+    @ObservationIgnored var onSystemSettingHotKeysSync: (() -> Void)?
+    @ObservationIgnored var onSystemSettingsEnabledChange: (() -> Void)?
     @ObservationIgnored var onHiddenApplicationsChange: (() -> Void)?
     @ObservationIgnored var onSnippetsConfigChange: (() -> Void)?
     @ObservationIgnored var onWindowRoomHotKeyChange: ((UUID, UInt32, UInt32) -> Bool)?
@@ -370,6 +387,7 @@ final class AppModel {
             }
             if preferences.language != oldValue.language {
                 ToolService.setApplicationLanguage(preferences.language)
+                rebuildSystemSettingMatcher()
             }
             if preferences.windowCommandHotKeys != oldValue.windowCommandHotKeys {
                 onWindowCommandHotKeysSync?()
@@ -385,6 +403,17 @@ final class AppModel {
             }
             if preferences.applicationHotKeys != oldValue.applicationHotKeys {
                 onApplicationHotKeysSync?()
+            }
+            if preferences.settingsPageHotKeys != oldValue.settingsPageHotKeys {
+                onSettingsPageHotKeysSync?()
+            }
+            if preferences.systemSettingHotKeys != oldValue.systemSettingHotKeys
+                || preferences.systemSettingsEnabled != oldValue.systemSettingsEnabled {
+                if preferences.systemSettingsEnabled != oldValue.systemSettingsEnabled {
+                    rebuildSystemSettingMatcher()
+                    onSystemSettingsEnabledChange?()
+                }
+                onSystemSettingHotKeysSync?()
             }
             if preferences.hiddenApplicationPaths != oldValue.hiddenApplicationPaths {
                 onHiddenApplicationsChange?()
@@ -407,7 +436,9 @@ final class AppModel {
                 || preferences.snippetCreateHotKey != oldValue.snippetCreateHotKey
                 || preferences.snippetManageHotKey != oldValue.snippetManageHotKey
                 || preferences.windowManagementHotKey != oldValue.windowManagementHotKey
-                || preferences.systemActionsHotKey != oldValue.systemActionsHotKey {
+                || preferences.systemActionsHotKey != oldValue.systemActionsHotKey
+                || preferences.systemSettingsHotKey != oldValue.systemSettingsHotKey
+                || preferences.systemSettingsEnabled != oldValue.systemSettingsEnabled {
                 onPanelHotKeysSync?()
             }
             if !isApplyingImportedConfiguration {
@@ -760,6 +791,7 @@ final class AppModel {
         case "snippets", "snippet-create", "snippet-manage": systemPlugins.active(.snippets)
         case "windowManagement": systemPlugins.active(.windows)
         case "systemActions": systemPlugins.active(.systemActions)
+        case "systemSettings": preferences.systemSettingsEnabled
         default: true
         }
     }
@@ -1195,6 +1227,7 @@ final class AppModel {
                     "snippets": .string(p.snippetsHotKey?.label ?? ""),
                     "windowManagement": .string(p.windowManagementHotKey?.label ?? ""),
                     "systemActions": .string(p.systemActionsHotKey?.label ?? ""),
+                    "systemSettings": .string(p.systemSettingsHotKey?.label ?? ""),
                 ]
                 let defaultKeywords: [String: String] = [
                     "clipboard": "cb",
@@ -1202,6 +1235,7 @@ final class AppModel {
                     "windowSearch": "sw",
                     "windowManagement": "wm",
                     "systemActions": "sa",
+                    "systemSettings": "ss",
                     "menuItems": "menu",
                     "files": "file",
                     "apps": "app",

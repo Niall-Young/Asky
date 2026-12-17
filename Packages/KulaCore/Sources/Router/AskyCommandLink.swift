@@ -7,6 +7,7 @@ public struct AskyCommandLink: Equatable, Sendable {
         case windowCommand = "window-command"
         case windowRoom = "window-room"
         case systemAction = "system-action"
+        case systemSetting = "system-setting"
         case quickAction = "quick-action"
         case shortcut
     }

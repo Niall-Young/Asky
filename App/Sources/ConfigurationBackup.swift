@@ -262,7 +262,10 @@ enum BackupSection: String, Codable, CaseIterable, Identifiable, Sendable {
         case .commands:
             ["aliases", "applicationHotKeys", "hiddenApplicationPaths", "commandKeywords", "searchCommandHotKeys",
              "disabledBuiltInCommands", "disabledSearchCommands",
-             "systemActionsEnabled", "disabledSystemActions", "systemActionAliases", "systemActionsHotKey", "systemActionHotKeys"]
+             "systemActionsEnabled", "disabledSystemActions", "systemActionAliases", "systemActionsHotKey", "systemActionHotKeys",
+             "systemActionConfirmationOverrides", "systemActionVolumeStep", "systemActionExcludedApps", "systemActionEjectScope", "systemActionsNowPlayingEnabled",
+             "systemSettingsEnabled", "disabledSystemSettings", "systemSettingAliases", "systemSettingHotKeys", "systemSettingsHotKey",
+             "settingsPageAliases", "settingsPageHotKeys", "disabledSettingsPageCommands"]
         case .windows:
             ["windowManagementEnabled", "windowManagementShowInLauncher", "windowGap", "windowCycleMode",
              "windowWrapsDisplays", "windowKeepsProportions", "windowCommandHotKeys", "disabledWindowCommands",
@@ -641,6 +644,14 @@ enum ConfigurationBackupCodec {
             }
             try validateCommandShortcut(shortcut, "preferences.systemActionHotKeys")
         }
+        try validateCollectionCount(preferences.systemActionConfirmationOverrides.count, field: "preferences.systemActionConfirmationOverrides")
+        for key in preferences.systemActionConfirmationOverrides.keys {
+            try validateShortString(key, field: "preferences.systemActionConfirmationOverrides.key", allowEmpty: false)
+        }
+        guard (1...50).contains(preferences.systemActionVolumeStep) else {
+            throw ConfigurationBackupError.invalidValue("preferences.systemActionVolumeStep")
+        }
+        try validateStringSet(preferences.systemActionExcludedApps, field: "preferences.systemActionExcludedApps")
         let linkIDs = Set(preferences.quicklinks.map { $0.id.uuidString })
         for (id, shortcut) in preferences.quicklinkHotKeys ?? [:] {
             guard linkIDs.contains(id) else {
@@ -669,6 +680,9 @@ enum ConfigurationBackupCodec {
         }
         if let systemActionsHotKey = preferences.systemActionsHotKey {
             try validateShortString(systemActionsHotKey.label, field: "preferences.systemActionsHotKey.label", allowEmpty: false)
+        }
+        if let systemSettingsHotKey = preferences.systemSettingsHotKey {
+            try validateShortString(systemSettingsHotKey.label, field: "preferences.systemSettingsHotKey.label", allowEmpty: false)
         }
 
         try validateCollectionCount(preferences.localShortcuts.count, field: "preferences.localShortcuts")
@@ -739,6 +753,30 @@ enum ConfigurationBackupCodec {
         try validateStringMap(preferences.commandKeywords, field: "preferences.commandKeywords")
         try validateStringMap(preferences.windowCommandAliases, field: "preferences.windowCommandAliases")
         try validateStringMap(preferences.systemActionAliases, field: "preferences.systemActionAliases")
+        try validateStringMap(preferences.systemSettingAliases, field: "preferences.systemSettingAliases")
+        try validateStringSet(preferences.disabledSystemSettings, field: "preferences.disabledSystemSettings")
+        try validateCollectionCount(preferences.systemSettingHotKeys.count, field: "preferences.systemSettingHotKeys")
+        for (id, shortcut) in preferences.systemSettingHotKeys {
+            guard SystemSettingID(rawValue: id) != nil else {
+                throw ConfigurationBackupError.invalidValue("preferences.systemSettingHotKeys.key")
+            }
+            guard shortcut.code <= 127, !shortcut.modifierFlags.isEmpty else {
+                throw ConfigurationBackupError.invalidValue("preferences.systemSettingHotKeys.shortcut")
+            }
+            try validateShortString(shortcut.label, field: "preferences.systemSettingHotKeys.label", allowEmpty: false)
+        }
+        try validateStringMap(preferences.settingsPageAliases, field: "preferences.settingsPageAliases")
+        try validateStringSet(preferences.disabledSettingsPageCommands, field: "preferences.disabledSettingsPageCommands")
+        try validateCollectionCount(preferences.settingsPageHotKeys.count, field: "preferences.settingsPageHotKeys")
+        for (id, shortcut) in preferences.settingsPageHotKeys {
+            guard SettingsTab(rawValue: id) != nil else {
+                throw ConfigurationBackupError.invalidValue("preferences.settingsPageHotKeys.key")
+            }
+            guard shortcut.code <= 127, !shortcut.modifierFlags.isEmpty else {
+                throw ConfigurationBackupError.invalidValue("preferences.settingsPageHotKeys.shortcut")
+            }
+            try validateShortString(shortcut.label, field: "preferences.settingsPageHotKeys.label", allowEmpty: false)
+        }
 
         try validateStringSet(preferences.disabledBuiltInCommands, field: "preferences.disabledBuiltInCommands")
         try validateStringSet(preferences.disabledSearchCommands, field: "preferences.disabledSearchCommands")
@@ -1125,6 +1163,10 @@ enum ConfigurationBackupService {
             if let existing = currentPreferences.systemActionHotKeys {
                 targetPreferences.systemActionHotKeys = existing.merging(targetPreferences.systemActionHotKeys ?? [:]) { _, new in new }
             }
+            targetPreferences.systemActionConfirmationOverrides = currentPreferences.systemActionConfirmationOverrides
+                .merging(targetPreferences.systemActionConfirmationOverrides) { _, new in new }
+            targetPreferences.systemActionExcludedApps = currentPreferences.systemActionExcludedApps
+                .union(targetPreferences.systemActionExcludedApps)
             if let existing = currentPreferences.searchCommandHotKeys {
                 targetPreferences.searchCommandHotKeys = existing.merging(targetPreferences.searchCommandHotKeys ?? [:]) { _, new in new }
             }
@@ -1142,6 +1184,10 @@ enum ConfigurationBackupService {
             targetPreferences.windowCommandAliases = currentPreferences.windowCommandAliases.merging(targetPreferences.windowCommandAliases) { _, new in new }
             targetPreferences.windowRooms = mergeByKey(currentPreferences.windowRooms, with: targetPreferences.windowRooms, key: \.id)
             targetPreferences.systemActionAliases = currentPreferences.systemActionAliases.merging(targetPreferences.systemActionAliases) { _, new in new }
+            targetPreferences.systemSettingAliases = currentPreferences.systemSettingAliases.merging(targetPreferences.systemSettingAliases) { _, new in new }
+            targetPreferences.systemSettingHotKeys = currentPreferences.systemSettingHotKeys.merging(targetPreferences.systemSettingHotKeys) { _, new in new }
+            targetPreferences.settingsPageAliases = currentPreferences.settingsPageAliases.merging(targetPreferences.settingsPageAliases) { _, new in new }
+            targetPreferences.settingsPageHotKeys = currentPreferences.settingsPageHotKeys.merging(targetPreferences.settingsPageHotKeys) { _, new in new }
 
             targetPreferences.snippetHotKeys = currentPreferences.snippetHotKeys.merging(targetPreferences.snippetHotKeys) { _, new in new }
             targetSnippets = mergeSnippets(currentSnippets, with: backup.snippets)

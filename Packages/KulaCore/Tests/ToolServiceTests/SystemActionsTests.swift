@@ -87,7 +87,7 @@ struct SystemActionsTests {
 
     @Test func catalogCoversAllActionsInGroupOrderAndExcludesOutOfScopeControls() {
         #expect(SystemActionCatalog.all.count == SystemActionID.allCases.count)
-        #expect(SystemActionCatalog.all.count == 26)
+        #expect(SystemActionCatalog.all.count == 50)
         let groupedIDs = SystemActionCatalog.grouped().flatMap { $0.actions.map(\.id) }
         #expect(groupedIDs == SystemActionID.allCases)
 
@@ -113,6 +113,10 @@ struct SystemActionsTests {
             .cleanXcodeCache,
             .ejectDisks,
             .quitOtherApps,
+            .quitAllApps,
+            .restart,
+            .shutDown,
+            .logOut,
         ]
         let actualConfirmed = Set(SystemActionCatalog.all.filter(\.needsConfirmation).map(\.id))
         #expect(actualConfirmed == expectedConfirmed)
@@ -508,5 +512,179 @@ struct SystemActionsTests {
         #expect(BluetoothAudioControl.isAudioDevice(deviceClassMajor: 0, name: "Niall's AirPods Pro"))
         #expect(BluetoothAudioControl.isAudioDevice(deviceClassMajor: 0, name: "Beats Studio"))
         #expect(!BluetoothAudioControl.isAudioDevice(deviceClassMajor: 5, name: "Magic Keyboard"))
+    }
+
+    @Test func matcherParsesInlineVolumeArgumentsAndCustomAlias() {
+        let matcher = SystemActionMatcher()
+        let zhMatch = matcher.match(query: "设置音量 35").first
+        #expect(zhMatch?.action.id == .setVolume)
+        #expect(zhMatch?.volumeArgument == 35)
+
+        let enMatch = matcher.match(query: "set volume 80%").first
+        #expect(enMatch?.action.id == .setVolume)
+        #expect(enMatch?.volumeArgument == 80)
+
+        let aliasMatch = matcher.match(query: "sv 60", customAliases: [.setVolume: "sv"]).first
+        #expect(aliasMatch?.action.id == .setVolume)
+        #expect(aliasMatch?.volumeArgument == 60)
+
+        #expect(SystemActionMatcher.splitTrailingVolumeArgument("设置音量 120") == nil)
+    }
+
+    @Test func volumeControlsRespectStepPresetsAndMuteState() async throws {
+        let recorded = OSAllocatedUnfairLock<[SystemCommandSpec]>(initialState: [])
+        let controller = SystemActionsController(environment: Self.makeMockEnvironment(
+            runCommand: { spec in
+                recorded.withLock { $0.append(spec) }
+                if spec == SystemCommandBuilder.readOutputVolumeSettings() {
+                    return "40,false"
+                }
+                return ""
+            }
+        ))
+
+        let up = try await controller.execute(.volumeUp, options: .init(volumeStep: 15))
+        #expect(up.feedbackMessage.contains("55%"))
+        let down = try await controller.execute(.volumeDown, options: .init(volumeStep: 10))
+        #expect(down.feedbackMessage.contains("30%"))
+        let custom = try await controller.execute(.setVolume, options: .init(volumePercent: 68))
+        #expect(custom.feedbackMessage.contains("68%"))
+        let preset = try await controller.execute(.setVolume25)
+        #expect(preset.feedbackMessage.contains("25%"))
+        let mute = try await controller.execute(.toggleMute, currentState: SystemActionState(enabled: false))
+        #expect(mute.state.enabled)
+    }
+
+    @Test func quitAppsExclusionHideUnhideAndRestartFrontmostApp() async throws {
+        let terminated = OSAllocatedUnfairLock<[pid_t]>(initialState: [])
+        let relaunched = OSAllocatedUnfairLock<[URL]>(initialState: [])
+        let apps = [
+            RunningAppCandidate(pid: 1000, bundleIdentifier: "app.kulahere.KulaHere", isRegular: true),
+            RunningAppCandidate(pid: 1001, bundleIdentifier: "com.apple.finder", isRegular: true),
+            RunningAppCandidate(
+                pid: 2001,
+                bundleIdentifier: "com.apple.Safari",
+                isRegular: true,
+                localizedName: "Safari",
+                bundleURL: URL(fileURLWithPath: "/Applications/Safari.app")
+            ),
+            RunningAppCandidate(
+                pid: 2002,
+                bundleIdentifier: "com.tinyspeck.slackmacgap",
+                isRegular: true,
+                localizedName: "Slack",
+                bundleURL: URL(fileURLWithPath: "/Applications/Slack.app"),
+                isHidden: true
+            ),
+            RunningAppCandidate(
+                pid: 2003,
+                bundleIdentifier: "com.spotify.client",
+                isRegular: true,
+                localizedName: "Spotify",
+                bundleURL: URL(fileURLWithPath: "/Applications/Spotify.app")
+            ),
+        ]
+
+        let env = SystemActionsEnvironment(
+            runCommand: { _ in "" },
+            boolPreference: { _, _, f in f },
+            globalStringPreference: { _ in nil },
+            isLowPowerModeEnabled: { false },
+            inputMuted: { false },
+            bluetoothAccess: { _ in true },
+            probeBluetooth: { SystemActionState() },
+            setBluetoothConnected: { _ in nil },
+            probeDisplayFeature: { _ in SystemActionState() },
+            setDisplayFeature: { _, _ in },
+            probeFocusState: { SystemActionState() },
+            setControlCenter: { _, _, _, _ in },
+            isAppInstalled: { _ in true },
+            isAppRunning: { _ in true },
+            listRemovableVolumes: { [] },
+            downloadsDirectory: { nil },
+            xcodeDerivedDataDirectory: { FileManager.default.temporaryDirectory },
+            trashItem: { _ in },
+            runningApplications: { apps },
+            terminateApplication: { pid in
+                terminated.withLock { $0.append(pid) }
+                return true
+            },
+            hideApplication: { _ in true },
+            unhideApplication: { _ in true },
+            isApplicationTerminated: { _ in true },
+            relaunchApplication: { url in relaunched.withLock { $0.append(url) } },
+            sleepDuration: { _ in },
+            currentPID: { 1000 },
+            currentBundleIdentifier: { "app.kulahere.KulaHere" },
+            readPreviousInputVolume: { 0 },
+            savePreviousInputVolume: { _ in },
+            keepAwake: KeepAwakeAssertionController(
+                acquire: { _ in (kIOReturnSuccess, 1) },
+                release: { _ in kIOReturnSuccess }
+            ),
+            isCleanScreenActive: { false },
+            setCleanScreen: { _ in },
+            isCleanKeyboardActive: { false },
+            setCleanKeyboard: { _ in },
+            stopAllCleaning: {}
+        )
+
+        let controller = SystemActionsController(environment: env)
+        _ = try await controller.execute(
+            .quitOtherApps,
+            frontApplicationPID: 2001,
+            options: .init(excludedBundleIdentifiers: ["com.tinyspeck.slackmacgap"])
+        )
+        #expect(terminated.withLock { $0 } == [2003])
+
+        terminated.withLock { $0.removeAll() }
+        _ = try await controller.execute(
+            .quitAllApps,
+            frontApplicationPID: 2001,
+            options: .init(excludedBundleIdentifiers: ["com.tinyspeck.slackmacgap"])
+        )
+        #expect(Set(terminated.withLock { $0 }) == [2001, 2003])
+
+        let restartResult = try await controller.execute(.restartFrontmostApp, frontApplicationPID: 2001)
+        #expect(restartResult.feedbackMessage.contains("Safari"))
+        #expect(relaunched.withLock { $0 } == [URL(fileURLWithPath: "/Applications/Safari.app")])
+
+        let hideResult = try await controller.execute(.hideOtherApps, frontApplicationPID: 2001)
+        #expect(hideResult.feedbackMessage.contains("2"))
+
+        let unhideResult = try await controller.execute(.unhideAllApps)
+        #expect(unhideResult.feedbackMessage.contains("1"))
+    }
+
+    @Test func ejectScopeAndNowPlayingProbe() async throws {
+        let ejected = OSAllocatedUnfairLock<[String]>(initialState: [])
+        let controller = SystemActionsController(environment: Self.makeMockEnvironment(
+            runCommand: { spec in
+                if spec.executablePath == "/usr/sbin/diskutil" {
+                    ejected.withLock { $0.append(spec.arguments.last ?? "") }
+                    return ""
+                }
+                if spec == SystemCommandBuilder.mediaPlayerNowPlaying(appName: "Spotify") {
+                    return "playing\tStarboy\tThe Weeknd\tStarboy"
+                }
+                return ""
+            },
+            isAppRunning: { $0 == "com.spotify.client" },
+            listRemovableVolumes: {
+                [
+                    RemovableVolume(url: URL(fileURLWithPath: "/Volumes/USB"), name: "USB", id: "1", isDiskImage: false),
+                    RemovableVolume(url: URL(fileURLWithPath: "/Volumes/AskyInstaller"), name: "AskyInstaller", id: "2", isDiskImage: true),
+                ]
+            }
+        ))
+
+        _ = try await controller.execute(.ejectDisks, options: .init(ejectScope: .diskImagesOnly))
+        #expect(ejected.withLock { $0 } == ["/Volumes/AskyInstaller"])
+
+        let nowPlaying = await controller.probeNowPlaying()
+        #expect(nowPlaying?.title == "Starboy")
+        #expect(nowPlaying?.artist == "The Weeknd")
+        #expect(nowPlaying?.appName == "Spotify")
+        #expect(nowPlaying?.isPlaying == true)
     }
 }

@@ -39,6 +39,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var windowCommandHotKeys: [WindowTilingCommandID: HotKey] = [:]
     private var windowRoomHotKeys: [UUID: HotKey] = [:]
     private var applicationHotKeys: [String: HotKey] = [:]
+    private var settingsPageHotKeys: [String: HotKey] = [:]
+    private var systemSettingHotKeys: [SystemSettingID: HotKey] = [:]
     private var activeWindowRoomRestoreTask: Task<Void, Never>?
     private var lastWindowAccessibilityPromptAt: ContinuousClock.Instant?
     private var hotKeysPausedForRecording = false
@@ -244,6 +246,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             if !self.model.quickActionHotKeyErrors.isEmpty { self.syncQuickActionHotKeys() }
             if !self.model.snippetHotKeyErrors.isEmpty, self.model.systemPlugins.active(.snippets) { self.syncSnippetHotKeys() }
             if !self.model.applicationHotKeyErrors.isEmpty { self.syncApplicationHotKeys() }
+            if !self.model.settingsPageHotKeyErrors.isEmpty { self.syncSettingsPageHotKeys() }
+            if !self.model.systemSettingHotKeyErrors.isEmpty { self.syncSystemSettingHotKeys() }
         }
         model.onHotKeyRecordingChange = { [weak self] recording in self?.setHotKeysPausedForRecording(recording) }
         installStatusItem()
@@ -294,6 +298,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         self.syncQuickActionHotKeys()
         model.onApplicationHotKeysSync = { [weak self] in self?.syncApplicationHotKeys() }
+        model.onSettingsPageHotKeysSync = { [weak self] in self?.syncSettingsPageHotKeys() }
+        syncSettingsPageHotKeys()
+        model.onSystemSettingHotKeysSync = { [weak self] in self?.syncSystemSettingHotKeys() }
+        model.onSystemSettingsEnabledChange = { [weak self] in
+            guard let self else { return }
+            if self.launcherModel.filter == .systemSettings && !self.model.preferences.systemSettingsEnabled {
+                self.launcherModel.setFilter(.all, query: "")
+            } else if self.launcher.isVisible {
+                self.launcherModel.update()
+            }
+        }
+        syncSystemSettingHotKeys()
         model.onHiddenApplicationsChange = { [weak self] in
             guard let self else { return }
             self.launcherModel.apps.setHiddenPaths(self.model.preferences.hiddenApplicationPaths)
@@ -454,6 +470,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             clipboard?.stop()
             unregisterQuickActionHotKeys()
             unregisterApplicationHotKeys()
+            unregisterSettingsPageHotKeys()
             model.quickActionRunner.dismiss()
             unregisterSnippetHotKeys()
             snippetExpander?.stop()
@@ -465,6 +482,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             newAgentHotKey?.unregister()
             windowSearchHotKey?.unregister()
             unregisterAllWindowCommandHotKeys()
+            unregisterSystemSettingHotKeys()
             hotKey?.unregister()
             model.confirmations.rejectAll()
             // Pi and its process group must be gone before the app exits (no orphans).
@@ -478,6 +496,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if paused {
             unregisterQuickActionHotKeys()
             unregisterApplicationHotKeys()
+            unregisterSettingsPageHotKeys()
+            unregisterSystemSettingHotKeys()
             unregisterSnippetHotKeys()
             snippetExpander?.setPaused(true)
             hotKey?.unregister()
@@ -506,6 +526,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             syncSnippetExpander()
             syncQuickActionHotKeys()
             syncApplicationHotKeys()
+            syncSettingsPageHotKeys()
+            syncSystemSettingHotKeys()
             syncWindowRoomHotKeys()
         }
     }
@@ -522,6 +544,65 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func unregisterApplicationHotKeys() {
         for key in applicationHotKeys.values { key.unregister() }
         applicationHotKeys.removeAll()
+    }
+
+    private func unregisterSettingsPageHotKeys() {
+        for key in settingsPageHotKeys.values { key.unregister() }
+        settingsPageHotKeys.removeAll()
+    }
+
+    private func unregisterSystemSettingHotKeys() {
+        for key in systemSettingHotKeys.values { key.unregister() }
+        systemSettingHotKeys.removeAll()
+    }
+
+    private func syncSystemSettingHotKeys() {
+        unregisterSystemSettingHotKeys()
+        model.systemSettingHotKeyErrors = [:]
+        guard !hotKeysPausedForRecording, model.preferences.systemSettingsEnabled else { return }
+        for (raw, shortcut) in model.preferences.systemSettingHotKeys.sorted(by: { $0.key < $1.key }) {
+            guard let id = SystemSettingID(rawValue: raw), shortcut.code <= 127, !shortcut.modifierFlags.isEmpty else { continue }
+            if let conflict = model.shortcutCoordinator.localConflictMessage(code: shortcut.code, modifiers: shortcut.modifiers) {
+                model.systemSettingHotKeyErrors[id] = conflict
+                continue
+            }
+            do {
+                systemSettingHotKeys[id] = try HotKey(keyCode: shortcut.code, modifiers: shortcut.modifiers) { [weak self] in
+                    guard let self, !self.hotKeysPausedForRecording, self.launcherModel.activeForm == nil,
+                          self.model.preferences.systemSettingsEnabled else { return }
+                    if self.launcher.isVisible {
+                        self.launcher.hide()
+                    }
+                    if !ToolService.openSystemSetting(id) {
+                        WindowRoomHUD.shared.show(L10n.text("无法打开此系统设置项", table: .systemSettings), kind: .error)
+                    }
+                }
+            } catch {
+                model.systemSettingHotKeyErrors[id] = L10n.text("组合键已被占用，请换一个")
+            }
+        }
+    }
+
+    private func syncSettingsPageHotKeys() {
+        unregisterSettingsPageHotKeys()
+        model.settingsPageHotKeyErrors = [:]
+        guard !hotKeysPausedForRecording else { return }
+        for (id, shortcut) in model.preferences.settingsPageHotKeys.sorted(by: { $0.key < $1.key }) {
+            guard let tab = SettingsTab(rawValue: id), shortcut.code <= 127, !shortcut.modifierFlags.isEmpty else { continue }
+            if let conflict = model.shortcutCoordinator.localConflictMessage(code: shortcut.code, modifiers: shortcut.modifiers) {
+                model.settingsPageHotKeyErrors[id] = conflict
+                continue
+            }
+            do {
+                settingsPageHotKeys[id] = try HotKey(keyCode: shortcut.code, modifiers: shortcut.modifiers) { [weak self] in
+                    guard let self, !self.hotKeysPausedForRecording, self.launcherModel.activeForm == nil else { return }
+                    self.launcher.hide()
+                    SettingsPageCommands.open(tab, in: self.model)
+                }
+            } catch {
+                model.settingsPageHotKeyErrors[id] = L10n.text("组合键已被占用，请换一个")
+            }
+        }
     }
 
     private func syncApplicationHotKeys() {
@@ -648,6 +729,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         guard let model else { return }
         unregisterQuickActionHotKeys()
         unregisterApplicationHotKeys()
+        unregisterSettingsPageHotKeys()
+        unregisterSystemSettingHotKeys()
         // Unregister first so swapped hotkeys never collide with our own prior registrations.
         hotKey?.unregister()
         hotKey = nil
@@ -676,6 +759,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         syncSnippetExpander()
         syncQuickActionHotKeys()
         syncApplicationHotKeys()
+        syncSettingsPageHotKeys()
+        syncSystemSettingHotKeys()
         AppAppearance.apply(model.preferences.appearance)
         settingsWindow?.refreshAppearanceIfLoaded()
         reminders?.schedule()
@@ -1382,6 +1467,7 @@ private extension AskyURLSettingsTab {
         case .apps: .apps
         case .builtIn: .builtIn
         case .systemActions: .systemActions
+        case .systemSettings: .systemSettings
         case .quicklinks: .quicklinks
         case .shortcutAliases: .shortcutAliases
         case .snippets: .snippets

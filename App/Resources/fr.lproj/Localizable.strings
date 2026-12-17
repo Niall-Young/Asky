@@ -1239,3 +1239,10 @@
 "遵循 .gitignore 与 .ignore" = "Respecter .gitignore et .ignore";
 "输入忽略规则，如 *.tmp 或 **/cache/**" = "Ajouter un motif, ex. *.tmp ou **/cache/**";
 "选择文件夹…" = "Choisir un dossier…";
+
+// Settings page commands (alias / hotkey / launcher entry)
+"在启动器中输入页面名称或别名即可直接打开对应设置页，也可绑定全局快捷键" = "Saisissez le nom d’une page ou un alias dans le lanceur pour ouvrir directement cette page des Réglages, ou associez un raccourci global";
+"清除快捷键" = "Effacer le raccourci";
+"在启动器中显示此设置入口" = "Afficher cette entrée des Réglages dans le lanceur";
+"系统设置" = "Réglages Système";
+"搜索设置页面或别名" = "Rechercher des pages des Réglages ou des alias";

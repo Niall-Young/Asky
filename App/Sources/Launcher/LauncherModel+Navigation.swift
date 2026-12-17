@@ -352,6 +352,8 @@ extension LauncherModel {
             ["window", "windows", "window management", "window tiling", "window rooms", "rooms"]
         case "systemActions":
             ["system", "system action", "system actions"]
+        case "systemSettings":
+            ["system settings", "system preferences", "macos settings", "系统设置", "系统偏好设置"]
         case "calculator":
             ["calculator", "calculation"]
         case "conversion":

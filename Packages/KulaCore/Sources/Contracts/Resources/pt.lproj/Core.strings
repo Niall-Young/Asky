@@ -596,3 +596,15 @@
 "系统动作" = "Ações do sistema";
 
 "应用未完成退出，已取消重启" = "O aplicativo não terminou de encerrar; reinicialização cancelada";
+
+"没有其他可隐藏的应用" = "Nenhum outro aplicativo para ocultar";
+"已隐藏 %d 个应用" = "%d aplicativos ocultados";
+"当前没有已隐藏的应用" = "Nenhum aplicativo oculto no momento";
+"已恢复 %d 个隐藏应用" = "%d aplicativos reexibidos";
+"当前没有可重启的前台应用" = "Nenhum aplicativo ativo disponível para reiniciar";
+"已重启 %@" = "%@ reiniciado";
+"音量已设为 %d%%" = "Volume definido para %d%%";
+"请输入 0～100 的音量数值" = "Insira um nível de volume entre 0 e 100";
+"当前没有可清除的通知" = "Nenhuma notificação ativa para limpar";
+"当前没有已挂载的磁盘映像" = "Nenhuma imagem de disco montada";
+"已推出 %d 个磁盘映像" = "%d imagens de disco ejetadas";

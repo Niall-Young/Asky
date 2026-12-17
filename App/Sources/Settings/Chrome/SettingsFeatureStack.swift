@@ -17,6 +17,7 @@ struct SettingsFeatureStack: View {
             case .windows: WindowManagementSettingsView(app: app)
             case .snippets: SnippetsExtensionSettingsView(app: app)
             case .systemActions: SystemActionsSettingsView(app: app)
+            case .systemSettings: SystemSettingsExtensionView(app: app)
             case .terminal: TerminalExtensionSettingsView(app: app)
             case .extensions: PluginExtensionSettingsView(app: app)
             case .shortcuts: ShortcutsSettingsView(app: app)

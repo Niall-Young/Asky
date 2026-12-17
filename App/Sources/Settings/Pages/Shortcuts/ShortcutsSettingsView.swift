@@ -93,6 +93,20 @@ struct ShortcutsSettingsView: View {
                 PanelShortcutRow(app: app, panel: panel)
             }
 
+            let systemSettingsEnabled = app.preferences.systemSettingsEnabled
+            PanelShortcutRow(app: app, panel: .systemSettings)
+                .disabled(!systemSettingsEnabled)
+                .opacity(systemSettingsEnabled ? 1 : 0.5)
+
+            SettingsNavigationRow(
+                SettingsTab.systemSettings.title,
+                value: systemSettingsEnabled
+                    ? String(format: NSLocalizedString("已设 %d 项", comment: ""), app.preferences.systemSettingHotKeys.count)
+                    : NSLocalizedString("已停用", comment: "")
+            ) {
+                app.settingsRouter.navigate(to: .tab(.systemSettings))
+            }
+
             ForEach(SystemPlugin.allCases.filter { app.systemPlugins.installed($0) }, id: \.rawValue) { plugin in
                 let active = app.systemPlugins.active(plugin)
                 PanelShortcutRow(app: app, panel: .plugin(plugin))

@@ -82,6 +82,8 @@ enum ShortcutBindingID: Hashable, Sendable {
     case quickAction(String)
     case snippet(String)
     case applicationHotKey(String)
+    case settingsPage(String)
+    case systemSetting(SystemSettingID)
     case local(LocalShortcutAction)
 }
 
@@ -95,12 +97,13 @@ enum PanelCommand: Hashable, Identifiable, Sendable {
     case applications, files, quickLinks, shortcuts
     case calculator, conversion, currency, calculatorHistory
     case plugin(SystemPlugin)
+    case systemSettings
     case snippetCreate, snippetManage
 
     static let searches: [Self] = [.applications, .files, .quickLinks, .shortcuts]
     static let calculations: [Self] = [.calculator, .conversion, .currency, .calculatorHistory]
     static let snippetCommands: [Self] = [.plugin(.snippets), .snippetCreate, .snippetManage]
-    static let tools = calculations + SystemPlugin.allCases.map(Self.plugin) + [.snippetCreate, .snippetManage]
+    static let tools = calculations + [.systemSettings] + SystemPlugin.allCases.map(Self.plugin) + [.snippetCreate, .snippetManage]
     static let standalone = AppModel.standaloneCommands.map { Self.command(id: $0.0, titleKey: $0.1) }
     static let websites = KeywordCommand.builtIn.map { Self.command(id: $0.keyword, titleKey: $0.name) }
     static let keywordCommands = searches + standalone + websites
@@ -128,7 +131,8 @@ enum PanelCommand: Hashable, Identifiable, Sendable {
             if id == "tabs" { return app.settings.enabledSources.contains(.chrome) }
             return true
         case .systemAction(let action):
-            return app.systemPlugins.active(.systemActions) && app.systemPlugins.actions?.actions[action.rawValue] != nil
+            return app.systemPlugins.active(.systemActions)
+                && app.systemPlugins.systemActions.contains(where: { $0.id == action })
                 && app.preferences.isSystemActionEnabled(action)
         case .shortcutAlias(let uuid):
             return app.settings.enabledSources.contains(.shortcuts)
@@ -163,6 +167,7 @@ enum PanelCommand: Hashable, Identifiable, Sendable {
         case .plugin(.snippets), .snippetCreate, .snippetManage: .snippets
         case .plugin(.windows): .windowManagement
         case .plugin(.systemActions): .systemActions
+        case .systemSettings: .systemSettings
         }
     }
 
@@ -195,6 +200,7 @@ enum PanelCommand: Hashable, Identifiable, Sendable {
         case .snippetManage: L10n.text(SnippetCommand.manage.entry.1)
         case .plugin(.windows): L10n.text("打开窗口分屏与场景")
         case .plugin(.systemActions): L10n.text("打开系统动作")
+        case .systemSettings: L10n.text("打开系统设置面板", table: .systemSettings)
         case .applications: L10n.text("搜索应用")
         case .files: L10n.text("搜索文件")
         case .quickLinks: L10n.text("搜索指令")
@@ -213,6 +219,7 @@ enum PanelCommand: Hashable, Identifiable, Sendable {
         case .snippetCreate: preferences.snippetCreateHotKey
         case .plugin(.windows): preferences.windowManagementHotKey
         case .plugin(.systemActions): preferences.systemActionsHotKey
+        case .systemSettings: preferences.systemSettingsHotKey
         case .terminal: preferences.terminalHotKey
         case .systemAction: preferences.systemActionHotKeys?[id]
         case .quicklink: preferences.quicklinkHotKeys?[id]
@@ -229,6 +236,7 @@ enum PanelCommand: Hashable, Identifiable, Sendable {
         case .snippetCreate: preferences.snippetCreateHotKey = shortcut
         case .plugin(.windows): preferences.windowManagementHotKey = shortcut
         case .plugin(.systemActions): preferences.systemActionsHotKey = shortcut
+        case .systemSettings: preferences.systemSettingsHotKey = shortcut
         case .terminal: preferences.terminalHotKey = shortcut
         case .systemAction: update(&preferences.systemActionHotKeys)
         case .quicklink: update(&preferences.quicklinkHotKeys)
@@ -338,6 +346,24 @@ struct ShortcutCoordinator {
                 return URL(fileURLWithPath: path).deletingPathExtension().lastPathComponent
             }
         }
+        for (id, shortcut) in preferences.settingsPageHotKeys {
+            if target == .settingsPage(id) { continue }
+            if shortcut.hasSameKeys(as: candidate) {
+                return SettingsTab(rawValue: id)?.title ?? SettingsPageCommands.groupTitle
+            }
+        }
+        let checkSystemSettings: Bool = {
+            if case .systemSetting = target { return true }
+            return preferences.systemSettingsEnabled
+        }()
+        if checkSystemSettings {
+            for paneID in SystemSettingID.allCases {
+                if case .systemSetting(let current) = target, current == paneID { continue }
+                if let bound = preferences.systemSettingHotKey(paneID), bound.hasSameKeys(as: candidate) {
+                    return L10n.text(SystemSettingCatalog.pane(for: paneID).titleKey, table: .systemSettings)
+                }
+            }
+        }
 
         if case .local(let action) = target {
             return preferences.localShortcutConflict(for: candidate, editing: action)
@@ -355,6 +381,9 @@ struct ShortcutCoordinator {
     private var activePreferences: SettingsPreferences {
         var result = app.preferences
         result.windowManagementEnabled = app.systemPlugins.active(.windows)
+        if !app.preferences.systemSettingsEnabled {
+            result.systemSettingsHotKey = nil
+        }
         for panel in PanelCommand.bindings(in: app.preferences) {
             guard let plugin = panel.systemPlugin, !app.systemPlugins.active(plugin) else { continue }
             panel.writeHotKey(nil, into: &result)
@@ -496,6 +525,23 @@ struct ShortcutCoordinator {
     }
 
     @discardableResult
+    func applySystemSettingHotKey(_ id: SystemSettingID, code: UInt32, modifiers: UInt32, label: String) -> HotKeyApplyResult {
+        if let conflict = conflictMessage(for: .systemSetting(id), code: code, modifiers: modifiers) {
+            return .rejected(conflict)
+        }
+        guard app.onHotKeyProbe?(code, modifiers) != false else {
+            return .rejected(NSLocalizedString("组合键已被占用，请换一个", comment: ""))
+        }
+        app.preferences.systemSettingHotKeys[id.rawValue] = LauncherActionShortcut(code: code, modifiers: modifiers, label: label)
+        return .accepted
+    }
+
+    func clearSystemSettingHotKey(_ id: SystemSettingID) {
+        app.preferences.systemSettingHotKeys.removeValue(forKey: id.rawValue)
+        app.systemSettingHotKeyErrors.removeValue(forKey: id)
+    }
+
+    @discardableResult
     func applyLocal(_ action: LocalShortcutAction, code: UInt32, modifiers: UInt32, label: String) -> HotKeyApplyResult {
         let shortcut = LauncherActionShortcut(code: code, modifiers: modifiers, label: label)
         if let conflict = conflictMessage(for: .local(action), code: code, modifiers: modifiers) {
@@ -506,6 +552,7 @@ struct ShortcutCoordinator {
             return .rejected(NSLocalizedString("组合键已被占用，请换一个", comment: ""))
         }
         updated.windowManagementEnabled = app.preferences.windowManagementEnabled
+        updated.systemSettingsHotKey = app.preferences.systemSettingsHotKey
         for panel in PanelCommand.bindings(in: app.preferences) where panel.systemPlugin != nil {
             panel.writeHotKey(panel.hotKey(in: app.preferences), into: &updated)
         }

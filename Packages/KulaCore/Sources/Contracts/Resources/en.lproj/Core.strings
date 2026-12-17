@@ -596,3 +596,15 @@
 "系统动作" = "System Actions";
 
 "应用未完成退出，已取消重启" = "Application did not finish quitting; restart canceled";
+
+"没有其他可隐藏的应用" = "No other apps to hide";
+"已隐藏 %d 个应用" = "Hid %d apps";
+"当前没有已隐藏的应用" = "No hidden apps right now";
+"已恢复 %d 个隐藏应用" = "Unhid %d apps";
+"当前没有可重启的前台应用" = "No frontmost app available to restart";
+"已重启 %@" = "Restarted %@";
+"音量已设为 %d%%" = "Volume set to %d%%";
+"请输入 0～100 的音量数值" = "Enter a volume level between 0 and 100";
+"当前没有可清除的通知" = "No active notifications to dismiss";
+"当前没有已挂载的磁盘映像" = "No mounted disk images found";
+"已推出 %d 个磁盘映像" = "Ejected %d disk images";

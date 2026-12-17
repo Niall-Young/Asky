@@ -136,6 +136,14 @@ extension LauncherModel {
            let roomID = UUID(uuidString: result.target.identifier) {
             return app.preferences.windowRoomHotKey(for: roomID)?.label
         }
+        if result.target.kind == SystemSettingsLauncherDomain.resultKind,
+           let paneID = SystemSettingID(rawValue: result.target.identifier) {
+            return app.preferences.systemSettingHotKey(paneID)?.label
+        }
+        if result.target.kind == "system-action",
+           let actionID = SystemActionID(rawValue: result.target.identifier) {
+            return app.preferences.systemActionHotKeys?[actionID.rawValue]?.label
+        }
         return nil
     }
 

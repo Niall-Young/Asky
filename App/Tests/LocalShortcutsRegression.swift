@@ -323,6 +323,86 @@ enum LocalShortcutsRegression {
         precondition(conflict?.contains("Safari") == true, "expected Safari conflict, got \(String(describing: conflict))")
     }
 
+    @MainActor
+    private static func checkSettingsPageCommands() throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: "Asky-settings-pages-\(UUID())")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let app = try AppModel(root: root)
+        let binding = LauncherActionShortcut(code: UInt32(kVK_ANSI_K), modifiers: UInt32(controlKey | optionKey), label: "⌃⌥ K")
+        precondition(app.shortcutCoordinator.applySettingsPageHotKey(.shortcuts, code: binding.code,
+                                                                     modifiers: binding.modifiers, label: binding.label) == .accepted)
+        precondition(app.preferences.settingsPageHotKey(.shortcuts) == binding)
+        // Rebinding the same page is not a conflict; another page or an app binding the same key is.
+        precondition(app.shortcutCoordinator.conflictMessage(for: .settingsPage(SettingsTab.shortcuts.rawValue),
+                                                             code: binding.code, modifiers: binding.modifiers) == nil)
+        let pageConflict = app.shortcutCoordinator.conflictMessage(for: .settingsPage(SettingsTab.model.rawValue),
+                                                                   code: binding.code, modifiers: binding.modifiers)
+        precondition(pageConflict?.contains(SettingsTab.shortcuts.title) == true, "got \(String(describing: pageConflict))")
+        precondition(app.shortcutCoordinator.conflictMessage(for: .applicationHotKey("/Applications/Safari.app"),
+                                                             code: binding.code, modifiers: binding.modifiers) != nil)
+        app.shortcutCoordinator.clearSettingsPageHotKey(.shortcuts)
+        precondition(app.preferences.settingsPageHotKeys.isEmpty)
+
+        // Aliases are trimmed, reject whitespace and duplicates across pages.
+        precondition(app.setSettingsPageAlias("  kbd ", for: .shortcuts) == nil)
+        precondition(app.preferences.settingsPageAlias(.shortcuts) == "kbd")
+        precondition(app.setSettingsPageAlias("kbd", for: .model) != nil)
+        precondition(app.setSettingsPageAlias("a b", for: .model) != nil)
+        precondition(app.setSettingsPageAlias("", for: .shortcuts) == nil)
+        precondition(app.preferences.settingsPageAliases.isEmpty)
+
+        // Older saved preferences without the new fields still decode.
+        let legacy = try JSONEncoder().encode(SettingsPreferences())
+        var object = try JSONSerialization.jsonObject(with: legacy) as! [String: Any]
+        object.removeValue(forKey: "settingsPageAliases")
+        object.removeValue(forKey: "settingsPageHotKeys")
+        object.removeValue(forKey: "disabledSettingsPageCommands")
+        let decoded = try JSONDecoder().decode(SettingsPreferences.self, from: JSONSerialization.data(withJSONObject: object))
+        precondition(decoded.settingsPageHotKeys.isEmpty && decoded.disabledSettingsPageCommands.isEmpty)
+    }
+
+    @MainActor
+    private static func checkSystemSettingsCommands() throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: "Asky-system-settings-\(UUID())")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let app = try AppModel(root: root)
+        let binding = LauncherActionShortcut(code: UInt32(kVK_ANSI_T), modifiers: UInt32(controlKey | optionKey), label: "⌃⌥ T")
+        precondition(app.shortcutCoordinator.applySystemSettingHotKey(.trackpad, code: binding.code,
+                                                                      modifiers: binding.modifiers, label: binding.label) == .accepted)
+        precondition(app.preferences.systemSettingHotKey(.trackpad) == binding)
+        precondition(app.shortcutCoordinator.conflictMessage(for: .systemSetting(.trackpad),
+                                                             code: binding.code, modifiers: binding.modifiers) == nil)
+        let paneConflict = app.shortcutCoordinator.conflictMessage(for: .systemSetting(.keyboard),
+                                                                   code: binding.code, modifiers: binding.modifiers)
+        let trackpadTitle = L10n.text(SystemSettingCatalog.pane(for: .trackpad).titleKey, table: .systemSettings)
+        precondition(paneConflict?.contains(trackpadTitle) == true, "got \(String(describing: paneConflict))")
+        precondition(app.shortcutCoordinator.conflictMessage(for: .settingsPage(SettingsTab.shortcuts.rawValue),
+                                                             code: binding.code, modifiers: binding.modifiers) != nil)
+
+        // Disabling the System Settings module frees the binding for other scopes, while keeping internal conflict checks.
+        app.preferences.systemSettingsEnabled = false
+        precondition(app.shortcutCoordinator.conflictMessage(for: .settingsPage(SettingsTab.shortcuts.rawValue),
+                                                             code: binding.code, modifiers: binding.modifiers) == nil)
+        precondition(app.shortcutCoordinator.conflictMessage(for: .systemSetting(.keyboard),
+                                                             code: binding.code, modifiers: binding.modifiers) != nil)
+        app.preferences.systemSettingsEnabled = true
+        app.shortcutCoordinator.clearSystemSettingHotKey(.trackpad)
+        precondition(app.preferences.systemSettingHotKeys.isEmpty)
+
+        // Alias validation checks cross-domain uniqueness and Launcher search matching.
+        precondition(app.commandCoordinator.systemSettingAliasProblem("tp", excluding: .trackpad) == nil)
+        app.preferences.systemSettingAliases[SystemSettingID.trackpad.rawValue] = "tp"
+        precondition(app.commandCoordinator.systemSettingAliasProblem("tp", excluding: .keyboard) != nil)
+        precondition(app.setSettingsPageAlias("tp", for: .shortcuts) != nil)
+        let launcher = LauncherModel(app: app)
+        let hits = launcher.matchSystemSettings(for: "tp")
+        precondition(hits.first?.target.identifier == SystemSettingID.trackpad.rawValue)
+
+        // Global Settings search indexes individual macOS System Settings panes.
+        let searchItems = SettingsSearchIndex.search("Touch ID", app: app, plugins: [])
+        precondition(searchItems.contains { $0.id == "sys-setting-touch-id-password" })
+    }
+
     static func main() throws {
         if CommandLine.arguments.contains("--shortcut-conflicts") {
             NSApplication.shared.setActivationPolicy(.prohibited)
@@ -330,6 +410,8 @@ enum LocalShortcutsRegression {
             try checkCalculationBindings()
             try checkSearchBindings()
             try checkApplicationHotKeyConflicts()
+            try checkSettingsPageCommands()
+            try checkSystemSettingsCommands()
             print("Plugin shortcut conflicts, zoom aliases, reset, preset preservation and revalidation passed")
             return
         }

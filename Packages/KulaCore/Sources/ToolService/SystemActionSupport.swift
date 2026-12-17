@@ -4,6 +4,7 @@ import Contracts
 import CoreAudio
 import CoreBluetooth
 import Darwin
+import DiskArbitration
 import Foundation
 @preconcurrency import IOBluetooth
 import IOKit.pwr_mgt
@@ -90,6 +91,168 @@ public enum SystemCommandBuilder {
 
     public static func mediaPlayerSetPlaying(appName: String, playing: Bool) -> SystemCommandSpec {
         appleScript("tell application \(SystemScript.literal(appName)) to \(playing ? "play" : "pause")")
+    }
+
+    public static func mediaPlayerTransport(appName: String, command: MediaTransportCommand) -> SystemCommandSpec {
+        let verb: String
+        switch command {
+        case .playPause: verb = "playpause"
+        case .nextTrack: verb = "next track"
+        case .previousTrack: verb = "previous track"
+        }
+        return appleScript("tell application \(SystemScript.literal(appName)) to \(verb)", timeout: 5)
+    }
+
+    public static func mediaPlayerNowPlaying(appName: String) -> SystemCommandSpec {
+        appleScript(
+            """
+            tell application \(SystemScript.literal(appName))
+                set pState to (player state as string)
+                if pState is "stopped" then
+                    return "stopped"
+                end if
+                set tName to ""
+                set tArtist to ""
+                set tAlbum to ""
+                try
+                    set tName to (name of current track as string)
+                end try
+                try
+                    set tArtist to (artist of current track as string)
+                end try
+                try
+                    set tAlbum to (album of current track as string)
+                end try
+                return pState & "\\t" & tName & "\\t" & tArtist & "\\t" & tAlbum
+            end tell
+            """,
+            timeout: 2
+        )
+    }
+
+    public static func parseNowPlayingOutput(
+        _ output: String,
+        appName: String,
+        bundleIdentifier: String
+    ) -> NowPlayingSnapshot? {
+        let trimmed = output.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, trimmed.lowercased() != "stopped" else { return nil }
+        let parts = trimmed.components(separatedBy: "\t")
+        guard parts.count >= 2 else { return nil }
+        let stateRaw = parts[0].lowercased()
+        let title = parts[1].trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !title.isEmpty else { return nil }
+        let artist = parts.count > 2 ? parts[2].trimmingCharacters(in: .whitespacesAndNewlines) : ""
+        let album = parts.count > 3 ? parts[3].trimmingCharacters(in: .whitespacesAndNewlines) : ""
+        return NowPlayingSnapshot(
+            title: title,
+            artist: artist.isEmpty ? nil : artist,
+            album: album.isEmpty ? nil : album,
+            appName: appName,
+            bundleIdentifier: bundleIdentifier,
+            isPlaying: stateRaw == "playing"
+        )
+    }
+
+    public static func readOutputVolumeSettings() -> SystemCommandSpec {
+        appleScript(
+            """
+            set s to get volume settings
+            return ((output volume of s) as string) & "," & ((output muted of s) as string)
+            """,
+            timeout: 5
+        )
+    }
+
+    public static func parseOutputVolumeSettings(_ output: String) -> (volume: Int, muted: Bool)? {
+        let parts = output.trimmingCharacters(in: .whitespacesAndNewlines)
+            .split(separator: ",", omittingEmptySubsequences: false)
+        guard parts.count == 2,
+              let vol = Int(parts[0].trimmingCharacters(in: .whitespaces)) else { return nil }
+        let mutedRaw = parts[1].trimmingCharacters(in: .whitespaces).lowercased()
+        guard mutedRaw == "true" || mutedRaw == "false" else { return nil }
+        return (min(max(vol, 0), 100), mutedRaw == "true")
+    }
+
+    public static func setOutputVolume(_ volume: Int) -> SystemCommandSpec {
+        let clamped = min(max(volume, 0), 100)
+        if clamped == 0 {
+            return appleScript("set volume output volume 0 with output muted", timeout: 5)
+        }
+        return appleScript("set volume output volume \(clamped) without output muted", timeout: 5)
+    }
+
+    public static func setOutputMuted(_ muted: Bool) -> SystemCommandSpec {
+        appleScript("set volume \(muted ? "with" : "without") output muted", timeout: 5)
+    }
+
+    public static func systemSleep() -> SystemCommandSpec {
+        SystemCommandSpec(executablePath: "/usr/bin/pmset", arguments: ["sleepnow"], timeout: 10)
+    }
+
+    public static func systemRestart() -> SystemCommandSpec {
+        appleScript("tell application \"System Events\" to restart", timeout: 15)
+    }
+
+    public static func systemShutDown() -> SystemCommandSpec {
+        appleScript("tell application \"System Events\" to shut down", timeout: 15)
+    }
+
+    public static func systemLogOut() -> SystemCommandSpec {
+        appleScript("tell application \"System Events\" to «event aevtrlgo»", timeout: 15)
+    }
+
+    public static func openTrash() -> SystemCommandSpec {
+        appleScript(
+            """
+            tell application "Finder"
+                open trash
+                activate
+            end tell
+            """,
+            timeout: 10
+        )
+    }
+
+    public static func dismissNotifications() -> SystemCommandSpec {
+        appleScript(
+            """
+            tell application "System Events"
+                if not (exists application process "NotificationCenter") then
+                    return "none"
+                end if
+                tell application process "NotificationCenter"
+                    if (count of windows) is 0 then
+                        return "none"
+                    end if
+                    set didClear to false
+                    repeat with win in windows
+                        try
+                            set allGroups to entire contents of win
+                            repeat with elem in allGroups
+                                try
+                                    set actNames to name of actions of elem
+                                    repeat with act in actions of elem
+                                        set aDesc to (description of act as string)
+                                        set aName to (name of act as string)
+                                        if aName contains "Close" or aName contains "Clear" or aDesc contains "关闭" or aDesc contains "清除" or aDesc contains "Close" or aDesc contains "Clear" then
+                                            perform act
+                                            set didClear to true
+                                        end if
+                                    end repeat
+                                end try
+                            end repeat
+                        end try
+                    end repeat
+                    if didClear then
+                        return "cleared"
+                    end if
+                    return "none"
+                end tell
+            end tell
+            """,
+            timeout: 8
+        )
     }
 
     public static func screenSaver() -> SystemCommandSpec {
@@ -271,6 +434,156 @@ enum SystemAudioProbe {
             }
         }
         return hasMuteProperty ? false : nil
+    }
+
+    static func defaultOutputDeviceID() -> AudioDeviceID? {
+        var deviceID = AudioDeviceID(kAudioObjectUnknown)
+        var size = UInt32(MemoryLayout<AudioDeviceID>.size)
+        var address = AudioObjectPropertyAddress(
+            mSelector: kAudioHardwarePropertyDefaultOutputDevice,
+            mScope: kAudioObjectPropertyScopeGlobal,
+            mElement: kAudioObjectPropertyElementMain
+        )
+        guard AudioObjectGetPropertyData(
+            AudioObjectID(kAudioObjectSystemObject),
+            &address,
+            0,
+            nil,
+            &size,
+            &deviceID
+        ) == noErr, deviceID != kAudioObjectUnknown else {
+            return nil
+        }
+        return deviceID
+    }
+
+    static func outputMuted() -> Bool? {
+        guard let deviceID = defaultOutputDeviceID() else { return nil }
+        var hasMuteProperty = false
+        for element: UInt32 in [kAudioObjectPropertyElementMain, 1, 2] {
+            var muteAddress = AudioObjectPropertyAddress(
+                mSelector: kAudioDevicePropertyMute,
+                mScope: kAudioDevicePropertyScopeOutput,
+                mElement: element
+            )
+            if AudioObjectHasProperty(deviceID, &muteAddress) {
+                var muted: UInt32 = 0
+                var muteSize = UInt32(MemoryLayout<UInt32>.size)
+                if AudioObjectGetPropertyData(deviceID, &muteAddress, 0, nil, &muteSize, &muted) == noErr {
+                    hasMuteProperty = true
+                    if muted != 0 { return true }
+                    break
+                }
+            }
+        }
+        if let vol = outputVolume(), vol == 0 {
+            return true
+        }
+        return hasMuteProperty ? false : nil
+    }
+
+    static func outputVolume() -> Int? {
+        guard let deviceID = defaultOutputDeviceID() else { return nil }
+        var scalars: [Float32] = []
+        for element: UInt32 in [kAudioObjectPropertyElementMain, 1, 2] {
+            var volumeAddress = AudioObjectPropertyAddress(
+                mSelector: kAudioDevicePropertyVolumeScalar,
+                mScope: kAudioDevicePropertyScopeOutput,
+                mElement: element
+            )
+            if AudioObjectHasProperty(deviceID, &volumeAddress) {
+                var scalar: Float32 = 0
+                var scalarSize = UInt32(MemoryLayout<Float32>.size)
+                if AudioObjectGetPropertyData(deviceID, &volumeAddress, 0, nil, &scalarSize, &scalar) == noErr {
+                    if element == kAudioObjectPropertyElementMain {
+                        return min(max(Int((scalar * 100).rounded()), 0), 100)
+                    }
+                    scalars.append(scalar)
+                }
+            }
+        }
+        guard !scalars.isEmpty else { return nil }
+        let avg = scalars.reduce(0, +) / Float32(scalars.count)
+        return min(max(Int((avg * 100).rounded()), 0), 100)
+    }
+}
+
+/// System-wide Bluetooth controller power state toggle via IOBluetooth preference functions.
+enum BluetoothPowerControl {
+    private typealias GetPowerFn = @convention(c) () -> Int32
+    private typealias SetPowerFn = @convention(c) (Int32) -> Void
+
+    private static var handle: UnsafeMutableRawPointer? {
+        dlopen("/System/Library/Frameworks/IOBluetooth.framework/IOBluetooth", RTLD_LAZY)
+    }
+
+    static func probe() -> SystemActionState {
+        guard let h = handle,
+              let sym = dlsym(h, "IOBluetoothPreferenceGetControllerPowerState") else {
+            return SystemActionState(enabled: false, available: false, known: false)
+        }
+        let getFn = unsafeBitCast(sym, to: GetPowerFn.self)
+        return SystemActionState(enabled: getFn() != 0, available: true, known: true)
+    }
+
+    static func setPowered(_ enabled: Bool) throws {
+        guard let h = handle,
+              let setSym = dlsym(h, "IOBluetoothPreferenceSetControllerPowerState") else {
+            throw SystemActionError(.unavailable, CoreLocalization.text("系统版本不支持此操作"))
+        }
+        let setFn = unsafeBitCast(setSym, to: SetPowerFn.self)
+        setFn(enabled ? 1 : 0)
+    }
+}
+
+/// Triggers macOS native Show Desktop (Exposé desktop reveal) via CoreDock notification.
+enum DesktopRevealBridge {
+    private typealias SendNotificationFn = @convention(c) (CFString, UnsafeRawPointer?) -> OSStatus
+
+    static func toggleShowDesktop() -> Bool {
+        _ = dlopen("/System/Library/Frameworks/ApplicationServices.framework/ApplicationServices", RTLD_LAZY)
+        guard let sym = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "CoreDockSendNotification") else {
+            return false
+        }
+        let sendFn = unsafeBitCast(sym, to: SendNotificationFn.self)
+        return sendFn("com.apple.showdesktop.awake" as CFString, nil) == noErr
+    }
+}
+
+/// Posts hardware-equivalent HID system-defined media transport keys (Play/Pause, Next, Previous).
+enum SystemMediaKeyPoster {
+    private static func keyType(for command: MediaTransportCommand) -> Int32 {
+        switch command {
+        case .playPause: 16     // NX_KEYTYPE_PLAY
+        case .nextTrack: 17     // NX_KEYTYPE_NEXT
+        case .previousTrack: 18 // NX_KEYTYPE_PREVIOUS
+        }
+    }
+
+    @MainActor
+    static func post(_ command: MediaTransportCommand) -> Bool {
+        guard AXIsProcessTrusted() else { return false }
+        let code = Int(keyType(for: command))
+        func postPhase(down: Bool) -> Bool {
+            let flags = down ? 0x0a00 : 0x0b00
+            let data1 = (code << 16) | flags
+            guard let event = NSEvent.otherEvent(
+                with: .systemDefined,
+                location: .zero,
+                modifierFlags: NSEvent.ModifierFlags(rawValue: UInt(flags)),
+                timestamp: ProcessInfo.processInfo.systemUptime,
+                windowNumber: 0,
+                context: nil,
+                subtype: 8,
+                data1: data1,
+                data2: -1
+            )?.cgEvent else {
+                return false
+            }
+            event.post(tap: .cghidEventTap)
+            return true
+        }
+        return postPhase(down: true) && postPhase(down: false)
     }
 }
 
@@ -555,11 +868,13 @@ public struct RemovableVolume: Equatable, Sendable {
     public let url: URL
     public let name: String
     public let id: String
+    public let isDiskImage: Bool
 
-    public init(url: URL, name: String, id: String) {
+    public init(url: URL, name: String, id: String, isDiskImage: Bool = false) {
         self.url = url
         self.name = name
         self.id = id
+        self.isDiskImage = isDiskImage
     }
 }
 
@@ -575,15 +890,26 @@ enum RemovableVolumes {
             includingResourceValuesForKeys: Array(keys),
             options: [.skipHiddenVolumes]
         ) ?? []
+        let daSession = DASessionCreate(kCFAllocatorDefault)
         return urls.compactMap { url in
             guard let values = try? url.resourceValues(forKeys: keys),
                   values.volumeIsEjectable == true || values.volumeIsRemovable == true else {
                 return nil
             }
+            var diskImage = false
+            if let daSession,
+               let disk = DADiskCreateFromVolumePath(kCFAllocatorDefault, daSession, url as CFURL),
+               let desc = DADiskCopyDescription(disk) as? [String: Any] {
+                let model = (desc[kDADiskDescriptionDeviceModelKey as String] as? String) ?? ""
+                let proto = (desc[kDADiskDescriptionDeviceProtocolKey as String] as? String) ?? ""
+                diskImage = model.caseInsensitiveCompare("Disk Image") == .orderedSame
+                    || proto.caseInsensitiveCompare("Virtual Interface") == .orderedSame
+            }
             return RemovableVolume(
                 url: url,
                 name: values.volumeName ?? url.lastPathComponent,
-                id: values.volumeUUIDString ?? url.path
+                id: values.volumeUUIDString ?? url.path,
+                isDiskImage: diskImage
             )
         }
     }

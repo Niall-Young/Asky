@@ -48,6 +48,7 @@ struct LauncherFunctionIcon: View {
         static let snippetCreate = Kind("snippet-create", "text.document", ToolIconPalette.teal)
         static let windowManagement = Kind("windowManagement", "layout_4_line", ToolIconPalette.indigo)
         static let systemActions = Kind("systemActions", "tool", ToolIconPalette.orange)
+        static let systemSettings = Kind("systemSettings", "gearshape", ToolIconPalette.blue)
         static let plugin = Kind("plugin", "tool", ToolIconPalette.blue)
         static let quit = Kind("quit-asky", "power", ToolIconPalette.red)
         static let colorPicker = Kind("colorPicker", "eyedropper", ToolIconPalette.pink)
@@ -58,6 +59,8 @@ struct LauncherFunctionIcon: View {
         static let timeZone = Kind("timeZone", "arrow.left.arrow.right", ToolIconPalette.cyan)
         static let clipboard = Kind("clipboard", "doc.on.clipboard", ToolIconPalette.cyan)
         static let windowRoomCapture = Kind("window-room-capture", WindowRoom.defaultIconSymbol, ToolIconPalette.indigo)
+        static let nowPlaying = Kind("now-playing", "music.note", ToolIconPalette.blue)
+        static let settingsPage = Kind(nil, "settings_3", ToolIconPalette.blue)
 
         static func quickAction(_ preset: QuickAction.Preset?) -> Self {
             let symbol = switch preset {
@@ -92,6 +95,7 @@ struct LauncherFunctionIcon: View {
             case "snippet-manage": .snippetManage
             case "windowManagement": .windowManagement
             case "systemActions": .systemActions
+            case "systemSettings": .systemSettings
             case "files": .files
             case "applications": .applications
             case "shortcuts": .shortcuts
@@ -120,6 +124,18 @@ struct LauncherFunctionIcon: View {
             case .sessionAndCleanup: ToolIconPalette.teal
             }
             return Kind(action.id.rawValue, MingCute.resolvedSymbol(action.sfSymbol, fallback: "tool"), color)
+        }
+
+        static func systemSetting(_ pane: SystemSettingPane) -> Self {
+            let color = switch pane.group {
+            case .connectivity: ToolIconPalette.blue
+            case .generalAndSystem: ToolIconPalette.indigo
+            case .appearanceAndDesktop: ToolIconPalette.purple
+            case .notificationsAndFocus: ToolIconPalette.orange
+            case .accountsAndPrivacy: ToolIconPalette.teal
+            case .inputAndPeripherals: ToolIconPalette.cyan
+            }
+            return Kind(nil, MingCute.resolvedSymbol(pane.iconSymbol, fallback: "gearshape"), color)
         }
     }
 

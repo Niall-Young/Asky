@@ -120,13 +120,43 @@ struct CommandLinkDispatcher {
             }
         case .systemAction:
             guard app.systemPlugins.active(.systemActions), let item = SystemActionCatalog.action(rawValue: id),
-                  app.systemPlugins.actions?.actions[id] != nil, preferences.isSystemActionEnabled(item.id) else { return nil }
+                  app.systemPlugins.systemActions.contains(where: { $0.id == item.id }),
+                  preferences.isSystemActionEnabled(item.id) else { return nil }
             let title = L10n.text(item.titleKey, table: .systemActions)
             return Command(title) {
+                if item.acceptsVolumeArgument {
+                    var queryVol: Int?
+                    if let rawQuery = link.query?.trimmingCharacters(in: .whitespacesAndNewlines), !rawQuery.isEmpty {
+                        let cleaned = rawQuery.hasSuffix("%") ? String(rawQuery.dropLast()) : rawQuery
+                        if let parsed = Int(cleaned), (0...100).contains(parsed) {
+                            queryVol = parsed
+                        }
+                    }
+                    if let queryVol {
+                        if !launcher.isVisible {
+                            model.recordBehindLauncherTarget(ownWindow: nil, externalPID: ToolService.frontmostExternalApplicationPID())
+                        }
+                        model.executeSystemAction(
+                            row(link.kind.rawValue, id, title),
+                            fromLink: !launcher.isVisible,
+                            explicitVolume: queryVol
+                        )
+                        return
+                    }
+                    launcher.showSearch(query: title + " ")
+                    return
+                }
                 if !launcher.isVisible {
                     model.recordBehindLauncherTarget(ownWindow: nil, externalPID: ToolService.frontmostExternalApplicationPID())
                 }
                 model.executeSystemAction(row(link.kind.rawValue, id, title), fromLink: !launcher.isVisible)
+            }
+        case .systemSetting:
+            guard preferences.systemSettingsEnabled, let item = SystemSettingCatalog.pane(rawValue: id),
+                  preferences.isSystemSettingEnabled(item.id) else { return nil }
+            let title = L10n.text(item.titleKey, table: .systemSettings)
+            return Command(title) {
+                model.executeSystemSetting(row(link.kind.rawValue, id, title), fromLink: !launcher.isVisible)
             }
         case .quickAction:
             guard let action = preferences.quickActions.active(id) else { return nil }

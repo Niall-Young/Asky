@@ -64,6 +64,7 @@ table_case_map = {
     "clipboard": "Clipboard",
     "plugins": "Plugins",
     "systemActions": "SystemActions",
+    "systemSettings": "SystemSettings",
     "windowManagement": "WindowManagement",
     "snippets": "Snippets",
     "quickActions": "QuickActions",

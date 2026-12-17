@@ -16,7 +16,7 @@ enum LauncherCommandArtworkRegression {
         precondition(fallbacks.allSatisfy { MingCute.hasSymbol($0.symbol) })
         var kinds = commands.filter { $0.assetName != nil }
         kinds += QuickAction.Preset.allCases.map { Kind.quickAction($0) }
-        kinds += [.quickAction(nil), .plugin, .quit, .timeZone, .windowRoom(), .windowRoomCapture, .snippetAsk]
+        kinds += [.quickAction(nil), .plugin, .quit, .timeZone, .windowRoom(), .windowRoomCapture, .snippetAsk, .nowPlaying]
         kinds += SystemActionCatalog.all.map(Kind.systemAction)
         kinds += WindowTilingCatalog.all.map(Kind.windowTiling)
 
@@ -44,6 +44,7 @@ enum LauncherCommandArtworkRegression {
         precondition(custom.assetName == nil && custom.symbol == "square.grid.2x2")
         kinds.append(custom)
         kinds += fallbacks
+        kinds += SystemSettingCatalog.all.map(Kind.systemSetting)
 
         let sources: [(DataSourceID, Kind)] = [
             (.snippets, .snippets), (.quicklinks, .quickLinks), (.windowManagement, .windowManagement),

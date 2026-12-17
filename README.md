@@ -34,7 +34,7 @@ Asky 是使用 SwiftUI 与 AppKit 构建的 macOS 原生效率入口。搜索与
 
 ### 核心功能
 
-- **快速搜索与 Quicklinks**：统一检索应用、本地文件、Chrome 标签页与书签、应用窗口与前台菜单栏命令；支持中文拼音匹配、分类过滤、文件夹浏览、网页搜索、终端命令，以及带 `{query}` / `{clipboard}` / 时间占位符的自定义 Quicklinks。
+- **快速搜索与 Quicklinks**：统一检索应用、本地文件、macOS 系统设置面板、Chrome 标签页与书签、应用窗口与前台菜单栏命令；支持中文拼音匹配、分类过滤、文件夹浏览、网页搜索、终端命令，以及带 `{query}` / `{clipboard}` / 时间占位符的自定义 Quicklinks。
   - 打开文件搜索即可看到最近使用的项目。如果没有使用记录，则显示最近修改的项目。搜索文件和浏览文件夹时，右侧会预览所选项目并显示文件信息。
   - 本地文件索引默认遵循仓库中的 `.gitignore`、`.ignore` 与 `.git/info/exclude`（可按需关闭），并可在「设置 › 文件搜索 › 忽略规则」中添加目录名、完整路径或 `*.tmp`、`**/[Cc]ache/**` 等通配符规则。
   - 应用、书签、标签页、快速链接和快捷指令使用全宽列表。应用按最近启动优先排列，书签按添加时间倒序排列，标签页显示当前打开的网页。
@@ -121,6 +121,7 @@ brew install --cask niall-young/asky/asky
 | 搜索应用菜单 | 输入 `menu` 后按空格，按菜单路径分组浏览。继续输入关键词，路径会显示在命令名旁，右侧保留快捷键 |
 | 窗口分屏与场景（需启用窗口管理插件） | 输入 `wm` 后按空格（或使用全局快捷键直达）集中浏览分屏与多窗口场景；在「设置 › 窗口管理 › 多窗口场景」点击「从当前窗口创建」或「手动创建」新建场景 |
 | 系统动作（需启用插件） | 输入 `sa` 后按空格（或使用全局快捷键直达）浏览所有已启用系统动作与实时开关状态 |
+| 系统设置 | 在启动器直接搜索 macOS 系统设置项，或输入 `ss` 后按空格集中浏览；在「设置 › 启动器 › 系统设置」可为单个面板配置关键词、全局快捷键与显隐 |
 | 快速预览 | 选中支持的文件或剪贴板项按 `⌃Space`，再按或按 `Esc` 关闭 |
 | 预览底栏 | 左侧「全屏」用 `⌃⌘F` 放大或还原窗口，右侧「更多」用 `⌘K` 打开。用上下键选择，回车执行，`Esc` 收起菜单。在「设置 › 快捷键 › 应用内快捷键 › 快速预览」修改快捷键 |
 | 预览中的更多操作 | `⌘S` 另存为，`⌘O` 用默认应用打开，`⇧⌘C` 复制全部文本，`⌥⌘U` 切换 HTML 源码和网页预览 |
@@ -140,7 +141,7 @@ brew install --cask niall-young/asky/asky
 
 > 在应用 `app`、文件搜索 `file`、快速链接 `ql` 和快捷指令 `sc` 的设置页，点击指令词可直接编辑，点击「录制快捷键」可绑定全局快捷键（默认留空）。行尾的勾选框控制指令词是否启用。将指针移到该行，点「更多操作」可恢复默认指令或清除快捷键。
 >
-> 剪贴板历史 `cb`、文本片段 `sn` / `snc` / `snm`、窗口管理 `wm` / `sw` 和系统动作 `sa` 都可在各自设置页的同一行编辑指令词和全局快捷键。搜索应用菜单 `menu` 在「设置 › 启动器 › 搜索指令」中配置。「更多操作」可单独恢复默认指令，也可恢复剪贴板历史或搜索窗口的默认快捷键，或清除其他可选快捷键。
+> 剪贴板历史 `cb`、文本片段 `sn` / `snc` / `snm`、窗口管理 `wm` / `sw`、系统动作 `sa` 和系统设置 `ss` 都可在各自设置页的同一行编辑指令词和全局快捷键。搜索应用菜单 `menu` 在「设置 › 启动器 › 搜索指令」中配置。「更多操作」可单独恢复默认指令，也可恢复剪贴板历史或搜索窗口的默认快捷键，或清除其他可选快捷键。
 
 > 在「设置 › 启动器」的「搜索指令」和「内置指令」中，每个指令词右侧都可以录制全局快捷键。默认输入 `ai` 进入提问模式，输入 `newchat` 打开新的 AI 对话。两者可以分别设置快捷键。「唤起启动器」只设置快捷键。
 
@@ -161,11 +162,12 @@ brew install --cask niall-young/asky/asky
 | `asky://clipboard` / `asky://clipboard?q=hello` | 打开剪贴板历史并可选预填搜索词 |
 | `asky://windows` / `asky://windows?q=Xcode` | 打开窗口搜索并可选预填搜索词 |
 | `asky://chat` / `asky://chat?prompt=你好&new=1` | 打开 AI 对话并预填输入框（`new=1` 开启新对话，不自动发送） |
-| `asky://settings/<tab>` | 跳转到[设置页](Packages/KulaCore/Sources/Router/AskyURLRoute.swift)，例如 `apps`、`quicklinks`、`calculator`、`quickActions`、`sources`、`mcp` 或 `backup`。旧链接 `dataAndMCP` 仍可打开数据来源。 |
+| `asky://settings/<tab>` | 跳转到[设置页](Packages/KulaCore/Sources/Router/AskyURLRoute.swift)，例如 `apps`、`systemSettings`、`quicklinks`、`calculator`、`quickActions`、`sources`、`mcp` 或 `backup`。旧链接 `dataAndMCP` 仍可打开数据来源。 |
 | `asky://color-picker` | 启动屏幕取色 |
 | `asky://command/files?q=PDF` / `asky://command/go?q=Swift` | 进入文件搜索或内置网站指令，预填搜索词 |
 | `asky://window-command/left-half` / `asky://window-room/<UUID>` | 将窗口移到左半屏或恢复窗口场景 |
 | `asky://system-action/lock-screen` | 执行已启用的系统动作 |
+| `asky://system-setting/trackpad` | 打开已启用的 macOS 系统设置面板 |
 | `asky://quicklink/<UUID>?q=Asky` / `asky://quick-action/<ID>` | 打开快速链接或对选中文本运行快速操作 |
 | `asky://snippet/<ID>` / `asky://shortcut/<名称>` | 展开文本片段或运行 Apple 快捷指令 |
 | `asky://plugin/<插件 ID>/<指令名>?q=swift` | 调用已启用且配置完成的插件指令，保留插件自身的确认流程 |
@@ -228,7 +230,7 @@ Asky is a native macOS launcher built with SwiftUI and AppKit. Search and clipbo
 
 ### Features
 
-- **Quick Search & Quicklinks**: Search apps, local files, Chrome tabs and bookmarks, open windows, and frontmost app menu commands — with Chinese Pinyin matching, category filters, folder browsing, web search, terminal commands, and custom Quicklinks supporting `{query}`, `{clipboard}`, and date/time placeholders.
+- **Quick Search & Quicklinks**: Search apps, local files, macOS System Settings panes, Chrome tabs and bookmarks, open windows, and frontmost app menu commands — with Chinese Pinyin matching, category filters, folder browsing, web search, terminal commands, and custom Quicklinks supporting `{query}`, `{clipboard}`, and date/time placeholders.
   - File Search opens with recently used items. If no usage history is available, it shows recently modified items. When you search files or browse a folder, the right pane shows a preview and details for the selection.
   - Local file indexing respects `.gitignore`, `.ignore`, and `.git/info/exclude` in repositories by default (toggleable), and supports folder names, full paths, and glob patterns such as `*.tmp` or `**/[Cc]ache/**` in **Settings › File Search › Ignore Patterns**.
   - Apps, bookmarks, tabs, Quicklinks, and Shortcuts use full-width lists. Recently launched apps and newly added bookmarks appear first in their respective lists. Tab search lists open pages.
@@ -315,6 +317,7 @@ In **Settings › Advanced › Backup**, choose from 12 categories to export a s
 | Search App Menus | Type `menu` and press Space to browse commands grouped by menu path. Start typing to search. Each result shows its path beside the command and its shortcut on the right. |
 | Window Tiling & Scenes (Window Management enabled) | Type `wm` then Space (or press its global shortcut) to browse tiling actions and Window Rooms; open Settings › Window Management › Window Rooms and choose From Open Windows or Create Manually to add one. |
 | System Actions (plugin enabled) | Type `sa` then Space (or press its global shortcut) to browse enabled system actions and live toggle states. |
+| System Settings | Search macOS System Settings panes directly in the launcher, or type `ss` then Space to browse them; assign per-pane keywords, global hotkeys, and visibility in Settings › Launcher › System Settings. |
 | Quick Preview | Press `⌃Space` on a supported file or clipboard item. Press it again or use `Esc` to close. |
 | Preview Bar | Use `⌃⌘F` to expand or restore the window with Fullscreen on the left. Press `⌘K` for More on the right. Use Up/Down to choose an action, Return to run it and `Esc` to dismiss the menu. Customize shortcuts in Settings › Shortcuts › In-App Shortcuts › Quick Preview. |
 | More Preview Actions | `⌘S` saves a copy, `⌘O` opens the file in the default app, `⇧⌘C` copies all text and `⌥⌘U` toggles between HTML source and the rendered page. |
@@ -334,7 +337,7 @@ In **Settings › Advanced › Backup**, choose from 12 categories to export a s
 
 > In Apps `app`, File Search `file`, Quicklinks `ql`, and Shortcuts `sc`, click the keyword to edit it or click Record shortcut to assign a global shortcut (unset by default). The checkbox on the right enables or disables the keyword. Hover over the row and open More Actions to restore the default keyword or clear the shortcut.
 >
-> Edit the keyword and global shortcut in the same row on the settings page for Clipboard History `cb`, Snippets `sn` / `snc` / `snm`, Window Management `wm` / `sw`, or System Actions `sa`. Configure Search App Menus `menu` in Settings › Launcher › Search Commands. More Actions lets you reset the keyword separately, restore the default shortcut for Clipboard History or Search Windows, or clear an optional shortcut.
+> Edit the keyword and global shortcut in the same row on the settings page for Clipboard History `cb`, Snippets `sn` / `snc` / `snm`, Window Management `wm` / `sw`, System Actions `sa`, or System Settings `ss`. Configure Search App Menus `menu` in Settings › Launcher › Search Commands. More Actions lets you reset the keyword separately, restore the default shortcut for Clipboard History or Search Windows, or clear an optional shortcut.
 
 > In Settings › Launcher, both Search Commands and Built-in Commands let you record a global shortcut beside each keyword. By default, `ai` opens Ask AI and `newchat` starts a new AI chat. You can assign each its own shortcut. Open Launcher takes only a shortcut.
 
@@ -355,11 +358,12 @@ Invoke Asky from `open`, Apple Shortcuts, or external links:
 | `asky://clipboard` / `asky://clipboard?q=hello` | Open Clipboard History with an optional search term |
 | `asky://windows` / `asky://windows?q=Xcode` | Open Window Search with an optional search term |
 | `asky://chat` / `asky://chat?prompt=hello&new=1` | Open AI Chat with a prefilled prompt (`new=1` starts a new chat; never auto-sends) |
-| `asky://settings/<tab>` | Open a [settings page](Packages/KulaCore/Sources/Router/AskyURLRoute.swift), e.g. `apps`, `quicklinks`, `calculator`, `quickActions`, `sources`, `mcp` or `backup`. `dataAndMCP` still opens Data Sources. |
+| `asky://settings/<tab>` | Open a [settings page](Packages/KulaCore/Sources/Router/AskyURLRoute.swift), e.g. `apps`, `systemSettings`, `quicklinks`, `calculator`, `quickActions`, `sources`, `mcp` or `backup`. `dataAndMCP` still opens Data Sources. |
 | `asky://color-picker` | Launch the screen color picker |
 | `asky://command/files?q=PDF` / `asky://command/go?q=Swift` | Prefill file search or a built-in website command |
 | `asky://window-command/left-half` / `asky://window-room/<UUID>` | Tile a window or restore a window room |
 | `asky://system-action/lock-screen` | Run an enabled system action |
+| `asky://system-setting/trackpad` | Open an enabled macOS System Settings pane |
 | `asky://quicklink/<UUID>?q=Asky` / `asky://quick-action/<ID>` | Open a quicklink or run a quick action on selected text |
 | `asky://snippet/<ID>` / `asky://shortcut/<name>` | Expand a snippet or run an Apple Shortcut |
 | `asky://plugin/<plugin ID>/<command name>?q=swift` | Invoke a configured, enabled plugin command with its usual approval checks |

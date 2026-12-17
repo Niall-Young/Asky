@@ -23,7 +23,7 @@ enum SettingsSidebarGroup: String, CaseIterable, Identifiable {
     var tabs: [SettingsTab] {
         switch self {
         case .core: [.general, .shortcuts, .permissions]
-        case .launcher: [.apps, .builtIn, .commands, .systemActions, .quicklinks, .shortcutAliases]
+        case .launcher: [.apps, .builtIn, .commands, .systemActions, .systemSettings, .settingsPages, .quicklinks, .shortcutAliases]
         case .features: [.clipboard, .snippets, .search, .windows, .calculator, .terminal]
         case .intelligence: [.model, .quickActions, .agent, .dataAndMCP, .mcp]
         case .system: [.extensions, .backup, .about]
@@ -34,9 +34,10 @@ enum SettingsSidebarGroup: String, CaseIterable, Identifiable {
 /// Top-level Settings sidebar destinations.
 enum SettingsTab: String, CaseIterable, Identifiable, Hashable {
     case general = "advanced"
-    case apps, builtIn, commands, systemActions, quicklinks, shortcutAliases
+    case apps, builtIn, commands, systemActions, systemSettings, quicklinks, shortcutAliases
     case clipboard, snippets, search, windows, calculator, terminal, mcp, backup
     case extensions
+    case settingsPages
     case shortcuts = "hotkey"
     case model, quickActions
     case agent = "data"
@@ -57,7 +58,9 @@ enum SettingsTab: String, CaseIterable, Identifiable, Hashable {
         case .shortcutAliases: CommandsAndAliasesTab.shortcut.title
         case .windows: SettingsPage.windows.title
         case .systemActions: SettingsPage.systemActions.title
+        case .systemSettings: L10n.text("系统设置", table: .systemSettings)
         case .snippets: SettingsPage.snippets.title
+        case .settingsPages: SettingsPageCommands.groupTitle
         case .calculator: L10n.text("计算与换算")
         case .backup: L10n.text("备份")
         case .mcp: SettingsPage.mcp.title
@@ -84,6 +87,8 @@ enum SettingsTab: String, CaseIterable, Identifiable, Hashable {
         case .shortcutAliases: "MingCute-layers"
         case .calculator: "Calculator"
         case .backup: "MingCute-transfer_vertical"
+        case .settingsPages: "MingCute-settings_3"
+        case .systemSettings: "MingCute-tool"
         case .systemActions, .snippets, .windows, .mcp, .search, .clipboard, .terminal: "Settings-" + rawValue
         case .extensions: "Settings-plugins"
         case .shortcuts: "Settings-hotkey"
@@ -115,6 +120,7 @@ enum SettingsExtensionID: String, CaseIterable, Identifiable, Hashable {
     case snippets
     case windows
     case systemActions
+    case systemSettings
     case commands
     case terminal
     case plugins
@@ -131,6 +137,7 @@ enum SettingsExtensionID: String, CaseIterable, Identifiable, Hashable {
         case .windows: .windows
         case .snippets: .snippets
         case .systemActions: .systemActions
+        case .systemSettings: .systemSettings
         }
     }
 
@@ -216,7 +223,7 @@ enum SettingsDestination: Hashable {
 
 /// Compatibility enum preserving legacy page identifiers for external callers and regression tests.
 enum SettingsPage: String, CaseIterable, Identifiable {
-    case general = "advanced", search, clipboard, snippets, windows, systemActions, model, hotkey, aliases, keywords, terminal
+    case general = "advanced", search, clipboard, snippets, windows, systemActions, systemSettings, model, hotkey, aliases, keywords, terminal
     case mcp, data, sources, permissions, plugins, about, author
 
     var id: String { rawValue }
@@ -228,6 +235,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         case .snippets: NSLocalizedString("文本片段", comment: "")
         case .windows: NSLocalizedString("窗口管理", comment: "")
         case .systemActions: NSLocalizedString("系统动作", comment: "")
+        case .systemSettings: L10n.text("系统设置", table: .systemSettings)
         case .general: NSLocalizedString("通用", comment: "")
         case .model: NSLocalizedString("模型配置", comment: "")
         case .mcp: "MCP"
@@ -256,6 +264,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         case .snippets: .extensionModule(.snippets)
         case .windows: .extensionModule(.windows)
         case .systemActions: .extensionModule(.systemActions)
+        case .systemSettings: .extensionModule(.systemSettings)
         case .keywords: .commands(tab: .search)
         case .aliases: .commands(tab: .app)
         case .terminal: .extensionModule(.terminal)

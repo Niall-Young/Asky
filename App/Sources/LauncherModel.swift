@@ -20,6 +20,8 @@ final class LauncherModel {
         MenuSearchLauncherDomain(),
         SnippetsLauncherDomain(),
         SystemActionsLauncherDomain(),
+        SystemSettingsLauncherDomain(),
+        SettingsPagesLauncherDomain(),
         AICapabilitiesLauncherDomain(),
     ]
 
@@ -51,6 +53,8 @@ final class LauncherModel {
 
     var systemActionStates: [SystemActionID: SystemActionState] = [:]
     var systemActionProbeTask: Task<Void, Never>?
+    var nowPlayingSnapshot: NowPlayingSnapshot?
+    var nowPlayingProbeTask: Task<Void, Never>?
 
     @ObservationIgnored var ownSearchWindows: @MainActor () -> [LauncherWindowSnapshot.OwnWindow] = { [] }
     var windowSnapshot: LauncherWindowSnapshot?
@@ -387,6 +391,9 @@ final class LauncherModel {
         systemActionProbeTask?.cancel()
         systemActionProbeTask = nil
         systemActionStates = [:]
+        nowPlayingProbeTask?.cancel()
+        nowPlayingProbeTask = nil
+        nowPlayingSnapshot = nil
         pluginRunID = nil
         pluginScope = nil
         pluginText = ""
@@ -544,6 +551,8 @@ final class LauncherModel {
         pluginTask?.cancel()
         systemActionProbeTask?.cancel()
         systemActionProbeTask = nil
+        nowPlayingProbeTask?.cancel()
+        nowPlayingProbeTask = nil
         pluginRunID = nil
         cachedRoute = .empty
         closeActionsMenu()
@@ -581,6 +590,7 @@ final class LauncherModel {
         if filter == .snippets { searchSnippets(); return }
         if filter == .windowManagement { searchWindowManagement(); return }
         if filter == .systemActions { searchSystemActions(); return }
+        if filter == .systemSettings { searchSystemSettings(); return }
         let emptyInput = inputText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         if filter == .calculatorHistory || (emptyInput && [.calculator, .conversion, .currency].contains(filter)) {
             searchCalculatorHistory()
@@ -1197,7 +1207,7 @@ final class LauncherModel {
                 }
                 return nil
             }
-        case .applications, .files, .menuItems:
+        case .applications, .files, .menuItems, .systemSettings:
             return nil
         }
     }

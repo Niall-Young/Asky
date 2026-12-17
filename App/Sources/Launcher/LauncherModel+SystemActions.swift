@@ -55,7 +55,10 @@ struct SystemActionsLauncherDomain: LauncherDomainHandler {
         guard result.target.kind == "system-action",
               let sysAction = SystemActionCatalog.action(rawValue: result.target.identifier) else { return nil }
         let label: String
-        if sysAction.isToggle {
+        if sysAction.acceptsVolumeArgument,
+           SystemActionMatcher.splitTrailingVolumeArgument(model.inputText) == nil {
+            label = L10n.text("输入音量", table: .systemActions)
+        } else if sysAction.isToggle {
             if let state = model.systemActionStates[sysAction.id], state.known && state.available {
                 label = state.enabled ? "关闭" : "开启"
             } else {
@@ -69,6 +72,94 @@ struct SystemActionsLauncherDomain: LauncherDomainHandler {
 }
 
 extension LauncherModel {
+    private static let nowPlayingTriggerTokens: [String] = [
+        "正在播放", "now playing", "nowplaying", "播放", "暂停", "音乐", "切歌", "上一首", "下一首",
+        "play", "pause", "music", "spotify", "track", "song", "zzbf"
+    ]
+
+    var visibleNowPlaying: NowPlayingSnapshot? {
+        guard app.systemPlugins.active(.systemActions),
+              app.preferences.systemActionsNowPlayingEnabled,
+              !hasScope || filter == .systemActions else { return nil }
+        let trimmed = inputText.trimmingCharacters(in: .whitespacesAndNewlines)
+        if filter == .systemActions {
+            if trimmed.isEmpty { return nowPlayingSnapshot }
+            let matchesMedia = Self.nowPlayingTriggerTokens.contains {
+                $0.localizedStandardContains(trimmed) || trimmed.localizedStandardContains($0)
+            }
+            return matchesMedia ? nowPlayingSnapshot : nil
+        }
+        guard trimmed.count >= 2 else { return nil }
+        let matchesMedia = Self.nowPlayingTriggerTokens.contains {
+            $0.caseInsensitiveCompare(trimmed) == .orderedSame || $0.localizedStandardContains(trimmed)
+        }
+        return matchesMedia ? nowPlayingSnapshot : nil
+    }
+
+    func probeNowPlayingIfNeeded(for trimmedQuery: String, inSystemActionsPanel: Bool) {
+        guard app.systemPlugins.active(.systemActions),
+              app.preferences.systemActionsNowPlayingEnabled else {
+            nowPlayingSnapshot = nil
+            return
+        }
+        let shouldProbe: Bool
+        if inSystemActionsPanel {
+            shouldProbe = trimmedQuery.isEmpty || Self.nowPlayingTriggerTokens.contains {
+                $0.localizedStandardContains(trimmedQuery) || trimmedQuery.localizedStandardContains($0)
+            }
+        } else {
+            shouldProbe = trimmedQuery.count >= 2 && Self.nowPlayingTriggerTokens.contains {
+                $0.caseInsensitiveCompare(trimmedQuery) == .orderedSame || $0.localizedStandardContains(trimmedQuery)
+            }
+        }
+        guard shouldProbe else { return }
+        let revision = inputRevision
+        nowPlayingProbeTask?.cancel()
+        nowPlayingProbeTask = Task { @MainActor [weak self] in
+            let snapshot = await ToolService.probeNowPlaying()
+            guard !Task.isCancelled, let self, revision == self.inputRevision else { return }
+            if self.nowPlayingSnapshot != snapshot {
+                self.nowPlayingSnapshot = snapshot
+                self.publish()
+            }
+        }
+    }
+
+    func performNowPlayingTransport(_ command: MediaTransportCommand) {
+        let actionID: SystemActionID = switch command {
+        case .playPause: .playPause
+        case .nextTrack: .nextTrack
+        case .previousTrack: .previousTrack
+        }
+        let action = SystemActionCatalog.action(for: actionID)
+        let localizedTitle = L10n.text(action.titleKey, table: .systemActions)
+        let options = app.preferences.systemActionExecutionOptions()
+        Task { @MainActor [weak self] in
+            do {
+                _ = try await ToolService.executeSystemAction(
+                    actionID,
+                    localizedTitle: localizedTitle,
+                    options: options
+                )
+                try? await Task.sleep(for: .milliseconds(180))
+                let updated = await ToolService.probeNowPlaying()
+                self?.nowPlayingSnapshot = updated
+                self?.publish()
+            } catch {
+                WindowRoomHUD.shared.show(error.localizedDescription, kind: .error)
+            }
+        }
+    }
+
+    func activateNowPlayingApp() {
+        guard let bundleID = nowPlayingSnapshot?.bundleIdentifier,
+              let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID) else { return }
+        onHide()
+        let config = NSWorkspace.OpenConfiguration()
+        config.activates = true
+        NSWorkspace.shared.openApplication(at: url, configuration: config, completionHandler: nil)
+    }
+
     func searchSystemActions() {
         batches = []
         isSearching = false
@@ -78,6 +169,7 @@ extension LauncherModel {
             return
         }
         let trimmed = inputText.trimmingCharacters(in: .whitespacesAndNewlines)
+        probeNowPlayingIfNeeded(for: trimmed, inSystemActionsPanel: true)
         if trimmed.isEmpty {
             let visibleActions = app.systemPlugins.systemActions.filter {
                 app.preferences.isSystemActionEnabled($0.id)
@@ -118,6 +210,9 @@ extension LauncherModel {
 
     func matchSystemActions(for trimmed: String) -> [SearchResult] {
         guard let matcher = app.systemActionMatcher, !trimmed.isEmpty else { return [] }
+        if filter != .systemActions {
+            probeNowPlayingIfNeeded(for: trimmed, inSystemActionsPanel: false)
+        }
         let matches = matcher.match(
             query: trimmed,
             disabledIDs: app.preferences.disabledSystemActionIDs,
@@ -130,14 +225,20 @@ extension LauncherModel {
                 source: .keyword,
                 target: TargetRef(kind: "system-action", identifier: match.action.id.rawValue),
                 title: L10n.text(match.action.titleKey, table: .systemActions),
-                subtitle: systemActionRowStatus(for: match.action),
+                subtitle: systemActionRowStatus(for: match.action, volumeArgument: match.volumeArgument),
                 actions: [.open],
                 score: match.score
             )
         }
     }
 
-    func systemActionRowStatus(for action: SystemAction) -> String {
+    func systemActionRowStatus(for action: SystemAction, volumeArgument: Int? = nil) -> String {
+        if action.acceptsVolumeArgument {
+            if let vol = volumeArgument ?? SystemActionMatcher.splitTrailingVolumeArgument(inputText)?.volume {
+                return L10n.format("设为 %d%%", table: .systemActions, vol)
+            }
+            return L10n.text("输入 0～100%，如 设置音量 50", table: .systemActions)
+        }
         guard action.isToggle else {
             return L10n.text("系统动作", table: .launcher, comment: "Result type")
         }
@@ -182,17 +283,26 @@ extension LauncherModel {
         }
     }
 
-    func executeSystemAction(_ r: SearchResult, fromLink: Bool = false) {
+    func executeSystemAction(_ r: SearchResult, fromLink: Bool = false, explicitVolume: Int? = nil) {
         guard app.systemPlugins.active(.systemActions),
               let action = SystemActionCatalog.action(rawValue: r.target.identifier),
-              app.systemPlugins.actions?.actions[r.target.identifier] != nil,
+              app.systemPlugins.systemActions.contains(where: { $0.id == action.id }),
               app.preferences.isSystemActionEnabled(action.id) else { return }
+        let localizedTitle = L10n.text(action.titleKey, table: .systemActions)
+        let resolvedVolume = explicitVolume ?? (fromLink ? nil : SystemActionMatcher.splitTrailingVolumeArgument(inputText)?.volume)
+        if action.acceptsVolumeArgument, resolvedVolume == nil {
+            let customAlias = app.preferences.systemActionAlias(action.id)
+            let prefix = customAlias.isEmpty ? localizedTitle : customAlias
+            inputText = prefix + " "
+            return
+        }
         let currentState = fromLink ? nil : systemActionStates[action.id]
         let frontPID = behindLauncherExternalPID
-        let localizedTitle = L10n.text(action.titleKey, table: .systemActions)
+        let requiresConfirmation = app.preferences.systemActionRequiresConfirmation(action)
+        let execOptions = app.preferences.systemActionExecutionOptions(volumePercent: resolvedVolume)
         let app = self.app
         Task { @MainActor [weak self] in
-            if action.needsConfirmation {
+            if requiresConfirmation {
                 let alert = AppDialog.make()
                 alert.messageText = L10n.text(action.confirmTitleKey ?? action.titleKey, table: .systemActions)
                 alert.informativeText = L10n.text(action.confirmMessageKey ?? action.detailKey, table: .systemActions)
@@ -214,13 +324,14 @@ extension LauncherModel {
             }
             do {
                 guard app.systemPlugins.active(.systemActions),
-                      app.systemPlugins.actions?.actions[action.id.rawValue] != nil,
+                      app.systemPlugins.systemActions.contains(where: { $0.id == action.id }),
                       app.preferences.isSystemActionEnabled(action.id) else { return }
                 let execution = try await ToolService.executeSystemAction(
                     action.id,
                     currentState: currentState,
                     frontApplicationPID: frontPID,
-                    localizedTitle: localizedTitle
+                    localizedTitle: localizedTitle,
+                    options: execOptions
                 )
                 self?.systemActionStates[action.id] = execution.state
                 if !Self.suppressesCompletionHUD(for: action.id, state: execution.state) {
@@ -239,7 +350,7 @@ extension LauncherModel {
 
     private static func suppressesCompletionHUD(for id: SystemActionID, state: SystemActionState) -> Bool {
         switch id {
-        case .lockScreen, .displaySleep, .screenSaver:
+        case .lockScreen, .displaySleep, .screenSaver, .sleep, .restart, .shutDown, .logOut:
             return true
         case .cleanScreen:
             return state.enabled

@@ -180,6 +180,14 @@ enum SettingsSearchIndex {
             ))
         }
 
+        // MARK: Settings page commands
+        items.append(SettingsSearchItem(
+            id: "settings-pages", title: SettingsTab.settingsPages.title,
+            breadcrumb: SettingsSidebarGroup.launcher.title, iconAsset: SettingsTab.settingsPages.iconAsset,
+            keywords: ["settings", "hotkey", "alias", "快捷键", "别名", "设置入口"],
+            destination: .tab(.settingsPages)
+        ))
+
         // MARK: Model
         items.append(SettingsSearchItem(
             id: "quick-actions", title: SettingsTab.quickActions.title,

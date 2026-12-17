@@ -3,12 +3,14 @@ import Contracts
 import SwiftUI
 import Theme
 import ToolService
+import UniformTypeIdentifiers
 
 /// Native macOS system actions and toggles.
 struct SystemActionsSettingsView: View {
     @Bindable var app: AppModel
     @State private var query = ""
     @State private var accessibilityState: PermissionState?
+    @State private var configuringAction: SystemAction?
     @FocusState private var searchFocused: Bool
     @FocusState private var focusedAlias: SystemActionID?
     @Environment(\.colorScheme) private var scheme
@@ -59,6 +61,26 @@ struct SystemActionsSettingsView: View {
                     )
                     .accessibilityIdentifier("system-actions-enabled")
 
+                    HStack(spacing: SettingsMetrics.rowSpacing) {
+                        LauncherFunctionIcon(kind: .nowPlaying)
+                            .accessibilityHidden(true)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(L10n.text("正在播放小组件", table: .systemActions))
+                            Text(L10n.text("在系统动作面板与媒体搜索顶部显示当前播放曲目及控制按钮", table: .systemActions))
+                                .font(.system(size: SettingsMetrics.rowSubtitleSize))
+                                .foregroundStyle(ThemeColor.kTextSubtle)
+                        }
+                        Spacer(minLength: 12)
+                        Toggle(
+                            L10n.text("正在播放小组件", table: .systemActions),
+                            isOn: $app.preferences.systemActionsNowPlayingEnabled
+                        )
+                        .labelsHidden()
+                        .disabled(!enabled)
+                        .accessibilityIdentifier("system-actions-now-playing-enabled")
+                    }
+                    .opacity(enabled ? 1 : 0.5)
+
                     if enabled, let state = accessibilityState, state != .authorized {
                         HStack(spacing: SettingsMetrics.rowSpacing) {
                             Text(L10n.text("部分开关需要辅助功能权限", table: .systemActions))
@@ -91,7 +113,8 @@ struct SystemActionsSettingsView: View {
                                     app: app,
                                     action: action,
                                     featureEnabled: enabled,
-                                    aliasFocus: $focusedAlias
+                                    aliasFocus: $focusedAlias,
+                                    onConfigure: { configuringAction = action }
                                 )
                                 .commandLinkMenu(app, .systemAction, action.id.rawValue)
                                 .settingsHighlightTarget("sys-action-\(action.id.rawValue)", router: app.settingsRouter)
@@ -111,6 +134,9 @@ struct SystemActionsSettingsView: View {
         }
         .onReceive(NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification)) { _ in
             Task { await refreshAccessibility() }
+        }
+        .sheet(item: $configuringAction) { action in
+            SystemActionConfigSheet(app: app, action: action)
         }
     }
 
@@ -140,16 +166,41 @@ struct SystemActionSettingsRow: View {
     let action: SystemAction
     let featureEnabled: Bool
     var aliasFocus: FocusState<SystemActionID?>.Binding
+    var onConfigure: () -> Void
 
     private var isEnabled: Bool { app.preferences.isSystemActionEnabled(action.id) }
 
+    static func hasConfigurableParameters(_ action: SystemAction) -> Bool {
+        if action.supportsConfirmationToggle { return true }
+        switch action.id {
+        case .volumeUp, .volumeDown, .ejectDisks, .quitOtherApps, .quitAllApps:
+            return true
+        default:
+            return false
+        }
+    }
+
+    private var rowActions: [SettingsMoreMenuItem] {
+        let shortcut = CommandShortcut(app: app, panel: .systemAction(action.id))
+        let configLabel = Self.hasConfigurableParameters(action)
+            ? L10n.text("动作设置…", table: .systemActions)
+            : L10n.text("动作说明…", table: .systemActions)
+        return [
+            .action(configLabel, icon: Self.hasConfigurableParameters(action) ? "gearshape" : "info.circle") {
+                onConfigure()
+            },
+            shortcut.menuItem,
+        ]
+    }
+
     var body: some View {
         let title = L10n.text(action.titleKey, table: .systemActions)
+        let detail = L10n.text(action.detailKey, table: .systemActions)
         let shortcut = CommandShortcut(app: app, panel: .systemAction(action.id))
-        SettingsCommandRow(title: title, actions: [shortcut.menuItem], editing: aliasFocus.wrappedValue == action.id) {
+        SettingsCommandRow(title: title, actions: rowActions, editing: aliasFocus.wrappedValue == action.id) {
             LauncherFunctionIcon(kind: .systemAction(action))
                 .accessibilityHidden(true)
-            Text(title).lineLimit(1).help(title)
+            Text(title).lineLimit(1).help(detail)
         } controls: {
             SystemActionAliasField(
                 app: app,
@@ -172,6 +223,185 @@ struct SystemActionSettingsRow: View {
         }
         .compactCommandRow()
         shortcut.errorMessage
+    }
+}
+
+private struct SystemActionConfigSheet: View {
+    @Bindable var app: AppModel
+    let action: SystemAction
+    @Environment(\.dismiss) private var dismiss
+
+    private static let volumeSteps = [5, 6, 10, 15, 25]
+
+    private var sortedExcludedBundleIDs: [String] {
+        app.preferences.systemActionExcludedApps.sorted()
+    }
+
+    var body: some View {
+        let title = L10n.text(action.titleKey, table: .systemActions)
+        let detail = L10n.text(action.detailKey, table: .systemActions)
+
+        VStack(alignment: .leading, spacing: 16) {
+            HStack(spacing: 10) {
+                LauncherFunctionIcon(kind: .systemAction(action))
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title)
+                        .font(.system(size: 15, weight: .semibold))
+                    Text(detail)
+                        .font(.system(size: 12.5))
+                        .foregroundStyle(ThemeColor.kTextSubtle)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer(minLength: 8)
+            }
+
+            if action.supportsConfirmationToggle {
+                Divider()
+                Toggle(
+                    L10n.text("执行前弹出确认提醒", table: .systemActions),
+                    isOn: Binding(
+                        get: { app.preferences.systemActionRequiresConfirmation(action) },
+                        set: { newValue in
+                            if newValue == action.needsConfirmation {
+                                app.preferences.systemActionConfirmationOverrides.removeValue(forKey: action.id.rawValue)
+                            } else {
+                                app.preferences.systemActionConfirmationOverrides[action.id.rawValue] = newValue
+                            }
+                        }
+                    )
+                )
+            }
+
+            if action.id == .volumeUp || action.id == .volumeDown {
+                Divider()
+                HStack {
+                    Text(L10n.text("每次调整步长", table: .systemActions))
+                    Spacer()
+                    Picker(
+                        L10n.text("每次调整步长", table: .systemActions),
+                        selection: $app.preferences.systemActionVolumeStep
+                    ) {
+                        ForEach(Self.volumeSteps, id: \.self) { step in
+                            Text("\(step)%").tag(step)
+                        }
+                    }
+                    .labelsHidden()
+                    .frame(width: 110)
+                }
+            }
+
+            if action.id == .ejectDisks {
+                Divider()
+                HStack {
+                    Text(L10n.text("推出范围", table: .systemActions))
+                    Spacer()
+                    Picker(
+                        L10n.text("推出范围", table: .systemActions),
+                        selection: $app.preferences.systemActionEjectScope
+                    ) {
+                        Text(L10n.text("所有外置磁盘与映像", table: .systemActions))
+                            .tag(SystemActionEjectScope.allRemovable)
+                        Text(L10n.text("仅磁盘映像（DMG）", table: .systemActions))
+                            .tag(SystemActionEjectScope.diskImagesOnly)
+                    }
+                    .labelsHidden()
+                    .frame(width: 190)
+                }
+            }
+
+            if action.id == .quitOtherApps || action.id == .quitAllApps {
+                Divider()
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack {
+                        Text(L10n.text("排除的应用", table: .systemActions))
+                            .font(.system(size: 13, weight: .medium))
+                        Spacer()
+                        SettingsButton(L10n.text("添加应用…", table: .systemActions)) {
+                            pickExcludedApplication()
+                        }
+                    }
+                    Text(L10n.text("关闭或退出应用时始终保留以下应用", table: .systemActions))
+                        .font(.system(size: 11.5))
+                        .foregroundStyle(ThemeColor.kTextSubtle)
+
+                    if sortedExcludedBundleIDs.isEmpty {
+                        Text(L10n.text("未添加额外排除应用（默认保留访达与 Asky）", table: .systemActions))
+                            .font(.system(size: 12))
+                            .foregroundStyle(ThemeColor.kTextSubtlest)
+                            .padding(.vertical, 4)
+                    } else {
+                        ScrollView {
+                            VStack(spacing: 6) {
+                                ForEach(sortedExcludedBundleIDs, id: \.self) { bundleID in
+                                    excludedAppRow(bundleID: bundleID)
+                                }
+                            }
+                        }
+                        .frame(maxHeight: 150)
+                    }
+                }
+            }
+
+            HStack {
+                Spacer()
+                SettingsButton(L10n.text("完成", table: .systemActions)) {
+                    dismiss()
+                }
+                .keyboardShortcut(.defaultAction)
+            }
+        }
+        .padding(20)
+        .frame(width: 420)
+    }
+
+    private func excludedAppRow(bundleID: String) -> some View {
+        let appURL = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID)
+        let displayName = appURL.map { FileManager.default.displayName(atPath: $0.path) } ?? bundleID
+        return HStack(spacing: 8) {
+            if let appURL {
+                Image(nsImage: NSWorkspace.shared.icon(forFile: appURL.path))
+                    .resizable()
+                    .scaledToFit()
+                    .frame(width: 18, height: 18)
+            }
+            Text(displayName)
+                .font(.system(size: 12.5))
+                .fileNameLineLimit(1)
+            Spacer()
+            Button {
+                app.preferences.systemActionExcludedApps.remove(bundleID)
+            } label: {
+                Image(mingCute: "xmark", size: 12)
+                    .resizable()
+                    .scaledToFit()
+                    .frame(width: 12, height: 12)
+                    .foregroundStyle(ThemeColor.kTextSubtle)
+                    .frame(width: 22, height: 22)
+            }
+            .buttonStyle(.pressless)
+            .help(L10n.text("移除", table: .systemActions))
+        }
+        .padding(.horizontal, 8)
+        .padding(.vertical, 4)
+        .background(
+            RoundedRectangle(cornerRadius: 6, style: .continuous)
+                .fill(ThemeColor.kBackgroundNeutral)
+        )
+    }
+
+    private func pickExcludedApplication() {
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = true
+        panel.canChooseDirectories = false
+        panel.allowsMultipleSelection = true
+        panel.allowedContentTypes = [.application]
+        panel.directoryURL = URL(fileURLWithPath: "/Applications")
+        guard panel.runModal() == .OK else { return }
+        for url in panel.urls {
+            if let bundleID = Bundle(url: url)?.bundleIdentifier, !bundleID.isEmpty {
+                app.preferences.systemActionExcludedApps.insert(bundleID)
+            }
+        }
     }
 }
 

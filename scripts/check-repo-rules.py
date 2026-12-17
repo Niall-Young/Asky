@@ -197,6 +197,10 @@ def check_launcher_icon_invariants(root: Path) -> list[str]:
         if sa_path.exists():
             sa_syms = sorted(set(re.findall(r'sfSymbol:\s*"([^"]+)"', sa_path.read_text(encoding='utf-8'))))
             plugin_symbol_sources.append(('SystemActionCatalog.swift', sa_syms))
+        ss_path = root / 'Packages/KulaCore/Sources/ToolService/SystemSettingCatalog.swift'
+        if ss_path.exists():
+            ss_syms = sorted(set(re.findall(r'iconSymbol:\s*"([^"]+)"', ss_path.read_text(encoding='utf-8'))))
+            plugin_symbol_sources.append(('SystemSettingCatalog.swift', ss_syms))
         wr_path = root / 'Packages/KulaCore/Sources/ToolService/WindowRoom.swift'
         if wr_path.exists():
             wr_src = wr_path.read_text(encoding='utf-8')
@@ -531,6 +535,7 @@ APP_STRINGS_TABLE_MAP = {
     'clipboard': 'Clipboard',
     'plugins': 'Plugins',
     'systemActions': 'SystemActions',
+    'systemSettings': 'SystemSettings',
     'windowManagement': 'WindowManagement',
     'snippets': 'Snippets',
     'quickActions': 'QuickActions',

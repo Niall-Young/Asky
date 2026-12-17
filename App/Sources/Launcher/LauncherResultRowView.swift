@@ -193,7 +193,7 @@ struct ResultRow: View {
         if isAIExtensionResult {
             return aiExtensionBundleID.map { .application(bundleID: $0) }
         }
-        if result.target.kind.hasPrefix("plugin-") || result.target.kind == "search-command" || result.target.kind == "window-command" || result.target.kind == "window-room" || result.target.kind == "window-room-capture" || result.target.kind == "snippet" || result.target.kind == "quick-action" || result.target.kind == "system-action" || result.target.kind == "application-menu-permission" || QuitAskyCommand.isResult(result) { return nil }
+        if result.target.kind.hasPrefix("plugin-") || result.target.kind == "search-command" || result.target.kind == "window-command" || result.target.kind == "window-room" || result.target.kind == "window-room-capture" || result.target.kind == "snippet" || result.target.kind == "quick-action" || result.target.kind == "system-action" || result.target.kind == SystemSettingsLauncherDomain.resultKind || result.target.kind == SettingsPageCommands.resultKind || result.target.kind == "application-menu-permission" || QuitAskyCommand.isResult(result) { return nil }
         if let quicklink {
             if let appPath = quicklink.normalizedApplicationPath {
                 return .file(path: appPath)
@@ -372,9 +372,15 @@ struct ResultRow: View {
             return L10n.text("窗口场景")
         }
         if result.target.kind == "quick-action" { return result.subtitle }
+        if result.target.kind == SettingsPageCommands.resultKind { return SettingsPageCommands.groupTitle }
         if result.target.kind == "system-action" {
             return result.subtitle.isEmpty
                 ? L10n.text("系统动作", table: .launcher, comment: "Result type")
+                : result.subtitle
+        }
+        if result.target.kind == SystemSettingsLauncherDomain.resultKind {
+            return result.subtitle.isEmpty
+                ? L10n.text("系统设置", table: .systemSettings)
                 : result.subtitle
         }
         if result.target.kind == "application-menu-permission" {
@@ -428,6 +434,11 @@ struct ResultRow: View {
         } else if result.target.kind == "system-action",
                   let action = SystemActionCatalog.action(rawValue: result.target.identifier) {
             LauncherFunctionIcon(kind: .systemAction(action))
+        } else if result.target.kind == SystemSettingsLauncherDomain.resultKind,
+                  let pane = SystemSettingCatalog.pane(rawValue: result.target.identifier) {
+            LauncherFunctionIcon(kind: .systemSetting(pane))
+        } else if result.target.kind == SettingsPageCommands.resultKind {
+            LauncherFunctionIcon(kind: .settingsPage)
         } else if result.target.kind == "search-command" {
             LauncherFunctionIcon(kind: .searchCommand(result.target.identifier))
         } else if result.target.kind == LauncherModel.fileSearchKind {

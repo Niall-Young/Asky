@@ -34,7 +34,7 @@ extension LauncherModel {
         case "plugin-run", "plugin-result":
             guard let scope = pluginScope else { return nil }
             return .init(.plugin, scope.id, query: scope.command.queryArgument == nil ? nil : pluginText)
-        case "window-command", "window-room", "system-action", "quick-action", "snippet":
+        case "window-command", "window-room", "system-action", "system-setting", "quick-action", "snippet":
             return AskyCommandLink.Kind(rawValue: result.target.kind).map { .init($0, id) }
         default: return nil
         }

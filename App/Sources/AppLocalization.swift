@@ -9,6 +9,7 @@ enum AppStringsTable: String, CaseIterable, Sendable {
     case clipboard = "Clipboard"
     case plugins = "Plugins"
     case systemActions = "SystemActions"
+    case systemSettings = "SystemSettings"
     case windowManagement = "WindowManagement"
     case snippets = "Snippets"
     case quickActions = "QuickActions"
