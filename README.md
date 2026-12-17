@@ -75,7 +75,7 @@ Asky 主应用内置轻量插件宿主，可在 **设置 › 插件** 按需安�
 插件只负责扩展 Asky 自身的启动器命令和界面。想让 AI 使用本机已有的能力，不需要再写插件，在 **设置 › AI 能力** 里配置即可：
 
 - **技能（Skill）**：默认扫描 `~/.agents/skills`、`~/.codex/skills` 和 `~/.claude/skills`，也可以添加其他目录。对话里只放技能名称和用途，AI 需要时才用 `skill_read` 读取完整的 `SKILL.md`
-- **命令行工具（CLI）**：授权 `lark-cli`、`orca`、`gh` 等已安装并登录的命令。AI 按参数数组直接运行，不经过 shell。每个命令可以选择每次确认、明确要求时直接运行或始终直接运行
+- **命令行工具（CLI）**：点击标题右侧的「添加」，从本机已安装的工具中选择，或输入 `lark-cli`、`orca`、`gh` 等命令名。需要登录的工具请先登录。AI 按参数数组直接运行，不经过 shell。每个命令可以选择每次确认、明确要求时直接运行或始终直接运行
 
 这两类能力只对 Asky 自己的 AI 开放，启动器和外部 MCP 客户端都调用不到。
 
@@ -286,7 +286,7 @@ Use the switch at the top right of each installed plugin’s card to turn it on 
 Plugins extend Asky itself with launcher commands and UI. To let the AI use what is already on your Mac, configure **Settings › AI Capabilities** instead of writing a plugin:
 
 - **Skills**: Asky scans `~/.agents/skills`, `~/.codex/skills` and `~/.claude/skills` by default, and you can add other folders. Chats only include each skill's name and purpose; the AI reads the full `SKILL.md` with `skill_read` when it needs it.
-- **Command-line tools**: Authorize installed, signed-in commands such as `lark-cli`, `orca` or `gh`. The AI runs them directly with an argument list, without a shell. Each command can ask every time, run when explicitly asked, or always run.
+- **Command-line tools**: Click **Add** next to the heading, then choose an installed tool or enter a command name such as `lark-cli`, `orca` or `gh`. Sign in to the tool first if required. The AI runs them directly with an argument list, without a shell. Each command can ask every time, run when explicitly asked, or always run.
 
 Both are only available to Asky's own AI, never to the launcher or external MCP clients.
 

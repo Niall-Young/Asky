@@ -1249,8 +1249,9 @@
 "还没有授权命令行工具" = "Nenhuma ferramenta de linha de comando autorizada";
 "命令名称" = "Nome do comando";
 "本机已安装" = "Instalado neste Mac";
+"添加命令行工具" = "Adicionar ferramenta de linha de comando";
 "命令行工具" = "Ferramentas de linha de comando";
-"AI 按参数数组直接运行这些程序，不经过 shell。只有确定不会修改数据的工具才适合始终直接运行" = "A IA executa esses programas diretamente com uma lista de argumentos, sem shell. Escolha Sempre executar apenas para ferramentas que nunca alteram dados";
+"AI 直接传入参数，不经过 shell。仅对不会修改数据的工具选择「始终直接运行」" = "A IA passa os argumentos sem usar um shell. Escolha “Sempre executar” apenas para ferramentas que nunca alteram dados";
 "命令名称只能包含字母、数字和 . _ + -" = "O nome só pode conter letras, dígitos e . _ + -";
 "这个命令已经添加" = "Este comando já foi adicionado";
 "没有在本机找到 %@" = "%@ não foi encontrado neste Mac";

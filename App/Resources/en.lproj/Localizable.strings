@@ -1249,8 +1249,9 @@
 "还没有授权命令行工具" = "No command-line tools authorized yet";
 "命令名称" = "Command name";
 "本机已安装" = "Installed on this Mac";
+"添加命令行工具" = "Add Command-Line Tool";
 "命令行工具" = "Command-Line Tools";
-"AI 按参数数组直接运行这些程序，不经过 shell。只有确定不会修改数据的工具才适合始终直接运行" = "AI runs these programs directly with an argument list, without a shell. Only choose Always run for tools that never change data";
+"AI 直接传入参数，不经过 shell。仅对不会修改数据的工具选择「始终直接运行」" = "AI passes arguments directly without a shell. Choose “Always run” only for tools that never modify data";
 "命令名称只能包含字母、数字和 . _ + -" = "Command names may only contain letters, digits and . _ + -";
 "这个命令已经添加" = "This command is already added";
 "没有在本机找到 %@" = "%@ was not found on this Mac";

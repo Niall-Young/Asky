@@ -10,8 +10,7 @@ struct AICapabilitiesSettingsView: View {
     @State private var skills: [AISkill] = []
     @State private var paths: [String: String] = [:]
     @State private var suggestions: [String] = []
-    @State private var newCommand = ""
-    @State private var commandError: String?
+    @State private var addingCLI = false
     @State private var loaded = false
 
     private var manager: AICapabilityManager { app.tools.capabilities }
@@ -24,6 +23,14 @@ struct AICapabilitiesSettingsView: View {
                 cliSection
                 directoriesSection
                 skillsSection
+            }
+        }
+        .settingsDialog(isPresented: addingCLI) {
+            AddCLIDialog(suggestions: suggestions, existing: Set(settings.clis.map(\.command))) { cli in
+                settings.clis.append(cli)
+                save()
+            } close: {
+                addingCLI = false
             }
         }
         .task { await reload() }
@@ -48,20 +55,30 @@ struct AICapabilitiesSettingsView: View {
                     .foregroundStyle(ThemeColor.kTextSubtle)
             }
             ForEach(settings.clis) { cli in
-                HStack(spacing: 12) {
+                let path = paths[cli.command]
+                SettingsCommandRow(title: cli.command) {
                     Image(mingCute: "terminal")
-                        .foregroundStyle(ThemeColor.kTextSubtle)
+                        .foregroundStyle(ThemeColor.kIconSubtle)
                         .accessibilityHidden(true)
-                    VStack(alignment: .leading, spacing: SettingsMetrics.subtitleSpacing) {
-                        Text(cli.command)
-                            .font(.system(size: 13.5, design: .monospaced))
-                        Text(paths[cli.command] ?? NSLocalizedString("未找到", comment: ""))
+                    Text(cli.command)
+                        .fileNameLineLimit(1)
+                        .frame(minWidth: 64, alignment: .leading)
+                        .layoutPriority(1)
+                        .help(cli.command)
+                    if let path {
+                        Text((path as NSString).abbreviatingWithTildeInPath)
                             .font(.system(size: SettingsMetrics.rowSubtitleSize))
-                            .foregroundStyle(paths[cli.command] == nil ? ThemeColor.kTextNegative : ThemeColor.kTextSubtlest)
+                            .foregroundStyle(ThemeColor.kTextSubtlest)
                             .fileNameLineLimit(1)
-                            .help(paths[cli.command] ?? "")
+                            .frame(minWidth: 76, alignment: .leading)
+                            .help(path)
+                    } else {
+                        Text(NSLocalizedString("未找到", comment: ""))
+                            .font(.system(size: SettingsMetrics.rowSubtitleSize))
+                            .foregroundStyle(ThemeColor.kTextNegative)
+                            .layoutPriority(2)
                     }
-                    Spacer(minLength: 12)
+                } controls: {
                     SettingsChoice(selection: policyBinding(cli.command), options: policyOptions)
                         .fixedSize()
                     SettingsIconButton(systemImage: "trash") { removeCLI(cli.command) }
@@ -69,36 +86,17 @@ struct AICapabilitiesSettingsView: View {
                         .help(NSLocalizedString("删除", comment: ""))
                         .accessibilityLabel(NSLocalizedString("删除", comment: "") + " " + cli.command)
                 }
-            }
-            HStack(spacing: 12) {
-                SettingsInputField(NSLocalizedString("命令名称", comment: ""), text: $newCommand, prompt: Text(verbatim: "lark-cli"))
-                    .font(.system(size: 13.5, design: .monospaced))
-                    .onSubmit { addCLI(newCommand) }
-                SettingsButton(NSLocalizedString("添加", comment: ""), systemImage: "plus") { addCLI(newCommand) }
-                    .disabled(newCommand.trimmingCharacters(in: .whitespaces).isEmpty)
-            }
-            if let commandError {
-                Text(commandError)
-                    .font(.system(size: SettingsMetrics.errorTextSize))
-                    .foregroundStyle(ThemeColor.kTextNegative)
-            }
-            if !suggestions.isEmpty {
-                HStack(spacing: 8) {
-                    Text(NSLocalizedString("本机已安装", comment: ""))
-                        .font(.system(size: SettingsMetrics.rowSubtitleSize))
-                        .foregroundStyle(ThemeColor.kTextSubtle)
-                    ForEach(suggestions, id: \.self) { command in
-                        SettingsButton(command, systemImage: "plus") { addCLI(command) }
-                    }
-                    Spacer(minLength: 0)
-                }
+                .compactCommandRow()
             }
         } header: {
-            Text(NSLocalizedString("命令行工具", comment: ""))
+            SettingsListHeader(title: NSLocalizedString("命令行工具", comment: "")) {
+                SettingsButton(NSLocalizedString("添加", comment: ""), systemImage: "plus") { addingCLI = true }
+                    .accessibilityLabel(NSLocalizedString("添加命令行工具", comment: ""))
+            }
         } footer: {
-            Text(NSLocalizedString("AI 按参数数组直接运行这些程序，不经过 shell。只有确定不会修改数据的工具才适合始终直接运行", comment: ""))
+            Text(NSLocalizedString("AI 直接传入参数，不经过 shell。仅对不会修改数据的工具选择「始终直接运行」", comment: ""))
                 .font(.system(size: SettingsMetrics.rowSubtitleSize))
-                .foregroundStyle(ThemeColor.kTextSubtle)
+                .foregroundStyle(ThemeColor.kTextSubtlest)
         }
     }
 
@@ -109,27 +107,6 @@ struct AICapabilitiesSettingsView: View {
                     settings.clis[index].policy = policy
                     save()
                 })
-    }
-
-    private func addCLI(_ raw: String) {
-        let command = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !command.isEmpty else { return }
-        guard AICapabilityManager.isValidCommandName(command) else {
-            commandError = NSLocalizedString("命令名称只能包含字母、数字和 . _ + -", comment: "")
-            return
-        }
-        guard !settings.clis.contains(where: { $0.command == command }) else {
-            commandError = NSLocalizedString("这个命令已经添加", comment: "")
-            return
-        }
-        guard AICapabilityManager.resolve(command) != nil else {
-            commandError = String(format: NSLocalizedString("没有在本机找到 %@", comment: ""), command)
-            return
-        }
-        commandError = nil
-        newCommand = ""
-        settings.clis.append(AuthorizedCLI(command: command))
-        save()
     }
 
     private func removeCLI(_ command: String) {
@@ -251,5 +228,79 @@ struct AICapabilitiesSettingsView: View {
         skills = found
         paths = resolved.0
         suggestions = resolved.1
+    }
+}
+
+private struct AddCLIDialog: View {
+    let suggestions: [String]
+    let existing: Set<String>
+    let add: (AuthorizedCLI) -> Void
+    let close: () -> Void
+
+    @State private var newCommand = ""
+    @State private var commandError: String?
+
+    var body: some View {
+        SettingsDialogScaffold(
+            title: NSLocalizedString("添加命令行工具", comment: ""),
+            width: SettingsMetrics.dialogWidthCompact,
+            primaryTitle: NSLocalizedString("添加", comment: ""),
+            primaryDisabled: newCommand.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+            primaryAction: { addCLI(newCommand) },
+            cancelTitle: NSLocalizedString("取消", comment: ""),
+            close: close
+        ) {
+            VStack(alignment: .leading, spacing: 8) {
+                SettingsInputField(NSLocalizedString("命令名称", comment: ""), text: $newCommand)
+                    .onSubmit { addCLI(newCommand) }
+                    .onChange(of: newCommand) { commandError = nil }
+                if let commandError {
+                    Text(commandError)
+                        .font(.system(size: SettingsMetrics.errorTextSize))
+                        .foregroundStyle(ThemeColor.kTextNegative)
+                }
+                if !suggestions.isEmpty {
+                    Text(NSLocalizedString("本机已安装", comment: ""))
+                        .font(.system(size: SettingsMetrics.sectionHeaderSize, weight: .medium))
+                        .foregroundStyle(ThemeColor.kTextSubtle)
+                        .padding(.top, 8)
+                    SettingsDialogCard {
+                        ForEach(suggestions, id: \.self) { command in
+                            if command != suggestions.first { SettingsCardDivider() }
+                            Button { addCLI(command) } label: {
+                                HStack {
+                                    Text(command)
+                                    Spacer()
+                                    Image(mingCute: "plus", size: SettingsMetrics.rowActionGlyphSize)
+                                        .foregroundStyle(ThemeColor.kIconSubtle)
+                                }
+                                .settingsCardRow(compact: true)
+                            }
+                            .buttonStyle(SettingsChoiceRowButtonStyle(keyboardHighlighted: false))
+                            .accessibilityLabel(NSLocalizedString("添加", comment: "") + " " + command)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private func addCLI(_ raw: String) {
+        let command = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !command.isEmpty else { return }
+        guard AICapabilityManager.isValidCommandName(command) else {
+            commandError = NSLocalizedString("命令名称只能包含字母、数字和 . _ + -", comment: "")
+            return
+        }
+        guard !existing.contains(command) else {
+            commandError = NSLocalizedString("这个命令已经添加", comment: "")
+            return
+        }
+        guard AICapabilityManager.resolve(command) != nil else {
+            commandError = String(format: NSLocalizedString("没有在本机找到 %@", comment: ""), command)
+            return
+        }
+        add(AuthorizedCLI(command: command))
+        close()
     }
 }
