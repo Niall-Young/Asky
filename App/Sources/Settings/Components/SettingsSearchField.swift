@@ -1,17 +1,39 @@
 import SwiftUI
 import Theme
 
-/// The surrounding menu or window supplies the surface, including while editing.
 struct SettingsSearchField: View {
-    nonisolated static let height: CGFloat = 44
+    enum Surface {
+        case settings
+        case menu(horizontalInset: CGFloat)
+    }
+
+    nonisolated static let menuHeight: CGFloat = 44
+    @Environment(\.colorScheme) private var scheme
     @Binding var query: String
     let focus: FocusState<Bool>.Binding
     let placeholder: String
     let identifier: String
     var accessibilityLabel: String? = nil
-    var horizontalInset: CGFloat = 0
+    let surface: Surface
 
     var body: some View {
+        Group {
+            switch surface {
+            case .settings:
+                field(clearIconSize: 16)
+                    .settingsInputSurface(scheme: scheme, focused: focus.wrappedValue)
+            case .menu(let inset):
+                field(clearIconSize: 14)
+                    .padding(.horizontal, inset)
+                    .frame(height: Self.menuHeight)
+            }
+        }
+        .background {
+            Color.clear.contentShape(Rectangle()).onTapGesture { focus.wrappedValue = true }
+        }
+    }
+
+    private func field(clearIconSize: CGFloat) -> some View {
         HStack(spacing: 8) {
             Image(mingCute: "magnifyingglass", size: 16)
                 .foregroundStyle(ThemeColor.kIconSubtle)
@@ -28,7 +50,7 @@ struct SettingsSearchField: View {
                     query = ""
                     focus.wrappedValue = true
                 } label: {
-                    Image(mingCute: "xmark.circle.fill", size: 14)
+                    Image(mingCute: "xmark.circle.fill", size: clearIconSize)
                         .foregroundStyle(ThemeColor.kIconSubtle)
                         .frame(width: 20, height: 24)
                         .contentShape(Rectangle())
@@ -39,12 +61,7 @@ struct SettingsSearchField: View {
             }
         }
         .font(.system(size: SettingsMetrics.rowTitleSize))
-        .padding(.horizontal, horizontalInset)
         .frame(maxWidth: .infinity)
-        .frame(height: Self.height)
-        .background {
-            Color.clear.contentShape(Rectangle()).onTapGesture { focus.wrappedValue = true }
-        }
     }
 }
 

@@ -6,7 +6,8 @@ import ToolService
 struct SettingsSidebar: View {
     nonisolated private static let maxFadeHeight: CGFloat = 64
 
-    private static let headerInset = SettingsMetrics.headerHeight + SettingsSearchField.height
+    private static let searchBottomPadding: CGFloat = 10
+    private static let headerInset = SettingsMetrics.headerHeight + SettingsMetrics.controlHeight + searchBottomPadding
 
     @Bindable var app: AppModel
     let subpageChrome: SettingsSubpageChrome
@@ -109,10 +110,12 @@ struct SettingsSidebar: View {
                 focus: $searchFocused,
                 placeholder: L10n.text("搜索设置…"),
                 identifier: "settings-global-search",
-                horizontalInset: 20
+                surface: .settings
             )
+            .padding(.horizontal, 12)
             .environment(\.settingsInputFill, usesTransparency
                          ? SolidWindowPalette.settingsInputBackground(scheme).opacity(0.55) : nil)
+            .padding(.bottom, Self.searchBottomPadding)
             .onSubmit {
                 if let first = searchResults.first { openResult(first) }
             }

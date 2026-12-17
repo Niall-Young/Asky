@@ -589,7 +589,7 @@ struct LauncherActionsSearchFooter: View {
     @FocusState private var searchFocused: Bool
 
     static let dividerHorizontalInset: CGFloat = 14
-    static let totalHeight: CGFloat = SettingsChoiceLayout.dividerHeight + SettingsSearchField.height
+    static let totalHeight: CGFloat = SettingsChoiceLayout.dividerHeight + SettingsSearchField.menuHeight
 
     var body: some View {
         VStack(spacing: 0) {
@@ -597,7 +597,7 @@ struct LauncherActionsSearchFooter: View {
                 .padding(.horizontal, Self.dividerHorizontalInset)
             SettingsSearchField(query: $query, focus: $searchFocused,
                                 placeholder: L10n.text("搜索操作…", table: .launcher),
-                                identifier: identifier + "-search", horizontalInset: 18)
+                                identifier: identifier + "-search", surface: .menu(horizontalInset: 18))
         }
         .onAppear {
             DispatchQueue.main.async {

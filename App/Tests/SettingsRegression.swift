@@ -2953,8 +2953,8 @@ enum SettingsRegression {
                     if tab == .general {
                         assertSettingsSurfaces(window)
                     }
-                    if tab == .commands || tab == .extensions {
-                        let key = tab == .commands ? "搜索指令或名称" : "搜索插件或命令"
+                    if tab == .commands || tab == .builtIn || tab == .extensions {
+                        let key = tab == .extensions ? "搜索插件或命令" : "搜索指令或名称"
                         let prompt = NSLocalizedString(key, comment: "")
                         let fields = descendants(content).compactMap { $0 as? NSTextField }
                         guard let field = fields.first(where: { ($0.placeholderString ?? $0.placeholderAttributedString?.string) == prompt }) else {
@@ -2964,6 +2964,17 @@ enum SettingsRegression {
                         let rect = field.convert(field.bounds, to: content)
                         precondition(rect.width >= width && rect.minX > SettingsMetrics.sidebarWidth && rect.maxX < size.width,
                                      "Clipped search prompt \(prompt) at \(rect), required \(width)")
+                        if tab == .builtIn, #available(macOS 15, *), !SurfaceCompatibility.useMacOS14Compatibility {
+                            guard let sidebar = fields.first(where: { $0.placeholderString == L10n.text("搜索设置…") }) else {
+                                fatalError("Missing Settings sidebar search")
+                            }
+                            let sidebarRect = sidebar.convert(sidebar.bounds, to: content)
+                            let center = SettingsMetrics.headerHeight + SettingsMetrics.controlHeight / 2
+                            let sidebarY = content.isFlipped ? sidebarRect.midY : content.bounds.height - sidebarRect.midY
+                            let toolbarY = content.isFlipped ? rect.midY : content.bounds.height - rect.midY
+                            precondition(abs(sidebarY - center) <= 1 && abs(toolbarY - center - SettingsMetrics.contentTopSpacing) <= 1,
+                                         "Settings searches must use standard input height, got centers \(sidebarY), \(toolbarY)")
+                        }
                         let views = descendants(content)
                         let filter = views.first { $0 is SettingsSolidSegmentedControlView }
                         if let filter {

@@ -791,7 +791,7 @@ enum LauncherWindowRegression {
         clipboard.typeMenu.close()
         clipboard.toggleActionsMenu()
         let actions = try await clipboardSearch(actionsPrompt)
-        try require(abs(actions.midY - clipboard.actionsMenuFrame.minY - SettingsSearchField.height / 2) < 1,
+        try require(abs(actions.midY - clipboard.actionsMenuFrame.minY - SettingsSearchField.menuHeight / 2) < 1,
                     "Clipboard action search must be centered in the pinned footer")
         clipboard.actionSelection = 2
         clipboard.actionSearchQuery = "复制"
@@ -821,7 +821,7 @@ enum LauncherWindowRegression {
         let fieldRect = field.convert(field.bounds, to: nil)
         try require(!panel.isVisible && !NSApp.isActive && abs(fieldRect.minX - 48) < 1 &&
                     abs(fieldRect.maxX - 296) < 1 &&
-                    abs(fieldRect.midY - GlassWindowLayout.edgeInset - SettingsSearchField.height / 2) < 1,
+                    abs(fieldRect.midY - GlassWindowLayout.edgeInset - SettingsSearchField.menuHeight / 2) < 1,
                     "A narrow preview must keep the action search inside the bottom insets")
         preview.actionSearchQuery = "默认"
         let enter = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
