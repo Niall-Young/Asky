@@ -75,6 +75,10 @@ enum ClipboardHistoryAction {
         }
     }
 
+    var localizedTitle: String {
+        NSLocalizedString(title, tableName: "Clipboard", comment: "Clipboard action")
+    }
+
     var shortcut: LocalShortcutAction? {
         switch self {
         case .preview: .clipboardPreview
@@ -142,10 +146,19 @@ final class ClipboardController {
     private var toastDismissTask: Task<Void, Never>?
     var actionsMenuFrame: CGRect = .zero
     var actionSelection = 0
+    var actionSearchQuery = "" {
+        didSet { if actionSearchQuery != oldValue { actionSelection = 0 } }
+    }
     private var presentedActionKinds: [ClipboardHistoryAction]?
     var isActionsMenuPresented = false {
         didSet {
+            guard oldValue != isActionsMenuPresented else { return }
+            actionSearchQuery = ""
+            actionSelection = 0
             presentedActionKinds = isActionsMenuPresented ? availableActionKinds : nil
+            if !isActionsMenuPresented, let field = typeMenu.mainField, let window = field.window, window.isKeyWindow {
+                window.makeFirstResponder(field)
+            }
             updateOutsideClickDismissal()
         }
     }
@@ -166,7 +179,11 @@ final class ClipboardController {
     private let revealInFinder: @MainActor ([URL]) -> Void
     private(set) var hasPasteTarget = false
     var onAskAIHandoff: ((AgentDraftHandoff) -> Void)?
-    var actionKinds: [ClipboardHistoryAction] { presentedActionKinds ?? availableActionKinds }
+    var actionKinds: [ClipboardHistoryAction] {
+        let kinds = presentedActionKinds ?? availableActionKinds
+        let search = ActionMenuSearch(actionSearchQuery)
+        return search.tokens.isEmpty ? kinds : kinds.filter { search.matches($0.localizedTitle, $0.title) }
+    }
 
     private var availableActionKinds: [ClipboardHistoryAction] {
         var actions: [ClipboardHistoryAction] = hasPasteTarget ? [.copy, .pasteKeepingOpen, .askAI, .delete, .clearAll] : [.copy, .askAI, .delete, .clearAll]
@@ -564,15 +581,14 @@ final class ClipboardController {
 
     func toggleActionsMenu() {
         guard selectedItem != nil else { return }
-        actionSelection = 0
         isActionsMenuPresented.toggle()
     }
 
     func performSelectedAction(_ index: Int) {
         guard let item = selectedItem else { isActionsMenuPresented = false; return }
         let actions = actionKinds
-        isActionsMenuPresented = false
         guard actions.indices.contains(index) else { return }
+        isActionsMenuPresented = false
         switch actions[index] {
         case .preview:
             if let file = PreviewFile(clipboardItem: item), file.isAvailable { showPreview(file, for: item) }
@@ -681,7 +697,7 @@ final class ClipboardController {
             if !event.isARepeat, hasPasteTarget { pasteSelection(keepingOpen: true) }
             return true
         }
-        if matches(.delete) {
+        if matches(.delete), !isActionsMenuPresented || actionSearchQuery.isEmpty {
             isActionsMenuPresented = false
             if !event.isARepeat, let item = selectedItem { delete(item) }
             return true
@@ -689,7 +705,7 @@ final class ClipboardController {
         if matches(.clipboardEscape) { escape(); return true }
         if matches(.clipboardUp) || matches(.clipboardDown) {
             let delta = matches(.clipboardUp) ? -1 : 1
-            if isActionsMenuPresented { actionSelection = min(max(0, actionSelection + delta), actionKinds.count - 1) }
+            if isActionsMenuPresented { actionSelection = max(0, min(actionSelection + delta, actionKinds.count - 1)) }
             else { moveSelection(delta) }
             return true
         }
@@ -1031,13 +1047,16 @@ struct ClipboardShellContentView: View {
                 if let anchor, controller.selectedItem != nil {
                     let rect = geometry[anchor]
                     let availableHeight = max(32, rect.maxY - LauncherLayout.inputHeight - 12)
-                    let height = min(availableHeight, LauncherMorphingActions.menuHeight(actionCount: controller.actionKinds.count))
-                    let hitRect = CGRect(x: rect.maxX - LauncherLayout.actionsMenuWidth,
+                    let height = MoreActionsLayout.height(
+                        listHeight: MoreActionsLayout.flatListHeight(count: controller.actionKinds.count),
+                        available: availableHeight
+                    )
+                    let hitRect = CGRect(x: rect.maxX - LauncherLayout.searchableActionsMenuWidth,
                                          y: geometry.size.height - rect.maxY,
-                                         width: LauncherLayout.actionsMenuWidth, height: height)
-                    let width = controller.isActionsMenuPresented ? LauncherLayout.actionsMenuWidth : rect.width
+                                         width: LauncherLayout.searchableActionsMenuWidth, height: height)
+                    let width = controller.isActionsMenuPresented ? LauncherLayout.searchableActionsMenuWidth : rect.width
                     let surfaceHeight = controller.isActionsMenuPresented ? height : rect.height
-                    ClipboardMorphingActions(controller: controller, availableHeight: availableHeight)
+                    ClipboardMorphingActions(controller: controller, menuHeight: height)
                         .frame(width: width, height: surfaceHeight, alignment: .bottomTrailing)
                         .position(x: rect.maxX - width / 2, y: rect.maxY - surfaceHeight / 2)
                         .onChange(of: hitRect, initial: true) { _, frame in controller.actionsMenuFrame = frame }
@@ -1152,10 +1171,10 @@ private struct ClipboardActionBar: View {
 
 private struct ClipboardMorphingActions: View {
     @Bindable var controller: ClipboardController
-    let availableHeight: CGFloat
+    let menuHeight: CGFloat
 
     var body: some View {
-        let menuHeight = min(availableHeight, LauncherMorphingActions.menuHeight(actionCount: controller.actionKinds.count))
+        let kinds = controller.actionKinds
         MorphingActionsContainer(
             isPresented: controller.isActionsMenuPresented,
             menuHeight: menuHeight,
@@ -1163,17 +1182,14 @@ private struct ClipboardMorphingActions: View {
             accessibilityIdentifier: "clipboard-more-button",
             toggle: { controller.toggleActionsMenu() }
         ) {
-            ScrollViewReader { proxy in
-                ScrollView {
-                    ClipboardActionsMenu(controller: controller)
-                }
-                .scrollIndicators(.hidden)
-                .focusable(false)
-                .onChange(of: controller.actionSelection) { _, selection in
-                    proxy.scrollTo(selection, anchor: .center)
-                }
+            SearchableActionsMenu(
+                query: $controller.actionSearchQuery, isPresented: controller.isActionsMenuPresented,
+                height: menuHeight, listHeight: MoreActionsLayout.flatListHeight(count: kinds.count),
+                selection: controller.actionSelection, lastID: kinds.indices.last, identifier: "clipboard-actions"
+            ) {
+                ClipboardActionsMenu(controller: controller)
             }
-            .frame(width: LauncherLayout.actionsMenuWidth, height: menuHeight)
+            .frame(width: LauncherLayout.searchableActionsMenuWidth)
         }
     }
 }
@@ -1184,6 +1200,7 @@ private struct ClipboardActionsMenu: View {
 
     var body: some View {
         VStack(spacing: 4) {
+            if controller.actionKinds.isEmpty { MoreActionsEmptyRow() }
             ForEach(Array(controller.actionKinds.enumerated()), id: \.offset) { index, kind in
                 Button { controller.performSelectedAction(index) } label: {
                     HStack(spacing: 8) {
@@ -1191,7 +1208,7 @@ private struct ClipboardActionsMenu: View {
                             icon: kind.actionIcon(destinationIcon: controller.pasteDestination?.icon),
                             size: 18
                         )
-                        Text(NSLocalizedString(kind.title, tableName: "Clipboard", comment: "Clipboard action"))
+                        Text(kind.localizedTitle)
                             .lineLimit(1)
                         Spacer(minLength: 8)
                         if let shortcut = kind.shortcut {
@@ -1210,13 +1227,13 @@ private struct ClipboardActionsMenu: View {
                             in: RoundedRectangle(cornerRadius: 10))
                 .focusable(false)
                 .onHover { if $0 { controller.actionSelection = index } }
-                .id(index)
+                .id(MoreActionsRowID(index))
                 .accessibilityIdentifier("clipboard-action-\(index)")
                 .accessibilityAddTraits(controller.actionSelection == index ? .isSelected : [])
             }
         }
-        .padding(8)
-        .frame(width: LauncherLayout.actionsMenuWidth)
+        .padding([.top, .horizontal], 8)
+        .padding(.bottom, 6)
         .foregroundStyle(ThemeColor.kText)
         .accessibilityIdentifier("clipboard-actions-menu")
     }

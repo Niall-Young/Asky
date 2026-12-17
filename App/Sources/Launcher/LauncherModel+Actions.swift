@@ -246,11 +246,9 @@ extension LauncherModel {
 
     var filteredSecondaryActions: [LauncherAction] {
         let all = secondaryActions
-        let tokens = actionSearchQuery
-            .split(whereSeparator: \.isWhitespace)
-            .map(String.init)
-        guard !tokens.isEmpty else { return all }
-        return all.filter { $0.matchesActionSearch(tokens: tokens) }
+        let search = ActionMenuSearch(actionSearchQuery)
+        guard !search.tokens.isEmpty else { return all }
+        return all.filter { search.matches([$0.localizedTitle, $0.title] + $0.searchKeywords) }
     }
 
     private func secondaryActions(for result: SearchResult) -> [LauncherAction] {

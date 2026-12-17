@@ -192,17 +192,6 @@ struct LauncherAction {
         L10n.text(title, table: localizationTable, comment: "Launcher action")
     }
 
-    func matchesActionSearch(tokens: [String]) -> Bool {
-        guard !tokens.isEmpty else { return true }
-        let localized = localizedTitle
-        let candidates = [localized, title] + searchKeywords
-        return tokens.allSatisfy { token in
-            candidates.contains { candidate in
-                candidate.localizedCaseInsensitiveContains(token) || PinyinMatcher.matches(token, in: candidate)
-            }
-        }
-    }
-
     init(
         action: ResultAction,
         source: SearchSource,
@@ -457,11 +446,7 @@ struct LauncherActionsMenu: View {
         let actions = model.filteredSecondaryActions
         VStack(spacing: 0) {
             if actions.isEmpty {
-                Text(L10n.text("没有匹配的操作", table: .launcher))
-                    .font(.system(size: 13))
-                    .foregroundStyle(ThemeColor.kTextSubtle)
-                    .frame(maxWidth: .infinity)
-                    .frame(height: 36)
+                MoreActionsEmptyRow()
                     .accessibilityIdentifier("launcher-actions-empty")
             } else {
                 ForEach(Array(actions.enumerated()), id: \.offset) { index, action in
@@ -493,7 +478,7 @@ struct LauncherActionsMenu: View {
                                 in: RoundedRectangle(cornerRadius: 10))
                     .onHover { if $0 { model.actionSelection = index } }
                     .accessibilityAddTraits(model.actionSelection == index ? .isSelected : [])
-                    .id("launcher-action-\(index)")
+                    .id(MoreActionsRowID(index))
                     .accessibilityIdentifier("launcher-action-\(index)")
                 }
             }
@@ -507,9 +492,96 @@ struct LauncherActionsMenu: View {
     }
 }
 
+struct ActionMenuSearch {
+    let tokens: [String]
+
+    init(_ query: String) {
+        tokens = query.split(whereSeparator: \.isWhitespace).map(String.init)
+    }
+
+    func matches(_ candidates: String...) -> Bool { matches(candidates) }
+
+    func matches(_ candidates: [String]) -> Bool {
+        tokens.allSatisfy { token in
+            candidates.contains { $0.localizedCaseInsensitiveContains(token) || PinyinMatcher.matches(token, in: $0) }
+        }
+    }
+}
+
+@MainActor
+enum MoreActionsLayout {
+    static func width(available: CGFloat) -> CGFloat {
+        min(LauncherLayout.searchableActionsMenuWidth, max(0, available))
+    }
+
+    static func flatListHeight(count: Int) -> CGFloat {
+        CGFloat(max(1, count) * 36 + max(0, count - 1) * 4 + 14)
+    }
+
+    static func height(listHeight: CGFloat, available: CGFloat = .infinity) -> CGFloat {
+        min(available, LauncherLayout.searchableActionsMenuMaxHeight,
+            listHeight + LauncherActionsSearchFooter.totalHeight)
+    }
+}
+
+struct MoreActionsEmptyRow: View {
+    var body: some View {
+        Text(L10n.text("没有匹配的操作", table: .launcher))
+            .font(.system(size: 13))
+            .foregroundStyle(ThemeColor.kTextSubtle)
+            .frame(maxWidth: .infinity)
+            .frame(height: 36)
+    }
+}
+
+// A distinct ID keeps ScrollViewReader from targeting a group's divider instead of its button.
+struct MoreActionsRowID: Hashable {
+    let value: Int
+    init(_ value: Int) { self.value = value }
+}
+
+struct SearchableActionsMenu<Rows: View>: View {
+    @Binding var query: String
+    let isPresented: Bool
+    let height: CGFloat
+    let listHeight: CGFloat
+    let selection: Int?
+    let lastID: Int?
+    let identifier: String
+    @ViewBuilder let rows: () -> Rows
+
+    var body: some View {
+        let viewport = max(0, height - LauncherActionsSearchFooter.totalHeight)
+        VStack(spacing: 0) {
+            Group {
+                if listHeight <= viewport {
+                    rows()
+                } else {
+                    ScrollViewReader { proxy in
+                        ScrollView { rows() }
+                            // .hidden still reserves a gutter with “Always show scroll bars”.
+                            .scrollIndicators(.never)
+                            .focusable(false)
+                            .onChange(of: selection) { _, selected in
+                                guard let selected else { return }
+                                let atEdge = selected == 0 || selected == lastID
+                                proxy.scrollTo(MoreActionsRowID(selected), anchor: atEdge ? .center : nil)
+                            }
+                    }
+                    .id(query)
+                }
+            }
+            .frame(height: viewport)
+            LauncherActionsSearchFooter(query: $query, isPresented: isPresented, identifier: identifier)
+        }
+        .frame(height: height)
+    }
+}
+
 struct LauncherActionsSearchFooter: View {
     @Binding var query: String
     let isPresented: Bool
+    let identifier: String
     @FocusState private var searchFocused: Bool
 
     static let dividerHorizontalInset: CGFloat = 14
@@ -529,7 +601,7 @@ struct LauncherActionsSearchFooter: View {
                     .foregroundStyle(ThemeColor.kText)
                     .focused($searchFocused)
                     .accessibilityLabel(L10n.text("搜索操作…", table: .launcher))
-                    .accessibilityIdentifier("launcher-actions-search")
+                    .accessibilityIdentifier(identifier + "-search")
                 if !query.isEmpty {
                     Button {
                         query = ""
@@ -540,7 +612,7 @@ struct LauncherActionsSearchFooter: View {
                     }
                     .buttonStyle(.pressless)
                     .accessibilityLabel(L10n.text("清除搜索"))
-                    .accessibilityIdentifier("launcher-actions-search-clear")
+                    .accessibilityIdentifier(identifier + "-search-clear")
                 }
             }
             .padding(.horizontal, 9)
@@ -579,7 +651,7 @@ struct LauncherMoreAnchorKey: PreferenceKey {
 
 struct MorphingActionsContainer<MenuContent: View>: View {
     let isPresented: Bool
-    var menuWidth: CGFloat = LauncherLayout.actionsMenuWidth
+    var menuWidth: CGFloat = LauncherLayout.searchableActionsMenuWidth
     let menuHeight: CGFloat
     let shortcutLabel: String
     let accessibilityIdentifier: String
@@ -689,11 +761,6 @@ struct LauncherMorphingActions: View {
     @Bindable var model: LauncherModel
     let menuHeight: CGFloat
 
-    /// Unsearched flat menu height shared by Clipboard and ContentPreview action menus.
-    nonisolated static func menuHeight(actionCount: Int) -> CGFloat {
-        CGFloat(actionCount * 36 + max(0, actionCount - 1) * 4 + 16)
-    }
-
     static func listHeight(for actions: [LauncherAction]) -> CGFloat {
         let verticalPadding: CGFloat = 14 // top 8 + bottom 6
         guard !actions.isEmpty else { return verticalPadding + 36 }
@@ -707,44 +774,24 @@ struct LauncherMorphingActions: View {
     }
 
     static func menuHeight(for actions: [LauncherAction], availableHeight: CGFloat) -> CGFloat {
-        min(availableHeight, LauncherLayout.searchableActionsMenuMaxHeight,
-            listHeight(for: actions) + LauncherActionsSearchFooter.totalHeight)
+        MoreActionsLayout.height(listHeight: listHeight(for: actions), available: availableHeight)
     }
 
     var body: some View {
         let actions = model.filteredSecondaryActions
-        let listViewportHeight = max(0, menuHeight - LauncherActionsSearchFooter.totalHeight)
         MorphingActionsContainer(
             isPresented: model.isActionsMenuPresented,
-            menuWidth: LauncherLayout.searchableActionsMenuWidth,
             menuHeight: menuHeight,
             shortcutLabel: model.actionPreferences.shortcut(.launcherMore).label,
             accessibilityIdentifier: "launcher-more-button",
             toggle: { model.toggleActionsMenu() }
         ) {
-            VStack(spacing: 0) {
-                if Self.listHeight(for: actions) <= listViewportHeight {
-                    LauncherActionsMenu(model: model)
-                } else {
-                    ScrollViewReader { proxy in
-                        ScrollView {
-                            LauncherActionsMenu(model: model)
-                        }
-                        // .hidden still reserves a gutter with “Always show scroll bars”.
-                        .scrollIndicators(.never)
-                        .focusable(false)
-                        .onChange(of: model.actionSelection) { _, selection in
-                            // At either end, reveal the list padding as well as the selected row.
-                            let atEdge = selection == 0 || selection == actions.count - 1
-                            proxy.scrollTo("launcher-action-\(selection)", anchor: atEdge ? .center : nil)
-                        }
-                    }
-                    .frame(height: listViewportHeight)
-                }
-                LauncherActionsSearchFooter(
-                    query: $model.actionSearchQuery,
-                    isPresented: model.isActionsMenuPresented
-                )
+            SearchableActionsMenu(
+                query: $model.actionSearchQuery, isPresented: model.isActionsMenuPresented,
+                height: menuHeight, listHeight: Self.listHeight(for: actions),
+                selection: model.actionSelection, lastID: actions.indices.last, identifier: "launcher-actions"
+            ) {
+                LauncherActionsMenu(model: model)
             }
             .frame(width: LauncherLayout.searchableActionsMenuWidth)
         }

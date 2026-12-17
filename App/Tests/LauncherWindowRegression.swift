@@ -717,6 +717,90 @@ enum LauncherWindowRegression {
         let shortHeight = LauncherMorphingActions.menuHeight(for: filtered, availableHeight: 460)
         try require(filtered.count == 1 && shortHeight == 8 + 36 + 6 + LauncherActionsSearchFooter.totalHeight,
                     "Filtered menus must shrink to their content")
+        try await checkOtherActions(app: app)
+    }
+
+    private static func checkOtherActions(app: AppModel) async throws {
+        let clipboard = ClipboardController(app: app, pasteTargetProvider: { .unavailable })
+        clipboard.items = [ClipboardItem(kind: .text, text: "hello", byteSize: 5, contentHash: "menu")]
+        clipboard.toggleActionsMenu()
+        clipboard.actionSelection = 2
+        clipboard.actionSearchQuery = "复制"
+        try require(clipboard.actionKinds == [.copy] && clipboard.actionSelection == 0 && clipboard.query.isEmpty,
+                    "Clipboard filtering must reset selection without changing the main search")
+        clipboard.actionSearchQuery = "no-match-987"
+        clipboard.performSelectedAction(0)
+        try require(clipboard.isActionsMenuPresented && clipboard.actionKinds.isEmpty,
+                    "An empty filter must not invoke a clipboard action")
+        clipboard.escape()
+        try require(clipboard.actionSearchQuery.isEmpty && !clipboard.isActionsMenuPresented,
+                    "Closing must clear the clipboard action filter")
+
+        let preview = PreviewChromeState()
+        preview.file = .image(URL(filePath: "/tmp/actions.png"))
+        preview.zoom.isActive = true
+        preview.toggleMenu()
+        let panel = LauncherPanel()
+        panel.setContentSize(NSSize(width: 320, height: 280))
+        let host = NSHostingView(rootView: Color.clear.overlay(alignment: .bottom) {
+            PreviewActionBar(state: preview, perform: { _ in })
+        })
+        host.sizingOptions = []
+        panel.contentView = host
+        host.layoutSubtreeIfNeeded()
+        try await Task.sleep(for: .milliseconds(120))
+        func search(in view: NSView) -> NSTextField? {
+            if let field = view as? NSTextField,
+               field.placeholderString == L10n.text("搜索操作…", table: .launcher) { return field }
+            return view.subviews.lazy.compactMap { search(in: $0) }.first
+        }
+        guard let field = search(in: host) else { throw CocoaError(.coderValueNotFound) }
+        let fieldRect = field.convert(field.bounds, to: nil)
+        try require(!panel.isVisible && !NSApp.isActive && abs(fieldRect.minX - 42) < 1 &&
+                    abs(fieldRect.maxX - 297) < 1 && fieldRect.maxY < LauncherActionsSearchFooter.totalHeight,
+                    "A narrow preview must keep the action search inside the bottom insets")
+        preview.actionSearchQuery = "默认"
+        let enter = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
+                                     windowNumber: 0, context: nil, characters: "\r", charactersIgnoringModifiers: "\r",
+                                     isARepeat: false, keyCode: 36)!
+        var invoked: LocalShortcutAction?
+        try require(preview.handleMenuKey(enter) { invoked = $0 } && invoked == .previewOpen,
+                    "Return must invoke the filtered preview action by identity")
+        preview.actionSearchQuery = "no-match-987"
+        try require(preview.handleMenuKey(enter) { _ in preconditionFailure("Unexpected action") },
+                    "An empty menu must consume Return")
+        preview.toggleMenu()
+        try require(preview.actionSearchQuery.isEmpty, "Preview must reopen unfiltered")
+        try require(MoreActionsLayout.width(available: 304) == 304 &&
+                    MoreActionsLayout.height(listHeight: MoreActionsLayout.flatListHeight(count: 6)) == 280,
+                    "Narrow previews and long clipboard menus must stay inside their window")
+
+        let entries = [
+            SettingsMoreMenuEntry(id: 0, kind: .action(title: "Reset shortcut", disabled: true, destructive: false, handler: {})),
+            SettingsMoreMenuEntry(id: 1, kind: .divider),
+            SettingsMoreMenuEntry(id: 2, kind: .action(title: "Edit", disabled: false, destructive: false, handler: {})),
+            SettingsMoreMenuEntry(id: 3, kind: .divider),
+            SettingsMoreMenuEntry(id: 4, kind: .action(title: "Clear shortcut", disabled: false, destructive: true, handler: {}))
+        ]
+        let settings = SettingsMoreMenuOverlayModel(entries: entries,
+            triggerRect: CGRect(x: 490, y: 410, width: 24, height: 24), containerSize: CGSize(width: 540, height: 460),
+            topInset: 0, onInvoke: { _ in }, onRequestClose: {})
+        let initial = settings.placement.menuRect
+        settings.searchQuery = "shortcut"
+        try require(settings.filteredEntries.map(\.id) == [0, 3, 4] && settings.highlightedID == 4,
+                    "More must preserve IDs, skip disabled items and collapse empty groups")
+        settings.searchQuery = "CLEAR shortcut"
+        try require(settings.filteredEntries.map(\.id) == [4] && settings.placement.menuRect.maxY == initial.maxY &&
+                    initial.width == 350 && settings.placement.menuRect.height < initial.height,
+                    "Settings must shrink without flipping or leaving a dangling divider")
+        settings.searchQuery = "no-match-987"
+        settings.moveHighlight(delta: 1)
+        try require(settings.highlightedID == nil, "An empty search has no enabled selection")
+
+        let assistant = ChatBubblePopoverPayload.assistantMore(timestamp: nil, onCopy: {}, onShare: {})
+        let user = ChatBubblePopoverPayload.userMore(timestamp: nil, canDelete: false, onReply: {}, onDelete: {})
+        try require(assistant.moreActions(matching: "share") == [.share] && user.moreActions(matching: "reply") == [.reply]
+                    && user.handler(for: .delete) == nil, "Bubble actions must respect message ownership and disabled state")
     }
 
     private static func checkSecondaryActions() throws {

@@ -4947,7 +4947,7 @@ private struct Composer: View {
                     .action(NSLocalizedString("上传文件", comment: ""), icon: "attachment", triggerFileImport),
                     .action(NSLocalizedString("选择功能", comment: ""), icon: "at", insertCapabilityMention)
                 ], triggerIcon: Image(nsImage: MingCute.image("plus", size: 14, canvas: AgentLayout.composerButtonSize)),
-                   triggerIdentifier: "composer-add-menu", menuRows: AgentMenuLayout.rows)
+                   triggerIdentifier: "composer-add-menu", searchable: false, menuRows: AgentMenuLayout.rows)
                 .accessibilityLabel(NSLocalizedString("添加", comment: ""))
 
                 Spacer(minLength: 0)

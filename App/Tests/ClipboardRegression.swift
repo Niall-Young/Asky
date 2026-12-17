@@ -522,7 +522,7 @@ enum ClipboardRegression {
                     precondition(controller.isActionsMenuPresented)
                     let shellFrame = panel().frame
                     let editor = panel().firstResponder
-                    precondition(!(panel().childWindows ?? []).contains { $0.isVisible && abs($0.frame.width - LauncherLayout.actionsMenuWidth) < 1 },
+                    precondition(!(panel().childWindows ?? []).contains { $0.isVisible && abs($0.frame.width - LauncherLayout.searchableActionsMenuWidth) < 1 },
                                  "More must share the main window instead of opening a child window")
                     precondition(panel().contentView!.bounds.contains(controller.actionsMenuFrame), "menu must fit inside the shell")
                     try snapshot(panel(), "layout-actions-menu")

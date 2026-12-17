@@ -27,6 +27,48 @@ enum ChatBubblePopoverPayload {
     case userMore(timestamp: Date?, canDelete: Bool, onReply: () -> Void, onDelete: () -> Void)
 }
 
+enum ChatBubbleMoreAction: String {
+    case copy, share, reply, delete
+
+    var title: String {
+        switch self {
+        case .copy: NSLocalizedString("复制", comment: "")
+        case .share: NSLocalizedString("分享", comment: "")
+        case .reply: NSLocalizedString("回复", comment: "")
+        case .delete: NSLocalizedString("删除", comment: "")
+        }
+    }
+}
+
+extension ChatBubblePopoverPayload {
+    var moreTimestamp: Date? {
+        switch self {
+        case .assistantMore(let date, _, _), .userMore(let date, _, _, _): date
+        case .emojiPicker: nil
+        }
+    }
+
+    func moreActions(matching query: String) -> [ChatBubbleMoreAction] {
+        let actions: [ChatBubbleMoreAction] = switch self {
+        case .assistantMore: [.copy, .share]
+        case .userMore: [.reply, .delete]
+        case .emojiPicker: []
+        }
+        let search = ActionMenuSearch(query)
+        return actions.filter { search.matches($0.title, $0.rawValue) }
+    }
+
+    func handler(for action: ChatBubbleMoreAction) -> (() -> Void)? {
+        switch (self, action) {
+        case (.assistantMore(_, let copy, _), .copy): copy
+        case (.assistantMore(_, _, let share), .share): share
+        case (.userMore(_, _, let reply, _), .reply): reply
+        case (.userMore(_, true, _, let delete), .delete): delete
+        default: nil
+        }
+    }
+}
+
 @MainActor @Observable
 final class ChatBubblePopoverController {
     private(set) var target: ChatBubblePopoverTarget?
@@ -115,6 +157,8 @@ struct ChatBubblePopoverPresentation: ViewModifier {
     @State private var morphTarget: ChatBubblePopoverTarget?
     @State private var morphAnchor: CGRect?
     @State private var morphPayload: ChatBubblePopoverPayload?
+    @State private var actionQuery = ""
+    @State private var highlightedAction: ChatBubbleMoreAction?
     @State private var isMorphExpanded = false
     @State private var isMorphClosing = false
     @State private var morphSessionID = UUID()
@@ -358,52 +402,74 @@ struct ChatBubblePopoverPresentation: ViewModifier {
             .frame(width: size.width, height: size.height)
     }
 
-    @ViewBuilder
     private func morphMoreMenuContent(for payload: ChatBubblePopoverPayload, size: CGSize) -> some View {
-        switch payload {
-        case .assistantMore(let timestamp, let onCopy, let onShare):
-            ChatBubbleMoreMenuView(timestamp: timestamp) {
-                ChatBubbleMoreRow(title: NSLocalizedString("复制", comment: "")) {
-                    dismissMorphMenu(animated: true)
-                    onCopy()
-                } icon: {
-                    Image("ChatCopy").resizable().scaledToFit()
-                        .frame(width: AgentMenuLayout.iconSize, height: AgentMenuLayout.iconSize)
+        let actions = payload.moreActions(matching: actionQuery)
+        let listHeight = ChatBubbleMoreMenuLayout.listHeight(hasTimestamp: payload.moreTimestamp != nil, rowCount: actions.count)
+        return SearchableActionsMenu(
+            query: $actionQuery, isPresented: isMorphExpanded,
+            height: size.height, listHeight: listHeight,
+            selection: highlightedAction.flatMap { actions.firstIndex(of: $0) },
+            lastID: actions.indices.last, identifier: "bubble-more"
+        ) {
+            ChatBubbleMoreMenuView(timestamp: payload.moreTimestamp) {
+                if actions.isEmpty { MoreActionsEmptyRow() }
+                ForEach(Array(actions.enumerated()), id: \.element) { index, action in
+                    ChatBubbleMoreRow(
+                        title: action.title, destructive: action == .delete,
+                        disabled: payload.handler(for: action) == nil,
+                        highlighted: highlightedAction == action
+                    ) {
+                        invoke(action, in: payload)
+                    } icon: {
+                        switch action {
+                        case .copy, .share:
+                            Image(action == .copy ? "ChatCopy" : "ChatShare").resizable().scaledToFit()
+                        case .reply, .delete:
+                            Image(mingCute: action == .reply ? "share_forward" : "trash", size: AgentMenuLayout.iconSize)
+                        }
+                    }
+                    .id(MoreActionsRowID(index))
+                    .onHover { hovering in
+                        if hovering, payload.handler(for: action) != nil { highlightedAction = action }
+                    }
+                    .accessibilityIdentifier("bubble-more-\(action.rawValue)")
                 }
-                .accessibilityIdentifier("bubble-more-copy")
-
-                ChatBubbleMoreRow(title: NSLocalizedString("分享", comment: "")) {
-                    dismissMorphMenu(animated: true)
-                    onShare()
-                } icon: {
-                    Image("ChatShare").resizable().scaledToFit()
-                        .frame(width: AgentMenuLayout.iconSize, height: AgentMenuLayout.iconSize)
-                }
-                .accessibilityIdentifier("bubble-more-share")
             }
-            .frame(width: size.width, height: size.height)
-        case .userMore(let timestamp, let canDelete, let onReply, let onDelete):
-            ChatBubbleMoreMenuView(timestamp: timestamp) {
-                ChatBubbleMoreRow(title: NSLocalizedString("回复", comment: "")) {
-                    dismissMorphMenu(animated: true)
-                    onReply()
-                } icon: {
-                    Image(mingCute: "share_forward", size: AgentMenuLayout.iconSize)
-                }
-                .accessibilityIdentifier("bubble-more-reply")
-
-                ChatBubbleMoreRow(title: NSLocalizedString("删除", comment: ""), destructive: true, disabled: !canDelete) {
-                    dismissMorphMenu(animated: true)
-                    onDelete()
-                } icon: {
-                    Image(mingCute: "trash", size: AgentMenuLayout.iconSize)
-                }
-                .accessibilityIdentifier("bubble-more-delete")
-            }
-            .frame(width: size.width, height: size.height)
-        case .emojiPicker:
-            EmptyView()
         }
+        .frame(width: size.width)
+        .onChange(of: actionQuery) { _, query in
+            highlightedAction = payload.moreActions(matching: query).first { payload.handler(for: $0) != nil }
+        }
+    }
+
+    private func invoke(_ action: ChatBubbleMoreAction, in payload: ChatBubblePopoverPayload) {
+        guard let handler = payload.handler(for: action) else { return }
+        dismissMorphMenu(animated: true)
+        handler()
+    }
+
+    private func handleMoreKey(_ event: NSEvent) -> Bool {
+        guard let payload = morphPayload, let owner = menuView.view?.window,
+              event.window === owner, (owner.firstResponder as? NSTextView)?.hasMarkedText() != true else { return false }
+        let actions = payload.moreActions(matching: actionQuery).filter { payload.handler(for: $0) != nil }
+        switch event.keyCode {
+        case 53, 48:
+            dismissMorphMenu(animated: true)
+        case 125, 126:
+            guard !actions.isEmpty else { return true }
+            let delta = event.keyCode == 125 ? 1 : -1
+            if let highlightedAction, let index = actions.firstIndex(of: highlightedAction) {
+                self.highlightedAction = actions[(index + actions.count + delta) % actions.count]
+            } else {
+                highlightedAction = delta > 0 ? actions.first : actions.last
+            }
+        case 36, 76:
+            if !event.isARepeat, let highlightedAction, actions.contains(highlightedAction) {
+                invoke(highlightedAction, in: payload)
+            }
+        default: return false
+        }
+        return true
     }
 
     @ViewBuilder
@@ -442,7 +508,8 @@ struct ChatBubblePopoverPresentation: ViewModifier {
         case .emojiPicker:
             return CGSize(width: 244, height: 40)
         case .assistantMore, .userMore:
-            return CGSize(width: AgentMenuLayout.width, height: ChatBubbleMoreMenuLayout.menuHeight(hasTimestamp: true, rowCount: 2))
+            return CGSize(width: LauncherLayout.searchableActionsMenuWidth, height: MoreActionsLayout.height(
+                listHeight: ChatBubbleMoreMenuLayout.listHeight(hasTimestamp: true, rowCount: 2)))
         }
     }
 
@@ -453,15 +520,13 @@ struct ChatBubblePopoverPresentation: ViewModifier {
         containerSize: CGSize
     ) -> (menuRect: CGRect, alignment: Alignment) {
         let margin = SettingsChoiceLayout.edgeMargin
-        let menuWidth = max(AgentMenuLayout.width, trigger.width)
-        let hasTimestamp: Bool
-        switch payload {
-        case .assistantMore(let timestamp, _, _), .userMore(let timestamp, _, _, _):
-            hasTimestamp = timestamp != nil
-        case .emojiPicker:
-            hasTimestamp = false
-        }
-        let menuHeight = max(trigger.height, ChatBubbleMoreMenuLayout.menuHeight(hasTimestamp: hasTimestamp, rowCount: 2))
+        let menuWidth = MoreActionsLayout.width(available: containerSize.width - 2 * margin)
+        let topLimit = max(margin, headerHeight + 4)
+        let bottomLimit = containerSize.height - margin
+        let listHeight = ChatBubbleMoreMenuLayout.listHeight(
+            hasTimestamp: payload.moreTimestamp != nil, rowCount: payload.moreActions(matching: actionQuery).count
+        )
+        let menuHeight = MoreActionsLayout.height(listHeight: listHeight, available: max(trigger.height, bottomLimit - topLimit))
 
         let horizontal: HorizontalAlignment
         let originX: CGFloat
@@ -489,11 +554,13 @@ struct ChatBubblePopoverPresentation: ViewModifier {
             }
         }
 
-        let topLimit = max(margin, headerHeight + 4)
-        let bottomLimit = containerSize.height - margin
         let spaceBelow = max(trigger.height, bottomLimit - trigger.minY)
         let spaceAbove = max(trigger.height, trigger.maxY - topLimit)
-        let expandsUpward = !(menuHeight <= spaceBelow || spaceBelow >= spaceAbove)
+        // Keep the same opening direction while the filtered list shrinks.
+        let fullHeight = MoreActionsLayout.height(listHeight: ChatBubbleMoreMenuLayout.listHeight(
+            hasTimestamp: payload.moreTimestamp != nil, rowCount: payload.moreActions(matching: "").count
+        ))
+        let expandsUpward = !(fullHeight <= spaceBelow || spaceBelow >= spaceAbove)
         let vertical: VerticalAlignment = expandsUpward ? .bottom : .top
         let rawOriginY = expandsUpward ? (trigger.maxY - menuHeight) : trigger.minY
         let originY = max(topLimit, min(bottomLimit - menuHeight, rawOriginY))
@@ -512,6 +579,8 @@ struct ChatBubblePopoverPresentation: ViewModifier {
         morphTarget = target
         morphAnchor = anchor
         morphPayload = payload
+        actionQuery = ""
+        highlightedAction = nil
         controller.setMorphOverlayMounted(target)
         startMorphMonitoring()
 
@@ -698,6 +767,7 @@ struct ChatBubblePopoverPresentation: ViewModifier {
             views: { [box.view] },
             dismissOnScroll: true,
             onScrollDismiss: { dismissMorphMenu(animated: false) },
+            onKeyDown: handleMoreKey,
             dismiss: { dismissMorphMenu(animated: true) }
         )
     }
@@ -995,8 +1065,8 @@ private enum ChatBubbleMoreMenuLayout {
     static let dividerVerticalPadding: CGFloat = 3
     static var dividerTotalHeight: CGFloat { dividerHeight + dividerVerticalPadding * 2 }
 
-    static func menuHeight(hasTimestamp: Bool, rowCount: Int) -> CGFloat {
-        let rows = CGFloat(rowCount)
+    static func listHeight(hasTimestamp: Bool, rowCount: Int) -> CGFloat {
+        let rows = CGFloat(max(1, rowCount))
         let rowsHeight = rows * AgentMenuLayout.rowHeight + max(0, rows - 1) * AgentMenuLayout.rowSpacing
         let headerHeight: CGFloat = hasTimestamp
             ? (timestampHeight + dividerTotalHeight + AgentMenuLayout.rowSpacing * 2)
@@ -1033,13 +1103,14 @@ private struct ChatBubbleMoreMenuView<Actions: View>: View {
                 Rectangle()
                     .fill(ThemeColor.kBorder)
                     .frame(height: ChatBubbleMoreMenuLayout.dividerHeight)
-                    .padding(.horizontal, 8)
+                    .padding(.horizontal, LauncherActionsSearchFooter.dividerHorizontalInset - 8)
                     .padding(.vertical, ChatBubbleMoreMenuLayout.dividerVerticalPadding)
             }
             actions()
         }
-        .padding(AgentMenuLayout.padding)
-        .frame(width: AgentMenuLayout.width)
+        .padding(.horizontal, 8)
+        .padding(.vertical, AgentMenuLayout.padding)
+        .frame(maxWidth: .infinity)
         .actionArrowCursor()
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("bubble-more-menu")
@@ -1050,6 +1121,7 @@ private struct ChatBubbleMoreRow<Icon: View>: View {
     let title: String
     var destructive = false
     var disabled = false
+    let highlighted: Bool
     let action: () -> Void
     @ViewBuilder let icon: () -> Icon
 
@@ -1068,9 +1140,10 @@ private struct ChatBubbleMoreRow<Icon: View>: View {
             .frame(height: AgentMenuLayout.rowHeight)
         }
         .buttonStyle(SettingsChoiceRowButtonStyle(
-            keyboardHighlighted: false,
+            keyboardHighlighted: highlighted,
             cornerRadius: SettingsChoiceLayout.rowCornerRadius
         ))
+        .focusable(false)
         .disabled(disabled)
         .opacity(disabled ? 0.3 : 1)
     }

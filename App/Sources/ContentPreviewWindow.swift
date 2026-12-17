@@ -374,7 +374,8 @@ final class ContentPreviewWindow: NSWindowController, NSWindowDelegate {
     }
 
     private func handlePreviewShortcut(_ event: NSEvent) -> Bool {
-        guard event.type == .keyDown, window?.attachedSheet == nil else { return false }
+        guard event.type == .keyDown, window?.attachedSheet == nil,
+              (window?.firstResponder as? NSTextView)?.hasMarkedText() != true else { return false }
         if chromeState.handleMenuKey(event, perform: performToolbarAction) { return true }
         let flags = event.modifierFlags.intersection([.command, .control, .shift, .option])
         if let action = chromeState.action(for: event) {
@@ -383,7 +384,7 @@ final class ContentPreviewWindow: NSWindowController, NSWindowDelegate {
             }
             return true
         }
-        if flags.isEmpty, galleryState.items.count > 1 {
+        if !chromeState.isMenuPresented, flags.isEmpty, galleryState.items.count > 1 {
             if event.keyCode == 123 { // Left Arrow
                 if galleryState.canGoPrevious { selectGalleryIndex(galleryState.currentIndex - 1) }
                 return true
@@ -499,8 +500,32 @@ final class PreviewChromeState {
     var shortcut: (LocalShortcutAction) -> LauncherActionShortcut = { $0.defaultShortcut }
 
     let zoom = PreviewZoomState()
-    var isMenuPresented = false
+    var isMenuPresented = false {
+        didSet {
+            if isMenuPresented != oldValue {
+                actionSearchQuery = ""
+                selection = 0
+            }
+        }
+    }
     var selection = 0
+    var actionSearchQuery = "" {
+        didSet { if actionSearchQuery != oldValue { selection = 0 } }
+    }
+
+    var filteredMenuActions: [LocalShortcutAction] {
+        let search = ActionMenuSearch(actionSearchQuery)
+        return menuActions.filter { search.matches(label(for: $0), $0.title) }
+    }
+
+    func label(for action: LocalShortcutAction) -> String {
+        switch action {
+        case .previewSource where showingHTMLSource: NSLocalizedString("切换网页预览", comment: "")
+        case .previewCopy where copiedFeedback: NSLocalizedString("已复制", comment: "")
+        case .previewZoomReset: NSLocalizedString("重置缩放", comment: "") + " (\(zoom.percentage))"
+        default: NSLocalizedString(action.title, comment: "")
+        }
+    }
 
     var menuActions: [LocalShortcutAction] {
         var items: [LocalShortcutAction] = []
@@ -513,21 +538,19 @@ final class PreviewChromeState {
 
     func toggleMenu() {
         guard !menuActions.isEmpty else { return }
-        selection = 0
         isMenuPresented.toggle()
     }
 
     func handleMenuKey(_ event: NSEvent, perform: (LocalShortcutAction) -> Void) -> Bool {
         guard isMenuPresented, event.type == .keyDown,
               event.modifierFlags.intersection([.command, .control, .shift, .option]).isEmpty else { return false }
-        let items = menuActions
+        let items = filteredMenuActions
         switch event.keyCode {
         case 53: isMenuPresented = false
         case 125: selection = min(selection + 1, max(0, items.count - 1))
         case 126: selection = max(0, selection - 1)
         case 36, 76:
             if !event.isARepeat, items.indices.contains(selection) { perform(items[selection]) }
-        case 123, 124: break
         default: return false
         }
         return true
@@ -720,46 +743,70 @@ private struct PreviewWindowChrome<Content: View>: View {
 }
 
 struct PreviewActionBar: View {
-    let state: PreviewChromeState
+    @Bindable var state: PreviewChromeState
     let perform: (LocalShortcutAction) -> Void
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        HStack(spacing: 6) {
-            // Leave room for the expanded menu in a manually narrowed window.
-            ViewThatFits(in: .horizontal) {
-                expandButton(shortcut: state.shortcut(.previewExpand).label)
-                expandButton(shortcut: nil)
-                Color.clear.frame(width: 0, height: 0)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
+        GeometryReader { geometry in
+            bar(availableWidth: geometry.size.width - 2 * GlassWindowLayout.edgeInset)
+                .frame(maxHeight: .infinity, alignment: .bottom)
+        }
+        .frame(maxWidth: WindowMetrics.launcherWidth, minHeight: LauncherLayout.actionBarHeight,
+               maxHeight: LauncherLayout.actionBarHeight, alignment: .bottom)
+        .accessibilityIdentifier("content-preview-action-bar")
+    }
 
-            if state.zoom.isActive {
+    private func bar(availableWidth: CGFloat) -> some View {
+        let menuWidth = MoreActionsLayout.width(available: availableWidth)
+        let spacing: CGFloat = 6
+        return HStack(spacing: spacing) {
+            // Even a zero-width control keeps its stack spacing in a narrow window.
+            if !state.isMenuPresented || availableWidth >= menuWidth + 2 * spacing {
                 ViewThatFits(in: .horizontal) {
-                    zoomControls
+                    expandButton(shortcut: state.shortcut(.previewExpand).label)
+                    expandButton(shortcut: nil)
                     Color.clear.frame(width: 0, height: 0)
                 }
-                .layoutPriority(1)
+                .frame(maxWidth: .infinity, alignment: .leading)
+
+                if state.zoom.isActive {
+                    ViewThatFits(in: .horizontal) {
+                        zoomControls
+                        Color.clear.frame(width: 0, height: 0)
+                    }
+                    .layoutPriority(1)
+                }
             }
 
             if !state.menuActions.isEmpty {
+                let actions = state.filteredMenuActions
+                let listHeight = MoreActionsLayout.flatListHeight(count: actions.count)
+                let height = MoreActionsLayout.height(listHeight: listHeight)
                 let shortcut = state.shortcut(.previewMore).label
                 LauncherActionLabel(title: "更多", shortcut: shortcut)
                     .fixedSize()
                     .hidden()
                     .accessibilityHidden(true)
-                    .frame(width: state.isMenuPresented ? LauncherLayout.actionsMenuWidth : nil, alignment: .trailing)
+                    .frame(width: state.isMenuPresented ? menuWidth : nil, alignment: .trailing)
                     .overlay(alignment: .bottomTrailing) {
-                        let height = LauncherMorphingActions.menuHeight(actionCount: state.menuActions.count)
                         MorphingActionsContainer(
                             isPresented: state.isMenuPresented,
+                            menuWidth: menuWidth,
                             menuHeight: height,
                             shortcutLabel: shortcut,
                             accessibilityIdentifier: "content-preview-more",
                             toggle: { perform(.previewMore) }
                         ) {
-                            menu
+                            SearchableActionsMenu(
+                                query: $state.actionSearchQuery, isPresented: state.isMenuPresented,
+                                height: height, listHeight: listHeight, selection: state.selection,
+                                lastID: actions.indices.last, identifier: "content-preview-actions"
+                            ) {
+                                menu
+                            }
+                            .frame(width: menuWidth)
                         }
                         .frame(height: state.isMenuPresented ? height : nil, alignment: .bottomTrailing)
                     }
@@ -767,9 +814,6 @@ struct PreviewActionBar: View {
             }
         }
         .padding([.horizontal, .bottom], GlassWindowLayout.edgeInset)
-        .frame(maxWidth: WindowMetrics.launcherWidth, minHeight: LauncherLayout.actionBarHeight,
-               maxHeight: LauncherLayout.actionBarHeight, alignment: .bottom)
-        .accessibilityIdentifier("content-preview-action-bar")
     }
 
     private func expandButton(shortcut: String?) -> some View {
@@ -827,11 +871,12 @@ struct PreviewActionBar: View {
 
     private var menu: some View {
         VStack(spacing: 4) {
-            ForEach(Array(state.menuActions.enumerated()), id: \.element) { index, action in
+            if state.filteredMenuActions.isEmpty { MoreActionsEmptyRow() }
+            ForEach(Array(state.filteredMenuActions.enumerated()), id: \.element) { index, action in
                 Button { perform(action) } label: {
                     HStack(spacing: 8) {
                         LauncherActionIconView(icon: actionIcon(for: action), size: 18)
-                        Text(label(for: action))
+                        Text(state.label(for: action))
                             .lineLimit(1)
                         Spacer(minLength: 8)
                         LauncherActionKeyCap(value: state.shortcut(action).label)
@@ -848,11 +893,12 @@ struct PreviewActionBar: View {
                             in: RoundedRectangle(cornerRadius: 10))
                 .onHover { if $0 { state.selection = index } }
                 .accessibilityAddTraits(state.selection == index ? .isSelected : [])
+                .id(MoreActionsRowID(index))
                 .accessibilityIdentifier("content-preview-\(action.rawValue)")
             }
         }
-        .padding(8)
-        .frame(width: LauncherLayout.actionsMenuWidth)
+        .padding([.top, .horizontal], 8)
+        .padding(.bottom, 6)
         .foregroundStyle(ThemeColor.kText)
         .accessibilityIdentifier("content-preview-actions-menu")
     }
@@ -874,15 +920,6 @@ struct PreviewActionBar: View {
             return .mingCute("arrow.clockwise")
         default:
             return .mingCute("arrow.up.right")
-        }
-    }
-
-    private func label(for action: LocalShortcutAction) -> String {
-        switch action {
-        case .previewSource where state.showingHTMLSource: NSLocalizedString("切换网页预览", comment: "")
-        case .previewCopy where state.copiedFeedback: NSLocalizedString("已复制", comment: "")
-        case .previewZoomReset: NSLocalizedString("重置缩放", comment: "") + " (\(state.zoom.percentage))"
-        default: NSLocalizedString(action.title, comment: "")
         }
     }
 }
@@ -1059,6 +1096,10 @@ private final class PreviewPanel: NSPanel {
     }
 
     override func sendEvent(_ event: NSEvent) {
+        if event.type == .keyDown, (firstResponder as? NSTextView)?.hasMarkedText() == true {
+            super.sendEvent(event)
+            return
+        }
         if !shortcut.matches(event), event.type == .keyDown, onKeyShortcut?(event) == true { return }
         if shortcut.matches(event) || LocalShortcutAction.launcherEscape.defaultShortcut.matches(event) {
             if !event.isARepeat { close() }
