@@ -360,28 +360,41 @@ struct CapabilityLogo: View {
 
     private var command: LauncherFunctionIcon.Kind? {
         if tag.source == .chrome {
-            return tag.id == ChromeCapability.bookmarks.rawValue ? .bookmark : .tabs
+            return tag.id == ChromeCapability.bookmarks.rawValue ? .bookmark : nil
         }
         return AgentCapabilityCatalog.commandIcon(for: tag.source)
+    }
+
+    @ViewBuilder private func commandLogo(_ kind: LauncherFunctionIcon.Kind) -> some View {
+        // These two exports have a 37 px tile centered half a pixel high on a 40 px canvas.
+        let inset = tag.source == .windowManagement || tag.source == .systemActions
+        let tile = inset ? LauncherIconTile.size * 37 / 40 : LauncherIconTile.size
+        LauncherFunctionIcon(kind: kind)
+            .scaleEffect(size / tile)
+            .offset(y: inset ? size * 0.5 / 37 : 0)
     }
 
     var body: some View {
         Group {
             if let pluginID = tag.pluginID, let image = pluginIcons[pluginID] {
                 Image(nsImage: image).renderingMode(.original).resizable().scaledToFit()
-            } else if tag.source == .chrome, tag.id != ChromeCapability.bookmarks.rawValue,
-                      let image = ToolService.dataSourceApplicationIcon(.chrome) {
-                // The native Chrome artwork has a 10% transparent inset on each side.
-                Image(nsImage: image).renderingMode(.original).resizable().scaledToFit()
-                    .scaleEffect(1.25)
             } else if let command {
-                LauncherFunctionIcon(kind: command)
-                    .scaleEffect(size / LauncherIconTile.size)
+                commandLogo(command)
+            } else if let image = ToolService.dataSourceApplicationIcon(tag.source) {
+                // Fit the colored Chrome disc, not its white surround. Other native
+                // icons use the full macOS tile on ToolService's 96 px canvas.
+                let chrome = tag.source == .chrome
+                Image(nsImage: image).renderingMode(.original).resizable().scaledToFit()
+                    .scaleEffect(96 / (chrome ? 62 : 78))
+                    .clipShape(LauncherIconClip(radius: chrome ? size / 2 : size / 4))
+            } else if tag.source == .chrome {
+                commandLogo(.tabs)
             } else {
                 DataSourceIcon(source: tag.source)
             }
         }
         .frame(width: size, height: size)
+        .clipped()
         .accessibilityHidden(true)
     }
 }

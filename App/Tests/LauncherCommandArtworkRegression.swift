@@ -58,6 +58,11 @@ enum LauncherCommandArtworkRegression {
             (.snippets, .snippets), (.quicklinks, .quickLinks), (.windowManagement, .windowManagement),
             (.systemActions, .systemActions), (.askySettings, .calculator), (.clipboard, .clipboard)
         ]
+        let tags = AgentCapabilityCatalog.mentionOrder
+            .filter { $0 != .chrome && (AgentCapabilityCatalog.commandIcon(for: $0) != nil
+                || ToolService.dataSourceApplicationIcon($0) != nil) }
+            .map { AgentCapabilityCatalog.tag(for: $0) }
+            + ChromeCapability.allCases.map { $0.option.makeTag() }
         for scheme in [ColorScheme.light, .dark] {
             for scale in [1, 2] {
                 for (source, kind) in sources {
@@ -68,22 +73,27 @@ enum LauncherCommandArtworkRegression {
                         "Incorrect settings artwork for \(source)"
                     )
                 }
-                for capability in ChromeCapability.allCases {
-                    for size in [16, 20] {
-                        let logo = CapabilityLogo(tag: capability.option.makeTag(), size: CGFloat(size))
+                for tag in tags {
+                    for size in [16, Int(AgentMenuLayout.iconSlotWidth)] {
+                        let logo = CapabilityLogo(tag: tag, size: CGFloat(size))
+                            .padding(2) // Include overflow outside the slot in the measurement.
                             .environment(\.colorScheme, scheme)
                             .environment(\.displayScale, CGFloat(scale))
                         let renderer = ImageRenderer(content: logo)
                         renderer.scale = CGFloat(scale)
                         let pixels = NSBitmapImageRep(cgImage: renderer.cgImage!)
-                        let width = size * scale
+                        let width = (size + 4) * scale
                         precondition(pixels.pixelsWide == width && pixels.pixelsHigh == width)
-                        let visible = (0..<width).filter {
-                            pixels.colorAt(x: $0, y: width / 2)!.alphaComponent > 0.5
+                        let inset = 2 * scale
+                        for i in 0..<width {
+                            let inside = (inset..<(width - inset)).contains(i)
+                            let horizontal = pixels.colorAt(x: i, y: width / 2)!.alphaComponent > 0.5
+                            let vertical = pixels.colorAt(x: width / 2, y: i)!.alphaComponent > 0.5
+                            precondition(horizontal == inside && vertical == inside,
+                                         "Incorrect visible bounds for \(tag.id) at \(size)pt @\(scale)x, pixel \(i)")
                         }
-                        precondition(visible.count >= width - 2, "Undersized Chrome capability icon")
-                        if capability == .bookmarks {
-                            let edge = pixels.colorAt(x: 2 * scale, y: width / 2)!.usingColorSpace(.sRGB)!
+                        if tag.id == ChromeCapability.bookmarks.rawValue {
+                            let edge = pixels.colorAt(x: inset + 2 * scale, y: width / 2)!.usingColorSpace(.sRGB)!
                             precondition(edge.redComponent > edge.blueComponent, "Expected red bookmark artwork")
                         }
                     }
