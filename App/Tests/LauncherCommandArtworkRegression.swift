@@ -15,6 +15,20 @@ enum LauncherCommandArtworkRegression {
         kinds += [.quickAction(nil), .plugin, .quit, .timeZone, .windowRoom(), .windowRoomCapture]
         kinds += SystemActionCatalog.all.map(Kind.systemAction)
         kinds += WindowTilingCatalog.all.map(Kind.windowTiling)
+        for scope in ClipboardAccess.SearchScope.allCases {
+            switch scope {
+            case .all:
+                precondition(scope.typeArtwork?.assetName == "Launcher-clipboard")
+            case .text, .image, .file, .video:
+                guard let kind = scope.typeArtwork, kind.assetName == "Launcher-clipboard-\(scope.rawValue)" else {
+                    fatalError("Incorrect clipboard artwork for \(scope)")
+                }
+                kinds.append(kind)
+            case .link, .email:
+                precondition(scope.typeArtwork == nil)
+            }
+        }
+        precondition(LauncherFileType.allCases.allSatisfy { $0.typeArtwork == nil })
 
         var names = Set<String>()
         for kind in kinds {

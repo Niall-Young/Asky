@@ -186,7 +186,7 @@ xcodebuild -project Asky.xcodeproj -scheme Asky -configuration Debug \
 ./scripts/check.sh
 ```
 
-构建 Debug 版后，运行 `python3 App/Tests/run-launcher-window-regression.py --command-artwork` 可离屏检查命令图标在浅色和深色模式下的 1×、2× 显示效果。将 `--command-artwork` 换成 `--forms` 可离屏检查文本片段和快速操作编辑器，换成 `--snippets --commands-only` 可离屏检查文本片段指令。
+构建 Debug 版后，运行 `python3 App/Tests/run-launcher-window-regression.py --command-artwork` 可离屏检查命令图标和剪贴板类型筛选图标在浅色和深色模式下的 1×、2× 显示效果。将 `--command-artwork` 换成 `--forms` 可离屏检查文本片段和快速操作编辑器，换成 `--snippets --commands-only` 可离屏检查文本片段指令。
 
 | 目录 | 职责 |
 | --- | --- |
@@ -368,7 +368,7 @@ Run repository rule checks and unit tests (pass `--app` to also build the Debug 
 ./scripts/check.sh
 ```
 
-After a Debug build, run `python3 App/Tests/run-launcher-window-regression.py --command-artwork` to check command icons offscreen at 1× and 2× in light and dark modes. Replace `--command-artwork` with `--forms` to check the Snippet and Quick Action editors or `--snippets --commands-only` to test snippet commands offscreen.
+After a Debug build, run `python3 App/Tests/run-launcher-window-regression.py --command-artwork` to check command and clipboard filter icons offscreen at 1× and 2× in light and dark modes. Replace `--command-artwork` with `--forms` to check the Snippet and Quick Action editors or `--snippets --commands-only` to test snippet commands offscreen.
 
 | Directory | Responsibility |
 | --- | --- |

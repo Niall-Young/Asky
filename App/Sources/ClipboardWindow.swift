@@ -1052,7 +1052,7 @@ struct ClipboardShellContentView: View {
                                 })
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity)
-            LauncherTypeButton(type: controller.scope.typeLabel, isPresented: controller.typeMenu.isPresented,
+            LauncherTypeButton(type: controller.scope, isPresented: controller.typeMenu.isPresented,
                 shortcut: controller.shortcutPreferences.shortcut(.typeFilter).label, toggle: controller.toggleTypeMenu)
         }
         .padding(.horizontal, GlassWindowLayout.contentInset)

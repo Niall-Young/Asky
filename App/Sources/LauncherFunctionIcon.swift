@@ -52,6 +52,10 @@ struct LauncherFunctionIcon: View {
         static let currency = Kind("currency", "arrow.left.arrow.right", ToolIconPalette.cyan)
         static let timeZone = Kind("timeZone", "arrow.left.arrow.right", ToolIconPalette.cyan)
         static let clipboard = Kind("clipboard", "doc.on.clipboard", ToolIconPalette.cyan)
+        static let clipboardText = Kind("clipboard-text", "text.document", ToolIconPalette.indigo)
+        static let clipboardImage = Kind("clipboard-image", "photo", ToolIconPalette.blue)
+        static let clipboardFile = Kind("clipboard-file", "folder", ToolIconPalette.orange)
+        static let clipboardVideo = Kind("clipboard-video", "video", ToolIconPalette.red)
         static let windowRoomCapture = Kind("window-room-capture", WindowRoom.defaultIconSymbol, ToolIconPalette.indigo)
 
         static func quickAction(_ preset: QuickAction.Preset?) -> Self {
