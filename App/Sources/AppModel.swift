@@ -870,6 +870,7 @@ final class AppModel {
         }, presenter: { request in await confirmations.present(request) },
            pluginRuntime: .legacyCompatibility(bundleResources: Bundle.main.resourceURL),
            authorize: { source, origin in try await SystemPermissions.require(source, origin: origin) })
+        tools.capabilities.seedDefaultsIfNeeded()
         let initialPlugins = tools.plugins.initialSystemPlugins
         pluginStateBox.withLock { $0 = initialPlugins }
         systemPlugins = initialPlugins
@@ -877,7 +878,6 @@ final class AppModel {
         let exchangeService = ExchangeRateService(cacheURL: store.root.appending(path: "ecb-rates.json"))
         exchange = exchangeService
         let builtinConfig = Self.makeBuiltinToolsConfig(
-        tools.capabilities.seedDefaultsIfNeeded()
             store: store,
             reader: reader,
             exchange: exchangeService,
