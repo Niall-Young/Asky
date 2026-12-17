@@ -118,7 +118,7 @@ extension SurfacePanel {
         if let contentView {
             WindowSurface.updateCorners(of: contentView, radius: radius, circular: true)
         }
-        matchesActiveAppearance = true
+        locksKeyAppearance = true
         return size
     }
 }
@@ -184,7 +184,10 @@ struct ClipboardStatusToast: View {
         .padding(.horizontal, 22)
         .padding(.vertical, 15)
         .background {
-            edge.opacity(scheme == .dark ? 0.065 : 0.02)
+            let nativeGlass = WindowSurface.usesNativeGlass
+            if !nativeGlass {
+                edge.opacity(scheme == .dark ? 0.065 : 0.02)
+            }
             // Keep the glow near the top lip, even for a multiline message.
             LinearGradient(stops: [
                 .init(color: accent.opacity(scheme == .dark ? 0.29 : 0.19), location: 0),
@@ -194,8 +197,13 @@ struct ClipboardStatusToast: View {
             .frame(maxHeight: 44)
             .frame(maxHeight: .infinity, alignment: .top)
             shape.strokeBorder(
-                LinearGradient(colors: [accent.opacity(0.36), edge.opacity(0.08), edge.opacity(0.18)],
-                               startPoint: .top, endPoint: .bottom),
+                LinearGradient(
+                    colors: nativeGlass
+                        ? [accent.opacity(0.32), accent.opacity(0), .clear]
+                        : [accent.opacity(0.36), edge.opacity(0.08), edge.opacity(0.18)],
+                    startPoint: .top,
+                    endPoint: .bottom
+                ),
                 lineWidth: 0.75
             )
         }

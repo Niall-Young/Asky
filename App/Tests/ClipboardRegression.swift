@@ -1533,8 +1533,13 @@ enum ClipboardRegression {
                 try await Task.sleep(for: .milliseconds(100))
                 let host = panel.contentView!
                 host.layoutSubtreeIfNeeded()
-                precondition(!panel.isVisible && !panel.canBecomeKey)
-                precondition(panel.matchesActiveAppearance, "standalone toast panel must compensate for non-key glass dimming")
+                precondition(!panel.isVisible && !panel.canBecomeKey && !panel.isKeyWindow)
+                precondition(panel.locksKeyAppearance && !panel.matchesActiveAppearance,
+                             "standalone toast panel must use genuine key-appearance glass rather than fake tint overlay")
+                _ = panel.perform(NSSelectorFromString("resignKeyAppearance"))
+                host.layoutSubtreeIfNeeded()
+                precondition((panel.value(forKey: "hasKeyAppearance") as? Bool) == true,
+                             "standalone toast panel must retain key appearance across resignKeyAppearance")
                 precondition(panel.frame.size == size, "hosting must preserve the measured surface size")
                 let multiline = message.contains("\n")
                 precondition(multiline ? size.height > 48 : size.height == 48)
@@ -1542,6 +1547,24 @@ enum ClipboardRegression {
                              "the toast panel must match the capsule at every height")
                 if #available(macOS 26, *), WindowSurface.usesNativeGlass {
                     precondition(host is GlassSurfaceView, "standalone toast must use panel glass")
+                    var specularRimOpacity: Float = -1
+                    var refractionOpacity: Double = -1
+                    func inspectGlassLayers(_ layer: CALayer) {
+                        if String(describing: type(of: layer)).contains("CASDFLayer"), layer.name == "@2" {
+                            specularRimOpacity = layer.opacity
+                        }
+                        for rawFilter in layer.filters ?? [] {
+                            let filter = rawFilter as AnyObject
+                            if (filter.value(forKey: "name") as? String) == "glassBackground",
+                               let amount = filter.value(forKey: "inputRefractionOpacity") as? NSNumber {
+                                refractionOpacity = amount.doubleValue
+                            }
+                        }
+                        for child in layer.sublayers ?? [] { inspectGlassLayers(child) }
+                    }
+                    if let rootLayer = host.layer { inspectGlassLayers(rootLayer) }
+                    precondition(specularRimOpacity == 1.0 && refractionOpacity > 0.5,
+                                 "toast glass must engage active Liquid Glass refraction (rim=\(specularRimOpacity), refract=\(refractionOpacity))")
                 } else {
                     precondition(host is LegacySurfaceContainerView)
                 }

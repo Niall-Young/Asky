@@ -1,4 +1,5 @@
 import AppKit
+import ObjectiveC
 import QuartzCore
 import SwiftUI
 import Theme
@@ -230,6 +231,7 @@ enum WindowSurface {
         }
 
         window.contentView = replacement
+        (window as? SurfacePanel)?.applyLockedKeyAppearance()
         updateCorners(
             of: replacement,
             radius: config.radius(forNativeGlass: wantsNativeGlass),
@@ -1073,6 +1075,47 @@ class SurfacePanel: NSPanel {
         isReleasedWhenClosed = false
     }
 
+    /// Keeps AppKit's key-window visual appearance locked on for non-activating
+    /// standalone HUD panels without ever making the panel key or stealing focus.
+    /// On macOS 26, `NSGlassEffectView` turns off Liquid Glass edge refraction
+    /// (`inputRefractionOpacity = 0`), hides its specular rim (`CASDFLayer @2`),
+    /// and dims the glass face unless its owning window reports `hasKeyAppearance`.
+    var locksKeyAppearance = false {
+        didSet {
+            if locksKeyAppearance {
+                applyLockedKeyAppearance()
+            }
+        }
+    }
+
+    private static let acquireKeyAppearanceSelector = NSSelectorFromString("acquireKeyAppearance")
+    private static let resignKeyAppearanceSelector = NSSelectorFromString("resignKeyAppearance")
+    private static let windowChangedKeyStateSelector = NSSelectorFromString("_windowChangedKeyState")
+
+    func applyLockedKeyAppearance() {
+        guard locksKeyAppearance else { return }
+        if responds(to: Self.acquireKeyAppearanceSelector) {
+            _ = perform(Self.acquireKeyAppearanceSelector)
+        }
+        if let contentView, contentView.responds(to: Self.windowChangedKeyStateSelector) {
+            _ = contentView.perform(Self.windowChangedKeyStateSelector)
+        }
+    }
+
+    @objc func resignKeyAppearance() {
+        guard !locksKeyAppearance else { return }
+        typealias ResignIMP = @convention(c) (AnyObject, Selector) -> Void
+        if let method = class_getInstanceMethod(NSPanel.self, Self.resignKeyAppearanceSelector) {
+            let imp = unsafeBitCast(method_getImplementation(method), to: ResignIMP.self)
+            imp(self, Self.resignKeyAppearanceSelector)
+        }
+    }
+
+    override func orderFrontRegardless() {
+        super.orderFrontRegardless()
+        applyLockedKeyAppearance()
+    }
+
     override var canBecomeKey: Bool { false }
     override var canBecomeMain: Bool { false }
 
@@ -1099,6 +1142,7 @@ class SurfacePanel: NSPanel {
                 WindowSurface.updateCorners(of: host, radius: cornerRadius, circular: false)
             }
         }
+        applyLockedKeyAppearance()
         invalidateShadow()
     }
 
