@@ -260,7 +260,8 @@ enum BackupSection: String, Codable, CaseIterable, Identifiable, Sendable {
              "clipboardHotKeyLabel", "agentHotKeyCode", "agentHotKeyModifiers", "agentHotKeyLabel", "revealInFinderHotKey",
              "copyPathHotKey", "localShortcuts", "menuSearchHotKey"]
         case .commands:
-            ["aliases", "commandKeywords", "disabledBuiltInCommands", "disabledSearchCommands",
+            ["aliases", "applicationHotKeys", "hiddenApplicationPaths", "commandKeywords",
+             "disabledBuiltInCommands", "disabledSearchCommands",
              "systemActionsEnabled", "disabledSystemActions", "systemActionAliases", "systemActionsHotKey"]
         case .windows:
             ["windowManagementEnabled", "windowManagementShowInLauncher", "windowGap", "windowCycleMode",
@@ -654,6 +655,22 @@ enum ConfigurationBackupCodec {
             if ["app", "folder", "file"].contains(alias.kind) {
                 try validateSafePath(alias.target, field: "preferences.aliases.target")
             }
+        }
+
+        try validateCollectionCount(preferences.applicationHotKeys.count, field: "preferences.applicationHotKeys")
+        for (path, shortcut) in preferences.applicationHotKeys {
+            try validateBoundedSingleLine(path, field: "preferences.applicationHotKeys.path", maxLength: maxPathLength, allowEmpty: false)
+            try validateSafePath(path, field: "preferences.applicationHotKeys.path")
+            guard shortcut.code <= 127, !shortcut.modifierFlags.isEmpty else {
+                throw ConfigurationBackupError.invalidValue("preferences.applicationHotKeys.shortcut")
+            }
+            try validateShortString(shortcut.label, field: "preferences.applicationHotKeys.label", allowEmpty: false)
+        }
+
+        try validateCollectionCount(preferences.hiddenApplicationPaths.count, field: "preferences.hiddenApplicationPaths")
+        for path in preferences.hiddenApplicationPaths {
+            try validateBoundedSingleLine(path, field: "preferences.hiddenApplicationPaths", maxLength: maxPathLength, allowEmpty: false)
+            try validateSafePath(path, field: "preferences.hiddenApplicationPaths")
         }
 
         let quicklinkProbe = QuicklinkContext(
@@ -1067,6 +1084,8 @@ enum ConfigurationBackupService {
             targetPreferences.calculationHotKeys = currentPreferences.calculationHotKeys.merging(targetPreferences.calculationHotKeys) { _, new in new }
             targetPreferences.localShortcuts = currentPreferences.localShortcuts.merging(targetPreferences.localShortcuts) { _, new in new }
             targetPreferences.aliases = mergeByKey(currentPreferences.aliases, with: targetPreferences.aliases, key: \.id)
+            targetPreferences.applicationHotKeys = currentPreferences.applicationHotKeys.merging(targetPreferences.applicationHotKeys) { _, new in new }
+            targetPreferences.hiddenApplicationPaths = currentPreferences.hiddenApplicationPaths.union(targetPreferences.hiddenApplicationPaths)
             targetPreferences.quickActions.actions = mergeByKey(
                 currentPreferences.quickActions.actions, with: targetPreferences.quickActions.actions, key: \.id
             )

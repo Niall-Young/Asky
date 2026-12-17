@@ -67,14 +67,14 @@ struct WindowManagementLauncherDomain: LauncherDomainHandler {
                 shortcut: LauncherModel.minimizeWindowShortcut.label, kind: .minimizeWindow))
         }
         if model.windowSnapshot?.isOwnWindow(result.target.identifier) == true {
-            actions.append(LauncherAction(title: "关闭窗口", icon: "xmark", shortcut: nil, kind: .closeWindow))
+            actions.append(LauncherAction(title: "关闭窗口", icon: "xmark", shortcut: nil, kind: .closeWindow, group: .process))
             return actions
         }
         actions.append(LauncherAction(title: "隐藏 App", icon: "eye.slash",
-            shortcut: LauncherModel.hideWindowAppShortcut.label, kind: .hideWindowApplication))
-        actions.append(LauncherAction(title: "关闭窗口", icon: "xmark", shortcut: nil, kind: .closeWindow))
+            shortcut: LauncherModel.hideWindowAppShortcut.label, kind: .hideWindowApplication, group: .process))
+        actions.append(LauncherAction(title: "关闭窗口", icon: "xmark", shortcut: nil, kind: .closeWindow, group: .process))
         actions.append(LauncherAction(title: "退出 App", icon: "power",
-            shortcut: LauncherModel.quitWindowAppShortcut.label, kind: .quitWindowApplication))
+            shortcut: LauncherModel.quitWindowAppShortcut.label, kind: .quitWindowApplication, group: .process))
         return actions
     }
 

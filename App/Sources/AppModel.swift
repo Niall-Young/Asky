@@ -288,6 +288,20 @@ final class AppModel {
         openSettings()
     }
 
+    func editApplicationAlias(path: String) {
+        settingsRouter.navigate(to: .commands(tab: .app))
+        settingsRouter.pendingAppAliasTarget = path
+        settingsRouter.pendingAppAliasToken = UUID()
+        openSettings()
+    }
+
+    func editApplicationHotKey(path: String) {
+        settingsRouter.navigate(to: .commands(tab: .app))
+        settingsRouter.pendingAppHotKeyTarget = path
+        settingsRouter.pendingAppHotKeyToken = UUID()
+        openSettings()
+    }
+
     var settingsTab: String {
         get { settingsRouter.activeLegacyTabID }
         set { settingsRouter.navigate(legacyTabID: newValue) }
@@ -321,6 +335,9 @@ final class AppModel {
     @ObservationIgnored var onQuickActionsChange: (() -> Void)?
     var quickActionHotKeyErrors: [String: String] = [:]
     var snippetHotKeyErrors: [String: String] = [:]
+    var applicationHotKeyErrors: [String: String] = [:]
+    @ObservationIgnored var onApplicationHotKeysSync: (() -> Void)?
+    @ObservationIgnored var onHiddenApplicationsChange: (() -> Void)?
     @ObservationIgnored var onSnippetsConfigChange: (() -> Void)?
     @ObservationIgnored var onWindowRoomHotKeyChange: ((UUID, UInt32, UInt32) -> Bool)?
     @ObservationIgnored var onHotKeyProbe: ((UInt32, UInt32) -> Bool)?
@@ -364,6 +381,12 @@ final class AppModel {
             }
             if preferences.windowRooms != oldValue.windowRooms {
                 onWindowRoomHotKeysSync?()
+            }
+            if preferences.applicationHotKeys != oldValue.applicationHotKeys {
+                onApplicationHotKeysSync?()
+            }
+            if preferences.hiddenApplicationPaths != oldValue.hiddenApplicationPaths {
+                onHiddenApplicationsChange?()
             }
             if preferences.menuSearchHotKey != oldValue.menuSearchHotKey
                 || preferences.disabledSearchCommands.contains("menuItems") != oldValue.disabledSearchCommands.contains("menuItems") {

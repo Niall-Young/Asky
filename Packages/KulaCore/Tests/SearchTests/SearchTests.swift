@@ -421,4 +421,26 @@ final class BatchSink {
         #expect(provider.searchCached("Alpha", limit: 5)?.isEmpty == true)
     }
 
+    @Test func appsProviderExcludesHiddenPathsAndBackfillsLimit() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("apps-hidden-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: root) }
+        for name in ["Alpha.app", "Beta.app", "Gamma.app"] {
+            try FileManager.default.createDirectory(at: root.appendingPathComponent(name), withIntermediateDirectories: true)
+        }
+        let alphaPath = root.appendingPathComponent("Alpha.app").path
+        let provider = AppsProvider(roots: [root], extraApps: [])
+        let initialDefaults = await provider.defaultResults(limit: 2)
+        #expect(initialDefaults.map(\.title) == ["Alpha", "Beta"])
+
+        provider.setHiddenPaths([alphaPath])
+        let filteredDefaults = await provider.defaultResults(limit: 2)
+        #expect(filteredDefaults.map(\.title) == ["Beta", "Gamma"])
+        let alphaSearch = await provider.search("Alpha", limit: 5)
+        #expect(alphaSearch.isEmpty)
+
+        provider.setHiddenPaths([])
+        let restoredSearch = await provider.search("Alpha", limit: 5)
+        #expect(restoredSearch.map(\.title) == ["Alpha"])
+    }
+
 }

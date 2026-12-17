@@ -172,3 +172,22 @@
 "询问信息" = "Preguntar a Mensajes";
 "询问插件" = "Preguntar a Complementos";
 "询问终端" = "Preguntar a Terminal";
+
+"搜索操作…" = "Buscar acciones…";
+"没有匹配的操作" = "No hay acciones coincidentes";
+"复制 Bundle ID" = "Copiar Bundle ID";
+"已复制 Bundle ID" = "Bundle ID copiado";
+"显示包内容" = "Mostrar contenido del paquete";
+"设置应用别名" = "Configurar alias de aplicación";
+"编辑应用别名" = "Editar alias de aplicación";
+"设置全局快捷键" = "Configurar atajo global";
+"编辑全局快捷键" = "Editar atajo global";
+"隐藏应用" = "Ocultar aplicación";
+"退出应用" = "Salir de la aplicación";
+"强制退出应用" = "Forzar salida de la aplicación";
+"重启应用" = "Reiniciar aplicación";
+"在搜索中隐藏" = "Ocultar de la búsqueda";
+"已退出 %@" = "Se cerró %@";
+"已强制退出 %@" = "Se forzó la salida de %@";
+"已重启 %@" = "%@ reiniciado";
+"已在搜索中隐藏 %@" = "%@ oculto de la búsqueda";

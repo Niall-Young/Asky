@@ -23,6 +23,7 @@ struct CommandsAndAliasesSettingsView: View {
 
     @State private var query = ""
     @State private var editor: AliasDraft?
+    @State private var appHotKeyEditor: AppHotKeyDraft?
     @State private var quicklinkEditor: QuicklinkDraft?
     @FocusState private var searchFocused: Bool
     @FocusState private var focusedCommand: String?
@@ -94,6 +95,42 @@ struct CommandsAndAliasesSettingsView: View {
         }
     }
 
+    private var filteredApplicationHotKeys: [(path: String, shortcut: LauncherActionShortcut)] {
+        let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        let sorted = app.preferences.applicationHotKeys
+            .map { (path: $0.key, shortcut: $0.value) }
+            .sorted {
+                let lhs = AliasDraft.displayName(kind: "app", target: $0.path)
+                let rhs = AliasDraft.displayName(kind: "app", target: $1.path)
+                let cmp = lhs.localizedStandardCompare(rhs)
+                return cmp == .orderedSame ? $0.path < $1.path : cmp == .orderedAscending
+            }
+        guard !term.isEmpty else { return sorted }
+        return sorted.filter { item in
+            let displayName = AliasDraft.displayName(kind: "app", target: item.path)
+            return displayName.localizedStandardContains(term)
+                || item.shortcut.label.localizedStandardContains(term)
+                || PinyinMatcher.matches(term, in: displayName)
+        }
+    }
+
+    private var filteredHiddenApplications: [String] {
+        let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        let sorted = app.preferences.hiddenApplicationPaths.sorted {
+            let lhs = AliasDraft.displayName(kind: "app", target: $0)
+            let rhs = AliasDraft.displayName(kind: "app", target: $1)
+            let cmp = lhs.localizedStandardCompare(rhs)
+            return cmp == .orderedSame ? $0 < $1 : cmp == .orderedAscending
+        }
+        guard !term.isEmpty else { return sorted }
+        return sorted.filter { path in
+            let displayName = AliasDraft.displayName(kind: "app", target: path)
+            return displayName.localizedStandardContains(term)
+                || path.localizedStandardContains(term)
+                || PinyinMatcher.matches(term, in: displayName)
+        }
+    }
+
     var body: some View {
         @Bindable var router = app.settingsRouter
         SettingsPageScaffold {
@@ -111,7 +148,8 @@ struct CommandsAndAliasesSettingsView: View {
                     }
                 } content: {
                     if isSearching && filteredSearchCommands.isEmpty && filteredBuiltInCommands.isEmpty
-                        && filteredQuicklinks.isEmpty && filteredAliases(for: .app).isEmpty && filteredAliases(for: .shortcut).isEmpty {
+                        && filteredQuicklinks.isEmpty && filteredAliases(for: .app).isEmpty && filteredAliases(for: .shortcut).isEmpty
+                        && filteredApplicationHotKeys.isEmpty && filteredHiddenApplications.isEmpty {
                         Section {
                             Text(loc("未找到匹配的功能或指令")).foregroundStyle(ThemeColor.kTextSubtle)
                         }
@@ -133,6 +171,8 @@ struct CommandsAndAliasesSettingsView: View {
                     }
                     if isSearching || selectedTab == .app {
                         aliasSection(for: .app)
+                        applicationHotKeysSection
+                        hiddenApplicationsSection
                     }
                     if !isSearching && selectedTab == .shortcut {
                         tabOwnedSearchCommandSection("shortcuts")
@@ -162,11 +202,40 @@ struct CommandsAndAliasesSettingsView: View {
                     }
                     router.pendingQuicklinkEditID = nil
                 }
+                .task(id: router.pendingAppAliasToken) {
+                    guard let target = router.pendingAppAliasTarget else { return }
+                    query = ""
+                    await Task.yield()
+                    guard !Task.isCancelled else { return }
+                    let normalized = SettingsPreferences.normalizedApplicationPath(target)
+                    if let existing = app.preferences.aliases.first(where: {
+                        $0.kind == "app" && ($0.target == target || SettingsPreferences.normalizedApplicationPath($0.target) == normalized)
+                    }) {
+                        editor = AliasDraft(existing)
+                    } else {
+                        editor = AliasDraft(kind: "app", target: target)
+                    }
+                    router.pendingAppAliasTarget = nil
+                }
+                .task(id: router.pendingAppHotKeyToken) {
+                    guard let target = router.pendingAppHotKeyTarget else { return }
+                    query = ""
+                    await Task.yield()
+                    guard !Task.isCancelled else { return }
+                    appHotKeyEditor = AppHotKeyDraft(
+                        target: target,
+                        shortcut: app.preferences.applicationHotKey(forPath: target)
+                    )
+                    router.pendingAppHotKeyTarget = nil
+                }
             }
         }
-        .settingsDialog(isPresented: editor != nil || quicklinkEditor != nil) {
+        .settingsDialog(isPresented: editor != nil || appHotKeyEditor != nil || quicklinkEditor != nil) {
             if let draft = editor {
                 AliasEditor(app: app, draft: draft) { editor = nil }
+                    .id(draft.id)
+            } else if let draft = appHotKeyEditor {
+                AppHotKeyEditor(app: app, draft: draft) { appHotKeyEditor = nil }
                     .id(draft.id)
             } else if let draft = quicklinkEditor {
                 QuicklinkEditor(app: app, draft: draft) { quicklinkEditor = nil }
@@ -379,7 +448,126 @@ struct CommandsAndAliasesSettingsView: View {
                     }
                 }
             } header: {
-                if isSearching { Text(kind.title) }
+                if isSearching {
+                    Text(kind.title)
+                } else if kind == .app {
+                    Text(cmdLoc("应用别名"))
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var applicationHotKeysSection: some View {
+        let items = filteredApplicationHotKeys
+        if !isSearching || !items.isEmpty {
+            Section {
+                if items.isEmpty {
+                    Text(cmdLoc("暂无应用快捷键"))
+                        .foregroundStyle(ThemeColor.kTextSubtle)
+                }
+                ForEach(items, id: \.path) { item in
+                    HStack(spacing: SettingsMetrics.rowSpacing) {
+                        AliasTargetIcon(kind: "app", target: item.path, size: 30)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(AliasDraft.displayName(kind: "app", target: item.path))
+                                .fileNameLineLimit(1)
+                            if let error = app.applicationHotKeyErrors[item.path] {
+                                Text(error)
+                                    .font(.system(size: SettingsMetrics.errorTextSize))
+                                    .foregroundStyle(ThemeColor.kTextNegative)
+                                    .lineLimit(1)
+                            }
+                        }
+                        Spacer(minLength: 12)
+                        HotKeyRecorder(
+                            label: item.shortcut.label,
+                            allowsPlainKey: false,
+                            placeholder: loc("快捷键"),
+                            onClear: {
+                                app.preferences.setApplicationHotKey(nil, forPath: item.path)
+                            },
+                            onRecordingChange: { app.onHotKeyRecordingChange?($0) }
+                        ) { code, modifiers, label in
+                            if let message = app.shortcutCoordinator.conflictMessage(
+                                for: .applicationHotKey(item.path),
+                                code: code,
+                                modifiers: modifiers
+                            ) {
+                                return .rejected(message)
+                            }
+                            guard app.onHotKeyProbe?(code, modifiers) != false else {
+                                return .rejected(loc("组合键已被占用，请换一个"))
+                            }
+                            app.preferences.setApplicationHotKey(
+                                LauncherActionShortcut(code: code, modifiers: modifiers, label: label),
+                                forPath: item.path
+                            )
+                            return .accepted
+                        }
+                        .help(app.applicationHotKeyErrors[item.path] ?? loc("快捷键"))
+                        appHotKeyMenu(path: item.path, shortcut: item.shortcut)
+                    }
+                    .contentShape(Rectangle())
+                    .onTapGesture(count: 2) {
+                        appHotKeyEditor = AppHotKeyDraft(target: item.path, shortcut: item.shortcut)
+                    }
+                }
+                if !isSearching {
+                    HStack {
+                        Spacer()
+                        SettingsButton(cmdLoc("添加应用快捷键"), systemImage: "plus") {
+                            appHotKeyEditor = AppHotKeyDraft()
+                        }
+                    }
+                }
+            } header: {
+                Text(cmdLoc("应用快捷键"))
+            }
+        }
+    }
+
+    private func appHotKeyMenu(path: String, shortcut: LauncherActionShortcut) -> some View {
+        let displayName = AliasDraft.displayName(kind: "app", target: path)
+        return SettingsMoreMenu(items: [
+            .action(loc("编辑")) {
+                appHotKeyEditor = AppHotKeyDraft(target: path, shortcut: shortcut)
+            },
+            .divider,
+            .action(loc("删除"), destructive: true) {
+                app.preferences.setApplicationHotKey(nil, forPath: path)
+                app.settingsToast.showSuccess(loc("已删除"))
+            }
+        ])
+        .accessibilityLabel(loc("更多操作") + " " + displayName)
+        .help(loc("更多操作"))
+    }
+
+    @ViewBuilder
+    private var hiddenApplicationsSection: some View {
+        let items = filteredHiddenApplications
+        if !items.isEmpty {
+            Section {
+                ForEach(items, id: \.self) { path in
+                    HStack(spacing: SettingsMetrics.rowSpacing) {
+                        AliasTargetIcon(kind: "app", target: path, size: 30)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(AliasDraft.displayName(kind: "app", target: path))
+                                .fileNameLineLimit(1)
+                            Text(path)
+                                .font(.system(size: 11.5))
+                                .foregroundStyle(ThemeColor.kTextSubtle)
+                                .fileNameLineLimit(1)
+                        }
+                        Spacer(minLength: 12)
+                        SettingsButton(cmdLoc("恢复显示")) {
+                            app.preferences.unhideApplication(path: path)
+                            app.settingsToast.showSuccess(cmdLoc("已恢复显示"))
+                        }
+                    }
+                }
+            } header: {
+                Text(cmdLoc("已隐藏的应用"))
             }
         }
     }
@@ -409,12 +597,144 @@ private struct AliasDraft: Identifiable {
     var target = ""
 
     init(kind: String) { id = UUID(); isNew = true; self.kind = kind }
+    init(kind: String, target: String) {
+        id = UUID()
+        isNew = true
+        self.kind = kind
+        self.target = target
+        if kind == "app", !target.isEmpty {
+            self.alias = Self.displayName(kind: "app", target: target)
+                .split(whereSeparator: \.isWhitespace).first.map { $0.lowercased() } ?? ""
+        }
+    }
     init(_ item: LauncherAlias) {
         id = item.id; isNew = false; alias = item.alias; kind = item.kind; target = item.target
     }
 
     static func displayName(kind: String, target: String) -> String {
         kind == "app" ? URL(filePath: target).deletingPathExtension().lastPathComponent : target
+    }
+}
+
+private struct AppHotKeyDraft: Identifiable {
+    let id = UUID()
+    let isNew: Bool
+    var originalTarget: String?
+    var target: String
+    var shortcut: LauncherActionShortcut?
+
+    init() {
+        isNew = true
+        originalTarget = nil
+        target = ""
+        shortcut = nil
+    }
+
+    init(target: String, shortcut: LauncherActionShortcut?) {
+        self.isNew = shortcut == nil
+        self.originalTarget = shortcut == nil ? nil : target
+        self.target = target
+        self.shortcut = shortcut
+    }
+}
+
+private struct AppHotKeyEditor: View {
+    @Bindable var app: AppModel
+    @State var draft: AppHotKeyDraft
+    let close: () -> Void
+
+    private var dialogTitle: String {
+        draft.isNew ? cmdLoc("添加应用快捷键") : cmdLoc("编辑应用快捷键")
+    }
+
+    private var canSave: Bool {
+        !draft.target.isEmpty && draft.shortcut != nil
+    }
+
+    var body: some View {
+        SettingsDialogScaffold(
+            title: dialogTitle,
+            width: SettingsMetrics.dialogWidthCompact,
+            primaryTitle: loc("保存"),
+            primaryDisabled: !canSave,
+            primaryAction: save,
+            cancelTitle: loc("取消"),
+            close: close
+        ) {
+            VStack(alignment: .leading, spacing: 8) {
+                SettingsDialogCard {
+                    SettingsCardRow {
+                        LabeledContent(loc("应用")) {
+                            SettingsFilePicker(
+                                value: draft.target.isEmpty ? nil : AliasDraft.displayName(kind: "app", target: draft.target),
+                                emptyButtonTitle: cmdLoc("选择应用…"),
+                                changeButtonTitle: loc("更换…"),
+                                onChoose: chooseApp
+                            ) {
+                                if !draft.target.isEmpty {
+                                    AliasTargetIcon(kind: "app", target: draft.target, size: 22)
+                                }
+                            }
+                        }
+                    }
+                    SettingsCardDivider()
+                    SettingsCardRow {
+                        LabeledContent(loc("快捷键")) {
+                            HStack(spacing: 8) {
+                                HotKeyRecorder(
+                                    label: draft.shortcut?.label ?? "",
+                                    allowsPlainKey: false,
+                                    placeholder: loc("快捷键"),
+                                    onClear: { draft.shortcut = nil },
+                                    onRecordingChange: { app.onHotKeyRecordingChange?($0) }
+                                ) { code, modifiers, label in
+                                    let bindingTarget = draft.originalTarget ?? draft.target
+                                    if let message = app.shortcutCoordinator.conflictMessage(
+                                        for: .applicationHotKey(bindingTarget),
+                                        code: code,
+                                        modifiers: modifiers
+                                    ) {
+                                        return .rejected(message)
+                                    }
+                                    guard app.onHotKeyProbe?(code, modifiers) != false else {
+                                        return .rejected(loc("组合键已被占用，请换一个"))
+                                    }
+                                    draft.shortcut = LauncherActionShortcut(code: code, modifiers: modifiers, label: label)
+                                    return .accepted
+                                }
+                                if draft.shortcut != nil {
+                                    SettingsButton(loc("清除")) {
+                                        draft.shortcut = nil
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        .labeledContentStyle(SettingsLabelStyle())
+    }
+
+    private func chooseApp() {
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [.applicationBundle]
+        panel.directoryURL = URL(filePath: "/Applications")
+        panel.canChooseDirectories = false
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        draft.target = url.path
+        if draft.shortcut == nil, let existing = app.preferences.applicationHotKey(forPath: url.path) {
+            draft.shortcut = existing
+        }
+    }
+
+    private func save() {
+        guard canSave, let shortcut = draft.shortcut else { return }
+        if let original = draft.originalTarget, original != draft.target {
+            app.preferences.setApplicationHotKey(nil, forPath: original)
+        }
+        app.preferences.setApplicationHotKey(shortcut, forPath: draft.target)
+        close()
     }
 }
 

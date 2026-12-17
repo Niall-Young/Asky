@@ -12,6 +12,7 @@ import ToolService
 @MainActor @Observable
 final class LauncherModel {
     static let domainHandlers: [any LauncherDomainHandler] = [
+        ApplicationsLauncherDomain(),
         QuickActionsLauncherDomain(),
         QuicklinksLauncherDomain(),
         PluginsLauncherDomain(),
@@ -140,6 +141,14 @@ final class LauncherModel {
     @ObservationIgnored var actionsMenuFrame = CGRect.zero
     var isActionsMenuPresented = false
     var actionSelection = 0
+    var actionSearchQuery = "" {
+        didSet {
+            if actionSearchQuery != oldValue {
+                actionSelection = 0
+            }
+        }
+    }
+    var applicationStateRevision: UInt64 = 0
     var actionMenuTarget: SearchResult?
     var terminal: TerminalSession?
     var status: String?
@@ -204,6 +213,7 @@ final class LauncherModel {
         self.chromeAccessOverride = chromeBookmarkAccessAllowed
         apps = AppsProvider(cacheURL: searchProviders == nil
             ? app.store.root.appendingPathComponent("Caches/app-index.json") : nil)
+        apps.setHiddenPaths(app.preferences.hiddenApplicationPaths)
         let reader = SettingsReader(store: app.store)
         files = SpotlightProvider(
             cacheDirectory: searchProviders == nil
@@ -463,6 +473,8 @@ final class LauncherModel {
     /// URL the user typed, so it stays usable with the Chrome source off or unauthorized.
     func isPermitted(_ result: SearchResult) -> Bool {
         switch result.source {
+        case .app:
+            return !app.preferences.isApplicationHidden(path: result.target.identifier)
         case .bookmark: return canSearchBookmarks
         case .link: return canSearchBookmarks || inputState.links
         default: return true
@@ -523,6 +535,7 @@ final class LauncherModel {
     }
 
     func update() {
+        apps.setHiddenPaths(app.preferences.hiddenApplicationPaths)
         if searchProviders == nil, configuredShowFilesInRootSearch != app.preferences.showFilesInRootSearch {
             configureProviders()
         }
@@ -892,7 +905,12 @@ final class LauncherModel {
 
     func move(_ delta: Int) {
         if isActionsMenuPresented {
-            actionSelection = min(max(actionSelection + delta, 0), max(0, secondaryActions.count - 1))
+            let count = filteredSecondaryActions.count
+            guard count > 0 else {
+                actionSelection = 0
+                return
+            }
+            actionSelection = min(max(actionSelection + delta, 0), count - 1)
             return
         }
         guard !results.isEmpty else { return }

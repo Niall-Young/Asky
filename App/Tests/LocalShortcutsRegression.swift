@@ -230,11 +230,37 @@ enum LocalShortcutsRegression {
         precondition(app.preferences.calculationHotKeys.isEmpty)
     }
 
+    @MainActor
+    private static func checkApplicationHotKeyConflicts() throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: "Asky-app-hotkeys-\(UUID())")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let app = try AppModel(root: root)
+        let safariPath = "/Applications/Safari.app"
+        let notesPath = "/System/Applications/Notes.app"
+        let binding = LauncherActionShortcut(code: UInt32(kVK_ANSI_S), modifiers: UInt32(controlKey | optionKey), label: "⌃⌥ S")
+        app.preferences.setApplicationHotKey(binding, forPath: safariPath)
+
+        // Same app rebinding its own key must not conflict with itself.
+        precondition(app.shortcutCoordinator.conflictMessage(
+            for: .applicationHotKey(safariPath),
+            code: binding.code,
+            modifiers: binding.modifiers
+        ) == nil)
+        // Another app binding the same key must report Safari as the conflict.
+        let conflict = app.shortcutCoordinator.conflictMessage(
+            for: .applicationHotKey(notesPath),
+            code: binding.code,
+            modifiers: binding.modifiers
+        )
+        precondition(conflict?.contains("Safari") == true, "expected Safari conflict, got \(String(describing: conflict))")
+    }
+
     static func main() throws {
         if CommandLine.arguments.contains("--shortcut-conflicts") {
             NSApplication.shared.setActivationPolicy(.prohibited)
             try checkPluginShortcutConflicts()
             try checkCalculationBindings()
+            try checkApplicationHotKeyConflicts()
             print("Plugin shortcut conflicts, zoom aliases, reset, preset preservation and revalidation passed")
             return
         }

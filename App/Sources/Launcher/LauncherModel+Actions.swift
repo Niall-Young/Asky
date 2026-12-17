@@ -73,6 +73,7 @@ extension LauncherModel {
                 return true
             }
         }
+        if handleApplicationActionShortcut(event) { return true }
         if matches(.copyFile),
            ((NSApp.keyWindow?.firstResponder as? NSTextView)?.selectedRange().length ?? 0) == 0,
            copySelectedFile() { return true }
@@ -101,11 +102,12 @@ extension LauncherModel {
             return true
         }
         if matches(.askAI) { if !event.isARepeat { submit(.submitToAI) }; return true }
+        if isActionsMenuPresented {
+            // Forward typing, editing, and backspace to the actions menu's bottom search field.
+            return false
+        }
         if matches(.enterFolder), enterSelectedFolder() { return true }
         if matches(.back), inputText.isEmpty, backspaceOnEmptyInput() { return true }
-        guard isActionsMenuPresented else { return false }
-        // Typing resumes search; editing is still handled by the native field editor.
-        if event.characters?.isEmpty == false { closeActionsMenu() }
         return false
     }
 
@@ -145,7 +147,8 @@ extension LauncherModel {
     }
 
     var finderLauncherAction: LauncherAction? {
-        guard let result = selectedActionResult, [.file, .app].contains(result.source),
+        guard let result = selectedActionResult,
+              ([.file, .app].contains(result.source) || ApplicationsLauncherDomain.isApplicationResult(result)),
               result.primaryAction != .revealInFinder,
               result.actions.contains(.revealInFinder) else { return nil }
         return LauncherAction(action: .revealInFinder, source: result.source,
@@ -189,18 +192,39 @@ extension LauncherModel {
             return []
         }
         var actions = secondaryActions(for: result)
+        let trailingGroupIndex: (LauncherAction) -> Bool = {
+            $0.isNegative || $0.group == .process || $0.group == .destructive
+        }
         if result.source != .askAI,
            hasScope, !isAIScope,
            currentAICapabilityTag(includingSelection: true) != nil {
-            actions.insert(scopedAskAction, at: actions.firstIndex(where: \.isNegative) ?? actions.endIndex)
+            let scopedGrouped = LauncherAction(
+                title: "询问 AI",
+                icon: "sparkles",
+                shortcut: actionPreferences.shortcut(.askAI).label,
+                kind: .askAIScoped,
+                table: .launcher,
+                group: .configure
+            )
+            actions.insert(scopedGrouped, at: actions.firstIndex(where: trailingGroupIndex) ?? actions.endIndex)
         }
         if let url = commandLink(for: result)?.url {
             let copy = LauncherAction(title: "复制深层链接", icon: "link",
                                       shortcut: actionPreferences.shortcut(.copyCommandLink).label,
-                                      kind: .copyCommandLink(url), table: .localizable)
-            actions.insert(copy, at: actions.firstIndex(where: \.isNegative) ?? actions.endIndex)
+                                      kind: .copyCommandLink(url), table: .localizable,
+                                      group: .configure)
+            actions.insert(copy, at: actions.firstIndex(where: trailingGroupIndex) ?? actions.endIndex)
         }
         return actions
+    }
+
+    var filteredSecondaryActions: [LauncherAction] {
+        let all = secondaryActions
+        let tokens = actionSearchQuery
+            .split(whereSeparator: \.isWhitespace)
+            .map(String.init)
+        guard !tokens.isEmpty else { return all }
+        return all.filter { $0.matchesActionSearch(tokens: tokens) }
     }
 
     private func secondaryActions(for result: SearchResult) -> [LauncherAction] {
@@ -234,16 +258,16 @@ extension LauncherModel {
         if result.actions.contains(.revealInFinder) {
             if [.file, .app].contains(result.source) {
                 actions.append(LauncherAction(title: "拷贝", icon: "copy",
-                                              shortcut: actionPreferences.shortcut(.copyFile).label, kind: .copyFile))
+                                              shortcut: actionPreferences.shortcut(.copyFile).label, kind: .copyFile, group: .copy))
             }
             actions.append(LauncherAction(title: "复制路径", icon: "route",
-                                          shortcut: actionPreferences.copyPathHotKey.label, kind: .copyPath))
+                                          shortcut: actionPreferences.copyPathHotKey.label, kind: .copyPath, group: .copy))
         }
         if [.file, .app].contains(result.source), result.actions.contains(.revealInFinder) {
             actions.append(LauncherAction(title: "复制文件名", icon: "text",
-                                          shortcut: actionPreferences.shortcut(.copyName).label, kind: .copyFileName))
+                                          shortcut: actionPreferences.shortcut(.copyName).label, kind: .copyFileName, group: .copy))
             actions.append(LauncherAction(title: "展示文件信息", icon: "finder",
-                                          shortcut: actionPreferences.shortcut(.fileInfo).label, kind: .showFileInfo))
+                                          shortcut: actionPreferences.shortcut(.fileInfo).label, kind: .showFileInfo, group: .finder))
         }
         let link = result.source == .chromeTab ? result.subtitle : result.target.identifier
         if [.link, .bookmark, .chromeTab].contains(result.source), LauncherWebURL.parse(link) != nil {
@@ -259,6 +283,7 @@ extension LauncherModel {
     @discardableResult
     func toggleActionsMenu() -> Bool {
         if isActionsMenuPresented { closeActionsMenu(); return true }
+        applicationStateRevision &+= 1
         windowActionCanMoveDisplay = ToolService.launcherHasMultipleDisplays
         if let result = selectedActionResult,
            result.target.kind == "application-window", let snapshot = windowSnapshot {
@@ -267,6 +292,7 @@ extension LauncherModel {
             windowActionFullScreen = nil
         }
         guard case .menu = secondaryActionPresentation else { return false }
+        actionSearchQuery = ""
         actionSelection = 0
         actionMenuTarget = selectedActionResult
         isActionsMenuPresented = true
@@ -274,15 +300,24 @@ extension LauncherModel {
     }
 
     func closeActionsMenu() {
+        let wasPresented = isActionsMenuPresented
         isActionsMenuPresented = false
         actionMenuTarget = nil
+        actionSearchQuery = ""
         actionSelection = 0
+        if wasPresented, let mainField = typeMenu.mainField, let window = mainField.window {
+            window.makeFirstResponder(mainField)
+            if let editor = mainField.currentEditor() as? NSTextView, !editor.hasMarkedText() {
+                editor.setSelectedRange(NSRange(location: (editor.string as NSString).length, length: 0))
+            }
+        }
     }
 
     func performHighlightedAction() {
-        guard isActionsMenuPresented, selectedActionResult == actionMenuTarget,
-              secondaryActions.indices.contains(actionSelection) else { closeActionsMenu(); return }
-        performLauncherAction(secondaryActions[actionSelection])
+        guard isActionsMenuPresented, selectedActionResult == actionMenuTarget else { closeActionsMenu(); return }
+        let filtered = filteredSecondaryActions
+        guard filtered.indices.contains(actionSelection) else { return }
+        performLauncherAction(filtered[actionSelection])
     }
 
     func performLauncherAction(_ action: LauncherAction) {
@@ -336,7 +371,9 @@ extension LauncherModel {
         case .result(let value):
             if let result { execute(result, action: value) }
         case .tileWindow, .moveWindowDisplay, .minimizeWindow, .hideWindowApplication, .quitWindowApplication, .closeWindow,
-             .snippet, .openQuicklink, .copyQuicklinkTarget, .revealQuicklinkInFinder, .editQuicklink:
+             .snippet, .openQuicklink, .copyQuicklinkTarget, .revealQuicklinkInFinder, .editQuicklink,
+             .showPackageContents, .copyBundleID, .configureAppAlias, .configureAppHotKey,
+             .hideApplication, .quitApplication, .forceQuitApplication, .restartApplication, .hideApplicationFromSearch:
             break
         }
     }
@@ -354,7 +391,8 @@ extension LauncherModel {
     /// Copy the selected file or app bundle as a Finder-pasteable file URL.
     @discardableResult
     func copySelectedFile() -> Bool {
-        guard let result = selectedActionResult, [.file, .app].contains(result.source),
+        guard let result = selectedActionResult,
+              ([.file, .app].contains(result.source) || ApplicationsLauncherDomain.isApplicationResult(result)),
               result.actions.contains(.revealInFinder) else { return false }
         closeActionsMenu()
         if ClipboardAccess.copyFile(at: URL(fileURLWithPath: result.target.identifier)) {
@@ -368,7 +406,8 @@ extension LauncherModel {
 
     @discardableResult
     func copySelectedFileName() -> Bool {
-        guard let result = selectedActionResult, [.file, .app].contains(result.source),
+        guard let result = selectedActionResult,
+              ([.file, .app].contains(result.source) || ApplicationsLauncherDomain.isApplicationResult(result)),
               result.actions.contains(.revealInFinder) else { return false }
         closeActionsMenu()
         if ClipboardAccess.copyFileName(at: URL(fileURLWithPath: result.target.identifier)) {
@@ -382,7 +421,8 @@ extension LauncherModel {
 
     @discardableResult
     func showSelectedFileInfo() -> Bool {
-        guard let result = selectedActionResult, [.file, .app].contains(result.source),
+        guard let result = selectedActionResult,
+              ([.file, .app].contains(result.source) || ApplicationsLauncherDomain.isApplicationResult(result)),
               result.actions.contains(.revealInFinder) else { return false }
         let url = URL(fileURLWithPath: result.target.identifier)
         closeActionsMenu()

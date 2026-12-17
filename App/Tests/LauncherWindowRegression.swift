@@ -821,7 +821,7 @@ enum LauncherWindowRegression {
         try require(model.actionSelection == 1 && model.results[model.selection].id == resultID, "Down must navigate menu only")
         key(126)
         try require(model.actionSelection == 0, "Up must navigate menu")
-        try require(panel.firstResponder === responder && model.inputText == input, "menu must retain native editor and query")
+        try require(model.inputText == input, "menu must retain launcher query")
         try require(panel.frame == frame, "menu must overlay without resizing launcher")
         try require(panel.childWindows?.contains { $0.isVisible && abs($0.frame.width - LauncherLayout.actionsMenuWidth) < 2 } != true,
                     "More must transform inside the shell instead of opening a child window")
@@ -832,7 +832,8 @@ enum LauncherWindowRegression {
         try capture("open")
         key(40, modifiers: .command)
         try await Task.sleep(for: .milliseconds(100))
-        try require(!model.isActionsMenuPresented, "second Cmd K must dismiss menu")
+        try require(!model.isActionsMenuPresented && panel.firstResponder === responder,
+                    "second Cmd K must dismiss menu and restore main search responder")
         if CommandLine.arguments.contains("--more-motion") {
             let recording = Process()
             recording.executableURL = URL(filePath: "/usr/sbin/screencapture")
@@ -916,8 +917,13 @@ enum LauncherWindowRegression {
         model.query = "Notes"
         try await Task.sleep(for: .milliseconds(400))
         model.selection = 0
-        try require(model.finderLauncherAction != nil && model.secondaryActions.count == 4,
-                    "app must expose Finder in action bar and all file operations in menu")
+        let expectedGroups: [LauncherActionGroup] = [.copy, .finder, .configure, .process]
+        var deduplicatedGroups: [LauncherActionGroup] = []
+        for group in model.secondaryActions.map(\.group) where deduplicatedGroups.last != group {
+            deduplicatedGroups.append(group)
+        }
+        try require(model.finderLauncherAction != nil && model.secondaryActions.count >= 9 && deduplicatedGroups == expectedGroups,
+                    "app must expose Finder in action bar and grouped actions in menu: groups=\(deduplicatedGroups)")
         try capture("app")
         editor.setSelectedRange(NSRange(location: 0, length: 0))
         key(8, modifiers: .command)
@@ -938,6 +944,25 @@ enum LauncherWindowRegression {
         try require(!model.isActionsMenuPresented && controller.isVisible && model.inputText == "Notes" &&
                     NSPasteboard.general.string(forType: .string) == appURL.lastPathComponent,
                     "app Copy filename menu action must retain the launcher query: visible=\(controller.isVisible), query=\(model.inputText), clipboard=\(NSPasteboard.general.string(forType: .string) ?? "nil")")
+        key(40, modifiers: .command)
+        model.actionSearchQuery = "Bundle"
+        try require(model.filteredSecondaryActions.map(\.title) == ["复制 Bundle ID"] && model.actionSelection == 0,
+                    "bottom action search must filter app actions by title/keywords")
+        model.actionSearchQuery = "包内容"
+        try require(model.filteredSecondaryActions.map(\.title) == ["显示包内容"],
+                    "bottom action search must filter app actions by localized Chinese text")
+        key(53)
+        try require(!model.isActionsMenuPresented && model.actionSearchQuery.isEmpty,
+                    "closing actions menu must reset actionSearchQuery")
+        model.hideApplicationFromSearch(path: appURL.path, displayName: "Notes")
+        try await Task.sleep(for: .milliseconds(250))
+        try require(!model.results.contains { $0.source == .app && $0.target.identifier == appURL.path },
+                    "hidden application must disappear from launcher search results")
+        model.app.preferences.unhideApplication(path: appURL.path)
+        model.update()
+        try await Task.sleep(for: .milliseconds(250))
+        try require(model.results.contains { $0.source == .app && $0.target.identifier == appURL.path },
+                    "unhiding application must restore it in launcher search results")
         model.query = "Design"
         try await Task.sleep(for: .milliseconds(400))
         model.selection = 1

@@ -594,3 +594,5 @@
 "快速链接" = "Enlaces rápidos";
 "窗口管理" = "Gestión de ventanas";
 "系统动作" = "Acciones del sistema";
+
+"应用未完成退出，已取消重启" = "La aplicación no terminó de cerrarse; reinicio cancelado";

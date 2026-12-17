@@ -3,35 +3,82 @@ import Contracts
 import Theme
 import ToolService
 
+enum LauncherActionGroup: Hashable, Sendable {
+    case primary
+    case finder
+    case copy
+    case configure
+    case process
+    case destructive
+}
+
 struct LauncherAction {
-    enum Kind { case copyCommandLink(URL), askAIScoped, tileWindow(WindowTilingCommandID), moveWindowDisplay(Int), minimizeWindow, hideWindowApplication, quitWindowApplication, closeWindow, continueCalculation, deleteCalculation, editCommand(String), disableCommand(String), snippet(SnippetOperation), openQuicklink(UUID), copyQuicklinkTarget(UUID), revealQuicklinkInFinder(UUID), editQuicklink(UUID), result(ResultAction), previewFile, copyPath, copyFile, copyFileName, showFileInfo, enterFolder, fillAnswer(String), copyCalculation(String) }
-    var isNegative: Bool {
+    enum Kind {
+        case copyCommandLink(URL), askAIScoped
+        case tileWindow(WindowTilingCommandID), moveWindowDisplay(Int), minimizeWindow, hideWindowApplication, quitWindowApplication, closeWindow
+        case continueCalculation, deleteCalculation
+        case editCommand(String), disableCommand(String)
+        case snippet(SnippetOperation)
+        case openQuicklink(UUID), copyQuicklinkTarget(UUID), revealQuicklinkInFinder(UUID), editQuicklink(UUID)
+        case result(ResultAction)
+        case previewFile, copyPath, copyFile, copyFileName, showFileInfo, enterFolder
+        case showPackageContents, copyBundleID(String)
+        case configureAppAlias(String), configureAppHotKey(String)
+        case hideApplication(String), quitApplication(String), forceQuitApplication(String), restartApplication(String), hideApplicationFromSearch(String)
+        case fillAnswer(String), copyCalculation(String)
+    }
+    static func isNegativeKind(_ kind: Kind) -> Bool {
         if case .snippet(.delete) = kind { return true }
         if case .disableCommand = kind { return true }
         if case .deleteCalculation = kind { return true }
         if case .closeWindow = kind { return true }
         if case .quitWindowApplication = kind { return true }
+        if case .hideApplicationFromSearch = kind { return true }
         return false
     }
+    var isNegative: Bool { Self.isNegativeKind(kind) }
     let title: String
     let icon: String
     let shortcut: String?
     let kind: Kind
     let localizationTable: AppStringsTable
+    let group: LauncherActionGroup
+    let searchKeywords: [String]
 
-    init(title: String, icon: String, shortcut: String?, kind: Kind, table: AppStringsTable = .launcher) {
+    init(
+        title: String,
+        icon: String,
+        shortcut: String?,
+        kind: Kind,
+        table: AppStringsTable = .launcher,
+        group: LauncherActionGroup? = nil,
+        searchKeywords: [String] = []
+    ) {
         self.title = title
         self.icon = icon
         self.shortcut = shortcut
         self.kind = kind
         self.localizationTable = table
+        self.searchKeywords = searchKeywords
+        self.group = group ?? (Self.isNegativeKind(kind) ? .destructive : .primary)
     }
 
     var localizedTitle: String {
         L10n.text(title, table: localizationTable, comment: "Launcher action")
     }
 
-    init(action: ResultAction, source: SearchSource, shortcut: String? = nil) {
+    func matchesActionSearch(tokens: [String]) -> Bool {
+        guard !tokens.isEmpty else { return true }
+        let localized = localizedTitle
+        let candidates = [localized, title] + searchKeywords
+        return tokens.allSatisfy { token in
+            candidates.contains { candidate in
+                candidate.localizedCaseInsensitiveContains(token) || PinyinMatcher.matches(token, in: candidate)
+            }
+        }
+    }
+
+    init(action: ResultAction, source: SearchSource, shortcut: String? = nil, group: LauncherActionGroup? = nil) {
         let presentation: (String, String) = switch action {
         case .open: (source == .app ? "打开应用" : source == .clipboard ? "复制" : "打开", "arrow.up.right")
         case .revealInFinder: ("在访达中显示", "finder")
@@ -42,7 +89,7 @@ struct LauncherAction {
         case .runShortcut: ("运行快捷指令", "square.stack.3d.up")
         case .askAI: ("询问 AI", "sparkles")
         }
-        self.init(title: presentation.0, icon: presentation.1, shortcut: shortcut, kind: .result(action))
+        self.init(title: presentation.0, icon: presentation.1, shortcut: shortcut, kind: .result(action), group: group)
     }
 }
 
@@ -235,41 +282,125 @@ struct LauncherKeyCapTag: View {
     }
 }
 
-/// Menu content shares the launcher window and leaves the native editor focused.
+/// Grouped actions list with bottom-pinned search footer.
 struct LauncherActionsMenu: View {
     @Bindable var model: LauncherModel
     @Environment(\.colorScheme) private var colorScheme
+
     var body: some View {
-        VStack(spacing: 4) {
-            ForEach(Array(model.secondaryActions.enumerated()), id: \.offset) { index, action in
-                Button { model.performLauncherAction(action) } label: {
-                    HStack(spacing: 8) {
-                        Image(mingCute: action.icon, size: 18)
-                            .accessibilityHidden(true)
-                        Text(action.localizedTitle).lineLimit(1)
-                        Spacer(minLength: 0)
-                        if let shortcut = action.shortcut { LauncherActionKeyCap(value: shortcut).fixedSize() }
-                    }
+        let actions = model.filteredSecondaryActions
+        VStack(spacing: 0) {
+            if actions.isEmpty {
+                Text(L10n.text("没有匹配的操作", table: .launcher))
                     .font(.system(size: 13))
-                    .foregroundStyle(action.isNegative ? ThemeColor.kTextNegative : ThemeColor.kText)
-                    .padding(.horizontal, 10)
+                    .foregroundStyle(ThemeColor.kTextSubtle)
+                    .frame(maxWidth: .infinity)
                     .frame(height: 36)
-                    .contentShape(Rectangle())
+                    .accessibilityIdentifier("launcher-actions-empty")
+            } else {
+                ForEach(Array(actions.enumerated()), id: \.offset) { index, action in
+                    if index > 0 {
+                        if actions[index - 1].group != action.group {
+                            SettingsChoiceMenuDivider()
+                                .padding(.horizontal, 6)
+                                .padding(.vertical, 6)
+                        } else {
+                            Color.clear.frame(height: 4)
+                        }
+                    }
+                    Button { model.performLauncherAction(action) } label: {
+                        HStack(spacing: 8) {
+                            Image(mingCute: action.icon, size: 18)
+                                .accessibilityHidden(true)
+                            Text(action.localizedTitle).lineLimit(1)
+                            Spacer(minLength: 0)
+                            if let shortcut = action.shortcut { LauncherActionKeyCap(value: shortcut).fixedSize() }
+                        }
+                        .font(.system(size: 13))
+                        .foregroundStyle(action.isNegative ? ThemeColor.kTextNegative : ThemeColor.kText)
+                        .padding(.horizontal, 10)
+                        .frame(height: 36)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.pressless)
+                    .focusable(false)
+                    .background(model.actionSelection == index ? ThemeColor.kInteractionHover.color(for: colorScheme) : Color.clear,
+                                in: RoundedRectangle(cornerRadius: 10))
+                    .onHover { if $0 { model.actionSelection = index } }
+                    .accessibilityAddTraits(model.actionSelection == index ? .isSelected : [])
+                    .id(index)
+                    .accessibilityIdentifier("launcher-action-\(index)")
                 }
-                .buttonStyle(.pressless)
-                .focusable(false)
-                .background(model.actionSelection == index ? ThemeColor.kInteractionHover.color(for: colorScheme) : Color.clear,
-                            in: RoundedRectangle(cornerRadius: 10))
-                .onHover { if $0 { model.actionSelection = index } }
-                .accessibilityAddTraits(model.actionSelection == index ? .isSelected : [])
-                .id(index)
-                .accessibilityIdentifier("launcher-action-\(index)")
             }
         }
-        .padding(8)
+        .padding(.horizontal, 8)
+        .padding(.top, 8)
+        .padding(.bottom, 6)
         .frame(width: LauncherLayout.actionsMenuWidth)
         .foregroundStyle(ThemeColor.kText)
         .accessibilityIdentifier("launcher-actions-menu")
+    }
+}
+
+struct LauncherActionsSearchFooter: View {
+    @Binding var query: String
+    let isPresented: Bool
+    @FocusState private var searchFocused: Bool
+
+    static let dividerHorizontalInset: CGFloat = 14
+    static let totalHeight: CGFloat = SettingsChoiceLayout.dividerHeight + 6 + SettingsChoiceLayout.searchBarHeight + 8
+
+    var body: some View {
+        VStack(spacing: 0) {
+            SettingsChoiceMenuDivider()
+                .padding(.horizontal, Self.dividerHorizontalInset)
+            HStack(spacing: 6) {
+                Image(mingCute: "magnifyingglass", size: 13)
+                    .foregroundStyle(ThemeColor.kIconSubtle)
+                    .accessibilityHidden(true)
+                TextField(L10n.text("搜索操作…", table: .launcher), text: $query)
+                    .textFieldStyle(.plain)
+                    .font(.system(size: 13))
+                    .foregroundStyle(ThemeColor.kText)
+                    .focused($searchFocused)
+                    .accessibilityLabel(L10n.text("搜索操作…", table: .launcher))
+                    .accessibilityIdentifier("launcher-actions-search")
+                if !query.isEmpty {
+                    Button {
+                        query = ""
+                        searchFocused = true
+                    } label: {
+                        Image(mingCute: "xmark.circle.fill", size: 13)
+                            .foregroundStyle(ThemeColor.kIconSubtle)
+                    }
+                    .buttonStyle(.pressless)
+                    .accessibilityLabel(L10n.text("清除搜索"))
+                    .accessibilityIdentifier("launcher-actions-search-clear")
+                }
+            }
+            .padding(.horizontal, 9)
+            .frame(height: SettingsChoiceLayout.searchBarHeight)
+            .background(
+                RoundedRectangle(cornerRadius: SettingsChoiceLayout.rowCornerRadius)
+                    .fill(ThemeColor.kBackgroundNeutral)
+            )
+            .padding(.horizontal, 8)
+            .padding(.top, 6)
+            .padding(.bottom, 8)
+        }
+        .frame(width: LauncherLayout.actionsMenuWidth)
+        .onAppear {
+            DispatchQueue.main.async {
+                if isPresented { searchFocused = true }
+            }
+        }
+        .onChange(of: isPresented) { _, presented in
+            if presented {
+                DispatchQueue.main.async {
+                    if isPresented { searchFocused = true }
+                }
+            }
+        }
     }
 }
 
@@ -394,12 +525,32 @@ struct LauncherMorphingActions: View {
     @Bindable var model: LauncherModel
     let availableHeight: CGFloat
 
+    /// Unsearched flat menu height shared by Clipboard and ContentPreview action menus.
     nonisolated static func menuHeight(actionCount: Int) -> CGFloat {
         CGFloat(actionCount * 36 + max(0, actionCount - 1) * 4 + 16)
     }
 
+    static func listHeight(for actions: [LauncherAction]) -> CGFloat {
+        let verticalPadding: CGFloat = 14 // top 8 + bottom 6
+        guard !actions.isEmpty else { return verticalPadding + 36 }
+        var total = verticalPadding + CGFloat(actions.count) * 36
+        for idx in 1..<actions.count {
+            total += actions[idx - 1].group != actions[idx].group
+                ? (12 + SettingsChoiceLayout.dividerHeight)
+                : 4
+        }
+        return total
+    }
+
+    static func menuHeight(for actions: [LauncherAction]) -> CGFloat {
+        listHeight(for: actions) + LauncherActionsSearchFooter.totalHeight
+    }
+
     var body: some View {
-        let menuHeight = min(availableHeight, Self.menuHeight(actionCount: model.secondaryActions.count))
+        let actions = model.filteredSecondaryActions
+        let naturalHeight = Self.menuHeight(for: actions)
+        let menuHeight = min(availableHeight, naturalHeight)
+        let listViewportHeight = max(36, menuHeight - LauncherActionsSearchFooter.totalHeight)
         MorphingActionsContainer(
             isPresented: model.isActionsMenuPresented,
             menuHeight: menuHeight,
@@ -407,22 +558,28 @@ struct LauncherMorphingActions: View {
             accessibilityIdentifier: "launcher-more-button",
             toggle: { model.toggleActionsMenu() }
         ) {
-            let height = Self.menuHeight(actionCount: model.secondaryActions.count)
-            if height <= availableHeight {
-                LauncherActionsMenu(model: model)
-            } else {
-                ScrollViewReader { proxy in
-                    ScrollView {
-                        LauncherActionsMenu(model: model)
+            VStack(spacing: 0) {
+                if naturalHeight <= availableHeight {
+                    LauncherActionsMenu(model: model)
+                } else {
+                    ScrollViewReader { proxy in
+                        ScrollView {
+                            LauncherActionsMenu(model: model)
+                        }
+                        .scrollIndicators(.hidden)
+                        .focusable(false)
+                        .onChange(of: model.actionSelection) { _, selection in
+                            proxy.scrollTo(selection, anchor: .center)
+                        }
                     }
-                    .scrollIndicators(.hidden)
-                    .focusable(false)
-                    .onChange(of: model.actionSelection) { _, selection in
-                        proxy.scrollTo(selection, anchor: .center)
-                    }
+                    .frame(width: LauncherLayout.actionsMenuWidth, height: listViewportHeight)
                 }
-                .frame(width: LauncherLayout.actionsMenuWidth, height: availableHeight)
+                LauncherActionsSearchFooter(
+                    query: $model.actionSearchQuery,
+                    isPresented: model.isActionsMenuPresented
+                )
             }
+            .frame(width: LauncherLayout.actionsMenuWidth)
         }
     }
 }

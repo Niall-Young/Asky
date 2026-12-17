@@ -132,7 +132,8 @@ brew install --cask niall-young/asky/asky
 | 搜索栏 | 输入 `go `、`> ` 或 `ai ` 等内联指令后，左侧图标显示当前指令范围；进入文件夹浏览时，输入框占位符显示当前文件夹名称。 |
 | 筛选类型 | 在剪贴板、文件搜索或文件夹中，点搜索栏右侧的「全部类型」或按 `⌘P` 打开菜单。输入类型名称或用 `↑` `↓` 选择，按 `Return` 确认，按 `Esc` 取消。切换类型会保留搜索词。 |
 | 返回启动器 | 在文件、应用、剪贴板历史、窗口搜索、标签页/书签及文件夹浏览等二级页面，点左侧箭头或按 `Esc` 逐级返回。按 `Esc` 会先收起「更多」菜单或类型筛选，在启动器首页按 `Esc` 隐藏面板。 |
-| 启动器操作 | 只有一个附加操作时，直接点击右下角的按钮。有多个时，点击「更多」或按 `⌘K` 展开菜单。每项左侧显示图标，已设置的快捷键显示在右侧 |
+| 启动器操作 | 只有一个附加操作时，直接点击右下角的按钮。有多个时，点击「更多」或按 `⌘K` 展开分组操作菜单，并可通过菜单底部搜索栏快速筛选操作。每项左侧显示图标，已设置的快捷键显示在右侧 |
+| 应用操作 | 选中应用后支持复制 Bundle ID（`⌃⌘C`）、显示包内容（`⌥⌘I`）、设置应用别名（`⇧⌘,`）与单应用全局快捷键（`⌥⌘,`）、运行态隐藏（`⌃⇧H`）/ 退出（`⌃⇧Q`）/ 强制退出（`⌃⌥⇧Q`）/ 重启应用（`⌘R`），以及在搜索中隐藏（`⌃⇧⌘D`，可在「设置 › 应用」恢复） |
 | 设置 | `⌘,`（窗口获焦时） |
 
 > 有专属设置页的功能模块（剪贴板 `cb`、文本片段 `sn` / `snc` / `snm`、窗口管理 `wm` / `sw`、系统动作 `sa`、文件搜索 `file`、应用 `app`、快速链接 `ql`、快捷指令 `sc`）均在各自设置页就近修改触发指令与全局快捷键；其余通用搜索指令和网页指令分别在「设置 › 启动器」下的「搜索指令」和「内置指令」中修改，「终端」中修改终端前缀。在「文本片段」列表中可直接修改每个片段的展开关键词和快捷键。
@@ -315,7 +316,8 @@ In **Settings › Advanced › Backup**, choose from 12 categories to export a s
 | Search Bar | Type inline commands such as `go `, `> `, or `ai ` to show the active command icon on the left; while browsing a folder, the search placeholder shows the current folder name. |
 | Filter by Type | In Clipboard History, File Search, or a folder, click **All Types** on the right of the search bar or press `⌘P`. Type a filter name or use `↑` `↓`, then press `Return` to apply or `Esc` to cancel. Switching filters keeps your search text. |
 | Return to Launcher | In secondary pages—including Files, Applications, Clipboard History, Window Search, Tabs/Bookmarks, and folder browsing—click the left arrow or press `Esc` to step back. `Esc` closes the More or type menu and clears active filters first; in Quick Search, `Esc` hides the panel. |
-| Launcher Actions | A single additional action appears as a button at the bottom right. For multiple actions, click More or press `⌘K` to open the menu. Each row shows an icon on the left and any assigned shortcut on the right. |
+| Launcher Actions | A single additional action appears as a button at the bottom right. For multiple actions, click More or press `⌘K` to open the grouped actions menu with a bottom search bar. Each row shows an icon on the left and any assigned shortcut on the right. |
+| App Actions | On a selected app, copy Bundle ID (`⌃⌘C`), show package contents (`⌥⌘I`), set an app alias (`⇧⌘,`) or per-app global hotkey (`⌥⌘,`), hide (`⌃⇧H`), quit (`⌃⇧Q`), force quit (`⌃⌥⇧Q`), or restart (`⌘R`) running apps, or hide an app from search (`⌃⇧⌘D`, restorable in Settings › Apps). |
 | Settings | `⌘,` (when focused) |
 
 > Feature modules with their own settings page (Clipboard `cb`, Snippets `sn` / `snc` / `snm`, Window Management `wm` / `sw`, System Actions `sa`, File Search `file`, Apps `app`, Quicklinks `ql`, and Shortcuts `sc`) configure their trigger keywords and global shortcuts directly on each module’s page. Edit remaining standalone search commands in Settings › Launcher › Search Commands, web commands in Built-in Commands, and the terminal prefix in Terminal. In Snippets, edit each snippet’s expansion keyword and keyboard shortcut directly in the list.

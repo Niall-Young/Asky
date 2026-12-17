@@ -23,3 +23,12 @@
 "打开方式" = "Abrir com";
 "默认应用…" = "App padrão…";
 "使用默认应用" = "Usar app padrão";
+
+"应用别名" = "Aliases de aplicativos";
+"应用快捷键" = "Atalhos de aplicativos";
+"暂无应用快捷键" = "Nenhum atalho de aplicativo ainda";
+"添加应用快捷键" = "Adicionar atalho de aplicativo";
+"编辑应用快捷键" = "Editar atalho de aplicativo";
+"已隐藏的应用" = "Aplicativos ocultos";
+"恢复显示" = "Reexibir";
+"已恢复显示" = "Reexibido";

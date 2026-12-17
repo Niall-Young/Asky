@@ -45,6 +45,7 @@ public final class AppsProvider: SearchProvider {
     /// Serializes rebuilds so a background prewarm and a first search never parse twice.
     private let buildLock = NSLock()
     private let usage = OSAllocatedUnfairLock<[String: Date]>(initialState: [:])
+    private let hiddenPaths = OSAllocatedUnfairLock<Set<String>>(initialState: [])
     private let watcherLock = NSLock()
     private nonisolated(unsafe) var appWatcher: LocalDirectoryWatcher?
     private let watcherQueue = DispatchQueue(label: "com.asky.apps-provider.watcher", qos: .utility)
@@ -120,6 +121,22 @@ public final class AppsProvider: SearchProvider {
         }
     }
 
+    public func setHiddenPaths(_ paths: Set<String>) {
+        var expanded: Set<String> = []
+        expanded.reserveCapacity(paths.count * 2)
+        for path in paths {
+            expanded.insert(path)
+            expanded.insert(Self.normalizedLaunchPath(path))
+        }
+        let snapshot = expanded
+        hiddenPaths.withLock { $0 = snapshot }
+    }
+
+    private static func isHiddenPath(_ path: String, in hidden: Set<String>) -> Bool {
+        guard !hidden.isEmpty else { return false }
+        return hidden.contains(path) || hidden.contains(normalizedLaunchPath(path))
+    }
+
     /// Returns default applications immediately when the index is already warm in memory.
     public func cachedDefaultResults(limit: Int) -> [SearchResult]? {
         guard limit > 0, let apps = index.withLock({ $0?.index.apps }) else { return nil }
@@ -136,13 +153,17 @@ public final class AppsProvider: SearchProvider {
 
     private func rankDefaultResults(from apps: [IndexedApp], limit: Int) -> [SearchResult] {
         let recent = usage.withLock { $0 }
+        let hidden = hiddenPaths.withLock { $0 }
         let homeApps = NSHomeDirectory() + "/Applications/"
         func recentLaunchDate(for path: String) -> Date? {
             guard !recent.isEmpty else { return nil }
             return recent[path] ?? recent[Self.normalizedLaunchPath(path)]
         }
         let launchDates: [Date?] = recent.isEmpty ? [] : apps.map { recentLaunchDate(for: $0.path) }
-        let sortedIndices = apps.indices.sorted { li, ri in
+        let visibleIndices = hidden.isEmpty
+            ? Array(apps.indices)
+            : apps.indices.filter { !Self.isHiddenPath(apps[$0].path, in: hidden) }
+        let sortedIndices = visibleIndices.sorted { li, ri in
             let lhs = apps[li], rhs = apps[ri]
             if !launchDates.isEmpty {
                 let lDate = launchDates[li], rDate = launchDates[ri]
@@ -194,11 +215,13 @@ public final class AppsProvider: SearchProvider {
         let apps = preparedIndex.index.apps
         let preparedNames = preparedIndex.prepared
         let recent = usage.withLock { $0 }
+        let hidden = hiddenPaths.withLock { $0 }
         let now = Date()
         var scored: [(SearchResult, Double)] = []
         for idx in apps.indices {
             if Task.isCancelled { return [] }
             let app = apps[idx]
+            if Self.isHiddenPath(app.path, in: hidden) { continue }
             var bestScore: Double?
             for candidate in preparedNames[idx] {
                 if let s = FuzzyMatch.score(normalizedQuery: normalizedQuery, pinyinQuery: pinyinQuery, in: candidate),

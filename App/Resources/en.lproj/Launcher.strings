@@ -172,3 +172,22 @@
 "询问信息" = "Ask Messages";
 "询问插件" = "Ask Plugins";
 "询问终端" = "Ask Terminal";
+
+"搜索操作…" = "Search for actions…";
+"没有匹配的操作" = "No matching actions";
+"复制 Bundle ID" = "Copy Bundle ID";
+"已复制 Bundle ID" = "Bundle ID copied";
+"显示包内容" = "Show Package Contents";
+"设置应用别名" = "Set App Alias";
+"编辑应用别名" = "Edit App Alias";
+"设置全局快捷键" = "Set Global Hotkey";
+"编辑全局快捷键" = "Edit Global Hotkey";
+"隐藏应用" = "Hide Application";
+"退出应用" = "Quit Application";
+"强制退出应用" = "Force Quit Application";
+"重启应用" = "Restart Application";
+"在搜索中隐藏" = "Hide from Search";
+"已退出 %@" = "Quit %@";
+"已强制退出 %@" = "Force quit %@";
+"已重启 %@" = "Restarted %@";
+"已在搜索中隐藏 %@" = "Hidden %@ from search";

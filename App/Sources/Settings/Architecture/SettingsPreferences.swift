@@ -43,6 +43,8 @@ struct SettingsPreferences: Codable, Equatable, Sendable {
     var copyPathHotKey = LauncherActionShortcut.copyPath
     var localShortcuts: [String: LauncherActionShortcut] = [:]
     var aliases: [LauncherAlias] = []
+    var applicationHotKeys: [String: LauncherActionShortcut] = [:]
+    var hiddenApplicationPaths: Set<String> = []
     var quickActions = QuickActionSettings()
     var quicklinks: [Quicklink] = []
     var commandKeywords: [String: String] = [:]
@@ -215,6 +217,8 @@ struct SettingsPreferences: Codable, Equatable, Sendable {
         copyPathHotKey = try c.decodeIfPresent(LauncherActionShortcut.self, forKey: .copyPathHotKey) ?? d.copyPathHotKey
         localShortcuts = try c.decodeIfPresent([String: LauncherActionShortcut].self, forKey: .localShortcuts) ?? [:]
         aliases = try c.decodeIfPresent([LauncherAlias].self, forKey: .aliases) ?? d.aliases
+        applicationHotKeys = try c.decodeIfPresent([String: LauncherActionShortcut].self, forKey: .applicationHotKeys) ?? [:]
+        hiddenApplicationPaths = try c.decodeIfPresent(Set<String>.self, forKey: .hiddenApplicationPaths) ?? []
         quickActions = try c.decodeIfPresent(QuickActionSettings.self, forKey: .quickActions) ?? QuickActionSettings()
         quicklinks = try c.decodeIfPresent([Quicklink].self, forKey: .quicklinks) ?? d.quicklinks
         commandKeywords = try c.decodeIfPresent([String: String].self, forKey: .commandKeywords) ?? [:]
@@ -274,6 +278,56 @@ struct SettingsPreferences: Codable, Equatable, Sendable {
         }
         if revealInFinderHotKey.hasSameKeys(as: .init(code: UInt32(kVK_Return), modifiers: UInt32(cmdKey), label: "")) {
             _ = setShortcut(.reveal, .revealInFinder)
+        }
+    }
+
+    static func normalizedApplicationPath(_ path: String) -> String {
+        URL(fileURLWithPath: path).resolvingSymlinksInPath().standardizedFileURL.path
+    }
+
+    func hasApplicationAlias(forPath path: String) -> Bool {
+        let normalized = Self.normalizedApplicationPath(path)
+        return aliases.contains {
+            $0.kind == "app" && ($0.target == path || Self.normalizedApplicationPath($0.target) == normalized)
+        }
+    }
+
+    func applicationHotKey(forPath path: String) -> LauncherActionShortcut? {
+        if let direct = applicationHotKeys[path] { return direct }
+        let normalized = Self.normalizedApplicationPath(path)
+        if let hit = applicationHotKeys[normalized] { return hit }
+        return applicationHotKeys.first { Self.normalizedApplicationPath($0.key) == normalized }?.value
+    }
+
+    mutating func setApplicationHotKey(_ shortcut: LauncherActionShortcut?, forPath path: String) {
+        let normalized = Self.normalizedApplicationPath(path)
+        let matchingKeys = applicationHotKeys.keys.filter {
+            $0 == path || Self.normalizedApplicationPath($0) == normalized
+        }
+        for key in matchingKeys {
+            applicationHotKeys.removeValue(forKey: key)
+        }
+        if let shortcut {
+            applicationHotKeys[path] = shortcut
+        }
+    }
+
+    func isApplicationHidden(path: String) -> Bool {
+        guard !hiddenApplicationPaths.isEmpty else { return false }
+        if hiddenApplicationPaths.contains(path) { return true }
+        let normalized = Self.normalizedApplicationPath(path)
+        return hiddenApplicationPaths.contains(normalized)
+            || hiddenApplicationPaths.contains { Self.normalizedApplicationPath($0) == normalized }
+    }
+
+    mutating func hideApplication(path: String) {
+        hiddenApplicationPaths.insert(path)
+    }
+
+    mutating func unhideApplication(path: String) {
+        let normalized = Self.normalizedApplicationPath(path)
+        hiddenApplicationPaths = hiddenApplicationPaths.filter {
+            $0 != path && Self.normalizedApplicationPath($0) != normalized
         }
     }
 }

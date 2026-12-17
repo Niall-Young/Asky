@@ -38,6 +38,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var newAgentHotKey: HotKey?
     private var windowCommandHotKeys: [WindowTilingCommandID: HotKey] = [:]
     private var windowRoomHotKeys: [UUID: HotKey] = [:]
+    private var applicationHotKeys: [String: HotKey] = [:]
     private var activeWindowRoomRestoreTask: Task<Void, Never>?
     private var lastWindowAccessibilityPromptAt: ContinuousClock.Instant?
     private var hotKeysPausedForRecording = false
@@ -241,6 +242,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             if !self.model.windowRoomHotKeyErrors.isEmpty { self.syncWindowRoomHotKeys() }
             if !self.model.quickActionHotKeyErrors.isEmpty { self.syncQuickActionHotKeys() }
             if !self.model.snippetHotKeyErrors.isEmpty, self.model.systemPlugins.active(.snippets) { self.syncSnippetHotKeys() }
+            if !self.model.applicationHotKeyErrors.isEmpty { self.syncApplicationHotKeys() }
         }
         model.onHotKeyRecordingChange = { [weak self] recording in self?.setHotKeysPausedForRecording(recording) }
         installStatusItem()
@@ -280,9 +282,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             guard let self else { return }
             self.model.quickActionRunner.dismiss()
             self.syncQuickActionHotKeys()
+        model.onApplicationHotKeysSync = { [weak self] in self?.syncApplicationHotKeys() }
+        model.onHiddenApplicationsChange = { [weak self] in
+            guard let self else { return }
+            self.launcherModel.apps.setHiddenPaths(self.model.preferences.hiddenApplicationPaths)
+            if self.launcher.isVisible { self.launcherModel.update() }
+        }
+        self.syncApplicationHotKeys()
             if self.launcher.isVisible { self.launcherModel.update() }
         }
         self.syncQuickActionHotKeys()
+        model.onApplicationHotKeysSync = { [weak self] in self?.syncApplicationHotKeys() }
+        model.onHiddenApplicationsChange = { [weak self] in
+            guard let self else { return }
+            self.launcherModel.apps.setHiddenPaths(self.model.preferences.hiddenApplicationPaths)
+            if self.launcher.isVisible { self.launcherModel.update() }
+        }
+        self.syncApplicationHotKeys()
         model.onSnippetsConfigChange = { [weak self] in self?.syncSnippetExpander() }
         NotificationCenter.default.addObserver(forName: .askySnippetsDidChangeFromTool, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated {
@@ -436,6 +452,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             appearanceObserver = nil
             clipboard?.stop()
             unregisterQuickActionHotKeys()
+            unregisterApplicationHotKeys()
             model.quickActionRunner.dismiss()
             unregisterSnippetHotKeys()
             snippetExpander?.stop()
@@ -459,6 +476,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         hotKeysPausedForRecording = paused
         if paused {
             unregisterQuickActionHotKeys()
+            unregisterApplicationHotKeys()
             unregisterSnippetHotKeys()
             snippetExpander?.setPaused(true)
             hotKey?.unregister()
@@ -486,6 +504,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             snippetExpander?.setPaused(false)
             syncSnippetExpander()
             syncQuickActionHotKeys()
+            syncApplicationHotKeys()
             syncWindowRoomHotKeys()
         }
     }
@@ -497,6 +516,38 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func unregisterQuickActionHotKeys() {
         for key in quickActionHotKeys.values { key.unregister() }
         quickActionHotKeys.removeAll()
+    }
+
+    private func unregisterApplicationHotKeys() {
+        for key in applicationHotKeys.values { key.unregister() }
+        applicationHotKeys.removeAll()
+    }
+
+    private func syncApplicationHotKeys() {
+        unregisterApplicationHotKeys()
+        model.applicationHotKeyErrors = [:]
+        guard !hotKeysPausedForRecording else { return }
+        for (path, shortcut) in model.preferences.applicationHotKeys.sorted(by: { $0.key < $1.key }) {
+            guard shortcut.code <= 127, !shortcut.modifierFlags.isEmpty else { continue }
+            if let conflict = model.shortcutCoordinator.localConflictMessage(code: shortcut.code, modifiers: shortcut.modifiers) {
+                model.applicationHotKeyErrors[path] = conflict
+                continue
+            }
+            do {
+                applicationHotKeys[path] = try HotKey(keyCode: shortcut.code, modifiers: shortcut.modifiers) { [weak self] in
+                    guard let self, !self.hotKeysPausedForRecording, self.launcherModel.activeForm == nil else { return }
+                    if self.launcher.isVisible {
+                        self.launcher.hide()
+                    }
+                    let url = URL(fileURLWithPath: path)
+                    Task { @MainActor in
+                        try? await ToolService.toggleOrLaunchApplication(at: url)
+                    }
+                }
+            } catch {
+                model.applicationHotKeyErrors[path] = L10n.text("组合键已被占用，请换一个")
+            }
+        }
     }
 
     private func syncQuickActionHotKeys() {
@@ -595,6 +646,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func resyncAfterConfigurationImport() {
         guard let model else { return }
         unregisterQuickActionHotKeys()
+        unregisterApplicationHotKeys()
         // Unregister first so swapped hotkeys never collide with our own prior registrations.
         hotKey?.unregister()
         hotKey = nil
@@ -622,6 +674,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         syncSnippetExpander()
         syncQuickActionHotKeys()
+        syncApplicationHotKeys()
         AppAppearance.apply(model.preferences.appearance)
         settingsWindow?.refreshAppearanceIfLoaded()
         reminders?.schedule()

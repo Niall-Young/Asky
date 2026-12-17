@@ -34,6 +34,10 @@ final class SettingsRouter {
     var pendingCommandEditToken = UUID()
     var pendingQuicklinkEditID: UUID?
     var pendingQuicklinkEditToken = UUID()
+    var pendingAppAliasTarget: String?
+    var pendingAppAliasToken = UUID()
+    var pendingAppHotKeyTarget: String?
+    var pendingAppHotKeyToken = UUID()
 
     var searchQuery = ""
     var focusSearchNonce: UInt64 = 0
@@ -68,6 +72,8 @@ final class SettingsRouter {
         pendingAgentRoute = nil
         pendingCommandEditID = nil
         pendingQuicklinkEditID = nil
+        pendingAppAliasTarget = nil
+        pendingAppHotKeyTarget = nil
         triggerHighlight(nil)
     }
 

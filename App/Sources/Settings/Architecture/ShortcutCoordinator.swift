@@ -80,6 +80,7 @@ enum ShortcutBindingID: Hashable, Sendable {
     case windowRoom(UUID)
     case quickAction(String)
     case snippet(String)
+    case applicationHotKey(String)
     case local(LocalShortcutAction)
 }
 
@@ -237,6 +238,15 @@ struct ShortcutCoordinator {
         }
         for (id, shortcut) in preferences.snippetHotKeys {
             if target != .snippet(id), shortcut.hasSameKeys(as: candidate) { return L10n.text("文本片段") }
+        }
+        for (path, shortcut) in preferences.applicationHotKeys {
+            if case .applicationHotKey(let currentPath) = target,
+               currentPath == path || SettingsPreferences.normalizedApplicationPath(currentPath) == SettingsPreferences.normalizedApplicationPath(path) {
+                continue
+            }
+            if shortcut.hasSameKeys(as: candidate) {
+                return URL(fileURLWithPath: path).deletingPathExtension().lastPathComponent
+            }
         }
 
         if case .local(let action) = target {
