@@ -29,7 +29,11 @@ struct BackupSettingsView: View {
                     .settingsHighlightTarget("general-backup", router: app.settingsRouter)
 
                     VStack(alignment: .leading, spacing: 14) {
-                        LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], alignment: .leading, spacing: 12) {
+                        LazyVGrid(
+                            columns: [GridItem(.flexible(), spacing: 40), GridItem(.flexible())],
+                            alignment: .leading,
+                            spacing: 12
+                        ) {
                             ForEach(BackupSection.allCases) { section in
                                 BackupToggle(section: section, selection: $exportSections)
                             }
