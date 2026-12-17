@@ -48,6 +48,7 @@ enum SettingsMetrics {
 // MARK: - Unified Row & Label Primitives
 
 /// Commands keep the menu slot when idle so hovering never shifts the input columns.
+/// Only single-line callers opt into compact spacing. Rows with a preview use the full card insets.
 struct SettingsCommandRow<Label: View, Controls: View>: View {
     let title: String
     var actions: [SettingsMoreMenuItem] = []
@@ -75,7 +76,6 @@ struct SettingsCommandRow<Label: View, Controls: View>: View {
         .environment(\.settingsInputStyle, .solid)
         .contentShape(Rectangle())
         .onHover { hovered = $0 }
-        .compactCommandRow()
     }
 }
 

@@ -2043,6 +2043,7 @@ enum SettingsRegression {
                 let recorders = views.compactMap { $0 as? HotKeyRecorderField }
                 let menus = views.compactMap { $0 as? SettingsMoreMenuAnchorView }
                 var firstColumn: CGFloat?
+                var snippetCenters: [CGFloat] = []
                 for keyword in ["sn", "snc", "snm", ";mail", ";other"] {
                     guard let field = fields.first(where: { $0.stringValue == keyword }) else {
                         fatalError("Missing keyword \(keyword)")
@@ -2070,11 +2071,15 @@ enum SettingsRegression {
                     precondition(abs((firstColumn ?? rect.minX) - rect.minX) <= 1)
                     firstColumn = rect.minX
                     if keyword.hasPrefix(";") {
+                        snippetCenters.append(frame.midY)
                         precondition(menu.itemTitles == [L10n.text("编辑片段", table: .snippets),
                             L10n.text("清除快捷键", table: .windowManagement), L10n.text("删除片段", table: .snippets)])
                         precondition(!recorder.allowsDoubleTapModifier && !recorder.allowsPlainKey)
                     }
                 }
+                let minimumHeight = SettingsMetrics.rowMinHeight + 2 * SettingsMetrics.rowVerticalPadding
+                precondition(abs(snippetCenters[1] - snippetCenters[0]) >= minimumHeight,
+                             "Snippet previews need the full vertical insets of a settings row")
             }
         }
     }

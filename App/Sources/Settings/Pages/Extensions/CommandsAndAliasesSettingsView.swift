@@ -367,6 +367,7 @@ struct CommandsAndAliasesSettingsView: View {
                     } controls: {
                         AliasChip(text: item.alias)
                     }
+                    .compactCommandRow()
                     .onTapGesture(count: 2) { editor = AliasDraft(item) }
                     .commandLinkMenu(app, url: item.kind == "shortcut" ? AskyCommandLink(.shortcut, item.target).url : nil)
                     .settingsHighlightTarget("alias-" + item.id.uuidString, router: app.settingsRouter)
@@ -439,6 +440,7 @@ struct CommandsAndAliasesSettingsView: View {
                         }
                         .help(app.applicationHotKeyErrors[item.path] ?? loc("快捷键"))
                     }
+                    .compactCommandRow()
                     .onTapGesture(count: 2) {
                         appHotKeyEditor = AppHotKeyDraft(target: item.path, shortcut: item.shortcut)
                     }

@@ -205,7 +205,6 @@ private struct WindowRoomSettingsRow: View {
                     .padding(.leading, 38)
             }
         }
-        .compactCommandRow()
     }
 }
 
