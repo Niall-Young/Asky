@@ -402,11 +402,10 @@ struct CommandsAndAliasesSettingsView: View {
                 ForEach(items) { item in
                     let shortcut = CommandShortcut(app: app, panel: .quicklink(item.id))
                     SettingsCommandRow(title: item.name, actions: quicklinkActions(item, shortcut: shortcut)) {
-                        QuicklinkRowIcon(quicklink: item)
                         VStack(alignment: .leading, spacing: SettingsMetrics.subtitleSpacing) {
                             Text(item.name)
                                 .font(.system(size: SettingsMetrics.rowTitleSize))
-                                .foregroundStyle(ThemeColor.kText)
+                                .foregroundStyle(item.enabled ? ThemeColor.kText : ThemeColor.kTextSubtle)
                                 .lineLimit(1)
                             Text(item.template)
                                 .font(.system(size: SettingsMetrics.rowSubtitleSize))
@@ -430,6 +429,15 @@ struct CommandsAndAliasesSettingsView: View {
                             return .success(value)
                         }
                         shortcut.recorder(app)
+                        Toggle(item.name, isOn: Binding(
+                            get: { app.preferences.quicklinks.first { $0.id == item.id }?.enabled ?? item.enabled },
+                            set: { value in
+                                guard let index = app.preferences.quicklinks.firstIndex(where: { $0.id == item.id }) else { return }
+                                app.preferences.quicklinks[index].enabled = value
+                            }
+                        ))
+                        .toggleStyle(SettingsCheckboxStyle())
+                        .accessibilityIdentifier("quicklink-enabled-" + item.id.uuidString)
                     }
                     .onTapGesture(count: 2) { quicklinkEditor = QuicklinkDraft(item) }
                     .commandLinkMenu(app, url: item.canOpenFromCommandLink ? AskyCommandLink(.quicklink, item.id.uuidString).url : nil)
@@ -823,26 +831,6 @@ private struct QuicklinkDraft: Identifiable {
     }
 }
 
-private struct QuicklinkRowIcon: View {
-    let quicklink: Quicklink
-
-    var body: some View {
-        Group {
-            if let appPath = quicklink.normalizedApplicationPath {
-                AliasTargetIcon(kind: "app", target: appPath)
-            } else if quicklink.targetKind == .localPath,
-                      let resolved = try? quicklink.resolve().get() {
-                Image(nsImage: ToolService.launcherIcon(filePath: resolved.displayTarget))
-                    .resizable().scaledToFit()
-            } else {
-                LauncherFunctionIcon(kind: quicklink.targetKind == .localPath ? .files : .quickLinks)
-            }
-        }
-        .frame(width: LauncherLayout.rowIconSize, height: LauncherLayout.rowIconSize)
-        .accessibilityHidden(true)
-    }
-}
-
 private struct QuicklinkPlaceholderChip: View {
     let token: String
     let action: () -> Void
@@ -1046,7 +1034,8 @@ private struct QuicklinkEditor: View {
             name: trimmedName,
             template: trimmedTemplate,
             keyword: normalizedKeyword,
-            applicationPath: normalizedApp.isEmpty ? nil : normalizedApp
+            applicationPath: normalizedApp.isEmpty ? nil : normalizedApp,
+            enabled: app.preferences.quicklinks.first { $0.id == draft.id }?.enabled ?? true
         )
         if let index = app.preferences.quicklinks.firstIndex(where: { $0.id == item.id }) {
             app.preferences.quicklinks[index] = item

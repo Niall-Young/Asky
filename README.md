@@ -162,6 +162,8 @@ brew install --cask niall-young/asky/asky
 
 > 终端、快速链接、快速操作、单个系统动作和多窗口场景也支持在各自的设置页同时配置指令词或别名与全局快捷键。终端快捷键只打开输入框，不会自动执行命令。
 >
+> 自定义快速链接行以名称和链接开头，行尾的勾选框控制该链接是否启用。取消勾选后，它不再参与关键词匹配、搜索、全局快捷键和 `asky://quicklink/` 深层链接，重新勾选即可恢复。
+>
 > 在「文本片段」列表中，展开关键词和快捷键都有常显边框，行尾的勾选框控制片段是否启用。将指针移到该行，点「更多操作」可编辑或删除片段、清除快捷键。
 
 更多示例见[使用指南](https://asky.work/docs)。配置模型后，也可以按 `⌃⇧A` 直接问 Asky「怎么把浏览器和笔记窗口一起保存为场景？」
@@ -372,6 +374,8 @@ In **Settings › Advanced › Backup**, choose from 12 categories to export a s
 > Click Create Shortcut to open the macOS Shortcuts editor. The list refreshes when you return to Asky.
 
 > You can also pair a keyword or alias with a global shortcut in the settings for Terminal, Quicklinks, Quick Actions, individual system actions, and Window Rooms. The Terminal shortcut opens the input field without running a command.
+>
+> A custom Quicklink row starts with its name and link, and the checkbox on the right enables or disables it. Uncheck a row to stop it from keyword matching, search, its global shortcut, and `asky://quicklink/` deep links; check it again to restore them.
 >
 > In Snippets, the expansion keyword and shortcut fields keep their borders visible. Use the checkbox on the right to enable or disable the snippet. Hover over the row and open More Actions to edit or delete the snippet or clear its shortcut.
 

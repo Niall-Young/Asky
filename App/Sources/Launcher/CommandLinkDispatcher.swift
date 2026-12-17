@@ -175,7 +175,7 @@ struct CommandLinkDispatcher {
             }
         case .quicklink:
             guard let uuid = UUID(uuidString: id),
-                  let item = preferences.quicklinks.first(where: { $0.id == uuid }),
+                  let item = preferences.quicklinks.first(where: { $0.id == uuid && $0.enabled }),
                   item.supportsQuery || text.isEmpty,
                   item.canOpenFromCommandLink
             else { return nil }

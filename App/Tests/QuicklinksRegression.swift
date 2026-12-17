@@ -70,6 +70,25 @@ enum QuicklinksRegression {
         try require(coord.aliasProblem("lin", excludingAliasID: UUID()) != nil, "alias edit must detect quicklink conflict")
         try require(coord.terminalKeywordProblem("lin") != nil, "terminal keyword must warn on quicklink conflict")
 
+        // 3b. A disabled quicklink stays saved but never matches keywords, search, hotkeys, or command links.
+        let disabledLink = Quicklink(name: "停用链接", template: "https://disabled.example.com/?q={query}",
+                                     keyword: "off", enabled: false)
+        reopened.preferences.quicklinks.append(disabledLink)
+        let withDisabled = try AppModel(root: root)
+        try require(withDisabled.preferences.quicklinks.last?.enabled == false, "disabled flag must persist across restart")
+        try require(!withDisabled.quicklinks.quicklinks.contains { $0.id == disabledLink.id },
+                    "disabled quicklink must stay out of the active registry")
+        try require(withDisabled.quicklinks.matchInput("off hello") == nil, "disabled keyword must not enter scope")
+        try require(withDisabled.quicklinks.exactKeywordMatch("off") == nil, "disabled keyword must not match exactly")
+        try require(withDisabled.quicklinks.search("停用").isEmpty, "disabled quicklink must not appear in search")
+        try require(!PanelCommand.quicklink(disabledLink.id).isAvailable(in: withDisabled),
+                    "disabled quicklink must not keep its global hotkey")
+        withDisabled.preferences.quicklinks[withDisabled.preferences.quicklinks.count - 1].enabled = true
+        try require(withDisabled.quicklinks.exactKeywordMatch("off")?.id == disabledLink.id,
+                    "re-enabling must restore keyword matching")
+        await withDisabled.shutdown()
+        reopened.preferences.quicklinks.removeAll { $0.id == disabledLink.id }
+
         // 4. Launcher routing, expansion, Pinyin search, ql filter, path traversal guard, and Cmd+K actions.
         var openedURLs: [URL] = []
         var openedWithApp: [(URL, URL)] = []
@@ -236,6 +255,9 @@ enum QuicklinksRegression {
         }
         reopened.preferences.quicklinks[0].template = scopedLink.absoluteString
         try require(await dispatch.resolve(.init(.quicklink, webLink.id.uuidString)) == nil, "prevent link recursion")
+        reopened.preferences.quicklinks[0].enabled = false
+        try require(await dispatch.resolve(.init(.quicklink, webLink.id.uuidString)) == nil, "disabled quicklink link must not resolve")
+        reopened.preferences.quicklinks[0].enabled = true
 
         await app.shutdown()
         await reopened.shutdown()

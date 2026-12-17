@@ -68,19 +68,23 @@ public struct Quicklink: Codable, Equatable, Hashable, Identifiable, Sendable {
     public var keyword: String?
     /// Optional absolute path to a `.app` bundle used to open the resolved target.
     public var applicationPath: String?
+    /// Disabled quicklinks stay listed in Settings but never match, search, or open.
+    public var enabled: Bool
 
     public init(
         id: UUID = UUID(),
         name: String,
         template: String,
         keyword: String? = nil,
-        applicationPath: String? = nil
+        applicationPath: String? = nil,
+        enabled: Bool = true
     ) {
         self.id = id
         self.name = name
         self.template = template
         self.keyword = Self.normalizeOptional(keyword)
         self.applicationPath = Self.normalizeOptional(applicationPath)
+        self.enabled = enabled
     }
 
     public init(from decoder: Decoder) throws {
@@ -90,6 +94,7 @@ public struct Quicklink: Codable, Equatable, Hashable, Identifiable, Sendable {
         template = try container.decode(String.self, forKey: .template)
         keyword = Self.normalizeOptional(try container.decodeIfPresent(String.self, forKey: .keyword))
         applicationPath = Self.normalizeOptional(try container.decodeIfPresent(String.self, forKey: .applicationPath))
+        enabled = try container.decodeIfPresent(Bool.self, forKey: .enabled) ?? true
     }
 
     public var normalizedKeyword: String? {

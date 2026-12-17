@@ -764,7 +764,7 @@ final class AppModel {
     }
 
     var quicklinks: QuicklinkRegistry {
-        QuicklinkRegistry(quicklinks: preferences.quicklinks)
+        QuicklinkRegistry(quicklinks: preferences.quicklinks.filter(\.enabled))
     }
 
     nonisolated static let standaloneCommands = [
@@ -1205,7 +1205,7 @@ final class AppModel {
         return AskyBuiltinToolsConfig(
             store: store,
             exchange: exchange,
-            quicklinks: { loadPrefs().quicklinks },
+            quicklinks: { loadPrefs().quicklinks.filter(\.enabled) },
             windowRooms: { loadPrefs().windowRooms },
             windowTilingOptions: { loadPrefs().windowTilingOptions },
             enabledSystemActions: {
