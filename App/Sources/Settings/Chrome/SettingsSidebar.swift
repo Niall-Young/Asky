@@ -60,9 +60,14 @@ struct SettingsSidebar: View {
             if !usesTransparency {
                 SolidWindowPalette.sidebarBackground(scheme)
             } else {
-                ZStack {
+                ZStack(alignment: .bottom) {
                     LegacyBackdropBlur(scheme: scheme, material: .popover)
                     SolidWindowPalette.sidebarFrostedWash(scheme)
+                    EllipticalGradient(
+                        colors: [SettingsPalette.brandTint(scheme).opacity(scheme == .dark ? 0.18 : 0.13), .clear],
+                        center: .bottom, startRadiusFraction: 0, endRadiusFraction: 1
+                    )
+                    .frame(height: 112)
                 }
                 .allowsHitTesting(false)
             }
