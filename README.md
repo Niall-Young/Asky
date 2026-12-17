@@ -60,7 +60,7 @@ Asky 主应用内置轻量插件宿主，可在 **设置 › 插件** 按需安�
 
 点击右上角的「添加功能插件」即可选择安装来源。插件卡片默认排成两列，窗口加宽后会显示更多列。
 
-已安装的插件可用卡片右上角的开关启停。支持配置的插件会在右下角显示「配置」按钮。有新版本时，卡片会显示当前版本、新版本和「更新」按钮。
+已安装的插件可用卡片右上角的开关启停。官方插件安装后可从设置侧栏进入对应页面。第三方插件如有配置项，可从卡片左下角的三点菜单打开「配置」。有新版本时，卡片会显示当前版本、新版本和「更新」按钮。
 
 #### 官方插件
 
@@ -271,7 +271,7 @@ Asky ships with a lightweight plugin host so you can install, update, or roll ba
 
 Choose **Add Function Plugin** at the top right to select an installation source. Plugin cards appear in two columns by default, with more columns in wider windows.
 
-Use the switch at the top right of each installed plugin’s card to turn it on or off. Choose **Configure** at the bottom right for plugins with settings. When an update is available, the card shows both versions and an **Update** button.
+Use the switch at the top right of each installed plugin’s card to turn it on or off. Installed official plugins have their own pages in the Settings sidebar. For third-party plugins with settings, choose **Configure** from the three-dot menu at the bottom left of the card. When an update is available, the card shows both versions and an **Update** button.
 
 #### Official Plugins
 

@@ -298,16 +298,6 @@ struct PluginExtensionSettingsView: View {
                     if let update {
                         updateButton(installed, release: update)
                     }
-                    if let system = installed.systemPlugin, app.systemPlugins.installed(system) {
-                        SettingsButton(label("配置"), systemImage: "gearshape") {
-                            app.settingsRouter.navigate(to: .extensionModule(system.module))
-                        }
-                        .accessibilityLabel(label("配置"))
-                    } else if !(installed.manifest.configuration ?? []).isEmpty {
-                        SettingsButton(label("配置"), systemImage: "gearshape") { editing = installed }
-                            .accessibilityLabel(label("配置"))
-                            .disabled(busy)
-                    }
                 } else {
                     Spacer(minLength: 0)
                     SettingsButton(label("安装"), systemImage: "arrow.down.to.line",
@@ -341,10 +331,8 @@ struct PluginExtensionSettingsView: View {
     private func updateButton(_ plugin: InstalledPlugin, release: PluginRelease) -> some View {
         let title = String(format: pluginLabel("更新到 v%@"), release.version)
         let loading = operationInProgress == .update(plugin.id)
-        func update() { updatePlugin(plugin, targetRelease: release) }
-        return ViewThatFits(in: .horizontal) {
-            SettingsButton(label("更新"), systemImage: "arrow.clockwise", isLoading: loading, action: update)
-            SettingsButton("", systemImage: "arrow.clockwise", isLoading: loading, action: update)
+        return SettingsButton(label("更新"), systemImage: "arrow.clockwise", isLoading: loading) {
+            updatePlugin(plugin, targetRelease: release)
         }
         .accessibilityLabel(title)
         .accessibilityIdentifier("plugin-update-" + plugin.id)

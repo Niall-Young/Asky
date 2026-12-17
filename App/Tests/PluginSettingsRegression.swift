@@ -199,6 +199,8 @@ private enum PluginSettingsRegression {
         let app = try AppModel(root: root)
         let plugins = await app.tools.plugins.installed()
         try require(Set(plugins) == [hybrid, snippets], "Only launcher and system plugins belong in the catalog")
+        try require(SettingsPageCommands.availableTabs(in: app).contains(.snippets),
+                    "Installed system plugins must remain configurable from the sidebar")
         await app.tools.plugins.setReleaseLookup { repository in
             PluginRelease(tag: "v1.2.0", version: "1.2.0", name: "Release", pageURL: URL(string: repository)!,
                           archiveURL: nil, checksumURL: nil)
@@ -251,6 +253,8 @@ private enum PluginSettingsRegression {
                             "Unexpected grid at \(size.width): \(frames)")
                 let update = String(format: L10n.text("更新到 v%@", table: .plugins), "1.2.0")
                 try require(anchors.contains { $0.itemTitles.contains(update) }, "Missing release action")
+                try require(anchors.filter { $0.itemTitles.contains(L10n.text("配置")) }.count == 1,
+                            "Only the configurable third-party plugin needs a configuration menu item")
                 let bitmap = content.bitmapImageRepForCachingDisplay(in: content.bounds)!
                 content.cacheDisplay(in: content.bounds, to: bitmap)
                 let suffix = size == SettingsWindow.initialSize ? "" : "-\(Int(size.width))"
@@ -509,10 +513,8 @@ private enum PluginSettingsRegression {
         let actions = controls(mergedWindow)
         try require(actions.filter { $0.title == NSLocalizedString("安装", comment: "") }.count == 2,
                     "only the two remaining system plugins should offer installation")
-        guard let settings = actions.first(where: { $0.title == configure }) else {
-            throw NSError(domain: "PluginSettings", code: 4, userInfo: [NSLocalizedDescriptionKey: "Missing configuration action"])
-        }
-        settings.performClick()
+        try require(!actions.contains { $0.title == configure }, "Plugin cards must not duplicate sidebar settings")
+        merged.settingsRouter.selectTab(.snippets)
         try await until { merged.settingsRouter.selectedTab == .snippets && merged.settingsRouter.extensionPath.isEmpty }
         mergedWindow.close()
         store.setCodableSetting("plugins.installed", [ai])
