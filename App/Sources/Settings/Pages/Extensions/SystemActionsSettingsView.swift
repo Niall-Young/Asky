@@ -61,25 +61,20 @@ struct SystemActionsSettingsView: View {
                     )
                     .accessibilityIdentifier("system-actions-enabled")
 
-                    HStack(spacing: SettingsMetrics.rowSpacing) {
-                        LauncherFunctionIcon(kind: .nowPlaying)
-                            .accessibilityHidden(true)
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(L10n.text("正在播放小组件", table: .systemActions))
-                            Text(L10n.text("在系统动作面板与媒体搜索顶部显示当前播放曲目及控制按钮", table: .systemActions))
-                                .font(.system(size: SettingsMetrics.rowSubtitleSize))
-                                .foregroundStyle(ThemeColor.kTextSubtle)
+                    Toggle(isOn: $app.preferences.systemActionsNowPlayingEnabled) {
+                        HStack(spacing: SettingsMetrics.rowSpacing) {
+                            LauncherFunctionIcon(kind: .nowPlaying)
+                                .accessibilityHidden(true)
+                            SettingsRowLabel(
+                                title: L10n.text("正在播放小组件", table: .systemActions),
+                                subtitle: L10n.text("在系统动作面板与媒体搜索顶部显示当前播放曲目及控制按钮", table: .systemActions),
+                                subtitleColor: .kTextSubtle
+                            )
                         }
-                        Spacer(minLength: 12)
-                        Toggle(
-                            L10n.text("正在播放小组件", table: .systemActions),
-                            isOn: $app.preferences.systemActionsNowPlayingEnabled
-                        )
-                        .labelsHidden()
-                        .disabled(!enabled)
-                        .accessibilityIdentifier("system-actions-now-playing-enabled")
                     }
+                    .disabled(!enabled)
                     .opacity(enabled ? 1 : 0.5)
+                    .accessibilityIdentifier("system-actions-now-playing-enabled")
 
                     if enabled, let state = accessibilityState, state != .authorized {
                         HStack(spacing: SettingsMetrics.rowSpacing) {
